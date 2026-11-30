@@ -209,7 +209,7 @@ TOPIC_SCHEMA = {
 
 
 def research_topics(b: BrandConfig, v: dict, existing_titles: list[str], products: list[str], queries: list[str], count: int, focus: str = "",
-                    events: list[dict] | None = None) -> tuple[dict, str]:
+                    events: list[dict] | None = None, sister_titles: list[str] | None = None) -> tuple[dict, str]:
     schema = {"type": "object", "additionalProperties": False, "required": ["topics"],
               "properties": {"topics": {"type": "array", "items": TOPIC_SCHEMA}}}
     parts = [
@@ -220,6 +220,9 @@ def research_topics(b: BrandConfig, v: dict, existing_titles: list[str], product
         "Prefer topics that fit the brand documents' content pillars and gaps, and upcoming events whose publish-by date is still ahead.",
         "Do not repeat or closely overlap these existing articles:",
         *[f"- {t}" for t in existing_titles[:80]],
+        *(["", "The sister brand (same owner, same shoppers) already has these articles or topics. Do not propose the same topic; "
+            "stay inside this brand's own topic area from its editorial rules, or take a clearly different angle:",
+            *[f"- {t}" for t in sister_titles[:80]]] if sister_titles else []),
         ("\nProducts the store sells (link-worthy):\n" + "\n".join(f"- {p}" for p in products[:60])) if products else "",
         ("\nSearch queries that already bring visitors to the blog (from Search Console):\n" + "\n".join(f"- {q}" for q in queries[:40])) if queries else "",
         *_events_lines(events),
@@ -232,12 +235,15 @@ def research_topics(b: BrandConfig, v: dict, existing_titles: list[str], product
 
 # The dashboard's SEO score (frontend/src/lib/seo.js). Keep the two in step.
 SEO_RULES = """The dashboard scores every article with these checks. Meet all of them:
-- title: 30-70 characters, contains the primary keyword (the exact phrase, any case).
+- title: 30-70 characters, contains the primary keyword (the exact phrase, any case). Write it as the shopper's question or task;
+  no price or currency sign, no year unless the content is about that year, correct apostrophes (New Year's Eve).
 - meta_title: 60 characters or fewer, contains the primary keyword.
 - meta_description: 120-160 characters (aim for 140-155), contains the primary keyword, says what the reader gets.
 - body_html: the exact primary keyword appears in the first <p> and in at least one <h2>; at least 2 <h2> headings; no <h1> (the theme renders the title).
 - body_html: 600-900 words of useful text, never more than about 950 (owner decision 2026-11-30: picture-led blogs, used in
   marketing emails too; this overrides any longer length in the brand documents). Short sections; the pictures carry the story. Never pad.
+- body_html: help first, products after: no product or collection link in the opening answer paragraph, and 3-6 product
+  recommendations at most, each because it fits the advice (blog research 2026-11-30: catalogue-style posts lose readers).
 - body_html: at least 2 internal links (aim for 3-8, never more than 10: link only where it helps the reader), with hrefs copied exactly from the link list below, and descriptive anchor text. Do not link the same page twice.
 - handle: lowercase words joined by hyphens, 75 characters or fewer, containing the main words of the primary keyword.
 - image_url: the featured image. Copy the image URL of the most relevant product from the product list exactly, or "" if none fits.

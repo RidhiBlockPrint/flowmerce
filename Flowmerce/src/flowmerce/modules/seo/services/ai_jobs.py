@@ -555,7 +555,7 @@ def _run_direct(job: Job, token: str) -> None:
         ai_budget.check(job["task_type"])   # a job queued yesterday still waits for today's limit
         if job["task_type"] == "topic_research":
             data, _model = claude.research_topics(b, st, inp["existing_titles"], inp["products"], inp["queries"], inp["count"], inp["focus"],
-                                                  events=inp.get("events"))
+                                                  events=inp.get("events"), sister_titles=inp.get("sister_titles"))
         elif job["task_type"] == "content_revision":
             data, _model = claude.revise_draft(b, st, inp["article"], inp["instructions"], inp["links"])
         else:

@@ -12,10 +12,13 @@ SUFFIXES = {".md", ".txt"}
 
 
 def _files(brand_id: str) -> list[Path]:
+    """The brand's own guides (git-ignored, on the operator's computer only), then its editorial rules for new blogs. The rules
+    file `knowledge/editorial-rules-<brand_id>.md` holds nothing internal, so it is committed and reaches the hosted app too
+    (owner-approved blog research of 2026-11-30)."""
     folder = KNOWLEDGE_DIR / brand_id
-    if not folder.is_dir():
-        return []
-    return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in SUFFIXES and p.name.lower() != "readme.md")
+    guides = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in SUFFIXES and p.name.lower() != "readme.md") if folder.is_dir() else []
+    rules = KNOWLEDGE_DIR / f"editorial-rules-{brand_id}.md"
+    return guides + ([rules] if rules.is_file() else [])
 
 
 @lru_cache(maxsize=None)

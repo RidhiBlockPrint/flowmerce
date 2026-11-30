@@ -62,6 +62,25 @@ def test_brand_documents_are_sent_and_the_readme_is_not(tmp_path, monkeypatch):
         brand_knowledge.cache_clear()
 
 
+def test_each_brands_committed_editorial_rules_are_sent_after_its_guides(tmp_path, monkeypatch):
+    # The rules for new blogs (research of 2026-11-30) are committed, so the hosted app, which has no brand guides, gets them too.
+    from flowmerce.modules.seo.services import knowledge
+    (tmp_path / "ridhi").mkdir()
+    (tmp_path / "ridhi" / "01-voice.md").write_text("# Brand Voice Bible", encoding="utf-8")
+    (tmp_path / "editorial-rules-ridhi.md").write_text("# Editorial rules\nRenu, founder signs.", encoding="utf-8")
+    (tmp_path / "editorial-rules-cpc.md").write_text("# Editorial rules\nPalak Raniwala, founder signs.", encoding="utf-8")
+    monkeypatch.setattr(knowledge, "KNOWLEDGE_DIR", tmp_path)
+    brand_knowledge.cache_clear()
+    try:
+        assert [f["name"] for f in knowledge_files("ridhi")] == ["01-voice.md", "editorial-rules-ridhi.md"]
+        assert [f["name"] for f in knowledge_files("cpc")] == ["editorial-rules-cpc.md"]       # no guides here: the rules alone
+        assert "Palak Raniwala, founder" in brand_knowledge("cpc") and "Renu" not in brand_knowledge("cpc")
+    finally:
+        brand_knowledge.cache_clear()
+    for bid in ("ridhi", "cpc"):                                                       # the real, committed files exist
+        assert (knowledge.KNOWLEDGE_DIR / f"editorial-rules-{bid}.md").is_file()
+
+
 def test_documents_are_cached_and_standing_instructions_come_after_the_cache_point(blog_env, tmp_path, monkeypatch):
     from flowmerce.modules.seo.services import knowledge
     (tmp_path / "ridhi").mkdir()                 # stand-in guide: the real ones are internal and git-ignored
@@ -227,6 +246,21 @@ def test_topic_research_is_told_about_upcoming_events(blog_env, monkeypatch):
     ai_jobs.create_job(None, "ridhi", "topic_research")
     ai_jobs.run_pending()
     assert seen["events"] and all({"date", "name", "publish_by"} <= set(e) for e in seen["events"])
+
+
+def test_topic_research_sees_the_sister_brands_articles_and_the_prompt_says_to_avoid_them(blog_env, monkeypatch):
+    # Blog research of 2026-11-30: the two brands sell to the same shoppers, so their blogs must not repeat each other.
+    make_topic("proposed", "cpc", "How to Choose a Quilt Size for Your Bed", "quilt size")
+    real = claude.research_topics
+    seen = {}
+    monkeypatch.setattr(claude, "research_topics", lambda *a, **k: seen.update(k) or ({"topics": []}, "m"))
+    ai_jobs.create_job(None, "ridhi", "topic_research")
+    ai_jobs.run_pending()
+    assert "How to Choose a Quilt Size for Your Bed" in seen["sister_titles"]
+    sent = {}
+    monkeypatch.setattr(claude, "_structured", lambda system, prompt, schema, effort: sent.update(prompt=prompt) or ({}, "m"))
+    real(brand("ridhi"), {}, [], [], [], 3, sister_titles=["How to Choose a Quilt Size for Your Bed"])
+    assert "sister brand" in sent["prompt"] and "- How to Choose a Quilt Size for Your Bed" in sent["prompt"]
 
 
 def test_an_event_that_is_too_close_to_plan_does_not_take_a_day(blog_env, users, monkeypatch):

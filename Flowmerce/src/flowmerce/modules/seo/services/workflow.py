@@ -113,6 +113,8 @@ def topic_research_context(brand_id: str) -> dict:
     return {
         "existing_titles": [r["title"] for r in all_rows("SELECT title FROM articles WHERE brand_id = ? UNION SELECT title FROM topics WHERE brand_id = ?", brand_id, brand_id)],
         "products": [r["title"] for r in all_rows("SELECT title FROM products WHERE brand_id = ? LIMIT 80", brand_id)],
+        # The two brands sell to the same shoppers: topics must not repeat the other brand's articles (research, 2026-11-30).
+        "sister_titles": [r["title"] for r in all_rows("SELECT title FROM articles WHERE brand_id != ? UNION SELECT title FROM topics WHERE brand_id != ?", brand_id, brand_id)],
         "queries": [r["query"] for r in all_rows("SELECT query, SUM(impressions) imp FROM gsc_query_period WHERE brand_id = ? AND source != 'demo' GROUP BY query ORDER BY imp DESC LIMIT 40", brand_id)],
     }
 

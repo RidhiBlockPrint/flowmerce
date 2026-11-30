@@ -28,7 +28,8 @@ GOOD_BODY = (
 GOOD = {"title": "Ait block print cotton care: the simple guide", "handle": "ait-block-print-cotton-care", "primary_keyword": "ait block print cotton care",
         "meta_title": "Ait block print cotton care guide", "meta_description": "Ait block print cotton care made simple: how to wash, dry and iron hand printed cotton so its colours last for years, step by step.",
         "summary_html": "<p>How to wash and dry hand printed cotton.</p>", "body_html": GOOD_BODY, "tags": "care, cotton, guide",
-        "image_url": IMG, "image_alt": "Peacock blue tablecloth", "ai_notes_json": '{"sources": ["02-brand-voice-bible.md"]}'}
+        "image_url": IMG, "image_alt": "Peacock blue tablecloth", "ai_notes_json": '{"sources": ["02-brand-voice-bible.md"]}',
+        "author": "Renu, founder"}
 
 
 def test_a_well_built_article_passes_the_answer_engine_checks():
@@ -47,6 +48,19 @@ def test_a_thin_draft_gets_a_revision_request_without_the_points_claude_cannot_f
     req = answer_checks.revision_request(r)
     assert "FAQ" in req and "Direct answer" in req
     assert "Featured image" not in req and "Sources recorded" not in req   # a person or a later step handles those
+
+
+def test_the_research_rules_catch_a_price_title_a_brand_byline_a_catalogue_and_products_before_the_help():
+    # Blog research of 2026-11-30: help first, products after, a person signs, no price in the title, no catalogue.
+    links = "".join(f'<a href="/products/p-{i}">Product {i}</a> ' for i in range(11))
+    body = '<p>Ait block print cotton care: see <a href="/products/ait-tablecloth">this cloth</a>.</p>' + GOOD_BODY + f"<p>{links}</p>"
+    r = answer_checks.check({**GOOD, "title": "Ait block print cotton care from $35", "author": "Ridhi Block Print", "body_html": body},
+                            "Ridhi Block Print", "ridhiblockprint.com")
+    ids = {c["id"] for c in r["failures"]}
+    assert {"title-clean", "author", "internal-max", "help-first"} <= ids
+    req = answer_checks.revision_request(r)
+    assert "Signed by a person" not in req                          # the byline is a setting a person changes
+    assert "Help first" in req and "Not a catalogue" in req and "Title without a price" in req
 
 
 @pytest.fixture
