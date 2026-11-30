@@ -92,14 +92,20 @@ export default function Creative() {
 }
 
 /* ------------------------------------------------------------------ Insights */
+const GROUP_ROWS = 8;   // rows shown before "Show all": the hook table alone can run to hundreds
+
 function GroupTable({ title, note, rows, metricKey, metricLabel, metricFmt = pct1, money }) {
-    return (<Card title={title} sub={note} flush>
+    const [all, setAll] = useState(false);
+    const shown = all ? rows : rows.slice(0, GROUP_ROWS);
+    const more = rows.length - GROUP_ROWS;
+    return (<Card title={title} sub={note} flush
+      foot={more > 0 ? <Button size="sm" variant="ghost" icon={all ? 'arrowUp' : 'arrowDown'} onClick={() => setAll(!all)}>{all ? `Show top ${GROUP_ROWS}` : `Show all ${fmtInt(rows.length)} (${fmtInt(more)} more)`}</Button> : null}>
       {!rows.length ? <Empty icon="analytics" title="No data yet">Nothing to compare for this period.</Empty> : (
           <div className="table-wrap"><table className="t compact">
             <thead><tr><th>Group</th><th className="r">Ads</th><th className="r">Spend</th><th className="r">Impressions</th><th className="r">CTR</th><th className="r">ROAS</th><th className="r">{metricLabel}</th><th>Enough data</th></tr></thead>
             <tbody>
-              {rows.map((g) => (<tr key={g.key}>
-                  <td><b>{g.label || g.key}</b>{g.examples?.length ? <div className="faint xs">{g.examples.join(' · ')}</div> : null}</td>
+              {shown.map((g) => (<tr key={g.key}>
+                  <td className="title-cell"><span className="ttl" title={g.label || g.key}>{g.label || g.key}</span>{g.examples?.length ? <span className="sub" title={g.examples.join(' · ')}>{g.examples.join(' · ')}</span> : null}</td>
                   <td className="r">{fmtInt(g.ads)}</td>
                   <td className="r">{money(g.spend)}</td>
                   <td className="r">{fmtInt(g.impressions)}</td>

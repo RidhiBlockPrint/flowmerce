@@ -2,6 +2,18 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-11-30 (Creative Strategist: less scrolling)
+
+Owner request: the Creative pages needed too much scrolling; keep the same look.
+
+### Changed
+- **Product context**: 50 products per page with Previous / Next; status buttons with counts (All, Not tagged,
+  To review, Confirmed) replace the "Needs review only" box; category and print filters.
+- **Ad tags**: 50 ads per page with Previous / Next.
+- **Insights**: the group tables show the top 8 rows and "What wins and loses" the top 10, each with a "Show all" button.
+- Long ad and product names stay on one line (cut with "…", full name on hover).
+- Frontend only, no API change. `node --test tests/`: 131 passed.
+
 ## 2026-11-30 (Creative Strategist: tagging on Claude Haiku 5.5)
 
 Tag all on Claude Opus 5.5 used the whole day's Claude limit ($2.99 of $3.00), which also stops SEO, CRO and AI packs

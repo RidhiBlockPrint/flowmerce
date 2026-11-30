@@ -61,6 +61,32 @@ function Thumb({ src, alt }) {
     return src ? <img src={src} alt={alt || ''} loading="lazy" referrerPolicy="no-referrer" style={{ ...box, objectFit: 'cover' }}/> : <span style={box} aria-hidden/>;
 }
 
+const PAGE_SIZE = 50;
+const TOP_GROUPS = 10;
+
+/** One page of `rows` at a time; goes back to page 1 whenever the filtered list changes. */
+function usePaged(rows, size = PAGE_SIZE) {
+    const [page, setPage] = useState(0);
+    const pages = Math.max(1, Math.ceil(rows.length / size));
+    useEffect(() => { setPage(0); }, [rows]);
+    const current = Math.min(page, pages - 1);
+    return { page: current, pages, setPage, items: rows.slice(current * size, current * size + size),
+        from: rows.length ? current * size + 1 : 0, to: Math.min(rows.length, current * size + size), total: rows.length };
+}
+
+/** "1–50 of 706" with previous / next, shown under a long table. */
+function Pager({ pg, noun }) {
+    if (pg.pages <= 1) return null;
+    return (<div className="card-foot row" style={{ justifyContent: 'space-between' }}>
+      <span className="small muted">{fmtInt(pg.from)}–{fmtInt(pg.to)} of {fmtInt(pg.total)} {noun}</span>
+      <span className="row" style={{ gap: 8 }}>
+        <Button size="sm" variant="ghost" icon="chevronLeft" disabled={pg.page === 0} onClick={() => pg.setPage(pg.page - 1)}>Previous</Button>
+        <span className="small muted">Page {pg.page + 1} of {pg.pages}</span>
+        <Button size="sm" variant="ghost" disabled={pg.page >= pg.pages - 1} onClick={() => pg.setPage(pg.page + 1)}>Next</Button>
+      </span>
+    </div>);
+}
+
 /** Run an action with a busy flag; toast the result or the error; then call onDone. */
 function useAction(onDone) {
     const toast = useToast();
@@ -126,11 +152,14 @@ function TagDialog({ title, sub, fields, initial, onSave, onClose }) {
 export function WhatWinsSection({ brand, range }) {
     const q = useApi(`/creative/patterns${qs({ brand, from: range.from, to: range.to })}`);
     const [dim, setDim] = useState('hook_type');
+    const [allGroups, setAllGroups] = useState(false);
+    useEffect(() => { setAllGroups(false); }, [dim]);
     if (q.error) return <ErrorState error={q.error} onRetry={q.reload}/>;
     if (!q.data) return <LoadingBlock rows={4}/>;
     const d = q.data;
     const m = money(d.currency);
     const groups = d.dimensions[dim] ?? [];
+    const shownGroups = allGroups ? groups : groups.slice(0, TOP_GROUPS);
     return (<>
       <div className="stat-row mb-16">
         {['winner', 'average', 'loser', 'insufficient_data'].map((v) => (<a key={v} href={`/creative${qs({ tab: 'tags', store: brand, verdict: v })}`} className="stat">
@@ -142,12 +171,13 @@ export function WhatWinsSection({ brand, range }) {
         <AdList title="Top winners" sub={`ROAS at or above ${roas(d.rule.target_roas)} with enough spend`} ads={d.topWinners} m={m} empty="No ad has reached the target ROAS with enough spend yet."/>
         <AdList title="Biggest losers" sub={`ROAS below ${roas(d.rule.breakeven_roas)}, most spend first`} ads={d.topLosers} m={m} empty="No ad is below break-even with enough spend."/>
       </div>
-      <Card flush title="What wins and loses" sub={`Ads grouped by each tag. A group's verdict uses the same rules as a single ad: at least ${m(d.rule.min_spend)} spend and ${fmtInt(d.rule.min_impressions)} impressions.`}>
+      <Card flush title="What wins and loses" sub={`Ads grouped by each tag. A group's verdict uses the same rules as a single ad: at least ${m(d.rule.min_spend)} spend and ${fmtInt(d.rule.min_impressions)} impressions.`}
+        foot={groups.length > TOP_GROUPS ? <Button size="sm" variant="ghost" icon={allGroups ? 'arrowUp' : 'arrowDown'} onClick={() => setAllGroups(!allGroups)}>{allGroups ? `Show top ${TOP_GROUPS}` : `Show all ${fmtInt(groups.length)}`}</Button> : null}>
         <div style={{ padding: '0 16px' }}><Tabs tabs={DIMENSIONS} value={dim} onChange={setDim}/></div>
         {!groups.length ? <Empty icon="analytics" title="No data yet">No ads delivered in this period.</Empty> : (<div className="table-wrap"><table className="t compact">
             <thead><tr><th>{DIMENSIONS.find((x) => x.key === dim)?.label}</th><th className="r">Ads</th><th>Win / avg / lose / too little</th><th className="r">Spend</th><th className="r">ROAS</th><th className="r">CPA</th><th className="r">CTR</th><th className="r">Hook</th><th className="r">Hold</th><th>Verdict</th></tr></thead>
-            <tbody>{groups.map((g) => (<tr key={g.value}>
-                <td><b>{(dim === 'product' || dim === 'collection') && g.value !== 'untagged' ? g.value : tagLabel(g.value)}</b></td>
+            <tbody>{shownGroups.map((g) => (<tr key={g.value}>
+                <td className="title-cell"><span className="ttl">{(dim === 'product' || dim === 'collection') && g.value !== 'untagged' ? g.value : tagLabel(g.value)}</span></td>
                 <td className="r">{fmtInt(g.ads)}</td>
                 <td className="small nowrap"><span style={{ color: 'var(--ok)' }}>{g.winners}</span> / {g.average} / <span style={{ color: 'var(--crit)' }}>{g.losers}</span> / <span className="faint">{g.insufficient}</span></td>
                 <td className="r">{m(g.sums.spend)}</td>
@@ -226,6 +256,7 @@ export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
     const rows = useMemo(() => (q.data?.ads ?? []).filter((a) => (!verdict || a.verdict === verdict)
         && (!review || !a.tags.source || (a.tags.source === 'ai' && !a.tags.confirmed))
         && (!search || `${a.name} ${a.headline ?? ''} ${a.primaryText ?? ''}`.toLowerCase().includes(search.toLowerCase()))), [q.data, verdict, review, search]);
+    const pg = usePaged(rows);
     if (q.error) return <ErrorState error={q.error} onRetry={q.reload}/>;
     if (!q.data) return <LoadingBlock rows={8}/>;
     const d = q.data;
@@ -247,9 +278,9 @@ export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
       {demo ? <div className="callout info mb-12"><div>Sample ads: tags can be set once an ad account is connected.</div></div> : null}
       <div className="card flush"><div className="table-wrap"><table className="t compact">
         <thead><tr><th/><th>Ad</th><th>Hook</th><th>Visual</th><th>Format</th><th>Print / color</th><th>Category · product</th><th>Collection · season</th><th className="r">Spend</th><th className="r">ROAS</th><th className="r">CTR</th><th>Verdict</th><th>Tags</th><th/></tr></thead>
-        <tbody>{rows.map((a) => (<tr key={a.adId} className={demo ? undefined : 'clickable'} onClick={demo ? undefined : () => setEditing(a)}>
+        <tbody>{pg.items.map((a) => (<tr key={a.adId} className={demo ? undefined : 'clickable'} onClick={demo ? undefined : () => setEditing(a)}>
             <td style={{ width: 52 }}><Thumb src={a.thumbnailUrl} alt={a.name}/></td>
-            <td style={{ maxWidth: 320 }}><b>{a.name}</b><div className="faint xs ellipsis" title={a.primaryText ?? ''}>{a.tags.hook_text ? `“${a.tags.hook_text}”` : (a.headline || a.primaryText || '')}</div></td>
+            <td className="title-cell"><span className="ttl" title={a.name}>{a.name}</span><span className="sub" title={a.primaryText ?? ''}>{a.tags.hook_text ? `“${a.tags.hook_text}”` : (a.headline || a.primaryText || '')}</span></td>
             <td className="small nowrap">{tagLabel(a.tags.hook_type)}</td>
             <td className="small nowrap">{tagLabel(a.tags.visual_style)}</td>
             <td className="small nowrap">{tagLabel(a.tags.format)}</td>
@@ -266,6 +297,7 @@ export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
           </tr>))}</tbody>
       </table></div>
       {!rows.length ? <Empty icon="image" title="No ads match">{d.ads.length ? 'Change the filters or the period.' : 'No ads delivered in this period.'}</Empty> : null}
+      <Pager pg={pg} noun="ads"/>
       </div>
       {editing && tax.data ? (<TagDialog title="Ad tags" sub={editing.name} initial={{ ...editing.tags, product_handle: editing.tags.product ?? '' }} onClose={() => setEditing(null)}
           onSave={async (body) => { await api.patch(`/creative/tags/${encodeURIComponent(editing.adId)}${qs({ brand })}`, body); q.reload(); }}
@@ -330,21 +362,49 @@ export function ProductsTab({ brand }) {
     const q = useApi(`/creative/products${qs({ brand })}`);
     const rules = useApi(`/creative/rules${qs({ brand })}`);
     const tax = useApi('/creative/taxonomy');
-    const [review, setReview] = useState(false);
+    const [status, setStatus] = useState('all');
+    const [category, setCategory] = useState('');
+    const [print, setPrint] = useState('');
     const [search, setSearch] = useState('');
     const [editing, setEditing] = useState(null);
     const { busy, run } = useAction(() => q.reload());
-    const rows = useMemo(() => (q.data?.products ?? []).filter((p) => (!review || !p.source || (p.source === 'ai' && !p.confirmed))
-        && (!search || `${p.title} ${p.product_type}`.toLowerCase().includes(search.toLowerCase()))), [q.data, review, search]);
+    const all = q.data?.products ?? [];
+    const counts = useMemo(() => ({
+        all: all.length,
+        untagged: all.filter((p) => !p.source).length,
+        review: all.filter((p) => p.source === 'ai' && !p.confirmed).length,
+        done: all.filter((p) => p.source && (p.confirmed || p.source === 'manual')).length,
+    }), [all]);
+    const rows = useMemo(() => all.filter((p) => (status === 'all'
+        || (status === 'untagged' && !p.source)
+        || (status === 'review' && p.source === 'ai' && !p.confirmed)
+        || (status === 'done' && p.source && (p.confirmed || p.source === 'manual')))
+        && (!category || p.category === category) && (!print || p.print === print)
+        && (!search || `${p.title} ${p.product_type}`.toLowerCase().includes(search.toLowerCase()))), [all, status, category, print, search]);
+    const pg = usePaged(rows);
     if (q.error) return <ErrorState error={q.error} onRetry={q.reload}/>;
     if (!q.data) return <LoadingBlock rows={8}/>;
     const demo = rules.data?.source === 'demo';
-    const untagged = (q.data.products ?? []).filter((p) => !p.source).length;
+    const untagged = counts.untagged;
     return (<>
       <div className="toolbar">
-        <label className="row small"><input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)}/> Needs review only</label>
-        <input className="input sm" style={{ width: 240 }} placeholder="Search title or type" value={search} onChange={(e) => setSearch(e.target.value)}/>
-        <span className="small muted" style={{ marginLeft: 'auto' }}>{rows.length} products</span>
+        <div className="seg sm" role="group" aria-label="Tag status">
+          {[['all', 'All'], ['untagged', 'Not tagged'], ['review', 'To review'], ['done', 'Confirmed']].map(([k, l]) => (
+            <button key={k} type="button" aria-pressed={status === k} onClick={() => setStatus(k)}>{l} · {fmtInt(counts[k])}</button>))}
+        </div>
+        <select className="select sm" style={{ width: 'auto' }} value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
+          <option value="">All categories</option>
+          {(tax.data?.category ?? []).map((c) => <option key={c} value={c}>{tagLabel(c)}</option>)}
+        </select>
+        <select className="select sm" style={{ width: 'auto' }} value={print} onChange={(e) => setPrint(e.target.value)} aria-label="Print">
+          <option value="">All prints</option>
+          {(tax.data?.print ?? []).map((c) => <option key={c} value={c}>{tagLabel(c)}</option>)}
+        </select>
+        <input className="input sm" style={{ width: 220 }} placeholder="Search title or type" value={search} onChange={(e) => setSearch(e.target.value)}/>
+      </div>
+      <div className="toolbar">
+        <span className="small muted">{fmtInt(rows.length)} products</span>
+        <span style={{ marginLeft: 'auto' }}/>
         <Button size="sm" icon="refresh" disabled={demo} loading={busy === 'sync'} onClick={() => run('sync', () => api.post(`/creative/products/sync${qs({ brand })}`), (r) => (r.collectionsError ? `Read ${r.products} products. ${r.collectionsError}` : `Read ${r.products} products and ${r.collections ?? 0} collections from Shopify.`))}>Sync from Shopify</Button>
         <Button size="sm" icon="sparkle" variant="primary" disabled={demo || !untagged} loading={busy === 'tag'} onClick={() => run('tag', () => api.post(`/creative/products/tag${qs({ brand })}`, { limit: 20 }), (r) => `Claude tagged ${r.tagged} products; ${r.untaggedLeft} left.`)}>Tag 20 with Claude</Button>
         <TagAllButton brand={brand} kind="products" disabled={demo} onDone={q.reload}/>
@@ -352,9 +412,9 @@ export function ProductsTab({ brand }) {
       {demo ? <div className="callout info mb-12"><div>Product context is read from Shopify once an ad account is connected; the page is showing sample data.</div></div> : null}
       <div className="card flush"><div className="table-wrap"><table className="t compact">
         <thead><tr><th/><th>Product</th><th>Print</th><th>Color</th><th>Category</th><th>Season fit</th><th>Tags</th><th/></tr></thead>
-        <tbody>{rows.map((p) => (<tr key={p.handle} className="clickable" onClick={() => setEditing(p)}>
+        <tbody>{pg.items.map((p) => (<tr key={p.handle} className="clickable" onClick={() => setEditing(p)}>
             <td style={{ width: 52 }}><Thumb src={p.image_url} alt={p.title}/></td>
-            <td><b>{p.title}</b><div className="faint xs">{p.product_type || p.handle}</div></td>
+            <td className="title-cell"><span className="ttl" title={p.title}>{p.title}</span><span className="sub">{p.product_type || p.handle}</span></td>
             <td className="small nowrap">{tagLabel(p.print)}</td>
             <td className="small nowrap">{tagLabel(p.color)}</td>
             <td className="small nowrap">{tagLabel(p.category)}</td>
@@ -365,6 +425,7 @@ export function ProductsTab({ brand }) {
           </tr>))}</tbody>
       </table></div>
       {!rows.length ? <Empty icon="sheet" title="No products here">{q.data.products?.length ? 'Change the filter.' : demo ? 'Shown once an ad account is connected.' : 'Sync products from Shopify to see them here.'}</Empty> : null}
+      <Pager pg={pg} noun="products"/>
       </div>
       {editing && tax.data ? (<TagDialog title="Product attributes" sub={editing.title} initial={editing} onClose={() => setEditing(null)}
           onSave={async (body) => { await api.patch(`/creative/products/${encodeURIComponent(editing.handle)}${qs({ brand })}`, body); q.reload(); }}
