@@ -2,6 +2,21 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-11-30 (Creative Strategist: a clearer AI pack page)
+
+Owner request: the AI pack page looked too plain.
+
+### Changed
+- Header card with a primary "Ask Claude / Write a new pack" button and a meter of today's Claude budget; the button is
+  off, with a plain note, when the budget left is below the pack's estimate.
+- A note when the pack is 2 or more days old; idea count by funnel stage beside the date.
+- "What Claude saw in your figures" summary with its caveat; each idea is a numbered card: the hook as a highlighted
+  quote, alternative hooks as chips, angle / message / who it's for / offer side by side, and "Why this idea" as a
+  ticked list. "Save to Concepts" is the card's main button.
+- Production notes open as tabs (Static, Carousel, Reel, Story, UGC brief, A/B test) instead of one long list; Reel
+  shots show their second, UGC "do not say" items are crossed.
+- Frontend only, no API change. `node --test tests/`: 131 passed.
+
 ## 2026-11-30 (Creative Strategist: tests never save a concept to the live database)
 
 The Concepts page showed 11 empty "A new idea" cards (Ridhi, saved by "owner" on 27 and 30 November). They came from the

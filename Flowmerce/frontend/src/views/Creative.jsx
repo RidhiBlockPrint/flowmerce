@@ -11,7 +11,7 @@ import { useSearchParams } from '../lib/nav';
 import { Button, Card, Empty, ErrorState, LoadingBlock, PageHead, Pill } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/overlays';
-import { fmtInt } from '../lib/format';
+import { fmtDateTime, fmtInt } from '../lib/format';
 import { fmtMoney } from '../lib/shipping';
 import { DateRangePicker } from '../components/croDates';
 import { fmtSpan, isRangeKey, presetRange, rangeDays } from '../lib/cro';
@@ -398,34 +398,49 @@ function ConceptsTab({ brand }) {
 }
 
 /* ------------------------------------------------------------------ AI pack */
-function Formats({ formats }) {
-    if (!formats)
-        return null;
-    return (<div className="col" style={{ gap: 12 }}>
-      {formats.static?.headline || formats.static?.primary_text ? (<div>
-          <div className="muted xs cc-label">Static image</div>
-          <div className="small"><b>{formats.static.headline}</b></div>
-          <div className="small">{formats.static.primary_text}</div>
-          {formats.static.visual_note ? <div className="small faint">{formats.static.visual_note}</div> : null}
-        </div>) : null}
-      {formats.carousel?.length ? (<div>
-          <div className="muted xs cc-label">Carousel</div>
-          <ol className="small" style={{ margin: 0, paddingLeft: 18 }}>{formats.carousel.map((f) => <li key={f.frame}><b>{f.visual}</b> — {f.caption}</li>)}</ol>
-        </div>) : null}
-      {formats.reel?.shots?.length ? (<div>
-          <div className="muted xs cc-label">Reel ({formats.reel.length_seconds}s)</div>
-          <ol className="small" style={{ margin: 0, paddingLeft: 18 }}>{formats.reel.shots.map((s, i) => <li key={i}>{s.at_second}s — {s.visual}{s.on_screen_text ? ` ("${s.on_screen_text}")` : ''}</li>)}</ol>
-        </div>) : null}
-      {formats.story?.frames?.length ? (<div>
-          <div className="muted xs cc-label">Story (9:16)</div>
-          <ol className="small" style={{ margin: 0, paddingLeft: 18 }}>{formats.story.frames.map((f) => <li key={f.frame}><b>{f.visual}</b>{f.on_screen_text ? ` — "${f.on_screen_text}"` : ''}{f.sticker ? <span className="faint"> · {f.sticker}</span> : null}</li>)}</ol>
-        </div>) : null}
-      {formats.ugc?.creator_brief ? (<div>
-          <div className="muted xs cc-label">UGC brief</div>
-          <div className="small">{formats.ugc.creator_brief}</div>
-          {formats.ugc.talking_points?.length ? (<div className="small mt-4"><b>Talking points:</b> {formats.ugc.talking_points.join('; ')}</div>) : null}
-          {formats.ugc.do_not_say?.length ? (<div className="small faint mt-4"><b>Do not say:</b> {formats.ugc.do_not_say.join('; ')}</div>) : null}
-        </div>) : null}
+/** The production notes of one concept, one format at a time: a tab per format Claude wrote. */
+function Formats({ formats, test }) {
+    const f = formats ?? {};
+    const tabs = [
+        f.static?.headline || f.static?.primary_text ? ['static', 'Static'] : null,
+        f.carousel?.length ? ['carousel', `Carousel · ${f.carousel.length}`] : null,
+        f.reel?.shots?.length ? ['reel', `Reel · ${f.reel.length_seconds ?? ''}s`] : null,
+        f.story?.frames?.length ? ['story', 'Story'] : null,
+        f.ugc?.creator_brief ? ['ugc', 'UGC brief'] : null,
+        test ? ['test', 'A/B test'] : null,
+    ].filter(Boolean);
+    const [tab, setTab] = useState(tabs[0]?.[0]);
+    if (!tabs.length) return <div className="small muted">No production notes in this pack.</div>;
+    const cur = tabs.some(([k]) => k === tab) ? tab : tabs[0][0];
+    return (<div className="cc-notes">
+      <div className="seg sm cc-notes-tabs" role="tablist" aria-label="Format">
+        {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-pressed={cur === k} onClick={() => setTab(k)}>{l}</button>)}
+      </div>
+      <div className="cc-notes-body">
+        {cur === 'static' ? (<div className="cc-static">
+            <div className="cc-static-head">{f.static.headline}</div>
+            <div className="small">{f.static.primary_text}</div>
+            {f.static.visual_note ? <div className="cc-note-visual"><span className="cc-field-label">Visual</span>{f.static.visual_note}</div> : null}
+          </div>) : null}
+        {cur === 'carousel' ? (<ol className="cc-steps">{f.carousel.map((c) => (<li key={c.frame}>
+            <span className="cc-step-n">{c.frame}</span><div><b>{c.visual}</b><div className="small muted">{c.caption}</div></div></li>))}</ol>) : null}
+        {cur === 'reel' ? (<ol className="cc-steps">{f.reel.shots.map((s, i) => (<li key={i}>
+            <span className="cc-step-n time">{s.at_second}s</span><div><b>{s.visual}</b>{s.on_screen_text ? <div className="small muted">On screen: &ldquo;{s.on_screen_text}&rdquo;</div> : null}</div></li>))}</ol>) : null}
+        {cur === 'story' ? (<ol className="cc-steps">{f.story.frames.map((s) => (<li key={s.frame}>
+            <span className="cc-step-n">{s.frame}</span><div><b>{s.visual}</b>{s.on_screen_text ? <div className="small muted">&ldquo;{s.on_screen_text}&rdquo;</div> : null}{s.sticker ? <div className="xs faint">Sticker: {s.sticker}</div> : null}</div></li>))}</ol>) : null}
+        {cur === 'ugc' ? (<div className="col" style={{ gap: 10 }}>
+            <div className="small">{f.ugc.creator_brief}</div>
+            {f.ugc.talking_points?.length ? <div><span className="cc-field-label">Talking points</span><ul className="cc-list ok">{f.ugc.talking_points.map((x, i) => <li key={i}>{x}</li>)}</ul></div> : null}
+            {f.ugc.do_not_say?.length ? <div><span className="cc-field-label">Do not say</span><ul className="cc-list no">{f.ugc.do_not_say.map((x, i) => <li key={i}>{x}</li>)}</ul></div> : null}
+          </div>) : null}
+        {cur === 'test' ? (<div className="col" style={{ gap: 8 }}>
+            <div className="small"><b>{test.hypothesis}</b></div>
+            <div className="row-wrap" style={{ gap: 6 }}>
+              <span className="cc-chip">Changing: {test.variable}</span><span className="cc-chip">Success: {test.success_metric}</span>
+            </div>
+            {test.variants?.length ? <ol className="cc-steps">{test.variants.map((v, i) => <li key={i}><span className="cc-step-n">{String.fromCharCode(65 + i)}</span><div className="small">{v}</div></li>)}</ol> : null}
+          </div>) : null}
+      </div>
     </div>);
 }
 
@@ -449,35 +464,38 @@ function SaveConceptButton({ brand, concept }) {
     };
     if (state === 'saved')
         return <Pill tone="ok">Saved to Concepts</Pill>;
-    return <Button size="sm" variant="ghost" icon="star" loading={state === 'saving'} onClick={save}>Save to Concepts</Button>;
+    return <Button size="sm" variant="primary" icon="star" loading={state === 'saving'} onClick={save}>Save to Concepts</Button>;
 }
 
-function PackConcept({ brand, concept }) {
+function PackConcept({ brand, concept, n }) {
     const [open, setOpen] = useState(false);
-    return (<Card title={concept.title} className="cc-prose"
-      actions={<Pill tone={FUNNEL_TONE[concept.funnel_stage] ?? 'neutral'}>{FUNNEL_LABEL[concept.funnel_stage] ?? concept.funnel_stage}</Pill>}>
-      <div className="small"><b>Hook:</b> &ldquo;{concept.hook}&rdquo;</div>
-      {concept.alternative_hooks?.length ? <div className="small faint mt-4">Also: {concept.alternative_hooks.join(' · ')}</div> : null}
-      <div className="small mt-4"><b>Angle:</b> {concept.angle}</div>
-      <div className="small mt-4">{concept.message}</div>
-      {concept.offer ? <div className="small mt-4"><b>Offer:</b> {concept.offer}</div> : null}
-      {concept.persona ? <div className="small faint mt-4"><b>Who it's for:</b> {concept.persona}</div> : null}
-      {concept.evidence?.length ? <ul className="small faint" style={{ margin: '8px 0 0', paddingLeft: 18 }}>{concept.evidence.map((e, i) => <li key={i}>{e}</li>)}</ul> : null}
-      <div className="row-wrap mt-12" style={{ gap: 8 }}>
-        <SaveConceptButton brand={brand} concept={concept}/>
-        <Button size="sm" variant="ghost" onClick={() => setOpen((o) => !o)}>{open ? 'Hide production notes' : 'Show production notes'}</Button>
+    return (<section className="card cc-concept">
+      <div className="cc-concept-head">
+        <span className="cc-concept-n">{n}</span>
+        <h3 className="cc-concept-title">{concept.title}</h3>
+        <Pill tone={FUNNEL_TONE[concept.funnel_stage] ?? 'neutral'}>{FUNNEL_LABEL[concept.funnel_stage] ?? concept.funnel_stage}</Pill>
       </div>
-      {open ? (<div className="mt-12 col" style={{ gap: 12 }}>
-          <Formats formats={concept.formats}/>
-          {concept.test ? (<div>
-              <div className="muted xs cc-label">One-variable test</div>
-              <div className="small">{concept.test.hypothesis}</div>
-              <div className="small faint">Changing: {concept.test.variable} · success metric: {concept.test.success_metric}</div>
-              {concept.test.variants?.length ? <ul className="small" style={{ margin: '4px 0 0', paddingLeft: 18 }}>{concept.test.variants.map((v, i) => <li key={i}>{v}</li>)}</ul> : null}
-            </div>) : null}
-        </div>) : null}
-    </Card>);
+      <div className="cc-concept-body">
+        <blockquote className="cc-hook"><span className="cc-field-label">Hook</span>&ldquo;{concept.hook}&rdquo;</blockquote>
+        {concept.alternative_hooks?.length ? (<div className="row-wrap cc-alts"><span className="xs muted">Also try</span>{concept.alternative_hooks.map((h, i) => <span key={i} className="cc-chip">{h}</span>)}</div>) : null}
+        <div className="cc-fields">
+          <div><span className="cc-field-label">Angle</span><div className="small">{concept.angle}</div></div>
+          <div><span className="cc-field-label">Message</span><div className="small">{concept.message}</div></div>
+          {concept.persona ? <div><span className="cc-field-label">Who it&rsquo;s for</span><div className="small">{concept.persona}</div></div> : null}
+          {concept.offer ? <div><span className="cc-field-label">Offer</span><div className="small">{concept.offer}</div></div> : null}
+        </div>
+        {concept.evidence?.length ? (<div className="cc-why"><span className="cc-field-label">Why this idea · from your ad figures</span>
+            <ul className="cc-list ok">{concept.evidence.map((e, i) => <li key={i}>{e}</li>)}</ul></div>) : null}
+        {open ? <div className="mt-12"><Formats formats={concept.formats} test={concept.test}/></div> : null}
+      </div>
+      <div className="card-foot row-wrap" style={{ gap: 8 }}>
+        <SaveConceptButton brand={brand} concept={concept}/>
+        <Button size="sm" variant="ghost" icon={open ? 'arrowUp' : 'arrowDown'} onClick={() => setOpen((o) => !o)}>{open ? 'Hide production notes' : 'Production notes: copy, carousel, Reel, Story, UGC'}</Button>
+      </div>
+    </section>);
 }
+
+const daysSince = (iso) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : null);
 
 function PackTab({ brand }) {
     const q = useApi(`/creative/pack${qs({ brand })}`);
@@ -513,26 +531,48 @@ function PackTab({ brand }) {
     const d = q.data;
     const running = d.status === 'running';
     const budget = d.budget;
+    const left = budget ? Math.max(0, budget.remainingTodayUsd) : null;
+    const share = budget && budget.dailyLimitUsd ? Math.min(100, (left / budget.dailyLimitUsd) * 100) : 0;
+    const short = budget && d.estimate_usd > left;
+    const age = daysSince(d.generated_at);
+    const stages = (d.pack?.concepts ?? []).reduce((a, c) => ({ ...a, [c.funnel_stage]: (a[c.funnel_stage] ?? 0) + 1 }), {});
     return (<>
-      <Card title="Ask Claude for a creative pack" sub="Reads the insights above and writes concepts with hooks, ad copy, carousel, Reel shots, a UGC brief and a one-variable test, for this store."
-        actions={<Button icon="sparkle" loading={asking || running} disabled={!d.configured} onClick={ask}>{running ? 'Writing…' : 'Ask Claude'}</Button>}>
-        {!d.configured ? <div className="small" style={{ color: 'var(--warn)' }}>ANTHROPIC_API_KEY is not set, so Claude cannot write a pack yet.</div> : null}
-        <div className="row-wrap" style={{ gap: 16 }}>
-          <span className="small muted">Estimated cost: {usd(d.estimate_usd)}</span>
-          {budget ? <span className="small muted">Remaining today: {usd(budget.remainingTodayUsd)} of {usd(budget.dailyLimitUsd)}</span> : null}
+      <section className="card cc-pack-hero">
+        <div className="cc-pack-hero-main">
+          <div className="cc-pack-icon"><Icon name="sparkle"/></div>
+          <div style={{ minWidth: 0 }}>
+            <h2 className="cc-pack-title">Ask Claude for a creative pack</h2>
+            <div className="small muted">Claude reads this store&rsquo;s ad figures and writes 3&ndash;5 ready ideas: hooks, ad copy, carousel, Reel shots, Story, a UGC brief and an A/B test.</div>
+          </div>
+          <Button variant="primary" icon="sparkle" loading={asking || running} disabled={!d.configured || short} onClick={ask}>{running ? 'Writing…' : d.pack ? 'Write a new pack' : 'Ask Claude'}</Button>
         </div>
-        {d.error ? <div className="small mt-8" style={{ color: 'var(--crit)' }}>{d.error}</div> : null}
-      </Card>
+        <div className="cc-pack-meta">
+          <div className="cc-meter-wrap">
+            <div className="xs muted">Claude budget left today</div>
+            <div className="cc-meter"><span className={short ? 'low' : ''} style={{ width: `${share}%` }}/></div>
+            <div className="xs"><b>{budget ? usd(left) : '—'}</b> of {budget ? usd(budget.dailyLimitUsd) : '—'} · this pack costs about {usd(d.estimate_usd)}</div>
+          </div>
+          {short ? <div className="cc-callout warn small">Today&rsquo;s Claude budget is used up. It resets tomorrow; the pack below stays as it is.</div> : null}
+          {!d.configured ? <div className="cc-callout warn small">ANTHROPIC_API_KEY is not set, so Claude cannot write a pack yet.</div> : null}
+          {d.error ? <div className="cc-callout crit small">{d.error}</div> : null}
+        </div>
+      </section>
       <div className="mt-16">
         {running && !d.pack ? <LoadingBlock rows={6}/>
             : !d.pack ? <Empty icon="sparkle" title="No pack yet">Ask Claude for the first creative pack for this store.</Empty>
                 : (<>
-            <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}>
+            <div className="cc-toolbar mb-12">
               <SourceTag source={d.source}/>
-              <span className="muted small">{d.generated_at ? `Written ${d.generated_at}` : ''}{d.by ? ` by ${d.by}` : ''}{d.model ? ` · ${d.model}` : ''}{d.cost_usd ? ` · ${usd(d.cost_usd)}` : ''}</span>
+              <span className="small muted">Written {d.generated_at ? fmtDateTime(d.generated_at) : '—'}{d.by ? ` by ${d.by}` : ''}{d.model ? ` · ${d.model}` : ''}</span>
+              <span className="small muted" style={{ marginLeft: 'auto' }}>{d.pack.concepts.length} ideas{Object.entries(stages).map(([k, v]) => ` · ${v} ${(FUNNEL_LABEL[k] ?? k).toLowerCase()}`).join('')}</span>
             </div>
-            {d.pack.summary ? <Card flush className="pad-sm mb-16 cc-prose"><div className="small">{d.pack.summary}</div>{d.pack.data_caveat ? <div className="small faint mt-4">{d.pack.data_caveat}</div> : null}</Card> : null}
-            <div className="col" style={{ gap: 16 }}>{d.pack.concepts.map((c, i) => <PackConcept key={i} brand={brand} concept={c}/>)}</div>
+            {age !== null && age >= 2 ? <div className="cc-callout warn small mb-12">This pack is {age} days old. Ads and products have changed since; write a new pack once tagging is done.</div> : null}
+            {d.pack.summary ? (<section className="card cc-summary">
+                <div className="cc-field-label">What Claude saw in your figures</div>
+                <div className="cc-summary-text">{d.pack.summary}</div>
+                {d.pack.data_caveat ? <div className="cc-caveat small"><b>Careful:</b> {d.pack.data_caveat}</div> : null}
+              </section>) : null}
+            <div className="col mt-16" style={{ gap: 16 }}>{d.pack.concepts.map((c, i) => <PackConcept key={i} n={i + 1} brand={brand} concept={c}/>)}</div>
           </>)}
       </div>
     </>);
