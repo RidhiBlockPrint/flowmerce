@@ -16,6 +16,17 @@ Owner request: the page looked too plain; better fonts and a professional look.
   cards have rounder corners and a soft shadow. Styles are scoped to `.creative-page`; other modules are unchanged.
 - Frontend only, no API change. `node --test tests/`: 131 passed.
 
+## 2026-11-30 (Shipping: one hourly FedEx check, not two)
+
+Owner request 2026-11-30, after the hourly checks at 09:20 UTC ran twice, 35 seconds apart: the hosted and the local
+app share one schedule through `ops.sync_runs`, but the second app had read the last check's time before the first
+started, then spent ~35 s building the board. Verified: 28 FedEx tests (3 new) pass; ruff and mypy clean on
+`fedex.py`.
+
+- **Fixed** The hourly job looks up the last FedEx check again right before it starts. If any app started one within
+  the last half interval (30 minutes by default), it skips and loads the answers that app just saved instead of asking
+  FedEx again. "Check FedEx now" always runs.
+
 ## 2026-11-30 (Creative Strategist: less scrolling)
 
 Owner request: the Creative pages needed too much scrolling; keep the same look.
