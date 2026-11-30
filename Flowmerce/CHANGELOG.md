@@ -2,6 +2,20 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-11-30 (CRO: D2C playbook in the Action plan)
+
+The manager shared D2C brands to learn CRO from. Their product pages (Boll & Branch, Blueland, The Oodie; Fable
+blocked automated visits) were compared with ridhiblockprint.com; what they do and the store does not yet do became
+seven Action plan items. Flowmerce never changes the store: each item says what to change and where.
+
+### Added
+- `modules/cro/playbook.py`: review count by the title, delivery date by Add to cart (from Shipping's real times),
+  free gift above the usual basket (amount from the average order, share of orders already above it), pay-in-4,
+  review summary, a clear first-order offer, giftable badge and gift note. Each has the brand it was seen at, why,
+  where to change it, steps, and a 21-day measure (conversion, or average order for the gift).
+- Action plan: "D2C playbook" filter with an intro note; cards show "Where to change it". Owner, due date and
+  Done-then-measured work as for every action. Demo mode lists the same items.
+
 ## 2026-11-30 (CRO: from a dashboard to an action plan)
 
 The manager asked why CRO was built when Shopify shows the same dashboard. Most report tabs do match Shopify

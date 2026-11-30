@@ -46,3 +46,16 @@ test('the morning brief has yesterday, what needs a look and today\'s actions', 
     assert.ok(b.needs_a_look.some((x) => x.includes('overdue')));
     assert.equal(b.do_today.length, 3);
 });
+
+test('the D2C playbook lists ideas from leading brands as actions that are measured when done', async () => {
+    resetDemo();
+    const r = await get('/cro/recommendations?brand=ridhi');
+    const book = r.recommendations.filter((x) => x.kind === 'playbook');
+    assert.equal(book.length, 7);
+    for (const x of book) assert.ok(x.key.startsWith('playbook:') && x.where && x.seen_at && x.impact === null && x.steps.length, x.key);
+    const gift = book.find((x) => x.key === 'playbook:gift_threshold');
+    assert.equal(gift.experiment_metric, 'aov');
+    const res = await demoRequest('POST', '/cro/recommendations/status?brand=ridhi',
+        { key: gift.key, status: 'done', track: { metric: 'aov', title: gift.title, days: 21 } });
+    assert.equal(res.tracking.state, 'tracking');
+});

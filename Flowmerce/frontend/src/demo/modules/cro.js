@@ -505,6 +505,46 @@ function cleanExperiment(body) {
   return { name, hypothesis, metric: body.metric, start_date: body.start_date, end_date: body.end_date || null,
     page_path: body.metric === 'aov' ? null : String(body.page_path || '').trim() || null, owner: String(body.owner || '').trim() || null, rec_key: body.rec_key || null };
 }
+/** The D2C playbook (modules/cro/playbook.py): ideas from leading D2C home brands, as actions without a money estimate. */
+function demoPlaybook(aov, cvr) {
+  const a = aov ? `$${Math.round(aov)}` : 'the average order';
+  const c = cvr ? `${cvr.toFixed(2)}%` : 'now';
+  const gift = aov ? `$${Math.ceil((aov * 1.3) / 10) * 10}` : 'an amount above the usual basket';
+  const item = (slug, title, seen, diagnosis, steps, where, metric, measure, baseline, goal, effort = 'Low') => ({
+    key: `playbook:${slug}`, kind: 'playbook', action: 'test', effort, area: 'D2C playbook', segment: `Seen at ${seen}`, title,
+    explanation: diagnosis, diagnosis, evidence: `Seen at ${seen} (product pages checked 30 Nov 2026)`,
+    evidence_list: [`Seen at ${seen} (product pages checked 30 Nov 2026)`, `Where: ${where}`], priority: 'Medium', suggested_action: steps[0], steps,
+    affected_metric: measure, measure: { metric: measure, baseline, goal, check_after_days: 21 }, experiment_metric: metric, page_path: '',
+    impact: null, impact_formula: '', where, seen_at: seen });
+  const conv = ['conversion_rate', 'Store conversion', c, 'higher than now'];
+  return [
+    item('review_count', 'Show the real review count next to the product title', 'Boll & Branch (10.5K reviews) and Blueland (59,041 reviews)',
+      "The quilt page says '4.9/5 Ridhi customer rating' by the title with no count, while the product's own reviews say 4.8 from 16 reviews.",
+      ["Show the product's own stars and count by the title, e.g. '4.8 ★ (16 reviews)'.", "If the store-wide figure stays, label it clearly ('2,215 reviews across Ridhi')."],
+      'Theme: product page header (Judge.me star badge)', ...conv),
+    item('delivery_date', 'Promise a delivery date next to Add to cart', 'Boll & Branch and The Oodie',
+      'A review says the order took 6-7 weeks while the homepage says 3-10 days. Use the real delivery times from Flowmerce Shipping.',
+      ['Take the usual US delivery time from Flowmerce Shipping.', "Show 'Order today, arrives by <date>' under Add to cart.", "Keep the homepage's '3-10 days' in line."],
+      'Theme or app: product page, under Add to cart', ...conv, 'Medium'),
+    item('gift_threshold', `Free gift for orders over ${gift}`, 'Boll & Branch (free throw with orders $599+)',
+      `Your average order is ${a}. A small free gift for orders a little above it gives shoppers a reason to add one more piece.`,
+      [`Set an automatic 'free gift over ${gift}' discount in Shopify.`, 'Say it in the announcement bar and in the cart.', 'Pick a gift that costs little to make.'],
+      'Shopify discount + announcement bar + cart', 'aov', 'Average order value', a, `${gift} reached more often`),
+    item('installments', "Show 'pay in 4 installments' on product pages", "The Oodie ('4 interest-free payments of $27.25')",
+      `Quilts and bundles cost $98-$130 and more; four small payments make the price feel smaller. Your average order is ${a}.`,
+      ['Turn on Shop Pay Installments in Shopify Payments.', 'Make sure the installments line shows under the price.'], 'Shopify setting: Shop Pay Installments', ...conv),
+    item('review_summary', "Add a short 'what customers say' summary to reviews", "Blueland (AI summary, topics, '94% would recommend')",
+      'Reviews already say lightweight, colours true to the photo, washes well; a summary answers the usual doubts in seconds.',
+      ["Turn on the review app's AI summary and topics.", "Show 'x% would recommend' next to the stars."], 'Review app (Judge.me) settings', ...conv),
+    item('first_order_offer', 'Give the newsletter signup a clear first-order offer', "Boll & Branch ('25% off your first order')",
+      "The signup promises 'subscriber-only offers' with no number; a clear offer turns more visitors into first orders.",
+      ['Offer a clear first-order discount in the signup and popup (for example 15%).', 'Send the code by email.'], 'Email app (signup form / popup)', ...conv),
+    item('giftable', 'Mark giftable pieces and offer a gift note', "Blueland ('Giftable' badge on kits)",
+      "Reviews mention buying quilts as gifts; a badge and a gift note help holiday buyers.",
+      ["Add a 'Giftable' badge to napkin sets, pillow covers and bundles.", 'Offer a free gift note in the cart.'], 'Theme: product badges + cart note', ...conv),
+  ];
+}
+
 /** Owners and due dates per recommendation (cro.recommendation_status.owner / due_date, db/central/122). Made on first use,
  * so browsers with an older demo snapshot get them too; the quilts page starts assigned and two days late. */
 function ownersOf(db, store) {
@@ -954,6 +994,7 @@ export const routes = [
         explanation: '', priority: 'High', suggested_action: 'Make the page match the ads', affected_metric: 'Ads x landing pages', impact: r.impact, impact_formula: r.impact_formula,
         measure: { metric: 'Conversion rate on this page', baseline: `${r.conversion_rate.toFixed(2)}%`, goal: `${cvr.toFixed(2)}%`, check_after_days: 14 }, experiment_metric: 'conversion_rate', page_path: r.path });
     }
+    recs.push(...demoPlaybook(aov, cvr));
     recs.sort((a, b) => (a.impact === null) - (b.impact === null) || (b.impact ?? 0) - (a.impact ?? 0));
     const status = db.cro.recStatus[store] ?? {};
     const owners = ownersOf(db, store);

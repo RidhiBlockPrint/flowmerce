@@ -1665,7 +1665,7 @@ const ACTION_META = {
 };
 const EFFORT_LANE = { Low: 'lane-live', Medium: 'lane-event', High: 'lane-due' };
 const REC_STATUS = [{ key: 'open', label: 'Open' }, { key: 'in_progress', label: 'In progress' }, { key: 'done', label: 'Done' }, { key: 'ignored', label: 'Ignore' }];
-const REC_FILTERS = [['open', 'All open'], ['fix', 'Fix'], ['promote', 'Promote'], ['test', 'Test'], ['overdue', 'Overdue'], ['mine', 'No owner'], ['closed', 'Done / ignored']];
+const REC_FILTERS = [['open', 'All open'], ['fix', 'Fix'], ['promote', 'Promote'], ['test', 'Test'], ['playbook', 'D2C playbook'], ['overdue', 'Overdue'], ['mine', 'No owner'], ['closed', 'Done / ignored']];
 const EXP_METRIC = { conversion_rate: 'conversion_rate', added_to_cart_rate: 'added_to_cart_rate', bounce_rate: 'bounce_rate' };
 
 /**
@@ -1717,7 +1717,7 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
           const count = (a) => open.filter((r) => r.action === a).length;
           const late = open.filter((r) => r.overdue);
           const shown = d.recommendations.filter((r) => (filter === 'open' ? isOpen(r) : filter === 'closed' ? !isOpen(r) : filter === 'overdue' ? r.overdue
-              : filter === 'mine' ? isOpen(r) && !r.owner : isOpen(r) && r.action === filter));
+              : filter === 'mine' ? isOpen(r) && !r.owner : filter === 'playbook' ? isOpen(r) && r.kind === 'playbook' : isOpen(r) && r.action === filter));
           const best = open.filter((r) => r.impact !== null)[0];
           const total = open.reduce((a, r) => a + (r.impact ?? 0), 0);
           return (<>
@@ -1735,10 +1735,11 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <div className="row" style={{ gap: 6 }} role="group" aria-label="Filter">
                 {REC_FILTERS.map(([k, label]) => <button key={k} type="button" className={`cro-pill${filter === k ? ' on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>
-                  {label} ({k === 'open' ? open.length : k === 'closed' ? d.recommendations.length - open.length : k === 'overdue' ? late.length : k === 'mine' ? open.filter((r) => !r.owner).length : count(k)})</button>)}
+                  {label} ({k === 'open' ? open.length : k === 'closed' ? d.recommendations.length - open.length : k === 'overdue' ? late.length : k === 'mine' ? open.filter((r) => !r.owner).length : k === 'playbook' ? open.filter((r) => r.kind === 'playbook').length : count(k)})</button>)}
               </div>
               {total ? <span className="muted small">Open items together: about <b>{money(total, 'USD', 0)}</b> over 28 days if each closed its gap</span> : null}
             </div>
+            {filter === 'playbook' ? <div className="callout"><Icon name="sparkle"/><div><b>D2C playbook.</b> Ideas from leading D2C home brands (Boll &amp; Branch, Blueland, The Oodie), compared with ridhiblockprint.com on 30 Nov 2026. Give each an owner, make the change on the store, then mark it <b>Done</b>: Flowmerce measures the result for 21 days.</div></div> : null}
             {shown.length ? (<Paged rows={shown} size={10} resetKey={filter}>
               {(rows) => <div className="col" style={{ gap: 10 }}>{rows.map((r, i) => <RecCard key={r.key} r={r} open={i === 0 && filter === 'open'} saving={saving === r.key} canSave={d.statuses_available}
                 canAssign={d.statuses_available && d.owners_available !== false} onAssign={(o, due) => setOwner(r, o, due)}
@@ -1800,7 +1801,8 @@ function RecCard({ r, open, saving, canSave, canAssign, onAssign, onStatus, onEx
         <Icon name="chevronDown" size="sm" className="act2-chev"/>
       </summary>
       <div className="act2-body">
-        {r.diagnosis ? <p className="act2-problem"><b>Problem.</b> {r.diagnosis}</p> : null}
+        {r.diagnosis ? <p className="act2-problem"><b>{r.kind === 'playbook' ? 'Why.' : 'Problem.'}</b> {r.diagnosis}</p> : null}
+        {r.where ? <p className="small" style={{ margin: '4px 0 8px' }}><b>Where to change it:</b> {r.where} <span className="muted">· the team makes the change; Flowmerce only lists and measures it</span></p> : null}
         {steps.length ? (<div>
           <div className="act-label"><Icon name="checkCircle" size="sm"/>What to do</div>
           <ol className="act-steps">{steps.map((x, i) => <li key={i}>{x}</li>)}</ol>

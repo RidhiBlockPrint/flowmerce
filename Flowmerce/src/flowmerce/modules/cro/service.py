@@ -27,6 +27,7 @@ from . import (
     landing_detail,
     metrics,
     payments,
+    playbook,
     recommendations,
     shopify,
     traffic,
@@ -980,6 +981,15 @@ def recommendation_list(brand: str) -> dict[str, Any]:
         bought=ins.get("bought_together"),
         refunds=ins.get("refunds"),
         aov=aov,
+    )
+    # The D2C playbook (2026-11-30): ideas from leading D2C brands for the team to try on the
+    # store; Flowmerce only lists and measures them.
+    extra += playbook.items(
+        aov=aov,
+        cvr=store_cvr,
+        values=[o.subtotal for o in metrics.live(snap.orders, days_window(cur[0], cur[1], tz))]
+        if state["first_load_complete"]
+        else None,
     )
     if leaky["state"] != "ready":
         skipped.append(f"leaky products ({leaky['message']})")

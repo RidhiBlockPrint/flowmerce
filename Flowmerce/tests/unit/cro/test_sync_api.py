@@ -251,6 +251,7 @@ def test_recommendations_wait_for_the_first_load(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(conversion, "daily", no_reports)
     out = service.recommendation_list("ridhi")
-    assert out["recommendations"] == []
+    # Only the D2C playbook (ideas, not checks of the figures) is listed before the first load.
+    assert {r["kind"] for r in out["recommendations"]} == {"playbook"}
     assert any("first order load" in s for s in out["skipped"])
     assert out["order_data"]["first_load_complete"] is False

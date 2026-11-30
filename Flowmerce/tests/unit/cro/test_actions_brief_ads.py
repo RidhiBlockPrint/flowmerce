@@ -210,3 +210,30 @@ def test_ads_figures_join_an_existing_landing_fix_instead_of_counting_twice() ->
     assert q["impact"] == 1000.0 and q["segment"].endswith("paid by Meta ads")
     assert any("Meta spend" in e for e in q["evidence_list"])
     assert any("/products/napkins" in s for s in q["steps"])
+
+
+# ----------------------------------------------------------------------------- D2C playbook
+def test_playbook_items_are_actions_that_never_touch_the_store() -> None:
+    from flowmerce.modules.cro import playbook
+
+    items = playbook.items(aov=100.0, cvr=2.2, values=[80.0, 120.0, 140.0, 60.0])
+    keys = [i["key"] for i in items]
+    assert len(items) == 7 and len(set(keys)) == 7 and all(k.startswith("playbook:") for k in keys)
+    for i in items:
+        assert i["kind"] == "playbook" and i["action"] == "test" and i["impact"] is None
+        assert i["steps"] and i["where"] and i["seen_at"] and i["measure"]["check_after_days"] == 21
+        assert i["experiment_metric"] in ("conversion_rate", "aov")
+    gift = next(i for i in items if i["key"] == "playbook:gift_threshold")
+    assert gift["title"] == "Free gift for orders over $130"  # 100 x 1.3, rounded up to $10
+    assert "25% of orders already reach $130" in gift["diagnosis"]  # only 140
+    assert gift["experiment_metric"] == "aov"
+
+
+def test_gift_threshold() -> None:
+    from flowmerce.modules.cro import playbook
+
+    assert playbook.gift_threshold(None, [1.0]) is None
+    empty = {"amount": 120.0, "share_above": None, "orders": 0}
+    assert playbook.gift_threshold(87.0, None) == empty
+    without = playbook.items(aov=None, cvr=None)
+    assert all("None" not in i["title"] + i["diagnosis"] for i in without)
