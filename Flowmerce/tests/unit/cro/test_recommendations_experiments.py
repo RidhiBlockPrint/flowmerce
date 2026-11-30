@@ -4,7 +4,7 @@ No network: Shopify is a fake GraphQL function; Supabase is never called."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -293,12 +293,86 @@ def test_status_input_is_checked(monkeypatch: pytest.MonkeyPatch) -> None:
     assert service.set_rec_status("ridhi", {"key": "landing_fix:/", "status": "done"}, "me") == {
         "key": "landing_fix:/",
         "status": "done",
+        "tracking": None,
     }
     assert saved == [("RBP", "landing_fix:/", "done")]
     with pytest.raises(service.InputError):
         service.set_rec_status("ridhi", {"key": "x", "status": "finished"}, "me")
     with pytest.raises(service.InputError):
         service.set_rec_status("ridhi", {"key": "", "status": "done"}, "me")
+
+
+def test_marking_done_follows_the_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    from zoneinfo import ZoneInfo
+
+    monkeypatch.setattr(service, "store_timezone", lambda _s: ZoneInfo("UTC"))
+    monkeypatch.setattr(service.data, "set_rec_status", lambda *a: None)
+    existing: list[dict[str, object]] = []
+    added: list[dict[str, object]] = []
+    monkeypatch.setattr(service.data, "experiments", lambda _s: existing)
+
+    def add(row: dict[str, object]) -> dict[str, object]:
+        added.append(row)
+        existing.append(row)
+        return {**row, "id": 7}
+
+    monkeypatch.setattr(service.data, "add_experiment", add)
+    track = {
+        "metric": "bounce_rate",
+        "page_path": "/collections/quilts",
+        "title": "Fix landing page /collections/quilts",
+        "hypothesis": "Visitors leave at once.",
+        "days": 14,
+    }
+    body = {"key": "landing_fix:/collections/quilts", "status": "done", "track": track}
+    out = service.set_rec_status("ridhi", body, "me")
+    assert out["tracking"]["state"] == "tracking" and out["tracking"]["experiment_id"] == 7
+    row = added[0]
+    assert row["store"] == "RBP" and row["rec_key"] == "landing_fix:/collections/quilts"
+    assert row["metric"] == "bounce_rate" and row["page_path"] == "/collections/quilts"
+    start = date.fromisoformat(str(row["start_date"]))
+    assert date.fromisoformat(str(row["end_date"])) - start == timedelta(days=13)
+    assert str(row["name"]).startswith("Fix: ")
+    # A second "done" does not log a second experiment; other statuses never track.
+    assert service.set_rec_status("ridhi", body, "me")["tracking"] == {"state": "already_tracked"}
+    assert service.set_rec_status("ridhi", {**body, "status": "open"}, "me")["tracking"] is None
+    assert len(added) == 1
+
+
+def test_track_fields_fall_back_safely() -> None:
+    today = date(2026, 11, 30)
+    f = service.track_fields("payment_method:x", {"metric": "nope", "page_path": "Paypal"}, today)
+    assert f["metric"] == "conversion_rate" and f["page_path"] is None
+    assert f["end_date"] == "2026-12-13"  # 14 days by default
+    assert service.track_fields("k", {"days": 400}, today)["end_date"] == "2027-01-28"  # 60 at most
+
+
+def test_won_value_counts_only_confident_conversion_wins() -> None:
+    def item(metric: str, verdict: str, change: float, visits: int) -> dict[str, object]:
+        return {
+            "metric": metric,
+            "result": {"verdict": verdict, "change": change, "during_n": visits},
+        }
+
+    items = [
+        item("conversion_rate", "win", 0.5, 10000),  # 50 extra orders
+        item("conversion_rate", "win_so_far", 0.2, 5000),  # 10 extra orders
+        item("conversion_rate", "running", 0.9, 10000),  # not confident yet
+        item("bounce_rate", "win", -3.0, 10000),  # not money
+    ]
+    assert experiments.won_value(items, 80.0) == {
+        "count": 2,
+        "orders": 60.0,
+        "value": 4800.0,
+        "aov": 80.0,
+    }
+    assert experiments.won_value(items, None)["value"] is None
+    assert experiments.won_value([], 80.0) == {
+        "count": 0,
+        "orders": 0.0,
+        "value": None,
+        "aov": 80.0,
+    }
 
 
 # ----------------------------------------------------------------------------- experiments

@@ -19,7 +19,7 @@ from typing import Any
 
 from ..shipping.config import shipping_config
 from ..shipping.supabase import SupabaseError
-from . import alarms, data, service, shopify, sync
+from . import alarms, brief_mail, data, service, shopify, sync
 from .config import STORE_BRAND, cro_config
 
 log = logging.getLogger(__name__)
@@ -41,6 +41,9 @@ def run_once() -> dict[str, Any]:
                 data.snapshot(store, force=True)
             res["alarms"] = alarms.check_store(store, service.today_for(store))
             res["catalog"] = _warm_catalog(store)
+            res["brief"] = brief_mail.send_due(
+                brand, datetime.now(UTC).astimezone(service.store_timezone(store))
+            )
         except SupabaseError as e:
             res = {"store": store, "state": "failed", "error": e.message[:300]}
         except Exception as e:  # noqa: BLE001 - never let the thread die

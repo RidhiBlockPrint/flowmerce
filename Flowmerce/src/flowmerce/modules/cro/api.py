@@ -50,7 +50,7 @@ def _call[T](fn: Callable[[], T]) -> T:
         raise HttpError(503, e.message, e.state) from None
     except SupabaseError as e:
         message = e.message
-        if e.state == "schema_missing":
+        if e.state == "schema_missing" and "db/central/" not in message:  # keep a named file
             message = (
                 "The CRO tables are missing, or the `cro` schema is not exposed in Supabase "
                 "(Project Settings -> Data API -> Exposed schemas). Run db/central/112, 113 "
@@ -273,6 +273,21 @@ def recommendations(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """Rule-based recommendations."""
     require_perm(request, "view")
     return _call(lambda: service.recommendation_list(brand))
+
+
+@cro.get("/ads-landing")
+def ads_landing(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Meta ad spend per landing page joined with how each page converts in Shopify."""
+    require_perm(request, "view")
+    return _call(lambda: service.ads_landing_report(brand))
+
+
+@cro.get("/brief")
+def brief(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """The morning brief: yesterday, what needs a look, today's actions (text for email or
+    WhatsApp)."""
+    require_perm(request, "view")
+    return _call(lambda: service.morning_brief(brand))
 
 
 def _known(brand: str) -> None:
@@ -535,6 +550,25 @@ def set_rec_status(
         result["key"],
         brand,
         summary=f"CRO: marked '{result['key']}' {result['status'].replace('_', ' ')}",
+    )
+    return result
+
+
+@cro.post("/recommendations/owner")
+def set_rec_owner(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:  # noqa: B008
+    """Save who does one recommendation and by when (db/central/122)."""
+    user = require_perm(request, "view")
+    result = _call(lambda: service.set_rec_owner(brand, body, _who(user)))
+    audit(
+        user,
+        "cro.recommendation_owner",
+        "cro_recommendation",
+        result["key"],
+        brand,
+        summary=f"CRO: '{result['key']}' owner {result['owner'] or '-'}, due "
+        f"{result['due_date'] or '-'}",
     )
     return result
 
