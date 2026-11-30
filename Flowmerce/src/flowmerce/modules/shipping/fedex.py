@@ -534,18 +534,28 @@ def _answers(numbers: list[str], now: datetime) -> dict[str, dict[str, Any]]:
     return rows
 
 
-def check(triggered_by: str) -> dict[str, Any]:
+def check(triggered_by: str, skip_if_checked_within: float | None = None) -> dict[str, Any]:
     """Ask FedEx about every open FedEx parcel on the board and save the answers.
 
     Returns {state, asked, saved, received, labelOnly, notFound, error}; state is ok, failed,
-    already_running or not_configured. A FedEx problem is returned, never raised; a Supabase
-    problem with the run log itself (or reading the board) raises SupabaseError."""
+    already_running, skipped or not_configured. A FedEx problem is returned, never raised; a
+    Supabase problem with the run log itself (or reading the board) raises SupabaseError.
+
+    `skip_if_checked_within` (seconds, the hourly job only): the hosted and the local app share
+    one schedule through ops.sync_runs, but both can wake together. Building the board takes up
+    to ~35 s on the hosted app, so the last check is looked up again right before starting, and
+    if any app started one that recently this one is skipped (seen twice at 09:20 on 30 Nov).
+    "Check FedEx now" never passes it, so a person's check always runs."""
     from . import board  # noqa: I001 - board imports this module, so it is imported when a check runs
     result: dict[str, Any] = {"state": "ok", "asked": 0, "saved": 0, "received": 0,
                               "labelOnly": 0, "notFound": 0, "error": None}
     if not fedex_config().configured:
         return {**result, "state": "not_configured", "error": NOT_CONFIGURED}
     numbers = board.fedex_numbers(board.dataset("all"))
+    if skip_if_checked_within is not None:
+        last = _last_attempt()
+        if last and (datetime.now(UTC) - last).total_seconds() < skip_if_checked_within:
+            return {**result, "state": "skipped"}
     c = client()
     run_id = _begin(c, triggered_by)
     if run_id is None:
@@ -668,10 +678,12 @@ def _loop() -> None:
                 return
             continue
         try:
-            res = check(TRIGGER_JOB)
-            if res["state"] == "ok":                # check() has logged the counts
+            res = check(TRIGGER_JOB, skip_if_checked_within=every / 2)
+            if res["state"] in ("ok", "skipped"):   # skipped: the other app has just saved answers
                 from . import board
                 board.apply_fedex(load())
+                if res["state"] == "skipped":
+                    log.info("FedEx check skipped: the other app has just checked")
             else:
                 log.warning("FedEx check %s: %s", res["state"], res["error"])
         except Exception:  # never let the thread die; the next check is one interval later

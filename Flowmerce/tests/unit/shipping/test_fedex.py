@@ -633,6 +633,28 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.db.update.call_args[0][2]["status"], "ok")
         self.assertEqual(self.api.track.call_count, 1)  # every number answered: no retry
 
+    def test_the_hourly_job_skips_when_the_other_app_has_just_checked(self):
+        # 30 Nov 09:20: the hosted and the local app both checked, 35 seconds apart
+        just_now = datetime.now(UTC) - timedelta(seconds=35)
+        with mock.patch.object(fedex, "_last_attempt", return_value=just_now):
+            res = fedex.check("job:x", skip_if_checked_within=1800)
+        self.assertEqual(res["state"], "skipped")
+        self.api.track.assert_not_called()
+        self.db.insert_returning.assert_not_called()  # no run logged, nothing asked
+
+    def test_the_hourly_job_runs_when_the_last_check_is_old(self):
+        an_hour_ago = datetime.now(UTC) - timedelta(minutes=61)
+        with mock.patch.object(fedex, "_last_attempt", return_value=an_hour_ago):
+            res = fedex.check("job:x", skip_if_checked_within=1800)
+        self.assertEqual((res["state"], res["saved"]), ("ok", 3))
+
+    def test_check_fedex_now_always_runs(self):
+        just_now = datetime.now(UTC) - timedelta(seconds=5)
+        with mock.patch.object(fedex, "_last_attempt", return_value=just_now) as last:
+            res = fedex.check("someone@example.com")
+        self.assertEqual(res["state"], "ok")
+        last.assert_not_called()
+
     def test_a_one_off_fedex_error_is_asked_again_once(self):
         # FedEx's live answer on 2026-11-30: one number in a batch failed with its own error
         busy = {
