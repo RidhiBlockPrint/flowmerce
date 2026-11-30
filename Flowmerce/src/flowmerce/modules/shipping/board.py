@@ -4,14 +4,16 @@ Rules (agreed with operations on 23 Nov 2026):
   * Only DISPATCHED parcels are tracked, and only those dispatched in the last TRACK_DAYS (120) days: an open parcel
     sent longer ago is not listed (agreed 23 Nov: older history would flood Critical). Orders not sent yet (Shopify unfulfilled, or with Amazon but not shipped)
     are not shown anywhere, and neither are cancelled or refunded orders (nor cancelled Amazon MCF orders).
-  * Delivered by ANY evidence (Shopify, the carrier, Amazon's MCF data or its word on the order, a last scan saying
+  * Delivered by ANY evidence (Shopify, the carrier, FedEx's own tracking (fedex.py), Amazon's MCF data or its word
+    on the order, a last scan saying
     "Delivered", a team mark or outcome, another parcel of the order, a shared tracking number): the whole order is
     delivered and leaves every list; it only counts in the delivery figures.
   * The clock: days since the last carrier scan, or since dispatch while there is no scan yet. A scan resets it.
     On track 0-3, Yellow 4-5, Orange 6-8, Critical 9+.
   * Every active order is in exactly ONE section, the first that applies to any of its parcels:
     Tracking missing (dispatched without a tracking number) > Invalid tracking (a number that never got any carrier
-    status or scan, NO_SCAN_GRACE_DAYS after dispatch) > Fix in Shopify (Amazon shipped but Shopify shows it
+    status or scan, NO_SCAN_GRACE_DAYS after dispatch; for FedEx also a number FedEx does not know, or one FedEx
+    has only the label for and never received) > Fix in Shopify (Amazon shipped but Shopify shows it
     unfulfilled, an Amazon parcel the Shopify order does not list, a tracking number used on two parcels) >
     Critical > Orange > Yellow > On track. All of the order's active parcels are listed in that section.
   * Outside the active sections: Reshipped (an old parcel that was sent again) and Resolved (lost, returned, refunded
@@ -42,7 +44,7 @@ from typing import Any
 
 from ..seo.db import all_rows, get, now as db_now, run
 from ..seo.util import HttpError
-from . import amazon_mcf, mcf_sync
+from . import amazon_mcf, fedex, mcf_sync
 from ..seo.integrations.google import service_account_email
 from .supabase import SupabaseError, client
 
@@ -90,6 +92,8 @@ RETURN_RAW = {"RETURNED", "RETURNING", "RETURNED_TO_SENDER", "RETURN_TO_SENDER",
 EXC_TYPES = {
     "missing_tracking": {"label": "Tracking missing", "severity": "high", "section": "tracking_missing"},
     "invalid_tracking": {"label": "Invalid tracking", "severity": "high", "section": "invalid"},
+    "fedex_not_found": {"label": "FedEx doesn't know the number", "severity": "high", "section": "invalid"},
+    "fedex_not_received": {"label": "Not received by FedEx", "severity": "high", "section": "invalid"},
     "amazon_not_in_shopify": {"label": "Shipped by Amazon, unfulfilled in Shopify", "severity": "medium", "section": "checks"},
     "amazon_tracking_missing": {"label": "Amazon parcel not on the Shopify order", "severity": "medium", "section": "checks"},
     "duplicate_tracking": {"label": "Duplicate tracking number", "severity": "medium", "section": "checks"},
@@ -178,6 +182,7 @@ class Snapshot:
     reship_notes: set[int] | None = None                 # order ids whose own note says reshipped / resent
     mcf: list[dict[str, Any]] | None = None              # Amazon MCF packages (109); None when not set up
     numbers: dict[str, set[str]] | None = None           # shipment id -> EVERY tracking number on that fulfilment
+    fedex: dict[str, dict[str, Any]] | None = None       # FedEx's answers by tracking number (118); None: not set up
 
 
 _lock = threading.Lock()
@@ -202,14 +207,15 @@ def _feeds() -> list[dict[str, Any]]:
 
 
 def _load() -> Snapshot:
-    """The four reads are independent, so they run at the same time (about 10 s instead of 20 s one after another)."""
-    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="board-load") as pool:
+    """The five reads are independent, so they run at the same time (about 10 s instead of 20 s one after another)."""
+    with ThreadPoolExecutor(max_workers=5, thread_name_prefix="board-load") as pool:
         board_f, feeds_f = pool.submit(_board_rows), pool.submit(_feeds)
         signals_f, mcf_f = pool.submit(_reship_signals), pool.submit(amazon_mcf.load)
+        fedex_f = pool.submit(fedex.load)
         rows, amazon = board_f.result()
         items, replacements, notes, numbers = signals_f.result()
         return Snapshot(rows, feeds_f.result(), datetime.now(UTC), amazon, items, replacements, notes, mcf_f.result(),
-                        numbers)
+                        numbers, fedex_f.result())
 
 
 REF_RE = re.compile(r"(?:replace?ment\s+(?:for|of)|reship(?:ped)?\s+(?:for|of)|instead\s+of)\s*(?:order\s*)?#?\s*(?:RBP\s*)?(\d{3,7})", re.I)
@@ -431,6 +437,27 @@ def apply_mark(tracking_id: str, mark: str | None) -> None:
     forget_built()                       # the snapshot changed in place: rebuild on the next request
 
 
+def apply_fedex(known: dict[str, dict[str, Any]] | None) -> None:
+    """Put FedEx's newest answers into the saved copy right after a FedEx check (no full reload needed). None (they
+    could not be read) leaves the copy as it is."""
+    cached = _cache
+    if not cached or known is None:
+        return
+    cached[1].fedex = known
+    forget_built()
+
+
+def fedex_numbers(ds: Dataset) -> list[str]:
+    """Every tracking number FedEx should be asked about: the FedEx parcels on the board that are not delivered by any
+    evidence and not on a cancelled or refunded order (the board's 120-day window already applies), each once."""
+    return sorted({fedex.norm(r["tracking_number"]) for r in _open_fedex(ds)} - {""})
+
+
+def _open_fedex(ds: Dataset) -> list[dict[str, Any]]:
+    return [r for r in ds.everything if r["cat"] != "delivered" and not r["excluded"] and r["tracking_number"]
+            and r["row_kind"] in ("tracking", "shipment") and fedex.is_fedex(r["carrier_name"])]
+
+
 # ------------------------------------------------------------------------------------------------ enrichment
 @dataclass
 class Dataset:
@@ -483,6 +510,17 @@ def _enrich(s: dict[str, Any], now: datetime) -> dict[str, Any] | None:
     # or was never handed to the carrier. Any status or scan at all means the number is real.
     invalid = (not delivered and not missing and status in ("", "pending") and last_scan is None
                and (whole_days(shipped, now) or 0) >= NO_SCAN_GRACE_DAYS)
+    # FedEx's own answer (fedex.overlay): a number FedEx does not know, or one FedEx has only the label for (it never
+    # received the parcel), with no carrier scan anywhere after the grace days is invalid tracking too, whatever
+    # Shopify's status word says. A number FedEx does not know but that has scans keeps them (FedEx clears old
+    # history), so it is not flagged.
+    fx = s.get("fedex") or {}
+    fedex_issue = ""
+    if (fx and not delivered and not missing and last_scan is None
+            and (whole_days(shipped, now) or 0) >= NO_SCAN_GRACE_DAYS):
+        fedex_issue = ("fedex_not_found" if fx["ack"] == "not_found" else
+                       "fedex_not_received" if fx["ack"] in ("label_only", "cancelled") else "")
+    invalid = invalid or bool(fedex_issue)
     return {
         **s,
         "brand": STORE_BRAND.get(s.get("store") or "", s.get("store")),
@@ -493,7 +531,7 @@ def _enrich(s: dict[str, Any], now: datetime) -> dict[str, Any] | None:
         "created": created, "shipped": shipped,
         "lastScan": last_scan, "deliveredAt": delivered_at, "expected": day_end(s.get("eta")),
         "cat": cat, "band": cat, "agingCat": cat, "days": days, "stage": stage, "scanAge": whole_days(last_scan, now),
-        "exc": exc, "manual": manual, "invalid": invalid, "issues": [],
+        "exc": exc, "manual": manual, "invalid": invalid, "fedexIssue": fedex_issue, "issues": [],
         # a fulfilment row with a number shares another order's parcel (two orders sent in one box), so it has tracking
         "missingTracking": missing,
         "excluded": "cancelled" if s.get("cancelled_at") else "refunded" if fin == "REFUNDED" else None,
@@ -618,7 +656,8 @@ def build(brand: str | None, now: datetime | None = None, snap: Snapshot | None 
     stores = brand_stores(brand)
     snap = snap or snapshot()
     now = now or datetime.now(UTC)
-    source = amazon_mcf.overlay([s for s in snap.rows if s.get("store") in stores], snap.mcf)
+    source = fedex.overlay(amazon_mcf.overlay([s for s in snap.rows if s.get("store") in stores], snap.mcf),
+                           snap.fedex)
     everything = [e for e in (_enrich(s, now) for s in source) if e]
     marks = _marks(stores)
     _mark_reshipped(everything, snap)
@@ -646,6 +685,8 @@ def _assign_sections(rows: list[dict[str, Any]], now: datetime) -> None:
         if r["missingTracking"]:
             issues.append(("missing_tracking", f"Dispatched {whole_days(r['shipped'], now) or 0} days ago with no tracking "
                            f"number. Add it in Shopify."))
+        elif r["invalid"] and r.get("fedexIssue"):
+            issues.append((r["fedexIssue"], _fedex_issue_text(r, now)))
         elif r["invalid"]:
             issues.append(("invalid_tracking", f"{r['carrier_name'] or 'The carrier'} has reported nothing on "
                            f"{r['tracking_number']} since it was dispatched {whole_days(r['shipped'], now) or 0} days ago. "
@@ -672,6 +713,22 @@ def _assign_sections(rows: list[dict[str, Any]], now: datetime) -> None:
         top = min((r["cat"] for r in parcels), key=RANK.__getitem__)
         for r in parcels:
             r["cat"] = top
+
+
+def _fedex_issue_text(r: dict[str, Any], now: datetime) -> str:
+    """Why a FedEx parcel is in Invalid tracking, in FedEx's terms."""
+    fx = r.get("fedex") or {}
+    sent = whole_days(r["shipped"], now) or 0
+    asked = f" (asked FedEx {fx['checkedAt'][:10]})" if fx.get("checkedAt") else ""
+    n = r["tracking_number"]
+    if r["fedexIssue"] == "fedex_not_found":
+        return (f"FedEx does not know tracking number {n}{asked}. It was dispatched {sent} days ago. Check the number "
+                f"in Shopify.")
+    if fx.get("ack") == "cancelled":
+        return f"FedEx says shipment {n} was cancelled{asked}, {sent} days after dispatch. Check which label was used."
+    label = f" since {fx['labelAt'][:10]}" if fx.get("labelAt") else ""
+    return (f"FedEx has only the label for {n}{label} and has not received the parcel{asked}, {sent} days after "
+            f"dispatch. Check that it was handed to FedEx.")
 
 
 def _digits(name: str) -> str:
@@ -839,10 +896,22 @@ def amazon_state(snap: Snapshot) -> dict[str, Any]:
             "lastLoaded": max((p.get("fetched_at") or "" for p in snap.mcf), default=None) or None, **out}
 
 
+@_memoized
+def fedex_state(ds: Dataset) -> dict[str, Any]:
+    """FedEx tracking on the data-source card: the last check (fedex.state) and where the board's open FedEx parcels
+    stand with FedEx: asked about, received by FedEx, label only, unknown to FedEx."""
+    open_ = _open_fedex(ds)
+    acks = Counter((r.get("fedex") or {}).get("ack") or "unchecked" for r in open_)
+    return {**fedex.state(ds.snap.feeds, ds.snap.fedex), "open": len(open_), "checked": len(open_) - acks["unchecked"],
+            "received": acks["received"], "labelOnly": acks["label_only"] + acks["cancelled"],
+            "notFound": acks["not_found"]}
+
+
 def envelope(ds: Dataset, **payload: Any) -> dict[str, Any]:
     return {"brand": ds.brand, "scope": ds.brand,
             "source": {"state": "ok", "reason": "", "asOf": iso(ds.snap.loaded_at), "parts": {},
-                       "freshness": freshness(ds.snap, ds.now), "amazonMcf": amazon_state(ds.snap)},
+                       "freshness": freshness(ds.snap, ds.now), "amazonMcf": amazon_state(ds.snap),
+                       "fedex": fedex_state(ds)},
             "notConfigured": [], **payload}
 
 
@@ -1143,7 +1212,8 @@ def analytics(ds: Dataset, period: int) -> dict[str, Any]:
     if count["tracking_missing"]:
         tips.append(f"{count['tracking_missing']} parcels were dispatched without a tracking number. Add it in Shopify.")
     if count["invalid"]:
-        tips.append(f"{count['invalid']} parcels have a tracking number no carrier has reported anything on. Check the numbers.")
+        tips.append(f"{count['invalid']} parcels have a tracking number no carrier has reported anything on (for FedEx: "
+                    "a number FedEx does not know, or a label FedEx never received the parcel for). Check the numbers.")
     if count["checks"]:
         tips.append(f"{count['checks']} parcels need a fix in Shopify (Amazon shipments Shopify does not know about, or a "
                     "tracking number used twice).")
@@ -1259,6 +1329,7 @@ def public_row(ds: Dataset, r: dict[str, Any], packages: dict[str, int]) -> dict
         "amazonStatus": r.get("amazon_status") if amazon else None, "amazonAt": r.get("amazon_at") if amazon else None,
         "amazonRef": r.get("amazon_ref") if amazon else None, "amazonTracking": r.get("amazon_tracking") if amazon else None,
         "reshipped": r.get("reshipped"), "resolved": r.get("resolved"), "deliveredBy": r.get("deliveredBy"),
+        "fedex": r.get("fedex"),
         "issues": [{"type": k, "label": EXC_TYPES[k]["label"], "detail": d} for k, d in r.get("issues") or []],
     }
 
@@ -1330,6 +1401,7 @@ def order_detail(ds: Dataset, order: str) -> dict[str, Any] | None:
     first = pkgs[0]
     parcels = pkgs
     ev = _events([p["tracking_id"] for p in parcels if p.get("tracking_id")])
+    fx_ev = fedex.events(p["tracking_number"] for p in parcels if (p.get("fedex") or {}).get("found"))
     counts = {order: len(parcels)}
 
     def action(r: dict[str, Any]) -> str:
@@ -1355,7 +1427,8 @@ def order_detail(ds: Dataset, order: str) -> dict[str, Any] | None:
         "packages": [{**public_row(ds, r, counts), "action": action(r), "location": r.get("last_scan_place") or "",
                       "source": r.get("source") or "", "checkedAt": r.get("last_check_ok_at"),
                       "scanDescription": r.get("last_scan_text") or "",
-                      "events": ev.get(r.get("tracking_id") or "", []) or _amazon_events(r),
+                      "events": (fx_ev.get(fedex.norm(r["tracking_number"])) if r.get("fedex") else None)
+                      or ev.get(r.get("tracking_id") or "", []) or _amazon_events(r),
                       "promisedAt": r.get("eta"), "deliveredAt": iso(r["deliveredAt"]), "rowKind": r["row_kind"]}
                      for r in parcels],
         "check": {"fulfillment": (first.get("fulfillment_status") or "").upper(),

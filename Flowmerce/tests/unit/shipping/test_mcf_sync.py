@@ -61,6 +61,29 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(c.update.call_args[0][2]["status"], "ok")
         self.assertEqual(c.update.call_args[0][2]["rows_written"], 1)
 
+    def test_aftn_numbers_are_copied(self):
+        c = self.fake()
+        with mock.patch.object(mcf_sync, "client", return_value=c), \
+                mock.patch.object(mcf_sync.mcf_sheet, "load", return_value=[dict(PKG, aftn="AFTN123"), dict(PKG, sfo_id="X", aftn=None)]):
+            res = mcf_sync.sync("job:x")
+        tables = [call[0][0] for call in c.upsert.call_args_list]
+        self.assertEqual((res["state"], res["aftn"], tables), ("ok", 1, ["amazon_mcf_sheet", "amazon_mcf_aftn"]))
+        self.assertEqual({k: v for k, v in c.upsert.call_args_list[1][0][1][0].items() if k != "synced_at"},
+                         {"aftn": "AFTN123", "sfo_id": "SHOP-RBP8870-1", "package_key": "303162654", "store": "RBP"})
+
+    def test_aftn_table_not_created_yet_keeps_the_copy_ok(self):
+        c = self.fake()
+
+        def upsert(table, rows, key):
+            if table == "amazon_mcf_aftn":
+                raise SupabaseError("schema_missing", "relation does not exist")
+        c.upsert.side_effect = upsert
+        with mock.patch.object(mcf_sync, "client", return_value=c), \
+                mock.patch.object(mcf_sync.mcf_sheet, "load", return_value=[dict(PKG, aftn="AFTN123")]):
+            res = mcf_sync.sync("job:x")
+        self.assertEqual((res["state"], res["aftn"]), ("ok", None))
+        self.assertEqual(c.update.call_args[0][2]["status"], "ok")
+
     def test_unreadable_sheet_is_a_failed_run(self):
         c = self.fake()
         with mock.patch.object(mcf_sync, "client", return_value=c), mock.patch.object(mcf_sync.mcf_sheet, "load", return_value=None), \

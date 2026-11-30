@@ -44,13 +44,49 @@ def load() -> list[dict[str, Any]] | None:
     """All Amazon MCF packages from Supabase, or None when 109 has not been run (the page works without them).
     With 111 run, each row says where it came from (source: 'sheet' or 'amazon_api')."""
     try:
-        return _read(COLUMNS + ",source,synced_at")
+        rows = _read(COLUMNS + ",source,synced_at")
     except SupabaseError:
-        pass
+        try:
+            rows = _read(COLUMNS)                  # 111 not run yet
+        except SupabaseError:
+            return None
+    return with_aftn(rows, _aftn_links())
+
+
+def _aftn_links() -> list[dict[str, Any]]:
+    """AFTN -> MCF id + parcel from ops.amazon_mcf_aftn (119); [] when it has not been run."""
     try:
-        return _read(COLUMNS)                      # 111 not run yet
+        c = client()
+        out: list[dict[str, Any]] = []
+        offset = 0
+        while True:
+            params = [("select", "aftn,sfo_id,package_key"), ("order", "aftn.asc")]
+            page = c.select("amazon_mcf_aftn", params, offset=offset, limit=1000).rows
+            out += page
+            if len(page) < 1000:
+                return out
+            offset += 1000
     except SupabaseError:
-        return None
+        return []
+
+
+def with_aftn(packages: list[dict[str, Any]], links: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each package with its AFTN number (TikTok Shop orders: Shopify knows only that number).
+    A link to an MCF order that had not been packed yet ('' parcel) goes to the order's only
+    package once it has one."""
+    if not links:
+        return packages
+    by_parcel = {(x["sfo_id"], x.get("package_key") or ""): x["aftn"] for x in links}
+    count: dict[str, int] = {}
+    for p in packages:
+        count[p["sfo_id"]] = count.get(p["sfo_id"], 0) + 1
+    out = []
+    for p in packages:
+        a = by_parcel.get((p["sfo_id"], p.get("package_number") or ""))
+        if a is None and count[p["sfo_id"]] == 1:
+            a = by_parcel.get((p["sfo_id"], ""))
+        out.append(dict(p, aftn=a) if a else p)
+    return out
 
 
 def _read(columns: str) -> list[dict[str, Any]]:
@@ -94,6 +130,8 @@ def overlay(rows: list[dict[str, Any]], packages: list[dict[str, Any]] | None) -
     if not packages:
         return rows
     by_tracking = {str(p["tracking_number"]).strip().upper(): p for p in packages if p.get("tracking_number")}
+    # TikTok Shop parcels: Shopify has only the AFTN number
+    by_tracking.update({p["aftn"]: p for p in packages if p.get("aftn")})
 
     # which Shopify order each MCF order belongs to: store + order number digits (store guessed when not loaded)
     orders: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -156,7 +194,8 @@ def overlay(rows: list[dict[str, Any]], packages: list[dict[str, Any]] | None) -
         live = [p for p in mcf if (p.get("order_status") or "").lower() not in CLOSED_ORDER]
         for p in mcf:
             t = str(p.get("tracking_number") or "").strip().upper()
-            if not t or t in on_board or (p.get("order_status") or "").lower() in CLOSED_ORDER:
+            closed = (p.get("order_status") or "").lower() in CLOSED_ORDER
+            if not t or t in on_board or p.get("aftn") in on_board or closed:
                 continue
             row = _amazon_row(base, p)
             later = _reshipped_by(p, live)       # a second MCF order re-sent it (e.g. #7254: 29 Sep, again 16 Oct)

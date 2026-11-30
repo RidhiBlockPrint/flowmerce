@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { api, useApi } from '../lib/api';
 import { useApp } from '../lib/app';
-import { fmtDateTime, fmtInt, timeAgo } from '../lib/format';
+import { fmtDate, fmtDateTime, fmtInt, timeAgo } from '../lib/format';
 import { CAT, OUTCOME, SOURCE_TITLE, TEAM_LABEL, dayText, fmtMoney, missingParts, OUTCOMES } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, Kv, LoadingBlock, Pill } from './ui';
 import { Drawer, useToast } from './overlays';
@@ -203,6 +203,23 @@ function journeyIndex(p) {
     return ['', 'pending', 'info_received'].includes(p.status || '') ? 1 : 2;
 }
 
+/** FedEx's own answer on a FedEx parcel (the server asks FedEx every hour): did FedEx receive it, and where is it. */
+export function fedexLines(fx) {
+    if (!fx)
+        return [];
+    const checked = fx.checkedAt ? ` (asked FedEx ${timeAgo(fx.checkedAt)})` : '';
+    if (fx.ack === 'not_found')
+        return [['FedEx', `FedEx does not know this tracking number${checked}.`]];
+    const ack = fx.ack === 'received'
+        ? `Received by FedEx${fx.receivedAt ? ` ${fmtDateTime(fx.receivedAt)}` : ''}${fx.receivedPlace ? ` · ${fx.receivedPlace}` : ''}`
+        : fx.ack === 'cancelled' ? 'FedEx says this shipment was cancelled'
+            : `Not received by FedEx: label created${fx.labelAt ? ` ${fmtDateTime(fx.labelAt)}` : ''}, no pickup scan yet`;
+    const now = fx.deliveredAt
+        ? `Delivered ${fmtDateTime(fx.deliveredAt)}${fx.place ? ` · ${fx.place}` : ''} (confirmed by FedEx)`
+        : `${fx.text || (fx.status || '').replace(/_/g, ' ') || 'No status'}${fx.lastText && fx.lastText !== fx.text ? `: ${fx.lastText}` : ''}${fx.place ? ` · ${fx.place}` : ''}${fx.eta ? ` · expected ${fmtDate(fx.eta)}` : ''}`;
+    return [['FedEx acknowledgement', `${ack}${checked}`], ['FedEx status', `${now}${fx.exception ? `. ${fx.exception}` : ''}${fx.service ? ` · ${fx.service}` : ''}`]];
+}
+
 /** One parcel in the order drawer: key facts, the journey bar, the carrier timeline and the next step. */
 function ParcelPanel({ p, order, many, onSaved }) {
     const at = journeyIndex(p);
@@ -212,6 +229,7 @@ function ParcelPanel({ p, order, many, onSaved }) {
     const extra = [
         ...(p.deliveredBy?.detail ? [['Delivered', p.deliveredBy.detail]] : p.resolved ? [['Resolved', `${p.resolved.label} (${p.resolved.by === 'team' ? `team${p.resolved.who ? `: ${p.resolved.who}` : ''}` : `carrier: ${p.resolved.detail || 'last update'}`})${p.resolved.at ? ` · ${timeAgo(p.resolved.at)}` : ''}`]] : []),
         ...(p.reshipped ? [['Reshipped', `${p.reshipped.detail}${p.reshipped.newOrder && p.reshipped.newOrder !== order ? ` New order ${p.reshipped.newOrder}.` : ''}${p.reshipped.newTracking ? ` New tracking ${p.reshipped.newTracking}.` : ''} Close this old parcel in Shopify / Amazon.`]] : []),
+        ...fedexLines(p.fedex),
         ...(p.amazonStatus ? [['Amazon (MCF)', `${p.amazonStatus}${p.amazonAt ? ` · ${timeAgo(p.amazonAt)}` : ''}${p.amazonTracking && p.amazonTracking !== p.tracking ? ` · tracking ${p.amazonTracking}` : ''}`]] : []),
         ...(p.manual ? [['Team mark', `${TEAM_LABEL[p.manual.status] ?? p.manual.status}${p.manual.at ? ` · ${timeAgo(p.manual.at)}` : ''}`]] : []),
         ...(p.delayReason ? [['Delay reason', p.delayReason]] : []),

@@ -1,9 +1,9 @@
 -- =====================================================================================
--- Flowmerce central database · ROLLBACK of 118_creative_tags.sql
+-- Flowmerce central database · ROLLBACK of 120_creative_tags.sql
 -- Removes creative.product, creative.ad_tag, creative.season and creative.rule, and the copy columns
 -- added to ads.ads. Leaves the rest of `creative` (insight, concept, brief, test) and `ads` untouched.
 -- Refuses while the team has set or confirmed tags by hand: those are the team's own work.
--- The ad copy is read again from Meta by the next sync after 118 is run again.
+-- The ad copy is read again from Meta by the next sync after 120 is run again.
 --
 -- DESTRUCTIVE. Needs the owner's explicit approval every time.
 -- =====================================================================================
@@ -24,6 +24,6 @@ alter table ads.ads drop column if exists primary_text;
 alter table ads.ads drop column if exists headline;
 alter table ads.ads drop column if exists link_url;
 
-delete from ops.schema_migrations where file = '118_creative_tags.sql';
+delete from ops.schema_migrations where file = '120_creative_tags.sql';
 
 notify pgrst, 'reload schema';

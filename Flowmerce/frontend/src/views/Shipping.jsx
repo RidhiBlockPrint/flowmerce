@@ -188,6 +188,8 @@ function JourneyStrip({ steps, update }) {
 const NEXT_STEP = {
     missing_tracking: { label: 'Add tracking', shopify: true },
     invalid_tracking: { label: 'Check number' },
+    fedex_not_found: { label: 'Fix tracking', shopify: true },
+    fedex_not_received: { label: 'Check with FedEx' },
     amazon_not_in_shopify: { label: 'Mark fulfilled', shopify: true },
     amazon_tracking_missing: { label: 'Add tracking', shopify: true },
     duplicate_tracking: { label: 'Fix tracking', shopify: true },
@@ -257,7 +259,8 @@ function SyncCard({ source, onChanged }) {
           {f.stores.map((s) => (<li key={s.store}>{STORE_NAME[s.store] ?? s.store}: {s.status === 'failed' ? <span style={{ color: 'var(--crit)' }}>last read failed{s.error ? ` (${s.error})` : ''}</span> : s.lastOkAt ? `read ${timeAgo(s.lastOkAt)}` : 'not read yet'}</li>))}
         </ul>) : null}
       <AmazonSource a={source.amazonMcf} onChanged={onChanged}/>
-      <div className="muted xs mt-8">Delivery dates come from Shopify's copy of the carrier tracking, or from Amazon for MCF parcels.</div>
+      <FedExSource f={source.fedex} onChanged={onChanged}/>
+      <div className="muted xs mt-8">Delivery dates come from Shopify's copy of the carrier tracking, from FedEx itself for FedEx parcels, or from Amazon for MCF parcels.</div>
     </Card>);
 }
 
@@ -292,6 +295,42 @@ function AmazonSource({ a, onChanged }) {
       {a?.problem ? (<div className="mt-4" style={{ color: 'var(--crit)' }}>Last copy failed: {a.problem}
           {a.serviceAccount ? <> Share the sheet (Viewer) with <code className="xs">{a.serviceAccount}</code>.</> : null}</div>) : null}
       <div className="mt-8"><Button size="sm" icon="refresh" loading={busy} onClick={syncNow} title="Copy the MCF tracking sheet into Supabase now">Sync MCF sheet now</Button></div>
+    </div>);
+}
+
+/** FedEx's own tracking: set up or not, the last check, how the open FedEx parcels stand with FedEx, Check now. */
+function FedExSource({ f, onChanged }) {
+    const toast = useToast();
+    const [busy, setBusy] = useState(false);
+    if (!f)
+        return null;
+    const checkNow = async () => {
+        setBusy(true);
+        try {
+            const r = await api.post('/shipping/fedex/check');
+            if (r.state === 'ok') {
+                toast.ok(`Asked FedEx about ${fmtInt(r.asked)} parcels: ${fmtInt(r.received)} received by FedEx, ${fmtInt(r.labelOnly)} label only, ${fmtInt(r.notFound)} unknown to FedEx.`);
+                onChanged?.();
+            }
+            else
+                toast.error(r.error || 'FedEx could not be checked.');
+        }
+        catch (e) {
+            toast.error(e);
+        }
+        finally {
+            setBusy(false);
+        }
+    };
+    if (!f.configured)
+        return (<div className="small mt-8">FedEx tracking: <span style={{ color: 'var(--warn)' }}>not set up.</span> FedEx parcels show Shopify's information only. Add FEDEX_API_KEY and FEDEX_SECRET_KEY to the server's .env.</div>);
+    return (<div className="small mt-8">
+      {f.loaded
+            ? <>FedEx tracking (FedEx Track API{f.sandbox ? ', test data' : ''}): {fmtInt(f.checked)} of {fmtInt(f.open)} open FedEx parcels checked. {fmtInt(f.received)} received by FedEx, {fmtInt(f.labelOnly)} label only, {fmtInt(f.notFound)} unknown to FedEx.</>
+            : <>FedEx tracking: <span style={{ color: 'var(--warn)' }}>no FedEx answers in Supabase yet</span> (run 118_fedex_tracking.sql, then Check FedEx now).</>}
+      <div className="mt-4">Checked every {f.everyMinutes ? `${f.everyMinutes} minutes` : '(off)'}{f.lastOkAt ? `; last checked ${timeAgo(f.lastOkAt)} (${fmtDateTime(f.lastOkAt)})` : '; not checked yet'}{f.nextAt ? `; next ${fmtDateTime(f.nextAt)}` : ''}.</div>
+      {f.problem ? <div className="mt-4" style={{ color: 'var(--crit)' }}>Last FedEx check failed: {f.problem}</div> : null}
+      <div className="mt-8"><Button size="sm" icon="refresh" loading={busy} onClick={checkNow} title="Ask FedEx now about every open FedEx parcel">Check FedEx now</Button></div>
     </div>);
 }
 

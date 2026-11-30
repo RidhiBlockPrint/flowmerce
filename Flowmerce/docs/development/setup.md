@@ -76,6 +76,24 @@ have been run in Supabase as of 2026-11-26, so the Creative page reads real figu
 Hook-level comparison still answers "not enough data": the Ads sync does not yet store an ad's own headline or
 primary text, which is what grouping by hook needs.
 
+### Shipping: FedEx tracking (FedEx Track API)
+
+Flowmerce asks FedEx itself about every open FedEx parcel on the Shipping board (`shipping/fedex.py`), so the board
+knows whether FedEx has received each parcel (the acknowledgement), its real scans and FedEx's own delivery time.
+Without the two keys the Shipping page works as before, on Shopify's information only.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `FEDEX_API_KEY` | (none) | The API key of a FedEx Developer project (developer.fedex.com) with the **Track API** turned on. Production keys: sandbox keys only return FedEx's sample parcels |
+| `FEDEX_SECRET_KEY` | (none) | That project's secret key |
+| `FEDEX_CHECK_MINUTES` | `60` | How often the open FedEx parcels are checked; `0` turns the background check off ("Check FedEx now" still works) |
+| `FEDEX_API_URL` | `https://apis.fedex.com` | `https://apis-sandbox.fedex.com` for FedEx's test data; any other address is ignored, so the keys only ever go to FedEx |
+| `FEDEX_TIMEOUT_SECONDS` | `20` | How long one FedEx request may take |
+
+FedEx's answers are saved in Supabase, so `db/central/118_fedex_tracking.sql` must have been run (Shipping's
+`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`). The check runs in the shipping refresher's process; on the hosted app
+the same two keys go into the Render environment settings. No new package: it uses `httpx`.
+
 ## Configuration
 
 | Variable | Default | Allowed values |

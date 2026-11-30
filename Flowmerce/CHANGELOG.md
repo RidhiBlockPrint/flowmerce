@@ -33,9 +33,10 @@ category and season; winning and losing patterns; performance by hook, visual an
 module for both stores. Decision record: [ADR 0012](docs/decisions/0012-creative-monitoring-and-tags.md).
 
 ### Added
-- `db/central/118_creative_tags.sql`: `ads.ads.primary_text`, `headline`, `link_url`; tables `creative.product`,
+- `db/central/120_creative_tags.sql`: `ads.ads.primary_text`, `headline`, `link_url`; tables `creative.product`,
   `creative.ad_tag`, `creative.season` (seeded for RBP and CPC), `creative.rule` (RBP ₹1,000 / CPC $50 minimum spend,
-  1,000 impressions, target ROAS 2.0, break-even 1.0). Rollback in `db/central/rollback/`. **Not run in Supabase yet.**
+  1,000 impressions, target ROAS 2.0, break-even 1.0). Rollback in `db/central/rollback/`. Run by the owner on 2026-11-28
+  under its first name `118_creative_tags.sql`; renumbered to 120 because `main` also took 118 and 119 (Shipping).
 - `modules/creative/taxonomy.py` (fixed tag vocabulary), `patterns.py` (verdicts, rates, grouping by hook, visual, format,
   print, color, category, season and product), `products.py` (Shopify products, read-only), `tagging.py` (Claude tags ads
   and products; manual edits are never overwritten; shared daily Claude limit, kind `creative_tagging`).
@@ -47,9 +48,9 @@ module for both stores. Decision record: [ADR 0012](docs/decisions/0012-creative
 
 ### Changed
 - Ads module: `meta.py` also reads each ad's copy and link (`ad_copy`); `sync.py` saves it through `data.save_ads`, which
-  saves without the copy (and logs what to run) while 118 has not been run, so the Ads sync never fails because of it.
-- `creative/service.py` reads the copy from `ads.ads` (hooks are grouped once 118 has run) and answers patterns, rules
-  and seasons; `api.py` explains 404 / 412 and names 118 when tables are missing.
+  saves without the copy (and logs what to run) while 120 has not been run, so the Ads sync never fails because of it.
+- `creative/service.py` reads the copy from `ads.ads` (hooks are grouped once 120 has run) and answers patterns, rules
+  and seasons; `api.py` explains 404 / 412 and names 120 when tables are missing.
 - `frontend/src/lib/routes.mjs` and `frontend/tests/routes.test.mjs`: the two new menu items.
 - Insights (owner request, same day): the top of the tab keeps only "Format: hook rate (3s video views)". The four KPI
   tiles, the daily spend and daily ROAS/CTR charts, and the "Format: ROAS" and "Hook: click-through rate" cards were
@@ -60,6 +61,33 @@ module for both stores. Decision record: [ADR 0012](docs/decisions/0012-creative
   mypy --strict: no issues in `modules/creative` and `modules/ads` (the repository's older findings elsewhere unchanged).
 - **Not verified:** the SQL in Supabase, any live Meta / Shopify / Claude call for the new parts, and the new tabs in a
   browser.
+## 2026-11-30 (Shipping: FedEx tracking tested live with production keys)
+
+The owner put FedEx production keys in the local `.env`. First live check: 150 open FedEx parcels asked in 9 s, 149
+answered and saved in `ops.fedex_tracking` (one passing FedEx error, answered on the next try), 146 received by FedEx,
+3 label only, none unknown. Board effect: 8 Yellow and 1 Critical to On track (FedEx had newer scans than Shopify's
+copy), 3 Critical to Invalid tracking as "Not received by FedEx" (CPC #6066, Ridhi #3485 and #5501: FedEx has had only
+the label since 18 Aug, 3 Sep and 15 Sep). Seen in the browser: the Hand checks filter, and the order drawer of
+# RBP8608 with FedEx's scans and "Business closed - No delivery attempt". 144 shipping tests pass; ruff and mypy clean.
+
+- **Fixed** FedEx's production server sends two status codes; the summary one (DU "Delivery updated", OW "On the way")
+  hides exceptions, so `fedex.parse` now reads the detailed code (DE, AF, IT, OD, DL ...) first.
+- **Fixed** The expected date falls back to FedEx's COMMITMENT time and standard transit window (the live estimate
+  window is usually empty).
+- **Fixed** A label-only parcel no longer shows a "received" place (the live answer still carries FedEx's origin site).
+
+## 2026-11-30 (Shipping: Amazon MCF status for older parcels and TikTok Shop parcels)
+
+Owner request 2026-11-30: track the Invalid-tracking parcels from the Amazon MCF data where possible. On 23 Nov none of
+the 154 matched: 122 were sent before the MCF sheet's first day (25 Aug), and 26 are TikTok Shop orders whose only
+number in Shopify is Amazon's AFTN, which the sheet does not hold (Shopify keeps no TikTok order number either).
+Decided: the team adds the older MCF orders to the sheet, and Flowmerce reads an optional `AFTN` column.
+
+- **Added** `AFTN` column support: `mcf_sheet.parse` reads it (only `AFTN` + digits), the daily copy stores it in
+  `ops.amazon_mcf_aftn` (`db/central/119_amazon_mcf_aftn.sql`, to be run by the owner; until then it is skipped), and
+  `amazon_mcf.overlay` matches a Shopify parcel by its AFTN as well as its tracking number, without adding it twice.
+- **Changed** `docs/operations/amazon-mcf-data-loading.md`: how to add a `History` tab with older MCF orders (already
+  read, no code change) and the `AFTN` column.
 
 ## 2026-11-27 (Shipping: less empty space on the Overview)
 
@@ -74,6 +102,42 @@ stacked rows as before); frontend tests and the production build pass.
   9 px instead of 12 px). Browsers without subgrid keep the old fixed columns.
 - **Changed** "Escalation list (CSV)" moved from its own row above the ring into the triage heading, beside "All hand
   checks" (shown only when there are critical orders, as before).
+
+## 2026-11-27 (Shipping: FedEx's own tracking, so FedEx acknowledgement can be checked)
+
+Owner request 2026-11-27: use the FedEx tracking API on the Shipping dashboard so the FedEx orders' acknowledgement can
+be checked; plan approved the same day. Why: on 27 Nov the board had 2,097 FedEx parcels (151 open), only 627 with any
+carrier scan, and every "delivered" was Shopify's word. Verified: 21 new unit tests and all 136 shipping tests pass
+(the full suite: 994 passed, 11 Creative tests fail on this computer's `.env` demo setting, unrelated), the 9 Shipping
+demo tests pass; ruff and mypy --strict clean on the new Python; in the browser against the live board (FedEx "not set
+up" line, the order drawer with and without FedEx data, the FedEx lines shown with sample data injected in the browser
+only). The owner ran `118_fedex_tracking.sql` and added keys to the local `.env` the same day; they are FedEx **test
+(sandbox)** keys, which FedEx's production server refuses ("Sandbox credentials not allowed"). Against FedEx's test
+server sign-in, tracking and reading the answers worked (FedEx's canned sample parcels, nothing saved). That run showed
+FedEx can send only the delivery scan, so the "received" place now falls back to FedEx's origin site instead of the
+delivery city, and test keys now get their own plain message. **Not yet run on real parcels**: needs production keys.
+
+- **Added** `shipping/fedex.py`: every hour (`FEDEX_CHECK_MINUTES`, default 60) Flowmerce asks the FedEx Track API about
+  every open FedEx parcel on the board (not delivered by any evidence, inside the 120-day window), 30 numbers per
+  request, and saves FedEx's answer per tracking number in `ops.fedex_tracking` (new `db/central/118_fedex_tracking.sql`).
+  Each check is logged in `ops.sync_runs` (source `fedex`, kind `poll`); two checks never run at once. A parcel FedEx
+  calls delivered is not asked about again. No signer name or address is kept; the keys stay in `.env`.
+- **Added** Acknowledgement: a FedEx parcel is "received by FedEx" from its pickup / tender time or first scan after the
+  label (with the time and city), "not received by FedEx: label created" while FedEx only has the label, or "FedEx does
+  not know this tracking number". The order drawer shows it with FedEx's status, place, expected date, exception reason
+  and service, and FedEx's own scans as the tracking history.
+- **Changed** On the board FedEx's answer wins over Shopify's for FedEx parcels (status, newest physical scan, delivery
+  time, expected date), as Amazon's already does for MCF parcels; nothing undoes a delivery. A FedEx "delivered" takes
+  the order off every list (delivered by any evidence).
+- **Changed** Invalid tracking also holds, after the same 3 grace days and only with no carrier scan anywhere: a FedEx
+  number FedEx does not know (new check type "FedEx doesn't know the number", next step Fix tracking in Shopify) and a
+  label FedEx never received the parcel for, or a cancelled FedEx shipment ("Not received by FedEx", next step Check
+  with FedEx). A number FedEx does not know but that has scans is left alone (FedEx clears old history).
+- **Added** `POST /api/shipping/fedex/check` ("Check FedEx now" on the Data source card, audited) and a FedEx line on that
+  card: set up or not, last and next check, and how many open FedEx parcels FedEx has received, has only the label for,
+  or does not know.
+- **Setup** `FEDEX_API_KEY`, `FEDEX_SECRET_KEY` (production keys of a FedEx Developer project with the Track API), optional
+  `FEDEX_CHECK_MINUTES`, `FEDEX_API_URL` (FedEx's sandbox only), `FEDEX_TIMEOUT_SECONDS`; see `docs/development/setup.md`.
 
 ## 2026-11-27 (Home: the CEO dashboard, layout "A · Bento"; one colour theme for every dashboard)
 

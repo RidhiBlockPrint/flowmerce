@@ -63,7 +63,8 @@ class LoadTest(unittest.TestCase):
     def test_page_reads_supabase_only(self):
         c = mock.Mock()
         c.select.return_value = mock.Mock(rows=[{"sfo_id": "a", "source": "sheet"}])
-        with mock.patch.object(amazon_mcf, "client", return_value=c), mock.patch.object(mcf_sheet, "load") as sheet:
+        with mock.patch.object(amazon_mcf, "client", return_value=c), mock.patch.object(mcf_sheet, "load") as sheet, \
+                mock.patch.object(amazon_mcf, "_aftn_links", return_value=[]):
             self.assertEqual(amazon_mcf.load()[0]["_source"], "sheet")
             sheet.assert_not_called()                                   # never the sheet on a page load
         self.assertIn("source", c.select.call_args[0][1][0][1])
@@ -72,11 +73,18 @@ class LoadTest(unittest.TestCase):
         from flowmerce.modules.shipping.supabase import SupabaseError
         c = mock.Mock()
         c.select.side_effect = [SupabaseError("schema_missing", "column source does not exist"), mock.Mock(rows=[{"sfo_id": "a"}])]
-        with mock.patch.object(amazon_mcf, "client", return_value=c):
+        with mock.patch.object(amazon_mcf, "client", return_value=c), mock.patch.object(amazon_mcf, "_aftn_links", return_value=[]):
             self.assertEqual(amazon_mcf.load()[0]["_source"], "amazon_api")
         c.select.side_effect = SupabaseError("schema_missing", "relation does not exist")
         with mock.patch.object(amazon_mcf, "client", return_value=c):
             self.assertIsNone(amazon_mcf.load())
+
+    def test_aftn_table_not_created_yet_is_no_problem(self):
+        from flowmerce.modules.shipping.supabase import SupabaseError
+        c = mock.Mock()
+        c.select.side_effect = SupabaseError("schema_missing", "relation amazon_mcf_aftn does not exist")
+        with mock.patch.object(amazon_mcf, "client", return_value=c):
+            self.assertEqual(amazon_mcf._aftn_links(), [])
 
     def test_state_shows_daily_copy_and_why_it_failed(self):
         feeds = [{"source": "amazon", "kind": "import", "last_ok_at": "2026-11-17T03:31:00+00:00",
@@ -130,6 +138,34 @@ class LoadTest(unittest.TestCase):
              mock.patch.object(mcf_sheet.httpx, "get", return_value=res):
             mcf_sheet.load()
         self.assertIn("not enabled", mcf_sheet.status()["error"])
+
+
+
+class AftnTest(unittest.TestCase):
+    """TikTok Shop parcels: Shopify has only Amazon's AFTN number; the sheet links it to the MCF parcel."""
+
+    def test_the_aftn_column_is_read_and_checked(self):
+        rows = [HEAD + ["AFTN"], line() + [" aftn 5191737071 "], line(**{"MCF id": "577684314728927742"}) + ["n/a"]]
+        p = mcf_sheet.parse(rows, now=NOW)
+        self.assertEqual([x["aftn"] for x in p], ["AFTN5191737071", None])
+        self.assertIsNone(mcf_sheet.parse([HEAD, line()], now=NOW)[0]["aftn"])          # no column: nothing breaks
+
+    def test_a_shopify_parcel_with_only_the_aftn_gets_amazons_status(self):
+        pkg = dict(mcf_sheet.parse([HEAD, line(**{"MCF id": "577684314728927742", "Order": "Jane Doe"})], now=NOW)[0])
+        pkg = amazon_mcf.with_aftn([pkg], [{"aftn": "AFTN5191737071", "sfo_id": "577684314728927742", "package_key": "303162654"}])
+        shop = {"row_kind": "tracking", "row_id": "t1", "store": "CPC", "order_name": "#7151", "order_id": 7151,
+                "carrier_name": "Unknown carrier", "tracking_number": "AFTN5191737071", "status": "pending",
+                "last_scan_at": None, "shipped_at": "2026-09-26T11:00:00Z"}
+        out = amazon_mcf.overlay([shop], pkg)
+        self.assertEqual(len(out), 1)                                   # the same parcel, not an extra Amazon one
+        self.assertEqual((out[0]["status"], out[0]["source"], out[0]["amazon_tracking"]), ("delivered", "amazon", "TBA327000000001"))
+
+    def test_a_link_made_before_packing_follows_the_order_to_its_parcel(self):
+        p = {"sfo_id": "S1", "package_number": "9", "tracking_number": "T"}
+        self.assertEqual(amazon_mcf.with_aftn([p], [{"aftn": "AFTN1", "sfo_id": "S1", "package_key": ""}])[0]["aftn"], "AFTN1")
+        two = [p, dict(p, package_number="10")]                          # two parcels: which one is unknown, so neither
+        self.assertEqual([x.get("aftn") for x in amazon_mcf.with_aftn(two, [{"aftn": "AFTN1", "sfo_id": "S1", "package_key": ""}])],
+                         [None, None])
 
 
 if __name__ == "__main__":

@@ -170,7 +170,7 @@ _copy_columns_missing = False
 
 
 def save_ads(rows: list[dict[str, Any]], c: SupabaseClient | None = None) -> None:
-    """Upsert ads with their copy (primary text, headline, link). Until 118_creative_tags.sql has
+    """Upsert ads with their copy (primary text, headline, link). Until 120_creative_tags.sql has
     added those columns, Supabase rejects them; the ads are then saved without the copy, so the
     sync never fails because of the Creative columns, and a warning says what to run."""
     global _copy_columns_missing
@@ -183,7 +183,7 @@ def save_ads(rows: list[dict[str, Any]], c: SupabaseClient | None = None) -> Non
                 raise
             _copy_columns_missing = True
             log.warning(
-                "Ads: ads.ads has no copy columns yet; run db/central/118_creative_tags.sql. "
+                "Ads: ads.ads has no copy columns yet; run db/central/120_creative_tags.sql. "
                 "Saving ads without their copy."
             )
     save_structure("ads", [{k: v for k, v in r.items() if k not in COPY_COLUMNS} for r in rows], c)

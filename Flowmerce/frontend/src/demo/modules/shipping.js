@@ -658,6 +658,7 @@ function publicRow(x, d, packages) {
     brand: x.brand, city: x.city, state: x.state, trackingId: x.trackingId, kind: x.row_kind === 'amazon' ? 'mcf' : null, rowKind: x.row_kind,
     amazonStatus: x.amazon_status ?? null, amazonAt: x.amazon_at ?? null, amazonRef: x.amazon_ref ?? null, amazonTracking: x.amazon_tracking ?? null,
     reshipped: x.reshipped ?? null, resolved: x.resolved ?? null, deliveredBy: x.deliveredBy ?? null,
+    fedex: null,
     issues: (x.issues || []).map(([type, detail]) => ({ type, label: EXC_TYPES[type].label, detail })), delayReason: x.delay_reason,
   };
 }

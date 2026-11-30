@@ -91,15 +91,44 @@ def sync(triggered_by: str) -> dict[str, Any]:
         out = list(rows.values())
         for i in range(0, len(out), BATCH):
             c.upsert("amazon_mcf_sheet", out[i:i + BATCH], "sfo_id,package_key")
+        aftns = _copy_aftn(c, packages, now)
         finish("ok", len(packages), len(out))
-        log.info("Amazon MCF sheet copied to Supabase: %s rows", len(out))
-        return {"state": "ok", "rows": len(out), "error": None}
+        log.info("Amazon MCF sheet copied to Supabase: %s rows, %s AFTN numbers", len(out), aftns)
+        return {"state": "ok", "rows": len(out), "aftn": aftns, "error": None}
     except SupabaseError as e:
         finish("failed", error=e.message)
         return {"state": "failed", "rows": 0, "error": e.message}
     except Exception as e:   # never leave the run "running" (that would block every later copy)
         finish("failed", error=str(e))
         raise
+
+
+def aftn_rows(packages: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
+    """One ops.amazon_mcf_aftn row per AFTN number in the sheet (the last one wins on a repeat)."""
+    out: dict[str, dict[str, Any]] = {}
+    for p in packages:
+        if p.get("aftn"):
+            out[p["aftn"]] = {"aftn": p["aftn"], "sfo_id": p["sfo_id"][:200],
+                              "package_key": p.get("package_number") or "", "store": p.get("store"),
+                              "synced_at": now.isoformat(timespec="seconds")}
+    return list(out.values())
+
+
+def _copy_aftn(c: Any, packages: list[dict[str, Any]], now: datetime) -> int | None:
+    """Upsert the sheet's AFTN numbers; None when 119 has not been run (the copy is unaffected)."""
+    rows = aftn_rows(packages, now)
+    if not rows:
+        return 0
+    try:
+        for i in range(0, len(rows), BATCH):
+            c.upsert("amazon_mcf_aftn", rows[i:i + BATCH], "aftn")
+    except SupabaseError as e:
+        if e.state != "schema_missing":
+            raise
+        log.warning("The MCF sheet has AFTN numbers but ops.amazon_mcf_aftn is missing: "
+                    "run db/central/119_amazon_mcf_aftn.sql")
+        return None
+    return len(rows)
 
 
 def last_ok(c=None) -> datetime | None:

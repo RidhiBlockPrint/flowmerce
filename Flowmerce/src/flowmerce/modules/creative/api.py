@@ -59,7 +59,7 @@ def _call[T](fn: Callable[[], T]) -> T:
             message = (
                 "The Creative tables are missing, or the `creative` schema is not exposed in "
                 "Supabase (Project Settings -> Data API -> Exposed schemas). Run "
-                "db/central/115_ads.sql, 116_creative.sql and 118_creative_tags.sql first."
+                "db/central/115_ads.sql, 116_creative.sql and 120_creative_tags.sql first."
             )
         raise HttpError(_SUPABASE_STATUS.get(exc.state, 502), message, exc.state) from None
 

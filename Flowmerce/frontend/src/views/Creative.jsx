@@ -209,7 +209,7 @@ function InsightsTab({ brand, range, setRange, today }) {
         <ComparisonCard title="Format: hook rate (3s video views)" cmp={d.comparisons.formatHookRate} money={money}/>
       </div>
       <GroupTable title="By format" note="Image, video, carousel and search, compared on spend and results." rows={d.formats} metricKey="hookRate" metricLabel="Hook rate" money={money}/>
-      <div className="mt-16"><GroupTable title="By hook" note="Grouped by the first words of the ad's own copy (synced by the Ads module once 118_creative_tags.sql has run)." rows={d.hooks} metricKey="holdRate" metricLabel="Hold rate" money={money}/></div>
+      <div className="mt-16"><GroupTable title="By hook" note="Grouped by the first words of the ad's own copy (synced by the Ads module once 120_creative_tags.sql has run)." rows={d.hooks} metricKey="holdRate" metricLabel="Hold rate" money={money}/></div>
       <div className="mt-16"><GroupTable title="By platform" note="Meta and Google, side by side." rows={d.platforms} metricKey="cpa" metricLabel="Cost per purchase" metricFmt={money} money={money}/></div>
       <div className="muted xs mt-16">{d.note} Minimum for &ldquo;enough data&rdquo;: {fmtInt(d.thresholds.minImpressions)} impressions and {money(d.thresholds.minSpend)} spend.</div>
       <h2 className="section-title mt-16">Winners, losers and what they have in common</h2>

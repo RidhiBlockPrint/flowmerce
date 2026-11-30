@@ -3,12 +3,14 @@
 * Runs in one daemon thread per process, never in a request, so no page waits for it.
 * The database itself refuses two refreshes at the same moment (unique lock on running sync_runs rows).
 * Any error is logged and recorded as a failed run; the thread keeps going and the SEO module is unaffected.
+* Also starts FedEx's own check (fedex.py, every FEDEX_CHECK_MINUTES, default 60) in its own thread.
 """
 from __future__ import annotations
 
 import logging
 import threading
 
+from . import fedex
 from .config import shipping_config
 from .supabase import SupabaseError
 
@@ -38,6 +40,7 @@ def _loop(minutes: int) -> None:
 
 def start_refresher() -> bool:
     global _thread
+    fedex.start()                   # its own thread; off without FedEx keys (it logs when it starts)
     cfg = shipping_config()
     if not cfg.configured or cfg.refresh_minutes <= 0 or (_thread and _thread.is_alive()):
         return False
@@ -49,3 +52,4 @@ def start_refresher() -> bool:
 
 def stop_refresher() -> None:
     _stop.set()
+    fedex.stop()

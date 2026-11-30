@@ -5,7 +5,7 @@ Two sources, never mixed in one answer:
            account is connected. Every answer carries ``"source": "demo"``.
   * live   the Ads teammate's own sync tables in schema `ads` (``accounts``, ``ads``, ``daily``),
            read through Supabase. That sync is Meta-only today. It stores the ad's own headline,
-           primary text and link once 118_creative_tags.sql has run; before that `by_hook` comes
+           primary text and link once 120_creative_tags.sql has run; before that `by_hook` comes
            back empty rather than guessing from the ad's internal name, which is not real ad copy.
 
 The AI step (Claude writing concepts and briefs from these findings) is deliberately not here yet:
@@ -120,7 +120,7 @@ AD_COPY_COLUMNS = "primary_text,headline,link_url"
 def ad_details(ads: Any, key_list: str) -> dict[str, dict[str, Any]]:
     """ads.ads rows for some accounts, by ad id, with the ad's copy when the database has it.
 
-    The copy columns arrive with 118_creative_tags.sql. Before that file is run, asking for them is
+    The copy columns arrive with 120_creative_tags.sql. Before that file is run, asking for them is
     an error, so the read is repeated without them and the copy stays None (hooks then come back
     empty, as they did before).
     """
@@ -140,7 +140,7 @@ def ad_details(ads: Any, key_list: str) -> dict[str, dict[str, Any]]:
     except SupabaseError as exc:
         if exc.state not in ("bad_request", "error"):
             raise
-        log.info("Creative: ads.ads has no copy columns yet (run 118_creative_tags.sql).")
+        log.info("Creative: ads.ads has no copy columns yet (run 120_creative_tags.sql).")
         rows = read(AD_BASE_COLUMNS)
     return {str(a["id"]): a for a in rows if a.get("id")}
 
@@ -200,7 +200,7 @@ def _rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any]], s
                 "platform": platform_of.get(str(row.get("account_key") or ""), ""),
                 "ad_name": info.get("name") or "",
                 "ad_format": info.get("format") or "",
-                # The ad's own copy, synced by the Ads module once 118_creative_tags.sql has run;
+                # The ad's own copy, synced by the Ads module once 120_creative_tags.sql has run;
                 # None before that, and hooks then cannot be grouped.
                 "headline": info.get("headline"),
                 "primary_text": info.get("primary_text"),

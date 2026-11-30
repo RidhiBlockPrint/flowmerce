@@ -5,7 +5,7 @@
 
 ## Decision
 
-1. **The AI pack reads the tag patterns** (`service.creative_patterns`: verdicts and results by hook type, visual style, format, print, color, category, season and product, plus the top winning and losing ads with their own copy), trimmed by `prompts.patterns_for_prompt` so the prompt stays small. When they cannot be read (118 not run, nothing tagged) the pack is written from the format and hook figures as before. `PACK_VERSION` 2.
+1. **The AI pack reads the tag patterns** (`service.creative_patterns`: verdicts and results by hook type, visual style, format, print, color, category, season and product, plus the top winning and losing ads with their own copy), trimmed by `prompts.patterns_for_prompt` so the prompt stays small. When they cannot be read (120 not run, nothing tagged) the pack is written from the format and hook figures as before. `PACK_VERSION` 2.
 2. **A Story per concept** in the pack: 3-4 full-screen 9:16 frames with on-screen words and at most one sticker.
 3. **Variations of a real ad**: `POST /api/creative/ads/{ad_id}/variations` sends one of the store's own ads (copy, tags, figures) to Claude with the existing variations schema (one variable changes). Returned, not stored; each variation can be saved as a concept. The page offers it on winners.
 4. **Designer briefs by Claude** for a saved concept: `POST /api/creative/concepts/{id}/designer-brief` writes objective, sizes (9:16 / 4:5 / 1:1 / 16:9), product, print and color, visual direction, a reference to what already wins, words on screen, must say, must not say and deliverables. The brief is turned into markdown by code and kept in the existing `creative.brief` table as a draft; `POST /api/creative/briefs/{id}/approve` records who approved it. No new SQL.

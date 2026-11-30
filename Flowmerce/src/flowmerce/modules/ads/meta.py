@@ -445,7 +445,7 @@ def _feed_text(feed: dict[str, Any], key: str) -> str | None:
 def ad_copy(a: dict[str, Any]) -> dict[str, str | None]:
     """The ad's own words and link, wherever this kind of creative keeps them: primary text,
     headline and destination URL. Kept apart from `ad_row` so the sync can still save an ad when
-    the database does not have these columns yet (before 118_creative_tags.sql is run)."""
+    the database does not have these columns yet (before 120_creative_tags.sql is run)."""
     cr = a.get("creative") or {}
     spec = cr.get("object_story_spec") or {}
     link_data = spec.get("link_data") or {}

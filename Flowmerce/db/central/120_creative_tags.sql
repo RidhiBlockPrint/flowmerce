@@ -1,6 +1,8 @@
 -- =====================================================================================
--- Flowmerce central database · 118 · Creative Strategist: what it monitors and uses
+-- Flowmerce central database · 120 · Creative Strategist: what it monitors and uses
 -- Safe to run more than once. Needs 115 (schema ads) and 116 (schema creative).
+-- First written as 118_creative_tags.sql and run under that name on 2026-11-28; renumbered to 120 because
+-- main also took 118 (FedEx) and 119 (Amazon MCF). Running it again is harmless.
 --
 -- Adds what the Creative Strategist needs to compare creatives by hook, visual, format, print,
 -- color, category, season and product:
@@ -134,7 +136,7 @@ end $$;
 
 -- ---------------------------------------------------------------- bookkeeping
 insert into ops.schema_migrations (file, note)
-values ('118_creative_tags.sql', 'ads.ads copy columns; creative.product, ad_tag, season, rule')
+values ('120_creative_tags.sql', 'ads.ads copy columns; creative.product, ad_tag, season, rule')
 on conflict (file) do update set applied_at = now();
 
 notify pgrst, 'reload schema';
