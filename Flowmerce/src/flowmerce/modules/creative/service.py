@@ -218,15 +218,17 @@ def _rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any]], s
     for row in daily_rows:
         ad_id = str(row.get("ad_id") or "")
         info = ad_info.get(ad_id, {})
+        # An ad with figures but no row in ads.ads was archived or deleted in Meta (the Ads sync
+        # lists only current ads). Owner's choice: show only current ads, so leave its figures out.
+        # When ads.ads gave nothing at all, keep every row rather than blank the page.
+        if ad_info and not info:
+            continue
         out.append(
             {
                 "ad_id": ad_id,
                 "day": row.get("day"),
                 "platform": platform_of.get(str(row.get("account_key") or ""), ""),
-                # An ad with figures but no row in ads.ads was archived or deleted in Meta, and the
-                # Ads sync lists only current ads: name it rather than show a blank.
-                "ad_name": info.get("name")
-                or (f"Ad {ad_id} (not in the current ad list)" if not info else ""),
+                "ad_name": info.get("name") or (f"Ad {ad_id}" if not info else ""),
                 "ad_format": info.get("format") or "",
                 # The ad's own copy, synced by the Ads module once 120_creative_tags.sql has run;
                 # None before that, and hooks then cannot be grouped.

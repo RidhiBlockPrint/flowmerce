@@ -72,7 +72,7 @@ def test_rupees_stay_rupees_when_the_google_account_comes_first(
     assert source == "live" and currency == "INR" and len(rows) == 30
 
 
-def test_all_daily_rows_are_used_and_missing_ads_are_named(
+def test_all_daily_rows_are_used_and_ads_no_longer_listed_are_left_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     accounts = [{"key": "meta:ridhi", "platform": "meta", "currency": "INR"}]
@@ -87,6 +87,5 @@ def test_all_daily_rows_are_used_and_missing_ads_are_named(
     ]  # 1,200 rows: past the cap
     daily += [{"ad_id": "gone", "account_key": "meta:ridhi", "day": "2026-11-05", "spend": 50}]
     rows, _source, _currency = _live_rows(monkeypatch, CappedAds(accounts, ads, daily))
-    assert len(rows) == 1201
-    gone = next(r for r in rows if r["ad_id"] == "gone")
-    assert gone["ad_name"] == "Ad gone (not in the current ad list)"
+    assert len(rows) == 1200  # every row of the 40 current ads, past the 1,000-row cap
+    assert all(r["ad_id"] != "gone" for r in rows)  # archived / deleted in Meta: not shown

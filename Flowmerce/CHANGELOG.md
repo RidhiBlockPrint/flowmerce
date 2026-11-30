@@ -2,6 +2,17 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-11-30 (Creative Strategist: only current ads)
+
+Owner request: do not show ads that are "not in the current ad list"; show only the ads that exist now.
+
+### Changed
+- Ads with figures in `ads.daily` but no row in `ads.ads` (archived or deleted in Meta; the Ads sync lists only current
+  ads) are left out of every Creative page: Insights, What wins and loses, Ad tags and the recommendations. Ridhi, last
+  30 days: 376 ads instead of 400; the "unknown format" group (24 ads, about Rs 1.26 lakh spend) is gone, so totals
+  drop by that spend. If `ads.ads` returns nothing at all, every row is kept rather than blanking the page.
+- `pytest tests/unit/creative`: 112 passed.
+
 ## 2026-11-30 (Creative Strategist: Save rules works again)
 
 ### Fixed
