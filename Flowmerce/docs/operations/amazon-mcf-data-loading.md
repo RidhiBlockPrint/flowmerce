@@ -32,7 +32,19 @@ service key. Rows are never deleted: an MCF order that later leaves the sheet ke
 Columns read, found by their header name (column order may change; renaming `MCF id` or `Brand` stops the copy):
 `Brand` (Ridhi / CPC), `Order`, `MCF id`, `Order status`, `Received`, `Speed`, `Parcel`, `Carrier`, `Tracking`,
 `Shipped`, `Arrives by`, `Now` (Amazon's tracking status: DELIVERED, IN_TRANSIT, OUT_FOR_DELIVERY, DELAYED,
-UNDELIVERABLE), `Last scan`, `Where`, `Delivered (IST)`, `Checked (IST)`, `Flag`, `_lastIso` (time of the last scan, UTC).
+UNDELIVERABLE), `Last scan`, `Where`, `Delivered (IST)`, `Checked (IST)`, `Flag`, `_lastIso` (time of the last scan, UTC),
+and optionally `AFTN`.
+
+**`AFTN` (optional, for TikTok Shop orders).** Amazon gives a TikTok Shop order shipped through MCF an AFTN number
+(`AFTN` + digits), and that is the only number Shopify gets. The sheet lists such an order under TikTok's long order
+number and the carrier's tracking number, so without the AFTN nothing links the two. Put the order's AFTN number in an
+`AFTN` column and Flowmerce stores it (`ops.amazon_mcf_aftn`, 119) and shows Amazon's status on the Shopify parcel.
+Anything in the cell that is not `AFTN` + digits is ignored; rows without it are unaffected.
+
+**Older MCF orders (a `History` tab).** The `Tracking` tab starts on 25 Aug 2026, so Amazon parcels sent before that
+(about 120 on 23 Nov, most in Invalid tracking) have no Amazon status. Add a tab, for example `History`, with the same
+column headers and the older MCF orders (MCF id, Brand, Tracking, Now and the scan columns at least). The next copy
+reads it like `Tracking`; nothing else has to change.
 
 The Shopify order is found from the order number in `Order` (or `MCF id`): `RBP8870`, `#8306`, `Shopify #8608 1`,
 `SHOP-RBP8862-1`, or a plain 3-6 digit number. When `Order` holds a customer's name or another channel's long id,
@@ -47,6 +59,8 @@ the row is matched by its tracking number only, and the name is never copied.
 3. The sheet: **Share** > add the service account e-mail (in `GOOGLE_SERVICE_ACCOUNT_FILE`'s `client_email`, and shown
    on the Data source card when a copy fails) as **Viewer**. Flowmerce only reads the sheet.
 4. Restart Flowmerce, then press **Sync MCF sheet now** once (or wait for 09:00 IST).
+5. For the `AFTN` column: run `supabase/119_amazon_mcf_aftn.sql` once. Until then the copy skips AFTN numbers (and says
+   so in the server log); everything else works.
 
 ## Amazon API intake (not in use)
 

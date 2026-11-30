@@ -2,6 +2,19 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-11-30 (Shipping: Amazon MCF status for older parcels and TikTok Shop parcels)
+
+Owner request 2026-11-30: track the Invalid-tracking parcels from the Amazon MCF data where possible. On 23 Nov none of
+the 154 matched: 122 were sent before the MCF sheet's first day (25 Aug), and 26 are TikTok Shop orders whose only
+number in Shopify is Amazon's AFTN, which the sheet does not hold (Shopify keeps no TikTok order number either).
+Decided: the team adds the older MCF orders to the sheet, and Flowmerce reads an optional `AFTN` column.
+
+- **Added** `AFTN` column support: `mcf_sheet.parse` reads it (only `AFTN` + digits), the daily copy stores it in
+  `ops.amazon_mcf_aftn` (`db/central/119_amazon_mcf_aftn.sql`, to be run by the owner; until then it is skipped), and
+  `amazon_mcf.overlay` matches a Shopify parcel by its AFTN as well as its tracking number, without adding it twice.
+- **Changed** `docs/operations/amazon-mcf-data-loading.md`: how to add a `History` tab with older MCF orders (already
+  read, no code change) and the `AFTN` column.
+
 ## 2026-11-27 (Shipping: less empty space on the Overview)
 
 Owner request 2026-11-27: "there is a lot of white space in the shipping dashboard, reduce the dashboard". Measured on

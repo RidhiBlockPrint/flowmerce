@@ -45,6 +45,16 @@ def sheet_tabs() -> list[str] | None:
     return tabs or None
 
 
+AFTN_RE = re.compile(r"AFTN\d+")
+
+
+def aftn(text: str) -> str | None:
+    """Amazon's fulfillment tracking number (TikTok Shop orders shipped through MCF), or None.
+    Spaces and case are ignored; anything else in the cell is not an AFTN."""
+    t = re.sub(r"\s+", "", text or "").upper()
+    return t if AFTN_RE.fullmatch(t) else None
+
+
 def merge(packages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """One package per MCF id + parcel across tabs: the copy Amazon checked most recently wins."""
     best: dict[tuple[str, str], dict[str, Any]] = {}
@@ -121,7 +131,7 @@ def parse(values: list[list[Any]], now: datetime | None = None) -> list[dict[str
         "received": ("Received",), "speed": ("Speed",), "parcel": ("Parcel",), "carrier": ("Carrier",),
         "tracking": ("Tracking",), "shipped": ("Shipped",), "arrives": ("Arrives by",), "now": ("Now",),
         "last": ("Last scan",), "where": ("Where",), "delivered": ("Delivered (IST)",), "checked": ("Checked (IST)",),
-        "last_iso": ("_lastIso",), "flag": ("Flag",)}.items()}
+        "last_iso": ("_lastIso",), "flag": ("Flag",), "aftn": ("AFTN", "AFTN id")}.items()}
     if ix["mcf"] is None or ix["brand"] is None:
         raise ValueError("The sheet has no 'MCF id' or 'Brand' column.")
 
@@ -155,7 +165,7 @@ def parse(values: list[list[Any]], now: datetime | None = None) -> list[dict[str
             "delivered_at": delivered, "last_event_at": last_iso, "last_event_text": cell("last") or None,
             "last_event_city": where[0] if where else None, "last_event_state": where[1] if len(where) > 1 else None,
             "events": [], "fetched_at": _ist(cell("checked"), now), "sheet_flag": cell("flag") or None,
-            "_source": "sheet",
+            "aftn": aftn(cell("aftn")), "_source": "sheet",
         })
     return out
 
