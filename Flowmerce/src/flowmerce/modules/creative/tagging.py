@@ -17,6 +17,7 @@ against what is left of today's limit first and recorded with its cost under the
 from __future__ import annotations
 
 import logging
+import os
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -31,6 +32,11 @@ from .config import store_for
 log = logging.getLogger(__name__)
 
 KIND = "creative_tagging"
+# Tagging is classification (pick a print, a color, a hook type), so a small model does it well at a
+# fraction of the cost (owner's choice, 2026-11-30: tagging every product and ad on Opus used the
+# whole day's Claude limit). CREATIVE_TAGGING_MODEL overrides it; packs, briefs and variations keep
+# CLAUDE_MODEL.
+TAG_MODEL = (os.environ.get("CREATIVE_TAGGING_MODEL") or "claude-haiku-5-5").strip()
 WORKERS = 3  # Claude calls at once; small enough to stay inside the API rate limits
 MAX_BATCH = 50
 
@@ -138,7 +144,12 @@ def _ask(
     if image_url and image_url.startswith("https://"):
         try:
             data, model = claude._structured(
-                SYSTEM, [claude._image_block(image_url), *blocks], schema, "low", max_tokens=4000
+                SYSTEM,
+                [claude._image_block(image_url), *blocks],
+                schema,
+                "low",
+                max_tokens=4000,
+                model=TAG_MODEL,
             )
             ai_budget.record(claude.take_usage(), brand, KIND)
             return data, model
@@ -147,7 +158,9 @@ def _ask(
             if exc.kind in ("refusal", "truncated", "invalid_output"):
                 raise
             log.info("Creative tagging: image not usable (%s); retrying with text only", exc.kind)
-    data, model = claude._structured(SYSTEM, blocks, schema, "low", max_tokens=4000)
+    data, model = claude._structured(
+        SYSTEM, blocks, schema, "low", max_tokens=4000, model=TAG_MODEL
+    )
     ai_budget.record(claude.take_usage(), brand, KIND)
     return data, model
 

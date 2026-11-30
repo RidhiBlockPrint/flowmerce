@@ -2,6 +2,19 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-11-30 (Creative Strategist: tagging on Claude Haiku 5.5)
+
+Tag all on Claude Opus 5.5 used the whole day's Claude limit ($2.99 of $3.00), which also stops SEO, CRO and AI packs
+for the rest of the day. Owner's choice: tag on the small model.
+
+### Changed
+- Product and ad tagging use **Claude Haiku 5.5** (`CREATIVE_TAGGING_MODEL` overrides it). AI packs, designer briefs and
+  variations keep `CLAUDE_MODEL` (Opus 5.5). At Haiku's prices all ~1,100 items cost well under $1.
+- `seo/integrations/claude._structured` takes an optional per-call `model`; the server-side refusal fallback is not sent
+  to Haiku models, which do not take it.
+- `ai_budget`: the `creative_tagging` estimate is $0.005 per call (was $0.03).
+- `tests/unit/creative/test_tagging_model.py` (3 tests, fake Anthropic client). `pytest -q`: 1065 passed.
+
 ## 2026-11-30 (Creative Strategist: tag everything with one click)
 
 Owner request: tagging 20 at a time wastes time.
