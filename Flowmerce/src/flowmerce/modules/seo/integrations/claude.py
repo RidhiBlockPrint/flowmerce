@@ -95,18 +95,23 @@ def _classify(e: Exception) -> ClaudeError:
     return ClaudeError(f"Unexpected Claude error: {type(e).__name__}", "server")
 
 
-def _structured(system: str | list[dict], prompt: str | list[dict], schema: dict, effort: str, max_tokens: int = 32000) -> tuple[dict, str]:
-    """`prompt` is text, or a list of content blocks (text and images) for a request that shows Claude pictures."""
+def _structured(system: str | list[dict], prompt: str | list[dict], schema: dict, effort: str, max_tokens: int = 32000,
+                model: str | None = None) -> tuple[dict, str]:
+    """`prompt` is text, or a list of content blocks (text and images) for a request that shows Claude pictures.
+    `model` overrides CLAUDE_MODEL for one call (Creative's tagging uses a smaller model). Haiku has no server-side
+    refusal fallback, so the fallback parameter is only sent to the other models."""
     import anthropic
     client = _get_client()
     extra: dict = {"output_config": {"effort": effort, "format": {"type": "json_schema", "schema": schema}}}
-    params = dict(model=config.claude_model, max_tokens=max_tokens, thinking={"type": "adaptive"}, system=system,
+    use_model = model or config.claude_model
+    use_fallbacks = config.claude_fallbacks and not use_model.startswith("claude-haiku")
+    params = dict(model=use_model, max_tokens=max_tokens, thinking={"type": "adaptive"}, system=system,
                   messages=[{"role": "user", "content": prompt}])
     started, attempt, message = time.monotonic(), 0, None
     while True:
         attempt += 1
         try:
-            if config.claude_fallbacks:
+            if use_fallbacks:
                 extra["fallbacks"] = "default"
                 with client.beta.messages.stream(**params, betas=["server-side-fallback-2026-07-01"], extra_body=extra) as stream:
                     message = stream.get_final_message()
