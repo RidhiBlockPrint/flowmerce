@@ -382,6 +382,13 @@ def test_rules_are_saved_per_store(live: FakeCreative) -> None:
     assert service.rules("cpc")["rule"]["target_roas"] == patterns.DEFAULT_RULE["target_roas"]
 
 
+def test_saved_rule_sends_impressions_as_a_whole_number(live: FakeCreative) -> None:
+    """creative.rule.min_impressions is an integer column; Supabase refuses "1000.0"."""
+    service.save_rule("ridhi", {"min_spend": "1000", "min_impressions": "1000.0"}, "tester")
+    row = live.tables["rule"][-1]
+    assert row["min_impressions"] == 1000 and isinstance(row["min_impressions"], int)
+
+
 # ------------------------------------------------------------------------- routes, demo mode
 @pytest.fixture
 def app(monkeypatch: pytest.MonkeyPatch) -> Any:

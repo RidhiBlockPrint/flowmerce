@@ -2,6 +2,13 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-11-30 (Creative Strategist: Save rules works again)
+
+### Fixed
+- **Save rules** failed with "invalid input syntax for type integer: \"1000.0\"": the minimum impressions went to the
+  integer column `creative.rule.min_impressions` as a decimal. It is now sent as a whole number.
+  New test `test_saved_rule_sends_impressions_as_a_whole_number`; `pytest tests/unit/creative`: 112 passed.
+
 ## 2026-11-30 (Creative Strategist: a more professional Insights page)
 
 Owner request: the page looked too plain; better fonts and a professional look.

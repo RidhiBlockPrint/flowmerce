@@ -659,9 +659,10 @@ def save_rule(brand: str, values: dict[str, Any], by: str) -> dict[str, Any]:
     products.require_live("Saving the rules")
     store = store_for(brand)
     merged = p.check_rule(values, rules(brand)["rule"])
-    products.client().upsert(
-        "rule", [{"store": store, **merged, "updated_by": by}], on_conflict="store"
-    )
+    row: dict[str, Any] = {"store": store, **merged, "updated_by": by}
+    # creative.rule.min_impressions is an integer column: PostgREST refuses "1000.0".
+    row["min_impressions"] = round(merged["min_impressions"])
+    products.client().upsert("rule", [row], on_conflict="store")
     return rules(brand)
 
 
