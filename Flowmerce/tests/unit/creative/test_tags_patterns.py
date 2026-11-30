@@ -27,6 +27,7 @@ class FakeCreative:
         "ad_tag": ("ad_id",),
         "rule": ("store",),
         "season": ("store", "season"),
+        "collection": ("store", "handle"),
     }
 
     def __init__(self) -> None:
@@ -104,10 +105,13 @@ def live(monkeypatch: pytest.MonkeyPatch) -> FakeCreative:
 class StubClaude:
     def __init__(self) -> None:
         self.calls: list[str] = []
+        self.schemas: list[dict[str, Any]] = []
 
     def __call__(self, prompt: str, image_url: str | None, schema: dict[str, Any], brand: str):
         self.calls.append(prompt)
-        if schema is tagging.AD_SCHEMA:
+        if "hook_type" in schema["properties"]:
+            self.schemas.append(schema)
+            options = schema["properties"]["product_handle"]["enum"]
             return (
                 {
                     "hook_type": "craft_story",
@@ -115,6 +119,8 @@ class StubClaude:
                     "visual_style": "making_process",
                     "print": "floral",
                     "color": "indigo_blue",
+                    "category": "quilts",
+                    "product_handle": options[0],
                     "note": "",
                 },
                 "stub-model",

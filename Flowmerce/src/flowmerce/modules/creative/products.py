@@ -5,6 +5,9 @@ read-only) and kept in creative.product. Print, color, category and season fit a
 Claude (see tagging.py) and confirmed or corrected by a person here. A sync refreshes only the
 Shopify fields, so tags survive it; products Shopify no longer lists are marked inactive, not
 deleted.
+
+The same sync reads the store's collections (creative.collection, with the handles of their
+products), because most ads link to a collection page rather than to one product.
 """
 
 from __future__ import annotations
@@ -70,11 +73,75 @@ def sync(brand: str) -> dict[str, Any]:
     for i in range(0, len(rows), 500):
         c.upsert("product", rows[i : i + 500], on_conflict="store,handle")
     c.update("product", [("store", f"eq.{store}"), ("synced_at", f"lt.{stamp}")], {"active": False})
-    return {
+    out: dict[str, Any] = {
         "brand": brand,
         "products": len(rows),
         "truncated": bool(getattr(listing, "truncated", False)),
     }
+    try:
+        out["collections"] = sync_collections(store, read_collections(b))
+    except Exception as exc:  # noqa: BLE001 - products are saved; collections are told apart
+        out["collections"] = 0
+        out["collectionsError"] = f"Collections were not read: {str(exc)[:200]}"
+    return out
+
+
+# Shopify charges a query by what it may return: 5 collections x 150 products stays under the
+# 1,000-point limit of one request.
+COLLECTIONS_QUERY = """query($after: String) {
+  collections(first: 5, after: $after) {
+    nodes { handle title products(first: 150) { nodes { handle } } }
+    pageInfo { hasNextPage endCursor }
+  }
+}"""
+MAX_COLLECTION_PAGES = 100  # 500 collections at most
+
+
+def read_collections(b: Any) -> list[dict[str, Any]]:
+    """The store's collections with their product handles (first 150 each), read-only."""
+    from ..seo.integrations import shopify
+
+    out: list[dict[str, Any]] = []
+    after = None
+    for _ in range(MAX_COLLECTION_PAGES):
+        data = shopify._gql(b, COLLECTIONS_QUERY, {"after": after})["collections"]
+        for node in data["nodes"]:
+            handles = [
+                str(p["handle"]).lower() for p in node["products"]["nodes"] if p.get("handle")
+            ]
+            out.append(
+                {
+                    "handle": str(node["handle"]).lower(),
+                    "title": str(node.get("title") or ""),
+                    "product_handles": handles,
+                }
+            )
+        if not data["pageInfo"]["hasNextPage"]:
+            break
+        after = data["pageInfo"]["endCursor"]
+    return out
+
+
+def sync_collections(store: str, collections: list[dict[str, Any]]) -> int:
+    """Save collections in creative.collection (replacing their product lists). Returns how many."""
+    stamp = datetime.now(UTC).isoformat()
+    rows = [{"store": store, **col, "synced_at": stamp} for col in collections if col.get("handle")]
+    c = client()
+    for i in range(0, len(rows), 200):
+        c.upsert("collection", rows[i : i + 200], on_conflict="store,handle")
+    return len(rows)
+
+
+def collections(brand: str) -> dict[str, dict[str, Any]]:
+    """The store's collections by handle (none in demo mode)."""
+    if creative_config().demo:
+        return {}
+    rows = (
+        client()
+        .select("collection", [("select", "*"), ("store", f"eq.{store_for(brand)}")], limit=5_000)
+        .rows
+    )
+    return {str(r["handle"]): r for r in rows}
 
 
 def by_handle(brand: str) -> dict[str, dict[str, Any]]:

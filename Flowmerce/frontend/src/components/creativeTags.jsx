@@ -17,6 +17,7 @@ export const DIMENSIONS = [
     { key: 'color', label: 'Color' },
     { key: 'category', label: 'Category' },
     { key: 'season', label: 'Season' },
+    { key: 'collection', label: 'Collection' },
     { key: 'product', label: 'Product' },
 ];
 
@@ -113,7 +114,7 @@ function TagDialog({ title, sub, fields, initial, onSave, onClose }) {
         {fields.map((f) => (<Field key={f.key} label={f.label} full={!f.options}>
             {f.options ? (<select className="select" value={values[f.key]} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}>
                 <option value="">—</option>
-                {f.options.map((o) => <option key={o} value={o}>{tagLabel(o)}</option>)}
+                {f.options.map((o) => (Array.isArray(o) ? <option key={o[0]} value={o[0]}>{o[1]}</option> : <option key={o} value={o}>{tagLabel(o)}</option>))}
               </select>) : (<input className="input" value={values[f.key]} maxLength={300} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}/>)}
           </Field>))}
       </div>
@@ -146,7 +147,7 @@ export function WhatWinsSection({ brand, range }) {
         {!groups.length ? <Empty icon="analytics" title="No data yet">No ads delivered in this period.</Empty> : (<div className="table-wrap"><table className="t compact">
             <thead><tr><th>{DIMENSIONS.find((x) => x.key === dim)?.label}</th><th className="r">Ads</th><th>Win / avg / lose / too little</th><th className="r">Spend</th><th className="r">ROAS</th><th className="r">CPA</th><th className="r">CTR</th><th className="r">Hook</th><th className="r">Hold</th><th>Verdict</th></tr></thead>
             <tbody>{groups.map((g) => (<tr key={g.value}>
-                <td><b>{dim === 'product' && g.value !== 'untagged' ? g.value : tagLabel(g.value)}</b></td>
+                <td><b>{(dim === 'product' || dim === 'collection') && g.value !== 'untagged' ? g.value : tagLabel(g.value)}</b></td>
                 <td className="r">{fmtInt(g.ads)}</td>
                 <td className="small nowrap"><span style={{ color: 'var(--ok)' }}>{g.winners}</span> / {g.average} / <span style={{ color: 'var(--crit)' }}>{g.losers}</span> / <span className="faint">{g.insufficient}</span></td>
                 <td className="r">{m(g.sums.spend)}</td>
@@ -217,6 +218,7 @@ function RulesCards({ brand, onSaved }) {
 export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
     const q = useApi(`/creative/patterns${qs({ brand, from: range.from, to: range.to })}`);
     const tax = useApi('/creative/taxonomy');
+    const productList = useApi(`/creative/products${qs({ brand })}`);
     const [search, setSearch] = useState('');
     const [editing, setEditing] = useState(null);
     const [varying, setVarying] = useState(null);
@@ -243,7 +245,7 @@ export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
       </div>
       {demo ? <div className="callout info mb-12"><div>Sample ads: tags can be set once an ad account is connected.</div></div> : null}
       <div className="card flush"><div className="table-wrap"><table className="t compact">
-        <thead><tr><th/><th>Ad</th><th>Hook</th><th>Visual</th><th>Format</th><th>Print / color</th><th>Product · season</th><th className="r">Spend</th><th className="r">ROAS</th><th className="r">CTR</th><th>Verdict</th><th>Tags</th><th/></tr></thead>
+        <thead><tr><th/><th>Ad</th><th>Hook</th><th>Visual</th><th>Format</th><th>Print / color</th><th>Category · product</th><th>Collection · season</th><th className="r">Spend</th><th className="r">ROAS</th><th className="r">CTR</th><th>Verdict</th><th>Tags</th><th/></tr></thead>
         <tbody>{rows.map((a) => (<tr key={a.adId} className={demo ? undefined : 'clickable'} onClick={demo ? undefined : () => setEditing(a)}>
             <td style={{ width: 52 }}><Thumb src={a.thumbnailUrl} alt={a.name}/></td>
             <td style={{ maxWidth: 320 }}><b>{a.name}</b><div className="faint xs ellipsis" title={a.primaryText ?? ''}>{a.tags.hook_text ? `“${a.tags.hook_text}”` : (a.headline || a.primaryText || '')}</div></td>
@@ -251,7 +253,8 @@ export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
             <td className="small nowrap">{tagLabel(a.tags.visual_style)}</td>
             <td className="small nowrap">{tagLabel(a.tags.format)}</td>
             <td className="small nowrap">{tagLabel(a.tags.print)} · {tagLabel(a.tags.color)}</td>
-            <td className="small">{a.productTitle ?? <span className="faint">No product link</span>}<div className="faint xs">{tagLabel(a.tags.season)}</div></td>
+            <td className="small">{tagLabel(a.tags.category)}<div className="faint xs">{a.productTitle ?? 'Range / not known'}</div></td>
+            <td className="small">{a.collectionTitle ?? a.tags.collection ?? <span className="faint">No collection link</span>}<div className="faint xs">{tagLabel(a.tags.season)}</div></td>
             <td className="r">{m(a.sums.spend)}</td>
             <td className="r"><b>{roas(a.rates.roas)}</b></td>
             <td className="r">{pct(a.rates.ctr)}</td>
@@ -263,13 +266,15 @@ export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
       </table></div>
       {!rows.length ? <Empty icon="image" title="No ads match">{d.ads.length ? 'Change the filters or the period.' : 'No ads delivered in this period.'}</Empty> : null}
       </div>
-      {editing && tax.data ? (<TagDialog title="Ad tags" sub={editing.name} initial={editing.tags} onClose={() => setEditing(null)}
+      {editing && tax.data ? (<TagDialog title="Ad tags" sub={editing.name} initial={{ ...editing.tags, product_handle: editing.tags.product ?? '' }} onClose={() => setEditing(null)}
           onSave={async (body) => { await api.patch(`/creative/tags/${encodeURIComponent(editing.adId)}${qs({ brand })}`, body); q.reload(); }}
           fields={[
             { key: 'hook_type', label: 'Hook type', options: tax.data.hook_type },
             { key: 'visual_style', label: 'Visual style', options: tax.data.visual_style },
             { key: 'print', label: 'Print', options: tax.data.print },
             { key: 'color', label: 'Color', options: tax.data.color },
+            { key: 'category', label: 'Category', options: tax.data.category },
+            { key: 'product_handle', label: 'Product (only if the ad shows one)', options: (productList.data?.products ?? []).map((x) => [x.handle, x.title]) },
             { key: 'hook_text', label: 'Hook (opening line)' },
           ]}/>) : null}
       {varying ? <AdVariationsDialog brand={brand} ad={varying} onClose={() => setVarying(null)}/> : null}
@@ -339,7 +344,7 @@ export function ProductsTab({ brand }) {
         <label className="row small"><input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)}/> Needs review only</label>
         <input className="input sm" style={{ width: 240 }} placeholder="Search title or type" value={search} onChange={(e) => setSearch(e.target.value)}/>
         <span className="small muted" style={{ marginLeft: 'auto' }}>{rows.length} products</span>
-        <Button size="sm" icon="refresh" disabled={demo} loading={busy === 'sync'} onClick={() => run('sync', () => api.post(`/creative/products/sync${qs({ brand })}`), (r) => `Read ${r.products} products from Shopify.`)}>Sync from Shopify</Button>
+        <Button size="sm" icon="refresh" disabled={demo} loading={busy === 'sync'} onClick={() => run('sync', () => api.post(`/creative/products/sync${qs({ brand })}`), (r) => (r.collectionsError ? `Read ${r.products} products. ${r.collectionsError}` : `Read ${r.products} products and ${r.collections ?? 0} collections from Shopify.`))}>Sync from Shopify</Button>
         <Button size="sm" icon="sparkle" variant="primary" disabled={demo || !untagged} loading={busy === 'tag'} onClick={() => run('tag', () => api.post(`/creative/products/tag${qs({ brand })}`, { limit: 20 }), (r) => `Claude tagged ${r.tagged} products; ${r.untaggedLeft} left.`)}>Tag 20 with Claude</Button>
       </div>
       {demo ? <div className="callout info mb-12"><div>Product context is read from Shopify once an ad account is connected; the page is showing sample data.</div></div> : null}

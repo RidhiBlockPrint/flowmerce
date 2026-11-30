@@ -652,6 +652,20 @@ def save_seasons(brand: str, entries: Any) -> dict[str, Any]:
     return rules(brand)
 
 
+def _collections_or_empty(brand: str) -> dict[str, dict[str, Any]]:
+    """Collections by handle; empty (patterns still work) while 121 has not been run."""
+    from ..shipping.supabase import SupabaseError
+    from . import products
+
+    try:
+        return products.collections(brand)
+    except SupabaseError as exc:
+        if exc.state not in ("schema_missing", "bad_request"):
+            raise
+        log.info("Creative: creative.collection missing (run 121_creative_collections.sql).")
+        return {}
+
+
 def creative_patterns(
     brand: str, days: int | None = None, since: date | None = None, until: date | None = None
 ) -> dict[str, Any]:
@@ -670,9 +684,13 @@ def creative_patterns(
     if source == "demo":
         tags: dict[str, dict[str, Any]] = {}
         product_map: dict[str, dict[str, Any]] = {}
+        collection_map: dict[str, dict[str, Any]] = {}
     else:
         tags, product_map = tagging.tags_by_ad(brand), products.by_handle(brand)
-    ads = p.ad_performance(rows, tags, product_map, setup["seasons"], setup["rule"])
+        collection_map = _collections_or_empty(brand)
+    ads = p.ad_performance(
+        rows, tags, product_map, setup["seasons"], setup["rule"], collection_map
+    )
     return {
         "brand": brand,
         "source": source,

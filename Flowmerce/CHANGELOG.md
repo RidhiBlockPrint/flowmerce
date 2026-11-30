@@ -2,6 +2,28 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-11-30 (Creative Strategist: ads tied to collections and products)
+
+Found on the live data (read-only, Ridhi): of 733 ads, 514 link to a Shopify collection page, 177 have no link and none
+links to a `/products/...` page, so no ad was tied to a product and print, color and category could not be compared.
+
+### Added
+- `db/central/121_creative_collections.sql` (+ rollback): `creative.collection` (each store's collections with their
+  product handles), `creative.ad_tag.category` and `creative.ad_tag.product_handle`. **Not run in Supabase yet.**
+- "Sync from Shopify" also reads collections (5 per request, 150 products each, read-only).
+- An ad's collection comes from its `/collections/<handle>` link; a new **Collection** grouping on Insights.
+- Claude's ad tagging also gives the category and, only when clear, the one product shown, chosen from the products of
+  the ad's collection (or, with no collection link, the products whose titles match the ad's name). Both can be set by
+  hand in the Ad tags editor.
+- Category falls back from the ad's tag to its product to the category most of its collection's products share.
+- `tests/unit/creative/test_collections.py` (8 tests).
+
+### Validation
+- `pytest -q`: 1054 passed. `node --test tests/`: 131 passed. `npm run build`: succeeded. ruff and mypy clean for
+  `modules/creative`.
+- **Not verified:** the SQL in Supabase, the collections read against the live Shopify store, Claude picking products
+  live.
+
 ## 2026-11-30 (Shipping: FedEx check retries FedEx's one-off errors; long lines wrapped)
 
 Owner approval 2026-11-30, after the first hosted check (run from the hosted app's "Check FedEx now": 150 asked, 149
