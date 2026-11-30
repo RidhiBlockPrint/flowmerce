@@ -2,6 +2,25 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-11-30 (SEO & Blog: a topic is drafted once)
+
+Owner question 2026-11-30: "why claude is drafting 2 same blogs together??". The Blog pipeline showed one topic twice
+under Claude is writing. Cause: two calendar drafting tasks (New Year's Eve and New Year's Day) both picked the same topic
+by its words and each started a run; Claude wrote it once (one shared job, charged once), but Stop on either row would
+have cancelled the other one's draft too. Verified: 3 new tests in `tests/unit/seo/test_blog_ai.py`, the SEO suites
+(565 passed; the 2 Home tests that depend on test order fail as before and pass alone) and the frontend tests (131 passed).
+
+- **Fixed** A drafting task only picks a topic no other work has claimed: another drafting task, a blog being written, a
+  Claude drafting job in progress, or a topic a person put on a day. A task with nothing left to pick waits for its
+  research task; a task whose chosen topic is already being written is skipped with the reason.
+- **Fixed** Starting a draft for a topic that already has a run, an article or a Claude job is refused instead of
+  starting a second run on the same job.
+- **Fixed** Runs already sharing one Claude job are merged on the next tick: the oldest carries on, the others end, and
+  the calendar task behind each extra one is freed (skipped, topic cleared) so Plan again drafts a different topic.
+- **Fixed** Stop never cancels a Claude job another run is still waiting for.
+- **Changed** The Blog pipeline names runs started by the content calendar "Calendar task" (they showed as "Write a blog").
+- **Fixed** (tests) The automatic-blog tests no longer leave a pause row for Ridhi behind, which broke a later test.
+
 ## 2026-11-30 (SEO & Blog: 7-8 pictures per blog, telling the title's journey)
 
 Owner request 2026-11-30, after the picture-led change below: "fill at least 7-8 photos telling the whole journey of the

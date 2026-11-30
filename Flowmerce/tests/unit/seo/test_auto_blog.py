@@ -65,6 +65,7 @@ def pipe(ai_env, monkeypatch):
     yield ai_env
     for table in ("claude_usage", "content_schedule", "calendar_events", "app_settings", "auto_blogs", "autopilot_runs"):
         run(f"DELETE FROM {table}")
+    run("DELETE FROM automation_state WHERE brand_id = 'ridhi' AND paused = 0")   # left by the pause tests; later tests insert their own
     run("DELETE FROM products WHERE handle IN ('ait-napkins', 'ait-tablecloth')")
 
 

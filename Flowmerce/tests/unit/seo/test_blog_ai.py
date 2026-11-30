@@ -370,6 +370,65 @@ def test_a_calendar_drafting_task_approves_the_events_topic_and_runs_the_chain(a
     assert r["status"] == "done" and get("SELECT status FROM articles WHERE id = ?", r["article_id"])["status"] == "approved"
 
 
+# A topic is drafted once (seen 2026-11-30: the New Year's Eve and New Year's Day drafting tasks both matched one topic and
+# the pipeline showed Claude "writing" it twice).
+
+def _draft_task(users, name, day=None, **cols):
+    keys = ["topic_id", "job_id", "status"]
+    vals = [cols.get("topic_id"), cols.get("job_id"), cols.get("status", "planned")]
+    return run(f"""INSERT INTO content_schedule (brand_id, action, run_on, event_key, event_name, {', '.join(keys)}, created_by, created_at, updated_at)
+                   VALUES ('ridhi','draft',?,?,?,?,?,?,?,?,?)""", day or ai_budget.today(), f"{name.lower()}-test", name, *vals,
+               users["admin"]["id"], now(), now()).last_id
+
+
+def test_two_drafting_tasks_that_match_one_topic_draft_it_once(auto_env, users):
+    from flowmerce.modules.seo.services import autopilot
+    from flowmerce.modules.seo.util import HttpError
+    tid = make_topic(status="proposed", title="AIT Lohri bonfire table linens", keyword="ait lohri bonfire table linens")
+    first = _draft_task(users, "Lohri Bonfire Night")
+    second = _draft_task(users, "Lohri Harvest Day")
+    assert calendar_plan.run_due() == 1
+    assert len(all_rows("SELECT id FROM autopilot_runs WHERE topic_id = ?", tid)) == 1
+    assert get("SELECT topic_id FROM content_schedule WHERE id = ?", first)["topic_id"] == tid
+    later = get("SELECT * FROM content_schedule WHERE id = ?", second)
+    assert later["status"] == "planned" and later["topic_id"] is None and later["message"].startswith("Waiting")
+    with pytest.raises(HttpError) as refused:                     # a second start on the same topic is refused, not a second run
+        autopilot.start_from_topic(users["admin"]["id"], "ridhi", tid, "again")
+    assert refused.value.code == "already_drafting"
+
+
+def test_a_task_whose_chosen_topic_is_already_being_written_is_skipped(auto_env, users):
+    tid = make_topic(title="AIT Holi colour-safe tablecloths", keyword="ait holi colour safe tablecloths")
+    ai_jobs.create_job(None, "ridhi", "content_generation", {"topic_id": tid})   # "Draft with Claude" pressed meanwhile
+    e = _draft_task(users, "Holi", topic_id=tid)
+    assert calendar_plan.run_due() == 0
+    row = get("SELECT * FROM content_schedule WHERE id = ?", e)
+    assert row["status"] == "skipped" and "already being written" in row["message"]
+    assert not all_rows("SELECT id FROM autopilot_runs WHERE topic_id = ?", tid)
+
+
+def test_runs_on_one_claude_job_are_merged_and_stop_never_cancels_a_shared_job(auto_env, users):
+    from flowmerce.modules.seo.services import autopilot
+    tid = make_topic(title="AIT Pongal kolam table runner", keyword="ait pongal kolam table runner")
+    job, _ = ai_jobs.create_job(None, "ridhi", "content_generation", {"topic_id": tid})
+    a, b, c = (autopilot._insert("ridhi", users["admin"], "draft", "Claude is writing the draft", topic_id=tid, draft_job_id=job["id"],
+                                 source="calendar") for _ in range(3))
+    autopilot.stop(users["admin"], c["id"])
+    assert get("SELECT status FROM ai_jobs WHERE id = ?", job["id"])["status"] in ai_jobs.ACTIVE   # a and b still wait for it
+    tomorrow = date.fromordinal(date.fromisoformat(ai_budget.today()).toordinal() + 1).isoformat()
+    kept = _draft_task(users, "Pongal", topic_id=tid, job_id=job["id"], status="done")
+    freed = _draft_task(users, "Makar Sankranti", tomorrow, topic_id=tid, job_id=job["id"], status="done")
+    assert autopilot.merge_duplicates() == 1
+    ended = autopilot.get_run(b["id"])
+    assert ended["status"] == "done" and f"run {a['id']}" in ended["message"]
+    assert get("SELECT job_id FROM content_schedule WHERE id = ?", kept)["job_id"] == job["id"]
+    f = get("SELECT * FROM content_schedule WHERE id = ?", freed)
+    assert f["status"] == "skipped" and f["topic_id"] is None and "Pongal" in f["message"]
+    ai_jobs.run_pending(); autopilot.advance_all()
+    assert autopilot.get_run(a["id"])["status"] == "done"
+    assert len(all_rows("SELECT id FROM articles WHERE topic_id = ?", tid)) == 1
+
+
 def test_write_a_blog_never_sends_the_draft_to_shopify_even_when_shopify_is_connected(auto_env, users, monkeypatch):
     """Owner decision 2026-11-24: drafts stay in Flowmerce; only an authorized publish request writes to Shopify."""
     from flowmerce.modules.seo.integrations import shopify

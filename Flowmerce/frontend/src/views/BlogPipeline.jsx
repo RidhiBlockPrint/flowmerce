@@ -182,7 +182,7 @@ function build(topics, arts, jobs, runs, pub, ov) {
     const draftingTopics = new Set([...activeJobs.filter((j) => j.taskType === 'content_generation').map((j) => j.input?.topic_id), ...activeRuns.map((r) => r.topic_id)].filter(Boolean));
     const writing = [
         ...activeRuns.map((r) => ({ key: `r${r.id}`, id: r.id, run: true, brand_id: r.brand_id, at: r.created_at, message: r.message,
-            title: r.topic_title || r.article_title || 'Choosing a topic', what: r.source === 'auto' ? 'Automatic blog' : 'Write a blog' })),
+            title: r.topic_title || r.article_title || 'Choosing a topic', what: r.source === 'auto' ? 'Automatic blog' : r.source === 'calendar' ? 'Calendar task' : 'Write a blog' })),
         ...activeJobs.filter((j) => !runJobIds.has(j.id) && ['topic_research', 'content_generation', 'content_revision'].includes(j.taskType)).map((j) => ({
             key: `j${j.id}`, id: j.id, run: false, brand_id: j.brand, at: j.createdAt, message: j.message,
             title: j.taskType === 'topic_research' ? `Topic ideas${j.input?.focus ? `: ${j.input.focus}` : ''}` : topicTitle.get(j.input?.topic_id) ?? 'A draft',
