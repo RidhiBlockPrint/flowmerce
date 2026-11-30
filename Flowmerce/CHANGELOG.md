@@ -2,6 +2,47 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-11-30 (SEO & Blog: 7-8 pictures per blog, telling the title's journey)
+
+Owner request 2026-11-30, after the picture-led change below: "fill at least 7-8 photos telling the whole journey of the
+blog's title". Verified: the blog tests (24 passed, 2 new), the Python suite (1,046 passed; the same 11 Creative
+Strategist tests fail on this computer's `.env`, unrelated), the frontend tests (131 passed) and a production build.
+
+- **Changed** Claude plans the pictures first: 7-8 moments of the title's journey, in story order, and writes 7-8 short
+  sections around them, one picture each. A moment a product shows gets that product photo; the others become lifestyle
+  scenes (now up to 5 a blog, was 3).
+- **Changed** The target is 8 pictures in the body (`auto_blog` inlineImages, was 5). Product photos fill what the
+  lifestyle scenes do not (all of it when automatic images are off), going first into sections without a picture, never
+  into the FAQ or a section waiting for its scene. A scene that cannot be made is replaced by a product photo.
+- **Changed** The quality check wants at least 7 pictures (was 5); the editor's score and the pictures card aim for 7-8.
+- **Changed** The default daily limit for AI pictures is 20 (was 10), since a blog may now use up to 6. A limit already saved
+  in Flowmerce keeps its value; the monthly budget is unchanged.
+
+## 2026-11-30 (SEO & Blog: picture-led blogs, shorter text and more pictures)
+
+Owner request 2026-11-30 (the manager and CEO): blogs with more images and less content, attractive enough to reuse as
+marketing content in emails. Decided with the owner: 600-900 words; pictures from both the store's product photos and AI
+lifestyle scenes; no separate email version for now. Verified: 9 new unit tests (`tests/unit/seo/test_blog_scenes.py`),
+the Python suite (1,044 passed; 11 Creative Strategist tests fail because they expect demo mode and this computer's `.env`
+runs it live, unrelated), the frontend tests (131 passed), a production build, and the editor's new card in the demo.
+Not yet tried with a real image API key (the lifestyle pictures need one and automatic images switched on).
+
+- **Changed** Claude writes 600-900 words (was 900-1,800): a short answer, then 4-6 short sections of 2-4 sentences, each
+  followed by its picture, and a short FAQ only if needed. This overrides the longer length in the brand documents.
+- **Added** Pictures inside every Claude draft: 4-6 product photos placed by Claude after the sections they illustrate
+  (figure, alt text, a caption linking the product), topped up from the store's catalogue to 5 when fewer fit
+  (`auto_blog` setting inlineImages, was 3).
+- **Added** AI lifestyle scenes (`services/blog_scenes.py`, table `article_scenes`, migration 10): Claude names 2-3 scenes
+  the product photos cannot show; the image API makes each (no specific product, no words), it goes to Shopify Files and
+  under its heading while the article is still a draft. Same spending limits and worker as the AI featured image.
+  Write a blog, calendar drafting tasks and automatic blogs wait for the pictures (at most 45 minutes) before approval;
+  a Claude revision keeps them.
+- **Added** "Pictures in the article" in the article editor: how many pictures the text holds (aim 5+), each lifestyle
+  scene with its picture and state, "Add to the article" and "Make again"
+  (`GET /api/articles/{id}/scenes`, `POST .../scenes/insert`, `POST .../scenes/retry`).
+- **Changed** The quality check and the editor's SEO score: length 600-900 words (over about 950 asks Claude to
+  shorten), and at least 5 pictures in the body with alt text.
+
 ## 2026-11-30 (Shipping: FedEx check retries FedEx's one-off errors; long lines wrapped)
 
 Owner approval 2026-11-30, after the first hosted check (run from the hosted app's "Check FedEx now": 150 asked, 149

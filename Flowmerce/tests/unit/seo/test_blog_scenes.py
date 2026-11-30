@@ -1,0 +1,194 @@
+"""Picture-led blogs (owner request 2026-11-30: "more images with less content", for marketing emails too): 600-900 words,
+five product photos in the body, and 2-3 AI lifestyle scenes made by the image API and put under their headings
+(services/blog_scenes.py). No network: Claude, the image API and Shopify are replaced by stand-ins."""
+import pytest
+
+from flowmerce.modules.seo.db import all_rows, get, now, run
+from flowmerce.modules.seo.integrations import claude, image_gen, shopify
+from flowmerce.modules.seo.services import ai_images, ai_jobs, ai_results, answer_checks, blog_scenes, image_prompts
+from tests.fixtures.seo import DRAFT_RESULT, make_topic
+
+PIC = "https://cdn.shopify.com/s/files/ait-scene-{n}.jpg"
+BODY = ("<p>Ait linen care is simple when you know three things, and this guide covers them with photos of each step "
+        "so you can see what to do before you start.</p>"
+        "<h2>How to wash it</h2><p>Cold water and a mild soap keep the colours.</p>"
+        "<h2>How to dry it</h2><p>Dry it flat in the shade.</p>"
+        "<h2>Frequently asked questions</h2><h3>Can it be ironed?</h3><p>Yes, on the reverse.</p>")
+SCENES = [{"after_heading": "How to dry it", "description": "Linen drying flat on a shaded veranda, morning light.", "alt": "Linen drying flat in the shade"},
+          {"after_heading": "How to wash it", "description": "Hands rinsing printed cotton in a basin.", "alt": "Hands rinsing printed cotton"}]
+
+
+def _notes(**extra):
+    return {"secondary_keywords": [], "needs_confirmation": [], "recommendations": [], "technical_checks": [], "sources": [],
+            "next_article": "", "image_brief": "", **extra}
+
+
+@pytest.fixture
+def pics(ai_env, monkeypatch):
+    """Six synced product photos, and an image API, Shopify Files and a brand style that answer without the network."""
+    for i in range(6):
+        run("INSERT OR REPLACE INTO products (brand_id, handle, title, url, image_url, product_type, synced_at, source) VALUES (?,?,?,?,?,?,?,?)",
+            "ridhi", f"ait-pic-{i}", f"AIT Pic product {i}", f"https://ridhiblockprint.com/products/ait-pic-{i}",
+            f"https://cdn.shopify.com/s/files/ait-pic-{i}.jpg", "Tablecloth", now(), "test")
+    made = []
+    monkeypatch.setattr(ai_images, "active", lambda: True)
+    monkeypatch.setattr(ai_images, "room", lambda: True)
+    monkeypatch.setattr(image_gen, "generate", lambda prompt, refs, ratio, w, h: made.append(prompt) or (b"\xff\xd8\xff fake", "image/jpeg"))
+    monkeypatch.setattr(image_gen, "model", lambda: "test-model")
+    monkeypatch.setattr(shopify, "upload_image", lambda b, data, name, mime, alt="": PIC.format(n=len(made)))
+    monkeypatch.setattr(image_prompts, "_style_text", lambda brand_id: "Soft window light, cream and indigo.")
+    monkeypatch.setattr(image_prompts, "kick", lambda: None)
+    yield made
+    run("DELETE FROM article_scenes")
+    run("DELETE FROM image_generations")
+    run("DELETE FROM claude_usage")
+    run("DELETE FROM products WHERE handle LIKE 'ait-pic-%'")
+
+
+def _write_draft(monkeypatch, notes):
+    tid = make_topic()
+    monkeypatch.setattr(claude, "generate_draft", lambda *a: ({**DRAFT_RESULT, "body_html": BODY, "image_url": "", "notes": notes}, "m"))
+    ai_jobs.create_job(None, "ridhi", "content_generation", {"topic_id": tid})
+    ai_jobs.run_pending()
+    return get("SELECT * FROM articles WHERE topic_id = ?", tid)
+
+
+def test_a_claude_draft_gets_five_product_photos_and_its_lifestyle_scenes_queued(pics, monkeypatch):
+    a = _write_draft(monkeypatch, _notes(scenes=SCENES))
+    assert a["body_html"].count("<img") >= 5                                    # topped up from the store's product photos
+    rows = blog_scenes.scenes_of(a["id"])
+    assert [r["status"] for r in rows] == ["queued", "queued"] and rows[0]["after_heading"] == "How to dry it"
+
+
+def test_a_made_scene_goes_under_its_own_heading_while_the_article_is_a_draft(pics, monkeypatch):
+    a = _write_draft(monkeypatch, _notes(scenes=SCENES))
+    v = a["version"]
+    assert blog_scenes.process_next() == "done"
+    b = get("SELECT * FROM articles WHERE id = ?", a["id"])
+    url = PIC.format(n=1)
+    dry, faq = b["body_html"].index("<h2>How to dry it</h2>"), b["body_html"].index("<h2>Frequently asked questions</h2>")
+    assert dry < b["body_html"].index(url) < faq                               # at the end of its own section
+    assert 'alt="Linen drying flat in the shade"' in b["body_html"] and b["status"] == "draft" and b["version"] == v + 1
+    assert "naming no real product" not in pics[0] and "Linen drying flat on a shaded veranda" in pics[0]
+    assert "no words" in pics[0].lower() or "Do not include any words" in pics[0]
+    assert get("SELECT kind, ok FROM image_generations WHERE article_id = ?", a["id"]) == {"kind": "scene", "ok": 1}
+    assert blog_scenes.process_next() == "done" and blog_scenes.process_next() == "empty"
+    assert blog_scenes.public(a["id"])["scenes"][1]["inArticle"] is True
+
+
+def test_an_approved_article_keeps_its_text_and_the_picture_waits_for_a_person(pics, monkeypatch, users):
+    a = _write_draft(monkeypatch, _notes(scenes=SCENES[:1]))
+    run("UPDATE articles SET status = 'approved', approved_hash = content_hash WHERE id = ?", a["id"])
+    assert blog_scenes.process_next() == "done"
+    b = get("SELECT * FROM articles WHERE id = ?", a["id"])
+    assert PIC.format(n=1) not in b["body_html"] and b["status"] == "approved"
+    assert blog_scenes.public(a["id"])["scenes"][0]["inArticle"] is False
+    assert blog_scenes.insert_ready(a["id"], users["admin"], force=True) == 1    # "Add to the article"
+    assert PIC.format(n=1) in get("SELECT body_html FROM articles WHERE id = ?", a["id"])["body_html"]
+
+
+def test_a_revision_keeps_the_articles_own_scene_picture(pics, monkeypatch):
+    a = _write_draft(monkeypatch, _notes(scenes=SCENES[:1]))
+    blog_scenes.process_next()
+    body = get("SELECT body_html FROM articles WHERE id = ?", a["id"])["body_html"]
+    own = frozenset(r["image_url"] for r in all_rows("SELECT image_url FROM article_scenes WHERE article_id = ?", a["id"]))
+    kept = ai_results.check_against_store("ridhi", {"body_html": body, "notes": {}}, own)
+    assert PIC.format(n=1) in kept["body_html"]
+    dropped = ai_results.check_against_store("ridhi", {"body_html": body, "notes": {}})
+    assert PIC.format(n=1) not in dropped["body_html"]                          # without it, a foreign picture would be removed
+
+
+def test_a_worker_without_scenes_still_works_and_scenes_are_capped():
+    clean = ai_results._validate_notes(_notes())
+    assert clean["scenes"] == []
+    many = ai_results._validate_notes(_notes(scenes=[{"after_heading": "", "description": f"Scene {i}", "alt": ""} for i in range(6)]))
+    assert len(many["scenes"]) == 5                                            # up to 5 scenes: with product photos, 7-8 pictures
+    with pytest.raises(ai_results.ResultError):
+        ai_results._validate_notes(_notes(scenes=[{"description": "x", "where": "nowhere"}]))
+
+
+def test_scenes_wait_while_automatic_images_are_off(pics, monkeypatch):
+    a = _write_draft(monkeypatch, _notes(scenes=SCENES))
+    assert blog_scenes.still_working(a["id"], now()) is True
+    monkeypatch.setattr(ai_images, "active", lambda: False)
+    assert blog_scenes.still_working(a["id"], now()) is False                  # a blog is not held up when images are off
+    assert blog_scenes.process_next() == "empty"
+
+
+def test_a_failed_picture_is_tried_again_then_left_for_a_person(pics, monkeypatch):
+    a = _write_draft(monkeypatch, _notes(scenes=SCENES[:1]))
+
+    def boom(*a, **k):
+        raise image_gen.ImageGenError("rate limited", "rate_limit", retryable=True)
+    monkeypatch.setattr(image_gen, "generate", boom)
+    assert blog_scenes.process_next() == "retry"
+    run("UPDATE article_scenes SET next_at = NULL, attempts = ? WHERE article_id = ?", blog_scenes.MAX_ERRORS, a["id"])
+    assert blog_scenes.process_next() == "failed"
+    assert blog_scenes.public(a["id"])["scenes"][0]["status"] == "failed"
+
+
+def test_placing_a_picture_when_its_heading_is_not_found_puts_it_before_the_faq():
+    out = blog_scenes.place(BODY, "A heading that is not there", "<figure>X</figure>")
+    assert out.index("<figure>X</figure>") < out.index("<h2>Frequently asked questions</h2>")
+    assert out.index("<figure>X</figure>") > out.index("<h2>How to dry it</h2>")
+
+
+def test_the_quality_check_wants_600_to_900_words_and_seven_pictures():
+    words = lambda n: "<p>" + " ".join(["word"] * n) + "</p>"   # noqa: E731
+    long = answer_checks.check({"title": "T", "primary_keyword": "word", "body_html": words(1100)}, "Ridhi Block Print")
+    length = next(c for c in long["groups"]["fields"]["checks"] if c["id"] == "length")
+    assert not length["ok"] and "Shorten" in length["fix"]
+    ok = answer_checks.check({"title": "T", "primary_keyword": "word", "body_html": words(700)}, "Ridhi Block Print")
+    assert next(c for c in ok["groups"]["fields"]["checks"] if c["id"] == "length")["ok"]
+    pictures = next(c for c in ok["groups"]["llmo"]["checks"] if c["id"] == "images")
+    assert not pictures["ok"] and "at least 7 pictures" in pictures["fix"]
+
+
+# ---------------------------------------------------------------- 7-8 pictures telling the title's journey (2026-11-30)
+
+JOURNEY = ("<p>Ait answer paragraph with enough words to stand as the short answer at the top of this test article here.</p>"
+           "<h2>Choose the cloth</h2><p>Pick the size.</p>"
+           "<h2>Lay the table</h2><p>Start with the cloth.</p>"
+           "<h2>Add the napkins</h2><p>Fold them simply.</p>"
+           "<h2>Light the candles</h2><p>Keep them low.</p>"
+           "<h2>Frequently asked questions</h2><h3>Can it be washed?</h3><p>Yes.</p>")
+
+
+def test_a_blog_is_filled_to_eight_pictures_one_per_section_and_never_into_the_faq(pics, monkeypatch):
+    tid = make_topic()
+    monkeypatch.setattr(claude, "generate_draft", lambda *a: ({**DRAFT_RESULT, "body_html": JOURNEY, "image_url": "", "notes": _notes(
+        scenes=[{"after_heading": "Light the candles", "description": "Candles lit on a laid table at dusk.", "alt": "Candles on a laid table"}])}, "m"))
+    ai_jobs.create_job(None, "ridhi", "content_generation", {"topic_id": tid})
+    ai_jobs.run_pending()
+    a = get("SELECT * FROM articles WHERE topic_id = ?", tid)
+    body = a["body_html"]
+    assert body.count("<img") == 6                                              # 6 synced products; 1 more picture comes as a scene (target 8)
+    for head, nxt in (("Choose the cloth", "Lay the table"), ("Lay the table", "Add the napkins"), ("Add the napkins", "Light the candles")):
+        seg = body[body.index(f"<h2>{head}</h2>"):body.index(f"<h2>{nxt}</h2>")]
+        assert "<img" in seg, head                                              # every section of the journey gets a picture
+    candles = body[body.index("<h2>Light the candles</h2>"):body.index("<h2>Frequently asked questions</h2>")]
+    assert "<img" not in candles                                                # kept for its lifestyle scene
+    assert "<img" not in body[body.index("<h2>Frequently asked questions</h2>"):].split("</p>")[0]   # nothing at the top of the FAQ
+    assert blog_scenes.process_next() == "done"
+    body = get("SELECT body_html FROM articles WHERE id = ?", a["id"])["body_html"]
+    candles = body[body.index("<h2>Light the candles</h2>"):body.index("<h2>Frequently asked questions</h2>")]
+    assert PIC.format(n=1) in candles and body.count("<img") == 7
+
+
+def test_a_scene_that_cannot_be_made_is_replaced_by_a_product_photo(pics, monkeypatch):
+    tid = make_topic()
+    monkeypatch.setattr(claude, "generate_draft", lambda *a: ({**DRAFT_RESULT, "body_html": JOURNEY, "image_url": "", "notes": _notes(
+        scenes=[{"after_heading": "Light the candles", "description": "Candles at dusk.", "alt": "Candles"}])}, "m"))
+    ai_jobs.create_job(None, "ridhi", "content_generation", {"topic_id": tid})
+    ai_jobs.run_pending()
+    a = get("SELECT * FROM articles WHERE topic_id = ?", tid)
+    run("INSERT OR REPLACE INTO products (brand_id, handle, title, url, image_url, product_type, synced_at, source) VALUES (?,?,?,?,?,?,?,?)",
+        "ridhi", "ait-pic-9", "AIT Pic product 9", "https://ridhiblockprint.com/products/ait-pic-9", "https://cdn.shopify.com/s/files/ait-pic-9.jpg", "Candle", now(), "test")
+
+    def refused(*a, **k):
+        raise image_gen.ImageGenError("the prompt was refused", "refused", retryable=False)
+    monkeypatch.setattr(image_gen, "generate", refused)
+    assert blog_scenes.process_next() == "failed"
+    body = get("SELECT body_html FROM articles WHERE id = ?", a["id"])["body_html"]
+    candles = body[body.index("<h2>Light the candles</h2>"):body.index("<h2>Frequently asked questions</h2>")]
+    assert "<img" in candles and body.count("<img") == 7                         # the empty section got a product photo instead

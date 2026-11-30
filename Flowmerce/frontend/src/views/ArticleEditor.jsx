@@ -16,6 +16,7 @@ import { AuthorizeDialog, MODE_LABEL, RejectDialog, ScheduleBlogDialog } from '.
 import { AskClaude, ClaudeInstructions, ClaudeNotes } from '../components/claude';
 import { ImageSource } from '../components/ImageSource';
 import { ImagePromptPanel } from '../components/ImagePrompt';
+import { BlogScenes } from '../components/BlogScenes';
 const EDITABLE = ['title', 'handle', 'primary_keyword', 'meta_title', 'meta_description', 'summary_html', 'body_html', 'tags', 'author', 'image_url', 'image_alt'];
 const pick = (a) => Object.fromEntries(EDITABLE.map((k) => [k, a[k] ?? '']));
 export default function ArticleEditor() {
@@ -405,6 +406,9 @@ function EditTab({ draft, set, article, detail, editable, dirty, onRevised, rteK
             {editable && draft.image_url ? <Button size="sm" variant="ghost" icon="x" onClick={() => set('image_url', '')}>Remove image</Button> : null}
           </div>
         </Card>
+        {article.id ? <Card title="Pictures in the article" sub="Picture-led blogs: short text, many pictures, ready to reuse in emails.">
+            <BlogScenes articleId={article.id} body={draft.body_html} editable={editable} dirty={dirty} onChanged={onRevised}/>
+          </Card> : null}
       </div>
       {linkOpen ? <LinkDialog products={products.data ?? []} storefront={storefront} onClose={() => setLinkOpen(false)} onInsert={insertLink}/> : null}
     </div>);

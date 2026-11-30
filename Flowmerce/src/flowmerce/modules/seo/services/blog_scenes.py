@@ -1,0 +1,231 @@
+"""Lifestyle pictures inside a blog: picture-led articles (owner request 2026-11-30: "more images with less content", so a
+blog also works as marketing content in emails).
+
+Each Claude draft plans 7-8 pictures telling the title's journey in order, one per section; for the moments the store's
+product photos cannot show (a laid table, a styled bed, hands at work) it names up to MAX_SCENES scenes.
+For each scene, once automatic images are switched on and an image API key is set (services/ai_images.active):
+  1. The prompt is built here: the scene, the brand's visual style (services/image_prompts), and the fixed rules (a real
+     photograph, no words or logos, no specific product: the tool cannot copy a real print, so textiles only read as hand
+     block-printed cotton in general).
+  2. The image API makes it (integrations/image_gen) and it goes to the store's Shopify Files, like the featured image.
+  3. It is put into the article as a <figure> at the end of the section under its heading (after_heading), but only while
+     the article is still being written (idea, draft, changes requested): an approved or live article keeps its text, and the
+     picture waits in the editor ("Add to the article").
+Scenes share the featured image's spending limits (services/ai_images: dailyLimit, monthlyUsd) and its worker
+(services/image_prompts._drain). Automatic blogs and Write a blog wait for them (autopilot, at most ai_images.WAIT_MINUTES)
+before the article is approved."""
+from __future__ import annotations
+
+import logging
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from ..audit import audit
+from ..db import Row, all_rows, get, now, run
+from ..integrations import image_gen, shopify
+from ..util import HttpError, s, slugify
+from .brands import brand
+
+log = logging.getLogger(__name__)
+
+SIZE = {"ratio": "4:3", "width": 1600, "height": 1200}   # inside the article body: landscape reads well on a phone and in an email
+MAX_ERRORS = 3
+RETRY_MINUTES = 10
+MAX_SCENES = 5     # with the product photos, 7-8 pictures telling the title's journey (owner request 2026-11-30)
+_H2 = re.compile(r"<h2\b[^>]*>(.*?)</h2>", re.I | re.S)
+_TAGS = re.compile(r"<[^>]+>")
+
+
+def _in(minutes: float) -> str:
+    return (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _set(scene_id: int, **cols: Any) -> None:
+    cols["updated_at"] = now()
+    run(f"UPDATE article_scenes SET {', '.join(f'{k} = ?' for k in cols)} WHERE id = ?", *cols.values(), scene_id)
+
+
+def plan(article_id: int, brand_id: str, scenes: list[dict]) -> int:
+    """Queue the scenes Claude named for an article (replacing any not made yet). Returns how many were queued."""
+    run("DELETE FROM article_scenes WHERE article_id = ? AND status IN ('queued', 'failed')", article_id)
+    have = get("SELECT COUNT(*) n FROM article_scenes WHERE article_id = ?", article_id)["n"]  # type: ignore[index]
+    t = now()
+    n = 0
+    for i, sc in enumerate(scenes[: max(0, MAX_SCENES - have)]):
+        run("""INSERT INTO article_scenes (article_id, brand_id, position, after_heading, description, alt_text, status, created_at, updated_at)
+               VALUES (?,?,?,?,?,?, 'queued', ?, ?)""", article_id, brand_id, have + i, s(sc.get("after_heading", ""), 200),
+            s(sc["description"], 800), s(sc.get("alt", ""), 250), t, t)
+        n += 1
+    if n:
+        from . import image_prompts
+        image_prompts.kick()
+    return n
+
+
+def scenes_of(article_id: int) -> list[Row]:
+    return all_rows("SELECT * FROM article_scenes WHERE article_id = ? ORDER BY position, id", article_id)
+
+
+def still_working(article_id: int, since: str) -> bool:
+    """For a blog being written by Flowmerce: True while one of its scenes can still be made and the wait has not run out."""
+    from . import ai_images
+    if not ai_images.active() or not get("SELECT 1 FROM article_scenes WHERE article_id = ? AND status IN ('queued', 'working')", article_id):
+        return False
+    started = datetime.fromisoformat(since.replace("Z", "+00:00"))
+    return datetime.now(timezone.utc) - started < timedelta(minutes=ai_images.WAIT_MINUTES)
+
+
+def prompt_for(a: Row, sc: Row) -> str:
+    """What the image API is asked for: the scene, the brand's look, and the rules Flowmerce owns."""
+    from . import image_prompts
+    try:
+        style = image_prompts._style_text(a["brand_id"])
+    except HttpError:
+        style = ""
+    b = brand(a["brand_id"])
+    return "\n".join(p for p in [
+        f"A realistic editorial lifestyle photograph for a blog article by {b.name}, an online store of hand block-printed cotton home "
+        f"textiles. The article: “{a['title']}”.",
+        f"The scene: {sc['description'].strip()}",
+        f"The brand's photographic style: {style}" if style else "",
+        "Textiles should read as hand block-printed cotton in general (soft, slightly irregular hand-stamped motifs), not a copy of any "
+        "specific product.",
+        f"Format: a landscape image, aspect ratio {SIZE['ratio']}, {SIZE['width']} × {SIZE['height']} pixels.",
+        "It must look like a real photograph taken with a good camera: natural textures and light, true-to-life colour, no illustration, "
+        "cartoon, 3D render or plastic AI sheen.",
+        "Do not include any words, letters, numbers, logos, watermarks, borders, frames or collage panels.",
+    ] if p)
+
+
+def process_next() -> str:
+    """Make the next queued scene. Returns "done", "retry", "failed", "wait" (a spending limit is reached) or "empty"."""
+    from . import ai_images
+    if not ai_images.active():
+        return "empty"
+    rows = all_rows("""SELECT * FROM article_scenes WHERE status = 'queued' AND (next_at IS NULL OR next_at <= ?)
+                       AND brand_id NOT IN (SELECT brand_id FROM automation_state WHERE paused = 1) ORDER BY created_at, position LIMIT 1""", now())
+    if not rows:
+        return "empty"
+    sc = rows[0]
+    if not ai_images.room():
+        return "wait"
+    if run("UPDATE article_scenes SET status = 'working', attempts = attempts + 1, updated_at = ? WHERE id = ? AND status = 'queued'",
+           now(), sc["id"]).changes != 1:
+        return "retry"
+    a = get("SELECT * FROM articles WHERE id = ?", sc["article_id"])
+    if not a:
+        return "done"
+    try:
+        data, mime = image_gen.generate(prompt_for(a, sc), [], SIZE["ratio"], SIZE["width"], SIZE["height"])
+    except image_gen.ImageGenError as e:
+        ai_images._record(a["brand_id"], a["id"], "scene", False, str(e))
+        return _error(sc, str(e), e.retryable)
+    ai_images._record(a["brand_id"], a["id"], "scene", True)
+    ext = "png" if "png" in mime else "webp" if "webp" in mime else "jpg"
+    name = f"{slugify(a['handle'] or a['title'])[:60]}-scene-{sc['position'] + 1}.{ext}"
+    try:
+        url = shopify.upload_image(brand(a["brand_id"]), data, name, mime, sc["alt_text"])
+    except shopify.MissingScope:
+        return _error(sc, ai_images.SCOPE_HELP, False)
+    except RuntimeError as e:
+        return _error(sc, f"Shopify did not store the picture: {e}", True)
+    finally:
+        del data
+    _set(sc["id"], status="ready", image_url=url, error=None, next_at=None)
+    insert_ready(a["id"])
+    return "done"
+
+
+def _error(sc: Row, message: str, retryable: bool) -> str:
+    if retryable and sc["attempts"] < MAX_ERRORS:
+        _set(sc["id"], status="queued", error=s(message, 500), next_at=_in(RETRY_MINUTES))
+        return "retry"
+    _set(sc["id"], status="failed", error=s(message, 500), next_at=None)
+    fill_gaps(sc["article_id"])
+    return "failed"
+
+
+def fill_gaps(article_id: int) -> int:
+    """A lifestyle picture that could not be made leaves its section without a picture: product photos from the store fill
+    the article up to the target again (only while it is being written). Returns how many were added."""
+    from . import auto_blog
+    return auto_blog.add_inline_images(article_id, int(auto_blog.settings()["inlineImages"]))
+
+
+# ---------------------------------------------------------------- putting scenes into the article
+
+def figure(url: str, alt: str) -> str:
+    alt = s(alt or "A styled scene with hand block-printed cotton", 250).replace('"', "'")
+    return f'<figure><img src="{url}" alt="{alt}" loading="lazy"><figcaption>{alt}</figcaption></figure>'
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\s+", " ", _TAGS.sub("", text)).strip().lower()
+
+
+def place(body: str, after_heading: str, fig: str) -> str:
+    """Put a figure at the end of the section under `after_heading` (just before the next <h2>, or at the end). A heading that
+    is not found: before the last <h2> (usually the FAQ), else at the end."""
+    heads = list(_H2.finditer(body))
+    want = _norm(after_heading)
+    idx = next((i for i, m in enumerate(heads) if want and _norm(m.group(1)) == want), None)
+    if idx is None:
+        idx = next((i for i, m in enumerate(heads) if want and (want in _norm(m.group(1)) or _norm(m.group(1)) in want)), None)
+    if idx is not None:
+        cut = heads[idx + 1].start() if idx + 1 < len(heads) else len(body)
+    elif len(heads) >= 2:
+        cut = heads[-1].start()
+    else:
+        cut = len(body)
+    return body[:cut] + fig + body[cut:]
+
+
+def insert_ready(article_id: int, user: Row | None = None, force: bool = False) -> int:
+    """Put every made scene that is not in the article yet into it, in one new version. Only while the article is being
+    written, unless `force` (a person pressed "Add to the article", which sends an approved article back for review).
+    Returns how many were put in."""
+    from . import articles
+    from .ai_images import AUTO_ATTACH
+    a = get("SELECT * FROM articles WHERE id = ?", article_id)
+    if not a or (not force and a["status"] not in AUTO_ATTACH) or a["status"] == "scheduled":
+        return 0
+    body = a["body_html"] or ""
+    todo = [sc for sc in scenes_of(article_id) if sc["status"] == "ready" and sc["image_url"] and sc["image_url"] not in body]
+    if not todo:
+        return 0
+    for sc in todo:
+        body = place(body, sc["after_heading"], figure(sc["image_url"], sc["alt_text"]))
+    try:
+        articles.save_article(user, article_id, {"body_html": body}, note=f"{len(todo)} lifestyle picture{'s' if len(todo) > 1 else ''} made by AI ({image_gen.model()})")
+    except HttpError as e:
+        log.info("Lifestyle pictures not put into article %s: %s", article_id, e.message)
+        return 0
+    for sc in todo:
+        _set(sc["id"], inserted=1)
+    if user:
+        audit(user, "article.scenes_added", "article", article_id, a["brand_id"], f"{len(todo)} lifestyle picture(s)")
+    return len(todo)
+
+
+def retry(user: Row, article_id: int) -> list[Row]:
+    """Make the failed scenes again."""
+    run("UPDATE article_scenes SET status = 'queued', attempts = 0, error = NULL, next_at = NULL, updated_at = ? WHERE article_id = ? AND status = 'failed'",
+        now(), article_id)
+    from . import image_prompts
+    image_prompts.kick()
+    a = get("SELECT brand_id FROM articles WHERE id = ?", article_id)
+    if a:
+        audit(user, "article.scenes_retry", "article", article_id, a["brand_id"], "")
+    return scenes_of(article_id)
+
+
+def public(article_id: int) -> dict[str, Any]:
+    """What the editor shows: each scene, whether it is in the article, and whether automatic images can make it now."""
+    from . import ai_images
+    a = get("SELECT body_html FROM articles WHERE id = ?", article_id)
+    body = (a or {}).get("body_html") or ""
+    return {"active": ai_images.active(), "configured": image_gen.configured(), "scenes": [
+        {"id": sc["id"], "afterHeading": sc["after_heading"], "description": sc["description"], "alt": sc["alt_text"], "status": sc["status"],
+         "imageUrl": sc["image_url"], "inArticle": bool(sc["image_url"]) and sc["image_url"] in body, "error": sc["error"]}
+        for sc in scenes_of(article_id)]}

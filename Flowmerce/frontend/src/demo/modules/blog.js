@@ -172,9 +172,34 @@ function calendarView(db, query) {
   };
 }
 
+
+function demoScenes(db, id) {
+  const a = (db.articles ?? []).find((x) => x.id === Number(id));
+  if (!a) throw new DemoError(404, 'Article not found.');
+  const body = a.body_html || '';
+  const pic = a.image_url || '';
+  const scenes = [
+    { id: a.id * 10 + 1, afterHeading: 'How to style it', description: 'A long dinner table laid with block-printed linens at dusk, candles lit.', alt: 'A dinner table laid with block-printed linens', status: pic ? 'ready' : 'queued', imageUrl: pic },
+    { id: a.id * 10 + 2, afterHeading: 'How to care for it', description: 'Hands folding freshly washed printed cotton by a sunny window.', alt: 'Hands folding printed cotton', status: 'queued', imageUrl: '' },
+  ].map((x) => ({ ...x, inArticle: !!x.imageUrl && body.includes(x.imageUrl), error: null }));
+  return { active: true, configured: true, scenes };
+}
+
 export const routes = [
   // Uploads need a real Shopify store: the demo explains that instead of pretending.
   ['POST', '/images/upload', () => { throw new DemoError(412, 'The demo has no Shopify store to keep uploaded images. Paste an image link instead.', 'pending_setup'); }],
+  // Lifestyle pictures of a picture-led blog (server: services/blog_scenes.py). Synthetic: the article's own image stands in.
+  ['GET', '/articles/:id/scenes', ({ params, db }) => demoScenes(db, params.id)],
+  ['POST', '/articles/:id/scenes/insert', ({ params, db }) => {
+    const a = (db.articles ?? []).find((x) => x.id === Number(params.id));
+    if (!a) throw new DemoError(404, 'Article not found.');
+    const st = demoScenes(db, a.id);
+    const todo = st.scenes.filter((x) => x.status === 'ready' && !x.inArticle);
+    for (const x of todo) a.body_html = `${a.body_html || ''}<figure><img src="${x.imageUrl}" alt="${x.alt}"><figcaption>${x.alt}</figcaption></figure>`;
+    if (todo.length) { a.version += 1; a.updated_at = new Date().toISOString(); }   // a new version, as on the server
+    return { added: todo.length, ...demoScenes(db, a.id) };
+  }],
+  ['POST', '/articles/:id/scenes/retry', ({ params, db }) => demoScenes(db, params.id)],
   ['GET', '/articles/:id/image-prompt', ({ params, db }) => imgState(db, params.id)],
   ['POST', '/articles/:id/image-prompt', ({ params, db }) => {
     const a = (db.articles ?? []).find((x) => x.id === Number(params.id));

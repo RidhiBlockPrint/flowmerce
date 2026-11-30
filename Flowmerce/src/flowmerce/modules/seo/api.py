@@ -22,7 +22,7 @@ from .integrations.google import check_access, ga4_configured, gsc_configured, s
 from .integrations.shopify_public import fetch_public_articles
 from .integrations.status import all_statuses, mark_error, mark_success, record_check, status_of
 from .permissions import PERMISSIONS, ROLE_LABELS, is_role, perms_for
-from .services import ai_budget, ai_images, ai_jobs, analytics, articles, auto_blog, autopilot, calendar_plan, excel, home, image_prompts, images, keyword_file, publishing, workflow
+from .services import ai_budget, ai_images, ai_jobs, analytics, articles, auto_blog, autopilot, blog_scenes, calendar_plan, excel, home, image_prompts, images, keyword_file, publishing, workflow
 from .services.brands import all_brands, brand, brand_public, brand_settings, update_brand_settings
 from .services.demo import clear_demo, demo_loaded, load_demo
 from .services.sync import products_for, sync_ga4, sync_gsc, sync_shopify
@@ -809,6 +809,33 @@ async def image_upload(request: Request):
 
 
 # ---------------- AI image prompts (services/image_prompts.py) ----------------
+
+@api.get("/articles/{aid}/scenes")
+def article_scenes(aid: str, request: Request):
+    """The lifestyle pictures of a picture-led blog (services/blog_scenes.py): each scene, its picture, and whether it is in the text."""
+    auth.require_perm(request, "view")
+    articles.get_article(to_int(aid))
+    return blog_scenes.public(to_int(aid))
+
+
+@api.post("/articles/{aid}/scenes/insert")
+def article_scenes_insert(aid: str, request: Request):
+    """Put the made lifestyle pictures that are not in the text yet into it (a new version; an approved article goes back to review)."""
+    u = auth.require_perm(request, "article:write")
+    a = articles.get_article(to_int(aid))
+    if a["status"] == "scheduled":
+        raise HttpError(409, "This article is scheduled. Withdraw the schedule before changing it.", "scheduled")
+    added = blog_scenes.insert_ready(a["id"], u, force=True)
+    return {"added": added, **blog_scenes.public(a["id"])}
+
+
+@api.post("/articles/{aid}/scenes/retry")
+def article_scenes_retry(aid: str, request: Request):
+    """Make the lifestyle pictures that failed again."""
+    u = auth.require_perm(request, "workflow:run")
+    blog_scenes.retry(u, articles.get_article(to_int(aid))["id"])
+    return blog_scenes.public(to_int(aid))
+
 
 @api.get("/articles/{aid}/image-prompt")
 def image_prompt_state(aid: str, request: Request):

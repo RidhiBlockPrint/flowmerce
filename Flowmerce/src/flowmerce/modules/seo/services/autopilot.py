@@ -193,7 +193,8 @@ def _advance(r: Row) -> None:
     from . import ai_jobs, workflow
     if r["step"] == "image":   # an automatic blog waiting for its AI featured image (services/ai_images.py)
         from . import ai_images
-        if ai_images.still_working(int(r["article_id"]), r["updated_at"]):
+        from . import blog_scenes
+        if ai_images.still_working(int(r["article_id"]), r["updated_at"]) or blog_scenes.still_working(int(r["article_id"]), r["updated_at"]):
             return
         _finish_auto(r, int(r["article_id"]), r["message"].replace(IMAGE_WAIT, "").strip())
         return
@@ -246,18 +247,16 @@ def _advance(r: Row) -> None:
     a = get("SELECT image_url FROM articles WHERE id = ?", aid)
     if a and not a["image_url"]:
         workflow._image_selection(r["brand_id"])   # same rule as the Image selection stage
-    approved = approve_article(aid, "written by Write a blog" if r["source"] == "button" else "written by a calendar task")
-    outcome = KEPT if approved else NOT_APPROVED
-    _set(r["id"], status="done", step="done", article_id=aid, message=outcome)
-    audit(None, "autopilot.done", "autopilot_run", r["id"], r["brand_id"], outcome)
+    _image_then_finish({**r, "article_id": aid}, int(aid), "The draft is written.")
 
 
-IMAGE_WAIT = "Making the featured image."
+IMAGE_WAIT = "Making the pictures."
 
 
 def _image_then_finish(r: Row, aid: int, note: str) -> None:
-    """Before an automatic blog is approved, give it its AI featured image when that is switched on: the image is part of
-    the approved content, so it must be in place first. The wait is bounded (ai_images.WAIT_MINUTES)."""
+    """Before a blog Flowmerce wrote is approved, give it its AI pictures when automatic images are switched on: the AI
+    featured image and the lifestyle scenes (services/blog_scenes.py, queued when the draft was stored). They are part of the
+    approved content, so they must be in place first. The wait is bounded (ai_images.WAIT_MINUTES)."""
     from . import ai_images, image_prompts
     if ai_images.active():
         p = get("SELECT status, image_status FROM image_prompts WHERE article_id = ?", aid)
@@ -274,8 +273,17 @@ def _image_then_finish(r: Row, aid: int, note: str) -> None:
 
 
 def _finish_auto(r: Row, aid: int, note: str) -> None:
-    """The end of an automatic run: approve, and a publish request on the calendar (auto_blog.finish)."""
-    from . import auto_blog
+    """The end of a run, once its pictures are in: an automatic blog is approved and its publish request put on the calendar
+    (auto_blog.finish); Write a blog and a calendar drafting task are approved and kept in Flowmerce."""
+    from . import auto_blog, blog_scenes
+    blog_scenes.insert_ready(aid)
+    blog_scenes.fill_gaps(aid)   # a picture that could not be made in time: a product photo takes its place (7-8 in all)
+    if r.get("source") != "auto":
+        approved = approve_article(aid, "written by Write a blog" if r.get("source") == "button" else "written by a calendar task")
+        outcome = KEPT if approved else NOT_APPROVED
+        _set(r["id"], status="done", step="done", article_id=aid, message=outcome)
+        audit(None, "autopilot.done", "autopilot_run", r["id"], r["brand_id"], outcome)
+        return
     outcome = auto_blog.finish(r, aid)
     _set(r["id"], status="done", step="done", article_id=aid, message=f"{note} {outcome}")
     audit(None, "autopilot.done", "autopilot_run", r["id"], r["brand_id"], outcome)

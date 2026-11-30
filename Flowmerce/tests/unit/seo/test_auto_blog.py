@@ -32,7 +32,9 @@ GOOD = {"title": "Ait block print cotton care: the simple guide", "handle": "ait
 
 
 def test_a_well_built_article_passes_the_answer_engine_checks():
-    r = answer_checks.check(GOOD, "Ridhi Block Print", "ridhiblockprint.com")
+    # Picture-led blogs (2026-11-30) want at least 7 pictures in the body: five more lifestyle pictures on the sample.
+    more = "".join(f'<figure><img src="https://cdn.shopify.com/s/files/ait-scene-{i}.jpg" alt="A styled table {i}"></figure>' for i in range(5))
+    r = answer_checks.check({**GOOD, "body_html": GOOD_BODY + more}, "Ridhi Block Print", "ridhiblockprint.com")
     for g in ("aeo", "geo", "llmo"):
         assert r["groups"][g]["score"] == 100, (g, [c for c in r["groups"][g]["checks"] if not c["ok"]])
     assert {c["id"] for c in r["failures"]} == {"length"}            # the sample is short; everything else passes

@@ -43,7 +43,9 @@ log = logging.getLogger(__name__)
 Row = dict[str, Any]
 # Off until an admin switches it on (owner decision 2026-11-20): each copy of Flowmerce (this computer, the hosted copy)
 # has its own database, so only the one copy that should write blogs is switched on; otherwise drafts would be doubled.
-DEFAULTS: dict[str, Any] = {"enabled": False, "weekdays": [1, 4], "weeksAhead": 4, "leadDays": 5, "inlineImages": 3}
+# inlineImages: pictures inside each blog, telling the title's journey (owner request 2026-11-30: at least 7-8; was 3).
+# Product photos fill whatever the AI lifestyle scenes (services/blog_scenes.py) do not.
+DEFAULTS: dict[str, Any] = {"enabled": False, "weekdays": [1, 4], "weeksAhead": 4, "leadDays": 5, "inlineImages": 8}
 WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 SLOT_STATUSES = ("planned", "writing", "ready", "failed", "skipped", "missed")
 # What one automatic blog is expected to cost: research + draft + one revision.
@@ -248,8 +250,10 @@ def _figure(src: str, alt: str) -> str:
 
 
 def add_inline_images(article_id: int, count: int = 3) -> int:
-    """Put up to `count` product photos inside a draft's body: products it links to first, then the closest by name.
-    Each goes at the end of a section (before the next <h2>). Only a draft is changed. Returns how many were added."""
+    """Fill a draft's body up to `count` pictures with product photos: products it links to first, then the closest by name.
+    Each goes at the end of a section that has no picture yet and is not waiting for its AI lifestyle scene
+    (services/blog_scenes.py), in story order (owner request 2026-11-30: 7-8 pictures telling the title's journey, one per
+    section); then at the ends of other sections; never into the FAQ. Only a draft is changed. Returns how many were added."""
     a = get("SELECT * FROM articles WHERE id = ?", article_id)
     if not a or a["status"] not in ("draft", "changes_requested"):
         return 0
@@ -271,21 +275,38 @@ def add_inline_images(article_id: int, count: int = 3) -> int:
             break
     if not picks:
         return 0
-    # Section ends: just before the 2nd, 3rd ... <h2>; any left go at the end of the body.
-    starts = [m.start() for m in re.finditer(r"<h2\b", body, re.I)][1:]
-    cuts = starts[:len(picks)]
-    out, last = [], 0
-    for cut, p in zip(cuts, picks):
-        out += [body[last:cut], _figure(p["image_url"], p["title"])]
-        last = cut
-    out.append(body[last:])
-    out += [_figure(p["image_url"], p["title"]) for p in picks[len(cuts):]]
-    c = {**content_of(a), "body_html": "".join(out)}
+    new_body = _place_photos(article_id, body, [_figure(p["image_url"], p["title"]) for p in picks])
+    c = {**content_of(a), "body_html": new_body}
     h, v = hash_content(c), a["version"] + 1
     run("UPDATE articles SET body_html = ?, content_hash = ?, version = ?, updated_at = ? WHERE id = ?", c["body_html"], h, v, now(), article_id)
     run("INSERT INTO article_revisions (article_id, version, data_json, content_hash, user_id, note, created_at) VALUES (?,?,?,?,?,?,?)",
         article_id, v, json.dumps(c, ensure_ascii=False), h, None, f"{len(picks)} product photo(s) added to the body by Flowmerce", now())
     return len(picks)
+
+
+def _place_photos(article_id: int, body: str, figures: list[str]) -> str:
+    """Where top-up photos go: the end of each section (the opening answer, then each <h2> section, in order) that has no
+    picture and is not reserved for a lifestyle scene still being made; then the ends of the other sections; then the end
+    of the body. The FAQ never gets one."""
+    from .blog_scenes import _norm
+    reserved = {_norm(r["after_heading"]) for r in all_rows("""SELECT after_heading, status, image_url FROM article_scenes
+                                                                WHERE article_id = ? AND status IN ('queued', 'working', 'ready')""", article_id)
+                if r["status"] != "ready" or r["image_url"] not in body}
+    heads = list(re.finditer(r"<h2\b[^>]*>(.*?)</h2>", body, re.I | re.S))
+    bounds = [0] + [m.start() for m in heads] + [len(body)]
+    sections = []   # (end offset, has a picture, reserved, is the FAQ)
+    for i in range(len(bounds) - 1):
+        seg = body[bounds[i]:bounds[i + 1]]
+        title = _norm(heads[i - 1].group(1)) if i else ""
+        faq = bool(title) and ("question" in title or "faq" in title)
+        sections.append((bounds[i + 1], bool(re.search(r"<img\b", seg, re.I)), bool(title) and title in reserved, faq))
+    empty = [end for end, has, res, faq in sections if not has and not res and not faq]
+    others = [end for end, has, res, faq in sections if has and not faq]
+    cuts = (empty + others)[:len(figures)]
+    cuts += [len(body)] * (len(figures) - len(cuts))
+    for cut, fig in sorted(zip(cuts, figures), key=lambda x: -x[0]):   # from the end, so earlier offsets stay valid
+        body = body[:cut] + fig + body[cut:]
+    return body
 
 
 # ---------------------------------------------------------------- check, revise, schedule

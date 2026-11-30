@@ -509,6 +509,30 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX image_generations_day ON image_generations(day)
     """,
+    # 10: picture-led blogs (owner request 2026-11-30: "more images, less content", for use in marketing emails). Each Claude
+    # draft names 2-3 lifestyle scenes; services/blog_scenes.py makes each with the image API, stores it in Shopify Files and
+    # puts it into the article under the heading it belongs to (after_heading). status: queued | working | ready | failed.
+    """
+    CREATE TABLE article_scenes (
+      id INTEGER PRIMARY KEY,
+      article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+      brand_id TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0,
+      after_heading TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL,
+      alt_text TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','working','ready','failed')),
+      image_url TEXT NOT NULL DEFAULT '',
+      inserted INTEGER NOT NULL DEFAULT 0,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      error TEXT,
+      next_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX article_scenes_queue ON article_scenes(status, next_at);
+    CREATE INDEX article_scenes_article ON article_scenes(article_id)
+    """,
 ]
 
 _conn: sqlite3.Connection | None = None
