@@ -119,13 +119,19 @@ def start(user: Row, brand_id: str, focus: str = "", source: str = "button") -> 
 
 
 def start_from_topic(user_id: int | None, brand_id: str, topic_id: int, reason: str, source: str = "calendar") -> Row:
-    """The same chain from a chosen topic (used by calendar drafting tasks): approve it if needed, then draft."""
+    """The same chain from a chosen topic (used by calendar drafting tasks and topics put on a day): approve it if needed,
+    then draft. A topic is drafted once: when it already has an article, a run, or a Claude drafting job in progress (for
+    example "Draft with Claude"), this refuses with code already_drafting instead of starting a second run on the same job."""
     from . import ai_jobs
     t = get("SELECT * FROM topics WHERE id = ? AND brand_id = ?", topic_id, brand_id)
     if not t:
         raise HttpError(404, "That topic does not exist for this brand.")
+    if get("SELECT 1 FROM autopilot_runs WHERE topic_id = ? AND status = 'running'", topic_id) or get("SELECT 1 FROM articles WHERE topic_id = ?", topic_id):
+        raise HttpError(409, f"“{t['title']}” is already being written or has an article.", "already_drafting")
     approve_topic(t, reason)
-    job, _ = ai_jobs.create_job(None, brand_id, "content_generation", {"topic_id": topic_id})
+    job, existing = ai_jobs.create_job(None, brand_id, "content_generation", {"topic_id": topic_id})
+    if existing:
+        raise HttpError(409, f"Claude is already writing “{t['title']}”.", "already_drafting")
     user = get("SELECT * FROM users WHERE id = ?", user_id) if user_id else None
     return _insert(brand_id, user, "draft", "Claude is writing the draft", topic_id=topic_id, draft_job_id=job["id"], source=source)
 
@@ -143,7 +149,9 @@ def stop(user: Row, rid: int) -> Row:
     who = user.get("name") or user.get("email") or "a person"
     for jid in (r["research_job_id"], r["draft_job_id"], r.get("revise_job_id")):
         job = get("SELECT status FROM ai_jobs WHERE id = ?", jid) if jid else None
-        if job and job["status"] in ai_jobs.ACTIVE:
+        shared = jid and get("""SELECT 1 FROM autopilot_runs WHERE id != ? AND status = 'running'
+                                AND (research_job_id = ? OR draft_job_id = ? OR revise_job_id = ?)""", rid, jid, jid, jid)
+        if job and job["status"] in ai_jobs.ACTIVE and not shared:   # never cancel a job another run is still waiting for
             ai_jobs.cancel_job(user, jid)
     kept = " The draft written so far is kept, not approved." if r["article_id"] else ""
     _set(rid, status="failed", message=f"Stopped by {who}.{kept}")
@@ -193,7 +201,8 @@ def _advance(r: Row) -> None:
     from . import ai_jobs, workflow
     if r["step"] == "image":   # an automatic blog waiting for its AI featured image (services/ai_images.py)
         from . import ai_images
-        if ai_images.still_working(int(r["article_id"]), r["updated_at"]):
+        from . import blog_scenes
+        if ai_images.still_working(int(r["article_id"]), r["updated_at"]) or blog_scenes.still_working(int(r["article_id"]), r["updated_at"]):
             return
         _finish_auto(r, int(r["article_id"]), r["message"].replace(IMAGE_WAIT, "").strip())
         return
@@ -246,18 +255,16 @@ def _advance(r: Row) -> None:
     a = get("SELECT image_url FROM articles WHERE id = ?", aid)
     if a and not a["image_url"]:
         workflow._image_selection(r["brand_id"])   # same rule as the Image selection stage
-    approved = approve_article(aid, "written by Write a blog" if r["source"] == "button" else "written by a calendar task")
-    outcome = KEPT if approved else NOT_APPROVED
-    _set(r["id"], status="done", step="done", article_id=aid, message=outcome)
-    audit(None, "autopilot.done", "autopilot_run", r["id"], r["brand_id"], outcome)
+    _image_then_finish({**r, "article_id": aid}, int(aid), "The draft is written.")
 
 
-IMAGE_WAIT = "Making the featured image."
+IMAGE_WAIT = "Making the pictures."
 
 
 def _image_then_finish(r: Row, aid: int, note: str) -> None:
-    """Before an automatic blog is approved, give it its AI featured image when that is switched on: the image is part of
-    the approved content, so it must be in place first. The wait is bounded (ai_images.WAIT_MINUTES)."""
+    """Before a blog Flowmerce wrote is approved, give it its AI pictures when automatic images are switched on: the AI
+    featured image and the lifestyle scenes (services/blog_scenes.py, queued when the draft was stored). They are part of the
+    approved content, so they must be in place first. The wait is bounded (ai_images.WAIT_MINUTES)."""
     from . import ai_images, image_prompts
     if ai_images.active():
         p = get("SELECT status, image_status FROM image_prompts WHERE article_id = ?", aid)
@@ -274,15 +281,48 @@ def _image_then_finish(r: Row, aid: int, note: str) -> None:
 
 
 def _finish_auto(r: Row, aid: int, note: str) -> None:
-    """The end of an automatic run: approve, and a publish request on the calendar (auto_blog.finish)."""
-    from . import auto_blog
+    """The end of a run, once its pictures are in: an automatic blog is approved and its publish request put on the calendar
+    (auto_blog.finish); Write a blog and a calendar drafting task are approved and kept in Flowmerce."""
+    from . import auto_blog, blog_scenes
+    blog_scenes.insert_ready(aid)
+    blog_scenes.fill_gaps(aid)   # a picture that could not be made in time: a product photo takes its place (7-8 in all)
+    if r.get("source") != "auto":
+        approved = approve_article(aid, "written by Write a blog" if r.get("source") == "button" else "written by a calendar task")
+        outcome = KEPT if approved else NOT_APPROVED
+        _set(r["id"], status="done", step="done", article_id=aid, message=outcome)
+        audit(None, "autopilot.done", "autopilot_run", r["id"], r["brand_id"], outcome)
+        return
     outcome = auto_blog.finish(r, aid)
     _set(r["id"], status="done", step="done", article_id=aid, message=f"{note} {outcome}")
     audit(None, "autopilot.done", "autopilot_run", r["id"], r["brand_id"], outcome)
 
 
+def merge_duplicates() -> int:
+    """Runs waiting on the same Claude job are one blog (seen 2026-11-30: two calendar drafting tasks matched one topic and
+    the second reused the first one's job). The oldest run carries on; the others end, and the calendar tasks behind them are
+    freed (skipped, topic cleared) so "Plan again" drafts a different topic. Returns how many runs were ended."""
+    ended = 0
+    for col in ("draft_job_id", "research_job_id"):
+        for g in all_rows(f"""SELECT {col} AS job, MIN(id) AS keep FROM autopilot_runs WHERE status = 'running' AND {col} IS NOT NULL
+                              GROUP BY {col} HAVING COUNT(*) > 1"""):
+            for d in all_rows(f"SELECT * FROM autopilot_runs WHERE status = 'running' AND {col} = ? AND id != ?", g["job"], g["keep"]):
+                _set(d["id"], status="done", step="done", message=f"Same blog as run {g['keep']}: only one is written.")
+                if d.get("slot_id"):   # an automatic-blog day behind the ended run would otherwise wait for it forever
+                    run("UPDATE auto_blogs SET status = 'skipped', message = ?, updated_at = ? WHERE id = ? AND status = 'writing'",
+                        f"Not written: the same blog is already being written (run {g['keep']}).", now(), d["slot_id"])
+                audit(None, "autopilot.merged", "autopilot_run", d["id"], d["brand_id"], f"same Claude job as run {g['keep']}")
+                ended += 1
+            tasks = all_rows("SELECT * FROM content_schedule WHERE job_id = ? AND action = 'draft' ORDER BY run_on, id", g["job"])
+            for e in tasks[1:]:
+                first = tasks[0]["event_name"] or tasks[0]["run_on"]
+                run("UPDATE content_schedule SET status = 'skipped', topic_id = NULL, job_id = NULL, message = ?, updated_at = ? WHERE id = ?",
+                    f"Not drafted: it matched the same topic as the {first} task. Plan it again to draft a different topic.", now(), e["id"])
+    return ended
+
+
 def advance_all() -> int:
     """Move every running autopilot run on by one step where its Claude job has finished. Safe to call often."""
+    merge_duplicates()
     moved = 0
     for r in all_rows("SELECT * FROM autopilot_runs WHERE status = 'running' ORDER BY id"):
         try:

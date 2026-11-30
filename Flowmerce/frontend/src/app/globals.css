@@ -2104,3 +2104,10 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .hb-ads-grid { grid-template-columns: minmax(0, 1fr); }
   .hb-huge { font-size: 44px; }
 }
+
+/* Pictures in a picture-led blog (components/BlogScenes.jsx): each AI lifestyle scene with its thumbnail and state. */
+.scene-list { display: flex; flex-direction: column; gap: 10px; }
+.scene-item { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface-2); }
+.scene-thumb { width: 84px; height: 63px; border-radius: 8px; object-fit: cover; background: var(--surface-3); }
+.scene-thumb.empty { display: grid; place-items: center; color: var(--faint); }
+.scene-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }

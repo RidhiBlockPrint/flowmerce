@@ -236,21 +236,33 @@ SEO_RULES = """The dashboard scores every article with these checks. Meet all of
 - meta_title: 60 characters or fewer, contains the primary keyword.
 - meta_description: 120-160 characters (aim for 140-155), contains the primary keyword, says what the reader gets.
 - body_html: the exact primary keyword appears in the first <p> and in at least one <h2>; at least 2 <h2> headings; no <h1> (the theme renders the title).
-- body_html: at least 900 words of useful text (usually 1,200-1,800). Never pad.
+- body_html: 600-900 words of useful text, never more than about 950 (owner decision 2026-11-30: picture-led blogs, used in
+  marketing emails too; this overrides any longer length in the brand documents). Short sections; the pictures carry the story. Never pad.
 - body_html: at least 2 internal links (aim for 3-8, never more than 10: link only where it helps the reader), with hrefs copied exactly from the link list below, and descriptive anchor text. Do not link the same page twice.
 - handle: lowercase words joined by hyphens, 75 characters or fewer, containing the main words of the primary keyword.
 - image_url: the featured image. Copy the image URL of the most relevant product from the product list exactly, or "" if none fits.
 - image_alt: describe what that product photo shows, using its product name; not a keyword list. Empty when image_url is empty.
-- Prefer no inline <img>. If you add one, it needs alt text and its src must be a product image from the list."""
+- Pictures tell the whole journey of the title (owner request 2026-11-30): 7-8 pictures in the body, one per section, in
+  story order from the first moment to the finished result, so that scrolling through the pictures alone tells the title's
+  story. Before writing, plan that journey as 7-8 moments and build the sections around them. Each moment is either:
+  * a product photo, when a product from the list shows that moment, written as
+    <figure><img src="..." alt="..."><figcaption>one short line, with a link to the product</figcaption></figure>
+    right after its section. Copy each src exactly from the product list's image URLs, use a product once, never repeat the
+    featured image, and describe what each photo shows in its alt text; or
+  * a lifestyle scene (notes.scenes below), for a moment no product photo shows. Flowmerce makes it and puts it under that
+    section's heading, so write no <img> for it."""
 
 BODY_HTML_RULES = ("body_html: clean HTML using only <h2>, <h3>, <p>, <ul>, <ol>, <li>, <strong>, <em>, <a>, <blockquote>, "
-                   "<table>, <thead>, <tbody>, <tr>, <th>, <td>. No inline styles, no scripts. Open with a short answer paragraph "
-                   "(40-70 words) that answers the main question and contains the primary keyword. Use the article shape the brand "
-                   "documents approve. Add an FAQ (an <h2> with <h3> questions) only for questions the body does not already answer.")
+                   "<figure>, <img>, <figcaption>, <table>, <thead>, <tbody>, <tr>, <th>, <td>. No inline styles, no scripts. Open with "
+                   "a short answer paragraph (40-70 words) that answers the main question and contains the primary keyword. Then 7-8 "
+                   "short sections in the order of the title's journey, each an <h2> that says what it answers and 2-3 sentences (about "
+                   "40-80 words), each with its one picture: easy to scan on a phone and to lift into an email. Keep the order the brand documents approve (help first, "
+                   "products after the help). Add a short FAQ (an <h2> with 2-3 <h3> questions) only for questions the body does not "
+                   "already answer, and end with one closing line.")
 
 NOTES_SCHEMA = {
     "type": "object", "additionalProperties": False,
-    "required": ["secondary_keywords", "needs_confirmation", "recommendations", "technical_checks", "sources", "next_article", "image_brief"],
+    "required": ["secondary_keywords", "needs_confirmation", "recommendations", "technical_checks", "sources", "next_article", "image_brief", "scenes"],
     "properties": {
         "secondary_keywords": {"type": "array", "items": {"type": "string"}},
         "needs_confirmation": {"type": "array", "items": {"type": "string"}},
@@ -259,6 +271,9 @@ NOTES_SCHEMA = {
         "sources": {"type": "array", "items": {"type": "string"}},
         "next_article": {"type": "string"},
         "image_brief": {"type": "string"},
+        "scenes": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False, "required": ["after_heading", "description", "alt"],
+            "properties": {"after_heading": {"type": "string"}, "description": {"type": "string"}, "alt": {"type": "string"}}}},
     }}
 NOTES_RULES = """notes (shown to the team beside the draft, never published):
 - secondary_keywords: the related terms the article covers.
@@ -267,7 +282,13 @@ NOTES_RULES = """notes (shown to the team beside the draft, never published):
 - technical_checks: checks an admin should do in Shopify or Search Console for this article (indexing, schema the theme already outputs, broken pages the documents mention).
 - sources: the brand documents (by file name) and any external sources you relied on. Never invent a URL.
 - next_article: the next helpful article in the reader's journey, as a working title.
-- image_brief: if no product photo fits, a short brief for the photo to take; otherwise ""."""
+- image_brief: if no product photo fits, a short brief for the photo to take; otherwise "".
+- scenes: 3-5 lifestyle photographs Flowmerce makes with an image tool and puts into the article: the moments of the
+  title's journey no product photo shows (a laid table, a styled bed, hands at work, a room in a season, the result). Together
+  with the product photos they give every section exactly one picture, 7-8 in all. For each: after_heading, the exact text of
+  the <h2> it belongs under (a section that has no product photo); description, that moment in one or two sentences for a
+  photographer (setting, light, textiles, mood, and how it follows the picture before it), naming no real product, since the
+  tool cannot copy a real print; alt, its alt text."""
 
 ARTICLE_FIELDS = ["title", "handle", "meta_title", "meta_description", "summary_html", "body_html", "tags", "image_url", "image_alt", "notes"]
 ARTICLE_SCHEMA = {

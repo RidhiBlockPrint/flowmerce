@@ -35,7 +35,7 @@ from .brands import brand, brand_settings
 log = logging.getLogger(__name__)
 
 SETTINGS_KEY = "image_generation"
-DEFAULTS: dict[str, Any] = {"enabled": True, "pins": False, "check": True, "dailyLimit": 10, "monthlyUsd": 25.0}
+DEFAULTS: dict[str, Any] = {"enabled": True, "pins": False, "check": True, "dailyLimit": 20, "monthlyUsd": 25.0}   # dailyLimit was 10 (2026-11-30: up to 6 pictures a blog)
 MAX_DAILY = 100
 MAX_MONTHLY_USD = 200.0
 AUTO_ATTACH = ("idea", "draft", "changes_requested")

@@ -427,7 +427,7 @@ def _fail(article_id: int, message: str) -> None:
 def _drain() -> None:
     """Prompts first, then pictures, one at a time, until both queues are empty or waiting for a limit."""
     global _rest_until
-    from . import ai_images
+    from . import ai_images, blog_scenes
     try:
         while True:
             r = process_next()
@@ -436,7 +436,10 @@ def _drain() -> None:
             r2 = ai_images.process_next()
             if r2 in ("done", "failed", "retry"):
                 continue
-            if "wait" in (r, r2):
+            r3 = blog_scenes.process_next()
+            if r3 in ("done", "failed", "retry"):
+                continue
+            if "wait" in (r, r2, r3):
                 _rest_until = time.monotonic() + WAIT_SECONDS
             return
     except Exception:  # noqa: BLE001 - a background thread must not die silently
@@ -462,7 +465,8 @@ def kick() -> None:
             return
         t = now()
         if not get("""SELECT 1 FROM image_prompts WHERE (status = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= ?))
-                      OR (status = 'ready' AND image_status = 'queued' AND (image_next_at IS NULL OR image_next_at <= ?)) LIMIT 1""", t, t):
+                      OR (status = 'ready' AND image_status = 'queued' AND (image_next_at IS NULL OR image_next_at <= ?)) LIMIT 1""", t, t) \
+                and not get("SELECT 1 FROM article_scenes WHERE status = 'queued' AND (next_at IS NULL OR next_at <= ?) LIMIT 1", t):
             return
         _thread = threading.Thread(target=_drain, name="image-prompts", daemon=True)
         _thread.start()
