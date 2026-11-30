@@ -44,3 +44,39 @@ def shipping_config() -> ShippingConfig:
         timeout=timeout,
         refresh_minutes=max(0, refresh),
     )
+
+
+FEDEX_PRODUCTION_URL = "https://apis.fedex.com"
+FEDEX_SANDBOX_URL = "https://apis-sandbox.fedex.com"
+
+
+@dataclass(frozen=True)
+class FedExConfig:
+    """The FedEx Track API (developer.fedex.com). The key and secret are a FedEx Developer
+    project's API key and secret key; that project must have the Track API turned on. They stay
+    on the server and are never logged."""
+    api_key: str
+    secret: str
+    base_url: str            # production; FEDEX_API_URL=https://apis-sandbox.fedex.com: test data
+    timeout: float
+    check_minutes: int       # how often open FedEx parcels are checked with FedEx (0 = off)
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.api_key and self.secret)
+
+
+def fedex_config() -> FedExConfig:
+    try:
+        minutes = int(_env("FEDEX_CHECK_MINUTES", "60"))
+    except ValueError:
+        minutes = 60
+    try:
+        timeout = float(_env("FEDEX_TIMEOUT_SECONDS", "20"))
+    except ValueError:
+        timeout = 20.0
+    base = _env("FEDEX_API_URL", FEDEX_PRODUCTION_URL).rstrip("/")
+    if base not in (FEDEX_PRODUCTION_URL, FEDEX_SANDBOX_URL):   # the key goes there: FedEx only
+        base = FEDEX_PRODUCTION_URL
+    return FedExConfig(api_key=_env("FEDEX_API_KEY"), secret=_env("FEDEX_SECRET_KEY"),
+                       base_url=base, timeout=timeout, check_minutes=max(0, minutes))

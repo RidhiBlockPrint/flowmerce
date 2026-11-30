@@ -52,7 +52,7 @@ The previous inspection report (Phase 1) quoted these results without re-running
 | B4 | Merge SEO configuration into `flowmerce.config` | **Planned** | Deviation recorded in ADR 0003. |
 | B5 | Web UI framework | **Approved** (2026-10-29) | The owner chose Next.js + React in JavaScript/JSX (no TypeScript, no Vite); see [ADR 0006](../decisions/0006-nextjs-javascript-frontend.md). Hosting (Vercel) and the rest of the handoff's Appendix A stack remain undecided. |
 | B6 | `scripts/run_seo.bat` is a non-Python file | **Awaiting Approval** | Kept as-is; owner decision pending (ADR 0003). |
-| B7 | Other open planning decisions: hosting, primary shipment tracker, A/B testing approach, landing-page theme route, Google Ads developer token level, data retention, product naming | **Awaiting Approval** | Listed in section 10 of `docs/01-architecture.md`. None are decided here. |
+| B7 | Other open planning decisions: hosting, primary shipment tracker, A/B testing approach, landing-page theme route, Google Ads developer token level, data retention, product naming | **Awaiting Approval** | Listed in section 10 of `docs/01-architecture.md`. None are decided here, except one part of the shipment tracker: on 2026-11-27 the owner chose FedEx's own Track API for FedEx parcels (`shipping/fedex.py`, waiting for the owner's FedEx keys and for `118_fedex_tracking.sql` to be run). Other carriers are still open. |
 
 ## C. Verification still needed
 
