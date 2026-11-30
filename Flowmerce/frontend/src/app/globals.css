@@ -2198,3 +2198,33 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .scene-thumb { width: 84px; height: 63px; border-radius: 8px; object-fit: cover; background: var(--surface-3); }
 .scene-thumb.empty { display: grid; place-items: center; color: var(--faint); }
 .scene-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+
+/* ------------------------------------------------------------------ CRO readability (2026-11-30)
+ * The manager reads these pages in meetings, often on a shared screen: CRO's own text runs one step larger than the
+ * rest of the app, and long page paths stay on one line. Scoped to .cro-root so other modules are unchanged. */
+.cro-root { font-size: 15px; }
+.cro-root .small { font-size: 14px; }
+.cro-root .xs { font-size: 12.5px; }
+.cro-root .card-title { font-size: 16px; }
+.cro-root .card-sub { font-size: 13.5px; }
+.cro-root .lane-chip { font-size: 12.5px; padding: 3px 8px; }
+.cro-root .callout { font-size: 14px; }
+.cro-root table.t { font-size: 14px; }
+.cro-root .cro-tile .lbl { font-size: 13.5px; }
+.cro-root .cro-tile .v { font-size: 30px; }
+.cro-root .cro-tile .s { font-size: 13px; }
+.cro-root .cro-pill { font-size: 13.5px; }
+.cro-root .cro-sec { font-size: 18px; margin-top: 10px; }
+.cro-root .act2-title { font-size: 16.5px; }
+.cro-root .act2-problem, .cro-root .act-steps { font-size: 14.5px; }
+.cro-root .act2-measure { font-size: 14px; }
+.cro-root .act-facts li, .cro-root .act2-math { font-size: 13.5px; }
+.cro-root .act2-money b { font-size: 20px; }
+.cro-root .act2-money span { font-size: 12.5px; }
+.cro-root .ov-mover { font-size: 15px; }
+/* "Do these first": one clean line per action (rank, title, money); long paths end in "…". */
+.ov-todo { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 14px; }
+.ov-todo .t { min-width: 0; display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; }
+.ov-todo .t b { font-size: 15.5px; font-weight: 650; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.ov-todo .m { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ov-todo .who { flex: none; }

@@ -163,7 +163,7 @@ def test_brief_text_has_every_part() -> None:
     )  # fmt: skip
     t = out["text"]
     assert t.startswith("*Ridhi Block Print · CRO brief · Mon 30 Nov*")
-    assert "2,800 visits" in t and "▼18% vs usual Sunday 2.20%" in t and "$5,000 sales" in t
+    assert "2,800 visits" in t and "1.80% (usual Sunday: 2.20%)" in t and "$5,000 sales" in t
     assert "Checkout completion fell to 30%" in t and "Conversion fell" in t and "Old" not in t
     assert "1 action is overdue" in t and "Design team" in t
     assert "1. Fix quilts page · ≈ $2,400 · Design team" in t and "Done one" not in t
@@ -237,3 +237,28 @@ def test_gift_threshold() -> None:
     assert playbook.gift_threshold(87.0, None) == empty
     without = playbook.items(aov=None, cvr=None)
     assert all("None" not in i["title"] + i["diagnosis"] for i in without)
+
+
+def test_blog_posts_are_judged_against_a_quarter_of_the_store_rate() -> None:
+    from flowmerce.modules.cro import recommendations
+
+    landing = {
+        "pages": [
+            {"path": "/blogs/news/how-to-choose-the-right-tablecloth-size-a-complete-guide",
+             "page_type": "Article", "sessions": 3000, "conversion_rate": 0.0,
+             "bounce_rate": 80.0, "added_to_cart_rate": 0.5},
+            {"path": "/blogs/news/quilt-care", "page_type": "Article", "sessions": 3000,
+             "conversion_rate": 0.7, "bounce_rate": 70.0, "added_to_cart_rate": 1.0},
+        ],
+        "by_device": [{"sessions": 10000, "conversion_rate": 2.4, "bounce_rate": 45.0,
+                       "added_to_cart_rate": 6.0}],
+    }  # fmt: skip
+    items = recommendations._landing_items(landing, 2.4, 100.0, "before")
+    assert [i["key"] for i in items] == [
+        "landing_fix:/blogs/news/how-to-choose-the-right-tablecloth-size-a-complete-guide"
+    ]  # 0.7% is above a quarter of 2.4% (0.6%): that post is fine
+    blog = items[0]
+    assert blog["title"].startswith("Link blog post 'How to choose the right tablecloth size")
+    assert "…" in blog["title"]
+    assert blog["impact"] == pytest.approx(3000 * 0.6 / 100 * 100)  # a quarter of the gap
+    assert "quarter of the store rate" in blog["impact_formula"]

@@ -1061,7 +1061,7 @@ export const routes = [
     const base = round(sameDay.reduce((a, d) => a + rate(d.done, d.sessions), 0) / Math.max(1, sameDay.length));
     const drop = base ? round(((base - yCvr) / base) * 100, 0) : null;
     const wd = new Date(`${y.date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
-    const headline = `Yesterday: ${y.sessions.toLocaleString('en-US')} visits, conversion ${yCvr.toFixed(2)}%${drop !== null ? ` (${drop > 0 ? '▼' : '▲'}${Math.abs(drop)}% vs usual ${wd} ${base.toFixed(2)}%)` : ''}, ${y.orders} orders, $${Math.round(y.subtotal).toLocaleString('en-US')} sales.`;
+    const headline = `Yesterday: ${y.sessions.toLocaleString('en-US')} visits, conversion ${yCvr.toFixed(2)}%${drop !== null ? ` (usual ${wd}: ${base.toFixed(2)}%)` : ''}, ${y.orders} orders, $${Math.round(y.subtotal).toLocaleString('en-US')} sales.`;
     const recs = routes.find((r) => r[1] === '/cro/recommendations')[2]({ query, db }).recommendations;
     const late = recs.filter((r) => r.overdue);
     const look = [...db.cro.alerts.filter((a) => a.store === store && !a.resolved_at).slice(0, 3).map((a) => a.message),

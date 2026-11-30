@@ -84,7 +84,7 @@ export default function Cro() {
           {globalBrand ? null : <Seg label="Store" size="" options={STORES} value={brand} onChange={(s) => update({ store: s === 'ridhi' ? null : s })}/>}
           <Button icon="refresh" loading={syncing} onClick={syncNow} title="Read the latest orders for this store from Shopify now (it also runs every 15 minutes)">Sync now</Button>
         </>}/>
-      <div className="mt-16 col" style={{ gap: 16 }} key={`${brand}-${rev}`}>
+      <div className="mt-16 col cro-root" style={{ gap: 16 }} key={`${brand}-${rev}`}>
         {RANGE_TABS.includes(tab) ? (settings.error ? <ExplainedError error={settings.error} onRetry={settings.reload}/>
             : range ? <RangeBar value={range} today={today} onChange={setRange}/> : <LoadingBlock rows={1}/>) : null}
         {/* Report tabs say plainly where their figures come from (2026-11-30): they are the evidence, the plan is the point. */}
@@ -285,28 +285,37 @@ function TopActions({ brand, onTab }) {
     const measuring = fixes.filter((e) => ['planned', 'running'].includes(e.result?.state)).length;
     const worked = fixes.filter((e) => ['win', 'win_so_far', 'better'].includes(e.result?.verdict)).length;
     const won = exps.data?.summary?.won_value;
+    const priced = open.filter((r) => r.impact !== null);
+    const topSum = top.reduce((a, r) => a + (r.impact ?? 0), 0);
+    // Until a fix has been marked done there is nothing to measure: one plain tile says how results start, instead of
+    // three tiles of zeros and dashes (2026-11-30, the meeting view).
+    const results = fixes.length ? [
+        <div key="m" className="cro-tile lane-research"><span className="lbl">Fixes being measured</span><span className="v num">{measuring}</span><span className="s">result from Shopify</span></div>,
+        <div key="w" className="cro-tile lane-live"><span className="lbl">Fixes that worked</span><span className="v num">{worked} of {fixes.length}</span><span className="s">measured so far</span></div>,
+        <div key="e" className="cro-tile lane-event"><span className="lbl">Fixes earned so far</span><span className="v num">{won?.value ? money(won.value, 'USD', 0) : '—'}</span>
+          <span className="s">{won?.count ? `≈ ${fmtInt(Math.round(won.orders))} extra orders` : 'no confident win yet'}</span></div>,
+    ] : [
+        <div key="t" className="cro-tile lane-live"><span className="lbl">Top 3 together</span><span className="v num">{topSum ? money(topSum, 'USD', 0) : '—'}</span><span className="s">the three actions below</span></div>,
+        <div key="s" className="cro-tile lane-research" style={{ gridColumn: 'span 2' }}><span className="lbl">How results show here</span>
+          <span className="s" style={{ fontSize: 14, marginTop: 6 }}>Mark an action <b>Done</b> on the day the change goes live. Flowmerce then measures it against the days before and shows what it earned.</span></div>,
+    ];
     return (<section className="card ov-card" aria-labelledby="ov-todo">
       <div className="ov-card-head">
         <h2 id="ov-todo" className="serif ov-serif">Do these first</h2>
-        <button type="button" className="link-btn" onClick={() => onTab('recommendations')}>All {open.length} actions →</button>
+        <button type="button" className="link-btn" onClick={() => onTab('recommendations')}>Open the action plan →</button>
       </div>
       <div className="cro-tiles" style={{ marginBottom: 14 }}>
         <div className="cro-tile lane-due"><span className="lbl">Open opportunity</span><span className="v num">{d.total_open_impact ? money(d.total_open_impact, 'USD', 0) : '—'}</span>
-          <span className="s">{open.length} actions · est. over 28 days</span></div>
-        <div className="cro-tile lane-research"><span className="lbl">Fixes being measured</span><span className="v num">{exps.data ? measuring : '—'}</span>
-          <span className="s">result worked out from Shopify</span></div>
-        <div className="cro-tile lane-live"><span className="lbl">Fixes that worked</span><span className="v num">{exps.data ? `${worked} of ${fixes.length}` : '—'}</span>
-          <span className="s">{fixes.length ? 'marked done and measured' : 'mark an action done to start'}</span></div>
-        <div className="cro-tile lane-event"><span className="lbl">Fixes earned so far</span><span className="v num">{won?.value ? money(won.value, 'USD', 0) : '—'}</span>
-          <span className="s">{won?.count ? `≈ ${fmtInt(Math.round(won.orders))} extra orders, 95% sure` : 'no confident win yet'}</span></div>
+          <span className="s">{priced.length} actions · est. over 28 days</span></div>
+        {results}
       </div>
       {top.length ? (<div className="ov-movers">
-        {top.map((r, i) => (<button key={r.key} type="button" className="ov-mover ov-todo" onClick={() => onTab('recommendations')} title="Open the action plan">
+        {top.map((r, i) => (<button key={r.key} type="button" className="ov-todo" onClick={() => onTab('recommendations')} title={r.title}>
           <span className={`lane-chip ${ACTION_META[r.action]?.lane ?? 'plain'}`}>{i + 1}. {ACTION_META[r.action]?.label ?? 'Fix'}</span>
-          <span><b>{r.title}</b>
-            <span className="muted small"> · {r.owner ? `${r.owner}${r.due_date ? `, due ${fmtDay(r.due_date)}` : ''}` : 'no owner yet'}</span>
-            {r.overdue ? <span className="lane-chip lane-due" style={{ marginLeft: 6 }}>Overdue</span> : null}</span>
-          <span className="num strong">{r.impact === null ? `${r.effort} effort` : `≈ ${money(r.impact, 'USD', 0)}`}</span>
+          <span className="t"><b>{r.title}</b>
+            {r.owner ? <span className="lane-chip plain who">{r.owner}{r.due_date ? ` · ${fmtDay(r.due_date)}` : ''}</span> : null}
+            {r.overdue ? <span className="lane-chip lane-due who">Overdue</span> : null}</span>
+          <span className="m">{r.impact === null ? `${r.effort} effort` : `≈ ${money(r.impact, 'USD', 0)}`}</span>
         </button>))}
       </div>) : <div className="muted small">Nothing open: every action the figures support is done or ignored.</div>}
     </section>);
@@ -321,6 +330,7 @@ function FixResults({ brand, onTab }) {
     if (q.error || !q.data) return null;
     const fixes = q.data.experiments.filter((e) => e.rec_key);
     const won = q.data.summary?.won_value;
+    if (!fixes.length) return null;
     return (<Card title="Did our fixes work?" sub="Every action marked done is measured by itself: its metric for the days after the fix against the same number of days before."
       actions={<button type="button" className="link-btn" onClick={() => onTab('experiments')}>Experiments →</button>}>
       {won?.value ? <div className="callout"><Icon name="trend"/><div>Fixes that worked have earned about <b>{money(won.value, 'USD', 0)}</b> so far
@@ -1705,11 +1715,11 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
         finally { setSaving(null); }
     };
     return (<div className="col" style={{ gap: 16 }}>
+    {/* Meeting order (2026-11-30): results of fixes when there are any, Claude's plan, every action ranked by money,
+        then the morning brief and the store notes. */}
     <FixResults key={measured} brand={brand} onTab={onTab}/>
-    <MorningBrief brand={brand}/>
     <AiAdvice brand={brand} onExperiment={(a) => onExperiment(experimentFrom(a))}/>
-    <StoreNotes brand={brand}/>
-    <div className="cro-sec">Ranked checks</div>
+    <div className="cro-sec">All actions, ranked by money</div>
     <CroGate query={q}>
       {(d) => {
           const isOpen = (r) => !['done', 'ignored'].includes(r.status);
@@ -1732,12 +1742,12 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
             {d.statuses_available && d.owners_available === false ? <div className="callout"><Icon name="info"/><div>To give each action an owner and a due date, run <b>db/central/122_cro_action_owner.sql</b> in Supabase once.</div></div> : null}
             {late.length ? <div className="callout warn"><Icon name="alert"/><div><b>{late.length} overdue:</b> {late.slice(0, 3).map((r) => `${r.title.slice(0, 60)} (${r.owner || 'no owner'})`).join('; ')}</div></div> : null}
             {d.skipped.length ? <div className="callout"><Icon name="info"/><div>Some data could not be read: {d.skipped.join('; ')}.</div></div> : null}
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <div className="row" style={{ gap: 6 }} role="group" aria-label="Filter">
+            <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap', minWidth: 0 }} role="group" aria-label="Filter">
                 {REC_FILTERS.map(([k, label]) => <button key={k} type="button" className={`cro-pill${filter === k ? ' on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>
                   {label} ({k === 'open' ? open.length : k === 'closed' ? d.recommendations.length - open.length : k === 'overdue' ? late.length : k === 'mine' ? open.filter((r) => !r.owner).length : k === 'playbook' ? open.filter((r) => r.kind === 'playbook').length : count(k)})</button>)}
               </div>
-              {total ? <span className="muted small">Open items together: about <b>{money(total, 'USD', 0)}</b> over 28 days if each closed its gap</span> : null}
+              {total ? <span className="muted small">Together about <b>{money(total, 'USD', 0)}</b> over 28 days</span> : null}
             </div>
             {filter === 'playbook' ? <div className="callout"><Icon name="sparkle"/><div><b>D2C playbook.</b> Ideas from leading D2C home brands (Boll &amp; Branch, Blueland, The Oodie), compared with ridhiblockprint.com on 30 Nov 2026. Give each an owner, make the change on the store, then mark it <b>Done</b>: Flowmerce measures the result for 21 days.</div></div> : null}
             {shown.length ? (<Paged rows={shown} size={10} resetKey={filter}>
@@ -1749,6 +1759,8 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
           </>);
       }}
     </CroGate>
+    <MorningBrief brand={brand}/>
+    <StoreNotes brand={brand}/>
     </div>);
 }
 

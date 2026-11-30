@@ -85,9 +85,8 @@ def compose(
     y_cvr, base = cvr.get("yesterday_cvr"), cvr.get("baseline_cvr")
     drop = cvr.get("drop_percent")
     cvr_text = f"{y_cvr:.2f}%" if y_cvr is not None else "—"
-    if drop is not None and base:
-        trend = "▼" if drop > 0 else "▲"
-        cvr_text += f" ({trend}{abs(drop):.0f}% vs usual {y:%A} {base:.2f}%)"
+    if drop is not None and base:  # the usual rate, not a % change of a rate (2026-11-30: clearer)
+        cvr_text += f" (usual {y:%A}: {base:.2f}%)"
     orders = int(sales.get("orders") or 0) if sales else None
     revenue = (sales.get("gross", 0) - sales.get("discounts", 0)) if sales else None
     headline = (
