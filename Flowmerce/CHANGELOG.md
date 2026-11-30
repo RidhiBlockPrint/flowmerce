@@ -2,6 +2,17 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-11-30 (Creative Strategist: tests never save a concept to the live database)
+
+The Concepts page showed 11 empty "A new idea" cards (Ridhi, saved by "owner" on 27 and 30 November). They came from the
+test `test_saving_a_concept_is_refused_in_demo_mode`: it relied on "no credentials" meaning demo mode, so on a machine
+whose `.env` has a Meta account and Supabase keys the save went through to the live `creative.concept`.
+
+### Fixed
+- `test_saving_a_concept_is_refused_in_demo_mode` and the route test of the same name set `CREATIVE_DEMO=true`
+  themselves, so they can never write to a live Supabase. One long test line wrapped (ruff clean).
+  `pytest tests/unit/creative`: 112 passed. The 11 rows already saved are removed separately, with the owner's go-ahead.
+
 ## 2026-11-30 (Creative Strategist: only current ads)
 
 Owner request: do not show ads that are "not in the current ad list"; show only the ads that exist now.

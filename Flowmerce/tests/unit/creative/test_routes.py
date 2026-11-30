@@ -83,8 +83,11 @@ def test_brief_for_an_unknown_concept_is_a_400(app: Any) -> None:
     assert response.json()["code"] == "bad_request"
 
 
-def test_saving_a_concept_in_demo_mode_is_refused(app: Any) -> None:
+def test_saving_a_concept_in_demo_mode_is_refused(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Demo concepts already behave as if saved; there is nothing real yet to attach a save to."""
+    monkeypatch.setenv("CREATIVE_DEMO", "true")  # never let this write to a live Supabase
     response = local_client(app).post(
         "/api/creative/concepts?brand=ridhi",
         json={"title": "A new idea"},

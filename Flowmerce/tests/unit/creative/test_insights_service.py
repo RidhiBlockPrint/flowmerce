@@ -206,7 +206,9 @@ def test_findings_allows_an_explicit_until_of_today_and_marks_it_partial() -> No
 
 def test_findings_clamps_an_explicit_until_in_the_future_to_today() -> None:
     today = datetime.now(UTC).date()
-    out = service.findings("ridhi", since=today - timedelta(days=3), until=today + timedelta(days=5))
+    out = service.findings(
+        "ridhi", since=today - timedelta(days=3), until=today + timedelta(days=5)
+    )
     assert out["to"] == today.isoformat()
 
 
@@ -300,7 +302,10 @@ def test_brief_markdown_joins_a_list_of_evidence_into_one_line() -> None:
 
 
 # ---------------------------------------------------------------- saving a concept
-def test_saving_a_concept_is_refused_in_demo_mode() -> None:
+def test_saving_a_concept_is_refused_in_demo_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Demo mode set outright: on a machine whose .env has a Meta account, "no credentials" alone
+    # did not make it demo, and this call saved a real "A new idea" row to the live Supabase.
+    monkeypatch.setenv("CREATIVE_DEMO", "true")
     with pytest.raises(service.InputError, match="demo mode"):
         service.save_concept("ridhi", {"title": "A new idea"}, "owner")
 
