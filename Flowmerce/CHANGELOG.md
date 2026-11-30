@@ -2,6 +2,22 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-11-30 (Creative Strategist: tag everything with one click)
+
+Owner request: tagging 20 at a time wastes time.
+
+### Added
+- **Tag all with Claude** on Product context and Ad tags: a background job tags every untagged item, 20 per batch and
+  3 Claude calls at a time, shows progress (done, failed, left), and stops by itself at today's Claude limit with a
+  clear message (start it again the next day to continue). Model unchanged (owner's choice: Claude Opus 5.5); daily
+  limit unchanged ($3). Routes `GET/POST /api/creative/tag-all?brand=&kind=products|ads`.
+- The job never sends the same item twice in one run, even if a save did not stick, and skips items Claude declined,
+  so it cannot loop or burn the Claude budget.
+- `tests/unit/creative/test_tag_all.py` (5 tests).
+
+### Changed
+- "Tag 20 with Claude" also runs 3 calls at a time.
+
 ## 2026-11-30 (Creative Strategist: complete figures, rupees, named ads)
 
 ### Fixed

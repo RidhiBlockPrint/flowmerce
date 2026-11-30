@@ -366,3 +366,21 @@ def approve_brief(request: Request, brief_id: int, brand: str = "ridhi") -> dict
     audit(user, "creative.brief.approve", "creative_store", None, brand,
           f"Approved brief {brief_id}")
     return out
+
+
+# ---------------------------------------------------------------- tag all (background)
+@creative.get("/tag-all")
+def tag_all_state(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Progress of the background tag-all jobs (products and ads) for a brand."""
+    require_perm(request, "view")
+    return _call(lambda: tagging.jobs(brand))
+
+
+@creative.post("/tag-all")
+def tag_all_start(request: Request, brand: str = "ridhi", kind: str = "products") -> dict[str, Any]:
+    """Start tagging every untagged product (`kind=products`) or ad (`kind=ads`) with Claude, in the
+    background, until none is left or today's Claude limit is reached."""
+    user, who = _user(request)
+    out = _call(lambda: tagging.start_all(brand, kind, who))
+    audit(user, "creative.tag_all", "creative_store", None, brand, f"Started tagging all {kind}")
+    return out

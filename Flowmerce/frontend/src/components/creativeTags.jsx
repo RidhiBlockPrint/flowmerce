@@ -2,7 +2,7 @@
 /* Creative Strategist, what it monitors: winners and losers by tag (on Insights), the Ad tags tab, the
  * Product context tab and the rules / season calendar. Every figure comes from /api/creative; Claude only
  * suggests tags and a person confirms or corrects them (a manual edit is never changed by Claude again). */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
 import { fmtInt } from '../lib/format';
 import { fmtMoney } from '../lib/shipping';
@@ -242,6 +242,7 @@ export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
         <span className="small muted" style={{ marginLeft: 'auto' }}>{rows.length} ads</span>
         <Button size="sm" icon="sparkle" variant="primary" disabled={demo || !d.untagged} loading={busy === 'tag'}
           onClick={() => run('tag', () => api.post(`/creative/tags/run${qs({ brand })}`, { limit: 20 }), (r) => `Claude tagged ${r.tagged} ads; ${r.untaggedLeft} left.`)}>Tag 20 with Claude</Button>
+        <TagAllButton brand={brand} kind="ads" disabled={demo} onDone={q.reload}/>
       </div>
       {demo ? <div className="callout info mb-12"><div>Sample ads: tags can be set once an ad account is connected.</div></div> : null}
       <div className="card flush"><div className="table-wrap"><table className="t compact">
@@ -346,6 +347,7 @@ export function ProductsTab({ brand }) {
         <span className="small muted" style={{ marginLeft: 'auto' }}>{rows.length} products</span>
         <Button size="sm" icon="refresh" disabled={demo} loading={busy === 'sync'} onClick={() => run('sync', () => api.post(`/creative/products/sync${qs({ brand })}`), (r) => (r.collectionsError ? `Read ${r.products} products. ${r.collectionsError}` : `Read ${r.products} products and ${r.collections ?? 0} collections from Shopify.`))}>Sync from Shopify</Button>
         <Button size="sm" icon="sparkle" variant="primary" disabled={demo || !untagged} loading={busy === 'tag'} onClick={() => run('tag', () => api.post(`/creative/products/tag${qs({ brand })}`, { limit: 20 }), (r) => `Claude tagged ${r.tagged} products; ${r.untaggedLeft} left.`)}>Tag 20 with Claude</Button>
+        <TagAllButton brand={brand} kind="products" disabled={demo} onDone={q.reload}/>
       </div>
       {demo ? <div className="callout info mb-12"><div>Product context is read from Shopify once an ad account is connected; the page is showing sample data.</div></div> : null}
       <div className="card flush"><div className="table-wrap"><table className="t compact">
@@ -373,4 +375,50 @@ export function ProductsTab({ brand }) {
             { key: 'season_fit', label: 'Season fit', options: tax.data.season_fit },
           ]}/>) : null}
     </>);
+}
+
+/** Tag every untagged product or ad in the background. Shows progress while it runs; stops by itself
+ * at today's Claude limit (start again tomorrow to continue). Reloads the list when it finishes. */
+function TagAllButton({ brand, kind, disabled, onDone }) {
+    const state = useApi(`/creative/tag-all${qs({ brand })}`);
+    const toast = useToast();
+    const [starting, setStarting] = useState(false);
+    const job = state.data?.[kind] ?? { status: 'idle' };
+    const running = job.status === 'running';
+    const was = useRef(job.status);
+    useEffect(() => {
+        if (!running) return undefined;
+        const timer = setInterval(() => { state.reload(); onDone?.(); }, 5000);
+        return () => clearInterval(timer);
+    }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => {
+        if (was.current === 'running' && job.status !== 'running') {
+            onDone?.();
+            if (job.message) (job.status === 'done' ? toast.ok : toast.info)(job.message);
+        }
+        was.current = job.status;
+    }, [job.status]); // eslint-disable-line react-hooks/exhaustive-deps
+    const start = async () => {
+        setStarting(true);
+        try {
+            await api.post(`/creative/tag-all${qs({ brand, kind })}`);
+            state.reload();
+        }
+        catch (e) {
+            toast.error(e);
+        }
+        finally {
+            setStarting(false);
+        }
+    };
+    const label = kind === 'ads' ? 'ads' : 'products';
+    return (<span className="row" style={{ gap: 8 }}>
+      <Button size="sm" icon="sparkle" disabled={disabled} loading={starting || running} onClick={start}
+        title={`Tags every untagged ${label} in the background, 3 at a time, until none is left or today's Claude limit is reached.`}>
+        {running ? 'Tagging all…' : 'Tag all with Claude'}
+      </Button>
+      {running ? <span className="small muted">{fmtInt(job.tagged)} done{job.failed ? `, ${job.failed} failed` : ''}{job.left !== null && job.left !== undefined ? `, ${fmtInt(job.left)} left` : ''}</span> : null}
+      {!running && job.status === 'stopped' ? <span className="small" style={{ color: 'var(--warn)' }} title={job.message ?? ''}>Stopped at today’s limit ({fmtInt(job.tagged)} done). Start again tomorrow.</span> : null}
+      {!running && job.status === 'failed' ? <span className="small" style={{ color: 'var(--crit)' }}>{job.message}</span> : null}
+    </span>);
 }
