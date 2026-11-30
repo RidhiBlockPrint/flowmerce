@@ -94,40 +94,86 @@ export default function Creative() {
 /* ------------------------------------------------------------------ Insights */
 const GROUP_ROWS = 8;   // rows shown before "Show all": the hook table alone can run to hundreds
 
-function GroupTable({ title, note, rows, metricKey, metricLabel, metricFmt = pct1, money }) {
+const cap = (s) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1) : s);
+/** Green when a group returns more than the account as a whole, red when it loses money. */
+const roasTone = (v, overall) => (v === null || v === undefined ? '' : v < 1 ? 'neg' : overall && v >= overall ? 'pos' : '');
+
+function GroupTable({ rows, metricKey, metricLabel, metricFmt = pct1, money, overallRoas, bar = true }) {
     const [all, setAll] = useState(false);
+    useEffect(() => { setAll(false); }, [rows]);
     const shown = all ? rows : rows.slice(0, GROUP_ROWS);
     const more = rows.length - GROUP_ROWS;
-    return (<Card title={title} sub={note} flush
-      foot={more > 0 ? <Button size="sm" variant="ghost" icon={all ? 'arrowUp' : 'arrowDown'} onClick={() => setAll(!all)}>{all ? `Show top ${GROUP_ROWS}` : `Show all ${fmtInt(rows.length)} (${fmtInt(more)} more)`}</Button> : null}>
-      {!rows.length ? <Empty icon="analytics" title="No data yet">Nothing to compare for this period.</Empty> : (
-          <div className="table-wrap"><table className="t compact">
-            <thead><tr><th>Group</th><th className="r">Ads</th><th className="r">Spend</th><th className="r">Impressions</th><th className="r">CTR</th><th className="r">ROAS</th><th className="r">{metricLabel}</th><th>Enough data</th></tr></thead>
-            <tbody>
-              {shown.map((g) => (<tr key={g.key}>
-                  <td className="title-cell"><span className="ttl" title={g.label || g.key}>{g.label || g.key}</span>{g.examples?.length ? <span className="sub" title={g.examples.join(' · ')}>{g.examples.join(' · ')}</span> : null}</td>
-                  <td className="r">{fmtInt(g.ads)}</td>
-                  <td className="r">{money(g.spend)}</td>
-                  <td className="r">{fmtInt(g.impressions)}</td>
-                  <td className="r">{pct1(g.ctr)}</td>
-                  <td className="r">{g.roas === null || g.roas === undefined ? '—' : `${g.roas}x`}</td>
-                  <td className="r">{metricFmt(g[metricKey])}</td>
-                  <td>{g.sampleOk ? <Pill tone="ok">Yes</Pill> : <Pill tone="warn">Not yet</Pill>}</td>
-                </tr>))}
-            </tbody>
-          </table></div>)}
-    </Card>);
+    const top = Math.max(0, ...rows.map((g) => Number(g[metricKey]) || 0));
+    if (!rows.length) return <Empty icon="analytics" title="No data yet">Nothing to compare for this period.</Empty>;
+    return (<>
+      <div className="table-wrap"><table className="t compact cc-table">
+        <thead><tr><th>Group</th><th className="r">Ads</th><th className="r">Spend</th><th className="r">Impressions</th><th className="r">CTR</th><th className="r">ROAS</th><th className="r cc-metric-h">{metricLabel}</th><th>Data</th></tr></thead>
+        <tbody>
+          {shown.map((g) => (<tr key={g.key}>
+              <td className="title-cell"><span className="ttl" title={g.label || g.key}>{cap(g.label || g.key)}</span>{g.examples?.length ? <span className="sub" title={g.examples.join(' · ')}>{g.examples.join(' · ')}</span> : null}</td>
+              <td className="r">{fmtInt(g.ads)}</td>
+              <td className="r">{money(g.spend)}</td>
+              <td className="r">{fmtInt(g.impressions)}</td>
+              <td className="r">{pct1(g.ctr)}</td>
+              <td className={`r cc-roas ${roasTone(g.roas, overallRoas)}`}>{g.roas === null || g.roas === undefined ? '—' : `${g.roas}x`}</td>
+              <td className="r cc-metric">{bar && top && g[metricKey] ? <span className="cc-bar" aria-hidden="true"><span style={{ width: `${Math.max(3, (Number(g[metricKey]) / top) * 100)}%` }}/></span> : null}<span>{metricFmt(g[metricKey])}</span></td>
+              <td><span className={`cc-data ${g.sampleOk ? 'ok' : 'warn'}`}>{g.sampleOk ? 'Enough' : 'Not yet'}</span></td>
+            </tr>))}
+        </tbody>
+      </table></div>
+      {more > 0 ? <div className="card-foot"><Button size="sm" variant="ghost" icon={all ? 'arrowUp' : 'arrowDown'} onClick={() => setAll(!all)}>{all ? `Show top ${GROUP_ROWS}` : `Show all ${fmtInt(rows.length)} (${fmtInt(more)} more)`}</Button></div> : null}
+    </>);
 }
 
-function ComparisonCard({ title, cmp, money }) {
-    if (!cmp || !cmp.usable)
-        return (<Card title={title}><Empty icon="analytics" title="Not enough data">No group has enough spend and impressions yet to compare on this.</Empty></Card>);
-    const fmt = cmp.metric === 'ctr' || cmp.metric === 'hook_rate' ? pct1 : cmp.metric === 'cpa' ? money : (v) => (v === null ? '—' : `${v}x`);
-    return (<Card title={title} sub={`${cmp.usable} group${cmp.usable === 1 ? '' : 's'} had enough data; median ${fmt(cmp.median)}`}>
-      <div className="grid cols-2">
-        <div><div className="muted xs cc-label">Best</div><div className="strong">{cmp.best.label || cmp.best.key}</div><div className="small cc-value">{fmt(cmp.best[cmp.metric === 'hook_rate' ? 'hookRate' : cmp.metric])}</div></div>
-        <div><div className="muted xs cc-label">Worst</div><div className="strong">{cmp.worst.label || cmp.worst.key}</div><div className="small cc-value">{fmt(cmp.worst[cmp.metric === 'hook_rate' ? 'hookRate' : cmp.metric])}</div></div>
-      </div>
+/** Account totals for the period, added up from the format groups (every ad sits in exactly one format). */
+function totals(formats) {
+    const s = (k) => formats.reduce((a, g) => a + (Number(g[k]) || 0), 0);
+    const spend = s('spend'), impressions = s('impressions'), clicks = s('clicks'), purchases = s('purchases'), value = s('purchaseValue');
+    return {
+        spend, impressions, clicks, purchases, value,
+        ctr: impressions ? Math.round((clicks / impressions) * 10000) / 100 : null,
+        roas: spend ? Math.round((value / spend) * 100) / 100 : null,
+        cpa: purchases ? spend / purchases : null,
+    };
+}
+
+function KpiRow({ d, money }) {
+    const tot = totals(d.formats);
+    const cmp = d.comparisons.formatHookRate;
+    const tiles = [
+        { label: 'Spend', value: money(tot.spend), foot: `${fmtInt(d.adsSeen)} ads`, tone: 'ink' },
+        { label: 'Revenue', value: money(tot.value), foot: `${fmtInt(Math.round(tot.purchases))} purchases`, tone: 'ok' },
+        { label: 'ROAS', value: tot.roas === null ? '—' : `${tot.roas}x`, foot: 'revenue ÷ spend', tone: tot.roas !== null && tot.roas < 1 ? 'crit' : 'ok' },
+        { label: 'CTR', value: pct1(tot.ctr), foot: `${fmtInt(tot.clicks)} clicks`, tone: 'blue' },
+        { label: 'Cost per purchase', value: tot.cpa === null ? '—' : money(Math.round(tot.cpa)), foot: `${fmtInt(tot.impressions)} impressions`, tone: 'warn' },
+        cmp?.usable
+            ? { label: 'Best format · hook rate', value: pct1(cmp.best.hookRate), foot: `${cap(cmp.best.label || cmp.best.key)} · worst ${cap(cmp.worst.label || cmp.worst.key)} ${pct1(cmp.worst.hookRate)}`, tone: 'violet' }
+            : { label: 'Best format · hook rate', value: '—', foot: 'not enough video data yet', tone: 'violet' },
+    ];
+    return (<div className="cc-kpis mb-16">
+      {tiles.map((k) => (<div key={k.label} className={`cc-tile t-${k.tone}`}>
+          <div className="cc-tile-label">{k.label}</div>
+          <div className="cc-tile-value">{k.value}</div>
+          <div className="cc-tile-foot" title={k.foot}>{k.foot}</div>
+        </div>))}
+    </div>);
+}
+
+const GROUP_VIEWS = [
+    { key: 'formats', label: 'Format', note: 'Image, video, carousel and search, compared on spend and results.', metricKey: 'hookRate', metricLabel: 'Hook rate' },
+    { key: 'hooks', label: 'Hook', note: "Grouped by the first words of the ad's own copy.", metricKey: 'holdRate', metricLabel: 'Hold rate' },
+    { key: 'platforms', label: 'Platform', note: 'Meta and Google, side by side.', metricKey: 'cpa', metricLabel: 'Cost per purchase', money: true },
+];
+
+/** One card for the three group tables: a switch picks format, hook or platform. */
+function GroupsCard({ d, money }) {
+    const [view, setView] = useState('formats');
+    const v = GROUP_VIEWS.find((g) => g.key === view);
+    const tot = totals(d.formats);
+    return (<Card flush title="Performance by group" sub={v.note}
+      actions={<Seg options={GROUP_VIEWS.map((g) => ({ key: g.key, label: `${g.label} · ${fmtInt(d[g.key]?.length ?? 0)}` }))} value={view} onChange={setView} label="Group by"/>}>
+      <GroupTable rows={d[view] ?? []} metricKey={v.metricKey} metricLabel={v.metricLabel} metricFmt={v.money ? money : pct1}
+        money={money} overallRoas={tot.roas} bar={!v.money}/>
     </Card>);
 }
 
@@ -205,20 +251,15 @@ function InsightsTab({ brand, range, setRange, today }) {
     const money = moneyIn(d.currency);
     const n = rangeDays(d.from, d.to);
     return (<>
-      <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}>
+      <div className="cc-toolbar mb-16">
         <DateRangePicker value={range} today={today} onChange={setRange}/>
         <SourceTag source={d.source}/>
-        <span className="muted small">{fmtInt(d.adsSeen)} ads seen{d.currency ? ` · spend in ${d.currency}` : ''}</span>
+        <span className="muted small">{n === 1 ? fmtSpan(d.from, d.from) : `${fmtSpan(d.from, d.to)} · ${n} days`}{d.currency ? ` · ${d.currency}` : ''}{d.partial ? ' · today is still running' : ''}</span>
       </div>
-      <div className="muted xs mb-12">{n === 1 ? fmtSpan(d.from, d.from) : `${fmtSpan(d.from, d.to)} · ${n} days`}{d.partial ? ' · today is still running: its figures may change later' : ''}</div>
-      <div className="mb-16">
-        <ComparisonCard title="Format: hook rate (3s video views)" cmp={d.comparisons.formatHookRate} money={money}/>
-      </div>
-      <GroupTable title="By format" note="Image, video, carousel and search, compared on spend and results." rows={d.formats} metricKey="hookRate" metricLabel="Hook rate" money={money}/>
-      <div className="mt-16"><GroupTable title="By hook" note="Grouped by the first words of the ad's own copy (synced by the Ads module once 120_creative_tags.sql has run)." rows={d.hooks} metricKey="holdRate" metricLabel="Hold rate" money={money}/></div>
-      <div className="mt-16"><GroupTable title="By platform" note="Meta and Google, side by side." rows={d.platforms} metricKey="cpa" metricLabel="Cost per purchase" metricFmt={money} money={money}/></div>
-      <div className="muted xs mt-16">{d.note} Minimum for &ldquo;enough data&rdquo;: {fmtInt(d.thresholds.minImpressions)} impressions and {money(d.thresholds.minSpend)} spend.</div>
-      <h2 className="section-title mt-16">Winners, losers and what they have in common</h2>
+      <KpiRow d={d} money={money}/>
+      <GroupsCard d={d} money={money}/>
+      <div className="muted xs mt-8">{d.note} &ldquo;Enough&rdquo; data: at least {fmtInt(d.thresholds.minImpressions)} impressions and {money(d.thresholds.minSpend)} spend.</div>
+      <h2 className="section-title mt-24">Winners, losers and what they have in common</h2>
       <WhatWinsSection brand={brand} range={range}/>
       <div className="mt-16"><RecommendationsSection brand={brand}/></div>
     </>);

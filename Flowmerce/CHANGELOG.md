@@ -2,6 +2,20 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-11-30 (Creative Strategist: a more professional Insights page)
+
+Owner request: the page looked too plain; better fonts and a professional look.
+
+### Changed
+- **Insights** opens with six KPI tiles: spend, revenue, ROAS, CTR, cost per purchase and the best format's hook rate
+  (with the worst one under it). They replace the "Format: hook rate" card.
+- The By format / By hook / By platform tables are one "Performance by group" card with a switch, so the page is
+  shorter. Group names are capitalised; ROAS is green above the account's ROAS and red below 1x; the hook and hold rate
+  have a small bar; "Enough data" is a coloured dot.
+- Creative pages use the app's sans font (Plus Jakarta Sans) for card titles and section headings instead of the serif;
+  cards have rounder corners and a soft shadow. Styles are scoped to `.creative-page`; other modules are unchanged.
+- Frontend only, no API change. `node --test tests/`: 131 passed.
+
 ## 2026-11-30 (Creative Strategist: less scrolling)
 
 Owner request: the Creative pages needed too much scrolling; keep the same look.
