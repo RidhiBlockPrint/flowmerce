@@ -2,6 +2,29 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-11-30 (CRO: from a dashboard to an action plan)
+
+The manager asked why CRO was built when Shopify shows the same dashboard. Most report tabs do match Shopify
+Analytics; what Shopify does not give is what to do next, what it is worth, who does it, and whether it worked.
+
+### Added
+- Overview: "Do these first" card on top: the three open actions worth the most (owner, overdue), open opportunity,
+  fixes being measured, fixes that worked, and what they earned (95%-confident conversion wins x average order).
+- Marking an action Done starts measuring it: an experiment linked by `rec_key`, starting that day, on the action's
+  own metric and page, for its "check after" days. "Did our fixes work?" on the Action plan shows each verdict.
+- Owner (team or role) and due date per action, Overdue and No owner filters, overdue warning
+  (`db/central/122_cro_action_owner.sql`; the page works before it is run).
+- Ads x landing pages: Meta spend per page the ads link to, next to that page's Shopify conversion, cost per ad visit
+  and what is left per ad visit; Fix page / Scale verdicts that join the Action plan (merged into a page's own
+  landing fix so the money is not counted twice). New `GET /api/cro/ads-landing`, `ads.service.ad_spend_with_links`.
+- Morning brief (`GET /api/cro/brief`): yesterday vs the usual weekday, a broken-checkout check (completion vs the
+  same weekday), open alarms, overdue actions, today's three actions, fixes measured. Copy for WhatsApp, Share on
+  WhatsApp and Email on the Action plan; emailed each morning when `CRO_BRIEF_EMAIL_TO` and `SMTP_*` are set.
+
+### Changed
+- Sidebar: "Action plan" (was Recommendations, under Advanced) and Experiments now come right after the Overview.
+- Report tabs say their figures match Shopify Analytics and are the evidence behind the Action plan.
+
 ## 2026-11-30 (Creative Strategist: a clearer AI pack page)
 
 Owner request: the AI pack page looked too plain.

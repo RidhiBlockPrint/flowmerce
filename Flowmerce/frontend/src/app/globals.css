@@ -1482,6 +1482,13 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ov-movers { display: flex; flex-direction: column; gap: 10px; }
 .ov-mover { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: baseline; font-size: 13.5px; }
 @media (max-width: 640px) { .ov-mover { grid-template-columns: auto minmax(0, 1fr); } .ov-mover > :last-child { grid-column: 2; } }
+/* "Do these first" rows on the CRO Overview: each one opens the Action plan. */
+.ov-todo { font: inherit; color: inherit; text-align: left; width: 100%; background: transparent; border: 1px solid var(--line-2); border-radius: 12px; padding: 10px 12px; cursor: pointer; }
+.ov-todo:hover { background: var(--hover, rgba(0, 0, 0, .03)); border-color: var(--line); }
+.ov-todo:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+/* The morning brief's full text, as it goes to WhatsApp or email. */
+.brief-text { white-space: pre-wrap; font: 12.5px/1.55 var(--mono, ui-monospace, monospace); background: var(--line-2); border-radius: 10px; padding: 12px 14px; margin: 8px 0 0; max-height: 360px; overflow: auto; }
+.owner-row { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line-2); }
 .h0 { --heat: color-mix(in srgb, var(--crit) 50%, var(--surface)); }
 .h1 { --heat: color-mix(in srgb, var(--crit) 22%, var(--surface)); }
 .h2 { --heat: var(--surface-3, var(--line)); }

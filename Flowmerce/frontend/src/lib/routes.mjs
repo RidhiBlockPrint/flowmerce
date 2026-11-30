@@ -42,6 +42,9 @@ export const NAV = [
     ] },
     { id: 'cro', kind: 'module', label: 'Conversion (CRO)', to: '/cro', icon: 'target', blurb: 'Visitors into orders', items: [
         { to: '/cro', tab: 'overview', label: 'Overview', icon: 'overview' },
+        // The action plan and its results first (2026-11-30): what Shopify's reports do not give.
+        { to: '/cro', tab: 'recommendations', label: 'Action plan', icon: 'sparkle' },
+        { to: '/cro', tab: 'experiments', label: 'Experiments', icon: 'flag' },
         { to: '/cro', tab: 'conversion', label: 'Conversion', icon: 'target' },
         { to: '/cro', tab: 'landing', label: 'Landing pages', icon: 'link' },
         { to: '/cro', tab: 'checkout', label: 'Cart & checkout', icon: 'store' },
@@ -49,8 +52,6 @@ export const NAV = [
         { to: '/cro', tab: 'sales', label: 'Sales', icon: 'trend' },
     ], advanced: [
         { to: '/cro', tab: 'site', label: 'Site health', icon: 'monitor' },
-        { to: '/cro', tab: 'recommendations', label: 'Recommendations', icon: 'sparkle' },
-        { to: '/cro', tab: 'experiments', label: 'Experiments', icon: 'flag' },
         { to: '/cro', tab: 'alarms', label: 'Alarms', icon: 'clock' },
         { to: '/cro', tab: 'changes', label: 'Change log', icon: 'history' },
     ] },

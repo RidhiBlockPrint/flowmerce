@@ -505,6 +505,41 @@ function cleanExperiment(body) {
   return { name, hypothesis, metric: body.metric, start_date: body.start_date, end_date: body.end_date || null,
     page_path: body.metric === 'aov' ? null : String(body.page_path || '').trim() || null, owner: String(body.owner || '').trim() || null, rec_key: body.rec_key || null };
 }
+/** Owners and due dates per recommendation (cro.recommendation_status.owner / due_date, db/central/122). Made on first use,
+ * so browsers with an older demo snapshot get them too; the quilts page starts assigned and two days late. */
+function ownersOf(db, store) {
+  db.cro.recOwner ??= { RBP: { 'landing_fix:/collections/quilts': { owner: 'Design team', due_date: dayAgo(2) } }, CPC: {} };
+  return (db.cro.recOwner[store] ??= {});
+}
+
+/** Ads x landing pages for the demo (same shape as service.ads_landing_report's pages): spend shares of the last 28 days. */
+function demoAdsPages(db, brand) {
+  const c = complete(db, brand).slice(-28);
+  const sessions = sum(c, 'sessions');
+  const cvr = rate(sum(c, 'done'), sessions);
+  const aov = round(sum(c, 'subtotal') / Math.max(1, sum(c, 'orders')));
+  const pages = [
+    { path: '/collections/quilts', spend: 1840, lpv: 9200, share: 0.34, cvr: 0.9, bounce: 52, rpv: 0.95, ads: ['Quilt video | hook A', 'Quilt carousel', 'Quilt UGC'], purchases: 31, value: 3150 },
+    { path: '/products/aquamarine-blue-quilt', spend: 960, lpv: 4100, share: 0.08, cvr: 3.4, bounce: 33, rpv: 3.6, ads: ['Aquamarine static', 'Aquamarine reel'], purchases: 41, value: 4300 },
+    { path: '/', spend: 610, lpv: 3300, share: 0.22, cvr: 1.6, bounce: 47, rpv: 1.7, ads: ['Brand video'], purchases: 12, value: 1180 },
+    { path: '/pages/our-story', spend: 30, lpv: 140, share: 0.002, cvr: 1.1, bounce: 61, rpv: 1.1, ads: ['Sale test'], purchases: 0, value: 0 },
+  ];
+  const best = pages.filter((p) => p.cvr === Math.max(...pages.map((x) => x.cvr)))[0];
+  return pages.map((p) => {
+    const visits = Math.round(sessions * p.share);
+    const fix = p.spend >= 50 && p.cvr < cvr * 0.7, scale = p.spend >= 50 && p.cvr >= cvr * 1.3;
+    const gap = fix ? cvr - p.cvr : scale ? p.cvr - cvr : 0;
+    const cost = round(p.spend / p.lpv);
+    return { path: p.path, spend: p.spend, ad_visits: p.lpv, meta_purchases: p.purchases, meta_value: p.value, meta_roas: round(p.value / p.spend),
+      ads: p.ads.map((name, i) => ({ name, spend: round(p.spend / (i + 2)) })), ad_count: p.ads.length, visits, bounce_rate: p.bounce, added_to_cart_rate: null,
+      conversion_rate: p.cvr, revenue_per_visit: p.rpv, cost_per_ad_visit: cost, left_per_ad_visit: round(p.rpv - cost),
+      verdict: visits < 200 ? 'no_page_data' : fix ? 'fix_page' : scale ? 'scale' : 'ok',
+      impact: (fix || scale) && visits >= 200 ? round(p.lpv * gap / 100 * aov) : null,
+      impact_formula: fix ? `${p.lpv.toLocaleString('en-US')} ad visits × ${gap.toFixed(2)} pts conversion gap × $${Math.round(aov)} average order` : '',
+      better_page: fix && best.path !== p.path ? best.path : null, better_page_cvr: fix && best.path !== p.path ? best.cvr : null };
+  });
+}
+
 /** Before = the same number of days just before the start; during = start to end (or yesterday). Same rules as the API. */
 function withResult(db, brand, e) {
   const meta = EXP_METRICS[e.metric];
@@ -901,26 +936,117 @@ export const routes = [
     recs.push({ key: 'product_gap:quilt', kind: 'check', action: 'fix', effort: 'Low', area: 'Products', segment: "Alarm · no 'quilt' order for 14h", title: "Orders for 'quilt' products have stalled",
       explanation: 'No order with a quilt product in the last 14 hours (alarm at 12h).', evidence: 'Last such order: #RBP1042, 14h ago', evidence_list: ['Last such order: #RBP1042, 14h ago', 'Check availability, pricing and ads pointed at these products.'],
       priority: 'High', suggested_action: 'Check availability, pricing and ads pointed at these products.', affected_metric: 'quilt orders', impact: null, impact_formula: '' });
+    // Ads x landing pages (ads_landing.items): the demo's quilts page takes most of the Meta spend.
+    for (const r of demoAdsPages(db, brand).filter((x) => x.verdict === 'fix_page' && x.impact)) {
+      // A page with its own landing fix gets the ad figures added to it, not a second item (ads_landing.merge).
+      const own = recs.find((x) => x.key === `landing_fix:${r.path}`);
+      if (own) {
+        own.evidence_list = [...own.evidence_list, `$${Math.round(r.spend).toLocaleString('en-US')} Meta spend, ${r.ad_visits.toLocaleString('en-US')} ad visits to ${r.path}`];
+        own.steps = [...(own.steps ?? [own.suggested_action]), ...(r.better_page ? [`Or point the ads here to ${r.better_page} for now (converts ${r.better_page_cvr}%).`] : [])];
+        own.segment = `${own.segment} · paid by Meta ads`;
+        continue;
+      }
+      recs.push({ key: `ads_page_fix:${r.path}`, kind: 'ads_page_fix', action: 'fix', effort: 'Medium', area: 'Ads x landing pages', segment: `Ads landing page · ${r.path}`,
+        title: `Ads pay for ${r.path}, but it converts ${r.conversion_rate.toFixed(2)}% vs ${cvr.toFixed(2)}% store`,
+        diagnosis: `Paid traffic lands on a page that converts well below the store: ${r.visits.toLocaleString('en-US')} visits, bounce ${r.bounce_rate}%.`,
+        steps: [`Open ${r.path} on a phone as an ad visitor would and check what they see.`, `Make the page match the ads: same product, same offer, same words.`, ...(r.better_page ? [`Or point these ads to ${r.better_page} for now (converts ${r.better_page_cvr}%).`] : [])],
+        evidence: `$${Math.round(r.spend).toLocaleString('en-US')} Meta spend, ${r.ad_visits.toLocaleString('en-US')} ad visits to ${r.path}`, evidence_list: [`$${Math.round(r.spend).toLocaleString('en-US')} Meta spend, ${r.ad_visits.toLocaleString('en-US')} ad visits to ${r.path}`],
+        explanation: '', priority: 'High', suggested_action: 'Make the page match the ads', affected_metric: 'Ads x landing pages', impact: r.impact, impact_formula: r.impact_formula,
+        measure: { metric: 'Conversion rate on this page', baseline: `${r.conversion_rate.toFixed(2)}%`, goal: `${cvr.toFixed(2)}%`, check_after_days: 14 }, experiment_metric: 'conversion_rate', page_path: r.path });
+    }
+    recs.sort((a, b) => (a.impact === null) - (b.impact === null) || (b.impact ?? 0) - (a.impact ?? 0));
     const status = db.cro.recStatus[store] ?? {};
-    const out = recs.map((r, i) => ({ ...r, rank: i + 1, status: status[r.key] ?? 'open', status_updated_at: null }));
+    const owners = ownersOf(db, store);
+    const yesterday = dayAgo(1);
+    const out = recs.map((r, i) => {
+      const st = status[r.key] ?? 'open';
+      const o = owners[r.key] ?? {};
+      return { ...r, rank: i + 1, status: st, status_updated_at: null, owner: o.owner ?? null, due_date: o.due_date ?? null,
+        overdue: !!o.due_date && ['open', 'in_progress'].includes(st) && o.due_date <= yesterday };
+    });
     const open = out.filter((r) => !['done', 'ignored'].includes(r.status));
     return { brand, window: { from: c[0]?.date, to: c.at(-1)?.date, base_from: null, base_to: null }, store_conversion_rate: cvr, sessions, aov, orders: sum(c, 'orders'),
-      total_open_impact: round(open.reduce((a, r) => a + (r.impact ?? 0), 0)), recommendations: out, statuses_available: true, status_error: null, skipped: [], order_data: orderData };
+      total_open_impact: round(open.reduce((a, r) => a + (r.impact ?? 0), 0)), recommendations: out, statuses_available: true, status_error: null, owners_available: true, skipped: [], order_data: orderData };
   }],
   ['POST', '/cro/recommendations/status', ({ query, body, db }) => {
     const { store } = storeOf(query);
     if (!body.key || !['open', 'in_progress', 'done', 'ignored'].includes(body.status)) throw new DemoError(400, 'status must be one of: open, in_progress, done, ignored.', 'bad_request');
     db.cro.recStatus[store] = { ...(db.cro.recStatus[store] ?? {}), [body.key]: body.status };
-    return { key: body.key, status: body.status };
+    // Marking one done follows its result as an experiment that starts today (service._track_done).
+    let tracking = null;
+    if (body.status === 'done' && body.track && typeof body.track === 'object') {
+      if (db.cro.experiments.some((e) => e.store === store && e.rec_key === body.key)) tracking = { state: 'already_tracked' };
+      else {
+        const t = body.track;
+        const days = Math.max(7, Math.min(60, Number(t.days) || 14));
+        const page = String(t.page_path || '').trim();
+        const title = String(t.title || '').trim() || body.key;
+        const row = { id: nextId() + 2000, store, name: `Fix: ${title}`.slice(0, 200), hypothesis: `Marked done today. ${t.hypothesis || title}`.slice(0, 2000),
+          metric: EXP_METRICS[t.metric] ? t.metric : 'conversion_rate', page_path: page.startsWith('/') ? page : null, start_date: dayAgo(0), end_date: dayAgo(1 - days),
+          owner: null, rec_key: body.key, created_by: 'demo', created_at: new Date().toISOString() };
+        if (row.metric === 'aov') row.page_path = null;
+        db.cro.experiments.push(row);
+        tracking = { state: 'tracking', experiment_id: row.id, until: row.end_date };
+      }
+    }
+    return { key: body.key, status: body.status, tracking };
+  }],
+  ['POST', '/cro/recommendations/owner', ({ query, body, db }) => {
+    const { store } = storeOf(query);
+    const key = String(body.key || '').trim();
+    if (!key) throw new DemoError(400, "Give the recommendation's key.", 'bad_request');
+    const owner = String(body.owner || '').trim() || null;
+    if (owner && owner.length > 200) throw new DemoError(400, 'Keep the owner to 200 characters.', 'bad_request');
+    const due = String(body.due_date || '').slice(0, 10) || null;
+    if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new DemoError(400, 'The due date must be YYYY-MM-DD.', 'bad_request');
+    ownersOf(db, store)[key] = { owner, due_date: due };
+    return { key, owner, due_date: due };
+  }],
+  ['GET', '/cro/ads-landing', ({ query, db }) => {
+    const { brand } = storeOf(query);
+    const c = complete(db, brand).slice(-28);
+    const pages = demoAdsPages(db, brand);
+    return { brand, window: { from: c[0]?.date, to: c.at(-1)?.date }, available: true, reason: null, store_conversion_rate: rate(sum(c, 'done'), sum(c, 'sessions')),
+      aov: round(sum(c, 'subtotal') / Math.max(1, sum(c, 'orders'))), pages, total_spend: round(pages.reduce((a, p) => a + p.spend, 0)), unlinked_spend: 120,
+      flagged_spend: round(pages.filter((p) => p.verdict === 'fix_page').reduce((a, p) => a + p.spend, 0)) };
+  }],
+  ['GET', '/cro/brief', ({ query, db }) => {
+    // Same sections as brief.compose: yesterday, what needs a look, three actions, fixes measured in the last week.
+    const { brand, store } = storeOf(query);
+    const days = complete(db, brand);
+    const y = days.at(-1);
+    const sameDay = [7, 14, 21, 28].map((n) => days.at(-1 - n)).filter(Boolean);
+    const yCvr = rate(y.done, y.sessions);
+    const base = round(sameDay.reduce((a, d) => a + rate(d.done, d.sessions), 0) / Math.max(1, sameDay.length));
+    const drop = base ? round(((base - yCvr) / base) * 100, 0) : null;
+    const wd = new Date(`${y.date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+    const headline = `Yesterday: ${y.sessions.toLocaleString('en-US')} visits, conversion ${yCvr.toFixed(2)}%${drop !== null ? ` (${drop > 0 ? '▼' : '▲'}${Math.abs(drop)}% vs usual ${wd} ${base.toFixed(2)}%)` : ''}, ${y.orders} orders, $${Math.round(y.subtotal).toLocaleString('en-US')} sales.`;
+    const recs = routes.find((r) => r[1] === '/cro/recommendations')[2]({ query, db }).recommendations;
+    const late = recs.filter((r) => r.overdue);
+    const look = [...db.cro.alerts.filter((a) => a.store === store && !a.resolved_at).slice(0, 3).map((a) => a.message),
+      ...(late.length ? [`${late.length} action${late.length > 1 ? 's are' : ' is'} overdue: ${late.slice(0, 3).map((r) => `${r.title.slice(0, 70)} (${r.owner || 'no owner'}, due ${r.due_date})`).join('; ')}`] : [])];
+    const todo = recs.filter((r) => ['open', 'in_progress'].includes(r.status)).slice(0, 3);
+    const lines = [`*${brand === 'ridhi' ? 'Ridhi Block Print' : 'CPC'} · CRO brief · demo*`, '', '*Yesterday*', headline.replace('Yesterday: ', ''), ''];
+    if (look.length) lines.push('*Needs a look*', ...look.map((x) => `• ${x}`), '');
+    if (todo.length) lines.push('*Do today*', ...todo.map((r, i) => `${i + 1}. ${r.title}${r.impact ? ` · ≈ $${Math.round(r.impact).toLocaleString('en-US')}` : ''} · ${r.owner || 'no owner yet'}`), '');
+    const text = lines.join('\n').trim();
+    return { brand, date: dayAgo(0), subject: `CRO brief${look.length ? ' · needs a look' : ''}`, headline, needs_a_look: look,
+      checkout: { flag: false }, do_today: todo.map((r) => ({ key: r.key, title: r.title, impact: r.impact, owner: r.owner, due_date: r.due_date })), text, skipped: [] };
   }],
   ['GET', '/cro/experiments', ({ query, db }) => {
     const { brand, store } = storeOf(query);
     const items = db.cro.experiments.filter((e) => e.store === store).sort((a, b) => b.start_date.localeCompare(a.start_date)).map((e) => withResult(db, brand, e));
     const finished = items.filter((e) => e.result.state === 'finished');
     const won = finished.filter((e) => ['win', 'better'].includes(e.result.verdict)).length;
+    // What the conversion wins earned (experiments.won_value): visits during × rise in points × average order of the last 28 days.
+    const c28 = complete(db, brand).slice(-28);
+    const aov = round(sum(c28, 'subtotal') / Math.max(1, sum(c28, 'orders')));
+    const wins = items.filter((e) => e.metric === 'conversion_rate' && ['win', 'win_so_far'].includes(e.result.verdict) && e.result.change > 0 && e.result.during_n);
+    const extra = wins.reduce((a, e) => a + (e.result.during_n * e.result.change) / 100, 0);
     return { brand, experiments: items, change_log: db.cro.changes.filter((c) => c.store === store), metrics: Object.entries(EXP_METRICS).map(([key, v]) => ({ key, ...v })),
       summary: { total: items.length, planned: items.filter((e) => e.result.state === 'planned').length, running: items.filter((e) => e.result.state === 'running').length,
-        finished: finished.length, won, win_rate: finished.length ? Math.round((won / finished.length) * 100) : null } };
+        finished: finished.length, won, win_rate: finished.length ? Math.round((won / finished.length) * 100) : null,
+        won_value: { count: wins.length, orders: round(extra, 1), value: wins.length && aov ? round(extra * aov) : null, aov } } };
   }],
   ['POST', '/cro/experiments', ({ query, body, db }) => {
     const { brand, store } = storeOf(query);

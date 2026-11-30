@@ -9,12 +9,15 @@ import { demoRequest, resetDemo } from '../src/demo/index.js';
 
 const get = (p) => demoRequest('GET', p);
 
-test('Site health, Recommendations and Experiments sit under Advanced, on the page and in the menu', () => {
+test('the Action plan and Experiments come right after the Overview; Site health sits under Advanced', () => {
     const adv = TABS.filter((t) => t.advanced).map((t) => t.key);
-    for (const k of ['site', 'recommendations', 'experiments']) assert.ok(adv.includes(k), k);
-    assert.ok(!adv.includes('landing') && !adv.includes('overview'));
+    assert.ok(adv.includes('site'));
+    assert.ok(!adv.includes('landing') && !adv.includes('overview') && !adv.includes('recommendations') && !adv.includes('experiments'));
+    assert.deepEqual(TABS.slice(0, 3).map((t) => t.key), ['overview', 'recommendations', 'experiments']);
     const cro = NAV.find((e) => e.id === 'cro');
-    assert.deepEqual(cro.advanced.slice(0, 3).map((i) => i.tab), ['site', 'recommendations', 'experiments']);
+    assert.deepEqual(cro.items.slice(0, 3).map((i) => i.tab), ['overview', 'recommendations', 'experiments']);
+    assert.equal(cro.items[1].label, 'Action plan');
+    assert.equal(cro.advanced[0].tab, 'site');
     assert.ok(cro.items.some((i) => i.tab === 'landing'));
 });
 
@@ -70,4 +73,21 @@ test('the screens get the comparison days and the grid totals they draw', async 
     assert.equal(grid.row_totals.length, grid.rows.length);
     assert.equal(grid.column_totals.length, grid.columns.length);
     for (const k of ['conversion_rate', 'added_to_cart_rate', 'bounce_rate']) assert.ok(k in grid.total, k);
+});
+
+test('marking an action done follows its result as an experiment, once', async () => {
+    resetDemo();
+    const r = await get('/cro/recommendations?brand=ridhi');
+    const rec = r.recommendations.find((x) => x.key.startsWith('landing_fix:'));
+    const track = { metric: 'conversion_rate', page_path: '/collections/quilts', title: rec.title, hypothesis: 'Visitors leave at once.', days: 14 };
+    const res = await demoRequest('POST', '/cro/recommendations/status?brand=ridhi', { key: rec.key, status: 'done', track });
+    assert.equal(res.tracking.state, 'tracking');
+    const ex = await get('/cro/experiments?brand=ridhi');
+    const fix = ex.experiments.find((e) => e.rec_key === rec.key);
+    assert.ok(fix && fix.name.startsWith('Fix: ') && fix.page_path === '/collections/quilts' && fix.result.state === 'planned');
+    assert.ok('won_value' in ex.summary && 'count' in ex.summary.won_value);
+    const again = await demoRequest('POST', '/cro/recommendations/status?brand=ridhi', { key: rec.key, status: 'done', track });
+    assert.equal(again.tracking.state, 'already_tracked');
+    const plain = await demoRequest('POST', '/cro/recommendations/status?brand=ridhi', { key: rec.key, status: 'open' });
+    assert.equal(plain.tracking, null);
 });

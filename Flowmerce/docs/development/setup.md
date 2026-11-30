@@ -29,6 +29,10 @@ Runtime dependencies of the core package: none (standard library only). The `seo
 | `CRO_WARM_VIEWS` | `true` | After each round, read the CRO pages' default views so visits answer from the cache (hosted image: `false`) |
 | `CRO_READ_WORKERS` | `8` | How many ShopifyQL queries one CRO report runs at the same time, 1-16 (hosted image: `3`) |
 | `CRO_SNAPSHOT_SECONDS` | `120` | How long the in-memory order snapshot is reused between syncs |
+| `CRO_BRIEF_EMAIL_TO` | (empty) | Who gets the CRO morning brief by email, comma separated; empty = no email is sent |
+| `CRO_BRIEF_HOUR` | `8` | Store-local hour from which the day's brief is emailed (once a day per store) |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM` | (empty) / `587` | Mail server for the brief (STARTTLS); `SMTP_FROM` defaults to `SMTP_USER` |
+| `FLOWMERCE_APP_URL` | (empty) | The app's address, for the "Open the action plan" link at the end of the brief |
 
 CRO uses Shipping's `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` and each brand's existing Shopify keys (`RIDHI_SHOPIFY_*`, `CPC_SHOPIFY_*`). Supabase must expose the `cro` schema (Data API → Exposed schemas), and `db/central/112_cro.sql`, `113_cro_orders.sql` and `114_cro_tracking.sql` (recommendation status, experiments, free-shipping amount) must have been run. Conversion figures need each store's app to have the `read_reports` scope and Level 2 protected customer data access. The Products tab's views and product groups use GA4 through the SEO module's Google service account (`GOOGLE_SERVICE_ACCOUNT_FILE`, `RIDHI_GA4_PROPERTY_ID`, `CPC_GA4_PROPERTY_ID`); without them the tab still shows sales, refunds, price bands and products bought together.
 

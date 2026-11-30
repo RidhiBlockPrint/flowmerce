@@ -839,6 +839,40 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
     return rows, st, win
 
 
+def ad_spend_with_links(brand: str, frm: str, to: str) -> dict[str, Any]:
+    """Every Meta ad with spend in frm..to (store-local days, YYYY-MM-DD) and the page it links to,
+    for CRO's "Ads x landing pages" (2026-11-30): spend, Meta purchases and value, landing page
+    views and the link. Ads without a saved link are counted in `unlinked_spend`."""
+    c = context(brand, "meta", frm, to)
+    (rows, _st, _w), links = _together(lambda: _ads(c), lambda: data.ad_links(c.key))
+    out, unlinked = [], 0.0
+    for a in rows:
+        if not a["spend"]:
+            continue
+        link = links.get(str(a["id"]))
+        if not link:
+            unlinked += a["spend"]
+            continue
+        out.append(
+            {
+                "id": a["id"],
+                "name": a["name"],
+                "campaign": a["campaign"],
+                "spend": a["spend"],
+                "purchases": a["purchases"],
+                "value": a["value"],
+                "lpv": a["lpv"],
+                "link_url": link,
+            }
+        )
+    return {
+        "from": c.frm.isoformat(),
+        "to": c.to.isoformat(),
+        "ads": out,
+        "unlinked_spend": round(unlinked, 2),
+    }
+
+
 def _public(row: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in row.items() if not k.startswith("_")}
 

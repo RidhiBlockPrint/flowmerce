@@ -545,17 +545,76 @@ def set_free_shipping(
     )
 
 
+REC_BASE_COLUMNS = "rec_key,status,updated_by,updated_at"
+# True once Supabase said cro.recommendation_status has no owner / due_date yet (122 not run).
+owner_columns_missing = False
+MISSING_COLUMN_CODES = ("42703", "PGRST204")  # undefined column (select / write)
+
+
 def rec_statuses(store: str, c: SupabaseClient | None = None) -> dict[str, dict[str, Any]]:
-    """The team's status per recommendation key for a store (keys without a row are open)."""
-    rows = (
-        (c or cro_client())
-        .select(
-            "recommendation_status",
-            [("select", "rec_key,status,updated_by,updated_at"), ("store", f"eq.{store}")],
-        )
-        .rows
-    )
+    """The team's status per recommendation key for a store (keys without a row are open), with
+    its owner and due date once db/central/122_cro_action_owner.sql has added them."""
+    global owner_columns_missing
+    client = c or cro_client()
+    if not owner_columns_missing:
+        try:
+            rows = client.select(
+                "recommendation_status",
+                [("select", f"{REC_BASE_COLUMNS},owner,due_date"), ("store", f"eq.{store}")],
+            ).rows
+            return {str(r["rec_key"]): r for r in rows}
+        except SupabaseError as e:
+            if e.code not in MISSING_COLUMN_CODES:
+                raise
+            owner_columns_missing = True
+            log.warning(
+                "CRO: run db/central/122_cro_action_owner.sql to save owners and due dates."
+            )
+    rows = client.select(
+        "recommendation_status", [("select", REC_BASE_COLUMNS), ("store", f"eq.{store}")]
+    ).rows
     return {str(r["rec_key"]): r for r in rows}
+
+
+def set_rec_owner(
+    store: str,
+    key: str,
+    owner: str | None,
+    due: str | None,
+    by: str,
+    c: SupabaseClient | None = None,
+) -> None:
+    """Save who does one recommendation and by when. A recommendation without a status row gets
+    one (status open). Raises SupabaseError('schema_missing') before 122 has been run."""
+    global owner_columns_missing
+    forget_reads(store)
+    try:
+        (c or cro_client()).upsert(
+            "recommendation_status",
+            [
+                {
+                    "store": store,
+                    "rec_key": key[:300],
+                    "owner": owner,
+                    "due_date": due,
+                    "updated_by": by[:200],
+                    "updated_at": datetime.now(UTC).isoformat(),
+                }
+            ],
+            on_conflict="store,rec_key",
+        )
+        owner_columns_missing = False
+    except SupabaseError as e:
+        if e.code not in MISSING_COLUMN_CODES:
+            raise
+        owner_columns_missing = True
+        raise SupabaseError(
+            "schema_missing",
+            "Owners and due dates cannot be saved yet: run db/central/122_cro_action_owner.sql in "
+            "Supabase.",
+            e.status,
+            e.code,
+        ) from None
 
 
 def set_rec_status(

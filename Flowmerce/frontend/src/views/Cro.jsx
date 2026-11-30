@@ -87,6 +87,10 @@ export default function Cro() {
       <div className="mt-16 col" style={{ gap: 16 }} key={`${brand}-${rev}`}>
         {RANGE_TABS.includes(tab) ? (settings.error ? <ExplainedError error={settings.error} onRetry={settings.reload}/>
             : range ? <RangeBar value={range} today={today} onChange={setRange}/> : <LoadingBlock rows={1}/>) : null}
+        {/* Report tabs say plainly where their figures come from (2026-11-30): they are the evidence, the plan is the point. */}
+        {RANGE_TABS.includes(tab) && tab !== 'overview' ? (<div className="muted small">
+          Most figures here match Shopify Analytics. They are the evidence behind the{' '}
+          <button type="button" className="link-btn" onClick={() => update({ tab: 'recommendations' })}>Action plan →</button></div>) : null}
         {RANGE_TABS.includes(tab) && !rq ? null
             : tab === 'conversion' ? <ConversionTab rq={rq}/>
               : tab === 'landing' ? <LandingTab rq={rq}/>
@@ -94,7 +98,7 @@ export default function Cro() {
                 : tab === 'checkout' ? <CheckoutTab rq={rq}/>
                     : tab === 'products' ? <ProductsTab rq={rq}/>
                         : tab === 'sales' ? <SalesTab rq={rq}/>
-                            : tab === 'recommendations' ? <RecommendationsTab brand={brand} onExperiment={(d) => { setDraft(d); update({ tab: 'experiments' }); }}/>
+                            : tab === 'recommendations' ? <RecommendationsTab brand={brand} onTab={(t) => update({ tab: t })} onExperiment={(d) => { setDraft(d); update({ tab: 'experiments' }); }}/>
                             : tab === 'experiments' ? (today ? <ExperimentsTab brand={brand} today={today} draft={draft} onDraftUsed={() => setDraft(null)}/> : <LoadingBlock rows={3}/>)
                                 : tab === 'alarms' ? <AlarmsTab brand={brand}/>
                                     : tab === 'changes' ? <ChangeLogTab brand={brand}/>
@@ -112,8 +116,9 @@ function trendRange(rq) {
 /* ------------------------------------------------------------------ Overview */
 /**
  * Overview (design A2): the last 14 days as calendar tiles, then orders, conversion and visits side by side, the
- * sales chart, the shopper journey and the monthly goal (the "What to do next" card was removed on 2026-11-24 at the
- * owner's request; the plan lives on the Recommendations tab). The strip always shows the store's latest
+ * sales chart, the shopper journey and the monthly goal. On top since 2026-11-30: "Do these first" (TopActions), the
+ * three open actions worth the most and what the fixes marked done have earned (the longer "What to do next" card was
+ * removed on 2026-11-24 at the owner's request; the full plan lives on the Action plan tab). The strip always shows the store's latest
  * 14 days; the gauge's bands, the orders blocks and the chart read the 28 days ending on the last chosen day (and the
  * 28 before, for the chart's comparison).
  *
@@ -156,6 +161,7 @@ function OverviewTab({ rq: wanted, today, onTab, onPickDay }) {
     if (!all.every((x) => x.data !== null || x.error || !x.loading))
         return <OverviewLoading/>;
     return (<div className={`col cro-page${updating ? ' cro-stale' : ''}`} style={{ gap: 18 }} aria-busy={updating || undefined}>
+      <TopActions brand={rq.brand} onTab={onTab}/>
       <CroGate query={q}>
         {(d) => {
             const value = d.metrics.conversion_rate?.value ?? null;
@@ -256,6 +262,83 @@ function GoalBar({ brand, today, mtd, g }) {
       <div className="goal-meta"><span>{share === null ? 'Reading this month…' : `${Math.round(share * 100)}% reached (${money(got, 'USD', 0)}), ${ahead >= 0 ? `${ahead} pts ahead of` : `${-ahead} pts behind`} pace`}</span>
         <span>{days - day} day{days - day === 1 ? '' : 's'} left</span></div>
     </div>);
+}
+
+/* ------------------------------------------------------------------ Do these first */
+const isOpenRec = (r) => !['done', 'ignored'].includes(r.status);
+
+/**
+ * The Overview's first card (2026-11-30, after the manager asked what CRO gives that Shopify's own reports do not): the
+ * three open actions worth the most money, what all open actions add up to, how many fixes marked done are still being
+ * measured, and what the fixes that worked have earned so far. Shopify shows what happened; this card says what to do
+ * next and whether what the team did paid off. It loads on its own, so the rest of the Overview never waits for it.
+ */
+function TopActions({ brand, onTab }) {
+    const recs = useApi(`/cro/recommendations${qs({ brand })}`);
+    const exps = useApi(`/cro/experiments${qs({ brand })}`);
+    if (recs.error) return null;   // the Recommendations tab explains what could not be read
+    const d = recs.data;
+    if (!d) return <Skeleton h={190} r={16}/>;
+    const open = d.recommendations.filter(isOpenRec);
+    const top = open.slice(0, 3);
+    const fixes = (exps.data?.experiments ?? []).filter((e) => e.rec_key);
+    const measuring = fixes.filter((e) => ['planned', 'running'].includes(e.result?.state)).length;
+    const worked = fixes.filter((e) => ['win', 'win_so_far', 'better'].includes(e.result?.verdict)).length;
+    const won = exps.data?.summary?.won_value;
+    return (<section className="card ov-card" aria-labelledby="ov-todo">
+      <div className="ov-card-head">
+        <h2 id="ov-todo" className="serif ov-serif">Do these first</h2>
+        <button type="button" className="link-btn" onClick={() => onTab('recommendations')}>All {open.length} actions →</button>
+      </div>
+      <div className="cro-tiles" style={{ marginBottom: 14 }}>
+        <div className="cro-tile lane-due"><span className="lbl">Open opportunity</span><span className="v num">{d.total_open_impact ? money(d.total_open_impact, 'USD', 0) : '—'}</span>
+          <span className="s">{open.length} actions · est. over 28 days</span></div>
+        <div className="cro-tile lane-research"><span className="lbl">Fixes being measured</span><span className="v num">{exps.data ? measuring : '—'}</span>
+          <span className="s">result worked out from Shopify</span></div>
+        <div className="cro-tile lane-live"><span className="lbl">Fixes that worked</span><span className="v num">{exps.data ? `${worked} of ${fixes.length}` : '—'}</span>
+          <span className="s">{fixes.length ? 'marked done and measured' : 'mark an action done to start'}</span></div>
+        <div className="cro-tile lane-event"><span className="lbl">Fixes earned so far</span><span className="v num">{won?.value ? money(won.value, 'USD', 0) : '—'}</span>
+          <span className="s">{won?.count ? `≈ ${fmtInt(Math.round(won.orders))} extra orders, 95% sure` : 'no confident win yet'}</span></div>
+      </div>
+      {top.length ? (<div className="ov-movers">
+        {top.map((r, i) => (<button key={r.key} type="button" className="ov-mover ov-todo" onClick={() => onTab('recommendations')} title="Open the action plan">
+          <span className={`lane-chip ${ACTION_META[r.action]?.lane ?? 'plain'}`}>{i + 1}. {ACTION_META[r.action]?.label ?? 'Fix'}</span>
+          <span><b>{r.title}</b>
+            <span className="muted small"> · {r.owner ? `${r.owner}${r.due_date ? `, due ${fmtDay(r.due_date)}` : ''}` : 'no owner yet'}</span>
+            {r.overdue ? <span className="lane-chip lane-due" style={{ marginLeft: 6 }}>Overdue</span> : null}</span>
+          <span className="num strong">{r.impact === null ? `${r.effort} effort` : `≈ ${money(r.impact, 'USD', 0)}`}</span>
+        </button>))}
+      </div>) : <div className="muted small">Nothing open: every action the figures support is done or ignored.</div>}
+    </section>);
+}
+
+/**
+ * "Did our fixes work?" on the Recommendations tab: every action the team marked done is followed as an experiment
+ * (started the day it was marked done, on the action's own metric and page), and its before/after result shows here.
+ */
+function FixResults({ brand, onTab }) {
+    const q = useApi(`/cro/experiments${qs({ brand })}`);
+    if (q.error || !q.data) return null;
+    const fixes = q.data.experiments.filter((e) => e.rec_key);
+    const won = q.data.summary?.won_value;
+    return (<Card title="Did our fixes work?" sub="Every action marked done is measured by itself: its metric for the days after the fix against the same number of days before."
+      actions={<button type="button" className="link-btn" onClick={() => onTab('experiments')}>Experiments →</button>}>
+      {won?.value ? <div className="callout"><Icon name="trend"/><div>Fixes that worked have earned about <b>{money(won.value, 'USD', 0)}</b> so far
+        ({fmtInt(Math.round(won.orders))} extra orders × {money(won.aov, 'USD', 0)} average order). An estimate: anything else that changed in the same days also moves it.</div></div> : null}
+      {fixes.length ? (<div className="ov-movers" style={{ marginTop: won?.value ? 12 : 0 }}>
+        {fixes.slice(0, 8).map((e) => {
+            const r = e.result ?? {};
+            const v = VERDICT[r.verdict] ?? { label: r.verdict ?? '—', lane: 'plain' };
+            const unit = r.change_unit === '%' ? '%' : ' pts';
+            const show = (x) => (x === null || x === undefined ? '—' : e.metric === 'aov' ? money(x) : `${x}%`);
+            return (<div key={e.id} className="ov-mover">
+              <span className={`lane-chip ${v.lane}`}>{v.label}</span>
+              <span><b>{e.name.replace(/^Fix: /, '')}</b><span className="muted small"> · {e.metric_label}{r.before !== undefined && r.before !== null ? `: ${show(r.before)} → ${show(r.during)}` : ''}</span></span>
+              <span className="muted xs">{['planned', 'running'].includes(r.state) ? (e.end_date ? `measuring until ${fmtDay(e.end_date)}` : 'measuring') : r.change !== undefined && r.change !== null ? `${r.change > 0 ? '+' : ''}${r.change}${unit}${r.confidence ? ` · ${r.confidence}% sure` : ''}` : ''}</span>
+            </div>);
+        })}
+      </div>) : <div className="muted small">Nothing measured yet. Mark an action <b>Done</b> on the day the change goes live and its result shows here.</div>}
+    </Card>);
 }
 
 /* ------------------------------------------------------------------ Conversion */
@@ -578,6 +661,7 @@ function LandingTab({ rq }) {
     const [dive, setDive] = useState(null);   // { path, type } of the page whose deep dive is open
     const open = (path, type) => setDive({ path, type });
     return (<div className="col" style={{ gap: 16 }}>
+      <AdsLandingCard brand={rq.brand}/>
       <div className="lp-views"><Seg label="Landing pages view" size="" options={LANDING_VIEWS} value={view} onChange={setView}/></div>
       {view === 'compare' ? <LandingCompare brand={rq.brand} onOpen={open}/>
           : view === 'funnel' ? <FunnelByPage brand={rq.brand} onOpen={open}/>
@@ -586,6 +670,53 @@ function LandingTab({ rq }) {
                 : <LandingReport rq={rq} part={view} onOpen={open}/>}
       {dive ? <PageDive brand={rq.brand} path={dive.path} type={dive.type} onClose={() => setDive(null)}/> : null}
     </div>);
+}
+
+const ADS_VERDICT = {
+    fix_page: { label: 'Fix page', lane: 'lane-due' }, scale: { label: 'Scale', lane: 'lane-live' },
+    ok: { label: 'OK', lane: 'plain' }, no_page_data: { label: 'Too few visits', lane: 'lane-event' },
+};
+
+/**
+ * Ads x landing pages (2026-11-30): Meta spend per landing page over the last 28 days, next to how that page converts
+ * in Shopify. Neither Shopify nor Meta shows this alone: Shopify does not know what a visit cost, Meta does not know how
+ * the page behaves. "Left per ad visit" = the page's revenue per visit - what an ad visit cost (before product costs).
+ */
+function AdsLandingCard({ brand }) {
+    const q = useApi(`/cro/ads-landing${qs({ brand })}`);
+    const [all, setAll] = useState(false);
+    if (q.error) return null;
+    const d = q.data;
+    if (!d) return <Skeleton h={120} r={16}/>;
+    if (!d.available) return (<Card title="Ads × landing pages" sub="Meta ad spend per landing page, next to how each page converts.">
+      <div className="muted small">The Ads module could not answer for this store{d.reason ? ` (${d.reason})` : ''}. Once Meta ads are synced with their links, this shows which pages the ad money lands on.</div></Card>);
+    const rows = all ? d.pages : d.pages.slice(0, 8);
+    return (<Card title="Ads × landing pages" flush
+      sub={`Meta spend ${fmtDate(d.window.from)} – ${fmtDate(d.window.to)} per page the ads link to, and how that page converts for every visitor (Shopify). Store conversion ${pct(d.store_conversion_rate)}.`}
+      actions={d.flagged_spend ? <span className="lane-chip lane-due">{money(d.flagged_spend, 'USD', 0)} on pages to fix</span> : null}>
+      {d.pages.length ? (<div className="table-wrap"><table className="t compact">
+        <thead><tr><th>Page</th><th className="r">Ad spend</th><th className="r hide-sm">Ad visits</th><th className="r">Conversion</th><th className="r hide-sm">Bounce</th>
+          <th className="r" title="What one ad visit cost">Cost / ad visit</th><th className="r" title="The page's revenue per visit minus the cost of an ad visit, before product costs">Left / ad visit</th><th>Verdict</th></tr></thead>
+        <tbody>{rows.map((r) => {
+            const v = ADS_VERDICT[r.verdict] ?? ADS_VERDICT.ok;
+            return (<tr key={r.path}>
+              <td><b>{r.path}</b><div className="muted xs ellipsis" title={r.ads.map((a) => a.name).join(', ')}>{r.ad_count} ad{r.ad_count === 1 ? '' : 's'}: {r.ads.slice(0, 2).map((a) => a.name).join(', ')}</div>
+                {r.better_page ? <div className="xs">Better page now: <b>{r.better_page}</b> ({pct(r.better_page_cvr)})</div> : null}</td>
+              <td className="r num">{money(r.spend, 'USD', 0)}</td>
+              <td className="r num hide-sm">{fmtInt(r.ad_visits)}</td>
+              <td className="r num">{r.conversion_rate === null ? '—' : pct(r.conversion_rate)}</td>
+              <td className="r num hide-sm">{r.bounce_rate === null ? '—' : pct(r.bounce_rate, 0)}</td>
+              <td className="r num">{r.cost_per_ad_visit === null ? '—' : money(r.cost_per_ad_visit)}</td>
+              <td className={`r num ${r.left_per_ad_visit === null ? '' : r.left_per_ad_visit >= 0 ? 'chg-up' : 'chg-down'}`}>{r.left_per_ad_visit === null ? '—' : money(r.left_per_ad_visit)}</td>
+              <td><span className={`lane-chip ${v.lane}`}>{v.label}</span>{r.impact ? <div className="muted xs">≈ {money(r.impact, 'USD', 0)} / 28 days</div> : null}</td>
+            </tr>);
+        })}</tbody>
+      </table></div>) : <div className="muted small" style={{ padding: 16 }}>No Meta ad with a saved link spent money in these days.</div>}
+      <div className="row muted xs" style={{ justifyContent: 'space-between', padding: '8px 16px 12px', gap: 8, flexWrap: 'wrap' }}>
+        <span>Conversion and bounce are the page&rsquo;s own for every visitor. Fix and Scale pages also appear in the Action plan.{d.unlinked_spend ? ` ${money(d.unlinked_spend, 'USD', 0)} of spend is on ads without a saved link.` : ''}</span>
+        {d.pages.length > 8 ? <button type="button" className="link-btn" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${d.pages.length}`}</button> : null}
+      </div>
+    </Card>);
 }
 
 /** Views 1 (every page, with the tiles) and 5 (page types, sources, devices) of the range's landing page report. */
@@ -1534,7 +1665,7 @@ const ACTION_META = {
 };
 const EFFORT_LANE = { Low: 'lane-live', Medium: 'lane-event', High: 'lane-due' };
 const REC_STATUS = [{ key: 'open', label: 'Open' }, { key: 'in_progress', label: 'In progress' }, { key: 'done', label: 'Done' }, { key: 'ignored', label: 'Ignore' }];
-const REC_FILTERS = [['open', 'All open'], ['fix', 'Fix'], ['promote', 'Promote'], ['test', 'Test'], ['closed', 'Done / ignored']];
+const REC_FILTERS = [['open', 'All open'], ['fix', 'Fix'], ['promote', 'Promote'], ['test', 'Test'], ['overdue', 'Overdue'], ['mine', 'No owner'], ['closed', 'Done / ignored']];
 const EXP_METRIC = { conversion_rate: 'conversion_rate', added_to_cart_rate: 'added_to_cart_rate', bounce_rate: 'bounce_rate' };
 
 /**
@@ -1542,20 +1673,40 @@ const EXP_METRIC = { conversion_rate: 'conversion_rate', added_to_cart_rate: 'ad
  * estimated money impact over the last 28 days. Each card ends in an action (fix, promote or test) and a status the
  * whole team sees; "Start experiment" opens the Experiments tab with the form filled in.
  */
-function RecommendationsTab({ brand, onExperiment }) {
+function RecommendationsTab({ brand, onExperiment, onTab }) {
     const q = useApi(`/cro/recommendations${qs({ brand })}`);
     const toast = useToast();
     const [filter, setFilter] = useState('open');
     const [saving, setSaving] = useState(null);
+    const [measured, setMeasured] = useState(0);   // bumped when a fix starts being measured, to re-read the results
     const setStatus = async (r, status) => {
         setSaving(r.key);
         const prev = r.status;
         q.setData((d) => ({ ...d, recommendations: d.recommendations.map((x) => (x.key === r.key ? { ...x, status } : x)) }));
-        try { await api.post(`/cro/recommendations/status${qs({ brand })}`, { key: r.key, status }); }
+        try {
+            const res = await api.post(`/cro/recommendations/status${qs({ brand })}`, { key: r.key, status, track: status === 'done' ? trackOf(r) : undefined });
+            if (res?.tracking?.state === 'tracking') {
+                toast.ok(`Marked done. Its result is measured by itself until ${fmtDay(res.tracking.until)}: see "Did our fixes work?".`);
+                setMeasured((n) => n + 1);
+            } else if (res?.tracking?.state === 'error') toast.error(new Error(`Marked done, but its result cannot be followed: ${res.tracking.message}`));
+        }
         catch (e) { q.setData((d) => ({ ...d, recommendations: d.recommendations.map((x) => (x.key === r.key ? { ...x, status: prev } : x)) })); toast.error(e); }
         finally { setSaving(null); }
     };
+    // Who does it and by when (db/central/122). Overdue is worked out here too so the card changes at once.
+    const setOwner = async (r, owner, due) => {
+        setSaving(r.key);
+        try {
+            const res = await api.post(`/cro/recommendations/owner${qs({ brand })}`, { key: r.key, owner, due_date: due });
+            const late = !!res.due_date && ['open', 'in_progress'].includes(r.status) && res.due_date < isoDay(new Date());
+            q.setData((d) => ({ ...d, recommendations: d.recommendations.map((x) => (x.key === r.key ? { ...x, owner: res.owner, due_date: res.due_date, overdue: late } : x)) }));
+            toast.ok(res.owner ? `Assigned to ${res.owner}${res.due_date ? `, due ${fmtDay(res.due_date)}` : ''}.` : 'Owner cleared.');
+        } catch (e) { toast.error(e); }
+        finally { setSaving(null); }
+    };
     return (<div className="col" style={{ gap: 16 }}>
+    <FixResults key={measured} brand={brand} onTab={onTab}/>
+    <MorningBrief brand={brand}/>
     <AiAdvice brand={brand} onExperiment={(a) => onExperiment(experimentFrom(a))}/>
     <StoreNotes brand={brand}/>
     <div className="cro-sec">Ranked checks</div>
@@ -1564,7 +1715,9 @@ function RecommendationsTab({ brand, onExperiment }) {
           const isOpen = (r) => !['done', 'ignored'].includes(r.status);
           const open = d.recommendations.filter(isOpen);
           const count = (a) => open.filter((r) => r.action === a).length;
-          const shown = d.recommendations.filter((r) => (filter === 'open' ? isOpen(r) : filter === 'closed' ? !isOpen(r) : isOpen(r) && r.action === filter));
+          const late = open.filter((r) => r.overdue);
+          const shown = d.recommendations.filter((r) => (filter === 'open' ? isOpen(r) : filter === 'closed' ? !isOpen(r) : filter === 'overdue' ? r.overdue
+              : filter === 'mine' ? isOpen(r) && !r.owner : isOpen(r) && r.action === filter));
           const best = open.filter((r) => r.impact !== null)[0];
           const total = open.reduce((a, r) => a + (r.impact ?? 0), 0);
           return (<>
@@ -1576,16 +1729,19 @@ function RecommendationsTab({ brand, onExperiment }) {
               <div className="cro-tile lane-event"><span className="lbl">Average order</span><span className="v num">{d.aov ? money(d.aov, 'USD', 0) : '—'}</span><span className="s">{fmtInt(d.orders)} orders</span></div>
             </div>
             {!d.statuses_available ? <div className="callout warn"><Icon name="alert"/><div>{d.status_error?.message || 'Statuses cannot be saved right now.'}</div></div> : null}
+            {d.statuses_available && d.owners_available === false ? <div className="callout"><Icon name="info"/><div>To give each action an owner and a due date, run <b>db/central/122_cro_action_owner.sql</b> in Supabase once.</div></div> : null}
+            {late.length ? <div className="callout warn"><Icon name="alert"/><div><b>{late.length} overdue:</b> {late.slice(0, 3).map((r) => `${r.title.slice(0, 60)} (${r.owner || 'no owner'})`).join('; ')}</div></div> : null}
             {d.skipped.length ? <div className="callout"><Icon name="info"/><div>Some data could not be read: {d.skipped.join('; ')}.</div></div> : null}
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <div className="row" style={{ gap: 6 }} role="group" aria-label="Filter">
                 {REC_FILTERS.map(([k, label]) => <button key={k} type="button" className={`cro-pill${filter === k ? ' on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>
-                  {label} ({k === 'open' ? open.length : k === 'closed' ? d.recommendations.length - open.length : count(k)})</button>)}
+                  {label} ({k === 'open' ? open.length : k === 'closed' ? d.recommendations.length - open.length : k === 'overdue' ? late.length : k === 'mine' ? open.filter((r) => !r.owner).length : count(k)})</button>)}
               </div>
               {total ? <span className="muted small">Open items together: about <b>{money(total, 'USD', 0)}</b> over 28 days if each closed its gap</span> : null}
             </div>
             {shown.length ? (<Paged rows={shown} size={10} resetKey={filter}>
               {(rows) => <div className="col" style={{ gap: 10 }}>{rows.map((r, i) => <RecCard key={r.key} r={r} open={i === 0 && filter === 'open'} saving={saving === r.key} canSave={d.statuses_available}
+                canAssign={d.statuses_available && d.owners_available !== false} onAssign={(o, due) => setOwner(r, o, due)}
                 onStatus={(s) => setStatus(r, s)} onExperiment={() => onExperiment(experimentFromRec(r))}/>)}</div>}
             </Paged>) : <CroEmpty icon="checkCircle" title={filter === 'closed' ? 'Nothing marked done or ignored yet' : 'Nothing flagged for these days'}>Recommendations only appear when the store&rsquo;s own figures support them.</CroEmpty>}
             <div className="muted xs">Impacts are estimates to rank the list (visits × conversion gap × average order over the 28 days), not promises. Checks without an estimate rank after them by priority.</div>
@@ -1593,6 +1749,12 @@ function RecommendationsTab({ brand, onExperiment }) {
       }}
     </CroGate>
     </div>);
+}
+
+/** What the API needs to follow a check's result once it is marked done: the same metric and page an experiment from it would use. */
+function trackOf(r) {
+    const e = experimentFromRec(r);
+    return { metric: e.metric, page_path: e.page_path || null, title: r.title, hypothesis: r.diagnosis || r.evidence || r.title, days: r.measure?.check_after_days ?? 14 };
 }
 
 /** The experiment form's fields from one ranked check: its own metric and page when the check gives them. */
@@ -1611,7 +1773,7 @@ const REC_STATUS_TONE = { in_progress: 'info', done: 'ok', ignored: 'neutral' };
  * action, effort and estimated money. Opened: problem, what to do, how to measure with "Start experiment", the team's
  * status, and the numbers behind it. Checks from before the deep checks (no `diagnosis`) show their evidence instead.
  */
-function RecCard({ r, open, saving, canSave, onStatus, onExperiment }) {
+function RecCard({ r, open, saving, canSave, canAssign, onAssign, onStatus, onExperiment }) {
     const a = ACTION_META[r.action] ?? ACTION_META.fix;
     const closed = r.status === 'done' || r.status === 'ignored';
     const m = r.measure;
@@ -1627,6 +1789,8 @@ function RecCard({ r, open, saving, canSave, onStatus, onExperiment }) {
             {r.segment ? <span className="lane-chip lane-research act2-target" title={r.segment}>{r.segment}</span> : null}
             <span className={`lane-chip ${EFFORT_LANE[r.effort] ?? 'plain'}`}>{r.effort} effort</span>
             {r.status && r.status !== 'open' ? <Pill tone={REC_STATUS_TONE[r.status]}>{status?.label ?? r.status}</Pill> : null}
+            {r.owner ? <span className="lane-chip plain" title="Owner"><Icon name="users" size="sm"/>{r.owner}</span> : null}
+            {r.due_date ? <span className={`lane-chip ${r.overdue ? 'lane-due' : 'plain'}`} title="Due date">{r.overdue ? 'Overdue · ' : 'Due '}{fmtDay(r.due_date)}</span> : null}
           </span>
         </span>
         <span className="act2-money">
@@ -1651,6 +1815,7 @@ function RecCard({ r, open, saving, canSave, onStatus, onExperiment }) {
             </span>
           </span>
         </div>
+        {canAssign ? <OwnerRow r={r} saving={saving} onSave={onAssign}/> : null}
         <details className="act2-more" open={!r.diagnosis}>
           <summary>The numbers behind this{r.impact_formula ? ' and how the money is worked out' : ''}</summary>
           <ul className="act-facts">{(r.evidence_list ?? [r.evidence]).map((e) => <li key={e}>{e}</li>)}</ul>
@@ -1658,6 +1823,54 @@ function RecCard({ r, open, saving, canSave, onStatus, onExperiment }) {
         </details>
       </div>
     </details>);
+}
+
+const OWNER_HINTS = ['Design team', 'Marketing', 'Ads', 'Developer', 'Content', 'Operations'];
+
+/** Who does an action (a team or role, never a person's details) and by when; saved with one button. */
+function OwnerRow({ r, saving, onSave }) {
+    const [owner, setOwner] = useState(r.owner ?? '');
+    const [due, setDue] = useState(r.due_date ?? '');
+    const changed = owner.trim() !== (r.owner ?? '') || due !== (r.due_date ?? '');
+    return (<div className="row owner-row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      <span className="act-label" style={{ margin: 0 }}><Icon name="users" size="sm"/>Who and by when</span>
+      <input className="input sm" list="cro-owner-hints" placeholder="Team or role, e.g. Design team" value={owner} maxLength={200}
+        onChange={(e) => setOwner(e.target.value)} aria-label="Owner (team or role)" style={{ width: 210 }}/>
+      <datalist id="cro-owner-hints">{OWNER_HINTS.map((h) => <option key={h} value={h}/>)}</datalist>
+      <input className="input sm" type="date" value={due} onChange={(e) => setDue(e.target.value)} aria-label="Due date" style={{ width: 160 }}/>
+      <Button size="sm" disabled={!changed || saving} onClick={() => onSave(owner.trim(), due)}>Save</Button>
+    </div>);
+}
+
+/**
+ * The morning brief (2026-11-30): the same short text the background job can email each morning, here to read, copy
+ * for WhatsApp, share to WhatsApp or open in an email. WhatsApp has no free sending API, so the page hands the text over.
+ */
+function MorningBrief({ brand }) {
+    const q = useApi(`/cro/brief${qs({ brand })}`);
+    const toast = useToast();
+    const [open, setOpen] = useState(false);
+    if (q.error) return null;
+    const d = q.data;
+    const copy = async () => {
+        try { await navigator.clipboard.writeText(d.text); toast.ok('Brief copied. Paste it in WhatsApp.'); }
+        catch { toast.error(new Error('Could not copy: select the text and copy it instead.')); }
+    };
+    return (<Card title="Morning brief" sub="Yesterday, what needs a look and today's actions, in one message for WhatsApp or email."
+      actions={d ? (<div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <Button size="sm" icon="phone" onClick={copy}>Copy for WhatsApp</Button>
+        <a className="btn sm" href={`https://wa.me/?text=${encodeURIComponent(d.text)}`} target="_blank" rel="noreferrer">Share on WhatsApp</a>
+        <a className="btn sm" href={`mailto:?subject=${encodeURIComponent(d.subject)}&body=${encodeURIComponent(d.text.replace(/\*/g, ''))}`}>Email</a>
+      </div>) : null}>
+      {!d ? <Skeleton h={80} r={10}/> : (<>
+        <div className="small"><b>{d.headline}</b></div>
+        {d.needs_a_look.length ? (<ul className="small" style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+          {d.needs_a_look.map((x) => <li key={x} className="chg-down">{x}</li>)}</ul>) : <div className="muted small" style={{ marginTop: 6 }}>Nothing needs a look this morning.</div>}
+        <button type="button" className="link-btn small" style={{ marginTop: 8 }} onClick={() => setOpen(!open)}>{open ? 'Hide the full message' : 'Show the full message'}</button>
+        {open ? <pre className="brief-text">{d.text}</pre> : null}
+        {d.skipped?.length ? <div className="muted xs" style={{ marginTop: 6 }}>Left out: {d.skipped.join('; ')}.</div> : null}
+      </>)}
+    </Card>);
 }
 
 /* ------------------------------------------------------------------ Experiments */
@@ -1703,7 +1916,7 @@ function ExperimentsTab({ brand, today, draft, onDraftUsed }) {
           </div>
           {form ? <ExperimentForm brand={brand} metrics={d.metrics} value={form} onCancel={() => setForm(null)} onSaved={() => { setForm(null); q.reload(); }}/> : null}
           {d.experiments.length ? d.experiments.map((e) => <ExperimentCard key={e.id} e={e} log={d.change_log} onEdit={() => setForm({ ...EXP_BLANK, ...e, end_date: e.end_date ?? '', page_path: e.page_path ?? '', owner: e.owner ?? '' })} onDelete={() => remove(e)}/>)
-              : form ? null : <CroEmpty icon="flag" title="No experiments yet">Start one here, or from a &ldquo;Test&rdquo; item on the Recommendations tab.</CroEmpty>}
+              : form ? null : <CroEmpty icon="flag" title="No experiments yet">Start one here, or from a &ldquo;Test&rdquo; item on the Action plan tab.</CroEmpty>}
         </>)}
       </CroGate>
     </div>);

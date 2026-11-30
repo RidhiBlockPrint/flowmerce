@@ -189,6 +189,22 @@ def save_ads(rows: list[dict[str, Any]], c: SupabaseClient | None = None) -> Non
     save_structure("ads", [{k: v for k, v in r.items() if k not in COPY_COLUMNS} for r in rows], c)
 
 
+def ad_links(key: str, c: SupabaseClient | None = None) -> dict[str, str]:
+    """{ad id: link_url} for the account's ads that have a link (CRO joins ad spend with the landing
+    page it pays for). Empty until 120_creative_tags.sql has added link_url."""
+    try:
+        rows = _all(
+            _c(c),
+            "ads",
+            [("select", "id,link_url"), ("account_key", f"eq.{key}"), ("link_url", "not.is.null")],
+        )
+    except SupabaseError as e:
+        if e.code not in ("42703", "PGRST204"):
+            raise
+        return {}
+    return {str(r["id"]): str(r["link_url"]) for r in rows if r.get("link_url")}
+
+
 def budgets(key: str, c: SupabaseClient | None = None) -> dict[str, dict[str, Any]]:
     """{campaign id: {daily_budget, budget_changed_at}} as stored, to notice a budget change."""
     rows = _all(
