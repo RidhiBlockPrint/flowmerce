@@ -7,6 +7,8 @@ accounts into schema `ads` (sync.py and google_sync.py decide how many days to r
 * Any error is logged; the thread keeps going and SEO, Shipping and CRO are unaffected.
 * Memory: a sync holds one 7-day span of daily rows at a time (a few thousand small rows), then
   sends it on.
+* New database (SHIPPING_SCHEMA=flowmerce): off. The database team fills the Ads tables there
+  (owner's decision, 30 Nov 2026); the job does not start, and a round or "sync now" answers "off".
 """
 
 from __future__ import annotations
@@ -16,10 +18,18 @@ import threading
 from datetime import UTC, datetime
 from typing import Any
 
-from ..shipping.config import shipping_config
+from ..shipping.config import DATABASE_TEAM_FILLS, shipping_config
 from ..shipping.supabase import SupabaseError
 from . import google_sync, sync
-from .config import BRANDS, ads_config, check_brand, google_account, meta_account
+from .config import (
+    BRANDS,
+    ads_client,
+    ads_config,
+    check_brand,
+    google_account,
+    is_new_db,
+    meta_account,
+)
 
 log = logging.getLogger(__name__)
 _stop = threading.Event()
@@ -51,15 +61,27 @@ def sync_one(brand: str) -> dict[str, Any]:
         from .service import InputError
 
         raise InputError(str(e)) from None
+    if _filled_by_database_team():
+        return {"brand": brand, "state": "off", "error": DATABASE_TEAM_FILLS}
     out = sync.sync_brand(brand)
     out["google"] = google_sync.sync_google(brand)
     return out
+
+
+def _filled_by_database_team() -> bool:
+    """New database: the database team fills Meta and Google Ads data; Flowmerce copies nothing."""
+    try:
+        return is_new_db(ads_client())
+    except Exception:  # noqa: BLE001 - not configured: nothing to copy either way
+        return False
 
 
 def run_once() -> dict[str, Any]:
     """One round for every brand with a Meta or Google account (Meta first). Never raises."""
     global last_run
     out: dict[str, Any] = {"at": datetime.now(UTC).isoformat(), "brands": {}}
+    if _filled_by_database_team():
+        return {**out, "state": "off", "error": DATABASE_TEAM_FILLS}
     if not _running.acquire(blocking=False):
         return {**out, "state": "already_running"}
     try:
@@ -108,6 +130,7 @@ def enabled() -> bool:
         bool(config.scheduler)
         and ads_config().sync_minutes > 0
         and shipping_config().configured
+        and not _filled_by_database_team()
         and any(meta_account(b) or google_account(b) for b in BRANDS)
     )
 

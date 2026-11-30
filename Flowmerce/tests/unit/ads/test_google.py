@@ -446,10 +446,14 @@ def test_missing_google_tables_wait_instead_of_failing(monkeypatch: pytest.Monke
         raise SupabaseError("schema_missing", "relation does not exist")
 
     monkeypatch.setattr(data, "save_g_campaigns", missing)
+    monkeypatch.setenv("SHIPPING_SCHEMA", "ops")  # the old database: schema `ads`
     out = google_sync.sync_google("ridhi", gads=client(FakeGoogle()))
     assert out["state"] == "waiting" and "117_ads_google.sql" in out["error"]
     ok, err, _full, _first = next(x for k, x in sf.log if k == "end")
     assert not ok and "117_ads_google.sql" in err
+    monkeypatch.setenv("SHIPPING_SCHEMA", "flowmerce")  # the new database names its own file
+    out = google_sync.sync_google("ridhi", gads=client(FakeGoogle()))
+    assert out["state"] == "waiting" and "ads_functions.sql" in out["error"]
 
 
 def test_only_passing_failures_bring_the_next_round_forward() -> None:

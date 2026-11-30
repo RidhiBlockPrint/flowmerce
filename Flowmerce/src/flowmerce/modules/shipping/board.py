@@ -47,6 +47,7 @@ from ..seo.db import all_rows, get, now as db_now, run
 from ..seo.util import HttpError
 from . import amazon_mcf, fedex, mcf_sync
 from ..seo.integrations.google import service_account_email
+from .config import is_new_db
 from .supabase import SupabaseError, client
 
 UTC = timezone.utc
@@ -186,6 +187,9 @@ class Snapshot:
     mcf: list[dict[str, Any]] | None = None              # Amazon MCF packages (109); None when not set up
     numbers: dict[str, set[str]] | None = None           # shipment id -> EVERY tracking number on that fulfilment
     fedex: dict[str, dict[str, Any]] | None = None       # FedEx's answers by number (118); None: off
+    # delivered parcels older than DELIVERED_KEEP_DAYS of orders that still have an open parcel:
+    # evidence only (they close the order's other parcels), never listed or counted
+    old_delivered: list[dict[str, Any]] | None = None
 
 
 _lock = threading.Lock()
@@ -217,9 +221,38 @@ def _load() -> Snapshot:
         signals_f, mcf_f = pool.submit(_reship_signals), pool.submit(amazon_mcf.load)
         fedex_f = pool.submit(fedex.load)
         rows, amazon = board_f.result()
+        old_f = pool.submit(_old_delivered, rows, amazon)
         items, replacements, notes, numbers = signals_f.result()
         return Snapshot(rows, feeds_f.result(), datetime.now(UTC), amazon, items, replacements, notes, mcf_f.result(),
-                        numbers, fedex_f.result())
+                        numbers, fedex_f.result(), old_f.result())
+
+
+def _old_delivered(rows: list[dict[str, Any]], amazon: bool) -> list[dict[str, Any]]:
+    """Delivered parcels that fall outside DELIVERED_KEEP_DAYS, but only for orders that still have
+    an open parcel placed before that window: an order whose other parcel arrived in August is
+    delivered, even if that delivery is too old to be listed (# 2761: FedEx label only, its other
+    parcel delivered). Evidence only, never shown."""
+    cutoff = (datetime.now(UTC) - timedelta(days=DELIVERED_KEEP_DAYS)).isoformat()
+    names: dict[str, set[str]] = {}
+    for r in rows:
+        if (r.get("status") != "delivered" and r.get("row_kind") in ("tracking", "shipment")
+                and (r.get("placed_at") or "9") < cutoff and r.get("order_name")):
+            names.setdefault(r.get("store") or "", set()).add(str(r["order_name"]))
+    out: list[dict[str, Any]] = []
+    columns = f"{COLUMNS},{AMAZON_COLUMNS}" if amazon else COLUMNS
+    try:
+        for store, wanted in names.items():
+            listed = sorted(wanted)
+            for i in range(0, len(listed), 60):
+                quoted = ",".join('"' + n.replace('"', "") + '"' for n in listed[i:i + 60])
+                out += client().select(
+                    "flow_board",
+                    [("select", columns), ("store", f"eq.{store}"),
+                     ("order_name", f"in.({quoted})"), ("status", "eq.delivered")],
+                    limit=1000).rows
+    except SupabaseError:
+        return []   # an extra: the board still works without it
+    return out
 
 
 REF_RE = re.compile(r"(?:replace?ment\s+(?:for|of)|reship(?:ped)?\s+(?:for|of)|instead\s+of)\s*(?:order\s*)?#?\s*(?:RBP\s*)?(\d{3,7})", re.I)
@@ -232,6 +265,8 @@ def _reship_signals() -> tuple[dict[str, set[str]], list[dict[str, Any]], set[in
     refer to (and a yes/no) is kept, the text is dropped at once. Also every tracking number on each fulfilment: a
     board row shows one number, but a fulfilment can list several, and one of them may be a parcel that another
     order's row owns (#8446 lists TBA336415473219, whose tracking row belongs to #8426)."""
+    if is_new_db(client()):
+        return _n_reship_signals()
     items: dict[str, set[str]] = {}
     numbers: dict[str, set[str]] = {}
     try:
@@ -271,6 +306,55 @@ def _reship_signals() -> tuple[dict[str, set[str]], list[dict[str, Any]], set[in
                 notes.add(int(r["id"]))
     except Exception:  # noqa: BLE001 - optional signal
         pass
+    return items, replacements, notes, numbers
+
+
+def _n_reship_signals() -> tuple[dict[str, set[str]], list[dict[str, Any]], set[int], dict[str, set[str]]]:
+    """`_reship_signals` on the new database (SHIPPING_SCHEMA=flowmerce), the same four parts from its own tables:
+    a parcel's items and tracking numbers from shipment -> fulfillment (its tracking numbers, and the order lines in
+    fulfillment_line); replacement orders and "reshipped" orders from shop_order.is_reship / reship_of_order_name,
+    which the shared Shopify sync sets from the order, so no order note is read here at all. An order that names
+    itself as the one it replaces counts as "the order says it was reshipped". Each part is optional, as before."""
+    c = client()
+    items: dict[str, set[str]] = {}
+    numbers: dict[str, set[str]] = {}
+    try:
+        last: str | None = None
+        while True:
+            p = [("select", "id,fulfillment(tracking_numbers,fulfillment_line(order_line_id))"), ("order", "id.asc")]
+            if last:
+                p.append(("id", f"gt.{last}"))
+            page = c.select("shipment", p, limit=1000).rows
+            for x in page:
+                f = x.get("fulfillment") or {}
+                lines = {str(ln["order_line_id"]) for ln in (f.get("fulfillment_line") or []) if ln.get("order_line_id")}
+                if lines:
+                    items[x["id"]] = lines
+                nums = {str(n).strip().upper() for n in (f.get("tracking_numbers") or []) if str(n or "").strip()}
+                if nums:
+                    numbers[x["id"]] = nums
+            if len(page) < 1000:
+                break
+            last = page[-1]["id"]
+    except SupabaseError:
+        items, numbers = {}, {}
+    replacements: list[dict[str, Any]] = []
+    notes: set[int] = set()
+    try:
+        codes = {s["id"]: s["code"] for s in c.select("store", [("select", "id,code")], limit=50).rows}
+        rows = c.select("shop_order", [("select", "external_id,name,store_id,src_created_at,reship_of_order_name"),
+                                       ("is_reship", "is.true"), ("is_test", "is.false")], limit=1000).rows
+        for r in rows:
+            oid = _digits(str(r.get("external_id") or ""))
+            ref = _digits(r.get("reship_of_order_name") or "")
+            if ref and ref != _digits(r.get("name") or ""):
+                replacements.append({"id": int(oid) if oid else None, "name": r.get("name"),
+                                     "store": codes.get(r.get("store_id")), "placed_at": r.get("src_created_at"),
+                                     "refs": [ref]})
+            elif oid:
+                notes.add(int(oid))
+    except SupabaseError:
+        replacements, notes = [], set()
     return items, replacements, notes, numbers
 
 
@@ -482,7 +566,20 @@ class Dataset:
         return [r for r in self.rows if r["cat"] != "delivered"]
 
 
-DELIVERED_SCAN = re.compile(r"^\s*delivered", re.I)
+DELIVERED_SCAN = re.compile(r"\bdelivered\b", re.I)
+# words that make "delivered" mean something else: not yet, tried, to the sender, or a promise
+NOT_DELIVERED_SCAN = re.compile(r"\b(not|un|never)[\s-]*deliver|undeliverable|out for delivery|attempt|will be|to be "
+                                r"delivered|scheduled|expected|estimated|could ?n.?t|unable|failed|delay|return|sender",
+                                re.I)
+
+
+def says_delivered(text: str | None) -> bool:
+    """A carrier's or Amazon's last word that says the parcel arrived, in any wording ("Delivered", "Package delivered
+    near the front door", "Your package was delivered"), but not "not delivered", "delivery attempted", "out for
+    delivery", "will be delivered" or "delivered to the sender". Owner's rule (30 Nov 2026): a parcel any source
+    calls delivered is closed, whatever the carrier."""
+    t = text or ""
+    return bool(DELIVERED_SCAN.search(t)) and not NOT_DELIVERED_SCAN.search(t)
 
 
 def _enrich(s: dict[str, Any], now: datetime) -> dict[str, Any] | None:
@@ -500,7 +597,7 @@ def _enrich(s: dict[str, Any], now: datetime) -> dict[str, Any] | None:
     mark = (s.get("team_mark") or "").lower()
     manual = {"status": mark, "at": s.get("team_mark_at")} if mark in TEAM_STATES else None
     # delivered by the parcel's own evidence: its status, a last scan that says so, or the team's mark
-    scan_says = bool(DELIVERED_SCAN.match(s.get("last_scan_text") or ""))
+    scan_says = says_delivered(s.get("last_scan_text"))
     delivered = status == "delivered" or scan_says or mark == "delivered"
     if delivered and not delivered_at and scan_says:
         delivered_at = last_scan
@@ -600,7 +697,8 @@ def _amazon_says_delivered(r: dict[str, Any]) -> bool:
     return bool(AMAZON_DELIVERED.search(amazon) and not AMAZON_NOT_DELIVERED.search(amazon))
 
 
-def _mark_order_delivered(everything: list[dict[str, Any]], numbers: dict[str, set[str]] | None = None) -> None:
+def _mark_order_delivered(everything: list[dict[str, Any]], numbers: dict[str, set[str]] | None = None,
+                          older: list[dict[str, Any]] | None = None) -> None:
     """An order that has arrived is not a problem: once ANY parcel of it is delivered (Shopify, the carrier, Amazon's
     MCF data, or a last scan that says "Delivered"), every other open parcel of that order is resolved as Delivered
     ("order delivered"). That covers a fulfilment with no tracking number on a delivered order (# RBP6462), a parcel
@@ -608,12 +706,13 @@ def _mark_order_delivered(everything: list[dict[str, Any]], numbers: dict[str, s
     Reshipped and Unfulfilled. A parcel whose own last scan says delivered counts as delivered too. Two orders sent in
     one box share one tracking number (CPC #6948 and #6949): once that number is delivered on either order, it is
     delivered on both. The same holds for any number on the parcel's Shopify fulfilment (`numbers`), not only the
-    one its row shows."""
+    one its row shows. `older`: delivered parcels too old to be listed (Snapshot.old_delivered) count as evidence for
+    their order and number, but are never listed or counted."""
     by: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for r in everything:
+    for r in [*everything, *(older or [])]:
         if not r["excluded"]:
             by.setdefault((r.get("store") or "", _digits(r["order_number"])), []).append(r)
-    shared = {((r.get("store") or ""), r["tracking_number"].upper()): r for r in everything
+    shared = {((r.get("store") or ""), r["tracking_number"].upper()): r for r in [*everything, *(older or [])]
               if r["cat"] == "delivered" and r["tracking_number"] and not r["excluded"]}
     numbers = numbers or {}
     for r in everything:
@@ -671,7 +770,8 @@ def build(brand: str | None, now: datetime | None = None, snap: Snapshot | None 
     marks = _marks(stores)
     _mark_reshipped(everything, snap)
     _mark_resolved(everything, marks)
-    _mark_order_delivered(everything, snap.numbers)
+    older = [e for e in (_enrich(s, now) for s in (snap.old_delivered or []) if s.get("store") in stores) if e]
+    _mark_order_delivered(everything, snap.numbers, [e for e in older if e["cat"] == "delivered"])
     for r in everything:                  # delivered by any evidence: delivered, never "resolved"
         if (r.get("resolved") or {}).get("outcome") == "delivered":
             r["deliveredBy"] = r.pop("resolved")
@@ -863,6 +963,13 @@ def freshness(snap: Snapshot, now: datetime) -> dict[str, Any]:
     """From ops.feed_freshness: the merge run (source shopify, kind import) and each store's direct Shopify read."""
     merge = [f for f in snap.feeds if f.get("source") == "shopify" and f.get("kind") == "import"]
     polls = [f for f in snap.feeds if f.get("source") == "shopify" and f.get("kind") == "poll"]
+    shared = [f for f in snap.feeds if f.get("source") == "shopify" and f.get("kind") == "shopify.orders"]
+    if shared:
+        # New database: the shared Shopify sync (one row per store, flowmerce.sync_job) is what keeps the board up to
+        # date; Flowmerce runs no Shopify read or merge of its own there. Its 'skipped' rounds are not failures.
+        # Any 'poll' / 'import' rows there are leftovers from trials of Flowmerce's own read (27 Nov 2026: two failed
+        # test runs), so they must not hide a sync that ran minutes ago. The old database never has this kind.
+        merge = polls = shared
     last_ok = max((ts(f.get("last_ok_at")) for f in merge if f.get("last_ok_at")), default=None)
     out: dict[str, Any] = {"lastChecked": iso(last_ok), "staleAfterHours": STALE_HOURS, "state": "fresh", "message": "",
                            "stores": [{"store": f.get("store"), "lastOkAt": f.get("last_ok_at"),
@@ -889,11 +996,13 @@ def amazon_state(snap: Snapshot) -> dict[str, Any]:
     MCF sheet (last copy, its result, why it failed, the next one)."""
     run = next((f for f in snap.feeds if f.get("source") == "amazon" and f.get("kind") == "import"), None)
     h, m = mcf_sync.sync_time()
-    sync = {"schedule": f"Daily at {h:02d}:{m:02d} IST", "lastOkAt": (run or {}).get("last_ok_at"),
+    by_team = is_new_db(client())   # new database: the database team fills Amazon MCF data, Flowmerce copies nothing
+    sync = {"schedule": "Filled by the database team" if by_team else f"Daily at {h:02d}:{m:02d} IST",
+            "byDatabaseTeam": by_team, "lastOkAt": (run or {}).get("last_ok_at"),
             "lastAttemptAt": (run or {}).get("last_attempt_at"), "lastStatus": (run or {}).get("last_status"),
-            "lastError": ((run or {}).get("last_error") or "")[:300] or None,
-            "nextAt": iso(mcf_sync.next_run(datetime.now(UTC), ts((run or {}).get("last_ok_at"))))}
-    failed = sync["lastStatus"] == "failed"
+            "lastError": None if by_team else ((run or {}).get("last_error") or "")[:300] or None,
+            "nextAt": None if by_team else iso(mcf_sync.next_run(datetime.now(UTC), ts((run or {}).get("last_ok_at"))))}
+    failed = sync["lastStatus"] == "failed" and not by_team
     out = {"sync": sync, "problem": sync["lastError"] if failed else None,
            "serviceAccount": service_account_email() if failed and "shar" in (sync["lastError"] or "").lower() else None}
     if not snap.mcf:

@@ -709,5 +709,31 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.db.update.call_args[0][2]["status"], "failed")
 
 
+class NewDatabaseOffTest(unittest.TestCase):
+    """Owner's decision (30 Nov 2026): on the new database the database team fills carrier
+    tracking, so Flowmerce asks FedEx nothing: the hourly check does not start, "Check FedEx now"
+    answers "off", and the page says so."""
+
+    def test_no_check_no_thread_and_the_page_says_who_fills_it(self):
+        c = mock.Mock()
+        c.cfg.schema = "flowmerce"
+        keys = FedExConfig(api_key="k", secret="s", base_url="https://apis.fedex.com", timeout=5,
+                           check_minutes=60)
+        with (mock.patch.object(fedex, "client", return_value=c),
+              mock.patch.object(fedex, "fedex_config", return_value=keys),
+              mock.patch.object(fedex, "shipping_config",
+                                return_value=mock.Mock(configured=True))):
+            res = fedex.check("person@example.com")
+            started = fedex.start()
+            st = fedex.state([], None)
+        self.assertEqual(res["state"], "off")
+        self.assertIn("database team", res["error"])
+        self.assertFalse(started)
+        self.assertEqual((st["byDatabaseTeam"], st["everyMinutes"], st["nextAt"], st["problem"]),
+                         (True, 0, None, None))
+        for write in (c.insert_returning, c.upsert, c.update, c.insert):
+            write.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,7 +15,14 @@ from typing import Any
 
 from ..shipping.supabase import SupabaseClient, SupabaseError
 from . import data
-from .config import FULL_RELOAD_DAYS, GoogleAccount, ads_config, google_account
+from .config import (
+    FULL_RELOAD_DAYS,
+    NEW_DB_SCHEMA,
+    GoogleAccount,
+    ads_config,
+    ads_schema,
+    google_account,
+)
 from .google_ads import KINDS, GoogleAdsClient, GoogleAdsError
 from .sync import account_today, plan_days, spans
 
@@ -105,7 +112,11 @@ def _sync(
         if e.state == "schema_missing":
             # 117_ads_google.sql has not been run yet: say so on the account and wait (not a
             # failure the job should retry every few minutes).
-            msg = "The Google tables are missing: run db/central/117_ads_google.sql in Supabase."
+            msg = (
+                "The Google tables are missing: run new-database-sql/ads_functions.sql in Supabase."
+                if ads_schema() == NEW_DB_SCHEMA
+                else "The Google tables are missing: run db/central/117_ads_google.sql in Supabase."
+            )
             data.end_sync(key, False, msg, False, None, c)
             data.forget(key)
             return {"brand": acc.brand, "platform": "google", "state": "waiting", "error": msg}

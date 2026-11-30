@@ -109,21 +109,19 @@ class InputError(ValueError):
 def store_timezone(store: str) -> ZoneInfo:
     """The store's timezone as Shopify reports it.
 
-    When Shopify cannot be asked: ops.stores.timezone, then UTC (both said in the logs, because
-    local days then may not match Shopify's)."""
+    When Shopify cannot be asked: the database's store timezone (ops.stores, or flowmerce.store on
+    the new database), then UTC (both said in the logs, because local days then may not match
+    Shopify's)."""
     try:
         return ZoneInfo(shopify.shop_info(store)["timezone"])
     except Exception:  # noqa: BLE001 - a missing timezone must not break the page
-        log.warning("CRO: could not read the timezone of %s from Shopify; using ops.stores", store)
-    try:
-        from ..shipping.supabase import client
-
-        rows = (
-            client().select("stores", [("select", "timezone"), ("id", f"eq.{store}")], limit=1).rows
+        log.warning(
+            "CRO: could not read the timezone of %s from Shopify; using the database", store
         )
-        return ZoneInfo(str(rows[0]["timezone"]))
+    try:
+        return ZoneInfo(data.db_timezone(store))
     except SupabaseError, IndexError, KeyError, ZoneInfoNotFoundError:
-        log.warning("CRO: no timezone for %s in ops.stores either; using UTC", store)
+        log.warning("CRO: no timezone for %s in the database either; using UTC", store)
         return ZoneInfo("UTC")
 
 
@@ -1196,7 +1194,7 @@ def experiment_list(brand: str) -> dict[str, Any]:
 
 
 def save_experiment(
-    brand: str, body: dict[str, Any], by: str, exp_id: int | None = None
+    brand: str, body: dict[str, Any], by: str, exp_id: data.RowId | None = None
 ) -> dict[str, Any]:
     """Create an experiment, or change one of this store's."""
     store, tz, now = _ctx(brand)
@@ -1214,7 +1212,7 @@ def save_experiment(
     return _with_result(row, _today(tz, now))
 
 
-def delete_experiment(brand: str, exp_id: int) -> bool:
+def delete_experiment(brand: str, exp_id: data.RowId) -> bool:
     """Remove one of this store's experiments."""
     store, _, _ = _ctx(brand)
     return data.delete_experiment(store, exp_id)
@@ -1286,7 +1284,9 @@ def create_rule(brand: str, body: dict[str, Any], by: str) -> dict[str, Any]:
     return data.create_rule(row)
 
 
-def update_rule(brand: str, rule_id: int, body: dict[str, Any], by: str) -> dict[str, Any] | None:
+def update_rule(
+    brand: str, rule_id: data.RowId, body: dict[str, Any], by: str
+) -> dict[str, Any] | None:
     """Change a rule's title, threshold, keyword or on/off switch. None when the rule is not this
     store's.
     """
@@ -1431,7 +1431,7 @@ def add_change(brand: str, body: dict[str, Any], by: str) -> dict[str, Any]:
     )
 
 
-def delete_change(brand: str, entry_id: int) -> bool:
+def delete_change(brand: str, entry_id: data.RowId) -> bool:
     """Remove a change-log entry of this store."""
     store, _, _ = _ctx(brand)
     return data.delete_change(store, entry_id)

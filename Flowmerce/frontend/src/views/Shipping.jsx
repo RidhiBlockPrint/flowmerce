@@ -38,7 +38,8 @@ export default function Shipping() {
             const r = await api.post('/shipping/refresh');
             const x = r.result || {};
             const failed = (r.shopify || []).filter((s) => s.state === 'failed').map((s) => s.store);
-            toast.ok(`Refreshed: ${fmtInt(x.tracking_changed ?? 0)} tracking changes, ${fmtInt(x.new_scans ?? 0)} new scans.${failed.length ? ` Shopify could not be read for ${failed.join(', ')}.` : ''}`);
+            if (x.mode === 'sync_jobs') toast.ok('Asked the Shopify sync for an update. It runs every 15 minutes, so new orders and tracking can take up to 15 minutes to show here.');
+            else toast.ok(`Refreshed: ${fmtInt(x.tracking_changed ?? 0)} tracking changes, ${fmtInt(x.new_scans ?? 0)} new scans.${failed.length ? ` Shopify could not be read for ${failed.join(', ')}.` : ''}`);
             setRev((n) => n + 1);
         }
         catch (e) {
@@ -253,14 +254,18 @@ const STORE_NAME = { RBP: 'Ridhi', CPC: 'CPC' };
 
 function SyncCard({ source, onChanged }) {
     const f = source.freshness ?? {};
-    return (<Card title="Data source" sub="Shopify, read by Flowmerce and merged in Supabase">
-      <div className="small">Last merge: {f.lastChecked ? `${timeAgo(f.lastChecked)} (${fmtDateTime(f.lastChecked)})` : 'not recorded'}. Refreshes every 15 minutes; Refresh now does it at once.</div>
+    // new database: the database team fills every source; Flowmerce only reads (owner's decision, 30 Nov 2026)
+    const byTeam = Boolean(source.amazonMcf?.sync?.byDatabaseTeam || source.fedex?.byDatabaseTeam);
+    return (<Card title="Data source" sub={byTeam ? 'Filled by the database team; Flowmerce only reads it' : 'Shopify, read by Flowmerce and merged in Supabase'}>
+      <div className="small">{byTeam ? 'Last Shopify update' : 'Last merge'}: {f.lastChecked ? `${timeAgo(f.lastChecked)} (${fmtDateTime(f.lastChecked)})` : 'not recorded'}.{byTeam ? ' The shared Shopify sync keeps it current.' : ' Refreshes every 15 minutes; Refresh now does it at once.'}</div>
       {f.stores?.length ? (<ul className="small" style={{ margin: '8px 0 0', paddingLeft: 18 }}>
           {f.stores.map((s) => (<li key={s.store}>{STORE_NAME[s.store] ?? s.store}: {s.status === 'failed' ? <span style={{ color: 'var(--crit)' }}>last read failed{s.error ? ` (${s.error})` : ''}</span> : s.lastOkAt ? `read ${timeAgo(s.lastOkAt)}` : 'not read yet'}</li>))}
         </ul>) : null}
       <AmazonSource a={source.amazonMcf} onChanged={onChanged}/>
       <FedExSource f={source.fedex} onChanged={onChanged}/>
-      <div className="muted xs mt-8">Delivery dates come from Shopify's copy of the carrier tracking, from FedEx itself for FedEx parcels, or from Amazon for MCF parcels.</div>
+      <div className="muted xs mt-8">{byTeam
+            ? 'Delivery dates come from Shopify, the carriers or Amazon, as the database team loads them, or from a tick on the parcel.'
+            : "Delivery dates come from Shopify's copy of the carrier tracking, from FedEx itself for FedEx parcels, or from Amazon for MCF parcels."}</div>
     </Card>);
 }
 
@@ -287,10 +292,15 @@ function AmazonSource({ a, onChanged }) {
         }
     };
     const from = a?.source === 'sheet' ? 'MCF tracking sheet' : a?.source === 'amazon_api' ? 'Amazon API data' : 'sheet and Amazon API data';
+    const summary = a?.loaded
+        ? <>Amazon MCF ({from}, in Supabase): {fmtInt(a.orders)} orders, {fmtInt(a.delivered)} packages delivered{a.lastLoaded ? `, Amazon last checked ${timeAgo(a.lastLoaded)}` : ''}.</>
+        : <>Amazon MCF: <span style={{ color: 'var(--warn)' }}>no data in Supabase yet.</span> Amazon parcels show Shopify's information only.</>;
+    if (s.byDatabaseTeam) // new database: the database team fills Amazon MCF data; Flowmerce copies nothing
+        return (<div className="small mt-8">{summary}
+        <div className="mt-4">Filled by the database team. Flowmerce does not copy the MCF sheet.</div>
+      </div>);
     return (<div className="small mt-8">
-      {a?.loaded
-            ? <>Amazon MCF ({from}, in Supabase): {fmtInt(a.orders)} orders, {fmtInt(a.delivered)} packages delivered{a.lastLoaded ? `, Amazon last checked ${timeAgo(a.lastLoaded)}` : ''}.</>
-            : <>Amazon MCF: <span style={{ color: 'var(--warn)' }}>no data in Supabase yet.</span> Amazon parcels show Shopify's information only.</>}
+      {summary}
       <div className="mt-4">Sheet copy: {s.schedule ?? 'daily'}{s.lastOkAt ? `; last copied ${timeAgo(s.lastOkAt)} (${fmtDateTime(s.lastOkAt)})` : '; not copied yet'}{s.nextAt ? `; next ${fmtDateTime(s.nextAt)}` : ''}.</div>
       {a?.problem ? (<div className="mt-4" style={{ color: 'var(--crit)' }}>Last copy failed: {a.problem}
           {a.serviceAccount ? <> Share the sheet (Viewer) with <code className="xs">{a.serviceAccount}</code>.</> : null}</div>) : null}
@@ -322,6 +332,8 @@ function FedExSource({ f, onChanged }) {
             setBusy(false);
         }
     };
+    if (f.byDatabaseTeam) // new database: the database team fills carrier tracking; Flowmerce asks FedEx nothing
+        return (<div className="small mt-8">Carrier tracking (FedEx included) is filled by the database team. Flowmerce does not ask FedEx.</div>);
     if (!f.configured)
         return (<div className="small mt-8">FedEx tracking: <span style={{ color: 'var(--warn)' }}>not set up.</span> FedEx parcels show Shopify's information only. Add FEDEX_API_KEY and FEDEX_SECRET_KEY to the server's .env.</div>);
     return (<div className="small mt-8">

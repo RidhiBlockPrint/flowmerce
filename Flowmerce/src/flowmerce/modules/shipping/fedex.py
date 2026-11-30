@@ -36,7 +36,7 @@ from typing import Any
 
 import httpx
 
-from .config import FedExConfig, fedex_config, shipping_config
+from .config import DATABASE_TEAM_FILLS, FedExConfig, fedex_config, is_new_db, shipping_config
 from .supabase import SupabaseClient, SupabaseError, client
 
 log = logging.getLogger(__name__)
@@ -478,23 +478,28 @@ def events(numbers: Iterable[str],
     return out
 
 
-def _begin(c: SupabaseClient, triggered_by: str) -> int | None:
+def _begin(c: SupabaseClient, triggered_by: str) -> Any:
     """Start a logged check (ops.sync_runs). None when another check is running. A check left
     "running" by a server that stopped mid-way would block every later one, so one older than 30
-    minutes is closed first."""
+    minutes is closed first. The run's id is a number in ops, a uuid (text) in the new database.
+
+    New database (SHIPPING_SCHEMA=flowmerce): its run log has no "one running check" rule, so the
+    database never refuses a second check; the stale ones are closed and a running one is looked for
+    here instead."""
     new = {"source": "fedex", "kind": "poll", "triggered_by": triggered_by[:120],
            "cursor": "track_api"}
+    if is_new_db(c):
+        _close_stale(c)
+        running = c.select("sync_runs", [("select", "id"), ("source", "eq.fedex"),
+                                         ("kind", "eq.poll"), ("status", "eq.running")],
+                           limit=1).rows
+        return None if running else c.insert_returning("sync_runs", new)["id"]
     try:
         return int(c.insert_returning("sync_runs", new)["id"])
     except SupabaseError as e:
         if e.state != "conflict":
             raise
-    now = datetime.now(UTC)
-    stale = (now - timedelta(minutes=30)).isoformat(timespec="seconds")
-    c.update("sync_runs", [("source", "eq.fedex"), ("kind", "eq.poll"), ("status", "eq.running"),
-                           ("started_at", f"lt.{stale}")],
-             {"status": "failed", "finished_at": now.isoformat(timespec="seconds"),
-              "error": "Interrupted (server stopped)."})
+    _close_stale(c)
     try:
         return int(c.insert_returning("sync_runs", new)["id"])
     except SupabaseError as e:
@@ -503,7 +508,17 @@ def _begin(c: SupabaseClient, triggered_by: str) -> int | None:
         raise
 
 
-def _finish(c: SupabaseClient, run_id: int, status: str, read: int = 0, written: int = 0,
+def _close_stale(c: SupabaseClient) -> None:
+    """Close a check left "running" for 30 minutes (its server stopped or the check crashed)."""
+    now = datetime.now(UTC)
+    stale = (now - timedelta(minutes=30)).isoformat(timespec="seconds")
+    c.update("sync_runs", [("source", "eq.fedex"), ("kind", "eq.poll"), ("status", "eq.running"),
+                           ("started_at", f"lt.{stale}")],
+             {"status": "failed", "finished_at": now.isoformat(timespec="seconds"),
+              "error": "Interrupted (server stopped)."})
+
+
+def _finish(c: SupabaseClient, run_id: Any, status: str, read: int = 0, written: int = 0,
             failed: int = 0, error: str | None = None) -> None:
     c.update("sync_runs", [("id", f"eq.{run_id}")],
              {"status": status, "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -549,6 +564,8 @@ def check(triggered_by: str, skip_if_checked_within: float | None = None) -> dic
     from . import board  # noqa: I001 - board imports this module, so it is imported when a check runs
     result: dict[str, Any] = {"state": "ok", "asked": 0, "saved": 0, "received": 0,
                               "labelOnly": 0, "notFound": 0, "error": None}
+    if is_new_db(client()):   # new database: the database team fills carrier tracking (30 Nov 2026)
+        return {**result, "state": "off", "error": DATABASE_TEAM_FILLS}
     if not fedex_config().configured:
         return {**result, "state": "not_configured", "error": NOT_CONFIGURED}
     numbers = board.fedex_numbers(board.dataset("all"))
@@ -587,6 +604,10 @@ def state(feeds: list[dict[str, Any]], known: dict[str, dict[str, Any]] | None) 
     """FedEx on the Shipping page's data-source card: set up or not, the last check and its
     result, the next one."""
     cfg = fedex_config()
+    if is_new_db(client()):   # new database: the database team fills carrier tracking
+        return {"configured": cfg.configured, "loaded": known is not None, "byDatabaseTeam": True,
+                "everyMinutes": 0, "sandbox": "sandbox" in cfg.base_url, "lastOkAt": None,
+                "lastAttemptAt": None, "lastStatus": None, "nextAt": None, "problem": None}
     run = next((f for f in feeds if f.get("source") == "fedex" and f.get("kind") == "poll"), {})
     last_attempt = run.get("last_attempt_at")
     nxt = None
@@ -601,7 +622,7 @@ def state(feeds: list[dict[str, Any]], known: dict[str, dict[str, Any]] | None) 
     problem = None
     if failed:
         problem = str(run.get("last_error") or "")[:300] or "The last check failed."
-    return {"configured": cfg.configured, "loaded": known is not None,
+    return {"configured": cfg.configured, "loaded": known is not None, "byDatabaseTeam": False,
             "everyMinutes": cfg.check_minutes, "sandbox": "sandbox" in cfg.base_url,
             "lastOkAt": run.get("last_ok_at"), "lastAttemptAt": last_attempt,
             "lastStatus": run.get("last_status"), "nextAt": nxt, "problem": problem}
@@ -699,6 +720,9 @@ def start() -> bool:
     cfg = fedex_config()
     if (not cfg.configured or cfg.check_minutes <= 0 or not shipping_config().configured
             or (_thread and _thread.is_alive())):
+        return False
+    if is_new_db(client()):
+        log.info("FedEx check not started: %s", DATABASE_TEAM_FILLS)
         return False
     _stop.clear()
     _thread = threading.Thread(target=_loop, name="fedex-check", daemon=True)

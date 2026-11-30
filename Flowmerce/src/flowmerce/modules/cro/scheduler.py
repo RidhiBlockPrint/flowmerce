@@ -1,5 +1,6 @@
-"""Background job: every CRO_SYNC_MINUTES (default 15) copy new Shopify orders into schema `cro`,
-reload the page snapshot, check the alarms of each store and keep its product list cached; then
+"""Background job: every CRO_SYNC_MINUTES (default 15) copy new Shopify orders into schema `cro`
+(on the new database the shared Shopify sync does that instead; see sync.py), reload the page
+snapshot, check the alarms of each store and keep its product list cached; then
 read the CRO pages' default views (service.warm_views) so a visit answers from the cache. At
 start-up it first loads both stores' snapshots, timezones and product lists, so the first visit to
 Home or the CRO page does not wait for them; the first round, 30 s later, warms the views.

@@ -3,6 +3,10 @@
 Supabase uses the same URL and service-role key as Shipping (server only); CRO's tables are in
 schema `cro`. Shopify uses each brand's existing app keys (RIDHI_SHOPIFY_* / CPC_SHOPIFY_*): one app
 per store for every module.
+
+New database (SHIPPING_SCHEMA=flowmerce, 2026-11-27): CRO reads and writes the `flowmerce` tables
+instead (shop_order, order_line, sync_job, setting, cro_*); see data.py. Any other SHIPPING_SCHEMA
+keeps the old `cro` schema, so the same code runs on the live app until it moves.
 """
 
 from __future__ import annotations
@@ -16,9 +20,24 @@ import httpx
 from ..shipping.config import shipping_config
 from ..shipping.supabase import SupabaseClient
 
-# ops.stores id -> SEO brand id (whose Shopify keys are used). Same mapping as Shipping.
+# ops.stores id -> SEO brand id (whose Shopify keys are used). Same mapping as Shipping. In the new
+# database these are flowmerce.store.code values (the store's row id there is a uuid).
 STORE_BRAND: dict[str, str] = {"RBP": "ridhi", "CPC": "cpc"}
 BRAND_STORE: dict[str, str] = {b: s for s, b in STORE_BRAND.items()}
+
+OLD_SCHEMA = "cro"
+NEW_DB_SCHEMA = "flowmerce"  # SHIPPING_SCHEMA of the new database: CRO uses its tables too
+
+
+def cro_schema() -> str:
+    """The schema CRO's client targets: `flowmerce` on the new database, else the old `cro`."""
+    return NEW_DB_SCHEMA if shipping_config().schema == NEW_DB_SCHEMA else OLD_SCHEMA
+
+
+def is_new_db(c: SupabaseClient) -> bool:
+    """Whether this client talks to the new database's `flowmerce` schema."""
+    return getattr(getattr(c, "cfg", None), "schema", None) == NEW_DB_SCHEMA
+
 
 # "Too early to compare" limits from the manager's checklist (about 70 orders and 2,800 sessions a
 # day,
@@ -106,8 +125,8 @@ SUPABASE_KEEPALIVE = 55.0
 
 
 def cro_client() -> SupabaseClient:
-    """One shared Supabase client for schema `cro` (Shipping's client class, Shipping's keys), its
-    connections kept open between page loads."""
+    """One shared Supabase client for schema `cro` (or `flowmerce` on the new database; Shipping's
+    client class, Shipping's keys), its connections kept open between page loads."""
     global _cro
     if _cro is None:
         transport = httpx.HTTPTransport(
@@ -117,7 +136,9 @@ def cro_client() -> SupabaseClient:
                 keepalive_expiry=SUPABASE_KEEPALIVE,
             )
         )
-        _cro = SupabaseClient(dataclasses.replace(shipping_config(), schema="cro"), transport)
+        _cro = SupabaseClient(
+            dataclasses.replace(shipping_config(), schema=cro_schema()), transport
+        )
     return _cro
 
 

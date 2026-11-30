@@ -14,6 +14,7 @@ from typing import Any
 
 from .rules import (ALLOWED_FILTERS, ALLOWED_SORTS, TEAM_MARKS, clamp_int, freshness, search_filter,
                     status_view)
+from .config import is_new_db
 from .supabase import SupabaseError, client
 
 # The frontend's brand switch uses the SEO ids; the database uses store codes.
@@ -229,10 +230,18 @@ def refresh(triggered_by: str, read_shopify: bool = True) -> dict[str, Any]:
     """1. Read each store's changes straight from Shopify (keys from .env) into ops.shopify_orders; a store that
     fails is recorded on its own and does not stop the rest. 2. Run ops.refresh_from_shopify_orders(), which
     merges that with the hub's public.orders. On failure of step 2, record a failed run so the freshness badge
-    shows it."""
+    shows it.
+
+    New database (SHIPPING_SCHEMA=flowmerce): Shopify's orders and parcels reach it through the shared Shopify sync,
+    so Flowmerce reads nothing from Shopify (two writers would fight) and asks that sync to run now instead:
+    flowmerce.refresh_from_tracker() moves the enabled Shopify, tracking and MCF jobs to the front and notes the
+    request in the run log. The figures change once the sync has run. Checked 27 Nov 2026: the shared sync runs on
+    its own 15-minute clock and did not act on the request sooner, so the page says "up to 15 minutes"."""
+    c = client()
+    if is_new_db(c):
+        return {"ok": True, "result": c.rpc("refresh_from_tracker", {}), "shopify": []}
     from . import shopify_source
     shopify = shopify_source.sync_all(triggered_by) if read_shopify else []
-    c = client()
     try:
         result = c.rpc("refresh_from_shopify_orders", {})
     except SupabaseError as e:

@@ -833,3 +833,59 @@ class ShopifyOrderLinkTest(unittest.TestCase):
         self.assertEqual(board.shopify_url({"store": "RBP", "order_id": 0}), "")
         self.assertEqual(board.shopify_url({"store": "XYZ", "order_id": 123}), "")
         self.assertEqual(board.shopify_url({"store": "CPC", "order_id": "not-a-number"}), "")
+
+
+class AnySourceDeliveredTest(unittest.TestCase):
+    """Owner's rule (30 Nov 2026): a parcel any source calls delivered (Shopify, the carrier, Amazon's MCF data, an older
+    parcel of the same order) is closed: no Critical, no check, whatever the carrier."""
+
+    @classmethod
+    def setUpClass(cls):
+        open_db(":memory:")
+
+    def test_any_wording_of_delivered_counts_but_not_the_lookalikes(self):
+        for text in ("Delivered", "Delivered, Front Door/Porch", "Package delivered near the front door or porch.",
+                     "Your package was delivered", "DELIVERED - Signed for by J"):
+            self.assertTrue(board.says_delivered(text), text)
+        for text in ("Not delivered", "Undeliverable address", "Out for delivery", "Delivery attempted",
+                     "Will be delivered tomorrow", "Scheduled to be delivered on Monday", "Delivery exception",
+                     "Delivered to sender", "Package delayed, delivered late", "Could not be delivered", "", None):
+            self.assertFalse(board.says_delivered(text), text)
+
+    def test_amazon_wording_on_the_scan_closes_the_parcel(self):
+        d = board.build("all", now=NOW, snap=snap([row(row_id="a", carrier_name="Amazon Logistics", tracking_number="TBA9",
+                                                      status="in_transit", last_scan_at=ago(20), shipped_at=ago(25),
+                                                      last_scan_text="Package delivered near the front door or porch.")]))
+        self.assertEqual(d.everything[0]["cat"], "delivered")
+        self.assertEqual(d.active, [])
+
+    def test_amazon_delivery_reaches_a_fulfilment_row_that_reads_a_shared_number(self):
+        mcf = [{"sfo_id": "SHOP-RBP2-1", "store": "RBP", "displayable_order_id": "RBP2", "order_status": "Complete",
+                "package_number": "1", "tracking_number": "TBA222", "carrier_code": "AMZL", "tracking_status": "DELIVERED",
+                "tracking_status_text": "Delivered", "delivered_at": ago(2), "last_event_at": ago(2),
+                "last_event_text": "Delivered", "events": []}]
+        r = row(row_id="s", row_kind="shipment", order_name="# RBP2", carrier_name="Amazon Logistics", tracking_number="TBA222",
+                status="pending", last_scan_at=None, shipped_at=ago(15))
+        sn = board.Snapshot([r], [{"source": "shopify", "kind": "import", "last_ok_at": ago(0.05), "last_status": "ok"}], NOW,
+                            mcf=mcf)
+        d = board.build("all", now=NOW, snap=sn)
+        self.assertEqual((d.everything[0]["cat"], d.everything[0]["source"]), ("delivered", "amazon"))
+
+    def test_an_older_delivered_parcel_closes_its_order(self):
+        """# 2761: one fulfilment was delivered in August (too old to be listed), the other is a FedEx label with no scan.
+        The order arrived, so the label is not invalid tracking."""
+        open_label = row(row_id="b", order_id=2761, order_name="#2761", carrier_name="FedEx", tracking_number="875146918891",
+                         status="pending", raw_status="FULFILLED", last_scan_at=None, last_scan_text=None,
+                         shipped_at=ago(105), placed_at=ago(106))
+        old = row(row_id="a", order_id=2761, order_name="#2761", carrier_name="FedEx", tracking_number="875100000001",
+                  status="delivered", delivered_at=ago(101), shipped_at=ago(105), placed_at=ago(106))
+        without = board.build("all", now=NOW, snap=snap([open_label]))
+        self.assertEqual(without.active[0]["cat"], "invalid")
+        sn = snap([open_label])
+        sn.old_delivered = [old]
+        d = board.build("all", now=NOW, snap=sn)
+        self.assertEqual(d.active, [])
+        label = d.everything[0]
+        self.assertEqual((label["cat"], label["deliveredBy"]["by"]), ("delivered", "order"))
+        self.assertIn("875100000001", label["deliveredBy"]["detail"])
+        self.assertEqual(len(d.rows), 1)            # the older parcel is evidence only: never listed or counted

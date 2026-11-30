@@ -20,6 +20,9 @@ ENV_KEYS = (
     "DEMO_MODE",
     "META_SYSTEM_USER_TOKEN",
     "RIDHI_META_AD_ACCOUNT_ID",
+    "RIDHI_META_ACCESS_TOKEN",
+    "CPC_META_AD_ACCOUNT_ID",  # CPC came later: without these the tests ran against the real
+    "CPC_META_ACCESS_TOKEN",  # database whenever .env had a CPC Meta account
     "GOOGLE_ADS_CLIENT_ID",
     "GOOGLE_ADS_CLIENT_SECRET",
     "GOOGLE_ADS_REFRESH_TOKEN",

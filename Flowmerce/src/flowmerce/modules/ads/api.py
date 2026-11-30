@@ -20,6 +20,7 @@ from ..seo.auth import require_perm
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
 from . import scheduler, service
+from .config import NEW_DB_SCHEMA, ads_schema
 
 ads = APIRouter(prefix="/api/ads")
 
@@ -49,7 +50,12 @@ def _call[T](fn: Callable[[], T]) -> T:
         raise HttpError(503, e.message, "google_not_connected") from None
     except SupabaseError as e:
         message = e.message
-        if e.state == "schema_missing":
+        if e.state == "schema_missing" and ads_schema() == NEW_DB_SCHEMA:
+            message = (
+                "The Ads functions are missing in the new database (schema `flowmerce`): run "
+                "new-database-sql/ads_functions.sql in Supabase first."
+            )
+        elif e.state == "schema_missing":
             message = (
                 "The Ads tables are missing, or the `ads` schema is not exposed in Supabase "
                 "(Project Settings "

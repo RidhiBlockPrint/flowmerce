@@ -55,6 +55,8 @@ export const AD_STATUS = {
     PAUSED: { label: 'Paused', tone: 'neutral' },
     ADSET_PAUSED: { label: 'Ad set paused', tone: 'neutral' },
     REMOVED: { label: 'Removed', tone: 'neutral' },
+    // Meta ads (and their ad sets / campaigns) that Meta's lists no longer show; their days still count.
+    ARCHIVED: { label: 'Archived or deleted', tone: 'neutral' },
 };
 
 /** The rule set's answer for one ad (Rules tab), in the order the chips are shown. */
