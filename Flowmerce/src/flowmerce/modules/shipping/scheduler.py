@@ -40,7 +40,7 @@ def _loop(minutes: int) -> None:
 
 def start_refresher() -> bool:
     global _thread
-    fedex.start()                   # its own thread; off without FedEx keys (it logs when it starts)
+    fedex.start()                   # own thread; off without FedEx keys (logs when it starts)
     cfg = shipping_config()
     if not cfg.configured or cfg.refresh_minutes <= 0 or (_thread and _thread.is_alive()):
         return False

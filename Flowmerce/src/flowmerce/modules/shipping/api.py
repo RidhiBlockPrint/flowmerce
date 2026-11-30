@@ -263,8 +263,9 @@ def fedex_check(request: Request) -> dict[str, Any]:
         raise _fail(e) from None
     if res["state"] == "ok":
         board.apply_fedex(fedex.load())
-    audit(user, "shipping.fedex_check" if res["state"] == "ok" else "shipping.fedex_check_failed", "sync_run",
-          summary=(f"Asked FedEx about {res['asked']} parcels, saved {res['saved']} answers" if res["state"] == "ok"
+    ok = res["state"] == "ok"
+    audit(user, "shipping.fedex_check" if ok else "shipping.fedex_check_failed", "sync_run",
+          summary=(f"Asked FedEx about {res['asked']} parcels, saved {res['saved']} answers" if ok
                    else (res.get("error") or res["state"])[:200]))
     return res
 
