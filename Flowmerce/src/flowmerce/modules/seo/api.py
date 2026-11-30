@@ -17,7 +17,7 @@ from . import auth
 from .audit import audit
 from .config import BRAND_IDS, config, is_brand
 from .db import all_rows, get, now, run
-from .integrations import claude, shopify
+from .integrations import claude, dropbox, shopify
 from .integrations.google import check_access, ga4_configured, gsc_configured, service_account_email
 from .integrations.shopify_public import fetch_public_articles
 from .integrations.status import all_statuses, mark_error, mark_success, record_check, status_of
@@ -143,7 +143,7 @@ STATES = ["idea", "draft", "changes_requested", "in_review", "approved", "publis
 
 def _label_for(key: str) -> str:
     return {"shopify": "Shopify Admin API", "shopify_public": "Shopify public feed", "gsc": "Search Console", "ga4": "GA4",
-            "claude": "Claude", "workflow_webhook": "Workflow webhook"}.get(key, key)
+            "claude": "Claude", "workflow_webhook": "Workflow webhook", "dropbox": "Dropbox"}.get(key, key)
 
 
 def _alerts(brands_: list[str]) -> list[dict]:
@@ -1080,6 +1080,13 @@ def _integration_list() -> list[dict]:
                   "state": ((st("claude") or {}).get("status") or "not_synced") if claude.configured() else "pending_setup", "status": st("claude"),
                   "provides": f"Topic research and first drafts ({config.claude_model}). Runs started here are logged under Automation.",
                   "setup": "Set ANTHROPIC_API_KEY on the server. Claude agents running elsewhere are not visible through the API; they can report progress to the workflow webhook."})
+    dbx = dropbox.status()
+    items.append({"key": "dropbox", "brand": "", "label": "Dropbox", "configured": dbx["configured"],
+                  "state": ("error" if any((st("dropbox", b) or {}).get("status") == "error" for b in BRAND_IDS) else "connected") if dbx["configured"] else "pending_setup",
+                  "status": next((x for b in BRAND_IDS if (x := st("dropbox", b))), None),
+                  "provides": f"A copy of every AI picture Flowmerce makes, saved to {dbx['folder'] or 'a Dropbox folder'}/<brand>/<year-month>. Blogs still use the Shopify copies.",
+                  "setup": "Create an app at dropbox.com/developers/apps (scoped access, full Dropbox) with the permissions files.content.write, files.content.read, files.metadata.read and account_info.read. "
+                           "Set DROPBOX_APP_KEY and DROPBOX_APP_SECRET, run scripts/dropbox_connect.py once, set DROPBOX_REFRESH_TOKEN to what it prints, and optionally DROPBOX_BLOG_FOLDER."})
     items.append({"key": "workflow_webhook", "brand": "", "label": "Workflow webhook", "configured": bool(config.workflow_webhook_secret),
                   "state": "connected" if config.workflow_webhook_secret else "pending_setup", "status": None,
                   "provides": "Lets an external AI worker report job progress and results, and (legacy) agents report stage status: POST /api/hooks/workflow",
@@ -1128,6 +1135,8 @@ def integration_test(request: Request, body: dict = JSONBody):
         elif key == "claude":
             result = claude.ping()
             mark_success("claude", "", "api", result)
+        elif key == "dropbox":
+            result = dropbox.account()          # signed in as whom: proves the app key, secret and refresh token work
         else:
             raise HttpError(400, "Unknown integration.")
         audit(u, "integration.test", "integration", key, b or "", "ok")

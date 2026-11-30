@@ -114,6 +114,16 @@ class Config:
     image_model = env("IMAGE_MODEL")
     image_timeout = int(env("IMAGE_TIMEOUT_SECONDS", "240"))
 
+    # Dropbox (integrations/dropbox.py): every AI picture Flowmerce makes is also saved to a Dropbox folder for the team. Create
+    # an app at dropbox.com/developers/apps (scoped access, full Dropbox) with the permissions files.content.write,
+    # files.content.read, files.metadata.read and account_info.read, put its key and secret here, then run scripts/dropbox_connect.py once to get
+    # the refresh token. DROPBOX_BLOG_FOLDER is the folder for the pictures; a folder per brand and month is made inside it.
+    dropbox_app_key = env("DROPBOX_APP_KEY")
+    dropbox_app_secret = env("DROPBOX_APP_SECRET")
+    dropbox_refresh_token = env("DROPBOX_REFRESH_TOKEN")
+    dropbox_blog_folder = env("DROPBOX_BLOG_FOLDER", "/Flowmerce Blog Images")
+    dropbox_timeout = int(env("DROPBOX_TIMEOUT_SECONDS", "60"))
+
     # AI job bridge. Mode: anthropic_api (this server calls Claude), external_worker (an independent worker does), disabled.
     ai_execution_mode = env("AI_EXECUTION_MODE", "anthropic_api").lower()
     ai_worker_url = env("AI_WORKER_URL")

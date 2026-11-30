@@ -60,6 +60,35 @@ def test_a_claude_draft_gets_five_product_photos_and_its_lifestyle_scenes_queued
     assert [r["status"] for r in rows] == ["queued", "queued"] and rows[0]["after_heading"] == "How to dry it"
 
 
+def test_a_made_scene_is_also_saved_to_dropbox(pics, monkeypatch):
+    # Owner request 2026-12-01: a copy of every AI picture goes to a Dropbox folder for the team.
+    from flowmerce.modules.seo.services import dropbox_archive
+    saved = []
+    monkeypatch.setattr(dropbox_archive, "archive", lambda brand_id, name, data: saved.append((brand_id, name, data)) or "/x")
+    _write_draft(monkeypatch, _notes(scenes=SCENES))
+    assert blog_scenes.process_next() == "done"
+    assert len(saved) == 1 and saved[0][0] == "ridhi" and saved[0][1].endswith("-scene-1.jpg") and saved[0][2] == bytes([0xFF, 0xD8, 0xFF]) + b" fake"
+
+
+def test_a_dropbox_failure_never_stops_a_scene(pics, monkeypatch):
+    import httpx
+
+    from flowmerce.modules.seo.config import config
+    from flowmerce.modules.seo.integrations import dropbox
+    for k, v in (("dropbox_app_key", "k"), ("dropbox_app_secret", "s"), ("dropbox_refresh_token", "r")):
+        monkeypatch.setattr(config, k, v)
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("down")))
+    dropbox.reset()
+    a = _write_draft(monkeypatch, _notes(scenes=SCENES))
+    try:
+        assert blog_scenes.process_next() == "done"                                       # Dropbox is down; the blog does not care
+        assert get("SELECT status FROM article_scenes WHERE article_id = ? ORDER BY position LIMIT 1", a["id"])["status"] in ("ready", "queued")
+        assert get("SELECT status FROM integration_status WHERE key = 'dropbox' AND brand_id = 'ridhi'")["status"] == "error"
+    finally:
+        run("DELETE FROM integration_status WHERE key = 'dropbox'")
+        dropbox.reset()
+
+
 def test_a_made_scene_goes_under_its_own_heading_while_the_article_is_a_draft(pics, monkeypatch):
     a = _write_draft(monkeypatch, _notes(scenes=SCENES))
     v = a["version"]

@@ -25,6 +25,7 @@ from ..audit import audit
 from ..db import Row, all_rows, get, now, run
 from ..integrations import image_gen, shopify
 from ..util import HttpError, s, slugify
+from . import dropbox_archive
 from .brands import brand
 
 log = logging.getLogger(__name__)
@@ -130,6 +131,8 @@ def process_next() -> str:
         return _error(sc, ai_images.SCOPE_HELP, False)
     except RuntimeError as e:
         return _error(sc, f"Shopify did not store the picture: {e}", True)
+    else:
+        dropbox_archive.archive(a["brand_id"], name, data)     # the team's copy in Dropbox; never stops the blog
     finally:
         del data
     _set(sc["id"], status="ready", image_url=url, error=None, next_at=None)

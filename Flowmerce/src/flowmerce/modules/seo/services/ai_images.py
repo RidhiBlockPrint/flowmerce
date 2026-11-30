@@ -29,7 +29,7 @@ from ..audit import audit
 from ..db import Row, all_rows, get, now, run
 from ..integrations import claude, image_gen, shopify
 from ..util import HttpError, s
-from . import ai_budget
+from . import ai_budget, dropbox_archive
 from .brands import brand, brand_settings
 
 log = logging.getLogger(__name__)
@@ -246,6 +246,8 @@ def process_next() -> str:
         return _error(p, SCOPE_HELP, False)
     except RuntimeError as e:
         return _error(p, f"Shopify did not store the picture: {e}", True)
+    else:
+        dropbox_archive.archive(a["brand_id"], name, data)     # the team's copy in Dropbox; never stops the blog
     finally:
         del data
     chk = _check(a, refs, url)
@@ -277,7 +279,10 @@ def _make_pin(a: Row, p: Row, refs: list[dict]) -> str:
         photos = [_download(r["url"]) for r in refs[:2]]
         data, mime = image_gen.generate(p["pin_prompt"], photos, PIN["ratio"], 1024, 1536)
         _record(a["brand_id"], a["id"], "pin", True)
-        return shopify.upload_image(brand(a["brand_id"]), data, p["file_name"].rsplit(".", 1)[0] + "-pin.jpg", mime, p["alt_text"])
+        pin_name = p["file_name"].rsplit(".", 1)[0] + "-pin.jpg"
+        url = shopify.upload_image(brand(a["brand_id"]), data, pin_name, mime, p["alt_text"])
+        dropbox_archive.archive(a["brand_id"], pin_name, data)
+        return url
     except Exception as e:  # noqa: BLE001
         log.info("Pinterest picture not made for article %s: %s", a["id"], e)
         return ""
