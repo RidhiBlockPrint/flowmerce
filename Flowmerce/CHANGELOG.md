@@ -2,6 +2,20 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-11-30 (Creative Strategist: complete figures, rupees, named ads)
+
+### Fixed
+- **Only the first 1,000 rows were read.** Supabase returns at most 1,000 rows per request, whatever `limit` asks, so
+  the Creative page read only part of the period. `service.select_all` now reads 1,000 at a time in a stable order; used
+  for ad figures, ads, products, collections and tags. Ridhi, last 30 days (read-only check): 4,162 daily rows and 400
+  ads, ₹80.5 lakh spend, where the page had shown 1,000 rows, 179 ads and ₹20 lakh; verdicts 58 winners, 74 average,
+  67 losers, 200 too early (was 33 / 23 / 24 / 94).
+- **Rupees shown as dollars.** The currency came from the brand's first ad account, which Supabase returned as the Google
+  (USD) one; the figures are Meta's (INR). The Meta account's currency is used now.
+- **Blank ads.** Ads with figures but no row in `ads.ads` (archived or deleted in Meta; the Ads sync lists current ads
+  only) are named "Ad <id> (not in the current ad list)". 24 such ads for Ridhi in the last 30 days.
+- `tests/unit/creative/test_reads.py` (3 tests, a fake Supabase that caps requests at 1,000 rows).
+
 ## 2026-11-30 (Creative Strategist: ads tied to collections and products)
 
 Found on the live data (read-only, Ridhi): of 733 ads, 514 link to a Shopify collection page, 177 have no link and none

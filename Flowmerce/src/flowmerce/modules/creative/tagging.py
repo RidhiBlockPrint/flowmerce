@@ -185,10 +185,13 @@ def store_ads(brand: str) -> dict[str, dict[str, Any]]:
 
 def tags_by_ad(brand: str) -> dict[str, dict[str, Any]]:
     """creative.ad_tag rows of the store, by ad id."""
-    rows = (
-        products.client()
-        .select("ad_tag", [("select", "*"), ("store", f"eq.{store_for(brand)}")], limit=100_000)
-        .rows
+    from .service import select_all
+
+    rows = select_all(
+        products.client(),
+        "ad_tag",
+        [("select", "*"), ("store", f"eq.{store_for(brand)}")],
+        "ad_id.asc",
     )
     return {str(r["ad_id"]): r for r in rows}
 

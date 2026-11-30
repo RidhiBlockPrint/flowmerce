@@ -136,20 +136,20 @@ def collections(brand: str) -> dict[str, dict[str, Any]]:
     """The store's collections by handle (none in demo mode)."""
     if creative_config().demo:
         return {}
-    rows = (
-        client()
-        .select("collection", [("select", "*"), ("store", f"eq.{store_for(brand)}")], limit=5_000)
-        .rows
+    from .service import select_all
+
+    rows = select_all(
+        client(), "collection", [("select", "*"), ("store", f"eq.{store_for(brand)}")], "handle.asc"
     )
     return {str(r["handle"]): r for r in rows}
 
 
 def by_handle(brand: str) -> dict[str, dict[str, Any]]:
     """Every product of the store, by handle (active or not, since old ads link to old products)."""
-    rows = (
-        client()
-        .select("product", [("select", "*"), ("store", f"eq.{store_for(brand)}")], limit=20_000)
-        .rows
+    from .service import select_all
+
+    rows = select_all(
+        client(), "product", [("select", "*"), ("store", f"eq.{store_for(brand)}")], "handle.asc"
     )
     return {str(r["handle"]): r for r in rows}
 
@@ -159,14 +159,12 @@ def listing(brand: str, include_inactive: bool = False) -> list[dict[str, Any]]:
     if creative_config().demo:
         store_for(brand)
         return []
-    params: list[tuple[str, str]] = [
-        ("select", "*"),
-        ("store", f"eq.{store_for(brand)}"),
-        ("order", "title.asc"),
-    ]
+    from .service import select_all
+
+    params: list[tuple[str, str]] = [("select", "*"), ("store", f"eq.{store_for(brand)}")]
     if not include_inactive:
         params.append(("active", "eq.true"))
-    return list(client().select("product", params, limit=20_000).rows)
+    return select_all(client(), "product", params, "title.asc,handle.asc")
 
 
 def update(brand: str, handle: str, fields: dict[str, Any]) -> dict[str, Any]:

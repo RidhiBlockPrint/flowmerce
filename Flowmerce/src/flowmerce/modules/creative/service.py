@@ -117,6 +117,30 @@ AD_BASE_COLUMNS = "id,account_key,format,name,thumbnail_url,created_time"
 AD_COPY_COLUMNS = "primary_text,headline,link_url"
 
 
+PAGE_ROWS = 1000  # Supabase (PostgREST) returns at most this many rows per request
+MAX_PAGES = 500
+
+
+def select_all(client: Any, table: str, params: list[tuple[str, str]], order: str) -> list[Any]:
+    """Every row a filter matches, read 1,000 at a time.
+
+    Supabase caps one request at 1,000 rows whatever `limit` asks for, so a single read silently
+    returned only the first 1,000 (on 2026-11-30 that cut Ridhi's 30 days of ad figures short).
+    `order` names unique columns so the pages neither overlap nor skip rows.
+    """
+    out: list[Any] = []
+    for page in range(MAX_PAGES):
+        rows = list(
+            client.select(
+                table, [*params, ("order", order)], offset=page * PAGE_ROWS, limit=PAGE_ROWS
+            ).rows
+        )
+        out.extend(rows)
+        if len(rows) < PAGE_ROWS:
+            break
+    return out
+
+
 def ad_details(ads: Any, key_list: str) -> dict[str, dict[str, Any]]:
     """ads.ads rows for some accounts, by ad id, with the ad's copy when the database has it.
 
@@ -127,12 +151,8 @@ def ad_details(ads: Any, key_list: str) -> dict[str, dict[str, Any]]:
     from ..shipping.supabase import SupabaseError
 
     def read(columns: str) -> list[dict[str, Any]]:
-        return list(
-            ads.select(
-                "ads",
-                [("select", columns), ("account_key", f"in.({key_list})")],
-                limit=100_000,
-            ).rows
+        return select_all(
+            ads, "ads", [("select", columns), ("account_key", f"in.({key_list})")], "id.asc"
         )
 
     try:
@@ -173,12 +193,17 @@ def _rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any]], s
     if not keys:
         return [], "live", "USD"
     platform_of = {str(a["key"]): str(a.get("platform") or "") for a in accounts}
-    currency = str(accounts[0].get("currency") or "USD").strip() or "USD"
+    # ads.daily holds Meta's figures only (Google has its own tables), so the currency is the Meta
+    # account's. Taking the first account instead showed Ridhi's rupees as dollars whenever Supabase
+    # listed the Google (USD) account first.
+    meta = [a for a in accounts if str(a.get("platform") or "") == "meta"] or accounts
+    currency = str(meta[0].get("currency") or "USD").strip() or "USD"
     key_list = ",".join(keys)
 
     ad_info = ad_details(ads, key_list)
 
-    daily_rows = ads.select(
+    daily_rows = select_all(
+        ads,
         "daily",
         [
             ("select", "ad_id,account_key,day,spend,impressions,clicks,purchases,value,v3,p75"),
@@ -186,8 +211,8 @@ def _rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any]], s
             ("day", f"gte.{since.isoformat()}"),
             ("day", f"lte.{until.isoformat()}"),
         ],
-        limit=100_000,
-    ).rows
+        "ad_id.asc,day.asc",
+    )
 
     out: list[dict[str, Any]] = []
     for row in daily_rows:
@@ -198,7 +223,10 @@ def _rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any]], s
                 "ad_id": ad_id,
                 "day": row.get("day"),
                 "platform": platform_of.get(str(row.get("account_key") or ""), ""),
-                "ad_name": info.get("name") or "",
+                # An ad with figures but no row in ads.ads was archived or deleted in Meta, and the
+                # Ads sync lists only current ads: name it rather than show a blank.
+                "ad_name": info.get("name")
+                or (f"Ad {ad_id} (not in the current ad list)" if not info else ""),
                 "ad_format": info.get("format") or "",
                 # The ad's own copy, synced by the Ads module once 120_creative_tags.sql has run;
                 # None before that, and hooks then cannot be grouped.
@@ -601,7 +629,9 @@ def brief_for(concept_id: int, brand: str) -> dict[str, Any]:
 def _creative_rows(table: str, store: str) -> list[dict[str, Any]]:
     from . import products
 
-    return list(products.client().select(table, [("select", "*"), ("store", f"eq.{store}")]).rows)
+    return list(
+        products.client().select(table, [("select", "*"), ("store", f"eq.{store}")], limit=100).rows
+    )
 
 
 def rules(brand: str) -> dict[str, Any]:
