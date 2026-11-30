@@ -62,6 +62,58 @@ Not yet tried with a real image API key (the lifestyle pictures need one and aut
 - **Changed** The quality check and the editor's SEO score: length 600-900 words (over about 950 asks Claude to
   shorten), and at least 5 pictures in the body with alt text.
 
+## 2026-11-30 (Creative Strategist: tag everything with one click)
+
+Owner request: tagging 20 at a time wastes time.
+
+### Added
+- **Tag all with Claude** on Product context and Ad tags: a background job tags every untagged item, 20 per batch and
+  3 Claude calls at a time, shows progress (done, failed, left), and stops by itself at today's Claude limit with a
+  clear message (start it again the next day to continue). Model unchanged (owner's choice: Claude Opus 5.5); daily
+  limit unchanged ($3). Routes `GET/POST /api/creative/tag-all?brand=&kind=products|ads`.
+- The job never sends the same item twice in one run, even if a save did not stick, and skips items Claude declined,
+  so it cannot loop or burn the Claude budget.
+- `tests/unit/creative/test_tag_all.py` (5 tests).
+
+### Changed
+- "Tag 20 with Claude" also runs 3 calls at a time.
+
+## 2026-11-30 (Creative Strategist: complete figures, rupees, named ads)
+
+### Fixed
+- **Only the first 1,000 rows were read.** Supabase returns at most 1,000 rows per request, whatever `limit` asks, so
+  the Creative page read only part of the period. `service.select_all` now reads 1,000 at a time in a stable order; used
+  for ad figures, ads, products, collections and tags. Ridhi, last 30 days (read-only check): 4,162 daily rows and 400
+  ads, ₹80.5 lakh spend, where the page had shown 1,000 rows, 179 ads and ₹20 lakh; verdicts 58 winners, 74 average,
+  67 losers, 200 too early (was 33 / 23 / 24 / 94).
+- **Rupees shown as dollars.** The currency came from the brand's first ad account, which Supabase returned as the Google
+  (USD) one; the figures are Meta's (INR). The Meta account's currency is used now.
+- **Blank ads.** Ads with figures but no row in `ads.ads` (archived or deleted in Meta; the Ads sync lists current ads
+  only) are named "Ad <id> (not in the current ad list)". 24 such ads for Ridhi in the last 30 days.
+- `tests/unit/creative/test_reads.py` (3 tests, a fake Supabase that caps requests at 1,000 rows).
+
+## 2026-11-30 (Creative Strategist: ads tied to collections and products)
+
+Found on the live data (read-only, Ridhi): of 733 ads, 514 link to a Shopify collection page, 177 have no link and none
+links to a `/products/...` page, so no ad was tied to a product and print, color and category could not be compared.
+
+### Added
+- `db/central/121_creative_collections.sql` (+ rollback): `creative.collection` (each store's collections with their
+  product handles), `creative.ad_tag.category` and `creative.ad_tag.product_handle`. **Not run in Supabase yet.**
+- "Sync from Shopify" also reads collections (5 per request, 150 products each, read-only).
+- An ad's collection comes from its `/collections/<handle>` link; a new **Collection** grouping on Insights.
+- Claude's ad tagging also gives the category and, only when clear, the one product shown, chosen from the products of
+  the ad's collection (or, with no collection link, the products whose titles match the ad's name). Both can be set by
+  hand in the Ad tags editor.
+- Category falls back from the ad's tag to its product to the category most of its collection's products share.
+- `tests/unit/creative/test_collections.py` (8 tests).
+
+### Validation
+- `pytest -q`: 1054 passed. `node --test tests/`: 131 passed. `npm run build`: succeeded. ruff and mypy clean for
+  `modules/creative`.
+- **Not verified:** the SQL in Supabase, the collections read against the live Shopify store, Claude picking products
+  live.
+
 ## 2026-11-30 (Shipping: FedEx check retries FedEx's one-off errors; long lines wrapped)
 
 Owner approval 2026-11-30, after the first hosted check (run from the hosted app's "Check FedEx now": 150 asked, 149

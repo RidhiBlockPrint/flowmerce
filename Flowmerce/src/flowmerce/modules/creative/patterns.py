@@ -27,6 +27,7 @@ DIMENSIONS = (
     "color",
     "category",
     "season",
+    "collection",
     "product",
 )
 SUM_FIELDS = (
@@ -56,6 +57,7 @@ DEFAULT_SEASONS = [
 ]
 MMDD = re.compile(r"^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")
 PRODUCT_PATH = re.compile(r"/products/([a-z0-9][a-z0-9\-]*)", re.IGNORECASE)
+COLLECTION_PATH = re.compile(r"/collections/([a-z0-9][a-z0-9\-]*)", re.IGNORECASE)
 
 
 class RuleError(ValueError):
@@ -67,6 +69,24 @@ def product_handle(url: str | None) -> str | None:
     """The Shopify product handle in a ``/products/<handle>`` link, or None."""
     match = PRODUCT_PATH.search(url or "")
     return match.group(1).lower() if match else None
+
+
+def collection_handle(url: str | None) -> str | None:
+    """The Shopify collection handle in a ``/collections/<handle>`` link, or None."""
+    match = COLLECTION_PATH.search(url or "")
+    return match.group(1).lower() if match else None
+
+
+def collection_category(
+    collection: dict[str, Any] | None, products: dict[str, dict[str, Any]]
+) -> str | None:
+    """The category most of a collection's tagged products share, or None."""
+    counts: dict[str, int] = defaultdict(int)
+    for handle in (collection or {}).get("product_handles") or []:
+        category = (products.get(handle) or {}).get("category")
+        if category:
+            counts[category] += 1
+    return max(counts, key=lambda c: (counts[c], c)) if counts else None
 
 
 def _in_range(mmdd: str, start: str, end: str) -> bool:
@@ -121,12 +141,17 @@ def ad_performance(
     products: dict[str, dict[str, Any]],
     calendar: list[dict[str, str]],
     rule: dict[str, float],
+    collections: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """One entry per ad that delivered: summed figures, rates, verdict and every tag.
 
-    Print and color come from the ad's own tags, else from the linked product. Format comes from the
-    Ads sync. Season is the season of the ad's first day with impressions in the period.
+    The product is the one tagged on the ad, else the product its link points to. The collection
+    comes from a ``/collections/<handle>`` link. Print and color come from the ad's own tags, else
+    from its product; category from the ad's tags, else its product, else what most products of its
+    collection are. Format comes from the Ads sync. Season is the season of the ad's first day with
+    impressions in the period.
     """
+    collections = collections or {}
     ads: dict[str, dict[str, Any]] = {}
     for row in rows:
         ad_id = str(row.get("ad_id") or "")
@@ -160,8 +185,10 @@ def ad_performance(
         if sums["spend"] <= 0 and sums["impressions"] <= 0:
             continue
         tag = tags.get(ad_id) or {}
-        handle = product_handle(row.get("link_url"))
+        handle = tag.get("product_handle") or product_handle(row.get("link_url"))
         product = products.get(handle or "") or {}
+        col_handle = collection_handle(row.get("link_url"))
+        collection = collections.get(col_handle or "")
         out.append(
             {
                 "adId": ad_id,
@@ -172,6 +199,7 @@ def ad_performance(
                 "primaryText": row.get("primary_text"),
                 "linkUrl": row.get("link_url"),
                 "productTitle": product.get("title"),
+                "collectionTitle": (collection or {}).get("title"),
                 "firstDay": ad["first_day"],
                 "tags": {
                     "hook_type": tag.get("hook_type"),
@@ -180,8 +208,11 @@ def ad_performance(
                     "format": row.get("ad_format") or None,
                     "print": tag.get("print") or product.get("print"),
                     "color": tag.get("color") or product.get("color"),
-                    "category": product.get("category"),
+                    "category": tag.get("category")
+                    or product.get("category")
+                    or collection_category(collection, products),
                     "season": season_for(ad["first_day"], calendar),
+                    "collection": col_handle,
                     "product": handle,
                     "source": tag.get("source"),
                     "confirmed": bool(tag.get("confirmed")),

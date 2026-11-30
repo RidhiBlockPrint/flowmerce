@@ -17,6 +17,9 @@ against what is left of today's limit first and recorded with its cost under the
 from __future__ import annotations
 
 import logging
+import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
@@ -28,6 +31,7 @@ from .config import store_for
 log = logging.getLogger(__name__)
 
 KIND = "creative_tagging"
+WORKERS = 3  # Claude calls at once; small enough to stay inside the API rate limits
 MAX_BATCH = 50
 
 SYSTEM = (
@@ -62,18 +66,59 @@ AD_FIELDS: dict[str, tuple[str, ...]] = {
     "visual_style": taxonomy.VISUAL_STYLES,
     "print": taxonomy.PRINTS,
     "color": taxonomy.COLORS,
+    "category": taxonomy.CATEGORIES,
 }
+NO_PRODUCT = "none"
+MAX_CANDIDATES = 60
 
-AD_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": [*AD_FIELDS, "hook_text", "note"],
-    "properties": {
-        **{k: _enum(v) for k, v in AD_FIELDS.items()},
-        "hook_text": {"type": "string"},
-        "note": {"type": "string"},
-    },
-}
+
+def ad_schema(candidates: list[str]) -> dict[str, Any]:
+    """The schema for one ad: the fixed tags, plus `product_handle` limited to that ad's candidate
+    products (or "none"), so Claude can only name a product that exists."""
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": [*AD_FIELDS, "product_handle", "hook_text", "note"],
+        "properties": {
+            **{k: _enum(v) for k, v in AD_FIELDS.items()},
+            "product_handle": _enum((*candidates, NO_PRODUCT)),
+            "hook_text": {"type": "string"},
+            "note": {"type": "string"},
+        },
+    }
+
+
+AD_SCHEMA = ad_schema([])  # the shape without candidates (tests and documentation)
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]+", text.lower()) if len(w) > 3}
+
+
+def candidate_products(
+    ad: dict[str, Any],
+    product_map: dict[str, dict[str, Any]],
+    collection_map: dict[str, dict[str, Any]],
+) -> list[str]:
+    """The products an ad may show: those of the collection it links to, else the products whose
+    titles share the most words with the ad's name and copy. At most MAX_CANDIDATES."""
+    from . import patterns
+
+    handle = patterns.product_handle(ad.get("link_url"))
+    if handle and handle in product_map:
+        return [handle]
+    collection = collection_map.get(patterns.collection_handle(ad.get("link_url")) or "")
+    if collection:
+        in_collection = [h for h in collection.get("product_handles") or [] if h in product_map]
+        if in_collection:
+            return in_collection[:MAX_CANDIDATES]
+    words = _words(f"{ad.get('name') or ''} {ad.get('headline') or ''}")
+    if not words:
+        return []
+    scored = [(len(words & _words(str(p.get("title") or ""))), h) for h, p in product_map.items()]
+    return [h for score, h in sorted(scored, key=lambda s: (-s[0], s[1])) if score > 0][
+        :MAX_CANDIDATES
+    ]
 
 
 def _now() -> str:
@@ -143,24 +188,36 @@ def store_ads(brand: str) -> dict[str, dict[str, Any]]:
 
 def tags_by_ad(brand: str) -> dict[str, dict[str, Any]]:
     """creative.ad_tag rows of the store, by ad id."""
-    rows = (
-        products.client()
-        .select("ad_tag", [("select", "*"), ("store", f"eq.{store_for(brand)}")], limit=100_000)
-        .rows
+    from .service import select_all
+
+    rows = select_all(
+        products.client(),
+        "ad_tag",
+        [("select", "*"), ("store", f"eq.{store_for(brand)}")],
+        "ad_id.asc",
     )
     return {str(r["ad_id"]): r for r in rows}
 
 
-def tag_ads(brand: str, limit: int, retag: bool = False) -> dict[str, Any]:
-    """Ask Claude to tag up to `limit` untagged ads, newest first."""
+def tag_ads(
+    brand: str, limit: int, retag: bool = False, skip: set[str] | None = None
+) -> dict[str, Any]:
+    """Ask Claude to tag up to `limit` untagged ads, newest first, WORKERS at a time. Ads in
+    `skip` (ones that already failed in this run) are left out."""
     if not 1 <= limit <= MAX_BATCH:
         raise ValueError(f"limit must be between 1 and {MAX_BATCH}.")
     store = store_for(brand)
     products.require_live("Tagging with Claude")
     ads = store_ads(brand)
     tags = tags_by_ad(brand)
+    product_map = products.by_handle(brand)
+    collection_map = products.collections(brand)
+
+    skip = skip or set()
 
     def wanted(ad_id: str) -> bool:
+        if ad_id in skip:
+            return False
         tag = tags.get(ad_id)
         if tag is None:
             return True
@@ -171,48 +228,77 @@ def tag_ads(brand: str, limit: int, retag: bool = False) -> dict[str, Any]:
         key=lambda a: str(a.get("created_time") or ""),
         reverse=True,
     )[:limit]
-    tagged, failed = 0, []
-    for ad in todo:
+
+    def one(ad: dict[str, Any]) -> dict[str, str]:
+        """Tag one ad; the failure to report, or {"done": id} when it was saved."""
+        candidates = candidate_products(ad, product_map, collection_map)
+        listed = "\n".join(
+            f"- {h}: {product_map[h].get('title') or ''}" for h in candidates if h in product_map
+        )
         prompt = (
             "Classify this Meta ad.\n"
             f"Format: {ad.get('format') or ''}\n"
             f"Headline: {ad.get('headline') or ''}\n"
             f"Primary text: {ad.get('primary_text') or ''}\n"
             f"Ad name (internal): {ad.get('name') or ''}\n"
+            f"Links to: {ad.get('link_url') or '(no link)'}\n"
             "hook_type is the angle of the opening line or first visual. hook_text is that "
             "opening line copied as written, or a few words describing the opening visual when "
-            "there is no text. The image, if attached, is the ad's thumbnail."
+            "there is no text. category is the kind of product the ad sells. product_handle is "
+            "the one product below that the ad clearly shows; answer 'none' when it shows a "
+            "range, several products, or you are not sure. The image, if attached, is the ad's "
+            "thumbnail.\n"
+            f"Candidate products:\n{listed or '(none)'}"
         )
         try:
-            raw, model = _ask(prompt, ad.get("thumbnail_url"), AD_SCHEMA, brand)
+            raw, model = _ask(prompt, ad.get("thumbnail_url"), ad_schema(candidates), brand)
             values = _checked(raw, AD_FIELDS)
         except claude.ClaudeError as exc:
-            failed.append({"id": str(ad["id"]), "name": ad.get("name") or "", "error": str(exc)})
-            continue
-        products.client().upsert(
-            "ad_tag",
-            [
-                {
-                    "ad_id": str(ad["id"]),
-                    "store": store,
-                    **values,
-                    "hook_text": str(raw.get("hook_text") or "")[:300],
-                    "source": "ai",
-                    "confirmed": False,
-                    "note": str(raw.get("note") or "")[:300],
-                    "model": model,
-                }
-            ],
-            on_conflict="ad_id",
+            return {"id": str(ad["id"]), "name": ad.get("name") or "", "error": str(exc)}
+        chosen = str(raw.get("product_handle") or "")
+        _save_ad_tag(
+            {
+                "ad_id": str(ad["id"]),
+                "store": store,
+                **values,
+                "product_handle": chosen if chosen in candidates else None,
+                "hook_text": str(raw.get("hook_text") or "")[:300],
+                "source": "ai",
+                "confirmed": False,
+                "note": str(raw.get("note") or "")[:300],
+                "model": model,
+            }
         )
-        tagged += 1
+        return {"done": str(ad["id"])}
+
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        results = list(pool.map(one, todo))
+    failed = [r for r in results if "done" not in r]
+    done_ids = [r["done"] for r in results if "done" in r]
+    tagged = len(done_ids)
     left = sum(1 for i in ads if i not in tags) - sum(1 for a in todo if str(a["id"]) not in tags)
     return {
         "brand": brand,
         "tagged": tagged,
+        "taggedIds": done_ids,
         "failed": failed,
         "untaggedLeft": max(0, left + len(failed)),
     }
+
+
+def _save_ad_tag(row: dict[str, Any]) -> None:
+    """Upsert one ad_tag row; explain when 121's columns are not there yet."""
+    from ..shipping.supabase import SupabaseError
+
+    try:
+        products.client().upsert("ad_tag", [row], on_conflict="ad_id")
+    except SupabaseError as exc:
+        if exc.code == "PGRST204":
+            raise products.NotConfiguredError(
+                "The ad category and product columns are missing: run "
+                "db/central/121_creative_collections.sql in Supabase."
+            ) from None
+        raise
 
 
 def update_ad(brand: str, ad_id: str, fields: dict[str, Any]) -> dict[str, Any]:
@@ -227,6 +313,11 @@ def update_ad(brand: str, ad_id: str, fields: dict[str, Any]) -> dict[str, Any]:
             continue
         if key in ("hook_text", "note"):
             changes[key] = str(value or "")[:300]
+        elif key == "product_handle":
+            handle = str(value or "").strip().lower()
+            if handle and handle not in products.by_handle(brand):
+                raise taxonomy.InvalidTagError(f"No product {handle!r} for {brand}.")
+            changes[key] = handle or None
         else:
             changes[key] = taxonomy.check_value(key, str(value or ""), AD_FIELDS)
     if not changes and not fields.get("confirmed"):
@@ -238,7 +329,7 @@ def update_ad(brand: str, ad_id: str, fields: dict[str, Any]) -> dict[str, Any]:
         row["source"] = "manual"
     row.update(changes)
     if existing is None:
-        c.upsert("ad_tag", [row], on_conflict="ad_id")
+        _save_ad_tag(row)
     else:
         c.update(
             "ad_tag", [("ad_id", f"eq.{ad_id}")], {k: v for k, v in row.items() if k != "ad_id"}
@@ -247,22 +338,30 @@ def update_ad(brand: str, ad_id: str, fields: dict[str, Any]) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------------------ products
-def tag_products(brand: str, limit: int, retag: bool = False) -> dict[str, Any]:
-    """Ask Claude for print, color, category and season fit of up to `limit` untagged products."""
+def tag_products(
+    brand: str, limit: int, retag: bool = False, skip: set[str] | None = None
+) -> dict[str, Any]:
+    """Ask Claude for print, color, category and season fit of up to `limit` untagged products,
+    WORKERS at a time. Products in `skip` (failed earlier in this run) are left out."""
     if not 1 <= limit <= MAX_BATCH:
         raise ValueError(f"limit must be between 1 and {MAX_BATCH}.")
     store = store_for(brand)
     products.require_live("Tagging with Claude")
     rows = products.listing(brand)
 
+    skip = skip or set()
+
     def wanted(p: dict[str, Any]) -> bool:
+        if p.get("handle") in skip:
+            return False
         if not p.get("source"):
             return True
         return retag and p.get("source") == "ai" and not p.get("confirmed")
 
     todo = [p for p in rows if wanted(p)][:limit]
-    tagged, failed = 0, []
-    for p in todo:
+
+    def one(p: dict[str, Any]) -> dict[str, str]:
+        """Tag one product; the failure to report, or {"done": handle} when it was saved."""
         prompt = (
             "Classify this product.\n"
             f"Title: {p.get('title') or ''}\n"
@@ -273,8 +372,7 @@ def tag_products(brand: str, limit: int, retag: bool = False) -> dict[str, Any]:
             raw, model = _ask(prompt, p.get("image_url"), PRODUCT_SCHEMA, brand)
             values = _checked(raw, taxonomy.PRODUCT_FIELDS)
         except claude.ClaudeError as exc:
-            failed.append({"id": p["handle"], "name": p.get("title") or "", "error": str(exc)})
-            continue
+            return {"id": p["handle"], "name": p.get("title") or "", "error": str(exc)}
         products.client().update(
             "product",
             [("store", f"eq.{store}"), ("handle", f"eq.{p['handle']}"), ("confirmed", "eq.false")],
@@ -286,11 +384,113 @@ def tag_products(brand: str, limit: int, retag: bool = False) -> dict[str, Any]:
                 "tagged_at": _now(),
             },
         )
-        tagged += 1
+        return {"done": str(p["handle"])}
+
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        results = list(pool.map(one, todo))
+    failed = [r for r in results if "done" not in r]
+    done_ids = [r["done"] for r in results if "done" in r]
+    tagged = len(done_ids)
     left = sum(1 for p in rows if not p.get("source")) - sum(1 for p in todo if not p.get("source"))
     return {
         "brand": brand,
         "tagged": tagged,
+        "taggedIds": done_ids,
         "failed": failed,
         "untaggedLeft": max(0, left + len(failed)),
     }
+
+
+# ------------------------------------------------------------------------- tag all (background)
+JOB_KINDS = ("products", "ads")
+BATCH = 20
+MAX_BATCHES = 500
+
+_jobs: dict[str, dict[str, Any]] = {}
+_jobs_lock = threading.Lock()
+
+
+def _job_key(brand: str, kind: str) -> str:
+    return f"{brand}:{kind}"
+
+
+def jobs(brand: str) -> dict[str, Any]:
+    """The tag-all job of each kind for a brand: idle, running, done or stopped, with counts."""
+    store_for(brand)
+    with _jobs_lock:
+        return {
+            kind: dict(_jobs.get(_job_key(brand, kind)) or {"status": "idle"}) for kind in JOB_KINDS
+        }
+
+
+def _run_all(brand: str, kind: str, by: str) -> None:
+    """Tag every untagged item of one kind, BATCH at a time, until none is left, nothing more can
+    be tagged, or today's Claude limit is reached. Never raises: the page reads the job state."""
+    from ..seo.util import HttpError
+
+    key = _job_key(brand, kind)
+    tag = tag_products if kind == "products" else tag_ads
+    failed: dict[str, dict[str, str]] = {}
+    done: set[str] = set()  # tagged in this run: never sent again, even if a save did not stick
+
+    def update(**values: Any) -> None:
+        with _jobs_lock:
+            _jobs[key].update(values)
+
+    try:
+        for _ in range(MAX_BATCHES):
+            result = tag(brand, BATCH, skip=set(failed) | done)
+            done.update(result["taggedIds"])
+            for f in result["failed"]:
+                failed[f["id"]] = f
+            with _jobs_lock:
+                job = _jobs[key]
+                job["tagged"] += result["tagged"]
+                job["failed"] = len(failed)
+                job["left"] = result["untaggedLeft"]
+                if result["failed"]:  # keep the last error seen, not only this batch's
+                    job["lastError"] = result["failed"][-1]["error"]
+            if result["tagged"] == 0 and not result["failed"]:
+                break  # nothing left that has not failed
+        update(
+            status="done",
+            finished_at=_now(),
+            message="All done." if not failed else f"{len(failed)} could not be tagged.",
+        )
+    except HttpError as exc:
+        status = "stopped" if exc.code == "daily_limit" else "failed"
+        update(status=status, finished_at=_now(), message=exc.message)
+    except Exception as exc:  # noqa: BLE001 - background thread boundary; shown on the page
+        log.exception("Creative tag-all %s for %s failed", kind, brand)
+        update(status="failed", finished_at=_now(), message=str(exc)[:300])
+
+
+def start_all(brand: str, kind: str, by: str) -> dict[str, Any]:
+    """Start tagging every untagged product or ad of a brand in the background."""
+    from ..seo.util import HttpError
+
+    if kind not in JOB_KINDS:
+        raise ValueError(f"kind must be one of {', '.join(JOB_KINDS)}.")
+    store_for(brand)
+    products.require_live("Tagging with Claude")
+    if not claude.configured():
+        raise HttpError(412, "ANTHROPIC_API_KEY is not set on the server.", "pending_setup")
+    key = _job_key(brand, kind)
+    with _jobs_lock:
+        if (_jobs.get(key) or {}).get("status") == "running":
+            return jobs(brand)
+        ai_budget.check(KIND)  # 429 daily_limit before anything starts
+        _jobs[key] = {
+            "status": "running",
+            "tagged": 0,
+            "failed": 0,
+            "left": None,
+            "lastError": None,
+            "message": None,
+            "by": by,
+            "started_at": _now(),
+        }
+    threading.Thread(
+        target=_run_all, args=(brand, kind, by), name=f"creative-tag-all-{key}", daemon=True
+    ).start()
+    return jobs(brand)
