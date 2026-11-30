@@ -2,6 +2,18 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-11-30 (Shipping: FedEx check retries FedEx's one-off errors; long lines wrapped)
+
+Owner approval 2026-11-30, after the first hosted check (run from the hosted app's "Check FedEx now": 150 asked, 149
+saved). Verified: 25 FedEx tests (2 new) and the full suite pass except the 2 Creative tests that need the git-ignored
+brand-voice files; ruff back below its count before the FedEx commit (board.py 318, was 321), mypy unchanged.
+
+- **Fixed** Inside a batch FedEx sometimes fails one number with its own "INTERNAL.SERVER.ERROR" (a different number
+  each time). The check now asks those numbers once more, 3 seconds later; if that second request fails as a whole,
+  the first answers are still saved and the next hourly check asks again.
+- **Changed** The 26 lines over 100 characters that the FedEx commit added to `board.py`, `api.py` and
+  `scheduler.py` are wrapped (CI's ruff count had risen by 22). No behaviour change.
+
 ## 2026-11-28 (Creative Strategist: outputs from the tag data)
 
 Owner request 2026-11-28: the "Main outputs / actions" part (hooks, UGC scripts, static ads, carousels, Reels and

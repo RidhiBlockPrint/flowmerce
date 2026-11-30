@@ -603,6 +603,7 @@ class CheckTest(unittest.TestCase):
                 "fedex_numbers",
                 return_value=["700000000001", "700000000002", "700000000004"],
             ),
+            mock.patch.object(fedex, "RETRY_PAUSE_SECONDS", 0),
         ]
         for p in self.patches:
             p.start()
@@ -630,6 +631,40 @@ class CheckTest(unittest.TestCase):
         run = self.db.insert_returning.call_args[0][1]
         self.assertEqual((run["source"], run["kind"]), ("fedex", "poll"))
         self.assertEqual(self.db.update.call_args[0][2]["status"], "ok")
+        self.assertEqual(self.api.track.call_count, 1)  # every number answered: no retry
+
+    def test_a_one_off_fedex_error_is_asked_again_once(self):
+        # FedEx's live answer on 2026-11-30: one number in a batch failed with its own error
+        busy = {
+            "trackingNumber": "700000000002",
+            "trackResults": [
+                {
+                    "trackingNumberInfo": {"trackingNumber": "700000000002"},
+                    "error": {
+                        "code": "INTERNAL.SERVER.ERROR",
+                        "message": "We encountered an unexpected error.",
+                    },
+                }
+            ],
+        }
+        self.api.track.side_effect = [[LABEL_ONLY, busy, NOT_FOUND], [IN_TRANSIT]]
+        res = fedex.check("job:x")
+        self.assertEqual((res["state"], res["saved"], res["received"]), ("ok", 3, 1))
+        self.assertEqual(self.api.track.call_args_list[1][0][0], ["700000000002"])  # only it
+        self.assertEqual(self.db.update.call_args[0][2]["rows_failed"], 0)
+
+    def test_a_failed_retry_keeps_the_first_answers(self):
+        busy = {
+            "trackingNumber": "700000000002",
+            "trackResults": [{"error": {"code": "INTERNAL.SERVER.ERROR", "message": "Later."}}],
+        }
+        self.api.track.side_effect = [
+            [LABEL_ONLY, busy, NOT_FOUND],
+            fedex.FedExError("rate_limited", "Too many requests."),
+        ]
+        res = fedex.check("job:x")
+        self.assertEqual((res["state"], res["saved"]), ("ok", 2))
+        self.assertEqual(self.db.update.call_args[0][2]["rows_failed"], 1)
 
     def test_fedex_refusal_is_a_failed_run_not_a_crash(self):
         self.api.track.side_effect = fedex.FedExError("forbidden", "Turn on the Track API.")

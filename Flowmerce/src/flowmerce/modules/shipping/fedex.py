@@ -46,6 +46,7 @@ SAVE_BATCH = 200
 KEEP_DAYS = 150               # answers read back for the board: its 120-day window plus a margin
 MAX_EVENTS = 30               # scans kept per number, newest first (the order drawer shows them)
 START_DELAY_SECONDS = 90      # let the server start and the board load before the first check
+RETRY_PAUSE_SECONDS = 3       # before asking once more about numbers FedEx could not answer
 TRIGGER_JOB = "job:fedex_check"
 TABLE = "fedex_tracking"
 NOT_CONFIGURED = ("FedEx is not set up. Add FEDEX_API_KEY and FEDEX_SECRET_KEY (a FedEx Developer "
@@ -510,6 +511,29 @@ def _finish(c: SupabaseClient, run_id: int, status: str, read: int = 0, written:
               "error": error[:500] if error else None})
 
 
+def _answers(numbers: list[str], now: datetime) -> dict[str, dict[str, Any]]:
+    """FedEx's usable answers by tracking number. Inside a batch FedEx sometimes fails a single
+    number with its own one-off error (INTERNAL.SERVER.ERROR, a different number each time, seen
+    on 2026-11-30): those numbers are asked once more after RETRY_PAUSE_SECONDS. If that second
+    request fails as a whole, the first answers are still kept; the next check asks again."""
+    rows: dict[str, dict[str, Any]] = {}
+
+    def keep(answers: list[dict[str, Any]]) -> None:
+        for answer in answers:
+            r = parse(answer, now)
+            if r:
+                rows[r["tracking_number"]] = r
+    keep(api().track(numbers))
+    again = [n for n in dict.fromkeys(norm(x) for x in numbers) if n and n not in rows]
+    if again:
+        time.sleep(RETRY_PAUSE_SECONDS)
+        try:
+            keep(api().track(again))
+        except FedExError as e:
+            log.warning("FedEx retry for %s numbers failed (%s)", len(again), e.state)
+    return rows
+
+
 def check(triggered_by: str) -> dict[str, Any]:
     """Ask FedEx about every open FedEx parcel on the board and save the answers.
 
@@ -527,13 +551,7 @@ def check(triggered_by: str) -> dict[str, Any]:
     if run_id is None:
         return {**result, "state": "already_running", "error": "A FedEx check is already running."}
     try:
-        now = datetime.now(UTC)
-        rows: dict[str, dict[str, Any]] = {}
-        for answer in api().track(numbers):
-            r = parse(answer, now)
-            if r:
-                rows[r["tracking_number"]] = r
-        out = list(rows.values())
+        out = list(_answers(numbers, datetime.now(UTC)).values())
         for i in range(0, len(out), SAVE_BATCH):
             c.upsert(TABLE, out[i:i + SAVE_BATCH], "tracking_number")
         acks = [ack(r) for r in out]
