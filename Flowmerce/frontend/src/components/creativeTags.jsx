@@ -254,7 +254,7 @@ export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
     const [varying, setVarying] = useState(null);
     const { busy, run } = useAction(() => q.reload());
     const rows = useMemo(() => (q.data?.ads ?? []).filter((a) => (!verdict || a.verdict === verdict)
-        && (!review || !a.tags.source || (a.tags.source === 'ai' && !a.tags.confirmed))
+        && (!review || (a.tags.source === 'ai' && !a.tags.confirmed && a.verdict !== 'insufficient_data'))
         && (!search || `${a.name} ${a.headline ?? ''} ${a.primaryText ?? ''}`.toLowerCase().includes(search.toLowerCase()))), [q.data, verdict, review, search]);
     const pg = usePaged(rows);
     if (q.error) return <ErrorState error={q.error} onRetry={q.reload}/>;
@@ -268,9 +268,11 @@ export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
           <option value="">All verdicts</option>
           {Object.entries(VERDICT).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
-        <label className="row small"><input type="checkbox" checked={review} onChange={(e) => setFilter({ review: e.target.checked ? '1' : '' })}/> Needs review only</label>
+        <label className="row small" title="Claude's tags on ads with enough spend to be judged; small ads do not change any decision"><input type="checkbox" checked={review} onChange={(e) => setFilter({ review: e.target.checked ? '1' : '' })}/> To review (ads with enough data)</label>
         <input className="input sm" style={{ width: 240 }} placeholder="Search name or copy" value={search} onChange={(e) => setSearch(e.target.value)}/>
         <span className="small muted" style={{ marginLeft: 'auto' }}>{rows.length} ads</span>
+        {review && rows.length && !demo ? <Button size="sm" icon="check" loading={busy === 'confirmAds'}
+          onClick={() => { if (window.confirm(`Confirm Claude's tags on all ${rows.length} ads shown?`)) run('confirmAds', () => api.post(`/creative/tags/confirm${qs({ brand })}`, { adIds: rows.map((a) => a.adId) }), (r) => `Confirmed ${r.confirmed} ads.`); }}>Confirm all {fmtInt(rows.length)} shown</Button> : null}
         <Button size="sm" icon="sparkle" variant="primary" disabled={demo || !d.untagged} loading={busy === 'tag'}
           onClick={() => run('tag', () => api.post(`/creative/tags/run${qs({ brand })}`, { limit: 20 }), (r) => `Claude tagged ${r.tagged} ads; ${r.untaggedLeft} left.`)}>Tag 20 with Claude</Button>
         <TagAllButton brand={brand} kind="ads" disabled={demo} onDone={q.reload}/>
@@ -358,6 +360,13 @@ function AdVariationsDialog({ brand, ad, onClose }) {
 }
 
 /* ------------------------------------------------------------------ Product context tab */
+/** Under a product's category or season: what the rule check says, when it disagrees with Claude. */
+function ruleHint(p, key, value) {
+    const want = p.rule?.[key];
+    if (p.source !== 'ai' || p.confirmed || !want || want === value) return null;
+    return <div className="xs" style={{ color: 'var(--warn)' }} title="From the Shopify product type or title">Rule: {tagLabel(want)}</div>;
+}
+
 export function ProductsTab({ brand }) {
     const q = useApi(`/creative/products${qs({ brand })}`);
     const rules = useApi(`/creative/rules${qs({ brand })}`);
@@ -409,6 +418,12 @@ export function ProductsTab({ brand }) {
         <Button size="sm" icon="sparkle" variant="primary" disabled={demo || !untagged} loading={busy === 'tag'} onClick={() => run('tag', () => api.post(`/creative/products/tag${qs({ brand })}`, { limit: 20 }), (r) => `Claude tagged ${r.tagged} products; ${r.untaggedLeft} left.`)}>Tag 20 with Claude</Button>
         <TagAllButton brand={brand} kind="products" disabled={demo} onDone={q.reload}/>
       </div>
+      {counts.review && !demo ? (<div className="callout info mb-12 row-wrap" style={{ alignItems: 'center', gap: 10 }}>
+          <div style={{ flex: '1 1 320px' }}><b>{fmtInt(counts.review)} products wait for review.</b> Most need no one: the rule check confirms the ones whose Shopify type or title says the same as Claude (free, no Claude call).</div>
+          <Button size="sm" icon="check" variant="primary" loading={busy === 'rules'} onClick={() => run('rules', () => api.post(`/creative/products/auto-confirm${qs({ brand })}`), (r) => `Confirmed ${r.confirmed} products the rules agree with; ${r.needReview} left to review.`)}>Check with rules</Button>
+          <Button size="sm" icon="sparkle" loading={busy === 'apply'} onClick={() => { if (window.confirm('Where the rules know the category and Claude chose another, use the category from the rules (e.g. Christmas stocking: Accessories)?')) run('apply', () => api.post(`/creative/products/apply-rules${qs({ brand })}`), (r) => `The rules set the category of ${r.changed} products.`); }}>Use the rules for the rest</Button>
+          {status === 'review' && rows.length ? <Button size="sm" variant="ghost" loading={busy === 'confirmAll'} onClick={() => { if (window.confirm(`Confirm Claude's tags on all ${rows.length} products shown, as they are?`)) run('confirmAll', () => api.post(`/creative/products/confirm${qs({ brand })}`, { handles: rows.map((x) => x.handle) }), (r) => `Confirmed ${r.confirmed} products.`); }}>Confirm all {fmtInt(rows.length)} shown</Button> : null}
+        </div>) : null}
       {demo ? <div className="callout info mb-12"><div>Product context is read from Shopify once an ad account is connected; the page is showing sample data.</div></div> : null}
       <div className="card flush"><div className="table-wrap"><table className="t compact">
         <thead><tr><th/><th>Product</th><th>Print</th><th>Color</th><th>Category</th><th>Season fit</th><th>Tags</th><th/></tr></thead>
@@ -417,8 +432,8 @@ export function ProductsTab({ brand }) {
             <td className="title-cell"><span className="ttl" title={p.title}>{p.title}</span><span className="sub">{p.product_type || p.handle}</span></td>
             <td className="small nowrap">{tagLabel(p.print)}</td>
             <td className="small nowrap">{tagLabel(p.color)}</td>
-            <td className="small nowrap">{tagLabel(p.category)}</td>
-            <td className="small nowrap">{tagLabel(p.season_fit)}</td>
+            <td className="small nowrap">{tagLabel(p.category)}{ruleHint(p, 'category', p.category)}</td>
+            <td className="small nowrap">{tagLabel(p.season_fit)}{ruleHint(p, 'season', p.season_fit)}</td>
             <td><SourcePill source={p.source} confirmed={p.confirmed}/></td>
             <td onClick={(e) => e.stopPropagation()}>{p.source === 'ai' && !p.confirmed ? <Button size="sm" variant="ghost" icon="check" loading={busy === p.handle}
                 onClick={() => run(p.handle, () => api.patch(`/creative/products/${encodeURIComponent(p.handle)}${qs({ brand })}`, { confirmed: true }), 'Confirmed.')}>Confirm</Button> : null}</td>

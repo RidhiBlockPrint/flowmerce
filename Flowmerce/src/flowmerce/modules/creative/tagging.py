@@ -26,7 +26,7 @@ from typing import Any
 
 from ..seo.integrations import claude
 from ..seo.services import ai_budget
-from . import products, taxonomy
+from . import products, review, taxonomy
 from .config import store_for
 
 log = logging.getLogger(__name__)
@@ -386,11 +386,14 @@ def tag_products(
             values = _checked(raw, taxonomy.PRODUCT_FIELDS)
         except claude.ClaudeError as exc:
             return {"id": p["handle"], "name": p.get("title") or "", "error": str(exc)}
+        # When the product type or title says the same as Claude, nobody needs to review it.
+        agreed = review.check({**p, **values})["ok"]
         products.client().update(
             "product",
             [("store", f"eq.{store}"), ("handle", f"eq.{p['handle']}"), ("confirmed", "eq.false")],
             {
                 **values,
+                "confirmed": agreed,
                 "source": "ai",
                 "note": str(raw.get("note") or "")[:300],
                 "model": model,

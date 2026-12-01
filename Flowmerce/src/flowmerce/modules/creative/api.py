@@ -19,7 +19,7 @@ from ..seo.auth import require_perm
 from ..seo.integrations.claude import ClaudeError
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import generate, products, service, tagging, taxonomy
+from . import generate, products, review, service, tagging, taxonomy
 
 creative = APIRouter(prefix="/api/creative")
 
@@ -269,7 +269,57 @@ def put_seasons(
 def get_products(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """The store's products with print, color, category and season fit."""
     require_perm(request, "view")
-    return _call(lambda: {"brand": brand, "products": products.listing(brand)})
+
+    def listed() -> dict[str, Any]:
+        rows = products.listing(brand)
+        # What the free rule check says, so the page can show why a product is still to review.
+        return {"brand": brand, "products": [{**p, "rule": review.check(p)} for p in rows]}
+
+    return _call(listed)
+
+
+@creative.post("/products/auto-confirm")
+def auto_confirm_products(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Confirm every product Claude tagged whose tags the product type or title agrees with."""
+    user, _who = _user(request)
+    out = _call(lambda: review.auto_confirm(brand))
+    audit(user, "creative.product.autoconfirm", "creative_store", None, brand,
+          f"Rule check confirmed {out['confirmed']} products")
+    return out
+
+
+@creative.post("/products/apply-rules")
+def apply_product_rules(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Take the product type / title's category where Claude chose another."""
+    user, _who = _user(request)
+    out = _call(lambda: review.apply_rules(brand))
+    audit(user, "creative.product.applyrules", "creative_store", None, brand,
+          f"Rules set the category of {out['changed']} products")
+    return out
+
+
+@creative.post("/products/confirm")
+def confirm_products(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Confirm Claude's tags on many products at once: {"handles": [...]}."""
+    user, _who = _user(request)
+    out = _call(lambda: review.confirm_products(brand, body.get("handles")))
+    audit(user, "creative.product.confirm", "creative_store", None, brand,
+          f"Confirmed {out['confirmed']} products")
+    return out
+
+
+@creative.post("/tags/confirm")
+def confirm_ad_tags(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Confirm Claude's tags on many ads at once: {"adIds": [...]}."""
+    user, _who = _user(request)
+    out = _call(lambda: review.confirm_ads(brand, body.get("adIds")))
+    audit(user, "creative.tags.confirm", "creative_store", None, brand,
+          f"Confirmed tags of {out['confirmed']} ads")
+    return out
 
 
 @creative.post("/products/sync")

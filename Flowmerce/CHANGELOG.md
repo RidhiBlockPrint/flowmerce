@@ -39,6 +39,25 @@ Analytics; what Shopify does not give is what to do next, what it is worth, who 
 - Sidebar: "Action plan" (was Recommendations, under Advanced) and Experiments now come right after the Overview.
 - Report tabs say their figures match Shopify Analytics and are the evidence behind the Action plan.
 
+## 2026-12-01 (Creative Strategist: far less hand review of tags)
+
+Owner request: after tagging, reviewing every tag by hand takes too long; automate it.
+
+### Added
+- `modules/creative/review.py`: a free rule check (no Claude call). The Shopify product type, else the title, names the
+  category ("Tablecloth", "Napkins", "Pillow Cover", "Christmas Stocking"...) and, for Christmas items, the season.
+  When Claude agrees, the product needs no review. On Ridhi's 701 products waiting for review, the rules agree on 632.
+- Product tagging confirms a product at once when the rules agree with Claude.
+- `POST /api/creative/products/auto-confirm` ("Check with rules"), `POST /products/apply-rules` ("Use the rules for
+  the rest": where the rules know the category and Claude chose another, e.g. a Christmas stocking tagged "other",
+  the rules' category is set and confirmed), `POST /products/confirm` and `POST /tags/confirm` (confirm many at once,
+  up to 1,000).
+- Product context: a banner with those buttons while products wait for review, a "Rule: …" hint under a category or
+  season the rules disagree with, and "Confirm all N shown" on the To review filter.
+- Ad tags: "To review" now lists only Claude's tags on ads with enough spend to be judged (small ads change no
+  decision), with "Confirm all N shown".
+- `tests/unit/creative/test_review.py` (16 tests). `pytest tests/unit/creative`: 128 passed; `node --test tests/`: 136.
+
 ## 2026-11-30 (Creative Strategist: a clearer AI pack page)
 
 Owner request: the AI pack page looked too plain.
