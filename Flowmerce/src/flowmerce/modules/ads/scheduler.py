@@ -7,8 +7,10 @@ accounts into schema `ads` (sync.py and google_sync.py decide how many days to r
 * Any error is logged; the thread keeps going and SEO, Shipping and CRO are unaffected.
 * Memory: a sync holds one 7-day span of daily rows at a time (a few thousand small rows), then
   sends it on.
-* New database (SHIPPING_SCHEMA=flowmerce): off. The database team fills the Ads tables there
-  (owner's decision, 30 Nov 2026); the job does not start, and a round or "sync now" answers "off".
+* New database (SHIPPING_SCHEMA=flowmerce): off unless NEW_DB_FLOWMERCE_FILLS lists "ads". Off, the
+  job does not start and a round or "sync now" answers "off" (the 30 Nov 2026 rule: the database
+  team fills the Ads tables). On (owner, 1 Dec 2026: Flowmerce owns schema flowmerce and fills Ads
+  itself), it copies into the new database's ads_* tables as it does into the old `ads` schema.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ import threading
 from datetime import UTC, datetime
 from typing import Any
 
-from ..shipping.config import DATABASE_TEAM_FILLS, shipping_config
+from ..shipping.config import DATABASE_TEAM_FILLS, flowmerce_fills, shipping_config
 from ..shipping.supabase import SupabaseError
 from . import google_sync, sync
 from .config import (
@@ -69,7 +71,10 @@ def sync_one(brand: str) -> dict[str, Any]:
 
 
 def _filled_by_database_team() -> bool:
-    """New database: the database team fills Meta and Google Ads data; Flowmerce copies nothing."""
+    """New database, unless NEW_DB_FLOWMERCE_FILLS lists "ads": the database team fills Meta and
+    Google Ads data and Flowmerce copies nothing."""
+    if flowmerce_fills("ads"):
+        return False
     try:
         return is_new_db(ads_client())
     except Exception:  # noqa: BLE001 - not configured: nothing to copy either way

@@ -168,11 +168,16 @@ class AdsConfig:
 
     sync_minutes: int  # how often the ad accounts are read; 0 turns the background job off
     timeout: float  # seconds for one Meta request
+    first_load_days: int = 90  # how many days an account's first copy reads (ADS_FIRST_LOAD_DAYS)
 
 
 def ads_config() -> AdsConfig:
     """Read the Ads settings from the environment."""
-    return AdsConfig(sync_minutes=_int_env("ADS_SYNC_MINUTES", 60, 0, 1440), timeout=90.0)
+    return AdsConfig(
+        sync_minutes=_int_env("ADS_SYNC_MINUTES", 60, 0, 1440),
+        timeout=90.0,
+        first_load_days=_int_env("ADS_FIRST_LOAD_DAYS", FIRST_LOAD_DAYS, FULL_RELOAD_DAYS, 730),
+    )
 
 
 _client: SupabaseClient | None = None

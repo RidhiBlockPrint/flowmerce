@@ -2,6 +2,20 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-01 (New database: Flowmerce copies Meta and Google Ads again)
+
+Flowmerce now owns schema `flowmerce` and takes data streams over one at a time. Ads is the first.
+
+### Added
+- `NEW_DB_FLOWMERCE_FILLS` (comma separated, today `ads`): the streams Flowmerce copies itself on the new
+  database. Without it nothing changes: the Ads job stays off there and "sync now" answers "off".
+- `ADS_FIRST_LOAD_DAYS` (default 90): how far back an ad account's first copy reads.
+
+### Changed
+- First copy into the new database, 1 Jun to 1 Dec 2026: Ridhi Meta 13,178 rows, Ridhi Google 10,878, CPC Meta
+  8,009, none dropped. Ad-level spend now equals the account totals (Ridhi Nov: Rs 8,313,962 both), and ads carry
+  their text and link for Creative.
+
 ## 2026-12-01 (New database: Creative Strategist and CRO owners, gap 6)
 
 Creative's tags, patterns, rules, seasons, products and designer briefs, and CRO's action owners and due dates, read

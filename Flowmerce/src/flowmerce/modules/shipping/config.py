@@ -59,6 +59,16 @@ def is_new_db(c: object) -> bool:
 # MCF sheet copy, FedEx check): it only reads, and writes what people type in. The old database is unchanged.
 DATABASE_TEAM_FILLS = ("On the new database the database team fills and refreshes this data, so Flowmerce does not "
                        "copy it.")
+# Owner's decision (1 Dec 2026): Flowmerce owns schema `flowmerce` and takes data streams over one at a time. A
+# stream listed in NEW_DB_FLOWMERCE_FILLS (comma separated; today only "ads") is copied by Flowmerce itself on the
+# new database. One writer per table: list a stream only once nothing else writes its tables.
+FILLS_ENV = "NEW_DB_FLOWMERCE_FILLS"
+
+
+def flowmerce_fills(stream: str) -> bool:
+    """Whether Flowmerce itself fills this data stream on the new database (NEW_DB_FLOWMERCE_FILLS)."""
+    raw = os.environ.get(FILLS_ENV, "")
+    return stream.lower() in {s.strip().lower() for s in raw.split(",") if s.strip()}
 
 
 FEDEX_PRODUCTION_URL = "https://apis.fedex.com"

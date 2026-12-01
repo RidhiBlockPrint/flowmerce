@@ -640,6 +640,8 @@ def test_plan_and_spans() -> None:
         today - timedelta(days=2),
         False,
     )
+    # ADS_FIRST_LOAD_DAYS: a first copy from 1 Jun reads 177 days up to 24 Nov
+    assert sync.plan_days(today, None, None, now, 177) == (date(2026, 6, 1), True)
     s = sync.spans(date(2026, 11, 1), date(2026, 11, 16))
     assert s[0] == (date(2026, 11, 1), date(2026, 11, 7)) and s[-1] == (
         date(2026, 11, 15),
@@ -950,3 +952,28 @@ def test_on_the_new_database_the_database_team_fills_ads_data(
     assert out["state"] == "off" and "database team" in out["error"] and out["brands"] == {}
     one = scheduler.sync_one("ridhi")
     assert one["state"] == "off" and called == []
+
+
+def test_flowmerce_fills_ads_on_the_new_database_when_the_setting_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Owner's decision (1 Dec 2026): Flowmerce owns schema flowmerce and takes streams over one
+    at a time. NEW_DB_FLOWMERCE_FILLS=ads switches the Ads copy back on for the new database."""
+    from flowmerce.modules.ads import scheduler
+    from flowmerce.modules.ads.config import ads_config
+
+    new_db = type("C", (), {"cfg": type("Cfg", (), {"schema": "flowmerce"})()})()
+    monkeypatch.setattr(scheduler, "ads_client", lambda: new_db)
+    called: list[str] = []
+    monkeypatch.setattr(
+        sync, "sync_brand", lambda brand, *a, **k: called.append(brand) or {"state": "ok"}
+    )
+    monkeypatch.setattr(scheduler.google_sync, "sync_google", lambda brand: {"state": "ok"})
+    monkeypatch.setenv("NEW_DB_FLOWMERCE_FILLS", "fedex, Ads")
+    assert scheduler.sync_one("ridhi")["state"] == "ok" and called == ["ridhi"]
+    monkeypatch.setenv("NEW_DB_FLOWMERCE_FILLS", "fedex")  # another stream only: still off
+    assert scheduler.sync_one("ridhi")["state"] == "off"
+    monkeypatch.setenv("ADS_FIRST_LOAD_DAYS", "184")
+    assert ads_config().first_load_days == 184
+    monkeypatch.setenv("ADS_FIRST_LOAD_DAYS", "5")  # never less than a full re-read
+    assert ads_config().first_load_days == 28

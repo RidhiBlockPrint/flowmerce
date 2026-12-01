@@ -91,7 +91,7 @@ def _sync(
     first_day = date.fromisoformat(str(lock["loaded_from"])) if lock.get("loaded_from") else None
     last_full = datetime.fromisoformat(str(lock["full_at"])) if lock.get("full_at") else None
     today = account_today(info["timezone"], now)
-    since, full = plan_days(today, first_day, last_full, now)
+    since, full = plan_days(today, first_day, last_full, now, ads_config().first_load_days)
     rows_written = 0
     saved_to: date | None = None
     try:

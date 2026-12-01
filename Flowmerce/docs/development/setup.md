@@ -42,7 +42,9 @@ CRO uses Shipping's `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` and each brand'
 |---|---|---|
 | `RIDHI_META_AD_ACCOUNT_ID`, `CPC_META_AD_ACCOUNT_ID` | none | Each brand's Meta ad account (with or without `act_`). A brand without one is skipped |
 | `RIDHI_META_ACCESS_TOKEN`, `CPC_META_ACCESS_TOKEN` | none | A token with the `ads_read` permission (read-only). The page shows how many days it has left |
-| `ADS_SYNC_MINUTES` | `60` | How often the background job reads the Meta and Google accounts into schema `ads`; `0` turns it off. **Never on the new database** (`SHIPPING_SCHEMA=flowmerce`): the database team fills the Ads tables there, so the job does not start and "sync now" answers `off` |
+| `ADS_SYNC_MINUTES` | `60` | How often the background job reads the Meta and Google accounts into schema `ads`; `0` turns it off. On the new database (`SHIPPING_SCHEMA=flowmerce`) only when `NEW_DB_FLOWMERCE_FILLS` lists `ads`; otherwise the job does not start and "sync now" answers `off` |
+| `ADS_FIRST_LOAD_DAYS` | `90` | How many days an ad account's first copy reads (28 to 730). The new database was first loaded from 1 Jun 2026 (184 days) |
+| `NEW_DB_FLOWMERCE_FILLS` | (empty) | New database only: the data streams Flowmerce copies itself, comma separated. Today only `ads`. One writer per table: list a stream only once nothing else writes its tables |
 | `META_APP_ID`, `META_APP_SECRET`, `META_BUSINESS_ID` | none | Not used yet (kept in `.env` for a system-user token later) |
 | `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET`, `GOOGLE_ADS_REFRESH_TOKEN` | none | One Google login (OAuth, scope `adwords`) that can read the brands' Google Ads accounts. Read-only use only |
 | `RIDHI_GOOGLE_ADS_CUSTOMER_ID`, `CPC_GOOGLE_ADS_CUSTOMER_ID` | none | Each brand's Google Ads account (10 digits, dashes allowed). A brand without one shows Meta only |
@@ -174,15 +176,16 @@ python -m flowmerce.modules.seo.maintenance resync-apply   --source gsc --brand 
 
 **Changing the UI**: start the API (`python scripts\run_flowmerce.py --dev` does both), edit files in `frontend\src\`, and the page reloads. Routes are folders under `frontend\src\app\`; page implementations are in `frontend\src\views\`. The original `README` is archived at `docs/architecture/legacy-blog-ops-README.md`.
 
-## The new database: the database team fills the data
+## The new database: who fills the data
 
-With `SHIPPING_SCHEMA=flowmerce` (the new ERP TEST database), Flowmerce runs **none** of its own copy jobs. The
-database team fills and refreshes every source there: Shopify, Amazon MCF, carriers, Meta and Google (owner's
-decision, 30 Nov 2026). Whatever `SCHEDULER`, `AMAZON_MCF_SYNC`, `ADS_SYNC_MINUTES` or `FEDEX_CHECK_MINUTES` say:
+With `SHIPPING_SCHEMA=flowmerce` (the new ERP TEST database), Flowmerce runs none of its own copy jobs **unless
+`NEW_DB_FLOWMERCE_FILLS` lists the stream**. On 30 Nov 2026 the owner decided the database team fills every source
+there; on 1 Dec Flowmerce took ownership of schema `flowmerce` and takes streams over one at a time (the Ads copy
+first). Whatever `SCHEDULER`, `AMAZON_MCF_SYNC`, `ADS_SYNC_MINUTES` or `FEDEX_CHECK_MINUTES` say:
 
 | Flowmerce job | On the new database |
 |---|---|
-| Ads copy (Meta and Google) | Does not start; a round or `POST /api/ads/sync` answers `state: "off"` |
+| Ads copy (Meta and Google) | Runs as on the old database when `NEW_DB_FLOWMERCE_FILLS` lists `ads` (set from 1 Dec 2026); otherwise does not start, and a round or `POST /api/ads/sync` answers `state: "off"` |
 | Amazon MCF sheet copy | Does not start; "Sync MCF sheet now" answers `state: "off"`; the Shipping page says the database team fills it |
 | FedEx check | Does not start; "Check FedEx now" answers `state: "off"`; the Shipping page says the database team fills it |
 | Shopify read and merge | Never ran there: the shared sync fills the orders; the board only reloads |

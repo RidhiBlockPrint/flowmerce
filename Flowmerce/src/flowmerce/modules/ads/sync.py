@@ -46,12 +46,16 @@ def account_today(tz: str, now: datetime | None = None) -> date:
 
 
 def plan_days(
-    today: date, first_day: date | None, last_full: datetime | None, now: datetime
+    today: date,
+    first_day: date | None,
+    last_full: datetime | None,
+    now: datetime,
+    first_load_days: int = FIRST_LOAD_DAYS,
 ) -> tuple[date, bool]:
     """The first day to (re-)read and whether this is a full run. Pure, so the rules are easy to
-    test."""
+    test. `first_load_days` is how far back an account's first copy reads (ADS_FIRST_LOAD_DAYS)."""
     if first_day is None:
-        return today - timedelta(days=FIRST_LOAD_DAYS - 1), True
+        return today - timedelta(days=first_load_days - 1), True
     if last_full is None or now - last_full >= timedelta(hours=FULL_EVERY_HOURS):
         return today - timedelta(days=FULL_RELOAD_DAYS - 1), True
     return today - timedelta(days=QUICK_RELOAD_DAYS - 1), False
@@ -165,7 +169,7 @@ def _sync(
     first_day = date.fromisoformat(str(lock["loaded_from"])) if lock.get("loaded_from") else None
     last_full = datetime.fromisoformat(str(lock["full_at"])) if lock.get("full_at") else None
     today = account_today(tz, now)
-    since, full = plan_days(today, first_day, last_full, now)
+    since, full = plan_days(today, first_day, last_full, now, ads_config().first_load_days)
     rows_written = 0
     dropped = 0  # ad-day rows the database kept only in the account total (see below)
     saved_to: date | None = None  # last day of the newest span saved in this run
