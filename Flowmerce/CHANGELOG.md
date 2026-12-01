@@ -2,6 +2,29 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-01 (Creative Strategist on the new database: tags, rules, briefs)
+
+On the new database Creative had only `creative_concept`, so the Products, Ad tags and Rules pages, Insights and
+designer briefs stopped ("Could not load this"). Their tables now exist there too, and the old tags can be copied.
+
+### Added
+- `new-database-sql/creative_tags.sql` (+ rollback): `creative_product`, `creative_ad_tag`, `creative_season`,
+  `creative_rule`, `creative_collection`, `creative_brief`, keyed by workspace_id / store_id, row level security on,
+  service_role only; default seasons and rules for RBP and CPC. Not run anywhere yet.
+- `scripts/copy_creative_tags.py`: copies products with their tags (and who confirmed them), ad tags, seasons,
+  rules and collections from the old database; rehearsal by default, `--write` to copy. Uses copy_team_data.py's
+  read-only old-database connection and mirror.
+- `modules/creative/newdb.py`: Creative's client on the new database. The old table names and `store` code are
+  translated to `creative_*` and `store_id`, so every existing call works on both databases unchanged.
+
+### Changed
+- Ads to tag come from `flowmerce.ads_ad` (by its platform id) on the new database. It keeps no ad copy, so Claude
+  tags those ads from the name and image.
+- Designer brief routes take a concept's uuid (new database) as well as its number (old database).
+
+### Tests
+- `tests/unit/creative/test_new_database_tags.py` (7 tests). Full suite: 1206 passed, 1 skipped.
+
 ## 2026-11-30 (CRO: D2C playbook in the Action plan)
 
 The manager shared D2C brands to learn CRO from. Their product pages (Boll & Branch, Blueland, The Oodie; Fable

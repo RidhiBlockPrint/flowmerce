@@ -27,7 +27,7 @@ from typing import Any
 from ..seo.integrations import claude
 from ..seo.services import ai_budget
 from . import products, review, taxonomy
-from .config import store_for
+from .config import is_new_db, store_for
 
 log = logging.getLogger(__name__)
 
@@ -194,9 +194,56 @@ def store_ads(brand: str) -> dict[str, dict[str, Any]]:
 
     store_for(brand)
     ads = _ads_client()
+    if is_new_db(ads):
+        return _new_db_ads(brand, ads)
     accounts = ads.select("accounts", [("select", "key"), ("brand", f"eq.{brand}")], limit=50).rows
     keys = ",".join(str(a["key"]) for a in accounts if a.get("key"))
     return service.ad_details(ads, keys) if keys else {}
+
+
+def _new_db_ads(brand: str, ads: Any) -> dict[str, dict[str, Any]]:
+    """`store_ads` on the new database: flowmerce.ads_ad with its creative, by the platform's ad
+    id (external_id, the id the ad figures and creative_ad_tag use). The new design keeps no ad
+    copy, so primary_text / headline / link_url stay None and Claude tags from the name and image.
+    The thumbnail is asked for on ads_creative; if that column is not there the read is repeated
+    without it."""
+    from ..ads.data import read_all, store_of
+    from ..shipping.supabase import SupabaseError
+
+    store_id = str(store_of(brand, ads)["id"])
+
+    def read(creative: str) -> list[dict[str, Any]]:
+        return read_all(
+            ads,
+            "ads_ad",
+            [("select", f"external_id,name,src_created_at,ads_creative({creative})"),
+             ("store_id", f"eq.{store_id}")],
+        )
+
+    try:
+        rows = read("format,thumbnail_url")
+    except SupabaseError as exc:
+        if exc.state not in ("bad_request", "error"):
+            raise
+        rows = read("format")
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        ad_id = str(r.get("external_id") or "")
+        if not ad_id:
+            continue
+        creative = r.get("ads_creative") or {}
+        out[ad_id] = {
+            "id": ad_id,
+            "account_key": "",
+            "format": creative.get("format") or "",
+            "name": r.get("name") or "",
+            "thumbnail_url": creative.get("thumbnail_url"),
+            "created_time": r.get("src_created_at"),
+            "primary_text": None,
+            "headline": None,
+            "link_url": None,
+        }
+    return out
 
 
 def tags_by_ad(brand: str) -> dict[str, dict[str, Any]]:

@@ -636,7 +636,7 @@ def brief_to_markdown(concept: dict[str, Any], brief: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def designer_brief(brand: str, concept_id: int, by: str) -> dict[str, Any]:
+def designer_brief(brand: str, concept_id: int | str, by: str) -> dict[str, Any]:
     """Claude writes a designer brief for one saved concept; it is kept in creative.brief as a
     draft that somebody approves. Runs in the caller's request (one medium-effort call)."""
     from . import products

@@ -401,14 +401,14 @@ def ad_variations(request: Request, ad_id: str, brand: str = "ridhi") -> dict[st
 
 
 @creative.get("/concepts/{concept_id}/designer-briefs")
-def designer_briefs(request: Request, concept_id: int, brand: str = "ridhi") -> dict[str, Any]:
+def designer_briefs(request: Request, concept_id: str, brand: str = "ridhi") -> dict[str, Any]:
     """The designer briefs written for one saved concept, newest first."""
     require_perm(request, "view")
     return _call(lambda: service.briefs_for(brand, concept_id))
 
 
 @creative.post("/concepts/{concept_id}/designer-brief")
-def new_designer_brief(request: Request, concept_id: int, brand: str = "ridhi") -> dict[str, Any]:
+def new_designer_brief(request: Request, concept_id: str, brand: str = "ridhi") -> dict[str, Any]:
     """Claude writes a designer brief for one saved concept; kept as a draft."""
     user, who = _user(request)
     out = _call(lambda: generate.designer_brief(brand, concept_id, who))

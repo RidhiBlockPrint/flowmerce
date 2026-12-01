@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -821,13 +822,28 @@ def creative_patterns(
 
 
 # ------------------------------------------------------------ designer briefs (creative.brief)
-def concept_row(brand: str, concept_id: int) -> dict[str, Any]:
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def concept_key(concept_id: int | str) -> int | str:
+    """A saved concept's id as the database keeps it: a number on the old database, a uuid on the
+    new one (flowmerce.creative_concept). Anything else is refused."""
+    text = str(concept_id).strip().lower()
+    if text.isdigit():
+        return int(text)
+    if _UUID.match(text):
+        return text
+    raise InputError(f"Not a concept id: {str(concept_id)[:60]!r}.")
+
+
+def concept_row(brand: str, concept_id: int | str) -> dict[str, Any]:
     """One saved concept of the store; NotFoundError when it is not this store's."""
     from . import products
 
     store = store_for(brand)
     rows = products.client().select(
-        "concept", [("select", "*"), ("id", f"eq.{int(concept_id)}"), ("store", f"eq.{store}")],
+        "concept",
+        [("select", "*"), ("id", f"eq.{concept_key(concept_id)}"), ("store", f"eq.{store}")],
         limit=1,
     ).rows
     if not rows:
@@ -836,13 +852,13 @@ def concept_row(brand: str, concept_id: int) -> dict[str, Any]:
 
 
 def save_brief(
-    store: str, concept_id: int, body_md: str, requirements: dict[str, Any], by: str
+    store: str, concept_id: int | str, body_md: str, requirements: dict[str, Any], by: str
 ) -> dict[str, Any]:
     """Keep one designer brief as a draft in creative.brief and return it."""
     from . import products
 
     row = {
-        "concept_id": int(concept_id),
+        "concept_id": concept_key(concept_id),
         "brief_type": "ad",
         "target_platform": "meta",
         "body_md": body_md[:20000],
@@ -853,7 +869,7 @@ def save_brief(
     return dict(products.client().insert_returning("brief", row))
 
 
-def briefs_for(brand: str, concept_id: int) -> dict[str, Any]:
+def briefs_for(brand: str, concept_id: int | str) -> dict[str, Any]:
     """The designer briefs of one saved concept, newest first (none in demo mode)."""
     from . import products
 
@@ -863,7 +879,8 @@ def briefs_for(brand: str, concept_id: int) -> dict[str, Any]:
     concept_row(brand, concept_id)  # checks the concept belongs to this store
     rows = products.client().select(
         "brief",
-        [("select", "*"), ("concept_id", f"eq.{int(concept_id)}"), ("order", "created_at.desc")],
+        [("select", "*"), ("concept_id", f"eq.{concept_key(concept_id)}"),
+         ("order", "created_at.desc")],
         limit=50,
     ).rows
     return {"brand": brand, "source": "live", "briefs": list(rows)}
@@ -878,7 +895,7 @@ def approve_brief(brand: str, brief_id: int, by: str) -> dict[str, Any]:
     rows = c.select("brief", [("select", "*"), ("id", f"eq.{int(brief_id)}")], limit=1).rows
     if not rows:
         raise products.NotFoundError(f"No brief {brief_id}.")
-    concept_row(brand, int(rows[0]["concept_id"]))  # the brief must belong to this store
+    concept_row(brand, rows[0]["concept_id"])  # the brief must belong to this store
     c.update(
         "brief",
         [("id", f"eq.{int(brief_id)}")],
