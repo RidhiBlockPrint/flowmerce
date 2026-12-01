@@ -2,6 +2,26 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-01 (New database: Creative Strategist and CRO owners, gap 6)
+
+Creative's tags, patterns, rules, seasons, products and designer briefs, and CRO's action owners and due dates, read
+and wrote only the old database's tables. On the new database (`SHIPPING_SCHEMA=flowmerce`) they now use Flowmerce's
+own tables, and read the shared Shopify product and collection tables without ever writing them.
+
+### Added
+- `new-database-sql/main_catch_up.sql` (undo: `_rollback.sql`): `creative_product_tag`, `creative_ad_tag`,
+  `creative_season`, `creative_rule` (seeded for RBP and CPC), `creative_brief`, `amazon_mcf_aftn`,
+  `cro_recommendation.owner` / `due_date`, and `ads_save_ads` now also keeps each ad's primary text, headline and
+  link in `ads_creative`.
+- `modules/creative/newdb.py`: translates between the old row shapes (store code, Meta's ad id) and the new tables
+  (store uuid, `ads_ad.id`).
+
+### Changed
+- Creative on the new database: products and collections come from the shared catalogue ("Read products" copies
+  nothing there); insights carry each ad's copy, link and thumbnail; designer-brief routes accept uuid ids.
+- CRO on the new database: owners and due dates are kept on `cro_recommendation`.
+- The old database behaves exactly as before.
+
 ## 2026-11-30 (CRO: D2C playbook in the Action plan)
 
 The manager shared D2C brands to learn CRO from. Their product pages (Boll & Branch, Blueland, The Oodie; Fable

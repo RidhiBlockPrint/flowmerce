@@ -279,7 +279,14 @@ def _n_rows(
     ad_rows = read_all(
         ads,
         "ads_ad",
-        [("select", "id,external_id,name,ads_creative(format)"), ("store_id", f"eq.{store_id}")],
+        [
+            (
+                "select",
+                "id,external_id,name,"
+                "ads_creative(format,thumbnail_url,primary_text,headline,link_url)",
+            ),
+            ("store_id", f"eq.{store_id}"),
+        ],
     )
     ad_info = {str(a["id"]): a for a in ad_rows if a.get("id")}
     daily_rows = read_all(
@@ -309,8 +316,12 @@ def _n_rows(
                 "platform": str(row.get("platform") or ""),
                 "ad_name": info.get("name") or "",
                 "ad_format": creative.get("format") or "",
-                "headline": None,  # not synced, as before: hooks cannot be grouped from live data
-                "primary_text": None,
+                # The ad's copy: saved by ads_save_ads once new-database-sql/main_catch_up.sql
+                # has run (None before that, and hooks then cannot be grouped).
+                "headline": creative.get("headline"),
+                "primary_text": creative.get("primary_text"),
+                "link_url": creative.get("link_url"),
+                "thumbnail_url": creative.get("thumbnail_url"),
                 "spend": row.get("spend"),
                 "impressions": row.get("impressions"),
                 "clicks": row.get("clicks"),
@@ -727,13 +738,21 @@ def rules(brand: str) -> dict[str, Any]:
     if creative_config().demo:
         return {"brand": brand, "source": "demo", "rule": dict(p.DEFAULT_RULE),
                 "seasons": list(p.DEFAULT_SEASONS)}
+    from . import products
+
     store = store_for(brand)
-    rule_rows = _creative_rows("rule", store)
+    if products.new_db():
+        from . import newdb
+
+        c = products.client()
+        rule_rows, season_rows = newdb.rule_rows(brand, c), newdb.season_rows(brand, c)
+    else:
+        rule_rows, season_rows = _creative_rows("rule", store), _creative_rows("season", store)
     return {
         "brand": brand,
         "source": "live",
         "rule": p.rule_from_row(rule_rows[0] if rule_rows else None),
-        "seasons": p.ordered_calendar(_creative_rows("season", store)),
+        "seasons": p.ordered_calendar(season_rows),
     }
 
 
@@ -748,7 +767,12 @@ def save_rule(brand: str, values: dict[str, Any], by: str) -> dict[str, Any]:
     row: dict[str, Any] = {"store": store, **merged, "updated_by": by}
     # creative.rule.min_impressions is an integer column: PostgREST refuses "1000.0".
     row["min_impressions"] = round(merged["min_impressions"])
-    products.client().upsert("rule", [row], on_conflict="store")
+    if products.new_db():
+        from . import newdb
+
+        newdb.save_rule(brand, row, products.client())
+    else:
+        products.client().upsert("rule", [row], on_conflict="store")
     return rules(brand)
 
 
@@ -760,12 +784,14 @@ def save_seasons(brand: str, entries: Any) -> dict[str, Any]:
     products.require_live("Saving the season calendar")
     store = store_for(brand)
     checked = p.check_seasons(entries)
-    products.client().upsert(
-        "season",
-        [{"store": store, "season": e["season"], "start_mmdd": e["start"], "end_mmdd": e["end"]}
-         for e in checked],
-        on_conflict="store,season",
-    )
+    rows = [{"store": store, "season": e["season"], "start_mmdd": e["start"], "end_mmdd": e["end"]}
+            for e in checked]
+    if products.new_db():
+        from . import newdb
+
+        newdb.save_seasons(brand, rows, products.client())
+    else:
+        products.client().upsert("season", rows, on_conflict="store,season")
     return rules(brand)
 
 
@@ -821,11 +847,18 @@ def creative_patterns(
 
 
 # ------------------------------------------------------------ designer briefs (creative.brief)
-def concept_row(brand: str, concept_id: int) -> dict[str, Any]:
-    """One saved concept of the store; NotFoundError when it is not this store's."""
+def concept_row(brand: str, concept_id: int | str) -> dict[str, Any]:
+    """One saved concept of the store; NotFoundError when it is not this store's. Ids are whole
+    numbers on the old database and uuids on the new one (flowmerce.creative_concept)."""
     from . import products
 
     store = store_for(brand)
+    if products.new_db():
+        from . import newdb
+
+        return newdb.concept_row(brand, str(concept_id), products.client())
+    if not str(concept_id).isdigit():
+        raise products.NotFoundError(f"No saved concept {concept_id} for {brand}.")
     rows = products.client().select(
         "concept", [("select", "*"), ("id", f"eq.{int(concept_id)}"), ("store", f"eq.{store}")],
         limit=1,
@@ -836,13 +869,15 @@ def concept_row(brand: str, concept_id: int) -> dict[str, Any]:
 
 
 def save_brief(
-    store: str, concept_id: int, body_md: str, requirements: dict[str, Any], by: str
+    store: str, concept_id: int | str, body_md: str, requirements: dict[str, Any], by: str
 ) -> dict[str, Any]:
-    """Keep one designer brief as a draft in creative.brief and return it."""
+    """Keep one designer brief as a draft in creative.brief (flowmerce.creative_brief on the new
+    database) and return it."""
     from . import products
+    from .config import STORE_BRAND
 
-    row = {
-        "concept_id": int(concept_id),
+    row: dict[str, Any] = {
+        "concept_id": str(concept_id) if products.new_db() else int(concept_id),
         "brief_type": "ad",
         "target_platform": "meta",
         "body_md": body_md[:20000],
@@ -850,10 +885,14 @@ def save_brief(
         "status": "draft",
         "created_by": by,
     }
+    if products.new_db():
+        from . import newdb
+
+        return newdb.save_brief(STORE_BRAND[store], row, products.client())
     return dict(products.client().insert_returning("brief", row))
 
 
-def briefs_for(brand: str, concept_id: int) -> dict[str, Any]:
+def briefs_for(brand: str, concept_id: int | str) -> dict[str, Any]:
     """The designer briefs of one saved concept, newest first (none in demo mode)."""
     from . import products
 
@@ -861,6 +900,11 @@ def briefs_for(brand: str, concept_id: int) -> dict[str, Any]:
         store_for(brand)
         return {"brand": brand, "source": "demo", "briefs": []}
     concept_row(brand, concept_id)  # checks the concept belongs to this store
+    if products.new_db():
+        from . import newdb
+
+        return {"brand": brand, "source": "live",
+                "briefs": newdb.briefs(brand, str(concept_id), products.client())}
     rows = products.client().select(
         "brief",
         [("select", "*"), ("concept_id", f"eq.{int(concept_id)}"), ("order", "created_at.desc")],
@@ -869,12 +913,18 @@ def briefs_for(brand: str, concept_id: int) -> dict[str, Any]:
     return {"brand": brand, "source": "live", "briefs": list(rows)}
 
 
-def approve_brief(brand: str, brief_id: int, by: str) -> dict[str, Any]:
+def approve_brief(brand: str, brief_id: int | str, by: str) -> dict[str, Any]:
     """Mark a draft brief approved, recording who approved it and when."""
     from . import products
 
     products.require_live("Approving a brief")
     c = products.client()
+    if products.new_db():
+        from . import newdb
+
+        return newdb.approve_brief(brand, str(brief_id), by, c)
+    if not str(brief_id).isdigit():
+        raise products.NotFoundError(f"No brief {brief_id}.")
     rows = c.select("brief", [("select", "*"), ("id", f"eq.{int(brief_id)}")], limit=1).rows
     if not rows:
         raise products.NotFoundError(f"No brief {brief_id}.")

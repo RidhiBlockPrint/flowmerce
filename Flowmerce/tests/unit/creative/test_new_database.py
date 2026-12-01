@@ -89,7 +89,13 @@ def test_live_rows_come_from_the_new_ads_tables(fake: FakeDb) -> None:
                     "id": AD_UUID,
                     "external_id": "120001",
                     "name": "CR1 | craft",
-                    "ads_creative": {"format": "video"},
+                    "ads_creative": {
+                        "format": "video",
+                        "headline": "Made by hand",
+                        "primary_text": "One block, one colour at a time.",
+                        "link_url": "https://example.com/collections/quilts",
+                        "thumbnail_url": "https://example.com/t.jpg",
+                    },
                 },
             ],
             "ads_daily": [
@@ -117,8 +123,10 @@ def test_live_rows_come_from_the_new_ads_tables(fake: FakeDb) -> None:
             "platform": "meta",
             "ad_name": "CR1 | craft",
             "ad_format": "video",
-            "headline": None,
-            "primary_text": None,
+            "headline": "Made by hand",  # the ad's copy, from ads_creative (main_catch_up.sql)
+            "primary_text": "One block, one colour at a time.",
+            "link_url": "https://example.com/collections/quilts",
+            "thumbnail_url": "https://example.com/t.jpg",
             "spend": 880,
             "impressions": 10_000,
             "clicks": 150,

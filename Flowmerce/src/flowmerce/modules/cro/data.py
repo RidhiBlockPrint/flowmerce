@@ -705,19 +705,7 @@ def rec_statuses(store: str, c: SupabaseClient | None = None) -> dict[str, dict[
     global owner_columns_missing
     client = c or cro_client()
     if is_new_db(client):
-        rows = client.select(
-            "cro_recommendation",
-            [("select", "code,status,status_at"), ("store_id", f"eq.{_store_id(store, client)}")],
-        ).rows
-        return {
-            str(r["code"]): {
-                "rec_key": str(r["code"]),
-                "status": REC_STATUS_FROM_NEW.get(str(r.get("status")), "open"),
-                "updated_by": None,
-                "updated_at": r.get("status_at"),
-            }
-            for r in rows
-        }
+        return _n_rec_statuses(store, client)
     if not owner_columns_missing:
         try:
             rows = client.select(
@@ -750,8 +738,12 @@ def set_rec_owner(
     one (status open). Raises SupabaseError('schema_missing') before 122 has been run."""
     global owner_columns_missing
     forget_reads(store)
+    client = c or cro_client()
+    if is_new_db(client):
+        _n_set_rec_owner(store, key[:300], owner, due, client)
+        return
     try:
-        (c or cro_client()).upsert(
+        client.upsert(
             "recommendation_status",
             [
                 {
@@ -1300,6 +1292,75 @@ def _n_change_out(r: dict[str, Any], store: str, tz: ZoneInfo) -> dict[str, Any]
 
 
 # ------------------------------------------------------------------ recommendations
+N_REC_BASE_COLUMNS = "code,status,status_at"
+
+
+def _n_rec_statuses(store: str, c: SupabaseClient) -> dict[str, dict[str, Any]]:
+    """`rec_statuses` on the new database: cro_recommendation, with owner and due date once
+    new-database-sql/main_catch_up.sql has added them."""
+    global owner_columns_missing
+    where = ("store_id", f"eq.{_store_id(store, c)}")
+    rows: list[dict[str, Any]] | None = None
+    if not owner_columns_missing:
+        try:
+            rows = c.select(
+                "cro_recommendation", [("select", f"{N_REC_BASE_COLUMNS},owner,due_date"), where]
+            ).rows
+        except SupabaseError as e:
+            if e.code not in MISSING_COLUMN_CODES:
+                raise
+            owner_columns_missing = True
+            log.warning("CRO: run new-database-sql/main_catch_up.sql to save owners and due dates.")
+    if rows is None:
+        rows = c.select("cro_recommendation", [("select", N_REC_BASE_COLUMNS), where]).rows
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        row: dict[str, Any] = {
+            "rec_key": str(r["code"]),
+            "status": REC_STATUS_FROM_NEW.get(str(r.get("status")), "open"),
+            "updated_by": None,
+            "updated_at": r.get("status_at"),
+        }
+        if "owner" in r:
+            row["owner"] = r.get("owner")
+            row["due_date"] = r.get("due_date")
+        out[str(r["code"])] = row
+    return out
+
+
+def _n_set_rec_owner(
+    store: str, key: str, owner: str | None, due: str | None, c: SupabaseClient
+) -> None:
+    """`set_rec_owner` on the new database: update the recommendation's row, else add one
+    (status new, its title is the key, as in `_n_set_rec_status`)."""
+    global owner_columns_missing
+    values = {"owner": owner, "due_date": due}
+    filters = [("store_id", f"eq.{_store_id(store, c)}"), ("code", f"eq.{key}")]
+    try:
+        if not c.update_returning("cro_recommendation", filters, values):
+            try:
+                c.insert(
+                    "cro_recommendation",
+                    {**_owner_ids(store, c), "code": key, "title": key, "status": "new", **values},
+                )
+            except SupabaseError as e:
+                if e.state != "conflict":
+                    raise
+                c.update("cro_recommendation", filters, values)
+        owner_columns_missing = False
+    except SupabaseError as e:
+        if e.code not in MISSING_COLUMN_CODES:
+            raise
+        owner_columns_missing = True
+        raise SupabaseError(
+            "schema_missing",
+            "Owners and due dates cannot be saved yet: run new-database-sql/main_catch_up.sql in "
+            "Supabase.",
+            e.status,
+            e.code,
+        ) from None
+
+
 def _n_set_rec_status(store: str, key: str, status: str, c: SupabaseClient) -> None:
     """Update the recommendation's row, else add one (its title is the key: CRO's titles are
     worked out on every read)."""

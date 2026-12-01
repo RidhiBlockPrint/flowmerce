@@ -193,6 +193,10 @@ def store_ads(brand: str) -> dict[str, dict[str, Any]]:
     from . import service
 
     store_for(brand)
+    if products.new_db():
+        from . import newdb
+
+        return newdb.store_ads(brand, products.client())
     ads = _ads_client()
     accounts = ads.select("accounts", [("select", "key"), ("brand", f"eq.{brand}")], limit=50).rows
     keys = ",".join(str(a["key"]) for a in accounts if a.get("key"))
@@ -201,6 +205,10 @@ def store_ads(brand: str) -> dict[str, dict[str, Any]]:
 
 def tags_by_ad(brand: str) -> dict[str, dict[str, Any]]:
     """creative.ad_tag rows of the store, by ad id."""
+    if products.new_db():
+        from . import newdb
+
+        return newdb.ad_tags(brand, products.client())
     from .service import select_all
 
     rows = select_all(
@@ -303,6 +311,12 @@ def _save_ad_tag(row: dict[str, Any]) -> None:
     """Upsert one ad_tag row; explain when 121's columns are not there yet."""
     from ..shipping.supabase import SupabaseError
 
+    if products.new_db():
+        from . import newdb
+        from .config import STORE_BRAND
+
+        newdb.save_ad_tag(STORE_BRAND[str(row["store"])], row, products.client())
+        return
     try:
         products.client().upsert("ad_tag", [row], on_conflict="ad_id")
     except SupabaseError as exc:
@@ -341,6 +355,14 @@ def update_ad(brand: str, ad_id: str, fields: dict[str, Any]) -> dict[str, Any]:
     if changes or existing is None:
         row["source"] = "manual"
     row.update(changes)
+    if products.new_db():
+        from . import newdb
+
+        if existing is None:
+            _save_ad_tag(row)
+        else:
+            newdb.update_ad_tag(brand, ad_id, row, c)
+        return newdb.ad_tag(brand, ad_id, c)
     if existing is None:
         _save_ad_tag(row)
     else:
@@ -388,6 +410,23 @@ def tag_products(
             return {"id": p["handle"], "name": p.get("title") or "", "error": str(exc)}
         # When the product type or title says the same as Claude, nobody needs to review it.
         agreed = review.check({**p, **values})["ok"]
+        if products.new_db():
+            from . import newdb
+
+            newdb.save_product_tag(
+                brand,
+                str(p["handle"]),
+                {
+                    **values,
+                    "confirmed": agreed,
+                    "source": "ai",
+                    "note": str(raw.get("note") or "")[:300],
+                    "model": model,
+                    "tagged_at": _now(),
+                },
+                products.client(),
+            )
+            return {"done": str(p["handle"])}
         products.client().update(
             "product",
             [("store", f"eq.{store}"), ("handle", f"eq.{p['handle']}"), ("confirmed", "eq.false")],

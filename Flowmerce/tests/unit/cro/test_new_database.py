@@ -470,6 +470,42 @@ def test_recommendation_statuses_use_the_new_names() -> None:
     assert body["workspace_id"] == WORKSPACE_ID
 
 
+def test_action_owners_and_due_dates_live_on_cro_recommendation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(data, "owner_columns_missing", False)
+    rows = [
+        {"code": "pay", "status": "in_progress", "owner": "Design team", "due_date": "2026-12-10"}
+    ]
+    db = FakeDb({"cro_recommendation": rows})
+    out = data.rec_statuses("RBP", db.client())
+    assert out["pay"]["owner"] == "Design team" and out["pay"]["due_date"] == "2026-12-10"
+    (params, _) = db.sent("GET", "cro_recommendation")[0]
+    assert ("select", "code,status,status_at,owner,due_date") in params
+
+    existing = FakeDb(changed={"cro_recommendation": [{"id": NEW_ID}]})
+    data.set_rec_owner("RBP", "pay", "Ads", "2026-12-12", "Asha", existing.client())
+    assert existing.writes() == [("PATCH", "cro_recommendation")]
+    (params, body) = existing.sent("PATCH", "cro_recommendation")[0]
+    assert body == {"owner": "Ads", "due_date": "2026-12-12"} and ("code", "eq.pay") in params
+
+    fresh = FakeDb()  # no row yet: one is added, still open
+    data.set_rec_owner("RBP", "pay", "Ads", None, "Asha", fresh.client())
+    (_, body) = fresh.sent("POST", "cro_recommendation")[0]
+    assert body["status"] == "new" and body["owner"] == "Ads" and body["store_id"] == STORE_ID
+    assert fresh.sent("POST", "recommendation_status") == []  # never the old table
+
+
+def test_saving_an_owner_before_the_sql_says_which_file_to_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(data, "owner_columns_missing", False)
+    db = FakeDb(refuse={"cro_recommendation": (400, "PGRST204")})
+    with pytest.raises(SupabaseError) as e:
+        data.set_rec_owner("RBP", "pay", "Ads", None, "Asha", db.client())
+    assert e.value.state == "schema_missing" and "main_catch_up.sql" in e.value.message
+
+
 # -------------------------------------------------------------------------------------- experiments
 def test_experiments_map_to_cro_experiment() -> None:
     fields = {
