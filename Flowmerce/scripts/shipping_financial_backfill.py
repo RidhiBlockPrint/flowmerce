@@ -1,6 +1,6 @@
 r"""Fill Shopify's payment status (PAID / REFUNDED / ...) on orders already in ops.shopify_orders, once.
 
-Needs db/central/122_shipping_financial_status.sql to have been run. New and changed orders get the status from the
+Needs db/central/123_shipping_financial_status.sql to have been run. New and changed orders get the status from the
 normal Shopify read; this fills the orders stored before that. Reads the last 130 days of orders per store.
 
 Default is a DRY RUN: it reads Shopify and prints counts per status, and writes nothing. With --write it saves the

@@ -1,5 +1,5 @@
 -- =====================================================================================
--- Flowmerce central database · 122 · Shipping: Shopify payment status (refunded orders)
+-- Flowmerce central database · 123 · Shipping: Shopify payment status (refunded orders)
 -- Safe to run more than once. Needs 105. OLD shipping database only (schema ops).
 --
 -- Flowmerce's own Shopify read now saves displayFinancialStatus (PAID / REFUNDED / ...).
