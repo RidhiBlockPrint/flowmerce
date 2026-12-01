@@ -1,0 +1,968 @@
+table_name,view_definition
+my_access," SELECT m.workspace_id,
+    w.name AS workspace_name,
+    m.role,
+    m.title,
+    m.can_see_costs,
+    m.sections,
+    s.id AS store_id,
+    s.code AS store,
+    s.name AS store_name
+   FROM ((flowmerce.member m
+     JOIN flowmerce.workspace w ON ((w.id = m.workspace_id)))
+     JOIN flowmerce.store s ON ((s.workspace_id = m.workspace_id)))
+  WHERE ((m.user_id = auth.uid()) AND m.is_active AND (m.all_stores OR (EXISTS ( SELECT 1
+           FROM flowmerce.member_store ms
+          WHERE ((ms.workspace_id = m.workspace_id) AND (ms.user_id = m.user_id) AND (ms.store_id = s.id))))));"
+carriers," SELECT code AS id,
+    name,
+    track_url_template AS track_url,
+    can_confirm_delivery
+   FROM flowmerce.carrier c;"
+shipment_list," WITH base AS (
+         SELECT t.id AS tracking_id,
+            st.code AS store,
+            t.workspace_id,
+            t.store_id,
+            o.id AS order_id,
+            o.name AS order_name,
+            o.src_created_at AS placed_at,
+            sh.id AS shipment_id,
+            sh.seq,
+            sh.kind,
+            sh.kind_inferred,
+            sh.step,
+            t.carrier_code AS carrier_id,
+            c.name AS carrier_name,
+            t.tracking_number,
+            replace(c.track_url_template, '{tracking}'::text, t.tracking_number) AS track_url,
+            t.status,
+            t.raw_status,
+            t.status_detail,
+            t.source,
+            t.delivery_confirmed,
+            t.registered_at AS shipped_at,
+            t.last_scan_at,
+            t.last_scan_place,
+            t.delivered_at,
+            t.eta,
+            t.last_checked_at,
+            t.last_check_ok_at,
+            t.last_check_error,
+            t.active,
+            tm.mark AS team_mark,
+            tm.marked_by AS team_mark_by,
+            tm.marked_at AS team_mark_at,
+            tm.note AS team_note,
+            (floor((EXTRACT(epoch FROM (COALESCE(t.delivered_at, now()) - t.registered_at)) / (86400)::numeric)))::integer AS days_since_dispatch,
+                CASE
+                    WHEN (t.last_scan_at IS NOT NULL) THEN (floor((EXTRACT(epoch FROM (now() - t.last_scan_at)) / (3600)::numeric)))::integer
+                    ELSE NULL::integer
+                END AS hours_since_scan,
+            ( SELECT (count(*))::integer AS count
+                   FROM flowmerce.ship_exception e
+                  WHERE ((e.tracking_id = t.id) AND (e.closed_at IS NULL))) AS open_exceptions,
+            flowmerce.setting_int(t.workspace_id, 'age_bands'::text, 'yellow'::text, 4) AS band_y,
+            flowmerce.setting_int(t.workspace_id, 'age_bands'::text, 'orange'::text, 6) AS band_o,
+            flowmerce.setting_int(t.workspace_id, 'age_bands'::text, 'red'::text, 9) AS band_r,
+            flowmerce.setting_int(t.workspace_id, 'step_limits'::text, 'no_scan_h'::text, 72) AS no_scan_h
+           FROM (((((flowmerce.tracking t
+             JOIN flowmerce.shipment sh ON ((sh.id = t.shipment_id)))
+             JOIN flowmerce.shop_order o ON ((o.id = sh.order_id)))
+             JOIN flowmerce.store st ON ((st.id = t.store_id)))
+             LEFT JOIN flowmerce.carrier c ON ((c.code = t.carrier_code)))
+             LEFT JOIN flowmerce.team_mark tm ON ((tm.tracking_id = t.id)))
+        )
+ SELECT tracking_id,
+    store,
+    workspace_id,
+    store_id,
+    order_id,
+    order_name,
+    placed_at,
+    shipment_id,
+    seq,
+    kind,
+    kind_inferred,
+    step,
+    carrier_id,
+    carrier_name,
+    tracking_number,
+    track_url,
+    status,
+    raw_status,
+    status_detail,
+    source,
+    delivery_confirmed,
+    shipped_at,
+    last_scan_at,
+    last_scan_place,
+    delivered_at,
+    eta,
+    last_checked_at,
+    last_check_ok_at,
+    last_check_error,
+    active,
+    team_mark,
+    team_mark_by,
+    team_mark_at,
+    team_note,
+    days_since_dispatch,
+    hours_since_scan,
+    open_exceptions,
+        CASE
+            WHEN (status = 'delivered'::text) THEN 'delivered'::text
+            WHEN (status = ANY (ARRAY['returned'::text, 'expired'::text])) THEN 'closed'::text
+            WHEN (days_since_dispatch >= band_r) THEN 'red'::text
+            WHEN (days_since_dispatch >= band_o) THEN 'orange'::text
+            WHEN (days_since_dispatch >= band_y) THEN 'yellow'::text
+            ELSE 'green'::text
+        END AS age_band,
+    (active AND (last_scan_at IS NOT NULL) AND (hours_since_scan >= no_scan_h)) AS no_movement,
+    ((status = 'pending'::text) AND active) AS unverified
+   FROM base b;"
+events," SELECT e.id,
+    e.order_id,
+    e.shipment_id,
+    st.code AS store,
+    e.at,
+    e.type,
+    e.by,
+    e.title,
+    e.data,
+    e.alert_kind,
+    e.severity,
+    e.owner_team,
+    e.assigned_to,
+    e.due_at,
+    e.seen_at,
+    e.closed_at
+   FROM (flowmerce.order_event e
+     JOIN flowmerce.store st ON ((st.id = e.store_id)));"
+shipping_exceptions," SELECT e.id,
+    st.code AS store,
+    e.shipment_id,
+    e.tracking_id,
+    e.kind,
+    e.severity,
+    e.source,
+    e.detected_at,
+    e.description,
+    e.status,
+    e.owner,
+    e.resolution,
+    e.closed_at
+   FROM (flowmerce.ship_exception e
+     JOIN flowmerce.store st ON ((st.id = e.store_id)));"
+shipment_diagnostics," WITH latest_scan AS (
+         SELECT DISTINCT ON (s.tracking_id) s.tracking_id,
+            s.status
+           FROM flowmerce.scan s
+          ORDER BY s.tracking_id, s.scanned_at DESC, s.received_at DESC, s.id DESC
+        ), t AS (
+         SELECT t.id,
+            t.workspace_id,
+            t.store_id,
+            t.shipment_id,
+            t.carrier_code,
+            t.tracking_number,
+            t.source,
+            t.status,
+            t.raw_status,
+            t.status_detail,
+            t.delivery_confirmed,
+            t.registered_at,
+            t.picked_up_at,
+            t.last_scan_at,
+            t.last_scan_place,
+            t.scan_count,
+            t.eta,
+            t.eta_window_start,
+            t.eta_window_end,
+            t.promised_by,
+            t.delivered_at,
+            t.signed_by,
+            t.proof_of_delivery_url,
+            t.carrier_service,
+            t.weight_kg,
+            t.pieces,
+            t.customs_status,
+            t.exception_code,
+            t.exception_text,
+            t.dest_city,
+            t.dest_state,
+            t.dest_country,
+            t.active,
+            t.last_checked_at,
+            t.last_check_ok_at,
+            t.last_check_error,
+            t.check_attempts,
+            t.next_check_at,
+            t.external_ref,
+            t.updated_at,
+            st.code AS store,
+            flowmerce.setting_int(t.workspace_id, 'step_limits'::text, 'no_scan_h'::text, 72) AS no_scan_h
+           FROM (flowmerce.tracking t
+             JOIN flowmerce.store st ON ((st.id = t.store_id)))
+        ), sh AS (
+         SELECT sh.id,
+            sh.workspace_id,
+            sh.store_id,
+            sh.order_id,
+            sh.fulfillment_id,
+            sh.seq,
+            sh.kind,
+            sh.kind_inferred,
+            sh.step,
+            sh.carrier_code,
+            sh.carrier_name_raw,
+            sh.service,
+            sh.responsible,
+            sh.items,
+            sh.erp_box_id,
+            sh.created_at,
+            sh.updated_at,
+            st.code AS store
+           FROM (flowmerce.shipment sh
+             JOIN flowmerce.store st ON ((st.id = sh.store_id)))
+        )
+ SELECT t.store,
+    t.shipment_id,
+    t.id AS tracking_id,
+    t.tracking_number,
+    'no_scans'::text AS problem,
+    'amber'::text AS severity,
+    (('Tracking number registered '::text || to_char(t.registered_at, 'YYYY-MM-DD'::text)) || ' but no scan received'::text) AS detail
+   FROM t
+  WHERE (t.active AND (t.scan_count = 0) AND (t.registered_at < (now() - make_interval(hours => t.no_scan_h))))
+UNION ALL
+ SELECT t.store,
+    t.shipment_id,
+    t.id AS tracking_id,
+    t.tracking_number,
+    'no_movement'::text AS problem,
+    'red'::text AS severity,
+    (('Last scan '::text || to_char(t.last_scan_at, 'YYYY-MM-DD HH24:MI'::text)) || ' UTC'::text) AS detail
+   FROM t
+  WHERE (t.active AND (t.status <> ALL (ARRAY['delivered'::text, 'returned'::text, 'expired'::text])) AND (t.last_scan_at < (now() - make_interval(hours => t.no_scan_h))))
+UNION ALL
+ SELECT sh.store,
+    sh.id AS shipment_id,
+    NULL::uuid AS tracking_id,
+    NULL::text AS tracking_number,
+    'missing_carrier'::text AS problem,
+    'amber'::text AS severity,
+    COALESCE(('Carrier text: '::text || sh.carrier_name_raw), 'No carrier at all'::text) AS detail
+   FROM sh
+  WHERE ((sh.step = ANY (ARRAY['shipped'::text, 'transit'::text, 'out'::text])) AND ((sh.carrier_code IS NULL) OR (sh.carrier_code = 'unknown'::text)))
+UNION ALL
+ SELECT t.store,
+    t.shipment_id,
+    t.id AS tracking_id,
+    t.tracking_number,
+    'delivery_unconfirmed'::text AS problem,
+    'amber'::text AS severity,
+    (('Status delivered from source '::text || t.source) || ' (not carrier-confirmed)'::text) AS detail
+   FROM t
+  WHERE ((t.status = 'delivered'::text) AND (NOT t.delivery_confirmed) AND (t.delivered_at > (now() - '30 days'::interval)))
+UNION ALL
+ SELECT t.store,
+    t.shipment_id,
+    t.id AS tracking_id,
+    t.tracking_number,
+    'status_mismatch'::text AS problem,
+    'red'::text AS severity,
+    ((('Stored '::text || t.status) || ' but newest scan says '::text) || ls.status) AS detail
+   FROM (t
+     JOIN latest_scan ls ON ((ls.tracking_id = t.id)))
+  WHERE (ls.status <> t.status)
+UNION ALL
+ SELECT t.store,
+    t.shipment_id,
+    t.id AS tracking_id,
+    t.tracking_number,
+    'sync_failing'::text AS problem,
+    'amber'::text AS severity,
+    ((t.check_attempts || ' failed checks; last error: '::text) || COALESCE(t.last_check_error, '?'::text)) AS detail
+   FROM t
+  WHERE (t.active AND (t.check_attempts >= 3))
+UNION ALL
+ SELECT min(t.store) AS store,
+    NULL::uuid AS shipment_id,
+    NULL::uuid AS tracking_id,
+    t.tracking_number,
+    'duplicate_tracking'::text AS problem,
+    'red'::text AS severity,
+    (count(DISTINCT t.shipment_id) || ' shipments share this number'::text) AS detail
+   FROM t
+  GROUP BY t.workspace_id, t.tracking_number
+ HAVING (count(DISTINCT t.shipment_id) > 1)
+UNION ALL
+ SELECT sh.store,
+    sh.id AS shipment_id,
+    NULL::uuid AS tracking_id,
+    NULL::text AS tracking_number,
+    'shipped_without_tracking'::text AS problem,
+    'red'::text AS severity,
+    (('Step '::text || sh.step) || ' with no tracking number'::text) AS detail
+   FROM sh
+  WHERE ((sh.step = ANY (ARRAY['shipped'::text, 'transit'::text, 'out'::text])) AND (NOT (EXISTS ( SELECT 1
+           FROM flowmerce.tracking x
+          WHERE (x.shipment_id = sh.id)))))
+UNION ALL
+ SELECT st.code AS store,
+    e.shipment_id,
+    e.tracking_id,
+    NULL::text AS tracking_number,
+    'open_exception'::text AS problem,
+    e.severity,
+    ((e.kind || ' since '::text) || to_char(e.detected_at, 'YYYY-MM-DD'::text)) AS detail
+   FROM (flowmerce.ship_exception e
+     JOIN flowmerce.store st ON ((st.id = e.store_id)))
+  WHERE (e.closed_at IS NULL)
+UNION ALL
+ SELECT sh.store,
+    sh.id AS shipment_id,
+    NULL::uuid AS tracking_id,
+    NULL::text AS tracking_number,
+    'kind_unconfirmed'::text AS problem,
+    'amber'::text AS severity,
+    (('Imported; kind '::text || sh.kind) || ' inferred from carrier name'::text) AS detail
+   FROM sh
+  WHERE sh.kind_inferred;"
+diagnostics_list," SELECT d.store,
+    d.shipment_id,
+    d.tracking_id,
+    d.tracking_number,
+    d.problem,
+    d.severity,
+    d.detail,
+    o.id AS order_id,
+    o.name AS order_name,
+    sh.seq,
+    sh.carrier_code AS carrier_id
+   FROM ((flowmerce.shipment_diagnostics d
+     LEFT JOIN flowmerce.shipment sh ON ((sh.id = d.shipment_id)))
+     LEFT JOIN flowmerce.shop_order o ON ((o.id = sh.order_id)));"
+diagnostics_summary," SELECT store,
+    problem,
+    severity,
+    (count(*))::integer AS n
+   FROM flowmerce.shipment_diagnostics
+  GROUP BY store, problem, severity;"
+carrier_performance," SELECT t.carrier_code AS carrier_id,
+    t.carrier_service AS service_id,
+    t.dest_country,
+    (date_trunc('month'::text, COALESCE(t.picked_up_at, t.registered_at)))::date AS month,
+    count(*) AS shipments,
+    count(*) FILTER (WHERE (t.status = 'delivered'::text)) AS delivered,
+    count(*) FILTER (WHERE ((t.status = 'delivered'::text) AND t.delivery_confirmed)) AS delivered_confirmed,
+    round(avg((EXTRACT(epoch FROM (t.delivered_at - COALESCE(t.picked_up_at, t.registered_at))) / (86400)::numeric)), 1) AS avg_transit_days,
+    round(((100.0 * (count(*) FILTER (WHERE ((t.delivered_at)::date <= t.promised_by)))::numeric) / (NULLIF(count(*) FILTER (WHERE ((t.status = 'delivered'::text) AND (t.promised_by IS NOT NULL))), 0))::numeric), 1) AS on_time_pct,
+    count(x.tracking_id) AS with_problem
+   FROM (flowmerce.tracking t
+     LEFT JOIN ( SELECT ship_exception.tracking_id
+           FROM flowmerce.ship_exception
+          WHERE (ship_exception.tracking_id IS NOT NULL)
+          GROUP BY ship_exception.tracking_id) x ON ((x.tracking_id = t.id)))
+  GROUP BY t.carrier_code, t.carrier_service, t.dest_country, (date_trunc('month'::text, COALESCE(t.picked_up_at, t.registered_at)));"
+shipping_summary," SELECT st.code AS store,
+    count(*) FILTER (WHERE t.active) AS open_tracking,
+    count(*) FILTER (WHERE (t.status = 'in_transit'::text)) AS in_transit,
+    count(*) FILTER (WHERE (t.status = 'out_for_delivery'::text)) AS out_for_delivery,
+    count(*) FILTER (WHERE ((t.status = 'delivered'::text) AND (t.delivered_at > (now() - '30 days'::interval)))) AS delivered_30d,
+    count(*) FILTER (WHERE ((t.status = 'delivered'::text) AND t.delivery_confirmed AND (t.delivered_at > (now() - '30 days'::interval)))) AS delivered_confirmed_30d,
+    count(*) FILTER (WHERE (t.status = 'exception'::text)) AS exceptions,
+    count(*) FILTER (WHERE ((t.status = 'pending'::text) AND t.active)) AS unverified,
+    max(t.last_check_ok_at) AS last_check_ok_at
+   FROM (flowmerce.tracking t
+     JOIN flowmerce.store st ON ((st.id = t.store_id)))
+  GROUP BY st.code;"
+feed_freshness," SELECT r.source,
+    r.stream AS kind,
+    st.code AS store,
+    r.workspace_id,
+    max(r.started_at) AS last_attempt_at,
+    max(r.finished_at) FILTER (WHERE (r.status = 'ok'::text)) AS last_ok_at,
+    (array_agg(r.status ORDER BY r.started_at DESC))[1] AS last_status,
+    (array_agg(r.error ORDER BY r.started_at DESC))[1] AS last_error,
+    count(*) FILTER (WHERE ((r.status = 'failed'::text) AND (r.started_at > (now() - '24:00:00'::interval)))) AS failures_24h
+   FROM (flowmerce.sync_run r
+     LEFT JOIN flowmerce.store st ON ((st.id = r.store_id)))
+  GROUP BY r.source, r.stream, st.code, r.workspace_id;"
+tracking_due," SELECT id,
+    workspace_id,
+    store_id,
+    shipment_id,
+    carrier_code,
+    tracking_number,
+    source,
+    status,
+    raw_status,
+    status_detail,
+    delivery_confirmed,
+    registered_at,
+    picked_up_at,
+    last_scan_at,
+    last_scan_place,
+    scan_count,
+    eta,
+    eta_window_start,
+    eta_window_end,
+    promised_by,
+    delivered_at,
+    signed_by,
+    proof_of_delivery_url,
+    carrier_service,
+    weight_kg,
+    pieces,
+    customs_status,
+    exception_code,
+    exception_text,
+    dest_city,
+    dest_state,
+    dest_country,
+    active,
+    last_checked_at,
+    last_check_ok_at,
+    last_check_error,
+    check_attempts,
+    next_check_at,
+    external_ref,
+    updated_at
+   FROM flowmerce.tracking t
+  WHERE (active AND (registered_at > (now() - '60 days'::interval)) AND (COALESCE(next_check_at, (last_checked_at + '06:00:00'::interval), now()) <= now()));"
+carrier_calls_today," SELECT c.workspace_id,
+    c.provider_code,
+    count(*) AS calls,
+    p.daily_call_limit,
+    (p.daily_call_limit - count(*)) AS calls_left
+   FROM (flowmerce.carrier_call c
+     JOIN flowmerce.provider p ON ((p.code = c.provider_code)))
+  WHERE (c.called_at >= (date_trunc('day'::text, (now() AT TIME ZONE 'UTC'::text)) AT TIME ZONE 'UTC'::text))
+  GROUP BY c.workspace_id, c.provider_code, p.daily_call_limit;"
+store_overview," SELECT workspace_id,
+    id AS store_id,
+    code AS store,
+    name,
+    currency,
+    timezone,
+    ( SELECT max(o.src_created_at) AS max
+           FROM flowmerce.shop_order o
+          WHERE (o.store_id = st.id)) AS newest_order_at,
+    ( SELECT max(r.finished_at) AS max
+           FROM flowmerce.sync_run r
+          WHERE ((r.store_id = st.id) AND (r.status = 'ok'::text) AND (r.source = 'shopify'::text))) AS shopify_ok_at,
+    ( SELECT max(r.finished_at) AS max
+           FROM flowmerce.sync_run r
+          WHERE ((r.store_id = st.id) AND (r.status = 'ok'::text) AND (r.source = 'shopifyql'::text))) AS analytics_ok_at,
+    ( SELECT max(r.finished_at) AS max
+           FROM flowmerce.sync_run r
+          WHERE ((r.store_id = st.id) AND (r.status = 'ok'::text) AND (r.source = ANY (ARRAY['meta_ads'::text, 'google_ads'::text])))) AS ads_ok_at,
+    ( SELECT max(r.finished_at) AS max
+           FROM flowmerce.sync_run r
+          WHERE ((r.store_id = st.id) AND (r.status = 'ok'::text) AND (r.source = ANY (ARRAY['gsc'::text, 'ga4'::text])))) AS google_ok_at
+   FROM flowmerce.store st;"
+ads_vs_store_daily," WITH p AS (
+         SELECT m.store_id,
+            m.day,
+            m.platform,
+            m.currency,
+            sum(m.spend) AS spend,
+            sum(m.purchases) AS platform_purchases,
+            sum(m.purchase_value) AS platform_value
+           FROM flowmerce.ads_daily m
+          WHERE (m.level = 'account'::text)
+          GROUP BY m.store_id, m.day, m.platform, m.currency
+        ), s AS (
+         SELECT o.store_id,
+            ((o.src_created_at AT TIME ZONE st.timezone))::date AS day,
+            a.platform,
+            count(*) AS store_orders,
+            sum(o.net) AS store_net_sales,
+            min(o.currency) AS store_currency
+           FROM ((flowmerce.order_attribution a
+             JOIN flowmerce.shop_order o ON ((o.id = a.order_id)))
+             JOIN flowmerce.store st ON ((st.id = o.store_id)))
+          WHERE ((a.platform IS NOT NULL) AND (o.cancelled_at IS NULL) AND (NOT o.is_test))
+          GROUP BY o.store_id, (((o.src_created_at AT TIME ZONE st.timezone))::date), a.platform
+        )
+ SELECT COALESCE(p.store_id, s.store_id) AS store_id,
+    COALESCE(p.day, s.day) AS day,
+    COALESCE(p.platform, s.platform) AS platform,
+    p.currency AS ad_currency,
+    p.spend,
+    p.platform_purchases,
+    p.platform_value,
+    s.store_currency,
+    s.store_orders,
+    s.store_net_sales
+   FROM (p
+     FULL JOIN s ON (((s.store_id = p.store_id) AND (s.day = p.day) AND (s.platform = p.platform))));"
+ads_on_low_stock," WITH stock AS (
+         SELECT v.product_id,
+            sum(il.available) AS available_units
+           FROM (flowmerce.variant v
+             LEFT JOIN flowmerce.inventory_level il ON ((il.variant_id = v.id)))
+          WHERE (v.removed_at IS NULL)
+          GROUP BY v.product_id
+        )
+ SELECT a.store_id,
+    a.id AS ad_id,
+    a.platform,
+    a.name AS ad_name,
+    a.status AS ad_status,
+    pr.id AS product_id,
+    pr.title AS product_title,
+    COALESCE(s.available_units, (0)::bigint) AS available_units
+   FROM (((flowmerce.ads_ad a
+     CROSS JOIN LATERAL unnest(a.promoted_product_ids) pp(product_id))
+     JOIN flowmerce.product pr ON ((pr.id = pp.product_id)))
+     LEFT JOIN stock s ON ((s.product_id = pr.id)))
+  WHERE ((upper(a.status) = ANY (ARRAY['ACTIVE'::text, 'ENABLED'::text])) AND (COALESCE(s.available_units, (0)::bigint) <= 5));"
+variant_cost," SELECT workspace_id,
+    store_id,
+    id AS variant_id,
+    sku,
+    cost,
+    currency
+   FROM flowmerce.variant v
+  WHERE ((auth.role() = 'service_role'::text) OR (flowmerce.can_see_costs(workspace_id) AND flowmerce.can_see_store(workspace_id, store_id)));"
+erp_sku_link," SELECT v.workspace_id,
+    v.store_id,
+    v.id AS variant_id,
+    v.sku,
+    k.id AS erp_sku_id,
+    k.article_type,
+    k.subtype,
+    k.color,
+    k.size,
+    k.fabric,
+    k.asin,
+    k.parent_asin,
+    k.listing_status
+   FROM ((flowmerce.variant v
+     JOIN flowmerce.store st ON ((st.id = v.store_id)))
+     LEFT JOIN core.skus k ON (((k.sku = v.sku) AND (k.brand = st.erp_brand))));"
+erp_order_link," SELECT o.workspace_id,
+    o.store_id,
+    o.id AS order_id,
+    o.name AS order_name,
+    so.id AS erp_shopify_order_id,
+    so.order_no AS erp_order_no,
+    so.sales_order_id AS erp_sales_order_id,
+    so.rows_on_order_book,
+    so.shop_says
+   FROM (flowmerce.shop_order o
+     LEFT JOIN sales.shopify_orders so ON ((so.shop_order_id = split_part(o.external_id, '/'::text, 5))));"
+erp_mcf_notes," SELECT o.workspace_id,
+    o.store_id,
+    o.id AS order_id,
+    o.name AS order_name,
+    n.mcf_id,
+    n.mcf_status,
+    n.mcf_speed,
+    n.mcf_trk,
+    n.mcf_at,
+    NULLIF(n.carrier, ''::text) AS carrier,
+    n.pieces,
+    n.wt
+   FROM (flowmerce.shop_order o
+     JOIN sales.shopify_order_notes n ON ((n.shop_order_id = split_part(o.external_id, '/'::text, 5))));"
+erp_amazon_stock," SELECT st.workspace_id,
+    st.id AS store_id,
+    a.sku,
+    a.asin,
+    a.fulfillable,
+    a.warehouse,
+    a.status,
+    a.updated_at
+   FROM (planning.amazon_stock a
+     JOIN flowmerce.store st ON ((st.erp_brand_code = a.brand)));"
+erp_sellora_sales_daily," SELECT st.workspace_id,
+    st.id AS store_id,
+    s.channel,
+    s.day,
+    s.orders,
+    s.units,
+    s.sales,
+    s.final,
+    s.fetched_at
+   FROM (sellora.sales_daily s
+     JOIN flowmerce.store st ON ((st.erp_brand_code = s.brand)));"
+ai_daily_spend," SELECT workspace_id,
+    day,
+    sum(cost_usd) AS cost_usd,
+    sum(jobs) AS jobs,
+    sum(images) AS images
+   FROM ( SELECT j.workspace_id,
+            ((j.created_at AT TIME ZONE 'UTC'::text))::date AS day,
+            COALESCE(j.cost_usd, (0)::numeric) AS cost_usd,
+            1 AS jobs,
+            0 AS images
+           FROM flowmerce.ai_job j
+        UNION ALL
+         SELECT g.workspace_id,
+            ((g.created_at AT TIME ZONE 'UTC'::text))::date AS timezone,
+            COALESCE(g.cost_usd, (0)::numeric) AS ""coalesce"",
+            0,
+            1
+           FROM flowmerce.ai_image_generation g) x
+  WHERE ((auth.role() = 'service_role'::text) OR (flowmerce.is_member(workspace_id) AND flowmerce.can_see_costs(workspace_id)))
+  GROUP BY workspace_id, day;"
+tracking_scans," SELECT s.id,
+    s.tracking_id,
+    st.code AS store,
+    s.scanned_at,
+    s.received_at,
+    s.status,
+    s.raw_status,
+    s.message,
+    concat_ws(', '::text, s.city, s.state) AS city,
+    s.country,
+    s.source,
+    (s.mapped_rule)::text AS mapped_rule,
+    s.state AS province
+   FROM (flowmerce.scan s
+     JOIN flowmerce.store st ON ((st.id = s.store_id)));"
+sync_runs," SELECT r.id,
+    r.workspace_id,
+    st.code AS store,
+    r.source,
+    r.stream AS kind,
+    r.status,
+    r.error,
+    r.triggered_by,
+    r.started_at,
+    r.finished_at,
+    r.rows_read,
+    r.rows_written,
+    r.cursor_after AS cursor,
+    r.rows_failed
+   FROM (flowmerce.sync_run r
+     LEFT JOIN flowmerce.store st ON ((st.id = r.store_id)));"
+flow_board," WITH ord AS (
+         SELECT o.id,
+            st.code AS store,
+            (NULLIF(regexp_replace(o.external_id, '\D'::text, ''::text, 'g'::text), ''::text))::bigint AS shop_id,
+            o.name,
+            o.src_created_at AS placed_at,
+            o.total,
+            (o.currency)::text AS currency,
+            o.financial_status,
+            o.fulfillment_status,
+            o.cancelled_at,
+            o.ship_city,
+            o.ship_province AS ship_state,
+            COALESCE(o.note_done, false) AS note_done
+           FROM (flowmerce.shop_order o
+             JOIN flowmerce.store st ON ((st.id = o.store_id)))
+        ), last_event AS (
+         SELECT DISTINCT ON (e.fulfillment_id) e.fulfillment_id,
+            e.message
+           FROM flowmerce.fulfillment_event e
+          ORDER BY e.fulfillment_id, e.happened_at DESC NULLS LAST
+        ), amz AS (
+         SELECT DISTINCT ON (n.order_id) n.order_id,
+            NULLIF(n.mcf_status, ''::text) AS amazon_status,
+            n.mcf_at AS amazon_at,
+            NULLIF(n.mcf_id, ''::text) AS amazon_ref,
+            n.mcf_trk
+           FROM flowmerce.erp_mcf_notes n
+          WHERE (NULLIF(n.mcf_id, ''::text) IS NOT NULL)
+          ORDER BY n.order_id, n.mcf_at DESC NULLS LAST
+        ), amz_pkg AS (
+         SELECT a.order_id,
+            a.amazon_status,
+            a.amazon_at,
+            a.amazon_ref,
+            NULLIF(btrim(p.trk), ''::text) AS amazon_tracking,
+            p.n AS pkg_no
+           FROM (amz a
+             CROSS JOIN LATERAL unnest(
+                CASE
+                    WHEN (COALESCE(a.mcf_trk, ''::text) = ''::text) THEN ARRAY[NULL::text]
+                    ELSE string_to_array(a.mcf_trk, ','::text)
+                END) WITH ORDINALITY p(trk, n))
+        )
+ SELECT 'tracking'::text AS row_kind,
+    (t.tracking_id)::text AS row_id,
+    t.tracking_id,
+    t.store,
+    o.shop_id AS order_id,
+    t.order_name,
+    t.placed_at,
+    t.shipment_id,
+    t.kind,
+    t.carrier_name,
+    t.tracking_number,
+    t.track_url,
+    t.status,
+    t.raw_status,
+    t.source,
+    LEAST(t.shipped_at, tk.picked_up_at) AS shipped_at,
+    t.last_scan_at,
+    t.last_scan_place,
+    COALESCE(le.message, tk.exception_text) AS last_scan_text,
+    t.delivered_at,
+    (t.eta)::date AS eta,
+    t.last_check_ok_at,
+    t.team_mark,
+    t.team_mark_at,
+    t.open_exceptions,
+    o.total,
+    o.currency,
+    o.financial_status,
+    o.fulfillment_status,
+    o.cancelled_at,
+    o.ship_city,
+    o.ship_state,
+    o.note_done,
+    a.amazon_status,
+    a.amazon_at,
+    a.amazon_ref,
+    NULLIF(btrim(split_part(a.mcf_trk, ','::text, 1)), ''::text) AS amazon_tracking,
+    NULL::timestamp with time zone AS amazon_checked_at
+   FROM (((((flowmerce.shipment_list t
+     JOIN ord o ON ((o.id = t.order_id)))
+     LEFT JOIN flowmerce.tracking tk ON ((tk.id = t.tracking_id)))
+     LEFT JOIN flowmerce.shipment sh ON ((sh.id = t.shipment_id)))
+     LEFT JOIN last_event le ON ((le.fulfillment_id = sh.fulfillment_id)))
+     LEFT JOIN amz a ON ((a.order_id = t.order_id)))
+UNION ALL
+ SELECT 'shipment'::text AS row_kind,
+    (sh.id)::text AS row_id,
+    NULL::uuid AS tracking_id,
+    o.store,
+    o.shop_id AS order_id,
+    o.name AS order_name,
+    o.placed_at,
+    sh.id AS shipment_id,
+    sh.kind,
+    COALESCE(c.name, NULLIF(sh.carrier_name_raw, ''::text)) AS carrier_name,
+    tn.tracking_number,
+    NULL::text AS track_url,
+    COALESCE(tn.status, 'pending'::text) AS status,
+    tn.raw_status,
+    'shopify'::text AS source,
+    LEAST(COALESCE(f.src_created_at, sh.created_at), f.in_transit_at) AS shipped_at,
+    tn.last_scan_at,
+    tn.last_scan_place,
+    COALESCE(le.message, tn.exception_text) AS last_scan_text,
+    COALESCE(f.delivered_at, tn.delivered_at) AS delivered_at,
+    (COALESCE(f.estimated_delivery_at, tn.eta))::date AS eta,
+    tn.last_check_ok_at,
+    NULL::text AS team_mark,
+    NULL::timestamp with time zone AS team_mark_at,
+    0 AS open_exceptions,
+    o.total,
+    o.currency,
+    o.financial_status,
+    o.fulfillment_status,
+    o.cancelled_at,
+    o.ship_city,
+    o.ship_state,
+    o.note_done,
+    a.amazon_status,
+    a.amazon_at,
+    a.amazon_ref,
+    NULLIF(btrim(split_part(a.mcf_trk, ','::text, 1)), ''::text) AS amazon_tracking,
+    NULL::timestamp with time zone AS amazon_checked_at
+   FROM ((((((flowmerce.shipment sh
+     JOIN ord o ON ((o.id = sh.order_id)))
+     LEFT JOIN flowmerce.fulfillment f ON ((f.id = sh.fulfillment_id)))
+     LEFT JOIN flowmerce.carrier c ON ((c.code = sh.carrier_code)))
+     LEFT JOIN last_event le ON ((le.fulfillment_id = sh.fulfillment_id)))
+     LEFT JOIN amz a ON ((a.order_id = sh.order_id)))
+     LEFT JOIN LATERAL ( SELECT t2.tracking_number,
+            t2.status,
+            t2.raw_status,
+            t2.last_scan_at,
+            t2.last_scan_place,
+            t2.delivered_at,
+            t2.eta,
+            t2.last_check_ok_at,
+            t2.exception_text
+           FROM flowmerce.tracking t2
+          WHERE ((t2.store_id = sh.store_id) AND (t2.carrier_code = sh.carrier_code) AND (t2.tracking_number = ANY (f.tracking_numbers)))
+          ORDER BY (t2.status = 'delivered'::text) DESC, t2.updated_at DESC NULLS LAST
+         LIMIT 1) tn ON (true))
+  WHERE ((COALESCE(sh.step, ''::text) <> 'cancelled'::text) AND (NOT (EXISTS ( SELECT 1
+           FROM flowmerce.tracking t
+          WHERE (t.shipment_id = sh.id)))))
+UNION ALL
+ SELECT 'amazon'::text AS row_kind,
+    ((COALESCE((o.shop_id)::text, (o.id)::text) || ':'::text) || (az.pkg_no)::text) AS row_id,
+    NULL::uuid AS tracking_id,
+    o.store,
+    o.shop_id AS order_id,
+    o.name AS order_name,
+    o.placed_at,
+    NULL::uuid AS shipment_id,
+    'mcf'::text AS kind,
+        CASE
+            WHEN (az.amazon_tracking ~* '^TBA'::text) THEN 'Amazon Logistics US'::text
+            WHEN (az.amazon_tracking ~ '^(9[2-5]\d{18,24})$'::text) THEN 'USPS'::text
+            WHEN (az.amazon_tracking ~* '^1Z'::text) THEN 'UPS'::text
+            WHEN (az.amazon_tracking IS NOT NULL) THEN 'Amazon (carrier not named)'::text
+            ELSE 'Amazon Logistics US'::text
+        END AS carrier_name,
+    az.amazon_tracking AS tracking_number,
+        CASE
+            WHEN (az.amazon_tracking ~* '^TBA'::text) THEN ('https://track.amazon.com/tracking/'::text || az.amazon_tracking)
+            WHEN (az.amazon_tracking ~ '^(9[2-5]\d{18,24})$'::text) THEN ('https://tools.usps.com/go/TrackConfirmAction?tLabels='::text || az.amazon_tracking)
+            WHEN (az.amazon_tracking ~* '^1Z'::text) THEN ('https://www.ups.com/track?tracknum='::text || az.amazon_tracking)
+            ELSE NULL::text
+        END AS track_url,
+    'pending'::text AS status,
+    az.amazon_status AS raw_status,
+    'amazon'::text AS source,
+        CASE
+            WHEN (az.amazon_status ~* 'shipped|complete'::text) THEN az.amazon_at
+            ELSE NULL::timestamp with time zone
+        END AS shipped_at,
+    NULL::timestamp with time zone AS last_scan_at,
+    NULL::text AS last_scan_place,
+    ('Amazon: '::text || COALESCE(az.amazon_status, 'request sent, no answer yet'::text)) AS last_scan_text,
+    NULL::timestamp with time zone AS delivered_at,
+    NULL::date AS eta,
+    NULL::timestamp with time zone AS last_check_ok_at,
+    NULL::text AS team_mark,
+    NULL::timestamp with time zone AS team_mark_at,
+    0 AS open_exceptions,
+    o.total,
+    o.currency,
+    o.financial_status,
+    o.fulfillment_status,
+    o.cancelled_at,
+    o.ship_city,
+    o.ship_state,
+    o.note_done,
+    az.amazon_status,
+    az.amazon_at,
+    az.amazon_ref,
+    az.amazon_tracking,
+    NULL::timestamp with time zone AS amazon_checked_at
+   FROM (ord o
+     JOIN amz_pkg az ON ((az.order_id = o.id)))
+  WHERE ((o.placed_at > (now() - '60 days'::interval)) AND (o.cancelled_at IS NULL) AND (COALESCE(o.fulfillment_status, ''::text) <> ALL (ARRAY['FULFILLED'::text, 'FULFILLMENT_NOT_REQUIRED'::text])) AND (NOT (EXISTS ( SELECT 1
+           FROM flowmerce.shipment sh
+          WHERE (sh.order_id = o.id)))))
+UNION ALL
+ SELECT 'order'::text AS row_kind,
+    COALESCE((o.shop_id)::text, (o.id)::text) AS row_id,
+    NULL::uuid AS tracking_id,
+    o.store,
+    o.shop_id AS order_id,
+    o.name AS order_name,
+    o.placed_at,
+    NULL::uuid AS shipment_id,
+    NULL::text AS kind,
+    NULL::text AS carrier_name,
+    NULL::text AS tracking_number,
+    NULL::text AS track_url,
+    NULL::text AS status,
+    NULL::text AS raw_status,
+    NULL::text AS source,
+    NULL::timestamp with time zone AS shipped_at,
+    NULL::timestamp with time zone AS last_scan_at,
+    NULL::text AS last_scan_place,
+    NULL::text AS last_scan_text,
+    NULL::timestamp with time zone AS delivered_at,
+    NULL::date AS eta,
+    NULL::timestamp with time zone AS last_check_ok_at,
+    NULL::text AS team_mark,
+    NULL::timestamp with time zone AS team_mark_at,
+    0 AS open_exceptions,
+    o.total,
+    o.currency,
+    o.financial_status,
+    o.fulfillment_status,
+    o.cancelled_at,
+    o.ship_city,
+    o.ship_state,
+    o.note_done,
+    NULL::text AS amazon_status,
+    NULL::timestamp with time zone AS amazon_at,
+    NULL::text AS amazon_ref,
+    NULL::text AS amazon_tracking,
+    NULL::timestamp with time zone AS amazon_checked_at
+   FROM ord o
+  WHERE ((o.placed_at > (now() - '60 days'::interval)) AND (o.cancelled_at IS NULL) AND (COALESCE(o.fulfillment_status, ''::text) <> ALL (ARRAY['FULFILLED'::text, 'FULFILLMENT_NOT_REQUIRED'::text])) AND (NOT (EXISTS ( SELECT 1
+           FROM flowmerce.shipment sh
+          WHERE (sh.order_id = o.id)))) AND (NOT (EXISTS ( SELECT 1
+           FROM amz
+          WHERE (amz.order_id = o.id)))));"
+amazon_mcf_packages," SELECT o.seller_fulfillment_order_id AS sfo_id,
+    st.code AS store,
+    (so.order_number)::text AS displayable_order_id,
+    o.status AS order_status,
+    o.received_at,
+    o.status_updated_at AS order_status_at,
+    COALESCE(( SELECT jsonb_agg(jsonb_build_object('sku', i.seller_sku, 'qty', i.quantity)) AS jsonb_agg
+           FROM flowmerce.mcf_item i
+          WHERE (i.mcf_order_id = o.id)), '[]'::jsonb) AS items,
+    p.amazon_shipment_id,
+        CASE
+            WHEN ((p.shipped_at IS NOT NULL) OR (p.tracking_number IS NOT NULL)) THEN 'SHIPPED'::text
+            ELSE NULL::text
+        END AS shipment_status,
+    p.shipped_at,
+    (p.package_number)::text AS package_number,
+    p.tracking_number,
+    p.carrier_code,
+    p.estimated_arrival_at AS estimated_arrival,
+    p.tracking_status,
+    p.last_scan_text AS tracking_status_text,
+    p.delivered_at,
+    p.last_scan_at AS last_event_at,
+    p.last_scan_text AS last_event_text,
+    NULLIF(btrim(split_part(p.last_scan_place, ','::text, 1)), ''::text) AS last_event_city,
+    NULLIF(btrim(split_part(p.last_scan_place, ','::text, 2)), ''::text) AS last_event_state,
+    '[]'::jsonb AS events,
+    p.checked_at AS fetched_at,
+    'amazon_api'::text AS source,
+    o.synced_at
+   FROM (((flowmerce.mcf_order o
+     JOIN flowmerce.store st ON ((st.id = o.store_id)))
+     LEFT JOIN flowmerce.shop_order so ON ((so.id = o.order_id)))
+     LEFT JOIN flowmerce.mcf_package p ON ((p.mcf_order_id = o.id)))
+UNION ALL
+ SELECT s.mcf_id AS sfo_id,
+    st.code AS store,
+    NULLIF(s.order_number, ''::text) AS displayable_order_id,
+    s.order_status,
+    s.received_at,
+    NULL::timestamp with time zone AS order_status_at,
+    '[]'::jsonb AS items,
+    NULL::text AS amazon_shipment_id,
+        CASE
+            WHEN ((s.tracking IS NOT NULL) OR (s.shipped_at IS NOT NULL)) THEN 'SHIPPED'::text
+            ELSE NULL::text
+        END AS shipment_status,
+    s.shipped_at,
+    NULLIF(s.parcel, ''::text) AS package_number,
+    s.tracking AS tracking_number,
+    s.carrier AS carrier_code,
+    ((s.arrives_by)::timestamp without time zone AT TIME ZONE 'UTC'::text) AS estimated_arrival,
+    s.current_status AS tracking_status,
+    s.last_scan AS tracking_status_text,
+    s.delivered_at,
+    s.last_scan_at AS last_event_at,
+    s.last_scan AS last_event_text,
+    NULLIF(btrim(split_part(s.last_scan_where, ','::text, 1)), ''::text) AS last_event_city,
+    NULLIF(btrim(split_part(s.last_scan_where, ','::text, 2)), ''::text) AS last_event_state,
+    '[]'::jsonb AS events,
+        CASE
+            WHEN (s.checked ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}'::text) THEN (s.checked)::timestamp with time zone
+            ELSE NULL::timestamp with time zone
+        END AS fetched_at,
+    'sheet'::text AS source,
+    s.imported_at AS synced_at
+   FROM (flowmerce.mcf_sheet_row s
+     JOIN flowmerce.store st ON ((st.id = s.store_id)))
+  WHERE ((NULLIF(s.mcf_id, ''::text) IS NOT NULL) AND (NOT (EXISTS ( SELECT 1
+           FROM flowmerce.mcf_order m
+          WHERE ((m.store_id = s.store_id) AND (m.seller_fulfillment_order_id = s.mcf_id))))) AND (NOT ((COALESCE(s.parcel, ''::text) = ''::text) AND (EXISTS ( SELECT 1
+           FROM flowmerce.mcf_sheet_row x
+          WHERE ((x.store_id = s.store_id) AND (x.mcf_id = s.mcf_id) AND (COALESCE(x.parcel, ''::text) <> ''::text)))))));"

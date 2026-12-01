@@ -22,7 +22,7 @@ from .integrations.google import check_access, ga4_configured, gsc_configured, s
 from .integrations.shopify_public import fetch_public_articles
 from .integrations.status import all_statuses, mark_error, mark_success, record_check, status_of
 from .permissions import PERMISSIONS, ROLE_LABELS, is_role, perms_for
-from .services import ai_budget, ai_images, ai_jobs, analytics, articles, auto_blog, autopilot, blog_scenes, calendar_plan, excel, home, image_prompts, images, keyword_file, publishing, workflow
+from .services import ai_budget, ai_images, ai_jobs, analytics, articles, auto_blog, autopilot, blog_scenes, calendar_plan, dropbox_picker, excel, home, image_prompts, images, keyword_file, publishing, workflow
 from .services.brands import all_brands, brand, brand_public, brand_settings, update_brand_settings
 from .services.demo import clear_demo, demo_loaded, load_demo
 from .services.sync import products_for, sync_ga4, sync_gsc, sync_shopify
@@ -806,6 +806,37 @@ async def image_upload(request: Request):
     u = auth.require_perm(request, "article:write")
     data = await _read_limited(request, images.MAX_BYTES)
     return await run_in_threadpool(images.upload, u, str(q(request, "brand") or ""), data, s(q(request, "filename"), 200), s(q(request, "alt"), 500))
+
+
+# ---------------- Dropbox picker (services/dropbox_picker.py) ----------------
+
+@api.get("/dropbox/browse")
+def dropbox_browse(request: Request):
+    """One Dropbox folder: its folders, pictures and videos (?path=, empty = the picker's top folder)."""
+    auth.require_perm(request, "article:write")
+    return dropbox_picker.browse(s(q(request, "path"), 1000))
+
+
+@api.get("/dropbox/search")
+def dropbox_search(request: Request):
+    """Pictures and videos whose names match ?q=, inside ?path=."""
+    auth.require_perm(request, "article:write")
+    return dropbox_picker.find(s(q(request, "q"), 200), s(q(request, "path"), 1000))
+
+
+@api.get("/dropbox/thumb")
+def dropbox_thumb(request: Request):
+    """A JPEG preview of a Dropbox picture or video (?path=&size=w256h256|w480h320|w2048h1536), for the picker's grid."""
+    auth.require_perm(request, "article:write")
+    data = dropbox_picker.thumb(s(q(request, "path"), 1000), s(q(request, "size"), 20))
+    return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@api.post("/dropbox/use")
+def dropbox_use(request: Request, body: dict = JSONBody):
+    """Copy a Dropbox picture into the brand's Shopify Files and return its URL, for the featured image or any picture in the text."""
+    u = auth.require_perm(request, "article:write")
+    return dropbox_picker.use(u, s(body.get("brand"), 20), s(body.get("path"), 1000), s(body.get("alt"), 500))
 
 
 # ---------------- AI image prompts (services/image_prompts.py) ----------------

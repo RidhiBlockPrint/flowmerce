@@ -2228,3 +2228,41 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ov-todo .t b { font-size: 15.5px; font-weight: 650; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .ov-todo .m { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ov-todo .who { flex: none; }
+
+/* Dropbox picker (components/DropboxPicker.jsx) and the product-photo grid in ImageSource */
+.imgsrc-dbx { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.imgsrc-products { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; max-height: 340px; overflow-y: auto; }
+.dbx { display: flex; flex-direction: column; gap: 12px; }
+.dbx-bar { display: flex; flex-direction: column; gap: 8px; }
+.dbx-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 13px; }
+.dbx-crumbs span { display: inline-flex; align-items: center; gap: 2px; }
+.dbx-search { display: flex; gap: 8px; }
+.dbx-search .input { flex: 1; min-width: 0; }
+.dbx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; max-height: 52vh; overflow-y: auto; }
+.dbx-tile { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: 10px; border: 1px solid var(--line-2);
+  background: var(--surface); text-align: left; cursor: pointer; min-width: 0; color: var(--ink); }
+.dbx-tile:hover { border-color: var(--accent); }
+.dbx-tile.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.dbx-tile img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: var(--surface-3); }
+.dbx-tile.skeleton { min-height: 150px; background: var(--surface-3); border-style: dashed; cursor: default; }
+.dbx-folder { flex-direction: row; align-items: center; min-height: 52px; }
+.dbx-folder .icon { color: var(--accent); flex: none; }
+.dbx-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbx-badge { position: absolute; top: 10px; left: 10px; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 2px 6px;
+  border-radius: 6px; background: rgba(0, 0, 0, .6); color: #fff; }
+.dbx-video img { opacity: .75; }
+.dbx-chosen { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border-radius: 10px; background: var(--surface-3); }
+.dbx-chosen img { width: 160px; max-height: 120px; object-fit: contain; border-radius: 6px; flex: none; }
+.dbx-alt { flex: 1; min-width: 200px; }
+.linkish { background: none; border: 0; padding: 2px 4px; color: var(--accent); cursor: pointer; border-radius: 4px; font: inherit; }
+.linkish:disabled { color: var(--ink); cursor: default; font-weight: 600; }
+.linkish:not(:disabled):hover { text-decoration: underline; }
+
+/* Every picture in the text (components/ArticleImages.jsx) */
+.artimg { display: flex; flex-direction: column; gap: 12px; }
+.artimg-row { display: flex; gap: 12px; align-items: flex-start; padding-bottom: 12px; border-bottom: 1px solid var(--line-2); }
+.artimg-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.artimg-thumb { flex: none; width: 96px; height: 72px; border-radius: 8px; overflow: hidden; background: var(--surface-3); display: grid; place-items: center; }
+.artimg-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.artimg-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 640px) { .dbx-search { flex-wrap: wrap; } .dbx-chosen { flex-direction: column; } .dbx-chosen img { width: 100%; } }

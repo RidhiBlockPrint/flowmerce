@@ -76,15 +76,14 @@ grant execute on function flowmerce.ads_replace_daily(uuid, date, date, jsonb) t
 
 update flowmerce.ads_account a
    set first_day = (select min(d.day) from flowmerce.ads_daily d where d.level = 'account' and d.entity_id = a.id)
- where a.platform = 'meta' and a.first_day is null;
+ where a.first_day is null;
 
 notify pgrst, 'reload schema';
 
 commit;
 
-select s.code as store, a.name as meta_account, a.first_day as oldest_day_loaded,
+select s.code as store, a.platform, a.name as ad_account, a.first_day as oldest_day_loaded,
        pg_get_functiondef('flowmerce.ads_replace_daily(uuid,date,date,jsonb)'::regprocedure)
          like '%placeholders, parents first%' as placeholders_still_made
 from flowmerce.ads_account a join flowmerce.store s on s.id = a.store_id
-where a.platform = 'meta'
-order by 1;
+order by 1, 2;

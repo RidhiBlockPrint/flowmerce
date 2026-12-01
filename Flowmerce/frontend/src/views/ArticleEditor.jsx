@@ -17,6 +17,7 @@ import { AskClaude, ClaudeInstructions, ClaudeNotes } from '../components/claude
 import { ImageSource } from '../components/ImageSource';
 import { ImagePromptPanel } from '../components/ImagePrompt';
 import { BlogScenes } from '../components/BlogScenes';
+import { ArticleImages } from '../components/ArticleImages';
 const EDITABLE = ['title', 'handle', 'primary_keyword', 'meta_title', 'meta_description', 'summary_html', 'body_html', 'tags', 'author', 'image_url', 'image_alt'];
 const pick = (a) => Object.fromEntries(EDITABLE.map((k) => [k, a[k] ?? '']));
 export default function ArticleEditor() {
@@ -255,6 +256,12 @@ function EditTab({ draft, set, article, detail, editable, dirty, onRevised, rteK
     const products = useApi(`/brands/${article.brand_id}/products`);
     useEffect(() => { if (rte.current && mode === 'visual')
         rte.current.innerHTML = draft.body_html; }, [rteKey, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+    // A change made outside the typing area (the picture panel): put it in the draft and, in the visual editor, on screen.
+    const setBody = (html) => {
+        set('body_html', html);
+        if (rte.current && mode === 'visual')
+            rte.current.innerHTML = html;
+    };
     const exec = (cmd, value) => {
         rte.current?.focus();
         document.execCommand(cmd, false, value);
@@ -399,12 +406,15 @@ function EditTab({ draft, set, article, detail, editable, dirty, onRevised, rteK
               title="Shown at the shape this store's blog uses"/> : null}
             {article.id ? <ImagePromptPanel articleId={article.id} canWrite={editable} onUseAlt={editable ? (alt) => set('image_alt', alt) : undefined}
               currentImage={draft.image_url} onUsePicture={editable ? (url, alt) => { set('image_url', url); if (alt) set('image_alt', alt); } : undefined}/> : null}
-            {editable ? <ImageSource brand={article.brand_id} url={draft.image_url} alt={draft.image_alt}
+            {editable ? <ImageSource brand={article.brand_id} url={draft.image_url} alt={draft.image_alt} products={products.data ?? []}
               onPick={(url, alt) => { set('image_url', url); if (!draft.image_alt && alt) set('image_alt', alt); }}/>
               : <Field label="Image URL"><input className="input" value={draft.image_url} readOnly/></Field>}
             <Field label="Alt text" hint="What the picture shows, for search engines and screen readers"><input className="input" value={draft.image_alt} onChange={(e) => set('image_alt', e.target.value)} readOnly={!editable}/></Field>
             {editable && draft.image_url ? <Button size="sm" variant="ghost" icon="x" onClick={() => set('image_url', '')}>Remove image</Button> : null}
           </div>
+        </Card>
+        <Card title="Every picture in the text" sub="Replace any picture from Dropbox, a product photo, your computer or a link; change its alt text or caption; or remove it. Save to keep the changes.">
+          <ArticleImages body={draft.body_html} brand={article.brand_id} products={products.data ?? []} editable={editable} setBody={setBody}/>
         </Card>
         {article.id ? <Card title="Pictures in the article" sub="Picture-led blogs: short text, many pictures, ready to reuse in emails.">
             <BlogScenes articleId={article.id} body={draft.body_html} editable={editable} dirty={dirty} onChanged={onRevised}/>

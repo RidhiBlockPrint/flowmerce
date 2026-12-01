@@ -123,6 +123,8 @@ class Config:
     dropbox_refresh_token = env("DROPBOX_REFRESH_TOKEN")
     dropbox_blog_folder = env("DROPBOX_BLOG_FOLDER", "/Flowmerce Blog Images")
     dropbox_timeout = int(env("DROPBOX_TIMEOUT_SECONDS", "60"))
+    # The article editor's Dropbox picker shows only this folder and what is inside it ("" = the whole Dropbox the app can see).
+    dropbox_picker_root = env("DROPBOX_PICKER_ROOT")
 
     # AI job bridge. Mode: anthropic_api (this server calls Claude), external_worker (an independent worker does), disabled.
     ai_execution_mode = env("AI_EXECUTION_MODE", "anthropic_api").lower()

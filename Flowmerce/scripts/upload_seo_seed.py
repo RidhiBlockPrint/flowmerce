@@ -6,6 +6,11 @@ Makes a consistent snapshot of data/blog-ops.sqlite (SQLite's online backup, saf
 uploads it to <bucket>/seed/blog-ops.sqlite with SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY from your .env.
 The hosted app loads it on its first start only (when it has no database of its own yet).
 The bucket must be PRIVATE; this script refuses to upload into a public bucket. Keys are never printed.
+
+--db sends another copy, e.g. the one the local app on this PC (run_seo.bat) uses, while the Supabase project
+still comes from THIS folder's .env. From the test folder (its .env points at the paid project):
+
+    .venv\\Scripts\\python.exe scripts\\upload_seo_seed.py --bucket flowmerce-data --db "D:\\Flowmerce Main\\Flowmerce\\data\\blog-ops.sqlite"
 """
 
 from __future__ import annotations
@@ -38,14 +43,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bucket", required=True, help="private Supabase Storage bucket (same as LITESTREAM_BUCKET)")
     parser.add_argument("--object", default="seed/blog-ops.sqlite", help="path inside the bucket")
+    parser.add_argument("--db", type=Path, default=DB_FILE,
+                        help="the SEO database to send (default: this folder's data/blog-ops.sqlite)")
     args = parser.parse_args()
 
     env = read_env()
     url, key = env.get("SUPABASE_URL", "").rstrip("/"), env.get("SUPABASE_SERVICE_ROLE_KEY", "")
     if not (url and key):
         sys.exit("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in .env")
-    if not DB_FILE.exists():
-        sys.exit(f"no database at {DB_FILE}")
+    db_file = args.db.expanduser().resolve()
+    if not db_file.is_file():
+        sys.exit(f"no database at {db_file}")
+    print(f"Sending {db_file} to {url.split('//')[-1]} / {args.bucket}/{args.object}")
     headers = {"Authorization": f"Bearer {key}", "apikey": key}
 
     info = httpx.get(f"{url}/storage/v1/bucket/{args.bucket}", headers=headers, timeout=30)
@@ -56,7 +65,8 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory() as tmp:
         snapshot = Path(tmp) / "blog-ops.sqlite"
-        src, dst = sqlite3.connect(DB_FILE), sqlite3.connect(snapshot)
+        # Read-only, so the local app's live file is never changed by this copy.
+        src, dst = sqlite3.connect(f"{db_file.as_uri()}?mode=ro", uri=True), sqlite3.connect(snapshot)
         with dst:
             src.backup(dst)
         src.close()

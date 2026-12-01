@@ -1,0 +1,52 @@
+proname,args,security_definer
+accept_invites,"p_user uuid, p_email text",true
+action_guard,,false
+action_ready,p_action uuid,true
+ads_account_days,"p_account uuid, p_from date, p_to date",false
+ads_ad_windows,"p_account uuid, p_from date, p_to date, p_prev_from date, p_prev_to date",false
+ads_begin_sync,p_account uuid,false
+ads_end_sync,"p_account uuid, p_ok boolean, p_error text, p_full boolean, p_first_day date, p_rows integer DEFAULT NULL::integer",false
+ads_g_days,"p_account uuid, p_from date, p_to date",false
+ads_g_replace,"p_account uuid, p_kind text, p_from date, p_to date, p_rows jsonb",false
+ads_g_sum,"p_account uuid, p_kind text, p_from date, p_to date",false
+ads_rate_on,"p_workspace uuid, p_currency text, p_day date",false
+ads_replace_daily,"p_account uuid, p_from date, p_to date, p_rows jsonb",false
+ads_save_ads,"p_account uuid, p_rows jsonb",false
+ads_save_campaigns,"p_account uuid, p_rows jsonb",false
+ads_save_groups,"p_account uuid, p_rows jsonb",false
+ads_save_lifetime,"p_account uuid, p_at timestamp with time zone, p_rows jsonb",false
+ads_store_days,"p_store text, p_tz text, p_from date, p_to date, p_bulk_min numeric",false
+ai_budget_left_today,p_workspace uuid,false
+apply_scan,,false
+approve_action,"p_action uuid, p_decision text, p_typed text DEFAULT NULL::text, p_comment text DEFAULT NULL::text",true
+audit_row,,true
+can_edit,p_workspace uuid,true
+can_see_costs,p_workspace uuid,true
+can_see_store,"p_workspace uuid, p_store uuid",true
+current_actor,,false
+default_workspace,,false
+fm_sync_runs_update,,false
+ingest_shopify_orders,"p_store text, p_orders jsonb, p_run uuid DEFAULT NULL::uuid",true
+is_admin,p_workspace uuid,true
+is_member,p_workspace uuid,true
+job_finish,"p_job uuid, p_run uuid, p_owner text, p_status text, p_cursor jsonb, p_rows_read integer, p_rows_written integer, p_api_calls integer, p_error text DEFAULT NULL::text",true
+job_start,"p_store text, p_stream text, p_mode text, p_owner text, p_trigger text DEFAULT 'schedule'::text",true
+me,,false
+member_role,p_workspace uuid,true
+on_auth_user_change,,true
+on_invite_insert,,true
+purge_raw,"p_months integer DEFAULT 13, p_call_days integer DEFAULT 90",false
+refresh_from_tracker,,true
+release_lock,"p_job uuid, p_owner text, p_cursor jsonb DEFAULT NULL::jsonb, p_ok boolean DEFAULT true",false
+set_team_mark,"p_tracking_id uuid, p_mark text, p_note text, p_by text",true
+set_updated_at,,false
+setting_int,"p_workspace uuid, p_key text, p_field text, p_default integer",false
+store_app_ok,p_store text,true
+store_app_uninstalled,p_store text,true
+sync_runs_insert,,true
+trim_old_data,"p_batch integer DEFAULT 10000, p_scan_days integer DEFAULT 30, p_raw_days integer DEFAULT 30, p_webhook_days integer DEFAULT 14",false
+try_lock,"p_job uuid, p_owner text, p_minutes integer DEFAULT 30",false
+webhook_done,"p_id bigint, p_error text DEFAULT NULL::text",true
+webhook_keep,"p_store text, p_topic text, p_webhook_id text, p_shop_domain text, p_headers jsonb, p_payload jsonb",true
+webhook_subscription_save,"p_store text, p_topic text, p_external_id text, p_url text, p_status text DEFAULT 'active'::text",true
+write_allowed,"p_workspace uuid, p_store uuid, p_switch text",true

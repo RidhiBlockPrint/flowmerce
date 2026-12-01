@@ -18,9 +18,10 @@
 --      b. saves the days as before;
 --      c. anything it still could not keep per ad (figures without ad set or campaign) is added to
 --         rows_failed on the Meta account's running run in sync_run, so a gap is never silent.
---   2. Marks both Meta ad accounts as "not loaded yet", so the next Ads round re-reads 90 days from
---      Meta and fills the missing days. This does not call Meta now: that happens on the next Ads round
---      (the jobs trial, or the live app after the switch). Google is not touched.
+--   2. Marks every ad account (both Meta, and Google) as "not loaded yet", so the next Ads round
+--      reloads it from the start: 90 days, or from ADS_LOAD_FROM (1 Jun 2026) when that is set.
+--      This does not call Meta or Google now; that happens on the next Ads round.
+--      (Changed 1 Dec 2026: Flowmerce fills the Ads tables itself on this database, from 1 Jun 2026.)
 -- Changes no other rows. The last statement shows what is there.
 -- Written 2026-11-30. Undo: ads_keep_unlisted_ads_rollback.sql
 -- =====================================================================================
@@ -146,7 +147,7 @@ revoke all on function flowmerce.ads_replace_daily(uuid, date, date, jsonb) from
 grant execute on function flowmerce.ads_replace_daily(uuid, date, date, jsonb) to service_role;
 
 -- ================================================================ 2. re-read 90 days on the next round
-update flowmerce.ads_account set first_day = null where platform = 'meta' and first_day is not null;
+update flowmerce.ads_account set first_day = null where first_day is not null;
 
 notify pgrst, 'reload schema';
 
@@ -158,7 +159,7 @@ from pg_proc p
 where p.pronamespace = 'flowmerce'::regnamespace and p.proname = 'ads_replace_daily'
   and pg_get_functiondef(p.oid) like '%placeholders, parents first%'
 union all
-select 'Meta account to re-read 90 days', s.code || ' ' || a.name
+select 'Ad account to reload on the next round', s.code || ' ' || a.platform || ' ' || a.name
 from flowmerce.ads_account a join flowmerce.store s on s.id = a.store_id
-where a.platform = 'meta' and a.first_day is null
+where a.first_day is null
 order by 1, 2;

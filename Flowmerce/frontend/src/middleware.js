@@ -2,7 +2,8 @@
  * Hosted-mode sign-in gate.
  *
  * Off unless FLOWMERCE_LOGIN_PASSWORD is set, so the local app on your own computer is unchanged (and /login
- * just goes to Home there). When it is set (the hosted copy, see docs/operations/hosting-render.md):
+ * just goes to Home there). When it is set (the hosted copy, see docs/operations/hosting-digitalocean.md, or
+ * hosting-render.md for the older free Render copy):
  *   - every page needs a signed session cookie; without one you are sent to the /login page,
  *   - /api calls without one get 401,
  *   - POST /auth/login checks the username (FLOWMERCE_LOGIN_USER, default "admin") and password and sets the
@@ -16,6 +17,7 @@ import { NextResponse } from 'next/server';
 import {
   HOSTED_COOKIE, LONG_SESSION_SECONDS, SESSION_COOKIE, SHORT_SESSION_SECONDS, createToken, same, verifyToken,
 } from './lib/session.mjs';
+import { clientAddress } from './lib/clientIp.mjs';
 
 export const config = {
   matcher: ['/((?!_next/static|_next/image|favicon.svg|brand/).*)'],
@@ -27,7 +29,7 @@ const LOCK_MS = 15 * 60 * 1000;
 const failures = new Map();
 
 function clientKey(request) {
-  return (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
+  return clientAddress(request.headers);
 }
 
 function locked(ip) {

@@ -8,6 +8,10 @@ import pytest
 
 os.environ["SCHEDULER"] = "false"
 os.environ["ALLOW_LIVE_PUBLISH"] = "false"   # beats a developer's .env (config never overrides a real variable): tests expect it off
+# Real picture and Dropbox keys in a developer's .env must never reach a test: tests that need them use stand-ins.
+for _key in ("GEMINI_API_KEY", "OPENAI_API_KEY", "IMAGE_PROVIDER", "IMAGE_MODEL",
+             "DROPBOX_APP_KEY", "DROPBOX_APP_SECRET", "DROPBOX_REFRESH_TOKEN", "DROPBOX_PICKER_ROOT"):
+    os.environ[_key] = ""
 
 from flowmerce.modules.seo.auth import hash_password  # noqa: E402
 from flowmerce.modules.seo.db import now, open_db, run  # noqa: E402

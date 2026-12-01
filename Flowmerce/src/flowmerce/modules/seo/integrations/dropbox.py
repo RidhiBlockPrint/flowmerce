@@ -148,6 +148,74 @@ def ensure_folder(path: str) -> None:
         _made.add(cur.lower())
 
 
+# ---------------------------------------------------------------- reading (the article editor's Dropbox picker)
+
+IMAGE_EXT = {"jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "tif", "tiff", "bmp"}
+VIDEO_EXT = {"mp4", "mov", "m4v", "webm", "avi", "mkv"}
+MAX_LIST = 2000      # entries read from one folder before the rest is left out (the picker says so)
+
+
+def kind_of(name: str) -> str:
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    return "image" if ext in IMAGE_EXT else "video" if ext in VIDEO_EXT else "other"
+
+
+def _entry(m: dict[str, Any]) -> dict[str, Any]:
+    if m.get(".tag") == "folder":
+        return {"type": "folder", "name": m.get("name", ""), "path": m.get("path_display", "")}
+    return {"type": kind_of(m.get("name", "")), "name": m.get("name", ""), "path": m.get("path_display", ""),
+            "size": m.get("size"), "modified": m.get("server_modified")}
+
+
+def list_folder(path: str) -> tuple[list[dict[str, Any]], bool]:
+    """The folder's direct contents (folders and files) and whether the list was cut at MAX_LIST. `path` "" is the top."""
+    r = _send(f"{RPC}/files/list_folder", body={"path": path, "recursive": False, "limit": 500})
+    if r.status_code == 409:
+        raise DropboxError(f"Dropbox has no folder {path or '/'}.", "path")
+    d = r.json()
+    out = [_entry(m) for m in d.get("entries", [])]
+    while d.get("has_more") and len(out) < MAX_LIST:
+        d = _send(f"{RPC}/files/list_folder/continue", body={"cursor": d["cursor"]}).json()
+        out += [_entry(m) for m in d.get("entries", [])]
+    return out[:MAX_LIST], bool(d.get("has_more")) or len(out) > MAX_LIST
+
+
+def search(query: str, path: str = "", limit: int = 100) -> list[dict[str, Any]]:
+    """Pictures and videos whose names match `query`, inside `path` ("" = everywhere the app can see)."""
+    opts: dict[str, Any] = {"max_results": max(1, min(limit, 1000)), "file_status": "active",
+                            "file_categories": [{".tag": "image"}, {".tag": "video"}]}
+    if path:
+        opts["path"] = path
+    r = _send(f"{RPC}/files/search_v2", body={"query": query[:200], "options": opts})
+    if r.status_code == 409:
+        raise DropboxError(f"Dropbox could not search: {_summary(r) or 'refused'}.", "path")
+    return [_entry(x["metadata"]["metadata"]) for x in r.json().get("matches", []) if x.get("metadata", {}).get("metadata")]
+
+
+def metadata(path: str) -> dict[str, Any]:
+    r = _send(f"{RPC}/files/get_metadata", body={"path": path})
+    if r.status_code == 409:
+        raise DropboxError(f"Dropbox has no file {path}.", "path")
+    return _entry(r.json())
+
+
+def thumbnail(path: str, size: str = "w256h256") -> bytes:
+    """A JPEG thumbnail made by Dropbox (works for HEIC and other phone formats too). Sizes: w256h256, w480h320, w2048h1536."""
+    arg = json.dumps({"resource": {".tag": "path", "path": path}, "format": "jpeg", "size": size, "mode": "bestfit"})
+    r = _send(f"{CONTENT}/files/get_thumbnail_v2", {"Dropbox-API-Arg": arg})
+    if r.status_code == 409:
+        raise DropboxError("Dropbox could not make a preview of this file.", "path")
+    return r.content
+
+
+def download(path: str) -> bytes:
+    """The file itself."""
+    r = _send(f"{CONTENT}/files/download", {"Dropbox-API-Arg": json.dumps({"path": path})})
+    if r.status_code == 409:
+        raise DropboxError(f"Dropbox has no file {path}.", "path")
+    return r.content
+
+
 def upload(path: str, data: bytes) -> str:
     """Save a file at `path` (a name that is taken becomes 'name (1)'; nothing is overwritten). Returns the path Dropbox used."""
     if not data:

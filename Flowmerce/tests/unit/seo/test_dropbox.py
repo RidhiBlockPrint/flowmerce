@@ -158,3 +158,80 @@ def test_folder_and_file_names_are_made_safe(dbx):
     assert next(c for c in calls if "files/upload" in c["url"])["headers"]["Dropbox-API-Arg"].isascii()
     with pytest.raises(dropbox.DropboxError):
         dropbox.upload("/x.jpg", b"")
+
+
+# ---------------------------------------------------------------- the article editor's picker (services/dropbox_picker.py)
+
+from flowmerce.modules.seo.services import dropbox_picker, images  # noqa: E402
+from flowmerce.modules.seo.util import HttpError  # noqa: E402
+
+
+def _listing(entries, has_more=False):
+    return lambda kw: httpx.Response(200, json={"entries": entries, "has_more": has_more, "cursor": "c"})
+
+
+def _file(path, size=1000):
+    return {".tag": "file", "name": path.rsplit("/", 1)[1], "path_display": path, "size": size, "server_modified": "2026-11-30T10:00:00Z"}
+
+
+def test_browse_lists_folders_first_then_pictures_and_videos_and_hides_other_files(dbx):
+    _, answers = dbx
+    answers["list_folder"] = _listing([_file("/Shoot/b.jpg"), {".tag": "folder", "name": "Zeta", "path_display": "/Shoot/Zeta"},
+                                        _file("/Shoot/notes.pdf"), _file("/Shoot/a.MOV"), {".tag": "folder", "name": "alpha", "path_display": "/Shoot/alpha"}])
+    r = dropbox_picker.browse("/Shoot")
+    assert [(e["type"], e["name"]) for e in r["entries"]] == [("folder", "alpha"), ("folder", "Zeta"), ("video", "a.MOV"), ("image", "b.jpg")]
+    assert r["path"] == "/Shoot" and r["parent"] == "" and r["cut"] is False
+    assert dropbox_picker.browse("")["parent"] is None
+
+
+def test_the_picker_stays_inside_its_folder(dbx, monkeypatch):
+    _, answers = dbx
+    answers["list_folder"] = _listing([])
+    monkeypatch.setattr(config, "dropbox_picker_root", "/Approved Creatives")
+    assert dropbox_picker.browse("")["path"] == "/Approved Creatives"
+    assert dropbox_picker.browse("/approved creatives/Ridhi")["parent"] == "/approved creatives"
+    for bad, code in (("/Team Meetings", 403), ("/Approved Creatives/../Team Meetings", 400), ("/Approved Creatives Old", 403)):
+        with pytest.raises(HttpError) as e:
+            dropbox_picker.browse(bad)
+        assert e.value.status == code
+
+
+def test_search_needs_two_letters_and_returns_pictures(dbx):
+    calls, answers = dbx
+    answers["search_v2"] = lambda kw: httpx.Response(200, json={"matches": [{"metadata": {"metadata": _file("/X/emerald.jpg")}}]})
+    with pytest.raises(HttpError):
+        dropbox_picker.find("e")
+    r = dropbox_picker.find("emerald", "/X")
+    assert r["entries"][0]["path"] == "/X/emerald.jpg"
+    sent = next(c for c in calls if "search_v2" in c["url"])["json"]
+    assert sent["query"] == "emerald" and sent["options"]["path"] == "/X"
+
+
+def test_a_picked_picture_is_copied_to_shopify_files_and_phone_or_huge_pictures_are_converted(dbx, monkeypatch, users):
+    calls, answers = dbx
+    stored = []
+    monkeypatch.setattr(images, "upload", lambda user, brand_id, data, name, alt: stored.append((brand_id, data, name, alt))
+                        or {"url": "https://cdn.shopify.com/x.jpg", "alt": alt, "filename": name})
+    meta = {"/S/table.jpg": _file("/S/table.jpg", 2_000_000), "/S/phone.HEIC": _file("/S/phone.HEIC", 3_000_000),
+            "/S/huge.jpg": _file("/S/huge.jpg", 40_000_000), "/S/clip.mp4": _file("/S/clip.mp4"), "/S/notes.pdf": _file("/S/notes.pdf")}
+    answers["get_metadata"] = lambda kw: httpx.Response(200, json=meta[kw["json"]["path"]])
+    answers["files/download"] = lambda kw: httpx.Response(200, content=b"ORIGINAL")
+    answers["get_thumbnail_v2"] = lambda kw: httpx.Response(200, content=b"JPEG2048")
+    r = dropbox_picker.use(users["admin"], "ridhi", "/S/table.jpg", "A laid table")
+    assert r["url"].startswith("https://cdn.shopify.com/") and r["converted"] is False and stored[-1] == ("ridhi", b"ORIGINAL", "table.jpg", "A laid table")
+    for path, name in (("/S/phone.HEIC", "phone.jpg"), ("/S/huge.jpg", "huge.jpg")):
+        r = dropbox_picker.use(users["admin"], "cpc", path)
+        assert r["converted"] is True and stored[-1][1] == b"JPEG2048" and stored[-1][2] == name
+    assert json.loads(next(c for c in calls if "get_thumbnail_v2" in c["url"])["headers"]["Dropbox-API-Arg"])["size"] == "w2048h1536"
+    for path in ("/S/clip.mp4", "/S/notes.pdf"):
+        with pytest.raises(HttpError) as e:
+            dropbox_picker.use(users["admin"], "ridhi", path)
+        assert e.value.status == 415
+
+
+def test_the_picker_explains_when_dropbox_is_not_connected(dbx, monkeypatch):
+    calls, _ = dbx
+    monkeypatch.setattr(config, "dropbox_refresh_token", "")
+    with pytest.raises(HttpError) as e:
+        dropbox_picker.browse("")
+    assert e.value.status == 412 and "DROPBOX_REFRESH_TOKEN" in e.value.message and calls == []
