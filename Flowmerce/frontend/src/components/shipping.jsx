@@ -227,7 +227,7 @@ function ParcelPanel({ p, order, many, onSaved }) {
     const warn = p.cat === 'yellow';
     const events = [...(p.events ?? [])].reverse();
     const extra = [
-        ...(p.deliveredBy?.detail ? [['Delivered', p.deliveredBy.detail]] : p.resolved ? [['Resolved', `${p.resolved.label} (${p.resolved.by === 'team' ? `team${p.resolved.who ? `: ${p.resolved.who}` : ''}` : `carrier: ${p.resolved.detail || 'last update'}`})${p.resolved.at ? ` · ${timeAgo(p.resolved.at)}` : ''}`]] : []),
+        ...(p.deliveredBy?.detail ? [['Delivered', p.deliveredBy.detail]] : p.resolved ? [['Resolved', `${p.resolved.label} (${p.resolved.by === 'team' ? `team${p.resolved.who ? `: ${p.resolved.who}` : ''}` : p.resolved.by === 'shopify' ? 'Shopify' : `carrier: ${p.resolved.detail || 'last update'}`})${p.resolved.at ? ` · ${timeAgo(p.resolved.at)}` : ''}`]] : []),
         ...(p.reshipped ? [['Reshipped', `${p.reshipped.detail}${p.reshipped.newOrder && p.reshipped.newOrder !== order ? ` New order ${p.reshipped.newOrder}.` : ''}${p.reshipped.newTracking ? ` New tracking ${p.reshipped.newTracking}.` : ''} Close this old parcel in Shopify / Amazon.`]] : []),
         ...fedexLines(p.fedex),
         ...(p.amazonStatus ? [['Amazon (MCF)', `${p.amazonStatus}${p.amazonAt ? ` · ${timeAgo(p.amazonAt)}` : ''}${p.amazonTracking && p.amazonTracking !== p.tracking ? ` · tracking ${p.amazonTracking}` : ''}`]] : []),

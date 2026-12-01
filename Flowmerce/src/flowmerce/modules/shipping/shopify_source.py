@@ -42,7 +42,7 @@ EVENTS_PER_FULFILLMENT = 100
 CURSOR_PREFIX = "orders_updated_at:"
 
 ORDER_FIELDS = """
-  legacyResourceId name createdAt updatedAt cancelledAt displayFulfillmentStatus
+  legacyResourceId name createdAt updatedAt cancelledAt displayFulfillmentStatus displayFinancialStatus
   fulfillments {
     legacyResourceId status displayStatus createdAt updatedAt deliveredAt estimatedDeliveryAt inTransitAt
     service { handle }
@@ -116,6 +116,7 @@ def order_row(store: str, node: dict[str, Any], fulfillments: list[dict[str, Any
         "updated_at": node.get("updatedAt"),
         "cancelled_at": node.get("cancelledAt"),
         "fulfillment_status": node.get("displayFulfillmentStatus"),
+        "financial_status": node.get("displayFinancialStatus"),       # PAID / REFUNDED / PARTIALLY_REFUNDED ...
         "fulfillments": fulfillments,
         "fetched_at": fetched_at,
     }

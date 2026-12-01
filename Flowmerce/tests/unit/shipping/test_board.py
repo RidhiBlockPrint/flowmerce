@@ -165,6 +165,9 @@ class BoardTest(unittest.TestCase):
                      row(row_id="c", tracking_number="C", order_name="#3")])
         self.assertEqual([r["order_number"] for r in d.rows], ["#3"])
         self.assertEqual(board.order_detail(d, "#R1")["excluded"], "cancelled")
+        res = {r["order_number"]: r["resolved"] for r in d.resolved}   # refunded: shown under Resolved, cancelled: nowhere
+        self.assertEqual(list(res), ["#2"])
+        self.assertEqual((res["#2"]["label"], res["#2"]["by"]), ("Refunded", "shopify"))
 
     def test_each_order_is_in_one_section_only(self):
         d = self.ds([

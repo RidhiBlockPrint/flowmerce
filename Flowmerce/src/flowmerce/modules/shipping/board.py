@@ -581,6 +581,9 @@ def _mark_resolved(everything: list[dict[str, Any]], marks: dict[tuple[str, int]
         if m and m.get("outcome") in TEAM_OUTCOMES:
             r["resolved"] = {"outcome": m["outcome"], "label": OUTCOMES[m["outcome"]], "by": "team",
                              "who": m.get("outcome_by"), "at": m.get("outcome_at"), "detail": ""}
+        elif r["excluded"] == "refunded":   # refunded in Shopify: not open any more, shown under Resolved as Refunded
+            r["resolved"] = {"outcome": "refunded", "label": OUTCOMES["refunded"], "by": "shopify", "who": None,
+                             "at": None, "detail": "Refunded in Shopify."}
         elif r["manual"] and r["manual"]["status"] in ("lost", "failed"):
             o = r["manual"]["status"]
             r["resolved"] = {"outcome": o, "label": OUTCOMES[o], "by": "team", "who": None, "at": r["manual"].get("at"),
@@ -677,7 +680,7 @@ def build(brand: str | None, now: datetime | None = None, snap: Snapshot | None 
     _assign_sections(rows, now)
     reshipped = [r for r in everything if not r["excluded"] and r.get("reshipped") and not r.get("resolved")
                  and r["cat"] != "delivered"]
-    resolved = [r for r in everything if not r["excluded"] and r.get("resolved")]
+    resolved = [r for r in everything if r["excluded"] != "cancelled" and r.get("resolved")]
     return Dataset(rows, everything, now, brand or "all", snap, marks, reshipped, resolved)
 
 
