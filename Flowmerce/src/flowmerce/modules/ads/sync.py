@@ -7,8 +7,9 @@ ads (noting budget changes), then the daily figures per ad:
     adding late purchases to recent days, and refreshes each ad's lifetime totals;
   * any other run re-reads the last QUICK_RELOAD_DAYS days.
 Days are read 7 at a time, oldest first, and each span replaces the stored rows in one transaction,
-so a failed run leaves complete days behind. Two processes never sync one account at once (database
-lock).
+so a failed run leaves complete days behind. Rows the database could not keep per ad (an ad it does
+not know) are counted as `dropped` and logged. Two processes never sync one account at once
+(database lock).
 """
 
 from __future__ import annotations
@@ -166,6 +167,7 @@ def _sync(
     today = account_today(tz, now)
     since, full = plan_days(today, first_day, last_full, now)
     rows_written = 0
+    dropped = 0  # ad-day rows the database kept only in the account total (see below)
     saved_to: date | None = None  # last day of the newest span saved in this run
     try:
         stored = data.budgets(key, c)
@@ -195,8 +197,21 @@ def _sync(
             c,
         )
         for a, b in spans(since, today):
-            rows_written += data.replace_daily(key, a, b, meta.daily(a, b), c)
+            got = meta.daily(a, b)
+            n = data.replace_daily(key, a, b, got, c)
+            rows_written += n
+            # The new database saves a day per ad only for ads it knows (it makes placeholders for
+            # archived or deleted ones once ads_keep_unlisted_ads.sql is run). Anything still left
+            # out is counted here, so a gap is never silent; the account's daily total has it all.
+            dropped += max(0, sum(1 for r in got if r.get("ad_id")) - n)
             saved_to = b
+        if dropped:
+            log.warning(
+                "Ads: %d day(s) of figures for %s were saved only in the account total, not per ad"
+                " (their ad is unknown to the database).",
+                dropped,
+                acc.brand,
+            )
         if full:
             data.save_lifetime(key, meta.lifetime(), now, c)
     except MetaError as e:
@@ -214,6 +229,7 @@ def _sync(
             "error": e.message,
             "reason": e.state,
             "rows": rows_written,
+            "dropped": dropped,
         }
     except SupabaseError:
         data.end_sync(key, False, "The database could not be written.", False, None, c)
@@ -227,6 +243,7 @@ def _sync(
         "to": today.isoformat(),
         "full": full,
         "rows": rows_written,
+        "dropped": dropped,
     }
 
 

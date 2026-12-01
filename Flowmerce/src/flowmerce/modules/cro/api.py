@@ -22,7 +22,7 @@ from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
 from . import ai_advice, alarms, company, data, goals, scheduler, service, sync
 from .benchmarks import BENCHMARKS
-from .config import store_for
+from .config import NEW_DB_SCHEMA, cro_schema, store_for
 from .shopify import AnalyticsError
 
 cro = APIRouter(prefix="/api/cro")
@@ -40,6 +40,12 @@ _SUPABASE_STATUS = {
 }
 
 
+def _row_id(value: str) -> int | str:
+    """A row id from the path: a number in schema `cro`, a uuid (kept as text) in the new
+    database. Ids that fit neither are refused as "not found" by the data layer."""
+    return int(value) if value.isdigit() else value
+
+
 def _call[T](fn: Callable[[], T]) -> T:
     """Run a service call and turn its known failures into explained HTTP errors."""
     try:
@@ -50,7 +56,12 @@ def _call[T](fn: Callable[[], T]) -> T:
         raise HttpError(503, e.message, e.state) from None
     except SupabaseError as e:
         message = e.message
-        if e.state == "schema_missing" and "db/central/" not in message:  # keep a named file
+        if e.state == "schema_missing" and cro_schema() == NEW_DB_SCHEMA:
+            message = (
+                "A CRO table is missing in the new database (schema `flowmerce`). Run the files "
+                "in new-database-sql/ first."
+            )
+        elif e.state == "schema_missing" and "db/central/" not in message:  # keep a named file
             message = (
                 "The CRO tables are missing, or the `cro` schema is not exposed in Supabase "
                 "(Project Settings -> Data API -> Exposed schemas). Run db/central/112, 113 "
@@ -401,11 +412,11 @@ def create_alarm(
 
 @cro.patch("/alarms/{rule_id}")
 def update_alarm(
-    request: Request, rule_id: int, brand: str = "ridhi", body: dict[str, Any] = _BODY
+    request: Request, rule_id: str, brand: str = "ridhi", body: dict[str, Any] = _BODY
 ) -> dict[str, Any]:  # noqa: B008
     """Change an alarm rule."""
     user = require_perm(request, "view")
-    rule = _call(lambda: service.update_rule(brand, rule_id, body, _who(user)))
+    rule = _call(lambda: service.update_rule(brand, _row_id(rule_id), body, _who(user)))
     if rule is None:
         raise HttpError(404, "No such alarm rule for this store.", "not_found")
     audit(
@@ -518,10 +529,10 @@ def add_change(
 
 
 @cro.delete("/change-log/{entry_id}")
-def delete_change(request: Request, entry_id: int, brand: str = "ridhi") -> dict[str, Any]:
+def delete_change(request: Request, entry_id: str, brand: str = "ridhi") -> dict[str, Any]:
     """Remove a change-log entry."""
     user = require_perm(request, "view")
-    if not _call(lambda: service.delete_change(brand, entry_id)):
+    if not _call(lambda: service.delete_change(brand, _row_id(entry_id))):
         raise HttpError(404, "No such change-log entry for this store.", "not_found")
     audit(
         user,
@@ -531,7 +542,7 @@ def delete_change(request: Request, entry_id: int, brand: str = "ridhi") -> dict
         brand,
         summary="CRO: removed a change-log entry",
     )
-    return {"deleted": entry_id}
+    return {"deleted": _row_id(entry_id)}
 
 
 # ------------------------------------------------------------------------------------------
@@ -600,11 +611,11 @@ def add_experiment(
 
 @cro.patch("/experiments/{exp_id}")
 def update_experiment(
-    request: Request, exp_id: int, brand: str = "ridhi", body: dict[str, Any] = _BODY
+    request: Request, exp_id: str, brand: str = "ridhi", body: dict[str, Any] = _BODY
 ) -> dict[str, Any]:  # noqa: B008
     """Change an experiment."""
     user = require_perm(request, "view")
-    exp = _call(lambda: service.save_experiment(brand, body, _who(user), exp_id))
+    exp = _call(lambda: service.save_experiment(brand, body, _who(user), _row_id(exp_id)))
     audit(
         user,
         "cro.experiment_update",
@@ -617,10 +628,10 @@ def update_experiment(
 
 
 @cro.delete("/experiments/{exp_id}")
-def delete_experiment(request: Request, exp_id: int, brand: str = "ridhi") -> dict[str, Any]:
+def delete_experiment(request: Request, exp_id: str, brand: str = "ridhi") -> dict[str, Any]:
     """Remove an experiment."""
     user = require_perm(request, "view")
-    if not _call(lambda: service.delete_experiment(brand, exp_id)):
+    if not _call(lambda: service.delete_experiment(brand, _row_id(exp_id))):
         raise HttpError(404, "No such experiment for this store.", "not_found")
     audit(
         user,
@@ -630,4 +641,4 @@ def delete_experiment(request: Request, exp_id: int, brand: str = "ridhi") -> di
         brand,
         summary="CRO: removed an experiment",
     )
-    return {"deleted": exp_id}
+    return {"deleted": _row_id(exp_id)}

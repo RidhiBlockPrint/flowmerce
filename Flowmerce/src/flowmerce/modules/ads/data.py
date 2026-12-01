@@ -3,6 +3,21 @@
 
 Every function takes an optional client (tests pass a fake one) and raises SupabaseError on a
 database problem.
+
+New database (SHIPPING_SCHEMA=flowmerce, the client's schema is `flowmerce`): the same functions
+read and write the new design's tables, and hand the rest of Ads rows in the old shapes (Meta's and
+Google's own ids as `id`, account keys like 'meta:ridhi'), so the service and the syncs do not
+change:
+
+* accounts: ads_account (one per store and platform; the store from the brand) with its sign-in
+  expiry on a `connection` row; sync state and lock: sync_run rows (source meta_ads / google_ads,
+  stream ads.daily);
+* structure: ads_campaign, ads_group (Meta ad sets), ads_ad + ads_creative;
+* daily figures: ads_daily (Meta per ad plus an account total per day), Google per item in
+  ads_google_item_daily; saving and adding up go through the functions in
+  new-database-sql/ads_functions.sql (ads_*);
+* rupee rate: fx_rate (USD -> INR); the team's rules: a `setting` row (key ads_rules);
+  done / skipped marks: ads_action_status and ads_action_history.
 """
 
 from __future__ import annotations
@@ -17,7 +32,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from ..shipping.supabase import SupabaseClient, SupabaseError
-from .config import ads_client
+from .config import BRAND_STORE, ads_client, is_new_db
 
 log = logging.getLogger(__name__)
 
@@ -107,7 +122,10 @@ def account(key: str, c: SupabaseClient | None = None) -> dict[str, Any] | None:
     """The account row (with its sync state), or None before its first sync."""
 
     def read() -> dict[str, Any] | None:
-        rows = _c(c).select("accounts", [("select", "*"), ("key", f"eq.{key}")], limit=1).rows
+        cl = _c(c)
+        if is_new_db(cl):
+            return _n_account(key, cl)
+        rows = cl.select("accounts", [("select", "*"), ("key", f"eq.{key}")], limit=1).rows
         return rows[0] if rows else None
 
     row = _small_read(("account", key), c, read)
@@ -116,13 +134,21 @@ def account(key: str, c: SupabaseClient | None = None) -> dict[str, Any] | None:
 
 def save_account(row: dict[str, Any], c: SupabaseClient | None = None) -> None:
     """Create or update the account's details (not its sync state)."""
-    _c(c).upsert("accounts", [row], on_conflict="key")
+    cl = _c(c)
+    if is_new_db(cl):
+        _n_save_account(row, cl)
+    else:
+        cl.upsert("accounts", [row], on_conflict="key")
     _changed()
 
 
 def begin_sync(key: str, c: SupabaseClient | None = None) -> dict[str, Any] | None:
     """Take the account's sync lock. None when another sync holds it."""
-    rows = _c(c).rpc("begin_sync", {"p_key": key}) or []
+    cl = _c(c)
+    if is_new_db(cl):
+        rows = cl.rpc("ads_begin_sync", {"p_account": _account_id(key, cl)}) or []
+    else:
+        rows = cl.rpc("begin_sync", {"p_key": key}) or []
     _changed()
     return rows[0] if rows else None
 
@@ -136,24 +162,35 @@ def end_sync(
     c: SupabaseClient | None = None,
 ) -> None:
     """Release the lock and record how the sync went."""
-    _c(c).rpc(
-        "end_sync",
-        {
-            "p_key": key,
-            "p_ok": ok,
-            "p_error": error,
-            "p_full": full,
-            "p_first_day": first_day.isoformat() if first_day else None,
-        },
-    )
+    cl = _c(c)
+    args = {
+        "p_ok": ok,
+        "p_error": error,
+        "p_full": full,
+        "p_first_day": first_day.isoformat() if first_day else None,
+    }
+    if is_new_db(cl):
+        cl.rpc("ads_end_sync", {"p_account": _account_id(key, cl), **args})
+    else:
+        cl.rpc("end_sync", {"p_key": key, **args})
     _changed()
 
 
 def mark_loaded_from(key: str, day: date, c: SupabaseClient | None = None) -> None:
     """Record the oldest day loaded when a first load stopped part-way (only if none is set)."""
-    _c(c).update(
-        "accounts", [("key", f"eq.{key}"), ("first_day", "is.null")], {"first_day": day.isoformat()}
-    )
+    cl = _c(c)
+    if is_new_db(cl):
+        cl.update(
+            "ads_account",
+            [("id", f"eq.{_account_id(key, cl)}"), ("first_day", "is.null")],
+            {"first_day": day.isoformat()},
+        )
+    else:
+        cl.update(
+            "accounts",
+            [("key", f"eq.{key}"), ("first_day", "is.null")],
+            {"first_day": day.isoformat()},
+        )
     _changed()
 
 
@@ -161,8 +198,14 @@ def mark_loaded_from(key: str, day: date, c: SupabaseClient | None = None) -> No
 def save_structure(table: str, rows: list[dict[str, Any]], c: SupabaseClient | None = None) -> None:
     """Upsert campaigns, ad sets or ads, 500 rows per request. Rows of one call must have the same
     keys."""
+    cl = _c(c)
+    if is_new_db(cl):
+        _n_save_structure(table, rows, cl)
+        return
+    if table == "ads":  # the old ads.ads has no creative column
+        rows = [{k: v for k, v in r.items() if k != "creative_id"} for r in rows]
     for i in range(0, len(rows), 500):
-        _c(c).upsert(table, rows[i : i + 500], on_conflict="id")
+        cl.upsert(table, rows[i : i + 500], on_conflict="id")
 
 
 COPY_COLUMNS = ("primary_text", "headline", "link_url")
@@ -207,8 +250,26 @@ def ad_links(key: str, c: SupabaseClient | None = None) -> dict[str, str]:
 
 def budgets(key: str, c: SupabaseClient | None = None) -> dict[str, dict[str, Any]]:
     """{campaign id: {daily_budget, budget_changed_at}} as stored, to notice a budget change."""
+    cl = _c(c)
+    if is_new_db(cl):
+        rows = _all(
+            cl,
+            "ads_campaign",
+            [
+                ("select", "external_id,daily_budget,budget_changed_at"),
+                ("ad_account_id", f"eq.{_account_id(key, cl)}"),
+            ],
+        )
+        return {
+            str(r["external_id"]): {
+                "id": str(r["external_id"]),
+                "daily_budget": r.get("daily_budget"),
+                "budget_changed_at": r.get("budget_changed_at"),
+            }
+            for r in rows
+        }
     rows = _all(
-        _c(c),
+        cl,
         "campaigns",
         [("select", "id,daily_budget,budget_changed_at"), ("account_key", f"eq.{key}")],
     )
@@ -220,7 +281,12 @@ def save_lifetime(
 ) -> int:
     """Store each ad's lifetime totals in one database call. Ads Meta no longer lists (deleted) are
     skipped. Returns the ads updated."""
-    n = _c(c).rpc("save_lifetime", {"p_key": key, "p_at": at.isoformat(), "p_rows": rows})
+    cl = _c(c)
+    if is_new_db(cl):
+        args: dict[str, Any] = {"p_account": _account_id(key, cl)}
+        n = cl.rpc("ads_save_lifetime", {**args, "p_at": at.isoformat(), "p_rows": rows})
+    else:
+        n = cl.rpc("save_lifetime", {"p_key": key, "p_at": at.isoformat(), "p_rows": rows})
     return int(n or 0)
 
 
@@ -229,10 +295,12 @@ def replace_daily(
 ) -> int:
     """Replace the account's daily rows for since..until (one transaction). Returns the rows
     written."""
-    n = _c(c).rpc(
-        "replace_daily",
-        {"p_key": key, "p_from": since.isoformat(), "p_to": until.isoformat(), "p_rows": rows},
-    )
+    cl = _c(c)
+    span = {"p_from": since.isoformat(), "p_to": until.isoformat(), "p_rows": rows}
+    if is_new_db(cl):
+        n = cl.rpc("ads_replace_daily", {"p_account": _account_id(key, cl), **span})
+    else:
+        n = cl.rpc("replace_daily", {"p_key": key, **span})
     return int(n or 0)
 
 
@@ -250,28 +318,31 @@ def structure(key: str, c: SupabaseClient | None = None, *, fresh: bool = False)
         if hit and not fresh and time.monotonic() - hit[0] < STRUCTURE_SECONDS:
             return hit[1]
     cl = _c(c)
-    queries = {
-        "campaigns": [
-            ("select", "id,name,objective,status,daily_budget,budget_changed_at"),
-            ("account_key", f"eq.{key}"),
-        ],
-        "ad_sets": [
-            ("select", "id,campaign_id,name,status,daily_budget"),
-            ("account_key", f"eq.{key}"),
-        ],
-        "ads": [
-            (
-                "select",
-                "id,campaign_id,ad_set_id,name,status,created_time,post_id,format,"
-                "video_length_s,lt_spend,lt_purchases,lt_value",
-            ),
-            ("account_key", f"eq.{key}"),
-        ],
-    }
-    # The three lists at the same time (each round trip costs 0.3 to 0.9 s).
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        futures = {t: pool.submit(_all, cl, t, q) for t, q in queries.items()}
-        out = {t: f.result() for t, f in futures.items()}
+    if is_new_db(cl):
+        out = _n_structure(key, cl)
+    else:
+        queries = {
+            "campaigns": [
+                ("select", "id,name,objective,status,daily_budget,budget_changed_at"),
+                ("account_key", f"eq.{key}"),
+            ],
+            "ad_sets": [
+                ("select", "id,campaign_id,name,status,daily_budget"),
+                ("account_key", f"eq.{key}"),
+            ],
+            "ads": [
+                (
+                    "select",
+                    "id,campaign_id,ad_set_id,name,status,created_time,post_id,format,"
+                    "video_length_s,lt_spend,lt_purchases,lt_value",
+                ),
+                ("account_key", f"eq.{key}"),
+            ],
+        }
+        # The three lists at the same time (each round trip costs 0.3 to 0.9 s).
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            futures = {t: pool.submit(_all, cl, t, q) for t, q in queries.items()}
+            out = {t: f.result() for t, f in futures.items()}
     with _lock:
         _cache[key] = (time.monotonic(), out)
     return out
@@ -283,6 +354,8 @@ def forget(key: str | None = None) -> None:
     with _lock:
         if key is None:
             _cache.clear()
+            _ids.clear()
+            _stores.clear()
         else:
             _cache.pop(key, None)
     _changed()
@@ -294,12 +367,11 @@ def account_days(
     key: str, since: date, until: date, c: SupabaseClient | None = None
 ) -> list[dict[str, Any]]:
     """Per day totals of the account in US dollars, oldest first; a day without spend has no row."""
-    return list(
-        _c(c).rpc(
-            "account_days", {"p_key": key, "p_from": since.isoformat(), "p_to": until.isoformat()}
-        )
-        or []
-    )
+    cl = _c(c)
+    span = {"p_from": since.isoformat(), "p_to": until.isoformat()}
+    if is_new_db(cl):
+        return list(cl.rpc("ads_account_days", {"p_account": _account_id(key, cl), **span}) or [])
+    return list(cl.rpc("account_days", {"p_key": key, **span}) or [])
 
 
 def ad_windows(
@@ -311,28 +383,27 @@ def ad_windows(
     c: SupabaseClient | None = None,
 ) -> list[dict[str, Any]]:
     """Per ad totals in US dollars for the windows cur, prev, d3, d7 and d14 (see 115_ads.sql)."""
-    return list(
-        _c(c).rpc(
-            "ad_windows",
-            {
-                "p_key": key,
-                "p_from": since.isoformat(),
-                "p_to": until.isoformat(),
-                "p_prev_from": prev_from.isoformat(),
-                "p_prev_to": prev_to.isoformat(),
-            },
-        )
-        or []
-    )
+    cl = _c(c)
+    span = {
+        "p_from": since.isoformat(),
+        "p_to": until.isoformat(),
+        "p_prev_from": prev_from.isoformat(),
+        "p_prev_to": prev_to.isoformat(),
+    }
+    if is_new_db(cl):
+        return list(cl.rpc("ads_ad_windows", {"p_account": _account_id(key, cl), **span}) or [])
+    return list(cl.rpc("ad_windows", {"p_key": key, **span}) or [])
 
 
 def store_days(
     store: str, tz: str, since: date, until: date, bulk_min: float, c: SupabaseClient | None = None
 ) -> list[dict[str, Any]]:
-    """Store orders and sales per store-local day (cro.orders), with bulk orders counted apart."""
+    """Store orders and sales per store-local day (cro.orders; flowmerce.shop_order on the new
+    database), with bulk orders counted apart."""
+    cl = _c(c)
     return list(
-        _c(c).rpc(
-            "store_days",
+        cl.rpc(
+            "ads_store_days" if is_new_db(cl) else "store_days",
             {
                 "p_store": store,
                 "p_tz": tz,
@@ -349,15 +420,18 @@ def latest_day(key: str, c: SupabaseClient | None = None) -> date | None:
     """The newest account day with saved figures, or None before the first read."""
 
     def read() -> date | None:
-        rows = (
-            _c(c)
-            .select(
-                "daily",
-                [("select", "day"), ("account_key", f"eq.{key}"), ("order", "day.desc")],
-                limit=1,
-            )
-            .rows
-        )
+        cl = _c(c)
+        if is_new_db(cl):
+            params = [
+                ("select", "day"),
+                ("level", "eq.account"),
+                ("entity_id", f"eq.{_account_id(key, cl)}"),
+                ("order", "day.desc"),
+            ]
+            rows = cl.select("ads_daily", params, limit=1).rows
+        else:
+            params = [("select", "day"), ("account_key", f"eq.{key}"), ("order", "day.desc")]
+            rows = cl.select("daily", params, limit=1).rows
         return date.fromisoformat(str(rows[0]["day"])) if rows else None
 
     return _small_read(("latest", key), c, read)
@@ -369,20 +443,10 @@ def fx_rate(currency: str, on: date, c: SupabaseClient | None = None) -> float:
         return 1.0
 
     def read() -> float:
-        rows = (
-            _c(c)
-            .select(
-                "fx_rates",
-                [
-                    ("select", "rate"),
-                    ("currency", f"eq.{currency}"),
-                    ("valid_from", f"lte.{on.isoformat()}"),
-                    ("order", "valid_from.desc"),
-                ],
-                limit=1,
-            )
-            .rows
-        )
+        cl = _c(c)
+        rows = cl.select(
+            *_fx_query(cl, currency, "rate", [("valid_from", f"lte.{on.isoformat()}")]), limit=1
+        ).rows
         return float(rows[0]["rate"]) if rows else 1.0
 
     return _small_read(("fx", currency, on), c, read)
@@ -392,22 +456,33 @@ def fx_since(currency: str, c: SupabaseClient | None = None) -> str | None:
     """The day the current rate started."""
 
     def read() -> str | None:
-        rows = (
-            _c(c)
-            .select(
-                "fx_rates",
-                [
-                    ("select", "valid_from"),
-                    ("currency", f"eq.{currency}"),
-                    ("order", "valid_from.desc"),
-                ],
-                limit=1,
-            )
-            .rows
-        )
+        cl = _c(c)
+        rows = cl.select(*_fx_query(cl, currency, "valid_from", []), limit=1).rows
         return str(rows[0]["valid_from"]) if rows else None
 
     return _small_read(("fx_since", currency), c, read)
+
+
+def _fx_query(
+    c: SupabaseClient, currency: str, column: str, extra: list[tuple[str, str]]
+) -> tuple[str, list[tuple[str, str]]]:
+    """The table and filters of the newest rate for `currency` (fx_rate USD -> currency on the
+    new database)."""
+    if is_new_db(c):
+        return "fx_rate", [
+            ("select", column),
+            ("workspace_id", f"eq.{_workspace_id(c)}"),
+            ("from_currency", "eq.USD"),
+            ("to_currency", f"eq.{currency}"),
+            *extra,
+            ("order", "valid_from.desc"),
+        ]
+    return "fx_rates", [
+        ("select", column),
+        ("currency", f"eq.{currency}"),
+        *extra,
+        ("order", "valid_from.desc"),
+    ]
 
 
 def set_fx_rate(
@@ -415,11 +490,28 @@ def set_fx_rate(
 ) -> None:
     """A new rate from `on` on (replacing one set earlier the same day). Earlier days keep their
     rate."""
-    _c(c).upsert(
-        "fx_rates",
-        [{"currency": currency, "valid_from": on.isoformat(), "rate": rate, "set_by": by}],
-        on_conflict="currency,valid_from",
-    )
+    cl = _c(c)
+    if is_new_db(cl):
+        cl.upsert(
+            "fx_rate",
+            [
+                {
+                    "workspace_id": _workspace_id(cl),
+                    "from_currency": "USD",
+                    "to_currency": currency,
+                    "valid_from": on.isoformat(),
+                    "rate": rate,
+                    "note": f"Set by {by}"[:200],  # created_by is a user id in the new design
+                }
+            ],
+            on_conflict="workspace_id,from_currency,to_currency,valid_from",
+        )
+    else:
+        cl.upsert(
+            "fx_rates",
+            [{"currency": currency, "valid_from": on.isoformat(), "rate": rate, "set_by": by}],
+            on_conflict="currency,valid_from",
+        )
     _changed()
 
 
@@ -428,7 +520,20 @@ def rules(brand: str, c: SupabaseClient | None = None) -> dict[str, Any]:
     """The values the team changed for the brand ({} when none)."""
 
     def read() -> dict[str, Any]:
-        rows = _c(c).select("rules", [("select", "rules"), ("brand", f"eq.{brand}")], limit=1).rows
+        cl = _c(c)
+        if is_new_db(cl):
+            rows = cl.select(
+                "setting",
+                [
+                    ("select", "value"),
+                    ("store_id", f"eq.{_brand_store(brand, cl)['id']}"),
+                    ("key", f"eq.{RULES_KEY}"),
+                ],
+                limit=1,
+            ).rows
+            value = rows[0].get("value") if rows else None
+            return dict(value) if isinstance(value, dict) else {}
+        rows = cl.select("rules", [("select", "rules"), ("brand", f"eq.{brand}")], limit=1).rows
         return dict(rows[0]["rules"]) if rows else {}
 
     return dict(_small_read(("rules", brand), c, read))
@@ -438,17 +543,29 @@ def save_rules(
     brand: str, values: dict[str, Any], by: str, c: SupabaseClient | None = None
 ) -> None:
     """Store the brand's changed values (the whole set)."""
-    _c(c).upsert(
-        "rules",
-        [{"brand": brand, "rules": values, "updated_by": by, "updated_at": _now()}],
-        on_conflict="brand",
-    )
+    cl = _c(c)
+    if is_new_db(cl):
+        _n_save_rules(brand, values, cl)
+    else:
+        cl.upsert(
+            "rules",
+            [{"brand": brand, "rules": values, "updated_by": by, "updated_at": _now()}],
+            on_conflict="brand",
+        )
     _changed()
 
 
 def action_status(brand: str, c: SupabaseClient | None = None) -> dict[str, str]:
     """{action id: 'done' | 'skipped'} for the brand."""
-    rows = _all(_c(c), "action_status", [("select", "action_id,status"), ("brand", f"eq.{brand}")])
+    cl = _c(c)
+    if is_new_db(cl):
+        rows = _all(
+            cl,
+            "ads_action_status",
+            [("select", "action_id,status"), ("store_id", f"eq.{_brand_store(brand, cl)['id']}")],
+        )
+    else:
+        rows = _all(cl, "action_status", [("select", "action_id,status"), ("brand", f"eq.{brand}")])
     return {r["action_id"]: r["status"] for r in rows}
 
 
@@ -457,6 +574,10 @@ def set_action_status(
 ) -> None:
     """Mark a suggestion done, skipped or open again, and add the change to the history."""
     cl = _c(c)
+    if is_new_db(cl):
+        _n_set_action_status(brand, action, status, by, cl)
+        _changed()
+        return
     if status == "open":
         cl.rpc("reopen_action", {"p_brand": brand, "p_action_id": action["id"]})
     else:
@@ -491,26 +612,29 @@ def action_history(
     brand: str, limit: int = 30, c: SupabaseClient | None = None
 ) -> list[dict[str, Any]]:
     """The brand's latest marks, newest first."""
-    return (
-        _c(c)
-        .select(
-            "action_history",
-            [
-                ("select", "id,action_id,title,grp,status,by_user,at"),
-                ("brand", f"eq.{brand}"),
-                ("order", "at.desc"),
-            ],
-            limit=limit,
-        )
-        .rows
-    )
+    cl = _c(c)
+    if is_new_db(cl):
+        table, where = "ads_action_history", ("store_id", f"eq.{_brand_store(brand, cl)['id']}")
+    else:
+        table, where = "action_history", ("brand", f"eq.{brand}")
+    return cl.select(
+        table,
+        [("select", "id,action_id,title,grp,status,by_user,at"), where, ("order", "at.desc")],
+        limit=limit,
+    ).rows
 
 
 # ------------------------------------------------------------------ Google Ads (117_ads_google.sql)
 def save_g_campaigns(rows: list[dict[str, Any]], c: SupabaseClient | None = None) -> None:
     """Upsert Google campaigns, 500 per request."""
+    cl = _c(c)
     for i in range(0, len(rows), 500):
-        _c(c).upsert("g_campaigns", rows[i : i + 500], on_conflict="id")
+        batch = rows[i : i + 500]
+        if is_new_db(cl):
+            account_id = _account_id(str(batch[0]["account_key"]), cl)
+            cl.rpc("ads_save_campaigns", {"p_account": account_id, "p_rows": batch})
+        else:
+            cl.upsert("g_campaigns", batch, on_conflict="id")
     _changed()
 
 
@@ -523,76 +647,435 @@ def g_replace(
     c: SupabaseClient | None = None,
 ) -> int:
     """Replace one kind's Google rows of the account for since..until (one transaction)."""
-    n = _c(c).rpc(
-        "g_replace",
-        {
-            "p_key": key,
-            "p_kind": kind,
-            "p_from": since.isoformat(),
-            "p_to": until.isoformat(),
-            "p_rows": rows,
-        },
-    )
+    cl = _c(c)
+    span = {"p_kind": kind, "p_from": since.isoformat(), "p_to": until.isoformat(), "p_rows": rows}
+    if is_new_db(cl):
+        n = cl.rpc("ads_g_replace", {"p_account": _account_id(key, cl), **span})
+    else:
+        n = cl.rpc("g_replace", {"p_key": key, **span})
     return int(n or 0)
 
 
 def g_campaigns(key: str, c: SupabaseClient | None = None) -> list[dict[str, Any]]:
     """The account's Google campaigns (kept SMALL_SECONDS)."""
-    return _small_read(
-        ("g_campaigns", key),
-        c,
-        lambda: _all(
-            _c(c),
+
+    def read() -> list[dict[str, Any]]:
+        cl = _c(c)
+        if is_new_db(cl):
+            rows = _all(
+                cl,
+                "ads_campaign",
+                [
+                    ("select", "external_id,name,channel,status,daily_budget,bid_strategy"),
+                    ("ad_account_id", f"eq.{_account_id(key, cl)}"),
+                ],
+            )
+            return [
+                {
+                    "id": str(r["external_id"]),
+                    "name": r.get("name") or "",
+                    "channel": r.get("channel") or "",
+                    "status": r.get("status") or "",
+                    "daily_budget": r.get("daily_budget"),
+                    "bid_strategy": r.get("bid_strategy"),
+                }
+                for r in rows
+            ]
+        return _all(
+            cl,
             "g_campaigns",
             [
                 ("select", "id,name,channel,status,daily_budget,bid_strategy"),
                 ("account_key", f"eq.{key}"),
             ],
-        ),
-    )
+        )
+
+    return _small_read(("g_campaigns", key), c, read)
 
 
 def g_days(
     key: str, since: date, until: date, c: SupabaseClient | None = None
 ) -> list[dict[str, Any]]:
     """Per day totals of the Google account in US dollars, oldest first."""
-    return list(
-        _c(c).rpc("g_days", {"p_key": key, "p_from": since.isoformat(), "p_to": until.isoformat()})
-        or []
-    )
+    cl = _c(c)
+    span = {"p_from": since.isoformat(), "p_to": until.isoformat()}
+    if is_new_db(cl):
+        return list(cl.rpc("ads_g_days", {"p_account": _account_id(key, cl), **span}) or [])
+    return list(cl.rpc("g_days", {"p_key": key, **span}) or [])
 
 
 def g_sum(
     key: str, kind: str, since: date, until: date, c: SupabaseClient | None = None
 ) -> list[dict[str, Any]]:
     """Per item totals of one kind (campaign, group, term, keyword, product) in US dollars."""
-    return list(
-        _c(c).rpc(
-            "g_sum",
-            {"p_key": key, "p_kind": kind, "p_from": since.isoformat(), "p_to": until.isoformat()},
-        )
-        or []
-    )
+    cl = _c(c)
+    span = {"p_kind": kind, "p_from": since.isoformat(), "p_to": until.isoformat()}
+    if is_new_db(cl):
+        return list(cl.rpc("ads_g_sum", {"p_account": _account_id(key, cl), **span}) or [])
+    return list(cl.rpc("g_sum", {"p_key": key, **span}) or [])
 
 
 def g_latest_day(key: str, c: SupabaseClient | None = None) -> date | None:
     """The newest Google account day with saved figures, or None before the first read."""
 
     def read() -> date | None:
-        rows = (
-            _c(c)
-            .select(
-                "g_daily",
-                [
-                    ("select", "day"),
-                    ("account_key", f"eq.{key}"),
-                    ("kind", "eq.campaign"),
-                    ("order", "day.desc"),
-                ],
-                limit=1,
-            )
-            .rows
-        )
+        cl = _c(c)
+        if is_new_db(cl):
+            table, where = "ads_google_item_daily", ("ad_account_id", f"eq.{_account_id(key, cl)}")
+        else:
+            table, where = "g_daily", ("account_key", f"eq.{key}")
+        rows = cl.select(
+            table,
+            [("select", "day"), where, ("kind", "eq.campaign"), ("order", "day.desc")],
+            limit=1,
+        ).rows
         return date.fromisoformat(str(rows[0]["day"])) if rows else None
 
     return _small_read(("g_latest", key), c, read)
+
+
+# ================================================================================== new database
+# (SHIPPING_SCHEMA=flowmerce). Everything below translates between the new design and the row
+# shapes above; it is only reached when the client's schema is `flowmerce`.
+PROVIDER = {"meta": "meta_ads", "google": "google_ads"}  # connection.provider_code, sync_run.source
+SYNC_STREAM = "ads.daily"  # sync_run.stream of an Ads sync (see ads_begin_sync)
+RULES_KEY = "ads_rules"  # flowmerce.setting key of the team's changed values (one row per store)
+# Meta's numbered account states, as text for ads_account.status
+META_ACCOUNT_STATUS = {
+    1: "active",
+    2: "disabled",
+    3: "unsettled",
+    7: "pending_risk_review",
+    8: "pending_settlement",
+    9: "in_grace_period",
+    100: "pending_closure",
+    101: "closed",
+    201: "any_active",
+    202: "any_closed",
+}
+STRUCTURE_FUNCTIONS = {
+    "campaigns": "ads_save_campaigns",
+    "ad_sets": "ads_save_groups",
+    "ads": "ads_save_ads",
+}
+N_ACCOUNT_COLUMNS = (
+    "id,external_id,name,currency,timezone,status,last_full_at,first_day,synced_at,"
+    "connection(token_expires_at)"
+)
+
+_stores: dict[str, dict[str, Any]] = {}  # store code -> flowmerce.store row
+_ids: dict[str, str] = {}  # account key ('meta:ridhi') -> ads_account id
+
+
+def _brand_store(brand: str, c: SupabaseClient) -> dict[str, Any]:
+    """The brand's flowmerce.store row (id, workspace_id), kept for the life of the process."""
+    code = BRAND_STORE.get(brand)
+    if code is None:
+        raise SupabaseError("bad_request", f"Unknown brand {brand!r}.")
+    hit = _stores.get(code)
+    if hit is not None:
+        return hit
+    rows = c.select(
+        "store", [("select", "id,workspace_id,code"), ("code", f"eq.{code}")], limit=1
+    ).rows
+    if not rows:
+        raise SupabaseError(
+            "not_found", f"Store {code} is not set up in the new database (flowmerce.store)."
+        )
+    _stores[code] = rows[0]
+    return rows[0]
+
+
+def store_of(brand: str, c: SupabaseClient) -> dict[str, Any]:
+    """The brand's flowmerce.store row (id, workspace_id, code) on the new database (Creative)."""
+    return _brand_store(brand, c)
+
+
+def read_all(c: SupabaseClient, table: str, params: list[tuple[str, str]]) -> list[dict[str, Any]]:
+    """Every row of a select, 1,000 at a time (Creative)."""
+    return _all(c, table, params)
+
+
+def _workspace_id(c: SupabaseClient) -> str:
+    """The workspace both stores belong to (the rupee rate is kept per workspace)."""
+    return str(_brand_store("ridhi", c)["workspace_id"])
+
+
+def _split(key: str) -> tuple[str, str]:
+    """'meta:ridhi' -> ('meta', 'ridhi')."""
+    platform, _, brand = key.partition(":")
+    return platform, brand
+
+
+def _account_id(key: str, c: SupabaseClient) -> str:
+    """The ads_account id of an account key, kept for the life of the process. Raises
+    SupabaseError 'not_found' before the account's first sync."""
+    hit = _ids.get(key)
+    if hit is not None:
+        return hit
+    platform, brand = _split(key)
+    rows = c.select(
+        "ads_account",
+        [
+            ("select", "id"),
+            ("platform", f"eq.{platform}"),
+            ("store_id", f"eq.{_brand_store(brand, c)['id']}"),
+        ],
+        limit=1,
+    ).rows
+    if not rows:
+        raise SupabaseError("not_found", f"The {key} ad account has not been read yet.")
+    _ids[key] = str(rows[0]["id"])
+    return _ids[key]
+
+
+def _n_account(key: str, c: SupabaseClient) -> dict[str, Any] | None:
+    """The account in the old ads.accounts shape: ads_account, its connection's sign-in expiry, and
+    the sync state from its latest sync_run rows (a running one is the lock)."""
+    platform, brand = _split(key)
+    store = _brand_store(brand, c)
+    rows = c.select(
+        "ads_account",
+        [
+            ("select", N_ACCOUNT_COLUMNS),
+            ("platform", f"eq.{platform}"),
+            ("store_id", f"eq.{store['id']}"),
+        ],
+        limit=1,
+    ).rows
+    if not rows:
+        return None
+    a = rows[0]
+    _ids[key] = str(a["id"])
+    runs = c.select(
+        "sync_run",
+        [
+            ("select", "status,started_at,finished_at,error"),
+            ("store_id", f"eq.{store['id']}"),
+            ("source", f"eq.{PROVIDER.get(platform, platform)}"),
+            ("stream", f"eq.{SYNC_STREAM}"),
+            ("order", "started_at.desc"),
+        ],
+        limit=5,
+    ).rows
+    running = next((r for r in runs if r.get("status") == "running"), None)
+    done = next((r for r in runs if r.get("status") in ("ok", "partial", "failed")), None)
+    conn = a.get("connection") or {}
+    return {
+        "key": key,
+        "brand": brand,
+        "platform": platform,
+        "external_id": a.get("external_id"),
+        "name": a.get("name") or "",
+        "currency": a.get("currency") or "USD",
+        "timezone": a.get("timezone") or "UTC",
+        "account_status": a.get("status"),
+        "token_expires_at": conn.get("token_expires_at"),
+        "running_since": running.get("started_at") if running else None,
+        "last_run_at": (done.get("finished_at") or done.get("started_at")) if done else None,
+        "last_status": None if not done else "ok" if done.get("status") == "ok" else "failed",
+        "last_error": done.get("error") if done else None,
+        "last_full_at": a.get("last_full_at"),
+        "first_day": a.get("first_day"),
+        "updated_at": a.get("synced_at"),
+    }
+
+
+def _account_status(value: Any) -> str:
+    if value is None:
+        return "unknown"
+    try:
+        return META_ACCOUNT_STATUS.get(int(value), str(value))
+    except TypeError, ValueError:
+        return str(value)
+
+
+def _n_save_account(row: dict[str, Any], c: SupabaseClient) -> None:
+    """The account on ads_account (by platform and its own id), and its sign-in on a `connection`
+    row (where the new design keeps a token's expiry; the token itself stays in .env)."""
+    platform, brand = str(row["platform"]), str(row["brand"])
+    store = _brand_store(brand, c)
+    ids = {"workspace_id": str(store["workspace_id"]), "store_id": str(store["id"])}
+    now = _now()
+    secret = (
+        f"{brand.upper()}_META_ACCESS_TOKEN" if platform == "meta" else "GOOGLE_ADS_REFRESH_TOKEN"
+    )
+    conn = c.upsert_returning(
+        "connection",
+        [
+            {
+                **ids,
+                "provider_code": PROVIDER.get(platform, platform),
+                "account_ref": str(row["external_id"]),
+                "display_name": (str(row.get("name") or "") or str(row["external_id"]))[:200],
+                "auth_type": "oauth2",
+                "secret_name": secret,  # the name of the setting in .env, not the token
+                "token_expires_at": row.get("token_expires_at"),
+                "updated_at": now,
+            }
+        ],
+        on_conflict="store_id,provider_code,account_ref",
+    )
+    saved = c.upsert_returning(
+        "ads_account",
+        [
+            {
+                **ids,
+                "connection_id": conn[0]["id"] if conn else None,
+                "platform": platform,
+                "external_id": str(row["external_id"]),
+                "name": str(row.get("name") or ""),
+                "currency": str(row.get("currency") or "USD"),
+                "timezone": str(row.get("timezone") or "UTC"),
+                "status": _account_status(row.get("account_status")),
+                "synced_at": now,
+            }
+        ],
+        on_conflict="platform,external_id",
+    )
+    if saved:
+        _ids[str(row["key"])] = str(saved[0]["id"])
+
+
+def _n_save_structure(table: str, rows: list[dict[str, Any]], c: SupabaseClient) -> None:
+    """Campaigns, ad sets or ads through ads_save_campaigns / ads_save_groups / ads_save_ads,
+    which find the parent rows by Meta's ids."""
+    fn = STRUCTURE_FUNCTIONS[table]
+    for i in range(0, len(rows), 500):
+        batch = rows[i : i + 500]
+        account_id = _account_id(str(batch[0]["account_key"]), c)
+        c.rpc(fn, {"p_account": account_id, "p_rows": batch})
+
+
+def _n_structure(key: str, c: SupabaseClient) -> dict[str, Any]:
+    """Campaigns, ad sets and ads in the old shapes (Meta's ids). One ad account per store and
+    platform, so ad sets and ads are found by store and platform."""
+    account_id = _account_id(key, c)
+    platform, brand = _split(key)
+    mine = [("store_id", f"eq.{_brand_store(brand, c)['id']}"), ("platform", f"eq.{platform}")]
+    queries = {
+        "campaigns": (
+            "ads_campaign",
+            [
+                ("select", "external_id,name,objective,status,daily_budget,budget_changed_at"),
+                ("ad_account_id", f"eq.{account_id}"),
+            ],
+        ),
+        "ad_sets": (
+            "ads_group",
+            [("select", "external_id,name,status,daily_budget,ads_campaign(external_id)"), *mine],
+        ),
+        "ads": (
+            "ads_ad",
+            [
+                (
+                    "select",
+                    "external_id,name,status,src_created_at,post_id,lt_spend,lt_purchases,lt_value,"
+                    "ads_group(external_id,ads_campaign(external_id)),ads_creative(format,video_seconds)",
+                ),
+                *mine,
+            ],
+        ),
+    }
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = {name: pool.submit(_all, c, t, q) for name, (t, q) in queries.items()}
+        raw = {name: f.result() for name, f in futures.items()}
+    campaigns = [
+        {
+            "id": str(r["external_id"]),
+            "name": r.get("name") or "",
+            "objective": r.get("objective"),
+            "status": r.get("status") or "",
+            "daily_budget": r.get("daily_budget"),
+            "budget_changed_at": r.get("budget_changed_at"),
+        }
+        for r in raw["campaigns"]
+    ]
+    ad_sets = [
+        {
+            "id": str(r["external_id"]),
+            "campaign_id": str((r.get("ads_campaign") or {}).get("external_id") or ""),
+            "name": r.get("name") or "",
+            "status": r.get("status") or "",
+            "daily_budget": r.get("daily_budget"),
+        }
+        for r in raw["ad_sets"]
+    ]
+    ads = []
+    for r in raw["ads"]:
+        group = r.get("ads_group") or {}
+        creative = r.get("ads_creative") or {}
+        ads.append(
+            {
+                "id": str(r["external_id"]),
+                "campaign_id": str((group.get("ads_campaign") or {}).get("external_id") or ""),
+                "ad_set_id": str(group.get("external_id") or ""),
+                "name": r.get("name") or "",
+                "status": r.get("status") or "",
+                "created_time": r.get("src_created_at"),
+                "post_id": r.get("post_id"),
+                "format": creative.get("format") or "image",
+                "video_length_s": creative.get("video_seconds"),
+                "lt_spend": r.get("lt_spend"),
+                "lt_purchases": r.get("lt_purchases"),
+                "lt_value": r.get("lt_value"),
+            }
+        )
+    return {"campaigns": campaigns, "ad_sets": ad_sets, "ads": ads}
+
+
+def _n_save_rules(brand: str, values: dict[str, Any], c: SupabaseClient) -> None:
+    """The brand's rules on its `setting` row. The row's unique key is an expression an upsert
+    cannot name, so: update, else insert (and update if another process inserted first)."""
+    store = _brand_store(brand, c)
+    ids = {"workspace_id": str(store["workspace_id"]), "store_id": str(store["id"])}
+    filters = [
+        ("workspace_id", f"eq.{ids['workspace_id']}"),
+        ("store_id", f"eq.{ids['store_id']}"),
+        ("key", f"eq.{RULES_KEY}"),
+    ]
+    if c.update_returning("setting", filters, {"value": values}):
+        return
+    try:
+        c.insert("setting", {**ids, "key": RULES_KEY, "value": values})
+    except SupabaseError as e:
+        if e.state != "conflict":
+            raise
+        c.update("setting", filters, {"value": values})
+
+
+def _n_set_action_status(
+    brand: str, action: dict[str, Any], status: str, by: str, c: SupabaseClient
+) -> None:
+    store = _brand_store(brand, c)
+    ids = {"workspace_id": str(store["workspace_id"]), "store_id": str(store["id"])}
+    if status == "open":
+        c.delete_returning(
+            "ads_action_status",
+            [("store_id", f"eq.{ids['store_id']}"), ("action_id", f"eq.{action['id']}")],
+        )
+    else:
+        c.upsert(
+            "ads_action_status",
+            [
+                {
+                    **ids,
+                    "action_id": action["id"],
+                    "status": status,
+                    "updated_by": by,
+                    "updated_at": _now(),
+                }
+            ],
+            on_conflict="store_id,action_id",
+        )
+    c.insert(
+        "ads_action_history",
+        {
+            **ids,
+            "action_id": action["id"],
+            "title": action.get("title", ""),
+            "grp": action.get("group", ""),
+            "status": status,
+            "by_user": by,
+        },
+    )

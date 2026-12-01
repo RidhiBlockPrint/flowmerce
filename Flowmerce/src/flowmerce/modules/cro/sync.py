@@ -10,6 +10,12 @@
   where it stopped instead of starting over.
 * Test orders are skipped. No customer data is requested or stored.
 * One store failing never stops the other; each result is returned, nothing is raised.
+
+New database (SHIPPING_SCHEMA=flowmerce): orders reach flowmerce.shop_order / order_line through
+the shared Shopify sync (flowmerce.sync_job, stream shopify.orders), so CRO copies nothing there:
+no Shopify read, no lock, no write. A "sync" only reports ok, so the caller reloads the page's
+order copy from those tables. Taking that sync's lock (try_lock) would only hold the shared sync
+back, so it is not taken.
 """
 
 from __future__ import annotations
@@ -20,7 +26,7 @@ from typing import Any
 
 from ..shipping.supabase import SupabaseClient, SupabaseError
 from . import shopify
-from .config import FIRST_RUN_DAYS, STORE_BRAND, cro_client
+from .config import FIRST_RUN_DAYS, STORE_BRAND, cro_client, is_new_db
 from .data import forget_reads, parse_ts
 
 log = logging.getLogger(__name__)
@@ -28,6 +34,10 @@ log = logging.getLogger(__name__)
 OVERLAP_MINUTES = 10
 SAVE_BATCH = 50
 LOCK_STALE_MINUTES = 10
+SHARED_SYNC_MESSAGE = (
+    "Reloaded the orders from the database. Shopify orders reach it through the shared Shopify "
+    "sync, every few minutes."
+)
 
 
 def since_from_cursor(cursor: Any, now: datetime) -> tuple[datetime, bool]:
@@ -98,6 +108,15 @@ def _sync_store(
     now: datetime | None,
 ) -> dict[str, Any]:
     c = c or cro_client()
+    if is_new_db(c):  # the shared Shopify sync fills the orders: nothing to copy, nothing to lock
+        return {
+            "store": store,
+            "state": "ok",
+            "mode": "shared sync",
+            "orders_read": 0,
+            "orders_written": 0,
+            "message": SHARED_SYNC_MESSAGE,
+        }
     now = now or datetime.now(UTC)
     if gql is None and not shopify.configured(store):
         return {"store": store, "state": "not_configured"}

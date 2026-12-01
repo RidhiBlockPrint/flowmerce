@@ -85,19 +85,36 @@ class LoadTest(unittest.TestCase):
         c.select.side_effect = SupabaseError("schema_missing", "relation amazon_mcf_aftn does not exist")
         with mock.patch.object(amazon_mcf, "client", return_value=c):
             self.assertEqual(amazon_mcf._aftn_links(), [])
+    def old_db(self):
+        c = mock.Mock()
+        c.cfg.schema = "ops"
+        return mock.patch.object(board, "client", return_value=c)
 
     def test_state_shows_daily_copy_and_why_it_failed(self):
         feeds = [{"source": "amazon", "kind": "import", "last_ok_at": "2026-11-17T03:31:00+00:00",
                   "last_attempt_at": "2026-11-18T03:30:00+00:00", "last_status": "failed",
                   "last_error": "The MCF sheet is not shared with Flowmerce's Google service account."}]
-        with mock.patch.object(board, "service_account_email", return_value="reader@x.iam.gserviceaccount.com"):
+        with mock.patch.object(board, "service_account_email", return_value="reader@x.iam.gserviceaccount.com"), self.old_db():
             st = board.amazon_state(board.Snapshot([], feeds, NOW, mcf=[]))
         self.assertEqual((st["loaded"], st["sync"]["schedule"], st["serviceAccount"]),
                          (False, "Daily at 09:00 IST", "reader@x.iam.gserviceaccount.com"))
         self.assertIn("not shared", st["problem"])
-        st = board.amazon_state(board.Snapshot([], [], NOW, mcf=[{"sfo_id": "a", "_source": "sheet", "tracking_status": "DELIVERED",
-                                                                   "package_number": "1", "fetched_at": "2026-11-17T22:18:00+00:00"}]))
+        with self.old_db():
+            st = board.amazon_state(board.Snapshot([], [], NOW, mcf=[{"sfo_id": "a", "_source": "sheet", "tracking_status": "DELIVERED",
+                                                                       "package_number": "1", "fetched_at": "2026-11-17T22:18:00+00:00"}]))
         self.assertEqual((st["source"], st["orders"], st["delivered"], st["problem"]), ("sheet", 1, 1, None))
+
+    def test_new_database_says_the_database_team_fills_amazon_data(self):
+        """Owner's decision (30 Nov 2026): no sheet copy on the new database, so no schedule, next copy or problem."""
+        feeds = [{"source": "amazon", "kind": "import", "last_ok_at": "2026-11-30T07:24:17+00:00",
+                  "last_attempt_at": "2026-11-30T07:24:10+00:00", "last_status": "failed", "last_error": "old trial"}]
+        c = mock.Mock()
+        c.cfg.schema = "flowmerce"
+        with mock.patch.object(board, "client", return_value=c):
+            st = board.amazon_state(board.Snapshot([], feeds, NOW, mcf=[]))
+        sync = st["sync"]
+        self.assertEqual((sync["byDatabaseTeam"], sync["schedule"], sync["nextAt"], sync["lastError"], st["problem"]),
+                         (True, "Filled by the database team", None, None, None))
 
     def test_reads_every_tab_with_mcf_columns_and_keeps_the_newest_copy(self):
         meta = mock.Mock(status_code=200, content=b"x")

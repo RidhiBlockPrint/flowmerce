@@ -717,7 +717,13 @@ def app(monkeypatch: pytest.MonkeyPatch) -> Any:
     return create_app()
 
 
-def test_routes_are_mounted_and_explain_what_is_missing(app: Any) -> None:
+def test_routes_are_mounted_and_explain_what_is_missing(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flowmerce.modules.ads import scheduler
+
+    # the old database, where Flowmerce copies Ads itself (the new one answers "off": test below)
+    monkeypatch.setattr(scheduler, "_filled_by_database_team", lambda: False)
     c = local_client(app)
     r = c.get("/api/ads/overview?brand=ridhi")
     assert r.status_code == 503 and r.json()["code"] == "not_configured"
@@ -768,6 +774,39 @@ class LimitedMeta(FakeMeta):
         if len(self.spans) >= self.ok_spans:
             raise MetaError("rate_limited", "limit")
         return super().daily(since, until)
+
+
+def test_days_the_database_keeps_only_in_the_account_total_are_counted(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The new database keeps a day per ad only for ads it knows. Whatever it still leaves out must
+    be counted and logged (30 Nov 2026: Ridhi's archived ads lost 10.9% of ad-level spend
+    silently)."""
+    monkeypatch.setenv("RIDHI_META_AD_ACCOUNT_ID", "123")
+    monkeypatch.setenv("RIDHI_META_ACCESS_TOKEN", "test-token")
+    now = datetime(2026, 11, 24, 12, tzinfo=UTC)
+    sd = SyncData({"got_lock": True, "full_at": now.isoformat(), "loaded_from": "2026-09-01"})
+    sd.install(monkeypatch)
+
+    class TwoAds(FakeMeta):
+        def daily(self, since: date, until: date) -> list[dict[str, Any]]:
+            self.spans.append((since, until))
+            return [
+                {"ad_id": "a1", "day": iso(until), "spend": 10},
+                {"ad_id": "gone", "day": iso(until), "spend": 5},  # unknown to the database
+            ]
+
+    monkeypatch.setattr(data, "replace_daily", lambda key, a, b, rows, c=None: 1)  # keeps only a1
+    with caplog.at_level("WARNING"):
+        res = sync.sync_brand("ridhi", meta=TwoAds(), now=now)  # type: ignore[arg-type]
+    assert res["state"] == "ok" and res["rows"] == 1 and res["dropped"] == 1  # one quick span
+    assert "saved only in the account total" in caplog.text
+
+    monkeypatch.setattr(data, "replace_daily", lambda key, a, b, rows, c=None: len(rows))
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        res = sync.sync_brand("ridhi", meta=TwoAds(), now=now)  # type: ignore[arg-type]
+    assert res["dropped"] == 0 and "account total" not in caplog.text  # all kept: nothing to say
 
 
 def test_a_first_load_stopped_late_still_counts(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -890,3 +929,24 @@ def test_company_with_no_brand_ready_says_why(
     with pytest.raises(service.NotReadyError) as e:
         service.company(None, None, None)
     assert e.value.code == "not_configured"
+
+
+def test_on_the_new_database_the_database_team_fills_ads_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Owner's decision (30 Nov 2026): the database team fills the Ads tables on the new
+    database, so Flowmerce never copies Meta or Google there: no background job, and a round or
+    "sync now" answers "off"."""
+    from flowmerce.modules.ads import scheduler
+
+    new_db = type("C", (), {"cfg": type("Cfg", (), {"schema": "flowmerce"})()})()
+    monkeypatch.setattr(scheduler, "ads_client", lambda: new_db)
+    called: list[str] = []
+    monkeypatch.setattr(
+        sync, "sync_brand", lambda brand, *a, **k: called.append(brand) or {"state": "ok"}
+    )
+    assert scheduler.enabled() is False and scheduler.start() is False
+    out = scheduler.run_once()
+    assert out["state"] == "off" and "database team" in out["error"] and out["brands"] == {}
+    one = scheduler.sync_one("ridhi")
+    assert one["state"] == "off" and called == []

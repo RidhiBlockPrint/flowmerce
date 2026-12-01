@@ -2,6 +2,11 @@
 
 Supabase is the same project Shipping, CRO and Ads use; only the schema differs. Claude is the one
 the SEO and CRO modules already use (ANTHROPIC_API_KEY), so no new credential and no new package.
+
+New database (SHIPPING_SCHEMA=flowmerce, 2026-11-27): concepts are kept in
+flowmerce.creative_concept and the ad figures are read from the Ads module's new tables
+(ads_account, ads_ad, ads_creative, ads_daily); see service.py. Any other SHIPPING_SCHEMA keeps
+the old `creative` and `ads` schemas.
 """
 
 from __future__ import annotations
@@ -9,16 +14,19 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-from ..ads.config import BRAND_STORE
+from ..ads.config import BRAND_STORE, NEW_DB_SCHEMA, is_new_db
 
 STORE_BRAND: dict[str, str] = {store: brand for brand, store in BRAND_STORE.items()}
 
 __all__ = [
     "BRAND_STORE",
+    "NEW_DB_SCHEMA",
     "STORE_BRAND",
     "CreativeConfig",
     "creative_client",
     "creative_config",
+    "creative_schema",
+    "is_new_db",
     "set_creative_client",
     "store_for",
 ]
@@ -32,6 +40,7 @@ def store_for(brand: str) -> str:
             f"Unknown brand {brand!r}; expected one of {', '.join(sorted(BRAND_STORE))}."
         )
     return store
+
 
 # A finding needs this much behind it before it is worth acting on. Below it the page still shows
 # the row, marked as too early, rather than hiding it: hidden data makes people distrust the page.
@@ -89,8 +98,16 @@ def creative_config() -> CreativeConfig:
 _creative: object | None = None
 
 
+def creative_schema() -> str:
+    """The schema Creative's client targets: `flowmerce` on the new database, else `creative`."""
+    from ..shipping.config import shipping_config
+
+    return NEW_DB_SCHEMA if shipping_config().schema == NEW_DB_SCHEMA else "creative"
+
+
 def creative_client() -> object:
-    """One shared Supabase client for schema `creative` (Shipping's client class and keys)."""
+    """One shared Supabase client for schema `creative` (`flowmerce` on the new database;
+    Shipping's client class and keys)."""
     global _creative
     if _creative is None:
         import dataclasses
@@ -109,7 +126,7 @@ def creative_client() -> object:
             )
         )
         _creative = SupabaseClient(
-            dataclasses.replace(shipping_config(), schema="creative"), transport
+            dataclasses.replace(shipping_config(), schema=creative_schema()), transport
         )
     return _creative
 

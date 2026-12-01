@@ -42,7 +42,7 @@ CRO uses Shipping's `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` and each brand'
 |---|---|---|
 | `RIDHI_META_AD_ACCOUNT_ID`, `CPC_META_AD_ACCOUNT_ID` | none | Each brand's Meta ad account (with or without `act_`). A brand without one is skipped |
 | `RIDHI_META_ACCESS_TOKEN`, `CPC_META_ACCESS_TOKEN` | none | A token with the `ads_read` permission (read-only). The page shows how many days it has left |
-| `ADS_SYNC_MINUTES` | `60` | How often the background job reads the Meta and Google accounts into schema `ads`; `0` turns it off |
+| `ADS_SYNC_MINUTES` | `60` | How often the background job reads the Meta and Google accounts into schema `ads`; `0` turns it off. **Never on the new database** (`SHIPPING_SCHEMA=flowmerce`): the database team fills the Ads tables there, so the job does not start and "sync now" answers `off` |
 | `META_APP_ID`, `META_APP_SECRET`, `META_BUSINESS_ID` | none | Not used yet (kept in `.env` for a system-user token later) |
 | `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET`, `GOOGLE_ADS_REFRESH_TOKEN` | none | One Google login (OAuth, scope `adwords`) that can read the brands' Google Ads accounts. Read-only use only |
 | `RIDHI_GOOGLE_ADS_CUSTOMER_ID`, `CPC_GOOGLE_ADS_CUSTOMER_ID` | none | Each brand's Google Ads account (10 digits, dashes allowed). A brand without one shows Meta only |
@@ -90,7 +90,7 @@ Without the two keys the Shipping page works as before, on Shopify's information
 |---|---|---|
 | `FEDEX_API_KEY` | (none) | The API key of a FedEx Developer project (developer.fedex.com) with the **Track API** turned on. Production keys: sandbox keys only return FedEx's sample parcels |
 | `FEDEX_SECRET_KEY` | (none) | That project's secret key |
-| `FEDEX_CHECK_MINUTES` | `60` | How often the open FedEx parcels are checked; `0` turns the background check off ("Check FedEx now" still works) |
+| `FEDEX_CHECK_MINUTES` | `60` | How often the open FedEx parcels are checked; `0` turns the background check off ("Check FedEx now" still works). **Never on the new database**: the database team fills carrier tracking there |
 | `FEDEX_API_URL` | `https://apis.fedex.com` | `https://apis-sandbox.fedex.com` for FedEx's test data; any other address is ignored, so the keys only ever go to FedEx |
 | `FEDEX_TIMEOUT_SECONDS` | `20` | How long one FedEx request may take |
 
@@ -173,3 +173,20 @@ python -m flowmerce.modules.seo.maintenance resync-apply   --source gsc --brand 
 **Building the UI** (needs Node.js; `frontend\.next` and `frontend\node_modules` are git-ignored, so a fresh clone must install and build): from `frontend\` run `npm ci` (installs exactly what `package-lock.json` specifies) and `npm run build` (the Next.js build). There is no TypeScript type check: the frontend is JavaScript/JSX only. There is no frontend lint or test suite yet; `python scripts\ci_smoke.py --web` starts the built frontend and checks its routes.
 
 **Changing the UI**: start the API (`python scripts\run_flowmerce.py --dev` does both), edit files in `frontend\src\`, and the page reloads. Routes are folders under `frontend\src\app\`; page implementations are in `frontend\src\views\`. The original `README` is archived at `docs/architecture/legacy-blog-ops-README.md`.
+
+## The new database: the database team fills the data
+
+With `SHIPPING_SCHEMA=flowmerce` (the new ERP TEST database), Flowmerce runs **none** of its own copy jobs. The
+database team fills and refreshes every source there: Shopify, Amazon MCF, carriers, Meta and Google (owner's
+decision, 30 Nov 2026). Whatever `SCHEDULER`, `AMAZON_MCF_SYNC`, `ADS_SYNC_MINUTES` or `FEDEX_CHECK_MINUTES` say:
+
+| Flowmerce job | On the new database |
+|---|---|
+| Ads copy (Meta and Google) | Does not start; a round or `POST /api/ads/sync` answers `state: "off"` |
+| Amazon MCF sheet copy | Does not start; "Sync MCF sheet now" answers `state: "off"`; the Shipping page says the database team fills it |
+| FedEx check | Does not start; "Check FedEx now" answers `state: "off"`; the Shipping page says the database team fills it |
+| Shopify read and merge | Never ran there: the shared sync fills the orders; the board only reloads |
+| CRO alarms | Still run: they read and write only Flowmerce's own alerts |
+
+The old database (`SHIPPING_SCHEMA=ops`) keeps every job as before. What the database team fills, and how often:
+the "Flowmerce Data Request" page (link in `MIGRATION_PLAN.md`).

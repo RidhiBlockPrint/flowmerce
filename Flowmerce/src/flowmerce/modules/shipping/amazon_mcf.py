@@ -159,7 +159,9 @@ def overlay(rows: list[dict[str, Any]], packages: list[dict[str, Any]] | None) -
             continue
         r2 = dict(r)
         pkg = by_tracking.get(str(r.get("tracking_number") or "").strip().upper())
-        if pkg and r["row_kind"] == "tracking":
+        # a fulfilment row that reads a shared parcel's number gets Amazon's word too (owner's rule, 30 Nov 2026: a
+        # parcel any source calls delivered is closed)
+        if pkg and r["row_kind"] in ("tracking", "shipment"):
             _apply(r2, pkg)
         out.append(r2)
 

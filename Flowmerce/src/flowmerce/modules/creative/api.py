@@ -20,6 +20,7 @@ from ..seo.integrations.claude import ClaudeError
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
 from . import generate, products, review, service, tagging, taxonomy
+from .config import NEW_DB_SCHEMA, creative_schema
 
 creative = APIRouter(prefix="/api/creative")
 
@@ -55,7 +56,13 @@ def _call[T](fn: Callable[[], T]) -> T:
         raise HttpError(502, str(exc), "claude_error") from None
     except SupabaseError as exc:
         message = exc.message
-        if exc.state == "schema_missing":
+        if exc.state == "schema_missing" and creative_schema() == NEW_DB_SCHEMA:
+            message = (
+                "A Creative or Ads table is missing in the new database (schema `flowmerce`): run "
+                "the files in new-database-sql/ (cro_ads_creative_columns.sql, ads_functions.sql) "
+                "first."
+            )
+        elif exc.state == "schema_missing":
             message = (
                 "The Creative tables are missing, or the `creative` schema is not exposed in "
                 "Supabase (Project Settings -> Data API -> Exposed schemas). Run "
@@ -136,10 +143,12 @@ def save_concept(
 
 
 @creative.get("/concepts/{concept_id}/brief")
-def brief(request: Request, concept_id: int, brand: str = "ridhi") -> dict[str, Any]:
-    """The brief for one concept, as markdown ready to send to a designer or editor."""
+def brief(request: Request, concept_id: str, brand: str = "ridhi") -> dict[str, Any]:
+    """The brief for one concept, as markdown ready to send to a designer or editor. The id is a
+    number (samples, old database) or a uuid (new database)."""
     require_perm(request, "view")
-    return _call(lambda: service.brief_for(concept_id, brand))
+    cid: int | str = int(concept_id) if concept_id.isdigit() else concept_id
+    return _call(lambda: service.brief_for(cid, brand))
 
 
 # ------------------------------------------------------------------------------ Claude's creative

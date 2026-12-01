@@ -1,6 +1,6 @@
 """CRO alarms: evaluate each active rule of a store and open or resolve its alert.
 
-Kinds (cro.alarm_rules.kind):
+Kinds (cro.alarm_rules.kind; on the new database the first part of cro_alarm_rule.code):
   * cvr_drop: yesterday's conversion rate fell by `threshold` % or more against the average of the
     same weekday in the 4 weeks before (a Tuesday against the last 4 Tuesdays). Not judged when
     yesterday had fewer than 30 sessions or fewer than 3 of those weekdays had 30. One alert per
@@ -60,16 +60,16 @@ def _check_cvr(rule: dict[str, Any], store: str, today: date, now: datetime) -> 
         return {"status": "unavailable", "reason": e.state}
     status = evaluate_cvr(cmp, threshold)
     result = {"status": status, "threshold_percent": threshold, **cmp}
-    opened = data.open_alert(int(rule["id"]))
+    opened = data.open_alert(rule["id"])
     if status != "triggered":
         if opened and status == "normal":
-            data.resolve_alert(int(opened["id"]), now)
+            data.resolve_alert(opened["id"], now)
             result["resolved_alert_id"] = opened["id"]
         return result
     if opened and opened.get("period_date") == cmp["yesterday_date"]:
         return {**result, "status": "alarm_active", "alert_id": opened["id"]}
     if opened:  # an older day's alert: this is a new drop
-        data.resolve_alert(int(opened["id"]), now)
+        data.resolve_alert(opened["id"], now)
     message = (
         f"Conversion rate on {cmp['yesterday_weekday']} {cmp['yesterday_date']} was "
         f"{cmp['yesterday_cvr']}% ({cmp['yesterday_sessions']:,} sessions), {cmp['drop_percent']}% "
@@ -120,9 +120,9 @@ def _check_gap(rule: dict[str, Any], store: str, now: datetime) -> dict[str, Any
         result["threshold_hours"],
         result["hours_elapsed"],
     )
-    opened = data.open_alert(int(rule["id"]))
+    opened = data.open_alert(rule["id"])
     if opened and last_placed and last_placed > (data.parse_ts(opened.get("triggered_at")) or now):
-        data.resolve_alert(int(opened["id"]), now)
+        data.resolve_alert(opened["id"], now)
         result["resolved_alert_id"] = opened["id"]
         opened = None
     if status != "triggered":
@@ -161,7 +161,7 @@ def check_rule(
         if rule["kind"] == "cvr_drop"
         else _check_gap(rule, store, now)
     )
-    data.mark_checked(int(rule["id"]), now)
+    data.mark_checked(rule["id"], now)
     return result
 
 

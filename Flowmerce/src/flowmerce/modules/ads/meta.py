@@ -30,8 +30,12 @@ log = logging.getLogger(__name__)
 # Insights fields read per ad per day. Purchases are Meta's `purchase` action and add-to-cart /
 # checkout started its combined website + app counts (`omni_*`): these are the ones that reproduce
 # the Daily sheet (checked 2026-11-24).
+# The ad's own name, ad set and campaign come along too: Meta's lists of campaigns, ad sets and ads
+# leave out archived and deleted ones, but their days still have figures. The new database keeps
+# figures only for ads it knows, so it makes a placeholder from these (ads_replace_daily).
 INSIGHT_FIELDS = (
-    "ad_id,date_start,spend,impressions,inline_link_clicks,outbound_clicks,actions,action_values,"
+    "ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,"
+    "date_start,spend,impressions,inline_link_clicks,outbound_clicks,actions,action_values,"
     "video_play_actions,video_p25_watched_actions,video_p50_watched_actions,video_p75_watched_actions,"
     "video_p95_watched_actions,video_avg_time_watched_actions"
 )
@@ -378,6 +382,13 @@ def daily_row(r: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "ad_id": str(r.get("ad_id")),
+        # Where the ad sits, for a placeholder when Meta's lists leave it out (archived or deleted).
+        # The old database's replace_daily ignores these keys.
+        "ad_name": str(r.get("ad_name") or ""),
+        "ad_set_id": str(r.get("adset_id") or ""),
+        "ad_set_name": str(r.get("adset_name") or ""),
+        "campaign_id": str(r.get("campaign_id") or ""),
+        "campaign_name": str(r.get("campaign_name") or ""),
         "day": str(r.get("date_start")),
         "spend": round(_num(r.get("spend")), 2),
         "impressions": int(_num(r.get("impressions"))),
@@ -425,6 +436,7 @@ def ad_row(account_key: str, a: dict[str, Any]) -> dict[str, Any]:
         else "image",
         "video_id": str(video_id) if video_id else None,
         "thumbnail_url": cr.get("thumbnail_url"),
+        "creative_id": str(cr["id"]) if cr.get("id") else None,  # the new database keeps creatives
     }
 
 

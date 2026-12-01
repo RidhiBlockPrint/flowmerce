@@ -228,8 +228,10 @@ def refresh(request: Request):
     except SupabaseError as e:
         audit(user, "shipping.refresh_failed", "sync_run", summary=e.message[:200])
         raise _fail(e) from None
+    shared = (res.get("result") or {}).get("mode") == "sync_jobs"   # new database: the shared Shopify sync was asked
     audit(user, "shipping.refresh", "sync_run", str((res.get("result") or {}).get("run_id", "")),
-          summary="Refreshed shipping data from the Shopify orders in Supabase", details=res.get("result"))
+          summary="Asked the shared Shopify sync to run now" if shared
+          else "Refreshed shipping data from the Shopify orders in Supabase", details=res.get("result"))
     return res
 
 

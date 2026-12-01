@@ -63,6 +63,28 @@ def test_daily_row_uses_the_counts_that_match_the_sheet() -> None:
     assert r["spend"] == 11843.12 and r["day"] == "2026-10-23"
 
 
+def test_daily_row_says_where_the_ad_sits_for_archived_and_deleted_ads() -> None:
+    """Meta's lists leave out archived and deleted ads, ad sets and campaigns, but insights still
+    have their days. The row carries Meta's ids and names, so the new database can make a
+    placeholder instead of dropping the day (ads_keep_unlisted_ads.sql)."""
+    assert all(
+        f in meta_module.INSIGHT_FIELDS.split(",")
+        for f in ("ad_id", "ad_name", "adset_id", "adset_name", "campaign_id", "campaign_name")
+    )
+    where = {
+        "ad_name": "V6 | Copy",
+        "adset_id": "s9",
+        "adset_name": "Set 9",
+        "campaign_id": "c9",
+        "campaign_name": "Old sale",
+    }
+    r = daily_row({**ROW, **where})
+    keys = ("ad_name", "ad_set_id", "ad_set_name", "campaign_id", "campaign_name")
+    assert tuple(r[k] for k in keys) == ("V6 | Copy", "s9", "Set 9", "c9", "Old sale")
+    bare = daily_row(ROW)  # an older answer without them: empty, never "None"
+    assert (bare["ad_set_id"], bare["campaign_id"], bare["ad_name"]) == ("", "", "")
+
+
 def test_budgets_are_in_minor_units_and_ads_know_their_post_and_format() -> None:
     assert (
         minor_to_major("2000000") == 20000.0

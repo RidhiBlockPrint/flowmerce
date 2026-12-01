@@ -158,6 +158,172 @@ have cancelled the other one's draft too. Verified: 3 new tests in `tests/unit/s
 - **Changed** The Blog pipeline names runs started by the content calendar "Calendar task" (they showed as "Write a blog").
 - **Fixed** (tests) The automatic-blog tests no longer leave a pause row for Ridhi behind, which broke a later test.
 
+## 2026-11-30 (New database: Flowmerce runs none of its own data jobs; the database team fills the data)
+
+Owner's decision, 30 Nov 2026: the database team fills and refreshes all source data on the new database, old and
+new. Flowmerce only reads it and writes what people type in. Why now: if the hosted app ran on the new database with
+its jobs on, it would write the Ads tables (and the Amazon copy and FedEx answers) alongside the database team's
+feeds. That means two writers on the same tables.
+
+Verified:
+- 873 unit tests pass, 3 of them new. The same 9 earlier failures are left out, unrelated.
+- The jobs trial (`jobs-trial-new-db`) ran on the new database with SCHEDULER, AMAZON_MCF_SYNC and FEDEX_CHECK_MINUTES
+  all on. It started only the CRO alarms and logged "FedEx check not started" and "Amazon MCF sheet copy not
+  started". After 3 minutes, no Ads, Amazon or FedEx run had been written.
+- The three buttons answer "off" through the API.
+- The Shipping card was checked in the browser.
+
+- **Changed** `shipping/config.py`: `DATABASE_TEAM_FILLS`, the message every refused job gives.
+- **Changed** `ads/scheduler.py`: on the new database the job is not enabled; `run_once()` and `sync_one()` (`POST
+  /api/ads/sync`) answer `state: "off"`.
+- **Changed** `shipping/mcf_sync.py`: on the new database the daily copy does not start and `sync()` answers "off"
+  without reading the sheet. Its new-database copy path is removed as dead code; `row_for_sheet_row` stays for
+  `copy_team_data.py`.
+- **Changed** `shipping/fedex.py`: on the new database the check does not start, `check()` answers "off", and
+  `state()` says `byDatabaseTeam`.
+- **Changed** `shipping/board.py` `amazon_state()`: `byDatabaseTeam`, no schedule, next copy or problem on the new
+  database.
+- **Changed** Shipping page, Data source card, on the new database:
+  - it says the database team fills the data and Flowmerce only reads it;
+  - the Amazon and FedEx lines say who fills them;
+  - "Sync MCF sheet now" and "Check FedEx now" are gone;
+  - the footer names the real sources.
+- **Changed** `docs/development/setup.md`: the new-database rule, job by job.
+
+## 2026-11-30 (New database: SQL written for the public-key holes in schema flowmerce, gap 4; deferred, not run)
+
+Owner request 2026-11-30. Why: the project's public key could call 17 functions that run with the owner's full rights
+(ingest orders, fake sync runs, tick parcels, accept anyone's invite). It could also read, insert, update and delete
+through 7 views that show ERP data from other schemas with the owner's rights. Signed-in users of any app could do
+the same.
+
+Checked before writing:
+- In the last 24 h of API logs, every call to these used the secret service key: the shared Shopify sync about
+  12,000 times, Flowmerce 133 times. None came with the public key or a signed-in user (the ERP apps sign in through
+  Firebase, but call other functions).
+- All 17 signatures resolve.
+- The service key can read everything under the 7 views.
+
+**Deferred by the owner the same day**: not run until the full build is complete. The gap stays open until then.
+
+- **Fixed (not applied)** `new-database-sql/security_lockdown.sql` (undo: `_rollback.sql`, which restores the exact earlier rights):
+  - 10 data-writing functions with no caller check: service key only.
+  - `set_team_mark`, `approve_action`, `action_ready`: no public key.
+  - 4 trigger functions: no direct calls (the triggers still fire).
+  - The 7 views: `security_invoker = true`, and the public key and signed-in users lose access.
+
+  The 7 row-security helpers used by about 100 table policies are left as they are. No table, data or function
+  body changes. The file stops, changing nothing, if the service key could not read what the views read.
+
+## 2026-11-30 (Shipping: a parcel any source calls delivered is closed)
+
+Owner's rule, 30 Nov 2026: if any source (Shopify, the carrier, Amazon, another parcel of the order) says a parcel was
+delivered, Flowmerce shows it closed, with no Critical and no check, whatever the carrier. Only Flowmerce changes.
+
+What was checked:
+- Every open parcel on the new board (580) against every source, read-only.
+- Amazon's public tracking for all 204 open Amazon parcels: 143 delivered, including 104 August "invalid tracking"
+  parcels no database had; 6 "delivered" answers dated months before shipping are not trusted.
+
+Verified:
+- 158 tests pass (Shipping, copy, tick tool), 8 of them new.
+- On a running new-database server, the code change alone closed 7 parcels.
+- The tick tool's rehearsal would tick 132 parcels. **Written the same day with the owner's OK**: 132 ticks.
+- On the new board: open parcels 580 → 418, invalid tracking 174 → 59, critical 38 → 37.
+- Then, with the owner's OK, Flowmerce's Amazon "Sync now" copied today's MCF sheet (6,375 rows) into the new
+  database. It now has 7,251 Amazon rows, 6,875 delivered, and the run is logged OK. That closed 11 more parcels:
+  open parcels 408, invalid tracking 48, critical 37.
+
+- **Fixed** `shipping/board.py` `says_delivered()`: "delivered" in any wording counts ("Package delivered near the
+  front door"). It does not count when it is "not delivered", "out for delivery", "attempted", "will be delivered" or
+  "to the sender". Before, only a scan starting with "Delivered" counted.
+- **Fixed** `shipping/amazon_mcf.py`: Amazon's word also applies to fulfilment rows that read a shared tracking
+  number, not only to tracking rows.
+- **Fixed** `shipping/board.py`: delivered parcels older than the 100-day window still close their order's other
+  parcels. They are loaded as evidence only (`Snapshot.old_delivered`), never listed or counted.
+- **Added** `scripts/mark_carrier_delivered.py`: ticks as Delivered (a Flowmerce team mark, by "Amazon tracking
+  check", with the source and date in the note) the parcels the carrier's own tracking calls delivered.
+  - It has a rehearsal mode.
+  - It never changes a person's mark.
+  - It never ticks a delivery dated more than 10 days before shipping.
+- **Changed** `scripts/copy_team_data.py`: the team-mark mirror keeps those ticks; a person's mark in the old
+  database still wins.
+
+## 2026-11-30 (New database: the Shipping board reads Shopify's evidence the way the old database did)
+
+Owner request 2026-11-30: fix the extra "critical" parcels on the new Shipping board (`MIGRATION_PLAN.md`, gap 2).
+Why: the new view `flowmerce.flow_board` showed 149 critical (old database: 39) and only 6 invalid tracking (old:
+117). Three reasons:
+- Shopify's FULFILLED with no carrier word read as in transit.
+- No parcel had a last scan time.
+- A delivery Shopify recorded was lost when Shopify later showed another word.
+
+Verified read-only on the live new database:
+- The file's exact query runs, with the same rows per kind as the current view (17,904 tracking, 735 shipment,
+  96 Amazon, 860 order).
+- 105 more deliveries; scan times on 14,670 parcels (before: 0).
+- Estimate with the board's day rules for the 166 parcels that were critical: 36 critical, 109 invalid tracking,
+  20 delivered, 1 on track.
+
+**Run by the owner the same day.** Its report matched the test: 3,763 label-only parcels now pending, 14,670 with
+a scan time, 14,187 delivered. The board afterwards, same code on both databases:
+- Critical: 38 on the new database vs 39 on the old one.
+- Invalid tracking: 132 vs 120.
+- The new board shows 164 more open parcels. They are real: most were dispatched 20–30 Nov, and the old database
+  lacks them because the old app's per-store Shopify read has not succeeded since 19 Nov.
+
+- **Fixed** `new-database-sql/shipping_board_evidence.sql` (undo: `_rollback.sql`, from a copy the file saves in
+  `fm_backup.view_defs`). Same 38 columns, names, types and order. Changes for `tracking` and `shipment` rows:
+  - (a) A fulfilment Shopify marked delivered stays delivered (returns keep their own status).
+  - (b) Shopify's `FULFILLED` / `MARKED_AS_FULFILLED` with no carrier event and no scan is "pending", as in the old
+    database, so the board flags invalid tracking after 3 days instead of ageing it as late.
+  - (c) The last scan time and place come from Shopify's newest tracking event when the tracking row has none.
+
+  No table and no shared function is changed. Fixing (b) at the source (`status_map`, used by
+  `ingest_shopify_orders`) is left to the database owner.
+
+## 2026-11-30 (New database: copy the Amazon MCF history the sheet no longer has)
+
+Owner request 2026-11-30: track the Amazon parcels the new database is missing, then add the copy. Why: today's MCF
+sheet starts on 29 Aug 2026, so 755 parcels exist only in the old database's sheet copies (647 delivered). Nothing in
+the new database has them: they are in none of Shopify's tables, `mcf_order` / `mcf_package` (empty), the ERP's MCF
+notes or its sales orders. 324 of them are not Shopify orders at all. On the new board, the missing Amazon deliveries
+made August parcels look critical. Verified: the 12 copy tests pass (2 new), and ruff is clean. The rehearsal on both
+databases (nothing written) showed add 755, change none. **Written the same day with the owner's OK.** Checked after:
+- A second rehearsal adds 0.
+- `mcf_sheet_row` has 7,196 rows and no duplicate keys.
+- Critical parcels on the new board went from 166 to 149 (the 17 August Amazon parcels, now delivered).
+
+- **Added** `scripts/copy_team_data.py` part "Amazon MCF sheet history". It turns the old `ops.amazon_mcf_sheet`
+  rows into `mcf_sheet_row` rows through the daily copy's own `row_for_sheet_row`. It is **add only**: a row the
+  daily copy wrote is never changed or removed, and rows go in 500 at a time as plain inserts, so a clash is refused,
+  never overwritten. Rows without a tracking number, or whose number the new copy already has under another MCF id /
+  parcel, are left out and counted.
+- **Changed** The copy report can now show one more line per part (here: how many are delivered, per store, ship
+  dates) and count left-out rows by reason.
+
+## 2026-11-30 (New database: archived Meta ads keep their days; Shipping banner follows the shared sync)
+
+Owner request 2026-11-30: fix the two gaps found by the old-vs-new check (`MIGRATION_PLAN.md`, gaps 1 and 3). Why: on
+the new database Ridhi's ad-level Meta spend for 1–26 Nov was 10.9% below the account total, because Meta's lists
+leave out archived and deleted ads, ad sets and campaigns, and `ads_replace_daily` silently dropped their days. The
+Shipping banner also said "No refresh has finished yet", although the shared Shopify sync had run minutes before.
+Verified: 862 unit tests pass, 3 of them new. The 9 tests that were failing before these changes still fail, for
+unrelated reasons: 8 read the deleted `db/central` files and 1 trips over a leftover `.next-quiet-8789` build. Ruff is
+clean on the changed Python files. The banner was checked on a running server against the new database. The new SQL's
+placeholder logic was checked with read-only queries on the live new database. **The SQL file has not been run yet.**
+
+- **Fixed** `ads/meta.py`: the daily insights now also ask for `ad_name`, `adset_id`, `adset_name`, `campaign_id` and
+  `campaign_name`, and each daily row carries them. The old database's `replace_daily` ignores these keys.
+- **Fixed** `new-database-sql/ads_keep_unlisted_ads.sql` (undo: `_rollback.sql`): before saving the days,
+  `ads_replace_daily` makes a placeholder campaign, ad set and ad (status ARCHIVED) for anything the figures name but
+  the database lacks. It never changes an existing row, and it adds what it still cannot keep to `rows_failed` on the
+  running `sync_run`. It also clears `first_day` of both Meta accounts, so the next Ads round re-reads 90 days.
+- **Changed** `ads/sync.py`: counts ad-days saved only in the account total, logs a warning and returns them as
+  `dropped`.
+- **Changed** Ads page: status ARCHIVED reads "Archived or deleted".
+- **Fixed** `shipping/board.py` `freshness()`: on the new database the shared Shopify sync (`shopify.orders`) decides
+  freshness even when leftover `poll` / `import` rows from trials exist.
 ## 2026-11-30 (SEO & Blog: 7-8 pictures per blog, telling the title's journey)
 
 Owner request 2026-11-30, after the picture-led change below: "fill at least 7-8 photos telling the whole journey of the

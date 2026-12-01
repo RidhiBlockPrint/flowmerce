@@ -7,6 +7,12 @@ GOOGLE_ADS_CLIENT_ID, GOOGLE_ADS_CLIENT_SECRET, GOOGLE_ADS_REFRESH_TOKEN (one Go
 both brands), optional GOOGLE_ADS_DEVELOPER_TOKEN and GOOGLE_ADS_LOGIN_CUSTOMER_ID (a manager
 account), and RIDHI_GOOGLE_ADS_CUSTOMER_ID / CPC_GOOGLE_ADS_CUSTOMER_ID for Google. They are
 never stored in Supabase, never sent to the browser and never logged.
+
+New database (SHIPPING_SCHEMA=flowmerce, 2026-11-27): Ads reads and writes the `flowmerce` tables
+(ads_account, ads_campaign, ads_group, ads_ad, ads_creative, ads_daily, ads_google_item_daily,
+fx_rate, setting, ads_action_*) through the functions in new-database-sql/ads_functions.sql; see
+data.py. Any other SHIPPING_SCHEMA keeps the old `ads` schema, so the same code runs on the live app
+until it moves.
 """
 
 from __future__ import annotations
@@ -26,6 +32,20 @@ BRANDS: tuple[str, ...] = ("ridhi", "cpc")
 # zone Shopify reports is used here.
 BRAND_STORE: dict[str, str] = {"ridhi": "RBP", "cpc": "CPC"}
 STORE_TIMEZONE: dict[str, str] = {"ridhi": "America/New_York", "cpc": "America/Phoenix"}
+
+OLD_SCHEMA = "ads"
+NEW_DB_SCHEMA = "flowmerce"  # SHIPPING_SCHEMA of the new database: Ads uses its tables too
+
+
+def ads_schema() -> str:
+    """The schema Ads' client targets: `flowmerce` on the new database, else the old `ads`."""
+    return NEW_DB_SCHEMA if shipping_config().schema == NEW_DB_SCHEMA else OLD_SCHEMA
+
+
+def is_new_db(c: SupabaseClient) -> bool:
+    """Whether this client talks to the new database's `flowmerce` schema."""
+    return getattr(getattr(c, "cfg", None), "schema", None) == NEW_DB_SCHEMA
+
 
 # Meta refuses calls without a version ("deprecated version of the Ads API"), so it is pinned.
 # Checked 2026-11-24.
@@ -159,13 +179,16 @@ _client: SupabaseClient | None = None
 
 
 def ads_client() -> SupabaseClient:
-    """One shared Supabase client for schema `ads` (Shipping's client class and keys, like CRO)."""
+    """One shared Supabase client for schema `ads` (`flowmerce` on the new database; Shipping's
+    client class and keys, like CRO)."""
     global _client
     if _client is None:
         transport = httpx.HTTPTransport(
             limits=httpx.Limits(max_connections=10, keepalive_expiry=55.0)
         )
-        _client = SupabaseClient(dataclasses.replace(shipping_config(), schema="ads"), transport)
+        _client = SupabaseClient(
+            dataclasses.replace(shipping_config(), schema=ads_schema()), transport
+        )
     return _client
 
 

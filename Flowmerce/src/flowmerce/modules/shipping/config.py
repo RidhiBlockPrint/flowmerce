@@ -46,6 +46,21 @@ def shipping_config() -> ShippingConfig:
     )
 
 
+NEW_DB_SCHEMA = "flowmerce"   # SHIPPING_SCHEMA of the new database (multi-workspace design, its own Shopify sync)
+
+
+def is_new_db(c: object) -> bool:
+    """Whether this database client talks to the new database's `flowmerce` schema."""
+    return getattr(getattr(c, "cfg", None), "schema", None) == NEW_DB_SCHEMA
+
+
+# Owner's decision (30 Nov 2026): on the new database the database team fills and refreshes every source (Shopify,
+# Amazon MCF, carriers, Meta, Google), old and new. Flowmerce runs none of its own copy jobs there (Ads copy, Amazon
+# MCF sheet copy, FedEx check): it only reads, and writes what people type in. The old database is unchanged.
+DATABASE_TEAM_FILLS = ("On the new database the database team fills and refreshes this data, so Flowmerce does not "
+                       "copy it.")
+
+
 FEDEX_PRODUCTION_URL = "https://apis.fedex.com"
 FEDEX_SANDBOX_URL = "https://apis-sandbox.fedex.com"
 

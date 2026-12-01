@@ -8,6 +8,12 @@ Two sources, never mixed in one answer:
            primary text and link once 120_creative_tags.sql has run; before that `by_hook` comes
            back empty rather than guessing from the ad's internal name, which is not real ad copy.
 
+New database (SHIPPING_SCHEMA=flowmerce): the live rows come from the Ads module's new tables
+(``ads_account``, ``ads_ad`` + ``ads_creative``, ``ads_daily`` at the ad level, Meta's ad ids as
+``ad_id``), read page by page so a long period is not cut at Supabase's 1,000-row answer limit, and
+concepts are kept in ``flowmerce.creative_concept`` (uuid ids). Google is still campaign-level only
+there, as before, so the live rows are Meta's.
+
 The AI step (Claude writing concepts and briefs from these findings) is deliberately not here yet:
 the figures have to be right and checkable first. The brief template below is written by rule, not
 by a model, so the page has something real to show in the meantime.
@@ -21,7 +27,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from . import insights
-from .config import MIN_SPEND, creative_config, store_for
+from .config import MIN_SPEND, creative_config, is_new_db, store_for
 
 log = logging.getLogger(__name__)
 
@@ -185,6 +191,8 @@ def _rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any]], s
 
     ads = ads_client()
     assert isinstance(ads, SupabaseClient)  # noqa: S101 - narrows the lazily built client
+    if is_new_db(ads):
+        return _n_rows(brand, since, until, ads)
 
     accounts = ads.select(
         "accounts", [("select", "key,platform,currency"), ("brand", f"eq.{brand}")], limit=50
@@ -245,6 +253,71 @@ def _rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any]], s
                 # No distinct "thruplay" event is synced; p75 (watched at least three-quarters of
                 # the video) is the closest available signal for whether the middle held attention.
                 "video_thruplays": row.get("p75"),
+            }
+        )
+    return out, "live", currency
+
+
+def _n_rows(
+    brand: str, since: date, until: date, ads: Any
+) -> tuple[list[dict[str, Any]], str, str]:
+    """`_rows` on the new database: the brand's ad accounts (by store), its ads with their
+    creative's format, and the ad-level daily figures of the period, every page of them. The
+    currency is the Meta account's (the ad-level rows are Meta's), else the first account's."""
+    from ..ads.data import read_all, store_of
+
+    store_id = str(store_of(brand, ads)["id"])
+    accounts = ads.select(
+        "ads_account",
+        [("select", "id,platform,currency"), ("store_id", f"eq.{store_id}")],
+        limit=50,
+    ).rows
+    if not accounts:
+        return [], "live", "USD"
+    meta = next((a for a in accounts if a.get("platform") == "meta"), accounts[0])
+    currency = str(meta.get("currency") or "USD").strip() or "USD"
+    ad_rows = read_all(
+        ads,
+        "ads_ad",
+        [("select", "id,external_id,name,ads_creative(format)"), ("store_id", f"eq.{store_id}")],
+    )
+    ad_info = {str(a["id"]): a for a in ad_rows if a.get("id")}
+    daily_rows = read_all(
+        ads,
+        "ads_daily",
+        [
+            (
+                "select",
+                "entity_id,day,platform,spend,impressions,clicks,purchases,purchase_value,"
+                "video_3s_views,video_p75",
+            ),
+            ("store_id", f"eq.{store_id}"),
+            ("level", "eq.ad"),
+            ("day", f"gte.{since.isoformat()}"),
+            ("day", f"lte.{until.isoformat()}"),
+            ("order", "day.asc,entity_id.asc"),
+        ],
+    )
+    out: list[dict[str, Any]] = []
+    for row in daily_rows:
+        info = ad_info.get(str(row.get("entity_id") or ""), {})
+        creative = info.get("ads_creative") or {}
+        out.append(
+            {
+                "ad_id": str(info.get("external_id") or row.get("entity_id") or ""),
+                "day": row.get("day"),
+                "platform": str(row.get("platform") or ""),
+                "ad_name": info.get("name") or "",
+                "ad_format": creative.get("format") or "",
+                "headline": None,  # not synced, as before: hooks cannot be grouped from live data
+                "primary_text": None,
+                "spend": row.get("spend"),
+                "impressions": row.get("impressions"),
+                "clicks": row.get("clicks"),
+                "purchases": row.get("purchases"),
+                "purchase_value": row.get("purchase_value"),
+                "video_3s_views": row.get("video_3s_views"),
+                "video_thruplays": row.get("video_p75"),  # the same stand-in as before (see _rows)
             }
         )
     return out, "live", currency
@@ -543,15 +616,17 @@ def concepts(brand: str) -> dict[str, Any]:
 
     client = creative_client()
     assert isinstance(client, SupabaseClient)  # noqa: S101 - narrows the lazily built client
-    page = client.select(
-        "concept",
-        [("store", f"eq.{store}"), ("order", "created_at.desc"), ("select", "*")],
-        limit=200,
-    )
+    if is_new_db(client):
+        from ..ads.data import store_of
+
+        table, where = "creative_concept", ("store_id", f"eq.{store_of(brand, client)['id']}")
+    else:
+        table, where = "concept", ("store", f"eq.{store}")
+    page = client.select(table, [where, ("order", "created_at.desc"), ("select", "*")], limit=200)
     return {
         "brand": brand,
         "source": "live",
-        "concepts": page.rows,
+        "concepts": [{**r, "store": store} for r in page.rows],
         "note": "Concepts saved in Flowmerce. Writing them from the AI step is a later task.",
     }
 
@@ -605,23 +680,32 @@ def save_concept(brand: str, concept: dict[str, Any], by: str) -> dict[str, Any]
 
     client = creative_client()
     assert isinstance(client, SupabaseClient)  # noqa: S101 - narrows the lazily built client
-    saved = client.insert_returning("concept", row)
+    if is_new_db(client):  # flowmerce.creative_concept: the store's ids instead of its code
+        from ..ads.data import store_of
+
+        ids = store_of(brand, client)
+        new = {k: v for k, v in row.items() if k != "store"}
+        new.update(workspace_id=str(ids["workspace_id"]), store_id=str(ids["id"]))
+        saved = {**client.insert_returning("creative_concept", new), "store": store}
+    else:
+        saved = client.insert_returning("concept", row)
     return {"brand": brand, "source": "live", "concept": saved}
 
 
-def brief_for(concept_id: int, brand: str) -> dict[str, Any]:
+def brief_for(concept_id: int | str, brand: str) -> dict[str, Any]:
     """The brief markdown for one concept.
 
-    In demo mode the concept comes from the samples; live it is read from creative.concept.
+    In demo mode the concept comes from the samples; live it is read from creative.concept
+    (flowmerce.creative_concept on the new database, whose ids are uuids: ids compare as text).
     """
     cfg = creative_config()
     if cfg.demo:
-        found = next((c for c in _DEMO_CONCEPTS if int(c["id"]) == concept_id), None)
+        found = next((c for c in _DEMO_CONCEPTS if str(c["id"]) == str(concept_id)), None)
         if found is None:
             raise InputError(f"No sample concept with id {concept_id}.")
         return {"source": "demo", "conceptId": concept_id, "markdown": brief_markdown(found)}
     rows = concepts(brand)["concepts"]
-    found = next((c for c in rows if int(c.get("id") or 0) == concept_id), None)
+    found = next((c for c in rows if str(c.get("id") or "") == str(concept_id)), None)
     if found is None:
         raise InputError(f"No concept with id {concept_id} for this store.")
     return {"source": "live", "conceptId": concept_id, "markdown": brief_markdown(found)}

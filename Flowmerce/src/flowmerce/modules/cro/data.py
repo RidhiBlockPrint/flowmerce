@@ -5,21 +5,38 @@ every sync. Once older than `snapshot_seconds` it is still served at once while 
 reloads it, so a page only waits when there is no copy yet (or it is older than MAX_STALE_SECONDS).
 Small reads the pages repeat (sync state, settings, rules, alerts) are kept for READ_CACHE_SECONDS
 and forgotten whenever this module writes to them.
+
+New database (SHIPPING_SCHEMA=flowmerce, the client's schema is `flowmerce`): the same functions
+read and write the new tables instead, and hand the rest of CRO rows in the old shape, so the pages,
+alarms and reports do not change:
+
+* orders: flowmerce.shop_order + order_line, filled by the shared Shopify sync (CRO copies nothing);
+* sync state: that sync's flowmerce.sync_job (stream shopify.orders) and its last sync_run;
+* settings: flowmerce.setting rows (keys cro_alarms_enabled, cro_free_shipping_threshold);
+* cro_alarm_rule, cro_alert, cro_change_log, cro_experiment, cro_recommendation.
+
+Stores there are uuids (flowmerce.store, looked up by code 'RBP' / 'CPC'), every new row carries
+workspace_id and store_id, and row ids are uuids (text), not numbers. The new design keeps people as
+user ids, so the name of who logged a change or an experiment is not stored there (the app's audit
+log still records it); an alarm rule's `updated_by` and the `owner` fields are text and kept.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as dtime
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..shipping.supabase import SupabaseClient, SupabaseError
-from .config import SNAPSHOT_DAYS, cro_client, cro_config
+from .config import SNAPSHOT_DAYS, cro_client, cro_config, is_new_db
 
 ORDER_COLUMNS = (
     "id,name,placed_at,cancelled_at,financial_status,currency,total,subtotal,discounts,shipping,tax,"
@@ -29,6 +46,8 @@ LINE_COLUMNS = "order_id,placed_at,product_id,title,product_type,tags,quantity,u
 PAGE = 1000
 MAX_STALE_SECONDS = 1800  # a copy older than this is reloaded before answering
 READ_CACHE_SECONDS = 120.0  # every write in this app forgets them at once
+
+RowId = int | str  # bigint ids in schema `cro`, uuids (text) in the new database
 
 log = logging.getLogger(__name__)
 # Separate pools so a task never waits on a task queued in its own pool: tables (orders, lines)
@@ -169,6 +188,8 @@ def load_snapshot(
     c = c or cro_client()
     now = now or datetime.now(UTC)
     since = since or now - timedelta(days=SNAPSHOT_DAYS)
+    if is_new_db(c):
+        return _n_load_snapshot(store, now, c, since)
     filt = [("store", f"eq.{store}"), ("placed_at", f"gte.{since.isoformat()}")]
     orders_f = _table_pool.submit(
         _all, c, "orders", [("select", ORDER_COLUMNS), *filt, ("order", "placed_at.asc,id.asc")]
@@ -286,16 +307,26 @@ def first_order_day(store: str, c: SupabaseClient | None = None) -> str | None:
     hit = _first.get(store)
     if hit and hit[0] > time.monotonic():
         return hit[1]
-    rows = (
-        (c or cro_client())
-        .select(
+    c = c or cro_client()
+    if is_new_db(c):
+        rows = c.select(
+            "shop_order",
+            [
+                ("select", "src_created_at"),
+                ("store_id", f"eq.{_store_id(store, c)}"),
+                ("is_test", "is.false"),
+                ("order", "src_created_at.asc"),
+            ],
+            limit=1,
+        ).rows
+        day = str(rows[0]["src_created_at"])[:10] if rows else None
+    else:
+        rows = c.select(
             "orders",
             [("select", "placed_at"), ("store", f"eq.{store}"), ("order", "placed_at.asc")],
             limit=1,
-        )
-        .rows
-    )
-    day = str(rows[0]["placed_at"])[:10] if rows else None
+        ).rows
+        day = str(rows[0]["placed_at"])[:10] if rows else None
     _first[store] = (time.monotonic() + 3600, day)
     return day
 
@@ -305,6 +336,7 @@ def forget_snapshots() -> None:
     with _snap_lock:
         _snapshots.clear()
         _wide.clear()
+        _stores.clear()
     forget_reads()
 
 
@@ -337,31 +369,49 @@ def forget_reads(store: str | None = None) -> None:
 # ------------------------------------------------------------------------------------------ sync
 # state
 def sync_state(store: str, c: SupabaseClient | None = None) -> dict[str, Any] | None:
-    """The store's cro.sync_state row, or None before the first sync."""
-    rows = (
-        (c or cro_client())
-        .select("sync_state", [("select", "*"), ("store", f"eq.{store}")], limit=1)
-        .rows
-    )
+    """The store's cro.sync_state row, or None before the first sync. On the new database: the
+    shared Shopify sync's state in the same shape (see _n_sync_state)."""
+    c = c or cro_client()
+    if is_new_db(c):
+        return _n_sync_state(store, c)
+    rows = c.select("sync_state", [("select", "*"), ("store", f"eq.{store}")], limit=1).rows
     return rows[0] if rows else None
+
+
+def db_timezone(store: str, c: SupabaseClient | None = None) -> str:
+    """The store's timezone as the database keeps it (ops.stores; flowmerce.store on the new
+    database). Raises SupabaseError, IndexError or KeyError when it cannot be read."""
+    c = c or cro_client()
+    if is_new_db(c):
+        return str(store_row(store, c)["timezone"])
+    from ..shipping.supabase import client
+
+    rows = client().select("stores", [("select", "timezone"), ("id", f"eq.{store}")], limit=1).rows
+    return str(rows[0]["timezone"])
 
 
 # ------------------------------------------------------------------------------------------
 # settings
 def alarms_enabled(store: str, c: SupabaseClient | None = None) -> bool:
     """Whether CRO alarms run for this store. A store without a settings row has them on."""
-    rows = (
-        (c or cro_client())
-        .select("store_settings", [("select", "alarms_enabled"), ("store", f"eq.{store}")], limit=1)
-        .rows
-    )
+    c = c or cro_client()
+    if is_new_db(c):
+        found, value = _n_setting(store, ALARMS_KEY, c)
+        return value not in (False, "false") if found else True
+    rows = c.select(
+        "store_settings", [("select", "alarms_enabled"), ("store", f"eq.{store}")], limit=1
+    ).rows
     return bool(rows[0]["alarms_enabled"]) if rows else True
 
 
 def set_alarms_enabled(store: str, enabled: bool, by: str, c: SupabaseClient | None = None) -> None:
     """Switch CRO alarms on or off for a store."""
     forget_reads(store)
-    (c or cro_client()).upsert(
+    c = c or cro_client()
+    if is_new_db(c):
+        _n_put_setting(store, ALARMS_KEY, bool(enabled), c)
+        return
+    c.upsert(
         "store_settings",
         [{"store": store, "alarms_enabled": enabled, "updated_by": by[:200]}],
         on_conflict="store",
@@ -377,26 +427,46 @@ RULE_COLUMNS = (
 
 def alarm_rules(store: str, c: SupabaseClient | None = None) -> list[dict[str, Any]]:
     """Every alarm rule of a store, oldest first."""
-    return (
-        (c or cro_client())
-        .select(
-            "alarm_rules", [("select", RULE_COLUMNS), ("store", f"eq.{store}"), ("order", "id.asc")]
-        )
-        .rows
-    )
+    c = c or cro_client()
+    if is_new_db(c):
+        rows = c.select(
+            "cro_alarm_rule",
+            [
+                ("select", N_RULE_COLUMNS),
+                ("store_id", f"eq.{_store_id(store, c)}"),
+                ("order", "created_at.asc,id.asc"),
+            ],
+        ).rows
+        rules = [_n_rule_out(r, store) for r in rows]
+        return [r for r in rules if r["kind"] in RULE_KINDS]  # rules of other tools are skipped
+    return c.select(
+        "alarm_rules", [("select", RULE_COLUMNS), ("store", f"eq.{store}"), ("order", "id.asc")]
+    ).rows
 
 
-def alarm_rule(store: str, rule_id: int, c: SupabaseClient | None = None) -> dict[str, Any] | None:
+def alarm_rule(
+    store: str, rule_id: RowId, c: SupabaseClient | None = None
+) -> dict[str, Any] | None:
     """One rule of this store, or None."""
-    rows = (
-        (c or cro_client())
-        .select(
-            "alarm_rules",
-            [("select", RULE_COLUMNS), ("store", f"eq.{store}"), ("id", f"eq.{rule_id}")],
+    c = c or cro_client()
+    if not _valid_id(c, rule_id):
+        return None
+    if is_new_db(c):
+        rows = c.select(
+            "cro_alarm_rule",
+            [
+                ("select", N_RULE_COLUMNS),
+                ("store_id", f"eq.{_store_id(store, c)}"),
+                ("id", f"eq.{rule_id}"),
+            ],
             limit=1,
-        )
-        .rows
-    )
+        ).rows
+        return _n_rule_out(rows[0], store) if rows else None
+    rows = c.select(
+        "alarm_rules",
+        [("select", RULE_COLUMNS), ("store", f"eq.{store}"), ("id", f"eq.{rule_id}")],
+        limit=1,
+    ).rows
     return rows[0] if rows else None
 
 
@@ -405,55 +475,82 @@ def create_rule(row: dict[str, Any], c: SupabaseClient | None = None) -> dict[st
     SupabaseError 'conflict'.
     """
     forget_reads(str(row.get("store")))
-    return (c or cro_client()).insert_returning("alarm_rules", row)
+    c = c or cro_client()
+    if is_new_db(c):
+        return _n_create_rule(row, c)
+    return c.insert_returning("alarm_rules", row)
 
 
 def update_rule(
-    store: str, rule_id: int, values: dict[str, Any], c: SupabaseClient | None = None
+    store: str, rule_id: RowId, values: dict[str, Any], c: SupabaseClient | None = None
 ) -> None:
     """Change a rule of this store."""
     forget_reads(store)
-    (c or cro_client()).update(
-        "alarm_rules", [("id", f"eq.{rule_id}"), ("store", f"eq.{store}")], values
-    )
+    c = c or cro_client()
+    if not _valid_id(c, rule_id):
+        return
+    if is_new_db(c):
+        c.update(
+            "cro_alarm_rule",
+            [("id", f"eq.{rule_id}"), ("store_id", f"eq.{_store_id(store, c)}")],
+            _n_rule_values(values),
+        )
+        return
+    c.update("alarm_rules", [("id", f"eq.{rule_id}"), ("store", f"eq.{store}")], values)
 
 
-def mark_checked(rule_id: int, at: datetime, c: SupabaseClient | None = None) -> None:
+def mark_checked(rule_id: RowId, at: datetime, c: SupabaseClient | None = None) -> None:
     """Record when a rule was last evaluated."""
-    (c or cro_client()).update(
-        "alarm_rules", [("id", f"eq.{rule_id}")], {"last_checked_at": at.isoformat()}
-    )
+    c = c or cro_client()
+    table = "cro_alarm_rule" if is_new_db(c) else "alarm_rules"
+    c.update(table, [("id", f"eq.{rule_id}")], {"last_checked_at": at.isoformat()})
 
 
 # ------------------------------------------------------------------------------------------ alerts
 ALERT_COLUMNS = "id,rule_id,store,period_date,message,details,triggered_at,resolved_at"
 
 
-def open_alert(rule_id: int, c: SupabaseClient | None = None) -> dict[str, Any] | None:
+def open_alert(rule_id: RowId, c: SupabaseClient | None = None) -> dict[str, Any] | None:
     """The rule's open alert, if any (the database allows at most one)."""
-    rows = (
-        (c or cro_client())
-        .select(
-            "alerts",
-            [("select", ALERT_COLUMNS), ("rule_id", f"eq.{rule_id}"), ("resolved_at", "is.null")],
+    c = c or cro_client()
+    if is_new_db(c):
+        rows = c.select(
+            "cro_alert",
+            [
+                ("select", N_ALERT_COLUMNS),
+                ("rule_id", f"eq.{rule_id}"),
+                ("status", f"in.({','.join(OPEN_ALERT_STATUSES)})"),
+            ],
             limit=1,
-        )
-        .rows
-    )
+        ).rows
+        return _n_alert_out(rows[0]) if rows else None
+    rows = c.select(
+        "alerts",
+        [("select", ALERT_COLUMNS), ("rule_id", f"eq.{rule_id}"), ("resolved_at", "is.null")],
+        limit=1,
+    ).rows
     return rows[0] if rows else None
 
 
 def alerts(store: str, limit: int = 50, c: SupabaseClient | None = None) -> list[dict[str, Any]]:
     """The store's most recent alerts."""
-    return (
-        (c or cro_client())
-        .select(
-            "alerts",
-            [("select", ALERT_COLUMNS), ("store", f"eq.{store}"), ("order", "triggered_at.desc")],
+    c = c or cro_client()
+    if is_new_db(c):
+        rows = c.select(
+            "cro_alert",
+            [
+                ("select", N_ALERT_COLUMNS),
+                ("store_id", f"eq.{_store_id(store, c)}"),
+                ("order", "opened_at.desc"),
+            ],
             limit=limit,
-        )
-        .rows
-    )
+        ).rows
+        return [_n_alert_out(r, store) for r in rows]
+    return c.select(
+        "alerts",
+        [("select", ALERT_COLUMNS), ("store", f"eq.{store}"), ("order", "triggered_at.desc")],
+        limit=limit,
+    ).rows
 
 
 def insert_alert(row: dict[str, Any], c: SupabaseClient | None = None) -> dict[str, Any] | None:
@@ -461,18 +558,29 @@ def insert_alert(row: dict[str, Any], c: SupabaseClient | None = None) -> dict[s
     raised that day).
     """
     forget_reads(str(row.get("store")))
+    c = c or cro_client()
     try:
-        return (c or cro_client()).insert_returning("alerts", row)
+        if is_new_db(c):
+            return _n_insert_alert(row, c)
+        return c.insert_returning("alerts", row)
     except SupabaseError as e:
         if e.state == "conflict":
             return None
         raise
 
 
-def resolve_alert(alert_id: int, at: datetime, c: SupabaseClient | None = None) -> None:
+def resolve_alert(alert_id: RowId, at: datetime, c: SupabaseClient | None = None) -> None:
     """Close an open alert."""
     forget_reads()
-    (c or cro_client()).update(
+    c = c or cro_client()
+    if is_new_db(c):
+        c.update(
+            "cro_alert",
+            [("id", f"eq.{alert_id}"), ("status", f"in.({','.join(OPEN_ALERT_STATUSES)})")],
+            {"status": "resolved", "resolved_at": at.isoformat()},
+        )
+        return
+    c.update(
         "alerts",
         [("id", f"eq.{alert_id}"), ("resolved_at", "is.null")],
         {"resolved_at": at.isoformat()},
@@ -486,47 +594,83 @@ CHANGE_COLUMNS = "id,store,entry_date,change,area,owner,created_by,created_at"
 
 def change_log(store: str, since: str, c: SupabaseClient | None = None) -> list[dict[str, Any]]:
     """Change-log entries of a store on or after `since` (YYYY-MM-DD), newest first."""
-    return (
-        (c or cro_client())
-        .select(
-            "change_log",
+    c = c or cro_client()
+    if is_new_db(c):
+        tz = _store_tz(store, c)
+        start = datetime.combine(date.fromisoformat(since[:10]), dtime(0), tz)
+        rows = c.select(
+            "cro_change_log",
             [
-                ("select", CHANGE_COLUMNS),
-                ("store", f"eq.{store}"),
-                ("entry_date", f"gte.{since}"),
-                ("order", "entry_date.desc,id.desc"),
+                ("select", N_CHANGE_COLUMNS),
+                ("store_id", f"eq.{_store_id(store, c)}"),
+                ("changed_at", f"gte.{start.isoformat()}"),
+                ("order", "changed_at.desc,id.desc"),
             ],
-        )
-        .rows
-    )
+        ).rows
+        return [_n_change_out(r, store, tz) for r in rows]
+    return c.select(
+        "change_log",
+        [
+            ("select", CHANGE_COLUMNS),
+            ("store", f"eq.{store}"),
+            ("entry_date", f"gte.{since}"),
+            ("order", "entry_date.desc,id.desc"),
+        ],
+    ).rows
 
 
 def add_change(row: dict[str, Any], c: SupabaseClient | None = None) -> dict[str, Any]:
     """Insert a change-log entry; returns the stored row."""
-    forget_reads(str(row.get("store")))
-    return (c or cro_client()).insert_returning("change_log", row)
+    store = str(row.get("store"))
+    forget_reads(store)
+    c = c or cro_client()
+    if is_new_db(c):
+        tz = _store_tz(store, c)
+        saved = c.insert_returning(
+            "cro_change_log",
+            {
+                **_owner_ids(store, c),
+                "changed_at": _day_ts(str(row["entry_date"]), tz),
+                "description": row["change"],
+                "area": row.get("area") or "other",
+                "owner": row.get("owner"),
+            },
+        )
+        return _n_change_out(saved, store, tz)
+    return c.insert_returning("change_log", row)
 
 
-def delete_change(store: str, entry_id: int, c: SupabaseClient | None = None) -> bool:
+def delete_change(store: str, entry_id: RowId, c: SupabaseClient | None = None) -> bool:
     """Remove one entry of this store (via cro.delete_change_log). True when a row was deleted."""
     forget_reads(store)
-    return bool((c or cro_client()).rpc("delete_change_log", {"p_store": store, "p_id": entry_id}))
+    c = c or cro_client()
+    if not _valid_id(c, entry_id):
+        return False
+    if is_new_db(c):
+        return bool(
+            c.delete_returning(
+                "cro_change_log",
+                [("id", f"eq.{entry_id}"), ("store_id", f"eq.{_store_id(store, c)}")],
+            )
+        )
+    return bool(c.rpc("delete_change_log", {"p_store": store, "p_id": entry_id}))
 
 
 # ------------------------------------------------------------------------------------------ 114:
 # free-shipping amount, recommendation status, experiments
 def free_shipping(store: str, c: SupabaseClient | None = None) -> float | None:
     """The store's free-shipping amount (cro.store_settings), or None: not set, or 114 not run."""
+    c = c or cro_client()
     try:
-        rows = (
-            (c or cro_client())
-            .select(
-                "store_settings",
-                [("select", "free_shipping_threshold"), ("store", f"eq.{store}")],
-                limit=1,
-            )
-            .rows
-        )
+        if is_new_db(c):
+            found, value = _n_setting(store, FREE_SHIPPING_KEY, c)
+            ok = found and isinstance(value, int | float) and not isinstance(value, bool)
+            return float(value) if ok else None
+        rows = c.select(
+            "store_settings",
+            [("select", "free_shipping_threshold"), ("store", f"eq.{store}")],
+            limit=1,
+        ).rows
     except SupabaseError:
         return None
     value = rows[0].get("free_shipping_threshold") if rows else None
@@ -538,7 +682,11 @@ def set_free_shipping(
 ) -> None:
     """Save (or clear, with None) the store's free-shipping amount."""
     forget_reads(store)
-    (c or cro_client()).upsert(
+    c = c or cro_client()
+    if is_new_db(c):
+        _n_put_setting(store, FREE_SHIPPING_KEY, amount, c)
+        return
+    c.upsert(
         "store_settings",
         [{"store": store, "free_shipping_threshold": amount, "updated_by": by[:200]}],
         on_conflict="store",
@@ -556,6 +704,20 @@ def rec_statuses(store: str, c: SupabaseClient | None = None) -> dict[str, dict[
     its owner and due date once db/central/122_cro_action_owner.sql has added them."""
     global owner_columns_missing
     client = c or cro_client()
+    if is_new_db(client):
+        rows = client.select(
+            "cro_recommendation",
+            [("select", "code,status,status_at"), ("store_id", f"eq.{_store_id(store, client)}")],
+        ).rows
+        return {
+            str(r["code"]): {
+                "rec_key": str(r["code"]),
+                "status": REC_STATUS_FROM_NEW.get(str(r.get("status")), "open"),
+                "updated_by": None,
+                "updated_at": r.get("status_at"),
+            }
+            for r in rows
+        }
     if not owner_columns_missing:
         try:
             rows = client.select(
@@ -622,7 +784,11 @@ def set_rec_status(
 ) -> None:
     """Save the status of one recommendation."""
     forget_reads(store)
-    (c or cro_client()).upsert(
+    c = c or cro_client()
+    if is_new_db(c):
+        _n_set_rec_status(store, key[:300], status, c)
+        return
+    c.upsert(
         "recommendation_status",
         [
             {
@@ -645,51 +811,561 @@ EXPERIMENT_COLUMNS = (
 
 def experiments(store: str, c: SupabaseClient | None = None) -> list[dict[str, Any]]:
     """A store's experiments, newest start first."""
-    return (
-        (c or cro_client())
-        .select(
-            "experiments",
+    c = c or cro_client()
+    if is_new_db(c):
+        tz = _store_tz(store, c)
+        rows = c.select(
+            "cro_experiment",
             [
-                ("select", EXPERIMENT_COLUMNS),
-                ("store", f"eq.{store}"),
-                ("order", "start_date.desc,id.desc"),
+                ("select", N_EXPERIMENT_COLUMNS),
+                ("store_id", f"eq.{_store_id(store, c)}"),
+                ("order", "started_at.desc.nullslast,id.desc"),
             ],
-        )
-        .rows
-    )
+        ).rows
+        out = [_n_experiment_out(r, store, tz) for r in rows]
+        # CRO can only show its own kind: a start day and one of its metrics
+        return [e for e in out if e["start_date"] and e["metric"] in EXPERIMENT_METRICS]
+    return c.select(
+        "experiments",
+        [
+            ("select", EXPERIMENT_COLUMNS),
+            ("store", f"eq.{store}"),
+            ("order", "start_date.desc,id.desc"),
+        ],
+    ).rows
 
 
-def experiment(store: str, exp_id: int, c: SupabaseClient | None = None) -> dict[str, Any] | None:
+def experiment(store: str, exp_id: RowId, c: SupabaseClient | None = None) -> dict[str, Any] | None:
     """One experiment of this store, or None."""
-    rows = (
-        (c or cro_client())
-        .select(
-            "experiments",
-            [("select", EXPERIMENT_COLUMNS), ("id", f"eq.{exp_id}"), ("store", f"eq.{store}")],
+    c = c or cro_client()
+    if not _valid_id(c, exp_id):
+        return None
+    if is_new_db(c):
+        rows = c.select(
+            "cro_experiment",
+            [
+                ("select", N_EXPERIMENT_COLUMNS),
+                ("id", f"eq.{exp_id}"),
+                ("store_id", f"eq.{_store_id(store, c)}"),
+            ],
             limit=1,
-        )
-        .rows
-    )
+        ).rows
+        return _n_experiment_out(rows[0], store, _store_tz(store, c)) if rows else None
+    rows = c.select(
+        "experiments",
+        [("select", EXPERIMENT_COLUMNS), ("id", f"eq.{exp_id}"), ("store", f"eq.{store}")],
+        limit=1,
+    ).rows
     return rows[0] if rows else None
 
 
 def add_experiment(row: dict[str, Any], c: SupabaseClient | None = None) -> dict[str, Any]:
     """Insert an experiment; returns the stored row."""
-    forget_reads(str(row.get("store")))
-    return (c or cro_client()).insert_returning("experiments", row)
+    store = str(row.get("store"))
+    forget_reads(store)
+    c = c or cro_client()
+    if is_new_db(c):
+        tz = _store_tz(store, c)
+        values = {**_owner_ids(store, c), **_n_experiment_values(row, tz)}
+        saved = _n_experiment_write(lambda: c.insert_returning("cro_experiment", values), values)
+        return _n_experiment_out(saved, store, tz)
+    return c.insert_returning("experiments", row)
 
 
 def update_experiment(
-    store: str, exp_id: int, values: dict[str, Any], c: SupabaseClient | None = None
+    store: str, exp_id: RowId, values: dict[str, Any], c: SupabaseClient | None = None
 ) -> None:
     """Change an experiment of this store."""
     forget_reads(store)
-    (c or cro_client()).update(
-        "experiments", [("id", f"eq.{exp_id}"), ("store", f"eq.{store}")], values
+    c = c or cro_client()
+    if not _valid_id(c, exp_id):
+        return
+    if is_new_db(c):
+        new = {
+            **_n_experiment_values(values, _store_tz(store, c)),
+            "updated_at": datetime.now(UTC).isoformat(),
+        }
+        filters = [("id", f"eq.{exp_id}"), ("store_id", f"eq.{_store_id(store, c)}")]
+        _n_experiment_write(lambda: c.update("cro_experiment", filters, new), new)
+        return
+    c.update("experiments", [("id", f"eq.{exp_id}"), ("store", f"eq.{store}")], values)
+
+
+def delete_experiment(store: str, exp_id: RowId, c: SupabaseClient | None = None) -> bool:
+    """Remove one experiment of this store (cro.delete_experiment). True when one was deleted."""
+    forget_reads(store)
+    c = c or cro_client()
+    if not _valid_id(c, exp_id):
+        return False
+    if is_new_db(c):
+        return bool(
+            c.delete_returning(
+                "cro_experiment",
+                [("id", f"eq.{exp_id}"), ("store_id", f"eq.{_store_id(store, c)}")],
+            )
+        )
+    return bool(c.rpc("delete_experiment", {"p_store": store, "p_id": exp_id}))
+
+
+# ================================================================================== new database
+# (SHIPPING_SCHEMA=flowmerce). Everything below translates between the new tables and the row
+# shapes above; it is only reached when the client's schema is `flowmerce`.
+ORDER_STREAM = "shopify.orders"  # the shared Shopify sync's stream in flowmerce.sync_job
+ALARMS_KEY = "cro_alarms_enabled"  # flowmerce.setting keys (one row per store and key)
+FREE_SHIPPING_KEY = "cro_free_shipping_threshold"
+RULE_KINDS = ("cvr_drop", "no_product_orders")
+OPEN_ALERT_STATUSES = ("open", "acknowledged", "snoozed")
+EXPERIMENT_METRICS = ("conversion_rate", "added_to_cart_rate", "bounce_rate", "aov")
+# CRO's names <-> cro_experiment.primary_metric (aov needs new-database-sql/cro_experiment_aov.sql)
+METRIC_TO_NEW = {"added_to_cart_rate": "atc_rate"}
+METRIC_FROM_NEW = {v: k for k, v in METRIC_TO_NEW.items()}
+# CRO's recommendation statuses <-> cro_recommendation.status
+REC_STATUS_TO_NEW = {
+    "open": "new",
+    "in_progress": "in_progress",
+    "done": "done",
+    "ignored": "dismissed",
+}
+REC_STATUS_FROM_NEW = {
+    "new": "open",
+    "accepted": "in_progress",
+    "in_progress": "in_progress",
+    "done": "done",
+    "dismissed": "ignored",
+}
+N_ORDER_COLUMNS = (
+    "external_id,name,src_created_at,cancelled_at,financial_status,currency,total,subtotal,"
+    "discounts,shipping,tax,total_refunded"
+)
+N_LINE_COLUMNS = (
+    "external_id,product_external_id,title,product_type,tags,quantity,unit_price,"
+    "shop_order!inner(external_id,src_created_at)"
+)
+N_RULE_COLUMNS = (
+    "id,code,description,threshold,product_keyword,is_active,last_checked_at,updated_by,updated_at"
+)
+N_ALERT_COLUMNS = "id,store_id,rule_id,period_date,title,details,opened_at,resolved_at"
+N_CHANGE_COLUMNS = "id,changed_at,description,area,owner"
+N_EXPERIMENT_COLUMNS = (
+    "id,name,hypothesis,primary_metric,page_path,started_at,ended_at,owner,rec_key,created_at,"
+    "updated_at"
+)
+_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+_stores: dict[str, dict[str, Any]] = {}
+
+
+def store_row(store: str, c: SupabaseClient | None = None) -> dict[str, Any]:
+    """A store code's flowmerce.store row (id, workspace_id, code, timezone), kept for the life of
+    the process. Raises SupabaseError 'not_found' for a code the new database does not have."""
+    hit = _stores.get(store)
+    if hit is not None:
+        return hit
+    rows = (
+        (c or cro_client())
+        .select(
+            "store", [("select", "id,workspace_id,code,timezone"), ("code", f"eq.{store}")], limit=1
+        )
+        .rows
+    )
+    if not rows:
+        raise SupabaseError(
+            "not_found", f"Store {store} is not set up in the new database (flowmerce.store)."
+        )
+    _stores[store] = rows[0]
+    return rows[0]
+
+
+def _store_id(store: str, c: SupabaseClient) -> str:
+    return str(store_row(store, c)["id"])
+
+
+def _owner_ids(store: str, c: SupabaseClient) -> dict[str, str]:
+    """The two columns every new row needs."""
+    row = store_row(store, c)
+    return {"workspace_id": str(row["workspace_id"]), "store_id": str(row["id"])}
+
+
+def _store_code(store_id: Any) -> str | None:
+    """The code of a store id already looked up (alerts read by rule carry only the id)."""
+    return next((code for code, r in _stores.items() if str(r["id"]) == str(store_id)), None)
+
+
+def _store_tz(store: str, c: SupabaseClient) -> ZoneInfo:
+    try:
+        return ZoneInfo(str(store_row(store, c).get("timezone") or "UTC"))
+    except ZoneInfoNotFoundError:
+        return ZoneInfo("UTC")
+
+
+def _day_ts(day: str, tz: ZoneInfo) -> str:
+    """A store-local day as the timestamp the new tables keep: noon store time, so the day reads
+    the same in any timezone a reader uses."""
+    return datetime.combine(date.fromisoformat(day[:10]), dtime(12), tz).isoformat()
+
+
+def _ts_day(value: Any, tz: ZoneInfo) -> str | None:
+    """A timestamp from the new tables as the store-local day (YYYY-MM-DD)."""
+    ts = parse_ts(value)
+    return ts.astimezone(tz).date().isoformat() if ts else None
+
+
+def _gid_int(value: Any) -> int | None:
+    """Shopify's number from a global id ('gid://shopify/Order/123' -> 123)."""
+    tail = str(value or "").rsplit("/", 1)[-1]
+    return int(tail) if tail.isdigit() else None
+
+
+def _valid_id(c: SupabaseClient, value: Any) -> bool:
+    """A row id this database could have: a uuid on the new database, a number on the old."""
+    text = str(value)
+    return bool(_UUID.fullmatch(text)) if is_new_db(c) else text.isdigit()
+
+
+# ------------------------------------------------------------------ orders (shop_order, order_line)
+def _n_order_row(r: dict[str, Any]) -> dict[str, Any] | None:
+    """A shop_order row in the cro.orders shape (None without a Shopify order number)."""
+    oid = _gid_int(r.get("external_id"))
+    if oid is None:
+        return None
+    return {
+        "id": oid,
+        "name": r.get("name"),
+        "placed_at": r.get("src_created_at"),
+        "cancelled_at": r.get("cancelled_at"),
+        "financial_status": r.get("financial_status"),
+        "currency": r.get("currency"),
+        "total": r.get("total"),
+        "subtotal": r.get("subtotal"),
+        "discounts": r.get("discounts"),
+        "shipping": r.get("shipping"),
+        "tax": r.get("tax"),
+        "refunded": r.get("total_refunded"),
+    }
+
+
+def _n_line_row(r: dict[str, Any]) -> dict[str, Any] | None:
+    """An order_line row (with its order) in the cro.order_lines shape."""
+    order = r.get("shop_order") or {}
+    oid = _gid_int(order.get("external_id"))
+    if oid is None:
+        return None
+    tags = r.get("tags")
+    return {
+        "order_id": oid,
+        "placed_at": order.get("src_created_at"),
+        "product_id": _gid_int(r.get("product_external_id")),
+        "title": r.get("title"),
+        "product_type": r.get("product_type"),
+        "tags": ", ".join(str(t) for t in tags) if isinstance(tags, list) else tags,
+        "quantity": r.get("quantity"),
+        "unit_price": r.get("unit_price"),
+    }
+
+
+def _n_load_snapshot(store: str, now: datetime, c: SupabaseClient, since: datetime) -> Snapshot:
+    """Orders and lines from shop_order / order_line (the shared Shopify sync fills them; test
+    orders are left out, as CRO's own copy did)."""
+    sid = _store_id(store, c)
+    after = since.isoformat()
+    orders_f = _table_pool.submit(
+        _all,
+        c,
+        "shop_order",
+        [
+            ("select", N_ORDER_COLUMNS),
+            ("store_id", f"eq.{sid}"),
+            ("is_test", "is.false"),
+            ("src_created_at", f"gte.{after}"),
+            ("order", "src_created_at.asc,external_id.asc"),
+        ],
+    )
+    lines_f = _table_pool.submit(
+        _all,
+        c,
+        "order_line",
+        [
+            ("select", N_LINE_COLUMNS),
+            ("store_id", f"eq.{sid}"),
+            ("shop_order.is_test", "is.false"),
+            ("shop_order.src_created_at", f"gte.{after}"),
+            ("order", "external_id.asc"),
+        ],
+    )
+    orders = [o for o in map(_n_order_row, orders_f.result()) if o is not None]
+    lines = [line_from_row(ln) for ln in map(_n_line_row, lines_f.result()) if ln is not None]
+    lines.sort(key=lambda ln: (ln.placed_at, ln.order_id))  # stable: line order kept per order
+    return Snapshot(
+        store=store,
+        orders=tuple(order_from_row(r) for r in orders),
+        lines=tuple(lines),
+        loaded_at=now,
+        since=since,
     )
 
 
-def delete_experiment(store: str, exp_id: int, c: SupabaseClient | None = None) -> bool:
-    """Remove one experiment of this store (cro.delete_experiment). True when one was deleted."""
-    forget_reads(store)
-    return bool((c or cro_client()).rpc("delete_experiment", {"p_store": store, "p_id": exp_id}))
+# ------------------------------------------------------------------ sync state (sync_job, sync_run)
+def _n_sync_state(store: str, c: SupabaseClient) -> dict[str, Any] | None:
+    """The shared Shopify sync's state in the cro.sync_state shape: its incremental job's cursor
+    and lock, and its last finished run (ok / partial / failed). The cursor stays empty while the
+    first load (the backfill job) is not done. None when the store has no such job."""
+    jobs = c.select(
+        "sync_job",
+        [
+            ("select", "id,mode,cursor,locked_until,last_run_at,last_ok_at"),
+            ("store_id", f"eq.{_store_id(store, c)}"),
+            ("stream", f"eq.{ORDER_STREAM}"),
+        ],
+        limit=10,
+    ).rows
+    inc = next((j for j in jobs if j.get("mode") == "incremental"), None)
+    if inc is None:
+        return None
+    back = next((j for j in jobs if j.get("mode") == "backfill"), None)
+    runs = c.select(
+        "sync_run",
+        [
+            ("select", "status,started_at,finished_at,rows_written,error"),
+            ("sync_job_id", f"eq.{inc['id']}"),
+            ("status", "in.(ok,partial,failed)"),
+            ("order", "started_at.desc"),
+        ],
+        limit=1,
+    ).rows
+    run = runs[0] if runs else {}
+    cur = inc.get("cursor")
+    cursor = (cur.get("updated_at") if isinstance(cur, dict) else None) or inc.get("last_ok_at")
+    back_cur = back.get("cursor") if back else None
+    if back is not None and not (isinstance(back_cur, dict) and back_cur.get("done")):
+        cursor = None  # the first load is still running
+    locked = parse_ts(inc.get("locked_until"))
+    status = run.get("status")
+    error = run.get("error")
+    if status == "partial" and not error:
+        error = "Some orders were not copied in the last run."
+    return {
+        "store": store,
+        "source": "shared_shopify_sync",
+        "cursor": cursor,
+        "running_since": inc.get("last_run_at") if locked and locked > datetime.now(UTC) else None,
+        "last_run_at": run.get("finished_at") or run.get("started_at"),
+        "last_status": None if not status else "ok" if status == "ok" else "failed",
+        "last_error": error,
+        "last_orders": run.get("rows_written"),
+    }
+
+
+# ------------------------------------------------------------------ settings (setting)
+def _n_setting(store: str, key: str, c: SupabaseClient) -> tuple[bool, Any]:
+    """(found, value) of one of the store's flowmerce.setting rows."""
+    rows = c.select(
+        "setting",
+        [("select", "value"), ("store_id", f"eq.{_store_id(store, c)}"), ("key", f"eq.{key}")],
+        limit=1,
+    ).rows
+    return (True, rows[0].get("value")) if rows else (False, None)
+
+
+def _n_put_setting(store: str, key: str, value: Any, c: SupabaseClient) -> None:
+    """Save one setting row of the store (None removes it). Its unique key is an expression, which
+    an upsert cannot name, so: update, else insert (and update if another process inserted
+    first)."""
+    ids = _owner_ids(store, c)
+    filters = [
+        ("workspace_id", f"eq.{ids['workspace_id']}"),
+        ("store_id", f"eq.{ids['store_id']}"),
+        ("key", f"eq.{key}"),
+    ]
+    if value is None:
+        c.delete_returning("setting", filters)
+        return
+    if c.update_returning("setting", filters, {"value": value}):
+        return
+    try:
+        c.insert("setting", {**ids, "key": key, "value": value})
+    except SupabaseError as e:
+        if e.state != "conflict":
+            raise
+        c.update("setting", filters, {"value": value})
+
+
+# ------------------------------------------------------------------ alarm rules (cro_alarm_rule)
+def _rule_code(kind: str, keyword: str | None) -> str:
+    """cro_alarm_rule.code, unique per store like the old (store, kind, keyword) index."""
+    return f"{kind}:{keyword.strip().lower()}" if keyword else kind
+
+
+def _n_rule_out(r: dict[str, Any], store: str) -> dict[str, Any]:
+    code = str(r.get("code") or "")
+    return {
+        "id": r["id"],
+        "store": store,
+        "kind": code.split(":", 1)[0],
+        "title": r.get("description") or code,
+        "threshold": r.get("threshold"),
+        "product_keyword": r.get("product_keyword"),
+        "is_active": r.get("is_active"),
+        "last_checked_at": r.get("last_checked_at"),
+        "updated_by": r.get("updated_by"),
+        "updated_at": r.get("updated_at"),
+    }
+
+
+def _n_create_rule(row: dict[str, Any], c: SupabaseClient) -> dict[str, Any]:
+    store, kind = str(row["store"]), str(row["kind"])
+    keyword = row.get("product_keyword")
+    cvr = kind == "cvr_drop"
+    values: dict[str, Any] = {
+        **_owner_ids(store, c),
+        "code": _rule_code(kind, keyword),
+        "description": row["title"],
+        "metric": "conversion_rate" if cvr else "hours_since_product_order",
+        "comparison": "drop_pct" if cvr else "above",
+        "threshold": row["threshold"],
+        "product_keyword": keyword,
+        "is_active": bool(row.get("is_active", True)),
+        "updated_by": row.get("updated_by"),
+    }
+    if cvr:
+        values["window_days"] = 28  # the same weekday in the 4 weeks before
+    return _n_rule_out(c.insert_returning("cro_alarm_rule", values), store)
+
+
+def _n_rule_values(values: dict[str, Any]) -> dict[str, Any]:
+    """A rule change in cro_alarm_rule's columns (a new keyword changes the code too)."""
+    out = {k: v for k, v in values.items() if k not in ("title", "product_keyword")}
+    if "title" in values:
+        out["description"] = values["title"]
+    if "product_keyword" in values:
+        out["product_keyword"] = values["product_keyword"]
+        out["code"] = _rule_code("no_product_orders", values["product_keyword"])
+    out["updated_at"] = datetime.now(UTC).isoformat()
+    return out
+
+
+# ------------------------------------------------------------------ alerts (cro_alert)
+def _n_alert_out(r: dict[str, Any], store: str | None = None) -> dict[str, Any]:
+    return {
+        "id": r["id"],
+        "rule_id": r.get("rule_id"),
+        "store": store or _store_code(r.get("store_id")),
+        "period_date": r.get("period_date"),
+        "message": r.get("title"),
+        "details": r.get("details") or {},
+        "triggered_at": r.get("opened_at"),
+        "resolved_at": r.get("resolved_at"),
+    }
+
+
+def _n_insert_alert(row: dict[str, Any], c: SupabaseClient) -> dict[str, Any] | None:
+    """One open alert per rule (the dedupe key; the database refuses a second) and, for a
+    conversion-rate drop, one alert per rule and day (checked here: the new table has no such
+    index)."""
+    store, rule_id, day = str(row["store"]), row["rule_id"], row.get("period_date")
+    if day:
+        seen = c.select(
+            "cro_alert",
+            [("select", "id"), ("rule_id", f"eq.{rule_id}"), ("period_date", f"eq.{day}")],
+            limit=1,
+        ).rows
+        if seen:
+            return None
+    saved = c.insert_returning(
+        "cro_alert",
+        {
+            **_owner_ids(store, c),
+            "rule_id": rule_id,
+            "title": str(row["message"])[:2000],
+            "details": row.get("details") or {},
+            "dedupe_key": f"rule:{rule_id}",
+            "severity": "warning",
+            "period_date": day,
+        },
+    )
+    return _n_alert_out(saved, store)
+
+
+# ------------------------------------------------------------------ change log (cro_change_log)
+def _n_change_out(r: dict[str, Any], store: str, tz: ZoneInfo) -> dict[str, Any]:
+    return {
+        "id": r["id"],
+        "store": store,
+        "entry_date": _ts_day(r.get("changed_at"), tz),
+        "change": r.get("description"),
+        "area": r.get("area"),
+        "owner": r.get("owner"),
+        "created_by": None,  # a user id in the new design; Flowmerce's names are not kept there
+        "created_at": None,
+    }
+
+
+# ------------------------------------------------------------------ recommendations
+def _n_set_rec_status(store: str, key: str, status: str, c: SupabaseClient) -> None:
+    """Update the recommendation's row, else add one (its title is the key: CRO's titles are
+    worked out on every read)."""
+    values = {"status": REC_STATUS_TO_NEW[status], "status_at": datetime.now(UTC).isoformat()}
+    filters = [("store_id", f"eq.{_store_id(store, c)}"), ("code", f"eq.{key}")]
+    if c.update_returning("cro_recommendation", filters, values):
+        return
+    try:
+        c.insert(
+            "cro_recommendation", {**_owner_ids(store, c), "code": key, "title": key, **values}
+        )
+    except SupabaseError as e:
+        if e.state != "conflict":
+            raise
+        c.update("cro_recommendation", filters, values)
+
+
+# ------------------------------------------------------------------ experiments (cro_experiment)
+def _n_experiment_out(r: dict[str, Any], store: str, tz: ZoneInfo) -> dict[str, Any]:
+    metric = str(r.get("primary_metric") or "")
+    return {
+        "id": r["id"],
+        "store": store,
+        "name": r.get("name") or str(r.get("hypothesis") or "")[:200],
+        "hypothesis": r.get("hypothesis"),
+        "metric": METRIC_FROM_NEW.get(metric, metric),
+        "page_path": r.get("page_path"),
+        "start_date": _ts_day(r.get("started_at"), tz),
+        "end_date": _ts_day(r.get("ended_at"), tz),
+        "owner": r.get("owner"),
+        "rec_key": r.get("rec_key"),
+        "created_by": None,  # a user id in the new design; Flowmerce's names are not kept there
+        "created_at": r.get("created_at"),
+        "updated_at": r.get("updated_at"),
+    }
+
+
+def _n_experiment_values(fields: dict[str, Any], tz: ZoneInfo) -> dict[str, Any]:
+    """CRO's experiment fields (experiments.clean) in cro_experiment's columns. The status follows
+    the end day: running without one, concluded with one."""
+    out: dict[str, Any] = {
+        k: fields[k] for k in ("name", "hypothesis", "page_path", "owner", "rec_key") if k in fields
+    }
+    if "metric" in fields:
+        out["primary_metric"] = METRIC_TO_NEW.get(fields["metric"], fields["metric"])
+    if "start_date" in fields:
+        out["started_at"] = _day_ts(str(fields["start_date"]), tz)
+    if "end_date" in fields:
+        end = fields["end_date"]
+        out["ended_at"] = _day_ts(str(end), tz) if end else None
+        out["status"] = "concluded" if end else "running"
+    return out
+
+
+def _n_experiment_write[T](write: Callable[[], T], values: dict[str, Any]) -> T:
+    """Run an insert or update; an 'average order value' experiment refused by the new table's
+    metric list gets a message that says what to run."""
+    try:
+        return write()
+    except SupabaseError as e:
+        if e.code == "23514" and values.get("primary_metric") == "aov":
+            raise SupabaseError(
+                "bad_request",
+                "The new database does not accept 'Average order value' experiments yet: run "
+                "new-database-sql/cro_experiment_aov.sql in Supabase first.",
+                e.status,
+                e.code,
+            ) from None
+        raise

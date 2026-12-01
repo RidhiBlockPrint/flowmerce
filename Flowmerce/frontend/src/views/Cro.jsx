@@ -67,7 +67,7 @@ export default function Cro() {
         setSyncing(true);
         try {
             const res = await api.post(`/cro/sync${qs({ brand })}`);
-            if (res.state === 'ok') toast.ok(`Read ${fmtInt(res.orders_read)} changed orders from Shopify.`);
+            if (res.state === 'ok') toast.ok(res.message || `Read ${fmtInt(res.orders_read)} changed orders from Shopify.`);
             else if (res.state === 'already_running') toast.ok('A sync for this store is already running.');
             else toast.error(new Error(res.error || `Sync ${res.state.replace('_', ' ')}.`));
             setRev((n) => n + 1);
