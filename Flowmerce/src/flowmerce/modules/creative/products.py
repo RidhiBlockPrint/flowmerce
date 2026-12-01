@@ -15,8 +15,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from . import newdb, taxonomy
-from .config import creative_client, creative_config, is_new_db, store_for
+from . import taxonomy
+from .config import creative_client, creative_config, store_for
 
 
 class NotFoundError(LookupError):
@@ -40,11 +40,6 @@ def client() -> Any:
     return creative_client()
 
 
-def new_db() -> bool:
-    """Whether Creative's client talks to the new database (see newdb.py)."""
-    return is_new_db(client())
-
-
 def sync(brand: str) -> dict[str, Any]:
     """Read the store's active Shopify products into creative.product."""
     from ..seo.config import config as seo_config
@@ -52,8 +47,6 @@ def sync(brand: str) -> dict[str, Any]:
 
     store = store_for(brand)
     require_live("Reading products")
-    if new_db():  # the shared Shopify sync keeps the catalogue there; nothing to copy
-        return newdb.product_counts(brand, client())
     b = seo_config.brands.get(brand)
     if b is None or not shopify.configured(b):
         raise NotConfiguredError(
@@ -143,8 +136,6 @@ def collections(brand: str) -> dict[str, dict[str, Any]]:
     """The store's collections by handle (none in demo mode)."""
     if creative_config().demo:
         return {}
-    if new_db():
-        return newdb.collections(brand, client())
     from .service import select_all
 
     rows = select_all(
@@ -155,8 +146,6 @@ def collections(brand: str) -> dict[str, dict[str, Any]]:
 
 def by_handle(brand: str) -> dict[str, dict[str, Any]]:
     """Every product of the store, by handle (active or not, since old ads link to old products)."""
-    if new_db():
-        return {str(r["handle"]): r for r in newdb.product_rows(brand, client())}
     from .service import select_all
 
     rows = select_all(
@@ -170,11 +159,6 @@ def listing(brand: str, include_inactive: bool = False) -> list[dict[str, Any]]:
     if creative_config().demo:
         store_for(brand)
         return []
-    if new_db():
-        rows = newdb.product_rows(brand, client())
-        if not include_inactive:
-            rows = [r for r in rows if r["active"]]
-        return sorted(rows, key=lambda r: (r["title"], r["handle"]))
     from .service import select_all
 
     params: list[tuple[str, str]] = [("select", "*"), ("store", f"eq.{store_for(brand)}")]
@@ -188,8 +172,6 @@ def update(brand: str, handle: str, fields: dict[str, Any]) -> dict[str, Any]:
     store = store_for(brand)
     require_live("Editing products")
     c = client()
-    if new_db():
-        return _update_new(brand, handle, fields, c)
     found = c.select(
         "product",
         [("select", "handle"), ("store", f"eq.{store}"), ("handle", f"eq.{handle}")],
@@ -221,38 +203,3 @@ def update(brand: str, handle: str, fields: dict[str, Any]) -> dict[str, Any]:
             limit=1,
         ).rows[0]
     )
-
-
-def _values(fields: dict[str, Any]) -> dict[str, Any]:
-    """The checked tag changes of an edit, with confirmed / source / tagged_at as `update` sets
-    them. Raises InvalidTagError for a bad value or an empty edit."""
-    changes = {
-        k: taxonomy.check_value(k, str(v or ""), taxonomy.PRODUCT_FIELDS)
-        for k, v in fields.items()
-        if k != "confirmed"
-    }
-    if not changes and not fields.get("confirmed"):
-        raise taxonomy.InvalidTagError(
-            "Nothing to change: send attribute values or confirmed=true."
-        )
-    values: dict[str, Any] = {
-        **changes,
-        "confirmed": True,
-        "tagged_at": datetime.now(UTC).isoformat(),
-    }
-    if changes:
-        values["source"] = "manual"
-    return values
-
-
-def _update_new(brand: str, handle: str, fields: dict[str, Any], c: Any) -> dict[str, Any]:
-    """`update` on the new database: the product is the shared one, its tags Flowmerce's row
-    (created on the first edit; a product confirmed before Claude tagged it counts as manual)."""
-    found = by_handle(brand).get(handle)
-    if found is None:
-        raise NotFoundError(f"No product {handle!r} for {brand}.")
-    values = _values(fields)
-    if not found.get("source"):
-        values.setdefault("source", "manual")
-    newdb.save_product_tag(brand, handle, values, c)
-    return by_handle(brand)[handle]

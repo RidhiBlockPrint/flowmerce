@@ -16,25 +16,43 @@ Flowmerce now owns schema `flowmerce` and takes data streams over one at a time.
   8,009, none dropped. Ad-level spend now equals the account totals (Ridhi Nov: Rs 8,313,962 both), and ads carry
   their text and link for Creative.
 
-## 2026-12-01 (New database: Creative Strategist and CRO owners, gap 6)
+## 2026-12-01 (New database: CRO owners; Creative version settled)
 
-Creative's tags, patterns, rules, seasons, products and designer briefs, and CRO's action owners and due dates, read
-and wrote only the old database's tables. On the new database (`SHIPPING_SCHEMA=flowmerce`) they now use Flowmerce's
-own tables, and read the shared Shopify product and collection tables without ever writing them.
+Two versions of "Creative Strategist on the new database" were written the same day. The GitHub one (entry below:
+`creative_tags.sql`, `newdb.py` as a translating client) is kept; the local one (shared product tables,
+`creative_product_tag`) was dropped in the merge.
 
 ### Added
-- `new-database-sql/main_catch_up.sql` (undo: `_rollback.sql`): `creative_product_tag`, `creative_ad_tag`,
-  `creative_season`, `creative_rule` (seeded for RBP and CPC), `creative_brief`, `amazon_mcf_aftn`,
-  `cro_recommendation.owner` / `due_date`, and `ads_save_ads` now also keeps each ad's primary text, headline and
-  link in `ads_creative`.
-- `modules/creative/newdb.py`: translates between the old row shapes (store code, Meta's ad id) and the new tables
-  (store uuid, `ads_ad.id`).
+- `new-database-sql/main_catch_up.sql` (undo: `_rollback.sql`): `amazon_mcf_aftn`, `cro_recommendation.owner` /
+  `due_date`, and `ads_save_ads` now also keeps each ad's primary text, headline and link in `ads_creative`.
+  Creative's tables are NOT in this file: run `creative_tags.sql` for them.
 
 ### Changed
-- Creative on the new database: products and collections come from the shared catalogue ("Read products" copies
-  nothing there); insights carry each ad's copy, link and thumbnail; designer-brief routes accept uuid ids.
 - CRO on the new database: owners and due dates are kept on `cro_recommendation`.
 - The old database behaves exactly as before.
+
+## 2026-12-01 (Creative Strategist on the new database: tags, rules, briefs)
+
+On the new database Creative had only `creative_concept`, so the Products, Ad tags and Rules pages, Insights and
+designer briefs stopped ("Could not load this"). Their tables now exist there too, and the old tags can be copied.
+
+### Added
+- `new-database-sql/creative_tags.sql` (+ rollback): `creative_product`, `creative_ad_tag`, `creative_season`,
+  `creative_rule`, `creative_collection`, `creative_brief`, keyed by workspace_id / store_id, row level security on,
+  service_role only; default seasons and rules for RBP and CPC. Not run anywhere yet.
+- `scripts/copy_creative_tags.py`: copies products with their tags (and who confirmed them), ad tags, seasons,
+  rules and collections from the old database; rehearsal by default, `--write` to copy. Uses copy_team_data.py's
+  read-only old-database connection and mirror.
+- `modules/creative/newdb.py`: Creative's client on the new database. The old table names and `store` code are
+  translated to `creative_*` and `store_id`, so every existing call works on both databases unchanged.
+
+### Changed
+- Ads to tag come from `flowmerce.ads_ad` (by its platform id) on the new database. It keeps no ad copy, so Claude
+  tags those ads from the name and image.
+- Designer brief routes take a concept's uuid (new database) as well as its number (old database).
+
+### Tests
+- `tests/unit/creative/test_new_database_tags.py` (7 tests). Full suite: 1206 passed, 1 skipped.
 
 ## 2026-11-30 (CRO: D2C playbook in the Action plan)
 

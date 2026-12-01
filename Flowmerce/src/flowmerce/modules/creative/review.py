@@ -17,7 +17,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from . import newdb, products
+from . import products
 from .config import store_for
 
 # Order matters: the first rule whose keyword appears wins ("tree skirt" before apparel,
@@ -90,16 +90,9 @@ def check(product: dict[str, Any]) -> dict[str, Any]:
     return {"category": category, "season": season, "ok": not reasons, "reasons": reasons}
 
 
-def _confirm(brand: str, table: str, key: str, ids: list[str]) -> None:
+def _confirm(store: str, table: str, key: str, ids: list[str]) -> None:
     """Set confirmed=true on Claude's unconfirmed rows among `ids`, CHUNK at a time."""
     c = products.client()
-    if products.new_db():
-        if table == "ad_tag":
-            newdb.confirm_ad_tags(brand, ids, c)
-        else:
-            newdb.update_product_tags(brand, ids, {"confirmed": True}, c, only_unconfirmed_ai=True)
-        return
-    store = store_for(brand)
     for i in range(0, len(ids), CHUNK):
         part = ",".join(ids[i : i + CHUNK])
         c.update(
@@ -112,12 +105,12 @@ def _confirm(brand: str, table: str, key: str, ids: list[str]) -> None:
 
 def auto_confirm(brand: str) -> dict[str, Any]:
     """Confirm every product Claude tagged whose tags the rules agree with."""
-    store_for(brand)
+    store = store_for(brand)
     products.require_live("Checking tags")
     rows = products.listing(brand)
     todo = [p for p in rows if p.get("source") == "ai" and not p.get("confirmed")]
     good = [str(p["handle"]) for p in todo if check(p)["ok"]]
-    _confirm(brand, "product", "handle", good)
+    _confirm(store, "product", "handle", good)
     return {"brand": brand, "checked": len(todo), "confirmed": len(good),
             "needReview": len(todo) - len(good), "at": datetime.now(UTC).isoformat()}
 
@@ -141,19 +134,19 @@ def _ids(values: Any, pattern: re.Pattern[str], what: str) -> list[str]:
 
 def confirm_products(brand: str, handles: Any) -> dict[str, Any]:
     """Confirm Claude's tags on these products as they are (the "Confirm all shown" button)."""
-    store_for(brand)
+    store = store_for(brand)
     products.require_live("Confirming tags")
     ids = _ids(handles, _HANDLE, "handles")
-    _confirm(brand, "product", "handle", ids)
+    _confirm(store, "product", "handle", ids)
     return {"brand": brand, "confirmed": len(ids)}
 
 
 def confirm_ads(brand: str, ad_ids: Any) -> dict[str, Any]:
     """Confirm Claude's tags on these ads as they are."""
-    store_for(brand)
+    store = store_for(brand)
     products.require_live("Confirming tags")
     ids = _ids(ad_ids, _AD_ID, "ad ids")
-    _confirm(brand, "ad_tag", "ad_id", ids)
+    _confirm(store, "ad_tag", "ad_id", ids)
     return {"brand": brand, "confirmed": len(ids)}
 
 
@@ -182,10 +175,6 @@ def apply_rules(brand: str) -> dict[str, Any]:
                                   "tagged_at": stamp}
         if season is not None:
             values["season_fit"] = season
-        if products.new_db():
-            newdb.update_product_tags(brand, handles, values, c, only_unconfirmed_ai=True)
-            changed += len(handles)
-            continue
         for i in range(0, len(handles), CHUNK):
             part = ",".join(handles[i : i + CHUNK])
             c.update("product", [("store", f"eq.{store}"), ("handle", f"in.({part})"),

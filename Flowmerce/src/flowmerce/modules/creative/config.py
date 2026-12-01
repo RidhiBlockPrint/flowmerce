@@ -125,9 +125,14 @@ def creative_client() -> object:
                 keepalive_expiry=SUPABASE_KEEPALIVE,
             )
         )
-        _creative = SupabaseClient(
-            dataclasses.replace(shipping_config(), schema=creative_schema()), transport
-        )
+        schema = creative_schema()
+        if schema == NEW_DB_SCHEMA:  # new names and store ids (newdb.py, creative_tags.sql)
+            from .newdb import NewDbCreative
+
+            cls: type[SupabaseClient] = NewDbCreative
+        else:
+            cls = SupabaseClient
+        _creative = cls(dataclasses.replace(shipping_config(), schema=schema), transport)
     return _creative
 
 

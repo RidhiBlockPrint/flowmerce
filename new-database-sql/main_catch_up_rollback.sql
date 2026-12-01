@@ -8,12 +8,6 @@
 
 begin;
 
-drop table if exists flowmerce.creative_brief;
-drop table if exists flowmerce.creative_rule;
-drop table if exists flowmerce.creative_season;
-drop table if exists flowmerce.creative_ad_tag;
-drop table if exists flowmerce.creative_product_tag;
-drop function if exists flowmerce.fm_creative_touch();
 drop table if exists flowmerce.amazon_mcf_aftn;
 
 alter table flowmerce.cro_recommendation drop constraint if exists cro_recommendation_owner_len;
