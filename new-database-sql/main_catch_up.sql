@@ -17,9 +17,11 @@
 -- Only adds tables and columns in schema `flowmerce`. Changes no existing data, renames nothing, drops nothing,
 -- never touches the shared product / collection tables or any other schema.
 --
--- IMPORTANT: parts B and C give the code somewhere to save, but the Flowmerce code does not use them yet on the
--- new database (CRO owners and Creative tags still look for the old tables). That code change is gap 6
--- (MIGRATION_PLAN.md). Running this file early is harmless: nothing reads these tables until then.
+-- Also: D. ads_save_ads keeps each ad's primary text, headline and link (Creative's hooks and product links), and
+--       E. creative_brief, designer briefs for the new database's uuid concepts.
+-- The matching code is commit "New database: Creative Strategist and CRO owners (gap 6)". Until this file is run,
+-- on the new database CRO says which file to run when an owner is saved, and Creative's tag tabs answer
+-- "tables not set up". The old database is not touched.
 -- =====================================================================================
 
 begin;
