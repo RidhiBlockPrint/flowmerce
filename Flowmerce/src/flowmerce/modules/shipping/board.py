@@ -14,7 +14,8 @@ Rules (agreed with operations on 23 Nov 2026):
     real carrier tracking (carrier "Other" or no number, # 5942), or whose carrier scans have not moved for 30+ days;
     other Shop location parcels with a real number stay tracked. And any order with an AFTN number (Amazon shipping /
     MCF, mostly TikTok orders): no carrier page tracks it; the parcel shows "TikTok (Amazon shipping)" or "Amazon
-    shipping" by the order's channel.
+    shipping" by the order's channel. And a DHL parcel with no status or scan at all after the grace days (it would be
+    Invalid tracking): there is no DHL connection, so it can never be checked.
   * The clock: days since the last carrier scan, or since dispatch while there is no scan yet. A scan resets it.
     On track 0-3, Yellow 4-5, Orange 6-8, Critical 9+.
   * Every active order is in exactly ONE section, the first that applies to any of its parcels:
@@ -872,14 +873,21 @@ def _mark_sent_from_amazon(everything: list[dict[str, Any]], stock: dict[int, st
         if (r.get("tracking_number") or "").strip().upper().startswith("AFTN"):
             r["carrier_name"] = "TikTok (Amazon shipping)" if "tiktok" in tags.get(oid(r), set()) else "Amazon shipping"
             aftn.add(oid(r))
+    # a DHL number with no status or scan at all after the grace days (Invalid tracking): Flowmerce has no DHL connection
+    # and Shopify passes no DHL updates, so it can never be checked: counted as delivered (owner, 2 Dec 2026)
+    dhl = {oid(r) for r in everything if still_open(r) and r["invalid"] and not r.get("fedexIssue") and not r.get("reshipped")
+           and "dhl" in (r.get("carrier_name") or "").lower()}
     for r in everything:
         got = tags.get(oid(r), set())
-        why = ("aftn" if oid(r) in aftn else "note" if "note" in got else "amazon" if "amazon" in got else
+        why = ("aftn" if oid(r) in aftn else "dhl" if oid(r) in dhl else
+               "note" if "note" in got else "amazon" if "amazon" in got else
                "shop" if "shop" in got else "shop_stale" if "shop_tracked" in got and oid(r) in stale else None)
         if why and still_open(r):
             r["resolved"] = {"outcome": "delivered", "label": "Delivered", "by": "order", "who": None, "at": None,
                              "detail": {"aftn": "Sent with Amazon shipping (AFTN number), which no carrier page "
                                                 "tracks: counted as delivered.",
+                                        "dhl": "DHL never reported on this number and Flowmerce cannot check DHL: "
+                                               "counted as delivered.",
                                         "note": "The order note says out of stock: the team sent it from Amazon.",
                                         "amazon": "The team fulfilled it from the Amazon MCF location in Shopify.",
                                         "shop": "The team fulfilled it by hand from Shop location in Shopify, without "

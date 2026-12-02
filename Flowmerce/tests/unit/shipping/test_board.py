@@ -117,6 +117,22 @@ class BoardTest(unittest.TestCase):
         d2 = board.build("all", now=NOW, snap=snap(rows))                         # Shopify not read: still closed
         self.assertEqual([r["order_number"] for r in d2.active], ["#23"])
 
+    def test_dhl_numbers_dhl_never_reported_on_are_delivered(self):
+        d = self.ds([
+            row(row_id="a", tracking_number="8695920940", order_id=31, order_name="#31", carrier_name="DHL Express",
+                status="pending", shipped_at=ago(20), last_scan_at=None),             # no word from DHL: delivered
+            row(row_id="b", tracking_number="2375773153", order_id=32, order_name="#32", carrier_name="DHL Express",
+                status="pending", shipped_at=ago(1), last_scan_at=None),              # inside the grace days: open
+            row(row_id="c", tracking_number="5984331684", order_id=33, order_name="#33", carrier_name="DHL Express",
+                shipped_at=ago(20), last_scan_at=ago(12)),                            # DHL scanned it: on the clock
+            row(row_id="e", tracking_number="E1", order_id=34, order_name="#34", carrier_name="Unknown carrier",
+                status="pending", shipped_at=ago(20), last_scan_at=None),             # not DHL: still Invalid
+        ])
+        self.assertEqual(sorted(r["order_number"] for r in d.active), ["#32", "#33", "#34"])
+        by = {r["order_number"]: r for r in d.everything}
+        self.assertIn("DHL", by["#31"]["deliveredBy"]["detail"])
+        self.assertEqual((by["#33"]["cat"], by["#34"]["cat"]), ("red", "invalid"))
+
     def test_journey_splits_active_parcels_by_tracking_status(self):
         d = self.ds([
             row(row_id="a", tracking_number="A", order_name="#1", status="pending", last_scan_at=None, shipped_at=ago(1)),
@@ -414,7 +430,8 @@ class BoardTest(unittest.TestCase):
         ])
         by = {r["order_number"]: r for r in d.rows}
         self.assertEqual(set(by), {"#A1", "#A4", "#A5"})
-        self.assertEqual({o: by[o]["cat"] for o in by}, {"#A1": "invalid", "#A4": "invalid", "#A5": "checks"})
+        # #A4: a DHL number DHL never reported on counts as delivered (owner, 2 Dec)
+        self.assertEqual({o: by[o]["cat"] for o in by}, {"#A1": "invalid", "#A4": "delivered", "#A5": "checks"})
         exc = {(x["order"], x["type"]) for x in board.exception_rows(d)}
         self.assertIn(("#A1", "amazon_not_in_shopify"), exc)
         self.assertIn(("#A5", "amazon_not_in_shopify"), exc)
