@@ -2478,3 +2478,11 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .dx-leak-act { padding: 0 16px 8px 72px; }
   .dx-leak-body { padding-left: 16px; }
 }
+/* Ads Creatives: an opened ad as figures (its value, the account's beside it). */
+.ad-open { display: flex; flex-direction: column; gap: 8px; padding: 4px 4px 6px 22px; }
+.ad-why { font-size: 12.5px; display: flex; gap: 8px; align-items: baseline; }
+.ad-figs { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.ad-fig { display: flex; flex-direction: column; padding: 5px 9px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); min-width: 0; }
+.ad-fig span { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.ad-fig b { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ad-fig em { font-style: normal; font-size: 11px; color: var(--faint); }
