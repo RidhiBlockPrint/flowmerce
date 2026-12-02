@@ -61,6 +61,7 @@ export const NAV = [
         { to: '/ads', tab: 'campaigns', label: 'Campaigns', icon: 'list' },
         { to: '/ads', tab: 'creatives', label: 'Creatives', icon: 'image' },
         { to: '/ads', tab: 'funnel', label: 'Funnel', icon: 'filter' },
+        { to: '/ads', tab: 'diagnosis', label: 'Diagnosis', icon: 'target' },
         { to: '/ads', tab: 'actions', label: 'Actions', icon: 'tasks' },
     ], advanced: [
         { to: '/ads', tab: 'search', label: 'Search terms', icon: 'search' },

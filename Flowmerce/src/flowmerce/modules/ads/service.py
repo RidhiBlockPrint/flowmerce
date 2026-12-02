@@ -15,11 +15,12 @@ import functools
 from collections import defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from . import data, metrics
+from . import diagnosis as dx
 from .config import BRAND_STORE, STORE_TIMEZONE, check_brand, google_account, meta_account
 from .google_ads import CHANNEL_TYPE
 from .metrics import Totals, block, div, pct, ratio
@@ -1796,3 +1797,269 @@ def company(
             "Each brand keeps its own spend call, rules and goal: open a brand to act on it.",
         ],
     }
+
+
+# ------------------------------------------------------------------ diagnosis (ads-root-cause.md)
+DX_BASELINE_DAYS = 28  # the normal each window is judged against: the 28 days before it
+DX_SETTLE_DAYS = 3  # Meta's 7-day click window: the last days are still filling
+DX_SHOWN = 80  # findings sent to the page (act first, then the largest money)
+DX_STATUS = ("open", "done", "skipped")
+DX_WINDOWS = (7, 14, 28)  # the page's "settled days" choices
+
+
+def _dx_ctx(brand: str, frm: str | None, to: str | None, days: int = 7) -> Ctx:
+    """The request's days; without an end day, the `days` days ending DX_SETTLE_DAYS ago, so
+    purchases Meta still has to attribute do not read as a leak."""
+    if days not in DX_WINDOWS:
+        raise InputError(f"days must be one of {', '.join(map(str, DX_WINDOWS))}.")
+    c = context(brand, "meta", frm, to, "none")
+    if to:
+        return c
+    end = c.today - timedelta(days=DX_SETTLE_DAYS)
+    start = min(_day(frm) or end - timedelta(days=days - 1), end)
+    return replace(c, frm=start, to=end)
+
+
+def _dx_ad(row: dict[str, Any] | None, video: bool) -> dx.Funnel:
+    """An ad window as a funnel: its saved clicks are outbound clicks (Entity.outbound)."""
+    f = dx.Funnel.of(row, video)
+    return replace(f, link_clicks=float((row or {}).get("clicks") or 0))
+
+
+def _dx_days(rows: list[dict[str, Any]], since: date, until: date) -> dx.Funnel:
+    lo, hi = since.isoformat(), until.isoformat()
+    return dx.total(dx.Funnel.of(r) for r in rows if lo <= str(r["day"])[:10] <= hi)
+
+
+def _dx_store(store: dict[str, dict[str, Any]], since: date, until: date) -> dx.StoreSide:
+    """Store orders and sales without bulk orders (rule H2)."""
+    orders = _sum(store, since, until, "orders") - _sum(store, since, until, "bulk_orders")
+    sales = _sum(store, since, until, "sales") - _sum(store, since, until, "bulk_amount")
+    return dx.StoreSide(orders, sales, (until - since).days + 1)
+
+
+def _windows_between(c: Ctx, b_from: date, b_to: date) -> dict[str, dict[str, Any]]:
+    """{ad id: {window: row}} with `prev` as the baseline days."""
+    out: dict[str, dict[str, Any]] = defaultdict(dict)
+    for r in data.ad_windows(c.key, c.frm, c.to, b_from, b_to):
+        out[str(r["ad_id"])][str(r["w"])] = r
+    return out
+
+
+def _dx_findings(c: Ctx) -> dict[str, Any]:
+    """Every finding for the window, ranked, with the account's health strip and ROAS split. One
+    read of each source, all at the same time."""
+    b_to = c.frm - timedelta(days=1)
+    b_from = c.frm - timedelta(days=DX_BASELINE_DAYS)
+    win, st, days, store, marks = _together(
+        lambda: _windows_between(c, b_from, b_to),
+        lambda: data.structure(c.key),
+        lambda: data.account_days(c.key, b_from, c.to),
+        lambda: _store(c, b_from, c.to),
+        lambda: data.action_status(c.brand),
+    )
+    camps = {x["id"]: x for x in st["campaigns"]}
+    ads_by_id = {x["id"]: x for x in st["ads"]}
+    target = c.rules["target_roas"]
+
+    # The account: true link clicks and video impressions from the account's days.
+    acct_cur, acct_base = _dx_days(days, c.frm, c.to), _dx_days(days, b_from, b_to)
+    account = dx.Entity("account", "Whole account", "account", acct_cur, acct_base)
+
+    # Ads with spend in the window, then their campaigns and product lines.
+    ads: list[dx.Entity] = []
+    info: dict[str, dict[str, Any]] = {"account": {}}
+    recent: list[dx.Funnel] = []
+    before: list[dx.Funnel] = []
+    for ad_id, w in win.items():
+        a = ads_by_id.get(ad_id) or {"id": ad_id, "name": ad_id, "campaign_id": ""}
+        video = a.get("format") == "video"
+        cur = _dx_ad(w.get("cur"), video)
+        if cur.spend <= 0:
+            continue
+        camp = camps.get(a.get("campaign_id")) or {"id": a.get("campaign_id") or "", "name": ""}
+        line = metrics.product_line(str(camp.get("name") or ""))
+        launched = _local_day(a.get("created_time"), c)
+        ads.append(
+            dx.Entity(
+                ad_id,
+                str(a.get("name") or ad_id),
+                "ad",
+                cur,
+                _dx_ad(w.get("prev"), video),
+                None,  # its product line, filled in below
+                is_video=video,
+                days_live=(c.to - launched).days + 1 if launched else None,
+                product_line=line,
+                outbound=True,
+            )
+        )
+        info[ad_id] = {
+            "campaign": camp.get("name") or None,
+            "campaign_id": camp.get("id") or None,
+            "product_line": line,
+            "format": "video" if video else "image",
+            "status": a.get("status"),
+        }
+        d3, d14 = _dx_ad(w.get("d3"), video), _dx_ad(w.get("d14"), video)
+        recent.append(d3)
+        before.append(d14 - d3)
+
+    all_ads = dx.total(a.cur for a in ads)
+    lines: dict[str, list[dx.Entity]] = defaultdict(list)
+    by_camp: dict[str, list[dx.Entity]] = defaultdict(list)
+    for a in ads:
+        lines[a.product_line or "all"].append(a)
+        by_camp[str(info[a.id]["campaign_id"] or "")].append(a)
+    line_cur = {k: dx.total(x.cur for x in v) for k, v in lines.items()}
+    ads = [replace(a, peer=line_cur[a.product_line or "all"]) for a in ads]
+
+    entities: list[dx.Entity] = [account, *ads]
+    if len(lines) > 1:  # one line only: it is the account
+        for k in lines:
+            entities.append(
+                dx.Entity(
+                    f"line:{k}",
+                    metrics.LINE_LABEL.get(k, k),
+                    "line",
+                    line_cur[k],
+                    None,
+                    all_ads,
+                    outbound=True,
+                )
+            )
+            info[f"line:{k}"] = {"product_line": k}
+    findings: list[dx.Finding] = []
+    for cid, members in by_camp.items():
+        camp = camps.get(cid) or {"id": cid, "name": "(unknown campaign)"}
+        budget = camp.get("daily_budget")
+        ctype = metrics.campaign_type(
+            str(camp.get("name") or ""),
+            camp.get("objective"),
+            None if budget is None else float(budget),
+        )
+        e = dx.Entity(
+            f"campaign:{cid}",
+            str(camp.get("name") or cid),
+            "campaign",
+            dx.total(m.cur for m in members),
+            dx.total(m.own or dx.Funnel() for m in members),
+            all_ads,
+            campaign_type=ctype,
+            outbound=True,
+        )
+        entities.append(e)
+        info[e.id] = {"campaign": e.name, "campaign_id": cid, "campaign_type": ctype}
+        hit = dx.cbo_concentration(e, members)
+        if hit:
+            findings.append(hit)
+
+    for e in entities:
+        findings += dx.diagnose(e, target)
+    site = dx.sitewide_drop(recent, before)
+    if site:
+        findings.append(site)
+    findings += dx.tracking_check(
+        acct_cur, acct_base, _dx_store(store, c.frm, c.to), _dx_store(store, b_from, b_to)
+    )
+
+    ranked = []
+    for f in dx.rank(dx.drop_repeats(findings)):
+        fid = f"dx:{f.code}:{f.entity_id}"[:200]
+        ranked.append(
+            {
+                "id": fid,
+                **f.as_dict(),
+                "where": info.get(f.entity_id, {}),
+                "status": marks.get(fid, "open"),
+            }
+        )
+    first = c.account.get("first_day")
+    return {
+        "baseline": {"from": b_from.isoformat(), "to": b_to.isoformat(), "days": DX_BASELINE_DAYS},
+        "thin_baseline": bool(first and str(first) > b_from.isoformat()),
+        "health": [dx.judged_dict(j) for j in dx.health(acct_cur, acct_base)],
+        "why": dx.why_roas_moved(acct_cur, acct_base),
+        "account": {
+            "spend": round(acct_cur.spend, 2),
+            "value": round(acct_cur.value, 2),
+            "roas": None if acct_cur.roas is None else round(acct_cur.roas, 2),
+            "target_roas": target,
+        },
+        "findings": ranked,
+    }
+
+
+@_kept
+def diagnosis(
+    brand: str, frm: str | None = None, to: str | None = None, days: int = 7
+) -> dict[str, Any]:
+    """Why the brand's Meta ads lose money: the journey's health against the 28 days before, what
+    moved ROAS, and every leak with its cause, actions, owner and money at stake (Meta only)."""
+    c = _dx_ctx(brand, frm, to, days)
+    out = _dx_findings(c)
+    every = out.pop("findings")
+    open_ = [f for f in every if f["status"] == "open"]
+    act = [f for f in open_ if f["severity"] == "act"]
+    notes = [
+        "Each step is judged against the same ad, campaign or account's own 28 days before the "
+        "window; new ads against their product line, then a reference line. Red needs a drop of "
+        "10% or more that is statistically real; amber is worse but not proven yet.",
+        "Money at stake: the revenue the window would have had with only that step back at its "
+        "normal. Findings overlap (an ad's leak is also in its campaign and the account), so they "
+        "are not added up.",
+        "Ads and campaigns use Meta's outbound clicks (the only clicks saved per ad), so their "
+        "click-to-page-view step is judged on the whole account only.",
+    ]
+    if c.to > c.today - timedelta(days=DX_SETTLE_DAYS):
+        notes.append(
+            "The last days are still filling: Meta adds purchases up to 7 days after the click, so "
+            "the cart, checkout and purchase steps can look weaker than they will be."
+        )
+    else:
+        notes.append(
+            f"The window ends {(c.today - c.to).days} days before today, so Meta has had time to "
+            "attribute the purchases."
+        )
+    if out["thin_baseline"]:
+        notes.append(
+            "Meta figures start inside the 28-day baseline, so the normal is built on fewer days."
+        )
+    return {
+        **_info(c),
+        **out,
+        "counts": {"act": len(act), "watch": len(open_) - len(act), "total": len(every)},
+        "top_money": max((f["money_at_stake"] or 0 for f in act), default=0),
+        "findings": every[:DX_SHOWN],
+        "notes": notes,
+        "read_only": READ_ONLY,
+    }
+
+
+def mark_diagnosis(
+    brand: str,
+    finding_id: str,
+    status: str,
+    by: str,
+    frm: str | None = None,
+    to: str | None = None,
+    days: int = 7,
+) -> dict[str, Any]:
+    """Mark a finding done, skipped or open again (in the Actions history). LookupError when it is
+    not among the window's findings any more."""
+    if status not in DX_STATUS:
+        raise InputError("status must be 'open', 'done' or 'skipped'.")
+    found = next(
+        (
+            f
+            for f in _dx_findings(_dx_ctx(brand, frm, to, days))["findings"]
+            if f["id"] == finding_id
+        ),
+        None,
+    )
+    if found is None:
+        raise LookupError("That finding no longer applies.")
+    title = f"{found['title']}: {found['entity']['name']}"
+    action = {"id": finding_id, "title": title, "group": "diagnosis"}
+    data.set_action_status(brand, action, status, by)
+    return {**found, "status": status}

@@ -98,6 +98,7 @@ export default function Ads() {
           {tab === 'campaigns' ? <CampaignsTab rq={rq} lines={lines} onAds={(id) => goTab('creatives', { campaign: id })}/>
               : tab === 'creatives' ? <CreativesTab rq={rq} lines={lines} campaign={sp.get('campaign')} onCampaign={(id) => update({ campaign: id })}/>
               : tab === 'funnel' ? <FunnelTab rq={rq}/>
+              : tab === 'diagnosis' ? <DiagnosisTab brand={brand} days={['14', '28'].includes(sp.get('dw')) ? sp.get('dw') : '7'} onDays={(v) => update({ dw: v === '7' ? null : v })}/>
               : tab === 'search' ? <SearchTab rq={rq}/>
               : tab === 'gap' ? <GapTab brand={brand}/>
               : tab === 'actions' ? <ActionsTab brand={brand} platform={platform}/>
@@ -564,6 +565,119 @@ function ActionsTab({ brand, platform }) {
                   <td><Pill tone={h.status === 'done' ? 'ok' : 'neutral'}>{ACTION_STATUS.find((s) => s.key === h.status)?.label ?? h.status}</Pill></td>
                   <td><span className="muted">{ACTION_GROUPS[h.group]?.label}:</span> {h.title}</td></tr>))}</tbody>
               </table></div>) : <Note>Nothing has been marked done or skipped yet.</Note>}
+            </Card>
+          </>);
+      }}
+    </AdsGate>);
+}
+
+/* ------------------------------------------------------------------ Diagnosis (Meta) */
+/**
+ * Why the Meta ads lose money (docs/plans/ads-root-cause.md): each step of the buying journey against its own 28 days
+ * before, what moved ROAS, and every leak with its cause, what to do, who does it and the money at stake. One request
+ * (/ads/diagnosis); marking a leak done or skipped shares the Actions history. Its window is 7, 14 or 28 days ending
+ * three days ago (Meta still attributes the newest days), so it has its own switch instead of the range bar.
+ */
+const DX_WINDOWS = [{ key: '7', label: '7 days' }, { key: '14', label: '14 days' }, { key: '28', label: '28 days' }];
+const DX_STATE = { red: { tone: 'crit', label: 'Leaking' }, amber: { tone: 'warn', label: 'Watch' }, green: { tone: 'ok', label: 'Normal' }, unknown: { tone: 'neutral', label: 'Too little data' } };
+const DX_LEVEL = { account: 'Whole account', line: 'Product line', campaign: 'Campaign', ad: 'Ad' };
+const DX_SHOW = [{ key: 'act', label: 'Act' }, { key: 'watch', label: 'Watch' }, { key: 'done', label: 'Done' }, { key: 'skipped', label: 'Skipped' }, { key: 'all', label: 'All' }];
+const dxRate = (key, v) => (v === null || v === undefined ? '—'
+    : key === 'cpm' ? usd(v, 2) : key === 'aov' ? usd(v) : `${(v * 100).toFixed(key === 'ctr' ? 2 : 1)}%`);
+const dxShown = (f, show) => (show === 'all' ? true : show === 'act' || show === 'watch' ? f.status === 'open' && f.severity === show : f.status === show);
+
+function DiagnosisTab({ brand, days, onDays }) {
+    const q = useApi(`/ads/diagnosis${qs({ brand, days: days === '7' ? undefined : days })}`);
+    const [show, setShow] = useState('act');
+    const [busy, setBusy] = useState(null);
+    const toast = useToast();
+    const mark = async (f, status) => {
+        setBusy(f.id);
+        try {
+            await api.patch(`/ads/diagnosis/${encodeURIComponent(f.id)}${qs({ brand, days: days === '7' ? undefined : days })}`, { status });
+            q.reload();
+        } catch (e) {
+            toast.error(e);
+        } finally {
+            setBusy(null);
+        }
+    };
+    return (<AdsGate query={q}>
+      {(d) => {
+          const a = d.account;
+          const count = (k) => d.findings.filter((f) => dxShown(f, k)).length;
+          const shown = d.findings.filter((f) => dxShown(f, show));
+          const why = d.why;
+          // Bar length: the driver's effect on ROAS on a log scale, so +50% and -33% (the same push) are as long.
+          const pushOf = (x) => Math.abs(Math.log(1 + x.effect_pct / 100));
+          const maxPush = why ? Math.max(...why.drivers.map(pushOf), 1e-6) : 1;
+          return (<>
+            <div className="callout info"><Icon name="lock"/><div><b>Diagnosis only.</b> {d.read_only}</div></div>
+            <Card title="Where the buying journey leaks"
+              sub={`${fmtDate(d.from)} – ${fmtDate(d.to)} against the ${d.baseline.days} days before (${fmtDate(d.baseline.from)} – ${fmtDate(d.baseline.to)}), whole Meta account.`}
+              actions={<Seg label="Window" options={DX_WINDOWS} value={days} onChange={onDays}/>}>
+              <div className="col" style={{ gap: 12 }}>
+                <div className="small">
+                  {d.counts.act ? <><b>{d.counts.act} leak{d.counts.act === 1 ? '' : 's'} to act on</b>; the biggest is worth about <b>{usd(d.top_money)}</b> in these days. </>
+                      : <><b>Nothing proven to act on.</b> </>}
+                  {d.counts.watch ? `${d.counts.watch} more to watch. ` : ''}
+                  ROAS <b>{x2(a.roas)}</b> on {usd(a.spend)} spend, target {x2(a.target_roas)}.
+                  {why ? ` ROAS ${why.change_pct < 0 ? 'fell' : 'rose'} ${Math.abs(why.change_pct)}% against its normal of ${x2(why.baseline_roas)}.` : ''}
+                </div>
+                <div className="kpis kpis-8">
+                  {d.health.map((h) => {
+                      const st = DX_STATE[h.state] ?? DX_STATE.unknown;
+                      return (<div className="kpi" key={h.key} title={h.source === 'reference' ? 'Judged against the reference line: not enough own history.' : undefined}>
+                        <div className="kpi-label">{h.label}</div>
+                        <div className={`kpi-value ${h.value === null ? 'na' : ''}`} style={{ fontSize: 20, color: st.tone === 'crit' ? 'var(--crit)' : st.tone === 'warn' ? 'var(--warn)' : undefined }}>{dxRate(h.key, h.value)}</div>
+                        <div className="kpi-foot row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                          <Pill tone={st.tone}>{st.label}</Pill>
+                          {h.baseline !== null ? <span className="muted small">normal {dxRate(h.key, h.baseline)}</span> : null}
+                        </div>
+                      </div>);
+                  })}
+                </div>
+              </div>
+            </Card>
+            {why ? (<Card title="What moved ROAS" sub={`ROAS ${x2(why.baseline_roas)} → ${x2(why.roas)} (${why.change_pct > 0 ? '+' : ''}${why.change_pct}%). Each line is what that driver alone did to ROAS${why.split ? '; together they make the move.' : ': ROAS hardly moved because they cancelled each other out.'}`}>
+              <div className="col" style={{ gap: 8 }}>
+                {why.drivers.map((x) => (<div key={x.key} className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+                  <span style={{ width: 170 }}>{x.label}</span>
+                  <span className="num small" style={{ width: 150 }}>{dxRate(x.key, x.baseline)} → <b>{dxRate(x.key, x.value)}</b></span>
+                  <span style={{ flex: '1 1 120px', minWidth: 80, background: 'var(--line)', borderRadius: 4, height: 8, overflow: 'hidden' }}>
+                    <span style={{ display: 'block', height: 8, width: `${pushOf(x) / maxPush * 100}%`, background: x.pushes === 'down' ? 'var(--crit)' : x.pushes === 'up' ? 'var(--ok)' : 'var(--line)' }}/>
+                  </span>
+                  <span className="num small" style={{ width: 96, textAlign: 'right' }} title={x.share_pct === null ? undefined : `${x.share_pct}% of the ROAS move`}>
+                    {x.pushes === 'none' ? '—' : `${x.effect_pct > 0 ? '+' : ''}${x.effect_pct}% ROAS`}</span>
+                </div>))}
+              </div>
+            </Card>) : null}
+            <Card flush title="Leaks, most expensive first" sub="Each with its likely cause, what to do and who does it. Tracking problems come first: they change how every other number reads."
+              actions={<Seg label="Show" options={DX_SHOW.map((s) => ({ key: s.key, label: `${s.label} ${s.key === 'all' ? d.findings.length : count(s.key)}` }))} value={show} onChange={setShow}/>}
+              foot={<ul className="muted small" style={{ margin: 0, paddingLeft: 18 }}>{d.notes.map((n) => <li key={n}>{n}</li>)}</ul>}>
+              {shown.length ? (<Paged rows={shown} size={10} resetKey={`${show}-${days}`}>{(rows) => (<div>
+                {rows.map((f) => (<div key={f.id} className={f.status === 'open' ? '' : 'fade'} style={{ padding: '14px 16px', borderTop: '1px solid var(--line)' }}>
+                  <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <Pill tone={f.severity === 'act' ? 'crit' : 'warn'}>{f.code}</Pill>
+                    <b>{f.title}</b>
+                    <span className="muted small" style={{ minWidth: 0, maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                      title={[f.entity.name, f.where?.campaign].filter(Boolean).join(' · ')}>
+                      {DX_LEVEL[f.entity.level] ?? f.entity.level}{f.entity.level === 'account' ? '' : `: ${f.entity.name}`}{f.entity.level === 'ad' && f.where?.campaign ? ` · ${f.where.campaign}` : ''}</span>
+                    <span className="spacer"/>
+                    {f.money_at_stake ? <span className="small">at stake <b>{usd(f.money_at_stake)}</b></span> : null}
+                    <Pill tone="neutral">{f.owner}</Pill>
+                    {f.status === 'open' ? (<span className="row" style={{ gap: 4 }}>
+                      <Button size="sm" icon="check" loading={busy === f.id} onClick={() => mark(f, 'done')}>Done</Button>
+                      <Button size="sm" variant="ghost" disabled={busy === f.id} onClick={() => mark(f, 'skipped')}>Skip</Button></span>)
+                      : (<span className="row" style={{ gap: 6 }}><Pill tone={f.status === 'done' ? 'ok' : 'neutral'}>{f.status === 'done' ? 'Done' : 'Skipped'}</Pill>
+                        <Button size="sm" variant="ghost" disabled={busy === f.id} onClick={() => mark(f, 'open')}>Reopen</Button></span>)}
+                  </div>
+                  <div className="small" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '8px 24px', marginTop: 8 }}>
+                    <div><div className="muted">{f.cause}</div>{f.evidence.map((e) => <div key={e} style={{ marginTop: 4 }}>{e}</div>)}</div>
+                    <div><div className="muted">What to do</div><ol style={{ margin: '4px 0 0', paddingLeft: 18 }}>{f.actions.map((x) => <li key={x}>{x}</li>)}</ol></div>
+                  </div>
+                </div>))}
+              </div>)}</Paged>) : <Note>{show === 'act' ? 'No proven leak to act on in these days.' : 'Nothing here.'}</Note>}
             </Card>
           </>);
       }}

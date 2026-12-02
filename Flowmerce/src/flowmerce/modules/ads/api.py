@@ -143,6 +143,47 @@ def funnel(request: Request, brand: str = "ridhi", platform: str = "all") -> dic
     )
 
 
+@ads.get("/diagnosis")
+def diagnosis(request: Request, brand: str = "ridhi", days: int = 7) -> dict[str, Any]:
+    """Why the Meta ads lose money: broken journey steps, their cause, actions and money at
+    stake. `days`: 7, 14 or 28 settled days, unless from / to are given."""
+    require_perm(request, "view")
+    return _call(lambda: service.diagnosis(brand, _q(request, "from"), _q(request, "to"), days))
+
+
+@ads.patch("/diagnosis/{finding_id}")
+def mark_diagnosis(
+    request: Request,
+    finding_id: str,
+    brand: str = "ridhi",
+    days: int = 7,
+    body: dict[str, Any] = _BODY,
+) -> dict[str, Any]:
+    """Mark a finding done, skipped or open again (in Flowmerce only)."""
+    user = require_perm(request, "view")
+    status = str((body or {}).get("status") or "")
+    out = _call(
+        lambda: service.mark_diagnosis(
+            brand,
+            finding_id[:200],
+            status,
+            _who(user),
+            _q(request, "from"),
+            _q(request, "to"),
+            days,
+        )
+    )
+    audit(
+        user,
+        "ads.diagnosis_marked",
+        "ads_action",
+        finding_id[:200],
+        brand,
+        f"Marked {status}: {out.get('title', '')}",
+    )
+    return out
+
+
 @ads.get("/search-terms")
 def search_terms(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """Google keywords, search terms and products for the chosen days."""

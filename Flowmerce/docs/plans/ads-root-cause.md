@@ -1,6 +1,8 @@
 # Plan: Meta Ads root-cause diagnosis ("Why is this not profitable, and what do we do?")
 
-Status: **plan only, nothing built.** Written 2 Dec 2026 for the owner's review.
+Status: written 2 Dec 2026. **Phases 1 and 2 built 2 Dec 2026**: engine `src/flowmerce/modules/ads/diagnosis.py`,
+page answer `service.diagnosis` (`GET /api/ads/diagnosis`, `PATCH /api/ads/diagnosis/{id}`), screen Ads > Diagnosis.
+Not committed yet.
 
 ## 1. The goal
 
@@ -109,7 +111,7 @@ Each row is one rule. "vs base" means compared with the entity's own baseline (2
 
 | # | Symptom | Likely cause | Action |
 |---|---|---|---|
-| D1 | LPV / outbound click below base (or below about 70%) | Slow page, redirect chain, broken link, app scripts | Check page speed on mobile, remove redirects and heavy apps, check the link |
+| D1 | LPV / link click below base (or below about 70%) | Slow page, redirect chain, broken link, app scripts | Check page speed on mobile, remove redirects and heavy apps, check the link |
 | D2 | Bounce high on the paid landing page (CRO ads x landing join) | Page does not match the ad, above-the-fold weak | Send to the page that shows exactly what the ad shows |
 
 ### E. Page to cart (the user's example: "visitors come, nobody adds to cart")
@@ -151,8 +153,8 @@ per entity by the brand's own 28-day baseline as soon as the minimum sample exis
 |---|---|---|
 | Hook rate (3-s views / impressions) | 20% | 25-35% |
 | Hold rate (ThruPlay / 3-s views) | 15% | 20-30% |
-| Outbound CTR | 0.8% | 1.2-2% (the existing `WEAK_CTR_PCT` of 2.5% uses link clicks; to be checked) |
-| LPV / outbound click | 70% | 80-90% |
+| Link CTR | 1.0% | 1.5-3% (link clicks, not outbound: Meta's outbound clicks can be below the page views) |
+| LPV / link click | 70% | 80-90% |
 | ATC / LPV | 6% | 8-14% |
 | IC / ATC | 35% | 40-60% |
 | Purchase / IC | 40% | 45-65% |
@@ -209,8 +211,8 @@ in plain words, fed only with the computed findings, never with raw customer dat
 
 | Phase | What | Files |
 |---|---|---|
-| 1. Engine on data we have | Pure functions: baselines, significance test, driver tree, log decomposition, money at stake, rules A1-A3, B1, B3-B4, C1, C3-C5, D1, E1-E3, F1-F3, H2. Unit tests with fixed numbers (including the October worked example) | new `modules/ads/diagnosis.py`, `tests/unit/ads/test_diagnosis.py` |
-| 2. API and screen | `/api/ads/diagnosis?brand&from&to&level` and the Diagnosis page; demo data in `frontend/src/demo/modules/ads.js` | `ads/api.py`, `ads/service.py`, new `views/AdsDiagnosis.jsx`, `routes.mjs` |
+| 1. Engine on data we have | Pure functions: baselines, significance test, driver tree, log decomposition, money at stake, rules A1-A3, B1, B4, C1, C3-C5, D1, E1-E3, F1-F3, H2 (store side passed in without bulk orders). Unit tests with fixed numbers (including the October worked example). **Done.** B3 (learning limited) moved to phase 3: it needs Meta's learning status, which is not read yet | new `modules/ads/diagnosis.py`, `tests/unit/ads/test_diagnosis.py` |
+| 2. API and screen | `/api/ads/diagnosis?brand&days=7/14/28` (or from/to) and the Diagnosis page; demo data in `frontend/src/demo/modules/ads.js`. **Done.** Window ends 3 days ago by default (attribution). Ads and campaigns use outbound clicks (the only clicks saved per ad), so click-to-page-view is judged on the account only. A campaign's or ad's CPM / average-order finding is dropped when the whole account has it. "What moved ROAS" shows each driver's own effect; shares only when ROAS moved 5%+. Marks share the Actions history (group `diagnosis`). Opens with 2 own requests; 0.3-0.5 s first answer, 3 ms kept | `ads/api.py`, `ads/service.py`, new `views/AdsDiagnosis.jsx`, `routes.mjs` |
 | 3. More Meta fields | reach, frequency, ThruPlay, rankings; rules B2, C2, C4 (full) | `meta.py`, `sync.py`, `data.py` + SQL for the new database |
 | 4. Breakdowns and Shopify joins | placement / age / country tables; tracking check vs Shopify (A1-A2), new-customer rule (G1), CRO landing join (D2) | `meta.py`, `data.py`, `cro/ads_landing.py` reuse |
 | 5. Margin and fix-check | product-line margin table on the Rules screen, break-even ROAS (H1), 7-day fix verification | `metrics.py`, Rules screen |

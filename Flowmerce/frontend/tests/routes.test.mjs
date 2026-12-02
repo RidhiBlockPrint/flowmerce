@@ -18,7 +18,7 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['SEO & Blog', ['Overview', 'Blog pipeline', 'Content calendar', 'Publishing', 'Articles'], ['Topics', 'Keywords', 'Search Console', 'GA4 traffic', 'Traffic by article', 'Automation']],
         ['Shipping', ['Overview', 'Shipments', 'Hand checks'], ['Analytics']],
         ['Conversion (CRO)', ['Overview', 'Action plan', 'Experiments', 'Conversion', 'Landing pages', 'Cart & checkout', 'Products', 'Sales'], ['Site health', 'Alarms', 'Change log']],
-        ['Ads', ['Overview', 'Campaigns', 'Creatives', 'Funnel', 'Actions'], ['Search terms', 'ABO to CBO gap', 'Rules']],
+        ['Ads', ['Overview', 'Campaigns', 'Creatives', 'Funnel', 'Diagnosis', 'Actions'], ['Search terms', 'ABO to CBO gap', 'Rules']],
         ['Creative Strategist', ['Insights', 'Concepts', 'AI pack', 'Ad tags', 'Product context'], []],
     ]);
     assert.deepEqual(SETTINGS.items.map((i) => i.label), ['Integrations', 'Brands', 'Data management', 'Audit log']);

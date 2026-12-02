@@ -573,6 +573,19 @@ export const routes = [
         conversion_rate: block(pctOf(store.orders, store.sessions), storePrev ? pctOf(storePrev.orders, storePrev.sessions) : null),
         aov: block(div(store.sales_ex_bulk, store.orders - store.bulk_orders), storePrev ? div(storePrev.sales_ex_bulk, storePrev.orders - storePrev.bulk_orders) : null) } };
   }],
+  // Diagnosis: a fixed, invented example of the shape modules/ads/service.py diagnosis() answers (the rules run in
+  // Python only; the preview shows what a week with a cart-to-checkout leak and a tired ad looks like).
+  ['GET', '/ads/diagnosis', ({ query, db }) => dxAnswer(query, db)],
+  ['PATCH', '/ads/diagnosis/:id', ({ params, query, body, db }) => {
+    if (!['open', 'done', 'skipped'].includes(body.status)) throw new DemoError(400, "status must be 'open', 'done' or 'skipped'.", 'bad_request');
+    const d = dxAnswer(query, db);
+    const f = d.findings.find((x) => x.id === params.id);
+    if (!f) throw new DemoError(404, 'That finding no longer applies.', 'not_found');
+    if (body.status === 'open') delete db.ads.status[d.brand][f.id];
+    else db.ads.status[d.brand][f.id] = body.status;
+    db.ads.history.unshift({ id: db.ads.history.length + 1, brand: d.brand, action_id: f.id, title: `${f.title}: ${f.entity.name}`, group: 'diagnosis', status: body.status, by: 'Demo user', at: new Date().toISOString() });
+    return { ...f, status: body.status };
+  }],
   ['GET', '/ads/search-terms', ({ query, db }) => {
     const c = ctx({ ...query, platform: 'google' }, db);
     return { ...info(c), ...googleDetail(c) };
@@ -655,3 +668,64 @@ export const routes = [
         'Each brand keeps its own spend call, rules and goal: open a brand to act on it.'] };
   }],
 ];
+
+/* ------------------------------------------------------------------ Diagnosis sample (invented figures) */
+const DX_ACTIONS = {
+  F1: ['Show shipping cost early; set a free-shipping threshold just above the average order.', 'Offer Shop Pay / Apple Pay / Google Pay buttons in the cart.'],
+  C4: ['Refresh: same concept with a new first frame, format or copy.', 'Retire the ad after two refreshes that do not bring the rate back.'],
+  B1: ['Broaden targeting (Advantage+ audience) so Meta can find cheaper impressions.', 'Move budget to the campaigns and placements with the lowest CPM for their ROAS.', 'If MER still holds, accept it for the season; otherwise lower spend 10 to 20%.'],
+  E1: ['Show reviews and the delivery date next to the add-to-cart button.', 'Make sizes and variants obvious; add a sticky add-to-cart button on mobile.', 'Check the page matches the ad (same product, same price).'],
+  C1: ['New opening: product in motion, a pattern break or a bold text hook in frame 1.', 'Keep the rest of the video; test 2 to 3 new hooks on it.'],
+};
+const DX_SAMPLE = [
+  ['F1', 'checkout', 'Carts are not turning into checkouts', 'People add to cart but do not start checkout: shipping cost or delivery time shown in the cart, a minimum order, or no express payment.', 'Website',
+    { id: 'account', name: 'Whole account', level: 'account' }, 'act', 8180, ['Cart to checkout 32.4% vs 40.0% (its own earlier days), -19%.', 'Worth about $8,180 in this window at the baseline rate.']],
+  ['B1', 'auction', 'Paying more to be seen', 'Cost per 1,000 impressions rose while the ad and the site did not change much: auction pressure (season, competitors) or an audience that is too narrow.', 'Media buyer',
+    { id: 'account', name: 'Whole account', level: 'account' }, 'act', 5230, ['CPM $50 vs $42 on its own earlier days, +18%.', 'ROAS 1.67 (target 2.2).']],
+  ['E1', 'page', 'Landing page does not persuade', 'Visitors arrive (click-through is fine) but few add to cart: a landing or product page problem (photos, price, sizes, reviews, speed, variant choice).', 'Website',
+    { id: 'demo-ad-12', name: 'TC12 | Round tablecloth | Room reveal', level: 'ad' }, 'act', 1460, ['Page to add to cart 6.1% vs 11.8% (its own earlier days), -48%.', 'Worth about $1,460 in this window at the baseline rate.']],
+  ['C4', 'ad', 'The ad is tiring', 'Click-through rate fell against the ad’s own past: the audience has seen it too often.', 'Creative',
+    { id: 'demo-ad-4', name: 'Q4 | Quilt | Founder story', level: 'ad' }, 'act', 940, ['Click-through rate 1.12% vs 1.71% (its own earlier days), -35%.', 'Worth about $940 in this window at the baseline rate.']],
+  ['C1', 'ad', 'The first 3 seconds do not stop people', 'Few people watch past 3 seconds: the opening frame does not grab attention.', 'Creative',
+    { id: 'demo-ad-31', name: 'R31 | Runner | Table flat lay', level: 'ad' }, 'watch', null, ['Hook rate 16.2% vs 20.0% (the reference line), -19%.']],
+];
+function dxAnswer(query, db) {
+  const brand = query.brand;
+  if (!ACCOUNTS[brand]) throw new DemoError(400, "brand must be 'ridhi' or 'cpc'. Ads shows one brand at a time.", 'bad_request');
+  const days = Number(query.days ?? 7);
+  if (![7, 14, 28].includes(days)) throw new DemoError(400, 'days must be one of 7, 14, 28.', 'bad_request');
+  const to = todayNum() - 3, from = to - days + 1;
+  const status = db.ads.status[brand] ?? {};
+  const findings = DX_SAMPLE.map(([code, step, title, cause, owner, entity, severity, money, evidence]) => {
+    const id = `dx:${code}:${entity.id}`;
+    return { id, code, step, title, cause, owner, entity, severity, money_at_stake: money, evidence, actions: DX_ACTIONS[code],
+      where: entity.level === 'ad' ? { campaign: 'CBO | Sales | Demo scaling', format: 'video', product_line: 'all' } : {}, status: status[id] ?? 'open' };
+  });
+  const open = findings.filter((f) => f.status === 'open');
+  const act = open.filter((f) => f.severity === 'act');
+  const tile = (key, label, value, baseline, state) => ({ key, label, value, baseline, state, source: 'own', change_pct: baseline ? Math.round((value / baseline - 1) * 1000) / 10 : null });
+  return {
+    brand, platform: 'meta', from: isoOf(from), to: isoOf(to), days, compare: null,
+    baseline: { from: isoOf(from - 28), to: isoOf(from - 1), days: 28 }, thin_baseline: false,
+    health: [tile('cpm', 'Cost per 1,000 impressions', 50.2, 42.5, 'red'), tile('hook', 'Hook rate', 0.27, 0.28, 'green'),
+      tile('ctr', 'Click-through rate', 0.0409, 0.0402, 'green'), tile('page_load', 'Click to page view', 0.863, 0.87, 'green'),
+      tile('atc_rate', 'Page to add to cart', 0.124, 0.127, 'green'), tile('checkout_rate', 'Cart to checkout', 0.324, 0.40, 'red'),
+      tile('purchase_rate', 'Checkout to purchase', 0.503, 0.51, 'green'), tile('aov', 'Average order value', 117.3, 119.0, 'green')],
+    why: { roas: 1.67, baseline_roas: 2.34, change_pct: -28.6, split: true, drivers: [
+      { key: 'checkout_rate', label: 'Cart to checkout', value: 0.324, baseline: 0.40, change_pct: -19, effect_pct: -19.0, share_pct: 58, pushes: 'down' },
+      { key: 'cpm', label: 'Auction cost (CPM)', value: 50.2, baseline: 42.5, change_pct: 18.1, effect_pct: -15.3, share_pct: 38, pushes: 'down' },
+      { key: 'atc_rate', label: 'Page to add to cart', value: 0.124, baseline: 0.127, change_pct: -2.4, effect_pct: -2.4, share_pct: 3, pushes: 'down' },
+      { key: 'ctr', label: 'Click-through rate', value: 0.0409, baseline: 0.0402, change_pct: 1.7, effect_pct: 1.7, share_pct: -2, pushes: 'up' },
+      { key: 'aov', label: 'Average order value', value: 117.3, baseline: 119.0, change_pct: -1.4, effect_pct: -1.4, share_pct: 1.5, pushes: 'down' },
+      { key: 'purchase_rate', label: 'Checkout to purchase', value: 0.503, baseline: 0.51, change_pct: -1.4, effect_pct: -1.4, share_pct: 1, pushes: 'down' },
+      { key: 'page_load', label: 'Click to page view', value: 0.863, baseline: 0.87, change_pct: -0.8, effect_pct: -0.8, share_pct: 0.5, pushes: 'down' }] },
+    account: { spend: 20868, value: 34850, roas: 1.67, target_roas: db.ads.rules[brand]?.target_roas ?? 2.2 },
+    counts: { act: act.length, watch: open.length - act.length, total: findings.length },
+    top_money: Math.max(0, ...act.map((f) => f.money_at_stake ?? 0)),
+    findings,
+    notes: ['Sample figures in the preview copy. On real data each step is judged against its own 28 days before the window.',
+      'Money at stake: the revenue the window would have had with only that step back at its normal. Findings overlap, so they are not added up.',
+      'The window ends 3 days before today, so Meta has had time to attribute the purchases.'],
+    read_only: 'Flowmerce does not change anything in Meta or Google. Make the change in the ad account, then mark it done here.',
+  };
+}

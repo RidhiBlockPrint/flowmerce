@@ -244,3 +244,22 @@ test('the company view adds both brands\' spend and sales and keeps each brand\'
     assert.ok(close(day.spend, day.ridhi_spend + day.cpc_spend));
     assert.ok(await get(`/ads/company?${q}`).catch(() => true));
 });
+
+test('diagnosis answers with the journey, what moved ROAS and leaks that can be marked', async () => {
+    resetDemo();
+    const d = await get('/ads/diagnosis?brand=ridhi');
+    assert.equal(d.days, 7);
+    assert.equal(d.health.length, 8);
+    assert.ok(Math.abs(d.why.drivers.reduce((s, x) => s + x.share_pct, 0) - 100) < 0.5);
+    assert.equal(d.counts.act, d.findings.filter((f) => f.severity === 'act').length);
+    assert.ok(d.findings.every((f) => f.actions.length && f.owner && f.id.startsWith('dx:')));
+    assert.equal((await get('/ads/diagnosis?brand=ridhi&days=28')).days, 28);
+    await assert.rejects(get('/ads/diagnosis?brand=ridhi&days=5'), (e) => e.status === 400);
+    const f = d.findings[0];
+    await demoRequest('PATCH', `/ads/diagnosis/${encodeURIComponent(f.id)}?brand=ridhi`, { status: 'done' });
+    const now = await get('/ads/diagnosis?brand=ridhi');
+    assert.equal(now.findings.find((x) => x.id === f.id).status, 'done');
+    assert.equal(now.counts.act, d.counts.act - 1);
+    assert.equal((await get('/ads/actions?brand=ridhi')).history[0].group, 'diagnosis');
+    await assert.rejects(demoRequest('PATCH', '/ads/diagnosis/dx:Z9:nope?brand=ridhi', { status: 'done' }), (e) => e.status === 404);
+});

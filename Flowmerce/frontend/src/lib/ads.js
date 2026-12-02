@@ -12,6 +12,8 @@ export const TABS = [
     { key: 'campaigns', label: 'Campaigns', range: true },
     { key: 'creatives', label: 'Creatives', only: 'meta', range: true },
     { key: 'funnel', label: 'Funnel', range: true },
+    // Why the Meta ads lose money (docs/plans/ads-root-cause.md): its own 7/14/28 settled-day window, not the range bar.
+    { key: 'diagnosis', label: 'Diagnosis', only: 'meta' },
     { key: 'actions', label: 'Actions' },
     // Opened now and then: under the tab bar's "Advanced" menu and the sidebar's Advanced group.
     { key: 'search', label: 'Search terms', only: 'google', range: true, advanced: true },
@@ -84,6 +86,7 @@ export const ACTION_GROUPS = {
     refresh: { label: 'Refresh', tone: 'info' },
     budget: { label: 'Budget', tone: 'warn' },
     iterate: { label: 'Iterate', tone: 'accent' },
+    diagnosis: { label: 'Diagnosis', tone: 'warn' },
 };
 export const ACTION_STATUS = [
     { key: 'open', label: 'Open' },
