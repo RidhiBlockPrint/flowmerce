@@ -173,6 +173,20 @@ def ad_details(ads: Any, key_list: str) -> dict[str, dict[str, Any]]:
 
 
 def _rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any]], str, str]:
+    """`_read_rows`, kept like an Ads page answer (ads.data.answer: 5 minutes, cleared by every Ads
+    sync). It reads every ad and every ad-day of the period, and the Overview asks for it twice
+    (insights and what wins): 1.5-4 s each on the hosted server (2 Dec 2026). Callers only read the
+    rows (checked 2 Dec 2026), so one copy is shared. Tags, products and rules are not kept: they
+    are read fresh, so a change to them shows at once."""
+    from ..ads import data as ads_data
+
+    return ads_data.answer(
+        ("creative_rows", brand, since.isoformat(), until.isoformat()),
+        lambda: _read_rows(brand, since, until),
+    )
+
+
+def _read_rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any]], str, str]:
     """The ad-level rows one round of insights works from, where they came from, and their currency.
 
     Live rows are built from three of the Ads teammate's tables, none of which this module ever

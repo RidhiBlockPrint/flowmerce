@@ -5,7 +5,7 @@
  * Ad tags / Product context
  * (?tab=), and the title names the open one. */
 import { useEffect, useRef, useState } from 'react';
-import { api, qs, useApi } from '../lib/api';
+import { api, qs, useApi, useBatch } from '../lib/api';
 import { useBrandParam } from '../lib/app';
 import { useSearchParams } from '../lib/nav';
 import { Button, Card, Empty, ErrorState, LoadingBlock, PageHead, Pill } from '../components/ui';
@@ -242,7 +242,13 @@ function RecommendationsSection({ brand }) {
 }
 
 function InsightsTab({ brand, range, setRange, today }) {
-    const q = useApi(`/creative/insights${qs({ brand, from: range.from, to: range.to })}`);
+    // One request for the insights, what wins and the rules (GET /api/batch, the "Light pages" rule). The ideas
+    // below keep their own request: it is asked again every few seconds while Claude writes them.
+    const { q, wins, rules } = useBatch({
+        q: `/creative/insights${qs({ brand, from: range.from, to: range.to })}`,
+        wins: `/creative/patterns${qs({ brand, from: range.from, to: range.to })}`,
+        rules: `/creative/rules${qs({ brand })}`,
+    });
     if (q.error)
         return <ErrorState error={q.error} onRetry={q.reload}/>;
     if (!q.data)
@@ -260,7 +266,7 @@ function InsightsTab({ brand, range, setRange, today }) {
       <GroupsCard d={d} money={money}/>
       <div className="muted xs mt-8">{d.note} &ldquo;Enough&rdquo; data: at least {fmtInt(d.thresholds.minImpressions)} impressions and {money(d.thresholds.minSpend)} spend.</div>
       <h2 className="section-title mt-24">Winners, losers and what they have in common</h2>
-      <WhatWinsSection brand={brand} range={range}/>
+      <WhatWinsSection brand={brand} range={range} q={wins} rules={rules}/>
       <div className="mt-16"><RecommendationsSection brand={brand}/></div>
     </>);
 }

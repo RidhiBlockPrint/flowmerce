@@ -3,7 +3,7 @@
  * Product context tab and the rules / season calendar. Every figure comes from /api/creative; Claude only
  * suggests tags and a person confirms or corrects them (a manual edit is never changed by Claude again). */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, qs, useApi } from '../lib/api';
+import { api, qs, useApi, useApiOr, useBatch } from '../lib/api';
 import { fmtInt } from '../lib/format';
 import { fmtMoney } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, Field, LoadingBlock, Pill, Tabs } from './ui';
@@ -149,8 +149,8 @@ function TagDialog({ title, sub, fields, initial, onSave, onClose }) {
 }
 
 /* ------------------------------------------------------------------ Insights: what wins and loses */
-export function WhatWinsSection({ brand, range }) {
-    const q = useApi(`/creative/patterns${qs({ brand, from: range.from, to: range.to })}`);
+export function WhatWinsSection({ brand, range, q: given, rules }) {
+    const q = useApiOr(given, `/creative/patterns${qs({ brand, from: range.from, to: range.to })}`);
     const [dim, setDim] = useState('hook_type');
     const [allGroups, setAllGroups] = useState(false);
     useEffect(() => { setAllGroups(false); }, [dim]);
@@ -190,7 +190,7 @@ export function WhatWinsSection({ brand, range }) {
               </tr>))}</tbody>
           </table></div>)}
       </Card>
-      <div className="mt-16"><RulesCards brand={brand} onSaved={q.reload}/></div>
+      <div className="mt-16"><RulesCards brand={brand} onSaved={q.reload} q={rules}/></div>
     </>);
 }
 
@@ -213,12 +213,13 @@ const RULE_FIELDS = [
     ['breakeven_roas', 'Loser below ROAS of', 'Usually your break-even ROAS.'],
 ];
 
-function RulesCards({ brand, onSaved }) {
-    const q = useApi(`/creative/rules${qs({ brand })}`);
+function RulesCards({ brand, onSaved, q: given }) {
+    const q = useApiOr(given, `/creative/rules${qs({ brand })}`);
     const [rule, setRule] = useState(null);
     const [cal, setCal] = useState([]);
     useEffect(() => { if (q.data) { setRule(q.data.rule); setCal(q.data.seasons); } }, [q.data]);
-    const { busy, run } = useAction(() => { q.reload(); onSaved?.(); });
+    // From the page's batch, one reload brings the rules and what wins again together.
+    const { busy, run } = useAction(() => { q.reload(); if (!given) onSaved?.(); });
     if (q.error) return <ErrorState error={q.error} onRetry={q.reload}/>;
     if (!q.data || !rule) return null;
     const demo = q.data.source === 'demo';
@@ -246,9 +247,13 @@ function RulesCards({ brand, onSaved }) {
 
 /* ------------------------------------------------------------------ Ad tags tab */
 export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
-    const q = useApi(`/creative/patterns${qs({ brand, from: range.from, to: range.to })}`);
-    const tax = useApi('/creative/taxonomy');
-    const productList = useApi(`/creative/products${qs({ brand })}`);
+    // One request for the tab (GET /api/batch, the "Light pages" rule); "Tag all" keeps its own, as it is asked
+    // again while tagging runs.
+    const { q, tax, productList } = useBatch({
+        q: `/creative/patterns${qs({ brand, from: range.from, to: range.to })}`,
+        tax: '/creative/taxonomy',
+        productList: `/creative/products${qs({ brand })}`,
+    });
     const [search, setSearch] = useState('');
     const [editing, setEditing] = useState(null);
     const [varying, setVarying] = useState(null);
@@ -368,9 +373,13 @@ function ruleHint(p, key, value) {
 }
 
 export function ProductsTab({ brand }) {
-    const q = useApi(`/creative/products${qs({ brand })}`);
-    const rules = useApi(`/creative/rules${qs({ brand })}`);
-    const tax = useApi('/creative/taxonomy');
+    // One request for the tab (GET /api/batch, the "Light pages" rule); "Tag all" keeps its own, as it is asked
+    // again while tagging runs.
+    const { q, rules, tax } = useBatch({
+        q: `/creative/products${qs({ brand })}`,
+        rules: `/creative/rules${qs({ brand })}`,
+        tax: '/creative/taxonomy',
+    });
     const [status, setStatus] = useState('all');
     const [category, setCategory] = useState('');
     const [print, setPrint] = useState('');

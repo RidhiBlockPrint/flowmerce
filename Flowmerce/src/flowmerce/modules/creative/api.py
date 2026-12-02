@@ -23,6 +23,11 @@ from . import generate, products, review, service, tagging, taxonomy
 from .config import NEW_DB_SCHEMA, creative_schema
 
 creative = APIRouter(prefix="/api/creative")
+# Product fields the Products and Tags tabs never show (GET /products leaves them out; the server
+# still reads them, e.g. for tagging and the AI pack).
+_PAGE_SKIPS = frozenset(
+    {"note", "url", "workspace_id", "store_id", "synced_at", "tagged_at", "model"}
+)
 
 # One shared JSON-body marker for the write routes (FastAPI reads the request body into it).
 _BODY: Any = Body(default={})
@@ -282,7 +287,14 @@ def get_products(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     def listed() -> dict[str, Any]:
         rows = products.listing(brand)
         # What the free rule check says, so the page can show why a product is still to review.
-        return {"brand": brand, "products": [{**p, "rule": review.check(p)} for p in rows]}
+        # Fields the page never shows are left out: the whole catalogue was 624 KB (2 Dec 2026).
+        return {
+            "brand": brand,
+            "products": [
+                {**{k: v for k, v in p.items() if k not in _PAGE_SKIPS}, "rule": review.check(p)}
+                for p in rows
+            ],
+        }
 
     return _call(listed)
 
