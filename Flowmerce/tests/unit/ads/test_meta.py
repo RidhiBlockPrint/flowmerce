@@ -271,3 +271,18 @@ def test_network_blips_are_retried_with_pauses(monkeypatch: pytest.MonkeyPatch) 
     with pytest.raises(MetaError) as e:
         meta.account_info()
     assert e.value.state == "connection_failed" and pauses == [5, 15, 45]
+
+
+def test_ads_ask_for_big_pictures_and_fall_back_when_meta_refuses() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "thumbnail_width(600)" in request.url.params["fields"]:
+            return httpx.Response(400, json={"error": {"code": 100, "message": "bad field"}})
+        return httpx.Response(200, json={"data": [{"id": "1"}]})
+
+    meta, seen = client(handler)
+    assert meta.ads() == [{"id": "1"}]
+    fields = [r.url.params["fields"] for r in seen]
+    assert "creative.thumbnail_width(600).thumbnail_height(600){id," in fields[0]
+    assert seen[0].url.params["thumbnail_width"] == "600"
+    assert len(fields) == 2 and "creative{id," in fields[1]
+    assert "thumbnail_width" not in seen[1].url.params

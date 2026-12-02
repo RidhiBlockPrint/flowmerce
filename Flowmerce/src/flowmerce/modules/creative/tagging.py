@@ -16,6 +16,7 @@ against what is left of today's limit first and recorded with its cost under the
 
 from __future__ import annotations
 
+import base64
 import logging
 import os
 import re
@@ -23,6 +24,9 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlsplit
+
+import httpx
 
 from ..seo.integrations import claude
 from ..seo.services import ai_budget
@@ -39,6 +43,9 @@ KIND = "creative_tagging"
 TAG_MODEL = (os.environ.get("CREATIVE_TAGGING_MODEL") or "claude-haiku-5-5").strip()
 WORKERS = 3  # Claude calls at once; small enough to stay inside the API rate limits
 MAX_BATCH = 50
+IMAGE_TIMEOUT = 15.0  # seconds
+IMAGE_TYPES = ("image/jpeg", "image/png", "image/webp", "image/gif")
+MAX_IMAGE_BYTES = 3_000_000  # Claude takes 5 MB after encoding; ad pictures are far smaller
 
 SYSTEM = (
     "You tag marketing material for an online store selling hand block-printed cotton home "
@@ -131,21 +138,47 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _image_block(url: str) -> dict[str, Any] | None:
+    """The picture as Claude takes it, or None when it cannot be used.
+
+    Meta's signed picture links expire and may not be open to Claude's servers, so those pictures
+    are downloaded here and sent themselves. Other pictures (Shopify) are sent as a link. Only
+    Meta's own picture host is ever fetched.
+    """
+    parts = urlsplit(url)
+    if parts.scheme != "https":
+        return None
+    if not (parts.hostname or "").endswith(".fbcdn.net"):
+        return dict(claude._image_block(url))
+    try:
+        r = httpx.get(url, timeout=IMAGE_TIMEOUT)
+    except httpx.HTTPError as exc:
+        log.info("Creative tagging: ad picture not downloaded (%s)", type(exc).__name__)
+        return None
+    kind = r.headers.get("content-type", "").split(";")[0].strip().lower()
+    if r.status_code != 200 or kind not in IMAGE_TYPES or len(r.content) > MAX_IMAGE_BYTES:
+        log.info("Creative tagging: ad picture not usable (HTTP %d, %s)", r.status_code, kind)
+        return None
+    data = base64.b64encode(r.content).decode("ascii")
+    return {"type": "image", "source": {"type": "base64", "media_type": kind, "data": data}}
+
+
 def _ask(
     prompt: str, image_url: str | None, schema: dict[str, Any], brand: str
 ) -> tuple[dict[str, Any], str]:
     """One schema-constrained Claude call, with the picture when there is one.
 
-    Some image links (Meta's signed thumbnail URLs) cannot be fetched by the API; the call is then
-    repeated once with text only rather than failing the item.
+    When Claude cannot use the picture the call is repeated once with text only rather than
+    failing the item.
     """
     ai_budget.check(KIND)  # 429 daily_limit: nothing is sent to Claude
     blocks: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
-    if image_url and image_url.startswith("https://"):
+    image = _image_block(image_url) if image_url else None
+    if image:
         try:
             data, model = claude._structured(
                 SYSTEM,
-                [claude._image_block(image_url), *blocks],
+                [image, *blocks],
                 schema,
                 "low",
                 max_tokens=4000,
@@ -203,29 +236,11 @@ def store_ads(brand: str) -> dict[str, dict[str, Any]]:
 
 def _new_db_ads(brand: str, ads: Any) -> dict[str, dict[str, Any]]:
     """`store_ads` on the new database: flowmerce.ads_ad with its creative, by the platform's ad
-    id (external_id, the id the ad figures and creative_ad_tag use). The new design keeps no ad
-    copy, so primary_text / headline / link_url stay None and Claude tags from the name and image.
-    The thumbnail is asked for on ads_creative; if that column is not there the read is repeated
-    without it."""
-    from ..ads.data import read_all, store_of
-    from ..shipping.supabase import SupabaseError
+    id (external_id, the id the ad figures and creative_ad_tag use)."""
+    from ..ads.data import store_of
+    from . import service
 
-    store_id = str(store_of(brand, ads)["id"])
-
-    def read(creative: str) -> list[dict[str, Any]]:
-        return read_all(
-            ads,
-            "ads_ad",
-            [("select", f"external_id,name,src_created_at,ads_creative({creative})"),
-             ("store_id", f"eq.{store_id}")],
-        )
-
-    try:
-        rows = read("format,thumbnail_url")
-    except SupabaseError as exc:
-        if exc.state not in ("bad_request", "error"):
-            raise
-        rows = read("format")
+    rows = service.new_db_ads(ads, str(store_of(brand, ads)["id"]))
     out: dict[str, dict[str, Any]] = {}
     for r in rows:
         ad_id = str(r.get("external_id") or "")
@@ -239,9 +254,9 @@ def _new_db_ads(brand: str, ads: Any) -> dict[str, dict[str, Any]]:
             "name": r.get("name") or "",
             "thumbnail_url": creative.get("thumbnail_url"),
             "created_time": r.get("src_created_at"),
-            "primary_text": None,
-            "headline": None,
-            "link_url": None,
+            "primary_text": creative.get("primary_text"),
+            "headline": creative.get("headline"),
+            "link_url": creative.get("link_url"),
         }
     return out
 

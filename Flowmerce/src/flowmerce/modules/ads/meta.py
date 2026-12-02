@@ -46,6 +46,7 @@ MIN_PAGE = 25
 RETRY_PAUSES = (5, 15, 45, 0)
 RATE_LIMIT_CODES = {4, 17, 32, 613, *range(80000, 80015)}
 USAGE_LIMIT_PCT = 90
+THUMBNAIL_PX = 600  # width and height asked for an ad's picture
 
 
 class MetaError(Exception):
@@ -266,18 +267,37 @@ class MetaClient:
 
     def ads(self) -> list[dict[str, Any]]:
         """Every ad with its campaign, ad set, status and creative (post, video, thumbnail, and
-        the copy and link that `ad_copy` reads)."""
-        return list(
-            self.rows(
-                f"{self.account.account_id}/ads",
-                {
-                    "fields": "id,name,campaign_id,adset_id,effective_status,created_time,"
-                    "creative{id,object_type,video_id,effective_object_story_id,thumbnail_url,"
-                    "body,title,object_story_spec,asset_feed_spec}",
-                    "limit": 100,
-                },
+        the copy and link that `ad_copy` reads).
+
+        Meta's thumbnails are 64 x 64 unless a size is asked for, too small to see a print in. If
+        Meta rejects the size, the ads are read without it, so the sync never fails for a picture.
+        The size goes on the request (as documented for creatives) and on the nested creative.
+        """
+
+        def read(size: str, params: dict[str, int]) -> list[dict[str, Any]]:
+            return list(
+                self.rows(
+                    f"{self.account.account_id}/ads",
+                    {
+                        "fields": "id,name,campaign_id,adset_id,effective_status,created_time,"
+                        f"creative{size}{{id,object_type,video_id,effective_object_story_id,"
+                        "thumbnail_url,body,title,object_story_spec,asset_feed_spec}",
+                        "limit": 100,
+                        **params,
+                    },
+                )
             )
-        )
+
+        try:
+            return read(
+                f".thumbnail_width({THUMBNAIL_PX}).thumbnail_height({THUMBNAIL_PX})",
+                {"thumbnail_width": THUMBNAIL_PX, "thumbnail_height": THUMBNAIL_PX},
+            )
+        except MetaError as e:
+            if e.state != "bad_request":
+                raise
+            log.warning("Ads: Meta refused the bigger ad pictures; reading the small ones.")
+            return read("", {})
 
     def daily(self, since: date, until: date) -> list[dict[str, Any]]:
         """One row per ad per account day with delivery between `since` and `until`, as ads.daily

@@ -273,6 +273,27 @@ def _read_rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any
     return out, "live", currency
 
 
+def new_db_ads(ads: Any, store_id: str) -> list[dict[str, Any]]:
+    """Every ad of a store on the new database, each with its creative's format, picture, copy and
+    link. The copy is filled by the Ads sync once new-database-sql/main_catch_up.sql has run; until
+    then it is None. If the creative columns are missing the read is repeated with the format only.
+    """
+    from ..ads.data import read_all
+    from ..shipping.supabase import SupabaseError
+
+    def read(creative: str) -> list[dict[str, Any]]:
+        columns = f"id,external_id,name,src_created_at,ads_creative({creative})"
+        return read_all(ads, "ads_ad", [("select", columns), ("store_id", f"eq.{store_id}")])
+
+    try:
+        return read(f"format,thumbnail_url,{AD_COPY_COLUMNS}")
+    except SupabaseError as exc:
+        if exc.state not in ("bad_request", "error"):
+            raise
+        log.warning("Creative: ads_creative lacks the picture or copy columns; using format only.")
+        return read("format")
+
+
 def _n_rows(
     brand: str, since: date, until: date, ads: Any
 ) -> tuple[list[dict[str, Any]], str, str]:
@@ -291,12 +312,7 @@ def _n_rows(
         return [], "live", "USD"
     meta = next((a for a in accounts if a.get("platform") == "meta"), accounts[0])
     currency = str(meta.get("currency") or "USD").strip() or "USD"
-    ad_rows = read_all(
-        ads,
-        "ads_ad",
-        [("select", "id,external_id,name,ads_creative(format)"), ("store_id", f"eq.{store_id}")],
-    )
-    ad_info = {str(a["id"]): a for a in ad_rows if a.get("id")}
+    ad_info = {str(a["id"]): a for a in new_db_ads(ads, store_id) if a.get("id")}
     daily_rows = read_all(
         ads,
         "ads_daily",
@@ -324,8 +340,10 @@ def _n_rows(
                 "platform": str(row.get("platform") or ""),
                 "ad_name": info.get("name") or "",
                 "ad_format": creative.get("format") or "",
-                "headline": None,  # not synced, as before: hooks cannot be grouped from live data
-                "primary_text": None,
+                "headline": creative.get("headline"),
+                "primary_text": creative.get("primary_text"),
+                "link_url": creative.get("link_url"),
+                "thumbnail_url": creative.get("thumbnail_url"),
                 "spend": row.get("spend"),
                 "impressions": row.get("impressions"),
                 "clicks": row.get("clicks"),

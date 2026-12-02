@@ -2,6 +2,26 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-02 (Creative: ad pictures and text on the new database)
+
+On the new database the Ad tags page showed no pictures and most tags were "Other": the page never read the
+picture, and Claude was given neither the ad's text nor a picture big enough to see a print in.
+
+### Fixed
+- Insights and Ad tags read each ad's picture, primary text, headline and link from `ads_creative`
+  (`creative/service.py` `new_db_ads`, also used by `tagging.py`). The text is there once `main_catch_up.sql` has run
+  and the Ads sync has run after it.
+- Tagging downloads Meta's ad picture and sends the picture itself, not its link. Only `*.fbcdn.net` is fetched; a
+  picture that cannot be used is left out and the ad is tagged from its text.
+
+### Changed
+- The Meta sync asks for 600 x 600 ad pictures (Meta's default is 64 x 64) and reads the small ones if Meta refuses.
+  Not yet tried against the live Meta API.
+
+### Tests
+- `tests/unit/creative/test_tag_pictures.py` (new); `test_new_database.py`, `test_new_database_tags.py` and
+  `ads/test_meta.py` extended.
+
 ## 2026-12-02 (AI pictures: only our products; Claude budget by week)
 
 ### Changed

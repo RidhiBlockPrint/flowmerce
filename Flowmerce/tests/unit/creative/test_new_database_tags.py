@@ -122,12 +122,17 @@ def test_auto_confirm_updates_creative_product(fake: FakeDb) -> None:
 def test_ads_to_tag_come_from_ads_ad_by_platform_id(fake: FakeDb) -> None:
     fake.tables["ads_ad"] = [
         {"external_id": "120210", "name": "Quilt reel", "src_created_at": "2026-11-01T00:00:00Z",
-         "ads_creative": {"format": "video", "thumbnail_url": "https://x/t.jpg"}},
+         "ads_creative": {"format": "video", "thumbnail_url": "https://x/t.jpg",
+                          "headline": "Hand printed", "primary_text": "Slow made.",
+                          "link_url": "https://shop/products/oak-quilt"}},
         {"external_id": None, "name": "no id"},
     ]
     ads = tagging.store_ads("ridhi")
     assert list(ads) == ["120210"]
-    assert ads["120210"]["format"] == "video" and ads["120210"]["headline"] is None
+    ad = ads["120210"]
+    assert ad["format"] == "video" and ad["thumbnail_url"] == "https://x/t.jpg"
+    assert ad["headline"] == "Hand printed" and ad["primary_text"] == "Slow made."
+    assert ad["link_url"] == "https://shop/products/oak-quilt"
     (params, _), *_ = fake.sent("GET", "ads_ad")
     assert ("store_id", f"eq.{STORE_ID}") in params
 
