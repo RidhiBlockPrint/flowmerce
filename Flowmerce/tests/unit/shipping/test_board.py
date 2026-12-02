@@ -78,13 +78,22 @@ class BoardTest(unittest.TestCase):
             row(row_id="a", tracking_number="A", order_id=11, order_name="#1", shipped_at=ago(30), last_scan_at=ago(20)),
             row(row_id="b", tracking_number="B", order_id=12, order_name="#2", shipped_at=ago(30), last_scan_at=ago(20)),
             row(row_id="c", tracking_number="C", order_id=13, order_name="#3", shipped_at=ago(30), last_scan_at=ago(20)),
+            row(row_id="e", tracking_number="E", order_id=14, order_name="#4", carrier_name="Unknown carrier",
+                status="pending", shipped_at=ago(30), last_scan_at=None),
+            # Shop location with real tracking: delivered once the carrier's scans stopped 30+ days ago
+            row(row_id="f", tracking_number="F", order_id=15, order_name="#5", carrier_name="FedEx", shipped_at=ago(90),
+                last_scan_at=ago(31)),
+            row(row_id="g", tracking_number="G", order_id=16, order_name="#6", carrier_name="FedEx", shipped_at=ago(40),
+                last_scan_at=ago(20)),                                                   # moved 20 days ago: tracked
         ]
         sn = snap(rows)
-        sn.stock_orders = {11: "note", 12: "amazon"}
+        sn.stock_orders = {11: "note", 12: "amazon", 14: "shop", 15: "shop_tracked", 16: "shop_tracked"}
         d = board.build("all", now=NOW, snap=sn)
-        self.assertEqual([r["order_number"] for r in d.active], ["#3"])
+        self.assertEqual(sorted(r["order_number"] for r in d.active), ["#3", "#6"])
         done = {r["order_number"]: r for r in d.everything if r["cat"] == "delivered"}
-        self.assertEqual(sorted(done), ["#1", "#2"])
+        self.assertEqual(sorted(done), ["#1", "#2", "#4", "#5"])
+        self.assertIn("Shop location", done["#4"]["deliveredBy"]["detail"])
+        self.assertIn("30+ days", done["#5"]["deliveredBy"]["detail"])
         self.assertIn("out of stock", done["#1"]["deliveredBy"]["detail"])
         self.assertIn("Amazon MCF", done["#2"]["deliveredBy"]["detail"])
         self.assertTrue(board.OUT_OF_STOCK_RE.search("1 PENDING OUT OF STOCK"))

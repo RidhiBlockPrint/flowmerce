@@ -10,7 +10,9 @@ Rules (agreed with operations on 23 Nov 2026):
     "Delivered", a team mark or outcome, another parcel of the order, a shared tracking number): the whole order is
     delivered and leaves every list; it only counts in the delivery figures. So is an order the team sent from Amazon
     because it was out of stock: its Shopify note says out of stock, or it was fulfilled by hand from the Amazon MCF
-    location (owner, 2 Dec; _stock_orders).
+    location (owner, 2 Dec; _stock_orders). And a Ridhi order the team fulfilled by hand from "Shop location" with no
+    real carrier tracking (carrier "Other" or no number, # 5942), or whose carrier scans have not moved for 30+ days;
+    other Shop location parcels with a real number stay tracked.
   * The clock: days since the last carrier scan, or since dispatch while there is no scan yet. A scan resets it.
     On track 0-3, Yellow 4-5, Orange 6-8, Critical 9+.
   * Every active order is in exactly ONE section, the first that applies to any of its parcels:
@@ -195,8 +197,10 @@ class Snapshot:
     # delivered parcels older than DELIVERED_KEEP_DAYS of orders that still have an open parcel:
     # evidence only (they close the order's other parcels), never listed or counted
     old_delivered: list[dict[str, Any]] | None = None
-    # order id -> "note" (its note says out of stock) or "amazon" (fulfilled by hand from the Amazon MCF location):
-    # the team sent it from Amazon, so it counts as delivered (owner, 2 Dec). None: Shopify could not be read
+    # order id -> "note" (its note says out of stock), "amazon" (fulfilled by hand from the Amazon MCF location) or
+    # "shop" (fulfilled by hand from Shop location with no real carrier tracking): counts as delivered (owner, 2 Dec);
+    # "shop_tracked" (Shop location with real tracking): delivered only when its scans stopped 30+ days ago.
+    # None: Shopify could not be read
     stock_orders: dict[int, str] | None = None
 
 
@@ -237,7 +241,7 @@ def _load() -> Snapshot:
 
 OUT_OF_STOCK_RE = re.compile(r"out[\s-]*of[\s-]*stock|\boos\b|\bno\s+stock\b|\bnot\s+in\s+stock\b", re.I)
 STOCK_QUERY = """query($ids: [ID!]!) { nodes(ids: $ids) { ... on Order { id note
-  fulfillments { service { handle } location { name } } } } }"""
+  fulfillments { service { handle } location { name } trackingInfo { company number } } } } }"""
 STOCK_RECHECK_SECONDS = 60 * 60     # a note added later is seen within the hour
 _stock_lock = threading.Lock()
 _stock_seen: dict[int, tuple[str | None, float]] = {}   # order id -> (answer, when asked); a few thousand small entries
@@ -274,10 +278,17 @@ def _stock_orders(rows: list[dict[str, Any]]) -> dict[int, str] | None:
             if not n:
                 continue
             oid = int(n["id"].rsplit("/", 1)[1])
+            fs = n.get("fulfillments") or []
+
+            def by_hand_at(word: str) -> bool:
+                return any(word in ((f.get("location") or {}).get("name") or "").lower()
+                           and (f.get("service") or {}).get("handle") == "manual" for f in fs)
+            # a number a real carrier carries; "Other" or no number at all is not tracking
+            real = any((t.get("company") or "").strip().lower() not in ("", "other") and (t.get("number") or "").strip()
+                       for f in fs for t in f.get("trackingInfo") or [])
             found[oid] = ("note" if OUT_OF_STOCK_RE.search(n.get("note") or "") else
-                          "amazon" if any("amazon" in ((f.get("location") or {}).get("name") or "").lower()
-                                          and (f.get("service") or {}).get("handle") == "manual"
-                                          for f in n.get("fulfillments") or []) else None)
+                          "amazon" if by_hand_at("amazon") else
+                          ("shop_tracked" if real else "shop") if by_hand_at("shop location") else None)
         return found
 
     try:
@@ -830,15 +841,37 @@ def _mark_order_delivered(everything: list[dict[str, Any]], numbers: dict[str, s
                                        + f". {this} in Shopify or Amazon."}
 
 
-def _mark_sent_from_amazon(everything: list[dict[str, Any]], stock: dict[int, str] | None) -> None:
-    """Out-of-stock orders the team sent from Amazon (Snapshot.stock_orders) are delivered: every open parcel of the
-    order closes, so it is never in Critical or any other list (owner, 2 Dec 2026)."""
+SHOP_STALE_DAYS = 30   # a Shop location parcel the carrier scanned but has not moved for this long counts as delivered
+
+
+def _mark_sent_from_amazon(everything: list[dict[str, Any]], stock: dict[int, str] | None, now: datetime) -> None:
+    """Orders Snapshot.stock_orders says the team closed by hand are delivered: every open parcel of the order closes,
+    so it is never in Critical or any other list (owner, 2 Dec 2026). A Shop location order with real carrier tracking
+    ("shop_tracked") counts only once every open parcel has a carrier scan and the newest is SHOP_STALE_DAYS old."""
+    def oid(r: dict[str, Any]) -> int:
+        return int(r["order_id"]) if str(r.get("order_id") or "").isdigit() else 0
+
+    def still_open(r: dict[str, Any]) -> bool:
+        return r["cat"] != "delivered" and not r.get("resolved") and not r["excluded"]
+
+    open_by: dict[int, list[dict[str, Any]]] = {}
     for r in everything:
-        why = (stock or {}).get(int(r.get("order_id") or 0)) if str(r.get("order_id") or "").isdigit() else None
-        if why and r["cat"] != "delivered" and not r.get("resolved") and not r["excluded"]:
+        if still_open(r):
+            open_by.setdefault(oid(r), []).append(r)
+    stale = {o for o, ps in open_by.items() if all(p["lastScan"] for p in ps)
+             and max(p["lastScan"] for p in ps) < now - timedelta(days=SHOP_STALE_DAYS)}
+    for r in everything:
+        why = (stock or {}).get(oid(r))
+        if why == "shop_tracked":
+            why = "shop_stale" if oid(r) in stale else None
+        if why and still_open(r):
             r["resolved"] = {"outcome": "delivered", "label": "Delivered", "by": "order", "who": None, "at": None,
-                             "detail": ("The order note says out of stock: the team sent it from Amazon." if why == "note" else
-                                        "The team fulfilled it from the Amazon MCF location in Shopify.")}
+                             "detail": {"note": "The order note says out of stock: the team sent it from Amazon.",
+                                        "amazon": "The team fulfilled it from the Amazon MCF location in Shopify.",
+                                        "shop": "The team fulfilled it by hand from Shop location in Shopify, without "
+                                                "carrier tracking.",
+                                        "shop_stale": f"Fulfilled from Shop location; the carrier's tracking has not moved "
+                                                      f"for {SHOP_STALE_DAYS}+ days."}.get(why, "")}
 
 
 def build(brand: str | None, now: datetime | None = None, snap: Snapshot | None = None) -> Dataset:
@@ -853,7 +886,7 @@ def build(brand: str | None, now: datetime | None = None, snap: Snapshot | None 
     _mark_resolved(everything, marks)
     older = [e for e in (_enrich(s, now) for s in (snap.old_delivered or []) if s.get("store") in stores) if e]
     _mark_order_delivered(everything, snap.numbers, [e for e in older if e["cat"] == "delivered"])
-    _mark_sent_from_amazon(everything, snap.stock_orders)
+    _mark_sent_from_amazon(everything, snap.stock_orders, now)
     for r in everything:                  # delivered by any evidence: delivered, never "resolved". The team's own
         rs = r.get("resolved") or {}      # Delivered (order outcome or parcel mark) stays under Resolved (owner, 2 Dec)
         if rs.get("outcome") == "delivered" and rs.get("by") != "team":
