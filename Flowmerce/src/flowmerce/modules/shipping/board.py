@@ -21,7 +21,8 @@ Rules (agreed with operations on 23 Nov 2026):
     unfulfilled, an Amazon parcel the Shopify order does not list, a tracking number used on two parcels) >
     Critical > Orange > Yellow > On track. All of the order's active parcels are listed in that section.
   * Outside the active sections: Reshipped (an old parcel that was sent again) and Resolved (lost, returned, refunded
-    or couldn't deliver, by the team or the carrier's own words).
+    or couldn't deliver, by the team or the carrier's own words; and delivered when the team marks it so, on the order
+    or a parcel: owner, 2 Dec — it goes to Resolved at once instead of vanishing).
   * Shopify's "delivered" is shown as delivered but is not carrier-confirmed (see rules.status_view).
   * Missing data is reported as unavailable with a reason, never as zero.
 
@@ -662,9 +663,10 @@ def _enrich(s: dict[str, Any], now: datetime) -> dict[str, Any] | None:
     last_scan, delivered_at = ts(s.get("last_scan_at")), ts(s.get("delivered_at"))
     mark = (s.get("team_mark") or "").lower()
     manual = {"status": mark, "at": s.get("team_mark_at")} if mark in TEAM_STATES else None
-    # delivered by the parcel's own evidence: its status, a last scan that says so, or the team's mark
+    # delivered by the parcel's own evidence: its status or a last scan that says so. The team's "delivered" mark is not
+    # evidence: like Lost, it moves the parcel to Resolved (owner, 2 Dec; _mark_resolved)
     scan_says = says_delivered(s.get("last_scan_text"))
-    delivered = status == "delivered" or scan_says or mark == "delivered"
+    delivered = status == "delivered" or scan_says
     if delivered and not delivered_at and scan_says:
         delivered_at = last_scan
     cat, days, stage = flow_category(shipped, last_scan, now, delivered)
@@ -749,7 +751,7 @@ def _mark_resolved(everything: list[dict[str, Any]], marks: dict[tuple[str, int]
         elif r["excluded"] == "refunded":   # refunded in Shopify: not open any more, shown under Resolved as Refunded
             r["resolved"] = {"outcome": "refunded", "label": OUTCOMES["refunded"], "by": "shopify", "who": None,
                              "at": None, "detail": "Refunded in Shopify."}
-        elif r["manual"] and r["manual"]["status"] in ("lost", "failed"):
+        elif r["manual"] and r["manual"]["status"] in ("delivered", "lost", "failed"):
             o = r["manual"]["status"]
             r["resolved"] = {"outcome": o, "label": OUTCOMES[o], "by": "team", "who": None, "at": r["manual"].get("at"),
                              "detail": "Team mark on the parcel."}
@@ -852,8 +854,9 @@ def build(brand: str | None, now: datetime | None = None, snap: Snapshot | None 
     older = [e for e in (_enrich(s, now) for s in (snap.old_delivered or []) if s.get("store") in stores) if e]
     _mark_order_delivered(everything, snap.numbers, [e for e in older if e["cat"] == "delivered"])
     _mark_sent_from_amazon(everything, snap.stock_orders)
-    for r in everything:                  # delivered by any evidence: delivered, never "resolved"
-        if (r.get("resolved") or {}).get("outcome") == "delivered":
+    for r in everything:                  # delivered by any evidence: delivered, never "resolved". The team's own
+        rs = r.get("resolved") or {}      # Delivered (order outcome or parcel mark) stays under Resolved (owner, 2 Dec)
+        if rs.get("outcome") == "delivered" and rs.get("by") != "team":
             r["deliveredBy"] = r.pop("resolved")
             r["cat"] = "delivered"
     rows = [r for r in everything if not r["excluded"] and not r.get("reshipped") and not r.get("resolved")]

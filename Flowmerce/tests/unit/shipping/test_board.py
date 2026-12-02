@@ -170,7 +170,7 @@ class BoardTest(unittest.TestCase):
         by = {r["tracking_number"]: r for r in d.everything}
         self.assertEqual((by["E"]["cat"], by["E"]["exc"]), ("red", "failure"))
         self.assertEqual(by["H"]["cat"], "red")
-        self.assertEqual(by["M"]["cat"], "delivered")
+        self.assertEqual(by["M"]["resolved"]["outcome"], "delivered")           # the team's mark: under Resolved
         self.assertEqual(board.exception_rows(d), [])                 # no "carrier exception" list any more
         self.assertEqual(board.summary(d)["critical"], 2)
 
@@ -185,10 +185,10 @@ class BoardTest(unittest.TestCase):
         by = {r["tracking_number"]: r for r in d.everything}
         self.assertEqual({t: by[t]["resolved"]["outcome"] for t in ("A", "B", "C")}, {"A": "lost", "B": "lost", "C": "failed"})
         self.assertEqual(by["C"]["resolved"]["label"], "Couldn't deliver")
-        self.assertEqual(by["E"]["cat"], "delivered")
+        self.assertEqual((by["E"]["resolved"]["outcome"], by["E"]["resolved"]["by"]), ("delivered", "team"))
         self.assertEqual(by["F"]["cat"], "red")                         # "still in transit" changes nothing
         self.assertEqual({r["tracking_number"] for r in d.active}, {"F"})
-        self.assertEqual(board.list_rows(d, cat="resolved")["total"], 3)
+        self.assertEqual(board.list_rows(d, cat="resolved")["total"], 4)      # a team "delivered" goes to Resolved too
 
     def test_cancelled_and_refunded_are_left_out(self):
         d = self.ds([row(row_id="a", tracking_number="A", cancelled_at=ago(1)),
@@ -336,8 +336,9 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(board.list_rows(d2, cat="red")["total"], 0)
         board.annotate(d, "#U1", "clear_outcome", "", "Ops")                        # undo: back in Critical
         self.assertEqual(board.list_rows(d, cat="red")["total"], 1)
-        board.annotate(d, "#U1", "outcome", "Delivered", "Ops")                     # delivered: in no list at all
-        self.assertEqual((board.list_rows(d, cat="red")["total"], board.list_rows(d, cat="resolved")["total"]), (0, 0))
+        board.annotate(d, "#U1", "outcome", "Delivered", "Ops")                     # the team's delivered: under Resolved
+        self.assertEqual((board.list_rows(d, cat="red")["total"], board.list_rows(d, cat="resolved")["total"]), (0, 1))
+        self.assertEqual(board.list_rows(d, cat="resolved")["rows"][0]["resolved"]["label"], "Delivered")
         with self.assertRaises(Exception):
             board.annotate(d, "#U1", "outcome", "sold", "Ops")
         with self.assertRaises(Exception):

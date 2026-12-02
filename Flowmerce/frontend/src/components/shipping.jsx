@@ -112,7 +112,7 @@ export function ShipmentsTable({ rows, onOpen, empty }) {
 }
 
 /** The team's own marks on an order (checked, flagged for escalation) and notes. Saved in Flowmerce, recorded in the audit log. */
-function OrderActions({ order, detail, setData, brand }) {
+function OrderActions({ order, detail, setData, brand, onChanged }) {
     const a = detail.annotation;
     const [text, setText] = useState('');
     const [busy, setBusy] = useState('');
@@ -124,6 +124,8 @@ function OrderActions({ order, detail, setData, brand }) {
             setData(await api.post(`/shipping/shipments/${encodeURIComponent(order)}/note${brand ? `?brand=${brand}` : ''}`, { action, ...body }));
             if (action === 'note')
                 setText('');
+            if (action === 'outcome' || action === 'clear_outcome')
+                onChanged?.();   // the order moved between lists: the page behind the drawer shows it at once
             if (ok)
                 toast.ok(ok);
         }
@@ -163,8 +165,8 @@ function OrderActions({ order, detail, setData, brand }) {
 
 const TEAM_MARKS = [['', 'Not checked'], ['in_transit', 'Still in transit'], ['delivered', 'Delivered'], ['lost', 'Lost'], ['failed', "Couldn't deliver"]];
 
-/** A person checks the parcel on the carrier page and records what they found. Delivered moves the whole order out
- *  of every list; Lost and Couldn't deliver move the parcel to Resolved. */
+/** A person checks the parcel on the carrier page and records what they found. Delivered, Lost and Couldn't deliver
+ *  move the parcel to Resolved at once (owner, 2 Dec). */
 function TeamMark({ parcel, onSaved }) {
     const [mark, setMark] = useState(parcel.manual?.status ?? '');
     const [busy, setBusy] = useState(false);
@@ -270,16 +272,17 @@ function ParcelPanel({ p, order, many, onSaved }) {
     </section>);
 }
 
-export function OrderDrawer({ order, brand, onClose }) {
+export function OrderDrawer({ order, brand, onClose, onChanged }) {
     const q = useApi(`/shipping/shipments/${encodeURIComponent(order)}${brand ? `?brand=${brand}` : ''}`);
     const d = q.data;
+    const saved = () => { q.reload(); onChanged?.(); };   // a team mark: the drawer and the lists behind it
     return (<Drawer title={`Order ${order}`} onClose={onClose}>
       {q.error ? <ErrorState error={q.error} onRetry={q.reload}/> : !d ? <LoadingBlock rows={6}/> : (<div className="col" style={{ gap: 16, padding: '16px 18px 24px' }}>
           {d.shopifyUrl ? <div><ShopifyOrderLink url={d.shopifyUrl} label="Open in Shopify"/></div> : null}
           {d.excluded ? <div className="callout warn"><Icon name="info"/><div>This order is {d.excluded}, so it is left out of the active figures.</div></div> : null}
-          {d.packages.map((p) => <ParcelPanel key={p.key} p={p} order={order} many={d.packages.length > 1} onSaved={q.reload}/>)}
+          {d.packages.map((p) => <ParcelPanel key={p.key} p={p} order={order} many={d.packages.length > 1} onSaved={saved}/>)}
           {d.destination ? <div className="muted small">Ship to {d.destination.city}, {d.destination.state} <span className="faint">(city and state only)</span></div> : null}
-          <OrderActions order={order} detail={d} setData={q.setData} brand={brand}/>
+          <OrderActions order={order} detail={d} setData={q.setData} brand={brand} onChanged={onChanged}/>
           <Card title="Order check">
             {d.check ? (<Kv items={[
                   ['Fulfilment', d.check.fulfillment || '—'],

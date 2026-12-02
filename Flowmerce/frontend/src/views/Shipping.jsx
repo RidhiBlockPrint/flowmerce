@@ -68,7 +68,7 @@ export default function Shipping() {
                 : tab === 'checks' ? <ChecksTab brand={brand} onOpen={setOpen}/>
                     : <OverviewTab brand={brand} update={update} onOpen={setOpen} onChanged={() => setRev((n) => n + 1)}/>}
       </div>
-      {open ? <OrderDrawer order={open} brand={brand} onClose={() => setOpen(null)}/> : null}
+      {open ? <OrderDrawer order={open} brand={brand} onClose={() => setOpen(null)} onChanged={() => setRev((n) => n + 1)}/> : null}
     </>);
 }
 

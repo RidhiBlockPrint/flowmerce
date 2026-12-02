@@ -304,7 +304,7 @@ function enrich(s, now, excluded) {
   const lastScan = ms(s.last_scan_at);
   const mark = s.manual?.status ?? '';
   const scanSays = DELIVERED_SCAN.test(s.last_scan_description || '');
-  const delivered = status === 'delivered' || scanSays || mark === 'delivered';
+  const delivered = status === 'delivered' || scanSays;   // the team's "delivered" mark goes to Resolved (owner, 2 Dec)
   let deliveredAt = ms(s.delivered_at);
   if (delivered && deliveredAt === null && scanSays) deliveredAt = lastScan;
   const [cat, days, stage] = flowCategory(shipped, lastScan, now, delivered);
@@ -325,7 +325,7 @@ function markResolved(everything, annotations) {
     const a = annotations[x.order_number];
     if (TEAM_OUTCOMES.includes(a?.outcome)) {
       x.resolved = { outcome: a.outcome, label: OUTCOMES[a.outcome], by: 'team', who: a.outcomeBy ?? null, at: a.outcomeAt ?? null, detail: '' };
-    } else if (x.manual && ['lost', 'failed'].includes(x.manual.status)) {
+    } else if (x.manual && ['delivered', 'lost', 'failed'].includes(x.manual.status)) {
       x.resolved = { outcome: x.manual.status, label: OUTCOMES[x.manual.status], by: 'team', who: null, at: x.manual.at ?? null, detail: 'Team mark on the parcel.' };
     } else {
       const text = x.last_scan_description || '';
@@ -391,8 +391,8 @@ function buildDataset(db, brand, now = Date.now()) {
   const everything = db.shipping.shipments.filter(inScope).map((s) => enrich(s, now, excluded)).filter(Boolean);
   markResolved(everything, annotations);
   markOrderDelivered(everything);
-  everything.forEach((x) => {                         // delivered by any evidence: delivered, never "resolved"
-    if (x.resolved?.outcome === 'delivered') { x.deliveredBy = x.resolved; delete x.resolved; x.cat = 'delivered'; x.reshipped = null; }
+  everything.forEach((x) => {                         // delivered by any evidence: delivered, never "resolved"; the team's own Delivered stays under Resolved
+    if (x.resolved?.outcome === 'delivered' && x.resolved.by !== 'team') { x.deliveredBy = x.resolved; delete x.resolved; x.cat = 'delivered'; x.reshipped = null; }
   });
   const rows = everything.filter((x) => !x.excluded && !x.reshipped && !x.resolved);
   assignSections(rows, now);
