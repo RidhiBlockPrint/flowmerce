@@ -2,6 +2,15 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-02 (Creative: re-tag ads Claude tagged blind)
+
+### Added
+- Ad tags: "Re-tag 20" makes Claude's unconfirmed tags again for the ads shown, highest spend first, when they date
+  from before it was given the ad's picture and text (`tagging.SEES_ADS_SINCE`). Tags a person set or confirmed are
+  never touched; ads with neither picture nor text are skipped; the shared Claude limit applies.
+  `POST /api/creative/tags/run` takes `{"retag": true, "adIds": [...]}`; its answer then has `oldLeft`.
+  No new request when the page opens, no database change.
+
 ## 2026-12-02 (Creative: ad pictures and text on the new database)
 
 On the new database the Ad tags page showed no pictures and most tags were "Other": the page never read the

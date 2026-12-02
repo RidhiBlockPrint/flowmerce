@@ -267,6 +267,9 @@ export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
     const d = q.data;
     const m = money(d.currency);
     const demo = d.source === 'demo';
+    // Claude's unconfirmed tags, highest spend first; the server picks the old ones among them.
+    const again = rows.filter((a) => a.tags.source === 'ai' && !a.tags.confirmed)
+        .sort((a, b) => b.sums.spend - a.sums.spend).map((a) => a.adId);
     return (<>
       <div className="toolbar">
         <select className="select sm" style={{ width: 'auto' }} value={verdict} onChange={(e) => setFilter({ verdict: e.target.value })} aria-label="Verdict">
@@ -281,6 +284,10 @@ export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
         <Button size="sm" icon="sparkle" variant="primary" disabled={demo || !d.untagged} loading={busy === 'tag'}
           onClick={() => run('tag', () => api.post(`/creative/tags/run${qs({ brand })}`, { limit: 20 }), (r) => `Claude tagged ${r.tagged} ads; ${r.untaggedLeft} left.`)}>Tag 20 with Claude</Button>
         <TagAllButton brand={brand} kind="ads" disabled={demo} onDone={q.reload}/>
+        <Button size="sm" icon="sparkle" disabled={demo || !again.length} loading={busy === 'retag'}
+          title="Claude looks again at 20 of the ads shown, highest spend first, whose tags it made before it could see their picture and text. Tags you set or confirmed stay."
+          onClick={() => run('retag', () => api.post(`/creative/tags/run${qs({ brand })}`, { retag: true, limit: 20, adIds: again }),
+            (r) => (r.tagged || r.failed.length ? `Claude re-tagged ${r.tagged} ads${r.failed.length ? `, ${r.failed.length} failed` : ''}; ${r.oldLeft} old ones left.` : 'No old tags left to redo in these ads.'))}>Re-tag 20</Button>
       </div>
       {demo ? <div className="callout info mb-12"><div>Sample ads: tags can be set once an ad account is connected.</div></div> : null}
       <div className="card flush"><div className="table-wrap"><table className="t compact">

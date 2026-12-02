@@ -338,6 +338,36 @@ def test_claude_tags_untagged_ads_but_never_a_manual_one(
     assert tags["a2"]["hook_type"] == "offer_discount" and tags["a2"]["source"] == "manual"
 
 
+def test_retag_redoes_only_claudes_old_unconfirmed_tags_in_the_order_sent(
+    monkeypatch: pytest.MonkeyPatch, live: FakeCreative
+) -> None:
+    old, new = "2026-12-01T10:00:00+00:00", "2026-12-03T10:00:00+00:00"
+    ad = {"name": "x", "format": "image", "headline": "Sale", "created_time": "2026-11-01"}
+    ids = ("low", "top", "new", "confirmed", "manual", "blank", "untagged")
+    ads = {i: {**ad, "id": i} for i in ids}
+    ads["blank"]["headline"] = ""
+    tag = {"source": "ai", "confirmed": False, "updated_at": old}
+    tags = {i: {**tag, "ad_id": i} for i in ids if i != "untagged"}
+    tags["new"]["updated_at"] = new
+    tags["confirmed"]["confirmed"] = True
+    tags["manual"]["source"] = "manual"
+    saved: list[str] = []
+    monkeypatch.setattr(tagging, "store_ads", lambda brand: ads)
+    monkeypatch.setattr(tagging, "tags_by_ad", lambda brand: tags)
+    monkeypatch.setattr(tagging, "_save_ad_tag", lambda row: saved.append(row["ad_id"]))
+    monkeypatch.setattr(tagging, "_ask", StubClaude())
+
+    out = tagging.retag_ads("ridhi", ["top", "low", *ids, "unknown"], 1)
+    assert saved == ["top"] and out["tagged"] == 1 and out["oldLeft"] == 1
+    saved.clear()
+    out = tagging.retag_ads("ridhi", list(ids), 20)
+    assert sorted(saved) == ["low", "top"] and out["oldLeft"] == 0
+    saved.clear()
+    assert tagging.retag_ads("ridhi", ["new", "manual"], 20)["tagged"] == 0 and not saved
+    with pytest.raises(ValueError, match="adIds"):
+        tagging.retag_ads("ridhi", None, 20)
+
+
 def test_manual_tag_values_must_be_in_the_vocabulary(live: FakeCreative) -> None:
     with pytest.raises(taxonomy.InvalidTagError):
         tagging.update_ad("ridhi", "a1", {"hook_type": "drop table"})

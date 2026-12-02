@@ -43,6 +43,9 @@ KIND = "creative_tagging"
 TAG_MODEL = (os.environ.get("CREATIVE_TAGGING_MODEL") or "claude-haiku-5-5").strip()
 WORKERS = 3  # Claude calls at once; small enough to stay inside the API rate limits
 MAX_BATCH = 50
+# Until this moment Claude tagged ads on the new database without their picture and text, so many
+# tags are "other". Claude's own, unconfirmed tags from before it can be made again (`retag_ads`).
+SEES_ADS_SINCE = datetime(2026, 12, 2, 8, 9, tzinfo=UTC)
 IMAGE_TIMEOUT = 15.0  # seconds
 IMAGE_TYPES = ("image/jpeg", "image/png", "image/webp", "image/gif")
 MAX_IMAGE_BYTES = 3_000_000  # Claude takes 5 MB after encoding; ad pictures are far smaller
@@ -274,11 +277,46 @@ def tags_by_ad(brand: str) -> dict[str, dict[str, Any]]:
     return {str(r["ad_id"]): r for r in rows}
 
 
+def _is_old(tag: dict[str, Any] | None) -> bool:
+    """Whether this is Claude's own, unconfirmed tag from before it was shown the ads."""
+    if tag is None or tag.get("source") != "ai" or tag.get("confirmed"):
+        return False
+    try:
+        made = datetime.fromisoformat(str(tag.get("updated_at")))
+    except ValueError:
+        return True
+    return (made if made.tzinfo else made.replace(tzinfo=UTC)) < SEES_ADS_SINCE
+
+
+def retag_ads(brand: str, ad_ids: Any, limit: int) -> dict[str, Any]:
+    """Make up to `limit` of Claude's old ad tags again, in the order of `ad_ids` (the page sends
+    the highest spend first). Tags a person set or confirmed are never touched, and an ad with
+    neither picture nor text is left as it is: Claude would know no more than before. `oldLeft`
+    says how many of `ad_ids` still have an old tag."""
+    if not isinstance(ad_ids, list) or not all(isinstance(i, str) for i in ad_ids):
+        raise ValueError("adIds must be a list of ad ids.")
+    ads = store_ads(brand)
+    tags = tags_by_ad(brand)
+    old = [
+        i
+        for i in dict.fromkeys(ad_ids)
+        if _is_old(tags.get(i))
+        and any(ads.get(i, {}).get(k) for k in ("thumbnail_url", "headline", "primary_text"))
+    ]
+    out = tag_ads(brand, limit, only=old[:limit])
+    return {**out, "oldLeft": len(old) - out["tagged"]}
+
+
 def tag_ads(
-    brand: str, limit: int, retag: bool = False, skip: set[str] | None = None
+    brand: str,
+    limit: int,
+    retag: bool = False,
+    skip: set[str] | None = None,
+    only: list[str] | None = None,
 ) -> dict[str, Any]:
     """Ask Claude to tag up to `limit` untagged ads, newest first, WORKERS at a time. Ads in
-    `skip` (ones that already failed in this run) are left out."""
+    `skip` (ones that already failed in this run) are left out. With `only` (see `retag_ads`),
+    exactly those ads are tagged again, unless a person has set or confirmed their tags."""
     if not 1 <= limit <= MAX_BATCH:
         raise ValueError(f"limit must be between 1 and {MAX_BATCH}.")
     store = store_for(brand)
@@ -291,12 +329,13 @@ def tag_ads(
     skip = skip or set()
 
     def wanted(ad_id: str) -> bool:
-        if ad_id in skip:
+        if ad_id in skip or (only is not None and ad_id not in only):
             return False
         tag = tags.get(ad_id)
         if tag is None:
             return True
-        return retag and tag.get("source") == "ai" and not tag.get("confirmed")
+        again = retag or only is not None
+        return again and tag.get("source") == "ai" and not tag.get("confirmed")
 
     todo = sorted(
         (a for i, a in ads.items() if wanted(i)),

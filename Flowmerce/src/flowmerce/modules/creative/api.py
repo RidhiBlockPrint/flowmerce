@@ -381,12 +381,18 @@ def patch_product(
 def tag_ads(
     request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
 ) -> dict[str, Any]:
-    """Let Claude tag up to `limit` untagged ads (default 20), newest first."""
+    """Let Claude tag up to `limit` untagged ads (default 20), newest first; with
+    {"retag": true, "adIds": [...]} make its old, unconfirmed tags of those ads again instead."""
     user, _who = _user(request)
     limit = _int(str(body.get("limit") or ""), 20, 1, tagging.MAX_BATCH)
-    out = _call(lambda: tagging.tag_ads(brand, limit, bool(body.get("retag"))))
+    again = bool(body.get("retag"))
+    out = _call(
+        lambda: tagging.retag_ads(brand, body.get("adIds"), limit)
+        if again
+        else tagging.tag_ads(brand, limit)
+    )
     audit(user, "creative.tags.run", "creative_store", None, brand,
-          f"Claude tagged {out['tagged']} ads")
+          f"Claude {'re-tagged' if again else 'tagged'} {out['tagged']} ads")
     return out
 
 
