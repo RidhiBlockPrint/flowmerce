@@ -4,7 +4,7 @@
  * the page shows its own Ridhi / CPC switch. The date range (quick picks or any calendar range) and its comparison
  * are kept in the address and apply to every tab that shows figures for a period. */
 import { useEffect, useRef, useState } from 'react';
-import { api, qs, useApi } from '../lib/api';
+import { api, qs, useApi, useBatch } from '../lib/api';
 import { useBrandParam } from '../lib/app';
 import { useSearchParams } from '../lib/nav';
 import { tabLabel } from '../lib/routes.mjs';
@@ -131,26 +131,28 @@ function OverviewTab({ rq: wanted, today, onTab, onPickDay }) {
     const wFrom28 = shiftDay(wanted.to, -27);
     const wStrip = { brand: wanted.brand, from: shiftDay(today, -13), to: today, compare: 'none' };
     const wMonth = presetRange('this_month', today);
-    // Every request first, in a fixed order; the page is drawn from the last complete set (useSettled).
-    const [{ q, conv, conv28, trend, cal, changes, stripSales, stripConv, mtd, goal, movers, heat, trends, breakdown, health }, rq, updating] = useSettled({
-        q: useApi(`/cro/overview${qs(wanted)}`),
-        conv: useApi(`/cro/conversion${qs(wanted)}`),
-        conv28: useApi(`/cro/conversion${qs({ brand: wanted.brand, from: wFrom28, to: wanted.to, compare: 'previous' })}`),
-        trend: useApi(`/cro/sales-trend${qs({ brand: wanted.brand, from: wFrom28, to: wanted.to, compare: 'previous' })}`),
-        cal: useApi(`/calendar${qs({ brand: wanted.brand, from: shiftDay(wanted.to, -55), to: wanted.to })}`),
-        changes: useApi(`/cro/change-log${qs({ brand: wanted.brand, days: 63 })}`),
+    // Every read in ONE request (GET /api/batch; the "Light pages" rule): 15 separate requests used to queue behind each
+    // other on the hosted server. Each part is still its own route's answer and fails on its own. The page is drawn
+    // from the last complete set (useSettled).
+    const [{ q, conv, conv28, trend, cal, changes, stripSales, stripConv, mtd, goal, movers, heat, trends, breakdown, health }, rq, updating] = useSettled(useBatch({
+        q: `/cro/overview${qs(wanted)}`,
+        conv: `/cro/conversion${qs(wanted)}`,
+        conv28: `/cro/conversion${qs({ brand: wanted.brand, from: wFrom28, to: wanted.to, compare: 'previous' })}`,
+        trend: `/cro/sales-trend${qs({ brand: wanted.brand, from: wFrom28, to: wanted.to, compare: 'previous' })}`,
+        cal: `/calendar${qs({ brand: wanted.brand, from: shiftDay(wanted.to, -55), to: wanted.to })}`,
+        changes: `/cro/change-log${qs({ brand: wanted.brand, days: 63 })}`,
         // The strip always shows the store's latest 14 days (today included), so it stays put when a day is picked from it.
-        stripSales: useApi(`/cro/sales-trend${qs(wStrip)}`),
-        stripConv: useApi(`/cro/conversion${qs(wStrip)}`),
-        mtd: useApi(`/cro/overview${qs({ brand: wanted.brand, from: wMonth.from, to: wMonth.to, compare: 'previous' })}`),
-        goal: useApi(`/cro/goal${qs({ brand: wanted.brand })}`, { remember: false }),
-        movers: useApi(`/cro/traffic-changes${qs(wanted)}`),
-        heat: useApi(`/cro/buy-heatmap${qs({ brand: wanted.brand, days: 28 })}`),
-        trends: useApi(`/cro/overview-trends${qs({ brand: wanted.brand, from: wFrom28, to: wanted.to, compare: 'previous' })}`),
+        stripSales: `/cro/sales-trend${qs(wStrip)}`,
+        stripConv: `/cro/conversion${qs(wStrip)}`,
+        mtd: `/cro/overview${qs({ brand: wanted.brand, from: wMonth.from, to: wMonth.to, compare: 'previous' })}`,
+        goal: `/cro/goal${qs({ brand: wanted.brand })}`,
+        movers: `/cro/traffic-changes${qs(wanted)}`,
+        heat: `/cro/buy-heatmap${qs({ brand: wanted.brand, days: 28 })}`,
+        trends: `/cro/overview-trends${qs({ brand: wanted.brand, from: wFrom28, to: wanted.to, compare: 'previous' })}`,
         // The side tiles: the range's sales breakdown, and page speed for the latest 7 days Shopify has published (2 days late).
-        breakdown: useApi(`/cro/sales-breakdown${qs(wanted)}`),
-        health: useApi(`/cro/site-health${qs({ brand: wanted.brand, from: shiftDay(today, -8), to: shiftDay(today, -2), compare: 'previous' })}`),
-    }, wanted);
+        breakdown: `/cro/sales-breakdown${qs(wanted)}`,
+        health: `/cro/site-health${qs({ brand: wanted.brand, from: shiftDay(today, -8), to: shiftDay(today, -2), compare: 'previous' })}`,
+    }), wanted);
     const history = conv28.data?.trend ?? [];
     const cvrByDate = new Map([...(stripConv.data?.trend ?? []), ...history].map((r) => [r.date, r.conversion_rate]));
     const stripDays = (stripSales.data?.current ?? []).map((r) => ({ date: r.date, orders: r.orders, cvr: cvrByDate.get(r.date) ?? null }));
@@ -274,8 +276,8 @@ const isOpenRec = (r) => !['done', 'ignored'].includes(r.status);
  * next and whether what the team did paid off. It loads on its own, so the rest of the Overview never waits for it.
  */
 function TopActions({ brand, onTab }) {
-    const recs = useApi(`/cro/recommendations${qs({ brand })}`);
-    const exps = useApi(`/cro/experiments${qs({ brand })}`);
+    // One request for both (the recommendations are kept on the server for 15 minutes, so this is quick after the first).
+    const { recs, exps } = useBatch({ recs: `/cro/recommendations${qs({ brand })}`, exps: `/cro/experiments${qs({ brand })}` });
     if (recs.error) return null;   // the Recommendations tab explains what could not be read
     const d = recs.data;
     if (!d) return <Skeleton h={190} r={16}/>;

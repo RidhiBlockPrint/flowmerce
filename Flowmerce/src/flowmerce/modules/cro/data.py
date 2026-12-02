@@ -346,16 +346,19 @@ _reads: dict[tuple[str, ...], tuple[float, Any]] = {}
 _reads_lock = threading.Lock()
 
 
-def recent[T](key: tuple[str, ...], load: Callable[[], T]) -> T:
-    """`load()`, reused for READ_CACHE_SECONDS. For page reads only: alarm checks and the sync
-    lock always read the database."""
+def recent[T](
+    key: tuple[str, ...], load: Callable[[], T], seconds: float = READ_CACHE_SECONDS
+) -> T:
+    """`load()`, reused for `seconds` (READ_CACHE_SECONDS unless a caller keeps an answer longer).
+    For page reads only: alarm checks and the sync lock always read the database. Keys must include
+    the store, so forget_reads(store) clears them after a write."""
     with _reads_lock:
         hit = _reads.get(key)
         if hit and hit[0] > time.monotonic():
             return hit[1]  # type: ignore[no-any-return]
     value = load()
     with _reads_lock:
-        _reads[key] = (time.monotonic() + READ_CACHE_SECONDS, value)
+        _reads[key] = (time.monotonic() + seconds, value)
     return value
 
 

@@ -262,3 +262,26 @@ def test_blog_posts_are_judged_against_a_quarter_of_the_store_rate() -> None:
     assert "…" in blog["title"]
     assert blog["impact"] == pytest.approx(3000 * 0.6 / 100 * 100)  # a quarter of the gap
     assert "quarter of the store rate" in blog["impact_formula"]
+
+
+# ----------------------------------------------------------------------------- kept recommendations
+def test_recommendations_are_built_once_then_kept_until_a_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The build reads about 13 sources (up to 21 s hosted, 2 Dec 2026): pages share one answer for
+    15 minutes; any CRO write for that store (data.forget_reads) makes the next read build anew."""
+    service.data.forget_reads()
+    builds: list[str] = []
+    monkeypatch.setattr(
+        service, "_build_recommendations", lambda b: builds.append(b) or {"recommendations": [b]}
+    )
+    first = service.recommendation_list("ridhi")
+    assert service.recommendation_list("ridhi") is first
+    assert builds == ["ridhi"]
+    service.recommendation_list("cpc")
+    assert builds == ["ridhi", "cpc"]  # each store keeps its own
+    service.data.forget_reads("RBP")  # e.g. a status change for Ridhi
+    service.recommendation_list("ridhi")
+    service.recommendation_list("cpc")
+    assert builds == ["ridhi", "cpc", "ridhi"]
+    service.data.forget_reads()

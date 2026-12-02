@@ -864,7 +864,22 @@ def _store_rates(
 
 # ------------------------------------------------------------------------------------------
 # recommendations
+REC_KEEP_SECONDS = 900.0  # the answer is kept 15 minutes; every CRO write and every sync forgets it
+
+
 def recommendation_list(brand: str) -> dict[str, Any]:
+    """The recommendations (_build_recommendations), kept for REC_KEEP_SECONDS. Building them reads
+    about 13 sources (Shopify, GA4, Supabase, Ads) and took up to 21 s on the hosted server
+    (2 Dec 2026), and the Overview, the Recommendations tab, the brief and the AI advice all ask
+    for them. They read complete days only; a status change, any other CRO write and every sync
+    clear the kept answer at once (data.forget_reads). Callers only read the answer."""
+    store = _ctx(brand)[0]
+    return data.recent(
+        ("recommendations", store), lambda: _build_recommendations(brand), REC_KEEP_SECONDS
+    )
+
+
+def _build_recommendations(brand: str) -> dict[str, Any]:
     """Recommendations the current figures support, ranked by estimated impact, with the team's
     status. The impact-ranked checks read the last 28 complete days (landing pages, devices, traffic
     sources, payments) against the 28 before; the order-based checks read the order copy. Sources
