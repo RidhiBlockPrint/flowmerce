@@ -103,7 +103,7 @@ only, and no value is shown in chat. Then:
 | `LITESTREAM_ENDPOINT` | `https://xkpktnsdmpkwaingvdbd.storage.supabase.co/storage/v1/s3` | |
 | `LITESTREAM_REGION` | `ap-south-1` | |
 | `LITESTREAM_ACCESS_KEY_ID`, `LITESTREAM_SECRET_ACCESS_KEY` | The key from step 1.3 | |
-| `LITESTREAM_PATH` | `rehearsal/blog-ops` | Rehearsal only. Switch day sets `flowmerce/blog-ops` |
+| `LITESTREAM_PATH` | `rehearsal/blog-ops` | Rehearsal only (the 2 Dec rehearsal app actually used `flowmerce/seo-live`). Switch day sets `flowmerce/seo-main`, a folder nothing has written to. The app restores any backup it finds before it looks at the seed, so never reuse a used folder: `flowmerce/blog-ops` holds Render's (unused) SEO copy since 1 Dec, `flowmerce/seo-live` the rehearsal's |
 | `SCHEDULER` | `false` | Rehearsal: no jobs. The SEO job writes drafts into the live Shopify stores |
 | `ALLOW_LIVE_PUBLISH` | `false` | Rehearsal: nothing is published |
 | `FEDEX_CHECK_MINUTES` | `0` | Rehearsal |
@@ -147,7 +147,7 @@ These steps replace steps 3 and 6 of `SWITCH_DAY.md`. Its go/no-go list still ap
 | 2 | You | **Render → Settings → Suspend** (do not delete it). Close the local `run_seo.bat` app, so nobody edits SEO & Blog on this PC from here on |
 | 3 | Claude | Send this PC's SEO database to the paid bucket as `seed/blog-ops.sqlite` (the command in step 1.4). This is the last copy from this PC: from now on SEO & Blog work happens on the hosted app only |
 | 4 | Claude | `copy_team_data.py`: rehearsal, then `--write` |
-| 5 | You | DigitalOcean settings: `LITESTREAM_PATH=flowmerce/blog-ops` (nothing is there yet, so the app loads the fresh seed), `SCHEDULER=true`, `ALLOW_LIVE_PUBLISH` as it is today, and the job settings from `PAID_DATABASE_PLAN.md`. Save; the app redeploys |
+| 5 | You | DigitalOcean settings: `LITESTREAM_PATH=flowmerce/seo-main` (an empty folder, so the app loads the fresh seed; `flowmerce/blog-ops` holds Render's copy and `flowmerce/seo-live` the rehearsal's), `SCHEDULER=true`, `ALLOW_LIVE_PUBLISH` as it is today, and the job settings from `PAID_DATABASE_PLAN.md`. Save; the app redeploys |
 | 6 | Both | The checks in `SWITCH_DAY.md`. The logs must show the seed being loaded |
 | 7 | You | Give the team the new link |
 
