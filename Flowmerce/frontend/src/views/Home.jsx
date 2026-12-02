@@ -4,8 +4,7 @@ import Link from 'next/link';
 import { More } from '../components/More';
 import { useApp } from '../lib/app';
 import { useNavigate } from '../lib/nav';
-import { useApi, qs } from '../lib/api';
-import { HOME_PERIODS, useHomeAds, useHomeData, useHomePeriod } from '../lib/home';
+import { HOME_PERIODS, useHomeAds, useHomePage, useHomePeriod } from '../lib/home';
 import { conversionScale } from '../lib/cro';
 import { fmtCompact, fmtInt, timeAgo } from '../lib/format';
 import { BrandTag, Card, Empty, ErrorState, LoadingBlock, PageHead, Paged, Pill } from '../components/ui';
@@ -60,10 +59,9 @@ export default function Home() {
     const q = useHomePeriod(brand, period);
     const h = q.data;
     const ads = useHomeAds(brand, h?.from, h?.to);
-    const { data, loading, error, reload } = useHomeData(brand);
-    const counts = useApi(`/articles/counts${qs({ brand: oneBrand ? brand : undefined })}`);
-    // Same address as the Shipping page's overview, so either page shows the other's answer at once.
-    const shipSummary = useApi(`/shipping/summary${qs({ brand: oneBrand ? brand : undefined })}`);
+    // One request for the SEO & Blog summary, the article counts and the shipping summary. The shipping summary is
+    // also remembered under the Shipping page's address, so either page shows the other's answer at once.
+    const { data, loading, error, reload, counts, shipSummary } = useHomePage(brand);
 
     const scope = oneBrand ? brands.find((b) => b.id === brand)?.short ?? brand : 'both brands';
     const days = (h?.days ?? []).filter((d) => d.date <= (h?.to ?? ''));

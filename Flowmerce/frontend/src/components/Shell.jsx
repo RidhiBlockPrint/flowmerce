@@ -7,7 +7,7 @@ import { Icon } from './Icon';
 import { Logo } from './Logo';
 import { Button, Menu, BrandTag } from './ui';
 import { Dialog, Drawer } from './overlays';
-import { api, useApi, qs } from '../lib/api';
+import { api, useApi, partOf, qs } from '../lib/api';
 import { useApp, presetRange } from '../lib/app';
 import { fmtDate, timeAgo } from '../lib/format';
 import { DemoBanner } from './DemoBanner';
@@ -29,17 +29,18 @@ export function Shell({ children }) {
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);
     }, [navOpen]);
-    // The Publishing count and the task list are small requests that every page shares.
-    const counts = useApi(`/publishing${qs({ brand: brand === 'all' ? undefined : brand })}`);
-    const tasks = useApi('/tasks');
+    // The Publishing count and the task list every page shares, in one request (GET /api/shell).
+    const pubQs = qs({ brand: brand === 'all' ? undefined : brand });
+    const frame = useApi(`/shell${pubQs}`, { parts: { tasks: '/tasks', publishing: `/publishing${pubQs}` } });
+    const counts = partOf(frame, 'publishing');
+    const tasks = partOf(frame, 'tasks');
     const lastPath = useRef(loc.pathname);
     useEffect(() => {
         // Refresh the counts after moving to another page, so the badge and the task list stay current.
         if (lastPath.current === loc.pathname)
             return;
         lastPath.current = loc.pathname;
-        counts.reload();
-        tasks.reload();
+        frame.reload();
     }, [loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
     const inSettings = moduleOf(loc.pathname) === 'settings';
     const pendingPublish = counts.data?.requests.filter((r) => r.status === 'pending' || r.status === 'failed').length ?? 0;

@@ -126,6 +126,22 @@ def checks(request: Request, brand: str = "all"):
     return board.envelope(ds, **board.checks(ds))
 
 
+@shipping.get("/overview")
+def overview(request: Request, brand: str = "all"):
+    """The Overview tab's three reads in one request: /summary, /checks and /analytics (30 days), each exactly as
+    its own route answers it. The orders are read once for all three, and the page waits for one answer, not three
+    (the hosted server is small, so separate requests queue behind each other)."""
+    require_perm(request, "view")
+    try:
+        ds = _dataset(brand)
+    except SupabaseError as e:
+        down = _unavailable(brand, e)
+        return {"summary": down, "checks": {**down, "exceptions": None, "reshipped": None},
+                "analytics": {**down, "kpis": None}}
+    return {"summary": board.envelope(ds, **board.summary(ds)), "checks": board.envelope(ds, **board.checks(ds)),
+            "analytics": board.envelope(ds, **board.analytics(ds, 30))}
+
+
 @shipping.get("/export/{kind}")
 def export_kind(request: Request, kind: str, brand: str = "all", q: str = "", carrier: str = "", cat: str = "",
                 status: str = "", days: str = "", sort: str = "priority"):

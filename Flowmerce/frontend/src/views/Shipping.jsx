@@ -4,7 +4,7 @@ import { More } from '../components/More';
 import { api } from '../lib/api';
 import { useSearchParams } from '../lib/nav';
 import { tabLabel } from '../lib/routes.mjs';
-import { useApi, qs, download } from '../lib/api';
+import { useApi, partOf, qs, download } from '../lib/api';
 import { useBrandParam } from '../lib/app';
 import { fmtDateTime, fmtInt, timeAgo } from '../lib/format';
 import { AGE_FILTERS, CAT, CHIPS, SORTS, ageSegments, dayText, fmtMoney } from '../lib/shipping';
@@ -74,9 +74,14 @@ export default function Shipping() {
 
 /* ------------------------------------------------------------------ Overview */
 function OverviewTab({ brand, update, onOpen, onChanged }) {
-    const q = useApi(`/shipping/summary${qs({ brand })}`);
-    const ck = useApi(`/shipping/checks${qs({ brand })}`);
-    const an = useApi(`/shipping/analytics${qs({ brand, period: '30' })}`);
+    // One request for the summary, the checks and the 30-day analytics (GET /api/shipping/overview); each part is also
+    // remembered under its own address, which the Checks and Analytics tabs and Home read.
+    const ov = useApi(`/shipping/overview${qs({ brand })}`, { parts: {
+        summary: `/shipping/summary${qs({ brand })}`, checks: `/shipping/checks${qs({ brand })}`,
+        analytics: `/shipping/analytics${qs({ brand, period: '30' })}` } });
+    const q = partOf(ov, 'summary');
+    const ck = partOf(ov, 'checks');
+    const an = partOf(ov, 'analytics');
     const toast = useToast();
     return (<SourceGate query={q}>
       {(d) => (<>

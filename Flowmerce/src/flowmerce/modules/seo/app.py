@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 
 from .api import api
 from .audit import audit
+from .bundles import bundles
 from .auth import LOCAL_OPERATOR_PASSWORD_HASH, is_loopback_client, local_operator
 from .config import config
 from .db import get, now, open_db, run
@@ -74,6 +75,7 @@ def create_app() -> FastAPI:
         return JSONResponse({"error": f"Something went wrong on the server (ref {ref}). {str(e)[:300]}".strip(), "code": "server_error"}, status_code=500)
 
     app.include_router(api)
+    app.include_router(bundles)  # combined reads (/api/shell, /api/home/page)
     _include_shipping(app)   # must come before the /api catch-all below
     _include_cro(app)        # likewise
     _include_ads(app)        # likewise

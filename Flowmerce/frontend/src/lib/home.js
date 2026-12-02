@@ -10,13 +10,21 @@
  *   - GET /api/home: approvals, alerts, automation runs, articles, blog search clicks, the shipping problems.
  */
 import { useMemo } from 'react';
-import { qs, useApi } from './api';
+import { partOf, qs, useApi } from './api';
 const EMPTY = { kind: 'none', brief: [], metrics: [], articles: [], approvals: [], approvalsTotal: 0, alerts: [], reports: [], jobs: [], syncs: [], trend: [], shipping: null };
-/** Home data for the selected brand: the real GET /api/home response. */
-export function useHomeData(brand) {
-    const live = useApi(`/home${qs({ brand: brand === 'all' ? undefined : brand })}`);
+/**
+ * Home's SEO & Blog summary (GET /api/home), the article counts (GET /api/articles/counts) and the shipping summary
+ * (GET /api/shipping/summary) for the selected brand, in one request: GET /api/home/page (backend seo/bundles.py).
+ */
+export function useHomePage(brand) {
+    const b = qs({ brand: brand === 'all' ? undefined : brand });
+    const page = useApi(`/home/page${b}`, { parts: { home: `/home${b}`, counts: `/articles/counts${b}`, shipping: `/shipping/summary${b}` } });
+    const live = partOf(page, 'home');
     const real = useMemo(() => (live.data ? { ...EMPTY, ...live.data, kind: 'api' } : EMPTY), [live.data]);
-    return { data: real, loading: live.loading || (!live.data && !live.error), error: live.error, reload: live.reload };
+    return {
+        data: real, loading: page.loading || (!live.data && !page.error), error: page.error, reload: page.reload,
+        counts: partOf(page, 'counts'), shipSummary: partOf(page, 'shipping'),
+    };
 }
 
 /** The periods Home offers, in the order the switch shows them. */
