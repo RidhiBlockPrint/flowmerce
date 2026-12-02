@@ -1,5 +1,6 @@
-"""Background job: every CRO_SYNC_MINUTES (default 15) copy new Shopify orders into schema `cro`,
-reload the page snapshot, check the alarms of each store and keep its product list cached; then
+"""Background job: every CRO_SYNC_MINUTES (default 15) copy new Shopify orders into schema `cro`
+(on the new database the shared Shopify sync does that instead; see sync.py), reload the page
+snapshot, check the alarms of each store and keep its product list cached; then
 read the CRO pages' default views (service.warm_views) so a visit answers from the cache. At
 start-up it first loads both stores' snapshots, timezones and product lists, so the first visit to
 Home or the CRO page does not wait for them; the first round, 30 s later, warms the views.
@@ -19,7 +20,7 @@ from typing import Any
 
 from ..shipping.config import shipping_config
 from ..shipping.supabase import SupabaseError
-from . import alarms, data, service, shopify, sync
+from . import alarms, brief_mail, data, service, shopify, sync
 from .config import STORE_BRAND, cro_config
 
 log = logging.getLogger(__name__)
@@ -41,6 +42,9 @@ def run_once() -> dict[str, Any]:
                 data.snapshot(store, force=True)
             res["alarms"] = alarms.check_store(store, service.today_for(store))
             res["catalog"] = _warm_catalog(store)
+            res["brief"] = brief_mail.send_due(
+                brand, datetime.now(UTC).astimezone(service.store_timezone(store))
+            )
         except SupabaseError as e:
             res = {"store": store, "state": "failed", "error": e.message[:300]}
         except Exception as e:  # noqa: BLE001 - never let the thread die

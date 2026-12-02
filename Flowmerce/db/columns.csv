@@ -1,0 +1,101 @@
+table_name,column_name,data_type,is_nullable,column_default
+action,id,uuid,NO,gen_random_uuid()
+action,workspace_id,uuid,NO,null
+action,store_id,uuid,NO,null
+action,action_type,text,NO,null
+action,connection_id,uuid,YES,null
+action,target_type,text,NO,null
+action,target_id,uuid,YES,null
+action,target_external_id,text,YES,null
+action,params,jsonb,NO,'{}'::jsonb
+action,idempotency_key,text,NO,null
+action,status,text,NO,'requested'::text
+action,before_state,jsonb,YES,null
+action,response,jsonb,YES,null
+action,after_state,jsonb,YES,null
+action,error,text,YES,null
+action,attempts,integer,NO,0
+action,requested_by,uuid,YES,null
+action,requested_at,timestamp with time zone,NO,now()
+action,sent_at,timestamp with time zone,YES,null
+action,finished_at,timestamp with time zone,YES,null
+action,rollback_of,uuid,YES,null
+action,module,text,YES,null
+action,switch_key,text,YES,null
+action,run_after,timestamp with time zone,YES,null
+action,request_hash,text,YES,null
+action_policy,action_type,text,NO,null
+action_policy,switch_key,text,NO,null
+action_policy,requires_approval,boolean,NO,true
+action_policy,approver_roles,ARRAY,NO,"'{owner,admin}'::text[]"
+action_policy,typed_confirm,text,YES,null
+action_policy,max_change_pct,numeric,YES,null
+action_policy,is_forbidden,boolean,NO,false
+action_policy,module,text,NO,'system'::text
+action_policy,two_person,boolean,NO,false
+ads_account,id,uuid,NO,gen_random_uuid()
+ads_account,workspace_id,uuid,NO,null
+ads_account,store_id,uuid,NO,null
+ads_account,connection_id,uuid,YES,null
+ads_account,platform,text,NO,null
+ads_account,external_id,text,NO,null
+ads_account,name,text,NO,null
+ads_account,currency,character,NO,null
+ads_account,timezone,text,NO,null
+ads_account,status,text,NO,null
+ads_account,synced_at,timestamp with time zone,NO,now()
+ads_account,last_full_at,timestamp with time zone,YES,null
+ads_account,first_day,date,YES,null
+ads_action_history,id,bigint,NO,null
+ads_action_history,workspace_id,uuid,NO,null
+ads_action_history,store_id,uuid,NO,null
+ads_action_history,action_id,text,NO,null
+ads_action_history,title,text,NO,''::text
+ads_action_history,grp,text,NO,''::text
+ads_action_history,status,text,NO,null
+ads_action_history,by_user,text,YES,null
+ads_action_history,at,timestamp with time zone,NO,now()
+ads_action_status,workspace_id,uuid,NO,null
+ads_action_status,store_id,uuid,NO,null
+ads_action_status,action_id,text,NO,null
+ads_action_status,status,text,NO,null
+ads_action_status,updated_by,text,YES,null
+ads_action_status,updated_at,timestamp with time zone,NO,now()
+ads_ad,id,uuid,NO,gen_random_uuid()
+ads_ad,workspace_id,uuid,NO,null
+ads_ad,store_id,uuid,NO,null
+ads_ad,ad_group_id,uuid,NO,null
+ads_ad,creative_id,uuid,YES,null
+ads_ad,platform,text,NO,null
+ads_ad,external_id,text,NO,null
+ads_ad,name,text,NO,null
+ads_ad,status,text,NO,null
+ads_ad,delivery_status,text,YES,null
+ads_ad,url_tags,text,YES,null
+ads_ad,promoted_product_ids,ARRAY,NO,'{}'::uuid[]
+ads_ad,src_created_at,timestamp with time zone,YES,null
+ads_ad,synced_at,timestamp with time zone,NO,now()
+ads_ad,post_id,text,YES,null
+ads_ad,lt_spend,numeric,YES,null
+ads_ad,lt_purchases,numeric,YES,null
+ads_ad,lt_value,numeric,YES,null
+ads_ad,lt_at,timestamp with time zone,YES,null
+ads_breakdown_daily,workspace_id,uuid,NO,null
+ads_breakdown_daily,store_id,uuid,NO,null
+ads_breakdown_daily,day,date,NO,null
+ads_breakdown_daily,level,text,NO,null
+ads_breakdown_daily,entity_id,uuid,NO,null
+ads_breakdown_daily,dimension,text,NO,null
+ads_breakdown_daily,dim_value,text,NO,null
+ads_breakdown_daily,spend,numeric,NO,0
+ads_breakdown_daily,impressions,bigint,NO,0
+ads_breakdown_daily,clicks,bigint,NO,0
+ads_breakdown_daily,purchases,numeric,YES,null
+ads_breakdown_daily,purchase_value,numeric,YES,null
+ads_breakdown_daily,pulled_at,timestamp with time zone,NO,now()
+ads_breakdown_daily,link_clicks,bigint,YES,null
+ads_breakdown_daily,add_to_cart,numeric,YES,null
+ads_breakdown_daily,initiate_checkout,numeric,YES,null
+ads_campaign,id,uuid,NO,gen_random_uuid()
+ads_campaign,workspace_id,uuid,NO,null
+ads_campaign,store_id,uuid,NO,null

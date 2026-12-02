@@ -61,6 +61,29 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(c.update.call_args[0][2]["status"], "ok")
         self.assertEqual(c.update.call_args[0][2]["rows_written"], 1)
 
+    def test_aftn_numbers_are_copied(self):
+        c = self.fake()
+        with mock.patch.object(mcf_sync, "client", return_value=c), \
+                mock.patch.object(mcf_sync.mcf_sheet, "load", return_value=[dict(PKG, aftn="AFTN123"), dict(PKG, sfo_id="X", aftn=None)]):
+            res = mcf_sync.sync("job:x")
+        tables = [call[0][0] for call in c.upsert.call_args_list]
+        self.assertEqual((res["state"], res["aftn"], tables), ("ok", 1, ["amazon_mcf_sheet", "amazon_mcf_aftn"]))
+        self.assertEqual({k: v for k, v in c.upsert.call_args_list[1][0][1][0].items() if k != "synced_at"},
+                         {"aftn": "AFTN123", "sfo_id": "SHOP-RBP8870-1", "package_key": "303162654", "store": "RBP"})
+
+    def test_aftn_table_not_created_yet_keeps_the_copy_ok(self):
+        c = self.fake()
+
+        def upsert(table, rows, key):
+            if table == "amazon_mcf_aftn":
+                raise SupabaseError("schema_missing", "relation does not exist")
+        c.upsert.side_effect = upsert
+        with mock.patch.object(mcf_sync, "client", return_value=c), \
+                mock.patch.object(mcf_sync.mcf_sheet, "load", return_value=[dict(PKG, aftn="AFTN123")]):
+            res = mcf_sync.sync("job:x")
+        self.assertEqual((res["state"], res["aftn"]), ("ok", None))
+        self.assertEqual(c.update.call_args[0][2]["status"], "ok")
+
     def test_unreadable_sheet_is_a_failed_run(self):
         c = self.fake()
         with mock.patch.object(mcf_sync, "client", return_value=c), mock.patch.object(mcf_sync.mcf_sheet, "load", return_value=None), \
@@ -90,6 +113,74 @@ class SyncTest(unittest.TestCase):
         c.insert_returning.side_effect = [SupabaseError("conflict", "running"), {"id": 8}]
         with mock.patch.object(mcf_sync, "client", return_value=c), mock.patch.object(mcf_sync.mcf_sheet, "load", return_value=[PKG]):
             self.assertEqual(mcf_sync.sync("job:x")["state"], "ok")
+
+
+class NewDatabaseTest(unittest.TestCase):
+    """SHIPPING_SCHEMA=flowmerce: the copy goes to flowmerce.mcf_sheet_row (new-database-sql/amazon_tracking.sql)."""
+    STORES = [{"id": "s-rbp", "workspace_id": "w-1", "code": "RBP"}, {"id": "s-cpc", "workspace_id": "w-1", "code": "CPC"}]
+
+    def fake(self):
+        c = mock.Mock()
+        c.cfg.schema = "flowmerce"
+        c.insert_returning.return_value = {"id": "run-uuid"}
+        c.select.return_value = mock.Mock(rows=self.STORES)
+        return c
+
+    def setUp(self):
+        mcf_sync._last_ok_mem = None
+
+    def test_new_database_copy_is_off_and_touches_nothing(self):
+        """Owner's decision (30 Nov 2026): the database team fills Amazon MCF data on the new database; Flowmerce
+        reads no sheet and writes nothing there, and the daily job does not start."""
+        c = self.fake()
+        with mock.patch.object(mcf_sync, "client", return_value=c),              mock.patch.object(mcf_sync.mcf_sheet, "load") as load:
+            res = mcf_sync.sync("job:x")
+            with mock.patch.dict(os.environ, {"AMAZON_MCF_SYNC": "on"}),                  mock.patch.object(mcf_sync, "shipping_config", return_value=mock.Mock(configured=True)):
+                started = mcf_sync.start()
+        self.assertEqual((res["state"], res["rows"]), ("off", 0))
+        self.assertIn("database team", res["error"])
+        self.assertFalse(started)
+        load.assert_not_called()
+        for write in (c.insert_returning, c.upsert, c.update, c.insert):
+            write.assert_not_called()
+
+    def test_rows_for_the_new_table_keep_their_shape(self):
+        """row_for_sheet_row stays: scripts/copy_team_data.py copies the old database's sheet history with it."""
+        no_order = dict(PKG, sfo_id="SHOP-RBP9000-1", displayable_order_id=None, package_number=None)
+        store = {"id": "s-rbp", "workspace_id": "w-1"}
+        r = mcf_sync.row_for_sheet_row(PKG, utc(2026, 11, 30, 7), store, "run-uuid")
+        self.assertEqual((r["workspace_id"], r["store_id"], r["brand"], r["order_number"], r["parcel"], r["tracking"]),
+                         ("w-1", "s-rbp", "RBP", "8870", "303162654", "TBA1"))
+        self.assertEqual((r["current_status"], r["last_scan"], r["last_scan_where"], r["last_scan_at"], r["checked"]),
+                         ("DELIVERED", "Package delivered.", "Austin, TX", "2026-11-13T20:40:00Z", "2026-11-17T22:18:00+00:00"))
+        self.assertEqual(r["sync_run_id"], "run-uuid")
+        blank = mcf_sync.row_for_sheet_row(no_order, utc(2026, 11, 30, 7), store, None)
+        self.assertEqual((blank["order_number"], blank["parcel"]), ("", ""))          # NOT NULL order number, key part
+        self.assertEqual(sorted(r), sorted(blank))                                     # every row has the same keys
+
+    def test_old_database_still_raises_when_the_run_log_fails(self):
+        c = mock.Mock()
+        c.insert_returning.side_effect = SupabaseError("bad_request", "boom")
+        with mock.patch.object(mcf_sync, "client", return_value=c):
+            with self.assertRaises(SupabaseError):
+                mcf_sync.sync("job:x")
+
+    def test_last_ok_does_not_filter_the_json_cursor(self):
+        c = self.fake()
+        c.select.return_value = mock.Mock(rows=[{"finished_at": "2026-11-27T04:00:00+00:00"}])
+        self.assertEqual(mcf_sync.last_ok(c), utc(2026, 11, 27, 4, 0))
+        self.assertNotIn("cursor", [k for k, _ in c.select.call_args[0][1]])
+        old = mock.Mock()
+        old.select.return_value = mock.Mock(rows=[])
+        mcf_sync.last_ok(old)
+        self.assertIn(("cursor", "eq.mcf_sheet"), old.select.call_args[0][1])
+
+    def test_last_ok_falls_back_to_memory(self):
+        c = self.fake()
+        c.select.side_effect = SupabaseError("bad_request", "column sync_runs.cursor does not exist")
+        self.assertIsNone(mcf_sync.last_ok(c))
+        mcf_sync._last_ok_mem = utc(2026, 11, 27, 4, 0)
+        self.assertEqual(mcf_sync.last_ok(c), utc(2026, 11, 27, 4, 0))
 
 
 if __name__ == "__main__":

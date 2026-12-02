@@ -3,16 +3,17 @@ import { useEffect, useState } from 'react';
 import { More } from '../components/More';
 import { api } from '../lib/api';
 import { useSearchParams } from '../lib/nav';
-import { useApi, qs, download } from '../lib/api';
+import { tabLabel } from '../lib/routes.mjs';
+import { useApi, partOf, qs, download } from '../lib/api';
 import { useBrandParam } from '../lib/app';
 import { fmtDateTime, fmtInt, timeAgo } from '../lib/format';
 import { AGE_FILTERS, CAT, CHIPS, SORTS, ageSegments, dayText, fmtMoney } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, LoadingBlock, PAGE_SIZE, PageHead, Paged, Pill } from '../components/ui';
 import { useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
-import { BarList, LineChart } from '../components/charts';
+import { LineChart } from '../components/charts';
 import { Journey, MiniGrid, MiniStat, RingCard, SectionHead } from '../components/dash';
-import { ImportPreview, OrderDrawer, ShipmentsTable, ShopifyOrderLink, SourceGate, Tile } from '../components/shipping';
+import { ImportPreview, OrderDrawer, ShipmentsTable, ShopifyOrderLink, SourceGate } from '../components/shipping';
 
 /* The sections of the page. No tab bar: the sidebar's Shipping menu opens them (?tab=); the title names the open one. */
 const TABS = [
@@ -37,7 +38,8 @@ export default function Shipping() {
             const r = await api.post('/shipping/refresh');
             const x = r.result || {};
             const failed = (r.shopify || []).filter((s) => s.state === 'failed').map((s) => s.store);
-            toast.ok(`Refreshed: ${fmtInt(x.tracking_changed ?? 0)} tracking changes, ${fmtInt(x.new_scans ?? 0)} new scans.${failed.length ? ` Shopify could not be read for ${failed.join(', ')}.` : ''}`);
+            if (x.mode === 'sync_jobs') toast.ok('Asked the Shopify sync for an update. It runs every 15 minutes, so new orders and tracking can take up to 15 minutes to show here.');
+            else toast.ok(`Refreshed: ${fmtInt(x.tracking_changed ?? 0)} tracking changes, ${fmtInt(x.new_scans ?? 0)} new scans.${failed.length ? ` Shopify could not be read for ${failed.join(', ')}.` : ''}`);
             setRev((n) => n + 1);
         }
         catch (e) {
@@ -58,36 +60,39 @@ export default function Shipping() {
         setSp(next, { replace: true });
     };
     return (<>
-      <PageHead title={tab === 'overview' ? 'Shipping' : `Shipping · ${TABS.find((t) => t.key === tab).label}`}
+      <PageHead title={tab === 'overview' ? 'Shipping' : tabLabel('/shipping', tab)} crumbs={tab === 'overview' ? null : 'Shipping'}
         actions={<Button icon="refresh" loading={refreshing} onClick={refresh} title="Read the latest changes from Shopify into Flowmerce now">Refresh now</Button>}/>
-      <div className="mt-16" key={rev}>
+      <div className="mt-12 ship-page" key={rev}>
         {tab === 'shipments' ? <ShipmentsTab brand={brand} sp={sp} update={update} onOpen={setOpen}/>
             : tab === 'analytics' ? <AnalyticsTab brand={brand} update={update}/>
                 : tab === 'checks' ? <ChecksTab brand={brand} onOpen={setOpen}/>
                     : <OverviewTab brand={brand} update={update} onOpen={setOpen} onChanged={() => setRev((n) => n + 1)}/>}
       </div>
-      {open ? <OrderDrawer order={open} brand={brand} onClose={() => setOpen(null)}/> : null}
+      {open ? <OrderDrawer order={open} brand={brand} onClose={() => setOpen(null)} onChanged={() => setRev((n) => n + 1)}/> : null}
     </>);
 }
 
 /* ------------------------------------------------------------------ Overview */
 function OverviewTab({ brand, update, onOpen, onChanged }) {
-    const q = useApi(`/shipping/summary${qs({ brand })}`);
-    const ck = useApi(`/shipping/checks${qs({ brand })}`);
-    const an = useApi(`/shipping/analytics${qs({ brand, period: '30' })}`);
+    // One request for the summary, the checks and the 30-day analytics (GET /api/shipping/overview); each part is also
+    // remembered under its own address, which the Checks and Analytics tabs and Home read.
+    const ov = useApi(`/shipping/overview${qs({ brand })}`, { parts: {
+        summary: `/shipping/summary${qs({ brand })}`, checks: `/shipping/checks${qs({ brand })}`,
+        analytics: `/shipping/analytics${qs({ brand, period: '30' })}` } });
+    const q = partOf(ov, 'summary');
+    const ck = partOf(ov, 'checks');
+    const an = partOf(ov, 'analytics');
     const toast = useToast();
     return (<SourceGate query={q}>
       {(d) => (<>
-          {d.critical ? (<div className="row-wrap mb-12">
-              <Button icon="download" onClick={() => download(`/shipping/export/escalation${qs({ brand })}`).catch(toast.error)}
-                title="Download the critical orders to send to the carriers">Escalation list (CSV)</Button>
-            </div>) : null}
           <div className="ov-hero">
             <AgeCard kpis={d.kpis} go={(cat) => update({ tab: 'shipments', cat: cat || null, page: null })}/>
             <HeadlineNumbers d={d} an={an.data} update={update}/>
           </div>
           <JourneyStrip steps={d.journey ?? []} update={update}/>
-          <Triage query={ck} onOpen={onOpen} update={update}/>
+          <Triage query={ck} onOpen={onOpen} update={update}
+            extra={d.critical ? <Button size="sm" icon="download" onClick={() => download(`/shipping/export/escalation${qs({ brand })}`).catch(toast.error)}
+              title="Download the critical orders to send to the carriers">Escalation list (CSV)</Button> : null}/>
           <More id="ship-overview" label="Show hand checks and data source">
             <div className="grid cols-2">
               <Card title="Hand checks" sub="Orders a person has to look at, each in one list only">
@@ -113,14 +118,17 @@ function AgeCard({ kpis, go }) {
 }
 
 const ON_TIME_GOAL = 90;
+/* Chart colours are the dashboard theme (owner rule 2026-11-27, `--theme-*` in globals.css): green good, amber
+   usual, salmon below; navy for the figure in focus, light blue for the rest. Text keeps the --ok / --warn / --crit inks. */
+const TONE_FILL = { ok: 'var(--theme-good)', warn: 'var(--theme-usual)', crit: 'var(--theme-low)' };
 const shortWeek = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
-/** Mini bar chart: rows [{ key, label, value }], tallest = full height. */
-function VizBars({ rows, color, format = fmtInt }) {
+/** Mini bar chart: rows [{ key, label, value }], tallest = full height; `lastColor` marks the latest row. */
+function VizBars({ rows, color, lastColor, format = fmtInt }) {
     const max = Math.max(1, ...rows.map((r) => r.value || 0));
     return (<>
       <span className="viz-bars" role="img" aria-label={rows.map((r) => `${r.label}: ${format(r.value)}`).join(', ')}>
-        {rows.map((r) => <span key={r.key} title={`${r.label}: ${format(r.value)}`}><i style={{ height: `${Math.max(((r.value || 0) / max) * 100, 4)}%`, background: color }}/></span>)}
+        {rows.map((r, i) => <span key={r.key} title={`${r.label}: ${format(r.value)}`}><i style={{ height: `${Math.max(((r.value || 0) / max) * 100, 4)}%`, background: lastColor && i === rows.length - 1 ? lastColor : color }}/></span>)}
       </span>
       <span className="viz-labels">{rows.map((r) => <span key={r.key}>{r.short ?? r.label}</span>)}</span>
     </>);
@@ -144,14 +152,14 @@ function HeadlineNumbers({ d, an, update }) {
         foot={dl.withPromisedDate ? `${fmtInt(dl.withPromisedDate)} of ${fmtInt(dl.delivered)} had a promised date` : 'No promised dates in 30 days'} onClick={toAnalytics}>
         {has(dl.onTimePct) ? (<>
             <span className="viz-meter" role="img" aria-label={`${dl.onTimePct}% on time; goal ${ON_TIME_GOAL}%`}>
-              <span className="fill" style={{ width: `${dl.onTimePct}%`, background: `var(--${tone ?? 'ok'})` }}/>
+              <span className="fill" style={{ width: `${dl.onTimePct}%`, background: TONE_FILL[tone ?? 'ok'] }}/>
               <span className="mark" style={{ left: `calc(${ON_TIME_GOAL}% - 1px)` }} title={`Goal ${ON_TIME_GOAL}%`}/>
             </span>
             <span className="viz-scale"><span>0%</span><span>Goal {ON_TIME_GOAL}%</span></span>
           </>) : null}
       </MiniStat>
       <MiniStat label="Average delivery time" value={has(dl.avgDays) ? `${dl.avgDays} d` : '—'} foot="Dispatch to delivery, 30 days" onClick={toAnalytics}>
-        {dist.length ? <VizBars rows={dist.map((r) => ({ ...r, short: r.label.replace(/\s*days?$/, '').replace('-', '–') }))} color="var(--info)"/> : null}
+        {dist.length ? <VizBars rows={dist.map((r) => ({ ...r, short: r.label.replace(/\s*days?$/, '').replace('-', '–') }))} color="var(--theme-primary-soft)"/> : null}
       </MiniStat>
       <MiniStat label="Value at risk" value={risk.value} tone={v.orders ? 'crit' : undefined} foot={risk.foot} onClick={() => update({ tab: 'shipments', cat: 'red', page: null })}>
         {an ? (<span className="viz-chips">
@@ -160,7 +168,7 @@ function HeadlineNumbers({ d, an, update }) {
           </span>) : null}
       </MiniStat>
       <MiniStat label="Delivered" value={fmtInt(dl.delivered ?? 0)} foot="Last 30 days, by week" onClick={toAnalytics}>
-        {weeks.length ? <VizBars rows={weeks.map((w) => ({ key: w.week, label: `Week of ${shortWeek(w.week)}`, short: shortWeek(w.week), value: w.delivered }))} color="var(--ok)"/> : null}
+        {weeks.length ? <VizBars rows={weeks.map((w) => ({ key: w.week, label: `Week of ${shortWeek(w.week)}`, short: shortWeek(w.week), value: w.delivered }))} color="var(--theme-primary-soft)" lastColor="var(--theme-primary)"/> : null}
       </MiniStat>
     </MiniGrid>);
 }
@@ -186,16 +194,19 @@ function JourneyStrip({ steps, update }) {
 const NEXT_STEP = {
     missing_tracking: { label: 'Add tracking', shopify: true },
     invalid_tracking: { label: 'Check number' },
+    fedex_not_found: { label: 'Fix tracking', shopify: true },
+    fedex_not_received: { label: 'Check with FedEx' },
     amazon_not_in_shopify: { label: 'Mark fulfilled', shopify: true },
     amazon_tracking_missing: { label: 'Add tracking', shopify: true },
     duplicate_tracking: { label: 'Fix tracking', shopify: true },
 };
 
-/** Today's hand checks, most urgent first, each with its next step. The full list lives on the Hand checks tab. */
-function Triage({ query, onOpen, update }) {
+/** Today's hand checks, most urgent first, each with its next step. The full list lives on the Hand checks tab. `extra`
+ *  is a further action for the heading (the escalation list download). */
+function Triage({ query, onOpen, update, extra }) {
     const [kind, setKind] = useState('');
     const head = <SectionHead title="Today’s triage" note="Most urgent first. Each row has its next step; open an order for its full tracking."
-      action={<Button size="sm" onClick={() => update({ tab: 'checks' })}>All hand checks</Button>}/>;
+      action={<span className="row-wrap">{extra}<Button size="sm" onClick={() => update({ tab: 'checks' })}>All hand checks</Button></span>}/>;
     if (query.error)
         return <>{head}<Card><ErrorState error={query.error} onRetry={query.reload}/></Card></>;
     if (!query.data)
@@ -211,7 +222,9 @@ function Triage({ query, onOpen, update }) {
       </div>
       <Card flush className="triage">
         {!shown.length ? <Empty icon="checkCircle" title="Nothing to review">No open problems of this kind.</Empty> : (
-            <Paged rows={shown} size={8} resetKey={kind}>{(page) => page.map((r) => <TriageRow key={`${r.brand}|${r.order}`} r={r} onOpen={onOpen}/>)}</Paged>)}
+            <Paged rows={shown} size={8} resetKey={kind}>{(page) => (<div className="triage-list">
+              {page.map((r) => <TriageRow key={`${r.brand}|${r.order}`} r={r} onOpen={onOpen}/>)}
+            </div>)}</Paged>)}
       </Card>
     </>);
 }
@@ -246,13 +259,18 @@ const STORE_NAME = { RBP: 'Ridhi', CPC: 'CPC' };
 
 function SyncCard({ source, onChanged }) {
     const f = source.freshness ?? {};
-    return (<Card title="Data source" sub="Shopify, read by Flowmerce and merged in Supabase">
-      <div className="small">Last merge: {f.lastChecked ? `${timeAgo(f.lastChecked)} (${fmtDateTime(f.lastChecked)})` : 'not recorded'}. Refreshes every 15 minutes; Refresh now does it at once.</div>
+    // new database: the database team fills every source; Flowmerce only reads (owner's decision, 30 Nov 2026)
+    const byTeam = Boolean(source.amazonMcf?.sync?.byDatabaseTeam || source.fedex?.byDatabaseTeam);
+    return (<Card title="Data source" sub={byTeam ? 'Filled by the database team; Flowmerce only reads it' : 'Shopify, read by Flowmerce and merged in Supabase'}>
+      <div className="small">{byTeam ? 'Last Shopify update' : 'Last merge'}: {f.lastChecked ? `${timeAgo(f.lastChecked)} (${fmtDateTime(f.lastChecked)})` : 'not recorded'}.{byTeam ? ' The shared Shopify sync keeps it current.' : ' Refreshes every 15 minutes; Refresh now does it at once.'}</div>
       {f.stores?.length ? (<ul className="small" style={{ margin: '8px 0 0', paddingLeft: 18 }}>
           {f.stores.map((s) => (<li key={s.store}>{STORE_NAME[s.store] ?? s.store}: {s.status === 'failed' ? <span style={{ color: 'var(--crit)' }}>last read failed{s.error ? ` (${s.error})` : ''}</span> : s.lastOkAt ? `read ${timeAgo(s.lastOkAt)}` : 'not read yet'}</li>))}
         </ul>) : null}
       <AmazonSource a={source.amazonMcf} onChanged={onChanged}/>
-      <div className="muted xs mt-8">Delivery dates come from Shopify's copy of the carrier tracking, or from Amazon for MCF parcels.</div>
+      <FedExSource f={source.fedex} onChanged={onChanged}/>
+      <div className="muted xs mt-8">{byTeam
+            ? 'Delivery dates come from Shopify, the carriers or Amazon, as the database team loads them, or from a tick on the parcel.'
+            : "Delivery dates come from Shopify's copy of the carrier tracking, from FedEx itself for FedEx parcels, or from Amazon for MCF parcels."}</div>
     </Card>);
 }
 
@@ -279,14 +297,57 @@ function AmazonSource({ a, onChanged }) {
         }
     };
     const from = a?.source === 'sheet' ? 'MCF tracking sheet' : a?.source === 'amazon_api' ? 'Amazon API data' : 'sheet and Amazon API data';
+    const summary = a?.loaded
+        ? <>Amazon MCF ({from}, in Supabase): {fmtInt(a.orders)} orders, {fmtInt(a.delivered)} packages delivered{a.lastLoaded ? `, Amazon last checked ${timeAgo(a.lastLoaded)}` : ''}.</>
+        : <>Amazon MCF: <span style={{ color: 'var(--warn)' }}>no data in Supabase yet.</span> Amazon parcels show Shopify's information only.</>;
+    if (s.byDatabaseTeam) // new database: the database team fills Amazon MCF data; Flowmerce copies nothing
+        return (<div className="small mt-8">{summary}
+        <div className="mt-4">Filled by the database team. Flowmerce does not copy the MCF sheet.</div>
+      </div>);
     return (<div className="small mt-8">
-      {a?.loaded
-            ? <>Amazon MCF ({from}, in Supabase): {fmtInt(a.orders)} orders, {fmtInt(a.delivered)} packages delivered{a.lastLoaded ? `, Amazon last checked ${timeAgo(a.lastLoaded)}` : ''}.</>
-            : <>Amazon MCF: <span style={{ color: 'var(--warn)' }}>no data in Supabase yet.</span> Amazon parcels show Shopify's information only.</>}
+      {summary}
       <div className="mt-4">Sheet copy: {s.schedule ?? 'daily'}{s.lastOkAt ? `; last copied ${timeAgo(s.lastOkAt)} (${fmtDateTime(s.lastOkAt)})` : '; not copied yet'}{s.nextAt ? `; next ${fmtDateTime(s.nextAt)}` : ''}.</div>
       {a?.problem ? (<div className="mt-4" style={{ color: 'var(--crit)' }}>Last copy failed: {a.problem}
           {a.serviceAccount ? <> Share the sheet (Viewer) with <code className="xs">{a.serviceAccount}</code>.</> : null}</div>) : null}
       <div className="mt-8"><Button size="sm" icon="refresh" loading={busy} onClick={syncNow} title="Copy the MCF tracking sheet into Supabase now">Sync MCF sheet now</Button></div>
+    </div>);
+}
+
+/** FedEx's own tracking: set up or not, the last check, how the open FedEx parcels stand with FedEx, Check now. */
+function FedExSource({ f, onChanged }) {
+    const toast = useToast();
+    const [busy, setBusy] = useState(false);
+    if (!f)
+        return null;
+    const checkNow = async () => {
+        setBusy(true);
+        try {
+            const r = await api.post('/shipping/fedex/check');
+            if (r.state === 'ok') {
+                toast.ok(`Asked FedEx about ${fmtInt(r.asked)} parcels: ${fmtInt(r.received)} received by FedEx, ${fmtInt(r.labelOnly)} label only, ${fmtInt(r.notFound)} unknown to FedEx.`);
+                onChanged?.();
+            }
+            else
+                toast.error(r.error || 'FedEx could not be checked.');
+        }
+        catch (e) {
+            toast.error(e);
+        }
+        finally {
+            setBusy(false);
+        }
+    };
+    if (f.byDatabaseTeam) // new database: the database team fills carrier tracking; Flowmerce asks FedEx nothing
+        return (<div className="small mt-8">Carrier tracking (FedEx included) is filled by the database team. Flowmerce does not ask FedEx.</div>);
+    if (!f.configured)
+        return (<div className="small mt-8">FedEx tracking: <span style={{ color: 'var(--warn)' }}>not set up.</span> FedEx parcels show Shopify's information only. Add FEDEX_API_KEY and FEDEX_SECRET_KEY to the server's .env.</div>);
+    return (<div className="small mt-8">
+      {f.loaded
+            ? <>FedEx tracking (FedEx Track API{f.sandbox ? ', test data' : ''}): {fmtInt(f.checked)} of {fmtInt(f.open)} open FedEx parcels checked. {fmtInt(f.received)} received by FedEx, {fmtInt(f.labelOnly)} label only, {fmtInt(f.notFound)} unknown to FedEx.</>
+            : <>FedEx tracking: <span style={{ color: 'var(--warn)' }}>no FedEx answers in Supabase yet</span> (run 118_fedex_tracking.sql, then Check FedEx now).</>}
+      <div className="mt-4">Checked every {f.everyMinutes ? `${f.everyMinutes} minutes` : '(off)'}{f.lastOkAt ? `; last checked ${timeAgo(f.lastOkAt)} (${fmtDateTime(f.lastOkAt)})` : '; not checked yet'}{f.nextAt ? `; next ${fmtDateTime(f.nextAt)}` : ''}.</div>
+      {f.problem ? <div className="mt-4" style={{ color: 'var(--crit)' }}>Last FedEx check failed: {f.problem}</div> : null}
+      <div className="mt-8"><Button size="sm" icon="refresh" loading={busy} onClick={checkNow} title="Ask FedEx now about every open FedEx parcel">Check FedEx now</Button></div>
     </div>);
 }
 
@@ -342,6 +403,39 @@ function ShipmentsTab({ brand, sp, update, onOpen }) {
 }
 
 /* ------------------------------------------------------------------ Analytics */
+/* Colours for the age bands and stages (the dashboard theme): green on track, amber, orange, salmon critical. */
+const AGE_FILL = { on_track: 'var(--theme-good)', yellow: 'var(--theme-usual)', orange: 'var(--theme-usual-strong)', red: 'var(--theme-low)',
+    tracking_missing: 'var(--crit)', invalid: 'var(--theme-primary-soft)', checks: 'var(--info)' };
+const STAGE_FILL = ['var(--theme-primary)', 'var(--theme-primary-soft)', 'var(--theme-usual)', 'var(--theme-good)', 'var(--theme-low)', 'var(--line)'];
+const onTimeTone = (v) => (v === null || v === undefined ? undefined : v >= ON_TIME_GOAL ? 'ok' : v >= 75 ? 'warn' : 'crit');
+
+/** A thin bar for a share (0-100), coloured by tone, with an optional goal mark. */
+function Meter({ pct, tone = 'ok', goal }) {
+    return (<span className="ship-meter" role="img" aria-label={`${pct}%`}>
+      <i style={{ width: `${Math.max(0, Math.min(100, pct ?? 0))}%`, background: TONE_FILL[tone] ?? 'var(--theme-primary)' }}/>
+      {goal ? <b style={{ left: `${goal}%` }} title={`Goal ${goal}%`}/> : null}
+    </span>);
+}
+
+/** One bar split into segments [{ key, label, value, color, onClick }], with a legend showing each share. */
+function SegBar({ rows, format = fmtInt }) {
+    const total = rows.reduce((n, r) => n + (r.value || 0), 0);
+    if (!total) return <div className="muted small">Nothing to show.</div>;
+    return (<div className="segbar-wrap">
+      <div className="segbar" role="img" aria-label={rows.map((r) => `${r.label}: ${format(r.value)}`).join(', ')}>
+        {rows.filter((r) => r.value).map((r) => (<button key={r.key} type="button" style={{ flexGrow: r.value, background: r.color }} title={`${r.label}: ${format(r.value)}`}
+          onClick={r.onClick} disabled={!r.onClick}/>))}
+      </div>
+      <div className="segbar-legend">{rows.map((r) => (<button key={r.key} type="button" className="segbar-key" onClick={r.onClick} disabled={!r.onClick}>
+        <i style={{ background: r.color }}/>{r.label} <b>{format(r.value)}</b> <span className="faint">{Math.round(((r.value || 0) / total) * 100)}%</span></button>))}</div>
+    </div>);
+}
+
+/**
+ * Analytics, compact and visual (owner, 2 Dec 2026): one band of figures, what to do today, delivery performance
+ * (spread of delivery days, on-time by week, by state), the active parcels by age, stage and dispatch day, and one
+ * carrier table that joins the scorecard, the aging heat map and on-time delivery. One request (GET /api/shipping/analytics).
+ */
 function AnalyticsTab({ brand, update }) {
     const [period, setPeriod] = useState('30');
     const q = useApi(`/shipping/analytics${qs({ brand, period })}`);
@@ -349,77 +443,120 @@ function AnalyticsTab({ brand, update }) {
       {(d) => {
             const k = d.kpis;
             const go = (patch) => update({ tab: 'shipments', page: null, ...patch });
-            return (<>
-          <div className="kpis kpis-7">
-            <Tile label="Active shipments" value={k.active}/>
-            <Tile label="Critical" value={`${fmtInt(k.critical)} (${k.criticalPct}%)`} tone="crit"/>
-            <Tile label="On track share" value={`${k.onTrackPct}%`} tone="ok"/>
-            <Tile label="Average days since update" value={k.avgDays === null ? '—' : `${k.avgDays} d`}/>
-            <Tile label="Hand checks" value={k.handChecks} tone="warn" onClick={() => update({ tab: 'checks' })}/>
-            <Tile label="Carriers in use" value={k.carriersInUse}/>
-            <Tile label="Value at risk" value={k.valueAtRisk.available ? (k.valueAtRisk.total === null ? '—' : fmtMoney(k.valueAtRisk.total, k.valueAtRisk.currency)) : ''} na={!k.valueAtRisk.available} foot={k.valueAtRisk.available ? 'Critical orders, once each' : k.valueAtRisk.reason}/>
+            const v = k.valueAtRisk;
+            return (<div className="col ship-page" style={{ gap: 12 }}>
+          <div className="card ship-band">
+            <BandCell label="Active shipments" value={fmtInt(k.active)} onClick={() => go({ cat: null })}><Meter pct={k.onTrackPct} tone="ok"/><small>{k.onTrackPct}% on track</small></BandCell>
+            <BandCell label="Critical (9+ days)" value={fmtInt(k.critical)} tone="crit" onClick={() => go({ cat: 'red' })}><Meter pct={k.criticalPct} tone="crit"/><small>{k.criticalPct}% of active</small></BandCell>
+            <BandCell label="Days since last scan" value={k.avgDays === null ? '—' : `${k.avgDays} d`}><small>average, active parcels</small></BandCell>
+            <BandCell label="Hand checks" value={fmtInt(k.handChecks)} tone={k.handChecks ? 'warn' : undefined} onClick={() => update({ tab: 'checks' })}><small>need a person</small></BandCell>
+            <BandCell label="Value at risk" value={!v.available || v.total === null ? '—' : fmtMoney(v.total, v.currency)} tone={v.total ? 'crit' : undefined}><small>{v.available ? 'critical orders, once each' : v.reason}</small></BandCell>
+            <BandCell label="Carriers in use" value={fmtInt(k.carriersInUse)}><small>with active parcels</small></BandCell>
           </div>
+          {d.insights.length ? (<div className="card ship-todo"><b className="small">What to do today</b>
+            <ul>{d.insights.map((t) => <li key={t} className="small">{t}</li>)}</ul></div>) : null}
           <DeliveryPerformance dp={d.delivery} period={period} setPeriod={setPeriod}/>
-          <div className="grid cols-2">
-            <Card title="Shipments by age" sub="Click a bar to see those shipments">
-              <BarList rows={d.aging.map((a) => ({ key: a.key, label: a.label, value: a.value, onClick: () => go({ cat: a.key }) }))} format={fmtInt}/>
-            </Card>
-            <Card title="Active shipments by week created"><LineChart ariaLabel="Active shipments by week created" height={200} yFormat={fmtInt}
-                series={[{ key: 'active', label: 'Active', points: d.weeks.map((w) => ({ x: w.week, y: w.value })) }]}/></Card>
-          </div>
-          <div className="grid cols-2">
-            <Card title="Critical by carrier" sub="Top carriers by active shipments">
-              <BarList rows={d.carriers.map((c) => ({ key: c.carrier, label: c.carrier, value: c.critical, extra: `${c.other} other active`, onClick: () => go({ carrier: c.carrier === 'Unknown' ? null : c.carrier, cat: 'red' }) }))} format={fmtInt} empty="No active shipments."/>
-            </Card>
-            <Card title="Where shipments are">
-              <BarList rows={d.stage.map((s) => ({ key: s.label, label: s.label, value: s.value }))} format={fmtInt}/>
-              <div className="muted xs mt-8">Dispatched on (India time): critical vs other</div>
-              <BarList rows={d.dispatchDay.map((x) => ({ key: x.day, label: x.day, value: x.critical + x.other, extra: `${x.critical} critical` }))} format={fmtInt} empty="No dispatch dates."/>
-            </Card>
-          </div>
-          <Card title="Carrier scorecard" flush>
-            {d.carriersReport.scorecard.length ? (<div className="table-wrap"><table className="t compact">
-                <thead><tr><th>Carrier</th><th>Active</th><th>Critical</th><th className="hide-sm">Critical %</th><th>Hand checks</th><th className="hide-sm">Avg days</th><th>Health</th></tr></thead>
-                <tbody>{d.carriersReport.scorecard.map((c) => (<tr key={c.carrier}><td><b>{c.carrier}</b></td><td>{fmtInt(c.active)}</td><td>{fmtInt(c.critical)}</td><td className="hide-sm">{c.criticalPct}%</td><td>{fmtInt(c.handChecks)}</td><td className="hide-sm">{c.avgDays === null ? '—' : `${c.avgDays} d`}</td>
-                    <td><Pill tone={c.health === 'bad' ? 'crit' : c.health === 'warn' ? 'warn' : 'ok'}>{c.healthLabel}</Pill></td></tr>))}</tbody>
-              </table></div>) : <Empty icon="truck" title="No active shipments">Nothing to score yet.</Empty>}
+          <Card title="Active parcels" sub="Click a part of a bar to open those shipments.">
+            <div className="ship-split">
+              <div><div className="ship-cap">By days since the last scan</div>
+                <SegBar rows={d.aging.map((a) => ({ key: a.key, label: a.label, value: a.value, color: AGE_FILL[a.key] ?? 'var(--line)', onClick: () => go({ cat: a.key }) }))}/>
+                <div className="ship-cap mt-12">Where they are</div>
+                <SegBar rows={d.stage.map((x, i) => ({ key: x.label, label: x.label, value: x.value, color: STAGE_FILL[i % STAGE_FILL.length] }))}/></div>
+              <div><div className="ship-cap">Dispatched on (India time) · critical in salmon</div>
+                <DispatchDays rows={d.dispatchDay}/></div>
+              <div><div className="ship-cap">Still active, by week created</div>
+                <LineChart ariaLabel="Active shipments by week created" height={130} yFormat={fmtInt}
+                  series={[{ key: 'active', label: 'Active', color: 'var(--theme-primary)', points: d.weeks.map((w) => ({ x: w.week, y: w.value })) }]}/></div>
+            </div>
           </Card>
-          <Card title="Aging by carrier" sub="Click a cell to open those shipments" flush>
-            {d.carriersReport.heatmap.length ? (<div className="table-wrap"><table className="t compact">
-                <thead><tr><th>Carrier</th>{d.carriersReport.categories.map((c) => <th key={c.key} style={{ textAlign: 'center' }}>{c.label}</th>)}</tr></thead>
-                <tbody>{d.carriersReport.heatmap.map((c) => (<tr key={c.carrier}><td><b>{c.carrier}</b></td>
-                    {d.carriersReport.categories.map((cat) => (<td key={cat.key} style={{ textAlign: 'center' }}>{c.cats[cat.key] ? <Button size="xs" variant="ghost" onClick={() => go({ carrier: c.carrier === 'Unknown' ? null : c.carrier, cat: cat.key })}>{c.cats[cat.key]}</Button> : <span className="faint">·</span>}</td>))}</tr>))}</tbody>
-              </table></div>) : <Empty icon="truck" title="No data yet">No active shipments.</Empty>}
-          </Card>
-          <Card title="What to do today">{d.insights.length ? <ul style={{ margin: 0, paddingLeft: 18 }}>{d.insights.map((t) => <li key={t} className="small">{t}</li>)}</ul> : <div className="muted small">Nothing urgent right now.</div>}</Card>
-        </>);
+          <CarrierTable rep={d.carriersReport} delivery={d.delivery.byCarrier} go={go}/>
+        </div>);
         }}
     </SourceGate>);
 }
 
-function DeliveryPerformance({ dp, period, setPeriod }) {
-    const table = (title, rows, key) => (<Card title={title} flush>
-      {rows.length ? (<div className="table-wrap"><table className="t compact">
-          <thead><tr><th>{key === 'carrier' ? 'Carrier' : 'Destination state'}</th><th>Delivered</th><th>On time</th><th className="hide-sm">Avg days</th></tr></thead>
-          <tbody>{rows.map((r) => (<tr key={r[key]}><td><b>{r[key]}</b></td><td>{fmtInt(r.delivered)}</td><td>{r.onTimePct === null ? <span className="faint">No promised date</span> : <Pill tone={r.onTimePct >= 90 ? 'ok' : r.onTimePct >= 75 ? 'warn' : 'crit'}>{r.onTimePct}%</Pill>}</td><td className="hide-sm">{r.avgDays} d</td></tr>))}</tbody>
-        </table></div>) : <Empty icon="truck" title="No deliveries">Nothing was delivered in this period.</Empty>}
+function BandCell({ label, value, tone, onClick, children }) {
+    const props = onClick ? { role: 'button', tabIndex: 0, onClick, onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } } : {};
+    return (<div className={`ship-cell${onClick ? ' click' : ''}`} {...props}>
+      <span className="ship-cell-label">{label}</span>
+      <span className="ship-cell-value" style={tone ? { color: `var(--${tone})` } : undefined}>{value}</span>
+      <span className="ship-cell-foot">{children}</span>
+    </div>);
+}
+
+/** Parcels dispatched on each weekday: one stacked column each, critical on top. */
+function DispatchDays({ rows }) {
+    const max = Math.max(1, ...rows.map((r) => r.critical + r.other));
+    if (!rows.length) return <div className="muted small">No dispatch dates.</div>;
+    return (<div className="ship-cols" role="img" aria-label={rows.map((r) => `${r.day}: ${r.critical + r.other}, ${r.critical} critical`).join('; ')}>
+      {rows.map((r) => (<div key={r.day} title={`${r.day}: ${fmtInt(r.critical + r.other)} active, ${fmtInt(r.critical)} critical`}>
+        <span className="ship-col"><i style={{ height: `${(r.other / max) * 100}%`, background: 'var(--theme-primary-soft)' }}/><i style={{ height: `${(r.critical / max) * 100}%`, background: 'var(--theme-low)' }}/></span>
+        <b>{fmtInt(r.critical + r.other)}</b><small>{r.day.slice(0, 3)}</small>
+      </div>))}
+    </div>);
+}
+
+/** The carrier scorecard and the aging heat map in one table, with each carrier's on-time delivery. */
+function CarrierTable({ rep, delivery, go }) {
+    const heat = new Map(rep.heatmap.map((h) => [h.carrier, h.cats]));
+    const onTime = new Map((delivery ?? []).map((r) => [r.carrier, r]));
+    const top = Math.max(1, ...rep.heatmap.flatMap((h) => Object.values(h.cats)));
+    if (!rep.scorecard.length) return <Card title="Carriers"><Empty icon="truck" title="No active shipments">Nothing to score yet.</Empty></Card>;
+    return (<Card title="Carriers" sub="Active parcels in each list (darker = more; click a number to open them), on-time delivery in the period, and health." flush>
+      <div className="table-wrap"><table className="t compact ship-table">
+        <thead><tr><th>Carrier</th><th className="r">Active</th>{rep.categories.map((c) => <th key={c.key} className="c hide-sm">{c.label}</th>)}<th>On time</th><th className="r hide-sm">Avg days</th><th>Health</th></tr></thead>
+        <tbody>{rep.scorecard.map((c) => {
+            const cats = heat.get(c.carrier) ?? {};
+            const dl = onTime.get(c.carrier);
+            return (<tr key={c.carrier}>
+              <td className="carrier"><b>{c.carrier}</b></td>
+              <td className="r">{fmtInt(c.active)}</td>
+              {rep.categories.map((cat) => {
+                  const n = cats[cat.key] ?? 0;
+                  return (<td key={cat.key} className="c hide-sm" style={n ? { background: `color-mix(in srgb, ${AGE_FILL[cat.key] ?? 'var(--theme-primary-soft)'} ${Math.round(25 + (n / top) * 75)}%, transparent)` } : undefined}>
+                    {n ? <button type="button" className="ship-heat" onClick={() => go({ carrier: c.carrier === 'Unknown' ? null : c.carrier, cat: cat.key })}>{fmtInt(n)}</button> : <span className="faint">·</span>}</td>);
+              })}
+              <td>{dl?.onTimePct === null || dl?.onTimePct === undefined ? <span className="faint xs">—</span> : <span className="ship-inline"><Meter pct={dl.onTimePct} tone={onTimeTone(dl.onTimePct)}/>{dl.onTimePct}%</span>}</td>
+              <td className="r hide-sm">{c.avgDays === null ? '—' : `${c.avgDays} d`}</td>
+              <td><Pill tone={c.health === 'bad' ? 'crit' : c.health === 'warn' ? 'warn' : 'ok'}>{c.healthLabel}</Pill></td>
+            </tr>);
+        })}</tbody>
+      </table></div>
     </Card>);
+}
+
+function DeliveryPerformance({ dp, period, setPeriod }) {
+    const tone = onTimeTone(dp.onTimePct);
+    const dist = dp.distribution ?? [];
+    const peak = Math.max(1, ...dist.map((r) => r.value));
     return (<>
-      <Card title="Delivery performance" sub="Parcels delivered in the period, dispatch to delivery. On time means delivered by the end of the promised day; parcels without a promised date are not in the on-time share."
+      <Card title="Delivery performance" sub="Parcels delivered in the period, dispatch to delivery. On time = delivered by the end of the promised day."
         actions={<div className="seg" role="group" aria-label="Period">{['30', '90'].map((p) => <button key={p} aria-pressed={period === p} onClick={() => setPeriod(p)}>Last {p} days</button>)}</div>}>
-        <div className="kpis" style={{ marginBottom: 12 }}>
-          <Tile label="Delivered" value={dp.delivered}/>
-          <Tile label="On-time delivery" value={dp.onTimePct === null ? '—' : `${dp.onTimePct}%`} tone={dp.onTimePct === null ? undefined : dp.onTimePct >= 90 ? 'ok' : dp.onTimePct >= 75 ? 'warn' : 'crit'} foot={`${fmtInt(dp.withPromisedDate)} of ${fmtInt(dp.delivered)} had a promised date`}/>
-          <Tile label="Average delivery time" value={dp.avgDays === null ? '—' : `${dp.avgDays} d`}/>
-        </div>
-        <div className="grid cols-2">
-          <div><div className="muted xs">Delivery time (days from dispatch)</div><BarList rows={dp.distribution} format={fmtInt} empty="No deliveries in this period."/></div>
-          <div><div className="muted xs">On-time delivery by week</div>
-            <LineChart ariaLabel="On-time delivery percentage by week" height={180} yFormat={(v) => `${Math.round(v)}%`}
-              series={[{ key: 'ontime', label: 'On time %', points: dp.trend.map((w) => ({ x: w.week, y: w.onTimePct })) }]}/></div>
+        <div className="ship-split">
+          <div className="ship-stack">
+            <div><span className="ship-cell-label">Delivered</span><span className="ship-cell-value">{fmtInt(dp.delivered)}</span></div>
+            <div><span className="ship-cell-label">On time</span><span className="ship-cell-value" style={tone ? { color: `var(--${tone})` } : undefined}>{dp.onTimePct === null ? '—' : `${dp.onTimePct}%`}</span>
+              {dp.onTimePct !== null ? <Meter pct={dp.onTimePct} tone={tone} goal={ON_TIME_GOAL}/> : null}
+              <small className="faint">{fmtInt(dp.withPromisedDate)} of {fmtInt(dp.delivered)} had a promised date · goal {ON_TIME_GOAL}%</small></div>
+            <div><span className="ship-cell-label">Average delivery time</span><span className="ship-cell-value">{dp.avgDays === null ? '—' : `${dp.avgDays} d`}</span></div>
+          </div>
+          <div><div className="ship-cap">Days from dispatch to delivery</div>
+            {dist.length ? (<div className="ship-cols tall">{dist.map((r) => (<div key={r.key ?? r.label} title={`${r.label}: ${fmtInt(r.value)}`}>
+              <span className="ship-col"><i style={{ height: `${(r.value / peak) * 100}%`, background: 'var(--theme-primary)' }}/></span>
+              <b>{fmtInt(r.value)}</b><small>{r.label.replace(/\s*days?$/, '')}</small></div>))}</div>) : <div className="muted small">No deliveries in this period.</div>}</div>
+          <div><div className="ship-cap">On time by week</div>
+            <LineChart ariaLabel="On-time delivery percentage by week" height={150} yFormat={(x) => `${Math.round(x)}%`}
+              series={[{ key: 'ontime', label: 'On time %', color: 'var(--theme-primary)', points: dp.trend.map((w) => ({ x: w.week, y: w.onTimePct })) }]}/></div>
         </div>
       </Card>
-      <div className="grid cols-2">{table('Delivery by carrier', dp.byCarrier, 'carrier')}{table('Delivery by region', dp.byRegion, 'region')}</div>
+      <Card title="Delivery by destination state" sub="States by parcels delivered." flush>
+        {dp.byRegion.length ? (<Paged rows={dp.byRegion} size={10}>{(page) => (<div className="table-wrap"><table className="t compact ship-table">
+          <thead><tr><th>State</th><th className="r">Delivered</th><th>On time</th><th className="r">Avg days</th></tr></thead>
+          <tbody>{page.map((r) => (<tr key={r.region}><td><b>{r.region}</b></td><td className="r">{fmtInt(r.delivered)}</td>
+            <td>{r.onTimePct === null ? <span className="faint xs">No promised date</span> : <span className="ship-inline"><Meter pct={r.onTimePct} tone={onTimeTone(r.onTimePct)}/>{r.onTimePct}%</span>}</td>
+            <td className="r">{r.avgDays} d</td></tr>))}</tbody>
+        </table></div>)}</Paged>) : <Empty icon="truck" title="No deliveries">Nothing was delivered in this period.</Empty>}
+      </Card>
     </>);
 }
 

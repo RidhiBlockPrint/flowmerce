@@ -1,0 +1,89 @@
+# DigitalOcean App Platform: the live Flowmerce app (real data, sign-in required) on a paid plan.
+# Step-by-step setup, and the keys to enter: Flowmerce/docs/operations/hosting-digitalocean.md
+#
+# This file is the record of the app's settings, for reading or for `doctl apps create --spec .do/app.yaml`.
+# Keys and passwords are NOT in it: they are entered in the DigitalOcean dashboard as encrypted variables.
+# Never paste this whole file over the app spec in the dashboard once keys are entered there: the keys would be
+# wiped. Change single lines in the dashboard instead.
+name: flowmerce
+# Bangalore: nearest to the paid Supabase project (Mumbai, ap-south-1).
+region: blr
+alerts:
+  - rule: DEPLOYMENT_FAILED
+  - rule: DOMAIN_FAILED
+services:
+  - name: web
+    github:
+      repo: RidhiBlockPrint/flowmerce
+      branch: main
+      deploy_on_push: true
+    # Build context and Dockerfile, both relative to the repository root.
+    source_dir: Flowmerce
+    dockerfile_path: Flowmerce/Dockerfile
+    # The Next.js frontend (with the sign-in gate) listens here; the Python API stays inside the container.
+    http_port: 10000
+    # Exactly one container: the scheduler and the SEO database backup must never run twice.
+    instance_count: 1
+    # 1 shared vCPU, 2 GB memory. The free 512 MB ran out of memory twice (23 Nov).
+    instance_size_slug: apps-s-1vcpu-2gb
+    health_check:
+      http_path: /healthz
+      # The start restores the SEO database and waits for the API before the frontend answers.
+      initial_delay_seconds: 60
+      period_seconds: 10
+      timeout_seconds: 5
+      failure_threshold: 12
+    alerts:
+      - rule: RESTART_COUNT
+        operator: GREATER_THAN
+        value: 3
+        window: ONE_HOUR
+      - rule: MEM_UTILIZATION
+        operator: GREATER_THAN
+        value: 90
+        window: TEN_MINUTES
+    envs:
+      # Settings without secrets. Everything else is entered in the dashboard (see the guide).
+      - key: APP_ENV
+        value: production
+        scope: RUN_TIME
+      - key: FLOWMERCE_ENV
+        value: production
+        scope: RUN_TIME
+      - key: FLOWMERCE_LOGIN_USER
+        value: admin
+        scope: RUN_TIME
+      # DigitalOcean puts the visitor's real address in this header (used by the sign-in lockout).
+      - key: CLIENT_IP_HEADER
+        value: do-connecting-ip
+        scope: RUN_TIME
+      # The paid Supabase project and its schema.
+      - key: SHIPPING_SCHEMA
+        value: flowmerce
+        scope: RUN_TIME
+      - key: SHIPPING_REFRESH_MINUTES
+        value: "0"
+        scope: RUN_TIME
+      # SEO database backup (Litestream) in the paid project's Storage. Access keys: dashboard, encrypted.
+      - key: LITESTREAM_BUCKET
+        value: flowmerce-data
+        scope: RUN_TIME
+      - key: LITESTREAM_ENDPOINT
+        value: https://xkpktnsdmpkwaingvdbd.storage.supabase.co/storage/v1/s3
+        scope: RUN_TIME
+      - key: LITESTREAM_REGION
+        value: ap-south-1
+        scope: RUN_TIME
+      # Rehearsal values. Switch day changes these four (see the guide, "Switch day").
+      - key: SCHEDULER
+        value: "false"
+        scope: RUN_TIME
+      - key: ALLOW_LIVE_PUBLISH
+        value: "false"
+        scope: RUN_TIME
+      - key: LITESTREAM_PATH
+        value: rehearsal/blog-ops
+        scope: RUN_TIME
+      - key: FEDEX_CHECK_MINUTES
+        value: "0"
+        scope: RUN_TIME

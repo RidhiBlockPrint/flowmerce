@@ -2,7 +2,8 @@
  * Hosted-mode sign-in gate.
  *
  * Off unless FLOWMERCE_LOGIN_PASSWORD is set, so the local app on your own computer is unchanged (and /login
- * just goes to Home there). When it is set (the hosted copy, see docs/operations/hosting-render.md):
+ * just goes to Home there). When it is set (the hosted copy, see docs/operations/hosting-digitalocean.md, or
+ * hosting-render.md for the older free Render copy):
  *   - every page needs a signed session cookie; without one you are sent to the /login page,
  *   - /api calls without one get 401,
  *   - POST /auth/login passes the email and password to the Python API, which checks them against that
@@ -18,6 +19,7 @@
  */
 import { NextResponse } from 'next/server';
 import { LEGACY_NAME_COOKIE, SESSION_COOKIE, createToken, verifyToken } from './lib/session.mjs';
+import { clientAddress } from './lib/clientIp.mjs';
 
 export const config = {
   matcher: ['/((?!_next/static|_next/image|favicon.svg|brand/).*)'],
@@ -35,11 +37,6 @@ function safeNext(value) {
 
 function isHttps(request) {
   return request.nextUrl.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https';
-}
-
-/** The browser's address as the host's proxy reports it. Used by the API to pause repeated wrong passwords. */
-function clientAddress(request) {
-  return (request.headers.get('x-forwarded-for') || '').split(',')[0].trim().slice(0, 60) || 'unknown';
 }
 
 /** Next.js needs an absolute address. The Host header is the address the browser used (also behind Render's
@@ -88,7 +85,7 @@ async function handleLogin(request, user, password) {
         username: String(form.get('username') || '').trim().slice(0, 200),
         password: String(form.get('password') || '').slice(0, 300),
         remember,
-        address: clientAddress(request),
+        address: clientAddress(request.headers).slice(0, 60),
       },
     });
     data = await answer.json();

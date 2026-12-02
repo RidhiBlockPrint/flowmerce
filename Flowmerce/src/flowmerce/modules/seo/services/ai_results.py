@@ -31,6 +31,7 @@ TOPIC_FIELDS = {"title", "primary_keyword", "secondary_keywords", "intent", "rat
 DRAFT_FIELDS = {"title", "handle", "meta_title", "meta_description", "summary_html", "body_html", "tags", "image_alt", "image_url", "notes"}
 NOTE_LISTS = {"secondary_keywords": 20, "needs_confirmation": 30, "recommendations": 20, "technical_checks": 20, "sources": 30}
 NOTE_TEXTS = {"next_article": 300, "image_brief": 1000}
+MAX_SCENES = 5           # lifestyle pictures made per article (services/blog_scenes.py); with product photos, 7-8 pictures
 REVISION_FIELDS = ("title", "handle", "meta_title", "meta_description", "summary_html", "body_html", "tags", "image_url", "image_alt")
 _DANGEROUS = re.compile(r"<\s*/?\s*(script|iframe|object|embed|form|svg|math|style|link|meta|base)\b|<[^>]*\bon\w+\s*=|javascript\s*:|data\s*:\s*text/html", re.I)
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -154,12 +155,35 @@ def _validate_draft(result: Job) -> Job:
 
 
 def _validate_notes(notes: Any) -> Job:
-    """Claude's notes for the team (never published). Optional, so a worker that does not send them still works."""
+    """Claude's notes for the team (never published). Optional, so a worker that does not send them still works; so is
+    `scenes` (the lifestyle pictures to make, owner request 2026-11-30), for a worker built before it existed."""
     if notes is None:
         return {}
+    if isinstance(notes, dict) and "scenes" in notes:
+        scenes = _validate_scenes(notes["scenes"])
+        notes = {k: v for k, v in notes.items() if k != "scenes"}
+    else:
+        scenes = []
     _exact_keys(notes, set(NOTE_LISTS) | set(NOTE_TEXTS), "notes")
     out: Job = {k: _text_list(notes, k, n, 1000) for k, n in NOTE_LISTS.items()}
     out.update({k: _text(notes, k, n, required=False) for k, n in NOTE_TEXTS.items()})
+    out["scenes"] = scenes
+    return out
+
+
+def _validate_scenes(scenes: Any) -> list[Job]:
+    """At most MAX_SCENES lifestyle pictures: the heading each goes under, a description for the image tool, its alt text."""
+    if not isinstance(scenes, list):
+        raise ResultError("notes.scenes must be a list.")
+    out = []
+    for i, sc in enumerate(scenes[:MAX_SCENES], 1):
+        keys = {"after_heading", "description", "alt"} | ({"products"} if isinstance(sc, dict) and "products" in sc else set())
+        sc = _exact_keys(sc, keys, f"Scene {i}")
+        desc = _text(sc, "description", 800, required=False)
+        products = sc.get("products") if isinstance(sc.get("products"), list) else []
+        if desc:
+            out.append({"after_heading": _text(sc, "after_heading", 200, required=False), "description": desc, "alt": _text(sc, "alt", 250, required=False),
+                        "products": [str(p)[:200] for p in products[:3] if isinstance(p, str) and p.strip()]})
     return out
 
 
@@ -167,11 +191,11 @@ _HREF = re.compile(r"""<a\s[^>]*href=["']([^"']+)["']""", re.I)
 _IMG = re.compile(r"""<img\s[^>]*src=["']([^"']+)["'][^>]*>""", re.I)
 
 
-def check_against_store(brand_id: str, clean: Job) -> Job:
+def check_against_store(brand_id: str, clean: Job, own_images: frozenset[str] = frozenset()) -> Job:
     """Hold Claude to the store's real pages and pictures. The featured image must be a synced product image (otherwise it is
     removed), and so must every inline image. Internal links that are not a synced product, a published article or a page
     named in the brand's documents are kept, but listed under notes.needs_confirmation for a person to check."""
-    images = {r["image_url"] for r in all_rows("SELECT image_url FROM products WHERE brand_id = ? AND image_url != ''", brand_id)}
+    images = {r["image_url"] for r in all_rows("SELECT image_url FROM products WHERE brand_id = ? AND image_url != ''", brand_id)} | set(own_images)
     known = {r["url"] for r in all_rows("SELECT url FROM products WHERE brand_id = ? UNION SELECT live_url FROM articles WHERE brand_id = ? AND live_url IS NOT NULL",
                                         brand_id, brand_id)}
     host = config.brands[brand_id].storefront_domain
@@ -245,7 +269,19 @@ def _store_draft(job: Job, clean: Job) -> Job:
     run("UPDATE articles SET ai_notes_json = ? WHERE id = ?", json.dumps({**notes, "jobId": job["id"], "at": now()}, ensure_ascii=False), a["id"])
     run("UPDATE topics SET status='in_production', updated_at=? WHERE id=?", now(), topic["id"])
     run("UPDATE article_revisions SET note=? WHERE article_id=? AND version=1", f"First draft by an AI job ({job['id']})", a["id"])
+    _picture_led(a["id"], job["brand_id"], notes.get("scenes") or [])
     return {"kind": "article", "articleId": a["id"], "topicId": topic["id"], "summary": f"Draft saved: {a['title']}"}
+
+
+def _picture_led(article_id: int, brand_id: str, scenes: list[Job]) -> None:
+    """Every Claude draft is picture-led (owner request 2026-11-30): 7-8 pictures telling the title's journey. The lifestyle
+    scenes Claude named are queued for the image API (services/blog_scenes.py), which puts each under its heading once made;
+    product photos from the store (services/auto_blog.add_inline_images, free) fill the rest up to the target. When automatic
+    images are off, product photos fill all of it."""
+    from . import ai_images, auto_blog, blog_scenes
+    target = int(auto_blog.settings()["inlineImages"])
+    planned = blog_scenes.plan(article_id, brand_id, scenes) if scenes else 0
+    auto_blog.add_inline_images(article_id, target - planned if ai_images.active() else target)
 
 
 def _store_revision(job: Job, clean: Job) -> Job:
@@ -254,7 +290,9 @@ def _store_revision(job: Job, clean: Job) -> Job:
     a = get("SELECT * FROM articles WHERE id = ? AND brand_id = ?", own.get("article_id"), job["brand_id"])
     if not a:
         raise ResultError("The article does not exist any more, so the revision was not saved.")
-    clean = check_against_store(job["brand_id"], clean)
+    # The article's own lifestyle pictures (services/blog_scenes.py) are not product photos, but they belong to it.
+    scene_pics = frozenset(r["image_url"] for r in all_rows("SELECT image_url FROM article_scenes WHERE article_id = ? AND image_url != ''", a["id"]))
+    clean = check_against_store(job["brand_id"], clean, scene_pics)
     notes = clean.pop("notes", {}) or {}
     patch = {k: v for k, v in clean.items() if k in REVISION_FIELDS}
     if a["shopify_published"]:
@@ -269,4 +307,10 @@ def _store_revision(job: Job, clean: Job) -> Job:
         raise ResultError(e.message) from e
     run("UPDATE articles SET ai_notes_json = ? WHERE id = ?",
         json.dumps({**notes, "jobId": job["id"], "at": now(), "revision": own.get("instructions", "")}, ensure_ascii=False), a["id"])
+    # Claude's revision keeps the product photos itself (the same picture rules). Its lifestyle scenes: planned when the
+    # article has none yet (an older article), and a made picture the revision dropped goes back under its heading.
+    from . import blog_scenes
+    if not blog_scenes.scenes_of(a["id"]) and notes.get("scenes"):
+        blog_scenes.plan(a["id"], job["brand_id"], notes["scenes"])
+    blog_scenes.insert_ready(a["id"])
     return {"kind": "article", "articleId": a["id"], "version": saved["version"], "summary": f"Revised: {saved['title']} (v{saved['version']})"}

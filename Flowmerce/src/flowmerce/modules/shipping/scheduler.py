@@ -3,14 +3,18 @@
 * Runs in one daemon thread per process, never in a request, so no page waits for it.
 * The database itself refuses two refreshes at the same moment (unique lock on running sync_runs rows).
 * Any error is logged and recorded as a failed run; the thread keeps going and the SEO module is unaffected.
+* Also starts FedEx's own check (fedex.py, every FEDEX_CHECK_MINUTES, default 60) in its own thread.
+* New database (SHIPPING_SCHEMA=flowmerce): the shared Shopify sync keeps the orders and parcels up to date on its
+  own, so each round only reloads the Shipping page's data; Flowmerce never reads Shopify there.
 """
 from __future__ import annotations
 
 import logging
 import threading
 
-from .config import shipping_config
-from .supabase import SupabaseError
+from . import fedex
+from .config import is_new_db, shipping_config
+from .supabase import SupabaseError, client
 
 log = logging.getLogger("flowmerce.shipping")
 _stop = threading.Event()
@@ -23,8 +27,9 @@ def _loop(minutes: int) -> None:
         return
     while not _stop.is_set():
         try:
-            res = service.refresh("job:shipping_refresh")
-            log.info("shipping refresh ok: %s", res.get("result"))
+            if not is_new_db(client()):  # new database: the shared Shopify sync fills it; only reload the page
+                res = service.refresh("job:shipping_refresh")
+                log.info("shipping refresh ok: %s", res.get("result"))
             from . import board
             board.snapshot(force=True)  # reload the Shipping page's data here, so no page waits for it
             board.warm()                # and build the page's figures from it
@@ -38,6 +43,7 @@ def _loop(minutes: int) -> None:
 
 def start_refresher() -> bool:
     global _thread
+    fedex.start()                   # own thread; off without FedEx keys (logs when it starts)
     cfg = shipping_config()
     if not cfg.configured or cfg.refresh_minutes <= 0 or (_thread and _thread.is_alive()):
         return False
@@ -49,3 +55,4 @@ def start_refresher() -> bool:
 
 def stop_refresher() -> None:
     _stop.set()
+    fedex.stop()

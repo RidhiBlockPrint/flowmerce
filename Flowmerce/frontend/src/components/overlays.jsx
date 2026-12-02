@@ -12,6 +12,9 @@ export function Dialog({ title, sub, children, footer, onClose, wide, labelledBy
         const focusable = () => el?.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') ?? [];
         (el?.querySelector('[data-autofocus]') ?? focusable()[1] ?? focusable()[0])?.focus();
         const onKey = (e) => {
+            const open = document.querySelectorAll('.dialog');
+            if (open.length && open[open.length - 1] !== el)
+                return;   // a dialog opened from this one is on top: the keys are its own
             if (e.key === 'Escape') {
                 e.stopPropagation();
                 onClose();

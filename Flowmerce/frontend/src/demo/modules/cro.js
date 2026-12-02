@@ -62,6 +62,8 @@ export function seed(db) {
   }
   db.cro = {
     days, products, enabled: { RBP: true, CPC: true },
+    // Sample monthly revenue goals (modules/cro/goals.py), so the CRO goal bar and Home's goal tile have one to show.
+    goals: { ridhi: 240000, cpc: 70000 },
     rules: [
       { id: 1, store: 'RBP', kind: 'cvr_drop', title: 'Conversion rate drop 20%', threshold: 20, product_keyword: null, is_active: true, last_checked_at: hoursAgo(0.2) },
       { id: 2, store: 'RBP', kind: 'no_product_orders', title: 'No quilt orders for 12 hours', threshold: 12, product_keyword: 'quilt', is_active: true, last_checked_at: hoursAgo(0.2) },
@@ -131,6 +133,128 @@ function block(value, baseline, tooEarly, label) {
     change_pct: tooEarly || value === null || !baseline ? null : round(((value - baseline) / baseline) * 100),
     too_early: tooEarly,
   };
+}
+
+/** Each store's Home sales summary (same shape as the Python module's GET /api/cro/home stores). */
+function homeStores(db, brands) {
+  return brands.map((brand) => {
+    const all = rows(db, brand);
+    const today = all[all.length - 1];
+    const y = all[all.length - 2];
+    const net = (d) => round(d.subtotal - d.refunded);
+    const weeks = [8, 15, 22, 29].map((i) => all[all.length - 1 - i]);
+    const lastWeek = { ...all[all.length - 8], ...scale(all[all.length - 8], 0.55) };
+    const mk = (cur, bases, label, baseLabel) => {
+      const early = cur.orders < 20;
+      return { label, orders: block(cur.orders, avg(bases.map((b) => [b]), (s) => s[0].orders), early, baseLabel),
+        net_sales: block(net(cur), avg(bases.map((b) => [b]), (s) => net(s[0])), early, baseLabel) };
+    };
+    const c = cvrComparison(db, brand);
+    return { brand, state: 'ok', timezone: TZ[brand],
+      yesterday: mk(y, weeks, 'Yesterday', 'vs 4-week weekday average'),
+      today: mk(today, [lastWeek], 'Today so far', 'vs same time last week'),
+      conversion: { value: c.yesterday_cvr, previous: c.previous_cvr, date: c.yesterday_date }, conversion_state: null,
+      trend: complete(db, brand).slice(-14).map((d) => ({ date: d.date, orders: d.orders, revenue: round(d.revenue), net: net(d) })),
+      last_order_at: hoursAgo(0.4), order_data: orderData };
+  });
+}
+
+/* ------------------------------------------------------------------ Home's summary (GET /cro/home-period)
+ * Same rules as the Python module cro/company.py: one store passes through unchanged; for both stores, counts and
+ * money are added and rates are worked out again from the sums (conversion = checkouts / visits, average order =
+ * sales / orders, revenue per visit = sales / visits), too-early is judged on the totals, a day is shown only when
+ * every store has it, and the stores' monthly goals are added. The period is compared with the one before. */
+const shiftDate = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const ratio2 = (a, b, scale = 1) => (a === null || a === undefined || !b ? null : round((a / b) * scale));
+const HOME_PERIODS = ['today', 'yesterday', '7d', '30d', 'mtd'];
+
+function homePeriodRange(period, today) {
+  if (period === 'today') return [today, today];
+  if (period === 'yesterday') return [shiftDate(today, -1), shiftDate(today, -1)];
+  if (period === '7d' || period === '30d') return [shiftDate(today, period === '7d' ? -7 : -30), shiftDate(today, -1)];
+  if (period === 'mtd') return [`${today.slice(0, 8)}01`, today];
+  throw new DemoError(400, `period must be one of ${HOME_PERIODS.join(', ')}`, 'bad_request');
+}
+
+function homeStoreDays(trend, conv) {
+  const by = new Map(conv.map((r) => [r.date, r]));
+  return trend.map((r) => {
+    const c = by.get(r.date);
+    return { date: r.date, orders: r.orders, revenue: round(r.revenue), net: round(r.net), aov: ratio2(r.revenue, r.orders),
+      sessions: c ? c.sessions : null, completed_checkout: c ? c.completed_checkout : null, conversion_rate: c ? c.conversion_rate : null };
+  });
+}
+
+function homeCombineDays(stores) {
+  const by = new Map();
+  for (const days of stores) for (const d of days) by.set(d.date, [...(by.get(d.date) ?? []), d]);
+  return [...by.keys()].sort().filter((k) => by.get(k).length === stores.length).map((k) => {
+    const list = by.get(k);
+    const visits = list.every((r) => r.sessions !== null);
+    const sessions = visits ? list.reduce((n, r) => n + r.sessions, 0) : null;
+    const done = visits ? list.reduce((n, r) => n + (r.completed_checkout || 0), 0) : null;
+    const orders = list.reduce((n, r) => n + r.orders, 0);
+    const revenue = round(list.reduce((n, r) => n + r.revenue, 0));
+    return { date: k, orders, revenue, net: round(list.reduce((n, r) => n + r.net, 0)), aov: ratio2(revenue, orders), sessions,
+      completed_checkout: done, conversion_rate: visits ? ratio2(done, sessions, 100) : null };
+  });
+}
+
+function homeCombineSeries(stores) {
+  if (!stores.length || stores.some((s) => s.length !== stores[0].length)) return [];
+  return stores[0].map((row, i) => ({ date: row.date, orders: stores.reduce((n, s) => n + s[i].orders, 0),
+    revenue: round(stores.reduce((n, s) => n + s[i].revenue, 0)), net: round(stores.reduce((n, s) => n + s[i].net, 0)) }));
+}
+
+function homeAdded(blocks) {
+  const total = (k) => (blocks.some((b) => b[k] === null || b[k] === undefined) ? null : round(blocks.reduce((n, b) => n + b[k], 0)));
+  return [total('value'), total('baseline_value')];
+}
+
+function homeVisits(days, from, to) {
+  const picked = days.filter((d) => d.date >= from && d.date <= to && d.sessions !== null);
+  return [picked.reduce((n, d) => n + d.sessions, 0), picked.reduce((n, d) => n + (d.completed_checkout || 0), 0)];
+}
+
+function homeCombineMetrics(parts, days, current, previous, partial) {
+  const label = parts[0].orders.baseline_label;
+  const [orders, ordersB] = homeAdded(parts.map((p) => p.orders));
+  const [revenue, revenueB] = homeAdded(parts.map((p) => p.revenue));
+  const early = (orders || 0) < 20;
+  const out = { orders: block(orders, ordersB, early, label), revenue: block(revenue, revenueB, early, label),
+    aov: block(ratio2(revenue, orders), ratio2(revenueB, ordersB), early, label) };
+  const [sessions, done] = homeVisits(days, ...current);
+  const [baseSessions, baseDone] = homeVisits(days, ...previous);
+  if (!sessions) {
+    out.conversion_rate = { ...block(null, null, true, label), sessions: null, base_label: 'Shopify reports sessions for complete days only' };
+    return out;
+  }
+  const earlyS = sessions < 500;
+  const baseS = baseSessions || null;
+  out.conversion_rate = { ...block(ratio2(done, sessions, 100), ratio2(baseDone, baseS, 100), earlyS, label),
+    sessions, baseline_sessions: baseS, base_label: `${orders || 0} orders from ${sessions.toLocaleString('en-US')} sessions` };
+  out.sessions = block(sessions, baseS, earlyS, label);
+  if (!partial) out.revenue_per_session = block(ratio2(revenue, sessions), ratio2(revenueB, baseS), earlyS, label);
+  return out;
+}
+
+function homeCombineBreakdown(parts, tooEarly) {
+  const label = parts[0].baseline_label;
+  return { baseline_label: label, too_early: tooEarly, rows: parts[0].rows.map((row) => {
+    const [value, base] = homeAdded(parts.map((p) => p.rows.find((r) => r.key === row.key)));
+    return { key: row.key, label: row.label, ...block(value, base, tooEarly, label) };
+  }) };
+}
+
+function homeMonthGoal(goals, sales, today) {
+  if (!goals.length || goals.some((g) => !(g > 0)) || sales.some((v) => v === null || v === undefined)) return null;
+  const goal = round(goals.reduce((n, g) => n + g, 0));
+  const got = round(sales.reduce((n, v) => n + v, 0));
+  const [y, m, d] = today.split('-').map(Number);
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const expected = (goal * d) / days;
+  return { month: new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' }), goal, sales: got,
+    pct: round((got / goal) * 100, 1), pace_pct: expected ? round((got / expected) * 100, 1) : null, day: d, days };
 }
 
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -381,6 +505,81 @@ function cleanExperiment(body) {
   return { name, hypothesis, metric: body.metric, start_date: body.start_date, end_date: body.end_date || null,
     page_path: body.metric === 'aov' ? null : String(body.page_path || '').trim() || null, owner: String(body.owner || '').trim() || null, rec_key: body.rec_key || null };
 }
+/** The D2C playbook (modules/cro/playbook.py): ideas from leading D2C home brands, as actions without a money estimate. */
+function demoPlaybook(aov, cvr) {
+  const a = aov ? `$${Math.round(aov)}` : 'the average order';
+  const c = cvr ? `${cvr.toFixed(2)}%` : 'now';
+  const gift = aov ? `$${Math.ceil((aov * 1.3) / 10) * 10}` : 'an amount above the usual basket';
+  const item = (slug, title, seen, diagnosis, steps, where, metric, measure, baseline, goal, effort = 'Low') => ({
+    key: `playbook:${slug}`, kind: 'playbook', action: 'test', effort, area: 'D2C playbook', segment: `Seen at ${seen}`, title,
+    explanation: diagnosis, diagnosis, evidence: `Seen at ${seen} (product pages checked 30 Nov 2026)`,
+    evidence_list: [`Seen at ${seen} (product pages checked 30 Nov 2026)`, `Where: ${where}`], priority: 'Medium', suggested_action: steps[0], steps,
+    affected_metric: measure, measure: { metric: measure, baseline, goal, check_after_days: 21 }, experiment_metric: metric, page_path: '',
+    impact: null, impact_formula: '', where, seen_at: seen });
+  const conv = ['conversion_rate', 'Store conversion', c, 'higher than now'];
+  return [
+    item('review_count', 'Show the real review count next to the product title', 'Boll & Branch (10.5K reviews) and Blueland (59,041 reviews)',
+      "The quilt page says '4.9/5 Ridhi customer rating' by the title with no count, while the product's own reviews say 4.8 from 16 reviews.",
+      ["Show the product's own stars and count by the title, e.g. '4.8 ★ (16 reviews)'.", "If the store-wide figure stays, label it clearly ('2,215 reviews across Ridhi')."],
+      'Theme: product page header (Judge.me star badge)', ...conv),
+    item('delivery_date', 'Promise a delivery date next to Add to cart', 'Boll & Branch and The Oodie',
+      'A review says the order took 6-7 weeks while the homepage says 3-10 days. Use the real delivery times from Flowmerce Shipping.',
+      ['Take the usual US delivery time from Flowmerce Shipping.', "Show 'Order today, arrives by <date>' under Add to cart.", "Keep the homepage's '3-10 days' in line."],
+      'Theme or app: product page, under Add to cart', ...conv, 'Medium'),
+    item('gift_threshold', `Free gift for orders over ${gift}`, 'Boll & Branch (free throw with orders $599+)',
+      `Your average order is ${a}. A small free gift for orders a little above it gives shoppers a reason to add one more piece.`,
+      [`Set an automatic 'free gift over ${gift}' discount in Shopify.`, 'Say it in the announcement bar and in the cart.', 'Pick a gift that costs little to make.'],
+      'Shopify discount + announcement bar + cart', 'aov', 'Average order value', a, `${gift} reached more often`),
+    item('installments', "Show 'pay in 4 installments' on product pages", "The Oodie ('4 interest-free payments of $27.25')",
+      `Quilts and bundles cost $98-$130 and more; four small payments make the price feel smaller. Your average order is ${a}.`,
+      ['Turn on Shop Pay Installments in Shopify Payments.', 'Make sure the installments line shows under the price.'], 'Shopify setting: Shop Pay Installments', ...conv),
+    item('review_summary', "Add a short 'what customers say' summary to reviews", "Blueland (AI summary, topics, '94% would recommend')",
+      'Reviews already say lightweight, colours true to the photo, washes well; a summary answers the usual doubts in seconds.',
+      ["Turn on the review app's AI summary and topics.", "Show 'x% would recommend' next to the stars."], 'Review app (Judge.me) settings', ...conv),
+    item('first_order_offer', 'Give the newsletter signup a clear first-order offer', "Boll & Branch ('25% off your first order')",
+      "The signup promises 'subscriber-only offers' with no number; a clear offer turns more visitors into first orders.",
+      ['Offer a clear first-order discount in the signup and popup (for example 15%).', 'Send the code by email.'], 'Email app (signup form / popup)', ...conv),
+    item('giftable', 'Mark giftable pieces and offer a gift note', "Blueland ('Giftable' badge on kits)",
+      "Reviews mention buying quilts as gifts; a badge and a gift note help holiday buyers.",
+      ["Add a 'Giftable' badge to napkin sets, pillow covers and bundles.", 'Offer a free gift note in the cart.'], 'Theme: product badges + cart note', ...conv),
+  ];
+}
+
+/** Owners and due dates per recommendation (cro.recommendation_status.owner / due_date, db/central/122). Made on first use,
+ * so browsers with an older demo snapshot get them too; the quilts page starts assigned and two days late. */
+function ownersOf(db, store) {
+  db.cro.recOwner ??= { RBP: { 'landing_fix:/collections/quilts': { owner: 'Design team', due_date: dayAgo(2) } }, CPC: {} };
+  return (db.cro.recOwner[store] ??= {});
+}
+
+/** Ads x landing pages for the demo (same shape as service.ads_landing_report's pages): spend shares of the last 28 days. */
+function demoAdsPages(db, brand) {
+  const c = complete(db, brand).slice(-28);
+  const sessions = sum(c, 'sessions');
+  const cvr = rate(sum(c, 'done'), sessions);
+  const aov = round(sum(c, 'subtotal') / Math.max(1, sum(c, 'orders')));
+  const pages = [
+    { path: '/collections/quilts', spend: 1840, lpv: 9200, share: 0.34, cvr: 0.9, bounce: 52, rpv: 0.95, ads: ['Quilt video | hook A', 'Quilt carousel', 'Quilt UGC'], purchases: 31, value: 3150 },
+    { path: '/products/aquamarine-blue-quilt', spend: 960, lpv: 4100, share: 0.08, cvr: 3.4, bounce: 33, rpv: 3.6, ads: ['Aquamarine static', 'Aquamarine reel'], purchases: 41, value: 4300 },
+    { path: '/', spend: 610, lpv: 3300, share: 0.22, cvr: 1.6, bounce: 47, rpv: 1.7, ads: ['Brand video'], purchases: 12, value: 1180 },
+    { path: '/pages/our-story', spend: 30, lpv: 140, share: 0.002, cvr: 1.1, bounce: 61, rpv: 1.1, ads: ['Sale test'], purchases: 0, value: 0 },
+  ];
+  const best = pages.filter((p) => p.cvr === Math.max(...pages.map((x) => x.cvr)))[0];
+  return pages.map((p) => {
+    const visits = Math.round(sessions * p.share);
+    const fix = p.spend >= 50 && p.cvr < cvr * 0.7, scale = p.spend >= 50 && p.cvr >= cvr * 1.3;
+    const gap = fix ? cvr - p.cvr : scale ? p.cvr - cvr : 0;
+    const cost = round(p.spend / p.lpv);
+    return { path: p.path, spend: p.spend, ad_visits: p.lpv, meta_purchases: p.purchases, meta_value: p.value, meta_roas: round(p.value / p.spend),
+      ads: p.ads.map((name, i) => ({ name, spend: round(p.spend / (i + 2)) })), ad_count: p.ads.length, visits, bounce_rate: p.bounce, added_to_cart_rate: null,
+      conversion_rate: p.cvr, revenue_per_visit: p.rpv, cost_per_ad_visit: cost, left_per_ad_visit: round(p.rpv - cost),
+      verdict: visits < 200 ? 'no_page_data' : fix ? 'fix_page' : scale ? 'scale' : 'ok',
+      impact: (fix || scale) && visits >= 200 ? round(p.lpv * gap / 100 * aov) : null,
+      impact_formula: fix ? `${p.lpv.toLocaleString('en-US')} ad visits × ${gap.toFixed(2)} pts conversion gap × $${Math.round(aov)} average order` : '',
+      better_page: fix && best.path !== p.path ? best.path : null, better_page_cvr: fix && best.path !== p.path ? best.cvr : null };
+  });
+}
+
 /** Before = the same number of days just before the start; during = start to end (or yesterday). Same rules as the API. */
 function withResult(db, brand, e) {
   const meta = EXP_METRICS[e.metric];
@@ -697,28 +896,49 @@ export const routes = [
     return { brand, days, from: c[0]?.date, to: c[c.length - 1]?.date, metric: 'cvr', weekdays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], cells,
       hours_with_data: cells.length, average_cvr: avgCvr, source: 'shopify_sessions' };
   }],
+  ['GET', '/cro/home-period', ({ query, db }) => {
+    const brands = query.brand ? [storeOf(query).brand] : ['ridhi', 'cpc'];
+    const period = query.period || 'yesterday';
+    if (!HOME_PERIODS.includes(period)) throw new DemoError(400, `period must be one of ${HOME_PERIODS.join(', ')}`, 'bad_request');
+    const call = (path, q) => routes.find((r) => r[1] === path)[2]({ query: q, db });
+    const today = brands.map((b) => rows(db, b).at(-1).date).sort()[0];
+    const [from, to] = homePeriodRange(period, today);
+    const n = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
+    const chartFrom = shiftDate(to, -(Math.max(14, n) - 1));
+    const prevFrom = shiftDate(from, -n);
+    const spanFrom = [shiftDate(to, -27), chartFrom, prevFrom].sort()[0];
+    const monthFrom = `${today.slice(0, 8)}01`;
+    const parts = brands.map((brand) => {
+      const one = { brand, from, to, compare: 'previous' };
+      const overview = call('/cro/overview', one);
+      const month = period === 'mtd' ? overview : call('/cro/overview', { brand, from: monthFrom, to: today, compare: 'none' });
+      const chart = call('/cro/sales-trend', { brand, from: chartFrom, to, compare: 'previous' });
+      return { brand, overview, breakdown: call('/cro/sales-breakdown', one), chart: { current: chart.current, previous: chart.previous },
+        days: homeStoreDays(call('/cro/sales-trend', { brand, from: spanFrom, to, compare: 'none' }).current,
+          call('/cro/conversion', { brand, from: spanFrom, to, compare: 'none' }).trend),
+        monthSales: month.metrics.revenue.value, goal: db.cro.goals?.[brand] ?? 0 };
+    });
+    const partial = to === today;
+    let { metrics } = parts[0].overview;
+    let { breakdown, days, chart } = parts[0];
+    let byBrand = [];
+    if (parts.length > 1) {
+      days = homeCombineDays(parts.map((p) => p.days));
+      metrics = homeCombineMetrics(parts.map((p) => p.overview.metrics), days, [from, to], [prevFrom, shiftDate(from, -1)], partial);
+      breakdown = homeCombineBreakdown(parts.map((p) => p.breakdown), (metrics.orders.value || 0) < 20);
+      chart = { current: homeCombineSeries(parts.map((p) => p.chart.current)), previous: homeCombineSeries(parts.map((p) => p.chart.previous)) };
+      byBrand = parts.map((p) => ({ brand: p.brand, revenue: p.overview.metrics.revenue.value, orders: p.overview.metrics.orders.value,
+        share: ratio2(p.overview.metrics.revenue.value, metrics.revenue.value, 100) }));
+    }
+    return { brands, period, from, to, today, is_partial: partial, period_label: parts[0].overview.period_label,
+      baseline_label: metrics.orders.baseline_label, timezone: parts.length === 1 ? parts[0].overview.timezone : null, metrics,
+      breakdown: { rows: breakdown.rows, baseline_label: breakdown.baseline_label, too_early: breakdown.too_early }, chart, days, by_brand: byBrand,
+      goal: homeMonthGoal(parts.map((p) => p.goal), parts.map((p) => p.monthSales), today),
+      last_order_at: parts.map((p) => p.overview.health.last_order_at).sort().at(-1), orders_synced_at: orderData.last_run_at, cvr_error: null };
+  }],
   ['GET', '/cro/home', ({ query, db }) => {
     const brands = query.brand ? [storeOf(query).brand] : ['ridhi', 'cpc'];
-    return { stores: brands.map((brand) => {
-      const all = rows(db, brand);
-      const today = all[all.length - 1];
-      const y = all[all.length - 2];
-      const net = (d) => round(d.subtotal - d.refunded);
-      const weeks = [8, 15, 22, 29].map((i) => all[all.length - 1 - i]);
-      const lastWeek = { ...all[all.length - 8], ...scale(all[all.length - 8], 0.55) };
-      const mk = (cur, bases, label, baseLabel) => {
-        const early = cur.orders < 20;
-        return { label, orders: block(cur.orders, avg(bases.map((b) => [b]), (s) => s[0].orders), early, baseLabel),
-          net_sales: block(net(cur), avg(bases.map((b) => [b]), (s) => net(s[0])), early, baseLabel) };
-      };
-      const c = cvrComparison(db, brand);
-      return { brand, state: 'ok', timezone: TZ[brand],
-        yesterday: mk(y, weeks, 'Yesterday', 'vs 4-week weekday average'),
-        today: mk(today, [lastWeek], 'Today so far', 'vs same time last week'),
-        conversion: { value: c.yesterday_cvr, previous: c.previous_cvr, date: c.yesterday_date }, conversion_state: null,
-        trend: complete(db, brand).slice(-14).map((d) => ({ date: d.date, orders: d.orders, revenue: round(d.revenue), net: net(d) })),
-        last_order_at: hoursAgo(0.4), order_data: orderData };
-    }) };
+    return { stores: homeStores(db, brands) };
   }],
   ['GET', '/cro/recommendations', ({ query, db }) => {
     const { brand, store } = storeOf(query);
@@ -756,26 +976,118 @@ export const routes = [
     recs.push({ key: 'product_gap:quilt', kind: 'check', action: 'fix', effort: 'Low', area: 'Products', segment: "Alarm · no 'quilt' order for 14h", title: "Orders for 'quilt' products have stalled",
       explanation: 'No order with a quilt product in the last 14 hours (alarm at 12h).', evidence: 'Last such order: #RBP1042, 14h ago', evidence_list: ['Last such order: #RBP1042, 14h ago', 'Check availability, pricing and ads pointed at these products.'],
       priority: 'High', suggested_action: 'Check availability, pricing and ads pointed at these products.', affected_metric: 'quilt orders', impact: null, impact_formula: '' });
+    // Ads x landing pages (ads_landing.items): the demo's quilts page takes most of the Meta spend.
+    for (const r of demoAdsPages(db, brand).filter((x) => x.verdict === 'fix_page' && x.impact)) {
+      // A page with its own landing fix gets the ad figures added to it, not a second item (ads_landing.merge).
+      const own = recs.find((x) => x.key === `landing_fix:${r.path}`);
+      if (own) {
+        own.evidence_list = [...own.evidence_list, `$${Math.round(r.spend).toLocaleString('en-US')} Meta spend, ${r.ad_visits.toLocaleString('en-US')} ad visits to ${r.path}`];
+        own.steps = [...(own.steps ?? [own.suggested_action]), ...(r.better_page ? [`Or point the ads here to ${r.better_page} for now (converts ${r.better_page_cvr}%).`] : [])];
+        own.segment = `${own.segment} · paid by Meta ads`;
+        continue;
+      }
+      recs.push({ key: `ads_page_fix:${r.path}`, kind: 'ads_page_fix', action: 'fix', effort: 'Medium', area: 'Ads x landing pages', segment: `Ads landing page · ${r.path}`,
+        title: `Ads pay for ${r.path}, but it converts ${r.conversion_rate.toFixed(2)}% vs ${cvr.toFixed(2)}% store`,
+        diagnosis: `Paid traffic lands on a page that converts well below the store: ${r.visits.toLocaleString('en-US')} visits, bounce ${r.bounce_rate}%.`,
+        steps: [`Open ${r.path} on a phone as an ad visitor would and check what they see.`, `Make the page match the ads: same product, same offer, same words.`, ...(r.better_page ? [`Or point these ads to ${r.better_page} for now (converts ${r.better_page_cvr}%).`] : [])],
+        evidence: `$${Math.round(r.spend).toLocaleString('en-US')} Meta spend, ${r.ad_visits.toLocaleString('en-US')} ad visits to ${r.path}`, evidence_list: [`$${Math.round(r.spend).toLocaleString('en-US')} Meta spend, ${r.ad_visits.toLocaleString('en-US')} ad visits to ${r.path}`],
+        explanation: '', priority: 'High', suggested_action: 'Make the page match the ads', affected_metric: 'Ads x landing pages', impact: r.impact, impact_formula: r.impact_formula,
+        measure: { metric: 'Conversion rate on this page', baseline: `${r.conversion_rate.toFixed(2)}%`, goal: `${cvr.toFixed(2)}%`, check_after_days: 14 }, experiment_metric: 'conversion_rate', page_path: r.path });
+    }
+    recs.push(...demoPlaybook(aov, cvr));
+    recs.sort((a, b) => (a.impact === null) - (b.impact === null) || (b.impact ?? 0) - (a.impact ?? 0));
     const status = db.cro.recStatus[store] ?? {};
-    const out = recs.map((r, i) => ({ ...r, rank: i + 1, status: status[r.key] ?? 'open', status_updated_at: null }));
+    const owners = ownersOf(db, store);
+    const yesterday = dayAgo(1);
+    const out = recs.map((r, i) => {
+      const st = status[r.key] ?? 'open';
+      const o = owners[r.key] ?? {};
+      return { ...r, rank: i + 1, status: st, status_updated_at: null, owner: o.owner ?? null, due_date: o.due_date ?? null,
+        overdue: !!o.due_date && ['open', 'in_progress'].includes(st) && o.due_date <= yesterday };
+    });
     const open = out.filter((r) => !['done', 'ignored'].includes(r.status));
     return { brand, window: { from: c[0]?.date, to: c.at(-1)?.date, base_from: null, base_to: null }, store_conversion_rate: cvr, sessions, aov, orders: sum(c, 'orders'),
-      total_open_impact: round(open.reduce((a, r) => a + (r.impact ?? 0), 0)), recommendations: out, statuses_available: true, status_error: null, skipped: [], order_data: orderData };
+      total_open_impact: round(open.reduce((a, r) => a + (r.impact ?? 0), 0)), recommendations: out, statuses_available: true, status_error: null, owners_available: true, skipped: [], order_data: orderData };
   }],
   ['POST', '/cro/recommendations/status', ({ query, body, db }) => {
     const { store } = storeOf(query);
     if (!body.key || !['open', 'in_progress', 'done', 'ignored'].includes(body.status)) throw new DemoError(400, 'status must be one of: open, in_progress, done, ignored.', 'bad_request');
     db.cro.recStatus[store] = { ...(db.cro.recStatus[store] ?? {}), [body.key]: body.status };
-    return { key: body.key, status: body.status };
+    // Marking one done follows its result as an experiment that starts today (service._track_done).
+    let tracking = null;
+    if (body.status === 'done' && body.track && typeof body.track === 'object') {
+      if (db.cro.experiments.some((e) => e.store === store && e.rec_key === body.key)) tracking = { state: 'already_tracked' };
+      else {
+        const t = body.track;
+        const days = Math.max(7, Math.min(60, Number(t.days) || 14));
+        const page = String(t.page_path || '').trim();
+        const title = String(t.title || '').trim() || body.key;
+        const row = { id: nextId() + 2000, store, name: `Fix: ${title}`.slice(0, 200), hypothesis: `Marked done today. ${t.hypothesis || title}`.slice(0, 2000),
+          metric: EXP_METRICS[t.metric] ? t.metric : 'conversion_rate', page_path: page.startsWith('/') ? page : null, start_date: dayAgo(0), end_date: dayAgo(1 - days),
+          owner: null, rec_key: body.key, created_by: 'demo', created_at: new Date().toISOString() };
+        if (row.metric === 'aov') row.page_path = null;
+        db.cro.experiments.push(row);
+        tracking = { state: 'tracking', experiment_id: row.id, until: row.end_date };
+      }
+    }
+    return { key: body.key, status: body.status, tracking };
+  }],
+  ['POST', '/cro/recommendations/owner', ({ query, body, db }) => {
+    const { store } = storeOf(query);
+    const key = String(body.key || '').trim();
+    if (!key) throw new DemoError(400, "Give the recommendation's key.", 'bad_request');
+    const owner = String(body.owner || '').trim() || null;
+    if (owner && owner.length > 200) throw new DemoError(400, 'Keep the owner to 200 characters.', 'bad_request');
+    const due = String(body.due_date || '').slice(0, 10) || null;
+    if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new DemoError(400, 'The due date must be YYYY-MM-DD.', 'bad_request');
+    ownersOf(db, store)[key] = { owner, due_date: due };
+    return { key, owner, due_date: due };
+  }],
+  ['GET', '/cro/ads-landing', ({ query, db }) => {
+    const { brand } = storeOf(query);
+    const c = complete(db, brand).slice(-28);
+    const pages = demoAdsPages(db, brand);
+    return { brand, window: { from: c[0]?.date, to: c.at(-1)?.date }, available: true, reason: null, store_conversion_rate: rate(sum(c, 'done'), sum(c, 'sessions')),
+      aov: round(sum(c, 'subtotal') / Math.max(1, sum(c, 'orders'))), pages, total_spend: round(pages.reduce((a, p) => a + p.spend, 0)), unlinked_spend: 120,
+      flagged_spend: round(pages.filter((p) => p.verdict === 'fix_page').reduce((a, p) => a + p.spend, 0)) };
+  }],
+  ['GET', '/cro/brief', ({ query, db }) => {
+    // Same sections as brief.compose: yesterday, what needs a look, three actions, fixes measured in the last week.
+    const { brand, store } = storeOf(query);
+    const days = complete(db, brand);
+    const y = days.at(-1);
+    const sameDay = [7, 14, 21, 28].map((n) => days.at(-1 - n)).filter(Boolean);
+    const yCvr = rate(y.done, y.sessions);
+    const base = round(sameDay.reduce((a, d) => a + rate(d.done, d.sessions), 0) / Math.max(1, sameDay.length));
+    const drop = base ? round(((base - yCvr) / base) * 100, 0) : null;
+    const wd = new Date(`${y.date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+    const headline = `Yesterday: ${y.sessions.toLocaleString('en-US')} visits, conversion ${yCvr.toFixed(2)}%${drop !== null ? ` (usual ${wd}: ${base.toFixed(2)}%)` : ''}, ${y.orders} orders, $${Math.round(y.subtotal).toLocaleString('en-US')} sales.`;
+    const recs = routes.find((r) => r[1] === '/cro/recommendations')[2]({ query, db }).recommendations;
+    const late = recs.filter((r) => r.overdue);
+    const look = [...db.cro.alerts.filter((a) => a.store === store && !a.resolved_at).slice(0, 3).map((a) => a.message),
+      ...(late.length ? [`${late.length} action${late.length > 1 ? 's are' : ' is'} overdue: ${late.slice(0, 3).map((r) => `${r.title.slice(0, 70)} (${r.owner || 'no owner'}, due ${r.due_date})`).join('; ')}`] : [])];
+    const todo = recs.filter((r) => ['open', 'in_progress'].includes(r.status)).slice(0, 3);
+    const lines = [`*${brand === 'ridhi' ? 'Ridhi Block Print' : 'CPC'} · CRO brief · demo*`, '', '*Yesterday*', headline.replace('Yesterday: ', ''), ''];
+    if (look.length) lines.push('*Needs a look*', ...look.map((x) => `• ${x}`), '');
+    if (todo.length) lines.push('*Do today*', ...todo.map((r, i) => `${i + 1}. ${r.title}${r.impact ? ` · ≈ $${Math.round(r.impact).toLocaleString('en-US')}` : ''} · ${r.owner || 'no owner yet'}`), '');
+    const text = lines.join('\n').trim();
+    return { brand, date: dayAgo(0), subject: `CRO brief${look.length ? ' · needs a look' : ''}`, headline, needs_a_look: look,
+      checkout: { flag: false }, do_today: todo.map((r) => ({ key: r.key, title: r.title, impact: r.impact, owner: r.owner, due_date: r.due_date })), text, skipped: [] };
   }],
   ['GET', '/cro/experiments', ({ query, db }) => {
     const { brand, store } = storeOf(query);
     const items = db.cro.experiments.filter((e) => e.store === store).sort((a, b) => b.start_date.localeCompare(a.start_date)).map((e) => withResult(db, brand, e));
     const finished = items.filter((e) => e.result.state === 'finished');
     const won = finished.filter((e) => ['win', 'better'].includes(e.result.verdict)).length;
+    // What the conversion wins earned (experiments.won_value): visits during × rise in points × average order of the last 28 days.
+    const c28 = complete(db, brand).slice(-28);
+    const aov = round(sum(c28, 'subtotal') / Math.max(1, sum(c28, 'orders')));
+    const wins = items.filter((e) => e.metric === 'conversion_rate' && ['win', 'win_so_far'].includes(e.result.verdict) && e.result.change > 0 && e.result.during_n);
+    const extra = wins.reduce((a, e) => a + (e.result.during_n * e.result.change) / 100, 0);
     return { brand, experiments: items, change_log: db.cro.changes.filter((c) => c.store === store), metrics: Object.entries(EXP_METRICS).map(([key, v]) => ({ key, ...v })),
       summary: { total: items.length, planned: items.filter((e) => e.result.state === 'planned').length, running: items.filter((e) => e.result.state === 'running').length,
-        finished: finished.length, won, win_rate: finished.length ? Math.round((won / finished.length) * 100) : null } };
+        finished: finished.length, won, win_rate: finished.length ? Math.round((won / finished.length) * 100) : null,
+        won_value: { count: wins.length, orders: round(extra, 1), value: wins.length && aov ? round(extra * aov) : null, aov } } };
   }],
   ['POST', '/cro/experiments', ({ query, body, db }) => {
     const { brand, store } = storeOf(query);

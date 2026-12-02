@@ -472,6 +472,17 @@ def _is_content(p: dict[str, Any]) -> bool:
     return str(p["path"]).startswith("/blogs/") or "blog" in kind or "article" in kind
 
 
+CONTENT_SHARE = 0.25  # a blog post is judged against this share of the store's conversion rate
+
+
+def _post_name(path: str, limit: int = 48) -> str:
+    """A blog post's readable name from its path: '/blogs/news/how-to-choose-a-quilt' ->
+    'How to choose a quilt', cut to `limit` characters."""
+    slug = path.rstrip("/").rsplit("/", 1)[-1].replace("-", " ").strip() or path
+    name = slug[:1].upper() + slug[1:]
+    return name if len(name) <= limit else name[: limit - 1].rstrip() + "…"
+
+
 def _page_name(path: str) -> str:
     return "/ (home page)" if path == "/" else path
 
@@ -619,6 +630,14 @@ def _landing_items(
         ):
             continue
         gap = store_cvr - cvr
+        content = _is_content(p)
+        if content:
+            # Blog readers come to read, not to buy: one converting like the store is not a fair
+            # goal. A post is counted against a quarter of the store rate (2026-11-30: a blog
+            # post at 0% showed as a $7,700 "fix landing page", which overstated it).
+            gap = store_cvr * CONTENT_SHARE - cvr
+            if gap <= 0:
+                continue
         flagged.add(p["path"])
         cause = _page_cause(p, store)
         diagnosis, steps, measure, metric = _page_story(p, cause, store, store_cvr)
@@ -627,7 +646,10 @@ def _landing_items(
                 "landing_fix",
                 "fix",
                 f"landing_fix:{p['path']}",
-                f"Fix landing page {p['path']}: converts {cvr:.2f}% vs {store_cvr:.2f}% store",
+                f"Link blog post '{_post_name(str(p['path']))}' to products: {cvr:.2f}% of its "
+                f"{p['sessions']:,} visits buy"
+                if content
+                else f"Fix landing page {p['path']}: converts {cvr:.2f}% vs {store_cvr:.2f}% store",
                 "Landing pages",
                 f"{p.get('page_type') or 'Page'} · {p['path']}",
                 [
@@ -657,7 +679,14 @@ def _landing_items(
                     ),
                 ],
                 gap_impact(p["sessions"], gap, aov),
-                _formula(p["sessions"], gap, aov),
+                _formula(
+                    p["sessions"],
+                    gap,
+                    aov,
+                    "a blog post is counted against a quarter of the store rate"
+                    if content
+                    else "",
+                ),
                 diagnosis=diagnosis,
                 steps=steps,
                 measure=measure,

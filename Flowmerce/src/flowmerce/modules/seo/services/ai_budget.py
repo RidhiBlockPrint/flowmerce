@@ -1,5 +1,10 @@
-"""The Claude spending limit. The owner sets a monthly budget; each day may spend at most budget / days-in-month, so the
-budget lasts the whole month at an even pace. Unused money does not roll over to the next day.
+"""The Claude spending limit. Owner, 2026-12-02: $100 a month, split by WEEK, no daily limit. Each week (Monday to Sunday,
+business time) may spend at most budget x 7 / days-in-month (about $23 of $100), and the month never more than its budget.
+Unused money does not roll over to the next week.
+
+For the screens and callers built for the old daily limit, the old field names stay and now carry the week:
+todayUsd = spent this week, dailyLimitUsd = the week's limit, remainingTodayUsd = left this week, resetsAt = next Monday,
+error code daily_limit. New names say it plainly: weekUsd, weekLimitUsd, weekStart, period "week".
 
 Every Claude call made by this server is recorded with its token counts and an estimated cost (list prices below).
 Before a call, the expected cost of that kind of call is checked against what is left today; a call that would go
@@ -16,9 +21,9 @@ from typing import Any
 from ..db import get, now, run
 from ..util import HttpError
 
-# The owner's ceiling (2026-11-19): at most $90 a month. The budget can be set lower, never higher.
-MAX_MONTHLY_USD = 90.0
-DEFAULT_MONTHLY_USD = min(MAX_MONTHLY_USD, float(os.environ.get("CLAUDE_MONTHLY_BUDGET_USD", "90") or 90))
+# The owner's ceiling: at most $100 a month (2026-12-02; was $90 from 2026-11-19). It can be set lower, never higher.
+MAX_MONTHLY_USD = 100.0
+DEFAULT_MONTHLY_USD = min(MAX_MONTHLY_USD, float(os.environ.get("CLAUDE_MONTHLY_BUDGET_USD", "100") or 100))
 # Warn once this share of today's limit or of the month's budget is spent.
 WARN_AT = 0.8
 # The business day used for the limit: India by default (UTC+5:30). Set CLAUDE_BUDGET_UTC_OFFSET_MINUTES to change it.
@@ -39,7 +44,20 @@ DEFAULT_PRICE = PRICES["claude-opus-5-5"]
 # What one call of each kind is expected to cost, used to refuse a call that would overshoot today's limit.
 # cro_advice: Conversion (CRO) asks Claude for an action plan from a store's figures (modules/cro/ai_advice.py). The deep
 # plan (2026-11-23) cost $0.37-0.59 a store in its first runs, so 0.60 keeps a call from overshooting today's limit.
-ESTIMATE_USD = {"content_generation": 0.80, "content_revision": 0.80, "topic_research": 0.40, "assist": 0.15, "cro_advice": 0.60}
+# image_prompt / image_style: a featured-image prompt for one article, and the brand's visual style read from its photos
+# (services/image_prompts.py). Both include photos, which cost about 1,000 input tokens each.
+ESTIMATE_USD = {"content_generation": 0.80, "content_revision": 0.80, "topic_research": 0.40, "assist": 0.15, "cro_advice": 0.60,
+                "image_prompt": 0.10, "image_style": 0.15, "image_check": 0.04,
+                # Creative Strategist: a pack reads the ad figures and writes four formats per concept
+                # (high effort, up to 32k output); variations are one concept reworked (medium, 8k).
+                "creative_pack": 0.60, "creative_variations": 0.20,
+                # Recommendations: the day-by-day trend plus the same groupings a pack reads, 3-5
+                # short recommendations out (medium effort, up to 6k output).
+                "creative_recommendations": 0.30,
+                # What the strategist monitors and its outputs (2026-11-28): one small low-effort
+                # call per tagged ad or product; variations of one real ad; one designer brief.
+                "creative_tagging": 0.005, "creative_ad_variations": 0.20,
+                "creative_designer_brief": 0.25}
 
 
 def _local_now() -> datetime:
@@ -90,28 +108,32 @@ def record(usage: dict[str, Any] | None, brand_id: str, kind: str, job_id: str |
 
 
 def status() -> dict[str, Any]:
-    """Today's and this month's spend against the limits, for the dashboard."""
+    """This week's and this month's spend against the limits, for the dashboard (see the module note on field names)."""
     local = _local_now()
     days = calendar.monthrange(local.year, local.month)[1]
     monthly = settings()["monthlyBudgetUsd"]
-    daily = round(monthly / days, 4)
-    day = local.date().isoformat()
-    t = get("SELECT COALESCE(SUM(cost_usd),0) usd, COUNT(*) n FROM claude_usage WHERE day = ?", day) or {"usd": 0, "n": 0}
-    m = get("SELECT COALESCE(SUM(cost_usd),0) usd FROM claude_usage WHERE day >= ?", local.date().replace(day=1).isoformat()) or {"usd": 0}
-    midnight = (local.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)) - UTC_OFFSET
-    today_usd, month_usd = float(t["usd"]), float(m["usd"])
-    return {"warning": _warning(today_usd, daily, month_usd, monthly), "maxMonthlyUsd": MAX_MONTHLY_USD, "monthlyBudgetUsd": monthly, "dailyLimitUsd": daily, "daysInMonth": days, "today": day,
-            "todayUsd": round(float(t["usd"]), 4), "callsToday": int(t["n"]), "monthUsd": round(float(m["usd"]), 4),
-            "remainingTodayUsd": round(max(0.0, daily - float(t["usd"])), 4),
-            "resetsAt": midnight.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"), "estimates": ESTIMATE_USD}
+    week_start = local.date() - timedelta(days=local.weekday())
+    month_start = local.date().replace(day=1)
+    w = get("SELECT COALESCE(SUM(cost_usd),0) usd, COUNT(*) n FROM claude_usage WHERE day >= ?", week_start.isoformat()) or {"usd": 0, "n": 0}
+    m = get("SELECT COALESCE(SUM(cost_usd),0) usd FROM claude_usage WHERE day >= ?", month_start.isoformat()) or {"usd": 0}
+    week_usd, month_usd = float(w["usd"]), float(m["usd"])
+    # The week's share of the month, never more than what is left of the month.
+    weekly = round(min(monthly * 7 / days, week_usd + max(0.0, monthly - month_usd)), 4)
+    reset = datetime.combine(week_start + timedelta(days=7), datetime.min.time()) - UTC_OFFSET
+    return {"warning": _warning(week_usd, weekly, month_usd, monthly), "maxMonthlyUsd": MAX_MONTHLY_USD, "monthlyBudgetUsd": monthly,
+            "period": "week", "weekStart": week_start.isoformat(), "weekUsd": round(week_usd, 4), "weekLimitUsd": weekly,
+            "dailyLimitUsd": weekly, "daysInMonth": days, "today": local.date().isoformat(),
+            "todayUsd": round(week_usd, 4), "callsToday": int(w["n"]), "monthUsd": round(month_usd, 4),
+            "remainingTodayUsd": round(max(0.0, weekly - week_usd), 4),
+            "resetsAt": reset.replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z"), "estimates": ESTIMATE_USD}
 
 
-def _warning(today_usd: float, daily: float, month_usd: float, monthly: float) -> dict[str, Any] | None:
-    """A warning when the money is nearly or fully used: today's limit first (it stops work soonest), then the month."""
-    if daily > 0 and today_usd >= daily - ESTIMATE_USD["assist"]:
-        return {"level": "crit", "scope": "day", "message": f"Today's Claude limit is used up (${today_usd:.2f} of ${daily:.2f}). New Claude work waits until midnight."}
-    if daily > 0 and today_usd >= WARN_AT * daily:
-        return {"level": "warn", "scope": "day", "message": f"Today's Claude limit is almost used: ${today_usd:.2f} of ${daily:.2f}, ${daily - today_usd:.2f} left."}
+def _warning(week_usd: float, weekly: float, month_usd: float, monthly: float) -> dict[str, Any] | None:
+    """A warning when the money is nearly or fully used: this week's limit first (it stops work soonest), then the month."""
+    if weekly > 0 and week_usd >= weekly - ESTIMATE_USD["assist"]:
+        return {"level": "crit", "scope": "week", "message": f"This week's Claude limit is used up (${week_usd:.2f} of ${weekly:.2f}). New Claude work waits until Monday."}
+    if weekly > 0 and week_usd >= WARN_AT * weekly:
+        return {"level": "warn", "scope": "week", "message": f"This week's Claude limit is almost used: ${week_usd:.2f} of ${weekly:.2f}, ${weekly - week_usd:.2f} left."}
     if monthly > 0 and month_usd >= WARN_AT * monthly:
         return {"level": "warn", "scope": "month", "message": f"This month's Claude budget is almost used: ${month_usd:.2f} of ${monthly:.2f}, ${monthly - month_usd:.2f} left."}
     return None
@@ -123,9 +145,10 @@ def seconds_until_reset() -> float:
 
 
 def check(kind: str) -> None:
-    """Refuse (429 daily_limit) a call whose expected cost does not fit in what is left of today's limit."""
+    """Refuse (429, code daily_limit kept for callers) a call whose expected cost does not fit in what is left of this week's limit."""
     st = status()
     need = ESTIMATE_USD.get(kind, ESTIMATE_USD["assist"])
-    if st["todayUsd"] + need > st["dailyLimitUsd"]:
-        raise HttpError(429, f"Today's Claude limit is used up (${st['todayUsd']:.2f} of ${st['dailyLimitUsd']:.2f}; this needs about ${need:.2f}). "
-                             "It resets at midnight, or an admin can raise the monthly budget.", "daily_limit")
+    spent, limit = st["todayUsd"], st["dailyLimitUsd"]      # the old names carry the week (see the module note)
+    if spent + need > limit:
+        raise HttpError(429, f"This week's Claude limit is used up (${spent:.2f} of ${limit:.2f}; this needs about ${need:.2f}). "
+                             "It resets on Monday, or an admin can raise the monthly budget (at most $100).", "daily_limit")

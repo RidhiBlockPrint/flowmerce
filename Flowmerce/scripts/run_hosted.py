@@ -47,7 +47,8 @@ def fail(message: str) -> None:
 def check_password() -> None:
     password = os.environ.get("FLOWMERCE_LOGIN_PASSWORD", "")
     if len(password) < 16:
-        fail("set FLOWMERCE_LOGIN_PASSWORD to at least 16 characters (Render generates one for you). It is the owner key.")
+        fail("set FLOWMERCE_LOGIN_PASSWORD to at least 16 characters in the host's settings "
+             "(DigitalOcean: an encrypted app variable; Render generates one for you). It is the owner key.")
     os.environ["FLOWMERCE_HOSTED"] = "1"
     # Known only to the two processes started below, and new at every start: the API accepts a sign-in call
     # only with it, so nothing but the frontend gate can ask it to check a password.
@@ -118,7 +119,7 @@ def seed_database() -> None:
         # Never start empty just because keys are missing: an empty database would be backed up and then
         # restored on every later start, hiding the uploaded copy for good. Stop; the host retries once keys exist.
         fail("no stored database yet, and SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are not set, so the uploaded "
-             "copy (scripts/upload_seo_seed.py) cannot be checked. Add your .env values in Render, then deploy again.")
+             "copy (scripts/upload_seo_seed.py) cannot be checked. Add your .env values in the host's settings, then deploy again.")
     import httpx
 
     try:

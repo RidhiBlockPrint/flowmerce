@@ -4,11 +4,12 @@
 import { useState } from 'react';
 import { api, useApi } from '../lib/api';
 import { useApp } from '../lib/app';
-import { fmtDateTime, fmtInt, timeAgo } from '../lib/format';
+import { fmtDate, fmtDateTime, fmtInt, timeAgo } from '../lib/format';
 import { CAT, OUTCOME, SOURCE_TITLE, TEAM_LABEL, dayText, fmtMoney, missingParts, OUTCOMES } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, Kv, LoadingBlock, Pill } from './ui';
 import { Drawer, useToast } from './overlays';
 import { Icon } from './Icon';
+import { Notice } from './notices';
 
 export function CatPill({ cat, resolved }) {
     const c = CAT[cat] ?? { label: cat, tone: 'neutral' };
@@ -28,7 +29,7 @@ export function FreshnessBanner({ freshness }) {
         return null;
     const tone = freshness.state === 'failed' ? 'crit' : freshness.state === 'no_runs' ? 'info' : 'warn';
     const text = freshness.message || 'Freshness could not be confirmed.';
-    return (<div className={`callout ${tone}`} role={tone === 'crit' ? 'alert' : 'status'}><Icon name={tone === 'crit' ? 'alert' : 'info'}/><div>{text}{freshness.lastChecked ? <> Last shipment check: {fmtDateTime(freshness.lastChecked)}.</> : null}</div></div>);
+    return (<Notice tone={tone} title="Shipping data:">{text}{freshness.lastChecked ? <> Last shipment check: {fmtDateTime(freshness.lastChecked)}.</> : null}</Notice>);
 }
 
 /**
@@ -54,9 +55,9 @@ export function SourceGate({ query, children }) {
     }
     const missing = missingParts(s);
     return (<div className="col" style={{ gap: 16 }}>
-      {data.notConfigured?.length ? <div className="callout info"><Icon name="info"/><div>Showing {brandOf(data.brand)?.short ?? data.brand} only. Shipping is not set up for {data.notConfigured.map((b) => brandOf(b)?.short ?? b).join(', ')}, so nothing is added together.</div></div> : null}
-      {s.state === 'partial' ? (<div className="callout warn"><Icon name="alert"/><div><b>Some details are unavailable:</b> {missing.map((m) => m.label).join(', ')}. Figures that depend on them are marked unavailable, not zero.
-          <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{missing.map((m) => <li key={m.key}>{m.label}: {m.reason || 'not readable'}</li>)}</ul></div></div>) : null}
+      {data.notConfigured?.length ? <Notice tone="info">Showing {brandOf(data.brand)?.short ?? data.brand} only. Shipping is not set up for {data.notConfigured.map((b) => brandOf(b)?.short ?? b).join(', ')}, so nothing is added together.</Notice> : null}
+      {s.state === 'partial' ? (<Notice tone="warn" title="Some shipping details are unavailable:">{missing.map((m) => m.label).join(', ')}. Figures that depend on them are marked unavailable, not zero.
+          <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{missing.map((m) => <li key={m.key}>{m.label}: {m.reason || 'not readable'}</li>)}</ul></Notice>) : null}
       <FreshnessBanner freshness={s.freshness}/>
       {children(data)}
     </div>);
@@ -111,7 +112,7 @@ export function ShipmentsTable({ rows, onOpen, empty }) {
 }
 
 /** The team's own marks on an order (checked, flagged for escalation) and notes. Saved in Flowmerce, recorded in the audit log. */
-function OrderActions({ order, detail, setData, brand }) {
+function OrderActions({ order, detail, setData, brand, onChanged }) {
     const a = detail.annotation;
     const [text, setText] = useState('');
     const [busy, setBusy] = useState('');
@@ -123,6 +124,8 @@ function OrderActions({ order, detail, setData, brand }) {
             setData(await api.post(`/shipping/shipments/${encodeURIComponent(order)}/note${brand ? `?brand=${brand}` : ''}`, { action, ...body }));
             if (action === 'note')
                 setText('');
+            if (action === 'outcome' || action === 'clear_outcome')
+                onChanged?.();   // the order moved between lists: the page behind the drawer shows it at once
             if (ok)
                 toast.ok(ok);
         }
@@ -162,8 +165,8 @@ function OrderActions({ order, detail, setData, brand }) {
 
 const TEAM_MARKS = [['', 'Not checked'], ['in_transit', 'Still in transit'], ['delivered', 'Delivered'], ['lost', 'Lost'], ['failed', "Couldn't deliver"]];
 
-/** A person checks the parcel on the carrier page and records what they found. Delivered moves the whole order out
- *  of every list; Lost and Couldn't deliver move the parcel to Resolved. */
+/** A person checks the parcel on the carrier page and records what they found. Delivered, Lost and Couldn't deliver
+ *  move the parcel to Resolved at once (owner, 2 Dec). */
 function TeamMark({ parcel, onSaved }) {
     const [mark, setMark] = useState(parcel.manual?.status ?? '');
     const [busy, setBusy] = useState(false);
@@ -203,6 +206,23 @@ function journeyIndex(p) {
     return ['', 'pending', 'info_received'].includes(p.status || '') ? 1 : 2;
 }
 
+/** FedEx's own answer on a FedEx parcel (the server asks FedEx every hour): did FedEx receive it, and where is it. */
+export function fedexLines(fx) {
+    if (!fx)
+        return [];
+    const checked = fx.checkedAt ? ` (asked FedEx ${timeAgo(fx.checkedAt)})` : '';
+    if (fx.ack === 'not_found')
+        return [['FedEx', `FedEx does not know this tracking number${checked}.`]];
+    const ack = fx.ack === 'received'
+        ? `Received by FedEx${fx.receivedAt ? ` ${fmtDateTime(fx.receivedAt)}` : ''}${fx.receivedPlace ? ` · ${fx.receivedPlace}` : ''}`
+        : fx.ack === 'cancelled' ? 'FedEx says this shipment was cancelled'
+            : `Not received by FedEx: label created${fx.labelAt ? ` ${fmtDateTime(fx.labelAt)}` : ''}, no pickup scan yet`;
+    const now = fx.deliveredAt
+        ? `Delivered ${fmtDateTime(fx.deliveredAt)}${fx.place ? ` · ${fx.place}` : ''} (confirmed by FedEx)`
+        : `${fx.text || (fx.status || '').replace(/_/g, ' ') || 'No status'}${fx.lastText && fx.lastText !== fx.text ? `: ${fx.lastText}` : ''}${fx.place ? ` · ${fx.place}` : ''}${fx.eta ? ` · expected ${fmtDate(fx.eta)}` : ''}`;
+    return [['FedEx acknowledgement', `${ack}${checked}`], ['FedEx status', `${now}${fx.exception ? `. ${fx.exception}` : ''}${fx.service ? ` · ${fx.service}` : ''}`]];
+}
+
 /** One parcel in the order drawer: key facts, the journey bar, the carrier timeline and the next step. */
 function ParcelPanel({ p, order, many, onSaved }) {
     const at = journeyIndex(p);
@@ -210,8 +230,9 @@ function ParcelPanel({ p, order, many, onSaved }) {
     const warn = p.cat === 'yellow';
     const events = [...(p.events ?? [])].reverse();
     const extra = [
-        ...(p.deliveredBy?.detail ? [['Delivered', p.deliveredBy.detail]] : p.resolved ? [['Resolved', `${p.resolved.label} (${p.resolved.by === 'team' ? `team${p.resolved.who ? `: ${p.resolved.who}` : ''}` : `carrier: ${p.resolved.detail || 'last update'}`})${p.resolved.at ? ` · ${timeAgo(p.resolved.at)}` : ''}`]] : []),
+        ...(p.deliveredBy?.detail ? [['Delivered', p.deliveredBy.detail]] : p.resolved ? [['Resolved', `${p.resolved.label} (${p.resolved.by === 'team' ? `team${p.resolved.who ? `: ${p.resolved.who}` : ''}` : p.resolved.by === 'shopify' ? 'Shopify' : `carrier: ${p.resolved.detail || 'last update'}`})${p.resolved.at ? ` · ${timeAgo(p.resolved.at)}` : ''}`]] : []),
         ...(p.reshipped ? [['Reshipped', `${p.reshipped.detail}${p.reshipped.newOrder && p.reshipped.newOrder !== order ? ` New order ${p.reshipped.newOrder}.` : ''}${p.reshipped.newTracking ? ` New tracking ${p.reshipped.newTracking}.` : ''} Close this old parcel in Shopify / Amazon.`]] : []),
+        ...fedexLines(p.fedex),
         ...(p.amazonStatus ? [['Amazon (MCF)', `${p.amazonStatus}${p.amazonAt ? ` · ${timeAgo(p.amazonAt)}` : ''}${p.amazonTracking && p.amazonTracking !== p.tracking ? ` · tracking ${p.amazonTracking}` : ''}`]] : []),
         ...(p.manual ? [['Team mark', `${TEAM_LABEL[p.manual.status] ?? p.manual.status}${p.manual.at ? ` · ${timeAgo(p.manual.at)}` : ''}`]] : []),
         ...(p.delayReason ? [['Delay reason', p.delayReason]] : []),
@@ -251,16 +272,17 @@ function ParcelPanel({ p, order, many, onSaved }) {
     </section>);
 }
 
-export function OrderDrawer({ order, brand, onClose }) {
+export function OrderDrawer({ order, brand, onClose, onChanged }) {
     const q = useApi(`/shipping/shipments/${encodeURIComponent(order)}${brand ? `?brand=${brand}` : ''}`);
     const d = q.data;
+    const saved = () => { q.reload(); onChanged?.(); };   // a team mark: the drawer and the lists behind it
     return (<Drawer title={`Order ${order}`} onClose={onClose}>
       {q.error ? <ErrorState error={q.error} onRetry={q.reload}/> : !d ? <LoadingBlock rows={6}/> : (<div className="col" style={{ gap: 16, padding: '16px 18px 24px' }}>
           {d.shopifyUrl ? <div><ShopifyOrderLink url={d.shopifyUrl} label="Open in Shopify"/></div> : null}
           {d.excluded ? <div className="callout warn"><Icon name="info"/><div>This order is {d.excluded}, so it is left out of the active figures.</div></div> : null}
-          {d.packages.map((p) => <ParcelPanel key={p.key} p={p} order={order} many={d.packages.length > 1} onSaved={q.reload}/>)}
+          {d.packages.map((p) => <ParcelPanel key={p.key} p={p} order={order} many={d.packages.length > 1} onSaved={saved}/>)}
           {d.destination ? <div className="muted small">Ship to {d.destination.city}, {d.destination.state} <span className="faint">(city and state only)</span></div> : null}
-          <OrderActions order={order} detail={d} setData={q.setData} brand={brand}/>
+          <OrderActions order={order} detail={d} setData={q.setData} brand={brand} onChanged={onChanged}/>
           <Card title="Order check">
             {d.check ? (<Kv items={[
                   ['Fulfilment', d.check.fulfillment || '—'],

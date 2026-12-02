@@ -8,16 +8,17 @@
 
 export const TABS = [
     { key: 'overview', label: 'Overview' },
+    // What to do and whether it worked come right after the Overview (2026-11-30): this is what
+    // Shopify's own reports do not give. They were under Advanced from 2026-11-21.
+    { key: 'recommendations', label: 'Action plan' },
+    { key: 'experiments', label: 'Experiments' },
     { key: 'conversion', label: 'Conversion' },
     { key: 'landing', label: 'Landing pages' },
     { key: 'checkout', label: 'Cart & checkout' },
     { key: 'products', label: 'Products' },
     { key: 'sales', label: 'Sales' },
-    // Opened now and then: kept in the sidebar's Advanced group (owner decision
-    // 2026-11-21 for Site health, Recommendations and Experiments).
+    // Opened now and then: kept in the sidebar's Advanced group.
     { key: 'site', label: 'Site health', advanced: true },
-    { key: 'recommendations', label: 'Recommendations', advanced: true },
-    { key: 'experiments', label: 'Experiments', advanced: true },
     { key: 'alarms', label: 'Alarms', advanced: true },
     { key: 'changes', label: 'Change log', advanced: true },
 ];

@@ -95,17 +95,23 @@ def _classify(e: Exception) -> ClaudeError:
     return ClaudeError(f"Unexpected Claude error: {type(e).__name__}", "server")
 
 
-def _structured(system: str | list[dict], prompt: str, schema: dict, effort: str, max_tokens: int = 32000) -> tuple[dict, str]:
+def _structured(system: str | list[dict], prompt: str | list[dict], schema: dict, effort: str, max_tokens: int = 32000,
+                model: str | None = None) -> tuple[dict, str]:
+    """`prompt` is text, or a list of content blocks (text and images) for a request that shows Claude pictures.
+    `model` overrides CLAUDE_MODEL for one call (Creative's tagging uses a smaller model). Haiku has no server-side
+    refusal fallback, so the fallback parameter is only sent to the other models."""
     import anthropic
     client = _get_client()
     extra: dict = {"output_config": {"effort": effort, "format": {"type": "json_schema", "schema": schema}}}
-    params = dict(model=config.claude_model, max_tokens=max_tokens, thinking={"type": "adaptive"}, system=system,
+    use_model = model or config.claude_model
+    use_fallbacks = config.claude_fallbacks and not use_model.startswith("claude-haiku")
+    params = dict(model=use_model, max_tokens=max_tokens, thinking={"type": "adaptive"}, system=system,
                   messages=[{"role": "user", "content": prompt}])
     started, attempt, message = time.monotonic(), 0, None
     while True:
         attempt += 1
         try:
-            if config.claude_fallbacks:
+            if use_fallbacks:
                 extra["fallbacks"] = "default"
                 with client.beta.messages.stream(**params, betas=["server-side-fallback-2026-07-01"], extra_body=extra) as stream:
                     message = stream.get_final_message()
@@ -203,7 +209,7 @@ TOPIC_SCHEMA = {
 
 
 def research_topics(b: BrandConfig, v: dict, existing_titles: list[str], products: list[str], queries: list[str], count: int, focus: str = "",
-                    events: list[dict] | None = None) -> tuple[dict, str]:
+                    events: list[dict] | None = None, sister_titles: list[str] | None = None) -> tuple[dict, str]:
     schema = {"type": "object", "additionalProperties": False, "required": ["topics"],
               "properties": {"topics": {"type": "array", "items": TOPIC_SCHEMA}}}
     parts = [
@@ -214,6 +220,9 @@ def research_topics(b: BrandConfig, v: dict, existing_titles: list[str], product
         "Prefer topics that fit the brand documents' content pillars and gaps, and upcoming events whose publish-by date is still ahead.",
         "Do not repeat or closely overlap these existing articles:",
         *[f"- {t}" for t in existing_titles[:80]],
+        *(["", "The sister brand (same owner, same shoppers) already has these articles or topics. Do not propose the same topic; "
+            "stay inside this brand's own topic area from its editorial rules, or take a clearly different angle:",
+            *[f"- {t}" for t in sister_titles[:80]]] if sister_titles else []),
         ("\nProducts the store sells (link-worthy):\n" + "\n".join(f"- {p}" for p in products[:60])) if products else "",
         ("\nSearch queries that already bring visitors to the blog (from Search Console):\n" + "\n".join(f"- {q}" for q in queries[:40])) if queries else "",
         *_events_lines(events),
@@ -226,25 +235,41 @@ def research_topics(b: BrandConfig, v: dict, existing_titles: list[str], product
 
 # The dashboard's SEO score (frontend/src/lib/seo.js). Keep the two in step.
 SEO_RULES = """The dashboard scores every article with these checks. Meet all of them:
-- title: 30-70 characters, contains the primary keyword (the exact phrase, any case).
+- title: 30-70 characters, contains the primary keyword (the exact phrase, any case). Write it as the shopper's question or task;
+  no price or currency sign, no year unless the content is about that year, correct apostrophes (New Year's Eve).
 - meta_title: 60 characters or fewer, contains the primary keyword.
 - meta_description: 120-160 characters (aim for 140-155), contains the primary keyword, says what the reader gets.
 - body_html: the exact primary keyword appears in the first <p> and in at least one <h2>; at least 2 <h2> headings; no <h1> (the theme renders the title).
-- body_html: at least 900 words of useful text (usually 1,200-1,800). Never pad.
+- body_html: 600-900 words of useful text, never more than about 950 (owner decision 2026-11-30: picture-led blogs, used in
+  marketing emails too; this overrides any longer length in the brand documents). Short sections; the pictures carry the story. Never pad.
+- body_html: help first, products after: no product or collection link in the opening answer paragraph, and 3-6 product
+  recommendations at most, each because it fits the advice (blog research 2026-11-30: catalogue-style posts lose readers).
 - body_html: at least 2 internal links (aim for 3-8, never more than 10: link only where it helps the reader), with hrefs copied exactly from the link list below, and descriptive anchor text. Do not link the same page twice.
 - handle: lowercase words joined by hyphens, 75 characters or fewer, containing the main words of the primary keyword.
 - image_url: the featured image. Copy the image URL of the most relevant product from the product list exactly, or "" if none fits.
 - image_alt: describe what that product photo shows, using its product name; not a keyword list. Empty when image_url is empty.
-- Prefer no inline <img>. If you add one, it needs alt text and its src must be a product image from the list."""
+- Pictures tell the whole journey of the title (owner request 2026-11-30): 7-8 pictures in the body, one per section, in
+  story order from the first moment to the finished result, so that scrolling through the pictures alone tells the title's
+  story. Before writing, plan that journey as 7-8 moments and build the sections around them. Each moment is either:
+  * a product photo, when a product from the list shows that moment, written as
+    <figure><img src="..." alt="..."><figcaption>one short line, with a link to the product</figcaption></figure>
+    right after its section. Copy each src exactly from the product list's image URLs, use a product once, never repeat the
+    featured image, and describe what each photo shows in its alt text; or
+  * a lifestyle scene (notes.scenes below): 1-3 products from the list shown in use in that moment (a laid table, a
+    styled bed, hands at work). Flowmerce makes it from the products' real photos and puts it under that section's
+    heading, so write no <img> for it."""
 
 BODY_HTML_RULES = ("body_html: clean HTML using only <h2>, <h3>, <p>, <ul>, <ol>, <li>, <strong>, <em>, <a>, <blockquote>, "
-                   "<table>, <thead>, <tbody>, <tr>, <th>, <td>. No inline styles, no scripts. Open with a short answer paragraph "
-                   "(40-70 words) that answers the main question and contains the primary keyword. Use the article shape the brand "
-                   "documents approve. Add an FAQ (an <h2> with <h3> questions) only for questions the body does not already answer.")
+                   "<figure>, <img>, <figcaption>, <table>, <thead>, <tbody>, <tr>, <th>, <td>. No inline styles, no scripts. Open with "
+                   "a short answer paragraph (40-70 words) that answers the main question and contains the primary keyword. Then 7-8 "
+                   "short sections in the order of the title's journey, each an <h2> that says what it answers and 2-3 sentences (about "
+                   "40-80 words), each with its one picture: easy to scan on a phone and to lift into an email. Keep the order the brand documents approve (help first, "
+                   "products after the help). Add a short FAQ (an <h2> with 2-3 <h3> questions) only for questions the body does not "
+                   "already answer, and end with one closing line.")
 
 NOTES_SCHEMA = {
     "type": "object", "additionalProperties": False,
-    "required": ["secondary_keywords", "needs_confirmation", "recommendations", "technical_checks", "sources", "next_article", "image_brief"],
+    "required": ["secondary_keywords", "needs_confirmation", "recommendations", "technical_checks", "sources", "next_article", "image_brief", "scenes"],
     "properties": {
         "secondary_keywords": {"type": "array", "items": {"type": "string"}},
         "needs_confirmation": {"type": "array", "items": {"type": "string"}},
@@ -253,6 +278,10 @@ NOTES_SCHEMA = {
         "sources": {"type": "array", "items": {"type": "string"}},
         "next_article": {"type": "string"},
         "image_brief": {"type": "string"},
+        "scenes": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False, "required": ["after_heading", "description", "alt", "products"],
+            "properties": {"after_heading": {"type": "string"}, "description": {"type": "string"}, "alt": {"type": "string"},
+                           "products": {"type": "array", "items": {"type": "string"}}}}},
     }}
 NOTES_RULES = """notes (shown to the team beside the draft, never published):
 - secondary_keywords: the related terms the article covers.
@@ -261,7 +290,19 @@ NOTES_RULES = """notes (shown to the team beside the draft, never published):
 - technical_checks: checks an admin should do in Shopify or Search Console for this article (indexing, schema the theme already outputs, broken pages the documents mention).
 - sources: the brand documents (by file name) and any external sources you relied on. Never invent a URL.
 - next_article: the next helpful article in the reader's journey, as a working title.
-- image_brief: if no product photo fits, a short brief for the photo to take; otherwise ""."""
+- image_brief: if no product photo fits, a short brief for the photo to take; otherwise "".
+- scenes: 3-5 lifestyle photographs Flowmerce makes with an image tool and puts into the article: moments of the title's
+  journey (a laid table, a styled bed, hands at work, a room in a season, the result) that show OUR products in use. Together
+  with the product photos they give every section exactly one picture, 7-8 in all. STRICT RULE (owner, 2026-12-02): a scene
+  shows only products from the product list above; EVERY textile in it (tablecloth, runner, napkins, cushions, stockings,
+  throws) is one of the products you list for it, from the same store, with no other fabric, plain or patterned, and no
+  tassels, fringe or trims the product does not have. If the moment needs napkins, list a real napkin product. Never
+  describe a print, pattern or product that is not in the list. For each:
+  after_heading, the exact text of the <h2> it belongs under (a section that has no product photo); products, 1-3 product
+  titles copied exactly from the product list (the tablecloth, runner, napkins, stockings and so on the picture shows; their
+  real photos are sent to the image tool, which copies them exactly); description, that moment in one or two sentences for a
+  photographer (setting, light, mood, where each listed product sits, and how it follows the picture before it), naming
+  those products by their titles; alt, its alt text naming the products."""
 
 ARTICLE_FIELDS = ["title", "handle", "meta_title", "meta_description", "summary_html", "body_html", "tags", "image_url", "image_alt", "notes"]
 ARTICLE_SCHEMA = {
@@ -370,6 +411,137 @@ def assist(b: BrandConfig, v: dict, kind: str, context: dict, existing_titles: l
     else:
         raise ValueError(f"unknown assist kind {kind}")
     return _structured(_brand_system(b, v), "\n".join(p for p in parts if p), _ASSIST_SCHEMAS[kind], "low", max_tokens=16000)
+
+
+# ---------------------------------------------------------------- AI image prompts (services/image_prompts.py)
+
+def _image_system(b: BrandConfig, v: dict) -> str:
+    """A short system prompt for image work. The brand's writing documents are not sent: they are long and about words,
+    and the brand's look comes from its own photographs instead (the visual style below)."""
+    return "\n".join(p for p in [
+        f"You are the art director for {b.name} ({b.storefront_domain}), an online store selling hand block-printed cotton home textiles.",
+        "You write prompts that a person pastes into an AI image tool (Gemini, ChatGPT or any other) to make the featured banner of a blog article.",
+        "Brand rules you must keep:",
+        "- STRICT RULE (owner, 2026-12-02): every picture is built around 1-2 of the store's own products, whose real photos are attached as "
+        "references and copied exactly (print, colours, borders, proportions). Every textile in the picture (tablecloth, runner, napkins, "
+        "cushions, stockings) is one of those products: no other fabric, plain or patterned, and no tassels, fringe or trims the product "
+        "does not have. Never describe a print, pattern or product the store does not sell.",
+        "- The image must look like a real photograph: no illustration, cartoon, 3D render or obvious AI gloss.",
+        "- No words, letters, numbers, logos, watermarks, borders, frames or collages in the image.",
+        f"Audience note from the dashboard: {v['audience']}" if v.get("audience") else "",
+        f"Never: {v['avoid']}" if v.get("avoid") else "",
+    ] if p)
+
+
+def _image_block(url: str) -> dict:
+    return {"type": "image", "source": {"type": "url", "url": url}}
+
+
+IMAGE_STYLE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["style"], "properties": {"style": {"type": "string"}}}
+
+
+def image_style(b: BrandConfig, v: dict, images: list[dict]) -> tuple[dict, str]:
+    """Read the store's own photographs and describe its look, for every later image prompt. `images`: [{url, label}].
+    The pictures are passed by link: Claude fetches them, so this server never holds them in memory."""
+    content: list[dict] = [{"type": "text", "text": f"These are {len(images)} photographs {b.name} already uses (product photos and blog banners)."}]
+    for i, im in enumerate(images, 1):
+        content += [{"type": "text", "text": f"Photo {i}: {im['label']}"}, _image_block(im["url"])]
+    content.append({"type": "text", "text": "\n".join([
+        "Describe this store's visual style so that new AI-made blog banners look like they belong with these photos.",
+        "Write 150-250 words of plain sentences under these labels, each on its own line: Light, Colour palette, Backgrounds and surfaces, "
+        "Props and styling, Composition and camera, Mood, Avoid.",
+        "Describe what you see across the set, not any one product. Do not name products.",
+    ])})
+    return _structured(_image_system(b, v), content, IMAGE_STYLE_SCHEMA, "low", max_tokens=8000)
+
+
+IMAGE_PROMPT_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "required": ["payoff", "concept", "scene", "pin_scene", "references", "alt_text", "file_name"],
+    "properties": {"payoff": {"type": "string"}, "concept": {"type": "string"}, "scene": {"type": "string"}, "pin_scene": {"type": "string"},
+                   "references": {"type": "array", "items": {"type": "integer"}},
+                   "alt_text": {"type": "string"}, "file_name": {"type": "string"}}}
+
+# How a professional blog editor judges a hero image (owner review 2026-11-23: the first banners were clean but read like
+# catalogue shots). Claude is held to these, in this order.
+EDITORIAL_RULES = """Art direction, as a professional blog editor would brief a photographer:
+1. Show the answer, not just the product. Decide first what the reader gets from this article (the payoff), then make the picture show it:
+   warmth and layering for "is it warm enough", the overhang against the table edge for "what size", the step in progress for a how-to,
+   the finished occasion for an ideas article. A reader who sees only the picture and the title should guess the answer.
+2. Catch a moment. Prefer a scene with life in it: hands at work (folding, smoothing, setting down a cup, pressing a block), a task half done,
+   a person partly in frame. Keep faces out of frame or turned away. A still life is fine only when the moment is in the objects
+   (steam rising, a napkin just unfolded, a bed just turned down).
+3. Frame it like an editorial photo, not a product listing: off-centre subject, a strong diagonal or leading line, a close detail with depth
+   behind, a top-down flat lay, or a view through a doorway. Never the straight-on, centred, symmetrical catalogue shot. Choose the framing
+   that tells this article's story best.
+4. Keep it real: a little natural imperfection (a crease, a slipped corner, crumbs, a ruffled pillow, uneven light) so it reads as photographed.
+5. One clear focal point that still reads when the picture is shown small in a blog list."""
+
+
+def image_prompt(b: BrandConfig, v: dict, style: str, article: dict, products: list[dict], used: list[str], fmt: str, pin_fmt: str) -> tuple[dict, str]:
+    """The banner prompt and a tall Pinterest prompt for one article. `products`: [{url, title}] candidate reference photos,
+    shown to Claude; `used`: concepts already given to the brand's other articles, which this one must not repeat."""
+    content: list[dict] = [{"type": "text", "text": "\n".join(p for p in [
+        f"Write the image prompts for the featured banner of this {b.name} blog article, and for a tall Pinterest pin of it.",
+        f"Title: {article['title']}",
+        f"Primary keyword: {article['primary_keyword']}" if article.get("primary_keyword") else "",
+        f"Summary: {article['summary']}" if article.get("summary") else "",
+        ("Sections:\n" + "\n".join(f"- {h}" for h in article["headings"])) if article.get("headings") else "",
+        f"Opening text: {article['opening']}" if article.get("opening") else "",
+        "",
+        f"The store's visual style (from its own photos). Use it for light, palette and surfaces, not for framing:\n{style}" if style else "",
+        "",
+        EDITORIAL_RULES,
+        "",
+        f"Banner format: {fmt}. Pinterest pin format: {pin_fmt}.",
+    ] if p)}]
+    if products:
+        content.append({"type": "text", "text": "Product photos you may use as references (by number). They are catalogue shots: take the product from them, never their framing:"})
+        for i, p in enumerate(products, 1):
+            content += [{"type": "text", "text": f"{i}. {p['title']}"}, _image_block(p["url"])]
+    content.append({"type": "text", "text": "\n".join(p for p in [
+        ("Concepts already used for this store's other articles. Yours must clearly differ from every one of them in setting, "
+         "framing, viewpoint, moment and colour mood:\n" + "\n".join(f"- {u}" for u in used)) if used else "",
+        "",
+        "Return:",
+        "- payoff: one sentence, the answer or benefit the reader gets from this article (your starting point; not shown in the prompt).",
+        "- concept: one line naming the setting, framing and viewpoint, the moment, the main subject and the colour mood (kept so later articles look different).",
+        "- scene: the banner prompt, 130-230 words of plain sentences for an image tool, following the art direction: the moment and how it shows "
+        "the payoff, subject, setting, light, colours, surfaces and props, the framing and camera angle, lens feel, depth of field, mood. "
+        "Compose for the banner format. Do not mention the size, aspect ratio or a list of things to avoid: Flowmerce adds those. "
+        "Do not use the words 'AI' or 'prompt'.",
+        "- pin_scene: the Pinterest prompt, 100-180 words, the same idea and products recomposed for a tall picture: a vertical layout "
+        "(top-down, a tall room view, or a close detail with depth above), with calm, uncluttered space in the top quarter where a title can be "
+        "added later. Same rules as scene.",
+        "- references: the numbers of the product photos the scenes show: 1 or 2, never none (strict rule: every picture shows our own "
+        "products and no other print). Choose the products that fit the article best and describe them as in their photos. Name such a product "
+        "as 'the <product name> from the attached photo', never by its number (the person sees no numbers), and do not add an instruction to "
+        "keep its print unchanged: Flowmerce adds that.",
+        "- alt_text: one sentence describing what the finished banner shows, for screen readers and search engines (not a keyword list).",
+        "- file_name: lowercase words joined by hyphens, ending in .jpg, describing the banner.",
+    ] if p)})
+    return _structured(_image_system(b, v), content, IMAGE_PROMPT_SCHEMA, "medium", max_tokens=10000)
+
+
+IMAGE_CHECK_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["faithful", "looks_real", "problems"],
+    "properties": {"faithful": {"type": "boolean"}, "looks_real": {"type": "boolean"}, "problems": {"type": "string"}}}
+
+
+def image_check(b: BrandConfig, v: dict, refs: list[dict], image_url: str) -> tuple[dict, str]:
+    """Compare an AI-made banner with the real product photos it was made from. `refs`: [{url, title}]; all by link."""
+    content: list[dict] = [{"type": "text", "text": "The real product photos:"}]
+    for r in refs:
+        content += [{"type": "text", "text": r["title"]}, _image_block(r["url"])]
+    content += [{"type": "text", "text": "The AI-made blog banner that should show those products:"}, _image_block(image_url),
+                {"type": "text", "text": "\n".join([
+                    "Check the banner as the brand's product manager would before it goes on the blog.",
+                    "- faithful: true only if every product in the banner has the same print motifs, colours, border and scale as its photo. "
+                    "Small differences of light and angle are fine; a changed, simplified or invented print is not.",
+                    "- looks_real: true if it reads as a real photograph (no warped objects, melted details, extra fingers, garbled patterns or text).",
+                    "- problems: what is wrong, in one or two short sentences, or \"\".",
+                ])}]
+    return _structured(_image_system(b, v), content, IMAGE_CHECK_SCHEMA, "low", max_tokens=4000)
 
 
 def ping() -> dict:

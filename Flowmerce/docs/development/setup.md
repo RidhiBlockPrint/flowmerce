@@ -29,8 +29,76 @@ Runtime dependencies of the core package: none (standard library only). The `seo
 | `CRO_WARM_VIEWS` | `true` | After each round, read the CRO pages' default views so visits answer from the cache (hosted image: `false`) |
 | `CRO_READ_WORKERS` | `8` | How many ShopifyQL queries one CRO report runs at the same time, 1-16 (hosted image: `3`) |
 | `CRO_SNAPSHOT_SECONDS` | `120` | How long the in-memory order snapshot is reused between syncs |
+| `CRO_BRIEF_EMAIL_TO` | (empty) | Who gets the CRO morning brief by email, comma separated; empty = no email is sent |
+| `CRO_BRIEF_HOUR` | `8` | Store-local hour from which the day's brief is emailed (once a day per store) |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM` | (empty) / `587` | Mail server for the brief (STARTTLS); `SMTP_FROM` defaults to `SMTP_USER` |
+| `FLOWMERCE_APP_URL` | (empty) | The app's address, for the "Open the action plan" link at the end of the brief |
 
 CRO uses Shipping's `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` and each brand's existing Shopify keys (`RIDHI_SHOPIFY_*`, `CPC_SHOPIFY_*`). Supabase must expose the `cro` schema (Data API → Exposed schemas), and `db/central/112_cro.sql`, `113_cro_orders.sql` and `114_cro_tracking.sql` (recommendation status, experiments, free-shipping amount) must have been run. Conversion figures need each store's app to have the `read_reports` scope and Level 2 protected customer data access. The Products tab's views and product groups use GA4 through the SEO module's Google service account (`GOOGLE_SERVICE_ACCOUNT_FILE`, `RIDHI_GA4_PROPERTY_ID`, `CPC_GA4_PROPERTY_ID`); without them the tab still shows sales, refunds, price bands and products bought together.
+
+### Ads module (Meta Ads and Google Ads)
+
+| Variable | Default | What it does |
+|---|---|---|
+| `RIDHI_META_AD_ACCOUNT_ID`, `CPC_META_AD_ACCOUNT_ID` | none | Each brand's Meta ad account (with or without `act_`). A brand without one is skipped |
+| `RIDHI_META_ACCESS_TOKEN`, `CPC_META_ACCESS_TOKEN` | none | A token with the `ads_read` permission (read-only). The page shows how many days it has left |
+| `ADS_SYNC_MINUTES` | `60` | How often the background job reads the Meta and Google accounts into schema `ads`; `0` turns it off. On the new database (`SHIPPING_SCHEMA=flowmerce`) only when `NEW_DB_FLOWMERCE_FILLS` lists `ads`; otherwise the job does not start and "sync now" answers `off` |
+| `ADS_FIRST_LOAD_DAYS` | `90` | How many days an ad account's first copy reads (28 to 730). The new database was first loaded from 1 Jun 2026 (184 days) |
+| `NEW_DB_FLOWMERCE_FILLS` | (empty) | New database only: the data streams Flowmerce copies itself, comma separated. Today only `ads`. One writer per table: list a stream only once nothing else writes its tables |
+| `META_APP_ID`, `META_APP_SECRET`, `META_BUSINESS_ID` | none | Not used yet (kept in `.env` for a system-user token later) |
+| `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET`, `GOOGLE_ADS_REFRESH_TOKEN` | none | One Google login (OAuth, scope `adwords`) that can read the brands' Google Ads accounts. Read-only use only |
+| `RIDHI_GOOGLE_ADS_CUSTOMER_ID`, `CPC_GOOGLE_ADS_CUSTOMER_ID` | none | Each brand's Google Ads account (10 digits, dashes allowed). A brand without one shows Meta only |
+| `GOOGLE_ADS_DEVELOPER_TOKEN` | none | Optional: Google answered this login without one (27 Nov 2026). Set it if Google starts asking |
+| `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | none | Optional: a manager account to read the brand accounts through (when the login reaches them only via a manager) |
+
+Ads uses Shipping's `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`. Before the page can show anything:
+1. run `db/central/115_ads.sql` in Supabase (SQL Editor), then `117_ads_google.sql` for Google;
+2. add `ads` under Project Settings -> Data API -> Exposed schemas (next to `ops` and `cro`);
+3. restart Flowmerce. A minute later the job reads both Meta accounts; the first read loads 90 days and takes about
+   5 to 10 minutes per account. Until it finishes, the page says so.
+Store sales come from CRO's order copy (`cro.orders`, files 112-113), so CRO's sync must be running too.
+
+### Creative Strategist
+
+Reads the Ads module's own synced figures (schema `ads`: `accounts`, `ads`, `daily`), so it needs no Meta or Google
+credential of its own, only Supabase access.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `CREATIVE_DEMO` | on while neither brand's Meta account is configured | Sample insights and concepts instead of the Ads module's real figures. `DEMO_MODE=true` forces it on and `false` cannot defeat that |
+| `CREATIVE_INSIGHT_DAYS` | `28` | How many complete days one round of insights reads by default, before the page's own date picker overrides it (7-180) |
+| `CREATIVE_MIN_IMPRESSIONS` | `1000` | Below this a group is marked "too early to judge" rather than acted on |
+
+Claude writes the creative packs and the trend recommendations through the SEO module's existing connection: the same
+`ANTHROPIC_API_KEY`, the same model and the same daily limit (`seo/services/ai_budget.py`), recorded under the kinds
+`creative_pack` (about $0.60 a call), `creative_variations` (about $0.20) and `creative_recommendations` (about $0.30;
+a live test on 2026-11-26 cost $0.054). No new key and no new package. A request that does not fit in what is left of
+today's limit is refused before anything is sent. Nothing runs by itself: opening the Creative page never spends, and
+a new pack or recommendations round is only written when asked.
+
+Creative uses Shipping's `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`. Supabase must expose the `ads` and `creative`
+schemas (Data API -> Exposed schemas), and `db/central/115_ads.sql` and `116_creative.sql` must have been run; both
+have been run in Supabase as of 2026-11-26, so the Creative page reads real figures once `CREATIVE_DEMO` allows it.
+Hook-level comparison still answers "not enough data": the Ads sync does not yet store an ad's own headline or
+primary text, which is what grouping by hook needs.
+
+### Shipping: FedEx tracking (FedEx Track API)
+
+Flowmerce asks FedEx itself about every open FedEx parcel on the Shipping board (`shipping/fedex.py`), so the board
+knows whether FedEx has received each parcel (the acknowledgement), its real scans and FedEx's own delivery time.
+Without the two keys the Shipping page works as before, on Shopify's information only.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `FEDEX_API_KEY` | (none) | The API key of a FedEx Developer project (developer.fedex.com) with the **Track API** turned on. Production keys: sandbox keys only return FedEx's sample parcels |
+| `FEDEX_SECRET_KEY` | (none) | That project's secret key |
+| `FEDEX_CHECK_MINUTES` | `60` | How often the open FedEx parcels are checked; `0` turns the background check off ("Check FedEx now" still works). **Never on the new database**: the database team fills carrier tracking there |
+| `FEDEX_API_URL` | `https://apis.fedex.com` | `https://apis-sandbox.fedex.com` for FedEx's test data; any other address is ignored, so the keys only ever go to FedEx |
+| `FEDEX_TIMEOUT_SECONDS` | `20` | How long one FedEx request may take |
+
+FedEx's answers are saved in Supabase, so `db/central/118_fedex_tracking.sql` must have been run (Shipping's
+`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`). The check runs in the shipping refresher's process; on the hosted app
+the same two keys go into the Render environment settings. No new package: it uses `httpx`.
 
 ## Configuration
 
@@ -75,6 +143,8 @@ Credentials and options are in `.env` (see the SEO section of `.env.example`). T
 
 **Local operator mode (no sign-in).** The dashboard opens without credentials. The web interface listens on `127.0.0.1` only, and the API answers only connections from this computer (loopback addresses); any other address gets HTTP 403 for every API path, even if the API's `HOST` is changed. Run it on `127.0.0.1` (the default) and do not expose it to a network or put a proxy or tunnel in front of it. The single exception is `POST /api/hooks/workflow`, the external workflow webhook, which has its own `X-Workflow-Secret` check and is reachable from other computers if the API is reachable. Local requests act as the first active administrator record, which the server creates at startup if none exists (no password is generated, shown or saved; `ADMIN_PASSWORD` is ignored). The old `/api/auth/login` and `/api/auth/password` endpoints answer 410. An existing `data/initial-admin.txt` is not deleted and is no longer used. Scripts that call the API from this computer still need the `X-Requested-With: blog-ops` header for mutating requests. See [ADR 0005](../decisions/0005-local-operator-mode.md).
 
+**AI pictures for blog featured images (optional).** Set `GEMINI_API_KEY` (a key from Google AI Studio with billing on; Nano Banana Pro, about $0.13 a picture) or `OPENAI_API_KEY` (from the OpenAI API platform; the organization may need verifying). A ChatGPT Plus or Gemini app subscription does not include an API key. With both set, `IMAGE_PROVIDER=gemini` or `openai` picks one; `IMAGE_MODEL` overrides the model. Flowmerce then makes, checks and attaches each new draft's picture by itself (SEO & Blog, Automatic pictures: switches and daily/monthly limits). Pictures are stored in the store's Shopify Files, which needs the Shopify scope `write_files`.
+
 **AI jobs (Flowmerce <-> Claude).** Choose how jobs are executed with `AI_EXECUTION_MODE` in `.env` (see `.env.example`). `anthropic_api`: set `ANTHROPIC_API_KEY` (an API key from the Anthropic Console; a Claude.ai subscription does not include one) and Claude is called from this server. `external_worker`: **all three** of `AI_WORKER_URL` (https), `AI_WORKER_TOKEN` and `WORKFLOW_WEBHOOK_SECRET` are required (without the secret Flowmerce cannot authenticate the worker's callbacks, so no job can be created and waiting jobs are not sent). The worker must implement the contract in [ADR 0009](../decisions/0009-ai-job-bridge.md) and you must put the **same** webhook secret into the worker's own environment yourself, through a secure channel: Flowmerce never sends it. `AI_CALLBACK_URL` (the public HTTPS URL of the webhook) is sent to the worker as `callback_url`; leave it empty only if the worker already knows where to call back. Topic research and content generation on the Automation page, and the topic page's "Draft with Claude" button, now queue background AI jobs in either mode ("Queue AI job"); the request returns at once and the job's progress is shown under **AI jobs**. Until the chosen method is configured, **Automation → AI jobs** says "API not configured" or "Worker not configured" and no job can be created. Run one Flowmerce process per database file. For a worker on another machine the webhook must be reached through a secured HTTPS gateway that forwards only `POST /api/hooks/workflow`, with rate limiting and monitoring; do not expose the dev server or the whole app. Nothing in this feature publishes: results become proposed topics or draft articles.
 
 **Claude daily limit and brand knowledge.** `CLAUDE_MONTHLY_BUDGET_USD` (default 90, and never more than the $90 ceiling) is the starting monthly budget; a warning shows on the SEO & Blog pages once 80% of the day or the month is used; admins change it on **SEO & Blog → Content calendar**, and the saved value wins. Each day may spend at most budget / days in the month (estimated from list prices; calls made by an external worker are not counted). The day follows `CLAUDE_BUDGET_UTC_OFFSET_MINUTES` (default 330, India). What Claude knows about each brand is the files in `src/flowmerce/modules/seo/knowledge/<brand>/`; edit them and restart Flowmerce.
@@ -105,3 +175,21 @@ python -m flowmerce.modules.seo.maintenance resync-apply   --source gsc --brand 
 **Building the UI** (needs Node.js; `frontend\.next` and `frontend\node_modules` are git-ignored, so a fresh clone must install and build): from `frontend\` run `npm ci` (installs exactly what `package-lock.json` specifies) and `npm run build` (the Next.js build). There is no TypeScript type check: the frontend is JavaScript/JSX only. There is no frontend lint or test suite yet; `python scripts\ci_smoke.py --web` starts the built frontend and checks its routes.
 
 **Changing the UI**: start the API (`python scripts\run_flowmerce.py --dev` does both), edit files in `frontend\src\`, and the page reloads. Routes are folders under `frontend\src\app\`; page implementations are in `frontend\src\views\`. The original `README` is archived at `docs/architecture/legacy-blog-ops-README.md`.
+
+## The new database: who fills the data
+
+With `SHIPPING_SCHEMA=flowmerce` (the new ERP TEST database), Flowmerce runs none of its own copy jobs **unless
+`NEW_DB_FLOWMERCE_FILLS` lists the stream**. On 30 Nov 2026 the owner decided the database team fills every source
+there; on 1 Dec Flowmerce took ownership of schema `flowmerce` and takes streams over one at a time (the Ads copy
+first). Whatever `SCHEDULER`, `AMAZON_MCF_SYNC`, `ADS_SYNC_MINUTES` or `FEDEX_CHECK_MINUTES` say:
+
+| Flowmerce job | On the new database |
+|---|---|
+| Ads copy (Meta and Google) | Runs as on the old database when `NEW_DB_FLOWMERCE_FILLS` lists `ads` (set from 1 Dec 2026); otherwise does not start, and a round or `POST /api/ads/sync` answers `state: "off"` |
+| Amazon MCF sheet copy | Does not start; "Sync MCF sheet now" answers `state: "off"`; the Shipping page says the database team fills it |
+| FedEx check | Does not start; "Check FedEx now" answers `state: "off"`; the Shipping page says the database team fills it |
+| Shopify read and merge | Never ran there: the shared sync fills the orders; the board only reloads |
+| CRO alarms | Still run: they read and write only Flowmerce's own alerts |
+
+The old database (`SHIPPING_SCHEMA=ops`) keeps every job as before. What the database team fills, and how often:
+the "Flowmerce Data Request" page (link in `MIGRATION_PLAN.md`).

@@ -137,10 +137,38 @@ class SupabaseClient:
             self._send("POST", f"/{table}", params={"on_conflict": on_conflict}, json=rows,
                        headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
 
+    def upsert_returning(
+        self, table: str, rows: list[dict[str, Any]], on_conflict: str
+    ) -> list[dict[str, Any]]:
+        """Insert or update on the given unique column(s) and return the stored rows."""
+        if not rows:
+            return []
+        r = self._send("POST", f"/{table}", params={"on_conflict": on_conflict}, json=rows,
+                       headers={"Prefer": "resolution=merge-duplicates,return=representation"})
+        return r.json() if r.content else []
+
     def update(self, table: str, filters: list[tuple[str, str]], values: dict[str, Any]) -> None:
         if not filters:
             raise SupabaseError("bad_request", "Refusing an update without a filter.")
         self._send("PATCH", f"/{table}", params=filters, json=values, headers={"Prefer": "return=minimal"})
+
+    def update_returning(
+        self, table: str, filters: list[tuple[str, str]], values: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """Update and return the changed rows (an empty list when nothing matched)."""
+        if not filters:
+            raise SupabaseError("bad_request", "Refusing an update without a filter.")
+        r = self._send("PATCH", f"/{table}", params=filters, json=values,
+                       headers={"Prefer": "return=representation"})
+        return r.json() if r.content else []
+
+    def delete_returning(self, table: str, filters: list[tuple[str, str]]) -> list[dict[str, Any]]:
+        """Delete and return the deleted rows (an empty list when nothing matched)."""
+        if not filters:
+            raise SupabaseError("bad_request", "Refusing a delete without a filter.")
+        r = self._send("DELETE", f"/{table}", params=filters,
+                       headers={"Prefer": "return=representation"})
+        return r.json() if r.content else []
 
 
 _shared: SupabaseClient | None = None

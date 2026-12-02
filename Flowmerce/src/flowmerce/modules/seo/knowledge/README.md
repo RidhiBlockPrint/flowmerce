@@ -20,3 +20,9 @@ wait for a file edit go in the **Standing instructions** box in the article edit
 
 Not included: duplicate copies (`(1)`, `_1`), the older Master Brief v1.0, the `.docx` versions of files above, the zip
 packages (they repeat these files), and the CPC Search Console export (Flowmerce syncs Search Console itself).
+
+## Editorial rules for new blogs (committed)
+
+`editorial-rules-ridhi.md` and `editorial-rules-cpc.md` sit in this folder, not in the brand folders, so they are committed and
+the hosted app sends them too. They come from the owner's blog research of 2026-11-30, apply to new posts only, and are sent
+after the brand's own guides. Where they disagree with an older guide on how to write an article, they win.

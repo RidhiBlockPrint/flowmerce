@@ -636,15 +636,6 @@ export const routes = [
     a.updated_at = nowIso();
     return decorate(db, a);
   }],
-  ['POST', '/articles/:id/shopify-draft', ({ params, db }) => {
-    const user = actorOf(db);
-    const a = getArticle(db, params.id);
-    need(!!a.approved_hash && a.approved_hash === a.content_hash, 409, 'Only reviewer-approved content can be saved to Shopify. Send it for review first.', 'not_approved');
-    need(!a.shopify_published, 409, 'This article is already live; use an update request instead.', 'bad_state');
-    a.demo_draft_at = nowIso();
-    addAudit(db, { action: 'shopify.draft', brand: a.brand_id, entity: { type: 'article', id: a.id }, detail: { summary: `Simulated hidden draft prepared for "${a.title}" v${a.version}. ${DEMO_NOTE}`, simulated: true }, userId: user.id });
-    return { ok: true, simulated: true, message: 'Demo only: draft prepared in the demo. Nothing was sent to Shopify.' };
-  }],
   ['POST', '/articles/:id/publish-request', ({ params, body, db }) => {
     const user = actorOf(db);
     const a = getArticle(db, params.id);
@@ -797,6 +788,19 @@ export const routes = [
     t.status = 'in_production'; t.article_id = a.id; t.updated_at = nowIso();
     if (ai) addAudit(db, { action: 'workflow.draft', brand: t.brand_id, entity: { type: 'article', id: a.id }, detail: { summary: `Simulated AI draft created for "${t.title}" (demo placeholder text)`, simulated: true }, userId: user.id });
     return { articleId: a.id, simulated: ai };
+  }],
+  ['POST', '/articles/:id/back-to-topic', ({ params, db }) => {
+    const user = actorOf(db);
+    const a = getArticle(db, params.id);
+    const t = db.topics.find((x) => x.id === a.topic_id);
+    need(a.topic_id, 409, 'This article was not started from a topic, so there is no topic to go back to.', 'bad_state');
+    need(['idea', 'draft', 'changes_requested'].includes(a.status) && !a.shopify_published && !a.approved_hash, 409, 'Only a draft that has not been approved or sent to Shopify can go back to topics.', 'bad_state');
+    need(!db.publishRequests.some((r) => r.article_id === a.id), 409, "This article has publish requests, so it can't go back to topics.", 'bad_state');
+    db.articles = db.articles.filter((x) => x.id !== a.id);
+    if (db.articleVersions) db.articleVersions = db.articleVersions.filter((x) => x.article_id !== a.id);
+    if (t) { t.status = 'approved'; t.article_id = null; t.updated_at = nowIso(); }
+    addAudit(db, { action: 'article.back_to_topic', brand: a.brand_id, entity: { type: 'article', id: a.id }, detail: `"${a.title}" back to topics`, userId: user.id });
+    return { topicId: a.topic_id, title: a.title };
   }],
   ['GET', '/keywords', ({ query, db }) => filterKeywords(db, query)],
   ['POST', '/keywords', ({ body, db }) => {

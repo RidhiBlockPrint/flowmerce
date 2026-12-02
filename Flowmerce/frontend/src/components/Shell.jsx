@@ -8,13 +8,13 @@ import { Logo } from './Logo';
 import { Button, Menu, BrandTag } from './ui';
 import { Dialog, Drawer, useToast } from './overlays';
 import { passwordProblem } from '../lib/passwords.mjs';
-import { api, useApi, qs } from '../lib/api';
+import { api, qs, useBatch } from '../lib/api';
 import { useApp, presetRange } from '../lib/app';
 import { fmtDate, timeAgo } from '../lib/format';
 import { DemoBanner } from './DemoBanner';
 import { AmbientBackground } from './AmbientBackground';
 import { LoadGate, PagePlaceholder } from './LoadGate';
-import { BudgetWarning } from './claude';
+import { Notice, NoticeProvider, useNotices } from './notices';
 import { IS_DEMO } from '../demo';
 import { NAV, SETTINGS, hrefOf, itemActive, moduleAllowed, moduleOf, parentOf, pathMatches, showsSearch, usesRange } from '../lib/routes.mjs';
 export function Shell({ children }) {
@@ -30,22 +30,30 @@ export function Shell({ children }) {
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);
     }, [navOpen]);
-    // The Publishing count and the task list are small requests that every page shares.
-    const counts = useApi(`/publishing${qs({ brand: brand === 'all' ? undefined : brand })}`);
-    const tasks = useApi('/tasks');
+    // What every page's frame needs, in one request (GET /api/batch): the Publishing count, the task list and, on
+    // SEO & Blog pages, Claude's budget for the warning banner (it used to be asked for twice on each Blog page).
+    const pubQs = qs({ brand: brand === 'all' ? undefined : brand });
+    const inBlog = moduleOf(loc.pathname) === 'seo' && !IS_DEMO;
+    const frame = useBatch({ tasks: '/tasks', publishing: `/publishing${pubQs}`, budget: inBlog ? '/ai/budget' : null });
+    // Hosted sign-in through Supabase: only the modules this person was given (everything when sections is unset).
+    const allowedModules = NAV.filter((e) => e.kind === 'module' && moduleAllowed(e.id, me.access?.sections));
+    const { publishing: counts, tasks } = frame;
     const lastPath = useRef(loc.pathname);
+    const lastBlog = useRef(inBlog);
     useEffect(() => {
-        // Refresh the counts after moving to another page, so the badge and the task list stay current.
+        // Refresh after moving to another page, so the badge, the task list and the budget stay current. Moving into
+        // or out of SEO & Blog changes the request itself, which reads afresh already.
         if (lastPath.current === loc.pathname)
             return;
         lastPath.current = loc.pathname;
-        counts.reload();
-        tasks.reload();
+        if (lastBlog.current === inBlog)
+            tasks.reload();
+        lastBlog.current = inBlog;
     }, [loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
     const inSettings = moduleOf(loc.pathname) === 'settings';
     const pendingPublish = counts.data?.requests.filter((r) => r.status === 'pending' || r.status === 'failed').length ?? 0;
     const failedPublish = counts.data?.requests.some((r) => r.status === 'failed') ?? false;
-    return (<>
+    return (<NoticeProvider>
       <a className="skip-link" href="#main">Skip to content</a>
       {IS_DEMO ? <DemoBanner /> : null}
       <AmbientBackground />
@@ -58,9 +66,9 @@ export function Shell({ children }) {
           <button type="button" className="btn ghost icon-only sidebar-close" aria-label="Close navigation" onClick={() => setNavOpen(false)}><Icon name="close"/></button>
           {inSettings ? (<SettingsNav can={can}/>) : (<nav aria-label="Modules">
             <Suspense fallback={null}>
-              {NAV.filter((e) => moduleAllowed(e.id, me.access?.sections)).map((e) => (e.kind === 'module'
-                  ? <ModuleNav key={e.id} entry={e} can={can} count={pendingPublish} alert={failedPublish}/>
-                  : <NavItem key={e.id} to={e.to} icon={e.icon} end={e.end} module={e.id}>{e.label}</NavItem>))}
+              {NAV.filter((e) => e.kind !== 'module' && moduleAllowed(e.id, me.access?.sections)).map((e) => <HomeNav key={e.id} entry={e}/>)}
+              {allowedModules.length ? <div className="nav-label nav-modules">Modules</div> : null}
+              {allowedModules.map((e) => <ModuleNav key={e.id} entry={e} can={can} count={pendingPublish} alert={failedPublish}/>)}
             </Suspense>
           </nav>)}
           <div className="sidebar-foot">
@@ -75,6 +83,7 @@ export function Shell({ children }) {
             {showsSearch(loc.pathname) ? <GlobalSearch /> : null}
             <div className="row" style={{ marginLeft: 'auto' }}>
               {usesRange(loc.pathname) ? <RangePicker /> : null}
+              <UpdatesButton path={loc.pathname}/>
               {(<Button variant="ghost" icon="tasks" onClick={() => setTasksOpen(true)} aria-label={`My tasks (${tasks.data?.length ?? 0})`}>
                   <span className="hide-sm">Tasks</span>
                   {tasks.data?.length ? <span className="pill accent" style={{ height: 18, padding: '0 6px' }}>{tasks.data.length}</span> : null}
@@ -83,7 +92,7 @@ export function Shell({ children }) {
           </header>
           <main className="content" id="main" tabIndex={-1}>
             {loc.pathname !== '/' ? <div className="page-back"><BackButton /></div> : null}
-            {moduleOf(loc.pathname) === 'seo' && !IS_DEMO ? <ClaudeBudgetBanner pathname={loc.pathname}/> : null}
+            {inBlog ? <ClaudeBudgetBanner b={frame.budget}/> : null}
             {/* Each page (and each ?tab=) appears all at once, when its data has answered: components/LoadGate.jsx */}
             {moduleAllowed(moduleOf(loc.pathname), me.access?.sections)
               ? <Suspense fallback={<PagePlaceholder/>}><LoadGate>{children}</LoadGate></Suspense>
@@ -94,14 +103,38 @@ export function Shell({ children }) {
         </div>
       </div>
       {tasksOpen ? <TasksDrawer tasks={tasks.data ?? []} loading={tasks.loading} onClose={() => setTasksOpen(false)}/> : null}
+    </NoticeProvider>);
+}
+/**
+ * Updates: the open page's status and issue notices (components/notices.jsx), most serious first, instead of boxes at
+ * the top of the page. Shown only when there is something to say; the count turns red or amber with the worst one.
+ */
+function UpdatesButton({ path }) {
+    const notices = useNotices();
+    const [open, setOpen] = useState(false);
+    useEffect(() => { setOpen(false); }, [path]);
+    if (!notices.length) return null;
+    const worst = notices[0].tone;
+    return (<>
+      <Button variant="ghost" icon="alert" onClick={() => setOpen(true)} aria-label={`Updates (${notices.length})`}>
+        <span className="hide-sm">Updates</span>
+        <span className={`pill ${worst === 'crit' ? 'crit' : worst === 'warn' ? 'warn' : 'info'}`} style={{ height: 18, padding: '0 6px' }}>{notices.length}</span>
+      </Button>
+      {open ? (<Drawer title={`Updates · ${notices.length}`} onClose={() => setOpen(false)}>
+        <div className="updates-list">
+          {notices.map((n) => (<div key={n.id} className={`updates-item tone-${n.tone}`}>
+            <Icon name={n.icon}/>
+            <div className="small">{n.title ? <b>{n.title} </b> : null}{n.body}</div>
+          </div>))}
+        </div>
+      </Drawer>) : null}
     </>);
 }
-/** On SEO & Blog pages: a warning when today's Claude limit or the month's budget is nearly used. Re-read on each page. */
-function ClaudeBudgetBanner({ pathname }) {
-    const b = useApi('/ai/budget');
-    const { reload } = b;
-    useEffect(() => { reload(); }, [pathname, reload]);
-    return b.data?.warning ? <div className="mb-12"><BudgetWarning budget={b.data}/></div> : null;
+/** On SEO & Blog pages: a warning when Claude's limit or the month's budget is nearly used. `b` comes with the frame's
+ * request, which is read again on each page. */
+function ClaudeBudgetBanner({ b }) {
+    const w = b.data?.warning;
+    return w ? <Notice tone={w.level === 'crit' ? 'crit' : 'warn'} title="Claude budget.">{w.message}</Notice> : null;
 }
 /** Goes back one page; when this tab has no earlier page (opened directly), goes to the parent section or Home. */
 function BackButton() {
@@ -115,10 +148,29 @@ function BackButton() {
     };
     return <Button variant="ghost" size="sm" icon="chevronLeft" onClick={back} aria-label="Go back" title="Back to the previous page">Back</Button>;
 }
+/** A module's head in the sidebar: its colour tile with the icon, its name, and its one-line description. */
+function ModuleHead({ entry }) {
+    return (<>
+      <span className="nav-tile" aria-hidden="true"><Icon name={entry.icon}/></span>
+      <span className="nav-text">
+        <span className="nav-name">{entry.label}</span>
+        {entry.blurb ? <span className="nav-blurb">{entry.blurb}</span> : null}
+      </span>
+    </>);
+}
+/** Home, drawn like a module so the sidebar reads as one set of places. */
+function HomeNav({ entry }) {
+    const pathname = usePathname() ?? '/';
+    const active = pathMatches(pathname, entry.to, entry.end);
+    return (<Link href={entry.to} className={`nav-item nav-parent nav-home ${active ? 'active' : ''}`} data-mod={entry.id} aria-current={active ? 'page' : undefined}>
+      <ModuleHead entry={entry}/>
+    </Link>);
+}
 /**
  * A module entry that expands to its everyday pages and, below them, a collapsed "Advanced" group (pages and tabs that
  * are set up once or opened now and then). It opens by itself when one of its pages is open and closes in other
- * modules. A module that is one page with tabs (Shipping, CRO) opens that page from its own entry too.
+ * modules. A module that is one page with tabs (Shipping, CRO, Ads) opens that page from its own entry too. Each module
+ * has its own colour (globals.css, .nav-module[data-mod]); the open module is a tinted panel holding its pages.
  */
 function ModuleNav({ entry, can, count, alert }) {
     const pathname = usePathname() ?? '/';
@@ -137,12 +189,11 @@ function ModuleNav({ entry, can, count, alert }) {
     const listId = `nav-${entry.id}`;
     const item = (i) => (<li key={hrefOf(i)}><NavItem to={hrefOf(i)} icon={i.icon} count={badgeCount(i)} alert={alert} active={itemActive(i, pathname, tab)}>{i.label}</NavItem></li>);
     const head = (<>
-      <Icon name={entry.icon}/>
-      {entry.label}
+      <ModuleHead entry={entry}/>
       {!open && count && (items.some((i) => i.badge) || advanced.some((i) => i.badge)) ? <span className={`count ${alert ? 'alert' : ''}`} aria-label={`${count} publishing items need attention`}>{count}</span> : null}
       <Icon name={open ? 'chevronDown' : 'chevronRight'} size="sm" className="nav-chevron"/>
     </>);
-    return (<div className="nav-module">
+    return (<div className={`nav-module${here ? ' here' : ''}${open ? ' open' : ''}`} data-mod={entry.id}>
       {entry.to && !here ? <Link href={entry.to} className="nav-item nav-parent" aria-controls={listId}>{head}</Link>
           : (<button type="button" className={`nav-item nav-parent ${here ? 'parent-active' : ''}`} aria-expanded={open} aria-controls={listId} onClick={() => setOpen((o) => !o)}>{head}</button>)}
       {open ? (<ul id={listId} className="nav-sub">

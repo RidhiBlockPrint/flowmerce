@@ -2,6 +2,804 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-02 (Team sign-in branch brought up to date with main)
+
+Owner request 2026-12-02: resolve the team-logins branch against main, on the branch only (not live). Verified: Python
+suite (1,364 passed; the 2 Creative brand-voice tests need the git-ignored brand guides, which this copy lacks), the
+sign-in tests (61, 3 new), frontend tests (156), `next build`. Not checked: signing in against the real project, the
+Docker image, Render.
+
+- **Changed** Sections: Ads is now a section like Shipping and CRO (menu and API). Creative opens with the Ads section,
+  because Supabase has no Creative section. Home's combined read leaves out the Shipping summary for a person without
+  the Shipping section.
+- **Changed** The sidebar keeps main's Home items and "Modules" group, showing only the modules a person was given.
+- **Changed** The sign-in lockout stays in the API (ADR 0011); the address it uses comes from `lib/clientIp.mjs`, so
+  `CLIENT_IP_HEADER` (DigitalOcean) still applies.
+
+## 2026-12-02 (SEO & Blog: undo)
+
+### Added
+- Article editor: Undo and Redo buttons (Ctrl+Z / Ctrl+Y outside the text boxes) step through every change since the
+  article was opened, picture changes included, and still work after a save. "Undo changes" opens a window with those
+  steps and every saved version; any of them can be put back whole or one part at a time (a field, or one section of
+  the text under its heading). Putting back only changes the editor: Save keeps it. Replaces the History tab.
+- "Back to topics" (Blog pipeline drafts and the article editor): a draft started from a topic by mistake ("Write
+  myself" or "Draft with Claude") is removed and its topic is approved again. Only before it is approved, scheduled or
+  sent to Shopify; recorded in the audit log. `POST /api/articles/{id}/back-to-topic`.
+
+## 2026-12-02 (Creative: re-tag ads Claude tagged blind)
+
+### Added
+- Ad tags: "Re-tag 20" makes Claude's unconfirmed tags again for the ads shown, highest spend first, when they date
+  from before it was given the ad's picture and text (`tagging.SEES_ADS_SINCE`). Tags a person set or confirmed are
+  never touched; ads with neither picture nor text are skipped; the shared Claude limit applies.
+  `POST /api/creative/tags/run` takes `{"retag": true, "adIds": [...]}`; its answer then has `oldLeft`.
+  No new request when the page opens, no database change.
+
+## 2026-12-02 (Creative: ad pictures and text on the new database)
+
+On the new database the Ad tags page showed no pictures and most tags were "Other": the page never read the
+picture, and Claude was given neither the ad's text nor a picture big enough to see a print in.
+
+### Fixed
+- Insights and Ad tags read each ad's picture, primary text, headline and link from `ads_creative`
+  (`creative/service.py` `new_db_ads`, also used by `tagging.py`). The text is there once `main_catch_up.sql` has run
+  and the Ads sync has run after it.
+- Tagging downloads Meta's ad picture and sends the picture itself, not its link. Only `*.fbcdn.net` is fetched; a
+  picture that cannot be used is left out and the ad is tagged from its text.
+
+### Changed
+- The Meta sync asks for 600 x 600 ad pictures (Meta's default is 64 x 64) and reads the small ones if Meta refuses.
+  Not yet tried against the live Meta API.
+
+### Tests
+- `tests/unit/creative/test_tag_pictures.py` (new); `test_new_database.py`, `test_new_database_tags.py` and
+  `ads/test_meta.py` extended.
+
+## 2026-12-02 (AI pictures: only our products; Claude budget by week)
+
+### Changed
+- AI pictures follow an owner hard rule (`PROJECT_RULES.md` section 4): only real Ridhi and CPC catalogue products,
+  sent as their store photos and copied exactly; no other fabric, plain or patterned; no tassels, fringe or trims the
+  photo does not show; no matching product means no picture and nothing spent. A fixed realism instruction goes with
+  every picture. Claude's lifestyle scenes now list 1-3 exact product titles (`article_scenes.products_json`, added as
+  a column if missing), and featured banners always name 1-2 products.
+- Picture studio: a "Products in the picture" chooser (Flowmerce's suggestion first; remove or search to add, up to 3);
+  `GET /api/articles/:id/studio?slot=` returns the suggestion, `POST .../studio/make` takes `products`.
+- Claude budget: $100 a month split by week, no daily limit (was $90 a month split by day). The old fields
+  (`todayUsd`, `dailyLimitUsd`, `remainingTodayUsd`, `resetsAt`, error code `daily_limit`) now carry the week, so
+  existing screens keep working; new fields `period`, `weekStart`, `weekUsd`, `weekLimitUsd`. Screens say "this week".
+
+### Fixed
+- Pictures and "Make failed again" did nothing on a computer with `SCHEDULER=false`: a person's request now starts the
+  picture worker (`image_prompts.person_asked`).
+- Pictures window: curly quotes and dashes showed as garbled characters.
+
+## 2026-12-02 (Project rules: light pages)
+
+### Changed
+- `PROJECT_RULES.md` section 4: owner rule "Light pages" (few requests, read data once, least code, no new load on
+  the hosted server without a check, proof in the completion report). Documentation only.
+
+## 2026-12-01 (New database: Flowmerce copies Meta and Google Ads again)
+
+Flowmerce now owns schema `flowmerce` and takes data streams over one at a time. Ads is the first.
+
+### Added
+- `NEW_DB_FLOWMERCE_FILLS` (comma separated, today `ads`): the streams Flowmerce copies itself on the new
+  database. Without it nothing changes: the Ads job stays off there and "sync now" answers "off".
+- `ADS_FIRST_LOAD_DAYS` (default 90): how far back an ad account's first copy reads.
+
+### Changed
+- First copy into the new database, 1 Jun to 1 Dec 2026: Ridhi Meta 13,178 rows, Ridhi Google 10,878, CPC Meta
+  8,009, none dropped. Ad-level spend now equals the account totals (Ridhi Nov: Rs 8,313,962 both), and ads carry
+  their text and link for Creative.
+
+## 2026-12-01 (New database: CRO owners; Creative version settled)
+
+Two versions of "Creative Strategist on the new database" were written the same day. The GitHub one (entry below:
+`creative_tags.sql`, `newdb.py` as a translating client) is kept; the local one (shared product tables,
+`creative_product_tag`) was dropped in the merge.
+
+### Added
+- `new-database-sql/main_catch_up.sql` (undo: `_rollback.sql`): `amazon_mcf_aftn`, `cro_recommendation.owner` /
+  `due_date`, and `ads_save_ads` now also keeps each ad's primary text, headline and link in `ads_creative`.
+  Creative's tables are NOT in this file: run `creative_tags.sql` for them.
+
+### Changed
+- CRO on the new database: owners and due dates are kept on `cro_recommendation`.
+- The old database behaves exactly as before.
+
+## 2026-12-01 (Creative Strategist on the new database: tags, rules, briefs)
+
+On the new database Creative had only `creative_concept`, so the Products, Ad tags and Rules pages, Insights and
+designer briefs stopped ("Could not load this"). Their tables now exist there too, and the old tags can be copied.
+
+### Added
+- `new-database-sql/creative_tags.sql` (+ rollback): `creative_product`, `creative_ad_tag`, `creative_season`,
+  `creative_rule`, `creative_collection`, `creative_brief`, keyed by workspace_id / store_id, row level security on,
+  service_role only; default seasons and rules for RBP and CPC. Not run anywhere yet.
+- `scripts/copy_creative_tags.py`: copies products with their tags (and who confirmed them), ad tags, seasons,
+  rules and collections from the old database; rehearsal by default, `--write` to copy. Uses copy_team_data.py's
+  read-only old-database connection and mirror.
+- `modules/creative/newdb.py`: Creative's client on the new database. The old table names and `store` code are
+  translated to `creative_*` and `store_id`, so every existing call works on both databases unchanged.
+
+### Changed
+- Ads to tag come from `flowmerce.ads_ad` (by its platform id) on the new database. It keeps no ad copy, so Claude
+  tags those ads from the name and image.
+- Designer brief routes take a concept's uuid (new database) as well as its number (old database).
+
+### Tests
+- `tests/unit/creative/test_new_database_tags.py` (7 tests). Full suite: 1206 passed, 1 skipped.
+
+## 2026-11-30 (CRO: D2C playbook in the Action plan)
+
+The manager shared D2C brands to learn CRO from. Their product pages (Boll & Branch, Blueland, The Oodie; Fable
+blocked automated visits) were compared with ridhiblockprint.com; what they do and the store does not yet do became
+seven Action plan items. Flowmerce never changes the store: each item says what to change and where.
+
+### Added
+- `modules/cro/playbook.py`: review count by the title, delivery date by Add to cart (from Shipping's real times),
+  free gift above the usual basket (amount from the average order, share of orders already above it), pay-in-4,
+  review summary, a clear first-order offer, giftable badge and gift note. Each has the brand it was seen at, why,
+  where to change it, steps, and a 21-day measure (conversion, or average order for the gift).
+- Action plan: "D2C playbook" filter with an intro note; cards show "Where to change it". Owner, due date and
+  Done-then-measured work as for every action. Demo mode lists the same items.
+
+## 2026-11-30 (CRO: from a dashboard to an action plan)
+
+The manager asked why CRO was built when Shopify shows the same dashboard. Most report tabs do match Shopify
+Analytics; what Shopify does not give is what to do next, what it is worth, who does it, and whether it worked.
+
+### Added
+- Overview: "Do these first" card on top: the three open actions worth the most (owner, overdue), open opportunity,
+  fixes being measured, fixes that worked, and what they earned (95%-confident conversion wins x average order).
+- Marking an action Done starts measuring it: an experiment linked by `rec_key`, starting that day, on the action's
+  own metric and page, for its "check after" days. "Did our fixes work?" on the Action plan shows each verdict.
+- Owner (team or role) and due date per action, Overdue and No owner filters, overdue warning
+  (`db/central/122_cro_action_owner.sql`; the page works before it is run).
+- Ads x landing pages: Meta spend per page the ads link to, next to that page's Shopify conversion, cost per ad visit
+  and what is left per ad visit; Fix page / Scale verdicts that join the Action plan (merged into a page's own
+  landing fix so the money is not counted twice). New `GET /api/cro/ads-landing`, `ads.service.ad_spend_with_links`.
+- Morning brief (`GET /api/cro/brief`): yesterday vs the usual weekday, a broken-checkout check (completion vs the
+  same weekday), open alarms, overdue actions, today's three actions, fixes measured. Copy for WhatsApp, Share on
+  WhatsApp and Email on the Action plan; emailed each morning when `CRO_BRIEF_EMAIL_TO` and `SMTP_*` are set.
+
+### Changed
+- Sidebar: "Action plan" (was Recommendations, under Advanced) and Experiments now come right after the Overview.
+- Report tabs say their figures match Shopify Analytics and are the evidence behind the Action plan.
+
+## 2026-12-01 (Creative Strategist: far less hand review of tags)
+
+Owner request: after tagging, reviewing every tag by hand takes too long; automate it.
+
+### Added
+- `modules/creative/review.py`: a free rule check (no Claude call). The Shopify product type, else the title, names the
+  category ("Tablecloth", "Napkins", "Pillow Cover", "Christmas Stocking"...) and, for Christmas items, the season.
+  When Claude agrees, the product needs no review. On Ridhi's 701 products waiting for review, the rules agree on 632.
+- Product tagging confirms a product at once when the rules agree with Claude.
+- `POST /api/creative/products/auto-confirm` ("Check with rules"), `POST /products/apply-rules` ("Use the rules for
+  the rest": where the rules know the category and Claude chose another, e.g. a Christmas stocking tagged "other",
+  the rules' category is set and confirmed), `POST /products/confirm` and `POST /tags/confirm` (confirm many at once,
+  up to 1,000).
+- Product context: a banner with those buttons while products wait for review, a "Rule: …" hint under a category or
+  season the rules disagree with, and "Confirm all N shown" on the To review filter.
+- Ad tags: "To review" now lists only Claude's tags on ads with enough spend to be judged (small ads change no
+  decision), with "Confirm all N shown".
+- `tests/unit/creative/test_review.py` (16 tests). `pytest tests/unit/creative`: 128 passed; `node --test tests/`: 136.
+
+## 2026-11-30 (Creative Strategist: a clearer AI pack page)
+
+Owner request: the AI pack page looked too plain.
+
+### Changed
+- Header card with a primary "Ask Claude / Write a new pack" button and a meter of today's Claude budget; the button is
+  off, with a plain note, when the budget left is below the pack's estimate.
+- A note when the pack is 2 or more days old; idea count by funnel stage beside the date.
+- "What Claude saw in your figures" summary with its caveat; each idea is a numbered card: the hook as a highlighted
+  quote, alternative hooks as chips, angle / message / who it's for / offer side by side, and "Why this idea" as a
+  ticked list. "Save to Concepts" is the card's main button.
+- Production notes open as tabs (Static, Carousel, Reel, Story, UGC brief, A/B test) instead of one long list; Reel
+  shots show their second, UGC "do not say" items are crossed.
+- Frontend only, no API change. `node --test tests/`: 131 passed.
+
+## 2026-11-30 (Creative Strategist: tests never save a concept to the live database)
+
+The Concepts page showed 11 empty "A new idea" cards (Ridhi, saved by "owner" on 27 and 30 November). They came from the
+test `test_saving_a_concept_is_refused_in_demo_mode`: it relied on "no credentials" meaning demo mode, so on a machine
+whose `.env` has a Meta account and Supabase keys the save went through to the live `creative.concept`.
+
+### Fixed
+- `test_saving_a_concept_is_refused_in_demo_mode` and the route test of the same name set `CREATIVE_DEMO=true`
+  themselves, so they can never write to a live Supabase. One long test line wrapped (ruff clean).
+  `pytest tests/unit/creative`: 112 passed. The 11 rows already saved are removed separately, with the owner's go-ahead.
+
+## 2026-11-30 (Creative Strategist: only current ads)
+
+Owner request: do not show ads that are "not in the current ad list"; show only the ads that exist now.
+
+### Changed
+- Ads with figures in `ads.daily` but no row in `ads.ads` (archived or deleted in Meta; the Ads sync lists only current
+  ads) are left out of every Creative page: Insights, What wins and loses, Ad tags and the recommendations. Ridhi, last
+  30 days: 376 ads instead of 400; the "unknown format" group (24 ads, about Rs 1.26 lakh spend) is gone, so totals
+  drop by that spend. If `ads.ads` returns nothing at all, every row is kept rather than blanking the page.
+- `pytest tests/unit/creative`: 112 passed.
+
+## 2026-11-30 (Creative Strategist: Save rules works again)
+
+### Fixed
+- **Save rules** failed with "invalid input syntax for type integer: \"1000.0\"": the minimum impressions went to the
+  integer column `creative.rule.min_impressions` as a decimal. It is now sent as a whole number.
+  New test `test_saved_rule_sends_impressions_as_a_whole_number`; `pytest tests/unit/creative`: 112 passed.
+
+## 2026-11-30 (Creative Strategist: a more professional Insights page)
+
+Owner request: the page looked too plain; better fonts and a professional look.
+
+### Changed
+- **Insights** opens with six KPI tiles: spend, revenue, ROAS, CTR, cost per purchase and the best format's hook rate
+  (with the worst one under it). They replace the "Format: hook rate" card.
+- The By format / By hook / By platform tables are one "Performance by group" card with a switch, so the page is
+  shorter. Group names are capitalised; ROAS is green above the account's ROAS and red below 1x; the hook and hold rate
+  have a small bar; "Enough data" is a coloured dot.
+- Creative pages use the app's sans font (Plus Jakarta Sans) for card titles and section headings instead of the serif;
+  cards have rounder corners and a soft shadow. Styles are scoped to `.creative-page`; other modules are unchanged.
+- Frontend only, no API change. `node --test tests/`: 131 passed.
+
+## 2026-11-30 (Shipping: one hourly FedEx check, not two)
+
+Owner request 2026-11-30, after the hourly checks at 09:20 UTC ran twice, 35 seconds apart: the hosted and the local
+app share one schedule through `ops.sync_runs`, but the second app had read the last check's time before the first
+started, then spent ~35 s building the board. Verified: 28 FedEx tests (3 new) pass; ruff and mypy clean on
+`fedex.py`.
+
+- **Fixed** The hourly job looks up the last FedEx check again right before it starts. If any app started one within
+  the last half interval (30 minutes by default), it skips and loads the answers that app just saved instead of asking
+  FedEx again. "Check FedEx now" always runs.
+
+## 2026-11-30 (Creative Strategist: less scrolling)
+
+Owner request: the Creative pages needed too much scrolling; keep the same look.
+
+### Changed
+- **Product context**: 50 products per page with Previous / Next; status buttons with counts (All, Not tagged,
+  To review, Confirmed) replace the "Needs review only" box; category and print filters.
+- **Ad tags**: 50 ads per page with Previous / Next.
+- **Insights**: the group tables show the top 8 rows and "What wins and loses" the top 10, each with a "Show all" button.
+- Long ad and product names stay on one line (cut with "…", full name on hover).
+- Frontend only, no API change. `node --test tests/`: 131 passed.
+
+## 2026-11-30 (SEO & Blog: a topic is drafted once)
+
+Owner question 2026-11-30: "why claude is drafting 2 same blogs together??". The Blog pipeline showed one topic twice
+under Claude is writing. Cause: two calendar drafting tasks (New Year's Eve and New Year's Day) both picked the same topic
+by its words and each started a run; Claude wrote it once (one shared job, charged once), but Stop on either row would
+have cancelled the other one's draft too. Verified: 3 new tests in `tests/unit/seo/test_blog_ai.py`, the SEO suites
+(565 passed; the 2 Home tests that depend on test order fail as before and pass alone) and the frontend tests (131 passed).
+
+- **Fixed** A drafting task only picks a topic no other work has claimed: another drafting task, a blog being written, a
+  Claude drafting job in progress, or a topic a person put on a day. A task with nothing left to pick waits for its
+  research task; a task whose chosen topic is already being written is skipped with the reason.
+- **Fixed** Starting a draft for a topic that already has a run, an article or a Claude job is refused instead of
+  starting a second run on the same job.
+- **Fixed** Runs already sharing one Claude job are merged on the next tick: the oldest carries on, the others end, and
+  the calendar task behind each extra one is freed (skipped, topic cleared) so Plan again drafts a different topic.
+- **Fixed** Stop never cancels a Claude job another run is still waiting for.
+- **Changed** The Blog pipeline names runs started by the content calendar "Calendar task" (they showed as "Write a blog").
+- **Fixed** (tests) The automatic-blog tests no longer leave a pause row for Ridhi behind, which broke a later test.
+
+## 2026-11-30 (New database: Flowmerce runs none of its own data jobs; the database team fills the data)
+
+Owner's decision, 30 Nov 2026: the database team fills and refreshes all source data on the new database, old and
+new. Flowmerce only reads it and writes what people type in. Why now: if the hosted app ran on the new database with
+its jobs on, it would write the Ads tables (and the Amazon copy and FedEx answers) alongside the database team's
+feeds. That means two writers on the same tables.
+
+Verified:
+- 873 unit tests pass, 3 of them new. The same 9 earlier failures are left out, unrelated.
+- The jobs trial (`jobs-trial-new-db`) ran on the new database with SCHEDULER, AMAZON_MCF_SYNC and FEDEX_CHECK_MINUTES
+  all on. It started only the CRO alarms and logged "FedEx check not started" and "Amazon MCF sheet copy not
+  started". After 3 minutes, no Ads, Amazon or FedEx run had been written.
+- The three buttons answer "off" through the API.
+- The Shipping card was checked in the browser.
+
+- **Changed** `shipping/config.py`: `DATABASE_TEAM_FILLS`, the message every refused job gives.
+- **Changed** `ads/scheduler.py`: on the new database the job is not enabled; `run_once()` and `sync_one()` (`POST
+  /api/ads/sync`) answer `state: "off"`.
+- **Changed** `shipping/mcf_sync.py`: on the new database the daily copy does not start and `sync()` answers "off"
+  without reading the sheet. Its new-database copy path is removed as dead code; `row_for_sheet_row` stays for
+  `copy_team_data.py`.
+- **Changed** `shipping/fedex.py`: on the new database the check does not start, `check()` answers "off", and
+  `state()` says `byDatabaseTeam`.
+- **Changed** `shipping/board.py` `amazon_state()`: `byDatabaseTeam`, no schedule, next copy or problem on the new
+  database.
+- **Changed** Shipping page, Data source card, on the new database:
+  - it says the database team fills the data and Flowmerce only reads it;
+  - the Amazon and FedEx lines say who fills them;
+  - "Sync MCF sheet now" and "Check FedEx now" are gone;
+  - the footer names the real sources.
+- **Changed** `docs/development/setup.md`: the new-database rule, job by job.
+
+## 2026-11-30 (New database: SQL written for the public-key holes in schema flowmerce, gap 4; deferred, not run)
+
+Owner request 2026-11-30. Why: the project's public key could call 17 functions that run with the owner's full rights
+(ingest orders, fake sync runs, tick parcels, accept anyone's invite). It could also read, insert, update and delete
+through 7 views that show ERP data from other schemas with the owner's rights. Signed-in users of any app could do
+the same.
+
+Checked before writing:
+- In the last 24 h of API logs, every call to these used the secret service key: the shared Shopify sync about
+  12,000 times, Flowmerce 133 times. None came with the public key or a signed-in user (the ERP apps sign in through
+  Firebase, but call other functions).
+- All 17 signatures resolve.
+- The service key can read everything under the 7 views.
+
+**Deferred by the owner the same day**: not run until the full build is complete. The gap stays open until then.
+
+- **Fixed (not applied)** `new-database-sql/security_lockdown.sql` (undo: `_rollback.sql`, which restores the exact earlier rights):
+  - 10 data-writing functions with no caller check: service key only.
+  - `set_team_mark`, `approve_action`, `action_ready`: no public key.
+  - 4 trigger functions: no direct calls (the triggers still fire).
+  - The 7 views: `security_invoker = true`, and the public key and signed-in users lose access.
+
+  The 7 row-security helpers used by about 100 table policies are left as they are. No table, data or function
+  body changes. The file stops, changing nothing, if the service key could not read what the views read.
+
+## 2026-11-30 (Shipping: a parcel any source calls delivered is closed)
+
+Owner's rule, 30 Nov 2026: if any source (Shopify, the carrier, Amazon, another parcel of the order) says a parcel was
+delivered, Flowmerce shows it closed, with no Critical and no check, whatever the carrier. Only Flowmerce changes.
+
+What was checked:
+- Every open parcel on the new board (580) against every source, read-only.
+- Amazon's public tracking for all 204 open Amazon parcels: 143 delivered, including 104 August "invalid tracking"
+  parcels no database had; 6 "delivered" answers dated months before shipping are not trusted.
+
+Verified:
+- 158 tests pass (Shipping, copy, tick tool), 8 of them new.
+- On a running new-database server, the code change alone closed 7 parcels.
+- The tick tool's rehearsal would tick 132 parcels. **Written the same day with the owner's OK**: 132 ticks.
+- On the new board: open parcels 580 → 418, invalid tracking 174 → 59, critical 38 → 37.
+- Then, with the owner's OK, Flowmerce's Amazon "Sync now" copied today's MCF sheet (6,375 rows) into the new
+  database. It now has 7,251 Amazon rows, 6,875 delivered, and the run is logged OK. That closed 11 more parcels:
+  open parcels 408, invalid tracking 48, critical 37.
+
+- **Fixed** `shipping/board.py` `says_delivered()`: "delivered" in any wording counts ("Package delivered near the
+  front door"). It does not count when it is "not delivered", "out for delivery", "attempted", "will be delivered" or
+  "to the sender". Before, only a scan starting with "Delivered" counted.
+- **Fixed** `shipping/amazon_mcf.py`: Amazon's word also applies to fulfilment rows that read a shared tracking
+  number, not only to tracking rows.
+- **Fixed** `shipping/board.py`: delivered parcels older than the 100-day window still close their order's other
+  parcels. They are loaded as evidence only (`Snapshot.old_delivered`), never listed or counted.
+- **Added** `scripts/mark_carrier_delivered.py`: ticks as Delivered (a Flowmerce team mark, by "Amazon tracking
+  check", with the source and date in the note) the parcels the carrier's own tracking calls delivered.
+  - It has a rehearsal mode.
+  - It never changes a person's mark.
+  - It never ticks a delivery dated more than 10 days before shipping.
+- **Changed** `scripts/copy_team_data.py`: the team-mark mirror keeps those ticks; a person's mark in the old
+  database still wins.
+
+## 2026-11-30 (New database: the Shipping board reads Shopify's evidence the way the old database did)
+
+Owner request 2026-11-30: fix the extra "critical" parcels on the new Shipping board (`MIGRATION_PLAN.md`, gap 2).
+Why: the new view `flowmerce.flow_board` showed 149 critical (old database: 39) and only 6 invalid tracking (old:
+117). Three reasons:
+- Shopify's FULFILLED with no carrier word read as in transit.
+- No parcel had a last scan time.
+- A delivery Shopify recorded was lost when Shopify later showed another word.
+
+Verified read-only on the live new database:
+- The file's exact query runs, with the same rows per kind as the current view (17,904 tracking, 735 shipment,
+  96 Amazon, 860 order).
+- 105 more deliveries; scan times on 14,670 parcels (before: 0).
+- Estimate with the board's day rules for the 166 parcels that were critical: 36 critical, 109 invalid tracking,
+  20 delivered, 1 on track.
+
+**Run by the owner the same day.** Its report matched the test: 3,763 label-only parcels now pending, 14,670 with
+a scan time, 14,187 delivered. The board afterwards, same code on both databases:
+- Critical: 38 on the new database vs 39 on the old one.
+- Invalid tracking: 132 vs 120.
+- The new board shows 164 more open parcels. They are real: most were dispatched 20–30 Nov, and the old database
+  lacks them because the old app's per-store Shopify read has not succeeded since 19 Nov.
+
+- **Fixed** `new-database-sql/shipping_board_evidence.sql` (undo: `_rollback.sql`, from a copy the file saves in
+  `fm_backup.view_defs`). Same 38 columns, names, types and order. Changes for `tracking` and `shipment` rows:
+  - (a) A fulfilment Shopify marked delivered stays delivered (returns keep their own status).
+  - (b) Shopify's `FULFILLED` / `MARKED_AS_FULFILLED` with no carrier event and no scan is "pending", as in the old
+    database, so the board flags invalid tracking after 3 days instead of ageing it as late.
+  - (c) The last scan time and place come from Shopify's newest tracking event when the tracking row has none.
+
+  No table and no shared function is changed. Fixing (b) at the source (`status_map`, used by
+  `ingest_shopify_orders`) is left to the database owner.
+
+## 2026-11-30 (New database: copy the Amazon MCF history the sheet no longer has)
+
+Owner request 2026-11-30: track the Amazon parcels the new database is missing, then add the copy. Why: today's MCF
+sheet starts on 29 Aug 2026, so 755 parcels exist only in the old database's sheet copies (647 delivered). Nothing in
+the new database has them: they are in none of Shopify's tables, `mcf_order` / `mcf_package` (empty), the ERP's MCF
+notes or its sales orders. 324 of them are not Shopify orders at all. On the new board, the missing Amazon deliveries
+made August parcels look critical. Verified: the 12 copy tests pass (2 new), and ruff is clean. The rehearsal on both
+databases (nothing written) showed add 755, change none. **Written the same day with the owner's OK.** Checked after:
+- A second rehearsal adds 0.
+- `mcf_sheet_row` has 7,196 rows and no duplicate keys.
+- Critical parcels on the new board went from 166 to 149 (the 17 August Amazon parcels, now delivered).
+
+- **Added** `scripts/copy_team_data.py` part "Amazon MCF sheet history". It turns the old `ops.amazon_mcf_sheet`
+  rows into `mcf_sheet_row` rows through the daily copy's own `row_for_sheet_row`. It is **add only**: a row the
+  daily copy wrote is never changed or removed, and rows go in 500 at a time as plain inserts, so a clash is refused,
+  never overwritten. Rows without a tracking number, or whose number the new copy already has under another MCF id /
+  parcel, are left out and counted.
+- **Changed** The copy report can now show one more line per part (here: how many are delivered, per store, ship
+  dates) and count left-out rows by reason.
+
+## 2026-11-30 (New database: archived Meta ads keep their days; Shipping banner follows the shared sync)
+
+Owner request 2026-11-30: fix the two gaps found by the old-vs-new check (`MIGRATION_PLAN.md`, gaps 1 and 3). Why: on
+the new database Ridhi's ad-level Meta spend for 1–26 Nov was 10.9% below the account total, because Meta's lists
+leave out archived and deleted ads, ad sets and campaigns, and `ads_replace_daily` silently dropped their days. The
+Shipping banner also said "No refresh has finished yet", although the shared Shopify sync had run minutes before.
+Verified: 862 unit tests pass, 3 of them new. The 9 tests that were failing before these changes still fail, for
+unrelated reasons: 8 read the deleted `db/central` files and 1 trips over a leftover `.next-quiet-8789` build. Ruff is
+clean on the changed Python files. The banner was checked on a running server against the new database. The new SQL's
+placeholder logic was checked with read-only queries on the live new database. **The SQL file has not been run yet.**
+
+- **Fixed** `ads/meta.py`: the daily insights now also ask for `ad_name`, `adset_id`, `adset_name`, `campaign_id` and
+  `campaign_name`, and each daily row carries them. The old database's `replace_daily` ignores these keys.
+- **Fixed** `new-database-sql/ads_keep_unlisted_ads.sql` (undo: `_rollback.sql`): before saving the days,
+  `ads_replace_daily` makes a placeholder campaign, ad set and ad (status ARCHIVED) for anything the figures name but
+  the database lacks. It never changes an existing row, and it adds what it still cannot keep to `rows_failed` on the
+  running `sync_run`. It also clears `first_day` of both Meta accounts, so the next Ads round re-reads 90 days.
+- **Changed** `ads/sync.py`: counts ad-days saved only in the account total, logs a warning and returns them as
+  `dropped`.
+- **Changed** Ads page: status ARCHIVED reads "Archived or deleted".
+- **Fixed** `shipping/board.py` `freshness()`: on the new database the shared Shopify sync (`shopify.orders`) decides
+  freshness even when leftover `poll` / `import` rows from trials exist.
+
+## 2026-11-30 (SEO & Blog: 7-8 pictures per blog, telling the title's journey)
+
+Owner request 2026-11-30, after the picture-led change below: "fill at least 7-8 photos telling the whole journey of the
+blog's title". Verified: the blog tests (24 passed, 2 new), the Python suite (1,046 passed; the same 11 Creative
+Strategist tests fail on this computer's `.env`, unrelated), the frontend tests (131 passed) and a production build.
+
+- **Changed** Claude plans the pictures first: 7-8 moments of the title's journey, in story order, and writes 7-8 short
+  sections around them, one picture each. A moment a product shows gets that product photo; the others become lifestyle
+  scenes (now up to 5 a blog, was 3).
+- **Changed** The target is 8 pictures in the body (`auto_blog` inlineImages, was 5). Product photos fill what the
+  lifestyle scenes do not (all of it when automatic images are off), going first into sections without a picture, never
+  into the FAQ or a section waiting for its scene. A scene that cannot be made is replaced by a product photo.
+- **Changed** The quality check wants at least 7 pictures (was 5); the editor's score and the pictures card aim for 7-8.
+- **Changed** The default daily limit for AI pictures is 20 (was 10), since a blog may now use up to 6. A limit already saved
+  in Flowmerce keeps its value; the monthly budget is unchanged.
+
+## 2026-11-30 (SEO & Blog: picture-led blogs, shorter text and more pictures)
+
+Owner request 2026-11-30 (the manager and CEO): blogs with more images and less content, attractive enough to reuse as
+marketing content in emails. Decided with the owner: 600-900 words; pictures from both the store's product photos and AI
+lifestyle scenes; no separate email version for now. Verified: 9 new unit tests (`tests/unit/seo/test_blog_scenes.py`),
+the Python suite (1,044 passed; 11 Creative Strategist tests fail because they expect demo mode and this computer's `.env`
+runs it live, unrelated), the frontend tests (131 passed), a production build, and the editor's new card in the demo.
+Not yet tried with a real image API key (the lifestyle pictures need one and automatic images switched on).
+
+- **Changed** Claude writes 600-900 words (was 900-1,800): a short answer, then 4-6 short sections of 2-4 sentences, each
+  followed by its picture, and a short FAQ only if needed. This overrides the longer length in the brand documents.
+- **Added** Pictures inside every Claude draft: 4-6 product photos placed by Claude after the sections they illustrate
+  (figure, alt text, a caption linking the product), topped up from the store's catalogue to 5 when fewer fit
+  (`auto_blog` setting inlineImages, was 3).
+- **Added** AI lifestyle scenes (`services/blog_scenes.py`, table `article_scenes`, migration 10): Claude names 2-3 scenes
+  the product photos cannot show; the image API makes each (no specific product, no words), it goes to Shopify Files and
+  under its heading while the article is still a draft. Same spending limits and worker as the AI featured image.
+  Write a blog, calendar drafting tasks and automatic blogs wait for the pictures (at most 45 minutes) before approval;
+  a Claude revision keeps them.
+- **Added** "Pictures in the article" in the article editor: how many pictures the text holds (aim 5+), each lifestyle
+  scene with its picture and state, "Add to the article" and "Make again"
+  (`GET /api/articles/{id}/scenes`, `POST .../scenes/insert`, `POST .../scenes/retry`).
+- **Changed** The quality check and the editor's SEO score: length 600-900 words (over about 950 asks Claude to
+  shorten), and at least 5 pictures in the body with alt text.
+
+## 2026-11-30 (Creative Strategist: tagging on Claude Haiku 5.5)
+
+Tag all on Claude Opus 5.5 used the whole day's Claude limit ($2.99 of $3.00), which also stops SEO, CRO and AI packs
+for the rest of the day. Owner's choice: tag on the small model.
+
+### Changed
+- Product and ad tagging use **Claude Haiku 5.5** (`CREATIVE_TAGGING_MODEL` overrides it). AI packs, designer briefs and
+  variations keep `CLAUDE_MODEL` (Opus 5.5). At Haiku's prices all ~1,100 items cost well under $1.
+- `seo/integrations/claude._structured` takes an optional per-call `model`; the server-side refusal fallback is not sent
+  to Haiku models, which do not take it.
+- `ai_budget`: the `creative_tagging` estimate is $0.005 per call (was $0.03).
+- `tests/unit/creative/test_tagging_model.py` (3 tests, fake Anthropic client). `pytest -q`: 1065 passed.
+
+## 2026-11-30 (Creative Strategist: tag everything with one click)
+
+Owner request: tagging 20 at a time wastes time.
+
+### Added
+- **Tag all with Claude** on Product context and Ad tags: a background job tags every untagged item, 20 per batch and
+  3 Claude calls at a time, shows progress (done, failed, left), and stops by itself at today's Claude limit with a
+  clear message (start it again the next day to continue). Model unchanged (owner's choice: Claude Opus 5.5); daily
+  limit unchanged ($3). Routes `GET/POST /api/creative/tag-all?brand=&kind=products|ads`.
+- The job never sends the same item twice in one run, even if a save did not stick, and skips items Claude declined,
+  so it cannot loop or burn the Claude budget.
+- `tests/unit/creative/test_tag_all.py` (5 tests).
+
+### Changed
+- "Tag 20 with Claude" also runs 3 calls at a time.
+
+## 2026-11-30 (Creative Strategist: complete figures, rupees, named ads)
+
+### Fixed
+- **Only the first 1,000 rows were read.** Supabase returns at most 1,000 rows per request, whatever `limit` asks, so
+  the Creative page read only part of the period. `service.select_all` now reads 1,000 at a time in a stable order; used
+  for ad figures, ads, products, collections and tags. Ridhi, last 30 days (read-only check): 4,162 daily rows and 400
+  ads, ₹80.5 lakh spend, where the page had shown 1,000 rows, 179 ads and ₹20 lakh; verdicts 58 winners, 74 average,
+  67 losers, 200 too early (was 33 / 23 / 24 / 94).
+- **Rupees shown as dollars.** The currency came from the brand's first ad account, which Supabase returned as the Google
+  (USD) one; the figures are Meta's (INR). The Meta account's currency is used now.
+- **Blank ads.** Ads with figures but no row in `ads.ads` (archived or deleted in Meta; the Ads sync lists current ads
+  only) are named "Ad <id> (not in the current ad list)". 24 such ads for Ridhi in the last 30 days.
+- `tests/unit/creative/test_reads.py` (3 tests, a fake Supabase that caps requests at 1,000 rows).
+
+## 2026-11-30 (Creative Strategist: ads tied to collections and products)
+
+Found on the live data (read-only, Ridhi): of 733 ads, 514 link to a Shopify collection page, 177 have no link and none
+links to a `/products/...` page, so no ad was tied to a product and print, color and category could not be compared.
+
+### Added
+- `db/central/121_creative_collections.sql` (+ rollback): `creative.collection` (each store's collections with their
+  product handles), `creative.ad_tag.category` and `creative.ad_tag.product_handle`. **Not run in Supabase yet.**
+- "Sync from Shopify" also reads collections (5 per request, 150 products each, read-only).
+- An ad's collection comes from its `/collections/<handle>` link; a new **Collection** grouping on Insights.
+- Claude's ad tagging also gives the category and, only when clear, the one product shown, chosen from the products of
+  the ad's collection (or, with no collection link, the products whose titles match the ad's name). Both can be set by
+  hand in the Ad tags editor.
+- Category falls back from the ad's tag to its product to the category most of its collection's products share.
+- `tests/unit/creative/test_collections.py` (8 tests).
+
+### Validation
+- `pytest -q`: 1054 passed. `node --test tests/`: 131 passed. `npm run build`: succeeded. ruff and mypy clean for
+  `modules/creative`.
+- **Not verified:** the SQL in Supabase, the collections read against the live Shopify store, Claude picking products
+  live.
+
+## 2026-11-30 (Shipping: FedEx check retries FedEx's one-off errors; long lines wrapped)
+
+Owner approval 2026-11-30, after the first hosted check (run from the hosted app's "Check FedEx now": 150 asked, 149
+saved). Verified: 25 FedEx tests (2 new) and the full suite pass except the 2 Creative tests that need the git-ignored
+brand-voice files; ruff back below its count before the FedEx commit (board.py 318, was 321), mypy unchanged.
+
+- **Fixed** Inside a batch FedEx sometimes fails one number with its own "INTERNAL.SERVER.ERROR" (a different number
+  each time). The check now asks those numbers once more, 3 seconds later; if that second request fails as a whole,
+  the first answers are still saved and the next hourly check asks again.
+- **Changed** The 26 lines over 100 characters that the FedEx commit added to `board.py`, `api.py` and
+  `scheduler.py` are wrapped (CI's ruff count had risen by 22). No behaviour change.
+
+## 2026-11-28 (Creative Strategist: outputs from the tag data)
+
+Owner request 2026-11-28: the "Main outputs / actions" part (hooks, UGC scripts, static ads, carousels, Reels and
+Stories; designer briefs; fresh variations from winning concepts). Decision record:
+[ADR 0013](docs/decisions/0013-creative-outputs.md).
+
+### Added
+- The AI pack reads the tag patterns (verdicts by hook, visual, format, print, color, category, season and product, and
+  the top winning and losing ads with their copy) and writes a **Story** (3-4 frames, 9:16) for every concept.
+- `POST /api/creative/ads/{ad_id}/variations`: Claude's variations of one real ad; a **Variations** button on winners in
+  the Ad tags tab, each variation can be saved to Concepts.
+- Designer briefs: `POST /api/creative/concepts/{id}/designer-brief`, `GET .../designer-briefs`,
+  `POST /api/creative/briefs/{id}/approve`; kept as drafts in `creative.brief` (no new SQL). On each saved concept a
+  **Designer brief** section: write with Claude, copy, approve.
+- `seo/services/ai_budget.py`: estimates `creative_tagging` 0.03, `creative_ad_variations` 0.20,
+  `creative_designer_brief` 0.25.
+- `tests/unit/creative/test_outputs.py` (6 tests, fake Claude and Supabase).
+
+### Validation
+- `pytest -q`: 1015 passed. `node --test tests/`: 131 passed. `npm run build`: succeeded. ruff and mypy --strict clean
+  for `modules/creative` and `modules/ads`.
+- Browser (isolated demo instance): Concepts shows the Designer brief section (disabled in demo), Ad tags renders.
+- **Not verified:** any live Claude call for the new parts, the Variations dialog and the Story in a real pack.
+
+## 2026-11-28 (Creative Strategist: what it monitors and uses)
+
+Owner request 2026-11-28: build the "What it monitors / uses" part of the Creative Strategist (product, print, color,
+category and season; winning and losing patterns; performance by hook, visual and format), merged into the existing
+module for both stores. Decision record: [ADR 0012](docs/decisions/0012-creative-monitoring-and-tags.md).
+
+### Added
+- `db/central/120_creative_tags.sql`: `ads.ads.primary_text`, `headline`, `link_url`; tables `creative.product`,
+  `creative.ad_tag`, `creative.season` (seeded for RBP and CPC), `creative.rule` (RBP ₹1,000 / CPC $50 minimum spend,
+  1,000 impressions, target ROAS 2.0, break-even 1.0). Rollback in `db/central/rollback/`. Run by the owner on 2026-11-28
+  under its first name `118_creative_tags.sql`; renumbered to 120 because `main` also took 118 and 119 (Shipping).
+- `modules/creative/taxonomy.py` (fixed tag vocabulary), `patterns.py` (verdicts, rates, grouping by hook, visual, format,
+  print, color, category, season and product), `products.py` (Shopify products, read-only), `tagging.py` (Claude tags ads
+  and products; manual edits are never overwritten; shared daily Claude limit, kind `creative_tagging`).
+- Routes: `GET /api/creative/patterns`, `/taxonomy`, `/rules`, `/products`; `PUT /rules`, `/seasons`;
+  `POST /products/sync`, `/products/tag`, `/tags/run`; `PATCH /products/{handle}`, `/tags/{ad_id}`.
+- `/creative` tabs **Ad tags** and **Product context** (sidebar), and on Insights: verdict counts, top winners and losers,
+  "What wins and loses" by tag, and the rules and season calendar editors (`components/creativeTags.jsx`).
+- `tests/unit/creative/test_tags_patterns.py` (12 tests).
+
+### Changed
+- Ads module: `meta.py` also reads each ad's copy and link (`ad_copy`); `sync.py` saves it through `data.save_ads`, which
+  saves without the copy (and logs what to run) while 120 has not been run, so the Ads sync never fails because of it.
+- `creative/service.py` reads the copy from `ads.ads` (hooks are grouped once 120 has run) and answers patterns, rules
+  and seasons; `api.py` explains 404 / 412 and names 120 when tables are missing.
+- `frontend/src/lib/routes.mjs` and `frontend/tests/routes.test.mjs`: the two new menu items.
+- Insights (owner request, same day): the top of the tab keeps only "Format: hook rate (3s video views)". The four KPI
+  tiles, the daily spend and daily ROAS/CTR charts, and the "Format: ROAS" and "Hook: click-through rate" cards were
+  removed from the page (`GET /api/creative/trend` stays in the backend, unused by the page).
+
+### Validation
+- `pytest -q`: 1009 passed. `node --test tests/` (frontend): 131 passed. `npm run build`: succeeded. ruff and
+  mypy --strict: no issues in `modules/creative` and `modules/ads` (the repository's older findings elsewhere unchanged).
+- **Not verified:** the SQL in Supabase, any live Meta / Shopify / Claude call for the new parts, and the new tabs in a
+  browser.
+
+## 2026-11-30 (Shipping: FedEx tracking tested live with production keys)
+
+The owner put FedEx production keys in the local `.env`. First live check: 150 open FedEx parcels asked in 9 s, 149
+answered and saved in `ops.fedex_tracking` (one passing FedEx error, answered on the next try), 146 received by FedEx,
+3 label only, none unknown. Board effect: 8 Yellow and 1 Critical to On track (FedEx had newer scans than Shopify's
+copy), 3 Critical to Invalid tracking as "Not received by FedEx" (CPC #6066, Ridhi #3485 and #5501: FedEx has had only
+the label since 18 Aug, 3 Sep and 15 Sep). Seen in the browser: the Hand checks filter, and the order drawer of
+# RBP8608 with FedEx's scans and "Business closed - No delivery attempt". 144 shipping tests pass; ruff and mypy clean.
+
+- **Fixed** FedEx's production server sends two status codes; the summary one (DU "Delivery updated", OW "On the way")
+  hides exceptions, so `fedex.parse` now reads the detailed code (DE, AF, IT, OD, DL ...) first.
+- **Fixed** The expected date falls back to FedEx's COMMITMENT time and standard transit window (the live estimate
+  window is usually empty).
+- **Fixed** A label-only parcel no longer shows a "received" place (the live answer still carries FedEx's origin site).
+
+## 2026-11-30 (Shipping: Amazon MCF status for older parcels and TikTok Shop parcels)
+
+Owner request 2026-11-30: track the Invalid-tracking parcels from the Amazon MCF data where possible. On 23 Nov none of
+the 154 matched: 122 were sent before the MCF sheet's first day (25 Aug), and 26 are TikTok Shop orders whose only
+number in Shopify is Amazon's AFTN, which the sheet does not hold (Shopify keeps no TikTok order number either).
+Decided: the team adds the older MCF orders to the sheet, and Flowmerce reads an optional `AFTN` column.
+
+- **Added** `AFTN` column support: `mcf_sheet.parse` reads it (only `AFTN` + digits), the daily copy stores it in
+  `ops.amazon_mcf_aftn` (`db/central/119_amazon_mcf_aftn.sql`, to be run by the owner; until then it is skipped), and
+  `amazon_mcf.overlay` matches a Shopify parcel by its AFTN as well as its tracking number, without adding it twice.
+- **Changed** `docs/operations/amazon-mcf-data-loading.md`: how to add a `History` tab with older MCF orders (already
+  read, no code change) and the `AFTN` column.
+
+## 2026-11-27 (Shipping: less empty space on the Overview)
+
+Owner request 2026-11-27: "there is a lot of white space in the shipping dashboard, reduce the dashboard". Measured on
+the live page (1,440 px wide): each row of Today's triage kept a 236 px column for its problem tags, while most rows have
+one 112 px tag, and that squeezed the reason onto two lines; the escalation download sat alone on a row of its own.
+Checked in the demo preview at 1,440, 1,280 and 1,101 px (columns line up, nothing overflows) and below 1,100 px (the
+stacked rows as before); frontend tests and the production build pass.
+
+- **Changed** Today's triage rows share one set of columns (CSS subgrid), each as wide as its widest cell on the page and
+  no wider, so the reason gets the room and fits on one line on a desktop screen; rows are a little less tall (padding
+  9 px instead of 12 px). Browsers without subgrid keep the old fixed columns.
+- **Changed** "Escalation list (CSV)" moved from its own row above the ring into the triage heading, beside "All hand
+  checks" (shown only when there are critical orders, as before).
+
+## 2026-11-27 (Shipping: FedEx's own tracking, so FedEx acknowledgement can be checked)
+
+Owner request 2026-11-27: use the FedEx tracking API on the Shipping dashboard so the FedEx orders' acknowledgement can
+be checked; plan approved the same day. Why: on 27 Nov the board had 2,097 FedEx parcels (151 open), only 627 with any
+carrier scan, and every "delivered" was Shopify's word. Verified: 21 new unit tests and all 136 shipping tests pass
+(the full suite: 994 passed, 11 Creative tests fail on this computer's `.env` demo setting, unrelated), the 9 Shipping
+demo tests pass; ruff and mypy --strict clean on the new Python; in the browser against the live board (FedEx "not set
+up" line, the order drawer with and without FedEx data, the FedEx lines shown with sample data injected in the browser
+only). The owner ran `118_fedex_tracking.sql` and added keys to the local `.env` the same day; they are FedEx **test
+(sandbox)** keys, which FedEx's production server refuses ("Sandbox credentials not allowed"). Against FedEx's test
+server sign-in, tracking and reading the answers worked (FedEx's canned sample parcels, nothing saved). That run showed
+FedEx can send only the delivery scan, so the "received" place now falls back to FedEx's origin site instead of the
+delivery city, and test keys now get their own plain message. **Not yet run on real parcels**: needs production keys.
+
+- **Added** `shipping/fedex.py`: every hour (`FEDEX_CHECK_MINUTES`, default 60) Flowmerce asks the FedEx Track API about
+  every open FedEx parcel on the board (not delivered by any evidence, inside the 120-day window), 30 numbers per
+  request, and saves FedEx's answer per tracking number in `ops.fedex_tracking` (new `db/central/118_fedex_tracking.sql`).
+  Each check is logged in `ops.sync_runs` (source `fedex`, kind `poll`); two checks never run at once. A parcel FedEx
+  calls delivered is not asked about again. No signer name or address is kept; the keys stay in `.env`.
+- **Added** Acknowledgement: a FedEx parcel is "received by FedEx" from its pickup / tender time or first scan after the
+  label (with the time and city), "not received by FedEx: label created" while FedEx only has the label, or "FedEx does
+  not know this tracking number". The order drawer shows it with FedEx's status, place, expected date, exception reason
+  and service, and FedEx's own scans as the tracking history.
+- **Changed** On the board FedEx's answer wins over Shopify's for FedEx parcels (status, newest physical scan, delivery
+  time, expected date), as Amazon's already does for MCF parcels; nothing undoes a delivery. A FedEx "delivered" takes
+  the order off every list (delivered by any evidence).
+- **Changed** Invalid tracking also holds, after the same 3 grace days and only with no carrier scan anywhere: a FedEx
+  number FedEx does not know (new check type "FedEx doesn't know the number", next step Fix tracking in Shopify) and a
+  label FedEx never received the parcel for, or a cancelled FedEx shipment ("Not received by FedEx", next step Check
+  with FedEx). A number FedEx does not know but that has scans is left alone (FedEx clears old history).
+- **Added** `POST /api/shipping/fedex/check` ("Check FedEx now" on the Data source card, audited) and a FedEx line on that
+  card: set up or not, last and next check, and how many open FedEx parcels FedEx has received, has only the label for,
+  or does not know.
+- **Setup** `FEDEX_API_KEY`, `FEDEX_SECRET_KEY` (production keys of a FedEx Developer project with the Track API), optional
+  `FEDEX_CHECK_MINUTES`, `FEDEX_API_URL` (FedEx's sandbox only), `FEDEX_TIMEOUT_SECONDS`; see `docs/development/setup.md`.
+
+## 2026-11-27 (Home: the CEO dashboard, layout "A · Bento"; one colour theme for every dashboard)
+
+Owner requests 2026-11-27: Home showed only sales; it should show what is going on in the business for the CEO, with
+the Meta and Google Ads figures of both brands; no headline sentence and no recommendations; one dashboard that adds
+both brands on All and shows one brand on Ridhi or CPC; the CRO Overview's colours on every dashboard; and, after a
+first version copied the CRO Overview too closely, three researched layouts to choose from
+(`design-mockups/home-ceo/`: A Bento, B Briefing, C Chart first). The owner chose **A · Bento**. Verified on demo data
+only: frontend tests 131 passed (4 Home tests), CRO and Ads unit tests 242 passed (14 new), ruff and mypy --strict
+clean on the changed Python, production build passes, and in the browser (All, Ridhi and CPC on every period).
+Checked on the live site the same day: All, Ridhi and CPC load on every period, and both stores' orders, sales,
+visits and ad spend add up to the All figures. Creative Strategist has no demo data, so its new colours were not seen.
+
+- **Changed** Home is the Bento dashboard, the same for All, Ridhi and CPC, with a period switch (Today, Yesterday,
+  7 days, 30 days, Month to date) against the period before: a large Sales tile (total sales, the days drawn against
+  the days before, net / returns / discounts), Orders, Average order, Conversion (on the last 28 days' usual band) and
+  Visits tiles, a wide Ads tile (ad spend and its Meta / Google split, sales per $1 of ads on the cut back / hold /
+  grow zones with the target, ad cost per order), the brands' share of sales (one brand: Meta's and Google's share of
+  the ad spend), the month's goal and pace, and a row of operations figures (delivery problems, on time, decisions
+  waiting, data freshness). Figures only; the to-do list, content pipeline, blog clicks, brand report and automation
+  runs stay under "Show more".
+- **Added** `GET /api/cro/home-period?brand=&period=` (`cro/company.py`): one store's CRO figures for the period, or
+  both stores added together: orders, sales, visits, checkouts and monthly goals are added; conversion, average order
+  and revenue per visit are worked out again from the sums (never averaged); too-early is judged on the totals; only
+  days both stores have reached are shown. Also the sales chart (at least 14 days, with the days before), the daily
+  figures, each brand's share of sales and the month's goal. Demo answer too; the demo stores have sample monthly goals
+  (demo data version 6).
+- **Added** `GET /api/ads/company` also returns `platforms`: each platform's spend over both brands and its share (spend
+  can be added; what a platform claims as sales, and its ROAS, stays per brand). Demo answer too.
+- **Changed** One colour theme for every dashboard, taken from the CRO Overview (`--theme-*` in `globals.css`): sage
+  green good, amber usual, salmon below usual (with stronger steps for thin lines), navy for the figure in focus and its
+  light blue for the rest. Moved onto it: the Ads Overview (spend call stripes and dot, cut back / hold / grow meter,
+  goal ring and bars, charts and sparklines, funnel and drop-off bars), SEO & Blog's ring and meters, Creative
+  Strategist's tiles and charts, Shipping's age-band ring, and Home. Text keeps the darker green / brown / red inks.
+  Shipping's other charts followed the same day (`views/Shipping.jsx`): the on-time bar (green / amber / salmon), the
+  delivery-time bars and the delivered-by-week bars (light blue, the latest week navy), and the Analytics tab's two line
+  charts, which had been given no colour and so drew no line at all (now navy).
+
+- **Fixed** (found on the live site the same day) On Today, the Ads tile compared the ad accounts' day, which runs ahead
+  of the stores' day ($1,711 spent by 03:30 store time against $199 of sales), with the whole day before, so sales per
+  $1 of ads showed 0.12 (down 94%) and ad cost per order $570 (up 1,000%). Today now shows the ad spend so far without a
+  change; both ratios, and each brand's sales per $1 of ads on All, are for complete days only, like Conversion and
+  Visits. The monthly goal tile's empty state reads "Not every store has a monthly sales goal yet" (one brand: "No
+  monthly sales goal set for this store yet").
+
+## 2026-11-27 (Ads: "All" in the top bar shows both brands together)
+
+Owner report 2026-11-27 (screen recording): on the Ads page "All" and "Ridhi" showed the same figures, because Ads
+showed one brand at a time and quietly fell back to Ridhi. Owner decision: both brands combined. Verified: Ads tests 85
+passed, demo tests (Ads 19), frontend tests 127 passed, and in the browser on demo and real data (20 to 26 Nov: company
+ad spend $30,842 = Ridhi $22,461 + CPC $8,381, store sales $54,011, company MER 1.75 against 2.05 the week before).
+
+- **Added** The company view on the Ads Overview (top bar on All, page switch "Both", the default there): company ad
+  spend (Meta and Google, both brands), both stores' sales, company MER and ad cost per order with their change and
+  trend; one card per brand with its own spend call, spend, sales, MER, share of company spend, Meta / Google split and
+  daily goal, and "Open" to go to that brand; the days, with each brand's MER. `GET /api/ads/company` (and the demo).
+- **Changed** Only spend, store sales and orders are added across brands; platform-claimed sales, ROAS, rules and goals
+  stay per brand. Campaigns, Creatives, Funnel, Actions and the other tabs stay one brand at a time (Ridhi / CPC).
+
+## 2026-11-27 (Ads phase 3: Google Ads next to Meta)
+
+Owner request 2026-11-27: start phase 3 (Google Ads). Read-only checks of the Google login on 27 Nov: it reaches Ridhi's
+account (135-111-7947, USD, India time) without a developer token, a second unused "Ridhi Block Print" account, a manager
+account with no accounts under it, and one closed account; **no Cotton Print Club account**. Ridhi, 20 to 26 Nov: $854.43
+spent, 56.8 purchases worth $7,105.64; the new client reproduces those figures exactly. Verified: Ads tests 83 passed
+(25 new, no network), ruff and mypy clean on Ads, frontend tests 126 passed, a production build. Verified on
+real data after the owner ran `db/central/117_ads_google.sql`: the first Ridhi read (30 Aug to 27 Nov, 7,465 rows,
+49 s) stores $854.44 / 56.8 purchases / $7,105.64 for 20 to 26 Nov, and the Overview, Campaigns and Search terms tabs
+show it (86% of Google's claimed sales came from brand search, on $104 of $854).
+
+- **Added** `modules/ads/google_ads.py`: a read-only Google Ads API client (v26, REST): account, campaigns, and daily
+  figures per campaign, ad or asset group, search term, keyword and product. Purchases are Google's primary purchase
+  conversions; the "Ridhi Shopify (web) click" action (filed as a purchase, worth $1) and the secondary web purchase tag
+  (the same orders again) are left out.
+- **Added** `modules/ads/google_sync.py` and `db/central/117_ads_google.sql` (`ads.g_campaigns`, `ads.g_daily`, functions
+  g_replace, g_days, g_sum): the hourly job reads each brand's Google account after its Meta account, 90 days on the
+  first run, 28 days nightly, 3 days otherwise.
+- **Changed** Overview: "All" adds Google spend to Meta's; MER, cost per order, the goal's spend and the spend call use
+  both. Meta and Google each keep their own ROAS (claimed sales are never added together). The spend call waits until
+  both accounts are read to the range's end.
+- **Changed** Campaigns, Funnel and Search terms show Google: campaign type (Performance Max, Search, Display, ...), brand
+  search marked, ad groups and asset groups under each campaign; Google's impressions, clicks and purchases; keywords,
+  search terms and products with the share of Google's sales that came from brand search.
+- **Changed** A brand without a Google account says so calmly (which `.env` line is missing, or that the first read has not
+  finished) instead of a red "could not load" box. "All" still works with Meta only.
+- **Fixed** The background job brought the next round forward (5 minutes) after any failure, re-reading every account;
+  failures that waiting does not fix (no access, closed account, refused sign-in) now wait for the normal round, and
+  missing Google tables are a calm "waiting", so Meta's hourly allowance is not spent on retries.
+
 ## 2026-11-25 (Hosted copy: sign-in through Supabase Auth)
 
 Owner request 2026-11-25, after the handover for the ERP's Supabase project (schema `flowmerce`, publishable key only):
@@ -26,6 +824,112 @@ password on the real project, the Docker image, and the live Render workspace.
 - **Changed** `is_role` accepts only the three roles the local `users` table allows.
 - **Added** Dependency `cryptography` (seals the stored tokens).
 - **Not done** Shipping, CRO and SEO & Blog still read their earlier data sources; see the ADR's "Not done here".
+
+## 2026-11-25 (Creative Strategist: Claude writes the creative)
+
+Owner request 2026-11-25, from a product spec the owner shared (purpose, what it monitors, main outputs). Read against
+the repository's own handoff (section 3.4) first: the spec is more concrete than the handoff and adds product context,
+UGC scripts, carousels, Reels and Stories, and fresh variations from winning concepts. This change covers the output
+half. Verified: the Python suite (876 tests, 24 new, all passing), ruff on every new file, `mypy --strict` with no
+error in either new module, the route tests through the real application, and **three calls to the live Claude API**
+with the owner's approval (two billed, $0.65 in total on a $3.00 daily limit). The third produced four concepts across
+the funnel, every field filled, a 63-word summary and a 31-word caveat, with the brand guide's own forbidden claims
+("thread count", "women artisans", "exotic, ethnic or tribal") appearing in each concept's do-not-say list and the
+offer stated only on the bottom-of-funnel concept, citing the published store policy. **Not verified:** the live read
+path from a real ad account, since the figures Claude saw were the samples.
+
+- **Added** `modules/creative/prompts.py`: the two asks and their JSON schemas. A **creative pack** gives 3-5 concepts,
+  each with a hook, two or three alternative hooks, the angle and the figures behind it, a static ad, a 3-5 frame
+  carousel, a 15-30 second Reel shot list, a UGC creator brief with the claims it must not make, and a one-variable
+  test. **Variations** rework one concept that already performs, changing a single variable.
+- **Added** `modules/creative/generate.py`: the call itself, in a background thread like CRO's action plan, with the
+  answer cleaned before it is stored (an unknown enum, a wrong type or a missing object becomes a safe default, never
+  invented text) and one pack kept per store in `app_settings`.
+- **Fixed** The output schema asked for content that structured outputs cannot enforce. The first live call obeyed
+  the schema and still returned one concept with an empty Reel shot list, no UGC talking points and no test variants,
+  because `required` is satisfied by an empty array; adding `minItems: 3` then had the second call refused outright
+  ("For 'array' type, 'minItems' values other than 0 or 1 are not supported"). Structured outputs accept `minItems` of
+  0 or 1 and no `maxItems` at all, so every array now carries `minItems: 1` (which does force content), the counts are
+  stated as hard rules in the prompt, and the ceilings are applied in `clean_pack`. A test walks both schemas and
+  fails on any array constraint the API would refuse, so this costs no further round trips to discover.
+- **Added** Routes `GET /api/creative/pack` (reads, never spends), `POST /api/creative/pack` (asks Claude in the
+  background) and `POST /api/creative/variations` (answers in the request, stores nothing). Both writes are audited.
+- **Added** `ai_budget.ESTIMATE_USD` entries `creative_pack` (0.60) and `creative_variations` (0.20), so the existing
+  daily Claude limit refuses a request that does not fit before anything is sent.
+- **Changed** Only a brand's voice and claims files are sent to Claude, capped at 30,000 characters. Ridhi's full
+  knowledge set is about 195,000 characters; the master brief and the AEO playbook say little about ad copy and would
+  cost more per call than the answer is worth.
+- **Fixed** The samples broke the brand guide, which the first live call flagged: "Flat 50% off" exceeds the guide's
+  "up to 40% off", "free shipping over 1999" contradicts free standard shipping on all orders, the copy was in Hindi
+  for a brand whose guide sets US customers aged 35-70, and the figures were in rupees for stores that sell in USD.
+  All four are corrected. In dollars a $1,000 spend floor is a real bar for a brand of this size, so several sample
+  groups are now honestly marked "too early to judge" instead of all being judged.
+- **Fixed** The sample figures and concepts now talk about tablecloths and pillow covers. Read from Shopify on
+  2026-11-25: Ridhi has 1,045 products (196 tablecloths, 88 pillow covers, placemats, napkins, runners) and Cotton
+  Print Club 493. The samples written earlier that day were about clothing, which made the page look like it belonged
+  to another shop.
+- **Architecture** The spec's "product, print, color, category and season" is **not built**, because the data is not
+  there to build it on. Read-only from Shopify on 2026-11-25: `productType` is empty on 569 of Ridhi's 1,045 products
+  and 361 of CPC's 493, and is inconsistently cased where it is set ("quilt" beside "Pillow Cover"); colour and print
+  appear only inside the product title, where the most common opening words are "Block", "Hand", "Cotton" and
+  "Ruffle", so a first-word rule would not find a colour; the only variant option is Size; and season is recorded
+  nowhere, since tags such as "Thanksgiving Table Cover" sit on 58 of any 60 products and so carry no information.
+  Season would have to be derived from sales history instead. Left with the owner: whether the team will fill in
+  category and colour in Shopify, or whether Flowmerce should guess from the title and label the guess as one.
+- **Architecture** No AI output is written to Supabase. A pack lives in the local `app_settings` table like CRO's
+  plan; saving a concept to `creative.concept` waits until `116_creative.sql` has actually been run.
+
+## 2026-11-25 (Ads and Creative Strategist: read-only foundation, demo mode)
+
+Owner request 2026-11-25: build the AI-powered marketing intelligence tool, starting with what can be done before the
+manager hands over the Meta and Google Ads credentials. Read-only throughout: nothing in this change creates, pauses
+or alters an ad, a budget or a campaign, and the Meta write scope (`ads_management`) is deliberately not asked for.
+Verified: the Python suite (852 tests, 63 new, all passing), ruff on every new file, `mypy --strict` with no error in
+either new module, the eight route tests that drive the real application, and the local app itself: the API was started on 127.0.0.1 and every new route answered 200 with demo figures, checked from the terminal and from /api/docs in a browser. **Not verified:** nothing has been run
+against a live Meta or Google Ads account, and neither new SQL file has been run in Supabase, so the live read path
+is written but untested. The pre-existing `mypy` findings in `modules/shipping/` and the project-wide ruff findings
+in legacy files are unchanged.
+
+- **Added** `db/central/115_ads.sql`: schema `ads` with `ad_account`, `campaign`, `ad_group`, `ad` (keeping the ad's
+  own headline and body, which Creative Strategist reads), `daily_metric` (one row per day per entity, with the
+  platform's own purchase figures), `sync_state`, the `begin_sync`/`end_sync` lock pair modelled on CRO's, and the
+  `v_ad_daily` view. RLS on with no policies, service_role only, like 080 and 112.
+- **Added** `db/central/116_creative.sql`: schema `creative` with `insight`, `concept`, `brief` and `test`, plus
+  `delete_concept` and `delete_test`. A brief cannot leave draft without a recorded approver, and a test cannot be
+  concluded without a learning, because the loop depends on that learning.
+- **Added** `src/flowmerce/modules/ads/`: credentials read per store from `.env`, a Meta Marketing API client (pinned
+  Graph version, cursor paging, insights with `time_increment=1`, purchases read as `omni_purchase` falling back to
+  `purchase`, and the `x-fb-ads-insights-throttle` header read so a sync can slow down), a Google Ads REST client
+  (refresh-token exchange with an in-memory access token, `googleAds:searchStream`, `listAccessibleCustomers`, GAQL
+  reads, micros converted to currency), a connection status that calls no platform, and a per-platform spend and
+  performance summary. Routes `/api/ads/status` and `/api/ads/summary`.
+- **Added** `src/flowmerce/modules/creative/`: grouping of ad-level figures by creative format, by hook (the first six
+  words of the ad's copy, normalised so the same opening groups together) and by platform, with CTR, ROAS, CPA, hook
+  rate and hold rate, and a best/worst/median comparison that ignores groups with too little data. Briefs are written
+  by rule for now, not by a model. Routes `/api/creative/insights`, `/concepts` and `/concepts/{id}/brief`.
+- **Added** `scripts/ads_check_access.py`: a read-only check to run once the credentials arrive. It lists what is
+  missing, which accounts the credentials can see, and the recent spend. It prints no token, secret or URL.
+- **Fixed** Hook rate is left empty for a group with no video views at all (an image or a search ad)
+  instead of being reported as 0%. Found by running the local app on 2026-11-25: a flat 0% put still
+  images into the "best and worst video opening" comparison, where they came last by definition. A
+  hook-rate comparison now weighs only the formats that actually have video.
+- **Added** Demo mode for both modules: while no ad account is connected, every answer is built from fixed sample
+  figures and carries `"source": "demo"`, so the pages can be built and reviewed first. `DEMO_MODE=true` forces it on
+  and `ADS_DEMO=false` cannot defeat it.
+- **Changed** `modules/seo/app.py` mounts the two new routers the way Shipping and CRO are mounted: if either module
+  fails to import, the others still start. Because that makes a broken module silent, the route tests drive the real
+  application to prove both are actually mounted.
+- **Changed** `pyproject.toml`: ruff's test-only ignores now include `S105`/`S106`, since the API client tests hand
+  the clients obviously fake tokens ("test-token", "client-secret"); a real credential in a test would be the bug.
+- **Architecture** Google Ads developer tokens were sunset on 2026-09-09 and API access now follows the Google Cloud
+  project that issued the OAuth credentials. The header is accepted but ignored today and Google says it will be
+  rejected in a future major version, so the client never sends one. What matters instead is the project's access
+  level: at Test level a production account cannot be read at all, and the API answers
+  `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION`. This replaces the developer-token plan in
+  `docs/02-connectors-and-apis.md` section 3.2 and is the open roadmap item B7 ("Google Ads developer token level")
+  in a new form: the question is now which access level the Cloud project holds.
+- **Architecture** Both ad APIs are called over REST with `httpx`, already a project dependency. Google's official
+  `google-ads` package would be a new dependency, which the project rules require the owner to approve first.
 
 ## 2026-11-24 (Hosted copy: each person signs in with their own account)
 
@@ -55,6 +959,221 @@ on this computer; the CI job "Hosted container" covers it) and the live Render w
   a browser cannot call the sign-in API or pose as the server, and that deactivating signs a person out
   (`--gate-only` leaves those out).
 - **Removed** `frontend/src/views/Users.jsx` (unmounted read-only list), replaced by `views/Team.jsx`.
+
+## 2026-11-24 (Ads pages about twice as fast; repeat visits instant; Home asks for sales once)
+
+Owner request 2026-11-24: test the loading speed of every page, newly built ones especially, then speed up Ads. Measured
+on a production build with real data: every page outside Ads was ready in 0.2-1.5 s; the Ads tabs took 1.5-4.7 s
+because each answer made 2-10 Supabase round trips one after another, at 0.3-0.9 s each. Verified: Python suite (872
+passed, 3 new Ads tests), ruff and mypy clean on Ads, frontend tests (121 passed), Ads answers timed against the real
+database, and Home in the browser (production build).
+
+- **Changed** Ads answers are kept 5 minutes (at most 24, a few MB; `ads/data.py answer`), cleared by every change (rules,
+  rupee rate, marked suggestions) and every Meta read: repeat visits went from 0.7-2.8 s to instant.
+- **Changed** Ads reads that do not depend on each other go out at the same time (account and rules; Meta days, store
+  days, newest saved day and rate; the campaign, ad set and ad lists; ads and marks), and the account, rules, rupee
+  rate and newest saved day are kept 5 minutes. First visit after a Meta read: Overview tab 4.7 s to 2.2 s (Ridhi) and
+  3.0 s to 1.5 s (CPC), its figures in about 0.8 s; other tabs 0.4-1.3 s (were 1.5-2.5 s).
+- **Fixed** Home asked `/api/cro/home` twice: the sales card was built in a different place while Home loaded, so it was
+  built again (and fetched again) when Home arrived. It now keeps its place; Home is ready in 0.2-0.4 s (was 1.3 s).
+
+## 2026-11-24 (Ads: the Overview redesigned for directors and heads of department)
+
+Owner request 2026-11-24: drop the small lines under the figures, make the change and "was" values readable at a glance,
+make the page less plain (like the CRO Overview), make the $20,000 goal editable and eye-catching, explain the scaling
+gate, and lead with what helps plan today's work. Verified: Ads Python tests (58 passed), ruff and mypy clean, frontend
+tests (121 passed), and in the browser on demo data (1440 wide and tablet, no sideways scroll, no console errors, the goal
+edited and saved) and on real data from the local backend (Ridhi).
+
+- **Changed** The Overview opens with "Today's plan": the spend call in plain words ("Cut ad spend by about 15%", "Keep
+  total spend steady", "Room to spend up to 20% more"), today's daily spend against the suggested one, a meter of store
+  sales per $1 of ads with the 3-day and 7-day figures on the cut back / hold / grow zones, and the top 4 open suggestions
+  from the Actions tab. It replaces the "scaling gate" panel (`components/adsOverview.jsx`, new).
+- **Changed** Four headline figures (ad spend, store sales, MER, Meta ROAS) in large type with a coloured change chip, the
+  earlier value in bold and a 14-day sparkline; four smaller ones under them. Definitions moved into the (i) tooltips.
+- **Changed** The daily sales goal is an animated ring and bar, edited in place ("Change goal", saved to the Rules), with
+  what is still missing, the spend now, the spend the goal needs, and the last 7 days as columns against the goal line.
+- **Changed** The last 14 days use the CRO day tiles (sales, MER, coloured bar; click a day to open it).
+- **Fixed** A missing MER (Meta days not saved yet) no longer reads as "cut back": the gate says "No spend call yet"
+  (`state: "unknown"`) when either figure is missing or the last days' ad spend is not all saved. `GET /api/ads/overview`
+  also returns `meta_saved_to`, and the plan says so when Meta's figures stop before the range ends.
+- **Removed** `GatePanel`, `DayStrip` and `GoalBar` from `components/ads.jsx` (replaced by the above).
+
+## 2026-11-24 (Calendars: any month and year, scrolling between months; the overview's calendar is interactive)
+
+Owner request 2026-11-24: the calendar should move to any month and year, show that month's events and let you schedule
+there, like a full calendar; the SEO & Blog overview's calendar should be interactive, not static. Verified: the Python
+suite (869 passed, with 2 new API tests), the frontend tests (121 passed), a production build, and in the browser (demo,
+1920 x 945): the month picker jumps to March next year with its events, one scroll over the month moves exactly one
+month without scrolling the page, and clicking a day on the overview shows its blogs with Open and Cancel.
+
+- **Added** Month navigation on both calendars (`components/calendar.jsx`): arrows, the month name as a button that opens
+  a year with its twelve months (any year), Today, PageUp / PageDown, and the mouse wheel or trackpad over the calendar
+  (one month per scroll).
+- **Changed** The overview's blog calendar is interactive: any month, click a day to see its events and blogs beside the
+  month (status, message, quality, Open article, Cancel / Stop), and "Blog on a day" / "Blog on this day" open the same
+  form as the Content calendar.
+- **Changed** `GET /api/calendar` also returns the blog slots in its range (`slots`) and `today`, so a far month shows
+  the blogs put on it. The Content calendar reads them from there.
+- **Added** The demo answers `GET /api/calendar` (built-in events for any year, the demo's blogs and tasks), so the
+  Content calendar and the overview's calendar work in the demo too.
+
+## 2026-11-24 (Every module: no tab strips on pages; a stronger sidebar)
+
+Owner request 2026-11-24: remove the tab bar under each module's title (the left sidebar already has those pages), and
+make the sidebar show the modules as important. Verified: the frontend tests (120 passed, with new ones for the menu),
+a production build, and in the browser (demo): CRO, Ads, Shipping, Topics / Keywords and the SEO & traffic pages, with no
+console errors. The Ads session (editing Ads.jsx, Cro.jsx and globals.css at the same time) agreed the edits first.
+
+- **Removed** The tab strips on Shipping, Conversion (CRO), Ads, Topics & keywords and SEO & traffic. The sidebar is the
+  way between them; each page's title now names the tab on screen, under the module's name (`lib/routes.mjs tabLabel`).
+  The article editor keeps its Edit / Preview / Review / Publishing tabs (they belong to one article).
+- **Changed** Topics, Keywords, Search Console, GA4 traffic and Traffic by article are their own entries under SEO & Blog
+  → Advanced (they were tabs). A page's first listed tab is its default (`defaultTab`), so links stay short.
+- **Changed** The sidebar: each module has its own colour (from the logo's threads: SEO & Blog coral, Shipping blue,
+  CRO green, Ads purple), a colour tile with its icon, its name and a one-line description; the open module is a tinted
+  panel holding its pages, with a rail and a raised pill for the page on screen; counts sit on the module's tile; Home
+  is drawn the same way and the modules sit under a "Modules" heading. Sidebar 260 px wide.
+
+## 2026-11-24 (SEO & Blog: put a topic on a day; the content calendar on one screen)
+
+Owner requests 2026-11-24: (1) the calendar should fit on one page; (2) the calendar should take topics for a day, and
+Flowmerce should draft the blog and do everything else by itself, publishing it on that day. Owner decision (asked): the
+written blog still waits for one click (Authorize) before it goes to Shopify; nothing is published unread.
+Verified: the full Python suite (859 passed) and the frontend tests (111 passed); in the browser on a throwaway copy of
+this computer's database with no API keys, at 1920 x 945: the month, the side panel and the List view fit the window
+exactly, and a topic put on 3 Dec shows on the calendar ("Claude writes it on 28 Nov") and in the Blog pipeline.
+
+- **Added** "Blog on a day" (`POST /api/blog/slots`; calendar header, a day's panel, "Blog for this" on an event, and
+  "Put on a day…" on a topic in the Blog pipeline): a new or existing topic and a go-live day. Flowmerce writes it 5 days
+  before (at once if sooner) with the automatic blog chain (draft, images, quality check, one revision, approval) and
+  makes a publish request for 10:00 that day, waiting for Authorize. It runs even while automatic blogs are switched off,
+  but waits while automation is paused for the brand. A topic already written by hand is put forward for the day instead.
+  One blog per brand per day; a planned automatic blog on that day becomes the topic's blog.
+- **Changed** The content calendar fits the window: the day cells share the height left on screen, the "Next 14 days"
+  strip is gone, the side panel has tabs (This day, Coming up, Claude limit) and scrolls inside itself, and the schedule
+  table is the "List" view.
+- **Architecture** `auto_blogs.topic_id` is added by `db.EXTRA_COLUMNS` (added once if missing) instead of a numbered
+  migration, so it does not depend on the image-prompt migrations that are not committed yet.
+- **Fixed** Tests no longer read the developer's `ALLOW_LIVE_PUBLISH` from `.env` (`tests/fixtures/seo.py` sets it off);
+  switching live publishing on in `.env` had made 4 SEO tests fail.
+
+## 2026-11-24 (Ads and CRO: Shopify-style date picker and "Compare to")
+
+Owner request 2026-11-24: the Ads page should filter dates like the CRO picker built on the `worktree-team-logins`
+branch (commit 7ad11ee), with a real comparison choice instead of a single on/off box. The owner chose to bring that
+picker over and share it. Only its date-picker parts were brought over (the same commit's other CRO changes, the
+removed "What to do next" card, sentences under the conversion rate and landing-page countries, stay on the branch, and
+it also needs earlier unmerged CRO commits). Verified: frontend tests 119 passed, CRO tests 130 and Ads tests 58
+passed, ruff and mypy --strict on both modules, and in the browser on real data (CPC): picking Last 30 days and
+"Previous year (match day of week)" changes the address and the requests; CRO opens with the picker, older links
+(`?r=last7`) still work, no console errors.
+
+- **Added** `frontend/src/components/croDates.jsx` and `tests/cro-dates.test.mjs` (from the branch, unchanged): the
+  date picker (Today, Yesterday, Last..., Period to date, Black Friday Cyber Monday, Quarters, Custom range; two-month
+  calendar; Apply) and "Compare to" (Previous period, Previous year, Previous year (match day of week), Custom, No
+  comparison). Its styles are appended to `app/globals.css`.
+- **Changed** CRO: `lib/cro.js`, `components/cro.jsx`, `modules/cro/periods.py`, `service.py`, `api.py` and
+  `tests/unit/cro/test_ranges.py` as on the branch; `views/Cro.jsx` and `demo/modules/cro.js` take only the range and
+  comparison parts.
+- **Changed** Ads: the range bar is the same picker; every range tab compares (the Campaigns and Creatives "before"
+  columns follow it); `/api/ads/*` take `compare` = previous, previous_year, previous_year_dow, custom (`cfrom=`) or
+  none; a range may end today (still running); a comparison before the first loaded day says so.
+
+## 2026-11-24 (Ads module, phase 2: Meta data, database and routes; not yet run live)
+
+Owner approved phase 2 of `docs/plans/ads-module.md` on 2026-11-24. Verified: the 48 new Ads unit tests and the full
+Python suite (848 passed; 4 SEO tests about the live-publishing switch fail, not related to Ads), ruff and mypy
+--strict on the new module, and read-only runs against both real Meta accounts: the sync and every page answer worked
+on real Meta data and real `cro.orders`, with schema `ads` stood in by an in-memory copy (nothing was written). Ridhi's
+17-23 Oct added up from ad-level rows reproduces the Daily sheet (spend Rs 1,982,437.52, 297 purchases, 14,665 page
+views, 1,824 carts, 591 checkouts). Not done: `115_ads.sql` has not been run (no local PostgreSQL to run it on first).
+
+- **Added** `src/flowmerce/modules/ads/`: read-only Meta client, hourly background sync into schema `ads` (90 days
+  first, 28 days nightly, 3 days otherwise), the rules, and `/api/ads/*` (settings, overview, campaigns, creatives,
+  funnel, gap, actions, rules, sync) answering the `/ads` screens with real figures. Google Ads answers "not connected
+  yet" (phase 3); "All" uses Meta spend only and says so.
+- **Added** `db/central/115_ads.sql` (+ rollback): schema `ads`. Store sales are orders as placed from `cro.orders`, by
+  the store's day in Shopify's time zone (New York for Ridhi, Phoenix for CPC); `ops.stores.timezone` says Los Angeles
+  for both and is not used.
+- **Added** ADR 0011 (how ad data is read and kept).
+- **Changed** `modules/seo/app.py`: mounts `/api/ads` and starts the Ads background job, like Shipping and CRO.
+- **Changed** from the plan: the Funnel's second step is link clicks (the Daily sheet's funnel), not outbound clicks;
+  video length is not read (Meta refuses it to an `ads_read` token).
+- **Changed** after the first live reads (same day): Meta requests are retried 3 times with pauses after a network
+  failure (5, 15, 45 s; a connection that does not open in 15 s counts as failed); the background job tries again
+  after 5 minutes when an account failed or was locked, instead of waiting the full hour; a first load stopped
+  part-way keeps what it saved when that reaches into the last 28 days; the Overview says how far Meta figures are
+  saved when that is short of the chosen days. Owner approved two screen fixes in `views/Ads.jsx`: long real
+  ad and campaign names end in "..." (full name on hover) so tables fit their card, and the ad detail no longer
+  prints a video length Meta does not give. Checked on real data for both brands; the backend changes apply after
+  the next restart.
+
+## 2026-11-24 (Ads module, phase 1: the screens, on sample numbers)
+
+Owner approved phase 1 of `docs/plans/ads-module.md` on 2026-11-24: the Ads screens, run on sample numbers before the
+live Meta and Google data is connected. Verified: the frontend tests (110 passed: 93 before, 17 new), the frontend
+JavaScript-only check, and in the browser on the demo copy: every tab for both brands and all three platform choices,
+expanding campaigns and ads, marking a suggestion done, saving the rules, a layout check of each tab for sections that
+end unevenly or tables wider than their card, and phone width. Not done: no backend, database table or live data; with
+real data the page says Ads is not connected yet.
+
+- **Added** Ads (`/ads`, sidebar "Ads"): Meta and Google Ads next to the store's own sales, one brand at a time, with a
+  platform switch (All / Meta / Google) and any date range of complete days with its comparison, all kept in the
+  address. Tabs: Overview (spend, store sales, MER on all ad spend, orders, each platform's ROAS, ad cost per store
+  order, the scaling gate, the road to the daily sales goal, days coloured by MER, Meta and Google side by side),
+  Campaigns (CBO health with the budget call; every campaign with its ad sets), Creatives (Meta: every ad's verdict
+  and reason, 3-day / lifetime ROAS, CTR, cart rate, hook and video drop-off, weakest step; new ads, tests and the
+  winners bench), Funnel, Actions (rule-based suggestions the team marks done or skipped, with a history), and under
+  Advanced: Search terms (Google), ABO to CBO gap (Meta) and Rules (every threshold, the rupee rate, the daily goal and
+  the bulk-order limit, per brand). Read-only toward the ad accounts.
+- **Added** Sample data for every `/api/ads/*` route (`frontend/src/demo/modules/ads.js`): invented "Demo" accounts,
+  campaigns and ads, no real account names or figures. The demo's browser snapshot version is now 5.
+
+## 2026-11-24 (SEO & Blog: drafts stay in Flowmerce, one Blog pipeline page, stop and cancel Claude, no empty space)
+
+Owner requests 2026-11-24: (1) a way to pause "Write a blog", or an explanation of what it does; (2) the blog steps are
+spread over several pages (topic in one, draft in another, and a drafted blog could not be found or scheduled); (3) do not
+push drafts to Shopify's hidden section, only an authorized publish or schedule goes to Shopify; (4) the calendar has no
+way to cancel a Claude task for a day; (5) no empty space under, above or beside any section, in any module.
+Verified: the full Python suite (804 passed), the frontend tests (93 passed), and in the browser (demo, plus the real app
+on a throwaway copy of this computer's database with no API keys): calendar cancel, the Blog pipeline from review to
+Schedule…, Write a blog → Stop, and a layout check of every page for sections ending unevenly.
+
+- **Added** Blog pipeline (`/pipeline`, SEO & Blog): every blog in building order on one page, 1 Topics, 2 Claude is
+  writing, 3 Drafts & review, 4 Ready to schedule, 5 Scheduled, 6 Live, with each step's button beside the blog. It
+  replaces Write it yourself (`/write` redirects here). The SEO & Blog menu now follows the same order: Overview, Blog
+  pipeline, Content calendar, Publishing, Articles.
+- **Added** "Schedule…" (pipeline and the article's Publishing tab): pick the go-live date and time; an admin can also
+  authorize it in the same step by typing PUBLISH. Once authorized it goes to Shopify hidden until that time.
+- **Added** Stop for "Write a blog" while it runs, and for any Claude task in the pipeline: unfinished Claude jobs are
+  cancelled, nothing is approved (`POST /api/autopilot/{id}/stop`). "Pause automatic blogs" is also on the calendar.
+- **Added** Cancel on the calendar: "Cancel this blog" for a planned automatic blog, "Stop writing" for one Claude is
+  writing (`POST /api/blog/slots/{id}/cancel`; the old `/skip` still works), and "Cancel" (with "Plan again") for research,
+  draft and publish tasks.
+- **Changed** Drafts never go to Shopify. Write a blog, the automatic blogs, calendar drafting tasks and the 6-hour rule
+  approve the blog and keep it in Flowmerce. Articles already saved to Shopify as hidden drafts before today stay there
+  (Flowmerce updates them by handle when they are published).
+- **Removed** "Save as hidden Shopify draft" (editor button, `POST /api/articles/{id}/shopify-draft`, the `shopify:draft`
+  permission) and the Automation stage "Shopify draft".
+- **Changed** No empty space beside or under sections, app-wide (`globals.css`): side-by-side columns end level, the
+  calendar's day cells grow to match the day panel, cards in a row are the same height, and the article editor's side
+  panel travels with the editor. Written into `docs/development/coding-standards.md` for new modules.
+
+## 2026-11-24 (SEO & Blog: scheduled publishing goes to Shopify hidden, with a visibility date)
+
+Owner report 2026-11-24: authorizing a scheduled blog failed with "Shopify rejected the publish: article Can't set
+isPublished to true and also set a future publish date." Owner's rule: an authorized schedule saves the article in
+Shopify as hidden, with Shopify set to make it visible at the chosen date and time.
+Verified: 4 new unit tests (`tests/unit/seo/test_publish_schedule.py`), the full Python suite (802 passed) and the
+frontend tests (93 passed). Not yet tried against a real Shopify store.
+
+- **Fixed** Scheduling sent `isPublished: true` with the future `publishDate`, which Shopify refuses. A schedule now sends
+  `isPublished: false` + `publishDate`, and fails with a clear message if Shopify does not keep the date.
+- **Changed** A scheduled article is no longer marked live until Shopify shows it (the Shopify sync switches it to
+  published then). It is not listed as a Shopify draft, and "Save as hidden Shopify draft" is refused for it so a draft
+  save cannot change or clear the schedule.
+
 
 ## 2026-11-24 (CRO: Shopify-style date picker and comparison; tidier Overview)
 
@@ -255,6 +1374,71 @@ track, 288 yellow, 3 orange, 8 critical, 9 tracking missing, 30 invalid tracking
   orders older than 60 days are re-read from Shopify once a day (newer ones every 2 hours, as before). A dry run on
   23 Nov found 2,810 (RBP) and 1,331 (CPC) such orders not yet stored, 449 of their parcels not delivered in Shopify.
 - **Changed** Open parcels dispatched more than 120 days ago (`board.TRACK_DAYS`) are not listed.
+
+## 2026-11-23 (SEO & Blog: automatic featured images from an image API)
+
+Owner request 2026-11-23: a fully automatic chain, Claude writes the prompt, an image API makes the picture with the real
+product photo, and the picture becomes the blog's featured image. Verified with stand-ins only (12 new tests; the SEO
+unit and integration tests show only the 3 older failures plus the local CLI one; frontend tests 93 and build; both
+screens in demo mode; migration 9 on a copy of the local database). Not run against a real image API: no key yet.
+Both stores' Shopify apps already have the write_files permission the upload needs (checked read-only).
+
+- **Added** `integrations/image_gen.py`: Google Gemini (`GEMINI_API_KEY`, default model `gemini-3-pro-image`, Nano Banana
+  Pro, about $0.134 a picture) or OpenAI (`OPENAI_API_KEY`, default `gpt-image-2`, exact WIDTHxHEIGHT); `IMAGE_PROVIDER`
+  and `IMAGE_MODEL` to choose. Request formats from the providers' documentation of 2026-11-23 (Gemini's newer
+  `interactions` endpoint); answers are read defensively and the picture's type comes from its bytes.
+- **Added** `services/ai_images.py`: after each prompt, the picture is made, stored in Shopify Files, checked by Claude
+  against the real product photo (about $0.04; a failed check is made once more, then left to a person), and attached
+  as the featured image of articles still being written. Articles in review, approved, scheduled or live keep their
+  image; the new one waits in the editor ("Use this picture"). Optional Pinterest picture. Limits: pictures a day
+  (default 10) and dollars a month (default $25), kept in the new table `image_generations` (migration 9).
+- **Changed** Automatic blogs wait (at most 45 minutes) for their picture before they are approved and saved as hidden
+  Shopify drafts, so the picture is part of the approved content; new autopilot step `image`.
+- **Changed** Migration 8 is back to its first form (the local database already ran it); the Pinterest prompt and payoff
+  columns moved to migration 9.
+- **Added** Editor: an "AI picture" section (preview, print check, Use this picture, Make a new picture). SEO & Blog:
+  "Automatic pictures" switches (on/off, print check, Pinterest) and the daily and monthly limits.
+
+## 2026-11-23 (SEO & Blog: AI image prompts for featured images)
+
+Owner request 2026-11-23: write one prompt per blog that any AI image tool (ChatGPT, Gemini, …) can use to make the
+featured image, built from the store's existing images and the article; sized for each store's blog page; different
+for every article; made for every new draft, with an option for past drafts and live blogs. Verified: 11 new tests,
+the SEO unit and integration tests (the same 3 integration failures as on main before this change), the frontend tests
+(91) and build, and both screens in demo mode. Tried with real Claude on a copy of the local database (2 articles per
+store, about $0.37 in all, recorded only in the copy): styles $0.06 per brand, prompts $0.04-0.09 each. Fixes from that
+trial: product matching ranks by product type and name (a quilt article had been given a lampshade), Claude names
+products instead of photo numbers, and the brand's writing "Never" note is no longer pasted into image prompts. Prompts
+for a brand whose automation is paused wait until it is resumed; the screens say so. Then two prompts were run in Google Nano Banana Pro
+(through the ElevenLabs Creative connection, with the real product photo attached): both kept the print faithfully and
+came out at the right size; the runner picture copied the product photo's layout, so prompts now say to take only the
+product from the photo, and the steps say to set the aspect ratio in the tool (image tools often copy the photo's shape).
+After the owner's review as a professional blog editor (clean but catalogue-like, the picture did not show the answer, no
+human moment, nothing for Pinterest), Claude's brief now asks for the article's payoff shown in the picture, a moment
+with hands or a partly seen person (faces out of frame), editorial framing (never the centred catalogue shot), a little
+natural imperfection and one focal point that reads small; and every article also gets a tall Pinterest pin prompt
+(2:3, 1,000 × 1,500, calm space at the top for a title). Banner safe zones now also allow for the wide crop of social
+link previews. Re-run on the 2 test articles: about $0.10 each. The new images were not generated: the ElevenLabs
+account's free plan reached its daily image limit.
+
+- **Added** `services/image_prompts.py`, table `image_prompts` (migration 8) and `/api/articles/{id}/image-prompt`,
+  `/api/image-prompts`, `/api/image-prompts/backfill` (and `/cancel`), `/api/image-prompts/style`.
+- **Added** The brand's visual style: Claude reads up to 12 photos the store already uses (live blog banners, then
+  product photos) and describes light, palette, surfaces, props, composition and mood. Read once, kept 60 days,
+  "Read the photos again" redoes it (about $0.15).
+- **Added** A prompt per article (about $0.10): from the title, keyword, summary, headings and opening, the visual style,
+  up to 4 matching product photos (at most 2 used as references) and the last 30 concepts used for the brand, which it
+  must not repeat. Flowmerce adds the size, the reference-photo instruction and the exclusions itself. Sizes measured on
+  the live themes: Ridhi (Yuva) square 1:1, 2048 × 2048; CPC (Nimbus) 4:3, 2400 × 1800 with a safe zone for the 10:7
+  article banner. Recommended tool: Google Gemini (Nano Banana Pro), because it keeps a real product photo most faithfully.
+- **Added** Every article created from 2026-11-23 on is queued once it has 150 words (Claude drafts and articles written
+  in Flowmerce). Shopify imports and older articles: "Create prompts for past drafts / live blogs" on SEO & Blog. Past
+  articles only run when today's Claude limit still has room for one automatic blog, so they never hold up new work.
+- **Added** Article editor, Featured image card: the prompt with Copy, the photos to attach, suggested alt text ("Use
+  it") and file name, the tool and steps. The image preview now uses the store's shape instead of 16:9.
+- **Changed** `claude._structured` accepts content blocks (text and images by link).
+- Brand rule kept (Ridhi master brief): a real product appears only from its real photo as a reference; a generated
+  picture is never presented as a photograph of the actual item.
 
 ## 2026-11-23 (Fix: hosted app crashing out of memory)
 

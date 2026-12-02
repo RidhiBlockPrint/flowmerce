@@ -125,9 +125,69 @@ export function qs(params) {
  * background; `loading` stays true until the fresh answer arrives. `reload()` always asks the server.
  * `{ remember: false }` neither shows nor keeps a remembered answer: for data that must never be shown out of date
  * (the article editor).
+ * `{ parts }` is for a combined read (backend seo/bundles.py, shipping /overview): `path` answers one object holding
+ * several answers, and `parts` maps each key to the address that answers that part on its own ({ key: '/x?brand=…' }).
+ * Each part is remembered under its own address too, so the pages that read it alone open from memory; when every
+ * part is already remembered, the combined answer shows at once. In the demo each part is asked for separately.
  */
-export function useApi(path, { remember = true } = {}) {
-    const recall = (p) => (remember && p ? cacheGet(p) : undefined);
+function partsGet(parts) {
+    if (!parts)
+        return undefined;
+    const out = {};
+    for (const [k, p] of Object.entries(parts)) {
+        const v = cacheGet(p);
+        if (v === undefined)
+            return undefined;
+        out[k] = v;
+    }
+    return out;
+}
+async function getCombined(path, parts, signal) {
+    if (!IS_DEMO || !parts)
+        return api.get(path, signal);
+    const keys = Object.keys(parts);
+    const vals = await Promise.all(keys.map((k) => api.get(parts[k], signal).catch((e) => {
+        if (e.name === 'AbortError') throw e;
+        return { __error: { status: e.status ?? 0, error: e.message, code: e.code ?? 'error' } };
+    })));
+    return Object.fromEntries(keys.map((k, i) => [k, vals[i]]));
+}
+/**
+ * One part of a combined useApi answer, shaped like a useApi result of its own (for components that take a query).
+ * A part the server could not read comes back as { __error } (GET /api/batch) and becomes that part's own error.
+ */
+export function partOf(q, key) {
+    const v = q.data?.[key];
+    // setData changes only this part (a card that edits its own data in place, e.g. a status change).
+    const setData = (next) => q.setData((all) => ({ ...all, [key]: typeof next === 'function' ? next(all?.[key]) : next }));
+    if (v && v.__error)
+        return { ...q, setData, data: null, error: new ApiError(v.__error.status, v.__error.error, v.__error.code) };
+    return { ...q, setData, data: v ?? null };
+}
+/**
+ * A card's data: the part its page already read in a batch (`given`), or else its own request for `path`. Lets a
+ * card used on several pages take its data from the page's one request instead of sending its own.
+ */
+export function useApiOr(given, path, opts) {
+    const own = useApi(given ? null : path, opts);
+    return given ?? own;
+}
+/**
+ * Several reads in one request (GET /api/batch, backend seo/bundles.py): `parts` maps a name to the address that
+ * answers it alone ({ q: `/cro/overview${qs(...)}` }), or null to skip it. Returns the same names, each shaped like
+ * its own useApi result; reload() on any of them asks for all of them again. Each part is also remembered under its
+ * own address, so a page that reads it alone opens from memory.
+ */
+export function useBatch(parts, opts = {}) {
+    const live = Object.fromEntries(Object.entries(parts).filter(([, p]) => p));
+    const path = Object.keys(live).length ? `/batch${qs(live)}` : null;
+    const q = useApi(path, { ...opts, parts: live });
+    return Object.fromEntries(Object.keys(parts).map((k) => [k, live[k] ? partOf(q, k) : { data: null, error: null, loading: false, reload: q.reload }]));
+}
+export function useApi(path, { remember = true, parts } = {}) {
+    const partsRef = useRef(parts);
+    partsRef.current = parts;
+    const recall = (p) => (remember && p ? (cacheGet(p) ?? partsGet(partsRef.current)) : undefined);
     const [data, setData] = useState(() => recall(path) ?? null);
     const [error, setError] = useState(null);
     const [loading, setLoading] = useState(!!path);
@@ -142,7 +202,7 @@ export function useApi(path, { remember = true } = {}) {
     // Before the first paint: a first load with nothing to show (no remembered answer) holds its page's gate until it
     // answers. Counting here, not in the fetch effect below, lets a page or tab that needs no new data show at once.
     useLayoutEffect(() => {
-        if (!gate || !path || !first.current || (rememberRef.current && cacheGet(path) !== undefined))
+        if (!gate || !path || !first.current || (rememberRef.current && (cacheGet(path) ?? partsGet(partsRef.current)) !== undefined))
             return undefined;
         const done = gate.track();
         gateDone.current = done;
@@ -153,7 +213,7 @@ export function useApi(path, { remember = true } = {}) {
             setLoading(false);
             return;
         }
-        const hit = rememberRef.current ? cacheGet(path) : undefined;
+        const hit = rememberRef.current ? (cacheGet(path) ?? partsGet(partsRef.current)) : undefined;
         if (hit !== undefined) {
             setData(hit);
             first.current = false;
@@ -162,10 +222,15 @@ export function useApi(path, { remember = true } = {}) {
         const gen = generation;
         setLoading(true);
         setError(null);
-        api.get(path, ctl.signal)
+        const parts = partsRef.current;
+        getCombined(path, parts, ctl.signal)
             .then((d) => {
-            if (gen === generation && rememberRef.current)
+            if (gen === generation && rememberRef.current) {
                 cacheSet(path, d);
+                for (const [k, p] of Object.entries(parts ?? {}))
+                    if (d?.[k] != null && !d[k].__error)
+                        cacheSet(p, d[k]);
+            }
             setData(d);
             first.current = false;
         })

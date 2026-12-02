@@ -17,12 +17,12 @@ from . import auth, identity
 from .audit import audit
 from .config import BRAND_IDS, config, is_brand
 from .db import all_rows, get, now, run
-from .integrations import claude, shopify
+from .integrations import claude, dropbox, shopify
 from .integrations.google import check_access, ga4_configured, gsc_configured, service_account_email
 from .integrations.shopify_public import fetch_public_articles
 from .integrations.status import all_statuses, mark_error, mark_success, record_check, status_of
 from .permissions import PERMISSIONS, ROLE_LABELS, is_role, perms_for
-from .services import ai_budget, ai_jobs, analytics, articles, auto_blog, autopilot, calendar_plan, excel, home, images, keyword_file, publishing, workflow
+from .services import ai_budget, ai_images, ai_jobs, analytics, articles, auto_blog, autopilot, blog_scenes, calendar_plan, dropbox_picker, excel, home, image_prompts, images, keyword_file, picture_studio, publishing, workflow
 from .services.brands import all_brands, brand, brand_public, brand_settings, update_brand_settings
 from .services.demo import clear_demo, demo_loaded, load_demo
 from .services.sync import products_for, sync_ga4, sync_gsc, sync_shopify
@@ -310,7 +310,7 @@ STATES = ["idea", "draft", "changes_requested", "in_review", "approved", "publis
 
 def _label_for(key: str) -> str:
     return {"shopify": "Shopify Admin API", "shopify_public": "Shopify public feed", "gsc": "Search Console", "ga4": "GA4",
-            "claude": "Claude", "workflow_webhook": "Workflow webhook"}.get(key, key)
+            "claude": "Claude", "workflow_webhook": "Workflow webhook", "dropbox": "Dropbox"}.get(key, key)
 
 
 def _alerts(brands_: list[str]) -> list[dict]:
@@ -475,6 +475,12 @@ def restore(aid: str, rid: str, request: Request):
     return articles.decorate(articles.restore_revision(u, to_int(aid), to_int(rid)))
 
 
+@api.post("/articles/{aid}/back-to-topic")
+def back_to_topic(aid: str, request: Request):
+    u = auth.require_perm(request, "article:write")
+    return articles.back_to_topic(u, to_int(aid))
+
+
 @api.post("/articles/{aid}/submit")
 def submit(aid: str, request: Request):
     return articles.decorate(articles.submit_for_review(auth.require_perm(request, "article:submit"), to_int(aid)))
@@ -484,11 +490,6 @@ def submit(aid: str, request: Request):
 def review(aid: str, request: Request, body: dict = JSONBody):
     u = auth.require_perm(request, "article:review")
     return articles.decorate(articles.review_article(u, to_int(aid), s(body.get("decision"), 40), body.get("version"), s(body.get("note"), 2000)))
-
-
-@api.post("/articles/{aid}/shopify-draft")
-def shopify_draft(aid: str, request: Request):
-    return articles.decorate(publishing.save_shopify_draft(auth.require_perm(request, "shopify:draft"), to_int(aid)))
 
 
 @api.post("/articles/{aid}/publish-request")
@@ -864,7 +865,10 @@ def calendar_view(request: Request):
     end = q(request, "to") if is_day.match(q(request, "to")) else add_days(start, 41)
     if start > end or days_between(start, end) > 400:
         raise HttpError(400, "Choose a range of up to 400 days.")
+    # `slots`: the blogs Flowmerce writes for a day in this range (automatic ones and topics a person put on a day), so any
+    # month or year can be shown, not only the weeks the SEO & Blog overview covers.
     return {"from": start, "to": end, "events": calendar_plan.events_between(b, start, end), "schedule": calendar_plan.list_schedule(b, start, end),
+            "slots": auto_blog.slots(b, start, end), "today": ai_budget.today(),
             "upcoming": calendar_plan.upcoming(b), "budget": ai_budget.status(),
             "scheduledPublishes": all_rows("SELECT id, brand_id, title, publish_at, status FROM articles WHERE publish_at IS NOT NULL AND substr(publish_at,1,10) BETWEEN ? AND ?"
                                            + (" AND brand_id = ?" if b else ""), start, end, *([b] if b else []))}
@@ -909,9 +913,15 @@ def calendar_plan_suggest(request: Request, body: dict = JSONBody):
 
 @api.post("/autopilot", status_code=202)
 def autopilot_start(request: Request, body: dict = JSONBody):
-    """One click: research, pick, draft, approve and save as a hidden Shopify draft. Never publishes."""
+    """One click: research, pick, draft and approve. The blog stays in Flowmerce; nothing is sent to Shopify."""
     u = auth.require_perm(request, "workflow:run")
     return autopilot.start(u, brand_param(body.get("brand")), s(body.get("focus"), 500))
+
+
+@api.post("/autopilot/{rid}/stop")
+def autopilot_stop(rid: str, request: Request):
+    """Stop a blog that is being written: its unfinished Claude jobs are cancelled."""
+    return autopilot.stop(auth.require_perm(request, "workflow:run"), to_int(rid))
 
 
 @api.get("/autopilot")
@@ -941,10 +951,18 @@ def blog_autopilot_settings(request: Request, body: dict = JSONBody):
     return auto_blog.update_settings(auth.require_perm(request, "workflow:run"), body)
 
 
+@api.post("/blog/slots")
+def blog_slot_schedule(request: Request, body: dict = JSONBody):
+    """Put a blog on the calendar for a topic and a go-live day: Flowmerce writes, checks and approves it, and makes a
+    publish request for 10:00 that day, which a reviewer authorizes."""
+    return auto_blog.schedule_topic(auth.require_perm(request, "workflow:run"), body)
+
+
+@api.post("/blog/slots/{sid}/cancel")
 @api.post("/blog/slots/{sid}/skip")
-def blog_slot_skip(sid: str, request: Request):
-    """Skip one automatic blog slot that has not started."""
-    return auto_blog.skip(auth.require_perm(request, "workflow:run"), to_int(sid))
+def blog_slot_cancel(sid: str, request: Request):
+    """Cancel one automatic blog: skipped if it has not started, stopped and skipped while Claude is writing it."""
+    return auto_blog.cancel(auth.require_perm(request, "workflow:run"), to_int(sid))
 
 
 @api.get("/articles/{aid}/answer-checks")
@@ -961,6 +979,148 @@ async def image_upload(request: Request):
     u = auth.require_perm(request, "article:write")
     data = await _read_limited(request, images.MAX_BYTES)
     return await run_in_threadpool(images.upload, u, str(q(request, "brand") or ""), data, s(q(request, "filename"), 200), s(q(request, "alt"), 500))
+
+
+# ---------------- Dropbox picker (services/dropbox_picker.py) ----------------
+
+@api.get("/dropbox/browse")
+def dropbox_browse(request: Request):
+    """One Dropbox folder: its folders, pictures and videos (?path=, empty = the picker's top folder)."""
+    auth.require_perm(request, "article:write")
+    return dropbox_picker.browse(s(q(request, "path"), 1000))
+
+
+@api.get("/dropbox/search")
+def dropbox_search(request: Request):
+    """Pictures and videos whose names match ?q=, inside ?path=."""
+    auth.require_perm(request, "article:write")
+    return dropbox_picker.find(s(q(request, "q"), 200), s(q(request, "path"), 1000))
+
+
+@api.get("/dropbox/thumb")
+def dropbox_thumb(request: Request):
+    """A JPEG preview of a Dropbox picture or video (?path=&size=w256h256|w480h320|w2048h1536), for the picker's grid."""
+    auth.require_perm(request, "article:write")
+    data = dropbox_picker.thumb(s(q(request, "path"), 1000), s(q(request, "size"), 20))
+    return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@api.post("/dropbox/use")
+def dropbox_use(request: Request, body: dict = JSONBody):
+    """Copy a Dropbox picture into the brand's Shopify Files and return its URL, for the featured image or any picture in the text."""
+    u = auth.require_perm(request, "article:write")
+    return dropbox_picker.use(u, s(body.get("brand"), 20), s(body.get("path"), 1000), s(body.get("alt"), 500))
+
+
+# ---------------- AI image prompts (services/image_prompts.py) ----------------
+
+@api.get("/articles/{aid}/scenes")
+def article_scenes(aid: str, request: Request):
+    """The lifestyle pictures of a picture-led blog (services/blog_scenes.py): each scene, its picture, and whether it is in the text."""
+    auth.require_perm(request, "view")
+    articles.get_article(to_int(aid))
+    return blog_scenes.public(to_int(aid))
+
+
+@api.post("/articles/{aid}/scenes/insert")
+def article_scenes_insert(aid: str, request: Request):
+    """Put the made lifestyle pictures that are not in the text yet into it (a new version; an approved article goes back to review)."""
+    u = auth.require_perm(request, "article:write")
+    a = articles.get_article(to_int(aid))
+    if a["status"] == "scheduled":
+        raise HttpError(409, "This article is scheduled. Withdraw the schedule before changing it.", "scheduled")
+    added = blog_scenes.insert_ready(a["id"], u, force=True)
+    return {"added": added, **blog_scenes.public(a["id"])}
+
+
+@api.post("/articles/{aid}/scenes/retry")
+def article_scenes_retry(aid: str, request: Request):
+    """Make the lifestyle pictures that failed again."""
+    u = auth.require_perm(request, "workflow:run")
+    blog_scenes.retry(u, articles.get_article(to_int(aid))["id"])
+    return blog_scenes.public(to_int(aid))
+
+
+@api.get("/articles/{aid}/studio")
+def picture_studio_state(aid: str, request: Request):
+    """The picture studio (services/picture_studio.py): whether a picture can be made now, its cost, and every picture made before."""
+    auth.require_perm(request, "view")
+    a = articles.get_article(to_int(aid))
+    out = picture_studio.state(a["id"])
+    slot = s(q(request, "slot"), 300)
+    if slot:      # the products Flowmerce would use for this place, for the studio's product chooser
+        out["suggested"] = picture_studio.suggested(a["id"], slot)
+    return out
+
+
+@api.post("/articles/{aid}/studio/make")
+def picture_studio_make(aid: str, request: Request, body: dict = JSONBody):
+    """Make ONE picture for a place in the article: again from its plan, or changed by the person's words. Made in the background."""
+    u = auth.require_perm(request, "article:write")
+    return picture_studio.make(u, articles.get_article(to_int(aid))["id"], body)
+
+
+@api.get("/articles/{aid}/image-prompt")
+def image_prompt_state(aid: str, request: Request):
+    auth.require_perm(request, "view")
+    return image_prompts.state(to_int(aid))
+
+
+@api.post("/articles/{aid}/image-prompt")
+def image_prompt_request(aid: str, request: Request):
+    """Write (or rewrite) the AI image prompt for one article. It is queued ahead of older articles and made in the background."""
+    u = auth.require_perm(request, "article:write")
+    return image_prompts.request(u, to_int(aid))
+
+
+@api.post("/articles/{aid}/image-prompt/image")
+def image_prompt_make_image(aid: str, request: Request):
+    """Make (or remake) the AI picture from the article's prompt with the configured image API (services/ai_images.py)."""
+    u = auth.require_perm(request, "article:write")
+    return ai_images.request(u, to_int(aid))
+
+
+@api.post("/articles/{aid}/image-prompt/use")
+def image_prompt_use_image(aid: str, request: Request):
+    """Make the generated picture the article's featured image (a normal save: a new version, approval rules apply)."""
+    u = auth.require_perm(request, "article:write")
+    return ai_images.use_image(u, to_int(aid))
+
+
+@api.patch("/image-prompts/settings")
+def image_generation_settings(request: Request, body: dict = JSONBody):
+    """Automatic pictures on/off, Pinterest pictures, the print check, and the daily and monthly limits."""
+    u = auth.require_perm(request, "workflow:run")
+    ai_images.update_settings(u, body)
+    return image_prompts.summary(brand_q(request))
+
+
+@api.get("/image-prompts")
+def image_prompts_summary(request: Request):
+    auth.require_perm(request, "view")
+    return image_prompts.summary(brand_q(request))
+
+
+@api.post("/image-prompts/backfill")
+def image_prompts_backfill(request: Request, body: dict = JSONBody):
+    """Queue prompts for older articles: scope "drafts", "published" or "all"; redo=true also rewrites existing prompts."""
+    u = auth.require_perm(request, "workflow:run")
+    b = body.get("brand")
+    return image_prompts.backfill(u, None if b in (None, "", "all") else brand_param(b), s(body.get("scope"), 20), bool(body.get("redo")))
+
+
+@api.post("/image-prompts/backfill/cancel")
+def image_prompts_backfill_cancel(request: Request, body: dict = JSONBody):
+    u = auth.require_perm(request, "workflow:run")
+    b = body.get("brand")
+    return image_prompts.cancel_backfill(u, None if b in (None, "", "all") else brand_param(b))
+
+
+@api.post("/image-prompts/style")
+def image_prompts_style(request: Request, body: dict = JSONBody):
+    """Ask Claude to read the store's photos again and describe its look (about $0.15)."""
+    u = auth.require_perm(request, "workflow:run")
+    return image_prompts.refresh_style(u, brand_param(body.get("brand")))
 
 
 async def _read_limited(request: Request, limit: int) -> bytes:
@@ -1143,6 +1303,13 @@ def _integration_list() -> list[dict]:
                   "state": ((st("claude") or {}).get("status") or "not_synced") if claude.configured() else "pending_setup", "status": st("claude"),
                   "provides": f"Topic research and first drafts ({config.claude_model}). Runs started here are logged under Automation.",
                   "setup": "Set ANTHROPIC_API_KEY on the server. Claude agents running elsewhere are not visible through the API; they can report progress to the workflow webhook."})
+    dbx = dropbox.status()
+    items.append({"key": "dropbox", "brand": "", "label": "Dropbox", "configured": dbx["configured"],
+                  "state": ("error" if any((st("dropbox", b) or {}).get("status") == "error" for b in BRAND_IDS) else "connected") if dbx["configured"] else "pending_setup",
+                  "status": next((x for b in BRAND_IDS if (x := st("dropbox", b))), None),
+                  "provides": f"A copy of every AI picture Flowmerce makes, saved to {dbx['folder'] or 'a Dropbox folder'}/<brand>/<year-month>. Blogs still use the Shopify copies.",
+                  "setup": "Create an app at dropbox.com/developers/apps (scoped access, full Dropbox) with the permissions files.content.write, files.content.read, files.metadata.read and account_info.read. "
+                           "Set DROPBOX_APP_KEY and DROPBOX_APP_SECRET, run scripts/dropbox_connect.py once, set DROPBOX_REFRESH_TOKEN to what it prints, and optionally DROPBOX_BLOG_FOLDER."})
     items.append({"key": "workflow_webhook", "brand": "", "label": "Workflow webhook", "configured": bool(config.workflow_webhook_secret),
                   "state": "connected" if config.workflow_webhook_secret else "pending_setup", "status": None,
                   "provides": "Lets an external AI worker report job progress and results, and (legacy) agents report stage status: POST /api/hooks/workflow",
@@ -1191,6 +1358,8 @@ def integration_test(request: Request, body: dict = JSONBody):
         elif key == "claude":
             result = claude.ping()
             mark_success("claude", "", "api", result)
+        elif key == "dropbox":
+            result = dropbox.account()          # signed in as whom: proves the app key, secret and refresh token work
         else:
             raise HttpError(400, "Unknown integration.")
         audit(u, "integration.test", "integration", key, b or "", "ok")

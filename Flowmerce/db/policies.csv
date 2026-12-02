@@ -1,0 +1,101 @@
+tablename,policyname,cmd,roles,qual,with_check
+workspace,read_own,SELECT,"{authenticated,flowmerce_server}",flowmerce.is_member(id),null
+store,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, id)",null
+member,read_own,SELECT,"{authenticated,flowmerce_server}",flowmerce.is_member(workspace_id),null
+member,write_admin,ALL,"{authenticated,flowmerce_server}",flowmerce.is_admin(workspace_id),flowmerce.is_admin(workspace_id)
+member_store,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+member_store,write_admin,ALL,"{authenticated,flowmerce_server}",flowmerce.is_admin(workspace_id),flowmerce.is_admin(workspace_id)
+team,read_own,SELECT,"{authenticated,flowmerce_server}",flowmerce.is_member(workspace_id),null
+team,write_admin,ALL,"{authenticated,flowmerce_server}",flowmerce.is_admin(workspace_id),flowmerce.is_admin(workspace_id)
+team_member,read_own,SELECT,"{authenticated,flowmerce_server}",flowmerce.is_member(workspace_id),null
+team_member,write_admin,ALL,"{authenticated,flowmerce_server}",flowmerce.is_admin(workspace_id),flowmerce.is_admin(workspace_id)
+setting,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+setting,write_admin,ALL,"{authenticated,flowmerce_server}",flowmerce.is_admin(workspace_id),flowmerce.is_admin(workspace_id)
+write_switch,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+write_switch,write_admin,ALL,"{authenticated,flowmerce_server}",flowmerce.is_admin(workspace_id),flowmerce.is_admin(workspace_id)
+provider,read_own,SELECT,"{authenticated,flowmerce_server}",true,null
+connection,read_own,SELECT,"{authenticated,flowmerce_server}",flowmerce.is_admin(workspace_id),null
+sync_job,read_own,SELECT,"{authenticated,flowmerce_server}",flowmerce.is_admin(workspace_id),null
+sync_run,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+webhook_subscription,read_own,SELECT,"{authenticated,flowmerce_server}",flowmerce.is_admin(workspace_id),null
+raw_api_payload,read_own,SELECT,"{authenticated,flowmerce_server}",flowmerce.is_admin(workspace_id),null
+raw_webhook_event,read_own,SELECT,"{authenticated,flowmerce_server}",flowmerce.is_admin(workspace_id),null
+shop_info,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+product,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+variant,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+catalog_change,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+product_image,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+collection,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+product_collection,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+location,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+inventory_level,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+shop_order,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+order_line,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+fulfillment,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+fulfillment_line,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+fulfillment_event,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+refund,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+refund_line,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+order_return,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+blog,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+blog_article,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+sq_sessions_daily,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+sq_sessions_hourly,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+sq_landing_page_daily,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+sq_sales_daily,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+sq_product_sales_daily,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+sq_discount_sales_daily,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+sq_customer_type_daily,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+sq_payments_daily,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+sq_web_vitals_daily,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+sq_site_search_daily,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+gsc_page_daily,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+gsc_page_query_period,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ga4_landing_page_daily,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ga4_product_daily,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ads_account,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ads_campaign,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ads_group,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ads_creative,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ads_ad,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ads_keyword,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ads_conversion_action,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ads_conversion_action,write_team,ALL,"{authenticated,flowmerce_server}","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_edit(workspace_id))","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_edit(workspace_id))"
+ads_daily,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ads_breakdown_daily,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ads_search_term_daily,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ads_change,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ads_target,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ads_target,write_team,ALL,"{authenticated,flowmerce_server}","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_edit(workspace_id))","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_edit(workspace_id))"
+fx_rate,read_own,SELECT,"{authenticated,flowmerce_server}",flowmerce.is_member(workspace_id),null
+fx_rate,write_team,ALL,"{authenticated,flowmerce_server}",(flowmerce.is_member(workspace_id) AND flowmerce.can_edit(workspace_id)),(flowmerce.is_member(workspace_id) AND flowmerce.can_edit(workspace_id))
+order_attribution,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+carrier,read_own,SELECT,"{authenticated,flowmerce_server}",true,null
+carrier_alias,read_own,SELECT,"{authenticated,flowmerce_server}",((workspace_id IS NULL) OR flowmerce.is_member(workspace_id)),null
+carrier_alias,write_admin,ALL,"{authenticated,flowmerce_server}",flowmerce.is_admin(workspace_id),flowmerce.is_admin(workspace_id)
+status_map,read_own,SELECT,"{authenticated,flowmerce_server}",((workspace_id IS NULL) OR flowmerce.is_member(workspace_id)),null
+status_map,write_admin,ALL,"{authenticated,flowmerce_server}",flowmerce.is_admin(workspace_id),flowmerce.is_admin(workspace_id)
+shipment,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+tracking,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+team_mark,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+team_mark,write_team,ALL,"{authenticated,flowmerce_server}","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_edit(workspace_id))","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_edit(workspace_id))"
+scan,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+carrier_call,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ship_exception,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ship_exception,write_team,ALL,"{authenticated,flowmerce_server}","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_edit(workspace_id))","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_edit(workspace_id))"
+ship_claim,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+ship_claim,write_team,ALL,"{authenticated,flowmerce_server}","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_edit(workspace_id))","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_edit(workspace_id))"
+ship_rate_card,read_own,SELECT,"{authenticated,flowmerce_server}",(flowmerce.is_member(workspace_id) AND flowmerce.can_see_costs(workspace_id)),null
+ship_rate_card,write_team,ALL,"{authenticated,flowmerce_server}",(flowmerce.can_edit(workspace_id) AND flowmerce.can_see_costs(workspace_id)),(flowmerce.can_edit(workspace_id) AND flowmerce.can_see_costs(workspace_id))
+ship_cost,read_own,SELECT,"{authenticated,flowmerce_server}","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_see_costs(workspace_id))",null
+ship_cost,write_team,ALL,"{authenticated,flowmerce_server}","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_edit(workspace_id) AND flowmerce.can_see_costs(workspace_id))","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_edit(workspace_id) AND flowmerce.can_see_costs(workspace_id))"
+order_event,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+order_event,write_team,ALL,"{authenticated,flowmerce_server}","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_edit(workspace_id))","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_edit(workspace_id))"
+order_review,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+order_review,write_team,ALL,"{authenticated,flowmerce_server}","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_edit(workspace_id))","(flowmerce.can_see_store(workspace_id, store_id) AND flowmerce.can_edit(workspace_id))"
+mcf_sheet_row,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+mcf_order,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+mcf_package,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+mcf_item,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+fba_stock,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null
+seo_brand_settings,read_own,SELECT,"{authenticated,flowmerce_server}","flowmerce.can_see_store(workspace_id, store_id)",null

@@ -272,15 +272,32 @@ def _finish(eid: int, status: str, message: str, job_id: str | None = None) -> N
         status, s(message, 500), job_id, now(), eid)
 
 
-def _matching_topic(brand_id: str, event_name: str) -> dict[str, Any] | None:
-    """The topic without an article that best matches an event's name (most shared words). Approved topics win; otherwise a
-    proposed or validated one (from the event's research task) is used, and the drafting task approves it automatically."""
+def claimed_topics(brand_id: str, except_entry: int | None = None) -> set[int]:
+    """Topics already spoken for, so no two tasks draft the same one (seen 2026-11-30: the New Year's Eve and New Year's Day
+    drafting tasks both matched one topic): another drafting task's topic, a blog being written, a Claude drafting job still
+    working, and a topic a person put on a day."""
+    rows = all_rows("""SELECT topic_id FROM content_schedule WHERE brand_id = ? AND action = 'draft' AND status IN ('planned', 'done')
+                         AND topic_id IS NOT NULL AND id != ?
+                       UNION SELECT topic_id FROM autopilot_runs WHERE brand_id = ? AND status = 'running' AND topic_id IS NOT NULL
+                       UNION SELECT CAST(json_extract(input_json, '$.topic_id') AS INTEGER) FROM ai_jobs WHERE brand_id = ?
+                         AND task_type = 'content_generation' AND status IN ('pending', 'queued', 'running')
+                       UNION SELECT topic_id FROM auto_blogs WHERE brand_id = ? AND topic_id IS NOT NULL AND status IN ('planned', 'writing')""",
+                    brand_id, except_entry or 0, brand_id, brand_id, brand_id)
+    return {int(r["topic_id"]) for r in rows if r["topic_id"] is not None}
+
+
+def _matching_topic(brand_id: str, event_name: str, exclude: set[int] | None = None) -> dict[str, Any] | None:
+    """The topic without an article that best matches an event's name (most shared words), leaving out `exclude` (topics
+    claimed by other work). Approved topics win; otherwise a proposed or validated one (from the event's research task) is
+    used, and the drafting task approves it automatically."""
     words = {w for w in re.findall(r"[a-z0-9]+", event_name.lower()) if len(w) > 2 and w not in ("day", "begins", "season")}
     best, score = None, 0
     rows = all_rows("""SELECT * FROM topics WHERE brand_id = ? AND status IN ('approved','validated','proposed')
                        AND id NOT IN (SELECT topic_id FROM articles WHERE topic_id IS NOT NULL)
                        ORDER BY CASE status WHEN 'approved' THEN 0 WHEN 'validated' THEN 1 ELSE 2 END, updated_at DESC""", brand_id)
     for t in rows:
+        if exclude and t["id"] in exclude:
+            continue
         n = len(words & set(re.findall(r"[a-z0-9]+", f"{t['title']} {t['primary_keyword']} {t['secondary_keywords']}".lower())))
         if n > score:
             best, score = t, n
@@ -312,16 +329,22 @@ def run_due(limit: int = 50) -> int:
             else:
                 from . import autopilot
                 tid = e["topic_id"]
+                taken = claimed_topics(e["brand_id"], e["id"])
+                if tid and tid in taken:
+                    _finish(e["id"], "skipped", "Not drafted: this topic is already being written by another task. Plan it again "
+                                                "without a topic to draft a different one.")
+                    continue
                 if not tid:
-                    t = _matching_topic(e["brand_id"], e["event_name"])
+                    t = _matching_topic(e["brand_id"], e["event_name"], taken)
                     if not t:
                         run("UPDATE content_schedule SET message = ?, updated_at = ? WHERE id = ?",
-                            f"Waiting: no topic for {e['event_name']} yet. Its research task proposes them.", now(), e["id"])
+                            f"Waiting: no topic for {e['event_name']} yet that another task is not already writing. Its research task proposes them.",
+                            now(), e["id"])
                         continue
                     tid = t["id"]
                     run("UPDATE content_schedule SET topic_id = ? WHERE id = ?", tid, e["id"])
                 ap = autopilot.start_from_topic(e["created_by"], e["brand_id"], tid, f"calendar drafting task for {e['event_name'] or e['run_on']}")
-                _finish(e["id"], "done", "Writing the draft; it will be approved and saved as a hidden Shopify draft.", ap["draft_job_id"])
+                _finish(e["id"], "done", "Writing the draft; it will be approved and kept in Flowmerce until it is scheduled.", ap["draft_job_id"])
                 done += 1
                 continue
             _finish(e["id"], "done", "AI job started", job["id"])
@@ -329,6 +352,9 @@ def run_due(limit: int = 50) -> int:
         except HttpError as err:
             if err.code in ("daily_limit", "paused", "pending_setup"):
                 run("UPDATE content_schedule SET message = ?, updated_at = ? WHERE id = ?", f"Waiting: {err.message}", now(), e["id"])
+            elif err.code == "already_drafting":
+                run("UPDATE content_schedule SET status = 'skipped', topic_id = NULL, message = ?, updated_at = ? WHERE id = ?",
+                    f"Not drafted: {err.message} Plan it again to draft a different topic.", now(), e["id"])
             else:
                 _finish(e["id"], "failed", err.message)
         except Exception as err:  # noqa: BLE001 — one bad entry must not stop the others; it is recorded on the entry

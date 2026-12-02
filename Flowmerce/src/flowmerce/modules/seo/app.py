@@ -16,13 +16,19 @@ import traceback
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from . import identity
 from .api import api
 from .audit import audit
-from starlette.concurrency import run_in_threadpool
-
-from .auth import LOCAL_OPERATOR_PASSWORD_HASH, is_internal_call, is_loopback_client, load_user, local_operator
+from .auth import (
+    LOCAL_OPERATOR_PASSWORD_HASH,
+    is_internal_call,
+    is_loopback_client,
+    load_user,
+    local_operator,
+)
+from .bundles import bundles
 from .config import config
 from .db import get, now, open_db, run
 from .integrations.status import sweep_stuck_syncs
@@ -34,8 +40,15 @@ from .util import HttpError
 # The backend only returns JSON (and the /api/docs page, which is exempt below), so nothing may load or embed.
 CSP = "default-src 'none'; frame-ancestors 'none'"
 
-# Sections a person can be given in Supabase (flowmerce.member.sections) -> the API paths that belong to them.
-SECTION_PATHS = {"shipping": "/api/shipping", "cro": "/api/cro"}
+# API paths -> the section a person needs for them in Supabase (flowmerce.member.sections).
+# Supabase has no Creative section; Creative Strategist works on the ads, so it goes with Ads
+# (frontend lib/routes.mjs does the same).
+SECTION_PATHS = {
+    "/api/shipping": "shipping",
+    "/api/cro": "cro",
+    "/api/ads": "ads",
+    "/api/creative": "ads",
+}
 
 
 def access_refusal(user: dict, method: str, path: str) -> str | None:
@@ -43,13 +56,14 @@ def access_refusal(user: dict, method: str, path: str) -> str | None:
 
     Checked before any handler, on top of the per-route permission checks:
       * a viewer changes nothing, anywhere (Shipping and CRO routes only ask for "view");
-      * Shipping and CRO are closed to people who were not given that section.
+      * Shipping, CRO, Ads and Creative are closed to people who were not given that section
+        (Home's combined read leaves out the Shipping summary for them, bundles.py).
     SEO & Blog routes are not matched to a section here; the menu hides them. A person without Supabase access
     (local operator mode, or the earlier local accounts) is not affected."""
     access = user.get("access")
     if not access:
         return None
-    for section, prefix in SECTION_PATHS.items():
+    for prefix, section in SECTION_PATHS.items():
         if (path == prefix or path.startswith(prefix + "/")) and section not in access["sections"]:
             return f"You have not been given the {section.upper() if section == 'cro' else section.capitalize()} section."
     if access["supabase_role"] == "viewer" and method not in ("GET", "HEAD", "OPTIONS") and not path.startswith("/api/auth/"):
@@ -123,8 +137,11 @@ def create_app() -> FastAPI:
         return JSONResponse({"error": f"Something went wrong on the server (ref {ref}). {str(e)[:300]}".strip(), "code": "server_error"}, status_code=500)
 
     app.include_router(api)
+    app.include_router(bundles)  # combined reads (/api/batch, /api/home/page)
     _include_shipping(app)   # must come before the /api catch-all below
     _include_cro(app)        # likewise
+    _include_ads(app)        # likewise
+    _include_creative(app)   # likewise
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PATCH", "PUT", "DELETE"])
     def api_not_found(rest: str):
@@ -153,6 +170,35 @@ def _include_cro(app: FastAPI) -> None:
         print(f"CRO module not loaded:\n{traceback.format_exc()}")
         return
     app.include_router(cro)
+
+
+def _include_ads(app: FastAPI) -> None:
+    """Mount the Ads module's /api/ads routes. Kept independent like CRO: if it cannot load, the rest still starts."""
+    try:
+        from ..ads.api import ads
+    except Exception:  # noqa: BLE001 - a broken optional module must never stop SEO
+        print(f"Ads module not loaded:\n{traceback.format_exc()}")
+        return
+    app.include_router(ads)
+
+
+def _include_creative(app: FastAPI) -> None:
+    """Mount the Creative module's /api/creative routes. Kept independent like the rest."""
+    try:
+        from ..creative.api import creative
+    except Exception:  # noqa: BLE001 - a broken optional module must never stop SEO
+        print(f"Creative module not loaded:\n{traceback.format_exc()}")
+        return
+    app.include_router(creative)
+
+
+def _start_ads_scheduler() -> None:
+    try:
+        from ..ads import scheduler as ads_scheduler
+        if ads_scheduler.start():
+            print("Ads: reading the Meta ad accounts in the background.")
+    except Exception:  # noqa: BLE001
+        print(f"Ads background job not started:\n{traceback.format_exc()}")
 
 
 def _start_cro_scheduler() -> None:
@@ -223,4 +269,5 @@ def startup(with_scheduler: bool = True) -> FastAPI:
         app.router.add_event_handler("shutdown", ai_jobs.stop_runner)   # graceful: finish or hand back running jobs
         _start_shipping_refresher()
         _start_cro_scheduler()
+        _start_ads_scheduler()
     return app

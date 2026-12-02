@@ -22,9 +22,17 @@ from typing import Any
 Row = dict[str, Any]
 
 GROUPS = {"fields": "Required fields", "seo": "SEO", "aeo": "Answer engines (AEO)", "geo": "AI search (GEO)", "llmo": "AI readability (LLMO)"}
-MIN_WORDS = 900
-MIN_INLINE_IMAGES = 2
+# Picture-led blogs (owner request 2026-11-30: "more images with less content", for marketing emails too): 600-900 words,
+# never much over 950, and at least 7 pictures inside the body (aim 8: product photos and AI lifestyle scenes telling the
+# title's journey, one per section).
+MIN_WORDS = 600
+MAX_WORDS = 950
+MIN_INLINE_IMAGES = 7
 QUESTION_START = re.compile(r"^(how|what|why|when|where|which|who|can|do|does|is|are|should|will)\b", re.I)
+# Blog research of 2026-11-30 (owner-approved rules for new posts): help first, products after; a price never in a title;
+# a catalogue-style link list loses readers; the founder signs every post.
+MAX_INTERNAL_LINKS = 10
+PRICE = re.compile(r"[$£€₹]\s?\d|\b(?:usd|gbp|eur)\b", re.I)
 FIGURE = re.compile(r"\b\d+(?:[.,]\d+)?\s?(?:%|cm|mm|m|in|inch|inches|ft|kg|g|°|x|×|thread|gsm|years?|days?|weeks?|hours?|minutes?)?\b", re.I)
 
 
@@ -78,6 +86,11 @@ def check(a: Row, brand_name: str = "", storefront: str = "") -> dict[str, Any]:
     # fields
     add("fields", "title", "Title", bool((a.get("title") or "").strip()), "", "Write a title.")
     add("fields", "handle", "URL handle", bool((a.get("handle") or "").strip()), f"/{a.get('handle') or ''}", "Set a short URL handle.")
+    add("fields", "title-clean", "Title without a price", not PRICE.search(a.get("title") or ""), "",
+        "Remove the price or currency from the title: write the shopper's question or task instead.")
+    author = (a.get("author") or "").strip()
+    add("fields", "author", "Signed by a person", bool(author) and not (brand_name and author.lower() == brand_name.lower()), author or "none",
+        "Set the author to the founder (Renu, founder / Palak Raniwala, founder), not the brand name.")
     add("fields", "kw", "Primary keyword", bool(kw), kw, "Set the primary keyword the article should rank for.")
     add("fields", "meta-title", "SEO title", 0 < len(a.get("meta_title") or "") <= 60, f"{len(a.get('meta_title') or '')}/60",
         "Write an SEO title of 60 characters or fewer that contains the primary keyword.")
@@ -87,7 +100,9 @@ def check(a: Row, brand_name: str = "", storefront: str = "") -> dict[str, Any]:
     add("fields", "tags", "Tags", len(tags) >= 3, f"{len(tags)} tags", "Add 3-6 short tags.")
     add("fields", "image", "Featured image with alt text", bool(a.get("image_url")) and bool(a.get("image_alt")), "",
         "Use a product photo from the product list as the featured image and describe it in image_alt.")
-    add("fields", "length", "Length", words >= MIN_WORDS, f"{words:,} words", f"Expand the article to at least {MIN_WORDS} words of useful text (never pad).")
+    add("fields", "length", "Length (600-900 words)", MIN_WORDS <= words <= MAX_WORDS, f"{words:,} words",
+        f"Expand the article to at least {MIN_WORDS} words of useful text (never pad)." if words < MIN_WORDS
+        else f"Shorten the article to 600-900 words: the pictures carry the story. Keep the answer, the steps and the facts; cut repetition.")
     # seo
     add("seo", "kw-title", "Keyword in the title", _has(a.get("title") or "", kw), "", "Put the exact primary keyword in the title.")
     add("seo", "kw-meta", "Keyword in the meta description", _has(md, kw), "", "Put the exact primary keyword in the meta description.")
@@ -96,6 +111,8 @@ def check(a: Row, brand_name: str = "", storefront: str = "") -> dict[str, Any]:
     add("seo", "h2", "Subheadings", len(h2s) >= 2, f"{len(h2s)} H2", "Structure the body with at least 2 <h2> headings.")
     add("seo", "no-h1", "No H1 in the body", not re.search(r"<h1\b", body, re.I), "", "Remove any <h1> from the body.")
     add("seo", "internal", "Internal links", len(internal) >= 2, f"{len(internal)} links", "Add at least 2 internal links from the link list.")
+    add("seo", "internal-max", "Not a catalogue", len(internal) <= MAX_INTERNAL_LINKS, f"{len(internal)} links",
+        f"Cut internal links to {MAX_INTERNAL_LINKS} or fewer: keep the 3-6 products that fit the advice best and the most useful guides.")
     # aeo
     first_words = _words(first)
     add("aeo", "answer-first", "Direct answer at the top", 30 <= first_words <= 90 and _has(first, kw), f"{first_words} words",
@@ -114,6 +131,10 @@ def check(a: Row, brand_name: str = "", storefront: str = "") -> dict[str, Any]:
     add("geo", "brand", "Brand named", _has(text, brand_name) if brand_name else True, brand_name, f"Mention {brand_name} by name where it helps the reader.")
     add("geo", "sources", "Sources recorded", bool(notes.get("sources")), f"{len(notes.get('sources') or [])}",
         "List the brand documents and sources you relied on in notes.sources.")
+    first_products = [h for h in re.findall(r'<a\s[^>]*href="([^"]+)"', (re.search(r"<p\b[^>]*>[\s\S]*?</p>", body, re.I) or [""])[0], re.I)
+                      if "/products/" in h or "/collections/" in h]
+    add("geo", "help-first", "Help first, products after", not first_products, f"{len(first_products)} in the answer",
+        "Take the product links out of the opening answer paragraph and recommend products after the advice.")
     add("geo", "products", "Links to the products discussed", len(products) >= 2, f"{len(products)} product links",
         "Link at least 2 relevant products or collections from the link list where they help the reader.")
     # llmo
@@ -124,7 +145,7 @@ def check(a: Row, brand_name: str = "", storefront: str = "") -> dict[str, Any]:
     vague = [h for h in h2s if _words(h) < 3]
     add("llmo", "headings", "Descriptive headings", bool(h2s) and not vague, f"{len(vague)} vague", "Make every <h2> say what its section answers (3+ words).")
     add("llmo", "images", "Images with alt text", len(imgs_alt) >= MIN_INLINE_IMAGES and len(imgs_alt) == len(imgs), f"{len(imgs_alt)}/{len(imgs)} with alt",
-        f"Include at least {MIN_INLINE_IMAGES} product images in the body, each with descriptive alt text.")
+        f"Include at least {MIN_INLINE_IMAGES} pictures in the body (aim for 8), one per section in the order of the title's journey: product photos from the list, each with descriptive alt text.")
     sentences = len(re.findall(r"[.!?](\s|$)", _strip(a.get("summary_html") or "")))
     add("llmo", "summary", "Short summary", 1 <= sentences <= 3, f"{sentences} sentences", "Keep the summary to one or two sentences.")
 
@@ -138,7 +159,7 @@ def check(a: Row, brand_name: str = "", storefront: str = "") -> dict[str, Any]:
 
 
 # Failures only a person (or a later step) can fix; everything else is sent to Claude as a revision request.
-NOT_FOR_CLAUDE = {"image", "images", "sources", "kw"}
+NOT_FOR_CLAUDE = {"image", "images", "sources", "kw", "author"}
 
 
 def revision_request(result: dict[str, Any]) -> str:

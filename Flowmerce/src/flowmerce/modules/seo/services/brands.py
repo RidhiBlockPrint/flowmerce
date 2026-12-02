@@ -15,18 +15,18 @@ DEFAULTS = {
         "voice": "Warm, knowledgeable and craft-proud; explains hand block printing plainly; practical styling and care advice.",
         "audience": "Home decor shoppers in the US and UK looking for handmade cotton table linen, bedding and cushions.",
         "avoid": "Hype, invented statistics, competitor names, medical or eco claims that are not verified.",
-        "defaultAuthor": "Ridhi Block Print",
+        "defaultAuthor": "Renu, founder",   # owner decision 2026-11-30: founders sign the blogs
         "topicsPerRun": 5, "draftsPerRun": 1,
-        "researchFocus": "Table linen, bedding and seasonal hosting with block-print textiles.",
+        "researchFocus": "The dining table: tablecloths, napkins, runners, placemats, wedding and event tables, hosting, reusable-cloth living.",
         "claudeInstructions": "",
     },
     "cpc": {
         "voice": "Elegant, inviting and seasonal; focuses on tablescapes, gatherings and gifting with block-printed cotton.",
         "audience": "Hosts and home decor shoppers in the US who buy tablecloths, napkins, placemats and cushions.",
         "avoid": "Hype, invented statistics, competitor names, discount claims not given by the team.",
-        "defaultAuthor": "Cotton Print Club",
+        "defaultAuthor": "Palak Raniwala, founder",
         "topicsPerRun": 5, "draftsPerRun": 1,
-        "researchFocus": "Holiday and seasonal tablescapes, formal table settings, bundles and gifting.",
+        "researchFocus": "Bedroom and living room (quilts, pillow covers, curtains, lampshades), colour stories, decor styles and gifting.",
         "claudeInstructions": "",
     },
 }

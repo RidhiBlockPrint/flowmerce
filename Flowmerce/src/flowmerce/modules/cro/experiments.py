@@ -210,6 +210,33 @@ def clean(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def won_value(items: list[dict[str, Any]], aov: float | None) -> dict[str, Any]:
+    """Extra sales the conversion wins brought in so far (pure), for the "What our fixes earned"
+    tile: for each conversion-rate experiment whose result is a win (or a win so far),
+        extra orders = visits during the test x the rise in conversion (points)
+        extra sales  = extra orders x the store's average order (last 28 days).
+    Only wins at 95% confidence count, so a lucky week is not booked as money. An estimate, not
+    a promise: other changes in the same days also move the number."""
+    orders = 0.0
+    count = 0
+    for i in items:
+        r = i.get("result") or {}
+        if i.get("metric") != "conversion_rate" or r.get("verdict") not in ("win", "win_so_far"):
+            continue
+        change = r.get("change")
+        visits = r.get("during_n") or 0
+        if change is None or change <= 0 or not visits:
+            continue
+        orders += visits * change / 100
+        count += 1
+    return {
+        "count": count,
+        "orders": round(orders, 1),
+        "value": round(orders * aov, 2) if aov and count else None,
+        "aov": aov,
+    }
+
+
 def summary(items: list[dict[str, Any]]) -> dict[str, Any]:
     """Counts for the tiles: total, planned, running, finished, won, and the win rate of the
     finished ones (wins and better order values count as wins)."""

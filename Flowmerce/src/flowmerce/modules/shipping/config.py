@@ -44,3 +44,64 @@ def shipping_config() -> ShippingConfig:
         timeout=timeout,
         refresh_minutes=max(0, refresh),
     )
+
+
+NEW_DB_SCHEMA = "flowmerce"   # SHIPPING_SCHEMA of the new database (multi-workspace design, its own Shopify sync)
+
+
+def is_new_db(c: object) -> bool:
+    """Whether this database client talks to the new database's `flowmerce` schema."""
+    return getattr(getattr(c, "cfg", None), "schema", None) == NEW_DB_SCHEMA
+
+
+# Owner's decision (30 Nov 2026): on the new database the database team fills and refreshes every source (Shopify,
+# Amazon MCF, carriers, Meta, Google), old and new. Flowmerce runs none of its own copy jobs there (Ads copy, Amazon
+# MCF sheet copy, FedEx check): it only reads, and writes what people type in. The old database is unchanged.
+DATABASE_TEAM_FILLS = ("On the new database the database team fills and refreshes this data, so Flowmerce does not "
+                       "copy it.")
+# Owner's decision (1 Dec 2026): Flowmerce owns schema `flowmerce` and takes data streams over one at a time. A
+# stream listed in NEW_DB_FLOWMERCE_FILLS (comma separated; today only "ads") is copied by Flowmerce itself on the
+# new database. One writer per table: list a stream only once nothing else writes its tables.
+FILLS_ENV = "NEW_DB_FLOWMERCE_FILLS"
+
+
+def flowmerce_fills(stream: str) -> bool:
+    """Whether Flowmerce itself fills this data stream on the new database (NEW_DB_FLOWMERCE_FILLS)."""
+    raw = os.environ.get(FILLS_ENV, "")
+    return stream.lower() in {s.strip().lower() for s in raw.split(",") if s.strip()}
+
+
+FEDEX_PRODUCTION_URL = "https://apis.fedex.com"
+FEDEX_SANDBOX_URL = "https://apis-sandbox.fedex.com"
+
+
+@dataclass(frozen=True)
+class FedExConfig:
+    """The FedEx Track API (developer.fedex.com). The key and secret are a FedEx Developer
+    project's API key and secret key; that project must have the Track API turned on. They stay
+    on the server and are never logged."""
+    api_key: str
+    secret: str
+    base_url: str            # production; FEDEX_API_URL=https://apis-sandbox.fedex.com: test data
+    timeout: float
+    check_minutes: int       # how often open FedEx parcels are checked with FedEx (0 = off)
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.api_key and self.secret)
+
+
+def fedex_config() -> FedExConfig:
+    try:
+        minutes = int(_env("FEDEX_CHECK_MINUTES", "60"))
+    except ValueError:
+        minutes = 60
+    try:
+        timeout = float(_env("FEDEX_TIMEOUT_SECONDS", "20"))
+    except ValueError:
+        timeout = 20.0
+    base = _env("FEDEX_API_URL", FEDEX_PRODUCTION_URL).rstrip("/")
+    if base not in (FEDEX_PRODUCTION_URL, FEDEX_SANDBOX_URL):   # the key goes there: FedEx only
+        base = FEDEX_PRODUCTION_URL
+    return FedExConfig(api_key=_env("FEDEX_API_KEY"), secret=_env("FEDEX_SECRET_KEY"),
+                       base_url=base, timeout=timeout, check_minutes=max(0, minutes))

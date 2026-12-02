@@ -368,6 +368,28 @@ def test_shipping_and_cro_are_closed_without_that_section(app, supabase):
     assert c.get("/api/auth/me").json()["access"]["sections"] == ["home", "seo"]
 
 
+def test_ads_and_creative_need_the_ads_section(app, supabase):
+    supabase.person("noads@ridhi.test", "editor", sections=("home", "seo"))
+    c = signed_in(app, "noads@ridhi.test")
+    for path in ("/api/ads", "/api/ads/overview", "/api/creative", "/api/creative/ads"):
+        r = c.get(path)
+        assert r.status_code == 403 and "Ads section" in r.json()["error"], path
+    # Batched reads pass through the same check.
+    part = c.get("/api/batch", params={"a": "/ads/overview"}).json()["a"]
+    assert part["__error"]["status"] == 403
+
+
+def test_home_leaves_out_shipping_without_that_section(app, supabase, monkeypatch):
+    from flowmerce.modules.shipping import api as shipping_api
+
+    monkeypatch.setattr(shipping_api, "summary", lambda request, brand="all": {"active": 7})
+    supabase.person("seoonly@ridhi.test", "editor", sections=("home", "seo"))
+    supabase.person("ships@ridhi.test", "editor", sections=("home", "seo", "shipping"))
+    page = signed_in(app, "seoonly@ridhi.test").get("/api/home/page")
+    assert page.status_code == 200 and page.json()["shipping"] is None and "home" in page.json()
+    assert signed_in(app, "ships@ridhi.test").get("/api/home/page").json()["shipping"] == {"active": 7}
+
+
 def test_only_the_stores_a_person_was_given_are_offered(app, supabase):
     supabase.person("cpc@ridhi.test", "editor", stores=("CPC",))
     me = signed_in(app, "cpc@ridhi.test").get("/api/auth/me").json()

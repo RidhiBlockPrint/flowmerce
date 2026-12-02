@@ -79,6 +79,16 @@ export function Empty({ icon = 'inbox', title, children, action }) {
       {action}
     </div>);
 }
+/**
+ * A page that compares one store at a time, opened with All in the top bar (owner rule, 2 Dec 2026: the top bar is
+ * the only brand switch, and All never shows one brand's figures as if they were both).
+ */
+export function OneBrandOnly({ title, crumbs, what }) {
+    return (<>
+      <PageHead title={title} crumbs={crumbs}/>
+      <div className="card mt-16"><Empty icon="store" title="Pick Ridhi or CPC in the top bar">{what} works one brand at a time, so it does not show figures while All is selected.</Empty></div>
+    </>);
+}
 export function ErrorState({ error, onRetry }) {
     if (!error)
         return null;

@@ -6,12 +6,14 @@ connection_failed) so the page can explain what to do. /summary never fails: it 
 so a Shipping outage cannot break Home."""
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Body, Request, Response
 
 from ..seo.audit import audit
 from ..seo.auth import require_perm
 from ..seo.util import HttpError
-from . import board, mcf_sync, service
+from . import board, fedex, mcf_sync, service
 from .supabase import SupabaseError
 
 shipping = APIRouter(prefix="/api/shipping")
@@ -124,6 +126,22 @@ def checks(request: Request, brand: str = "all"):
     return board.envelope(ds, **board.checks(ds))
 
 
+@shipping.get("/overview")
+def overview(request: Request, brand: str = "all"):
+    """The Overview tab's three reads in one request: /summary, /checks and /analytics (30 days), each exactly as
+    its own route answers it. The orders are read once for all three, and the page waits for one answer, not three
+    (the hosted server is small, so separate requests queue behind each other)."""
+    require_perm(request, "view")
+    try:
+        ds = _dataset(brand)
+    except SupabaseError as e:
+        down = _unavailable(brand, e)
+        return {"summary": down, "checks": {**down, "exceptions": None, "reshipped": None},
+                "analytics": {**down, "kpis": None}}
+    return {"summary": board.envelope(ds, **board.summary(ds)), "checks": board.envelope(ds, **board.checks(ds)),
+            "analytics": board.envelope(ds, **board.analytics(ds, 30))}
+
+
 @shipping.get("/export/{kind}")
 def export_kind(request: Request, kind: str, brand: str = "all", q: str = "", carrier: str = "", cat: str = "",
                 status: str = "", days: str = "", sort: str = "priority"):
@@ -226,8 +244,10 @@ def refresh(request: Request):
     except SupabaseError as e:
         audit(user, "shipping.refresh_failed", "sync_run", summary=e.message[:200])
         raise _fail(e) from None
+    shared = (res.get("result") or {}).get("mode") == "sync_jobs"   # new database: the shared Shopify sync was asked
     audit(user, "shipping.refresh", "sync_run", str((res.get("result") or {}).get("run_id", "")),
-          summary="Refreshed shipping data from the Shopify orders in Supabase", details=res.get("result"))
+          summary="Asked the shared Shopify sync to run now" if shared
+          else "Refreshed shipping data from the Shopify orders in Supabase", details=res.get("result"))
     return res
 
 
@@ -247,6 +267,24 @@ def amazon_mcf_sync(request: Request):
             board.forget()
     audit(user, "shipping.amazon_mcf_sync" if res["state"] == "ok" else "shipping.amazon_mcf_sync_failed", "sync_run",
           summary=f"Copied {res['rows']} rows from the MCF sheet" if res["state"] == "ok" else (res.get("error") or "")[:200])
+    return res
+
+
+@shipping.post("/fedex/check")
+def fedex_check(request: Request) -> dict[str, Any]:
+    """Ask FedEx now about every open FedEx parcel (the same check that runs every hour)."""
+    user = require_perm(request, "view")
+    try:
+        res = fedex.check(user["email"])
+    except SupabaseError as e:
+        audit(user, "shipping.fedex_check_failed", "sync_run", summary=e.message[:200])
+        raise _fail(e) from None
+    if res["state"] == "ok":
+        board.apply_fedex(fedex.load())
+    ok = res["state"] == "ok"
+    audit(user, "shipping.fedex_check" if ok else "shipping.fedex_check_failed", "sync_run",
+          summary=(f"Asked FedEx about {res['asked']} parcels, saved {res['saved']} answers" if ok
+                   else (res.get("error") or res["state"])[:200]))
     return res
 
 

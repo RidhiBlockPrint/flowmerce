@@ -9,12 +9,17 @@ import { seoChecks } from '../lib/seo';
 import { compareWithLatest, exportEdits, preview, rebase } from '../lib/conflict.mjs';
 import { previewDoc } from '../lib/preview';
 import { Button, Card, ErrorState, Field, Kv, LivePill, LoadingBlock, Pill, RoleTag, ShopifyStatePill, SourceBadge, StatusPill, Tabs, Empty } from '../components/ui';
-import { ConfirmDialog, Dialog, useToast } from '../components/overlays';
+import { Dialog, useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
 import { ScoreRing } from '../components/charts';
-import { AuthorizeDialog, MODE_LABEL, RejectDialog } from '../components/publish';
+import { AuthorizeDialog, MODE_LABEL, RejectDialog, ScheduleBlogDialog } from '../components/publish';
 import { AskClaude, ClaudeInstructions, ClaudeNotes } from '../components/claude';
 import { ImageSource } from '../components/ImageSource';
+import { PicturesPanel } from '../components/PicturesPanel';
+import { UndoWindow, useEditHistory, useUndoKeys } from '../components/UndoWindow';
+import { BackToTopicDialog, canGoBack } from '../components/BackToTopic';
+import { useNavigate } from '../lib/nav';
+import { Notice } from '../components/notices';
 const EDITABLE = ['title', 'handle', 'primary_keyword', 'meta_title', 'meta_description', 'summary_html', 'body_html', 'tags', 'author', 'image_url', 'image_alt'];
 const pick = (a) => Object.fromEntries(EDITABLE.map((k) => [k, a[k] ?? '']));
 export default function ArticleEditor() {
@@ -52,6 +57,11 @@ export default function ArticleEditor() {
             setNewer(data.article.version);
             return;
         }
+        // After this tab's own save the undo steps stay, so a save can be undone too; any other load starts them afresh.
+        if (!(sameArticle && cur.own))
+            setLoadKey((k) => k + 1);
+        else
+            history.settle();
         cur.own = false;
         cur.base = pick(data.article);
         cur.baseVersion = data.article.version;
@@ -59,6 +69,14 @@ export default function ArticleEditor() {
         setDraft(pick(data.article));
         setRteKey((k) => k + 1);
     } }, [data?.article.id, data?.article.version]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Undo: every change since the article was opened, step by step, plus the saved versions (components/UndoWindow.jsx).
+    const [loadKey, setLoadKey] = useState(0);
+    const [undoOpen, setUndoOpen] = useState(false);
+    const [unstart, setUnstart] = useState(false);
+    const navigate = useNavigate();
+    const showDraft = useCallback((d) => { setDraft(d); setRteKey((k) => k + 1); }, []);
+    const history = useEditHistory(draft, showDraft, loadKey);
+    const applyParts = useCallback((patch) => { setDraft((d) => (d ? { ...d, ...patch } : d)); setRteKey((k) => k + 1); }, []);
     const latestFields = data ? pick(data.article) : null;
     const copyEdits = async () => {
         if (!data || !draft)
@@ -84,7 +102,7 @@ export default function ArticleEditor() {
         setDraft(r.merged);
         setRteKey((k) => k + 1);
         const names = (l) => l.map((k) => k.replace(/_/g, ' ')).join(', ');
-        toast.ok(`Your edits are on top of version ${data.article.version}.${r.taken.length ? ` Updated from the latest: ${names(r.taken)}.` : ''}${r.clashes.length ? ` Both changed: ${names(r.clashes)} — yours is shown; the other text is in History.` : ''} Not saved yet.`);
+        toast.ok(`Your edits are on top of version ${data.article.version}.${r.taken.length ? ` Updated from the latest: ${names(r.taken)}.` : ''}${r.clashes.length ? ` Both changed: ${names(r.clashes)} — yours is shown; the other text is in Undo changes.` : ''} Not saved yet.`);
     };
     const discardMine = () => {
         if (!data || !draft)
@@ -160,6 +178,9 @@ export default function ArticleEditor() {
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);
     }, [save, editable]);
+    useUndoKeys(history, editable);
+    // The old History tab is now the Undo window.
+    useEffect(() => { if (tab === 'revisions') { setUndoOpen(true); setTab('edit'); } }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
     if (error)
         return <ErrorState error={error} onRetry={reload}/>;
     if (loading && !data)
@@ -202,6 +223,10 @@ export default function ArticleEditor() {
           </div>
         </div>
         <div className="page-actions">
+          {editable ? <Button variant="ghost" iconOnly icon="undo" disabled={!history.canUndo} onClick={history.undo} title={history.canUndo ? `Undo: ${history.steps[history.at]?.label} (Ctrl+Z)` : 'Nothing to undo'} aria-label="Undo"/> : null}
+          {editable ? <Button variant="ghost" iconOnly icon="undo" className="undo-redo" disabled={!history.canRedo} onClick={history.redo} title={history.canRedo ? `Redo: ${history.steps[history.at + 1]?.label} (Ctrl+Y)` : 'Nothing to redo'} aria-label="Redo"/> : null}
+          <Button icon="history" onClick={() => setUndoOpen(true)}>Undo changes</Button>
+          {canGoBack(a) && can('article:write') ? <Button variant="ghost" icon="undo" title="Started by mistake? Put it back under Topics" onClick={() => setUnstart(true)}>Back to topics</Button> : null}
           {editable ? <Button variant={dirty ? 'primary' : 'secondary'} icon="check" loading={saving} disabled={!dirty || blocked} onClick={() => save()}>Save</Button> : null}
           {can('article:submit') && ['draft', 'idea', 'changes_requested', 'failed'].includes(a.status) ? (<Button icon="send" onClick={() => act(() => api.post(`/articles/${a.id}/submit`), 'Sent for review.')}>Send for review</Button>) : null}
           {can('article:review') && a.status === 'in_review' ? <Button variant="primary" icon="eye" onClick={() => setTab('review')}>Review</Button> : null}
@@ -212,19 +237,18 @@ export default function ArticleEditor() {
       {newer !== null ? <ConflictPanel rows={compareWithLatest({ draft, base: applied.current.base, latest: latestFields, fields: EDITABLE })} version={newer} onCopy={copyEdits} onApply={applyOnLatest} onDiscard={discardMine}/> : null}
       {conflict && newer === null ? <div className="callout warn mb-12"><Icon name="alert"/><div style={{ flex: 1 }}>{conflict}<div className="small mt-4">Your edits are still here and nothing was saved over them.</div></div><Button size="sm" onClick={reload}>Show the latest version</Button></div> : null}
       {discarded ? <div className="callout info mb-12"><Icon name="info"/><div style={{ flex: 1 }}>You discarded your edits and loaded the latest version. They are still held in this tab.</div><Button size="sm" onClick={restoreDiscarded}>Put my edits back</Button><Button size="sm" variant="ghost" onClick={() => setDiscarded(null)}>Forget them</Button></div> : null}
-      {a.status === 'scheduled' ? <div className="callout info mb-12"><Icon name="clock"/>This article is scheduled by Flowmerce (an authorized publish request) for <b>{fmtZoned(a.publish_at)}</b> ({fmtUtc(a.publish_at)}). Editing is locked until it goes live or the schedule is withdrawn in Publishing.</div> : null}
-      {a.shopify_state === 'scheduled_in_shopify' ? <div className="callout info mb-12"><Icon name="clock"/><div>Shopify admin has this article hidden with a future publication date of <b>{fmtZoned(a.published_at)}</b> ({fmtUtc(a.published_at)}), so Shopify will show it then. Flowmerce did not schedule this and will not change it.</div></div> : null}
-      {a.unpublished_in_shopify ? <div className="callout warn mb-12"><Icon name="alert"/><div>Published from Flowmerce but now unpublished in Shopify. Flowmerce keeps its status until a person decides what to do.</div></div> : null}
-      {a.last_error ? <div className="callout crit mb-12"><Icon name="alert"/><div style={{ overflowWrap: 'anywhere' }}><b>Last Shopify error:</b> {a.last_error}{a.shopify_synced_at ? <span className="muted"> (last successful sync {timeAgo(a.shopify_synced_at)})</span> : <span className="muted"> (never synced)</span>}</div></div> : null}
-      {a.review_note && a.status === 'changes_requested' ? <div className="callout warn mb-12"><Icon name="edit"/><div><b>Reviewer asked for changes:</b> {a.review_note}</div></div> : null}
-      {a.shopify_sync === 'public_feed' ? <div className="callout info mb-12"><Icon name="info"/><div>{brand.configured?.shopifyAdmin ? 'This article is still matched through the public storefront feed, which carries no SEO fields or drafts. The next Shopify sync will link it through the Admin API.' : 'This article is matched through the public storefront feed, which carries no SEO fields or drafts. Connect the Shopify Admin API on Integrations for full sync.'}</div></div> : null}
+      {a.status === 'scheduled' ? <Notice tone="info" icon="clock" title="Scheduled.">This article is scheduled by Flowmerce (an authorized publish request) for <b>{fmtZoned(a.publish_at)}</b> ({fmtUtc(a.publish_at)}). Editing is locked until it goes live or the schedule is withdrawn in Publishing.</Notice> : null}
+      {a.shopify_state === 'scheduled_in_shopify' ? <Notice tone="info" icon="clock">Shopify admin has this article hidden with a future publication date of <b>{fmtZoned(a.published_at)}</b> ({fmtUtc(a.published_at)}), so Shopify will show it then. Flowmerce did not schedule this and will not change it.</Notice> : null}
+      {a.unpublished_in_shopify ? <Notice tone="warn" title="Unpublished in Shopify.">Published from Flowmerce but now unpublished in Shopify. Flowmerce keeps its status until a person decides what to do.</Notice> : null}
+      {a.last_error ? <Notice tone="crit" title="Last Shopify error:">{a.last_error}{a.shopify_synced_at ? <span className="muted"> (last successful sync {timeAgo(a.shopify_synced_at)})</span> : <span className="muted"> (never synced)</span>}</Notice> : null}
+      {a.review_note && a.status === 'changes_requested' ? <Notice tone="warn" icon="edit" title="Reviewer asked for changes:">{a.review_note}</Notice> : null}
+      {a.shopify_sync === 'public_feed' ? <Notice tone="info">{brand.configured?.shopifyAdmin ? 'This article is still matched through the public storefront feed, which carries no SEO fields or drafts. The next Shopify sync will link it through the Admin API.' : 'This article is matched through the public storefront feed, which carries no SEO fields or drafts. Connect the Shopify Admin API on Integrations for full sync.'}</Notice> : null}
 
       <Tabs value={tab} onChange={setTab} tabs={[
             { key: 'edit', label: <><Icon name="edit" size="sm"/>Edit</> },
             { key: 'preview', label: <><Icon name="eye" size="sm"/>Preview</> },
             { key: 'review', label: <>Review{data.notes.length ? <span className="faint">{data.notes.length}</span> : null}</> },
             { key: 'publish', label: <>Publishing{data.requests.some((r) => r.status === 'pending' || r.status === 'failed') ? <span className="brand-dot" style={{ background: 'var(--saffron)' }}/> : null}</> },
-            { key: 'revisions', label: <>History<span className="faint">{data.revisions.length}</span></> },
             { key: 'performance', label: 'Performance' },
         ]}/>
 
@@ -239,8 +263,9 @@ export default function ArticleEditor() {
       {tab === 'preview' ? <PreviewTab draft={draft} article={a} storefront={brand.storefrontUrl}/> : null}
       {tab === 'review' ? <ReviewTab detail={data} dirty={dirty} onChanged={reload}/> : null}
       {tab === 'publish' ? <PublishTab detail={data} dirty={dirty} onChanged={reload}/> : null}
-      {tab === 'revisions' ? <RevisionsTab detail={data} current={draft} onRestored={() => { reload(); setTab('edit'); }}/> : null}
       {tab === 'performance' ? <PerformanceTab detail={data}/> : null}
+      {unstart ? <BackToTopicDialog article={a} onClose={() => setUnstart(false)} onDone={() => { applied.current.draft = null; navigate('/pipeline'); }}/> : null}
+      {undoOpen ? <UndoWindow article={a} revisions={data.revisions} draft={draft} history={history} editable={editable} apply={applyParts} onClose={() => setUndoOpen(false)}/> : null}
     </div>);
 }
 /* ---------------- Edit ---------------- */
@@ -253,6 +278,12 @@ function EditTab({ draft, set, article, detail, editable, dirty, onRevised, rteK
     const products = useApi(`/brands/${article.brand_id}/products`);
     useEffect(() => { if (rte.current && mode === 'visual')
         rte.current.innerHTML = draft.body_html; }, [rteKey, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+    // A change made outside the typing area (the picture panel): put it in the draft and, in the visual editor, on screen.
+    const setBody = (html) => {
+        set('body_html', html);
+        if (rte.current && mode === 'visual')
+            rte.current.innerHTML = html;
+    };
     const exec = (cmd, value) => {
         rte.current?.focus();
         document.execCommand(cmd, false, value);
@@ -391,16 +422,15 @@ function EditTab({ draft, set, article, detail, editable, dirty, onRevised, rteK
             <Field label="Author"><input className="input" value={draft.author} onChange={(e) => set('author', e.target.value)} readOnly={!editable}/></Field>
           </div>
         </Card>
-        <Card title="Featured image">
-          <div className="col gap-12">
-            {draft.image_url ? <img src={draft.image_url} alt={draft.image_alt} style={{ borderRadius: 10, aspectRatio: '16/9', objectFit: 'cover', width: '100%', background: 'var(--surface-3)' }}/> : null}
-            {editable ? <ImageSource brand={article.brand_id} url={draft.image_url} alt={draft.image_alt}
-              onPick={(url, alt) => { set('image_url', url); if (!draft.image_alt && alt) set('image_alt', alt); }}/>
-              : <Field label="Image URL"><input className="input" value={draft.image_url} readOnly/></Field>}
-            <Field label="Alt text" hint="What the picture shows, for search engines and screen readers"><input className="input" value={draft.image_alt} onChange={(e) => set('image_alt', e.target.value)} readOnly={!editable}/></Field>
-            {editable && draft.image_url ? <Button size="sm" variant="ghost" icon="x" onClick={() => set('image_url', '')}>Remove image</Button> : null}
-          </div>
-        </Card>
+        {article.id ? <Card title="Pictures" sub="The featured image and every picture in the text, in one place.">
+            <PicturesPanel article={article} draft={draft} set={set} setBody={setBody} editable={editable} products={products.data ?? []}/>
+          </Card> : (<Card title="Featured image">
+            <div className="col gap-12">
+              {editable ? <ImageSource brand={article.brand_id} url={draft.image_url} alt={draft.image_alt} products={products.data ?? []}
+                onPick={(url, alt) => { set('image_url', url); if (!draft.image_alt && alt) set('image_alt', alt); }}/> : null}
+              <Field label="Alt text" hint="What the picture shows, for search engines and screen readers"><input className="input" value={draft.image_alt} onChange={(e) => set('image_alt', e.target.value)} readOnly={!editable}/></Field>
+            </div>
+          </Card>)}
       </div>
       {linkOpen ? <LinkDialog products={products.data ?? []} storefront={storefront} onClose={() => setLinkOpen(false)} onInsert={insertLink}/> : null}
     </div>);
@@ -529,34 +559,18 @@ function PublishTab({ detail, dirty, onChanged }) {
     const { can, me, brandOf } = useApp();
     const toast = useToast();
     const brand = brandOf(a.brand_id);
-    const [mode, setMode] = useState(a.shopify_published ? 'update_live' : 'publish_now');
-    const [when, setWhen] = useState('');
     const [note, setNote] = useState('');
     const [busy, setBusy] = useState(null);
     const [authorize, setAuthorize] = useState(null);
     const [reject, setReject] = useState(null);
-    const [confirmDraft, setConfirmDraft] = useState(false);
+    const [scheduling, setScheduling] = useState(false);
     const pending = detail.requests.find((r) => r.status === 'pending' || r.status === 'failed');
     const canRequest = a.status === 'approved' && a.approval_current && can('publish:request');
-    const saveDraft = async () => {
-        setBusy('draft');
-        try {
-            const res = await api.post(`/articles/${a.id}/shopify-draft`);
-            toast.ok(res?.message ?? 'Saved to Shopify as a hidden draft.');
-            setConfirmDraft(false);
-            onChanged();
-        }
-        catch (e) {
-            toast.error(e);
-        }
-        finally {
-            setBusy(null);
-        }
-    };
+    /** Updating a live article (a new blog is scheduled with ScheduleBlogDialog). */
     const request = async () => {
         setBusy('request');
         try {
-            await api.post(`/articles/${a.id}/publish-request`, { mode, publish_at: mode === 'schedule' ? new Date(when).toISOString() : null, note });
+            await api.post(`/articles/${a.id}/publish-request`, { mode: 'update_live', publish_at: null, note });
             toast.ok('Publish request sent to reviewers.');
             onChanged();
         }
@@ -580,7 +594,7 @@ function PublishTab({ detail, dirty, onChanged }) {
     const req = (r) => ({ ...r, title: a.title, brand_id: a.brand_id, stale: r.content_hash !== a.content_hash });
     return (<div className="grid main-side">
       <div className="col" style={{ gap: 16, minWidth: 0 }}>
-        {!me.livePublishing ? <div className="callout warn"><Icon name="lock"/><div><b>Live publishing is off on this server.</b> Requests and approvals work, but the server refuses to make anything visible until an admin sets ALLOW_LIVE_PUBLISH=true. Hidden drafts still work.</div></div> : null}
+        {!me.livePublishing ? <div className="callout warn"><Icon name="lock"/><div><b>Live publishing is off on this server.</b> Requests and approvals work, but the server refuses to send anything to Shopify until an admin sets ALLOW_LIVE_PUBLISH=true.</div></div> : null}
         {dirty ? <div className="callout warn"><Icon name="alert"/>Save your edits first. Saving changed text sends the article back for review.</div> : null}
         {pending ? (<Card title={pending.status === 'failed' ? 'Publishing failed' : 'Waiting for authorization'} sub={`${MODE_LABEL[pending.mode]}${pending.publish_at ? ' · ' + fmtZoned(pending.publish_at) : ''} · requested by ${pending.requested_by_name ?? '—'} ${timeAgo(pending.requested_at)}`}>
             <div className="col gap-12">
@@ -595,14 +609,16 @@ function PublishTab({ detail, dirty, onChanged }) {
             </div>
           </Card>) : null}
 
-        {canRequest && !pending ? (<Card title="Request publishing" sub="A reviewer or admin authorizes it; nothing goes live from this form.">
+        {canRequest && !pending && !a.shopify_published ? (<Card title="Schedule this blog" sub="It stays in Flowmerce until a reviewer authorizes it; then it goes to Shopify hidden until its time, or live at once.">
+            <div className="row-wrap" style={{ gap: 8 }}>
+              <Button variant="primary" icon="calendar" disabled={dirty} onClick={() => setScheduling(true)} title={dirty ? 'Save your edits first' : ''}>Schedule…</Button>
+              <span className="small muted">Pick the date and time it goes live. It then shows on the content calendar.</span>
+            </div>
+          </Card>) : null}
+        {canRequest && !pending && a.shopify_published ? (<Card title="Update the live article" sub="A reviewer or admin authorizes it; nothing changes on the storefront from this form.">
             <div className="col gap-12">
-              <div className="seg" role="radiogroup" aria-label="Mode">
-                {(a.shopify_published ? ['update_live'] : ['publish_now', 'schedule']).map((m) => (<button key={m} role="radio" aria-checked={mode === m} aria-pressed={mode === m} onClick={() => setMode(m)}>{MODE_LABEL[m]}</button>))}
-              </div>
-              {mode === 'schedule' ? (<Field label={`Go live at (your local time, ${fmtZoned(new Date().toISOString()).split(' ').pop()})`}><input type="datetime-local" className="input" value={when} min={new Date(Date.now() + 15 * 60_000).toISOString().slice(0, 16)} onChange={(e) => setWhen(e.target.value)}/></Field>) : null}
               <Field label="Note for the approver"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional"/></Field>
-              <div><Button variant="primary" icon="send" loading={busy === 'request'} disabled={dirty || (mode === 'schedule' && !when)} onClick={request}>Send request</Button></div>
+              <div><Button variant="primary" icon="send" loading={busy === 'request'} disabled={dirty} onClick={request}>Send request</Button></div>
             </div>
           </Card>) : null}
 
@@ -640,89 +656,13 @@ function PublishTab({ detail, dirty, onChanged }) {
             ['Last sync error', a.last_error ? <span style={{ color: 'var(--crit)', overflowWrap: 'anywhere' }}>{a.last_error}</span> : 'None'],
             ['Live matches working copy', a.shopify_published ? (a.live_differs ? <span style={{ color: 'var(--warn)' }}>No — edits not live</span> : 'Yes') : '—'],
         ]}/>
-          {can('shopify:draft') && !a.shopify_published ? (<div className="mt-16">
-              <Button icon="upload" disabled={dirty || !brand.configured.shopifyAdmin || !a.approval_current} onClick={() => setConfirmDraft(true)}>{a.has_shopify_draft ? 'Update hidden draft' : 'Save as hidden Shopify draft'}</Button>
-              {!brand.configured.shopifyAdmin ? <p className="muted xs mt-8">Needs the Shopify Admin API token for {brand.name}. See Integrations.</p>
-                : !a.approval_current ? <p className="muted xs mt-8">Available once a reviewer approves this version. Any edit needs a new approval.</p>
-                : <p className="muted xs mt-8">Creates or updates the article with visibility off. Customers cannot see it.</p>}
-            </div>) : null}
+          {!a.shopify_published && a.status !== 'scheduled' ? <p className="muted xs mt-8">Drafts stay in Flowmerce. Nothing is sent to Shopify until a publish request is authorized.</p> : null}
         </Card>
       </div>
 
       {authorize ? <AuthorizeDialog req={authorize.req} retry={authorize.retry} onClose={() => setAuthorize(null)} onDone={() => { setAuthorize(null); onChanged(); }}/> : null}
       {reject ? <RejectDialog req={reject} onClose={() => setReject(null)} onDone={() => { setReject(null); onChanged(); }}/> : null}
-      {confirmDraft ? (<ConfirmDialog title="Save hidden draft to Shopify" confirmLabel="Save hidden draft" busy={busy === 'draft'} onClose={() => setConfirmDraft(false)} onConfirm={saveDraft}>
-          <p style={{ margin: 0 }}>Version {a.version} of “{a.title}” will be written to {brand.shopDomain} with <b>visibility: hidden</b>. It will not appear on the storefront.</p>
-        </ConfirmDialog>) : null}
-    </div>);
-}
-/* ---------------- Revisions ---------------- */
-function blocks(html) {
-    return html.split(/(?=<(?:h[1-6]|p|ul|ol|blockquote|table|figure)\b)/i).map((b) => b.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
-}
-function RevisionsTab({ detail, current, onRestored }) {
-    const [sel, setSel] = useState(detail.revisions[1]?.id ?? detail.revisions[0]?.id ?? null);
-    const rev = useApi(sel ? `/articles/${detail.article.id}/revisions/${sel}` : null);
-    const { can } = useApp();
-    const toast = useToast();
-    const [confirm, setConfirm] = useState(false);
-    const [busy, setBusy] = useState(false);
-    const restore = async () => {
-        setBusy(true);
-        try {
-            await api.post(`/articles/${detail.article.id}/restore/${sel}`);
-            toast.ok('Restored as a new version.');
-            setConfirm(false);
-            onRestored();
-        }
-        catch (e) {
-            toast.error(e);
-        }
-        finally {
-            setBusy(false);
-        }
-    };
-    const d = rev.data?.data;
-    const changed = d ? EDITABLE.filter((k) => k !== 'body_html' && (d[k] ?? '') !== (current[k] ?? '')) : [];
-    const oldB = d ? blocks(d.body_html) : [];
-    const newB = blocks(current.body_html);
-    const removed = oldB.filter((b) => !newB.includes(b));
-    const added = newB.filter((b) => !oldB.includes(b));
-    return (<div className="grid side-main">
-      <Card title="Versions" flush>
-        <div className="alert-list">
-          {detail.revisions.map((r) => (<button key={r.id} className="alert-item" style={{ border: 0, background: sel === r.id ? 'var(--accent-soft)' : 'none', textAlign: 'left', width: '100%', cursor: 'pointer', borderTop: '1px solid var(--line-2)' }} onClick={() => setSel(r.id)}>
-              <span className="pill outline">v{r.version}</span>
-              <span style={{ minWidth: 0, flex: 1 }}>
-                <span className="small strong ellipsis" style={{ display: 'block' }}>{r.note || 'Edited'}</span>
-                <span className="muted xs">{r.user_name ?? 'System'} · {fmtDateTime(r.created_at)}</span>
-              </span>
-              {r.content_hash === detail.article.approved_hash ? <Pill tone="ok">approved</Pill> : null}
-              {r.content_hash === detail.article.live_hash ? <Pill tone="live">live</Pill> : null}
-            </button>))}
-        </div>
-      </Card>
-      <Card title={rev.data ? `Version ${rev.data.version} compared with the editor` : 'Select a version'} actions={can('article:write') && rev.data && rev.data.version !== detail.article.version ? <Button size="sm" icon="history" onClick={() => setConfirm(true)}>Restore this version</Button> : null}>
-        {rev.loading ? <LoadingBlock /> : null}
-        {d ? (<div className="col gap-12">
-            {!changed.length && !removed.length && !added.length ? <div className="callout ok"><Icon name="check"/>Identical to the text in the editor.</div> : null}
-            {changed.map((k) => (<div key={k}>
-                <div className="label mb-8">{k.replace('_', ' ')}</div>
-                <div className="small"><span className="diff-del">{(d[k] || '∅').replace(/<[^>]+>/g, '')}</span></div>
-                <div className="small mt-4"><span className="diff-ins">{(current[k] || '∅').replace(/<[^>]+>/g, '')}</span></div>
-              </div>))}
-            {removed.length || added.length ? (<div>
-                <div className="label mb-8">Body · {removed.length} paragraph{removed.length === 1 ? '' : 's'} removed, {added.length} added</div>
-                <div className="col gap-4 small" style={{ maxHeight: 420, overflowY: 'auto' }}>
-                  {removed.map((b, i) => <div key={'r' + i} className="diff-del" style={{ padding: '4px 8px', borderRadius: 6 }}>{b}</div>)}
-                  {added.map((b, i) => <div key={'a' + i} className="diff-ins" style={{ padding: '4px 8px', borderRadius: 6 }}>{b}</div>)}
-                </div>
-              </div>) : null}
-          </div>) : null}
-      </Card>
-      {confirm && rev.data ? (<ConfirmDialog title={`Restore version ${rev.data.version}?`} confirmLabel="Restore" busy={busy} onClose={() => setConfirm(false)} onConfirm={restore}>
-          <p style={{ margin: 0 }}>The text of version {rev.data.version} becomes a new version. Nothing is deleted. If the article was approved, it will need review again.</p>
-        </ConfirmDialog>) : null}
+      {scheduling ? <ScheduleBlogDialog article={a} onClose={() => setScheduling(false)} onDone={(o) => { if (!o?.keepOpen) setScheduling(false); onChanged(); }}/> : null}
     </div>);
 }
 /* ---------------- Performance ---------------- */

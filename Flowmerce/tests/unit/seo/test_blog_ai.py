@@ -62,6 +62,25 @@ def test_brand_documents_are_sent_and_the_readme_is_not(tmp_path, monkeypatch):
         brand_knowledge.cache_clear()
 
 
+def test_each_brands_committed_editorial_rules_are_sent_after_its_guides(tmp_path, monkeypatch):
+    # The rules for new blogs (research of 2026-11-30) are committed, so the hosted app, which has no brand guides, gets them too.
+    from flowmerce.modules.seo.services import knowledge
+    (tmp_path / "ridhi").mkdir()
+    (tmp_path / "ridhi" / "01-voice.md").write_text("# Brand Voice Bible", encoding="utf-8")
+    (tmp_path / "editorial-rules-ridhi.md").write_text("# Editorial rules\nRenu, founder signs.", encoding="utf-8")
+    (tmp_path / "editorial-rules-cpc.md").write_text("# Editorial rules\nPalak Raniwala, founder signs.", encoding="utf-8")
+    monkeypatch.setattr(knowledge, "KNOWLEDGE_DIR", tmp_path)
+    brand_knowledge.cache_clear()
+    try:
+        assert [f["name"] for f in knowledge_files("ridhi")] == ["01-voice.md", "editorial-rules-ridhi.md"]
+        assert [f["name"] for f in knowledge_files("cpc")] == ["editorial-rules-cpc.md"]       # no guides here: the rules alone
+        assert "Palak Raniwala, founder" in brand_knowledge("cpc") and "Renu" not in brand_knowledge("cpc")
+    finally:
+        brand_knowledge.cache_clear()
+    for bid in ("ridhi", "cpc"):                                                       # the real, committed files exist
+        assert (knowledge.KNOWLEDGE_DIR / f"editorial-rules-{bid}.md").is_file()
+
+
 def test_documents_are_cached_and_standing_instructions_come_after_the_cache_point(blog_env, tmp_path, monkeypatch):
     from flowmerce.modules.seo.services import knowledge
     (tmp_path / "ridhi").mkdir()                 # stand-in guide: the real ones are internal and git-ignored
@@ -154,14 +173,16 @@ def test_cost_follows_list_prices():
     assert ai_budget.cost_usd({**usage, "model": "unknown-model"}) == pytest.approx(6.2)   # priced like the default, never lower
 
 
-def test_the_daily_limit_is_the_monthly_budget_spread_over_the_month(blog_env):
+def test_the_weekly_limit_is_the_monthly_budget_split_by_week(blog_env):
+    """Owner, 2026-12-02: $100 a month split by week, no daily limit."""
     ai_budget.update_settings({"monthlyBudgetUsd": 31}, 1)
     st = ai_budget.status()
-    assert st["dailyLimitUsd"] == pytest.approx(31 / st["daysInMonth"], abs=1e-3) and st["todayUsd"] == 0
+    assert st["period"] == "week" and st["weekLimitUsd"] == pytest.approx(31 * 7 / st["daysInMonth"], abs=1e-3) and st["weekUsd"] == 0
+    assert st["dailyLimitUsd"] == st["weekLimitUsd"]                         # the old name carries the week for older screens
 
 
 def test_a_job_is_refused_when_it_would_pass_todays_limit(blog_env):
-    ai_budget.update_settings({"monthlyBudgetUsd": 30}, 1)
+    ai_budget.update_settings({"monthlyBudgetUsd": 3}, 1)                    # about $0.70 a week
     ai_budget.record({"model": "claude-opus-5-5", "inputTokens": 0, "outputTokens": 45_000}, "ridhi", "content_generation")   # $0.90 spent
     with pytest.raises(Exception) as e:
         ai_jobs.create_job(None, "ridhi", "topic_research")
@@ -172,7 +193,7 @@ def test_a_queued_job_waits_for_tomorrow_without_using_a_retry(blog_env, monkeyp
     calls = []
     monkeypatch.setattr(claude, "research_topics", lambda *a, **k: calls.append(1))
     job, _ = ai_jobs.create_job(None, "ridhi", "topic_research")
-    ai_budget.record({"model": "claude-opus-5-5", "outputTokens": 200_000}, "ridhi", "assist")   # the limit is used up after it was queued
+    ai_budget.record({"model": "claude-opus-5-5", "outputTokens": 2_000_000}, "ridhi", "assist")   # the week's limit is used up after it was queued
     ai_jobs.run_pending()
     j = get("SELECT * FROM ai_jobs WHERE id = ?", job["id"])
     assert calls == [] and j["status"] == "pending" and j["retry_count"] == 0 and j["next_attempt_at"]
@@ -197,7 +218,7 @@ def test_a_suggested_plan_puts_at_most_one_claude_task_on_a_day(blog_env, users)
 
 def test_a_due_research_entry_starts_a_job_and_waits_when_the_limit_is_used(blog_env, users):
     e = calendar_plan.add_entry(users["admin"], {"brand": "ridhi", "action": "research", "run_on": ai_budget.today(), "focus": "AIT winter quilts"})
-    ai_budget.record({"model": "claude-opus-5-5", "outputTokens": 200_000}, "ridhi", "assist")
+    ai_budget.record({"model": "claude-opus-5-5", "outputTokens": 2_000_000}, "ridhi", "assist")
     calendar_plan.run_due()
     assert get("SELECT * FROM content_schedule WHERE id = ?", e["id"])["status"] == "planned"   # waits for tomorrow's limit
     run("DELETE FROM claude_usage")
@@ -229,6 +250,21 @@ def test_topic_research_is_told_about_upcoming_events(blog_env, monkeypatch):
     assert seen["events"] and all({"date", "name", "publish_by"} <= set(e) for e in seen["events"])
 
 
+def test_topic_research_sees_the_sister_brands_articles_and_the_prompt_says_to_avoid_them(blog_env, monkeypatch):
+    # Blog research of 2026-11-30: the two brands sell to the same shoppers, so their blogs must not repeat each other.
+    make_topic("proposed", "cpc", "How to Choose a Quilt Size for Your Bed", "quilt size")
+    real = claude.research_topics
+    seen = {}
+    monkeypatch.setattr(claude, "research_topics", lambda *a, **k: seen.update(k) or ({"topics": []}, "m"))
+    ai_jobs.create_job(None, "ridhi", "topic_research")
+    ai_jobs.run_pending()
+    assert "How to Choose a Quilt Size for Your Bed" in seen["sister_titles"]
+    sent = {}
+    monkeypatch.setattr(claude, "_structured", lambda system, prompt, schema, effort: sent.update(prompt=prompt) or ({}, "m"))
+    real(brand("ridhi"), {}, [], [], [], 3, sister_titles=["How to Choose a Quilt Size for Your Bed"])
+    assert "sister brand" in sent["prompt"] and "- How to Choose a Quilt Size for Your Bed" in sent["prompt"]
+
+
 def test_an_event_that_is_too_close_to_plan_does_not_take_a_day(blog_env, users, monkeypatch):
     monkeypatch.setattr(ai_budget, "today", lambda: "2026-11-19")
     calendar_plan.add_event(users["admin"], {"brand": "ridhi", "name": "AIT flash sale", "date": "2026-11-24", "lead_days": 3})   # publish by the 21st: too close
@@ -242,11 +278,11 @@ def test_an_event_that_is_too_close_to_plan_does_not_take_a_day(blog_env, users,
     assert nye == ["2026-11-19", "2026-11-22"]
 
 
-def test_the_budget_is_90_dollars_and_cannot_be_set_higher(blog_env):
-    assert ai_budget.settings()["monthlyBudgetUsd"] == 90
+def test_the_budget_is_100_dollars_and_cannot_be_set_higher(blog_env):
+    assert ai_budget.settings()["monthlyBudgetUsd"] == 100
     with pytest.raises(Exception) as e:
-        ai_budget.update_settings({"monthlyBudgetUsd": 91}, 1)
-    assert "$90" in str(getattr(e.value, "message", e.value))
+        ai_budget.update_settings({"monthlyBudgetUsd": 101}, 1)
+    assert "$100" in str(getattr(e.value, "message", e.value))
     assert ai_budget.update_settings({"monthlyBudgetUsd": 45}, 1)["monthlyBudgetUsd"] == 45
 
 
@@ -256,7 +292,7 @@ def test_a_warning_appears_when_the_limit_is_nearly_used(blog_env):
     assert ai_budget.status()["warning"] is None
     ai_budget.record({"model": "claude-opus-5-5", "outputTokens": int(daily * 0.85 / 20 * 1_000_000)}, "ridhi", "content_generation")
     w = ai_budget.status()["warning"]
-    assert w["level"] == "warn" and w["scope"] == "day" and "almost used" in w["message"]
+    assert w["level"] == "warn" and w["scope"] == "week" and "almost used" in w["message"]
     ai_budget.record({"model": "claude-opus-5-5", "outputTokens": int(daily * 0.15 / 20 * 1_000_000)}, "ridhi", "content_generation")
     assert ai_budget.status()["warning"]["level"] == "crit"
 
@@ -264,8 +300,8 @@ def test_a_warning_appears_when_the_limit_is_nearly_used(blog_env):
 def test_a_month_warning_appears_near_the_end_of_the_budget(blog_env):
     ai_budget.update_settings({"monthlyBudgetUsd": 90}, 1)
     first = ai_budget.today()[:8] + "01"
-    if first == ai_budget.today():
-        pytest.skip("on the 1st of the month every spend is today's")
+    if first >= ai_budget.status()["weekStart"]:
+        pytest.skip("the 1st of the month is in this week, so every spend is this week's")
     run("INSERT INTO claude_usage (ts, day, brand_id, kind, model, cost_usd) VALUES (?,?,?,?,?,?)", now(), first, "ridhi", "assist", "claude-opus-5-5", 75.0)
     w = ai_budget.status()["warning"]
     assert w["scope"] == "month" and "$75.00 of $90.00" in w["message"]
@@ -285,17 +321,16 @@ def auto_env(blog_env, monkeypatch):
 
 def test_write_a_blog_runs_to_an_approved_draft_without_stopping(auto_env, users, monkeypatch):
     from flowmerce.modules.seo.services import autopilot
-    monkeypatch.setattr(autopilot.shopify, "configured", lambda b: False)
     r = autopilot.start(users["admin"], "ridhi")
     assert r["step"] == "research" and r["status"] == "running"
     ai_jobs.run_pending(); autopilot.advance_all()          # topics in, one picked and approved, draft job queued
     r = autopilot.get_run(r["id"])
     assert r["step"] == "draft" and get("SELECT status FROM topics WHERE id = ?", r["topic_id"])["status"] == "approved"
-    ai_jobs.run_pending(); autopilot.advance_all()          # draft written, approved, Shopify not connected in tests
+    ai_jobs.run_pending(); autopilot.advance_all()          # draft written and approved; it stays in Flowmerce
     r = autopilot.get_run(r["id"])
     a = get("SELECT * FROM articles WHERE id = ?", r["article_id"])
     assert r["status"] == "done" and a["status"] == "approved" and a["approved_hash"] == a["content_hash"] and not a["shopify_published"]
-    assert "Shopify is not connected" in r["message"]
+    assert a["shopify_article_id"] is None and r["message"] == autopilot.KEPT
     note = get("SELECT * FROM review_notes WHERE article_id = ? AND kind = 'approved'", a["id"])
     assert note["reviewer_name"] == "Flowmerce (auto)" and note["note"].startswith("Auto-approved by Flowmerce")
     assert get("SELECT 1 FROM audit_log WHERE action = 'article.auto_approve' AND entity_id = ?", str(a["id"]))
@@ -307,7 +342,7 @@ def test_only_one_blog_at_a_time_per_brand_and_within_the_limit(auto_env, users)
     with pytest.raises(Exception) as e:
         autopilot.start(users["admin"], "ridhi")
     assert getattr(e.value, "code", "") == "already_running"
-    ai_budget.record({"model": "claude-opus-5-5", "outputTokens": 100_000}, "cpc", "assist")   # $2 of $3 spent: a blog needs ~$1.20
+    ai_budget.record({"model": "claude-opus-5-5", "outputTokens": 1_100_000}, "cpc", "assist")   # $22 of the week's ~$22.6: a blog needs ~$1.20
     with pytest.raises(Exception) as e:
         autopilot.start(users["admin"], "cpc")
     assert getattr(e.value, "code", "") == "daily_limit"
@@ -371,13 +406,89 @@ def test_a_calendar_drafting_task_approves_the_events_topic_and_runs_the_chain(a
     assert r["status"] == "done" and get("SELECT status FROM articles WHERE id = ?", r["article_id"])["status"] == "approved"
 
 
-def test_write_a_blog_ends_as_a_hidden_shopify_draft_when_shopify_is_connected(auto_env, users, monkeypatch):
-    from flowmerce.modules.seo.services import autopilot, publishing
-    saved = []
-    monkeypatch.setattr(autopilot.shopify, "configured", lambda b: True)
-    monkeypatch.setattr(publishing, "save_shopify_draft", lambda user, aid: saved.append((user["id"], aid)))
+# A topic is drafted once (seen 2026-11-30: the New Year's Eve and New Year's Day drafting tasks both matched one topic and
+# the pipeline showed Claude "writing" it twice).
+
+def _draft_task(users, name, day=None, **cols):
+    keys = ["topic_id", "job_id", "status"]
+    vals = [cols.get("topic_id"), cols.get("job_id"), cols.get("status", "planned")]
+    return run(f"""INSERT INTO content_schedule (brand_id, action, run_on, event_key, event_name, {', '.join(keys)}, created_by, created_at, updated_at)
+                   VALUES ('ridhi','draft',?,?,?,?,?,?,?,?,?)""", day or ai_budget.today(), f"{name.lower()}-test", name, *vals,
+               users["admin"]["id"], now(), now()).last_id
+
+
+def test_two_drafting_tasks_that_match_one_topic_draft_it_once(auto_env, users):
+    from flowmerce.modules.seo.services import autopilot
+    from flowmerce.modules.seo.util import HttpError
+    tid = make_topic(status="proposed", title="AIT Lohri bonfire table linens", keyword="ait lohri bonfire table linens")
+    first = _draft_task(users, "Lohri Bonfire Night")
+    second = _draft_task(users, "Lohri Harvest Day")
+    assert calendar_plan.run_due() == 1
+    assert len(all_rows("SELECT id FROM autopilot_runs WHERE topic_id = ?", tid)) == 1
+    assert get("SELECT topic_id FROM content_schedule WHERE id = ?", first)["topic_id"] == tid
+    later = get("SELECT * FROM content_schedule WHERE id = ?", second)
+    assert later["status"] == "planned" and later["topic_id"] is None and later["message"].startswith("Waiting")
+    with pytest.raises(HttpError) as refused:                     # a second start on the same topic is refused, not a second run
+        autopilot.start_from_topic(users["admin"]["id"], "ridhi", tid, "again")
+    assert refused.value.code == "already_drafting"
+
+
+def test_a_task_whose_chosen_topic_is_already_being_written_is_skipped(auto_env, users):
+    tid = make_topic(title="AIT Holi colour-safe tablecloths", keyword="ait holi colour safe tablecloths")
+    ai_jobs.create_job(None, "ridhi", "content_generation", {"topic_id": tid})   # "Draft with Claude" pressed meanwhile
+    e = _draft_task(users, "Holi", topic_id=tid)
+    assert calendar_plan.run_due() == 0
+    row = get("SELECT * FROM content_schedule WHERE id = ?", e)
+    assert row["status"] == "skipped" and "already being written" in row["message"]
+    assert not all_rows("SELECT id FROM autopilot_runs WHERE topic_id = ?", tid)
+
+
+def test_runs_on_one_claude_job_are_merged_and_stop_never_cancels_a_shared_job(auto_env, users):
+    from flowmerce.modules.seo.services import autopilot
+    tid = make_topic(title="AIT Pongal kolam table runner", keyword="ait pongal kolam table runner")
+    job, _ = ai_jobs.create_job(None, "ridhi", "content_generation", {"topic_id": tid})
+    a, b, c = (autopilot._insert("ridhi", users["admin"], "draft", "Claude is writing the draft", topic_id=tid, draft_job_id=job["id"],
+                                 source="calendar") for _ in range(3))
+    autopilot.stop(users["admin"], c["id"])
+    assert get("SELECT status FROM ai_jobs WHERE id = ?", job["id"])["status"] in ai_jobs.ACTIVE   # a and b still wait for it
+    tomorrow = date.fromordinal(date.fromisoformat(ai_budget.today()).toordinal() + 1).isoformat()
+    kept = _draft_task(users, "Pongal", topic_id=tid, job_id=job["id"], status="done")
+    freed = _draft_task(users, "Makar Sankranti", tomorrow, topic_id=tid, job_id=job["id"], status="done")
+    assert autopilot.merge_duplicates() == 1
+    ended = autopilot.get_run(b["id"])
+    assert ended["status"] == "done" and f"run {a['id']}" in ended["message"]
+    assert get("SELECT job_id FROM content_schedule WHERE id = ?", kept)["job_id"] == job["id"]
+    f = get("SELECT * FROM content_schedule WHERE id = ?", freed)
+    assert f["status"] == "skipped" and f["topic_id"] is None and "Pongal" in f["message"]
+    ai_jobs.run_pending(); autopilot.advance_all()
+    assert autopilot.get_run(a["id"])["status"] == "done"
+    assert len(all_rows("SELECT id FROM articles WHERE topic_id = ?", tid)) == 1
+
+
+def test_write_a_blog_never_sends_the_draft_to_shopify_even_when_shopify_is_connected(auto_env, users, monkeypatch):
+    """Owner decision 2026-11-24: drafts stay in Flowmerce; only an authorized publish request writes to Shopify."""
+    from flowmerce.modules.seo.integrations import shopify
+    from flowmerce.modules.seo.services import autopilot
+    monkeypatch.setattr(shopify, "configured", lambda b: True)
+    monkeypatch.setattr(shopify, "_gql", lambda *a, **k: (_ for _ in ()).throw(AssertionError("a draft reached Shopify")))
     r = autopilot.start(users["admin"], "ridhi")
     for _ in range(2):
         ai_jobs.run_pending(); autopilot.advance_all()
     r = autopilot.get_run(r["id"])
-    assert r["message"] == "Saved as a hidden Shopify draft." and saved == [(users["admin"]["id"], r["article_id"])]
+    a = get("SELECT * FROM articles WHERE id = ?", r["article_id"])
+    assert r["status"] == "done" and a["status"] == "approved" and a["shopify_article_id"] is None
+
+
+def test_write_a_blog_can_be_stopped_while_claude_is_working(auto_env, users):
+    from flowmerce.modules.seo.services import autopilot
+    r = autopilot.start(users["admin"], "ridhi")
+    stopped = autopilot.stop(users["admin"], r["id"])
+    assert stopped["status"] == "failed" and stopped["message"].startswith("Stopped by")
+    assert get("SELECT status FROM ai_jobs WHERE id = ?", r["research_job_id"])["status"] == "cancelled"   # no more Claude spend
+    ai_jobs.run_pending(); autopilot.advance_all()                       # nothing moves on after a stop
+    assert autopilot.get_run(r["id"])["status"] == "failed"
+    assert not get("SELECT 1 FROM articles WHERE topic_id IN (SELECT id FROM topics WHERE status = 'approved') AND origin = 'claude'")
+    with pytest.raises(Exception) as e:
+        autopilot.stop(users["admin"], r["id"])
+    assert getattr(e.value, "code", "") == "not_running"
+    autopilot.start(users["admin"], "ridhi")                              # the brand is free for a new blog

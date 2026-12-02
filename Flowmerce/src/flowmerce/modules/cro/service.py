@@ -6,6 +6,7 @@ a bad value raises InputError with a message the page can show.
 
 from __future__ import annotations
 
+import functools
 import logging
 import time
 from collections.abc import Callable
@@ -17,7 +18,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..shipping.supabase import SupabaseError
 from . import (
+    ads_landing,
     alarms,
+    brief,
     conversion,
     data,
     experiments,
@@ -25,6 +28,7 @@ from . import (
     landing_detail,
     metrics,
     payments,
+    playbook,
     recommendations,
     shopify,
     traffic,
@@ -106,21 +110,19 @@ class InputError(ValueError):
 def store_timezone(store: str) -> ZoneInfo:
     """The store's timezone as Shopify reports it.
 
-    When Shopify cannot be asked: ops.stores.timezone, then UTC (both said in the logs, because
-    local days then may not match Shopify's)."""
+    When Shopify cannot be asked: the database's store timezone (ops.stores, or flowmerce.store on
+    the new database), then UTC (both said in the logs, because local days then may not match
+    Shopify's)."""
     try:
         return ZoneInfo(shopify.shop_info(store)["timezone"])
     except Exception:  # noqa: BLE001 - a missing timezone must not break the page
-        log.warning("CRO: could not read the timezone of %s from Shopify; using ops.stores", store)
-    try:
-        from ..shipping.supabase import client
-
-        rows = (
-            client().select("stores", [("select", "timezone"), ("id", f"eq.{store}")], limit=1).rows
+        log.warning(
+            "CRO: could not read the timezone of %s from Shopify; using the database", store
         )
-        return ZoneInfo(str(rows[0]["timezone"]))
+    try:
+        return ZoneInfo(data.db_timezone(store))
     except SupabaseError, IndexError, KeyError, ZoneInfoNotFoundError:
-        log.warning("CRO: no timezone for %s in ops.stores either; using UTC", store)
+        log.warning("CRO: no timezone for %s in the database either; using UTC", store)
         return ZoneInfo("UTC")
 
 
@@ -135,6 +137,24 @@ def _ctx(brand: str) -> tuple[str, ZoneInfo, datetime]:
     except ValueError as e:
         raise InputError(str(e)) from None
     return store, store_timezone(store), datetime.now(UTC)
+
+
+ANSWER_SECONDS = 300.0  # a page answer is kept 5 minutes; every CRO write and every sync forget it
+
+
+def _kept[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+    """Keep a page answer for ANSWER_SECONDS per store and arguments (data.recent): on the hosted
+    server each answer is rebuilt from the order copy and Shopify in 1-3 s (2 Dec 2026), and pages,
+    Home, the brief and the AI advice ask for the same ones. Callers only read the answer (checked
+    2 Dec 2026: no caller changes it), so one copy is shared."""
+
+    @functools.wraps(fn)
+    def run(*args: P.args, **kwargs: P.kwargs) -> R:
+        store = _ctx(str(args[0]) if args else str(kwargs["brand"]))[0]
+        key = ("answer", store, fn.__name__, repr(args[1:]), repr(sorted(kwargs.items())))
+        return data.recent(key, lambda: fn(*args, **kwargs), ANSWER_SECONDS)
+
+    return run
 
 
 def _today(tz: ZoneInfo, now: datetime) -> date:
@@ -306,6 +326,7 @@ def _visit_blocks(kpis: dict[str, Any], p: Plan) -> None:
     kpis["revenue_per_session"] = metric_block(value, before, early, p.baseline_label)
 
 
+@_kept
 def overview(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """KPI cards: orders, revenue, AOV and conversion rate for the chosen range, each against its
     comparison."""
@@ -352,6 +373,7 @@ def overview(brand: str, rq: RangeQuery) -> dict[str, Any]:
     }
 
 
+@_kept
 def sales_breakdown(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Gross to total sales for the chosen range."""
     store, tz, now, p = _plan(brand, rq)
@@ -364,6 +386,7 @@ def sales_breakdown(brand: str, rq: RangeQuery) -> dict[str, Any]:
     }
 
 
+@_kept
 def sales_trend(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Daily orders, total and net sales of the range and of its comparison period."""
     store, tz, now, p = _plan(brand, rq)
@@ -376,6 +399,7 @@ def sales_trend(brand: str, rq: RangeQuery) -> dict[str, Any]:
     }
 
 
+@_kept
 def order_health(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Paid / refunded / cancelled / pending orders placed in the range."""
     store, _, _, p = _plan(brand, rq)
@@ -387,6 +411,7 @@ def order_health(brand: str, rq: RangeQuery) -> dict[str, Any]:
     }
 
 
+@_kept
 def products(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Every product sold in the range with its performance group."""
     store, _, _, p = _plan(brand, rq)
@@ -401,6 +426,7 @@ def products(brand: str, rq: RangeQuery) -> dict[str, Any]:
 
 # ------------------------------------------------------------------------------------------
 # conversion
+@_kept
 def conversion_trend(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Daily funnel of the range's complete days, the range's totals and its comparison's totals."""
     store, tz, now, p = _plan(brand, rq)
@@ -461,6 +487,7 @@ def funnel(brand: str) -> dict[str, Any]:
     return {"brand": brand, **(rows[-1] if rows else conversion.funnel_row("", {}))}
 
 
+@_kept
 def segments(brand: str, dimension: str, rq: RangeQuery) -> dict[str, Any]:
     """Device or channel split of the range against its comparison (complete days only)."""
     store, tz, now, p = _plan(brand, rq)
@@ -513,6 +540,7 @@ def _session_report(
     return {"brand": brand, **_range_info(p), **_window_info(cur, base), **read(store, cur, base)}
 
 
+@_kept
 def product_insights(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """The Products tab: Shopify's sales and refunds per product, GA4 product views and the product
     groups, price bands and products bought together, for the range's complete days."""
@@ -528,11 +556,13 @@ def product_insights(brand: str, rq: RangeQuery) -> dict[str, Any]:
     }
 
 
+@_kept
 def discount_codes(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Orders with vs without a discount code, and per code (Shopify), for the range."""
     return _session_report(brand, rq, products_mod.discount_codes)
 
 
+@_kept
 def landing_pages(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Landing pages, page types and bounce by source and device for the range."""
     return _session_report(brand, rq, landing.landing_pages)
@@ -584,11 +614,13 @@ def landing_page(brand: str, path: str) -> dict[str, Any]:
     return {"brand": brand, **landing_detail.page_detail(store, clean, yesterday)}
 
 
+@_kept
 def landing_grids(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Top landing pages x traffic source and page types x device."""
     return _session_report(brand, rq, lambda store, cur, _base: landing.grids(store, cur))
 
 
+@_kept
 def traffic_changes(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Device and channel changes against the comparison (the period just before when the range
     has none), with revenue per visit by channel and the top movers."""
@@ -600,16 +632,19 @@ def traffic_changes(brand: str, rq: RangeQuery) -> dict[str, Any]:
     return _session_report(brand, rq, read)
 
 
+@_kept
 def geo(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Conversion by country and US state."""
     return _session_report(brand, rq, traffic.geo)
 
 
+@_kept
 def site_health(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Page speed and site search."""
     return _session_report(brand, rq, site_health_mod.site_health)
 
 
+@_kept
 def overview_trends(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Average order value by day and sales by sales channel."""
     return _session_report(brand, rq, traffic.trends)
@@ -625,6 +660,7 @@ def free_shipping_amount(store: str) -> tuple[float | None, str | None]:
     return (env, "env") if env else (None, None)
 
 
+@_kept
 def checkout_extras(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Payment methods and success rate (Shopify), and order values and items per order (order
     copy). A Shopify failure leaves `payments` None with its reason; the order figures still
@@ -654,6 +690,7 @@ def checkout_extras(brand: str, rq: RangeQuery) -> dict[str, Any]:
     }
 
 
+@_kept
 def buy_heatmap(brand: str, days: int) -> dict[str, Any]:
     """Conversion by weekday x hour over the last `days` complete days. When Shopify's hourly
     visits cannot be read, the order copy's orders by hour are shown instead (and say so)."""
@@ -745,8 +782,141 @@ def home(brand: str | None) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------------------------------
+# morning brief
+STORE_NAMES = {"ridhi": "Ridhi Block Print", "cpc": "CPC"}
+
+
+def morning_brief(brand: str) -> dict[str, Any]:
+    """The morning brief (brief.compose) for one store: yesterday, what needs a look, today's three
+    actions and the fixes measured in the last week. Parts that cannot be read are left out and
+    listed in `skipped`."""
+    store, tz, now = _ctx(brand)
+    today = _today(tz, now)
+    y = today - timedelta(days=1)
+    skipped: list[str] = []
+
+    def safe(name: str, fn: Callable[[], Any]) -> Any:
+        try:
+            return fn()
+        except (AnalyticsError, SupabaseError, InputError) as e:
+            skipped.append(f"{name} ({getattr(e, 'state', type(e).__name__)})")
+            return None
+
+    def fixes() -> list[dict[str, Any]]:
+        rows = [r for r in data.experiments(store) if r.get("rec_key")]
+        return [_with_result(r, today) for r in rows]
+
+    # The small reads together; the action list and the fixes after them, on this thread: they run
+    # their own reads on the shared pool, and waiting for them from inside it could use it all up.
+    rows, sales, alerts_ = _together(
+        lambda: safe("visits and conversion", lambda: conversion.daily(store, today, 29)),
+        lambda: safe("sales", lambda: conversion.sales_daily(store, y, y)),
+        lambda: safe("alarms", lambda: _alerts(store, 20)),
+    )
+    recs = safe("actions", lambda: recommendation_list(brand))
+    fix_rows = safe("fix results", fixes)
+    rows = rows or []
+    out = brief.compose(
+        store_name=STORE_NAMES.get(brand, brand),
+        today=today,
+        cvr=conversion.cvr_vs_weekday_average(rows, today) if rows else {},
+        sales=sales.get(y.isoformat()) if sales else None,
+        checkout=brief.checkout_check(rows, today),
+        alerts=alerts_ or [],
+        actions=(recs or {}).get("recommendations") or [],
+        fixes=fix_rows or [],
+        open_impact=(recs or {}).get("total_open_impact"),
+        app_url=brief_link(),
+    )
+    return {"brand": brand, **out, "skipped": skipped}
+
+
+def brief_link() -> str:
+    """The Action plan's address for the brief's last line (FLOWMERCE_APP_URL, optional)."""
+    import os
+
+    base = (os.environ.get("FLOWMERCE_APP_URL") or "").strip().rstrip("/")
+    return f"{base}/cro?tab=recommendations" if base else ""
+
+
+# ------------------------------------------------------------------------------------------
+# ads x landing pages
+def _ad_spend(brand: str, cur: Days) -> tuple[dict[str, Any] | None, str | None]:
+    """Meta ad spend per ad with its link for the window, or (None, why) when the Ads module cannot
+    answer (not connected, not synced yet, link column missing...). CRO never fails because of
+    Ads."""
+    try:
+        from ..ads import service as ads_service
+
+        return ads_service.ad_spend_with_links(brand, cur[0].isoformat(), cur[1].isoformat()), None
+    except Exception as e:  # noqa: BLE001 - any Ads problem only hides this one report
+        log.info("CRO: ads x landing pages skipped for %s: %s", brand, e)
+        return None, str(getattr(e, "message", "") or e)[:200] or type(e).__name__
+
+
+@_kept
+def ads_landing_report(brand: str) -> dict[str, Any]:
+    """Meta ad spend per landing page for the last REC_DAYS complete days, joined with how each
+    page converts in Shopify (ads_landing.join)."""
+    store, tz, now = _ctx(brand)
+    last = _today(tz, now) - timedelta(days=1)
+    cur: Days = (last - timedelta(days=REC_DAYS - 1), last)
+    base: Days = (cur[0] - timedelta(days=REC_DAYS), cur[0] - timedelta(days=1))
+    (spend, why), land, report = _together(
+        lambda: _ad_spend(brand, cur),
+        lambda: landing.landing_pages(store, cur, base),
+        lambda: conversion.sales_daily(store, cur[0], cur[1]),
+    )
+    store_cvr, aov = _store_rates(land, report)
+    rows = ads_landing.join(spend["ads"], land["pages"], store_cvr, aov) if spend else []
+    return {
+        "brand": brand,
+        "window": {"from": cur[0].isoformat(), "to": cur[1].isoformat()},
+        "available": spend is not None,
+        "reason": why,
+        "store_conversion_rate": store_cvr,
+        "aov": aov,
+        "pages": rows,
+        "total_spend": round(sum(r["spend"] for r in rows), 2),
+        "unlinked_spend": spend["unlinked_spend"] if spend else None,
+        "flagged_spend": round(sum(r["spend"] for r in rows if r["verdict"] == "fix_page"), 2),
+    }
+
+
+def _store_rates(
+    land: dict[str, Any] | None, report: dict[str, Any] | None
+) -> tuple[float | None, float | None]:
+    """(store conversion rate in %, average order) for a window: conversion weighted over the
+    devices, as recommendations.impact_items works it out."""
+    cvr, _ = recommendations.weighted_cvr((land or {}).get("by_device") or [])
+    cvr = round(cvr, 2) if cvr else None
+    orders = int(sum(d["orders"] for d in report.values())) if report else 0
+    aov = (
+        round(sum(d["gross"] - d["discounts"] for d in report.values()) / orders, 2)
+        if report and orders
+        else None
+    )
+    return cvr, aov
+
+
+# ------------------------------------------------------------------------------------------
 # recommendations
+REC_KEEP_SECONDS = 900.0  # the answer is kept 15 minutes; every CRO write and every sync forgets it
+
+
 def recommendation_list(brand: str) -> dict[str, Any]:
+    """The recommendations (_build_recommendations), kept for REC_KEEP_SECONDS. Building them reads
+    about 13 sources (Shopify, GA4, Supabase, Ads) and took up to 21 s on the hosted server
+    (2 Dec 2026), and the Overview, the Recommendations tab, the brief and the AI advice all ask
+    for them. They read complete days only; a status change, any other CRO write and every sync
+    clear the kept answer at once (data.forget_reads). Callers only read the answer."""
+    store = _ctx(brand)[0]
+    return data.recent(
+        ("recommendations", store), lambda: _build_recommendations(brand), REC_KEEP_SECONDS
+    )
+
+
+def _build_recommendations(brand: str) -> dict[str, Any]:
     """Recommendations the current figures support, ranked by estimated impact, with the team's
     status. The impact-ranked checks read the last 28 complete days (landing pages, devices, traffic
     sources, payments) against the 28 before; the order-based checks read the order copy. Sources
@@ -803,6 +973,7 @@ def recommendation_list(brand: str) -> dict[str, Any]:
         site,
         codes,
         threshold,
+        (ad_spend, ad_why),
     ) = _together(
         lambda: read("conversion rate and funnel", lambda: conversion.daily(store, today, 7)),
         lambda: read("landing pages", lambda: landing.landing_pages(store, cur, base)),
@@ -818,6 +989,7 @@ def recommendation_list(brand: str) -> dict[str, Any]:
         ),
         lambda: read("discount codes", lambda: products_mod.discount_codes(store, cur, base)),
         threshold_read,
+        lambda: _ad_spend(brand, cur),
     )
     groups = ins.get("groups")
     leaky = {
@@ -839,6 +1011,15 @@ def recommendation_list(brand: str) -> dict[str, Any]:
         landing=land, payments=pay, aov=aov, compare_label=compare_label, funnel=dev_funnel
     )
     extra += recommendations.leaky_items(leaky)
+    if ad_spend is not None and land is not None and store_cvr:
+        extra = ads_landing.merge(
+            extra,
+            ads_landing.items(
+                ads_landing.join(ad_spend["ads"], land["pages"], store_cvr, aov), store_cvr
+            ),
+        )
+    elif ad_spend is None:
+        skipped.append(f"ads x landing pages ({ad_why})")
     extra += recommendations.deep_items(
         funnel=dev_funnel,
         order_values=metrics.order_values(snap, days_window(cur[0], cur[1], tz), threshold)
@@ -850,6 +1031,15 @@ def recommendation_list(brand: str) -> dict[str, Any]:
         bought=ins.get("bought_together"),
         refunds=ins.get("refunds"),
         aov=aov,
+    )
+    # The D2C playbook (2026-11-30): ideas from leading D2C brands for the team to try on the
+    # store; Flowmerce only lists and measures them.
+    extra += playbook.items(
+        aov=aov,
+        cvr=store_cvr,
+        values=[o.subtotal for o in metrics.live(snap.orders, days_window(cur[0], cur[1], tz))]
+        if state["first_load_complete"]
+        else None,
     )
     if leaky["state"] != "ready":
         skipped.append(f"leaky products ({leaky['message']})")
@@ -891,6 +1081,9 @@ def recommendation_list(brand: str) -> dict[str, Any]:
         saved = statuses.get(r["key"]) or {}
         r["status"] = saved.get("status") or "open"
         r["status_updated_at"] = saved.get("updated_at")
+        r["owner"] = saved.get("owner")
+        r["due_date"] = saved.get("due_date")
+        r["overdue"] = overdue(r, today)
     open_recs = [r for r in recs if r["status"] not in ("done", "ignored")]
     return {
         "brand": brand,
@@ -908,14 +1101,17 @@ def recommendation_list(brand: str) -> dict[str, Any]:
         "recommendations": recs,
         "statuses_available": status_error is None,
         "status_error": status_error,
+        "owners_available": status_error is None and not data.owner_columns_missing,
         "skipped": skipped,
         "order_data": state,
     }
 
 
 def set_rec_status(brand: str, body: dict[str, Any], by: str) -> dict[str, Any]:
-    """Save the team's status for one recommendation key."""
-    store, _, _ = _ctx(brand)
+    """Save the team's status for one recommendation key. Marking one done with a `track` object
+    (its metric, page, title, problem and days to check) also starts following its result: see
+    `_track_done`."""
+    store, tz, now = _ctx(brand)
     key = str(body.get("key") or "").strip()
     status = str(body.get("status") or "")
     if not 1 <= len(key) <= 300:
@@ -923,7 +1119,89 @@ def set_rec_status(brand: str, body: dict[str, Any], by: str) -> dict[str, Any]:
     if status not in recommendations.STATUSES:
         raise InputError(f"status must be one of: {', '.join(recommendations.STATUSES)}.")
     data.set_rec_status(store, key, status, by)
-    return {"key": key, "status": status}
+    out: dict[str, Any] = {"key": key, "status": status, "tracking": None}
+    track = body.get("track")
+    if status == "done" and isinstance(track, dict):
+        out["tracking"] = _track_done(store, _today(tz, now), key, track, by)
+    return out
+
+
+def set_rec_owner(brand: str, body: dict[str, Any], by: str) -> dict[str, Any]:
+    """Save who does one recommendation (a team or role name, or empty) and by when (YYYY-MM-DD,
+    or empty)."""
+    store, _, _ = _ctx(brand)
+    key = str(body.get("key") or "").strip()
+    if not 1 <= len(key) <= 300:
+        raise InputError("Give the recommendation's key.")
+    owner = str(body.get("owner") or "").strip() or None
+    if owner and len(owner) > 200:
+        raise InputError("Keep the owner to 200 characters (a team or role, like 'Design team').")
+    due = str(body.get("due_date") or "").strip()[:10] or None
+    if due:
+        try:
+            date.fromisoformat(due)
+        except ValueError:
+            raise InputError("The due date must be YYYY-MM-DD.") from None
+    data.set_rec_owner(store, key, owner, due, by)
+    return {"key": key, "owner": owner, "due_date": due}
+
+
+def overdue(r: dict[str, Any], today: date) -> bool:
+    """An open or in-progress recommendation whose due date has passed (pure)."""
+    due = str(r.get("due_date") or "")[:10]
+    return bool(due) and r.get("status") in ("open", "in_progress") and due < today.isoformat()
+
+
+TRACK_DAYS = (7, 60)  # a fix's result is followed for this many days at least / at most
+
+
+def track_fields(key: str, track: dict[str, Any], today: date) -> dict[str, Any]:
+    """The experiment that follows a fix marked done (pure): it starts today (the day the change
+    went live), runs for the recommendation's own "check after" days, and is compared with the same
+    number of days before it, on the recommendation's own metric and landing page. Raises
+    ValueError when the fields cannot be used."""
+    try:
+        days = int(track.get("days") or 14)
+    except TypeError, ValueError:
+        days = 14
+    days = max(TRACK_DAYS[0], min(TRACK_DAYS[1], days))
+    metric = str(track.get("metric") or "")
+    if metric not in experiments.METRICS:
+        metric = "conversion_rate"
+    page = str(track.get("page_path") or "").strip()
+    title = str(track.get("title") or "").strip() or key
+    problem = str(track.get("hypothesis") or "").strip() or title
+    return experiments.clean(
+        {
+            "name": f"Fix: {title}"[:200],
+            "hypothesis": f"Marked done on {today:%d %b %Y}. {problem}"[:2000],
+            "metric": metric,
+            "page_path": page if page.startswith("/") and len(page) <= 500 else None,
+            "start_date": today.isoformat(),
+            "end_date": (today + timedelta(days=days - 1)).isoformat(),
+            "rec_key": key,
+        }
+    )
+
+
+def _track_done(
+    store: str, today: date, key: str, track: dict[str, Any], by: str
+) -> dict[str, Any]:
+    """Follow the result of a recommendation the team marked done, so the page can later say
+    whether the fix worked ("Did it work?") instead of only "check after 14 days". It is logged as
+    an experiment (cro.experiments, linked by rec_key), whose before/after result and confidence
+    are already worked out from Shopify. Nothing is added when an experiment already follows this
+    recommendation. A failure here never undoes the saved status: it is returned instead."""
+    try:
+        if any(str(r.get("rec_key") or "") == key[:300] for r in data.experiments(store)):
+            return {"state": "already_tracked"}
+        fields = track_fields(key, track, today)
+        row = data.add_experiment({**fields, "store": store, "created_by": by[:200]})
+        return {"state": "tracking", "experiment_id": row.get("id"), "until": fields["end_date"]}
+    except ValueError as e:
+        return {"state": "error", "message": str(e)}
+    except SupabaseError as e:
+        return {"state": "error", "message": e.message}
 
 
 # ------------------------------------------------------------------------------------------
@@ -951,17 +1229,24 @@ def experiment_list(brand: str) -> dict[str, Any]:
     since = min((str(r["start_date"])[:10] for r in rows), default=today.isoformat())
     first = (date.fromisoformat(since) - timedelta(days=60)).isoformat()
     log = _change_log_since(store, today, first)
+    aov = None
+    if any(i.get("metric") == "conversion_rate" for i in items):
+        try:
+            last = today - timedelta(days=1)
+            aov = experiments.order_value(store, last - timedelta(days=REC_DAYS - 1), last)[0]
+        except AnalyticsError:
+            aov = None
     return {
         "brand": brand,
         "experiments": items,
-        "summary": experiments.summary(items),
+        "summary": {**experiments.summary(items), "won_value": experiments.won_value(items, aov)},
         "metrics": [{"key": k, **v} for k, v in experiments.METRICS.items()],
         "change_log": log,
     }
 
 
 def save_experiment(
-    brand: str, body: dict[str, Any], by: str, exp_id: int | None = None
+    brand: str, body: dict[str, Any], by: str, exp_id: data.RowId | None = None
 ) -> dict[str, Any]:
     """Create an experiment, or change one of this store's."""
     store, tz, now = _ctx(brand)
@@ -979,7 +1264,7 @@ def save_experiment(
     return _with_result(row, _today(tz, now))
 
 
-def delete_experiment(brand: str, exp_id: int) -> bool:
+def delete_experiment(brand: str, exp_id: data.RowId) -> bool:
     """Remove one of this store's experiments."""
     store, _, _ = _ctx(brand)
     return data.delete_experiment(store, exp_id)
@@ -1051,7 +1336,9 @@ def create_rule(brand: str, body: dict[str, Any], by: str) -> dict[str, Any]:
     return data.create_rule(row)
 
 
-def update_rule(brand: str, rule_id: int, body: dict[str, Any], by: str) -> dict[str, Any] | None:
+def update_rule(
+    brand: str, rule_id: data.RowId, body: dict[str, Any], by: str
+) -> dict[str, Any] | None:
     """Change a rule's title, threshold, keyword or on/off switch. None when the rule is not this
     store's.
     """
@@ -1108,6 +1395,7 @@ def settings(brand: str) -> dict[str, Any]:
     }
 
 
+@_kept
 def customers(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """New vs returning customers (Shopify) for the range's complete days, with the comparison."""
     store, tz, now, p = _plan(brand, rq)
@@ -1196,7 +1484,7 @@ def add_change(brand: str, body: dict[str, Any], by: str) -> dict[str, Any]:
     )
 
 
-def delete_change(brand: str, entry_id: int) -> bool:
+def delete_change(brand: str, entry_id: data.RowId) -> bool:
     """Remove a change-log entry of this store."""
     store, _, _ = _ctx(brand)
     return data.delete_change(store, entry_id)

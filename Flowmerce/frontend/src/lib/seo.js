@@ -25,7 +25,10 @@ export function seoChecks(a, storefrontHost) {
     add('kw-h2', 'Keyword in a subheading', h2s.some((h) => has(h, kw)) ? 'pass' : 'warn', 1);
     add('h2', 'Structured with subheadings', h2s.length >= 2 ? 'pass' : h2s.length ? 'warn' : 'fail', 1, `${h2s.length} H2 headings`);
     add('no-h1', 'No H1 in the body', /<h1\b/i.test(body) ? 'fail' : 'pass', 1, 'The theme already renders the title as H1');
-    add('length', 'Length', words >= 900 ? 'pass' : words >= 400 ? 'warn' : 'fail', 2, `${words.toLocaleString()} words (aim for 900+)`);
+    // Picture-led blogs (owner request 2026-11-30): 600-900 words with 7-8 pictures in the body telling the title's journey. Same rule as
+    // services/answer_checks.py on the server.
+    add('length', 'Length', words >= 600 && words <= 950 ? 'pass' : words >= 400 && words <= 1300 ? 'warn' : 'fail', 2, `${words.toLocaleString()} words (aim for 600–900)`);
+    add('pictures', 'Pictures in the article', imgs.length >= 7 ? 'pass' : imgs.length >= 5 ? 'warn' : 'fail', 2, `${imgs.length} picture${imgs.length === 1 ? '' : 's'} (aim for 7–8, one per section)`);
     add('internal', 'Internal links', internal.length >= 2 ? 'pass' : internal.length ? 'warn' : 'fail', 2, `${internal.length} link${internal.length === 1 ? '' : 's'} to the store`);
     add('img-alt', 'Images have alt text', imgsNoAlt.length ? 'fail' : 'pass', 1, imgs.length ? `${imgs.length - imgsNoAlt.length}/${imgs.length} with alt` : 'No inline images');
     add('featured', 'Featured image with alt text', a.image_url && a.image_alt ? 'pass' : a.image_url ? 'warn' : 'fail', 1);
