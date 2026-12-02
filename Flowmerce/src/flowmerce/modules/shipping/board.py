@@ -914,12 +914,35 @@ def build(brand: str | None, now: datetime | None = None, snap: Snapshot | None 
         if rs.get("outcome") == "delivered" and rs.get("by") != "team":
             r["deliveredBy"] = r.pop("resolved")
             r["cat"] = "delivered"
+    everything = _merge_split_parcels(everything)
     rows = [r for r in everything if not r["excluded"] and not r.get("reshipped") and not r.get("resolved")]
     _assign_sections(rows, now)
     reshipped = [r for r in everything if not r["excluded"] and r.get("reshipped") and not r.get("resolved")
                  and r["cat"] != "delivered"]
     resolved = [r for r in everything if r["excluded"] != "cancelled" and r.get("resolved")]
     return Dataset(rows, everything, now, brand or "all", snap, marks, reshipped, resolved)
+
+
+def _merge_split_parcels(everything: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One parcel per tracking number within an order. Shopify cannot fulfil one parcel from two locations, so an Amazon
+    MCF box holding items from two locations arrives as two fulfilments with the same number (RBP9564, 2 Dec 2026). The
+    copy that knows most is kept: delivered, then resolved, then one on the Shopify order over an Amazon-only record,
+    then the latest scan, then the latest dispatch. The copies can be different row kinds (a shipment and a tracking row)."""
+    def rank(r: dict[str, Any]) -> tuple:
+        return (r["cat"] == "delivered", bool(r.get("resolved")), r["row_kind"] != "amazon",
+                r["lastScan"] or _EPOCH, r["shipped"] or _EPOCH)
+    best: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for r in everything:
+        if r["row_kind"] == "order" or not r["tracking_number"]:
+            continue
+        k = (r.get("store") or "", _digits(r["order_number"]), r["tracking_number"].strip().upper())
+        if k not in best or rank(r) > rank(best[k]):
+            best[k] = r
+    keep = {id(r) for r in best.values()}
+    return [r for r in everything if r["row_kind"] == "order" or not r["tracking_number"] or id(r) in keep]
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 def _assign_sections(rows: list[dict[str, Any]], now: datetime) -> None:

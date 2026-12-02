@@ -266,6 +266,24 @@ class BoardTest(unittest.TestCase):
         # each order once in the hand checks, with every issue as a tag
         self.assertEqual(sorted(r["order"] for r in board.checks(d)["exceptions"]["rows"]), ["#3", "#4", "#5", "#7"])
 
+    def test_one_parcel_split_over_two_fulfilments_is_one_row(self):
+        # RBP9564: an own FedEx parcel, plus one Amazon box Shopify recorded as two fulfilments (two locations), same number
+        d = self.ds([
+            row(row_id="fx", tracking_number="385854567698", carrier_name="FedEx", order_id=9, order_name="#RBP9564"),
+            row(row_id="m1", tracking_number="TBA337015638408", carrier_name="Amazon Logistics", order_id=9,
+                order_name="#RBP9564", last_scan_at=ago(0.5)),
+            row(row_id="m2", row_kind="shipment", tracking_number="tba337015638408", carrier_name="Amazon Logistics", order_id=9,
+                order_name="#RBP9564", last_scan_at=ago(2)),
+            row(row_id="x1", tracking_number="SHARED", order_id=10, order_name="#10"),     # two orders, one number:
+            row(row_id="x2", tracking_number="SHARED", order_id=11, order_name="#11"),     # still a duplicate to fix
+        ])
+        mine = [r for r in d.rows if r["order_number"] == "#RBP9564"]
+        self.assertEqual(sorted(r["row_id"] for r in mine), ["fx", "m1"])          # the copy with the latest scan stays
+        self.assertEqual({r["cat"] for r in mine}, {"on_track"})                   # not sent to Fix in Shopify
+        self.assertEqual(board.public_row(d, mine[0], board._packages(d))["packages"], 2)
+        types = {(x["order"], x["type"]) for x in board.exception_rows(d)}
+        self.assertEqual(types, {("#10", "duplicate_tracking"), ("#11", "duplicate_tracking")})
+
     def test_open_parcels_older_than_120_days_are_not_tracked(self):
         d = self.ds([
             row(row_id="a", tracking_number="OLD", order_name="#1", shipped_at=ago(130), last_scan_at=ago(125)),
