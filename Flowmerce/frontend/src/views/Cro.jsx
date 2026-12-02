@@ -4,7 +4,7 @@
  * the page shows its own Ridhi / CPC switch. The date range (quick picks or any calendar range) and its comparison
  * are kept in the address and apply to every tab that shows figures for a period. */
 import { useEffect, useRef, useState } from 'react';
-import { api, qs, useApi, useBatch } from '../lib/api';
+import { api, qs, useApi, useApiOr, useBatch } from '../lib/api';
 import { useBrandParam } from '../lib/app';
 import { useSearchParams } from '../lib/nav';
 import { tabLabel } from '../lib/routes.mjs';
@@ -327,8 +327,8 @@ function TopActions({ brand, onTab }) {
  * "Did our fixes work?" on the Recommendations tab: every action the team marked done is followed as an experiment
  * (started the day it was marked done, on the action's own metric and page), and its before/after result shows here.
  */
-function FixResults({ brand, onTab }) {
-    const q = useApi(`/cro/experiments${qs({ brand })}`);
+function FixResults({ brand, onTab, q: given }) {
+    const q = useApiOr(given, `/cro/experiments${qs({ brand })}`);
     if (q.error || !q.data) return null;
     const fixes = q.data.experiments.filter((e) => e.rec_key);
     const won = q.data.summary?.won_value;
@@ -360,11 +360,15 @@ function FixResults({ brand, onTab }) {
  * table, and conversion by country and US state.
  */
 function ConversionTab({ rq }) {
-    const q = useApi(`/cro/conversion${qs(rq)}`);
-    const bench = useApi('/cro/benchmarks');
-    const dev = useApi(`/cro/segments${qs({ ...rq, dimension: 'device' })}`);
-    const chan = useApi(`/cro/segments${qs({ ...rq, dimension: 'channel' })}`);
-    const moved = useApi(`/cro/traffic-changes${qs(rq)}`);
+    // Every read in one request (GET /api/batch, the "Light pages" rule); each card still fails on its own.
+    const { q, bench, dev, chan, moved, geo } = useBatch({
+        q: `/cro/conversion${qs(rq)}`,
+        bench: '/cro/benchmarks',
+        dev: `/cro/segments${qs({ ...rq, dimension: 'device' })}`,
+        chan: `/cro/segments${qs({ ...rq, dimension: 'channel' })}`,
+        moved: `/cro/traffic-changes${qs(rq)}`,
+        geo: `/cro/geo${qs(rq)}`,
+    });
     const typical = bench.data?.benchmarks?.conversion_rate?.value;
     return (<div className="col" style={{ gap: 16 }}>
     <CroGate query={q}>
@@ -408,7 +412,7 @@ function ConversionTab({ rq }) {
           </>);
       }}
     </CroGate>
-    <GeoCard rq={rq}/>
+    <GeoCard rq={rq} q={geo}/>
     </div>);
 }
 
@@ -482,8 +486,8 @@ function SplitTable({ title, sub, q, label, rps }) {
 }
 
 /** Conversion by country and by US state side by side; the bar is green at or above the store's conversion, amber below. */
-function GeoCard({ rq }) {
-    const q = useApi(`/cro/geo${qs(rq)}`);
+function GeoCard({ rq, q: given }) {
+    const q = useApiOr(given, `/cro/geo${qs(rq)}`);
     return (<Card title="Split by country and US state" sub="Share of visits and conversion by place (complete days only)">
       <CroGate query={q} rows={4}>
         {(d) => {
@@ -522,8 +526,8 @@ const avgOf = (rows, key) => {
  * with the typical store (cart kept, checkout finished, conversion rate) or with its own desktop (mobile conversion).
  * Below it, gauges with a mark at the typical store's figure: green when the store is better, red when it is behind.
  */
-function CheckoutHealth({ d, b, rq }) {
-    const dev = useApi(`/cro/segments${qs({ ...rq, dimension: 'device' })}`);
+function CheckoutHealth({ d, b, rq, dev: given }) {
+    const dev = useApiOr(given, `/cro/segments${qs({ ...rq, dimension: 'device' })}`);
     const cart = avgOf(d.trend, 'cart_abandonment_rate');
     const check = avgOf(d.trend, 'checkout_abandonment_rate');
     const cvr = d.total?.conversion_rate ?? null;
@@ -585,8 +589,8 @@ function CheckoutHealth({ d, b, rq }) {
 const SEG_COLORS = ['var(--info)', 'var(--ok)', 'var(--cpc)', 'var(--saffron)', '#4f7aa6', '#3f7d58', 'var(--ink-2)'];
 
 /** Device or channel split: each row's share of sessions as a coloured bar, its conversion rate, and the change. */
-function SegmentCard({ rq, dimension, title }) {
-    const q = useApi(`/cro/segments${qs({ ...rq, dimension })}`);
+function SegmentCard({ rq, dimension, title, q: given }) {
+    const q = useApiOr(given, `/cro/segments${qs({ ...rq, dimension })}`);
     return (<Card title={title} sub="Share of sessions and conversion, against the comparison (complete days only).">
       <CroGate query={q} rows={3}>
         {(d) => {
@@ -953,27 +957,39 @@ function SearchCard({ s }) {
  */
 function CheckoutTab({ rq }) {
     const tr = trendRange(rq);
-    const q = useApi(`/cro/conversion${qs(tr)}`);
-    const bench = useApi('/cro/benchmarks');
+    // Every read in one request (GET /api/batch, the "Light pages" rule). The device split is read once for both
+    // cards that show it (it used to be asked for twice).
+    const { q, bench, dev, chan, abandon, log, extras } = useBatch({
+        q: `/cro/conversion${qs(tr)}`,
+        bench: '/cro/benchmarks',
+        dev: `/cro/segments${qs({ ...rq, dimension: 'device' })}`,
+        chan: `/cro/segments${qs({ ...rq, dimension: 'channel' })}`,
+        abandon: abandonmentPath(rq, ABANDON_SPAN),
+        log: `/cro/change-log${qs({ brand: rq.brand, days: 90 })}`,
+        extras: `/cro/checkout-extras${qs(rq)}`,
+    });
     const b = bench.data?.benchmarks;
     return (<div className="col" style={{ gap: 16 }}>
       <div className="cro-sec">Checkout health</div>
-      <CroGate query={q}>{(d) => <CheckoutHealth d={d} b={b} rq={rq}/>}</CroGate>
+      <CroGate query={q}>{(d) => <CheckoutHealth d={d} b={b} rq={rq} dev={dev}/>}</CroGate>
       <div className="grid cols-2">
-        <SegmentCard rq={rq} dimension="device" title="By device"/>
-        <SegmentCard rq={rq} dimension="channel" title="By channel"/>
+        <SegmentCard rq={rq} dimension="device" title="By device" q={dev}/>
+        <SegmentCard rq={rq} dimension="channel" title="By channel" q={chan}/>
       </div>
       <div className="cro-sec">Abandonment</div>
-      <AbandonmentCard rq={rq} b={b}/>
-      <CheckoutExtras rq={rq}/>
+      <AbandonmentCard rq={rq} b={b} first={abandon} log={log}/>
+      <CheckoutExtras rq={rq} q={extras}/>
     </div>);
 }
 
 /** Cart and checkout abandonment by day for the last 7, 14 or 30 complete days of the range, the days before dashed. */
-function AbandonmentCard({ rq, b }) {
-    const [span, setSpan] = useState(14);
-    const q = useApi(`/cro/conversion${qs({ brand: rq.brand, from: shiftDay(rq.to, -(span - 1)), to: rq.to, compare: 'previous' })}`);
-    const log = useApi(`/cro/change-log${qs({ brand: rq.brand, days: 90 })}`);
+const ABANDON_SPAN = 14;
+const abandonmentPath = (rq, span) => `/cro/conversion${qs({ brand: rq.brand, from: shiftDay(rq.to, -(span - 1)), to: rq.to, compare: 'previous' })}`;
+function AbandonmentCard({ rq, b, first, log: givenLog }) {
+    const [span, setSpan] = useState(ABANDON_SPAN);
+    // The tab's request brings the first span; another span is read when picked.
+    const q = useApiOr(span === ABANDON_SPAN ? first : null, abandonmentPath(rq, span));
+    const log = useApiOr(givenLog, `/cro/change-log${qs({ brand: rq.brand, days: 90 })}`);
     return (<Card title="Abandonment rate trend" sub={b ? `Typical store: carts ${b.cart_abandonment_rate.value}%, checkouts ${b.checkout_abandonment_rate.value}% (${b.cart_abandonment_rate.source})` : 'Carts and checkouts that did not end in a purchase'}
       actions={<Seg label="Days" options={[{ key: 7, label: '7 days' }, { key: 14, label: '14 days' }, { key: 30, label: '30 days' }]} value={span} onChange={setSpan}/>}>
       <CroGate query={q} rows={4}>
@@ -1042,8 +1058,8 @@ function AbandonChart({ cur, prev, changes }) {
     </div>);
 }
 
-function CheckoutExtras({ rq }) {
-    const q = useApi(`/cro/checkout-extras${qs(rq)}`);
+function CheckoutExtras({ rq, q: given }) {
+    const q = useApiOr(given, `/cro/checkout-extras${qs(rq)}`);
     return (<CroGate query={q}>
       {(d) => (<>
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
@@ -1336,8 +1352,13 @@ function ProductTable({ d, group, onGroup, resetKey }) {
 
 /* ------------------------------------------------------------------ Sales */
 function SalesTab({ rq }) {
-    const q = useApi(`/cro/sales-breakdown${qs(rq)}`);
-    const health = useApi(`/cro/order-health${qs(rq)}`);
+    // Every read in one request (GET /api/batch, the "Light pages" rule); each card still fails on its own.
+    const { q, health, codes, customers } = useBatch({
+        q: `/cro/sales-breakdown${qs(rq)}`,
+        health: `/cro/order-health${qs(rq)}`,
+        codes: `/cro/discount-codes${qs(rq)}`,
+        customers: `/cro/customers${qs(rq)}`,
+    });
     return (<><div className="grid cols-2">
       <Card title="Total sales breakdown" flush>
         <CroGate query={q}>
@@ -1365,15 +1386,15 @@ function SalesTab({ rq }) {
         </CroGate>
       </Card>
     </div>
-    <DiscountCodesCard rq={rq}/>
-    <CustomersCards rq={rq}/></>);
+    <DiscountCodesCard rq={rq} q={codes}/>
+    <CustomersCards rq={rq} q={customers}/></>);
 }
 
 /** Discount codes (approved design 2026-11-21, batch 4): orders with vs without a code, against the comparison, and
  * the top codes. From Shopify's sales report; an order with two codes is under both codes. */
 const CODE_SORT = [{ key: 'orders', label: 'Most orders' }, { key: 'aov', label: 'Highest average order' }];
-function DiscountCodesCard({ rq }) {
-    const q = useApi(`/cro/discount-codes${qs(rq)}`);
+function DiscountCodesCard({ rq, q: given }) {
+    const q = useApiOr(given, `/cro/discount-codes${qs(rq)}`);
     const [sort, setSort] = useState('orders');
     return (<Card title="Discount codes" sub="From Shopify's sales report. Average order = order value after discounts, before shipping and tax.">
       <CroGate query={q} rows={4}>
@@ -1425,8 +1446,8 @@ function DiscountCodesCard({ rq }) {
 
 /** New vs returning customers (approved design 2026-11-21, batch 5). Shopify decides who is new or returning; no
  * customer is read. */
-function CustomersCards({ rq }) {
-    const q = useApi(`/cro/customers${qs(rq)}`);
+function CustomersCards({ rq, q: given }) {
+    const q = useApiOr(given, `/cro/customers${qs(rq)}`);
     return (<CroGate query={q} rows={4}>
       {(d) => (<>
         <NewReturningCard d={d}/>
@@ -1570,8 +1591,8 @@ function ActionRow({ a, n, compact, onExperiment, open }) {
  * Opening the tab asks for today's plan once (within the shared daily Claude limit); "Refresh" asks again. While Claude
  * works, the state is read every 4 seconds. `onExperiment` gets an action to turn into an experiment.
  */
-function AiAdvice({ brand, onExperiment }) {
-    const q = useApi(`/cro/ai-advice${qs({ brand })}`, { remember: false });
+function AiAdvice({ brand, onExperiment, q: given }) {
+    const q = useApiOr(given, `/cro/ai-advice${qs({ brand })}`, { remember: false });
     const toast = useToast();
     const [asking, setAsking] = useState(false);
     const asked = useRef('');
@@ -1634,8 +1655,8 @@ const NOTES_HINT = 'For example: what you sell and the usual price range; the fr
 
 /** The team's notes about the store, which Claude reads with the figures so it does not recommend what is already in
  * place. Saved for everyone (not per browser). Shown open while empty, folded to the first lines once written. */
-function StoreNotes({ brand }) {
-    const q = useApi(`/cro/store-notes${qs({ brand })}`, { remember: false });
+function StoreNotes({ brand, q: given }) {
+    const q = useApiOr(given, `/cro/store-notes${qs({ brand })}`, { remember: false });
     const toast = useToast();
     const [text, setText] = useState(null);   // null = not editing
     const [saving, setSaving] = useState(false);
@@ -1686,11 +1707,18 @@ const EXP_METRIC = { conversion_rate: 'conversion_rate', added_to_cart_rate: 'ad
  * whole team sees; "Start experiment" opens the Experiments tab with the form filled in.
  */
 function RecommendationsTab({ brand, onExperiment, onTab }) {
-    const q = useApi(`/cro/recommendations${qs({ brand })}`);
+    // Two requests (GET /api/batch, the "Light pages" rule): the plan, the fixes' results and the morning brief (the
+    // server keeps the recommendations 15 minutes, and the brief reuses them); and Claude's advice with the store
+    // notes, which is asked again every few seconds while Claude is writing, so it stays small.
+    const { q, exps, brief } = useBatch({
+        q: `/cro/recommendations${qs({ brand })}`,
+        exps: `/cro/experiments${qs({ brand })}`,
+        brief: `/cro/brief${qs({ brand })}`,
+    });
+    const { advice, notes } = useBatch({ advice: `/cro/ai-advice${qs({ brand })}`, notes: `/cro/store-notes${qs({ brand })}` }, { remember: false });
     const toast = useToast();
     const [filter, setFilter] = useState('open');
     const [saving, setSaving] = useState(null);
-    const [measured, setMeasured] = useState(0);   // bumped when a fix starts being measured, to re-read the results
     const setStatus = async (r, status) => {
         setSaving(r.key);
         const prev = r.status;
@@ -1699,7 +1727,7 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
             const res = await api.post(`/cro/recommendations/status${qs({ brand })}`, { key: r.key, status, track: status === 'done' ? trackOf(r) : undefined });
             if (res?.tracking?.state === 'tracking') {
                 toast.ok(`Marked done. Its result is measured by itself until ${fmtDay(res.tracking.until)}: see "Did our fixes work?".`);
-                setMeasured((n) => n + 1);
+                q.reload();   // re-read the fixes' results (and the plan) now that one is being measured
             } else if (res?.tracking?.state === 'error') toast.error(new Error(`Marked done, but its result cannot be followed: ${res.tracking.message}`));
         }
         catch (e) { q.setData((d) => ({ ...d, recommendations: d.recommendations.map((x) => (x.key === r.key ? { ...x, status: prev } : x)) })); toast.error(e); }
@@ -1719,8 +1747,8 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
     return (<div className="col" style={{ gap: 16 }}>
     {/* Meeting order (2026-11-30): results of fixes when there are any, Claude's plan, every action ranked by money,
         then the morning brief and the store notes. */}
-    <FixResults key={measured} brand={brand} onTab={onTab}/>
-    <AiAdvice brand={brand} onExperiment={(a) => onExperiment(experimentFrom(a))}/>
+    <FixResults brand={brand} onTab={onTab} q={exps}/>
+    <AiAdvice brand={brand} onExperiment={(a) => onExperiment(experimentFrom(a))} q={advice}/>
     <div className="cro-sec">All actions, ranked by money</div>
     <CroGate query={q}>
       {(d) => {
@@ -1761,8 +1789,8 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
           </>);
       }}
     </CroGate>
-    <MorningBrief brand={brand}/>
-    <StoreNotes brand={brand}/>
+    <MorningBrief brand={brand} q={brief}/>
+    <StoreNotes brand={brand} q={notes}/>
     </div>);
 }
 
@@ -1862,8 +1890,8 @@ function OwnerRow({ r, saving, onSave }) {
  * The morning brief (2026-11-30): the same short text the background job can email each morning, here to read, copy
  * for WhatsApp, share to WhatsApp or open in an email. WhatsApp has no free sending API, so the page hands the text over.
  */
-function MorningBrief({ brand }) {
-    const q = useApi(`/cro/brief${qs({ brand })}`);
+function MorningBrief({ brand, q: given }) {
+    const q = useApiOr(given, `/cro/brief${qs({ brand })}`);
     const toast = useToast();
     const [open, setOpen] = useState(false);
     if (q.error) return null;

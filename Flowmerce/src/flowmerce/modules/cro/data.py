@@ -343,7 +343,9 @@ def forget_snapshots() -> None:
 # ------------------------------------------------------------------------------------------ short
 # cache of the small reads the pages repeat
 _reads: dict[tuple[str, ...], tuple[float, Any]] = {}
+READS_MAX = 150  # kept reads and page answers together (a page answer is about 2-70 KB)
 _reads_lock = threading.Lock()
+_building: dict[tuple[str, ...], threading.Lock] = {}  # one load at a time per key (see recent)
 
 
 def recent[T](
@@ -351,14 +353,37 @@ def recent[T](
 ) -> T:
     """`load()`, reused for `seconds` (READ_CACHE_SECONDS unless a caller keeps an answer longer).
     For page reads only: alarm checks and the sync lock always read the database. Keys must include
-    the store, so forget_reads(store) clears them after a write."""
+    the store, so forget_reads(store) clears them after a write.
+
+    Requests that ask for the same key at the same time wait for one load instead of each running
+    it: running the recommendations build twice at once dropped one action from one of the answers
+    (found 2 Dec 2026), and it halves the work."""
     with _reads_lock:
         hit = _reads.get(key)
         if hit and hit[0] > time.monotonic():
             return hit[1]  # type: ignore[no-any-return]
-    value = load()
-    with _reads_lock:
-        _reads[key] = (time.monotonic() + seconds, value)
+        building = _building.setdefault(key, threading.Lock())
+    with building:
+        with _reads_lock:
+            hit = _reads.get(key)
+            if hit and hit[0] > time.monotonic():
+                return hit[1]  # type: ignore[no-any-return]
+        try:
+            value = load()
+            with _reads_lock:
+                now = time.monotonic()
+                _reads[key] = (now + seconds, value)
+                if len(_reads) > READS_MAX:
+                    # Memory is small on the hosted server (512 MB): drop what has run out, then
+                    # the oldest.
+                    for k in [k for k, (until, _v) in _reads.items() if until <= now]:
+                        _reads.pop(k, None)
+                    while len(_reads) > READS_MAX:
+                        _reads.pop(next(iter(_reads)))
+        finally:
+            with _reads_lock:
+                if _building.get(key) is building:
+                    _building.pop(key, None)
     return value
 
 

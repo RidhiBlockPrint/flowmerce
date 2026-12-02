@@ -153,9 +153,19 @@ async function getCombined(path, parts, signal) {
  */
 export function partOf(q, key) {
     const v = q.data?.[key];
+    // setData changes only this part (a card that edits its own data in place, e.g. a status change).
+    const setData = (next) => q.setData((all) => ({ ...all, [key]: typeof next === 'function' ? next(all?.[key]) : next }));
     if (v && v.__error)
-        return { ...q, data: null, error: new ApiError(v.__error.status, v.__error.error, v.__error.code) };
-    return { ...q, data: v ?? null };
+        return { ...q, setData, data: null, error: new ApiError(v.__error.status, v.__error.error, v.__error.code) };
+    return { ...q, setData, data: v ?? null };
+}
+/**
+ * A card's data: the part its page already read in a batch (`given`), or else its own request for `path`. Lets a
+ * card used on several pages take its data from the page's one request instead of sending its own.
+ */
+export function useApiOr(given, path, opts) {
+    const own = useApi(given ? null : path, opts);
+    return given ?? own;
 }
 /**
  * Several reads in one request (GET /api/batch, backend seo/bundles.py): `parts` maps a name to the address that

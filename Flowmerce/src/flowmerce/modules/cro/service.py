@@ -6,6 +6,7 @@ a bad value raises InputError with a message the page can show.
 
 from __future__ import annotations
 
+import functools
 import logging
 import time
 from collections.abc import Callable
@@ -136,6 +137,24 @@ def _ctx(brand: str) -> tuple[str, ZoneInfo, datetime]:
     except ValueError as e:
         raise InputError(str(e)) from None
     return store, store_timezone(store), datetime.now(UTC)
+
+
+ANSWER_SECONDS = 300.0  # a page answer is kept 5 minutes; every CRO write and every sync forget it
+
+
+def _kept[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+    """Keep a page answer for ANSWER_SECONDS per store and arguments (data.recent): on the hosted
+    server each answer is rebuilt from the order copy and Shopify in 1-3 s (2 Dec 2026), and pages,
+    Home, the brief and the AI advice ask for the same ones. Callers only read the answer (checked
+    2 Dec 2026: no caller changes it), so one copy is shared."""
+
+    @functools.wraps(fn)
+    def run(*args: P.args, **kwargs: P.kwargs) -> R:
+        store = _ctx(str(args[0]) if args else str(kwargs["brand"]))[0]
+        key = ("answer", store, fn.__name__, repr(args[1:]), repr(sorted(kwargs.items())))
+        return data.recent(key, lambda: fn(*args, **kwargs), ANSWER_SECONDS)
+
+    return run
 
 
 def _today(tz: ZoneInfo, now: datetime) -> date:
@@ -307,6 +326,7 @@ def _visit_blocks(kpis: dict[str, Any], p: Plan) -> None:
     kpis["revenue_per_session"] = metric_block(value, before, early, p.baseline_label)
 
 
+@_kept
 def overview(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """KPI cards: orders, revenue, AOV and conversion rate for the chosen range, each against its
     comparison."""
@@ -353,6 +373,7 @@ def overview(brand: str, rq: RangeQuery) -> dict[str, Any]:
     }
 
 
+@_kept
 def sales_breakdown(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Gross to total sales for the chosen range."""
     store, tz, now, p = _plan(brand, rq)
@@ -365,6 +386,7 @@ def sales_breakdown(brand: str, rq: RangeQuery) -> dict[str, Any]:
     }
 
 
+@_kept
 def sales_trend(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Daily orders, total and net sales of the range and of its comparison period."""
     store, tz, now, p = _plan(brand, rq)
@@ -377,6 +399,7 @@ def sales_trend(brand: str, rq: RangeQuery) -> dict[str, Any]:
     }
 
 
+@_kept
 def order_health(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Paid / refunded / cancelled / pending orders placed in the range."""
     store, _, _, p = _plan(brand, rq)
@@ -388,6 +411,7 @@ def order_health(brand: str, rq: RangeQuery) -> dict[str, Any]:
     }
 
 
+@_kept
 def products(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Every product sold in the range with its performance group."""
     store, _, _, p = _plan(brand, rq)
@@ -402,6 +426,7 @@ def products(brand: str, rq: RangeQuery) -> dict[str, Any]:
 
 # ------------------------------------------------------------------------------------------
 # conversion
+@_kept
 def conversion_trend(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Daily funnel of the range's complete days, the range's totals and its comparison's totals."""
     store, tz, now, p = _plan(brand, rq)
@@ -462,6 +487,7 @@ def funnel(brand: str) -> dict[str, Any]:
     return {"brand": brand, **(rows[-1] if rows else conversion.funnel_row("", {}))}
 
 
+@_kept
 def segments(brand: str, dimension: str, rq: RangeQuery) -> dict[str, Any]:
     """Device or channel split of the range against its comparison (complete days only)."""
     store, tz, now, p = _plan(brand, rq)
@@ -514,6 +540,7 @@ def _session_report(
     return {"brand": brand, **_range_info(p), **_window_info(cur, base), **read(store, cur, base)}
 
 
+@_kept
 def product_insights(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """The Products tab: Shopify's sales and refunds per product, GA4 product views and the product
     groups, price bands and products bought together, for the range's complete days."""
@@ -529,11 +556,13 @@ def product_insights(brand: str, rq: RangeQuery) -> dict[str, Any]:
     }
 
 
+@_kept
 def discount_codes(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Orders with vs without a discount code, and per code (Shopify), for the range."""
     return _session_report(brand, rq, products_mod.discount_codes)
 
 
+@_kept
 def landing_pages(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Landing pages, page types and bounce by source and device for the range."""
     return _session_report(brand, rq, landing.landing_pages)
@@ -585,11 +614,13 @@ def landing_page(brand: str, path: str) -> dict[str, Any]:
     return {"brand": brand, **landing_detail.page_detail(store, clean, yesterday)}
 
 
+@_kept
 def landing_grids(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Top landing pages x traffic source and page types x device."""
     return _session_report(brand, rq, lambda store, cur, _base: landing.grids(store, cur))
 
 
+@_kept
 def traffic_changes(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Device and channel changes against the comparison (the period just before when the range
     has none), with revenue per visit by channel and the top movers."""
@@ -601,16 +632,19 @@ def traffic_changes(brand: str, rq: RangeQuery) -> dict[str, Any]:
     return _session_report(brand, rq, read)
 
 
+@_kept
 def geo(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Conversion by country and US state."""
     return _session_report(brand, rq, traffic.geo)
 
 
+@_kept
 def site_health(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Page speed and site search."""
     return _session_report(brand, rq, site_health_mod.site_health)
 
 
+@_kept
 def overview_trends(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Average order value by day and sales by sales channel."""
     return _session_report(brand, rq, traffic.trends)
@@ -626,6 +660,7 @@ def free_shipping_amount(store: str) -> tuple[float | None, str | None]:
     return (env, "env") if env else (None, None)
 
 
+@_kept
 def checkout_extras(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Payment methods and success rate (Shopify), and order values and items per order (order
     copy). A Shopify failure leaves `payments` None with its reason; the order figures still
@@ -655,6 +690,7 @@ def checkout_extras(brand: str, rq: RangeQuery) -> dict[str, Any]:
     }
 
 
+@_kept
 def buy_heatmap(brand: str, days: int) -> dict[str, Any]:
     """Conversion by weekday x hour over the last `days` complete days. When Shopify's hourly
     visits cannot be read, the order copy's orders by hour are shown instead (and say so)."""
@@ -818,6 +854,7 @@ def _ad_spend(brand: str, cur: Days) -> tuple[dict[str, Any] | None, str | None]
         return None, str(getattr(e, "message", "") or e)[:200] or type(e).__name__
 
 
+@_kept
 def ads_landing_report(brand: str) -> dict[str, Any]:
     """Meta ad spend per landing page for the last REC_DAYS complete days, joined with how each
     page converts in Shopify (ads_landing.join)."""
@@ -1358,6 +1395,7 @@ def settings(brand: str) -> dict[str, Any]:
     }
 
 
+@_kept
 def customers(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """New vs returning customers (Shopify) for the range's complete days, with the comparison."""
     store, tz, now, p = _plan(brand, rq)
