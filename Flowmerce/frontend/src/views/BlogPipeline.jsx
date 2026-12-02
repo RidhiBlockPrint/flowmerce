@@ -16,7 +16,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { api, qs, useApi } from '../lib/api';
+import { api, qs, useBatch } from '../lib/api';
 import { useApp, useBrandParam } from '../lib/app';
 import { fmtDate, fmtZoned, timeAgo } from '../lib/format';
 import { BrandTag, Button, ErrorState, Field, LoadingBlock, PageHead, Paged, Pill, StatusPill } from '../components/ui';
@@ -41,18 +41,21 @@ export default function BlogPipeline() {
     const brand = useBrandParam();
     const { can, me } = useApp();
     const toast = useToast();
-    const topics = useApi(`/topics${qs({ brand })}`);
-    const arts = useApi(`/articles${qs({ brand, limit: 200, sort: 'updated', dir: 'desc' })}`);
-    const jobs = useApi(`/ai/jobs${qs({ brand })}`);
-    const runs = useApi(`/autopilot${qs({ brand })}`);
-    const pub = useApi(`/publishing${qs({ brand })}`);
-    const ov = useApi(`/blog/overview${qs({ brand })}`);
+    // Two requests (GET /api/batch, the "Light pages" rule): what moves while Claude writes, looked at again every
+    // 8 seconds then, and what does not.
+    const { topics, arts, jobs, runs } = useBatch({
+        topics: `/topics${qs({ brand })}`,
+        arts: `/articles${qs({ brand, limit: 200, sort: 'updated', dir: 'desc' })}`,
+        jobs: `/ai/jobs${qs({ brand })}`,
+        runs: `/autopilot${qs({ brand })}`,
+    });
+    const { pub, ov } = useBatch({ pub: `/publishing${qs({ brand })}`, ov: `/blog/overview${qs({ brand })}` });
     const [busy, setBusy] = useState('');
     const [scheduling, setScheduling] = useState(null);
     const [authorizing, setAuthorizing] = useState(null);
     const [asking, setAsking] = useState(false);
     const [dating, setDating] = useState(null);
-    const reloadAll = () => { topics.reload(); arts.reload(); jobs.reload(); runs.reload(); pub.reload(); ov.reload(); };
+    const reloadAll = () => { topics.reload(); pub.reload(); };   // each reload brings its whole request again
 
     const d = useMemo(() => build(topics.data, arts.data, jobs.data, runs.data, pub.data, ov.data), [topics.data, arts.data, jobs.data, runs.data, pub.data, ov.data]);
     // While Claude is writing, look again every 8 seconds so finished blogs move on by themselves.
@@ -60,7 +63,7 @@ export default function BlogPipeline() {
     useEffect(() => {
         if (!writing)
             return undefined;
-        const t = setInterval(() => { jobs.reload(); runs.reload(); topics.reload(); arts.reload(); }, 8000);
+        const t = setInterval(topics.reload, 8000);   // topics, articles, jobs and runs together
         return () => clearInterval(t);
     }, [writing]); // eslint-disable-line react-hooks/exhaustive-deps
 

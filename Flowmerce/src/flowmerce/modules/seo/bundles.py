@@ -22,12 +22,6 @@ from .util import HttpError
 bundles = APIRouter(prefix="/api")
 
 
-@bundles.get("/shell")
-def shell(request: Request):
-    """What every page's frame needs: the task list and the Publishing queue (sidebar badge)."""
-    return {"tasks": seo_api.tasks(request), "publishing": seo_api.publishing_queue(request)}
-
-
 @bundles.get("/home/page")
 def home_page(request: Request, brand: str = "all"):
     """Home's SEO & Blog summary, the article counts and the shipping summary. Shipping is

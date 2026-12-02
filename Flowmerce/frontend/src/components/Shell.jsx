@@ -7,7 +7,7 @@ import { Icon } from './Icon';
 import { Logo } from './Logo';
 import { Button, Menu, BrandTag } from './ui';
 import { Dialog, Drawer } from './overlays';
-import { api, useApi, partOf, qs } from '../lib/api';
+import { api, qs, useBatch } from '../lib/api';
 import { useApp, presetRange } from '../lib/app';
 import { fmtDate, timeAgo } from '../lib/format';
 import { DemoBanner } from './DemoBanner';
@@ -29,18 +29,23 @@ export function Shell({ children }) {
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);
     }, [navOpen]);
-    // The Publishing count and the task list every page shares, in one request (GET /api/shell).
+    // What every page's frame needs, in one request (GET /api/batch): the Publishing count, the task list and, on
+    // SEO & Blog pages, Claude's budget for the warning banner (it used to be asked for twice on each Blog page).
     const pubQs = qs({ brand: brand === 'all' ? undefined : brand });
-    const frame = useApi(`/shell${pubQs}`, { parts: { tasks: '/tasks', publishing: `/publishing${pubQs}` } });
-    const counts = partOf(frame, 'publishing');
-    const tasks = partOf(frame, 'tasks');
+    const inBlog = moduleOf(loc.pathname) === 'seo' && !IS_DEMO;
+    const frame = useBatch({ tasks: '/tasks', publishing: `/publishing${pubQs}`, budget: inBlog ? '/ai/budget' : null });
+    const { publishing: counts, tasks } = frame;
     const lastPath = useRef(loc.pathname);
+    const lastBlog = useRef(inBlog);
     useEffect(() => {
-        // Refresh the counts after moving to another page, so the badge and the task list stay current.
+        // Refresh after moving to another page, so the badge, the task list and the budget stay current. Moving into
+        // or out of SEO & Blog changes the request itself, which reads afresh already.
         if (lastPath.current === loc.pathname)
             return;
         lastPath.current = loc.pathname;
-        frame.reload();
+        if (lastBlog.current === inBlog)
+            tasks.reload();
+        lastBlog.current = inBlog;
     }, [loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
     const inSettings = moduleOf(loc.pathname) === 'settings';
     const pendingPublish = counts.data?.requests.filter((r) => r.status === 'pending' || r.status === 'failed').length ?? 0;
@@ -83,7 +88,7 @@ export function Shell({ children }) {
           </header>
           <main className="content" id="main" tabIndex={-1}>
             {loc.pathname !== '/' ? <div className="page-back"><BackButton /></div> : null}
-            {moduleOf(loc.pathname) === 'seo' && !IS_DEMO ? <ClaudeBudgetBanner pathname={loc.pathname}/> : null}
+            {inBlog ? <ClaudeBudgetBanner b={frame.budget}/> : null}
             {/* Each page (and each ?tab=) appears all at once, when its data has answered: components/LoadGate.jsx */}
             <Suspense fallback={<PagePlaceholder/>}><LoadGate>{children}</LoadGate></Suspense>
           </main>
@@ -92,11 +97,9 @@ export function Shell({ children }) {
       {tasksOpen ? <TasksDrawer tasks={tasks.data ?? []} loading={tasks.loading} onClose={() => setTasksOpen(false)}/> : null}
     </>);
 }
-/** On SEO & Blog pages: a warning when today's Claude limit or the month's budget is nearly used. Re-read on each page. */
-function ClaudeBudgetBanner({ pathname }) {
-    const b = useApi('/ai/budget');
-    const { reload } = b;
-    useEffect(() => { reload(); }, [pathname, reload]);
+/** On SEO & Blog pages: a warning when Claude's limit or the month's budget is nearly used. `b` comes with the frame's
+ * request, which is read again on each page. */
+function ClaudeBudgetBanner({ b }) {
     return b.data?.warning ? <div className="mb-12"><BudgetWarning budget={b.data}/></div> : null;
 }
 /** Goes back one page; when this tab has no earlier page (opened directly), goes to the parent section or Home. */
