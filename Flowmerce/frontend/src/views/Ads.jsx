@@ -5,7 +5,7 @@
  * The brand, platform (All / Meta / Google), tab, date range and comparison are kept in the address, so a link opens
  * the same view. Read-only: nothing here changes an ad account. */
 import { Fragment, useEffect, useState } from 'react';
-import { api, qs, useApi } from '../lib/api';
+import { api, qs, useApi, useBatch } from '../lib/api';
 import { useBrandParam } from '../lib/app';
 import { useSearchParams } from '../lib/nav';
 import { tabLabel } from '../lib/routes.mjs';
@@ -175,8 +175,8 @@ function AccountsLine({ settings, platform }) {
  * smaller ones, the daily sales goal (editable), the platforms, and the last 14 days. Definitions are in tooltips.
  */
 function OverviewTab({ rq, onPickDay, onTab }) {
-    const q = useApi(`/ads/overview${qs(rq)}`);
-    const acts = useApi(`/ads/actions${qs({ brand: rq.brand, platform: rq.platform })}`);
+    // One request (GET /api/batch, the "Light pages" rule); saving the goal reads both again.
+    const { q, acts } = useBatch({ q: `/ads/overview${qs(rq)}`, acts: `/ads/actions${qs({ brand: rq.brand, platform: rq.platform })}` });
     const toast = useToast();
     const saveGoal = async (n) => {
         try {
