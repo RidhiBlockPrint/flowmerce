@@ -107,6 +107,11 @@ def format_line(brand_id: str) -> str:
     return f"{f['shape']} {f['ratio']}, {f['width']} × {f['height']} pixels"
 
 
+def _realism() -> str:
+    from .blog_scenes import REALISM   # one wording for every AI picture (owner, 2026-12-02)
+    return REALISM
+
+
 def compose(brand_id: str, scene: str, refs: list[dict], pin: bool = False) -> str:
     """The prompt a person copies: Claude's scene, then the fixed part Flowmerce owns (references, size, exclusions).
     pin=True: the tall Pinterest version."""
@@ -119,11 +124,17 @@ def compose(brand_id: str, scene: str, refs: list[dict], pin: bool = False) -> s
                   f"Show {'that product' if one else 'those products'} exactly as in the reference: the same block-print motifs, pattern "
                   "repeat, colours, scale of the print, borders, stitching, edges, tassels, fabric texture and proportions. Do not redraw, "
                   "simplify, recolour, restyle or improve it; it must be recognisable as the identical item. Use the photo only for the product "
-                  "itself: the room, styling, camera angle and composition come from the description above, not from the photo.", ""]
+                  "itself: the room, styling, camera angle and composition come from the description above, not from the photo. These are the ONLY "
+                  "textiles allowed: every tablecloth, runner, napkin, cushion, stocking or throw shown must be one of them; do not add "
+                  "any other fabric, plain or patterned, and no tassels, fringe, lace, piping or trim the photo does not show. Never invent a design.", ""]
+    else:
+        parts += ["STRICT RULE: only the store's own products and prints may appear. Do not show any printed, patterned, floral, "
+                  "striped or checked fabric; any fabric in the frame is plain and solid-coloured.", ""]
     parts += [f"Format: a {f['shape']} image, aspect ratio {f['ratio']}, {f['width']} × {f['height']} pixels. "
               f"If the tool offers only preset shapes, choose {f['ratio']}. {f['safe']}",
               "It must look like a real photograph taken with a good camera: natural textures, true-to-life colour, no illustration, "
               "cartoon, 3D render or plastic AI sheen.",
+              _realism(),
               "Do not include any words, letters, numbers, logos, watermarks, borders, frames or collage panels."]
     return "\n".join(parts).strip()
 
@@ -478,6 +489,15 @@ def wake() -> None:
     global _rest_until
     _rest_until = 0.0
     kick()
+
+
+def person_asked() -> None:
+    """A person pressed a button that makes pictures ("Make failed again", "Make the picture"). Allows the worker even when
+    the scheduler is off (SCHEDULER=false on this computer since 2026-12-02); before, such a request only queued work
+    that nothing ever picked up."""
+    global _enabled
+    _enabled = True
+    wake()
 
 
 # ---------------------------------------------------------------- what the dashboard sees

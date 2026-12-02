@@ -14,8 +14,8 @@ BODY = ("<p>Ait linen care is simple when you know three things, and this guide 
         "<h2>How to wash it</h2><p>Cold water and a mild soap keep the colours.</p>"
         "<h2>How to dry it</h2><p>Dry it flat in the shade.</p>"
         "<h2>Frequently asked questions</h2><h3>Can it be ironed?</h3><p>Yes, on the reverse.</p>")
-SCENES = [{"after_heading": "How to dry it", "description": "Linen drying flat on a shaded veranda, morning light.", "alt": "Linen drying flat in the shade"},
-          {"after_heading": "How to wash it", "description": "Hands rinsing printed cotton in a basin.", "alt": "Hands rinsing printed cotton"}]
+SCENES = [{"after_heading": "How to dry it", "description": "Linen drying flat on a shaded veranda, morning light.", "alt": "Linen drying flat in the shade", "products": ["AIT Pic product 1"]},
+          {"after_heading": "How to wash it", "description": "Hands rinsing printed cotton in a basin.", "alt": "Hands rinsing printed cotton", "products": ["AIT Pic product 2"]}]
 
 
 def _notes(**extra):
@@ -38,6 +38,7 @@ def pics(ai_env, monkeypatch):
     monkeypatch.setattr(shopify, "upload_image", lambda b, data, name, mime, alt="": PIC.format(n=len(made)))
     monkeypatch.setattr(image_prompts, "_style_text", lambda brand_id: "Soft window light, cream and indigo.")
     monkeypatch.setattr(image_prompts, "kick", lambda: None)
+    monkeypatch.setattr(ai_images, "_download", lambda url: (b"\xff\xd8\xff ref", "image/jpeg"))
     yield made
     run("DELETE FROM article_scenes")
     run("DELETE FROM image_generations")
@@ -186,7 +187,7 @@ JOURNEY = ("<p>Ait answer paragraph with enough words to stand as the short answ
 def test_a_blog_is_filled_to_eight_pictures_one_per_section_and_never_into_the_faq(pics, monkeypatch):
     tid = make_topic()
     monkeypatch.setattr(claude, "generate_draft", lambda *a: ({**DRAFT_RESULT, "body_html": JOURNEY, "image_url": "", "notes": _notes(
-        scenes=[{"after_heading": "Light the candles", "description": "Candles lit on a laid table at dusk.", "alt": "Candles on a laid table"}])}, "m"))
+        scenes=[{"after_heading": "Light the candles", "description": "Candles lit on a laid table at dusk.", "alt": "Candles on a laid table", "products": ["AIT Pic product 1"]}])}, "m"))
     ai_jobs.create_job(None, "ridhi", "content_generation", {"topic_id": tid})
     ai_jobs.run_pending()
     a = get("SELECT * FROM articles WHERE topic_id = ?", tid)
@@ -207,7 +208,7 @@ def test_a_blog_is_filled_to_eight_pictures_one_per_section_and_never_into_the_f
 def test_a_scene_that_cannot_be_made_is_replaced_by_a_product_photo(pics, monkeypatch):
     tid = make_topic()
     monkeypatch.setattr(claude, "generate_draft", lambda *a: ({**DRAFT_RESULT, "body_html": JOURNEY, "image_url": "", "notes": _notes(
-        scenes=[{"after_heading": "Light the candles", "description": "Candles at dusk.", "alt": "Candles"}])}, "m"))
+        scenes=[{"after_heading": "Light the candles", "description": "Candles at dusk.", "alt": "Candles", "products": ["AIT Pic product 1"]}])}, "m"))
     ai_jobs.create_job(None, "ridhi", "content_generation", {"topic_id": tid})
     ai_jobs.run_pending()
     a = get("SELECT * FROM articles WHERE topic_id = ?", tid)
@@ -221,3 +222,16 @@ def test_a_scene_that_cannot_be_made_is_replaced_by_a_product_photo(pics, monkey
     body = get("SELECT body_html FROM articles WHERE id = ?", a["id"])["body_html"]
     candles = body[body.index("<h2>Light the candles</h2>"):body.index("<h2>Frequently asked questions</h2>")]
     assert "<img" in candles and body.count("<img") == 7                         # the empty section got a product photo instead
+
+
+def test_strict_rule_only_our_products_and_never_a_picture_without_one(pics, monkeypatch):
+    """Owner rule 2026-12-02: pictures show only our own catalogue products and prints."""
+    a = _write_draft(monkeypatch, _notes(scenes=SCENES[:1]))
+    assert blog_scenes.process_next() == "done"
+    assert "STRICT RULE" in pics[-1] and "AIT Pic product 1" in pics[-1] and "Do NOT add any other fabric" in pics[-1] and "tassels" in pics[-1]
+    run("DELETE FROM article_scenes")
+    blog_scenes.plan(a["id"], "ridhi", [{"after_heading": "How to dry it", "description": "A sunny garden.", "alt": "", "products": []}])
+    run("UPDATE articles SET body_html = ? WHERE id = ?", BODY, a["id"])      # no product links to fall back on
+    n = len(pics)
+    assert blog_scenes.process_next() == "failed" and len(pics) == n            # nothing made, nothing spent
+    assert "strict rule" in blog_scenes.scenes_of(a["id"])[0]["error"]

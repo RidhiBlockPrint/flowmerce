@@ -463,7 +463,7 @@ export function ProductsTab({ brand }) {
 }
 
 /** Tag every untagged product or ad in the background. Shows progress while it runs; stops by itself
- * at today's Claude limit (start again tomorrow to continue). Reloads the list when it finishes. */
+ * at this week's Claude limit (start again next week to continue). Reloads the list when it finishes. */
 function TagAllButton({ brand, kind, disabled, onDone }) {
     const state = useApi(`/creative/tag-all${qs({ brand })}`);
     const toast = useToast();
@@ -499,7 +499,7 @@ function TagAllButton({ brand, kind, disabled, onDone }) {
     const label = kind === 'ads' ? 'ads' : 'products';
     return (<span className="row" style={{ gap: 8 }}>
       <Button size="sm" icon="sparkle" disabled={disabled} loading={starting || running} onClick={start}
-        title={`Tags every untagged ${label} in the background, 3 at a time, until none is left or today's Claude limit is reached.`}>
+        title={`Tags every untagged ${label} in the background, 3 at a time, until none is left or this week's Claude limit is reached.`}>
         {running ? 'Tagging all…' : 'Tag all with Claude'}
       </Button>
       {running ? <span className="small muted">{fmtInt(job.tagged)} done{job.failed ? `, ${job.failed} failed` : ''}{job.left !== null && job.left !== undefined ? `, ${fmtInt(job.left)} left` : ''}</span> : null}

@@ -177,10 +177,13 @@ def _validate_scenes(scenes: Any) -> list[Job]:
         raise ResultError("notes.scenes must be a list.")
     out = []
     for i, sc in enumerate(scenes[:MAX_SCENES], 1):
-        sc = _exact_keys(sc, {"after_heading", "description", "alt"}, f"Scene {i}")
+        keys = {"after_heading", "description", "alt"} | ({"products"} if isinstance(sc, dict) and "products" in sc else set())
+        sc = _exact_keys(sc, keys, f"Scene {i}")
         desc = _text(sc, "description", 800, required=False)
+        products = sc.get("products") if isinstance(sc.get("products"), list) else []
         if desc:
-            out.append({"after_heading": _text(sc, "after_heading", 200, required=False), "description": desc, "alt": _text(sc, "alt", 250, required=False)})
+            out.append({"after_heading": _text(sc, "after_heading", 200, required=False), "description": desc, "alt": _text(sc, "alt", 250, required=False),
+                        "products": [str(p)[:200] for p in products[:3] if isinstance(p, str) and p.strip()]})
     return out
 
 

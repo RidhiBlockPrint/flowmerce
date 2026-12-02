@@ -584,6 +584,9 @@ def open_db(file: str | None = None) -> sqlite3.Connection:
 #   auto_blogs.topic_id  a blog a person put on the calendar for a topic (services/auto_blog.schedule_topic), 2026-11-24.
 EXTRA_COLUMNS: list[tuple[str, str, str]] = [
     ("auto_blogs", "topic_id", "INTEGER REFERENCES topics(id) ON DELETE SET NULL"),
+    # article_scenes.products_json: the exact catalogue product titles a lifestyle picture shows (owner rule 2026-12-02:
+    # pictures show only our own products and prints), sent to the image API as reference photos.
+    ("article_scenes", "products_json", "TEXT NOT NULL DEFAULT '[]'"),
 ]
 
 

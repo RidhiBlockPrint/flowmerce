@@ -13,15 +13,15 @@ import { useToast } from './overlays';
 
 export const usd = (n) => `$${Number(n ?? 0).toFixed(2)}`;
 
-/** One line: today's Claude spend against the daily limit, and the month against the budget. */
+/** One line: this week's Claude spend against the weekly limit, and the month against the budget. */
 export function BudgetLine({ budget }) {
     if (!budget)
         return null;
     const pct = budget.dailyLimitUsd > 0 ? Math.min(100, Math.round((budget.todayUsd / budget.dailyLimitUsd) * 100)) : 100;
-    return (<div className="small muted" title={`The daily limit is the monthly budget divided by ${budget.daysInMonth} days. It resets at midnight.`}>
+    return (<div className="small muted" title={`The weekly limit is the monthly budget split by week (no daily limit). It resets on Monday.`}>
       <div className="row-wrap" style={{ gap: 6 }}>
         <Icon name="sparkle" size="sm"/>
-        <span>Claude today <b>{usd(budget.todayUsd)}</b> of {usd(budget.dailyLimitUsd)}</span>
+        <span>Claude this week <b>{usd(budget.todayUsd)}</b> of {usd(budget.dailyLimitUsd)}</span>
         <span>·</span><span>this month {usd(budget.monthUsd)} of {usd(budget.monthlyBudgetUsd)}</span>
       </div>
       <div style={{ height: 4, borderRadius: 4, background: 'var(--surface-3)', marginTop: 4, overflow: 'hidden' }}>

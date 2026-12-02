@@ -245,7 +245,7 @@ export default function Calendar() {
       {addingEvent ? <EventDialog onClose={() => setAddingEvent(false)} onSaved={() => { setAddingEvent(false); cal.reload(); }}/> : null}
       {planning ? (<ConfirmDialog title="Plan upcoming events" confirmLabel="Add to the schedule" onClose={() => setPlanning(false)} onConfirm={plan}>
           For every event in the next 90 days that has no plan yet, Flowmerce adds two tasks: topic research about three weeks before its publish-by date, then a draft three days later.
-          It puts at most one Claude task on any day, so the work stays inside the daily limit ({usd(cal.data?.budget?.dailyLimitUsd)} a day). Topics still need your approval before they are drafted, and nothing is published without a reviewer.
+          It puts at most one Claude task on any day, so the work stays inside the weekly limit ({usd(cal.data?.budget?.dailyLimitUsd)} a week). Topics still need your approval before they are drafted, and nothing is published without a reviewer.
         </ConfirmDialog>) : null}
     </div>);
 }
@@ -493,7 +493,7 @@ function BudgetForm({ budget, onSaved, canEdit }) {
     };
     return (<div className="col gap-12">
       <BudgetLine budget={budget}/>
-      <div className="small muted">{usd(budget.monthlyBudgetUsd)} a month ÷ {budget.daysInMonth} days = <b>{usd(budget.dailyLimitUsd)} a day</b>. Unused money does not carry over, so spending stays even across the month.
+      <div className="small muted">{usd(budget.monthlyBudgetUsd)} a month, split by week: at most <b>{usd(budget.dailyLimitUsd)} a week</b> (Monday to Sunday), no daily limit. Unused money does not carry over to the next week.
         A draft costs about {usd(budget.estimates?.content_generation)}, topic research about {usd(budget.estimates?.topic_research)}, an Ask Claude suggestion about {usd(budget.estimates?.assist)}.</div>
       {canEdit ? (<div className="row" style={{ gap: 6 }}>
           <input className="input sm" inputMode="decimal" placeholder={`Monthly budget, up to ${usd(budget.maxMonthlyUsd)} (now ${usd(budget.monthlyBudgetUsd)})`} value={v} onChange={(e) => setV(e.target.value.replace(/[^0-9.]/g, ''))}/>

@@ -21,6 +21,14 @@ def test_section_text_reads_only_its_own_section():
     assert picture_studio._section_text(body, "Missing") == ""
 
 
+def test_a_product_outside_the_store_is_refused(monkeypatch):
+    from flowmerce.modules.seo.util import HttpError
+    monkeypatch.setattr(picture_studio, "get", lambda *a, **k: None)
+    with pytest.raises(HttpError) as e:
+        picture_studio.chosen_products("cpc", ["A runner we do not sell"])
+    assert e.value.status == 400 and "not a product of this store" in e.value.message
+
+
 @pytest.mark.parametrize("body", [{"slot": "", "mode": "remake"}, {"slot": "text:", "mode": "remake"}, {"slot": "featured", "mode": "x"},
                                   {"slot": "featured", "mode": "change", "instruction": "", "baseUrl": "https://a/b.jpg"},
                                   {"slot": "featured", "mode": "change", "instruction": "brighter", "baseUrl": ""}])

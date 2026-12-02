@@ -872,7 +872,12 @@ def article_scenes_retry(aid: str, request: Request):
 def picture_studio_state(aid: str, request: Request):
     """The picture studio (services/picture_studio.py): whether a picture can be made now, its cost, and every picture made before."""
     auth.require_perm(request, "view")
-    return picture_studio.state(articles.get_article(to_int(aid))["id"])
+    a = articles.get_article(to_int(aid))
+    out = picture_studio.state(a["id"])
+    slot = s(q(request, "slot"), 300)
+    if slot:      # the products Flowmerce would use for this place, for the studio's product chooser
+        out["suggested"] = picture_studio.suggested(a["id"], slot)
+    return out
 
 
 @api.post("/articles/{aid}/studio/make")

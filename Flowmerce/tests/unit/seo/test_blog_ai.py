@@ -173,14 +173,16 @@ def test_cost_follows_list_prices():
     assert ai_budget.cost_usd({**usage, "model": "unknown-model"}) == pytest.approx(6.2)   # priced like the default, never lower
 
 
-def test_the_daily_limit_is_the_monthly_budget_spread_over_the_month(blog_env):
+def test_the_weekly_limit_is_the_monthly_budget_split_by_week(blog_env):
+    """Owner, 2026-12-02: $100 a month split by week, no daily limit."""
     ai_budget.update_settings({"monthlyBudgetUsd": 31}, 1)
     st = ai_budget.status()
-    assert st["dailyLimitUsd"] == pytest.approx(31 / st["daysInMonth"], abs=1e-3) and st["todayUsd"] == 0
+    assert st["period"] == "week" and st["weekLimitUsd"] == pytest.approx(31 * 7 / st["daysInMonth"], abs=1e-3) and st["weekUsd"] == 0
+    assert st["dailyLimitUsd"] == st["weekLimitUsd"]                         # the old name carries the week for older screens
 
 
 def test_a_job_is_refused_when_it_would_pass_todays_limit(blog_env):
-    ai_budget.update_settings({"monthlyBudgetUsd": 30}, 1)
+    ai_budget.update_settings({"monthlyBudgetUsd": 3}, 1)                    # about $0.70 a week
     ai_budget.record({"model": "claude-opus-5-5", "inputTokens": 0, "outputTokens": 45_000}, "ridhi", "content_generation")   # $0.90 spent
     with pytest.raises(Exception) as e:
         ai_jobs.create_job(None, "ridhi", "topic_research")
@@ -191,7 +193,7 @@ def test_a_queued_job_waits_for_tomorrow_without_using_a_retry(blog_env, monkeyp
     calls = []
     monkeypatch.setattr(claude, "research_topics", lambda *a, **k: calls.append(1))
     job, _ = ai_jobs.create_job(None, "ridhi", "topic_research")
-    ai_budget.record({"model": "claude-opus-5-5", "outputTokens": 200_000}, "ridhi", "assist")   # the limit is used up after it was queued
+    ai_budget.record({"model": "claude-opus-5-5", "outputTokens": 2_000_000}, "ridhi", "assist")   # the week's limit is used up after it was queued
     ai_jobs.run_pending()
     j = get("SELECT * FROM ai_jobs WHERE id = ?", job["id"])
     assert calls == [] and j["status"] == "pending" and j["retry_count"] == 0 and j["next_attempt_at"]
@@ -216,7 +218,7 @@ def test_a_suggested_plan_puts_at_most_one_claude_task_on_a_day(blog_env, users)
 
 def test_a_due_research_entry_starts_a_job_and_waits_when_the_limit_is_used(blog_env, users):
     e = calendar_plan.add_entry(users["admin"], {"brand": "ridhi", "action": "research", "run_on": ai_budget.today(), "focus": "AIT winter quilts"})
-    ai_budget.record({"model": "claude-opus-5-5", "outputTokens": 200_000}, "ridhi", "assist")
+    ai_budget.record({"model": "claude-opus-5-5", "outputTokens": 2_000_000}, "ridhi", "assist")
     calendar_plan.run_due()
     assert get("SELECT * FROM content_schedule WHERE id = ?", e["id"])["status"] == "planned"   # waits for tomorrow's limit
     run("DELETE FROM claude_usage")
@@ -276,11 +278,11 @@ def test_an_event_that_is_too_close_to_plan_does_not_take_a_day(blog_env, users,
     assert nye == ["2026-11-19", "2026-11-22"]
 
 
-def test_the_budget_is_90_dollars_and_cannot_be_set_higher(blog_env):
-    assert ai_budget.settings()["monthlyBudgetUsd"] == 90
+def test_the_budget_is_100_dollars_and_cannot_be_set_higher(blog_env):
+    assert ai_budget.settings()["monthlyBudgetUsd"] == 100
     with pytest.raises(Exception) as e:
-        ai_budget.update_settings({"monthlyBudgetUsd": 91}, 1)
-    assert "$90" in str(getattr(e.value, "message", e.value))
+        ai_budget.update_settings({"monthlyBudgetUsd": 101}, 1)
+    assert "$100" in str(getattr(e.value, "message", e.value))
     assert ai_budget.update_settings({"monthlyBudgetUsd": 45}, 1)["monthlyBudgetUsd"] == 45
 
 
@@ -290,7 +292,7 @@ def test_a_warning_appears_when_the_limit_is_nearly_used(blog_env):
     assert ai_budget.status()["warning"] is None
     ai_budget.record({"model": "claude-opus-5-5", "outputTokens": int(daily * 0.85 / 20 * 1_000_000)}, "ridhi", "content_generation")
     w = ai_budget.status()["warning"]
-    assert w["level"] == "warn" and w["scope"] == "day" and "almost used" in w["message"]
+    assert w["level"] == "warn" and w["scope"] == "week" and "almost used" in w["message"]
     ai_budget.record({"model": "claude-opus-5-5", "outputTokens": int(daily * 0.15 / 20 * 1_000_000)}, "ridhi", "content_generation")
     assert ai_budget.status()["warning"]["level"] == "crit"
 
@@ -298,8 +300,8 @@ def test_a_warning_appears_when_the_limit_is_nearly_used(blog_env):
 def test_a_month_warning_appears_near_the_end_of_the_budget(blog_env):
     ai_budget.update_settings({"monthlyBudgetUsd": 90}, 1)
     first = ai_budget.today()[:8] + "01"
-    if first == ai_budget.today():
-        pytest.skip("on the 1st of the month every spend is today's")
+    if first >= ai_budget.status()["weekStart"]:
+        pytest.skip("the 1st of the month is in this week, so every spend is this week's")
     run("INSERT INTO claude_usage (ts, day, brand_id, kind, model, cost_usd) VALUES (?,?,?,?,?,?)", now(), first, "ridhi", "assist", "claude-opus-5-5", 75.0)
     w = ai_budget.status()["warning"]
     assert w["scope"] == "month" and "$75.00 of $90.00" in w["message"]
@@ -340,7 +342,7 @@ def test_only_one_blog_at_a_time_per_brand_and_within_the_limit(auto_env, users)
     with pytest.raises(Exception) as e:
         autopilot.start(users["admin"], "ridhi")
     assert getattr(e.value, "code", "") == "already_running"
-    ai_budget.record({"model": "claude-opus-5-5", "outputTokens": 100_000}, "cpc", "assist")   # $2 of $3 spent: a blog needs ~$1.20
+    ai_budget.record({"model": "claude-opus-5-5", "outputTokens": 1_100_000}, "cpc", "assist")   # $22 of the week's ~$22.6: a blog needs ~$1.20
     with pytest.raises(Exception) as e:
         autopilot.start(users["admin"], "cpc")
     assert getattr(e.value, "code", "") == "daily_limit"

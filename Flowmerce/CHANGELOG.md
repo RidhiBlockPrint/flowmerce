@@ -2,6 +2,25 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-02 (AI pictures: only our products; Claude budget by week)
+
+### Changed
+- AI pictures follow an owner hard rule (`PROJECT_RULES.md` section 4): only real Ridhi and CPC catalogue products,
+  sent as their store photos and copied exactly; no other fabric, plain or patterned; no tassels, fringe or trims the
+  photo does not show; no matching product means no picture and nothing spent. A fixed realism instruction goes with
+  every picture. Claude's lifestyle scenes now list 1-3 exact product titles (`article_scenes.products_json`, added as
+  a column if missing), and featured banners always name 1-2 products.
+- Picture studio: a "Products in the picture" chooser (Flowmerce's suggestion first; remove or search to add, up to 3);
+  `GET /api/articles/:id/studio?slot=` returns the suggestion, `POST .../studio/make` takes `products`.
+- Claude budget: $100 a month split by week, no daily limit (was $90 a month split by day). The old fields
+  (`todayUsd`, `dailyLimitUsd`, `remainingTodayUsd`, `resetsAt`, error code `daily_limit`) now carry the week, so
+  existing screens keep working; new fields `period`, `weekStart`, `weekUsd`, `weekLimitUsd`. Screens say "this week".
+
+### Fixed
+- Pictures and "Make failed again" did nothing on a computer with `SCHEDULER=false`: a person's request now starts the
+  picture worker (`image_prompts.person_asked`).
+- Pictures window: curly quotes and dashes showed as garbled characters.
+
 ## 2026-12-02 (Project rules: light pages)
 
 ### Changed

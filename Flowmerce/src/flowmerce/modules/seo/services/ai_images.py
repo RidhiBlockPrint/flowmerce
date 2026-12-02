@@ -134,7 +134,7 @@ def request(user: dict, article_id: int) -> dict:
     run("""UPDATE image_prompts SET image_status = 'queued', image_attempts = 0, image_error = NULL, image_next_at = NULL, image_updated_at = ?
            WHERE article_id = ?""", now(), article_id)
     audit(user, "image_generation.request", "article", article_id, "", "")
-    image_prompts.wake()
+    image_prompts.person_asked()
     return image_prompts.state(article_id)
 
 
@@ -227,8 +227,11 @@ def process_next() -> str:
     from .image_prompts import FORMAT
     f = FORMAT[a["brand_id"]]
     refs = json.loads(p["references_json"] or "[]")
+    if not refs:       # strict rule (owner, 2026-12-02): never a picture without our own products
+        return _error(p, "No catalogue product was chosen for this banner, so it was not made (strict rule: pictures show only our own "
+                         "products). Use “Change picture” in Pictures to choose or make one from a product.", False)
     try:
-        photos = [_download(r["url"]) for r in refs[:2]]
+        photos = [_download(r["url"]) for r in refs[:3]]
     except Exception as e:  # noqa: BLE001 - any download problem is reported on the article
         return _error(p, f"A reference photo could not be downloaded ({type(e).__name__}).", True)
     try:

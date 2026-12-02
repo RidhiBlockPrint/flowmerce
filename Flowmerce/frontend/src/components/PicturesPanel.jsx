@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 /**
  * Pictures: ONE section for every picture of an article (owner request 2026-12-02; it replaces the separate Featured image,
  * Every picture in the text and Pictures in the article cards, which made the editor's right column too long).
@@ -72,11 +72,11 @@ export function PicturesPanel({ article, draft, set, setBody, editable, products
             <img src={thumb(draft.image_url, 600)} alt={draft.image_alt}/><span className="pics-tag">Featured</span>
           </button>) : <div className="pics-featured empty"><Icon name="image"/><span className="xs muted">No featured image</span></div>}
         {pics.length ? <div className="pics-strip">{pics.slice(0, 10).map((p, i) => (
-            <button key={i} type="button" onClick={() => setFull({ src: p.src, alt: p.alt, caption: p.heading ? `Under â€œ${p.heading}â€` : '' })} title={p.heading || 'Full screen'}>
+            <button key={i} type="button" onClick={() => setFull({ src: p.src, alt: p.alt, caption: p.heading ? `Under “${p.heading}”` : '' })} title={p.heading || 'Full screen'}>
               <img src={thumb(p.src)} alt="" loading="lazy"/></button>))}</div> : null}
       </div>
       <div className="row-wrap" style={{ gap: 6 }}>
-        <Pill tone={pics.length >= 7 ? 'ok' : pics.length >= 5 ? 'warn' : 'crit'} dot>{pics.length} in the text Â· aim 7â€“8</Pill>
+        <Pill tone={pics.length >= 7 ? 'ok' : pics.length >= 5 ? 'warn' : 'crit'} dot>{pics.length} in the text · aim 7–8</Pill>
         {making ? <Pill tone="info" dot>{making} being made</Pill> : null}
         {waiting ? <Pill tone="warn">{waiting} made, not in the text</Pill> : null}
         {failed ? <Pill tone="crit">{failed} failed</Pill> : null}
@@ -134,7 +134,7 @@ function PicturesWindow({ article, draft, set, setBody, editable, products, scen
         catch (e) { toast.error(e); } finally { setBusy(false); }
     };
     const place = cur.kind === 'featured' ? 'Featured image: the banner on the blog page, blog cards and link previews.'
-        : `${cur.section === INTRO ? 'Before the first heading' : `Under â€œ${cur.section}â€`}.`;
+        : `${cur.section === INTRO ? 'Before the first heading' : `Under “${cur.section}”`}.`;
     return (<Dialog wide title="Pictures" sub="Every picture in this article, in story order. Changes go into the editor; Save to keep them." onClose={onClose}
       footer={<>
         {!scenesInfo?.active && failed.length ? <span className="xs muted" style={{ marginRight: 'auto' }}>Automatic pictures are off or have no Gemini key.</span> : null}
@@ -162,7 +162,7 @@ function PicturesWindow({ article, draft, set, setBody, editable, products, scen
           {cur.url ? (<button type="button" className="studio-preview" onClick={() => setFull({ src: cur.url, alt: cur.alt })} title="Full screen and zoom">
               <img src={cur.url} alt={cur.alt || ''}/><span className="studio-zoom"><Icon name="fullscreen" size="sm"/>Full screen</span>
             </button>) : (<div className="studio-preview empty"><Icon name={cur.scene?.status === 'failed' ? 'alert' : 'image'}/>
-              <span className="muted xs">{cur.scene?.status === 'working' ? 'Being madeâ€¦' : cur.scene?.status === 'queued' ? 'Waiting to be made' : 'No picture here yet'}</span></div>)}
+              <span className="muted xs">{cur.scene?.status === 'working' ? 'Being made…' : cur.scene?.status === 'queued' ? 'Waiting to be made' : 'No picture here yet'}</span></div>)}
           {cur.scene ? <div className="small">{cur.scene.description}</div> : null}
           {cur.scene?.error ? <div className="callout warn small"><Icon name="alert"/><div>{cur.scene.error}</div></div> : null}
           {cur.kind === 'featured' || cur.kind === 'image' ? (<>

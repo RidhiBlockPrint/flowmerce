@@ -81,7 +81,7 @@ function Overview({ d, onChanged, canRun, brands, brand }) {
             foot={`About $${p.blogEstimateUsd.toFixed(2)} a blog${budgetShare !== null ? ` · ${budgetShare}% of a month's budget` : ''}`}>
             {budgetShare !== null ? <span className="viz-meter"><span className="fill" style={{ width: `${Math.min(100, budgetShare)}%`, background: 'var(--theme-primary)' }}/></span> : null}
           </MiniStat>
-          <MiniStat label="Claude today" value={`$${Number(d.budget?.todayUsd ?? 0).toFixed(2)}`} foot={`of $${Number(d.budget?.dailyLimitUsd ?? 0).toFixed(2)} daily limit`}>
+          <MiniStat label="Claude this week" value={`$${Number(d.budget?.todayUsd ?? 0).toFixed(2)}`} foot={`of $${Number(d.budget?.dailyLimitUsd ?? 0).toFixed(2)} weekly limit`}>
             <span className="viz-meter"><span className="fill" style={{ width: `${Math.min(100, (100 * (d.budget?.todayUsd ?? 0)) / (d.budget?.dailyLimitUsd || 1))}%`, background: 'var(--theme-primary)' }}/></span>
           </MiniStat>
         </MiniGrid>

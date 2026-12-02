@@ -255,8 +255,9 @@ SEO_RULES = """The dashboard scores every article with these checks. Meet all of
     <figure><img src="..." alt="..."><figcaption>one short line, with a link to the product</figcaption></figure>
     right after its section. Copy each src exactly from the product list's image URLs, use a product once, never repeat the
     featured image, and describe what each photo shows in its alt text; or
-  * a lifestyle scene (notes.scenes below), for a moment no product photo shows. Flowmerce makes it and puts it under that
-    section's heading, so write no <img> for it."""
+  * a lifestyle scene (notes.scenes below): 1-3 products from the list shown in use in that moment (a laid table, a
+    styled bed, hands at work). Flowmerce makes it from the products' real photos and puts it under that section's
+    heading, so write no <img> for it."""
 
 BODY_HTML_RULES = ("body_html: clean HTML using only <h2>, <h3>, <p>, <ul>, <ol>, <li>, <strong>, <em>, <a>, <blockquote>, "
                    "<figure>, <img>, <figcaption>, <table>, <thead>, <tbody>, <tr>, <th>, <td>. No inline styles, no scripts. Open with "
@@ -278,8 +279,9 @@ NOTES_SCHEMA = {
         "next_article": {"type": "string"},
         "image_brief": {"type": "string"},
         "scenes": {"type": "array", "items": {
-            "type": "object", "additionalProperties": False, "required": ["after_heading", "description", "alt"],
-            "properties": {"after_heading": {"type": "string"}, "description": {"type": "string"}, "alt": {"type": "string"}}}},
+            "type": "object", "additionalProperties": False, "required": ["after_heading", "description", "alt", "products"],
+            "properties": {"after_heading": {"type": "string"}, "description": {"type": "string"}, "alt": {"type": "string"},
+                           "products": {"type": "array", "items": {"type": "string"}}}}},
     }}
 NOTES_RULES = """notes (shown to the team beside the draft, never published):
 - secondary_keywords: the related terms the article covers.
@@ -289,12 +291,18 @@ NOTES_RULES = """notes (shown to the team beside the draft, never published):
 - sources: the brand documents (by file name) and any external sources you relied on. Never invent a URL.
 - next_article: the next helpful article in the reader's journey, as a working title.
 - image_brief: if no product photo fits, a short brief for the photo to take; otherwise "".
-- scenes: 3-5 lifestyle photographs Flowmerce makes with an image tool and puts into the article: the moments of the
-  title's journey no product photo shows (a laid table, a styled bed, hands at work, a room in a season, the result). Together
-  with the product photos they give every section exactly one picture, 7-8 in all. For each: after_heading, the exact text of
-  the <h2> it belongs under (a section that has no product photo); description, that moment in one or two sentences for a
-  photographer (setting, light, textiles, mood, and how it follows the picture before it), naming no real product, since the
-  tool cannot copy a real print; alt, its alt text."""
+- scenes: 3-5 lifestyle photographs Flowmerce makes with an image tool and puts into the article: moments of the title's
+  journey (a laid table, a styled bed, hands at work, a room in a season, the result) that show OUR products in use. Together
+  with the product photos they give every section exactly one picture, 7-8 in all. STRICT RULE (owner, 2026-12-02): a scene
+  shows only products from the product list above; EVERY textile in it (tablecloth, runner, napkins, cushions, stockings,
+  throws) is one of the products you list for it, from the same store, with no other fabric, plain or patterned, and no
+  tassels, fringe or trims the product does not have. If the moment needs napkins, list a real napkin product. Never
+  describe a print, pattern or product that is not in the list. For each:
+  after_heading, the exact text of the <h2> it belongs under (a section that has no product photo); products, 1-3 product
+  titles copied exactly from the product list (the tablecloth, runner, napkins, stockings and so on the picture shows; their
+  real photos are sent to the image tool, which copies them exactly); description, that moment in one or two sentences for a
+  photographer (setting, light, mood, where each listed product sits, and how it follows the picture before it), naming
+  those products by their titles; alt, its alt text naming the products."""
 
 ARTICLE_FIELDS = ["title", "handle", "meta_title", "meta_description", "summary_html", "body_html", "tags", "image_url", "image_alt", "notes"]
 ARTICLE_SCHEMA = {
@@ -414,10 +422,10 @@ def _image_system(b: BrandConfig, v: dict) -> str:
         f"You are the art director for {b.name} ({b.storefront_domain}), an online store selling hand block-printed cotton home textiles.",
         "You write prompts that a person pastes into an AI image tool (Gemini, ChatGPT or any other) to make the featured banner of a blog article.",
         "Brand rules you must keep:",
-        "- A real product may appear only when its real photo is attached as a reference, and the prompt must say to keep its print, colours "
-        "and proportions exactly as in that photo. Never ask the tool to invent a print and present it as the store's product.",
-        "- Without a reference photo, show the scene, room, table, hands at work, materials or mood the article is about, with textiles that read as "
-        "hand block-printed cotton in general, never a specific product.",
+        "- STRICT RULE (owner, 2026-12-02): every picture is built around 1-2 of the store's own products, whose real photos are attached as "
+        "references and copied exactly (print, colours, borders, proportions). Every textile in the picture (tablecloth, runner, napkins, "
+        "cushions, stockings) is one of those products: no other fabric, plain or patterned, and no tassels, fringe or trims the product "
+        "does not have. Never describe a print, pattern or product the store does not sell.",
         "- The image must look like a real photograph: no illustration, cartoon, 3D render or obvious AI gloss.",
         "- No words, letters, numbers, logos, watermarks, borders, frames or collages in the image.",
         f"Audience note from the dashboard: {v['audience']}" if v.get("audience") else "",
@@ -505,8 +513,8 @@ def image_prompt(b: BrandConfig, v: dict, style: str, article: dict, products: l
         "- pin_scene: the Pinterest prompt, 100-180 words, the same idea and products recomposed for a tall picture: a vertical layout "
         "(top-down, a tall room view, or a close detail with depth above), with calm, uncluttered space in the top quarter where a title can be "
         "added later. Same rules as scene.",
-        "- references: the numbers of the product photos the scenes show (at most 2), or [] for scenes without a specific product. "
-        "Use a product only if it fits the article; when you do, describe it as in its photo. In the scenes, name such a product "
+        "- references: the numbers of the product photos the scenes show: 1 or 2, never none (strict rule: every picture shows our own "
+        "products and no other print). Choose the products that fit the article best and describe them as in their photos. Name such a product "
         "as 'the <product name> from the attached photo', never by its number (the person sees no numbers), and do not add an instruction to "
         "keep its print unchanged: Flowmerce adds that.",
         "- alt_text: one sentence describing what the finished banner shows, for screen readers and search engines (not a keyword list).",

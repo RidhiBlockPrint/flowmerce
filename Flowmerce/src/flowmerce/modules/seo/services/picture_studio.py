@@ -60,15 +60,41 @@ def _scene_for(a: Row, heading: str) -> dict:
     return {"id": 0, "after_heading": heading, "description": desc, "alt_text": heading}
 
 
-def _plan(a: Row, slot: str) -> tuple[str, list[dict], dict, str]:
-    """(prompt, product references [{title, url}], size {ratio, width, height}, alt text) for a slot."""
+def chosen_products(brand_id: str, titles: list) -> list[dict]:
+    """The person's own choice of products for a picture: exact titles from this brand's catalogue, at most 3."""
+    out: list[dict] = []
+    for t in titles[:3]:
+        p = get("SELECT title, image_url FROM products WHERE brand_id = ? AND lower(title) = lower(?) AND image_url != ''", brand_id, s(t, 200).strip())
+        if not p:
+            raise HttpError(400, f"“{s(t, 200)}” is not a product of this store.", "unknown_product")
+        out.append({"title": p["title"], "url": p["image_url"]})
+    return out
+
+
+def _plan(a: Row, slot: str, chosen: list[dict] | None = None) -> tuple[str, list[dict], dict, str]:
+    """(prompt, product references [{title, url}], size {ratio, width, height}, alt text) for a slot. `chosen`: products
+    the person picked, used instead of the ones Flowmerce would match."""
     from .image_prompts import FORMAT
+    if chosen:
+        size = dict(blog_scenes.SIZE)
+        if slot == "featured":
+            f = FORMAT[a["brand_id"]]
+            size = {"ratio": f["ratio"], "width": f["width"], "height": f["height"]}
+            sc = {"id": 0, "after_heading": "", "description": f"The featured banner of the article “{a['title']}”.", "alt_text": a["title"]}
+        else:
+            sc = _scene_for(a, slot.split(":", 1)[1])
+        sc["description"] = f"{sc['description']} Show these products together: " + "; ".join(r["title"] for r in chosen) + "."
+        prompt = blog_scenes.prompt_for(a, sc, chosen).replace(
+            f"aspect ratio {blog_scenes.SIZE['ratio']}, {blog_scenes.SIZE['width']} × {blog_scenes.SIZE['height']}",
+            f"aspect ratio {size['ratio']}, {size['width']} × {size['height']}")
+        return prompt, chosen, size, " and ".join(r["title"] for r in chosen)
     if slot == "featured":
         f = FORMAT[a["brand_id"]]
         size = {"ratio": f["ratio"], "width": f["width"], "height": f["height"]}
         p = get("SELECT prompt, references_json, alt_text, status FROM image_prompts WHERE article_id = ?", a["id"])
-        if p and p["status"] == "ready" and p["prompt"]:
-            return p["prompt"], json.loads(p["references_json"] or "[]")[:2], size, p["alt_text"] or a["title"]
+        refs = json.loads(p["references_json"] or "[]")[:3] if p else []
+        if p and p["status"] == "ready" and p["prompt"] and refs:
+            return p["prompt"], refs, size, p["alt_text"] or a["title"]
         sc = {"id": 0, "after_heading": "", "description": f"The featured banner of the article “{a['title']}”: one calm, inviting scene "
               "that shows what the article promises.", "alt_text": a["title"]}
     else:
@@ -93,6 +119,7 @@ def _change_prompt(base_prompt: str, instruction: str, refs: list[dict], size: d
          "wherever they appear, they must still look exactly like those photos (same print, pattern, colours, borders and proportions).")
         if refs else "",
         f"It must stay a realistic photograph, aspect ratio {size['ratio']}.",
+        blog_scenes.REALISM,
         "For reference, the picture was first made from this description:",
         base_prompt,
     ] if p)
@@ -108,6 +135,14 @@ def _public(r: Row) -> dict[str, Any]:
     return {"id": r["id"], "slot": r["slot"], "mode": r["mode"], "instruction": r["instruction"], "status": status,
             "imageUrl": r["image_url"], "alt": r["alt_text"], "error": error, "createdAt": r["created_at"],
             "references": json.loads(r["references_json"] or "[]")}
+
+
+def suggested(article_id: int, slot: str) -> list[dict]:
+    """The products Flowmerce would put in a slot's picture, shown first in the studio's product chooser. Free: no API call."""
+    a = get("SELECT * FROM articles WHERE id = ?", article_id)
+    if not a or not (slot == "featured" or (slot.startswith("text:") and slot[5:].strip())):
+        return []
+    return _plan(a, slot)[1]
 
 
 def state(article_id: int) -> dict[str, Any]:
@@ -151,7 +186,10 @@ def make(user: dict, article_id: int, body: dict) -> dict[str, Any]:
     if get("SELECT 1 FROM picture_studio WHERE article_id = ? AND slot = ? AND status = 'working' AND updated_at > ?", article_id, slot,
            (datetime.now(timezone.utc) - timedelta(minutes=STALE_MINUTES)).isoformat(timespec="milliseconds").replace("+00:00", "Z")):
         raise HttpError(409, "A picture for this place is being made right now. Wait for it to finish.", "busy")
-    prompt, refs, size, alt = _plan(a, slot)
+    picked = body.get("products") if isinstance(body.get("products"), list) else []
+    prompt, refs, size, alt = _plan(a, slot, chosen_products(a["brand_id"], picked) if picked else None)
+    if not refs:       # strict rule (owner, 2026-12-02): never a picture without our own products
+        raise HttpError(409, blog_scenes.NO_PRODUCT, "no_product")
     t = now()
     rid = run("""INSERT INTO picture_studio (article_id, brand_id, slot, mode, instruction, base_url, references_json, status, alt_text,
                  created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?, 'working', ?,?,?,?)""",
@@ -160,6 +198,7 @@ def make(user: dict, article_id: int, body: dict) -> dict[str, Any]:
     audit(user, "picture_studio.make", "article", article_id, a["brand_id"], f"{mode} {slot}" + (f": {instruction[:120]}" if instruction else ""))
     final = _change_prompt(prompt, instruction, refs, size) if mode == "change" else (
         prompt + (f"\nThe person's note for this version: {instruction}" if instruction else ""))
+    final += "\n" + blog_scenes.strict_products_rule(brand(a["brand_id"]).name, refs)
     threading.Thread(target=_run, args=(rid, final, size), name=f"picture-studio-{rid}", daemon=True).start()
     r = get("SELECT * FROM picture_studio WHERE id = ?", rid)
     return _public(r)  # type: ignore[arg-type]

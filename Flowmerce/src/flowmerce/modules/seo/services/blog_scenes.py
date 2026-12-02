@@ -6,8 +6,8 @@ product photos cannot show (a laid table, a styled bed, hands at work) it names 
 For each scene, once automatic images are switched on and an image API key is set (services/ai_images.active):
   1. The prompt is built here: the scene, the article's theme and section, the brand's visual style (services/image_prompts),
      and the fixed rules (a real photograph, no words or logos). A store product the scene names goes with the prompt as a
-     reference photo and must be shown exactly as it is (references_for); with none, textiles only read as hand block-printed
-     cotton in general.
+     reference photo and must be shown exactly as it is (references_for). STRICT RULE (owner, 2026-12-02): every picture shows
+     only our own catalogue products and prints; a picture no product can be matched to is not made (NO_PRODUCT).
   2. The image API makes it (integrations/image_gen) and it goes to the store's Shopify Files, like the featured image.
   3. It is put into the article as a <figure> at the end of the section under its heading (after_heading), but only while
      the article is still being written (idea, draft, changes requested): an approved or live article keeps its text, and the
@@ -17,6 +17,7 @@ Scenes share the featured image's spending limits (services/ai_images: dailyLimi
 before the article is approved."""
 from __future__ import annotations
 
+import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -55,9 +56,9 @@ def plan(article_id: int, brand_id: str, scenes: list[dict]) -> int:
     t = now()
     n = 0
     for i, sc in enumerate(scenes[: max(0, MAX_SCENES - have)]):
-        run("""INSERT INTO article_scenes (article_id, brand_id, position, after_heading, description, alt_text, status, created_at, updated_at)
-               VALUES (?,?,?,?,?,?, 'queued', ?, ?)""", article_id, brand_id, have + i, s(sc.get("after_heading", ""), 200),
-            s(sc["description"], 800), s(sc.get("alt", ""), 250), t, t)
+        run("""INSERT INTO article_scenes (article_id, brand_id, position, after_heading, description, alt_text, products_json, status, created_at, updated_at)
+               VALUES (?,?,?,?,?,?,?, 'queued', ?, ?)""", article_id, brand_id, have + i, s(sc.get("after_heading", ""), 200),
+            s(sc["description"], 800), s(sc.get("alt", ""), 250), json.dumps([s(x, 200) for x in (sc.get("products") or [])][:3]), t, t)
         n += 1
     if n:
         from . import image_prompts
@@ -84,26 +85,77 @@ def _stems(text: str) -> set[str]:
     return {w[:5] for w in norm_keyword(text).split(" ") if len(w) > 2 and w not in _STOP}
 
 
-def references_for(a: Row, sc: Row, limit: int = 2) -> list[dict]:
-    """The store products a scene names (owner request 2026-12-01: products in the pictures must look exactly like the real
-    ones). A product counts when at least 2 and at least 60% of its title's words appear in the scene; products the article
-    links to win ties. Returns [{title, url}] with the product photo's URL, at most `limit`."""
-    said = _stems(f"{sc['description']} {sc['alt_text'] or ''}")
+def references_for(a: Row, sc: Row, limit: int = 3) -> list[dict]:
+    """The catalogue products a picture shows, as reference photos [{title, url}], at most `limit`. STRICT RULE (owner,
+    2026-12-02): a picture shows only our own products and prints, so this list is never meant to be empty:
+      1. the exact titles Claude listed for the scene (products_json);
+      2. products the scene's words name (at least 2 and 60% of a title's words; products the article links to win ties);
+      3. failing both, the products the article itself links to, closest to the scene first.
+    An empty answer means no product could be found; the picture is then not made (no invented prints)."""
+    from ..util import similarity
+    rows = all_rows("SELECT title, url, image_url FROM products WHERE brand_id = ? AND image_url != ''", a["brand_id"])
     body = a["body_html"] or ""
+    out: list[dict] = []
+
+    def add(p: Row) -> None:
+        if len(out) < limit and all(p["image_url"] != r["url"] for r in out):
+            out.append({"title": p["title"], "url": p["image_url"]})
+    try:
+        named = [str(x).strip().lower() for x in json.loads(sc.get("products_json") or "[]")]
+    except (ValueError, TypeError):
+        named = []
+    by_title = {p["title"].strip().lower(): p for p in rows}
+    for n in named:
+        if n in by_title:
+            add(by_title[n])
+    if out:
+        return out
+    said = _stems(f"{sc['description']} {sc.get('alt_text') or ''}")
     scored = []
-    for p in all_rows("SELECT title, url, image_url FROM products WHERE brand_id = ? AND image_url != ''", a["brand_id"]):
+    for p in rows:
         words = _stems(p["title"])
         hit = len(words & said)
         if words and hit >= 2 and hit / len(words) >= 0.6:
             scored.append((hit / len(words), bool(p["url"]) and p["url"] in body, hit, p))
     scored.sort(key=lambda t: (-t[0], -t[1], -t[2]))
-    out: list[dict] = []
     for *_rank, p in scored:
-        if all(p["image_url"] != r["url"] for r in out):
-            out.append({"title": p["title"], "url": p["image_url"]})
-        if len(out) >= limit:
-            break
+        add(p)
+    if out:
+        return out
+    scene = f"{sc.get('after_heading') or ''} {sc['description']}"
+    linked = [p for p in rows if p["url"] and p["url"] in body]
+    for p in sorted(linked, key=lambda p: -similarity(p["title"], scene))[:2]:
+        add(p)
     return out
+
+
+# Owner, 2026-12-02: the samples looked "too AI generated". Sent with every AI picture (scenes, banners, the studio).
+REALISM = ("REALISM: it must be indistinguishable from a real photograph taken by a professional interiors photographer in a real, "
+           "lived-in home with a full-frame camera and a 35-50 mm lens, not a render. Use one natural light source (a window or "
+           "lamps) with soft, uneven fall-off, real shadows under and between objects and slightly warmer and cooler areas; a "
+           "slightly off-centre, hand-held viewpoint, not perfectly symmetrical; shallow but natural depth of field. Show real "
+           "fabric behaviour: cotton with visible weave, small creases and fold lines from storage, a corner that is not perfectly "
+           "straight, gentle draping and weight, and stockings that hang a little unevenly with soft folds and filled shapes. Add "
+           "the small imperfections of real life: objects not perfectly aligned, a candle burnt a little, a slight scuff on wood, a "
+           "few stray needles, varied spacing. Natural, slightly muted colour, fine sensor grain, no HDR. Avoid anything "
+           "too clean, glossy, plastic, waxy, over-sharpened, evenly lit, perfectly repeated or perfectly symmetrical, and no "
+           "illustration, cartoon or 3D-render look.")
+
+NO_PRODUCT = ("No product from our catalogue could be matched to this picture, so it was not made (strict rule: pictures show only "
+              "our own products). Choose a product photo for it in Pictures, or name a catalogue product in its description.")
+
+
+def strict_products_rule(brand_name: str, refs: list[dict]) -> str:
+    """The rule every AI picture is sent with (owner, 2026-12-02): only our own products and prints, copied exactly."""
+    names = "; ".join(f"“{r['title']}”" for r in refs)
+    return (f"STRICT RULE: the attached reference photos show real products sold by {brand_name}: {names}. These are the ONLY "
+            "textiles allowed in the picture: every tablecloth, runner, napkin, placemat, cushion, stocking, throw or other fabric "
+            "you show must be one of these products, reproduced EXACTLY as in its photo: the same block-print motifs, pattern "
+            "repeat, scale of the print, colours, borders, stripes, stitching, edges and proportions, recognisable as the identical "
+            "item; do not redraw, simplify, recolour, restyle or improve it. Do NOT add any other fabric at all, plain or patterned: "
+            "if there is no napkin among the products, show no napkins. Do NOT add tassels, fringe, pom-poms, lace, piping, "
+            "ruffles or any trim that the product's photo does not show. Never invent a design. Take only the products from the "
+            "photos; the room, styling, light, camera angle and composition come from the scene description.")
 
 
 def prompt_for(a: Row, sc: Row, refs: list[dict] | None = None) -> str:
@@ -115,20 +167,7 @@ def prompt_for(a: Row, sc: Row, refs: list[dict] | None = None) -> str:
     except HttpError:
         style = ""
     b = brand(a["brand_id"])
-    refs = refs or []
-    if refs:
-        names = " and ".join(f"“{r['title']}”" for r in refs)
-        one = len(refs) == 1
-        product = (f"Reference photo{'' if one else 's'}: the attached {'photo shows' if one else 'photos show'} {names}, a real product sold by "
-                   f"{b.name}. Wherever {'it appears' if one else 'they appear'} in the scene, reproduce {'it' if one else 'them'} EXACTLY as in the "
-                   "reference: the same block-print motifs, pattern repeat, scale of the print, colours, borders, stitching, edges, tassels, "
-                   "fabric texture and proportions. Do not redraw, simplify, recolour, restyle or improve the product in any way; it must be "
-                   "recognisable as the identical item. Take only the product from the photo: the room, styling, light, camera angle and "
-                   "composition come from the scene description. Any other textile in the picture is plain or solid-coloured, so no "
-                   "invented print could be mistaken for a store product.")
-    else:
-        product = ("No specific store product is in this picture: textiles read as hand block-printed cotton in general (soft, slightly "
-                   "irregular hand-stamped motifs), never a made-up print presented as a real product.")
+    product = strict_products_rule(b.name, refs or [])
     return "\n".join(p for p in [
         f"A realistic editorial lifestyle photograph for a blog article by {b.name}, an online store of hand block-printed cotton home "
         f"textiles. The article: “{a['title']}”." + (f" What it is about: {a['meta_description'].strip()}" if a["meta_description"] else ""),
@@ -140,8 +179,7 @@ def prompt_for(a: Row, sc: Row, refs: list[dict] | None = None) -> str:
         f"The brand's photographic style: {style}" if style else "",
         product,
         f"Format: a landscape image, aspect ratio {SIZE['ratio']}, {SIZE['width']} × {SIZE['height']} pixels.",
-        "It must look like a real photograph taken with a good camera: natural textures and light, true-to-life colour, no illustration, "
-        "cartoon, 3D render or plastic AI sheen.",
+        REALISM,
         "Do not include any words, letters, numbers, logos, watermarks, borders, frames or collage panels.",
     ] if p)
 
@@ -165,11 +203,12 @@ def process_next() -> str:
     if not a:
         return "done"
     refs = references_for(a, sc)
+    if not refs:       # strict rule: never a picture without our own products
+        return _error(sc, NO_PRODUCT, False)
     try:
         photos = [ai_images._download(r["url"]) for r in refs]
-    except Exception:  # noqa: BLE001 - a photo that cannot be fetched: make the scene without it rather than invent the product
-        log.info("Scene %s: a product photo could not be downloaded; making it without references", sc["id"])
-        refs, photos = [], []
+    except Exception as e:  # noqa: BLE001 - never make the picture without its products
+        return _error(sc, f"A product photo could not be downloaded ({type(e).__name__}).", True)
     try:
         data, mime = image_gen.generate(prompt_for(a, sc, refs), photos, SIZE["ratio"], SIZE["width"], SIZE["height"])
     except image_gen.ImageGenError as e:
@@ -269,7 +308,7 @@ def retry(user: Row, article_id: int) -> list[Row]:
     run("UPDATE article_scenes SET status = 'queued', attempts = 0, error = NULL, next_at = NULL, updated_at = ? WHERE article_id = ? AND status = 'failed'",
         now(), article_id)
     from . import image_prompts
-    image_prompts.kick()
+    image_prompts.person_asked()     # runs even when the scheduler is off on this computer
     a = get("SELECT brand_id FROM articles WHERE id = ?", article_id)
     if a:
         audit(user, "article.scenes_retry", "article", article_id, a["brand_id"], "")
