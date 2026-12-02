@@ -269,6 +269,30 @@ def restore_revision(user: dict, aid: int, rev_id: int) -> Row:
     return save_article(user, aid, json.loads(rev["data_json"]), f"Restored version {rev['version']}")
 
 
+BACK_TO_TOPIC = ("idea", "draft", "changes_requested")
+
+
+def back_to_topic(user: dict, aid: int) -> Row:
+    """Undo starting an article from a topic ("Write myself" or "Draft with Claude" pressed by mistake): the article is
+    removed and its topic is an approved topic again. Only while it has never been reviewed, approved, scheduled or sent
+    to Shopify; the audit log keeps its title and how much text it had."""
+    with tx():
+        a = get_article(aid)
+        if not a["topic_id"]:
+            raise HttpError(409, "This article was not started from a topic, so there is no topic to go back to.")
+        if a["status"] not in BACK_TO_TOPIC or a["shopify_article_id"] or a["shopify_published"] or a["approved_hash"]:
+            raise HttpError(409, "Only a draft that has not been approved or sent to Shopify can go back to topics.")
+        if get("SELECT 1 FROM publish_requests WHERE article_id = ?", aid):
+            raise HttpError(409, "This article has publish requests, so it can't go back to topics.")
+        t = get("SELECT * FROM topics WHERE id = ?", a["topic_id"])
+        run("DELETE FROM articles WHERE id = ?", aid)
+        if t and t["status"] == "in_production":
+            run("UPDATE topics SET status = 'approved', updated_at = ? WHERE id = ?", now(), t["id"])
+        audit(user, "article.back_to_topic", "article", aid, a["brand_id"], f'"{a["title"]}" back to topics',
+              {"topicId": a["topic_id"], "version": a["version"], "hadText": bool((a["body_html"] or "").strip())})
+        return {"topicId": a["topic_id"], "title": a["title"]}
+
+
 def list_revisions(aid: int) -> list[Row]:
     return all_rows("""SELECT r.id, r.version, r.content_hash, r.note, r.created_at, u.name AS user_name
                        FROM article_revisions r LEFT JOIN users u ON u.id = r.user_id WHERE r.article_id = ? ORDER BY r.version DESC""", aid)
@@ -300,7 +324,7 @@ def list_articles(brand: str | None, status: str, q: str, sort: str, direction: 
     total = get(f"SELECT COUNT(*) AS n {frm}", *params)["n"]
     rows = all_rows(f"""SELECT a.id, a.brand_id, a.title, a.handle, a.primary_keyword, a.status, a.version, a.shopify_published, a.shopify_article_id,
                                a.live_hash, a.content_hash, a.approved_hash, a.published_at, a.publish_at, a.updated_at, a.created_at, a.origin, a.live_url,
-                               a.meta_description, a.assignee_id, u.name AS assignee_name, a.last_error
+                               a.meta_description, a.assignee_id, u.name AS assignee_name, a.last_error, a.topic_id
                         {frm} ORDER BY {order} LIMIT ? OFFSET ?""", *params, min(limit or 50, 500), offset or 0)
     return {"total": total, "rows": [decorate(r) for r in rows]}
 

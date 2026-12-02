@@ -308,6 +308,12 @@ def restore(aid: str, rid: str, request: Request):
     return articles.decorate(articles.restore_revision(u, to_int(aid), to_int(rid)))
 
 
+@api.post("/articles/{aid}/back-to-topic")
+def back_to_topic(aid: str, request: Request):
+    u = auth.require_perm(request, "article:write")
+    return articles.back_to_topic(u, to_int(aid))
+
+
 @api.post("/articles/{aid}/submit")
 def submit(aid: str, request: Request):
     return articles.decorate(articles.submit_for_review(auth.require_perm(request, "article:submit"), to_int(aid)))

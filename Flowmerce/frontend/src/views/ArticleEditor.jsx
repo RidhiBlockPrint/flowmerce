@@ -9,13 +9,16 @@ import { seoChecks } from '../lib/seo';
 import { compareWithLatest, exportEdits, preview, rebase } from '../lib/conflict.mjs';
 import { previewDoc } from '../lib/preview';
 import { Button, Card, ErrorState, Field, Kv, LivePill, LoadingBlock, Pill, RoleTag, ShopifyStatePill, SourceBadge, StatusPill, Tabs, Empty } from '../components/ui';
-import { ConfirmDialog, Dialog, useToast } from '../components/overlays';
+import { Dialog, useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
 import { ScoreRing } from '../components/charts';
 import { AuthorizeDialog, MODE_LABEL, RejectDialog, ScheduleBlogDialog } from '../components/publish';
 import { AskClaude, ClaudeInstructions, ClaudeNotes } from '../components/claude';
 import { ImageSource } from '../components/ImageSource';
 import { PicturesPanel } from '../components/PicturesPanel';
+import { UndoWindow, useEditHistory, useUndoKeys } from '../components/UndoWindow';
+import { BackToTopicDialog, canGoBack } from '../components/BackToTopic';
+import { useNavigate } from '../lib/nav';
 import { Notice } from '../components/notices';
 const EDITABLE = ['title', 'handle', 'primary_keyword', 'meta_title', 'meta_description', 'summary_html', 'body_html', 'tags', 'author', 'image_url', 'image_alt'];
 const pick = (a) => Object.fromEntries(EDITABLE.map((k) => [k, a[k] ?? '']));
@@ -54,6 +57,11 @@ export default function ArticleEditor() {
             setNewer(data.article.version);
             return;
         }
+        // After this tab's own save the undo steps stay, so a save can be undone too; any other load starts them afresh.
+        if (!(sameArticle && cur.own))
+            setLoadKey((k) => k + 1);
+        else
+            history.settle();
         cur.own = false;
         cur.base = pick(data.article);
         cur.baseVersion = data.article.version;
@@ -61,6 +69,14 @@ export default function ArticleEditor() {
         setDraft(pick(data.article));
         setRteKey((k) => k + 1);
     } }, [data?.article.id, data?.article.version]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Undo: every change since the article was opened, step by step, plus the saved versions (components/UndoWindow.jsx).
+    const [loadKey, setLoadKey] = useState(0);
+    const [undoOpen, setUndoOpen] = useState(false);
+    const [unstart, setUnstart] = useState(false);
+    const navigate = useNavigate();
+    const showDraft = useCallback((d) => { setDraft(d); setRteKey((k) => k + 1); }, []);
+    const history = useEditHistory(draft, showDraft, loadKey);
+    const applyParts = useCallback((patch) => { setDraft((d) => (d ? { ...d, ...patch } : d)); setRteKey((k) => k + 1); }, []);
     const latestFields = data ? pick(data.article) : null;
     const copyEdits = async () => {
         if (!data || !draft)
@@ -86,7 +102,7 @@ export default function ArticleEditor() {
         setDraft(r.merged);
         setRteKey((k) => k + 1);
         const names = (l) => l.map((k) => k.replace(/_/g, ' ')).join(', ');
-        toast.ok(`Your edits are on top of version ${data.article.version}.${r.taken.length ? ` Updated from the latest: ${names(r.taken)}.` : ''}${r.clashes.length ? ` Both changed: ${names(r.clashes)} — yours is shown; the other text is in History.` : ''} Not saved yet.`);
+        toast.ok(`Your edits are on top of version ${data.article.version}.${r.taken.length ? ` Updated from the latest: ${names(r.taken)}.` : ''}${r.clashes.length ? ` Both changed: ${names(r.clashes)} — yours is shown; the other text is in Undo changes.` : ''} Not saved yet.`);
     };
     const discardMine = () => {
         if (!data || !draft)
@@ -162,6 +178,9 @@ export default function ArticleEditor() {
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);
     }, [save, editable]);
+    useUndoKeys(history, editable);
+    // The old History tab is now the Undo window.
+    useEffect(() => { if (tab === 'revisions') { setUndoOpen(true); setTab('edit'); } }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
     if (error)
         return <ErrorState error={error} onRetry={reload}/>;
     if (loading && !data)
@@ -204,6 +223,10 @@ export default function ArticleEditor() {
           </div>
         </div>
         <div className="page-actions">
+          {editable ? <Button variant="ghost" iconOnly icon="undo" disabled={!history.canUndo} onClick={history.undo} title={history.canUndo ? `Undo: ${history.steps[history.at]?.label} (Ctrl+Z)` : 'Nothing to undo'} aria-label="Undo"/> : null}
+          {editable ? <Button variant="ghost" iconOnly icon="undo" className="undo-redo" disabled={!history.canRedo} onClick={history.redo} title={history.canRedo ? `Redo: ${history.steps[history.at + 1]?.label} (Ctrl+Y)` : 'Nothing to redo'} aria-label="Redo"/> : null}
+          <Button icon="history" onClick={() => setUndoOpen(true)}>Undo changes</Button>
+          {canGoBack(a) && can('article:write') ? <Button variant="ghost" icon="undo" title="Started by mistake? Put it back under Topics" onClick={() => setUnstart(true)}>Back to topics</Button> : null}
           {editable ? <Button variant={dirty ? 'primary' : 'secondary'} icon="check" loading={saving} disabled={!dirty || blocked} onClick={() => save()}>Save</Button> : null}
           {can('article:submit') && ['draft', 'idea', 'changes_requested', 'failed'].includes(a.status) ? (<Button icon="send" onClick={() => act(() => api.post(`/articles/${a.id}/submit`), 'Sent for review.')}>Send for review</Button>) : null}
           {can('article:review') && a.status === 'in_review' ? <Button variant="primary" icon="eye" onClick={() => setTab('review')}>Review</Button> : null}
@@ -226,7 +249,6 @@ export default function ArticleEditor() {
             { key: 'preview', label: <><Icon name="eye" size="sm"/>Preview</> },
             { key: 'review', label: <>Review{data.notes.length ? <span className="faint">{data.notes.length}</span> : null}</> },
             { key: 'publish', label: <>Publishing{data.requests.some((r) => r.status === 'pending' || r.status === 'failed') ? <span className="brand-dot" style={{ background: 'var(--saffron)' }}/> : null}</> },
-            { key: 'revisions', label: <>History<span className="faint">{data.revisions.length}</span></> },
             { key: 'performance', label: 'Performance' },
         ]}/>
 
@@ -241,8 +263,9 @@ export default function ArticleEditor() {
       {tab === 'preview' ? <PreviewTab draft={draft} article={a} storefront={brand.storefrontUrl}/> : null}
       {tab === 'review' ? <ReviewTab detail={data} dirty={dirty} onChanged={reload}/> : null}
       {tab === 'publish' ? <PublishTab detail={data} dirty={dirty} onChanged={reload}/> : null}
-      {tab === 'revisions' ? <RevisionsTab detail={data} current={draft} onRestored={() => { reload(); setTab('edit'); }}/> : null}
       {tab === 'performance' ? <PerformanceTab detail={data}/> : null}
+      {unstart ? <BackToTopicDialog article={a} onClose={() => setUnstart(false)} onDone={() => { applied.current.draft = null; navigate('/pipeline'); }}/> : null}
+      {undoOpen ? <UndoWindow article={a} revisions={data.revisions} draft={draft} history={history} editable={editable} apply={applyParts} onClose={() => setUndoOpen(false)}/> : null}
     </div>);
 }
 /* ---------------- Edit ---------------- */
@@ -640,75 +663,6 @@ function PublishTab({ detail, dirty, onChanged }) {
       {authorize ? <AuthorizeDialog req={authorize.req} retry={authorize.retry} onClose={() => setAuthorize(null)} onDone={() => { setAuthorize(null); onChanged(); }}/> : null}
       {reject ? <RejectDialog req={reject} onClose={() => setReject(null)} onDone={() => { setReject(null); onChanged(); }}/> : null}
       {scheduling ? <ScheduleBlogDialog article={a} onClose={() => setScheduling(false)} onDone={(o) => { if (!o?.keepOpen) setScheduling(false); onChanged(); }}/> : null}
-    </div>);
-}
-/* ---------------- Revisions ---------------- */
-function blocks(html) {
-    return html.split(/(?=<(?:h[1-6]|p|ul|ol|blockquote|table|figure)\b)/i).map((b) => b.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
-}
-function RevisionsTab({ detail, current, onRestored }) {
-    const [sel, setSel] = useState(detail.revisions[1]?.id ?? detail.revisions[0]?.id ?? null);
-    const rev = useApi(sel ? `/articles/${detail.article.id}/revisions/${sel}` : null);
-    const { can } = useApp();
-    const toast = useToast();
-    const [confirm, setConfirm] = useState(false);
-    const [busy, setBusy] = useState(false);
-    const restore = async () => {
-        setBusy(true);
-        try {
-            await api.post(`/articles/${detail.article.id}/restore/${sel}`);
-            toast.ok('Restored as a new version.');
-            setConfirm(false);
-            onRestored();
-        }
-        catch (e) {
-            toast.error(e);
-        }
-        finally {
-            setBusy(false);
-        }
-    };
-    const d = rev.data?.data;
-    const changed = d ? EDITABLE.filter((k) => k !== 'body_html' && (d[k] ?? '') !== (current[k] ?? '')) : [];
-    const oldB = d ? blocks(d.body_html) : [];
-    const newB = blocks(current.body_html);
-    const removed = oldB.filter((b) => !newB.includes(b));
-    const added = newB.filter((b) => !oldB.includes(b));
-    return (<div className="grid side-main">
-      <Card title="Versions" flush>
-        <div className="alert-list">
-          {detail.revisions.map((r) => (<button key={r.id} className="alert-item" style={{ border: 0, background: sel === r.id ? 'var(--accent-soft)' : 'none', textAlign: 'left', width: '100%', cursor: 'pointer', borderTop: '1px solid var(--line-2)' }} onClick={() => setSel(r.id)}>
-              <span className="pill outline">v{r.version}</span>
-              <span style={{ minWidth: 0, flex: 1 }}>
-                <span className="small strong ellipsis" style={{ display: 'block' }}>{r.note || 'Edited'}</span>
-                <span className="muted xs">{r.user_name ?? 'System'} · {fmtDateTime(r.created_at)}</span>
-              </span>
-              {r.content_hash === detail.article.approved_hash ? <Pill tone="ok">approved</Pill> : null}
-              {r.content_hash === detail.article.live_hash ? <Pill tone="live">live</Pill> : null}
-            </button>))}
-        </div>
-      </Card>
-      <Card title={rev.data ? `Version ${rev.data.version} compared with the editor` : 'Select a version'} actions={can('article:write') && rev.data && rev.data.version !== detail.article.version ? <Button size="sm" icon="history" onClick={() => setConfirm(true)}>Restore this version</Button> : null}>
-        {rev.loading ? <LoadingBlock /> : null}
-        {d ? (<div className="col gap-12">
-            {!changed.length && !removed.length && !added.length ? <div className="callout ok"><Icon name="check"/>Identical to the text in the editor.</div> : null}
-            {changed.map((k) => (<div key={k}>
-                <div className="label mb-8">{k.replace('_', ' ')}</div>
-                <div className="small"><span className="diff-del">{(d[k] || '∅').replace(/<[^>]+>/g, '')}</span></div>
-                <div className="small mt-4"><span className="diff-ins">{(current[k] || '∅').replace(/<[^>]+>/g, '')}</span></div>
-              </div>))}
-            {removed.length || added.length ? (<div>
-                <div className="label mb-8">Body · {removed.length} paragraph{removed.length === 1 ? '' : 's'} removed, {added.length} added</div>
-                <div className="col gap-4 small" style={{ maxHeight: 420, overflowY: 'auto' }}>
-                  {removed.map((b, i) => <div key={'r' + i} className="diff-del" style={{ padding: '4px 8px', borderRadius: 6 }}>{b}</div>)}
-                  {added.map((b, i) => <div key={'a' + i} className="diff-ins" style={{ padding: '4px 8px', borderRadius: 6 }}>{b}</div>)}
-                </div>
-              </div>) : null}
-          </div>) : null}
-      </Card>
-      {confirm && rev.data ? (<ConfirmDialog title={`Restore version ${rev.data.version}?`} confirmLabel="Restore" busy={busy} onClose={() => setConfirm(false)} onConfirm={restore}>
-          <p style={{ margin: 0 }}>The text of version {rev.data.version} becomes a new version. Nothing is deleted. If the article was approved, it will need review again.</p>
-        </ConfirmDialog>) : null}
     </div>);
 }
 /* ---------------- Performance ---------------- */

@@ -2,6 +2,17 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-02 (SEO & Blog: undo)
+
+### Added
+- Article editor: Undo and Redo buttons (Ctrl+Z / Ctrl+Y outside the text boxes) step through every change since the
+  article was opened, picture changes included, and still work after a save. "Undo changes" opens a window with those
+  steps and every saved version; any of them can be put back whole or one part at a time (a field, or one section of
+  the text under its heading). Putting back only changes the editor: Save keeps it. Replaces the History tab.
+- "Back to topics" (Blog pipeline drafts and the article editor): a draft started from a topic by mistake ("Write
+  myself" or "Draft with Claude") is removed and its topic is approved again. Only before it is approved, scheduled or
+  sent to Shopify; recorded in the audit log. `POST /api/articles/{id}/back-to-topic`.
+
 ## 2026-12-02 (Creative: re-tag ads Claude tagged blind)
 
 ### Added

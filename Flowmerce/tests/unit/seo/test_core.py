@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from flowmerce.modules.seo.auth import hash_password, verify_password
-from flowmerce.modules.seo.db import get
+from flowmerce.modules.seo.db import get, now, run
 from flowmerce.modules.seo.integrations.shopify_public import parse_atom
 from flowmerce.modules.seo.permissions import can
 from flowmerce.modules.seo.services import articles, publishing
@@ -67,6 +67,29 @@ def test_article_lifecycle(users):
     assert get("SELECT status FROM publish_requests WHERE id = ?", req["id"])["status"] == "cancelled"
     with pytest.raises(HttpError, match="reviewer-approved"):
         publishing.request_publish(m, a["id"], "publish_now", None, "")
+
+
+def test_a_draft_started_by_mistake_goes_back_to_topics(users):
+    m, r = users["seo_manager"], users["reviewer"]
+    tid = run("""INSERT INTO topics (brand_id, title, primary_keyword, keyword_norm, status, source, created_by, created_at, updated_at, source_updated_at)
+                 VALUES ('ridhi', 'Napkin folds', 'napkin folds', 'napkin folds', 'in_production', 'manual', ?, ?, ?, ?)""", m["id"], now(), now(), now()).last_id
+    a = articles.create_article(m, "ridhi", {"title": "Napkin folds", "primary_keyword": "napkin folds", "topic_id": tid}, "app", "idea")
+    assert articles.back_to_topic(m, a["id"])["topicId"] == tid
+    assert get("SELECT 1 FROM articles WHERE id = ?", a["id"]) is None
+    assert get("SELECT COUNT(*) n FROM article_revisions WHERE article_id = ?", a["id"])["n"] == 0
+    assert get("SELECT status FROM topics WHERE id = ?", tid)["status"] == "approved"
+    assert get("SELECT 1 FROM audit_log WHERE action = 'article.back_to_topic'") is not None
+
+    # Once approved, or not from a topic, it stays.
+    b = articles.create_article(m, "ridhi", {"title": "Napkin folds", "primary_keyword": "napkin folds", "topic_id": tid,
+                                             "body_html": "<p>Fold.</p>", "meta_description": "Folds."}, "app", "draft")
+    articles.submit_for_review(m, b["id"])
+    articles.review_article(r, b["id"], "approve", b["version"], "")
+    with pytest.raises(HttpError, match="not been approved"):
+        articles.back_to_topic(m, b["id"])
+    c = articles.create_article(m, "ridhi", {"title": "Loose idea"}, "app", "idea")
+    with pytest.raises(HttpError, match="not started from a topic"):
+        articles.back_to_topic(m, c["id"])
 
 
 def test_publishing_guardrails(users):

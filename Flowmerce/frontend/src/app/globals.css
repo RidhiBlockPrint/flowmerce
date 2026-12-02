@@ -2414,3 +2414,20 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ship-heat { border: 0; background: none; font: inherit; font-weight: 650; cursor: pointer; padding: 0 6px; color: var(--ink); }
 .ship-heat:hover { text-decoration: underline; }
 @media (max-width: 960px) { .ship-split { grid-template-columns: minmax(0, 1fr); } }
+
+/* Undo window (components/UndoWindow.jsx): same two columns as the Pictures window */
+.dialog.wide:has(.undo-diffs), .dialog.wide:has(.undo-row) { width: min(1100px, 100%); }
+.undo-group { padding: 8px 6px 2px; }
+.undo-row:disabled { cursor: default; opacity: 0.75; }
+.undo-row.undone { opacity: 0.55; }
+.undo-row.undone .strong { text-decoration: line-through; }
+.undo-none { padding: 2px 6px 6px; }
+.undo-redo .icon, .undo-redo svg { transform: scaleX(-1); }
+.undo-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.undo-diffs { display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 300px); overflow-y: auto; }
+.undo-diff { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; }
+.undo-diff-head { display: flex; align-items: center; gap: 8px; }
+.undo-diff-head .strong { flex: 1; min-width: 0; }
+.undo-block { padding: 4px 8px; border-radius: 6px; }
+.undo-pics { display: flex; align-items: center; gap: 10px; }
+.undo-pics img { width: 140px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: var(--surface-3); }
