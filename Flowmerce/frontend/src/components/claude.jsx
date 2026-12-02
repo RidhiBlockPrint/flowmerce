@@ -69,13 +69,20 @@ const NOTE_SECTIONS = [
     ['sources', 'Sources Claude used', 'library'],
 ];
 
-/** Claude's notes for the latest draft or revision. Never published. */
+const NOTES_OPEN_KEY = 'flowmerce.claudeNotesOpen';
+const readNotesOpen = () => { try { return localStorage.getItem(NOTES_OPEN_KEY) === '1'; } catch { return false; } };
+
+/** Claude's notes for the latest draft or revision. Never published. Hidden by default; the choice is remembered. */
 export function ClaudeNotes({ notes }) {
+    const [open, setOpen] = useState(readNotesOpen);
     const has = notes && NOTE_SECTIONS.some(([k]) => notes[k]?.length) || notes?.next_article || notes?.image_brief;
     if (!has)
         return null;
-    return (<Card title="Claude's notes" sub={notes.revision ? `After the change request: “${notes.revision.slice(0, 120)}”` : 'From the draft Claude wrote. Not published.'}>
-      <div className="col gap-12">
+    const toggle = () => { const v = !open; setOpen(v); try { localStorage.setItem(NOTES_OPEN_KEY, v ? '1' : '0'); } catch { /* ignore */ } };
+    const count = NOTE_SECTIONS.reduce((n, [k]) => n + (notes[k]?.length || 0), 0);
+    return (<Card title="Claude's notes" sub={open ? (notes.revision ? `After the change request: “${notes.revision.slice(0, 120)}”` : 'From the draft Claude wrote. Not published.') : `${count} notes hidden. Not published.`}
+        actions={<Button size="sm" variant="secondary" onClick={toggle}>{open ? 'Hide' : 'Show'}</Button>}>
+      {open ? <div className="col gap-12">
         {NOTE_SECTIONS.map(([k, label, icon]) => (notes[k]?.length ? (<div key={k}>
             <div className="small strong row" style={{ gap: 6, marginBottom: 4 }}><Icon name={icon} size="sm"/>{label}</div>
             <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{notes[k].map((x, i) => <li key={i} style={{ marginBottom: 2 }}>{x}</li>)}</ul>
@@ -83,7 +90,7 @@ export function ClaudeNotes({ notes }) {
         {notes.secondary_keywords?.length ? <div className="small"><span className="strong">Related keywords: </span>{notes.secondary_keywords.join(', ')}</div> : null}
         {notes.image_brief ? <div className="small"><span className="strong">Photo to take: </span>{notes.image_brief}</div> : null}
         {notes.next_article ? <div className="small"><span className="strong">Next article: </span>{notes.next_article}</div> : null}
-      </div>
+      </div> : null}
     </Card>);
 }
 

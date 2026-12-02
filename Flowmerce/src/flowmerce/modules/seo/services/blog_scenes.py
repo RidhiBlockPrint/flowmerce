@@ -4,9 +4,10 @@ blog also works as marketing content in emails).
 Each Claude draft plans 7-8 pictures telling the title's journey in order, one per section; for the moments the store's
 product photos cannot show (a laid table, a styled bed, hands at work) it names up to MAX_SCENES scenes.
 For each scene, once automatic images are switched on and an image API key is set (services/ai_images.active):
-  1. The prompt is built here: the scene, the brand's visual style (services/image_prompts), and the fixed rules (a real
-     photograph, no words or logos, no specific product: the tool cannot copy a real print, so textiles only read as hand
-     block-printed cotton in general).
+  1. The prompt is built here: the scene, the article's theme and section, the brand's visual style (services/image_prompts),
+     and the fixed rules (a real photograph, no words or logos). A store product the scene names goes with the prompt as a
+     reference photo and must be shown exactly as it is (references_for); with none, textiles only read as hand block-printed
+     cotton in general.
   2. The image API makes it (integrations/image_gen) and it goes to the store's Shopify Files, like the featured image.
   3. It is put into the article as a <figure> at the end of the section under its heading (after_heading), but only while
      the article is still being written (idea, draft, changes requested): an approved or live article keeps its text, and the
@@ -77,21 +78,67 @@ def still_working(article_id: int, since: str) -> bool:
     return datetime.now(timezone.utc) - started < timedelta(minutes=ai_images.WAIT_MINUTES)
 
 
-def prompt_for(a: Row, sc: Row) -> str:
-    """What the image API is asked for: the scene, the brand's look, and the rules Flowmerce owns."""
+def _stems(text: str) -> set[str]:
+    """Words of `text` cut to 5 letters, so "striped" meets "stripe" and "runners" meets "runner"."""
+    from ..util import _STOP, norm_keyword
+    return {w[:5] for w in norm_keyword(text).split(" ") if len(w) > 2 and w not in _STOP}
+
+
+def references_for(a: Row, sc: Row, limit: int = 2) -> list[dict]:
+    """The store products a scene names (owner request 2026-12-01: products in the pictures must look exactly like the real
+    ones). A product counts when at least 2 and at least 60% of its title's words appear in the scene; products the article
+    links to win ties. Returns [{title, url}] with the product photo's URL, at most `limit`."""
+    said = _stems(f"{sc['description']} {sc['alt_text'] or ''}")
+    body = a["body_html"] or ""
+    scored = []
+    for p in all_rows("SELECT title, url, image_url FROM products WHERE brand_id = ? AND image_url != ''", a["brand_id"]):
+        words = _stems(p["title"])
+        hit = len(words & said)
+        if words and hit >= 2 and hit / len(words) >= 0.6:
+            scored.append((hit / len(words), bool(p["url"]) and p["url"] in body, hit, p))
+    scored.sort(key=lambda t: (-t[0], -t[1], -t[2]))
+    out: list[dict] = []
+    for *_rank, p in scored:
+        if all(p["image_url"] != r["url"] for r in out):
+            out.append({"title": p["title"], "url": p["image_url"]})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def prompt_for(a: Row, sc: Row, refs: list[dict] | None = None) -> str:
+    """What the image API is asked for: the scene, the brand's look, and the rules Flowmerce owns. `refs`: the products whose
+    photos go with the prompt (references_for)."""
     from . import image_prompts
     try:
         style = image_prompts._style_text(a["brand_id"])
     except HttpError:
         style = ""
     b = brand(a["brand_id"])
+    refs = refs or []
+    if refs:
+        names = " and ".join(f"“{r['title']}”" for r in refs)
+        one = len(refs) == 1
+        product = (f"Reference photo{'' if one else 's'}: the attached {'photo shows' if one else 'photos show'} {names}, a real product sold by "
+                   f"{b.name}. Wherever {'it appears' if one else 'they appear'} in the scene, reproduce {'it' if one else 'them'} EXACTLY as in the "
+                   "reference: the same block-print motifs, pattern repeat, scale of the print, colours, borders, stitching, edges, tassels, "
+                   "fabric texture and proportions. Do not redraw, simplify, recolour, restyle or improve the product in any way; it must be "
+                   "recognisable as the identical item. Take only the product from the photo: the room, styling, light, camera angle and "
+                   "composition come from the scene description. Any other textile in the picture is plain or solid-coloured, so no "
+                   "invented print could be mistaken for a store product.")
+    else:
+        product = ("No specific store product is in this picture: textiles read as hand block-printed cotton in general (soft, slightly "
+                   "irregular hand-stamped motifs), never a made-up print presented as a real product.")
     return "\n".join(p for p in [
         f"A realistic editorial lifestyle photograph for a blog article by {b.name}, an online store of hand block-printed cotton home "
-        f"textiles. The article: “{a['title']}”.",
+        f"textiles. The article: “{a['title']}”." + (f" What it is about: {a['meta_description'].strip()}" if a["meta_description"] else ""),
+        f"This picture sits in the section “{sc['after_heading']}”." if sc["after_heading"] else "",
         f"The scene: {sc['description'].strip()}",
+        "Follow the article's theme and setting strictly: the same occasion, season, time of day, type of room, country and mood that "
+        "the article and the scene describe. Add nothing from another occasion, holiday, season or culture, and no props the scene "
+        "does not call for; the picture must read as part of this article and no other.",
         f"The brand's photographic style: {style}" if style else "",
-        "Textiles should read as hand block-printed cotton in general (soft, slightly irregular hand-stamped motifs), not a copy of any "
-        "specific product.",
+        product,
         f"Format: a landscape image, aspect ratio {SIZE['ratio']}, {SIZE['width']} × {SIZE['height']} pixels.",
         "It must look like a real photograph taken with a good camera: natural textures and light, true-to-life colour, no illustration, "
         "cartoon, 3D render or plastic AI sheen.",
@@ -117,8 +164,14 @@ def process_next() -> str:
     a = get("SELECT * FROM articles WHERE id = ?", sc["article_id"])
     if not a:
         return "done"
+    refs = references_for(a, sc)
     try:
-        data, mime = image_gen.generate(prompt_for(a, sc), [], SIZE["ratio"], SIZE["width"], SIZE["height"])
+        photos = [ai_images._download(r["url"]) for r in refs]
+    except Exception:  # noqa: BLE001 - a photo that cannot be fetched: make the scene without it rather than invent the product
+        log.info("Scene %s: a product photo could not be downloaded; making it without references", sc["id"])
+        refs, photos = [], []
+    try:
+        data, mime = image_gen.generate(prompt_for(a, sc, refs), photos, SIZE["ratio"], SIZE["width"], SIZE["height"])
     except image_gen.ImageGenError as e:
         ai_images._record(a["brand_id"], a["id"], "scene", False, str(e))
         return _error(sc, str(e), e.retryable)

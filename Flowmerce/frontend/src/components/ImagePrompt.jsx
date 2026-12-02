@@ -24,20 +24,16 @@ const STATUS = {
 };
 const BRAND_NAME = { ridhi: 'Ridhi', cpc: 'CPC' };
 
-async function copy(text, toast, what = 'Prompt') {
-    try { await navigator.clipboard.writeText(text); toast.ok(`${what} copied. Paste it into your AI image tool.`); }
-    catch { toast.error(new Error('The browser did not allow copying. Select the text and copy it yourself.')); }
-}
-
+/* Owner 2026-12-01: pictures are made by the integrated image API (Gemini), never by pasting a prompt into an outside tool,
+ * so the prompt text, copy buttons and tool instructions are no longer shown. The server still writes the prompt: it is
+ * what the image API is sent. */
 export function ImagePromptPanel({ articleId, canWrite, onUseAlt, onUsePicture, currentImage }) {
     const q = useApi(`/articles/${articleId}/image-prompt`, { remember: false });
     const toast = useToast();
     const [busy, setBusy] = useState(false);
-    const [kind, setKind] = useState('banner');
     const d = q.data;
     const picturing = d && ['queued', 'working'].includes(d.image?.status);
     const moving = d && (d.status === 'queued' || d.status === 'working' || picturing);
-    const shown = d ? (kind === 'pin' && d.pinPrompt ? d.pinPrompt : d.prompt) : '';
     useEffect(() => {
         if (!moving) return undefined;
         const t = setInterval(() => q.reload(), 5000);
@@ -54,54 +50,35 @@ export function ImagePromptPanel({ articleId, canWrite, onUseAlt, onUsePicture, 
     const f = d.format;
     return (<div className="imgprompt">
       <div className="row-wrap">
-        <span className="row strong small"><Icon name="sparkle" size="sm"/>AI image prompt</span><span className="spacer"/>
+        <span className="row strong small"><Icon name="sparkle" size="sm"/>AI featured picture</span><span className="spacer"/>
         <Pill tone={st.tone} dot>{d.status === 'queued' && d.position ? `${st.label} (${d.position})` : st.label}</Pill>
       </div>
       <div className="muted xs">Size for {BRAND_NAME[d.brand] ?? 'this store'}&rsquo;s blog: {f.shape} {f.ratio}, {f.width} × {f.height} px. {f.theme}</div>
       {d.status === 'none' ? (<div className="col">
-          <div className="small">Flowmerce writes a banner prompt you can paste into any AI image tool, sized for this store&rsquo;s blog and different from every other article, plus a tall Pinterest version.</div>
+          <div className="small">Claude plans a featured picture for this article, sized for this store&rsquo;s blog and different from every other article, and the picture is made from it.</div>
           {canWrite ? <Button size="sm" icon="sparkle" loading={busy} disabled={!d.configured} onClick={ask}
-            title={d.configured ? '' : 'Claude is not connected on this server'}>Write an image prompt (about ${d.estimateUsd.toFixed(2)})</Button> : null}
+            title={d.configured ? '' : 'Claude is not connected on this server'}>Plan the picture (about ${d.estimateUsd.toFixed(2)})</Button> : null}
         </div>) : null}
       {moving && d.brandPaused ? <div className="callout info small"><Icon name="pause"/><div>Automation is paused for {BRAND_NAME[d.brand] ?? 'this store'}, so this prompt waits until it is resumed (Automation page).</div></div> : null}
       {moving ? <div className="small muted row"><Icon name="loader" size="sm" className="spin"/>
         {d.status === 'working' ? 'Claude is looking at the article and the store’s photos…' : d.reason === 'backfill' ? 'Queued with the past articles. New articles go first.' : 'Starting soon.'}
         {d.error ? ` Last try: ${d.error}` : ''}</div> : null}
-      {d.status === 'failed' ? (<div className="callout warn small"><Icon name="alert"/><div>{d.error || 'Claude could not write the prompt.'}
+      {d.status === 'failed' ? (<div className="callout warn small"><Icon name="alert"/><div>{d.error || 'Claude could not plan the picture.'}
         {canWrite ? <div className="mt-8"><Button size="sm" loading={busy} onClick={ask} icon="refresh">Try again</Button></div> : null}</div></div>) : null}
       {d.prompt ? (<>
         {d.payoff ? <div className="xs"><span className="strong">The picture shows:</span> {d.payoff}</div> : null}
         <Picture d={d} canWrite={canWrite} currentImage={currentImage} onUsePicture={onUsePicture} onChanged={q.reload}/>
-        {d.pinPrompt ? (<div className="seg sm" role="tablist" aria-label="Which picture">
-            <button type="button" role="tab" aria-pressed={kind === 'banner'} onClick={() => setKind('banner')}>Blog banner {f.ratio}</button>
-            <button type="button" role="tab" aria-pressed={kind === 'pin'} onClick={() => setKind('pin')}>Pinterest pin {d.pin.ratio}</button>
-          </div>) : null}
-        <textarea className="textarea mono imgprompt-text" readOnly rows={9} value={shown} aria-label={kind === 'pin' ? 'Pinterest pin prompt' : 'Blog banner prompt'} onFocus={(e) => e.target.select()}/>
-        <div className="row-wrap">
-          <Button size="sm" variant="primary" icon="sheet" onClick={() => copy(shown, toast, kind === 'pin' ? 'Pinterest prompt' : 'Banner prompt')}>
-            {kind === 'pin' ? 'Copy Pinterest prompt' : 'Copy banner prompt'}</Button>
-          {canWrite && !moving ? <Button size="sm" variant="ghost" icon="refresh" loading={busy} onClick={ask}>Write new ones</Button> : null}
-        </div>
-        {kind === 'pin' ? <div className="xs muted">For Pinterest only: {d.pin.width} × {d.pin.height} px, with calm space at the top for a title. Do not upload it as the article&rsquo;s featured image.</div> : null}
         {d.references?.length ? (<div className="col">
-            <span className="xs strong">Attach {d.references.length === 1 ? 'this photo' : 'these photos'} in the AI tool</span>
-            <div className="row-wrap">{d.references.map((r) => (<a key={r.url} className="imgprompt-ref" href={r.url} target="_blank" rel="noreferrer" title={`Open ${r.title} to save it`}>
+            <span className="xs strong">Product{d.references.length === 1 ? '' : 's'} the picture copies exactly</span>
+            <div className="row-wrap">{d.references.map((r) => (<a key={r.url} className="imgprompt-ref" href={r.url} target="_blank" rel="noreferrer" title={r.title}>
               <img src={r.url + (r.url.includes('?') ? '&' : '?') + 'width=160'} alt="" width={56} height={56}/>
-              <span className="xs">{r.title}<br/><span className="muted">Open to save</span></span>
+              <span className="xs">{r.title}</span>
             </a>))}</div>
-          </div>) : <div className="xs muted">No product photo needed: this is a scene picture.</div>}
+          </div>) : null}
         {d.altText ? (<div className="xs"><span className="strong">Suggested alt text:</span> {d.altText}{' '}
           {onUseAlt ? <button type="button" className="link-btn" onClick={() => onUseAlt(d.altText)}>Use it</button> : null}</div>) : null}
-        {d.fileName ? <div className="xs muted">Save the picture as <span className="mono">{d.fileName}</span></div> : null}
+        {canWrite && !moving ? <div><Button size="sm" variant="ghost" icon="refresh" loading={busy} onClick={ask}>Plan a different picture</Button></div> : null}
       </>) : null}
-      <details className="xs">
-        <summary className="strong">Which AI tool, and how</summary>
-        <div className="col mt-8">
-          <div>Best: <b>{d.tool.name}</b>. {d.tool.why} Also works in {d.tool.also}.</div>
-          <ol className="imgprompt-steps">{d.steps.map((x) => <li key={x}>{x}</li>)}</ol>
-          <div className="muted">Show a real product only from its real photo. Never present an AI picture as a photograph of the actual item.</div>
-        </div>
-      </details>
     </div>);
 }
 
@@ -164,7 +141,7 @@ export function ImagePromptBackfill({ brand, canRun }) {
         setBusy(scope);
         try {
             const r = await api.post('/image-prompts/backfill', { brand: brand || 'all', scope });
-            toast.ok(r.queued ? `${r.queued} articles queued. About $${r.estimateUsd.toFixed(2)} of Claude, spread over the coming days.` : 'Every article in that group already has a prompt.');
+            toast.ok(r.queued ? `${r.queued} articles queued. About $${r.estimateUsd.toFixed(2)} of Claude, spread over the coming days.` : 'Every article in that group already has a planned picture.');
             q.reload();
         } catch (e) { toast.error(e); } finally { setBusy(''); setConfirm(null); }
     };
@@ -181,7 +158,7 @@ export function ImagePromptBackfill({ brand, canRun }) {
     const w = d.withoutPrompt;
     const groups = [['drafts', 'past drafts', w.drafts], ['published', 'live blogs', w.published], ['all', 'both', w.drafts + w.published]];
     const pick = groups.find((g) => g[0] === confirm);
-    return (<Card title="AI image prompts" sub="Every new draft gets a prompt for its featured image by itself. Paste it into Gemini, ChatGPT or any AI image tool.">
+    return (<Card title="AI pictures" sub="Every new draft gets its featured picture planned by Claude and made by the image service, by itself.">
       <div className="col gap-12">
         <div className="row-wrap">
           <Pill tone="ok">{d.counts.ready} ready</Pill>
@@ -191,14 +168,14 @@ export function ImagePromptBackfill({ brand, canRun }) {
         </div>
         {d.resting && active ? <div className="callout info small"><Icon name="clock"/><div>Waiting for room in today&rsquo;s Claude limit. Past articles only use what is left after one automatic blog, so they never hold up new work.</div></div> : null}
         {d.pausedBrands?.length ? <div className="callout info small"><Icon name="pause"/><div>Automation is paused for {d.pausedBrands.map((b) => BRAND_NAME[b] ?? b).join(' and ')}: its prompts wait in the queue until it is resumed on the Automation page.</div></div> : null}
-        {!d.configured ? <div className="callout warn small"><Icon name="alert"/><div>Claude is not connected on this server, so prompts cannot be written here.</div></div> : null}
+        {!d.configured ? <div className="callout warn small"><Icon name="alert"/><div>Claude is not connected on this server, so pictures cannot be planned here.</div></div> : null}
         {canRun ? (<div className="row-wrap">
             {groups.map(([scope, label, n]) => <Button key={scope} size="sm" icon="sparkle" disabled={!n || !d.configured} loading={busy === scope}
-              onClick={() => setConfirm(scope)}>Create prompts for {label} ({n})</Button>)}
+              onClick={() => setConfirm(scope)}>Plan pictures for {label} ({n})</Button>)}
             {d.backfillWaiting ? <Button size="sm" variant="ghost" icon="x" loading={busy === 'cancel'} onClick={cancel}>Stop the {d.backfillWaiting} waiting</Button> : null}
           </div>) : null}
         {d.generation ? <Generation g={d.generation} canRun={canRun} brand={brand} onChanged={q.reload}/> : null}
-        <div className="muted xs">Best tool: <b>{d.tool.name}</b>. {d.tool.why} Sizes:{Object.entries(d.formats).map(([b, f]) => `${BRAND_NAME[b] ?? b} ${f.ratio} (${f.width} × ${f.height})`).join(' · ')}.</div>
+        <div className="muted xs">Sizes: {Object.entries(d.formats).map(([b, f]) => `${BRAND_NAME[b] ?? b} ${f.ratio} (${f.width} × ${f.height})`).join(' · ')}.</div>
         <details className="xs">
           <summary className="strong">The store&rsquo;s look, as Claude read it from its photos</summary>
           <div className="col gap-12 mt-8">{Object.entries(d.styles).map(([b, v]) => (<div key={b} className="col">
@@ -208,7 +185,7 @@ export function ImagePromptBackfill({ brand, canRun }) {
           </div>))}</div>
         </details>
       </div>
-      {pick ? <ConfirmDialog title={`Create prompts for ${pick[1]}?`} confirmLabel={`Queue ${pick[2]} articles`} busy={busy === pick[0]}
+      {pick ? <ConfirmDialog title={`Plan pictures for ${pick[1]}?`} confirmLabel={`Queue ${pick[2]} articles`} busy={busy === pick[0]}
         onConfirm={() => run(pick[0])} onClose={() => setConfirm(null)}>
         <div className="small">About ${(pick[2] * d.estimateUsd).toFixed(2)} of Claude in total. They are written one at a time from what is left of each day&rsquo;s Claude limit
           after one automatic blog, so a long list may take a few days. New drafts always go first. Nothing on Shopify changes.

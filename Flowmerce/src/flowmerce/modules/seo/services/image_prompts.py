@@ -116,8 +116,9 @@ def compose(brand_id: str, scene: str, refs: list[dict], pin: bool = False) -> s
         names = " and ".join(f"“{r['title']}”" for r in refs)
         one = len(refs) == 1
         parts += [f"Reference photo{'' if one else 's'}: attach the {'photo' if one else f'{len(refs)} photos'} of {names} that {'comes' if one else 'come'} with this prompt. "
-                  f"Show {'that product' if one else 'those products'} exactly as in the reference: the same block-print pattern, colours, "
-                  "scale of the print and proportions. Do not redraw, simplify or change the print. Use the photo only for the product "
+                  f"Show {'that product' if one else 'those products'} exactly as in the reference: the same block-print motifs, pattern "
+                  "repeat, colours, scale of the print, borders, stitching, edges, tassels, fabric texture and proportions. Do not redraw, "
+                  "simplify, recolour, restyle or improve it; it must be recognisable as the identical item. Use the photo only for the product "
                   "itself: the room, styling, camera angle and composition come from the description above, not from the photo.", ""]
     parts += [f"Format: a {f['shape']} image, aspect ratio {f['ratio']}, {f['width']} × {f['height']} pixels. "
               f"If the tool offers only preset shapes, choose {f['ratio']}. {f['safe']}",

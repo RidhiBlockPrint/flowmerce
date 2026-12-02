@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from '../lib/nav';
@@ -15,9 +15,7 @@ import { ScoreRing } from '../components/charts';
 import { AuthorizeDialog, MODE_LABEL, RejectDialog, ScheduleBlogDialog } from '../components/publish';
 import { AskClaude, ClaudeInstructions, ClaudeNotes } from '../components/claude';
 import { ImageSource } from '../components/ImageSource';
-import { ImagePromptPanel } from '../components/ImagePrompt';
-import { BlogScenes } from '../components/BlogScenes';
-import { ArticleImages } from '../components/ArticleImages';
+import { PicturesPanel } from '../components/PicturesPanel';
 const EDITABLE = ['title', 'handle', 'primary_keyword', 'meta_title', 'meta_description', 'summary_html', 'body_html', 'tags', 'author', 'image_url', 'image_alt'];
 const pick = (a) => Object.fromEntries(EDITABLE.map((k) => [k, a[k] ?? '']));
 export default function ArticleEditor() {
@@ -400,31 +398,19 @@ function EditTab({ draft, set, article, detail, editable, dirty, onRevised, rteK
             <Field label="Author"><input className="input" value={draft.author} onChange={(e) => set('author', e.target.value)} readOnly={!editable}/></Field>
           </div>
         </Card>
-        <Card title="Featured image">
-          <div className="col gap-12">
-            {draft.image_url ? <img src={draft.image_url} alt={draft.image_alt} style={{ borderRadius: 10, aspectRatio: STORE_RATIO[article.brand_id] ?? '4/3', objectFit: 'cover', width: '100%', background: 'var(--surface-3)' }}
-              title="Shown at the shape this store's blog uses"/> : null}
-            {article.id ? <ImagePromptPanel articleId={article.id} canWrite={editable} onUseAlt={editable ? (alt) => set('image_alt', alt) : undefined}
-              currentImage={draft.image_url} onUsePicture={editable ? (url, alt) => { set('image_url', url); if (alt) set('image_alt', alt); } : undefined}/> : null}
-            {editable ? <ImageSource brand={article.brand_id} url={draft.image_url} alt={draft.image_alt} products={products.data ?? []}
-              onPick={(url, alt) => { set('image_url', url); if (!draft.image_alt && alt) set('image_alt', alt); }}/>
-              : <Field label="Image URL"><input className="input" value={draft.image_url} readOnly/></Field>}
-            <Field label="Alt text" hint="What the picture shows, for search engines and screen readers"><input className="input" value={draft.image_alt} onChange={(e) => set('image_alt', e.target.value)} readOnly={!editable}/></Field>
-            {editable && draft.image_url ? <Button size="sm" variant="ghost" icon="x" onClick={() => set('image_url', '')}>Remove image</Button> : null}
-          </div>
-        </Card>
-        <Card title="Every picture in the text" sub="Replace any picture from Dropbox, a product photo, your computer or a link; change its alt text or caption; or remove it. Save to keep the changes.">
-          <ArticleImages body={draft.body_html} brand={article.brand_id} products={products.data ?? []} editable={editable} setBody={setBody}/>
-        </Card>
-        {article.id ? <Card title="Pictures in the article" sub="Picture-led blogs: short text, many pictures, ready to reuse in emails.">
-            <BlogScenes articleId={article.id} body={draft.body_html} editable={editable} dirty={dirty} onChanged={onRevised}/>
-          </Card> : null}
+        {article.id ? <Card title="Pictures" sub="The featured image and every picture in the text, in one place.">
+            <PicturesPanel article={article} draft={draft} set={set} setBody={setBody} editable={editable} products={products.data ?? []}/>
+          </Card> : (<Card title="Featured image">
+            <div className="col gap-12">
+              {editable ? <ImageSource brand={article.brand_id} url={draft.image_url} alt={draft.image_alt} products={products.data ?? []}
+                onPick={(url, alt) => { set('image_url', url); if (!draft.image_alt && alt) set('image_alt', alt); }}/> : null}
+              <Field label="Alt text" hint="What the picture shows, for search engines and screen readers"><input className="input" value={draft.image_alt} onChange={(e) => set('image_alt', e.target.value)} readOnly={!editable}/></Field>
+            </div>
+          </Card>)}
       </div>
       {linkOpen ? <LinkDialog products={products.data ?? []} storefront={storefront} onClose={() => setLinkOpen(false)} onInsert={insertLink}/> : null}
     </div>);
 }
-/** The featured image shape each store's Shopify theme shows (server: image_prompts.FORMAT). */
-const STORE_RATIO = { ridhi: '1/1', cpc: '4/3' };
 const FIELD_NAME = { title: 'Title', handle: 'URL handle', primary_keyword: 'Primary keyword', meta_title: 'SEO title', meta_description: 'Meta description', summary_html: 'Listing summary', body_html: 'Article body', tags: 'Tags', author: 'Author', image_url: 'Image URL', image_alt: 'Image alt text' };
 /** Shown when a newer saved version arrives while the tab holds unsaved edits. Nothing is replaced until a person chooses. */
 function ConflictPanel({ rows, version, onCopy, onApply, onDiscard }) {

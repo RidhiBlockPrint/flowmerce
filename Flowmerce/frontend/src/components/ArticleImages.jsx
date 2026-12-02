@@ -13,8 +13,10 @@ import { Dialog } from './overlays';
 import { Button, Field } from './ui';
 import { Icon } from './Icon';
 import { ImageSource } from './ImageSource';
+import { Lightbox } from './Lightbox';
+import { PictureStudio } from './PictureStudio';
 
-function parse(html) {
+export function parse(html) {
     const doc = new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html');
     let heading = '';
     const out = [];
@@ -28,7 +30,34 @@ function parse(html) {
     return { doc, out };
 }
 
-function edit(html, index, change) {
+/** Put a picture in the section under `heading`: in place of `oldUrl` when that picture is in the text, otherwise as a new
+ * <figure> at the end of the section (before the next h2), or at the end of the article when the heading is not found. */
+export function placePicture(html, heading, url, alt, oldUrl) {
+    const doc = new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html');
+    const old = oldUrl ? [...doc.body.querySelectorAll('img')].find((i) => i.getAttribute('src') === oldUrl) : null;
+    if (old) {
+        old.setAttribute('src', url);
+        for (const a of ['srcset', 'sizes', 'width', 'height']) old.removeAttribute(a);
+        if (alt) old.setAttribute('alt', alt);
+        return doc.body.innerHTML;
+    }
+    const fig = doc.createElement('figure');
+    const img = doc.createElement('img');
+    img.setAttribute('src', url);
+    img.setAttribute('alt', alt || '');
+    img.setAttribute('loading', 'lazy');
+    fig.appendChild(img);
+    if (alt) { const cap = doc.createElement('figcaption'); cap.textContent = alt; fig.appendChild(cap); }
+    const norm = (t) => t.replace(/\s+/g, ' ').trim().toLowerCase();
+    const heads = [...doc.body.querySelectorAll('h2')];
+    const at = heads.findIndex((h) => norm(h.textContent) === norm(heading || ''));
+    const next = at >= 0 ? heads[at + 1] : null;
+    if (at >= 0 && next) next.parentNode.insertBefore(fig, next);
+    else doc.body.appendChild(fig);
+    return doc.body.innerHTML;
+}
+
+export function edit(html, index, change) {
     const { doc } = parse(html);
     const img = doc.body.querySelectorAll('img')[index];
     if (!img) return html;
@@ -36,9 +65,10 @@ function edit(html, index, change) {
     return doc.body.innerHTML;
 }
 
-export function ArticleImages({ body, brand, products, editable, setBody }) {
+export function ArticleImages({ articleId, body, brand, products, editable, setBody }) {
     const pics = useMemo(() => parse(body).out, [body]);
     const [replacing, setReplacing] = useState(null);
+    const [full, setFull] = useState(null);
     const setAlt = (i, alt) => setBody(edit(body, i, (img) => img.setAttribute('alt', alt)));
     const setCaption = (i, text) => setBody(edit(body, i, (img, doc) => {
         let fig = img.closest('figure');
@@ -66,9 +96,9 @@ export function ArticleImages({ body, brand, products, editable, setBody }) {
         return <div className="muted small">No pictures in the text yet. Add them with the picture button in the editor toolbar, or let the AI lifestyle scenes fill them in.</div>;
     return (<div className="artimg">
       {pics.map((p, i) => (<div key={i} className="artimg-row">
-          <a href={p.src} target="_blank" rel="noreferrer" className="artimg-thumb" title="Open the picture in a new tab">
+          <button type="button" className="artimg-thumb" title="Full screen and zoom" onClick={() => p.src && setFull(p)} style={{ padding: 0, border: 0, cursor: 'zoom-in' }}>
             {p.src ? <img src={p.src} alt="" loading="lazy"/> : <Icon name="image"/>}
-          </a>
+          </button>
           <div className="artimg-body">
             <div className="row gap-8" style={{ alignItems: 'baseline', flexWrap: 'wrap' }}>
               <span className="strong small">Picture {i + 1} of {pics.length}</span>
@@ -80,15 +110,19 @@ export function ArticleImages({ body, brand, products, editable, setBody }) {
                 <input className="input" value={p.caption ?? ''} readOnly={!editable} onChange={(e) => setCaption(i, e.target.value)} aria-label={`Caption of picture ${i + 1}`}/>
               </Field>) : <div className="muted xs">Caption: &ldquo;{p.caption}&rdquo; (it has a link: change it in the text)</div>}
             {editable ? (<div className="row gap-8">
-                <Button size="sm" icon="refresh" onClick={() => setReplacing(i)}>Replace</Button>
+                <Button size="sm" icon="sparkle" onClick={() => setReplacing(i)}>Change picture</Button>
                 <Button size="sm" variant="ghost" icon="x" onClick={() => remove(i)}>Remove</Button>
               </div>) : null}
           </div>
         </div>))}
-      {replacing !== null ? (<Dialog wide title={`Replace picture ${replacing + 1}`} onClose={() => setReplacing(null)}
-          sub={`${pics[replacing]?.heading ? `Under “${pics[replacing].heading}”. ` : ''}The new picture keeps its place and caption. Check its alt text afterwards.`}>
-          <ImageSource brand={brand} products={products} url=""
-            onPick={(url, alt) => { replace(replacing, url, alt); setReplacing(null); }}/>
+      {replacing !== null && articleId ? (<PictureStudio articleId={articleId} brand={brand} products={products}
+          slot={`text:${pics[replacing]?.heading || 'Introduction'}`}
+          place={`Picture ${replacing + 1}${pics[replacing]?.heading ? `, under “${pics[replacing].heading}”` : ''}. The new picture keeps its place and caption.`}
+          current={{ url: pics[replacing]?.src, alt: pics[replacing]?.alt }}
+          onUse={(url, alt) => replace(replacing, url, alt)} onClose={() => setReplacing(null)}/>) : null}
+      {replacing !== null && !articleId ? (<Dialog wide title={`Replace picture ${replacing + 1}`} onClose={() => setReplacing(null)}>
+          <ImageSource brand={brand} products={products} url="" onPick={(url, alt) => { replace(replacing, url, alt); setReplacing(null); }}/>
         </Dialog>) : null}
+      {full ? <Lightbox src={full.src} alt={full.alt} caption={full.heading ? `Under “${full.heading}”` : ''} onClose={() => setFull(null)}/> : null}
     </div>);
 }

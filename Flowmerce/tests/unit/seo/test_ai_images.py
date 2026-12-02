@@ -23,48 +23,33 @@ def test_the_picture_is_found_in_every_known_answer_shape():
     b64 = base64.b64encode(JPEG).decode()
     gemini_new = {"steps": [{"type": "model_output", "content": [{"type": "text", "text": "Here"}, {"type": "image", "mime_type": "image/jpeg", "data": b64}]}]}
     gemini_old = {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": b64}}]}}]}
-    openai = {"data": [{"b64_json": b64}], "output_format": "jpeg"}
     assert image_gen._first_image(gemini_new) == (b64, "image/jpeg")
     assert image_gen._first_image(gemini_old) == (b64, "image/png")
-    assert image_gen._first_image(openai)[0] == b64
     assert image_gen.sniff(JPEG) == "image/jpeg" and image_gen.sniff(b"<html>") is None   # the real type comes from the bytes
     assert image_gen._first_image({"candidates": [{"finishReason": "SAFETY"}]}) is None
 
 
-def test_provider_follows_the_keys(monkeypatch):
-    for k in ("gemini_api_key", "openai_api_key", "image_provider", "image_model"):
+def test_gemini_is_the_only_provider(monkeypatch):
+    for k in ("gemini_api_key", "image_model"):
         monkeypatch.setattr(config, k, "")
-    assert not image_gen.configured() and "GEMINI_API_KEY" in image_gen.status()["setup"]
-    monkeypatch.setattr(config, "openai_api_key", "sk-test")
-    assert image_gen.provider() == "openai" and image_gen.model() == "gpt-image-2"
+    assert not image_gen.configured() and "GEMINI_API_KEY" in image_gen.status()["setup"] and "OPENAI" not in image_gen.status()["setup"]
     monkeypatch.setattr(config, "gemini_api_key", "g-test")
     assert image_gen.provider() == "gemini" and image_gen.model() == "gemini-3-pro-image" and image_gen.cost_estimate() == 0.134
-    monkeypatch.setattr(config, "image_provider", "openai")
-    assert image_gen.provider() == "openai"
 
 
 def test_requests_carry_the_photo_and_the_exact_shape(monkeypatch):
     seen = []
     monkeypatch.setattr(image_gen, "_post", lambda url, headers, body: seen.append((url, headers, body)) or {"data": [{"b64_json": base64.b64encode(JPEG).decode()}]})
     monkeypatch.setattr(config, "image_model", "")
-    monkeypatch.setattr(config, "image_provider", "gemini")
     monkeypatch.setattr(config, "gemini_api_key", "g-test")
     data, _ = image_gen.generate("A quilt", [(JPEG, "image/jpeg")], "4:3", 2400, 1800)
     url, headers, body = seen[-1]
     assert data == JPEG and url.endswith("/interactions") and headers["x-goog-api-key"] == "g-test"
     assert body["response_format"]["aspect_ratio"] == "4:3" and body["input"][1]["type"] == "image" and body["input"][1]["mime_type"] == "image/jpeg"
-    monkeypatch.setattr(config, "image_provider", "openai")
-    monkeypatch.setattr(config, "openai_api_key", "sk-test")
-    image_gen.generate("A quilt", [(JPEG, "image/jpeg")], "4:3", 2400, 1800)
-    url, headers, body = seen[-1]
-    assert url.endswith("/images/edits") and body["size"] == "2400x1792" and body["images"][0]["image_url"].startswith("data:image/jpeg;base64,")
-    image_gen.generate("A table", [], "1:1", 2048, 2048)
-    assert seen[-1][0].endswith("/images/generations") and "images" not in seen[-1][2]
 
 
 def test_an_answer_without_a_picture_is_a_clear_failure(monkeypatch):
     monkeypatch.setattr(config, "gemini_api_key", "g-test")
-    monkeypatch.setattr(config, "image_provider", "")
     monkeypatch.setattr(image_gen, "_post", lambda *a: {"steps": [{"content": [{"type": "text", "text": "I can't make that."}]}]})
     with pytest.raises(image_gen.ImageGenError) as e:
         image_gen.generate("x", [], "1:1", 1024, 1024)
@@ -81,7 +66,6 @@ def chain(ai_env, monkeypatch):
     run("INSERT OR REPLACE INTO products (brand_id, handle, title, url, image_url, product_type, synced_at, source) VALUES (?,?,?,?,?,?,?,?)",
         "ridhi", "ait-basil-quilt", "AIT Basil Green Quilt", "https://ridhiblockprint.com/products/ait-basil-quilt", IMG, "Quilt", now(), "test")
     monkeypatch.setattr(config, "gemini_api_key", "g-test")
-    monkeypatch.setattr(config, "image_provider", "")
     monkeypatch.setattr(config, "image_model", "")
     calls = {"generate": [], "upload": [], "check": []}
     monkeypatch.setattr(claude, "image_style", lambda *a: ({"style": "Warm light."}, "m"))

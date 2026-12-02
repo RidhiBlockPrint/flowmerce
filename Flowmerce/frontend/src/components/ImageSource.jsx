@@ -15,8 +15,9 @@ const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif';
 const MAX_MB = 15;
 const altFromName = (name) => name.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
 
-export function ImageSource({ brand, url, alt, onPick, disabled, products }) {
-    const [mode, setMode] = useState('dropbox');
+export function ImageSource({ brand, url, alt, onPick, disabled, products, fixedMode }) {
+    const [chosenMode, setMode] = useState('dropbox');
+    const mode = fixedMode ?? chosenMode;   // the picture studio shows one source at a time, with its own list of sources
     const [link, setLink] = useState(url || '');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
@@ -46,12 +47,12 @@ export function ImageSource({ brand, url, alt, onPick, disabled, products }) {
     };
     const photos = (products ?? []).filter((p) => p.image_url && (!filter || p.title.toLowerCase().includes(filter.toLowerCase())));
     return (<div className="imgsrc">
-      <div className="seg sm" role="tablist" aria-label="Picture source">
+      {fixedMode ? null : <div className="seg sm" role="tablist" aria-label="Picture source">
         <button type="button" role="tab" aria-pressed={mode === 'dropbox'} onClick={() => setMode('dropbox')}><Icon name="folder" size="sm"/>Dropbox</button>
         {products ? <button type="button" role="tab" aria-pressed={mode === 'product'} onClick={() => setMode('product')}><Icon name="store" size="sm"/>Product photo</button> : null}
         <button type="button" role="tab" aria-pressed={mode === 'file'} onClick={() => setMode('file')}><Icon name="upload" size="sm"/>Computer</button>
         <button type="button" role="tab" aria-pressed={mode === 'link'} onClick={() => setMode('link')}><Icon name="link" size="sm"/>Link</button>
-      </div>
+      </div>}
       {mode === 'dropbox' ? (<div className="imgsrc-dbx">
           <Button icon="folder" disabled={disabled} onClick={() => setPicker(true)}>Choose from Dropbox</Button>
           <span className="muted xs">Browse or search your Dropbox. The picture is copied into the store&rsquo;s Shopify Files.</span>

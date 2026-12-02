@@ -12,14 +12,19 @@ import { useApp } from '../lib/app';
 import { Button, Pill } from './ui';
 import { Icon } from './Icon';
 import { useToast } from './overlays';
+import { Lightbox } from './Lightbox';
+import { PictureStudio } from './PictureStudio';
+import { placePicture } from './ArticleImages';
 
 const STATUS = { queued: ['Waiting', 'neutral'], working: ['Being made', 'info'], ready: ['Made', 'ok'], failed: ['Failed', 'crit'] };
 
-export function BlogScenes({ articleId, body, editable, dirty, onChanged }) {
+export function BlogScenes({ articleId, body, editable, dirty, onChanged, brand, products, setBody }) {
     const { can } = useApp();
     const toast = useToast();
     const q = useApi(`/articles/${articleId}/scenes`, { remember: false });
     const [busy, setBusy] = useState('');
+    const [full, setFull] = useState(null);
+    const [studio, setStudio] = useState(null);
     const d = q.data;
     const moving = d?.scenes.some((x) => ['queued', 'working'].includes(x.status)) && d.active;
     useEffect(() => {
@@ -57,12 +62,15 @@ export function BlogScenes({ articleId, body, editable, dirty, onChanged }) {
             {d.scenes.map((x) => {
                 const [label, tone] = STATUS[x.status] ?? STATUS.queued;
                 return (<div key={x.id} className="scene-item">
-                  {x.imageUrl ? <img src={x.imageUrl} alt={x.alt} className="scene-thumb"/> : <span className="scene-thumb empty"><Icon name="image"/></span>}
+                  {x.imageUrl ? <button type="button" onClick={() => setFull(x)} title="Full screen and zoom" style={{ padding: 0, border: 0, background: 'none', cursor: 'zoom-in' }}>
+                      <img src={x.imageUrl} alt={x.alt} className="scene-thumb"/></button> : <span className="scene-thumb empty"><Icon name="image"/></span>}
                   <div className="scene-text">
                     <div className="row-wrap" style={{ gap: 6 }}><Pill tone={tone} dot={x.status === 'working'}>{label}</Pill>{x.inArticle ? <Pill tone="ok">In the text</Pill> : null}</div>
                     <div className="small">{x.description}</div>
                     {x.afterHeading ? <div className="muted xs">Under “{x.afterHeading}”</div> : null}
                     {x.error ? <div className="xs" style={{ color: 'var(--crit)' }}>{x.error}</div> : null}
+                    {editable && setBody && can('article:write') && x.status !== 'working' ? <div><Button size="sm" icon="sparkle" onClick={() => setStudio(x)}>
+                      {x.imageUrl ? 'Change picture' : 'Choose or make a picture'}</Button></div> : null}
                   </div>
                 </div>);
             })}
@@ -74,5 +82,11 @@ export function BlogScenes({ articleId, body, editable, dirty, onChanged }) {
             {failed.length && can('workflow:run') ? <Button size="sm" icon="refresh" loading={busy === 'retry'} onClick={() => act('retry', 'retry', 'Making them again.')}>Make again</Button> : null}
           </div>
         </>)}
+      {full ? <Lightbox src={full.imageUrl} alt={full.alt} caption={full.afterHeading ? `Under “${full.afterHeading}”` : ''} onClose={() => setFull(null)}/> : null}
+      {studio ? <PictureStudio articleId={articleId} brand={brand} products={products} slot={`text:${studio.afterHeading || 'Introduction'}`}
+          place={`Lifestyle picture${studio.afterHeading ? ` under “${studio.afterHeading}”` : ''}. Save the article afterwards to keep it.`}
+          current={{ url: studio.inArticle ? studio.imageUrl : '', alt: studio.alt }}
+          onUse={(url, alt) => { setBody(placePicture(body, studio.afterHeading, url, alt, studio.inArticle ? studio.imageUrl : '')); toast.ok('Picture placed in the article. Save to keep it.'); }}
+          onClose={() => setStudio(null)}/> : null}
     </div>);
 }

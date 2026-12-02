@@ -533,6 +533,29 @@ MIGRATIONS: list[str] = [
     CREATE INDEX article_scenes_queue ON article_scenes(status, next_at);
     CREATE INDEX article_scenes_article ON article_scenes(article_id)
     """,
+    # 11: the picture studio (owner request 2026-12-02, services/picture_studio.py): one picture at a time, made again or
+    # changed by a person's words, kept as the article's history. slot: "featured" or "text:<heading>".
+    # mode: remake | change. status: working | ready | failed.
+    """
+    CREATE TABLE picture_studio (
+      id INTEGER PRIMARY KEY,
+      article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+      brand_id TEXT NOT NULL,
+      slot TEXT NOT NULL,
+      mode TEXT NOT NULL CHECK (mode IN ('remake','change')),
+      instruction TEXT NOT NULL DEFAULT '',
+      base_url TEXT NOT NULL DEFAULT '',
+      references_json TEXT NOT NULL DEFAULT '[]',
+      status TEXT NOT NULL DEFAULT 'working' CHECK (status IN ('working','ready','failed')),
+      image_url TEXT NOT NULL DEFAULT '',
+      alt_text TEXT NOT NULL DEFAULT '',
+      error TEXT,
+      created_by TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX picture_studio_article ON picture_studio(article_id, created_at)
+    """,
 ]
 
 _conn: sqlite3.Connection | None = None

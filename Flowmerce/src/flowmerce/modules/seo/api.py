@@ -22,7 +22,7 @@ from .integrations.google import check_access, ga4_configured, gsc_configured, s
 from .integrations.shopify_public import fetch_public_articles
 from .integrations.status import all_statuses, mark_error, mark_success, record_check, status_of
 from .permissions import PERMISSIONS, ROLE_LABELS, is_role, perms_for
-from .services import ai_budget, ai_images, ai_jobs, analytics, articles, auto_blog, autopilot, blog_scenes, calendar_plan, dropbox_picker, excel, home, image_prompts, images, keyword_file, publishing, workflow
+from .services import ai_budget, ai_images, ai_jobs, analytics, articles, auto_blog, autopilot, blog_scenes, calendar_plan, dropbox_picker, excel, home, image_prompts, images, keyword_file, picture_studio, publishing, workflow
 from .services.brands import all_brands, brand, brand_public, brand_settings, update_brand_settings
 from .services.demo import clear_demo, demo_loaded, load_demo
 from .services.sync import products_for, sync_ga4, sync_gsc, sync_shopify
@@ -866,6 +866,20 @@ def article_scenes_retry(aid: str, request: Request):
     u = auth.require_perm(request, "workflow:run")
     blog_scenes.retry(u, articles.get_article(to_int(aid))["id"])
     return blog_scenes.public(to_int(aid))
+
+
+@api.get("/articles/{aid}/studio")
+def picture_studio_state(aid: str, request: Request):
+    """The picture studio (services/picture_studio.py): whether a picture can be made now, its cost, and every picture made before."""
+    auth.require_perm(request, "view")
+    return picture_studio.state(articles.get_article(to_int(aid))["id"])
+
+
+@api.post("/articles/{aid}/studio/make")
+def picture_studio_make(aid: str, request: Request, body: dict = JSONBody):
+    """Make ONE picture for a place in the article: again from its plan, or changed by the person's words. Made in the background."""
+    u = auth.require_perm(request, "article:write")
+    return picture_studio.make(u, articles.get_article(to_int(aid))["id"], body)
 
 
 @api.get("/articles/{aid}/image-prompt")

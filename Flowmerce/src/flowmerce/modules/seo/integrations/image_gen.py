@@ -1,4 +1,5 @@
-"""AI image generation for blog featured images: Google Gemini (Nano Banana) or OpenAI (GPT Image), by API key.
+"""AI image generation for blog pictures: Google Gemini (Nano Banana), by API key. OpenAI was removed on 2026-12-02 (owner:
+Gemini is the only image service).
 Owner request 2026-11-23: a fully automatic chain, Claude's prompt -> image API -> the blog's featured image.
 
 generate() sends one prompt plus up to two reference photos (the real products, as bytes) and returns the picture as
@@ -11,8 +12,6 @@ answer is used, and an answer without one is reported as a failure with whatever
 
 - Gemini: POST https://generativelanguage.googleapis.com/v1beta/interactions, header x-goog-api-key. Default model
   gemini-3-pro-image (Nano Banana Pro, about $0.134 an image at 1K-2K). Aspect ratio and size are request settings.
-- OpenAI: POST /v1/images/edits (with reference photos) or /v1/images/generations (without). Default model gpt-image-2,
-  which takes an exact WIDTHxHEIGHT (multiples of 16). The account may need OpenAI's organization verification first.
 """
 from __future__ import annotations
 
@@ -25,12 +24,11 @@ from ..config import config
 log = logging.getLogger(__name__)
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
-OPENAI_URL = "https://api.openai.com/v1/images"
-DEFAULT_MODEL = {"gemini": "gemini-3-pro-image", "openai": "gpt-image-2"}
+DEFAULT_MODEL = {"gemini": "gemini-3-pro-image"}
 # Estimated US dollars per picture, for the spending limit (list prices where the provider states one).
 COST_USD = {"gemini-3-pro-image": 0.134, "gemini-nano-banana-2.1": 0.101, "gemini-3.1-flash-image": 0.101}
 DEFAULT_COST_USD = 0.15
-NAME = {"gemini": "Google Gemini", "openai": "OpenAI"}
+NAME = {"gemini": "Google Gemini"}
 
 
 class ImageGenError(RuntimeError):
@@ -43,11 +41,8 @@ class ImageGenError(RuntimeError):
 
 
 def provider() -> str | None:
-    """Which provider is used: IMAGE_PROVIDER when its key is set, else Gemini, else OpenAI, else None."""
-    keys = {"gemini": config.gemini_api_key, "openai": config.openai_api_key}
-    if config.image_provider in keys:
-        return config.image_provider if keys[config.image_provider] else None
-    return next((p for p in ("gemini", "openai") if keys[p]), None)
+    """"gemini" when GEMINI_API_KEY is set, else None."""
+    return "gemini" if config.gemini_api_key else None
 
 
 def model() -> str:
@@ -67,7 +62,7 @@ def status() -> dict[str, Any]:
     p = provider()
     return {"configured": bool(p), "provider": p, "providerName": NAME.get(p or "", ""), "model": model() if p else "",
             "costPerImageUsd": cost_estimate() if p else None,
-            "setup": None if p else "Add GEMINI_API_KEY (from Google AI Studio) or OPENAI_API_KEY (from the OpenAI API platform) to the server's .env file, then restart Flowmerce."}
+            "setup": None if p else "Add GEMINI_API_KEY (from Google AI Studio) to the server's .env file, then restart Flowmerce."}
 
 
 def _first_image(node: Any) -> tuple[str, str] | None:
@@ -115,7 +110,7 @@ def _post(url: str, headers: dict[str, str], body: dict[str, Any]) -> dict[str, 
     except httpx.HTTPError as e:
         raise ImageGenError(f"Could not reach the image service ({type(e).__name__}).", "connection", retryable=True) from e
     if r.status_code in (401, 403):
-        raise ImageGenError("The image service rejected the API key or its permissions (for OpenAI, the organization may need verifying).", "auth")
+        raise ImageGenError("Google Gemini rejected the API key (GEMINI_API_KEY). Check the key in Google AI Studio, then restart Flowmerce.", "auth")
     if r.status_code == 429:
         raise ImageGenError("The image service's rate limit or quota was reached.", "rate_limit", retryable=True)
     if r.status_code >= 500:
@@ -139,22 +134,12 @@ def _gemini(prompt: str, refs: list[tuple[bytes, str]], ratio: str) -> dict[str,
     return _post(GEMINI_URL, {"x-goog-api-key": config.gemini_api_key, "Content-Type": "application/json"}, body)
 
 
-def _openai(prompt: str, refs: list[tuple[bytes, str]], width: int, height: int) -> dict[str, Any]:
-    size = f"{width // 16 * 16}x{height // 16 * 16}"
-    body: dict[str, Any] = {"model": model(), "prompt": prompt, "size": size, "quality": "high", "output_format": "jpeg", "n": 1}
-    headers = {"Authorization": f"Bearer {config.openai_api_key}", "Content-Type": "application/json"}
-    if refs:
-        body["images"] = [{"image_url": f"data:{mime};base64,{base64.b64encode(data).decode()}"} for data, mime in refs]
-        return _post(f"{OPENAI_URL}/edits", headers, body)
-    return _post(f"{OPENAI_URL}/generations", headers, body)
-
-
 def generate(prompt: str, refs: list[tuple[bytes, str]], ratio: str, width: int, height: int) -> tuple[bytes, str]:
     """One picture for `prompt`, with `refs` as reference photos [(bytes, mime)]. Returns (image bytes, mime type)."""
     p = provider()
     if not p:
         raise ImageGenError("No image API key is set on the server.", "auth")
-    data = _gemini(prompt, refs, ratio) if p == "gemini" else _openai(prompt, refs, width, height)
+    data = _gemini(prompt, refs, ratio)
     found = _first_image(data)
     if not found:
         said = " ".join(_texts(data, []))[:300]
