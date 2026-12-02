@@ -2,12 +2,15 @@
 
 Rules (agreed with operations on 23 Nov 2026):
   * Only DISPATCHED parcels are tracked, and only those dispatched in the last TRACK_DAYS (120) days: an open parcel
-    sent longer ago is not listed (agreed 23 Nov: older history would flood Critical). Orders not sent yet (Shopify unfulfilled, or with Amazon but not shipped)
+    sent longer ago is not listed (agreed 23 Nov: older history would flood Critical). For a parcel Amazon (MCF) sent
+    the window is AMAZON_TRACK_DAYS (45): Amazon's tracking is not available after that (owner, 2 Dec). Orders not sent yet (Shopify unfulfilled, or with Amazon but not shipped)
     are not shown anywhere, and neither are cancelled or refunded orders (nor cancelled Amazon MCF orders).
   * Delivered by ANY evidence (Shopify, the carrier, FedEx's own tracking (fedex.py), Amazon's MCF
     data or its word on the order, a last scan saying
     "Delivered", a team mark or outcome, another parcel of the order, a shared tracking number): the whole order is
-    delivered and leaves every list; it only counts in the delivery figures.
+    delivered and leaves every list; it only counts in the delivery figures. So is an order the team sent from Amazon
+    because it was out of stock: its Shopify note says out of stock, or it was fulfilled by hand from the Amazon MCF
+    location (owner, 2 Dec; _stock_orders).
   * The clock: days since the last carrier scan, or since dispatch while there is no scan yet. A scan resets it.
     On track 0-3, Yellow 4-5, Orange 6-8, Critical 9+.
   * Every active order is in exactly ONE section, the first that applies to any of its parcels:
@@ -58,6 +61,7 @@ THRESH = {"yellow": 4, "orange": 6, "red": 9}
 NO_SCAN_GRACE_DAYS = 3          # a carrier's first scan normally reaches Shopify within 1-2 days of dispatch
 DELIVERED_KEEP_DAYS = 100       # delivered parcels kept in the snapshot (delivery performance looks back 90 days)
 TRACK_DAYS = 120                # open parcels dispatched longer ago than this are not tracked here
+AMAZON_TRACK_DAYS = 45          # Amazon (MCF) parcels: Amazon's tracking is not available after this (owner, 2 Dec)
 CACHE_SECONDS = 20 * 60        # the data changes only when a refresh runs (every 15 min); each refresh reloads it
 BUILT_SECONDS = 5 * 60          # a built board (every figure of the page) is reused this long for the same snapshot
 STALE_HOURS = 2                 # the refresh runs every 15 minutes; 2 hours without success is stale
@@ -190,6 +194,9 @@ class Snapshot:
     # delivered parcels older than DELIVERED_KEEP_DAYS of orders that still have an open parcel:
     # evidence only (they close the order's other parcels), never listed or counted
     old_delivered: list[dict[str, Any]] | None = None
+    # order id -> "note" (its note says out of stock) or "amazon" (fulfilled by hand from the Amazon MCF location):
+    # the team sent it from Amazon, so it counts as delivered (owner, 2 Dec). None: Shopify could not be read
+    stock_orders: dict[int, str] | None = None
 
 
 _lock = threading.Lock()
@@ -221,10 +228,69 @@ def _load() -> Snapshot:
         signals_f, mcf_f = pool.submit(_reship_signals), pool.submit(amazon_mcf.load)
         fedex_f = pool.submit(fedex.load)
         rows, amazon = board_f.result()
-        old_f = pool.submit(_old_delivered, rows, amazon)
+        old_f, stock_f = pool.submit(_old_delivered, rows, amazon), pool.submit(_stock_orders, rows)
         items, replacements, notes, numbers = signals_f.result()
         return Snapshot(rows, feeds_f.result(), datetime.now(UTC), amazon, items, replacements, notes, mcf_f.result(),
-                        numbers, fedex_f.result(), old_f.result())
+                        numbers, fedex_f.result(), old_f.result(), stock_f.result())
+
+
+OUT_OF_STOCK_RE = re.compile(r"out[\s-]*of[\s-]*stock|\boos\b|\bno\s+stock\b|\bnot\s+in\s+stock\b", re.I)
+STOCK_QUERY = """query($ids: [ID!]!) { nodes(ids: $ids) { ... on Order { id note
+  fulfillments { service { handle } location { name } } } } }"""
+STOCK_RECHECK_SECONDS = 60 * 60     # a note added later is seen within the hour
+_stock_lock = threading.Lock()
+_stock_seen: dict[int, tuple[str | None, float]] = {}   # order id -> (answer, when asked); a few thousand small entries
+
+
+def _stock_orders(rows: list[dict[str, Any]]) -> dict[int, str] | None:
+    """Open orders the team sent from Amazon because the item was out of stock (owner, 2 Dec 2026): the order note says
+    out of stock (any wording: "OUT OF STOCK", "1 PENDING OUT OF STOCK"), or the team fulfilled it by hand from the
+    "Amazon MCF" location (# 6243). They count as delivered and never reach Critical. Read from Shopify (read only),
+    50 orders a request, only for orders with an open parcel; the note text is dropped at once, only the yes is kept.
+    None when Shopify cannot be read: the board works without it."""
+    from ..seo.config import config
+    from ..seo.integrations import shopify
+    window = (datetime.now(UTC) - timedelta(days=TRACK_DAYS + 1)).isoformat()   # whole days: 120.9 still shows
+    wanted: dict[str, set[int]] = {}
+    for r in rows:   # only parcels this page can list: dispatched, open, not expired, inside TRACK_DAYS
+        if (r.get("status") not in ("delivered", "expired") and r.get("row_kind") != "order"
+                and (r.get("shipped_at") or "") >= window and str(r.get("order_id") or "").isdigit()):
+            wanted.setdefault(STORE_BRAND.get(r.get("store") or "", ""), set()).add(int(r["order_id"]))
+    now = time.monotonic()
+    with _stock_lock:   # an answer is reused for STOCK_RECHECK_SECONDS: a refresh asks Shopify only about the rest
+        todo = {b: sorted(i for i in ids if now - _stock_seen.get(i, (None, -1e9))[1] > STOCK_RECHECK_SECONDS)
+                for b, ids in wanted.items()}
+
+    def ask(brand: str, ids: list[int]) -> dict[int, str | None]:
+        b = config.brands.get(brand) if brand else None
+        if b is None or not ids:
+            return {}
+        if not shopify.configured(b):
+            raise RuntimeError(f"Shopify is not set up for {brand}")
+        found: dict[int, str | None] = {}
+        data = shopify._gql(b, STOCK_QUERY, {"ids": [f"gid://shopify/Order/{x}" for x in ids]})
+        for n in data.get("nodes") or []:
+            if not n:
+                continue
+            oid = int(n["id"].rsplit("/", 1)[1])
+            found[oid] = ("note" if OUT_OF_STOCK_RE.search(n.get("note") or "") else
+                          "amazon" if any("amazon" in ((f.get("location") or {}).get("name") or "").lower()
+                                          and (f.get("service") or {}).get("handle") == "manual"
+                                          for f in n.get("fulfillments") or []) else None)
+        return found
+
+    try:
+        chunks = [(b, ids[i:i + 50]) for b, ids in todo.items() for i in range(0, len(ids), 50)]   # 50 orders a request
+        with ThreadPoolExecutor(max_workers=4, thread_name_prefix="board-stock") as pool:
+            answers = [f.result() for f in [pool.submit(ask, b, ids) for b, ids in chunks]]
+    except Exception as e:  # noqa: BLE001 - an extra: the board still works without it
+        logging.getLogger(__name__).warning("shipping: out-of-stock orders not read from Shopify: %s", e)
+        return None
+    with _stock_lock:
+        for a in answers:
+            _stock_seen.update({oid: (why, now) for oid, why in a.items()})
+        return {oid: why for ids in wanted.values() for oid in ids
+                if (why := (_stock_seen.get(oid) or (None, 0))[0])}
 
 
 def _old_delivered(rows: list[dict[str, Any]], amazon: bool) -> list[dict[str, Any]]:
@@ -606,7 +672,9 @@ def _enrich(s: dict[str, Any], now: datetime) -> dict[str, Any] | None:
         return None                     # not sent yet: not tracked on this page
     if not delivered and (whole_days(shipped, now) or 0) > TRACK_DAYS:
         return None                     # sent more than TRACK_DAYS ago and never confirmed: out of this page's window
-    exc = (s.get("raw_status") or status).lower() if status in ("exception", "returned") else ""
+    if not delivered and (whole_days(shipped, now) or 0) > AMAZON_TRACK_DAYS and _sent_by_amazon(s):
+        return None                     # owner, 2 Dec: Amazon's tracking ends after 45 days, so older Amazon parcels go
+    exc =(s.get("raw_status") or status).lower() if status in ("exception", "returned") else ""
     fin = (s.get("financial_status") or "").upper()
     missing = s["row_kind"] in ("shipment", "tracking", "amazon") and not tracking
     # a number no carrier has said anything about (no status, no scan) after the grace days: the number is wrong,
@@ -760,6 +828,17 @@ def _mark_order_delivered(everything: list[dict[str, Any]], numbers: dict[str, s
                                        + f". {this} in Shopify or Amazon."}
 
 
+def _mark_sent_from_amazon(everything: list[dict[str, Any]], stock: dict[int, str] | None) -> None:
+    """Out-of-stock orders the team sent from Amazon (Snapshot.stock_orders) are delivered: every open parcel of the
+    order closes, so it is never in Critical or any other list (owner, 2 Dec 2026)."""
+    for r in everything:
+        why = (stock or {}).get(int(r.get("order_id") or 0)) if str(r.get("order_id") or "").isdigit() else None
+        if why and r["cat"] != "delivered" and not r.get("resolved") and not r["excluded"]:
+            r["resolved"] = {"outcome": "delivered", "label": "Delivered", "by": "order", "who": None, "at": None,
+                             "detail": ("The order note says out of stock: the team sent it from Amazon." if why == "note" else
+                                        "The team fulfilled it from the Amazon MCF location in Shopify.")}
+
+
 def build(brand: str | None, now: datetime | None = None, snap: Snapshot | None = None) -> Dataset:
     stores = brand_stores(brand)
     snap = snap or snapshot()
@@ -772,6 +851,7 @@ def build(brand: str | None, now: datetime | None = None, snap: Snapshot | None 
     _mark_resolved(everything, marks)
     older = [e for e in (_enrich(s, now) for s in (snap.old_delivered or []) if s.get("store") in stores) if e]
     _mark_order_delivered(everything, snap.numbers, [e for e in older if e["cat"] == "delivered"])
+    _mark_sent_from_amazon(everything, snap.stock_orders)
     for r in everything:                  # delivered by any evidence: delivered, never "resolved"
         if (r.get("resolved") or {}).get("outcome") == "delivered":
             r["deliveredBy"] = r.pop("resolved")
@@ -1410,6 +1490,14 @@ def shopify_url(r: dict[str, Any]) -> str:
     if oid <= 0 or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", handle):
         return ""
     return f"https://admin.shopify.com/store/{handle}/orders/{oid}"
+
+
+def _sent_by_amazon(r: dict[str, Any]) -> bool:
+    """A parcel Amazon (MCF) sent: an Amazon row, Amazon as the carrier, or a parcel carrying Amazon's own tracking
+    number. An unknown carrier counts only when Amazon has data for the order."""
+    if r.get("row_kind") == "amazon" or r.get("kind") == "mcf" or "amazon" in (r.get("carrier_name") or "").lower():
+        return True
+    return bool(r.get("amazon_ref") or r.get("amazon_tracking")) and _amazon_parcel(r)
 
 
 def _amazon_parcel(r: dict[str, Any]) -> bool:

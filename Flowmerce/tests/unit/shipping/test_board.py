@@ -59,6 +59,37 @@ class BoardTest(unittest.TestCase):
         self.assertEqual((s["stage"]["dispatched"], s["delivered"]), (5, 1))
         self.assertIn("1 shipment(s) have had no carrier update for 9+ days", s["banner"])
 
+    def test_amazon_parcels_older_than_45_days_are_not_shown(self):
+        d = self.ds([
+            row(row_id="a", tracking_number="A", order_name="#1", carrier_name="Amazon Logistics US", shipped_at=ago(50),
+                last_scan_at=ago(46)),                                                  # Amazon, 50 days: hidden
+            row(row_id="b", tracking_number="B", order_name="#2", carrier_name="Amazon Logistics US", shipped_at=ago(40),
+                last_scan_at=ago(30)),                                                  # Amazon, 40 days: shown
+            row(row_id="c", tracking_number="C", order_name="#3", carrier_name="USPS", shipped_at=ago(50), last_scan_at=ago(46),
+                amazon_ref="SFO1", amazon_tracking="C"),                                # sent by Amazon via USPS: hidden
+            row(row_id="e", tracking_number="E", order_name="#4", shipped_at=ago(50), last_scan_at=ago(46)),  # DHL: shown
+            row(row_id="f", tracking_number="F", order_name="#5", carrier_name="USPS", shipped_at=ago(50), last_scan_at=ago(46),
+                amazon_ref="SFO2", amazon_tracking="Z"),                                # the team's own USPS parcel: shown
+        ])
+        self.assertEqual(sorted(r["order_number"] for r in d.everything), ["#2", "#4", "#5"])
+
+    def test_out_of_stock_orders_sent_from_amazon_are_delivered(self):
+        rows = [
+            row(row_id="a", tracking_number="A", order_id=11, order_name="#1", shipped_at=ago(30), last_scan_at=ago(20)),
+            row(row_id="b", tracking_number="B", order_id=12, order_name="#2", shipped_at=ago(30), last_scan_at=ago(20)),
+            row(row_id="c", tracking_number="C", order_id=13, order_name="#3", shipped_at=ago(30), last_scan_at=ago(20)),
+        ]
+        sn = snap(rows)
+        sn.stock_orders = {11: "note", 12: "amazon"}
+        d = board.build("all", now=NOW, snap=sn)
+        self.assertEqual([r["order_number"] for r in d.active], ["#3"])
+        done = {r["order_number"]: r for r in d.everything if r["cat"] == "delivered"}
+        self.assertEqual(sorted(done), ["#1", "#2"])
+        self.assertIn("out of stock", done["#1"]["deliveredBy"]["detail"])
+        self.assertIn("Amazon MCF", done["#2"]["deliveredBy"]["detail"])
+        self.assertTrue(board.OUT_OF_STOCK_RE.search("1 PENDING OUT OF STOCK"))
+        self.assertFalse(board.OUT_OF_STOCK_RE.search("IN STOCK"))
+
     def test_journey_splits_active_parcels_by_tracking_status(self):
         d = self.ds([
             row(row_id="a", tracking_number="A", order_name="#1", status="pending", last_scan_at=None, shipped_at=ago(1)),
@@ -514,12 +545,12 @@ class BoardTest(unittest.TestCase):
         # #7254: Shopify lists two Amazon parcels, both delivered; Amazon's extra parcel said "delivery date unavailable"
         rows = [
             row(row_id="a", tracking_number="TBA1", order_id=7254, order_name="#7254", shipment_id="s1",
-                carrier_name="Amazon Logistics US", status="delivered", delivered_at=ago(47), shipped_at=ago(50), placed_at=ago(52)),
+                carrier_name="Amazon Logistics US", status="delivered", delivered_at=ago(37), shipped_at=ago(40), placed_at=ago(42)),
             row(row_id="b", tracking_number="TBA2", order_id=7254, order_name="#7254", shipment_id="s1",
-                carrier_name="Amazon Logistics US", status="delivered", delivered_at=ago(32), shipped_at=ago(50), placed_at=ago(52)),
+                carrier_name="Amazon Logistics US", status="delivered", delivered_at=ago(22), shipped_at=ago(40), placed_at=ago(42)),
             row(row_id="c", row_kind="amazon", tracking_number="TBA3", order_id=7254, order_name="#7254",
-                carrier_name="Amazon Logistics US", status="exception", raw_status="DELAYED", last_scan_at=ago(42),
-                last_scan_text="Delivery date is currently unavailable", shipped_at=ago(50), placed_at=ago(52),
+                carrier_name="Amazon Logistics US", status="exception", raw_status="DELAYED", last_scan_at=ago(32),
+                last_scan_text="Delivery date is currently unavailable", shipped_at=ago(40), placed_at=ago(42),
                 amazon_extra=["Amazon Logistics US TBA1", "Amazon Logistics US TBA2"]),
             # an extra Amazon parcel while a Shopify parcel is still on its way: stays open
             row(row_id="d", tracking_number="TBA4", order_id=7300, order_name="#7300", shipment_id="s2",
