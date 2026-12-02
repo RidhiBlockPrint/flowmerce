@@ -2,6 +2,12 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-02 (Project rules: light pages)
+
+### Changed
+- `PROJECT_RULES.md` section 4: owner rule "Light pages" (few requests, read data once, least code, no new load on
+  the hosted server without a check, proof in the completion report). Documentation only.
+
 ## 2026-12-01 (New database: Flowmerce copies Meta and Google Ads again)
 
 Flowmerce now owns schema `flowmerce` and takes data streams over one at a time. Ads is the first.
