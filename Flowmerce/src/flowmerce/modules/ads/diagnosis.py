@@ -27,6 +27,10 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
+# Meta keeps adding purchases to a day for up to 7 days after the click: the page's default window
+# and the daily 7-day snapshot both end this many days before today.
+SETTLE_DAYS = 3
+
 # ------------------------------------------------------------------ settings (phase 2: Rules tab)
 SETTINGS: dict[str, float] = {
     "z": 1.645,  # one-sided z for "statistically worse" (90% two-sided)
@@ -44,6 +48,11 @@ SETTINGS: dict[str, float] = {
     "tracking_drop": 0.25,  # Meta's share of Shopify orders falls 25%+
     "value_band": 0.30,  # Meta value / Shopify sales moves 30%+ either way
     "sitewide_share": 2 / 3,  # share of ads whose cart rate fell together
+    "freq_prospecting": 3.0,  # 7-day frequency above which a prospecting audience is saturated
+    "freq_retargeting": 6.0,  # ... and a retargeting one
+    "fatigue_freq": 2.5,  # an ad seen this often per person, whose CTR falls, is tired at any age
+    "learning_share": 0.20,  # learning-limited ad sets with this share of ad set spend: act
+    "learning_min_spend": 50.0,  # an ad set with less 7-day spend is not counted as a problem
 }
 
 # Smallest denominator before a rate is judged at all.
@@ -56,6 +65,7 @@ MIN_BASE: dict[str, float] = {
     "purchase_rate": 20,  # checkouts started
     "cpm": 3000,  # impressions
     "aov": 20,  # purchases
+    "hold": 300,  # 3-second video views (ThruPlays / 3-second views)
 }
 
 # Fallback "weak below" lines when there is no own or peer history (plan section 4). Being below
@@ -68,6 +78,7 @@ REFERENCE: dict[str, float] = {
     "atc_rate": 0.06,
     "checkout_rate": 0.35,
     "purchase_rate": 0.40,
+    "hold": 0.15,
 }
 
 
@@ -336,6 +347,66 @@ def why_roas_moved(cur: Funnel, base: Funnel) -> dict[str, Any] | None:
 
 
 # ------------------------------------------------------------------ findings
+RANK_WORDS = {
+    "ABOVE_AVERAGE": "above average",
+    "AVERAGE": "average",
+    "BELOW_AVERAGE_35": "below average (bottom 35%)",
+    "BELOW_AVERAGE_20": "below average (bottom 20%)",
+    "BELOW_AVERAGE_10": "below average (bottom 10%)",
+}
+
+
+@dataclass(frozen=True)
+class Delivery:
+    """An entity's 7-day snapshot from Meta (new-database-sql/ads_snapshot.sql): reach and
+    frequency for the 7 days as a whole, ThruPlays, Meta's rankings (ads) and the learning status
+    (ad sets). Spend in US dollars."""
+
+    impressions: float = 0.0
+    reach: float = 0.0
+    frequency: float | None = None
+    spend: float = 0.0
+    link_clicks: float = 0.0
+    video_3s: float = 0.0
+    thruplays: float = 0.0
+    quality: str | None = None
+    engagement: str | None = None
+    conversion: str | None = None
+    learning: str | None = None
+
+    @classmethod
+    def of(cls, row: Mapping[str, Any] | None, rate: float = 1.0) -> Delivery | None:
+        """From an ads_snapshot row (`rate`: account currency units per US dollar)."""
+        if not row:
+            return None
+
+        def n(k: str) -> float:
+            return float(row.get(k) or 0)
+
+        freq = row.get("frequency")
+        return cls(
+            impressions=n("impressions"),
+            reach=n("reach"),
+            frequency=float(freq) if freq not in (None, "") else None,
+            spend=n("spend") / (rate or 1.0),
+            link_clicks=n("link_clicks"),
+            video_3s=n("video_3s"),
+            thruplays=n("thruplays"),
+            quality=row.get("quality_ranking"),
+            engagement=row.get("engagement_ranking"),
+            conversion=row.get("conversion_ranking"),
+            learning=row.get("learning_status"),
+        )
+
+    @property
+    def cpm(self) -> float | None:
+        return self.spend / self.impressions * 1000 if self.impressions else None
+
+    @property
+    def ctr(self) -> float | None:
+        return self.link_clicks / self.impressions if self.impressions else None
+
+
 @dataclass(frozen=True)
 class Entity:
     """One thing to diagnose: the account, a product line, a campaign, an ad set or an ad.
@@ -356,6 +427,9 @@ class Entity:
     # The clicks are Meta's outbound clicks, not link clicks (the saved per-ad windows have only
     # those). Outbound clicks can be below the page views, so click-to-page-view is not judged.
     outbound: bool = False
+    # The 7 days ending on the window's last day, and the 7 days before them (phase 3).
+    delivery: Delivery | None = None
+    delivery_base: Delivery | None = None
 
 
 @dataclass(frozen=True)
@@ -452,6 +526,36 @@ RULES: dict[str, Rule] = {
             "Media buyer",
         ),
         Rule(
+            "B2",
+            "auction",
+            "The same people see the ads too often",
+            "Frequency is high: the audience has seen the ads many times this week, so it is "
+            "saturated. Costs rise and clicks fall because Meta runs out of new people to show.",
+            (
+                "Broaden the audience (Advantage+ audience, wider ages, more countries) or add "
+                "lookalikes.",
+                "Launch new creative angles, not only new versions of the same ad.",
+                "Exclude people who bought in the last 30 days from prospecting; cap retargeting "
+                "budget.",
+            ),
+            "Media buyer",
+        ),
+        Rule(
+            "B3",
+            "auction",
+            "Ad sets stuck in learning",
+            "Meta marks these ad sets learning limited: they do not reach the ~50 purchases a "
+            "week Meta needs to optimise, so delivery stays unstable and expensive.",
+            (
+                "Consolidate: fewer, bigger ad sets (or move the ads into one CBO campaign).",
+                "Give the best ad sets enough budget for ~50 purchases a week (CPA x 50 / 7 a "
+                "day).",
+                "Avoid big edits (budget jumps over 20%, new audiences) that restart learning.",
+                "If purchases are too few, optimise for add to cart until volume builds.",
+            ),
+            "Media buyer",
+        ),
+        Rule(
             "B4",
             "auction",
             "One ad eats the CBO budget without selling",
@@ -471,6 +575,18 @@ RULES: dict[str, Rule] = {
             (
                 "New opening: product in motion, a pattern break or a bold text hook in frame 1.",
                 "Keep the rest of the video; test 2 to 3 new hooks on it.",
+            ),
+            "Creative",
+        ),
+        Rule(
+            "C2",
+            "ad",
+            "Viewers drop off before the message",
+            "People stop for the first 3 seconds but few reach a ThruPlay (15 seconds or the end): "
+            "the middle of the video drags or the product shows too late.",
+            (
+                "Cut to the product and the price within 5 seconds; shorten the edit.",
+                "Add captions and a reason to keep watching (before / after, a reveal).",
             ),
             "Creative",
         ),
@@ -633,9 +749,13 @@ def _make(
     evidence: list[str],
     s: Mapping[str, float],
     proven: bool = True,
+    act_unpriced: bool = False,
 ) -> Finding:
+    """A finding; "act" when proven and worth at least min_money, or proven and `act_unpriced` (a
+    cause that cannot be priced on its own, such as saturation)."""
     r = RULES[code]
-    act = proven and money is not None and money >= s["min_money"]
+    priced = money is not None and money >= s["min_money"]
+    act = proven and (priced or (money is None and act_unpriced))
     return Finding(
         code=code,
         step=r.step,
@@ -735,7 +855,7 @@ def diagnose(
             continue
         code = STEP_RULE[key]
         if key in ("hook", "ctr") and j.source == "own":
-            code = "C4" if (e.days_live or 0) >= s["fatigue_days"] else code
+            code = "C4" if (e.days_live or 0) >= s["fatigue_days"] or _seen_often(e, s) else code
         if key == "atc_rate" and e.level == "line":
             code = "E2"
         money = _step_money(cur, j, s)
@@ -799,7 +919,149 @@ def diagnose(
                 proven=below_target,
             )
         )
-    return out
+    sat = saturation(e, s)
+    if sat:
+        out.append(sat)
+    hold = hold_rate(e, s)
+    if hold:
+        out.append(hold)
+    return [_with_delivery(f, e) for f in out]
+
+
+def _seen_often(e: Entity, s: Mapping[str, float]) -> bool:
+    """An ad seen at least fatigue_freq times per person this week, more than the week before."""
+    d, b = e.delivery, e.delivery_base
+    return bool(
+        d
+        and d.frequency
+        and d.frequency >= s["fatigue_freq"]
+        and (b is None or b.frequency is None or d.frequency > b.frequency)
+    )
+
+
+# Which of Meta's rankings speaks to which finding (ads only).
+RANKING_FOR = {
+    "C1": ("quality", "Quality"),
+    "C2": ("quality", "Quality"),
+    "C3": ("engagement", "Engagement rate"),
+    "C4": ("engagement", "Engagement rate"),
+    "C5": ("conversion", "Conversion rate"),
+    "E1": ("conversion", "Conversion rate"),
+    "F1": ("conversion", "Conversion rate"),
+    "F2": ("conversion", "Conversion rate"),
+}
+
+
+def _with_delivery(f: Finding, e: Entity) -> Finding:
+    """Adds what the 7-day snapshot says about an ad's finding: a high frequency on fatigue, and
+    the matching Meta ranking when Meta ranks the ad below average."""
+    d = e.delivery
+    if d is None or e.level != "ad":
+        return f
+    extra: list[str] = []
+    if f.code == "C4" and d.frequency and d.frequency >= SETTINGS["fatigue_freq"]:
+        before = e.delivery_base.frequency if e.delivery_base else None
+        extra.append(
+            f"Seen {d.frequency:.1f} times per person in 7 days"
+            + (f", {before:.1f} the week before." if before else ".")
+        )
+    pick = RANKING_FOR.get(f.code)
+    if pick:
+        value = getattr(d, pick[0])
+        if value in RANK_WORDS and str(value).startswith("BELOW"):
+            extra.append(
+                f"Meta ranks its {pick[1].lower()} {RANK_WORDS[value]} against ads "
+                "competing for the same people."
+            )
+    return replace(f, evidence=f.evidence + tuple(extra)) if extra else f
+
+
+def saturation(e: Entity, s: Mapping[str, float] = SETTINGS) -> Finding | None:
+    """Rule B2: the account or an ad set reaches the same people too often this week. "Act" when
+    costs or clicks show it too (CPM up or CTR down against the week before)."""
+    d = e.delivery
+    if e.level not in ("account", "ad_set") or d is None or not d.frequency:
+        return None
+    retarget = e.campaign_type == "retargeting"
+    limit = s["freq_retargeting"] if retarget else s["freq_prospecting"]
+    if d.frequency <= limit:
+        return None
+    b = e.delivery_base
+    evidence = [
+        f"Frequency {d.frequency:.1f} in 7 days: each person reached saw the ads "
+        f"{d.frequency:.1f} times (limit {limit:g} for "
+        f"{'retargeting' if retarget else 'prospecting'})."
+    ]
+    if b and b.frequency:
+        evidence.append(f"The week before: {b.frequency:.1f}.")
+    hurting = False
+    if b and d.cpm and b.cpm and d.cpm >= b.cpm * (1 + s["cpm_rise"]):
+        hurting = True
+        evidence.append(f"CPM {_money(d.cpm)} vs {_money(b.cpm)} the week before.")
+    if b and d.ctr is not None and b.ctr and d.ctr <= b.ctr * (1 - s["min_drop"]):
+        hurting = True
+        evidence.append(f"Click-through {_pct(d.ctr, 2)} vs {_pct(b.ctr, 2)} the week before.")
+    return _make("B2", e, None, evidence, s, proven=hurting, act_unpriced=True)
+
+
+def hold_rate(e: Entity, s: Mapping[str, float] = SETTINGS) -> Finding | None:
+    """Rule C2: a video's ThruPlays per 3-second view, against its own week before (else the
+    reference line). Acts through the click rate, so it is "watch" with no money."""
+    d = e.delivery
+    if not e.is_video or d is None or d.video_3s < MIN_BASE["hold"]:
+        return None
+    b = e.delivery_base
+    p1 = d.thruplays / d.video_3s
+    if b and b.video_3s >= MIN_BASE["hold"]:
+        p0, z, where = (
+            b.thruplays / b.video_3s,
+            z_worse(d.thruplays, d.video_3s, b.thruplays, b.video_3s),
+            "the week before",
+        )
+        worse = p0 > 0 and p1 <= p0 * (1 - s["min_drop"])
+    else:
+        p0 = REFERENCE["hold"]
+        z, where = z_worse(d.thruplays, d.video_3s, p0, None), "the reference line"
+        worse = p1 < p0
+    if not worse or z < s["z"]:
+        return None
+    return _make(
+        "C2",
+        e,
+        None,
+        [
+            f"Hold rate (ThruPlays / 3-second views) {_pct(p1)} vs {_pct(p0)} ({where}), on "
+            f"{d.video_3s:,.0f} views."
+        ],
+        s,
+        proven=False,
+    )
+
+
+def learning_limited(
+    account: Entity, ad_sets: list[tuple[str, Delivery]], s: Mapping[str, float] = SETTINGS
+) -> Finding | None:
+    """Rule B3, one finding for the account: how many active ad sets Meta marks learning limited
+    and how much of the ad set spend they take. `ad_sets`: (name, snapshot) of active ad sets."""
+    known = [(n, d) for n, d in ad_sets if d.learning]
+    stuck = [
+        (n, d) for n, d in known if d.learning == "FAIL" and d.spend >= s["learning_min_spend"]
+    ]
+    if not stuck:
+        return None
+    total_spend = sum(d.spend for _, d in known) or 1.0
+    stuck_spend = sum(d.spend for _, d in stuck)
+    share = stuck_spend / total_spend
+    top = sorted(stuck, key=lambda x: -x[1].spend)[:3]
+    evidence = [
+        f"{sum(1 for _, d in known if d.learning == 'FAIL')} of {len(known)} active ad sets are "
+        f"learning limited; the {len(stuck)} with ${s['learning_min_spend']:,.0f}+ spend took "
+        f"{_money(stuck_spend)} in 7 days ({share * 100:.0f}% of ad set spend).",
+        "Largest: " + "; ".join(f"{n} ({_money(d.spend)})" for n, d in top) + ".",
+    ]
+    return _make(
+        "B3", account, None, evidence, s, proven=share >= s["learning_share"], act_unpriced=True
+    )
 
 
 def cbo_concentration(

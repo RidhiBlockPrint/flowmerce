@@ -225,9 +225,9 @@ function Importer({ kinds, onImported }) {
 }
 function Exporter({ kinds }) {
     const brand = useBrandParam();
-    const { range, can, me } = useApp();
+    const { range, can } = useApp();
     const [kind, setKind] = useState('articles');
-    const [b, setB] = useState(brand ?? '');
+    const b = brand ?? '';   // the top bar's brand (All exports both): no second brand switch here
     const [useRange, setUseRange] = useState(true);
     const [status, setStatus] = useState('');
     const [busy, setBusy] = useState(false);
@@ -248,7 +248,6 @@ function Exporter({ kinds }) {
     return (<Card title="Export a report" sub="Exports use the same layout as the templates, so they can be edited and re-imported.">
       <div className="form-grid">
         <Field label="Report"><select className="select" value={kind} onChange={(e) => { setKind(e.target.value); setStatus(''); }}>{kinds.filter((k) => k.key !== 'audit' || can('audit:view')).map((k) => <option key={k.key} value={k.key}>{k.title}</option>)}</select></Field>
-        <Field label="Brand"><select className="select" value={b} onChange={(e) => setB(e.target.value)}><option value="">Both brands</option>{me.brands.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
         {kind === 'articles' ? (<Field label="Status"><select className="select" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">All statuses</option><option value="idea,draft,changes_requested">Drafts</option><option value="in_review">In review</option><option value="approved">Approved</option><option value="published">Published</option><option value="failed">Failed</option>
           </select></Field>) : null}

@@ -863,6 +863,7 @@ button.journey-flag:hover { filter: brightness(.96); text-decoration: underline;
 .triage-age { width: 40px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .triage-age.tone-crit { background: var(--crit-soft); color: var(--crit); }
 .triage-age.tone-warn { background: var(--warn-soft); color: var(--warn); }
+.triage-age.tone-info { background: var(--info-soft, var(--surface-2)); color: var(--info, var(--ink-2)); }
 .triage-order { min-width: 0; }
 .triage-num { text-align: left; background: none; border: 0; padding: 0; font: inherit; font-weight: 700; font-size: 13.5px; color: var(--ink); cursor: pointer; }
 .triage-num:hover { text-decoration: underline; }
@@ -2351,3 +2352,65 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .artimg-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .artimg-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 @media (max-width: 640px) { .dbx-search { flex-wrap: wrap; } .dbx-chosen { flex-direction: column; } .dbx-chosen img { width: 100%; } }
+
+/* Updates drawer (components/notices.jsx): the page's notices, one compact row each. */
+.updates-list { display: flex; flex-direction: column; }
+.updates-item { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line-2); align-items: start; }
+.updates-item > svg { margin-top: 2px; }
+.updates-item.tone-crit > svg { color: var(--crit); }
+.updates-item.tone-warn > svg { color: var(--warn); }
+.updates-item.tone-info > svg { color: var(--info); }
+.updates-item.tone-ok > svg { color: var(--ok); }
+
+/* Shipping, compact and visual (owner, 2 Dec 2026): tighter cards and rows on every Shipping page. */
+.ship-page .card-head { padding: 10px 14px 0; }
+.ship-page .card-body { padding: 10px 14px 12px; }
+.ship-page .card-foot { padding: 7px 14px; }
+.ship-page .grid { gap: 12px; }
+.ship-page .ov-hero { gap: 12px; margin-bottom: 12px; }
+.ship-page .journey { gap: 10px; margin-bottom: 14px; }
+.ship-page .journey-step { padding: 10px 12px; }
+.ship-page .t td { padding: 6px 10px; }
+.ship-page .t th { padding: 7px 10px; }
+.ship-page .triage-row { padding: 7px 14px; }
+.ship-page .chips { margin-bottom: 8px; }
+.ship-band { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); padding: 0; overflow: hidden; }
+.ship-cell { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-left: 1px solid var(--line-2); min-width: 0; }
+.ship-cell:first-child { border-left: 0; }
+.ship-cell.click { cursor: pointer; }
+.ship-cell.click:hover { background: var(--surface-2); }
+.ship-cell-label { font-size: 11.5px; color: var(--muted); font-weight: 600; display: block; }
+.ship-cell-value { font-size: 22px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.2; display: block; }
+.ship-cell-foot { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); min-width: 0; }
+.ship-cell-foot small { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ship-meter { position: relative; display: inline-block; width: 100%; min-width: 40px; height: 6px; border-radius: 4px; background: var(--surface-3, var(--line-2)); overflow: visible; vertical-align: middle; }
+.ship-meter > i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
+.ship-meter > b { position: absolute; top: -3px; width: 2px; height: 12px; background: var(--ink-2); border-radius: 1px; }
+.ship-inline { display: inline-grid; grid-template-columns: 44px auto; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+.ship-todo { padding: 8px 14px; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.ship-todo ul { margin: 0; padding-left: 16px; flex: 1 1 400px; }
+.ship-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr); gap: 18px; align-items: start; }
+.ship-stack { display: flex; flex-direction: column; gap: 10px; }
+.ship-stack small { display: block; font-size: 11.5px; margin-top: 3px; }
+.ship-cap { font-size: 11.5px; color: var(--muted); font-weight: 600; margin-bottom: 6px; }
+.segbar-wrap { display: flex; flex-direction: column; gap: 6px; }
+.segbar { display: flex; height: 16px; border-radius: 6px; overflow: hidden; gap: 2px; }
+.segbar > button { border: 0; padding: 0; min-width: 4px; height: 100%; flex-basis: 0; cursor: pointer; border-radius: 0; }
+.segbar > button:disabled { cursor: default; }
+.segbar > button:not(:disabled):hover { filter: brightness(0.92); }
+.segbar-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.segbar-key { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; padding: 1px 0; font: inherit; font-size: 12px; color: var(--ink-2); cursor: pointer; }
+.segbar-key:disabled { cursor: default; }
+.segbar-key > i { width: 9px; height: 9px; border-radius: 3px; }
+.ship-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; align-items: end; }
+.ship-cols > div { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
+.ship-col { display: flex; flex-direction: column-reverse; width: 100%; max-width: 34px; height: 92px; background: var(--surface-2); border-radius: 5px; overflow: hidden; }
+.ship-cols.tall .ship-col { height: 120px; }
+.ship-col > i { display: block; width: 100%; }
+.ship-cols b { font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.ship-cols small { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.ship-table td.c, .ship-table th.c { text-align: center; }
+.ship-table td.carrier { white-space: nowrap; }
+.ship-heat { border: 0; background: none; font: inherit; font-weight: 650; cursor: pointer; padding: 0 6px; color: var(--ink); }
+.ship-heat:hover { text-decoration: underline; }
+@media (max-width: 960px) { .ship-split { grid-template-columns: minmax(0, 1fr); } }

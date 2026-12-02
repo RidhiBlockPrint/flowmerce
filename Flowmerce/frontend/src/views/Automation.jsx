@@ -9,6 +9,7 @@ import { fmtDateTime, timeAgo } from '../lib/format';
 import { Button, Card, ErrorState, LoadingBlock, PageHead, Pill, BrandTag, Paged } from '../components/ui';
 import { Dialog, useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
+import { Notice } from '../components/notices';
 const STATE = {
     ok: { label: 'OK', tone: 'ok' }, needs_action: { label: 'Needs action', tone: 'warn' }, failed: { label: 'Failed', tone: 'crit' },
     running: { label: 'Running', tone: 'info' }, paused: { label: 'Paused', tone: 'neutral' }, pending_setup: { label: 'Pending setup', tone: 'outline' }, idle: { label: 'Not run yet', tone: 'neutral' },
@@ -79,7 +80,7 @@ export default function Automation() {
       <ErrorState error={q.error} onRetry={q.reload}/>
       {q.loading && !q.data ? <LoadingBlock rows={8}/> : null}
       {q.data ? (<div className="col" style={{ gap: 20 }}>
-          {['pending_setup', 'disabled'].includes(q.data.configured.ai?.state) ? <div className="callout warn"><Icon name="plug"/><div><b>AI execution is {q.data.configured.ai.state === 'disabled' ? 'switched off' : 'pending setup'}.</b> {q.data.configured.ai.reason} Topic research and content generation run as background AI jobs and wait for this. Everything else works. <Link href="/settings/integrations">Integrations</Link></div></div> : null}
+          {['pending_setup', 'disabled'].includes(q.data.configured.ai?.state) ? <Notice tone="warn" icon="plug" title={`AI execution is ${q.data.configured.ai.state === 'disabled' ? 'switched off' : 'pending setup'}.`}>{q.data.configured.ai.reason} Topic research and content generation run as background AI jobs and wait for this. Everything else works. <Link href="/settings/integrations">Integrations</Link></Notice> : null}
           {q.data.brands.map((b) => {
               const urgent = b.stages.filter((s) => s.state === 'failed' || s.state === 'running' || s.humanAction || s.setupGap);
               const stageList = (list) => (<div className="stages">

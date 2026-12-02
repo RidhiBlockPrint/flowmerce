@@ -290,6 +290,23 @@ def test_structure_comes_back_with_meta_ids() -> None:
     assert ads_q["store_id"] == f"eq.{STORE_ID}" and ads_q["platform"] == "eq.meta"
 
 
+def test_ad_links_come_from_the_ad_s_creative() -> None:
+    """CRO's Ads x landing pages: the new database keeps the link on ads_creative (2 Dec 2026)."""
+    fake = FakeDb(
+        {
+            "ads_ad": [
+                {"external_id": "a1", "ads_creative": {"link_url": "https://x.com/collections/q"}},
+                {"external_id": "a2", "ads_creative": {"link_url": None}},
+            ]
+        }
+    )
+    assert data.ad_links("meta:ridhi", fake.client()) == {"a1": "https://x.com/collections/q"}
+    params = dict(fake.sent("GET", "ads_ad")[0][0])
+    assert params["select"] == "external_id,ads_creative!inner(link_url)"
+    assert params["ads_creative.link_url"] == "not.is.null"
+    assert params["platform"] == "eq.meta"
+
+
 def test_budgets_and_totals_use_the_account_id() -> None:
     fake = FakeDb(
         {"ads_campaign": [{"external_id": "c1", "daily_budget": 10, "budget_changed_at": None}]},
@@ -435,3 +452,46 @@ def test_google_goes_through_the_ads_functions_too() -> None:
     assert args["p_account"] == ACCOUNT_ID and args["p_kind"] == "term"
     acc_q = dict(fake.sent("GET", "ads_account")[0][0])
     assert acc_q["platform"] == "eq.google"
+
+
+# ------------------------------------------------------------------ snapshot
+def test_the_7_day_snapshot_is_saved_read_and_trimmed() -> None:
+    fake = FakeDb({"ads_snapshot": [{"level": "account"}]})
+    c = fake.client()
+    end = date(2026, 11, 29)
+    assert data.snapshot_saved("meta:ridhi", end, c) is True
+    q = dict(fake.sent("GET", "ads_snapshot")[0][0])
+    assert q["level"] == "eq.account" and q["window_to"] == "eq.2026-11-29"
+    assert q["ad_account_id"] == f"eq.{ACCOUNT_ID}"
+    rows = [{"level": "ad", "external_id": "a1", "reach": 5}, {"level": "ad", "external_id": ""}]
+    assert data.save_snapshot("meta:ridhi", date(2026, 11, 23), end, rows, c) == 1
+    ((params, body),) = fake.sent("POST", "ads_snapshot")
+    assert dict(params)["on_conflict"] == "ad_account_id,level,external_id,window_to"
+    assert body == [
+        {
+            "level": "ad",
+            "external_id": "a1",
+            "reach": 5,
+            "workspace_id": WORKSPACE_ID,
+            "store_id": STORE_ID,
+            "ad_account_id": ACCOUNT_ID,
+            "window_from": "2026-11-23",
+            "window_to": "2026-11-29",
+        }
+    ]
+    ((params, _),) = fake.sent("DELETE", "ads_snapshot")
+    assert ("window_to", "lt.2026-08-01") in params  # 120 days kept
+    data.snapshots("meta:ridhi", [end, date(2026, 11, 22)], c)
+    q = dict(fake.sent("GET", "ads_snapshot")[-1][0])
+    assert q["window_to"] == "in.(2026-11-29,2026-11-22)"
+
+
+def test_the_old_database_has_no_snapshot() -> None:
+    fake = FakeDb(schema="ads")
+    c = fake.client()
+    assert data.snapshot_saved("meta:ridhi", date(2026, 11, 29), c) is True  # never asks Meta
+    assert (
+        data.save_snapshot("meta:ridhi", date(2026, 11, 23), date(2026, 11, 29), [{"x": 1}], c) == 0
+    )
+    assert data.snapshots("meta:ridhi", [date(2026, 11, 29)], c) == []
+    assert fake.calls == []

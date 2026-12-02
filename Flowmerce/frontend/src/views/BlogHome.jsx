@@ -19,6 +19,7 @@ import { useToast } from '../components/overlays';
 import { ImagePromptBackfill } from '../components/ImagePrompt';
 import { AutoBlogSwitch } from '../components/claude';
 import { MonthNav, ScheduleDialog, WEEKDAYS, addDays, addMonths, monthDays, monthTitle, useWheelMonths } from '../components/calendar';
+import { Notice } from '../components/notices';
 
 /** How each slot state reads and is coloured. */
 export const SLOT = {
@@ -62,8 +63,8 @@ function Overview({ d, onChanged, canRun, brands, brand }) {
     const segments = ['ready', 'writing', 'planned', 'missed', 'failed'].map((k) => ({ key: k, name: SLOT[k].label, range: SLOT[k].long, value: c[k] ?? 0, color: SLOT[k].color }));
     const budgetShare = d.budget?.monthlyBudgetUsd ? Math.round((p.claudeUsdNext4Weeks / d.budget.monthlyBudgetUsd) * 100) : null;
     return (<>
-      {!d.settings.enabled ? <div className="callout warn mb-12"><Icon name="pause"/><div><b>Automatic blogs are off.</b> The calendar shows what Flowmerce would write; nothing is written until an admin starts them.
-        Start them in one copy of Flowmerce only (this computer or the online workspace): each copy has its own records, so running both would write every blog twice.</div></div> : null}
+      {!d.settings.enabled ? <Notice tone="warn" icon="pause" title="Automatic blogs are off.">The calendar shows what Flowmerce would write; nothing is written until an admin starts them.
+        Start them in one copy of Flowmerce only (this computer or the online workspace): each copy has its own records, so running both would write every blog twice.</Notice> : null}
       <div className="ov-hero">
         <RingCard label="Blogs in the next 4 weeks" total={c.upcoming} centerLabel="planned" segments={segments}
           pill={{ tone: 'info', label: `${d.settings.weekdayNames.join(' & ')} · 10:00` }}/>

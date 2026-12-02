@@ -19,7 +19,8 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from . import data, metrics
+from ..shipping.supabase import SupabaseError
+from . import data, metrics, store_fit
 from . import diagnosis as dx
 from .config import BRAND_STORE, STORE_TIMEZONE, check_brand, google_account, meta_account
 from .google_ads import CHANNEL_TYPE
@@ -1801,7 +1802,7 @@ def company(
 
 # ------------------------------------------------------------------ diagnosis (ads-root-cause.md)
 DX_BASELINE_DAYS = 28  # the normal each window is judged against: the 28 days before it
-DX_SETTLE_DAYS = 3  # Meta's 7-day click window: the last days are still filling
+DX_SETTLE_DAYS = dx.SETTLE_DAYS  # Meta's 7-day click window: the last days are still filling
 DX_SHOWN = 80  # findings sent to the page (act first, then the largest money)
 DX_STATUS = ("open", "done", "skipped")
 DX_WINDOWS = (7, 14, 28)  # the page's "settled days" choices
@@ -1846,25 +1847,60 @@ def _windows_between(c: Ctx, b_from: date, b_to: date) -> dict[str, dict[str, An
     return out
 
 
+def _dx_snapshots(c: Ctx) -> list[dict[str, Any]] | None:
+    """The 7-day snapshots ending on the window's last day and a week before (None when the
+    ads_snapshot table is not there yet)."""
+    try:
+        return data.snapshots(c.key, [c.to, c.to - timedelta(days=7)])
+    except SupabaseError as e:
+        if e.state == "schema_missing":
+            return None
+        raise
+
+
 def _dx_findings(c: Ctx) -> dict[str, Any]:
     """Every finding for the window, ranked, with the account's health strip and ROAS split. One
     read of each source, all at the same time."""
     b_to = c.frm - timedelta(days=1)
     b_from = c.frm - timedelta(days=DX_BASELINE_DAYS)
-    win, st, days, store, marks = _together(
+    win, st, days, store, marks, snaps, rate = _together(
         lambda: _windows_between(c, b_from, b_to),
         lambda: data.structure(c.key),
         lambda: data.account_days(c.key, b_from, c.to),
         lambda: _store(c, b_from, c.to),
         lambda: data.action_status(c.brand),
+        lambda: _dx_snapshots(c),
+        lambda: _rate_now(c),
     )
     camps = {x["id"]: x for x in st["campaigns"]}
     ads_by_id = {x["id"]: x for x in st["ads"]}
     target = c.rules["target_roas"]
 
+    # The 7-day snapshot (phase 3): {(level, id): Delivery} for the window's last 7 days and the
+    # week before.
+    now_end, base_end = c.to.isoformat(), (c.to - timedelta(days=7)).isoformat()
+    snap: dict[tuple[str, str], dx.Delivery] = {}
+    snap_base: dict[tuple[str, str], dx.Delivery] = {}
+    for r in snaps or []:
+        d = dx.Delivery.of(r, rate)
+        if d is None:
+            continue
+        lvl = "account" if r["level"] == "account" else str(r["level"])
+        sk = (lvl, "account" if lvl == "account" else str(r["external_id"]))
+        end = str(r["window_to"])[:10]
+        if end == now_end:
+            snap[sk] = d
+        elif end == base_end:
+            snap_base[sk] = d
+
+    def delivery(level: str, ext: str) -> dict[str, Any]:
+        return {"delivery": snap.get((level, ext)), "delivery_base": snap_base.get((level, ext))}
+
     # The account: true link clicks and video impressions from the account's days.
     acct_cur, acct_base = _dx_days(days, c.frm, c.to), _dx_days(days, b_from, b_to)
-    account = dx.Entity("account", "Whole account", "account", acct_cur, acct_base)
+    account = dx.Entity(
+        "account", "Whole account", "account", acct_cur, acct_base, **delivery("account", "account")
+    )
 
     # Ads with spend in the window, then their campaigns and product lines.
     ads: list[dx.Entity] = []
@@ -1892,6 +1928,7 @@ def _dx_findings(c: Ctx) -> dict[str, Any]:
                 days_live=(c.to - launched).days + 1 if launched else None,
                 product_line=line,
                 outbound=True,
+                **delivery("ad", ad_id),
             )
         )
         info[ad_id] = {
@@ -1954,6 +1991,42 @@ def _dx_findings(c: Ctx) -> dict[str, Any]:
         if hit:
             findings.append(hit)
 
+    # Ad sets (phase 3): saturation per ad set, and learning-limited ones for the account.
+    learning: list[tuple[str, dx.Delivery]] = []
+    for s_row in st["ad_sets"]:
+        sid = str(s_row["id"])
+        d = snap.get(("ad_set", sid))
+        if d is None:
+            continue
+        name = str(s_row.get("name") or sid)
+        camp = camps.get(s_row.get("campaign_id")) or {}
+        if d.learning:
+            learning.append((name, d))
+        if d.spend < c.rules["test_spend"]:
+            continue
+        budget = camp.get("daily_budget")
+        ctype = metrics.campaign_type(
+            str(camp.get("name") or ""),
+            camp.get("objective"),
+            None if budget is None else float(budget),
+        )
+        e = dx.Entity(
+            f"ad_set:{sid}",
+            name,
+            "ad_set",
+            dx.Funnel(),
+            campaign_type=ctype,
+            outbound=True,
+            **delivery("ad_set", sid),
+        )
+        hit = dx.saturation(e)
+        if hit:
+            findings.append(hit)
+            info[e.id] = {"campaign": camp.get("name") or None, "campaign_id": camp.get("id")}
+    stuck = dx.learning_limited(account, learning)
+    if stuck:
+        findings.append(stuck)
+
     for e in entities:
         findings += dx.diagnose(e, target)
     site = dx.sitewide_drop(recent, before)
@@ -1975,7 +2048,25 @@ def _dx_findings(c: Ctx) -> dict[str, Any]:
             }
         )
     first = c.account.get("first_day")
+    a_now, a_base = snap.get(("account", "account")), snap_base.get(("account", "account"))
+    counts: dict[str, int] = defaultdict(int)
+    for _n, d in learning:
+        counts[str(d.learning)] += 1
     return {
+        "delivery": None
+        if a_now is None
+        else {
+            "from": (c.to - timedelta(days=6)).isoformat(),
+            "to": now_end,
+            "frequency": a_now.frequency,
+            "frequency_base": a_base.frequency if a_base else None,
+            "reach": int(a_now.reach),
+            "ad_sets": len(learning),
+            "learning_limited": counts.get("FAIL", 0),
+            "learning": counts.get("LEARNING", 0),
+            "learned": counts.get("SUCCESS", 0),
+        },
+        "snapshot_table": snaps is not None,
         "baseline": {"from": b_from.isoformat(), "to": b_to.isoformat(), "days": DX_BASELINE_DAYS},
         "thin_baseline": bool(first and str(first) > b_from.isoformat()),
         "health": [dx.judged_dict(j) for j in dx.health(acct_cur, acct_base)],
@@ -2021,6 +2112,22 @@ def diagnosis(
             f"The window ends {(c.today - c.to).days} days before today, so Meta has had time to "
             "attribute the purchases."
         )
+    if not out.pop("snapshot_table"):
+        notes.append(
+            "Reach, frequency, ThruPlays, Meta's rankings and ad set learning status (audience "
+            "saturation, learning-limited ad sets, video hold) wait for "
+            "new-database-sql/ads_snapshot.sql to be run in Supabase."
+        )
+    elif out["delivery"] is None:
+        notes.append(
+            "Reach, frequency, ThruPlays, rankings and learning status are read once a day for the "
+            f"7 days ending {DX_SETTLE_DAYS} days ago, so they are not in this window yet."
+        )
+    else:
+        notes.append(
+            "Frequency, ThruPlays, rankings and learning status are for the window's last 7 days "
+            f"({out['delivery']['from']} to {out['delivery']['to']}), against the 7 days before."
+        )
     if out["thin_baseline"]:
         notes.append(
             "Meta figures start inside the 28-day baseline, so the normal is built on fewer days."
@@ -2063,3 +2170,52 @@ def mark_diagnosis(
     action = {"id": finding_id, "title": title, "group": "diagnosis"}
     data.set_action_status(brand, action, status, by)
     return {**found, "status": status}
+
+
+DX_STORE_READS = ("checkout", "codes", "products", "health", "landing")
+
+
+@_kept
+def diagnosis_store(brand: str, days: int = 7) -> dict[str, Any]:
+    """The Diagnosis advice fitted to this store: its payments, order values, discount codes,
+    products, page speed and ad landing pages for the same days (the CRO reports, read at the same
+    time), and how the Meta account is already set up. A report that cannot be read is listed in
+    `missing`; the rest still fits."""
+    from ..cro import service as cro  # CRO imports Ads lazily too: no cycle at load time
+
+    c = _dx_ctx(brand, None, None, days)
+    rq = cro.RangeQuery(frm=c.frm.isoformat(), to=c.to.isoformat(), compare="previous")
+    reads: dict[str, Callable[[], Any]] = {
+        "checkout": lambda: cro.checkout_extras(brand, rq),
+        "codes": lambda: cro.discount_codes(brand, rq),
+        "products": lambda: cro.product_insights(brand, rq),
+        "health": lambda: cro.site_health(brand, rq),
+        "landing": lambda: cro.landing_pages(brand, rq),
+    }
+
+    def safe(fn: Callable[[], Any]) -> Any:
+        try:
+            return fn()
+        except Exception:  # noqa: BLE001 - one missing report must not hide the others
+            return None
+
+    got = dict(
+        zip(
+            DX_STORE_READS,
+            _together(*(lambda f=reads[k]: safe(f) for k in DX_STORE_READS)),
+            strict=True,
+        )
+    )
+    st = data.structure(c.key)
+    out = store_fit.fit(
+        **got,
+        account=store_fit.setup(st),
+        rules=c.rules,
+    )
+    return {
+        "brand": c.brand,
+        "from": c.frm.isoformat(),
+        "to": c.to.isoformat(),
+        **out,
+        "missing": [k for k in DX_STORE_READS if got[k] is None],
+    }

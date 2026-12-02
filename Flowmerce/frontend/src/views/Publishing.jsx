@@ -9,6 +9,7 @@ import { useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
 import { AuthorizeDialog, MODE_LABEL, RejectDialog } from '../components/publish';
 import { Greeting, Journey } from '../components/dash';
+import { Notice } from '../components/notices';
 export default function Publishing() {
     const brand = useBrandParam();
     const { can, me } = useApp();
@@ -31,9 +32,9 @@ export default function Publishing() {
     const mayAuthorize = (r) => can('publish:authorize') && (r.requested_by !== me.user.id || me.user.role === 'admin');
     return (<>
       <PageHead title="Publishing" sub="Going live needs an approved request and a second person."/>
-      {d?.demo ? <div className="callout info mb-16"><Icon name="info"/><div><b>Demo mode.</b> Authorizing a request only changes this demo's sample records and the audit log. Nothing is sent to Shopify or any storefront.</div></div> : d ? (d.livePublishingEnabled
-            ? <div className="callout ok mb-16"><Icon name="shield"/><div><b>Live publishing is enabled on this server.</b> Authorizing a request changes the live storefront.</div></div>
-            : <div className="callout warn mb-16"><Icon name="lock"/><div><b>Live publishing is switched off on this server</b> (ALLOW_LIVE_PUBLISH is not set). Requests can be made and reviewed; authorizing them is refused and nothing is sent to Shopify. Drafts stay in Flowmerce either way.</div></div>) : null}
+      {d?.demo ? <Notice tone="info" title="Demo mode.">Authorizing a request only changes this demo's sample records and the audit log. Nothing is sent to Shopify or any storefront.</Notice> : d ? (d.livePublishingEnabled
+            ? <Notice tone="ok" icon="shield" title="Live publishing is enabled on this server.">Authorizing a request changes the live storefront.</Notice>
+            : <Notice tone="warn" icon="lock" title="Live publishing is switched off on this server">(ALLOW_LIVE_PUBLISH is not set). Requests can be made and reviewed; authorizing them is refused and nothing is sent to Shopify. Drafts stay in Flowmerce either way.</Notice>) : null}
       <ErrorState error={q.error} onRetry={q.reload}/>
       {q.loading && !d ? <LoadingBlock rows={6}/> : null}
       {q.loading && d ? <div className="muted small row mb-8"><Icon name="loader" className="spin" size="sm"/>Refreshing…</div> : null}

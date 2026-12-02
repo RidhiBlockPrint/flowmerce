@@ -9,6 +9,7 @@ import { CAT, OUTCOME, SOURCE_TITLE, TEAM_LABEL, dayText, fmtMoney, missingParts
 import { Button, Card, Empty, ErrorState, Kv, LoadingBlock, Pill } from './ui';
 import { Drawer, useToast } from './overlays';
 import { Icon } from './Icon';
+import { Notice } from './notices';
 
 export function CatPill({ cat, resolved }) {
     const c = CAT[cat] ?? { label: cat, tone: 'neutral' };
@@ -28,7 +29,7 @@ export function FreshnessBanner({ freshness }) {
         return null;
     const tone = freshness.state === 'failed' ? 'crit' : freshness.state === 'no_runs' ? 'info' : 'warn';
     const text = freshness.message || 'Freshness could not be confirmed.';
-    return (<div className={`callout ${tone}`} role={tone === 'crit' ? 'alert' : 'status'}><Icon name={tone === 'crit' ? 'alert' : 'info'}/><div>{text}{freshness.lastChecked ? <> Last shipment check: {fmtDateTime(freshness.lastChecked)}.</> : null}</div></div>);
+    return (<Notice tone={tone} title="Shipping data:">{text}{freshness.lastChecked ? <> Last shipment check: {fmtDateTime(freshness.lastChecked)}.</> : null}</Notice>);
 }
 
 /**
@@ -54,9 +55,9 @@ export function SourceGate({ query, children }) {
     }
     const missing = missingParts(s);
     return (<div className="col" style={{ gap: 16 }}>
-      {data.notConfigured?.length ? <div className="callout info"><Icon name="info"/><div>Showing {brandOf(data.brand)?.short ?? data.brand} only. Shipping is not set up for {data.notConfigured.map((b) => brandOf(b)?.short ?? b).join(', ')}, so nothing is added together.</div></div> : null}
-      {s.state === 'partial' ? (<div className="callout warn"><Icon name="alert"/><div><b>Some details are unavailable:</b> {missing.map((m) => m.label).join(', ')}. Figures that depend on them are marked unavailable, not zero.
-          <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{missing.map((m) => <li key={m.key}>{m.label}: {m.reason || 'not readable'}</li>)}</ul></div></div>) : null}
+      {data.notConfigured?.length ? <Notice tone="info">Showing {brandOf(data.brand)?.short ?? data.brand} only. Shipping is not set up for {data.notConfigured.map((b) => brandOf(b)?.short ?? b).join(', ')}, so nothing is added together.</Notice> : null}
+      {s.state === 'partial' ? (<Notice tone="warn" title="Some shipping details are unavailable:">{missing.map((m) => m.label).join(', ')}. Figures that depend on them are marked unavailable, not zero.
+          <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>{missing.map((m) => <li key={m.key}>{m.label}: {m.reason || 'not readable'}</li>)}</ul></Notice>) : null}
       <FreshnessBanner freshness={s.freshness}/>
       {children(data)}
     </div>);

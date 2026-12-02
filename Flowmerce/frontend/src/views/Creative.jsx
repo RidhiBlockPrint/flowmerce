@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, qs, useApi, useBatch } from '../lib/api';
 import { useBrandParam } from '../lib/app';
 import { useSearchParams } from '../lib/nav';
-import { Button, Card, Empty, ErrorState, LoadingBlock, PageHead, Pill } from '../components/ui';
+import { Button, Card, Empty, ErrorState, LoadingBlock, OneBrandOnly, PageHead, Pill } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/overlays';
 import { fmtDateTime, fmtInt } from '../lib/format';
@@ -17,7 +17,6 @@ import { DateRangePicker } from '../components/croDates';
 import { fmtSpan, isRangeKey, presetRange, rangeDays } from '../lib/cro';
 import { AdTagsTab, ProductsTab, WhatWinsSection } from '../components/creativeTags';
 
-const STORES = [{ key: 'ridhi', label: 'Ridhi' }, { key: 'cpc', label: 'CPC' }];
 const DEFAULT_RANGE = 'last-30-days';
 /** Today in the browser's own date, YYYY-MM-DD: ad figures carry no store timezone of their own,
  * unlike Shopify orders, so there is no "store's today" to ask for here. */
@@ -52,9 +51,15 @@ function SourceTag({ source }) {
 }
 
 export default function Creative() {
+    const [sp] = useSearchParams();
+    const brand = useBrandParam();
+    if (brand) return <CreativePage brand={brand}/>;
+    const tab = TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : 'overview';
+    return <OneBrandOnly title={tab === 'overview' ? 'Creative Strategist' : `Creative Strategist · ${TABS.find((t) => t.key === tab).label}`} what="Creative Strategist"/>;
+}
+
+function CreativePage({ brand }) {
     const [sp, setSp] = useSearchParams();
-    const globalBrand = useBrandParam();
-    const brand = globalBrand ?? (STORES.some((s) => s.key === sp.get('store')) ? sp.get('store') : 'ridhi');
     const tab = TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : 'overview';
     const update = (patch) => {
         const next = new URLSearchParams(sp);
@@ -76,8 +81,7 @@ export default function Creative() {
     };
     const title = tab === 'overview' ? 'Creative Strategist' : `Creative Strategist · ${TABS.find((t) => t.key === tab).label}`;
     return (<>
-      <PageHead title={title} sub={globalBrand ? undefined
-            : <Seg options={STORES} value={brand} onChange={(store) => update({ store })} label="Store"/>}/>
+      <PageHead title={title}/>
       <div className="mt-16 creative-page">
         {tab === 'concepts' ? <ConceptsTab brand={brand}/>
             : tab === 'pack' ? <PackTab brand={brand}/>

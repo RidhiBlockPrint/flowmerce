@@ -11,9 +11,9 @@ import { AGE_FILTERS, CAT, CHIPS, SORTS, ageSegments, dayText, fmtMoney } from '
 import { Button, Card, Empty, ErrorState, LoadingBlock, PAGE_SIZE, PageHead, Paged, Pill } from '../components/ui';
 import { useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
-import { BarList, LineChart } from '../components/charts';
+import { LineChart } from '../components/charts';
 import { Journey, MiniGrid, MiniStat, RingCard, SectionHead } from '../components/dash';
-import { ImportPreview, OrderDrawer, ShipmentsTable, ShopifyOrderLink, SourceGate, Tile } from '../components/shipping';
+import { ImportPreview, OrderDrawer, ShipmentsTable, ShopifyOrderLink, SourceGate } from '../components/shipping';
 
 /* The sections of the page. No tab bar: the sidebar's Shipping menu opens them (?tab=); the title names the open one. */
 const TABS = [
@@ -62,7 +62,7 @@ export default function Shipping() {
     return (<>
       <PageHead title={tab === 'overview' ? 'Shipping' : tabLabel('/shipping', tab)} crumbs={tab === 'overview' ? null : 'Shipping'}
         actions={<Button icon="refresh" loading={refreshing} onClick={refresh} title="Read the latest changes from Shopify into Flowmerce now">Refresh now</Button>}/>
-      <div className="mt-16" key={rev}>
+      <div className="mt-12 ship-page" key={rev}>
         {tab === 'shipments' ? <ShipmentsTab brand={brand} sp={sp} update={update} onOpen={setOpen}/>
             : tab === 'analytics' ? <AnalyticsTab brand={brand} update={update}/>
                 : tab === 'checks' ? <ChecksTab brand={brand} onOpen={setOpen}/>
@@ -403,6 +403,39 @@ function ShipmentsTab({ brand, sp, update, onOpen }) {
 }
 
 /* ------------------------------------------------------------------ Analytics */
+/* Colours for the age bands and stages (the dashboard theme): green on track, amber, orange, salmon critical. */
+const AGE_FILL = { on_track: 'var(--theme-good)', yellow: 'var(--theme-usual)', orange: 'var(--theme-usual-strong)', red: 'var(--theme-low)',
+    tracking_missing: 'var(--crit)', invalid: 'var(--theme-primary-soft)', checks: 'var(--info)' };
+const STAGE_FILL = ['var(--theme-primary)', 'var(--theme-primary-soft)', 'var(--theme-usual)', 'var(--theme-good)', 'var(--theme-low)', 'var(--line)'];
+const onTimeTone = (v) => (v === null || v === undefined ? undefined : v >= ON_TIME_GOAL ? 'ok' : v >= 75 ? 'warn' : 'crit');
+
+/** A thin bar for a share (0-100), coloured by tone, with an optional goal mark. */
+function Meter({ pct, tone = 'ok', goal }) {
+    return (<span className="ship-meter" role="img" aria-label={`${pct}%`}>
+      <i style={{ width: `${Math.max(0, Math.min(100, pct ?? 0))}%`, background: TONE_FILL[tone] ?? 'var(--theme-primary)' }}/>
+      {goal ? <b style={{ left: `${goal}%` }} title={`Goal ${goal}%`}/> : null}
+    </span>);
+}
+
+/** One bar split into segments [{ key, label, value, color, onClick }], with a legend showing each share. */
+function SegBar({ rows, format = fmtInt }) {
+    const total = rows.reduce((n, r) => n + (r.value || 0), 0);
+    if (!total) return <div className="muted small">Nothing to show.</div>;
+    return (<div className="segbar-wrap">
+      <div className="segbar" role="img" aria-label={rows.map((r) => `${r.label}: ${format(r.value)}`).join(', ')}>
+        {rows.filter((r) => r.value).map((r) => (<button key={r.key} type="button" style={{ flexGrow: r.value, background: r.color }} title={`${r.label}: ${format(r.value)}`}
+          onClick={r.onClick} disabled={!r.onClick}/>))}
+      </div>
+      <div className="segbar-legend">{rows.map((r) => (<button key={r.key} type="button" className="segbar-key" onClick={r.onClick} disabled={!r.onClick}>
+        <i style={{ background: r.color }}/>{r.label} <b>{format(r.value)}</b> <span className="faint">{Math.round(((r.value || 0) / total) * 100)}%</span></button>))}</div>
+    </div>);
+}
+
+/**
+ * Analytics, compact and visual (owner, 2 Dec 2026): one band of figures, what to do today, delivery performance
+ * (spread of delivery days, on-time by week, by state), the active parcels by age, stage and dispatch day, and one
+ * carrier table that joins the scorecard, the aging heat map and on-time delivery. One request (GET /api/shipping/analytics).
+ */
 function AnalyticsTab({ brand, update }) {
     const [period, setPeriod] = useState('30');
     const q = useApi(`/shipping/analytics${qs({ brand, period })}`);
@@ -410,77 +443,120 @@ function AnalyticsTab({ brand, update }) {
       {(d) => {
             const k = d.kpis;
             const go = (patch) => update({ tab: 'shipments', page: null, ...patch });
-            return (<>
-          <div className="kpis kpis-7">
-            <Tile label="Active shipments" value={k.active}/>
-            <Tile label="Critical" value={`${fmtInt(k.critical)} (${k.criticalPct}%)`} tone="crit"/>
-            <Tile label="On track share" value={`${k.onTrackPct}%`} tone="ok"/>
-            <Tile label="Average days since update" value={k.avgDays === null ? '—' : `${k.avgDays} d`}/>
-            <Tile label="Hand checks" value={k.handChecks} tone="warn" onClick={() => update({ tab: 'checks' })}/>
-            <Tile label="Carriers in use" value={k.carriersInUse}/>
-            <Tile label="Value at risk" value={k.valueAtRisk.available ? (k.valueAtRisk.total === null ? '—' : fmtMoney(k.valueAtRisk.total, k.valueAtRisk.currency)) : ''} na={!k.valueAtRisk.available} foot={k.valueAtRisk.available ? 'Critical orders, once each' : k.valueAtRisk.reason}/>
+            const v = k.valueAtRisk;
+            return (<div className="col ship-page" style={{ gap: 12 }}>
+          <div className="card ship-band">
+            <BandCell label="Active shipments" value={fmtInt(k.active)} onClick={() => go({ cat: null })}><Meter pct={k.onTrackPct} tone="ok"/><small>{k.onTrackPct}% on track</small></BandCell>
+            <BandCell label="Critical (9+ days)" value={fmtInt(k.critical)} tone="crit" onClick={() => go({ cat: 'red' })}><Meter pct={k.criticalPct} tone="crit"/><small>{k.criticalPct}% of active</small></BandCell>
+            <BandCell label="Days since last scan" value={k.avgDays === null ? '—' : `${k.avgDays} d`}><small>average, active parcels</small></BandCell>
+            <BandCell label="Hand checks" value={fmtInt(k.handChecks)} tone={k.handChecks ? 'warn' : undefined} onClick={() => update({ tab: 'checks' })}><small>need a person</small></BandCell>
+            <BandCell label="Value at risk" value={!v.available || v.total === null ? '—' : fmtMoney(v.total, v.currency)} tone={v.total ? 'crit' : undefined}><small>{v.available ? 'critical orders, once each' : v.reason}</small></BandCell>
+            <BandCell label="Carriers in use" value={fmtInt(k.carriersInUse)}><small>with active parcels</small></BandCell>
           </div>
+          {d.insights.length ? (<div className="card ship-todo"><b className="small">What to do today</b>
+            <ul>{d.insights.map((t) => <li key={t} className="small">{t}</li>)}</ul></div>) : null}
           <DeliveryPerformance dp={d.delivery} period={period} setPeriod={setPeriod}/>
-          <div className="grid cols-2">
-            <Card title="Shipments by age" sub="Click a bar to see those shipments">
-              <BarList rows={d.aging.map((a) => ({ key: a.key, label: a.label, value: a.value, onClick: () => go({ cat: a.key }) }))} format={fmtInt}/>
-            </Card>
-            <Card title="Active shipments by week created"><LineChart ariaLabel="Active shipments by week created" height={200} yFormat={fmtInt}
-                series={[{ key: 'active', label: 'Active', color: 'var(--theme-primary)', points: d.weeks.map((w) => ({ x: w.week, y: w.value })) }]}/></Card>
-          </div>
-          <div className="grid cols-2">
-            <Card title="Critical by carrier" sub="Top carriers by active shipments">
-              <BarList rows={d.carriers.map((c) => ({ key: c.carrier, label: c.carrier, value: c.critical, extra: `${c.other} other active`, onClick: () => go({ carrier: c.carrier === 'Unknown' ? null : c.carrier, cat: 'red' }) }))} format={fmtInt} empty="No active shipments."/>
-            </Card>
-            <Card title="Where shipments are">
-              <BarList rows={d.stage.map((s) => ({ key: s.label, label: s.label, value: s.value }))} format={fmtInt}/>
-              <div className="muted xs mt-8">Dispatched on (India time): critical vs other</div>
-              <BarList rows={d.dispatchDay.map((x) => ({ key: x.day, label: x.day, value: x.critical + x.other, extra: `${x.critical} critical` }))} format={fmtInt} empty="No dispatch dates."/>
-            </Card>
-          </div>
-          <Card title="Carrier scorecard" flush>
-            {d.carriersReport.scorecard.length ? (<div className="table-wrap"><table className="t compact">
-                <thead><tr><th>Carrier</th><th>Active</th><th>Critical</th><th className="hide-sm">Critical %</th><th>Hand checks</th><th className="hide-sm">Avg days</th><th>Health</th></tr></thead>
-                <tbody>{d.carriersReport.scorecard.map((c) => (<tr key={c.carrier}><td><b>{c.carrier}</b></td><td>{fmtInt(c.active)}</td><td>{fmtInt(c.critical)}</td><td className="hide-sm">{c.criticalPct}%</td><td>{fmtInt(c.handChecks)}</td><td className="hide-sm">{c.avgDays === null ? '—' : `${c.avgDays} d`}</td>
-                    <td><Pill tone={c.health === 'bad' ? 'crit' : c.health === 'warn' ? 'warn' : 'ok'}>{c.healthLabel}</Pill></td></tr>))}</tbody>
-              </table></div>) : <Empty icon="truck" title="No active shipments">Nothing to score yet.</Empty>}
+          <Card title="Active parcels" sub="Click a part of a bar to open those shipments.">
+            <div className="ship-split">
+              <div><div className="ship-cap">By days since the last scan</div>
+                <SegBar rows={d.aging.map((a) => ({ key: a.key, label: a.label, value: a.value, color: AGE_FILL[a.key] ?? 'var(--line)', onClick: () => go({ cat: a.key }) }))}/>
+                <div className="ship-cap mt-12">Where they are</div>
+                <SegBar rows={d.stage.map((x, i) => ({ key: x.label, label: x.label, value: x.value, color: STAGE_FILL[i % STAGE_FILL.length] }))}/></div>
+              <div><div className="ship-cap">Dispatched on (India time) · critical in salmon</div>
+                <DispatchDays rows={d.dispatchDay}/></div>
+              <div><div className="ship-cap">Still active, by week created</div>
+                <LineChart ariaLabel="Active shipments by week created" height={130} yFormat={fmtInt}
+                  series={[{ key: 'active', label: 'Active', color: 'var(--theme-primary)', points: d.weeks.map((w) => ({ x: w.week, y: w.value })) }]}/></div>
+            </div>
           </Card>
-          <Card title="Aging by carrier" sub="Click a cell to open those shipments" flush>
-            {d.carriersReport.heatmap.length ? (<div className="table-wrap"><table className="t compact">
-                <thead><tr><th>Carrier</th>{d.carriersReport.categories.map((c) => <th key={c.key} style={{ textAlign: 'center' }}>{c.label}</th>)}</tr></thead>
-                <tbody>{d.carriersReport.heatmap.map((c) => (<tr key={c.carrier}><td><b>{c.carrier}</b></td>
-                    {d.carriersReport.categories.map((cat) => (<td key={cat.key} style={{ textAlign: 'center' }}>{c.cats[cat.key] ? <Button size="xs" variant="ghost" onClick={() => go({ carrier: c.carrier === 'Unknown' ? null : c.carrier, cat: cat.key })}>{c.cats[cat.key]}</Button> : <span className="faint">·</span>}</td>))}</tr>))}</tbody>
-              </table></div>) : <Empty icon="truck" title="No data yet">No active shipments.</Empty>}
-          </Card>
-          <Card title="What to do today">{d.insights.length ? <ul style={{ margin: 0, paddingLeft: 18 }}>{d.insights.map((t) => <li key={t} className="small">{t}</li>)}</ul> : <div className="muted small">Nothing urgent right now.</div>}</Card>
-        </>);
+          <CarrierTable rep={d.carriersReport} delivery={d.delivery.byCarrier} go={go}/>
+        </div>);
         }}
     </SourceGate>);
 }
 
-function DeliveryPerformance({ dp, period, setPeriod }) {
-    const table = (title, rows, key) => (<Card title={title} flush>
-      {rows.length ? (<div className="table-wrap"><table className="t compact">
-          <thead><tr><th>{key === 'carrier' ? 'Carrier' : 'Destination state'}</th><th>Delivered</th><th>On time</th><th className="hide-sm">Avg days</th></tr></thead>
-          <tbody>{rows.map((r) => (<tr key={r[key]}><td><b>{r[key]}</b></td><td>{fmtInt(r.delivered)}</td><td>{r.onTimePct === null ? <span className="faint">No promised date</span> : <Pill tone={r.onTimePct >= 90 ? 'ok' : r.onTimePct >= 75 ? 'warn' : 'crit'}>{r.onTimePct}%</Pill>}</td><td className="hide-sm">{r.avgDays} d</td></tr>))}</tbody>
-        </table></div>) : <Empty icon="truck" title="No deliveries">Nothing was delivered in this period.</Empty>}
+function BandCell({ label, value, tone, onClick, children }) {
+    const props = onClick ? { role: 'button', tabIndex: 0, onClick, onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } } : {};
+    return (<div className={`ship-cell${onClick ? ' click' : ''}`} {...props}>
+      <span className="ship-cell-label">{label}</span>
+      <span className="ship-cell-value" style={tone ? { color: `var(--${tone})` } : undefined}>{value}</span>
+      <span className="ship-cell-foot">{children}</span>
+    </div>);
+}
+
+/** Parcels dispatched on each weekday: one stacked column each, critical on top. */
+function DispatchDays({ rows }) {
+    const max = Math.max(1, ...rows.map((r) => r.critical + r.other));
+    if (!rows.length) return <div className="muted small">No dispatch dates.</div>;
+    return (<div className="ship-cols" role="img" aria-label={rows.map((r) => `${r.day}: ${r.critical + r.other}, ${r.critical} critical`).join('; ')}>
+      {rows.map((r) => (<div key={r.day} title={`${r.day}: ${fmtInt(r.critical + r.other)} active, ${fmtInt(r.critical)} critical`}>
+        <span className="ship-col"><i style={{ height: `${(r.other / max) * 100}%`, background: 'var(--theme-primary-soft)' }}/><i style={{ height: `${(r.critical / max) * 100}%`, background: 'var(--theme-low)' }}/></span>
+        <b>{fmtInt(r.critical + r.other)}</b><small>{r.day.slice(0, 3)}</small>
+      </div>))}
+    </div>);
+}
+
+/** The carrier scorecard and the aging heat map in one table, with each carrier's on-time delivery. */
+function CarrierTable({ rep, delivery, go }) {
+    const heat = new Map(rep.heatmap.map((h) => [h.carrier, h.cats]));
+    const onTime = new Map((delivery ?? []).map((r) => [r.carrier, r]));
+    const top = Math.max(1, ...rep.heatmap.flatMap((h) => Object.values(h.cats)));
+    if (!rep.scorecard.length) return <Card title="Carriers"><Empty icon="truck" title="No active shipments">Nothing to score yet.</Empty></Card>;
+    return (<Card title="Carriers" sub="Active parcels in each list (darker = more; click a number to open them), on-time delivery in the period, and health." flush>
+      <div className="table-wrap"><table className="t compact ship-table">
+        <thead><tr><th>Carrier</th><th className="r">Active</th>{rep.categories.map((c) => <th key={c.key} className="c hide-sm">{c.label}</th>)}<th>On time</th><th className="r hide-sm">Avg days</th><th>Health</th></tr></thead>
+        <tbody>{rep.scorecard.map((c) => {
+            const cats = heat.get(c.carrier) ?? {};
+            const dl = onTime.get(c.carrier);
+            return (<tr key={c.carrier}>
+              <td className="carrier"><b>{c.carrier}</b></td>
+              <td className="r">{fmtInt(c.active)}</td>
+              {rep.categories.map((cat) => {
+                  const n = cats[cat.key] ?? 0;
+                  return (<td key={cat.key} className="c hide-sm" style={n ? { background: `color-mix(in srgb, ${AGE_FILL[cat.key] ?? 'var(--theme-primary-soft)'} ${Math.round(25 + (n / top) * 75)}%, transparent)` } : undefined}>
+                    {n ? <button type="button" className="ship-heat" onClick={() => go({ carrier: c.carrier === 'Unknown' ? null : c.carrier, cat: cat.key })}>{fmtInt(n)}</button> : <span className="faint">·</span>}</td>);
+              })}
+              <td>{dl?.onTimePct === null || dl?.onTimePct === undefined ? <span className="faint xs">—</span> : <span className="ship-inline"><Meter pct={dl.onTimePct} tone={onTimeTone(dl.onTimePct)}/>{dl.onTimePct}%</span>}</td>
+              <td className="r hide-sm">{c.avgDays === null ? '—' : `${c.avgDays} d`}</td>
+              <td><Pill tone={c.health === 'bad' ? 'crit' : c.health === 'warn' ? 'warn' : 'ok'}>{c.healthLabel}</Pill></td>
+            </tr>);
+        })}</tbody>
+      </table></div>
     </Card>);
+}
+
+function DeliveryPerformance({ dp, period, setPeriod }) {
+    const tone = onTimeTone(dp.onTimePct);
+    const dist = dp.distribution ?? [];
+    const peak = Math.max(1, ...dist.map((r) => r.value));
     return (<>
-      <Card title="Delivery performance" sub="Parcels delivered in the period, dispatch to delivery. On time means delivered by the end of the promised day; parcels without a promised date are not in the on-time share."
+      <Card title="Delivery performance" sub="Parcels delivered in the period, dispatch to delivery. On time = delivered by the end of the promised day."
         actions={<div className="seg" role="group" aria-label="Period">{['30', '90'].map((p) => <button key={p} aria-pressed={period === p} onClick={() => setPeriod(p)}>Last {p} days</button>)}</div>}>
-        <div className="kpis" style={{ marginBottom: 12 }}>
-          <Tile label="Delivered" value={dp.delivered}/>
-          <Tile label="On-time delivery" value={dp.onTimePct === null ? '—' : `${dp.onTimePct}%`} tone={dp.onTimePct === null ? undefined : dp.onTimePct >= 90 ? 'ok' : dp.onTimePct >= 75 ? 'warn' : 'crit'} foot={`${fmtInt(dp.withPromisedDate)} of ${fmtInt(dp.delivered)} had a promised date`}/>
-          <Tile label="Average delivery time" value={dp.avgDays === null ? '—' : `${dp.avgDays} d`}/>
-        </div>
-        <div className="grid cols-2">
-          <div><div className="muted xs">Delivery time (days from dispatch)</div><BarList rows={dp.distribution} format={fmtInt} empty="No deliveries in this period."/></div>
-          <div><div className="muted xs">On-time delivery by week</div>
-            <LineChart ariaLabel="On-time delivery percentage by week" height={180} yFormat={(v) => `${Math.round(v)}%`}
+        <div className="ship-split">
+          <div className="ship-stack">
+            <div><span className="ship-cell-label">Delivered</span><span className="ship-cell-value">{fmtInt(dp.delivered)}</span></div>
+            <div><span className="ship-cell-label">On time</span><span className="ship-cell-value" style={tone ? { color: `var(--${tone})` } : undefined}>{dp.onTimePct === null ? '—' : `${dp.onTimePct}%`}</span>
+              {dp.onTimePct !== null ? <Meter pct={dp.onTimePct} tone={tone} goal={ON_TIME_GOAL}/> : null}
+              <small className="faint">{fmtInt(dp.withPromisedDate)} of {fmtInt(dp.delivered)} had a promised date · goal {ON_TIME_GOAL}%</small></div>
+            <div><span className="ship-cell-label">Average delivery time</span><span className="ship-cell-value">{dp.avgDays === null ? '—' : `${dp.avgDays} d`}</span></div>
+          </div>
+          <div><div className="ship-cap">Days from dispatch to delivery</div>
+            {dist.length ? (<div className="ship-cols tall">{dist.map((r) => (<div key={r.key ?? r.label} title={`${r.label}: ${fmtInt(r.value)}`}>
+              <span className="ship-col"><i style={{ height: `${(r.value / peak) * 100}%`, background: 'var(--theme-primary)' }}/></span>
+              <b>{fmtInt(r.value)}</b><small>{r.label.replace(/\s*days?$/, '')}</small></div>))}</div>) : <div className="muted small">No deliveries in this period.</div>}</div>
+          <div><div className="ship-cap">On time by week</div>
+            <LineChart ariaLabel="On-time delivery percentage by week" height={150} yFormat={(x) => `${Math.round(x)}%`}
               series={[{ key: 'ontime', label: 'On time %', color: 'var(--theme-primary)', points: dp.trend.map((w) => ({ x: w.week, y: w.onTimePct })) }]}/></div>
         </div>
       </Card>
-      <div className="grid cols-2">{table('Delivery by carrier', dp.byCarrier, 'carrier')}{table('Delivery by region', dp.byRegion, 'region')}</div>
+      <Card title="Delivery by destination state" sub="States by parcels delivered." flush>
+        {dp.byRegion.length ? (<Paged rows={dp.byRegion} size={10}>{(page) => (<div className="table-wrap"><table className="t compact ship-table">
+          <thead><tr><th>State</th><th className="r">Delivered</th><th>On time</th><th className="r">Avg days</th></tr></thead>
+          <tbody>{page.map((r) => (<tr key={r.region}><td><b>{r.region}</b></td><td className="r">{fmtInt(r.delivered)}</td>
+            <td>{r.onTimePct === null ? <span className="faint xs">No promised date</span> : <span className="ship-inline"><Meter pct={r.onTimePct} tone={onTimeTone(r.onTimePct)}/>{r.onTimePct}%</span>}</td>
+            <td className="r">{r.avgDays} d</td></tr>))}</tbody>
+        </table></div>)}</Paged>) : <Empty icon="truck" title="No deliveries">Nothing was delivered in this period.</Empty>}
+      </Card>
     </>);
 }
 

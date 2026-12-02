@@ -10,7 +10,7 @@ import { useSearchParams } from '../lib/nav';
 import { tabLabel } from '../lib/routes.mjs';
 import { fmtDate, fmtDateTime, fmtDay, fmtInt, isoDay, timeAgo } from '../lib/format';
 import {
-    ADVICE_AREA, AREAS, EFFORT_TONE, IMPACT_TONE, PRIORITY_TONE, RULE_KIND, STORES, TABS, storeTimezone,
+    ADVICE_AREA, AREAS, EFFORT_TONE, IMPACT_TONE, PRIORITY_TONE, RULE_KIND, TABS, storeTimezone,
     RATING, VITALS, areaLabel, conversionScale, effectiveCompare, fmtVital, heatLevel, isRangeKey, money, pct, presetRange, rangeDays, readable, seriesOf, shiftDay, signedPct,
     signedPts, todayIn,
 } from '../lib/cro';
@@ -22,14 +22,21 @@ import { DayStrip, GaugeCard, HealthTile, HeatmapCard, JourneyCard, MoversCard, 
 import { FunnelByPage, LandingCompare, PageDive, PagesDaily } from '../components/croLanding';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/overlays';
-import { Button, Card, Field, LoadingBlock, PageHead, Paged, Pill, Skeleton } from '../components/ui';
+import { Button, Card, Field, LoadingBlock, OneBrandOnly, PageHead, Paged, Pill, Skeleton } from '../components/ui';
+import { Notice } from '../components/notices';
 
 const RANGE_TABS = ['overview', 'conversion', 'landing', 'checkout', 'products', 'sales', 'site'];
 
 export default function Cro() {
+    const [sp] = useSearchParams();
+    const brand = useBrandParam();
+    if (brand) return <CroPage brand={brand}/>;
+    const tab = TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : 'overview';
+    return <OneBrandOnly title={tab === 'overview' ? 'Conversion (CRO)' : tabLabel('/cro', tab)} crumbs={tab === 'overview' ? null : 'Conversion (CRO)'} what="Conversion (CRO)"/>;
+}
+
+function CroPage({ brand }) {
     const [sp, setSp] = useSearchParams();
-    const globalBrand = useBrandParam();
-    const brand = globalBrand ?? (STORES.some((s) => s.key === sp.get('store')) ? sp.get('store') : 'ridhi');
     const tab = TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : 'overview';
     const [rev, setRev] = useState(0);
     const [syncing, setSyncing] = useState(false);
@@ -81,7 +88,6 @@ export default function Cro() {
     return (<>
       <PageHead title={tab === 'overview' ? 'Conversion (CRO)' : tabLabel('/cro', tab)} crumbs={tab === 'overview' ? null : 'Conversion (CRO)'} sub="How visitors become orders, and what to do next."
         actions={<>
-          {globalBrand ? null : <Seg label="Store" size="" options={STORES} value={brand} onChange={(s) => update({ store: s === 'ridhi' ? null : s })}/>}
           <Button icon="refresh" loading={syncing} onClick={syncNow} title="Read the latest orders for this store from Shopify now (it also runs every 15 minutes)">Sync now</Button>
         </>}/>
       <div className="mt-16 col cro-root" style={{ gap: 16 }} key={`${brand}-${rev}`}>
@@ -116,7 +122,7 @@ function trendRange(rq) {
 /* ------------------------------------------------------------------ Overview */
 /**
  * Overview (design A2): the last 14 days as calendar tiles, then orders, conversion and visits side by side, the
- * sales chart, the shopper journey and the monthly goal. On top since 2026-11-30: "Do these first" (TopActions), the
+ * sales chart, the shopper journey and the monthly goal. After the figures and the sales chart (on top 30 Nov - 2 Dec): "Do these first" (TopActions), the
  * three open actions worth the most and what the fixes marked done have earned (the longer "What to do next" card was
  * removed on 2026-11-24 at the owner's request; the full plan lives on the Action plan tab). The strip always shows the store's latest
  * 14 days; the gauge's bands, the orders blocks and the chart read the 28 days ending on the last chosen day (and the
@@ -163,7 +169,6 @@ function OverviewTab({ rq: wanted, today, onTab, onPickDay }) {
     if (!all.every((x) => x.data !== null || x.error || !x.loading))
         return <OverviewLoading/>;
     return (<div className={`col cro-page${updating ? ' cro-stale' : ''}`} style={{ gap: 18 }} aria-busy={updating || undefined}>
-      <TopActions brand={rq.brand} onTab={onTab}/>
       <CroGate query={q}>
         {(d) => {
             const value = d.metrics.conversion_rate?.value ?? null;
@@ -183,6 +188,8 @@ function OverviewTab({ rq: wanted, today, onTab, onPickDay }) {
       <CroGate query={trend}>
         {(x) => <SalesChart current={x.current} previous={x.previous} events={events} changes={changes.data?.entries ?? []} lastDay={rq.to}/>}
       </CroGate>
+      {/* The figures first, then what to do about them (owner, 2 Dec 2026). */}
+      <TopActions brand={rq.brand} onTab={onTab}/>
       <MoversCard q={movers}/>
       <JourneyCard t={conv.data?.total}/>
       <div className="ov-two">
@@ -757,7 +764,7 @@ function LandingReport({ rq, part, onOpen }) {
               </>);
           }
           return (<>
-            <div className="callout info"><Icon name="info"/><div><b>Bounce</b> is Shopify&rsquo;s: a visit that saw only one page. Pages with fewer than {fmtInt(d.min_sessions)} visits are marked &ldquo;few visits&rdquo; and are not compared.</div></div>
+            <Notice tone="info" title="Bounce">is Shopify&rsquo;s: a visit that saw only one page. Pages with fewer than {fmtInt(d.min_sessions)} visits are greyed out as &ldquo;few visits&rdquo; and are not compared.</Notice>
             {context}
             <div className="cro-three">
               <div className="cro-mini"><span className="k">Landing pages with visits</span><span className="v num">{d.pages.length >= 200 ? '200+' : fmtInt(d.pages.length)}</span><span className="s">{fmtInt(judged)} with {fmtInt(d.min_sessions)}+ visits</span></div>
@@ -816,7 +823,7 @@ function LandingTable({ d, flagOnly, onOpen }) {
       {shown.length ? (<div className="table-wrap"><table className="t compact">
         <thead><tr><th>Page</th><th className="r">Visits</th><th>Bounce rate</th><th className="r hide-sm">Add to cart</th><th className="r">Conversion</th>
           {d.revenue_available ? <><th className="r hide-sm">Revenue</th><th className="r">Rev / visit</th></> : null}<th className="hide-sm">Top source</th></tr></thead>
-        <tbody>{shown.map((p) => (<tr key={p.path} className={p.bounce_flag ? 'flag' : p.too_few_sessions ? 'fade' : ''}>
+        <tbody>{shown.map((p) => (<tr key={p.path} className={p.bounce_flag ? 'flag' : p.too_few_sessions ? 'fade' : ''} title={p.too_few_sessions ? `Greyed out: fewer than ${d.min_sessions} visits, too few to compare` : undefined}>
           <td style={{ maxWidth: 280 }}><button type="button" className="link-btn lp-path strong" title={`${p.path} · click for this page's deep dive (week on week, month on month)`} onClick={() => onOpen(p.path, p.page_type)}>{p.bounce_flag ? <Icon name="alert" size="sm" className="down"/> : null} {p.path === '/' ? '/ (homepage)' : p.path}</button><span className="lane-chip plain">{p.page_type}</span></td>
           <td className="r">{fmtInt(p.sessions)}</td><td><BounceCell r={p} usual={p.bounce_flag}/></td><td className="r hide-sm">{pct(p.added_to_cart_rate, 1)}</td>
           <td className="r">{p.too_few_sessions ? <span className="muted xs">few visits</span> : <><b>{pct(p.conversion_rate)}</b> <PtsDelta v={p.conversion_change_pts}/></>}</td>
@@ -878,7 +885,7 @@ function SiteHealthTab({ rq }) {
           const desk = d.devices.Desktop;
           return (<>
             <WindowNote w={d.window} to={d.to}/>
-            {d.late_note ? <div className="callout info"><Icon name="clock"/><div>{d.late_note}</div></div> : null}
+            {d.late_note ? <Notice tone="info" icon="clock">{d.late_note}</Notice> : null}
             <Card title="Mobile page speed" sub={mob ? `What 3 in 4 mobile visits experience (Google's 75th percentile) · ${fmtInt(mob.page_loads)} page loads` : 'Page speed'}>
               {mob ? (<>
                 <div className="cro-three">{VITALS.map((m) => <VitalTile key={m.key} metric={m} v={mob[m.key]}/>)}</div>
@@ -894,7 +901,7 @@ function SiteHealthTab({ rq }) {
               <VitalsTable rows={d.pages} head="Page" pick={(r) => r.path}/>
             </Card>) : null}
             <SearchCard s={d.search}/>
-            <div className="callout"><Icon name="info"/><div><b>Not shown yet.</b> JavaScript errors and 404 pages (Shopify does not record them); rage clicks and scroll depth (need Microsoft Clarity).</div></div>
+            <Notice tone="info" title="Not shown yet.">JavaScript errors and 404 pages (Shopify does not record them); rage clicks and scroll depth (need Microsoft Clarity).</Notice>
             <MissingNote errors={d.errors} names={{ device: 'page speed', page_type: 'speed by page type', pages: 'speed by page', trend: 'the speed trend',
                 search_conv: 'site search', top_terms: 'top searches', zero_terms: 'searches with no results', term_clicks: 'search click rates' }}/>
           </>);
@@ -1224,7 +1231,8 @@ function GroupsCard({ d, group, onGroup }) {
         return (<Card title="Product groups" sub="Stars, Hidden gems, Leaky and Dead weight, each product against its own category">
           {v.state === 'not_configured' || v.state === 'ga4_error'
               ? <ExplainedError error={{ code: v.state, message: v.message }}/>
-              : <div className="callout info"><Icon name="clock"/><div><b>Waiting for GA4 product views.</b> {v.message} Sales, refunds, price bands and products bought together below are complete.</div></div>}
+              : <><Notice tone="info" icon="clock" title="Waiting for GA4 product views.">{v.message} Sales, refunds, price bands and products bought together below are complete.</Notice>
+                <div className="muted small">Shows once GA4 has 7 days of product views.</div></>}
         </Card>);
     }
     return (<Card title="Product groups" sub="Each product against its own category (quilts with quilts). Click a group to filter the table below."
@@ -1627,11 +1635,11 @@ function AiAdvice({ brand, onExperiment, q: given }) {
         : 'Claude reads the last 30 days of every report on this page, with your store notes, and says what to change.';
     return (<Card className="advice-plan" title={<span className="row" style={{ gap: 8 }}><Icon name="sparkle"/>Claude&rsquo;s action plan</span>} sub={sub}
       actions={data.configured ? <Button size="sm" icon="refresh" loading={running} onClick={() => ask(false)} title={`Ask Claude again (about $${Number(data.estimate_usd ?? 0.3).toFixed(2)} of this week's Claude limit)`}>{running ? 'Claude is reading…' : 'Refresh'}</Button> : null}>
-      {!data.configured ? <div className="callout info"><Icon name="info"/><div>Set <b>ANTHROPIC_API_KEY</b> on the server (the same key SEO &amp; Blog uses) to get Claude&rsquo;s plan here.</div></div> : null}
-      {data.error ? <div className="callout warn mb-12"><Icon name="alert"/><div>The last request did not finish: {data.error}</div></div> : null}
+      {!data.configured ? <Notice tone="info">Set <b>ANTHROPIC_API_KEY</b> on the server (the same key SEO &amp; Blog uses) to get Claude&rsquo;s plan here.</Notice> : null}
+      {data.error ? <Notice tone="warn" title="Claude's plan:">the last request did not finish: {data.error}</Notice> : null}
       {running && !plan ? (<div className="advice-wait"><Icon name="loader" className="spin"/><span>Claude is reading the store&rsquo;s figures. This takes about a minute.</span></div>) : null}
       {plan ? (<div className="col" style={{ gap: 12 }}>
-          {!deep && !running ? <div className="callout info"><Icon name="info"/><div>This is the older, shorter plan. Press <b>Refresh</b> for the deep dive: root cause, money at stake and how to measure each action.</div></div> : null}
+          {!deep && !running ? <Notice tone="info">Claude&rsquo;s plan is the older, shorter one. Press <b>Refresh</b> on it for the deep dive: root cause, money at stake and how to measure each action.</Notice> : null}
           {deep && plan.summary ? <p className="act-summary">{plan.summary}</p> : null}
           <div className="act-list stagger">{plan.actions.map((a, i) => <ActionRow key={`${a.title}-${i}`} a={a} n={i + 1} open={i === 0} onExperiment={onExperiment}/>)}</div>
           {deep && plan.actions.length > 1 ? <div className="muted xs">Click an action to open or fold it. The first one is open.</div> : null}
@@ -1768,10 +1776,10 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
               <div className="cro-tile lane-research"><span className="lbl">Store conversion</span><span className="v num">{pct(d.store_conversion_rate)}</span><span className="s">{fmtInt(d.sessions)} visits</span></div>
               <div className="cro-tile lane-event"><span className="lbl">Average order</span><span className="v num">{d.aov ? money(d.aov, 'USD', 0) : '—'}</span><span className="s">{fmtInt(d.orders)} orders</span></div>
             </div>
-            {!d.statuses_available ? <div className="callout warn"><Icon name="alert"/><div>{d.status_error?.message || 'Statuses cannot be saved right now.'}</div></div> : null}
-            {d.statuses_available && d.owners_available === false ? <div className="callout"><Icon name="info"/><div>To give each action an owner and a due date, run <b>db/central/122_cro_action_owner.sql</b> in Supabase once.</div></div> : null}
-            {late.length ? <div className="callout warn"><Icon name="alert"/><div><b>{late.length} overdue:</b> {late.slice(0, 3).map((r) => `${r.title.slice(0, 60)} (${r.owner || 'no owner'})`).join('; ')}</div></div> : null}
-            {d.skipped.length ? <div className="callout"><Icon name="info"/><div>Some data could not be read: {d.skipped.join('; ')}.</div></div> : null}
+            {!d.statuses_available ? <Notice tone="warn">{d.status_error?.message || 'Statuses cannot be saved right now.'}</Notice> : null}
+            {d.statuses_available && d.owners_available === false ? <Notice tone="info">To give each action an owner and a due date, run <b>db/central/122_cro_action_owner.sql</b> in Supabase once.</Notice> : null}
+            {late.length ? <Notice tone="warn" title={`${late.length} overdue:`}>{late.slice(0, 3).map((r) => `${r.title.slice(0, 60)} (${r.owner || 'no owner'})`).join('; ')}</Notice> : null}
+            {d.skipped.length ? <Notice tone="info">Some data could not be read: {d.skipped.join('; ')}.</Notice> : null}
             <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
               <div className="row" style={{ gap: 6, flexWrap: 'wrap', minWidth: 0 }} role="group" aria-label="Filter">
                 {REC_FILTERS.map(([k, label]) => <button key={k} type="button" className={`cro-pill${filter === k ? ' on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>

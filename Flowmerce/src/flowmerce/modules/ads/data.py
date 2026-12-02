@@ -28,7 +28,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable, Hashable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from ..shipping.supabase import SupabaseClient, SupabaseError
@@ -234,10 +234,29 @@ def save_ads(rows: list[dict[str, Any]], c: SupabaseClient | None = None) -> Non
 
 def ad_links(key: str, c: SupabaseClient | None = None) -> dict[str, str]:
     """{ad id: link_url} for the account's ads that have a link (CRO joins ad spend with the landing
-    page it pays for). Empty until 120_creative_tags.sql has added link_url."""
+    page it pays for). Old database: ads.ads.link_url (empty until 120_creative_tags.sql has added
+    it). New database: the ad's creative, flowmerce.ads_creative.link_url, by Meta's ad id."""
+    cl = _c(c)
+    if is_new_db(cl):
+        platform, brand = _split(key)
+        rows = _all(
+            cl,
+            "ads_ad",
+            [
+                ("select", "external_id,ads_creative!inner(link_url)"),
+                ("store_id", f"eq.{_brand_store(brand, cl)['id']}"),
+                ("platform", f"eq.{platform}"),
+                ("ads_creative.link_url", "not.is.null"),
+            ],
+        )
+        return {
+            str(r["external_id"]): str(link)
+            for r in rows
+            if (link := (r.get("ads_creative") or {}).get("link_url"))
+        }
     try:
         rows = _all(
-            _c(c),
+            cl,
             "ads",
             [("select", "id,link_url"), ("account_key", f"eq.{key}"), ("link_url", "not.is.null")],
         )
@@ -288,6 +307,88 @@ def save_lifetime(
     else:
         n = cl.rpc("save_lifetime", {"p_key": key, "p_at": at.isoformat(), "p_rows": rows})
     return int(n or 0)
+
+
+# ------------------------------------------------------------------ 7-day snapshot (Diagnosis phase
+# 3, new-database-sql/ads_snapshot.sql). New database only: the old one has no such table, so it
+# reads as "nothing saved" and the sync never asks Meta for it there.
+SNAPSHOT_KEEP_DAYS = 120
+
+
+def snapshot_saved(key: str, window_to: date, c: SupabaseClient | None = None) -> bool:
+    """Whether the account's snapshot for the 7 days ending `window_to` is saved (True on the old
+    database, so nothing is read for it)."""
+    cl = _c(c)
+    if not is_new_db(cl):
+        return True
+    rows = cl.select(
+        "ads_snapshot",
+        [
+            ("select", "level"),
+            ("ad_account_id", f"eq.{_account_id(key, cl)}"),
+            ("level", "eq.account"),
+            ("window_to", f"eq.{window_to.isoformat()}"),
+        ],
+        limit=1,
+    ).rows
+    return bool(rows)
+
+
+def save_snapshot(
+    key: str,
+    window_from: date,
+    window_to: date,
+    rows: list[dict[str, Any]],
+    c: SupabaseClient | None = None,
+) -> int:
+    """Store a 7-day snapshot (replacing the same window's rows) and drop rows older than
+    SNAPSHOT_KEEP_DAYS. Returns the rows stored."""
+    cl = _c(c)
+    if not is_new_db(cl) or not rows:
+        return 0
+    _platform, brand = _split(key)
+    store = _brand_store(brand, cl)
+    acc = _account_id(key, cl)
+    ids = {
+        "workspace_id": str(store["workspace_id"]),
+        "store_id": str(store["id"]),
+        "ad_account_id": acc,
+    }
+    span = {"window_from": window_from.isoformat(), "window_to": window_to.isoformat()}
+    kept = [{**r, **ids, **span} for r in rows if r.get("external_id")]
+    for i in range(0, len(kept), 500):
+        cl.upsert(
+            "ads_snapshot",
+            kept[i : i + 500],
+            on_conflict="ad_account_id,level,external_id,window_to",
+        )
+    old = (window_to - timedelta(days=SNAPSHOT_KEEP_DAYS)).isoformat()
+    cl.delete_returning(
+        "ads_snapshot", [("ad_account_id", f"eq.{acc}"), ("window_to", f"lt.{old}")]
+    )
+    return len(kept)
+
+
+def snapshots(key: str, ends: list[date], c: SupabaseClient | None = None) -> list[dict[str, Any]]:
+    """The account's snapshot rows for the windows ending on `ends` (empty on the old database)."""
+    cl = _c(c)
+    if not is_new_db(cl) or not ends:
+        return []
+    days = ",".join(d.isoformat() for d in ends)
+    return _all(
+        cl,
+        "ads_snapshot",
+        [
+            (
+                "select",
+                "level,external_id,window_from,window_to,impressions,reach,frequency,spend,"
+                "link_clicks,video_3s,thruplays,quality_ranking,engagement_ranking,conversion_ranking,"
+                "learning_status",
+            ),
+            ("ad_account_id", f"eq.{_account_id(key, cl)}"),
+            ("window_to", f"in.({days})"),
+        ],
+    )
 
 
 def replace_daily(

@@ -366,4 +366,4 @@ def test_every_rule_has_actions_and_an_owner() -> None:
     for code, r in dx.RULES.items():
         assert r.code == code and r.actions and r.owner and r.cause
     assert set(dx.STEP_RULE.values()) <= set(dx.RULES)
-    assert set(dx.REFERENCE) == set(dx.STEP)
+    assert set(dx.REFERENCE) == set(dx.STEP) | {"hold"}

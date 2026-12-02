@@ -13,7 +13,7 @@ import { fmtDate, timeAgo } from '../lib/format';
 import { DemoBanner } from './DemoBanner';
 import { AmbientBackground } from './AmbientBackground';
 import { LoadGate, PagePlaceholder } from './LoadGate';
-import { BudgetWarning } from './claude';
+import { Notice, NoticeProvider, useNotices } from './notices';
 import { IS_DEMO } from '../demo';
 import { NAV, SETTINGS, hrefOf, itemActive, moduleOf, parentOf, pathMatches, showsSearch, usesRange } from '../lib/routes.mjs';
 export function Shell({ children }) {
@@ -50,7 +50,7 @@ export function Shell({ children }) {
     const inSettings = moduleOf(loc.pathname) === 'settings';
     const pendingPublish = counts.data?.requests.filter((r) => r.status === 'pending' || r.status === 'failed').length ?? 0;
     const failedPublish = counts.data?.requests.some((r) => r.status === 'failed') ?? false;
-    return (<>
+    return (<NoticeProvider>
       <a className="skip-link" href="#main">Skip to content</a>
       {IS_DEMO ? <DemoBanner /> : null}
       <AmbientBackground />
@@ -80,6 +80,7 @@ export function Shell({ children }) {
             {showsSearch(loc.pathname) ? <GlobalSearch /> : null}
             <div className="row" style={{ marginLeft: 'auto' }}>
               {usesRange(loc.pathname) ? <RangePicker /> : null}
+              <UpdatesButton path={loc.pathname}/>
               {(<Button variant="ghost" icon="tasks" onClick={() => setTasksOpen(true)} aria-label={`My tasks (${tasks.data?.length ?? 0})`}>
                   <span className="hide-sm">Tasks</span>
                   {tasks.data?.length ? <span className="pill accent" style={{ height: 18, padding: '0 6px' }}>{tasks.data.length}</span> : null}
@@ -95,12 +96,38 @@ export function Shell({ children }) {
         </div>
       </div>
       {tasksOpen ? <TasksDrawer tasks={tasks.data ?? []} loading={tasks.loading} onClose={() => setTasksOpen(false)}/> : null}
+    </NoticeProvider>);
+}
+/**
+ * Updates: the open page's status and issue notices (components/notices.jsx), most serious first, instead of boxes at
+ * the top of the page. Shown only when there is something to say; the count turns red or amber with the worst one.
+ */
+function UpdatesButton({ path }) {
+    const notices = useNotices();
+    const [open, setOpen] = useState(false);
+    useEffect(() => { setOpen(false); }, [path]);
+    if (!notices.length) return null;
+    const worst = notices[0].tone;
+    return (<>
+      <Button variant="ghost" icon="alert" onClick={() => setOpen(true)} aria-label={`Updates (${notices.length})`}>
+        <span className="hide-sm">Updates</span>
+        <span className={`pill ${worst === 'crit' ? 'crit' : worst === 'warn' ? 'warn' : 'info'}`} style={{ height: 18, padding: '0 6px' }}>{notices.length}</span>
+      </Button>
+      {open ? (<Drawer title={`Updates · ${notices.length}`} onClose={() => setOpen(false)}>
+        <div className="updates-list">
+          {notices.map((n) => (<div key={n.id} className={`updates-item tone-${n.tone}`}>
+            <Icon name={n.icon}/>
+            <div className="small">{n.title ? <b>{n.title} </b> : null}{n.body}</div>
+          </div>))}
+        </div>
+      </Drawer>) : null}
     </>);
 }
 /** On SEO & Blog pages: a warning when Claude's limit or the month's budget is nearly used. `b` comes with the frame's
  * request, which is read again on each page. */
 function ClaudeBudgetBanner({ b }) {
-    return b.data?.warning ? <div className="mb-12"><BudgetWarning budget={b.data}/></div> : null;
+    const w = b.data?.warning;
+    return w ? <Notice tone={w.level === 'crit' ? 'crit' : 'warn'} title="Claude budget.">{w.message}</Notice> : null;
 }
 /** Goes back one page; when this tab has no earlier page (opened directly), goes to the parent section or Home. */
 function BackButton() {

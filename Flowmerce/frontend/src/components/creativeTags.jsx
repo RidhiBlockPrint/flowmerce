@@ -61,7 +61,7 @@ function Thumb({ src, alt }) {
     return src ? <img src={src} alt={alt || ''} loading="lazy" referrerPolicy="no-referrer" style={{ ...box, objectFit: 'cover' }}/> : <span style={box} aria-hidden/>;
 }
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 15;   // owner, 2 Dec 2026: 15 rows a page, then Previous / Next
 const TOP_GROUPS = 10;
 
 /** One page of `rows` at a time; goes back to page 1 whenever the filtered list changes. */
@@ -74,7 +74,7 @@ function usePaged(rows, size = PAGE_SIZE) {
         from: rows.length ? current * size + 1 : 0, to: Math.min(rows.length, current * size + size), total: rows.length };
 }
 
-/** "1–50 of 706" with previous / next, shown under a long table. */
+/** "1–15 of 706" with previous / next, shown under a long table. */
 function Pager({ pg, noun }) {
     if (pg.pages <= 1) return null;
     return (<div className="card-foot row" style={{ justifyContent: 'space-between' }}>

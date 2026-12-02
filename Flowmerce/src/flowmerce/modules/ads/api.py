@@ -151,6 +151,14 @@ def diagnosis(request: Request, brand: str = "ridhi", days: int = 7) -> dict[str
     return _call(lambda: service.diagnosis(brand, _q(request, "from"), _q(request, "to"), days))
 
 
+@ads.get("/diagnosis/store")
+def diagnosis_store(request: Request, brand: str = "ridhi", days: int = 7) -> dict[str, Any]:
+    """The Diagnosis advice fitted to the store: payments, order values, codes, products, page
+    speed and ad landing pages for the same settled days, by finding code."""
+    require_perm(request, "view")
+    return _call(lambda: service.diagnosis_store(brand, days))
+
+
 @ads.patch("/diagnosis/{finding_id}")
 def mark_diagnosis(
     request: Request,

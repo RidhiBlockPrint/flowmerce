@@ -576,6 +576,21 @@ export const routes = [
   // Diagnosis: a fixed, invented example of the shape modules/ads/service.py diagnosis() answers (the rules run in
   // Python only; the preview shows what a week with a cart-to-checkout leak and a tired ad looks like).
   ['GET', '/ads/diagnosis', ({ query, db }) => dxAnswer(query, db)],
+  // The same days' store figures that fit the advice (modules/ads/store_fit.py); invented, like the leaks above.
+  ['GET', '/ads/diagnosis/store', ({ query, db }) => {
+    const d = dxAnswer(query, db);
+    return { brand: d.brand, from: d.from, to: d.to, missing: [], setup: { ad_sets: 31, advantage: 27 },
+      sale: { code_share: 64.0, code_share_before: 31.5, top_code: 'DEMO20', top_code_share: 42.0, aov_with_code: 108.4, aov_without_code: 126.9 },
+      fits: {
+        F1: { facts: ['No free-shipping amount is set for this store.', 'Average order $117.30 ($119 before), half of orders under $84.',
+          'Express pay is already used for Shopify Pay 68%, Apple Pay 14%.'],
+        actions: ['Set free shipping at $135 (about 15% above the $117.30 average order) and show the amount left in the cart.', 'Show shipping cost early; do not surprise people in the cart.'] },
+        B2: { facts: ['27 of 31 active ad sets already use Advantage+ audience.'],
+          actions: ['Audiences are already Advantage+, so widening further adds little: launch new creative angles (gifting, room makeover, the craft) to reach new people.',
+            'Exclude people who bought in the last 30 days from prospecting; cap retargeting budget.'] },
+      },
+      lines: {} };
+  }],
   ['PATCH', '/ads/diagnosis/:id', ({ params, query, body, db }) => {
     if (!['open', 'done', 'skipped'].includes(body.status)) throw new DemoError(400, "status must be 'open', 'done' or 'skipped'.", 'bad_request');
     const d = dxAnswer(query, db);
@@ -675,6 +690,8 @@ const DX_ACTIONS = {
   C4: ['Refresh: same concept with a new first frame, format or copy.', 'Retire the ad after two refreshes that do not bring the rate back.'],
   B1: ['Broaden targeting (Advantage+ audience) so Meta can find cheaper impressions.', 'Move budget to the campaigns and placements with the lowest CPM for their ROAS.', 'If MER still holds, accept it for the season; otherwise lower spend 10 to 20%.'],
   E1: ['Show reviews and the delivery date next to the add-to-cart button.', 'Make sizes and variants obvious; add a sticky add-to-cart button on mobile.', 'Check the page matches the ad (same product, same price).'],
+  B3: ['Consolidate: fewer, bigger ad sets (or move the ads into one CBO campaign).', 'Give the best ad sets enough budget for ~50 purchases a week (CPA x 50 / 7 a day).', 'Avoid big edits (budget jumps over 20%, new audiences) that restart learning.'],
+  B2: ['Broaden the audience (Advantage+ audience, wider ages, more countries) or add lookalikes.', 'Launch new creative angles, not only new versions of the same ad.', 'Exclude people who bought in the last 30 days from prospecting; cap retargeting budget.'],
   C1: ['New opening: product in motion, a pattern break or a bold text hook in frame 1.', 'Keep the rest of the video; test 2 to 3 new hooks on it.'],
 };
 const DX_SAMPLE = [
@@ -686,6 +703,10 @@ const DX_SAMPLE = [
     { id: 'demo-ad-12', name: 'TC12 | Round tablecloth | Room reveal', level: 'ad' }, 'act', 1460, ['Page to add to cart 6.1% vs 11.8% (its own earlier days), -48%.', 'Worth about $1,460 in this window at the baseline rate.']],
   ['C4', 'ad', 'The ad is tiring', 'Click-through rate fell against the ad’s own past: the audience has seen it too often.', 'Creative',
     { id: 'demo-ad-4', name: 'Q4 | Quilt | Founder story', level: 'ad' }, 'act', 940, ['Click-through rate 1.12% vs 1.71% (its own earlier days), -35%.', 'Worth about $940 in this window at the baseline rate.']],
+  ['B3', 'auction', 'Ad sets stuck in learning', 'Meta marks these ad sets learning limited: they do not reach the ~50 purchases a week Meta needs to optimise, so delivery stays unstable and expensive.', 'Media buyer',
+    { id: 'account', name: 'Whole account', level: 'account' }, 'act', null, ['9 of 31 active ad sets are learning limited; they spent $3,940 in 7 days (27% of ad set spend).', 'Largest: Quilt testing | Broad ($1,210); Runner | Interests ($880); Stripe | LAL 1% ($640).']],
+  ['B2', 'auction', 'The same people see the ads too often', 'Frequency is high: the audience has seen the ads many times this week, so it is saturated. Costs rise and clicks fall because Meta runs out of new people to show.', 'Media buyer',
+    { id: 'account', name: 'Whole account', level: 'account' }, 'act', null, ['Frequency 3.4 in 7 days: each person reached saw the ads 3.4 times (limit 3 for prospecting).', 'The week before: 2.7.', 'CPM $50 vs $42 the week before.']],
   ['C1', 'ad', 'The first 3 seconds do not stop people', 'Few people watch past 3 seconds: the opening frame does not grab attention.', 'Creative',
     { id: 'demo-ad-31', name: 'R31 | Runner | Table flat lay', level: 'ad' }, 'watch', null, ['Hook rate 16.2% vs 20.0% (the reference line), -19%.']],
 ];
@@ -707,6 +728,7 @@ function dxAnswer(query, db) {
   return {
     brand, platform: 'meta', from: isoOf(from), to: isoOf(to), days, compare: null,
     baseline: { from: isoOf(from - 28), to: isoOf(from - 1), days: 28 }, thin_baseline: false,
+    delivery: { from: isoOf(to - 6), to: isoOf(to), frequency: 3.4, frequency_base: 2.7, reach: 61200, ad_sets: 31, learning_limited: 9, learning: 17, learned: 5 },
     health: [tile('cpm', 'Cost per 1,000 impressions', 50.2, 42.5, 'red'), tile('hook', 'Hook rate', 0.27, 0.28, 'green'),
       tile('ctr', 'Click-through rate', 0.0409, 0.0402, 'green'), tile('page_load', 'Click to page view', 0.863, 0.87, 'green'),
       tile('atc_rate', 'Page to add to cart', 0.124, 0.127, 'green'), tile('checkout_rate', 'Cart to checkout', 0.324, 0.40, 'red'),

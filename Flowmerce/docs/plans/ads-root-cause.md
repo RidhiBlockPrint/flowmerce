@@ -1,8 +1,8 @@
 # Plan: Meta Ads root-cause diagnosis ("Why is this not profitable, and what do we do?")
 
-Status: written 2 Dec 2026. **Phases 1 and 2 built 2 Dec 2026**: engine `src/flowmerce/modules/ads/diagnosis.py`,
-page answer `service.diagnosis` (`GET /api/ads/diagnosis`, `PATCH /api/ads/diagnosis/{id}`), screen Ads > Diagnosis.
-Not committed yet.
+Status: written 2 Dec 2026. **Phases 1 to 3 built 2 Dec 2026**: engine `src/flowmerce/modules/ads/diagnosis.py`,
+page answer `service.diagnosis` (`GET /api/ads/diagnosis`, `PATCH /api/ads/diagnosis/{id}`), screen Ads > Diagnosis
+(phases 1-2 on main as 47b8f74). Phase 3 needs `new-database-sql/ads_snapshot.sql` run in Supabase before its checks show.
 
 ## 1. The goal
 
@@ -213,7 +213,7 @@ in plain words, fed only with the computed findings, never with raw customer dat
 |---|---|---|
 | 1. Engine on data we have | Pure functions: baselines, significance test, driver tree, log decomposition, money at stake, rules A1-A3, B1, B4, C1, C3-C5, D1, E1-E3, F1-F3, H2 (store side passed in without bulk orders). Unit tests with fixed numbers (including the October worked example). **Done.** B3 (learning limited) moved to phase 3: it needs Meta's learning status, which is not read yet | new `modules/ads/diagnosis.py`, `tests/unit/ads/test_diagnosis.py` |
 | 2. API and screen | `/api/ads/diagnosis?brand&days=7/14/28` (or from/to) and the Diagnosis page; demo data in `frontend/src/demo/modules/ads.js`. **Done.** Window ends 3 days ago by default (attribution). Ads and campaigns use outbound clicks (the only clicks saved per ad), so click-to-page-view is judged on the account only. A campaign's or ad's CPM / average-order finding is dropped when the whole account has it. "What moved ROAS" shows each driver's own effect; shares only when ROAS moved 5%+. Marks share the Actions history (group `diagnosis`). Opens with 2 own requests; 0.3-0.5 s first answer, 3 ms kept | `ads/api.py`, `ads/service.py`, new `views/AdsDiagnosis.jsx`, `routes.mjs` |
-| 3. More Meta fields | reach, frequency, ThruPlay, rankings; rules B2, C2, C4 (full) | `meta.py`, `sync.py`, `data.py` + SQL for the new database |
+| 3. More Meta fields | reach, frequency, ThruPlay, rankings; rules B2, C2, C4 (full). **Built.** Once a day the sync reads a 7-day snapshot (account, ad sets, ads; the 7 days ending 3 days ago, the page's default window) into `flowmerce.ads_snapshot` (`new-database-sql/ads_snapshot.sql`, kept 120 days, ~350 rows a day per brand, about 30 s of Meta reads a day). B2 saturation (account and ad sets with $110+ spend: frequency over 3, or 6 for retargeting; act when CPM or CTR moved too), B3 learning limited (one account finding; act when those ad sets take 20%+ of ad set spend), C2 video hold (ThruPlays / 3-s views), C4 also for young ads seen 2.5+ times; frequency and below-average Meta rankings added as evidence. A snapshot failure never fails the sync. Dry run on real data 2 Dec: Ridhi frequency 3.4 with CPM $73 to $92 (B2 act), 25 of 69 ad sets learning limited | `meta.py`, `sync.py`, `data.py`, `diagnosis.py`, `service.py` + `new-database-sql/ads_snapshot.sql` |
 | 4. Breakdowns and Shopify joins | placement / age / country tables; tracking check vs Shopify (A1-A2), new-customer rule (G1), CRO landing join (D2) | `meta.py`, `data.py`, `cro/ads_landing.py` reuse |
 | 5. Margin and fix-check | product-line margin table on the Rules screen, break-even ROAS (H1), 7-day fix verification | `metrics.py`, Rules screen |
 
@@ -236,3 +236,13 @@ can tune them without code changes.
   proves it.
 * Too many cards make people ignore all of them: only significant findings with money at stake above a minimum
   (for example $100 a week) become cards; the rest stay in the drill-down.
+
+## Store-fitted advice (built 2 Dec 2026)
+
+`ads/store_fit.py` checks each rule's advice against the store's own figures for the same settled days
+(the CRO reports: payments, order values, discount codes, products, page speed, ad landing pages) and the
+account's set-up (Advantage+ ad sets, the team's CBO rule). It adds "From your store" facts, drops advice
+the data rules out (payments that succeed, express pay already on, Advantage+ already used) and names the
+store's own products, codes, pages and a free-shipping amount. Served by `GET /api/ads/diagnosis/store`,
+read by the Diagnosis page at the same time as the leaks (cold about 5 s, then kept). A sale week (code use
+40%+ and 1.5x the days before) is flagged at the top, because the 28-day normal has no sale in it.

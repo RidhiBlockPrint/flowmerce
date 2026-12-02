@@ -10,6 +10,9 @@ Days are read 7 at a time, oldest first, and each span replaces the stored rows 
 so a failed run leaves complete days behind. Rows the database could not keep per ad (an ad it does
 not know) are counted as `dropped` and logged. Two processes never sync one account at once
 (database lock).
+Once a day it also reads the 7-day snapshot for the Diagnosis page (reach, frequency, ThruPlays,
+Meta's rankings, ad set learning status; `snapshot`). A problem there is logged and never fails the
+run.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from .config import (
     ads_config,
     meta_account,
 )
+from .diagnosis import SETTLE_DAYS
 from .meta import MetaClient, MetaError, ad_copy, ad_row, minor_to_major
 
 log = logging.getLogger(__name__)
@@ -218,6 +222,7 @@ def _sync(
             )
         if full:
             data.save_lifetime(key, meta.lifetime(), now, c)
+        snapshot(key, meta, today, c)
     except MetaError as e:
         # A first load that stopped part-way still counts when the days it saved reach into the
         # last FULL_RELOAD_DAYS: the next run is a full one and re-reads those days, closing the
@@ -249,6 +254,26 @@ def _sync(
         "rows": rows_written,
         "dropped": dropped,
     }
+
+
+def snapshot(key: str, meta: MetaClient, today: date, c: SupabaseClient | None) -> int:
+    """Read and save the 7 days ending SETTLE_DAYS ago (the Diagnosis page's default window) once a
+    day. Returns the rows saved (0 when already saved, on the old database, or when it failed: Meta
+    or the database problems are only logged, so the run itself still counts)."""
+    until = today - timedelta(days=SETTLE_DAYS)
+    since = until - timedelta(days=6)
+    try:
+        if data.snapshot_saved(key, until, c):
+            return 0
+        return data.save_snapshot(key, since, until, meta.snapshot(since, until), c)
+    except MetaError as e:
+        log.warning("Ads: the 7-day snapshot of %s was not read: %s", key, e.message)
+    except SupabaseError as e:
+        if e.state == "schema_missing":
+            log.info("Ads: no ads_snapshot table yet (new-database-sql/ads_snapshot.sql).")
+        else:
+            log.warning("Ads: the 7-day snapshot of %s was not saved: %s", key, e.message)
+    return 0
 
 
 def _record_failure(acc: MetaAccount, e: MetaError, c: SupabaseClient | None) -> None:

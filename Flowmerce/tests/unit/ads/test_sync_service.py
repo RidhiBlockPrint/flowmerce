@@ -270,6 +270,9 @@ class FakeData:
         ]
         return rows
 
+    def snapshots(self, key: str, ends: list[date], c: Any = None) -> list[dict[str, Any]]:
+        return []  # no 7-day snapshot (Diagnosis phase 3): test_diagnosis_phase3.py sets one
+
     def action_status(self, brand: str, c: Any = None) -> dict[str, str]:
         return dict(self.marks)
 
@@ -343,6 +346,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeData:
         "store_days",
         "ad_windows",
         "action_status",
+        "snapshots",
         "action_history",
         "set_action_status",
         "save_rules",
@@ -622,6 +626,7 @@ class SyncData:
             data, "save_lifetime", lambda key, rows, at, c=None: self.log.append(("lifetime", rows))
         )
         mp.setattr(data, "forget", lambda key=None: None)
+        mp.setattr(data, "snapshot_saved", lambda key, end, c=None: True)  # read already today
         mp.setattr(data, "account", lambda key, c=None: {"key": key})
         mp.setattr(
             data, "mark_loaded_from", lambda key, day, c=None: self.log.append(("loaded_from", day))
