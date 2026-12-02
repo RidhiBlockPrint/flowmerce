@@ -135,7 +135,7 @@ export function FunnelSteps({ steps }) {
               <span className="spacer"/>
               {i ? <span className="small num" style={{ color: dropped ? 'var(--crit)' : 'var(--muted)', fontWeight: dropped ? 650 : undefined }}
                 title={s.previous_rate === null || s.previous_rate === undefined ? undefined : `Before: ${pct1(s.previous_rate)}`}>
-                {pct1(s.rate)} of the step before{s.previous_rate === null || s.previous_rate === undefined ? '' : ` (was ${pct1(s.previous_rate)})`}</span> : null}
+                {pct1(s.rate)} came through{s.previous_rate === null || s.previous_rate === undefined ? '' : <span className="faint"> · was {pct1(s.previous_rate)}</span>}</span> : null}
             </div>
             {/* Square-root scale: a plain scale would leave every step after the first too thin to see. */}
             <div className="mt-4"><Bar value={Math.sqrt(s.value / top) * 100} color={dropped ? 'var(--theme-low-strong)' : 'var(--theme-primary)'} height={10}/></div>

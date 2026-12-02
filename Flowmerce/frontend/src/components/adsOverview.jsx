@@ -123,8 +123,7 @@ export function TodayPlan({ gate, lines, targets, actions, onAllActions, warning
           <div className="ads-verdict">
             <span className="ads-verdict-dot" style={{ background: g.color }} aria-hidden="true"/>
             <div>
-              <div className="ads-verdict-title">{v.title}</div>
-              <div className="ads-verdict-line">{v.line}</div>
+              <div className="ads-verdict-title" title={v.line}>{v.title}</div>
             </div>
           </div>
           <div className="ads-budget" title="Total ad spend a day: the average of the last 7 days, and what the rule suggests for the next 3 days">
@@ -179,7 +178,7 @@ export function GoalCard({ goal, days, onSave }) {
         {editing ? null : <Button size="sm" variant="ghost" icon="edit" onClick={() => { setDraft(String(goal.daily_sales_goal)); setEditing(true); }}>Change goal</Button>}</div>
       <div className="ads-goal-body">
         <div className="ads-goal-ring">
-          <ProgressRing value={Math.min(pct, 100)} color={color} size={150} stroke={3.6} label={`${pct}%`} sub="of goal" title={`${pct}% of the daily goal`}/>
+          <ProgressRing value={Math.min(pct, 100)} color={color} size={120} stroke={3.6} label={`${pct}%`} sub="of goal" title={`${pct}% of the daily goal`}/>
         </div>
         <div className="ads-goal-main">
           <div className="ads-goal-now"><CountUp value={usd(goal.avg_sales_7d)}/><span>/day</span></div>
@@ -189,7 +188,7 @@ export function GoalCard({ goal, days, onSave }) {
               onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && ok) save(); if (e.key === 'Escape') setEditing(false); }}/>
             <Button size="sm" variant="primary" loading={saving} disabled={!ok} onClick={save}>Save</Button>
             <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
-          </div>) : <div className="muted">average store sales of the last 7 days, against a goal of <b className="ads-goal-target">{usd(goal.daily_sales_goal)}</b> a day</div>}
+          </div>) : <div className="muted small" title="Average store sales a day over the last 7 days, against the daily goal">7-day average · goal <b className="ads-goal-target">{usd(goal.daily_sales_goal)}</b></div>}
           <div className="ads-goal-bar" aria-hidden="true"><span style={{ width: `${Math.min(pct, 100)}%`, background: color }}/></div>
           <div className="ads-goal-facts">
             <div title="Daily store sales still missing to reach the goal"><span>Still to find</span><b>{usd(goal.gap)}</b></div>

@@ -2486,3 +2486,13 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ad-fig span { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .ad-fig b { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ad-fig em { font-style: normal; font-size: 11px; color: var(--faint); }
+/* Ads Overview: each platform's four figures on one line. */
+.ads-plat-figs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ads-plat-figs > div { padding: 8px 10px; }
+.ads-goal-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ads-goal-facts > div { padding: 8px 10px; }
+.ads-goal-days { min-height: 120px; }
+.ads-pair > section:last-child { display: flex; flex-direction: column; }
+.ads-pair > section:last-child > .col { flex: 1; }
+.ads-pair .ads-plat { flex: 1; justify-content: space-between; }
+@media (max-width: 700px) { .ads-plat-figs, .ads-goal-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

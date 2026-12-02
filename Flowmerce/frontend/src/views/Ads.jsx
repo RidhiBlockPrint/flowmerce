@@ -18,7 +18,7 @@ import { effectiveCompare, isRangeKey, presetRange, todayIn } from '../lib/cro';
 import { LineChart } from '../components/charts';
 import { Seg } from '../components/cro';
 import {
-    AdStatus, AdsError, AdsGate, AdsKpi, AdsRangeBar, DropOff, FunnelSteps, GapPill, Pick, PlatformTag, Ratio, SearchBox, Tag,
+    AdStatus, AdsError, AdsGate, AdsRangeBar, DropOff, FunnelSteps, GapPill, Pick, PlatformTag, Ratio, SearchBox, Tag,
     VerdictPill, useSort,
 } from '../components/ads';
 import { AdsDayStrip, BrandCard, ChangeChip, GoalCard, KpiTile, MiniStats, TodayPlan } from '../components/adsOverview';
@@ -219,7 +219,8 @@ function OverviewTab({ rq, onPickDay, onTab }) {
             <div className="grid ads-pair">
               <GoalCard goal={d.goal} days={d.trend.filter((r) => r.date <= d.to).slice(-7)} onSave={saveGoal}/>
               <section className="card ov-card" aria-labelledby="ads-platforms">
-                <div className="ov-card-head"><h2 id="ads-platforms" className="serif ov-serif">Meta and Google</h2><span className="muted xs">{vs}</span></div>
+                <div className="ov-card-head"><h2 id="ads-platforms" className="serif ov-serif">Meta and Google</h2>
+                  <span className="muted xs" title={`${d.notes.join(' ')} Each platform counts the sales it claims; the store's own sales are the total.`}>{vs} <Icon name="info" size="sm"/></span></div>
                 <div className="col" style={{ gap: 12 }}>
                   {d.platforms.map((p) => (<div key={p.platform} className="ads-plat">
                     <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -232,11 +233,10 @@ function OverviewTab({ rq, onPickDay, onTab }) {
                         <div><span>Spend</span><b>{usd(p.spend)}</b></div>
                         <div><span>Purchases</span><b>{fmtInt(p.purchases)}</b></div>
                         <div><span>ROAS</span><b><Ratio value={p.roas} target={p.platform === 'meta' ? d.targets.roas : null}/></b> <ChangeChip value={changeOf(p.roas, p.prev_roas)}/></div>
-                        <div><span>Cost per purchase</span><b>{usd(p.cpa, 2)}</b></div>
+                        <div title="Cost per purchase"><span>CPA</span><b>{usd(p.cpa, 2)}</b></div>
                       </div>
                     </>)}
                   </div>))}
-                  <div className="muted xs" title={d.notes.join(' ')}><Icon name="info" size="sm"/> Each platform counts the sales it claims; the store&rsquo;s own sales are the total.</div>
                 </div>
               </section>
             </div>
@@ -452,21 +452,32 @@ function FunnelTab({ rq }) {
     return (<AdsGate query={q}>
       {(d) => {
           const s = d.store;
-          const cmp = d.compare ? `against the ${d.compare.label}` : 'no comparison';
-          return (<>
-            <div className={`grid ${d.meta && d.google ? 'cols-2' : ''}`}>
-              {d.meta ? <Card title="Meta: from seeing the ad to buying" sub={`Each step and the share that came through from the step before, ${cmp}. A step in red lost more people than before.`}><FunnelSteps steps={d.meta.steps}/></Card> : null}
-              {d.google ? <Card title="Google: from seeing the ad to buying" sub={d.google.note} foot={d.meta ? null : `Shown ${cmp}.`}><FunnelSteps steps={d.google.steps}/></Card> : null}
+          const cmp = d.compare ? `vs ${d.compare.label}` : null;
+          // A store figure as a chip with its change; one with no value is left out instead of showing a dash.
+          const storeFig = (label, b, format, good = 'up') => (b?.value === null || b?.value === undefined ? null
+              : <DxFig value={format(b.value)} label={label}
+                  tone={b.change_pct === null || b.change_pct === undefined || Math.abs(b.change_pct) < 0.05 ? undefined : (b.change_pct > 0) === (good === 'up') ? 'ok' : 'crit'}
+                  extra={b.change_pct === null || b.change_pct === undefined ? null : `${b.change_pct > 0 ? '+' : ''}${b.change_pct.toFixed(1)}% · was ${format(b.baseline_value)}`}/>);
+          const store = (<Card title="On the store" sub="all visitors, not only from ads">
+            <div className="dx-figs" title="If clicks hold but these fall, the page or the offer is the problem, not the ad.">
+              {storeFig('sessions', s.sessions, fmtInt)}
+              {storeFig('orders', s.orders, fmtInt)}
+              {storeFig('conversion', s.conversion_rate, (v) => `${Number(v).toFixed(2)}%`)}
+              {storeFig('average order', s.aov, (v) => usd(v, 2))}
             </div>
-            <Card title="On the store" sub="All visitors, not only the ones from ads. If clicks hold but these fall, the page or the offer is the problem, not the ad.">
-              <div className="kpis">
-                <AdsKpi label="Store sessions" block={s.sessions} format={fmtInt}/>
-                <AdsKpi label="Store orders" block={s.orders} format={fmtInt}/>
-                <AdsKpi label="Store conversion rate" block={s.conversion_rate} format={(v) => `${Number(v).toFixed(2)}%`}/>
-                <AdsKpi label="AOV" block={s.aov} format={(v) => usd(v, 2)}/>
-              </div>
-            </Card>
-          </>);
+          </Card>);
+          const tip = 'Each step and the share that came through from the step before. A step in red lost more people than before.';
+          return (d.meta && d.google ? (<div className="grid cols-2" style={{ alignItems: 'start' }}>
+            <Card title="Meta funnel" sub={cmp}><div title={tip}><FunnelSteps steps={d.meta.steps}/></div></Card>
+            <div className="col" style={{ gap: 16 }}>
+              <Card title="Google funnel" sub={cmp}><div title={d.google.note}><FunnelSteps steps={d.google.steps}/></div></Card>
+              {store}
+            </div>
+          </div>) : (<>
+            {d.meta ? <Card title="Meta funnel" sub={cmp}><div title={tip}><FunnelSteps steps={d.meta.steps}/></div></Card> : null}
+            {d.google ? <Card title="Google funnel" sub={cmp}><div title={d.google.note}><FunnelSteps steps={d.google.steps}/></div></Card> : null}
+            {store}
+          </>));
       }}
     </AdsGate>);
 }
