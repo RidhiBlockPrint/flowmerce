@@ -99,6 +99,24 @@ class BoardTest(unittest.TestCase):
         self.assertTrue(board.OUT_OF_STOCK_RE.search("1 PENDING OUT OF STOCK"))
         self.assertFalse(board.OUT_OF_STOCK_RE.search("IN STOCK"))
 
+    def test_aftn_parcels_are_named_and_delivered(self):
+        rows = [
+            row(row_id="a", tracking_number="AFTN5491446251", order_id=21, order_name="#21", carrier_name="Unknown carrier",
+                status="pending", shipped_at=ago(40), last_scan_at=None),             # a TikTok order
+            row(row_id="b", tracking_number="AFTN5739560721", order_id=22, order_name="#22", carrier_name="UPS",
+                status="pending", shipped_at=ago(30), last_scan_at=None),             # a web order
+            row(row_id="c", tracking_number="C", order_id=23, order_name="#23", shipped_at=ago(5), last_scan_at=ago(1)),
+        ]
+        sn = snap(rows)
+        sn.stock_orders = {21: "tiktok", 23: "tiktok"}                             # TikTok alone closes nothing
+        d = board.build("all", now=NOW, snap=sn)
+        self.assertEqual([r["order_number"] for r in d.active], ["#23"])
+        by = {r["order_number"]: r for r in d.everything}
+        self.assertEqual((by["#21"]["carrier_name"], by["#22"]["carrier_name"]), ("TikTok (Amazon shipping)", "Amazon shipping"))
+        self.assertIn("AFTN", by["#21"]["deliveredBy"]["detail"])
+        d2 = board.build("all", now=NOW, snap=snap(rows))                         # Shopify not read: still closed
+        self.assertEqual([r["order_number"] for r in d2.active], ["#23"])
+
     def test_journey_splits_active_parcels_by_tracking_status(self):
         d = self.ds([
             row(row_id="a", tracking_number="A", order_name="#1", status="pending", last_scan_at=None, shipped_at=ago(1)),

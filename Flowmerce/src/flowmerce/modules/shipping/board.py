@@ -12,7 +12,9 @@ Rules (agreed with operations on 23 Nov 2026):
     because it was out of stock: its Shopify note says out of stock, or it was fulfilled by hand from the Amazon MCF
     location (owner, 2 Dec; _stock_orders). And a Ridhi order the team fulfilled by hand from "Shop location" with no
     real carrier tracking (carrier "Other" or no number, # 5942), or whose carrier scans have not moved for 30+ days;
-    other Shop location parcels with a real number stay tracked.
+    other Shop location parcels with a real number stay tracked. And any order with an AFTN number (Amazon shipping /
+    MCF, mostly TikTok orders): no carrier page tracks it; the parcel shows "TikTok (Amazon shipping)" or "Amazon
+    shipping" by the order's channel.
   * The clock: days since the last carrier scan, or since dispatch while there is no scan yet. A scan resets it.
     On track 0-3, Yellow 4-5, Orange 6-8, Critical 9+.
   * Every active order is in exactly ONE section, the first that applies to any of its parcels:
@@ -240,7 +242,7 @@ def _load() -> Snapshot:
 
 
 OUT_OF_STOCK_RE = re.compile(r"out[\s-]*of[\s-]*stock|\boos\b|\bno\s+stock\b|\bnot\s+in\s+stock\b", re.I)
-STOCK_QUERY = """query($ids: [ID!]!) { nodes(ids: $ids) { ... on Order { id note
+STOCK_QUERY = """query($ids: [ID!]!) { nodes(ids: $ids) { ... on Order { id note sourceName
   fulfillments { service { handle } location { name } trackingInfo { company number } } } } }"""
 STOCK_RECHECK_SECONDS = 60 * 60     # a note added later is seen within the hour
 _stock_lock = threading.Lock()
@@ -286,9 +288,11 @@ def _stock_orders(rows: list[dict[str, Any]]) -> dict[int, str] | None:
             # a number a real carrier carries; "Other" or no number at all is not tracking
             real = any((t.get("company") or "").strip().lower() not in ("", "other") and (t.get("number") or "").strip()
                        for f in fs for t in f.get("trackingInfo") or [])
-            found[oid] = ("note" if OUT_OF_STOCK_RE.search(n.get("note") or "") else
-                          "amazon" if by_hand_at("amazon") else
-                          ("shop_tracked" if real else "shop") if by_hand_at("shop location") else None)
+            why = ("note" if OUT_OF_STOCK_RE.search(n.get("note") or "") else
+                   "amazon" if by_hand_at("amazon") else
+                   ("shop_tracked" if real else "shop") if by_hand_at("shop location") else "")
+            tiktok = (n.get("sourceName") or "").lower() == "tiktok"   # only names its AFTN parcels: no reason to close
+            found[oid] = "|".join(x for x in (why, "tiktok" if tiktok else "") if x) or None
         return found
 
     try:
@@ -860,13 +864,23 @@ def _mark_sent_from_amazon(everything: list[dict[str, Any]], stock: dict[int, st
             open_by.setdefault(oid(r), []).append(r)
     stale = {o for o, ps in open_by.items() if all(p["lastScan"] for p in ps)
              and max(p["lastScan"] for p in ps) < now - timedelta(days=SHOP_STALE_DAYS)}
+    tags = {o: set((w or "").split("|")) for o, w in (stock or {}).items()}
+    # AFTN numbers are Amazon shipping (MCF) shipment ids no carrier page tracks (55 CPC parcels, 28 of them TikTok
+    # orders): named by the order's channel, and the order counts as delivered (owner, 2 Dec 2026)
+    aftn: set[int] = set()
     for r in everything:
-        why = (stock or {}).get(oid(r))
-        if why == "shop_tracked":
-            why = "shop_stale" if oid(r) in stale else None
+        if (r.get("tracking_number") or "").strip().upper().startswith("AFTN"):
+            r["carrier_name"] = "TikTok (Amazon shipping)" if "tiktok" in tags.get(oid(r), set()) else "Amazon shipping"
+            aftn.add(oid(r))
+    for r in everything:
+        got = tags.get(oid(r), set())
+        why = ("aftn" if oid(r) in aftn else "note" if "note" in got else "amazon" if "amazon" in got else
+               "shop" if "shop" in got else "shop_stale" if "shop_tracked" in got and oid(r) in stale else None)
         if why and still_open(r):
             r["resolved"] = {"outcome": "delivered", "label": "Delivered", "by": "order", "who": None, "at": None,
-                             "detail": {"note": "The order note says out of stock: the team sent it from Amazon.",
+                             "detail": {"aftn": "Sent with Amazon shipping (AFTN number), which no carrier page "
+                                                "tracks: counted as delivered.",
+                                        "note": "The order note says out of stock: the team sent it from Amazon.",
                                         "amazon": "The team fulfilled it from the Amazon MCF location in Shopify.",
                                         "shop": "The team fulfilled it by hand from Shop location in Shopify, without "
                                                 "carrier tracking.",
