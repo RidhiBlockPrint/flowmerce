@@ -250,6 +250,13 @@ def get_patterns(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     return _call(lambda: service.creative_patterns(brand, days, since, until))
 
 
+@creative.get("/new-ads")
+def get_new_ads(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """The ads made in the last 7 days, newest first, and how many have no tags yet."""
+    require_perm(request, "view")
+    return _call(lambda: service.new_ads(brand))
+
+
 @creative.get("/rules")
 def get_rules(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """The store's winner / loser thresholds and season calendar."""

@@ -7,7 +7,7 @@ import { Icon } from './Icon';
 import { Logo } from './Logo';
 import { Button, Menu, BrandTag } from './ui';
 import { Dialog, Drawer } from './overlays';
-import { api, qs, useBatch } from '../lib/api';
+import { api, qs, useApi, useBatch } from '../lib/api';
 import { useApp, presetRange } from '../lib/app';
 import { fmtDate, timeAgo } from '../lib/format';
 import { DemoBanner } from './DemoBanner';
@@ -35,6 +35,18 @@ export function Shell({ children }) {
     const inBlog = moduleOf(loc.pathname) === 'seo' && !IS_DEMO;
     const frame = useBatch({ tasks: '/tasks', publishing: `/publishing${pubQs}`, budget: inBlog ? '/ai/budget' : null });
     const { publishing: counts, tasks } = frame;
+    // The menu's number of new ads without tags. Its own request, so the rest of the frame never waits for the ads
+    // database; asked again on moving to another module and after tags change (the Ad tags page says so).
+    const newAds = useApi(brand === 'all' || IS_DEMO ? null : `/creative/new-ads${pubQs}`);
+    const module = moduleOf(loc.pathname);
+    const lastModule = useRef(module);
+    useEffect(() => {
+        if (lastModule.current !== module)
+            newAds.reload();
+        lastModule.current = module;
+        window.addEventListener('flowmerce:ad-tags', newAds.reload);
+        return () => window.removeEventListener('flowmerce:ad-tags', newAds.reload);
+    }, [module, newAds.reload]);
     const lastPath = useRef(loc.pathname);
     const lastBlog = useRef(inBlog);
     useEffect(() => {
@@ -49,6 +61,7 @@ export function Shell({ children }) {
     }, [loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
     const inSettings = moduleOf(loc.pathname) === 'settings';
     const pendingPublish = counts.data?.requests.filter((r) => r.status === 'pending' || r.status === 'failed').length ?? 0;
+    const badges = { publishing: pendingPublish, newAds: newAds.data?.untagged ?? 0 };
     const failedPublish = counts.data?.requests.some((r) => r.status === 'failed') ?? false;
     return (<NoticeProvider>
       <a className="skip-link" href="#main">Skip to content</a>
@@ -65,7 +78,7 @@ export function Shell({ children }) {
             <Suspense fallback={null}>
               {NAV.filter((e) => e.kind !== 'module').map((e) => <HomeNav key={e.id} entry={e}/>)}
               <div className="nav-label nav-modules">Modules</div>
-              {NAV.filter((e) => e.kind === 'module').map((e) => <ModuleNav key={e.id} entry={e} can={can} count={pendingPublish} alert={failedPublish}/>)}
+              {NAV.filter((e) => e.kind === 'module').map((e) => <ModuleNav key={e.id} entry={e} can={can} counts={badges} alert={failedPublish}/>)}
             </Suspense>
           </nav>)}
           <div className="sidebar-foot">
@@ -165,7 +178,7 @@ function HomeNav({ entry }) {
  * modules. A module that is one page with tabs (Shipping, CRO, Ads) opens that page from its own entry too. Each module
  * has its own colour (globals.css, .nav-module[data-mod]); the open module is a tinted panel holding its pages.
  */
-function ModuleNav({ entry, can, count, alert }) {
+function ModuleNav({ entry, can, counts, alert: failed }) {
     const pathname = usePathname() ?? '/';
     const tab = useQuery()?.get('tab') ?? '';
     const here = moduleOf(pathname) === entry.id;
@@ -177,13 +190,15 @@ function ModuleNav({ entry, can, count, alert }) {
     const advancedHere = advanced.some((i) => itemActive(i, pathname, tab));
     const [advOpen, setAdvOpen] = useState(advancedHere);
     useEffect(() => { if (advancedHere) setAdvOpen(true); }, [advancedHere]);
-    const badgeCount = (i) => (i.badge === 'publishing' ? count : 0);
+    const badgeCount = (i) => counts[i.badge] ?? 0;
+    const count = [...items, ...advanced].reduce((n, i) => n + badgeCount(i), 0);
+    const alert = failed && entry.id === 'seo'; // only publishing can fail
     const advancedCount = advanced.reduce((n, i) => n + badgeCount(i), 0);
     const listId = `nav-${entry.id}`;
     const item = (i) => (<li key={hrefOf(i)}><NavItem to={hrefOf(i)} icon={i.icon} count={badgeCount(i)} alert={alert} active={itemActive(i, pathname, tab)}>{i.label}</NavItem></li>);
     const head = (<>
       <ModuleHead entry={entry}/>
-      {!open && count && (items.some((i) => i.badge) || advanced.some((i) => i.badge)) ? <span className={`count ${alert ? 'alert' : ''}`} aria-label={`${count} publishing items need attention`}>{count}</span> : null}
+      {!open && count ? <span className={`count ${alert ? 'alert' : ''}`} aria-label={entry.id === 'creative' ? `${count} new ads without tags` : `${count} publishing items need attention`}>{count}</span> : null}
       <Icon name={open ? 'chevronDown' : 'chevronRight'} size="sm" className="nav-chevron"/>
     </>);
     return (<div className={`nav-module${here ? ' here' : ''}${open ? ' open' : ''}`} data-mod={entry.id}>

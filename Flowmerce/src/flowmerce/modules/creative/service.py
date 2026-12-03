@@ -148,8 +148,11 @@ def select_all(client: Any, table: str, params: list[tuple[str, str]], order: st
     return out
 
 
-def ad_details(ads: Any, key_list: str) -> dict[str, dict[str, Any]]:
-    """ads.ads rows for some accounts, by ad id, with the ad's copy when the database has it.
+def ad_details(
+    ads: Any, key_list: str, since: date | None = None
+) -> dict[str, dict[str, Any]]:
+    """ads.ads rows for some accounts, by ad id, with the ad's copy when the database has it; with
+    `since`, only the ads made on that day or later.
 
     The copy columns arrive with 120_creative_tags.sql. Before that file is run, asking for them is
     an error, so the read is repeated without them and the copy stays None (hooks then come back
@@ -159,7 +162,14 @@ def ad_details(ads: Any, key_list: str) -> dict[str, dict[str, Any]]:
 
     def read(columns: str) -> list[dict[str, Any]]:
         return select_all(
-            ads, "ads", [("select", columns), ("account_key", f"in.({key_list})")], "id.asc"
+            ads,
+            "ads",
+            [
+                ("select", columns),
+                ("account_key", f"in.({key_list})"),
+                *([("created_time", f"gte.{since.isoformat()}")] if since else []),
+            ],
+            "id.asc",
         )
 
     try:
@@ -273,17 +283,21 @@ def _read_rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any
     return out, "live", currency
 
 
-def new_db_ads(ads: Any, store_id: str) -> list[dict[str, Any]]:
-    """Every ad of a store on the new database, each with its creative's format, picture, copy and
-    link. The copy is filled by the Ads sync once new-database-sql/main_catch_up.sql has run; until
-    then it is None. If the creative columns are missing the read is repeated with the format only.
+def new_db_ads(ads: Any, store_id: str, since: date | None = None) -> list[dict[str, Any]]:
+    """Every ad of a store on the new database (with `since`, only those made on that day or
+    later), each with its creative's format, picture, copy and link. The copy is filled by the Ads
+    sync once new-database-sql/main_catch_up.sql has run; until then it is None. If the creative
+    columns are missing the read is repeated with the format only.
     """
     from ..ads.data import read_all
     from ..shipping.supabase import SupabaseError
 
     def read(creative: str) -> list[dict[str, Any]]:
         columns = f"id,external_id,name,src_created_at,ads_creative({creative})"
-        return read_all(ads, "ads_ad", [("select", columns), ("store_id", f"eq.{store_id}")])
+        made = [("src_created_at", f"gte.{since.isoformat()}")] if since else []
+        return read_all(
+            ads, "ads_ad", [("select", columns), ("store_id", f"eq.{store_id}"), *made]
+        )
 
     try:
         return read(f"format,thumbnail_url,{AD_COPY_COLUMNS}")
@@ -850,6 +864,55 @@ def creative_patterns(
         "rule": setup["rule"],
         "ads": ads,
         **p.summary(ads, setup["rule"]),
+    }
+
+
+NEW_AD_DAYS = 7
+
+
+def new_ads(brand: str) -> dict[str, Any]:
+    """The ads made in Meta in the last NEW_AD_DAYS days, newest first, in the shape of the `ads`
+    of `creative_patterns` plus `createdAt`. An ad is listed as soon as the Ads sync has read it,
+    also before it has delivered. `untagged` is the number in the menu; `readAt` and `readOk` say
+    when Meta was last read and whether that worked, so an empty day is not mistaken for no new ads.
+
+    The menu asks for this too, so the ads are kept like the other ad reads (see `_rows`) and only
+    their own tags are read fresh."""
+    from ..ads import data as ads_data
+    from . import patterns as p
+    from . import tagging
+
+    store_for(brand)
+    if creative_config().demo:
+        return {
+            "brand": brand,
+            "days": NEW_AD_DAYS,
+            "readAt": None,
+            "readOk": True,
+            "untagged": 0,
+            "ads": [],
+        }
+    since = datetime.now(UTC).date() - timedelta(days=NEW_AD_DAYS)
+    made = ads_data.answer(
+        ("creative_new_ads", brand, since.isoformat()), lambda: tagging.store_ads(brand, since)
+    )
+    rows = [
+        {**a, "ad_id": i, "ad_name": a.get("name"), "ad_format": a.get("format")}
+        for i, a in made.items()
+    ]
+    tags = tagging.tags_by_ad(brand, list(made)) if made else {}
+    ads = p.ad_performance(rows, tags, {}, [], p.DEFAULT_RULE, keep_idle=True)
+    for ad in ads:
+        ad["createdAt"] = made[ad["adId"]].get("created_time")
+    ads.sort(key=lambda a: str(a["createdAt"]), reverse=True)
+    meta = ads_data.account(f"meta:{brand}") or {}
+    return {
+        "brand": brand,
+        "days": NEW_AD_DAYS,
+        "readAt": meta.get("last_run_at"),
+        "readOk": meta.get("last_status") in (None, "ok"),
+        "untagged": sum(1 for a in ads if not a["tags"]["source"]),
+        "ads": ads,
     }
 
 

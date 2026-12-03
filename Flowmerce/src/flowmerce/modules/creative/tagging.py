@@ -22,7 +22,7 @@ import os
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -224,26 +224,27 @@ def _ads_client() -> Any:
     return c
 
 
-def store_ads(brand: str) -> dict[str, dict[str, Any]]:
-    """The store's ads from ads.ads (with their copy when synced), by id."""
+def store_ads(brand: str, since: date | None = None) -> dict[str, dict[str, Any]]:
+    """The store's ads from ads.ads (with their copy when synced), by id; with `since`, only those
+    made on that day or later."""
     from . import service
 
     store_for(brand)
     ads = _ads_client()
     if is_new_db(ads):
-        return _new_db_ads(brand, ads)
+        return _new_db_ads(brand, ads, since)
     accounts = ads.select("accounts", [("select", "key"), ("brand", f"eq.{brand}")], limit=50).rows
     keys = ",".join(str(a["key"]) for a in accounts if a.get("key"))
-    return service.ad_details(ads, keys) if keys else {}
+    return service.ad_details(ads, keys, since) if keys else {}
 
 
-def _new_db_ads(brand: str, ads: Any) -> dict[str, dict[str, Any]]:
+def _new_db_ads(brand: str, ads: Any, since: date | None = None) -> dict[str, dict[str, Any]]:
     """`store_ads` on the new database: flowmerce.ads_ad with its creative, by the platform's ad
     id (external_id, the id the ad figures and creative_ad_tag use)."""
     from ..ads.data import store_of
     from . import service
 
-    rows = service.new_db_ads(ads, str(store_of(brand, ads)["id"]))
+    rows = service.new_db_ads(ads, str(store_of(brand, ads)["id"]), since)
     out: dict[str, dict[str, Any]] = {}
     for r in rows:
         ad_id = str(r.get("external_id") or "")
@@ -264,14 +265,18 @@ def _new_db_ads(brand: str, ads: Any) -> dict[str, dict[str, Any]]:
     return out
 
 
-def tags_by_ad(brand: str) -> dict[str, dict[str, Any]]:
-    """creative.ad_tag rows of the store, by ad id."""
+def tags_by_ad(brand: str, ad_ids: list[str] | None = None) -> dict[str, dict[str, Any]]:
+    """creative.ad_tag rows of the store (or only those of `ad_ids`), by ad id."""
     from .service import select_all
 
     rows = select_all(
         products.client(),
         "ad_tag",
-        [("select", "*"), ("store", f"eq.{store_for(brand)}")],
+        [
+            ("select", "*"),
+            ("store", f"eq.{store_for(brand)}"),
+            *([("ad_id", f"in.({','.join(ad_ids)})")] if ad_ids else []),
+        ],
         "ad_id.asc",
     )
     return {str(r["ad_id"]): r for r in rows}

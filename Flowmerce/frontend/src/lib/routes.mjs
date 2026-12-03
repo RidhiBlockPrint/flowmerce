@@ -15,7 +15,7 @@
  * (.nav-module[data-mod]).
  *
  * `perm` hides an item from roles that cannot use it. `badge: 'publishing'` shows the number of publish requests that
- * need attention next to the item.
+ * need attention next to the item; `badge: 'newAds'` the ads made in the last days that have no tags yet.
  */
 export const NAV = [
     { id: 'home', kind: 'link', label: 'Home', to: '/', icon: 'home', end: true, blurb: 'Today across every module' },
@@ -72,7 +72,7 @@ export const NAV = [
         { to: '/creative', tab: 'overview', label: 'Insights', icon: 'analytics' },
         { to: '/creative', tab: 'concepts', label: 'Concepts', icon: 'star' },
         { to: '/creative', tab: 'pack', label: 'AI pack', icon: 'sparkle' },
-        { to: '/creative', tab: 'tags', label: 'Ad tags', icon: 'image' },
+        { to: '/creative', tab: 'tags', label: 'Ad tags', icon: 'image', badge: 'newAds' },
         { to: '/creative', tab: 'products', label: 'Product context', icon: 'sheet' },
     ] },
 ];

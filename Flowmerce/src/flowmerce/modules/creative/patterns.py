@@ -142,8 +142,10 @@ def ad_performance(
     calendar: list[dict[str, str]],
     rule: dict[str, float],
     collections: dict[str, dict[str, Any]] | None = None,
+    keep_idle: bool = False,
 ) -> list[dict[str, Any]]:
-    """One entry per ad that delivered: summed figures, rates, verdict and every tag.
+    """One entry per ad that delivered (with `keep_idle`, also those that did not): summed figures,
+    rates, verdict and every tag.
 
     The product is the one tagged on the ad, else the product its link points to. The collection
     comes from a ``/collections/<handle>`` link. Print and color come from the ad's own tags, else
@@ -182,7 +184,7 @@ def ad_performance(
     out: list[dict[str, Any]] = []
     for ad_id, ad in ads.items():
         sums, row = ad["sums"], ad["row"]
-        if sums["spend"] <= 0 and sums["impressions"] <= 0:
+        if not keep_idle and sums["spend"] <= 0 and sums["impressions"] <= 0:
             continue
         tag = tags.get(ad_id) or {}
         handle = tag.get("product_handle") or product_handle(row.get("link_url"))

@@ -87,7 +87,7 @@ function CreativePage({ brand }) {
             : tab === 'pack' ? <PackTab brand={brand}/>
                 : tab === 'tags' ? (<>
                     <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}><DateRangePicker value={range} today={today} onChange={setRange}/></div>
-                    <AdTagsTab brand={brand} range={range} verdict={sp.get('verdict') ?? ''} review={sp.get('review') === '1'} setFilter={update}/>
+                    <AdTagsTab brand={brand} range={range} verdict={sp.get('verdict') ?? ''} show={sp.get('review') === '1' ? 'review' : ['new', 'untagged', 'review'].includes(sp.get('show')) ? sp.get('show') : ''} setFilter={update}/>
                   </>)
                     : tab === 'products' ? <ProductsTab brand={brand}/>
                         : <InsightsTab brand={brand} range={range} setRange={setRange} today={today}/>}

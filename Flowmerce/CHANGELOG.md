@@ -2,6 +2,22 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-03 (Creative: new ads)
+
+### Added
+- Ad tags: a "New ads" box lists the ads made in Meta in the last 7 days by name, under the day they were made (today,
+  yesterday, then older days), also before they have delivered. A click opens an ad's tags; "Tag N new with Claude"
+  tags the new ones. It says when Meta was last read, and warns when that failed or is more than 6 hours old.
+- Ad tags: All / New / Not tagged / To review buttons with their counts (replacing the "To review" tick box), and a
+  "New" mark with the date in the table. Old links with `review=1` still work.
+- The menu shows the number of new ads without tags next to Ad tags (one brand picked in the top bar).
+- `GET /api/creative/new-ads` (`service.new_ads`): reads only the last 7 days of ads, kept until the next Ads sync, and
+  only their tags. The Ad tags page still opens with one request of its own; the frame makes one more, small request on
+  its own, so nothing waits for it. No background job, no Claude cost, no database change.
+
+### Tests
+- `tests/unit/creative/test_new_ads.py` (new).
+
 ## 2026-12-02 (SEO & Blog: undo)
 
 ### Added
