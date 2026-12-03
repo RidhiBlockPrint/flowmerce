@@ -35,18 +35,22 @@ export function Shell({ children }) {
     const inBlog = moduleOf(loc.pathname) === 'seo' && !IS_DEMO;
     const frame = useBatch({ tasks: '/tasks', publishing: `/publishing${pubQs}`, budget: inBlog ? '/ai/budget' : null });
     const { publishing: counts, tasks } = frame;
-    // The menu's number of new ads without tags. Its own request, so the rest of the frame never waits for the ads
-    // database; asked again on moving to another module and after tags change (the Ad tags page says so).
-    const newAds = useApi(brand === 'all' || IS_DEMO ? null : `/creative/new-ads${pubQs}`);
+    // What is left to tag in Creative Strategist, for the menu's number, the Tasks list and the daily reminder. Its own
+    // request, so the rest of the frame never waits for the ads database; asked again on moving to another module and
+    // after tags change (the Creative pages say so).
+    const toTag = useApi(IS_DEMO ? null : '/creative/to-tag');
+    const { reload: reloadToTag, setData: setToTag } = toTag;
     const module = moduleOf(loc.pathname);
     const lastModule = useRef(module);
     useEffect(() => {
         if (lastModule.current !== module)
-            newAds.reload();
+            reloadToTag();
         lastModule.current = module;
-        window.addEventListener('flowmerce:ad-tags', newAds.reload);
-        return () => window.removeEventListener('flowmerce:ad-tags', newAds.reload);
-    }, [module, newAds.reload]);
+        const recount = () => { api.get('/creative/to-tag?fresh=1').then(setToTag).catch(() => { /* the next module move asks again */ }); };
+        window.addEventListener('flowmerce:tags', recount);
+        return () => window.removeEventListener('flowmerce:tags', recount);
+    }, [module, reloadToTag, setToTag]);
+    const allTasks = [...(tasks.data ?? []), ...tagTasks(toTag.data)];
     const lastPath = useRef(loc.pathname);
     const lastBlog = useRef(inBlog);
     useEffect(() => {
@@ -61,7 +65,7 @@ export function Shell({ children }) {
     }, [loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
     const inSettings = moduleOf(loc.pathname) === 'settings';
     const pendingPublish = counts.data?.requests.filter((r) => r.status === 'pending' || r.status === 'failed').length ?? 0;
-    const badges = { publishing: pendingPublish, newAds: newAds.data?.untagged ?? 0 };
+    const badges = { publishing: pendingPublish, newAds: (toTag.data ?? []).reduce((n, b) => n + (brand === 'all' || brand === b.brand ? b.ads : 0), 0) };
     const failedPublish = counts.data?.requests.some((r) => r.status === 'failed') ?? false;
     return (<NoticeProvider>
       <a className="skip-link" href="#main">Skip to content</a>
@@ -94,9 +98,9 @@ export function Shell({ children }) {
             <div className="row" style={{ marginLeft: 'auto' }}>
               {usesRange(loc.pathname) ? <RangePicker /> : null}
               <UpdatesButton path={loc.pathname}/>
-              {(<Button variant="ghost" icon="tasks" onClick={() => setTasksOpen(true)} aria-label={`My tasks (${tasks.data?.length ?? 0})`}>
+              {(<Button variant="ghost" icon="tasks" onClick={() => setTasksOpen(true)} aria-label={`My tasks (${allTasks.length})`}>
                   <span className="hide-sm">Tasks</span>
-                  {tasks.data?.length ? <span className="pill accent" style={{ height: 18, padding: '0 6px' }}>{tasks.data.length}</span> : null}
+                  {allTasks.length ? <span className="pill accent" style={{ height: 18, padding: '0 6px' }}>{allTasks.length}</span> : null}
                 </Button>)}
             </div>
           </header>
@@ -108,7 +112,8 @@ export function Shell({ children }) {
           </main>
         </div>
       </div>
-      {tasksOpen ? <TasksDrawer tasks={tasks.data ?? []} loading={tasks.loading} onClose={() => setTasksOpen(false)}/> : null}
+      <TagReminder rows={toTag.data}/>
+      {tasksOpen ? <TasksDrawer tasks={allTasks} loading={tasks.loading} onClose={() => setTasksOpen(false)}/> : null}
     </NoticeProvider>);
 }
 /**
@@ -420,19 +425,51 @@ function DemoUserChip() {
       </>)}
     </Menu>);
 }
+const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+/** The tagging work of every brand (GET /api/creative/to-tag) as entries of the Tasks list. */
+function tagTasks(rows) {
+    return (rows ?? []).flatMap((b) => [
+        b.ads ? { kind: 'tag', brand: b.brand, action: 'Tag new ads', title: `${many(b.ads, 'new ad')} without tags`, link: '/creative?tab=tags', since: b.adsSince } : null,
+        b.products ? { kind: 'tag', brand: b.brand, action: 'Tag products', title: `${many(b.products, 'product')} without tags`, link: '/creative?tab=products' } : null,
+        b.syncDue ? { kind: 'tag', brand: b.brand, action: 'Sync products from Shopify', title: b.syncedAt ? `Last done ${timeAgo(b.syncedAt)}` : 'Not done yet', link: '/creative?tab=products' } : null,
+    ].filter(Boolean));
+}
+/**
+ * The daily tagging reminder: once a day in each browser, on whichever page is open, while something is left to tag.
+ * "Later" hides it until tomorrow; the same work stays in the Tasks list until it is done.
+ */
+const REMINDED = 'fm.tagReminder';
+function TagReminder({ rows }) {
+    const { me, setBrand } = useApp();
+    const nav = useNavigate();
+    const today = new Date().toLocaleDateString('en-CA');
+    const [seen, setSeen] = useState(() => { try { return localStorage.getItem(REMINDED); } catch { return null; } });
+    const list = tagTasks(rows);
+    if (!list.length || seen === today) return null;
+    const done = () => { setSeen(today); try { localStorage.setItem(REMINDED, today); } catch { /* storage blocked: hidden until the page is loaded again */ } };
+    const open = (t) => { done(); setBrand(t.brand); nav(t.link); };
+    return (<section className="tag-reminder" role="status" aria-label="Tagging reminder">
+      <div className="strong">Tagging to do today</div>
+      <ul>{list.map((t) => (<li key={`${t.brand}-${t.action}`}><button type="button" onClick={() => open(t)}><BrandTag id={t.brand} brands={me.brands}/><span><b>{t.action}</b><span className="muted small">{t.title}</span></span></button></li>))}</ul>
+      <div className="row" style={{ justifyContent: 'flex-end' }}>
+        <Button size="sm" variant="ghost" onClick={done}>Later</Button>
+        <Button size="sm" variant="primary" onClick={() => open(list[0])}>Do it now</Button>
+      </div>
+    </section>);
+}
 function TasksDrawer({ tasks, loading, onClose }) {
     const nav = useNavigate();
-    const { me } = useApp();
+    const { me, setBrand } = useApp();
     return (<Drawer title={`My tasks · ${tasks.length}`} onClose={onClose}>
       {loading && !tasks.length ? <div style={{ padding: 18 }} className="muted">Loading…</div> : null}
-      {!loading && !tasks.length ? (<div className="empty"><Icon name="checkCircle"/><h3>Nothing waiting on you</h3><p>Reviews, publish approvals and returned drafts for your role ({me.user.roleLabel}) will appear here.</p></div>) : null}
+      {!loading && !tasks.length ? (<div className="empty"><Icon name="checkCircle"/><h3>Nothing waiting on you</h3><p>Reviews, publish approvals, returned drafts and tagging for your role ({me.user.roleLabel}) will appear here.</p></div>) : null}
       <div className="alert-list">
-        {tasks.map((t, i) => (<a key={i} className="alert-item" href={t.link} onClick={(e) => { e.preventDefault(); onClose(); nav(t.link); }}>
-            <Icon name={t.kind === 'review' ? 'eye' : t.kind === 'authorize' ? 'shield' : t.kind === 'failed' ? 'alert' : t.kind === 'topic' ? 'topics' : 'edit'}/>
+        {tasks.map((t, i) => (<a key={i} className="alert-item" href={t.link} onClick={(e) => { e.preventDefault(); onClose(); if (t.kind === 'tag') setBrand(t.brand); nav(t.link); }}>
+            <Icon name={t.kind === 'tag' ? 'sparkle' : t.kind === 'review' ? 'eye' : t.kind === 'authorize' ? 'shield' : t.kind === 'failed' ? 'alert' : t.kind === 'topic' ? 'topics' : 'edit'}/>
             <span style={{ minWidth: 0, flex: 1 }}>
               <span className="strong small" style={{ display: 'block' }}>{t.action}</span>
               <span className="ellipsis small" style={{ display: 'block' }}>{t.title}</span>
-              <span className="muted xs">waiting {timeAgo(t.since).replace(' ago', '')}</span>
+              {t.since ? <span className="muted xs">waiting {timeAgo(t.since).replace(' ago', '')}</span> : null}
             </span>
             <BrandTag id={t.brand} brands={me.brands}/>
           </a>))}

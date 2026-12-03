@@ -24,11 +24,13 @@ from __future__ import annotations
 import logging
 import math
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from . import insights
-from .config import MIN_SPEND, creative_config, is_new_db, store_for
+from .config import BRAND_STORE, MIN_SPEND, creative_config, is_new_db, store_for
 
 log = logging.getLogger(__name__)
 
@@ -913,6 +915,55 @@ def new_ads(brand: str) -> dict[str, Any]:
         "readOk": meta.get("last_status") in (None, "ok"),
         "untagged": sum(1 for a in ads if not a["tags"]["source"]),
         "ads": ads,
+    }
+
+
+SYNC_DAYS = 7  # products are read from Shopify by hand; the reminder asks for it this often
+TO_TAG_SECONDS = 300
+_to_tag: tuple[float, list[dict[str, Any]]] | None = None
+
+
+def to_tag(fresh: bool = False) -> list[dict[str, Any]]:
+    """What is left to tag, per brand, for the menu, the Tasks list and the daily reminder: new ads
+    and products without tags, and whether the product list is due to be read from Shopify.
+
+    Every page's frame asks for it, so the answer (a few hundred bytes) is kept TO_TAG_SECONDS;
+    `fresh` reads it again after someone has tagged."""
+    global _to_tag
+    if creative_config().demo:
+        return []
+    if not fresh and _to_tag and time.monotonic() - _to_tag[0] < TO_TAG_SECONDS:
+        return _to_tag[1]
+    with ThreadPoolExecutor(max_workers=len(BRAND_STORE)) as pool:
+        out = list(pool.map(_to_tag_of, BRAND_STORE))
+    _to_tag = (time.monotonic(), out)
+    return out
+
+
+def _to_tag_of(brand: str) -> dict[str, Any]:
+    from . import products
+
+    waiting = [a["createdAt"] for a in new_ads(brand)["ads"] if not a["tags"]["source"]]
+    c = products.client()
+    mine = ("store", f"eq.{store_for(brand)}")
+    untagged = c.select(
+        "product",
+        [("select", "handle"), mine, ("active", "eq.true"), ("source", "is.null")],
+        count=True,
+        limit=1,
+    ).total
+    last = c.select(
+        "product", [("select", "synced_at"), mine, ("order", "synced_at.desc")], limit=1
+    ).rows
+    synced = last[0].get("synced_at") if last else None
+    week_ago = datetime.now(UTC) - timedelta(days=SYNC_DAYS)
+    return {
+        "brand": brand,
+        "ads": len(waiting),
+        "adsSince": min(waiting, default=None),
+        "products": untagged or 0,
+        "syncedAt": synced,
+        "syncDue": not synced or datetime.fromisoformat(str(synced)) < week_ago,
     }
 
 

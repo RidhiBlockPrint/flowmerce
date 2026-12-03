@@ -2,6 +2,22 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-03 (Creative: tagging reminder)
+
+### Added
+- A daily reminder of the tagging left to do: a card in the corner of whichever page is open, once a day in each
+  browser, for both brands. It lists new ads without tags (last 7 days), products without tags, and "Sync products from
+  Shopify" when that was last done more than 7 days ago. "Later" hides it until tomorrow; nothing to do, no card.
+- The same work is in the Tasks list until it is done; opening an entry also picks its brand.
+- `GET /api/creative/to-tag` (`service.to_tag`): counts only, both brands, kept 5 minutes; `?fresh=1` after tagging.
+
+### Changed
+- The menu's number next to Ad tags comes from it and also shows with "All" picked. The frame still makes one request
+  for this (it replaces the one to `/api/creative/new-ads`). No background job, no Claude cost, no database change.
+
+### Tests
+- `tests/unit/creative/test_to_tag.py` (new).
+
 ## 2026-12-03 (Creative: new ads)
 
 ### Added

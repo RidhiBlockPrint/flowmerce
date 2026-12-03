@@ -87,6 +87,9 @@ function Pager({ pg, noun }) {
     </div>);
 }
 
+/** Tells the app frame (Shell.jsx) to count again what is left to tag. */
+const tagsChanged = () => window.dispatchEvent(new Event('flowmerce:tags'));
+
 /** Run an action with a busy flag; toast the result or the error; then call onDone. */
 function useAction(onDone) {
     const toast = useToast();
@@ -293,7 +296,7 @@ export function AdTagsTab({ brand, range, verdict, show, setFilter }) {
     const [search, setSearch] = useState('');
     const [editing, setEditing] = useState(null);
     const [varying, setVarying] = useState(null);
-    const changed = () => { q.reload(); window.dispatchEvent(new Event('flowmerce:ad-tags')); };   // the menu's number
+    const changed = () => { q.reload(); tagsChanged(); };
     const { busy, run } = useAction(changed);
     // The ads that delivered in the period, and after them the new ones that have not delivered yet.
     const { all, made, states } = useMemo(() => {
@@ -340,7 +343,7 @@ export function AdTagsTab({ brand, range, verdict, show, setFilter }) {
           onClick={() => { if (window.confirm(`Confirm Claude's tags on all ${rows.length} ads shown?`)) run('confirmAds', () => api.post(`/creative/tags/confirm${qs({ brand })}`, { adIds: rows.map((a) => a.adId) }), (r) => `Confirmed ${r.confirmed} ads.`); }}>Confirm all {fmtInt(rows.length)} shown</Button> : null}
         <Button size="sm" icon="sparkle" variant="primary" disabled={demo || !states.untagged.length} loading={busy === 'tag'}
           onClick={() => tagNewest('tag', 20)}>Tag 20 with Claude</Button>
-        <TagAllButton brand={brand} kind="ads" disabled={demo} onDone={changed}/>
+        <TagAllButton brand={brand} kind="ads" disabled={demo} onDone={q.reload}/>
         <Button size="sm" icon="sparkle" disabled={demo || !again.length} loading={busy === 'retag'}
           title="Claude looks again at 20 of the ads shown, highest spend first, whose tags it made before it could see their picture and text. Tags you set or confirmed stay."
           onClick={() => run('retag', () => api.post(`/creative/tags/run${qs({ brand })}`, { retag: true, limit: 20, adIds: again }),
@@ -449,7 +452,8 @@ export function ProductsTab({ brand }) {
     const [print, setPrint] = useState('');
     const [search, setSearch] = useState('');
     const [editing, setEditing] = useState(null);
-    const { busy, run } = useAction(() => q.reload());
+    const changed = () => { q.reload(); tagsChanged(); };
+    const { busy, run } = useAction(changed);
     const all = q.data?.products ?? [];
     const counts = useMemo(() => ({
         all: all.length,
@@ -516,7 +520,7 @@ export function ProductsTab({ brand }) {
       <Pager pg={pg} noun="products"/>
       </div>
       {editing && tax.data ? (<TagDialog title="Product attributes" sub={editing.title} initial={editing} onClose={() => setEditing(null)}
-          onSave={async (body) => { await api.patch(`/creative/products/${encodeURIComponent(editing.handle)}${qs({ brand })}`, body); q.reload(); }}
+          onSave={async (body) => { await api.patch(`/creative/products/${encodeURIComponent(editing.handle)}${qs({ brand })}`, body); changed(); }}
           fields={[
             { key: 'print', label: 'Print', options: tax.data.print },
             { key: 'color', label: 'Color', options: tax.data.color },
@@ -543,6 +547,7 @@ function TagAllButton({ brand, kind, disabled, onDone }) {
     useEffect(() => {
         if (was.current === 'running' && job.status !== 'running') {
             onDone?.();
+            tagsChanged();
             if (job.message) (job.status === 'done' ? toast.ok : toast.info)(job.message);
         }
         was.current = job.status;

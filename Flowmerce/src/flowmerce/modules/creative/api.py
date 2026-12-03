@@ -257,6 +257,13 @@ def get_new_ads(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     return _call(lambda: service.new_ads(brand))
 
 
+@creative.get("/to-tag")
+def get_to_tag(request: Request, fresh: bool = False) -> list[dict[str, Any]]:
+    """New ads and products without tags, for every brand (kept 5 minutes unless `fresh`)."""
+    require_perm(request, "view")
+    return _call(lambda: service.to_tag(fresh))
+
+
 @creative.get("/rules")
 def get_rules(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """The store's winner / loser thresholds and season calendar."""
