@@ -70,6 +70,7 @@ export const NAV = [
     ] },
     { id: 'creative', kind: 'module', label: 'Creative Strategist', to: '/creative', icon: 'sparkle', blurb: 'AI creative, from the ad figures', items: [
         { to: '/creative', tab: 'overview', label: 'Insights', icon: 'analytics' },
+        { to: '/creative', tab: 'week', label: 'This week', icon: 'tasks' },
         { to: '/creative', tab: 'concepts', label: 'Concepts', icon: 'star' },
         { to: '/creative', tab: 'pack', label: 'AI pack', icon: 'sparkle' },
         { to: '/creative', tab: 'tags', label: 'Ad tags', icon: 'image', badge: 'newAds' },

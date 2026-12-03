@@ -1,7 +1,7 @@
 'use client';
 /* Creative Strategist: what the ads show (by format and hook), saved concept ideas with a ready brief, and the
  * creative pack Claude writes from those findings. One store at a time, like CRO: when the top bar says "All",
- * the page shows its own Ridhi / CPC switch. No tab bar: the sidebar's menu opens Insights / Concepts / AI pack /
+ * the page shows its own Ridhi / CPC switch. No tab bar: the sidebar's menu opens Insights / This week / Concepts / AI pack /
  * Ad tags / Product context
  * (?tab=), and the title names the open one. */
 import { useEffect, useRef, useState } from 'react';
@@ -15,6 +15,7 @@ import { fmtDateTime, fmtInt } from '../lib/format';
 import { fmtMoney } from '../lib/shipping';
 import { DateRangePicker } from '../components/croDates';
 import { fmtSpan, isRangeKey, presetRange, rangeDays } from '../lib/cro';
+import { WeekTab } from '../components/creativeAgent';
 import { AdTagsTab, ProductsTab, WhatWinsSection } from '../components/creativeTags';
 
 const DEFAULT_RANGE = 'last-30-days';
@@ -26,6 +27,7 @@ const browserToday = () => {
 };
 const TABS = [
     { key: 'overview', label: 'Insights' },
+    { key: 'week', label: 'This week' },
     { key: 'concepts', label: 'Concepts' },
     { key: 'pack', label: 'AI pack' },
     { key: 'tags', label: 'Ad tags' },
@@ -83,7 +85,8 @@ function CreativePage({ brand }) {
     return (<>
       <PageHead title={title}/>
       <div className="mt-16 creative-page">
-        {tab === 'concepts' ? <ConceptsTab brand={brand}/>
+        {tab === 'week' ? <WeekTab key={brand} brand={brand} briefs={(id) => <DesignerBriefs brand={brand} conceptId={id}/>}/>
+            : tab === 'concepts' ? <ConceptsTab brand={brand}/>
             : tab === 'pack' ? <PackTab brand={brand}/>
                 : tab === 'tags' ? (<>
                     <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}><DateRangePicker value={range} today={today} onChange={setRange}/></div>

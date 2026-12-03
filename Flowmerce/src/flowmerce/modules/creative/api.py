@@ -19,7 +19,7 @@ from ..seo.auth import require_perm
 from ..seo.integrations.claude import ClaudeError
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import generate, products, review, service, tagging, taxonomy
+from . import agent, generate, products, review, service, tagging, taxonomy
 from .config import NEW_DB_SCHEMA, creative_schema
 
 creative = APIRouter(prefix="/api/creative")
@@ -474,4 +474,63 @@ def tag_all_start(request: Request, brand: str = "ridhi", kind: str = "products"
     user, who = _user(request)
     out = _call(lambda: tagging.start_all(brand, kind, who))
     audit(user, "creative.tag_all", "creative_store", None, brand, f"Started tagging all {kind}")
+    return out
+
+
+# ------------------------------------------------------------------------- the weekly agent
+@creative.get("/agent")
+def agent_state(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """This week's plan, whether the agent is on, and what it has spent. Reads only Flowmerce's own
+    database; opening the page never spends money."""
+    require_perm(request, "view")
+    return _call(lambda: agent.state(brand))
+
+
+@creative.patch("/agent")
+def agent_switch(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Switch the Monday run on or off, for both brands (the permission automatic blogs need)."""
+    user = require_perm(request, "workflow:run")
+    on = body.get("enabled") if isinstance(body, dict) else None
+    if not isinstance(on, bool):
+        raise HttpError(400, "enabled must be true or false.", "bad_request")
+    agent.set_enabled(on, str(user.get("email") or user.get("name") or "team"))
+    audit(user, "creative.agent.switch", "app_settings", agent.SETTINGS_KEY, "",
+          f"Weekly agent {'on' if on else 'off'}")
+    return _call(lambda: agent.state(brand))
+
+
+@creative.post("/agent/run")
+def agent_run(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Write this week's plan now. Returns at once; the work runs in the background."""
+    user, who = _user(request)
+    out = _call(lambda: agent.start(brand, who))
+    audit(user, "creative.agent.run", "creative_store", None, brand, "Asked for this week's plan")
+    return out
+
+
+@creative.post("/agent/decide")
+def agent_decide(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Approve, skip, finish or bring back one piece of work: {id, action, reason?}."""
+    user, who = _user(request)
+    item, action = str(body.get("id") or "")[:80], str(body.get("action") or "")[:20]
+    reason = str(body.get("reason") or "")[:40]
+    out = _call(lambda: agent.decide(brand, item, action, reason, who))
+    title = next((i["title"] for i in out["items"] if i["id"] == item), "")
+    audit(user, f"creative.agent.{action}", "creative_store", item, brand, title)
+    return out
+
+
+@creative.post("/agent/brief")
+def agent_brief(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Claude writes the designer brief of one approved piece of work: {id}."""
+    user, who = _user(request)
+    item = str(body.get("id") or "")[:80]
+    out = _call(lambda: agent.write_brief(brand, item, who))
+    audit(user, "creative.agent.brief", "creative_store", item, brand, "Designer brief written")
     return out

@@ -57,7 +57,10 @@ ESTIMATE_USD = {"content_generation": 0.80, "content_revision": 0.80, "topic_res
                 # What the strategist monitors and its outputs (2026-11-28): one small low-effort
                 # call per tagged ad or product; variations of one real ad; one designer brief.
                 "creative_tagging": 0.005, "creative_ad_variations": 0.20,
-                "creative_designer_brief": 0.25}
+                "creative_designer_brief": 0.25,
+                # The weekly Creative agent (2026-12-03): one plan per brand a week, the briefs of approved work,
+                # and its own tagging. Its own limits are in creative/agent_budget.py.
+                "creative_agent_plan": 0.60, "creative_agent_brief": 0.25, "creative_agent_tagging": 0.005}
 
 
 def _local_now() -> datetime:

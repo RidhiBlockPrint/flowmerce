@@ -925,7 +925,8 @@ _to_tag: tuple[float, list[dict[str, Any]]] | None = None
 
 def to_tag(fresh: bool = False) -> list[dict[str, Any]]:
     """What is left to tag, per brand, for the menu, the Tasks list and the daily reminder: new ads
-    and products without tags, and whether the product list is due to be read from Shopify.
+    and products without tags, whether the product list is due to be read from Shopify, and how much
+    of the weekly agent's plan waits for somebody.
 
     Every page's frame asks for it, so the answer (a few hundred bytes) is kept TO_TAG_SECONDS;
     `fresh` reads it again after someone has tagged."""
@@ -940,8 +941,14 @@ def to_tag(fresh: bool = False) -> list[dict[str, Any]]:
     return out
 
 
+def forget_to_tag() -> None:
+    """Read `to_tag` again on the next request (the weekly agent tagged or planned something)."""
+    global _to_tag
+    _to_tag = None
+
+
 def _to_tag_of(brand: str) -> dict[str, Any]:
-    from . import products
+    from . import agent, products
 
     waiting = [a["createdAt"] for a in new_ads(brand)["ads"] if not a["tags"]["source"]]
     c = products.client()
@@ -964,6 +971,7 @@ def _to_tag_of(brand: str) -> dict[str, Any]:
         "products": untagged or 0,
         "syncedAt": synced,
         "syncDue": not synced or datetime.fromisoformat(str(synced)) < week_ago,
+        "plan": agent.waiting(brand),
     }
 
 

@@ -88,7 +88,7 @@ function Pager({ pg, noun }) {
 }
 
 /** Tells the app frame (Shell.jsx) to count again what is left to tag. */
-const tagsChanged = () => window.dispatchEvent(new Event('flowmerce:tags'));
+export const tagsChanged = () => window.dispatchEvent(new Event('flowmerce:tags'));
 
 /** Run an action with a busy flag; toast the result or the error; then call onDone. */
 function useAction(onDone) {

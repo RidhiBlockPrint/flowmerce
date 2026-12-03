@@ -107,7 +107,9 @@ class StubClaude:
         self.calls: list[str] = []
         self.schemas: list[dict[str, Any]] = []
 
-    def __call__(self, prompt: str, image_url: str | None, schema: dict[str, Any], brand: str):
+    def __call__(
+        self, prompt: str, image_url: str | None, schema: dict[str, Any], brand: str, *_: str
+    ):
         self.calls.append(prompt)
         if "hook_type" in schema["properties"]:
             self.schemas.append(schema)

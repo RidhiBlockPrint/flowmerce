@@ -50,7 +50,7 @@ export function Shell({ children }) {
         window.addEventListener('flowmerce:tags', recount);
         return () => window.removeEventListener('flowmerce:tags', recount);
     }, [module, reloadToTag, setToTag]);
-    const allTasks = [...(tasks.data ?? []), ...tagTasks(toTag.data)];
+    const allTasks = [...(tasks.data ?? []), ...planTasks(toTag.data), ...tagTasks(toTag.data)];
     const lastPath = useRef(loc.pathname);
     const lastBlog = useRef(inBlog);
     useEffect(() => {
@@ -433,6 +433,13 @@ function tagTasks(rows) {
         b.products ? { kind: 'tag', brand: b.brand, action: 'Tag products', title: `${many(b.products, 'product')} without tags`, link: '/creative?tab=products' } : null,
         b.syncDue ? { kind: 'tag', brand: b.brand, action: 'Sync products from Shopify', title: b.syncedAt ? `Last done ${timeAgo(b.syncedAt)}` : 'Not done yet', link: '/creative?tab=products' } : null,
     ].filter(Boolean));
+}
+/** The weekly Creative agent's plan of every brand (same answer): what waits for a decision, and approved work not done. */
+function planTasks(rows) {
+    return (rows ?? []).filter((b) => b.plan?.open || b.plan?.todo).map(({ brand, plan }) => ({
+        kind: 'tag', brand, action: "This week's creative plan", link: '/creative?tab=week', since: plan.since,
+        title: [plan.open ? `${plan.open} to decide` : null, plan.todo ? `${plan.todo} to finish` : null].filter(Boolean).join(', '),
+    }));
 }
 /**
  * The daily tagging reminder: once a day in each browser, on whichever page is open, while something is left to tag.

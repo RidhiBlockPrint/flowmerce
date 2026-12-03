@@ -30,7 +30,7 @@ import httpx
 
 from ..seo.integrations import claude
 from ..seo.services import ai_budget
-from . import products, review, taxonomy
+from . import agent_budget, products, review, taxonomy
 from .config import is_new_db, store_for
 
 log = logging.getLogger(__name__)
@@ -167,14 +167,14 @@ def _image_block(url: str) -> dict[str, Any] | None:
 
 
 def _ask(
-    prompt: str, image_url: str | None, schema: dict[str, Any], brand: str
+    prompt: str, image_url: str | None, schema: dict[str, Any], brand: str, kind: str = KIND
 ) -> tuple[dict[str, Any], str]:
     """One schema-constrained Claude call, with the picture when there is one.
 
     When Claude cannot use the picture the call is repeated once with text only rather than
-    failing the item.
+    failing the item. `kind` is what the call is recorded as (the weekly agent has its own).
     """
-    ai_budget.check(KIND)  # 429 daily_limit: nothing is sent to Claude
+    agent_budget.check(kind, brand)  # 429 daily_limit: nothing is sent to Claude
     blocks: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
     image = _image_block(image_url) if image_url else None
     if image:
@@ -187,17 +187,17 @@ def _ask(
                 max_tokens=4000,
                 model=TAG_MODEL,
             )
-            ai_budget.record(claude.take_usage(), brand, KIND)
+            ai_budget.record(claude.take_usage(), brand, kind)
             return data, model
         except claude.ClaudeError as exc:
-            ai_budget.record(claude.take_usage(), brand, KIND)
+            ai_budget.record(claude.take_usage(), brand, kind)
             if exc.kind in ("refusal", "truncated", "invalid_output"):
                 raise
             log.info("Creative tagging: image not usable (%s); retrying with text only", exc.kind)
     data, model = claude._structured(
         SYSTEM, blocks, schema, "low", max_tokens=4000, model=TAG_MODEL
     )
-    ai_budget.record(claude.take_usage(), brand, KIND)
+    ai_budget.record(claude.take_usage(), brand, kind)
     return data, model
 
 
@@ -318,6 +318,7 @@ def tag_ads(
     retag: bool = False,
     skip: set[str] | None = None,
     only: list[str] | None = None,
+    kind: str = KIND,
 ) -> dict[str, Any]:
     """Ask Claude to tag up to `limit` untagged ads, newest first, WORKERS at a time. Ads in
     `skip` (ones that already failed in this run) are left out. With `only` (see `retag_ads`),
@@ -370,7 +371,7 @@ def tag_ads(
             f"Candidate products:\n{listed or '(none)'}"
         )
         try:
-            raw, model = _ask(prompt, ad.get("thumbnail_url"), ad_schema(candidates), brand)
+            raw, model = _ask(prompt, ad.get("thumbnail_url"), ad_schema(candidates), brand, kind)
             values = _checked(raw, AD_FIELDS)
         except claude.ClaudeError as exc:
             return {"id": str(ad["id"]), "name": ad.get("name") or "", "error": str(exc)}
@@ -458,7 +459,11 @@ def update_ad(brand: str, ad_id: str, fields: dict[str, Any]) -> dict[str, Any]:
 
 # ------------------------------------------------------------------------------ products
 def tag_products(
-    brand: str, limit: int, retag: bool = False, skip: set[str] | None = None
+    brand: str,
+    limit: int,
+    retag: bool = False,
+    skip: set[str] | None = None,
+    kind: str = KIND,
 ) -> dict[str, Any]:
     """Ask Claude for print, color, category and season fit of up to `limit` untagged products,
     WORKERS at a time. Products in `skip` (failed earlier in this run) are left out."""
@@ -488,7 +493,7 @@ def tag_products(
             "The image, if attached, is the product's main photo."
         )
         try:
-            raw, model = _ask(prompt, p.get("image_url"), PRODUCT_SCHEMA, brand)
+            raw, model = _ask(prompt, p.get("image_url"), PRODUCT_SCHEMA, brand, kind)
             values = _checked(raw, taxonomy.PRODUCT_FIELDS)
         except claude.ClaudeError as exc:
             return {"id": p["handle"], "name": p.get("title") or "", "error": str(exc)}

@@ -2,6 +2,30 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-03 (Creative: weekly agent)
+
+### Added
+- Creative Strategist, "This week": every Monday from 8:00 (India) the agent reads the products from Shopify, tags new
+  ads and products, and writes a plan of at most five pieces of work per brand: a new ad, a new version of an ad, an ad
+  to stop, or a small job. Each is approved or skipped (with a reason it reads next week). Approving an ad idea saves it
+  in Concepts and Claude writes its designer brief; other work stays until marked done. It never changes an ad, a budget
+  or the shop. Off until switched on (both brands); "Run now" writes one brand's plan at once.
+- Every figure shown is Flowmerce's own: Claude gets numbered facts and answers with their numbers; work that rests on
+  no known fact, or asks to stop an ad that is not losing, is dropped. No plan is written (and nothing is spent) when
+  the Meta figures are more than 3 days old or no ad has enough data.
+- Blogs come first in the shared Claude budget: the agent may spend $2.50 a week for both brands, tagging $0.15 of it
+  per brand, and only while $2 for every blog still to write this week plus $2 stays free (`creative/agent_budget.py`).
+  Buttons people press keep the shared limit only.
+- The plan waiting for a decision, or approved and not finished, is in the Tasks list.
+- `GET/PATCH /api/creative/agent`, `POST /api/creative/agent/run`, `/decide`, `/brief`. Kept in `app_settings`; no
+  database change. `/api/creative/to-tag` also answers with the plan's counts, so the frame makes no extra request.
+
+### Changed
+- `tagging.tag_ads`, `tagging.tag_products` and `generate.designer_brief` take the `kind` a call is recorded as.
+
+### Tests
+- `tests/unit/creative/test_agent.py` (new).
+
 ## 2026-12-03 (Creative: tagging reminder)
 
 ### Added
