@@ -11,6 +11,7 @@ import re
 from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 from .prompts import AGENT_KINDS, FUNNEL_STAGES
 
@@ -18,6 +19,9 @@ MAX_ITEMS = 5
 NEEDS_AD = ("new_ad", "new_version")  # approved: saved as a concept, with a designer brief
 ADS_EACH = 8
 GROUPS_EACH = 3
+GROUP_MIN_ADS = 3  # fewer ads say something about those ads, not about the print or hook
+# Shops where a sale is not (fully) seen by the store's Meta pixel.
+MARKETPLACES = {"Amazon": ("amazon", "amzn", "a.co"), "Etsy": ("etsy",)}
 RUNNING_DAYS = 3  # an ad that delivered this recently counts as running
 SEASON_AHEAD_DAYS = 60
 DIMENSIONS = ("hook_type", "visual_style", "format", "print", "color", "category")
@@ -39,6 +43,21 @@ def _figures(x: Mapping[str, Any], money: str) -> str:
         out.append(f"CTR {rates['ctr']}%")
     out.append(f"{float(sums.get('purchases') or 0):,.0f} purchases")
     return ", ".join(out)
+
+
+def marketplace(ad: Mapping[str, Any]) -> str | None:
+    """The marketplace an ad sends people to, by its link; by its own words when the link is not
+    known. Meta's purchases and ROAS miss sales made there."""
+    link = str(ad.get("linkUrl") or "").strip().lower()
+    if link:
+        host = urlsplit(link if "//" in link else f"//{link}").hostname or ""
+        for name, marks in MARKETPLACES.items():
+            if any(host == m or m in host.split(".") for m in marks):
+                return name
+        return None
+    tags = ad.get("tags") or {}
+    words = f"{tags.get('hook_text')} {ad.get('headline')} {ad.get('primaryText')}".lower()
+    return next((n for n in MARKETPLACES if re.search(rf"\b{n.lower()}\b", words)), None)
 
 
 def last_days(rows: Iterable[Mapping[str, Any]]) -> dict[str, str]:
@@ -137,6 +156,11 @@ def build(
             + f"): {_figures(ad, money)}"
             + (f"; {', '.join(shown)}" if shown else "")
             + (f'; opens with "{opening}"' if opening else "")
+            + (
+                f"; sells on {shop}: Meta misses sales made there, so its ROAS may be too low"
+                if (shop := marketplace(ad))
+                else ""
+            )
         )
 
     winners = sorted(
@@ -150,7 +174,7 @@ def build(
     for a in winners[:ADS_EACH]:
         add(f"Winning ad {describe(a)}", a)
     for a in losers[:ADS_EACH]:
-        add(f"Losing ad {describe(a)}", a, can_stop=True)
+        add(f"Losing ad {describe(a)}", a, can_stop=marketplace(a) is None)
 
     by_id = {a["adId"]: a for a in patterns.get("ads") or []}
     shown = 0
@@ -173,7 +197,7 @@ def build(
             f'Ads diagnosis, "{str(ad.get("name") or "")[:120]}": {f.get("title")} ({proven})'
             + (f". {evidence}" if evidence else ""),
             ad,
-            can_stop=ad["verdict"] != "winner",
+            can_stop=ad["verdict"] != "winner" and marketplace(ad) is None,
         )
 
     for dim in DIMENSIONS:
@@ -181,6 +205,7 @@ def build(
             g
             for g in (patterns.get("dimensions") or {}).get(dim) or []
             if g.get("verdict") != "insufficient_data"
+            and int(g.get("ads") or 0) >= GROUP_MIN_ADS
             and g.get("value") not in ("untagged", "other", None)
         ]
         groups.sort(key=lambda g: (g.get("rates") or {}).get("roas") or 0, reverse=True)

@@ -2,6 +2,13 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-03 (Creative: weekly agent, after its first plan)
+
+### Fixed
+- The weekly agent no longer judges a print, colour, hook, style, format or category from fewer than 3 ads.
+- An ad that sells on Amazon or Etsy (by its link, or by its words when the link is not known) is never suggested to be
+  stopped: Meta misses sales made there. Its fact says so, and the agent asks to check the sales there first.
+
 ## 2026-12-03 (Creative: weekly agent)
 
 ### Added

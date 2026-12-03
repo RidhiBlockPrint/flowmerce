@@ -198,6 +198,50 @@ def test_a_tiring_ad_from_the_ads_diagnosis_is_a_fact() -> None:
     assert not hits[0]["canStop"]  # it still wins: renew it, never stop it
 
 
+@pytest.mark.parametrize(
+    ("values", "shop"),
+    [
+        ({"linkUrl": "https://www.amazon.com/dp/B0"}, "Amazon"),
+        ({"linkUrl": "https://amzn.to/x"}, "Amazon"),
+        ({"linkUrl": "https://a.co/d/1"}, "Amazon"),
+        ({"linkUrl": "https://www.etsy.com/shop/x"}, "Etsy"),
+        ({"linkUrl": "https://ridhiblockprint.com/amazon", "headline": "On Amazon"}, None),
+        ({"linkUrl": None, "primaryText": "Find us on Amazon today"}, "Amazon"),
+        ({"linkUrl": None, "primaryText": "Amazonite blue quilts"}, None),
+    ],
+)
+def test_where_an_ad_sells(values: dict[str, Any], shop: str | None) -> None:
+    assert agent_facts.marketplace({"tags": {}, **values}) == shop
+
+
+def test_a_marketplace_ad_is_never_stopped_on_metas_figures() -> None:
+    sold = {**PATTERNS["ads"][1], "linkUrl": "https://www.amazon.com/dp/B0"}
+    patterns = {**PATTERNS, "ads": [PATTERNS["ads"][0], sold]}
+    built = agent_facts.build(patterns, LAST, [], CALENDAR, [], date(2026, 12, 3))
+    fact = next(f for f in built if f["adId"] == "2")
+    assert "sells on Amazon" in fact["text"] and not fact["canStop"]
+    asked = {"items": [work(kind="stop_ad", ad_fact=fact["id"]), work(ad_fact=fact["id"])]}
+    assert [i["kind"] for i in agent_facts.clean_plan(asked, built)["items"]] == ["other"]
+
+
+def test_two_ads_are_no_ground_to_judge_a_print() -> None:
+    def group(value: str, ads: int) -> dict[str, Any]:
+        sums = {"spend": 900, "purchases": 5}
+        return {
+            "value": value,
+            "ads": ads,
+            "verdict": "average",
+            "sums": sums,
+            "rates": {"roas": 1},
+        }
+
+    prints = [group("floral", 9), group("buti", 3), group("geometric", 2)]
+    patterns = {**PATTERNS, "dimensions": {"print": prints}}
+    built = agent_facts.build(patterns, LAST, [], CALENDAR, [], date(2026, 12, 3))
+    texts = " | ".join(f["text"] for f in built)
+    assert '"floral" (9 ads)' in texts and '"buti" (3 ads)' in texts and "geometric" not in texts
+
+
 # ----------------------------------------------------------------------------- Claude's plan
 def test_the_plan_keeps_only_work_that_rests_on_the_facts() -> None:
     f = facts()
