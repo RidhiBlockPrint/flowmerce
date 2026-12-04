@@ -2,7 +2,7 @@
 /* Creative Strategist · Video hooks: the share of people each video ad keeps through each quarter, and which videos the
  * editors should make next. One request; every figure and choice comes from the server (backend creative/watch.py),
  * worked out from Meta's numbers without Claude. What the new scenes show is the editors' decision. */
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { qs, useApi } from '../lib/api';
 import { fmtDay, fmtInt } from '../lib/format';
 import { fmtMoney } from '../lib/shipping';
@@ -23,6 +23,34 @@ const short = (name) => (/^\s*CR\s*\d+/i.test(name) ? name.split('|').slice(0, 2
 function AdLink({ v, className = '', children }) {
     if (!v.postUrl) return <span className={className} title={v.name}>{children}</span>;
     return <a className={`cv-link ${className}`} href={v.postUrl} target="_blank" rel="noreferrer" title={`${v.name} (opens the ad in a new tab)`}><Icon name="external" size="sm"/> {children}</a>;
+}
+
+/** A small "i" that opens what a column means. The browser's own popover: the table cannot cut it off, and a click
+ * elsewhere, Escape or scrolling closes it. */
+function Info({ about, children }) {
+    const id = useId();
+    const place = (e) => {
+        if (e.newState !== 'open') return;
+        const box = e.currentTarget;
+        const at = document.querySelector(`[popovertarget="${id}"]`).getBoundingClientRect();
+        box.style.left = `${Math.max(12, Math.min(at.left - 130, document.documentElement.clientWidth - 292))}px`;
+        box.style.top = `${at.bottom + 8}px`;
+        window.addEventListener('scroll', () => box.hidePopover(), { once: true, capture: true });
+    };
+    return (<><button type="button" className="cv-info" popoverTarget={id} aria-label={`What ${about} means`}><Icon name="info" size="sm"/></button>
+      <div id={id} popover="auto" className="cv-info-box" onBeforeToggle={place}><b>{about}</b>{children}</div></>);
+}
+
+/** What one part's column says, with this store's own usual share as the example. */
+function PartInfo({ k, label, word, usual }) {
+    const n = usual === null || usual === undefined ? null : Math.round(usual);
+    const from = k === 'p1' ? 'start the video' : `are still there at ${label.split('–')[0]}%`;
+    const to = label.split('–')[1];
+    return (<Info about={`${label}: the ${word}`}>
+      <p>Of the people who {from}, how many keep watching until {to}.</p>
+      {n === null ? null : <p>Usual here is {n}%: of 100 such people, {n} stay and {100 - n} leave in this part.</p>}
+      <p><span className="cv-part strong">Green</span> is clearly better than this store&rsquo;s other videos, <span className="cv-part weak">red</span> clearly worse.</p>
+    </Info>);
 }
 
 function Part({ value }) {
@@ -112,11 +140,13 @@ export function VideoTab({ brand, range, save }) {
         <input className="input sm" style={{ width: 220 }} placeholder="Search name or CR number" aria-label="Search videos" value={search} onChange={(e) => setSearch(e.target.value)}/>
       </div>
       <div className="card flush"><div className="table-wrap"><table className="t compact">
-        <thead><tr><th>Video ad</th><th className="r" title="People who watched 3 seconds, of everybody the ad was shown to">3-second hook</th>
-          {PARTS.map(([k, l, w]) => <th key={k} className="r" title={`The ${w}: of the people there at its start, how many are still watching at its end`}>{l}</th>)}
-          <th className="r">Spend</th><th className="r">ROAS</th><th>Verdict</th></tr></thead>
+        <thead><tr><th>Video ad</th><th className="r">3-second hook<Info about="3-second hook"><p>Of 100 times the ad was shown, how often somebody watched at least 3 seconds. It says whether the first moment stops people.</p></Info></th>
+          {PARTS.map(([k, l, w]) => <th key={k} className="r">{l}<PartInfo k={k} label={l} word={w} usual={d.usual[k]}/></th>)}
+          <th className="r">Spend<Info about="Spend"><p>What the ad cost on Meta in the chosen dates.</p></Info></th>
+          <th className="r">ROAS<Info about="ROAS"><p>Sales for each 1 spent, as Meta counts them. 2x means 100 spent brought 200 of sales.</p></Info></th>
+          <th>Verdict<Info about="Verdict"><p><b>Winner</b> reaches this store&rsquo;s target ROAS. <b>Average</b> earns its money back but is below the target. <b>Loser</b> does not earn its money back.</p><p><b>Amazon</b> or <b>Etsy</b>: the ad sells there and Meta misses those sales, so check them there.</p></Info></th></tr></thead>
         <tbody>
-          <tr className="cv-usual"><td><b>Usual for this store</b></td><td/>{PARTS.map(([k]) => <td key={k} className="r"><b>{pct(d.usual[k])}</b></td>)}<td/><td/><td/></tr>
+          <tr className="cv-usual"><td><b>Usual for this store</b><Info about="Usual for this store"><p>The middle of all this store&rsquo;s video ads in the chosen dates: half do better, half do worse. Compare each ad below with it.</p></Info></td><td/>{PARTS.map(([k]) => <td key={k} className="r"><b>{pct(d.usual[k])}</b></td>)}<td/><td/><td/></tr>
           {pg.items.map((v) => (<tr key={v.adId}>
               <td className="title-cell"><AdLink v={v} className="ttl">{v.name}</AdLink><span className="sub">{v.running ? 'Running' : 'Not running now'}{v.gap ? ` · loses most in ${LABEL[v.gap.part]}` : ''}</span></td>
               <td className="r">{pct(v.hookRate)}</td>

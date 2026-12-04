@@ -2,6 +2,12 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-04 (Creative: what each Video hooks column means)
+
+### Added
+- Video hooks: a small "i" at each column of the list, and at "Usual for this store", says in plain words what the figure
+  means, with the store's own usual share as the example. No extra request.
+
 ## 2026-12-04 (Creative: open the ad from Video hooks)
 
 ### Added

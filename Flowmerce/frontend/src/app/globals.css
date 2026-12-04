@@ -1926,6 +1926,10 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .cv-part.weak { background: color-mix(in srgb, var(--crit) 13%, transparent); color: var(--crit); font-weight: 700; }
 .cv-link { color: inherit; text-decoration: none; }
 .cv-link:hover { text-decoration: underline; }
+.cv-info { display: inline-flex; vertical-align: middle; margin-left: 2px; padding: 3px; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.cv-info:hover, .cv-info:focus-visible { color: var(--ink); background: var(--surface-3); }
+.cv-info-box { position: fixed; inset: auto; width: 280px; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink-2); box-shadow: var(--shadow-2); font-size: 13px; font-weight: 400; line-height: 1.5; letter-spacing: normal; text-align: left; text-transform: none; white-space: normal; }
+.cv-info-box p { margin: 6px 0 0; }
 .cv-usual td { background: var(--surface-2); }
 @media (max-width: 640px) { .cv-next { flex-wrap: wrap; } .cv-next-text { flex-basis: 100%; order: 1; } .cv-next > :last-child { order: 2; } }
 .creative-page .cc-fields .small { line-height: 1.6; }
