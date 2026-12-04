@@ -11,6 +11,7 @@ import { AGE_FILTERS, CAT, CHIPS, SORTS, ageSegments, dayText, fmtMoney } from '
 import { Button, Card, Empty, ErrorState, LoadingBlock, PAGE_SIZE, PageHead, Paged, Pill } from '../components/ui';
 import { useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
+import { Notice } from '../components/notices';
 import { LineChart } from '../components/charts';
 import { Journey, MiniGrid, MiniStat, RingCard, SectionHead } from '../components/dash';
 import { ImportPreview, OrderDrawer, ShipmentsTable, ShopifyOrderLink, SourceGate } from '../components/shipping';
@@ -90,6 +91,7 @@ function OverviewTab({ brand, update, onOpen, onChanged }) {
             <HeadlineNumbers d={d} an={an.data} update={update}/>
           </div>
           <JourneyStrip steps={d.journey ?? []} update={update}/>
+          <HealthNotice health={ck.data?.health} brand={brand}/>
           <Triage query={ck} onOpen={onOpen} update={update}
             extra={d.critical ? <Button size="sm" icon="download" onClick={() => download(`/shipping/export/escalation${qs({ brand })}`).catch(toast.error)}
               title="Download the critical orders to send to the carriers">Escalation list (CSV)</Button> : null}/>
@@ -199,7 +201,25 @@ const NEXT_STEP = {
     amazon_not_in_shopify: { label: 'Mark fulfilled', shopify: true },
     amazon_tracking_missing: { label: 'Add tracking', shopify: true },
     duplicate_tracking: { label: 'Fix tracking', shopify: true },
+    customs_hold: { label: 'Send paperwork' },
+    note_not_ready: { label: 'Update note', shopify: true },
 };
+
+/** The shipping health check, listed under Updates (no box on the page): open problems by kind, worked out from the
+ *  current board at every refresh, with the list of problem orders to download. Nothing when all is clear. */
+function HealthNotice({ health, brand }) {
+    const toast = useToast();
+    const items = (health?.items ?? []).filter((x) => x.orders > 0);
+    if (!items.length)
+        return null;
+    const tone = items.some((x) => x.tone === 'crit') ? 'crit' : items.some((x) => x.tone === 'warn') ? 'warn' : 'info';
+    return (<Notice tone={tone} title={`Shipping health: ${fmtInt(health.needAction)} order${health.needAction === 1 ? '' : 's'} need action.`}>
+      <ul className="small" style={{ margin: '4px 0 6px', paddingLeft: 18 }}>
+        {items.map((x) => <li key={x.key}><b>{fmtInt(x.orders)}</b> · {x.label}. <span className="muted">{x.hint}</span></li>)}
+      </ul>
+      <Button size="sm" icon="download" onClick={() => download(`/shipping/export/health${qs({ brand })}`).catch(toast.error)}>Problem orders (CSV)</Button>
+    </Notice>);
+}
 
 /** Today's hand checks, most urgent first, each with its next step. The full list lives on the Hand checks tab. `extra`
  *  is a further action for the heading (the escalation list download). */
@@ -245,7 +265,8 @@ function TriageRow({ r, onOpen }) {
         <span className="triage-detail">{issues[0].detail}</span>
         {issues.length > 1 ? <span className="triage-more">{issues.slice(1).map((i) => i.detail).join(' ')}</span> : null}
       </div>
-      <div className="triage-tags">{tags.slice(0, 2).map((i) => <Pill key={i.type} tone={i.severity === 'high' ? 'crit' : 'warn'}>{i.label}</Pill>)}</div>
+      <div className="triage-tags">{tags.slice(0, 2).map((i) => <Pill key={i.type} tone={i.severity === 'high' ? 'crit' : 'warn'}>{i.label}</Pill>)}
+        {r.archived ? <Pill tone="neutral" title="Archived in Shopify: it is no longer in Shopify's open orders, so follow it here">Archived in Shopify</Pill> : null}</div>
       <div className="triage-acts">
         {step.shopify && r.shopifyUrl ? (<>
             <Button size="sm" variant="ghost" onClick={() => onOpen(r.order)}>Open</Button>

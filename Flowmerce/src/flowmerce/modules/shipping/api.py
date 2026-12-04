@@ -99,7 +99,8 @@ def order_note(request: Request, order: str, brand: str = "all", body: dict = Bo
         ds = _dataset(brand)
     except SupabaseError as e:
         raise _fail(e) from None
-    d = board.annotate(ds, order[:60], action, text, user.get("name") or user.get("email") or "team")
+    ref = body.get("ref") if isinstance(body.get("ref"), str) else ""
+    d = board.annotate(ds, order[:60], action, text, user.get("name") or user.get("email") or "team", ref)
     audit(user, f"shipping.order_{action}", "order", order[:60], d.get("brand") or "",
           summary=f"Shipping: {action}{' ' + text.strip().lower()[:12] if action == 'outcome' else ''} on order {order[:60]}",
           details={"has_text": bool(text.strip())})
@@ -156,6 +157,8 @@ def export_kind(request: Request, kind: str, brand: str = "all", q: str = "", ca
         body, n, name = board.csv_shipments(rows), len(rows), "shipments.csv"
     elif kind == "escalation":
         (body, n), name = board.csv_escalation(ds), "escalation-list.csv"
+    elif kind == "health":
+        (body, n), name = board.csv_health(ds), "shipping-health.csv"
     else:
         raise HttpError(404, "Unknown export.", "not_found")
     audit(user, "shipping.export", "shipping", kind, "" if brand == "all" else brand, summary=f"{n} rows")

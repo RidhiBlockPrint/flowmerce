@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { api, useApi } from '../lib/api';
 import { useApp } from '../lib/app';
 import { fmtDate, fmtDateTime, fmtInt, timeAgo } from '../lib/format';
-import { CAT, OUTCOME, SOURCE_TITLE, TEAM_LABEL, dayText, fmtMoney, missingParts, OUTCOMES } from '../lib/shipping';
+import { CAT, OUTCOME, SOURCE_TITLE, TEAM_LABEL, dayText, fmtMoney, missingParts, OUTCOMES, OUTCOME_REF } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, Kv, LoadingBlock, Pill } from './ui';
 import { Drawer, useToast } from './overlays';
 import { Icon } from './Icon';
@@ -99,6 +99,7 @@ export function ShipmentsTable({ rows, onOpen, empty }) {
                   <CatPill cat={r.cat} resolved={r.resolved}/>
                   {r.exception ? <Pill tone="crit">{r.exception.replace(/_/g, ' ')}</Pill> : null}
                   {r.flagged ? <Pill tone="info">Flagged</Pill> : null}
+                  {r.archived ? <Pill tone="neutral" title="Archived in Shopify: it is no longer in Shopify's open orders, so follow it here">Archived in Shopify</Pill> : null}
                 </div>{r.ownCat && r.ownCat !== r.cat && SECTIONS.includes(r.cat) ? <div className="faint xs">This parcel: {CAT[r.ownCat]?.label ?? r.ownCat}</div> : null}</td>
               <td className="hide-sm small">{r.carrier || <span className="faint">Unknown</span>}</td>
               <td className="hide-sm small mono">{r.missingTracking ? <span className="faint">Missing</span> : r.trackUrl ? <a href={r.trackUrl} target="_blank" rel="noreferrer">{r.tracking}</a> : r.tracking}</td>
@@ -117,6 +118,8 @@ function OrderActions({ order, detail, setData, brand, onChanged }) {
     const [text, setText] = useState('');
     const [busy, setBusy] = useState('');
     const [pending, setPending] = useState('');
+    const [refFor, setRefFor] = useState('');      // Reshipped / Claim filed: waiting for its reference number
+    const [ref, setRef] = useState('');
     const toast = useToast();
     const run = async (action, body = {}, ok) => {
         setBusy(action);
@@ -146,13 +149,21 @@ function OrderActions({ order, detail, setData, brand, onChanged }) {
       {a.reviewedBy ? <div className="muted xs mt-8">Checked by {a.reviewedBy}.</div> : null}
       <div className="mt-12">
         {a.outcome ? (<div className="row-wrap">
-            <Pill tone="neutral">Resolved: {a.outcomeLabel}</Pill>
+            <Pill tone="neutral">Resolved: {a.outcomeLabel}{a.outcomeRef ? ` · ${OUTCOME_REF[a.outcome] ?? 'Ref'} ${a.outcomeRef}` : ''}</Pill>
             <span className="muted xs">by {a.outcomeBy || 'the team'} · {timeAgo(a.outcomeAt)}. Out of Critical and the delay figures.</span>
             <Button size="sm" loading={busy === 'clear_outcome'} onClick={() => run('clear_outcome', {}, 'Outcome removed. The order is back in the active figures.')}>Undo</Button>
           </div>) : (<>
             <div className="small">Outcome Shopify does not show (removes the order from Critical and the delay figures):</div>
-            <div className="row-wrap mt-4">{OUTCOMES.map(([k, l]) => (<Button key={k} size="sm" loading={busy === 'outcome' && pending === k}
-                onClick={() => { setPending(k); run('outcome', { text: k }, `Marked ${l.toLowerCase()}. It is now under Resolved.`); }}>{l}</Button>))}</div>
+            <div className="row-wrap mt-4">{OUTCOMES.map(([k, l]) => (<Button key={k} size="sm" variant={refFor === k ? 'primary' : undefined}
+                loading={busy === 'outcome' && pending === k}
+                onClick={() => { setPending(k); if (OUTCOME_REF[k]) { setRefFor(k); setRef(''); } else run('outcome', { text: k }, `Marked ${l.toLowerCase()}. It is now under Resolved.`); }}>{l}</Button>))}</div>
+            {refFor ? (<div className="row mt-8">
+                <input className="input sm" style={{ flex: 1 }} value={ref} onChange={(e) => setRef(e.target.value)} maxLength={60} autoFocus
+                  placeholder={`${OUTCOME_REF[refFor]} (optional)`} aria-label={OUTCOME_REF[refFor]}/>
+                <Button size="sm" variant="primary" loading={busy === 'outcome'}
+                  onClick={() => run('outcome', { text: refFor, ref }, `Marked ${refFor === 'reshipped' ? 'reshipped' : 'claim filed'}. It is now under Resolved.`).then(() => setRefFor(''))}>Save</Button>
+                <Button size="sm" variant="ghost" onClick={() => setRefFor('')}>Cancel</Button>
+              </div>) : null}
           </>)}
       </div>
       <div className="row mt-8"><input className="input sm" style={{ flex: 1 }} value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a note" aria-label="Add a note" maxLength={500}

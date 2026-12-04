@@ -587,6 +587,9 @@ EXTRA_COLUMNS: list[tuple[str, str, str]] = [
     # article_scenes.products_json: the exact catalogue product titles a lifestyle picture shows (owner rule 2026-12-02:
     # pictures show only our own products and prints), sent to the image API as reference photos.
     ("article_scenes", "products_json", "TEXT NOT NULL DEFAULT '[]'"),
+    # shipping_order_marks.outcome_ref: the new tracking number of a "Reshipped" order, or the carrier's claim number
+    # of a "Claim filed" one (shipping audit, 2026-12-04).
+    ("shipping_order_marks", "outcome_ref", "TEXT"),
 ]
 
 

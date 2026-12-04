@@ -406,6 +406,87 @@ class BoardTest(unittest.TestCase):
             board.annotate(d, "#U1", "outcome", "failed", "Ops")                  # a parcel mark, not an order outcome
         board.annotate(d, "#U1", "clear_outcome", "", "Ops")
 
+    def test_reshipped_and_claim_filed_keep_their_reference(self):
+        d = self.ds([row(row_id="a", tracking_number="A", order_id=5252, order_name="#U2", last_scan_at=ago(10))])
+        r = board.annotate(d, "#U2", "outcome", "reshipped", "Ops", ref="  1Z999AA10123456784 ")
+        self.assertEqual((r["annotation"]["outcome"], r["annotation"]["outcomeRef"]), ("reshipped", "1Z999AA10123456784"))
+        res = board.list_rows(d, cat="resolved")["rows"][0]["resolved"]
+        self.assertEqual(res["label"], "Reshipped (new tracking 1Z999AA10123456784)")
+        r = board.annotate(d, "#U2", "outcome", "claim_filed", "Ops", ref="CLM-55<script>")
+        self.assertEqual(r["annotation"]["outcomeRef"], "CLM-55script")                 # only plain reference characters
+        r = board.annotate(d, "#U2", "outcome", "lost", "Ops", ref="ignored")
+        self.assertIsNone(r["annotation"]["outcomeRef"])                                # no reference for other outcomes
+        board.annotate(d, "#U2", "clear_outcome", "", "Ops")
+
+    def test_order_tags_read_with_the_out_of_stock_check(self):
+        self.assertEqual(board.order_tags("IN STICHING", True, ["Faire", "TikTokOrderID:577597674110947350"]),
+                         ["archived", "not_ready:in stitching", "tiktok_id:577597674110947350"])
+        self.assertEqual(board.order_tags("1 PENDING OUT OF STOCK", False, []), [])    # out of stock: the 2 Dec rule
+        self.assertEqual(board.order_tags("CPC014-72 PENDING", False, None), ["not_ready:pending"])
+        self.assertEqual(board.order_tags("DONE/ 23-10-2026", False, ["Wholesale"]), [])
+
+    def test_a_parcel_that_cleared_customs_is_not_a_customs_hold(self):
+        base = {"cat": "red", "fedex": {}}
+        self.assertEqual(board.customs_text({**base, "last_scan_text": "Cleared Customs at FedEx Facility"}), "")
+        self.assertEqual(board.customs_text({**base, "last_scan_text": "International shipment release - Import"}), "")
+        self.assertTrue(board.customs_text({**base, "last_scan_text": "Manufacturer name and address or MID required."}))
+
+    def test_archived_note_and_customs_are_flagged_without_moving_the_order(self):
+        rows = [
+            # archived in Shopify and critical
+            row(row_id="a", tracking_number="A", order_id=31, order_name="#31", last_scan_at=ago(12)),
+            # note still says in stitching, parcel moving normally
+            row(row_id="b", tracking_number="B", order_id=32, order_name="#32", last_scan_at=ago(1)),
+            # FedEx holds it for the MID
+            row(row_id="c", tracking_number="C", order_id=33, order_name="#33", carrier_name="FedEx", status="exception",
+                last_scan_at=ago(1), last_scan_text="Manufacturer name and address or MID required"),
+            row(row_id="e", tracking_number="E", order_id=34, order_name="#34", last_scan_at=ago(1)),
+        ]
+        sn = snap(rows)
+        sn.stock_orders = {31: "archived", 32: "not_ready:in stitching", 34: "archived"}
+        d = board.build("all", now=NOW, snap=sn)
+        cats = {r["order_number"]: r["cat"] for r in d.rows}
+        self.assertEqual(cats, {"#31": "red", "#32": "on_track", "#33": "on_track", "#34": "on_track"})   # sections unchanged
+        types = {(x["order"], x["type"]) for x in board.exception_rows(d)}
+        self.assertEqual(types, {("#32", "note_not_ready"), ("#33", "customs_hold")})
+        pub = {r["order"]: r for r in board.list_rows(d)["rows"]}
+        self.assertTrue(pub["#31"]["archived"])
+        self.assertFalse(pub["#32"]["archived"])
+        h = {x["key"]: x["orders"] for x in board.health(d)["items"]}
+        self.assertEqual((h["archived_problem"], h["critical"], h["customs"], h["note_not_ready"]), (1, 1, 1, 1))
+        self.assertEqual(board.health(d)["needAction"], 2)                    # #31 and #33; the note check is info only
+        body, n = board.csv_health(d)
+        self.assertEqual(n, 4)
+        self.assertIn("Customs paperwork needed", body)
+
+    def test_aftn_parcels_follow_amazon_through_the_tiktok_order_id(self):
+        rows = [
+            row(row_id="a", tracking_number="AFTN1001", order_id=41, order_name="#41", carrier_name="Other",
+                status="pending", shipped_at=ago(10), last_scan_at=None),
+            row(row_id="b", tracking_number="AFTN1002", order_id=42, order_name="#42", carrier_name="Other",
+                status="pending", shipped_at=ago(10), last_scan_at=None),
+            row(row_id="c", tracking_number="AFTN1003", order_id=43, order_name="#43", carrier_name="Other",
+                status="pending", shipped_at=ago(10), last_scan_at=None),      # no Amazon match: the 2 Dec fallback
+        ]
+        mcf = [{"sfo_id": "577000000000000041", "store": "CPC", "displayable_order_id": None, "order_status": "Complete",
+                "tracking_number": "TBA41", "carrier_code": "Amazon", "tracking_status": "DELIVERED",
+                "delivered_at": ago(3), "last_event_at": ago(3), "last_event_text": "Delivered", "package_number": "1"},
+               {"sfo_id": "577000000000000042", "store": "CPC", "displayable_order_id": None, "order_status": "Complete",
+                "tracking_number": "TBA42", "carrier_code": "Amazon", "tracking_status": "IN_TRANSIT",
+                "last_event_at": ago(1), "last_event_text": "Departed facility", "package_number": "1"}]
+        sn = snap(rows)
+        sn.mcf = mcf
+        sn.stock_orders = {41: "tiktok|tiktok_id:577000000000000041", 42: "tiktok|tiktok_id:577000000000000042",
+                           43: "tiktok|tiktok_id:577000000000000043"}
+        d = board.build("all", now=NOW, snap=sn)
+        byo = {r["order_number"]: r for r in d.everything}
+        self.assertEqual(byo["#41"]["cat"], "delivered")                          # Amazon delivered it
+        self.assertEqual(byo["#42"]["normalized_tracking_status"], "in_transit")   # Amazon: still moving, stays open
+        self.assertIn("#42", {r["order_number"] for r in d.active})
+        self.assertIn("AFTN", byo["#43"]["deliveredBy"]["detail"])                 # nothing from Amazon: fallback
+        h = {x["key"]: x["orders"] for x in board.health(d)["items"]}
+        self.assertEqual(h["aftn_unchecked"], 1)
+
     def test_carrier_lost_or_returned_is_resolved(self):
         d = self.ds([
             row(row_id="a", tracking_number="DISP", order_id=61, order_name="#L1", shipped_at=ago(30), status="exception",

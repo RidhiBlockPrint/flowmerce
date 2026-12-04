@@ -15,7 +15,10 @@ export const CAT = {
 };
 
 /** Outcomes the team can record for an order Shopify does not know about. */
-export const OUTCOMES = [['delivered', 'Delivered'], ['lost', 'Lost'], ['returned', 'Returned'], ['refunded', 'Refunded']];
+export const OUTCOMES = [['delivered', 'Delivered'], ['lost', 'Lost'], ['returned', 'Returned'], ['refunded', 'Refunded'],
+    ['reshipped', 'Reshipped'], ['claim_filed', 'Claim filed']];
+/** Outcomes that carry a reference number: what the box asks for. */
+export const OUTCOME_REF = { reshipped: 'New tracking number', claim_filed: 'Claim number' };
 
 /** Quick filters above the shipment list. Keys are the `cat` values the API understands. Every active order is in
  *  exactly one of the sections (Critical ... Fix in Shopify), so no order is listed under two of them. */
