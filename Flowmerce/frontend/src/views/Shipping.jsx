@@ -267,7 +267,8 @@ function TriageRow({ r, onOpen }) {
       </div>
       <div className="triage-tags">{tags.slice(0, 2).map((i) => <Pill key={i.type} tone={i.severity === 'high' ? 'crit' : 'warn'}>{i.label}</Pill>)}
         {r.archived ? <Pill tone="neutral" title="Archived in Shopify: it is no longer in Shopify's open orders, so follow it here">Archived in Shopify</Pill> : null}
-        {r.waitingAmazon ? <Pill tone="info" title="Sent with Amazon shipping (AFTN number). No carrier page tracks it: the real tracking appears once Amazon's record for the order arrives (14 days at most, then it is a hand check)">Waiting for Amazon tracking</Pill> : null}</div>
+        {r.waitingAmazon ? <Pill tone="info" title="Sent with Amazon shipping (AFTN number). No carrier page tracks it: the real tracking appears once Amazon's record for the order arrives (14 days at most, then it is a hand check)">Waiting for Amazon tracking</Pill> : null}
+        {r.partial ? <Pill tone="warn" title="Another parcel of this order was delivered; this one is still on its way, so the order is not counted as delivered yet">Partly delivered ({r.partial.delivered} of {r.partial.of} parcels)</Pill> : null}</div>
       <div className="triage-acts">
         {step.shopify && r.shopifyUrl ? (<>
             <Button size="sm" variant="ghost" onClick={() => onOpen(r.order)}>Open</Button>

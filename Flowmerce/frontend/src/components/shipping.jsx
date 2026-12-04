@@ -101,6 +101,7 @@ export function ShipmentsTable({ rows, onOpen, empty }) {
                   {r.flagged ? <Pill tone="info">Flagged</Pill> : null}
                   {r.archived ? <Pill tone="neutral" title="Archived in Shopify: it is no longer in Shopify's open orders, so follow it here">Archived in Shopify</Pill> : null}
                   {r.waitingAmazon ? <Pill tone="info" title="Sent with Amazon shipping (AFTN number). No carrier page tracks it: the real tracking appears once Amazon's record for the order arrives (14 days at most, then it is a hand check)">Waiting for Amazon tracking</Pill> : null}
+                  {r.partial ? <Pill tone="warn" title="Another parcel of this order was delivered; this one is still on its way, so the order is not counted as delivered yet">Partly delivered ({r.partial.delivered} of {r.partial.of} parcels)</Pill> : null}
                 </div>{r.ownCat && r.ownCat !== r.cat && SECTIONS.includes(r.cat) ? <div className="faint xs">This parcel: {CAT[r.ownCat]?.label ?? r.ownCat}</div> : null}</td>
               <td className="hide-sm small">{r.carrier || <span className="faint">Unknown</span>}</td>
               <td className="hide-sm small mono">{r.missingTracking ? <span className="faint">Missing</span> : r.trackUrl ? <a href={r.trackUrl} target="_blank" rel="noreferrer">{r.tracking}</a> : r.tracking}</td>

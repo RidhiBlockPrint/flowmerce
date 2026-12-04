@@ -630,12 +630,16 @@ class BoardTest(unittest.TestCase):
         self.assertEqual((old["USPS1"]["reshipped"]["how"], old["USPS1"]["reshipped"]["newCarrier"],
                           old["USPS1"]["reshipped"]["newTracking"]), ("delivered_by_other_carrier", "UPS", "UPS1"))
         self.assertEqual((old["USPS1"]["cat"], old["USPS1"]["deliveredBy"]["by"]), ("delivered", "order"))   # UPS delivered it
-        # an order that was delivered is no problem: every other open parcel of it counts as delivered too
-        # (a same-carrier parcel, one sent after the delivery, one still scanning)
-        for t in ("SPL1", "LATER1", "MOVING1"):
-            self.assertEqual((old[t]["cat"], old[t]["deliveredBy"]["by"]), ("delivered", "order"), t)
-        self.assertEqual({r["tracking_number"] for r in d.active}, set())
-        self.assertFalse(board.exception_rows(d))
+        # a parcel the carrier never scanned closes with the delivered order; a parcel with its own carrier scans is a
+        # split still on its way: the order is only partly delivered, so it stays open (owner, 4 Dec 2026)
+        self.assertEqual((old["LATER1"]["cat"], old["LATER1"]["deliveredBy"]["by"]), ("delivered", "order"))
+        for t in ("SPL1", "MOVING1"):
+            self.assertNotEqual(old[t]["cat"], "delivered", t)
+            self.assertEqual(old[t]["partial"], {"delivered": 1, "of": 2}, t)
+        self.assertEqual({r["tracking_number"] for r in d.active}, {"SPL1", "MOVING1"})
+        pub = {r["tracking"]: r for r in board.list_rows(d)["rows"]}
+        self.assertEqual(pub["MOVING1"]["partial"], {"delivered": 1, "of": 2})
+        self.assertEqual({x["key"]: x["orders"] for x in board.health(d)["items"]}["partly_delivered"], 2)
         self.assertEqual(board.list_rows(d, cat="reshipped")["total"], 0)
         self.assertEqual(board.list_rows(d, cat="resolved")["total"], 0)          # delivered is never "resolved"
 

@@ -876,6 +876,12 @@ def _mark_order_delivered(everything: list[dict[str, Any]], numbers: dict[str, s
                 continue
             rs = r.get("reshipped") or {}
             new = delivered_by.get((rs.get("newTracking") or "").upper()) if rs else None
+            if new is None and _own_moving_parcel(r):
+                # a second parcel with its own carrier tracking still on its way: the order is only partly delivered,
+                # so this parcel stays open and tracked (owner, 4 Dec 2026)
+                r["partial"] = {"delivered": len({_parcel_id(x) for x in done}),
+                                "of": len({_parcel_id(x) for x in parcels})}
+                continue
             via = [new] if new else [x for x in done if x is not r]
             times: list[datetime] = [t for t in (x.get("deliveredAt") or x.get("lastScan") for x in via) if t]
             last = max(times, default=None)
@@ -887,6 +893,17 @@ def _mark_order_delivered(everything: list[dict[str, Any]], numbers: dict[str, s
                                         f"The order was delivered ({what})")
                                        + (f", last on {last.date().isoformat()}" if last else "")
                                        + f". {this} in Shopify or Amazon."}
+
+
+def _own_moving_parcel(r: dict[str, Any]) -> bool:
+    """A parcel of its own: a tracking number the carrier has scanned, not Amazon's copy of another row, not a parcel
+    with no number or one the carrier never saw. Such a parcel is not closed because a sibling parcel arrived."""
+    return bool(r["tracking_number"] and r.get("lastScan") and not r["missingTracking"] and not r["invalid"]
+                and r["row_kind"] != "amazon" and not r.get("reshipped"))
+
+
+def _parcel_id(r: dict[str, Any]) -> str:
+    return (r["tracking_number"] or r.get("row_id") or "").upper()
 
 
 SHOP_STALE_DAYS = 30   # a Shop location parcel the carrier scanned but has not moved for this long counts as delivered
@@ -1371,7 +1388,8 @@ def exception_rows(ds: Dataset) -> list[dict[str, Any]]:
                         "severity": t["severity"], "detail": detail, "carrier": r["carrier_name"] or "Unknown",
                         "tracking": "" if r["missingTracking"] else r["tracking_number"], "days": r["days"],
                         "brand": r["brand"], "shopifyUrl": shopify_url(r), "section": r["cat"],
-                        "archived": bool(r.get("archived")), "waitingAmazon": bool(r.get("aftnWaiting"))})
+                        "archived": bool(r.get("archived")), "waitingAmazon": bool(r.get("aftnWaiting")),
+                        "partial": r.get("partial")})
     sev = {"high": 0, "medium": 1}
     out.sort(key=lambda x: (RANK[x["section"]], sev[x["severity"]], -(x["days"] or 0), x["order"]))
     return out
@@ -1416,6 +1434,8 @@ HEALTH = (   # key, label, tone, what to do (owner's audit, 4 Dec 2026)
      "Shopify no longer lists it as open: follow it here."),
     ("note_not_ready", "Note says not ready, but fulfilled", "info", "Check it left, then update the note."),
     ("duplicate", "Same tracking number on two orders", "info", "Correct the number in Shopify."),
+    ("partly_delivered", "Partly delivered: one parcel arrived, another is still on its way", "info",
+     "Follow the open parcel; the order is not counted as delivered until it arrives."),
     ("aftn_no_amazon", "TikTok / Amazon shipping parcel Amazon has no record of (14+ days)", "warn",
      "Look it up in Amazon Seller Central or TikTok Seller Center."),
     ("aftn_unchecked", "AFTN parcels counted as delivered without Amazon's word", "info",
@@ -1444,6 +1464,8 @@ def health_rows(ds: Dataset) -> list[tuple[str, dict[str, Any]]]:
                 out.append((key, r))
         if r.get("archived") and (types or r["cat"] in ("red", "orange", *HAND_CHECKS)):
             out.append(("archived_problem", r))
+        if r.get("partial"):
+            out.append(("partly_delivered", r))
     for r in ds.everything:
         why = r.get("deliveredBy") or r.get("resolved") or {}
         if (why.get("detail") or "").startswith("Sent with Amazon shipping (AFTN"):
@@ -1828,6 +1850,7 @@ def public_row(ds: Dataset, r: dict[str, Any], packages: dict[str, int]) -> dict
         "trackUrl": r.get("track_url") or "", "shopifyUrl": shopify_url(r), "manual": r["manual"],
         "packages": packages.get(r["order_number"], 1), "missingTracking": r["missingTracking"],
         "invalid": r["invalid"], "flagged": flagged(ds, r), "brand": r["brand"],
+        "partial": r.get("partial") if cat not in ("delivered", "resolved") else None,
         "channel": r.get("channel") or "", "waitingAmazon": bool(r.get("aftnWaiting")) and cat not in ("delivered", "resolved"),
         "city": r.get("ship_city"), "state": r.get("ship_state"), "trackingId": r.get("tracking_id"),
         "kind": r.get("kind"), "rowKind": r["row_kind"],
