@@ -19,7 +19,7 @@ from ..seo.auth import require_perm
 from ..seo.integrations.claude import ClaudeError
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import agent, generate, products, review, service, tagging, taxonomy, tracking
+from . import about_ad, agent, generate, products, review, service, tagging, taxonomy, tracking
 from .config import NEW_DB_SCHEMA, creative_schema
 
 creative = APIRouter(prefix="/api/creative")
@@ -291,6 +291,15 @@ def get_video_hooks(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     since = _date(request.query_params.get("from"))
     until = _date(request.query_params.get("to"))
     return _call(lambda: service.video_hooks(brand, days, since, until))
+
+
+@creative.get("/ad-details")
+def get_ad_details(request: Request, ad: str, brand: str = "ridhi") -> dict[str, Any]:
+    """One ad with its ad set and campaign, read when somebody opens it on Video hooks."""
+    require_perm(request, "view")
+    since = _date(request.query_params.get("from"))
+    until = _date(request.query_params.get("to"))
+    return _call(lambda: about_ad.details(brand, ad, since, until))
 
 
 @creative.get("/new-ads")

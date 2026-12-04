@@ -2,6 +2,20 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-04 (Creative: an ad's details on Video hooks)
+
+### Changed
+- Video hooks: the name of an ad opens its details below it instead of going straight to Facebook: its campaign (status,
+  goal, budget, result of all its ads in the chosen dates), ad set, the ad's own result, headline and text, with the
+  buttons "Open the ad" and "Open the page it links to".
+
+### Added
+- `GET /api/creative/ad-details`, asked only when an ad is opened (the page itself still sends one request). Read from
+  what the Ads module already keeps: no Meta call, no Claude call, no database change.
+
+### Tests
+- `tests/unit/creative/test_about_ad.py` (new).
+
 ## 2026-12-04 (Creative: what each Video hooks column means)
 
 ### Added

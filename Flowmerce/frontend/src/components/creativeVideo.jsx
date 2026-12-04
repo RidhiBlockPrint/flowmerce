@@ -1,13 +1,13 @@
 'use client';
 /* Creative Strategist · Video hooks: the share of people each video ad keeps through each quarter, and which videos the
- * editors should make next. One request; every figure and choice comes from the server (backend creative/watch.py),
+ * editors should make next. One request, and one more when an ad is opened; every figure and choice comes from the server (backend creative/watch.py),
  * worked out from Meta's numbers without Claude. What the new scenes show is the editors' decision. */
-import { useId, useMemo, useState } from 'react';
+import { Fragment, useId, useMemo, useState } from 'react';
 import { qs, useApi } from '../lib/api';
-import { fmtDay, fmtInt } from '../lib/format';
+import { fmtDate, fmtDay, fmtInt } from '../lib/format';
 import { fmtMoney } from '../lib/shipping';
 import { Icon } from './Icon';
-import { Button, Card, Empty, ErrorState, LoadingBlock, Pill } from './ui';
+import { Button, Card, Empty, ErrorState, LoadingBlock, Pill, Skeleton } from './ui';
 import { useToast } from './overlays';
 import { Pager, tagLabel, Thumb, usePaged, VerdictPill } from './creativeTags';
 
@@ -19,10 +19,44 @@ const roas = (v) => (v === null || v === undefined ? '—' : `${v}x`);
 const list = (keys) => keys.map((k) => `${WORD[k]} (${LABEL[k]})`).join(', ').replace(/, ([^,]*)$/, ' and $1');
 const short = (name) => (/^\s*CR\s*\d+/i.test(name) ? name.split('|').slice(0, 2).join('|').trim() : name);
 
-/** A name that opens the ad itself, its Facebook post, in a new tab. */
-function AdLink({ v, className = '', children }) {
-    if (!v.postUrl) return <span className={className} title={v.name}>{children}</span>;
-    return <a className={`cv-link ${className}`} href={v.postUrl} target="_blank" rel="noreferrer" title={`${v.name} (opens the ad in a new tab)`}><Icon name="external" size="sm"/> {children}</a>;
+/** A name that opens and closes the ad's details below it. */
+function AdName({ v, open, toggle, className = '', children }) {
+    return <button type="button" className={`cv-name ${className}`} aria-expanded={open} title={v.name} onClick={toggle}><Icon name={open ? 'chevronDown' : 'chevronRight'} size="sm"/> {children}</button>;
+}
+
+const STATUS = { ACTIVE: 'Running', PAUSED: 'Paused', ADSET_PAUSED: 'Off: its ad set is paused', CAMPAIGN_PAUSED: 'Off: its campaign is paused', WITH_ISSUES: 'Has a problem in Meta' };
+const words = (s) => { const t = String(s || '').replace(/^OUTCOME_/, '').replace(/_/g, ' ').toLowerCase(); return t ? t[0].toUpperCase() + t.slice(1) : '—'; };
+const status = (s) => STATUS[s] ?? words(s);
+const web = (u) => (/^https?:\/\//i.test(u || '') ? u : null);
+
+/** The ad, its campaign and its links: read from the server only when it is opened. */
+function AdDetails({ brand, range, v }) {
+    const q = useApi(`/creative/ad-details${qs({ brand, ad: v.adId, from: range.from, to: range.to })}`);
+    const d = q.data;
+    const m = (n) => fmtMoney(n, d.currency || 'USD');
+    const sold = (f) => `${m(f.spend)} spent, ${m(f.value)} of sales (ROAS ${roas(f.roas)}), ${fmtInt(f.purchases)} ${f.purchases === 1 ? 'order' : 'orders'}`;
+    const budget = () => {
+        if (d.campaign?.dailyBudget) return `${m(d.campaign.dailyBudget)} a day, for the whole campaign`;
+        return d.adSet?.dailyBudget ? `${m(d.adSet.dailyBudget)} a day, for this ad set` : 'No daily budget set';
+    };
+    return (<div className="cv-details">
+      <div className="row-wrap" style={{ gap: 8 }}>
+        {v.postUrl ? <a className="btn sm primary" href={v.postUrl} target="_blank" rel="noreferrer">Open the ad <Icon name="external" size="sm"/></a> : <span className="small muted">Meta gave no link for this ad.</span>}
+        {web(d?.linkUrl) ? <a className="btn sm" href={web(d.linkUrl)} target="_blank" rel="noreferrer">Open the page it links to <Icon name="external" size="sm"/></a> : null}
+      </div>
+      {q.error ? <ErrorState error={q.error} onRetry={q.reload}/> : !d ? <Skeleton h={120}/> : (<dl className="kv">
+        {d.campaign ? (<><dt>Campaign</dt><dd><b>{d.campaign.name}</b></dd>
+          <dt>Campaign status</dt><dd>{status(d.campaign.status)} · goal: {words(d.campaign.objective)}</dd>
+          <dt>Campaign result</dt><dd>{sold(d.campaign.figures)}, from {fmtInt(d.campaign.ads)} {d.campaign.ads === 1 ? 'ad' : 'ads'}</dd></>) : null}
+        {d.adSet ? <><dt>Ad set</dt><dd>{d.adSet.name} · {status(d.adSet.status)}</dd></> : null}
+        <dt>Budget</dt><dd>{budget()}</dd>
+        <dt>This ad</dt><dd>{v.name} · {status(d.status)}{d.createdAt ? ` · made ${fmtDate(d.createdAt)}` : ''}</dd>
+        <dt>Ad result</dt><dd>{sold(d.figures)}</dd>
+        {d.headline ? <><dt>Headline</dt><dd>{d.headline}</dd></> : null}
+        {d.primaryText ? <><dt>Ad text</dt><dd className="cv-copy">{d.primaryText}</dd></> : null}
+        <dt>Dates</dt><dd>{fmtDay(d.from)} to {fmtDay(d.to)}</dd>
+      </dl>)}
+    </div>);
 }
 
 /** A small "i" that opens what a column means. The browser's own popover: the table cannot cut it off, and a click
@@ -77,15 +111,18 @@ function steps(s, v, model) {
 
 const title = (s, v) => (s.kind === 'fix' ? `New ${WORD[s.part]} for ${short(v.name)}` : `More like ${short(v.name)}`);
 
-function Next({ n, s, v, model, m, save }) {
+function Next({ n, s, v, model, m, save, details }) {
+    const [open, setOpen] = useState(null);
+    const toggle = (id) => () => setOpen(open === id ? null : id);
     const lines = steps(s, v, model);
     return (<li className="cv-next">
       <span className="cc-concept-n">{n}</span>
       <Thumb src={v.thumbnailUrl} alt=""/>
       <div className="cv-next-text">
-        <b><AdLink v={v}>{title(s, v)}</AdLink></b>
+        <AdName v={v} open={open === v.adId} toggle={toggle(v.adId)}><b>{title(s, v)}</b></AdName>
         <div className="small muted" title={v.name}>ROAS {roas(v.roas)} · {m(v.value)} of sales</div>
-        <ul className="small">{lines.map((t) => <li key={t}>{t}{model && t.startsWith('Look at ') ? <> <AdLink v={model}><u>Open it</u></AdLink></> : null}</li>)}</ul>
+        <ul className="small">{lines.map((t) => <li key={t}>{t}{model && t.startsWith('Look at ') ? <> <AdName v={model} open={open === model.adId} toggle={toggle(model.adId)}><u>See this ad</u></AdName></> : null}</li>)}</ul>
+        {open ? details(open === v.adId ? v : model) : null}
       </div>
       {save({ title: title(s, v), hook: '', angle: lines[0], message: lines.slice(1).join(' '), evidence: [`${v.name}: ROAS ${roas(v.roas)}; people who stay ${PARTS.filter(([k]) => v.parts[k]).map(([k, l]) => `${l} ${pct(v.parts[k].share)}`).join(', ')}`], origin: 'human' })}
     </li>);
@@ -99,6 +136,7 @@ export function VideoTab({ brand, range, save }) {
     const toast = useToast();
     const [show, setShow] = useState('');
     const [search, setSearch] = useState('');
+    const [open, setOpen] = useState(null);
     const all = q.data?.videos;
     const rows = useMemo(() => {
         const test = SHOW.find(([k]) => k === show)[2];
@@ -112,6 +150,7 @@ export function VideoTab({ brand, range, save }) {
     if (!all.length) return <Empty icon="analytics" title="No video to judge yet">No video ad in this period has enough spend and views.</Empty>;
     const m = (v) => fmtMoney(v, d.currency || 'USD');
     const byId = Object.fromEntries(all.map((v) => [v.adId, v]));
+    const details = (v) => <AdDetails key={v.adId} brand={brand} range={range} v={v}/>;
     const copy = async () => {
         const ad = (v) => [v.name, v.postUrl].filter(Boolean).join('\n');
         const text = d.next.map((s, i) => `${i + 1}. ${title(s, byId[s.adId])}\nAd: ${ad(byId[s.adId])}\n${s.learnFrom ? `Learn from: ${ad(byId[s.learnFrom])}\n` : ''}${steps(s, byId[s.adId], byId[s.learnFrom]).map((t) => `- ${t}`).join('\n')}`).join('\n\n');
@@ -126,7 +165,7 @@ export function VideoTab({ brand, range, save }) {
     return (<>
       <Card flush className="mb-16" title="Make these next" sub="Running videos that sell, where a better part reaches the most buyers. The biggest chance is first."
         actions={d.next.length ? <Button size="sm" icon="link" onClick={copy}>Copy for editors</Button> : null}>
-        {d.next.length ? <ol className="cv-list">{d.next.map((s, i) => <Next key={s.adId} n={i + 1} s={s} v={byId[s.adId]} model={byId[s.learnFrom]} m={m} save={save}/>)}</ol>
+        {d.next.length ? <ol className="cv-list">{d.next.map((s, i) => <Next key={s.adId} n={i + 1} s={s} v={byId[s.adId]} model={byId[s.learnFrom]} m={m} save={save} details={details}/>)}</ol>
             : <Empty icon="check" title="Nothing to suggest">No running video that sells has a clearly weak part in this period.</Empty>}
       </Card>
       {d.groups.length ? (<Card flush className="mb-16" title="What goes with a strong part" sub="The tags whose videos keep people best. At least 3 ads each, so a hint and not a proof.">
@@ -139,7 +178,7 @@ export function VideoTab({ brand, range, save }) {
         </div>
         <input className="input sm" style={{ width: 220 }} placeholder="Search name or CR number" aria-label="Search videos" value={search} onChange={(e) => setSearch(e.target.value)}/>
       </div>
-      <div className="card flush"><div className="table-wrap"><table className="t compact">
+      <div className="card flush"><div className="table-wrap"><table className="t compact cv-table">
         <thead><tr><th>Video ad</th><th className="r">3-second hook<Info about="3-second hook"><p>Of 100 times the ad was shown, how often somebody watched at least 3 seconds. It says whether the first moment stops people.</p></Info></th>
           {PARTS.map(([k, l, w]) => <th key={k} className="r">{l}<PartInfo k={k} label={l} word={w} usual={d.usual[k]}/></th>)}
           <th className="r">Spend<Info about="Spend"><p>What the ad cost on Meta in the chosen dates.</p></Info></th>
@@ -147,13 +186,13 @@ export function VideoTab({ brand, range, save }) {
           <th>Verdict<Info about="Verdict"><p><b>Winner</b> reaches this store&rsquo;s target ROAS. <b>Average</b> earns its money back but is below the target. <b>Loser</b> does not earn its money back.</p><p><b>Amazon</b> or <b>Etsy</b>: the ad sells there and Meta misses those sales, so check them there.</p></Info></th></tr></thead>
         <tbody>
           <tr className="cv-usual"><td><b>Usual for this store</b><Info about="Usual for this store"><p>The middle of all this store&rsquo;s video ads in the chosen dates: half do better, half do worse. Compare each ad below with it.</p></Info></td><td/>{PARTS.map(([k]) => <td key={k} className="r"><b>{pct(d.usual[k])}</b></td>)}<td/><td/><td/></tr>
-          {pg.items.map((v) => (<tr key={v.adId}>
-              <td className="title-cell"><AdLink v={v} className="ttl">{v.name}</AdLink><span className="sub">{v.running ? 'Running' : 'Not running now'}{v.gap ? ` · loses most in ${LABEL[v.gap.part]}` : ''}</span></td>
+          {pg.items.map((v) => (<Fragment key={v.adId}><tr>
+              <td className="title-cell"><AdName v={v} className="ttl" open={open === v.adId} toggle={() => setOpen(open === v.adId ? null : v.adId)}>{v.name}</AdName><span className="sub">{v.running ? 'Running' : 'Not running now'}{v.gap ? ` · loses most in ${LABEL[v.gap.part]}` : ''}</span></td>
               <td className="r">{pct(v.hookRate)}</td>
               {PARTS.map(([k]) => <td key={k} className="r"><Part value={v.parts[k]}/></td>)}
               <td className="r">{m(v.spend)}</td><td className="r"><b>{roas(v.roas)}</b></td>
               <td>{v.marketplace ? <Pill tone="warn" title={`Sells on ${v.marketplace}: Meta misses sales made there`}>{v.marketplace}</Pill> : <VerdictPill verdict={v.verdict}/>}</td>
-            </tr>))}
+            </tr>{open === v.adId ? <tr className="cv-open"><td colSpan={9}>{details(v)}</td></tr> : null}</Fragment>))}
         </tbody>
       </table></div>
       {!rows.length ? <Empty icon="search" title="No videos match">Change the filter or the search.</Empty> : null}
