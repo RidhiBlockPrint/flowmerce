@@ -126,7 +126,7 @@ def blog(days: int, status: str = "planned", brand: str = "ridhi") -> None:
 
 # ---------------------------------------------------------------------------- spending limits
 def test_the_agent_stops_at_its_own_weekly_limit(clean: None) -> None:
-    spend(2.0, agent_budget.PLAN_KIND)
+    spend(1.25, agent_budget.PLAN_KIND)
     with pytest.raises(HttpError) as e:
         agent_budget.check(agent_budget.PLAN_KIND, "ridhi")
     assert e.value.status == 429 and "own limit" in e.value.message
@@ -143,7 +143,7 @@ def test_the_blogs_money_is_kept(clean: None, monkeypatch: pytest.MonkeyPatch) -
     limit = ai_budget.status()["weekLimitUsd"]
     blog(1, "writing")
     need = auto_blog.BLOG_ESTIMATE_USD + agent_budget.RESERVE_USD
-    spend(limit - need - 0.5, "content_generation")  # 0.50 above the blog's share: no plan fits
+    spend(limit - need - 0.2, "content_generation")  # 0.20 above the blog's share: no plan fits
     with pytest.raises(HttpError) as e:
         agent_budget.check(agent_budget.PLAN_KIND, "ridhi")
     assert "kept for the blogs" in e.value.message
@@ -449,7 +449,7 @@ def test_routes(planned: list[dict[str, Any]]) -> None:
     client = local_client(create_app())
     client.headers["X-Requested-With"] = "blog-ops"
     st = client.get("/api/creative/agent?brand=ridhi").json()
-    assert st["enabled"] is False and st["budget"]["limitUsd"] == 2.5
+    assert st["enabled"] is False and st["budget"]["limitUsd"] == 1.5
     body = {"id": st["items"][0]["id"], "action": "skip", "reason": "not_now"}
     out = client.post("/api/creative/agent/decide?brand=ridhi", json=body)
     assert out.json()["items"][0]["status"] == "skipped"

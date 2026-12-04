@@ -1,0 +1,127 @@
+'use client';
+/* Creative Strategist · Video hooks: the share of people each video ad keeps through each quarter, and which videos the
+ * editors should make next. One request; every figure and choice comes from the server (backend creative/watch.py),
+ * worked out from Meta's numbers without Claude. What the new scenes show is the editors' decision. */
+import { useMemo, useState } from 'react';
+import { qs, useApi } from '../lib/api';
+import { fmtDay, fmtInt } from '../lib/format';
+import { fmtMoney } from '../lib/shipping';
+import { Button, Card, Empty, ErrorState, LoadingBlock, Pill } from './ui';
+import { useToast } from './overlays';
+import { Pager, tagLabel, Thumb, usePaged, VerdictPill } from './creativeTags';
+
+const PARTS = [['p1', '0–25%', 'opening'], ['p2', '25–50%', 'second quarter'], ['p3', '50–75%', 'middle'], ['p4', '75–95%', 'ending']];
+const LABEL = Object.fromEntries(PARTS.map(([k, l]) => [k, l]));
+const WORD = Object.fromEntries(PARTS.map(([k, , w]) => [k, w]));
+const pct = (v) => (v === null || v === undefined ? '—' : `${Math.round(v)}%`);
+const roas = (v) => (v === null || v === undefined ? '—' : `${v}x`);
+const list = (keys) => keys.map((k) => `${WORD[k]} (${LABEL[k]})`).join(', ').replace(/, ([^,]*)$/, ' and $1');
+const short = (name) => (/^\s*CR\s*\d+/i.test(name) ? name.split('|').slice(0, 2).join('|').trim() : name);
+
+function Part({ value }) {
+    if (!value) return <span className="faint" title="Fewer than 100 people reached this part">—</span>;
+    return <span className={`cv-part ${value.level}`} title={`${value.level.charAt(0).toUpperCase()}${value.level.slice(1)} for this store`}>{pct(value.share)}</span>;
+}
+
+/** One suggestion as the lines an editor works from; also what Copy puts on the clipboard. */
+function steps(s, v, model) {
+    const out = [];
+    if (s.kind === 'fix') {
+        out.push(`Make a new ${WORD[s.part]} (${LABEL[s.part]}): only ${pct(v.parts[s.part].share)} stay through it.`);
+        if (model) out.push(`Look at ${short(model.name)}: it keeps ${pct(model.parts[s.part].share)} there and sells (ROAS ${roas(model.roas)}).`);
+        if (s.then.length) out.push(`Then look at the ${list(s.then)}, also weak.`);
+        out.push(s.keep.length ? `Keep the ${list(s.keep)}: strong already.` : 'Keep the product, offer and link.');
+    }
+    else {
+        out.push('Use the same build with another product, colour or first line.');
+        out.push(`Keep the ${list(s.keep)}: strong already.`);
+    }
+    if (v.event) out.push(`Its words name ${v.event}: change them if that is over.`);
+    return out;
+}
+
+const title = (s, v) => (s.kind === 'fix' ? `New ${WORD[s.part]} for ${short(v.name)}` : `More like ${short(v.name)}`);
+
+function Next({ n, s, v, model, m, save }) {
+    const lines = steps(s, v, model);
+    return (<li className="cv-next">
+      <span className="cc-concept-n">{n}</span>
+      <Thumb src={v.thumbnailUrl} alt=""/>
+      <div className="cv-next-text">
+        <b>{title(s, v)}</b>
+        <div className="small muted" title={v.name}>ROAS {roas(v.roas)} · {m(v.value)} of sales</div>
+        <ul className="small">{lines.map((t) => <li key={t}>{t}</li>)}</ul>
+      </div>
+      {save({ title: title(s, v), hook: '', angle: lines[0], message: lines.slice(1).join(' '), evidence: [`${v.name}: ROAS ${roas(v.roas)}; people who stay ${PARTS.filter(([k]) => v.parts[k]).map(([k, l]) => `${l} ${pct(v.parts[k].share)}`).join(', ')}`], origin: 'human' })}
+    </li>);
+}
+
+const SHOW = [['', 'All', () => true], ['sell', 'Sells, has a weak part', (v) => v.gap && ['winner', 'average'].includes(v.verdict)],
+    ...PARTS.map(([k, l]) => [k, `Strong ${l}`, (v) => v.parts[k]?.level === 'strong'])];
+
+export function VideoTab({ brand, range, save }) {
+    const q = useApi(`/creative/video-hooks${qs({ brand, from: range.from, to: range.to })}`);
+    const toast = useToast();
+    const [show, setShow] = useState('');
+    const [search, setSearch] = useState('');
+    const all = q.data?.videos;
+    const rows = useMemo(() => {
+        const test = SHOW.find(([k]) => k === show)[2];
+        const found = (all ?? []).filter((v) => test(v) && (!search || v.name.toLowerCase().includes(search.toLowerCase())));
+        return WORD[show] ? found.sort((a, b) => b.parts[show].share - a.parts[show].share) : found;
+    }, [all, show, search]);
+    const pg = usePaged(rows);
+    if (q.error) return <ErrorState error={q.error} onRetry={q.reload}/>;
+    if (!q.data) return <LoadingBlock rows={8}/>;
+    const d = q.data;
+    if (!all.length) return <Empty icon="analytics" title="No video to judge yet">No video ad in this period has enough spend and views.</Empty>;
+    const m = (v) => fmtMoney(v, d.currency || 'USD');
+    const byId = Object.fromEntries(all.map((v) => [v.adId, v]));
+    const copy = async () => {
+        const text = d.next.map((s, i) => `${i + 1}. ${title(s, byId[s.adId])}\nAd: ${byId[s.adId].name}\n${steps(s, byId[s.adId], byId[s.learnFrom]).map((t) => `- ${t}`).join('\n')}`).join('\n\n');
+        try {
+            await navigator.clipboard.writeText(text);
+            toast.ok('Copied for the editors.');
+        }
+        catch {
+            toast.error('Could not copy; select the text instead.');
+        }
+    };
+    return (<>
+      <Card flush className="mb-16" title="Make these next" sub="Running videos that sell, where a better part reaches the most buyers. The biggest chance is first."
+        actions={d.next.length ? <Button size="sm" icon="link" onClick={copy}>Copy for editors</Button> : null}>
+        {d.next.length ? <ol className="cv-list">{d.next.map((s, i) => <Next key={s.adId} n={i + 1} s={s} v={byId[s.adId]} model={byId[s.learnFrom]} m={m} save={save}/>)}</ol>
+            : <Empty icon="check" title="Nothing to suggest">No running video that sells has a clearly weak part in this period.</Empty>}
+      </Card>
+      {d.groups.length ? (<Card flush className="mb-16" title="What goes with a strong part" sub="The tags whose videos keep people best. At least 3 ads each, so a hint and not a proof.">
+          <ul className="cv-groups">{PARTS.filter(([k]) => d.groups.some((g) => g.part === k)).map(([k, l]) => (<li key={k}><b>{l}</b>
+              {d.groups.filter((g) => g.part === k).map((g) => <span key={g.tag}>{g.tag === 'hook_type' ? 'Hook' : 'Visual'}: {tagLabel(g.value)} <b>{pct(g.share)}</b> <span className="muted">({fmtInt(g.ads)} ads, usual {pct(d.usual[k])})</span></span>)}</li>))}</ul>
+        </Card>) : null}
+      <div className="toolbar">
+        <div className="seg sm" role="group" aria-label="Which videos" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
+          {SHOW.map(([k, l, test]) => <button key={k} type="button" aria-pressed={show === k} onClick={() => setShow(k)}>{l} · {fmtInt(all.filter(test).length)}</button>)}
+        </div>
+        <input className="input sm" style={{ width: 220 }} placeholder="Search name or CR number" aria-label="Search videos" value={search} onChange={(e) => setSearch(e.target.value)}/>
+      </div>
+      <div className="card flush"><div className="table-wrap"><table className="t compact">
+        <thead><tr><th>Video ad</th><th className="r" title="People who watched 3 seconds, of everybody the ad was shown to">3-second hook</th>
+          {PARTS.map(([k, l, w]) => <th key={k} className="r" title={`The ${w}: of the people there at its start, how many are still watching at its end`}>{l}</th>)}
+          <th className="r">Spend</th><th className="r">ROAS</th><th>Verdict</th></tr></thead>
+        <tbody>
+          <tr className="cv-usual"><td><b>Usual for this store</b></td><td/>{PARTS.map(([k]) => <td key={k} className="r"><b>{pct(d.usual[k])}</b></td>)}<td/><td/><td/></tr>
+          {pg.items.map((v) => (<tr key={v.adId}>
+              <td className="title-cell"><span className="ttl" title={v.name}>{v.name}</span><span className="sub">{v.running ? 'Running' : 'Not running now'}{v.gap ? ` · loses most in ${LABEL[v.gap.part]}` : ''}</span></td>
+              <td className="r">{pct(v.hookRate)}</td>
+              {PARTS.map(([k]) => <td key={k} className="r"><Part value={v.parts[k]}/></td>)}
+              <td className="r">{m(v.spend)}</td><td className="r"><b>{roas(v.roas)}</b></td>
+              <td>{v.marketplace ? <Pill tone="warn" title={`Sells on ${v.marketplace}: Meta misses sales made there`}>{v.marketplace}</Pill> : <VerdictPill verdict={v.verdict}/>}</td>
+            </tr>))}
+        </tbody>
+      </table></div>
+      {!rows.length ? <Empty icon="search" title="No videos match">Change the filter or the search.</Empty> : null}
+      <Pager pg={pg} noun="videos"/>
+      </div>
+      <p className="small muted mt-12">{fmtDay(d.from)} to {fmtDay(d.to)}. Each part shows how many of the people there at its start were still watching at its end.
+        {' '}<span className="cv-part strong">Strong</span> and <span className="cv-part weak">weak</span> compare with this store&rsquo;s other videos. Meta does not tell Flowmerce how long a video is, and a short one keeps people more easily. Watching longer does not always mean more sales, so only ads that sell are suggested.</p>
+    </>);
+}

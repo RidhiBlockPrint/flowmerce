@@ -2,6 +2,26 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-04 (Creative: video hooks)
+
+### Added
+- Creative Strategist, "Video hooks": for each video ad, how many of the people at the start of each part (0-25, 25-50,
+  50-75, 75-95%) were still watching at its end, and whether that is strong or weak for the store. "Make these next"
+  names at most five videos for the editors: a running video that sells and has a weak part (which part to make new,
+  which ad to learn from, what to keep), or a winner to make more of. They can be copied or saved to Concepts. Ads that
+  sell on Amazon or Etsy are never suggested. What the scenes show is left to the editors.
+- Worked out from the Meta figures already kept: no Claude call, no Meta call, no database change. The weekly agent and
+  the AI pack read the suggestions as facts in the calls they already make.
+- `GET /api/creative/video-hooks`; the page sends one request.
+- "This week" shows what each part of Flowmerce used of the week's Claude budget.
+
+### Changed
+- The weekly agent may spend $1.50 a week for both brands (was $2.50), tagging $0.10 of it per brand (was $0.15), and
+  its plan is shorter. Blogs still come first in the shared budget.
+
+### Tests
+- `tests/unit/creative/test_watch.py` (new).
+
 ## 2026-12-04 (Creative: result tracking)
 
 ### Added

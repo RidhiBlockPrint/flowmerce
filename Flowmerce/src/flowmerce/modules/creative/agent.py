@@ -25,7 +25,17 @@ from ..seo.db import now
 from ..seo.integrations import claude
 from ..seo.services import ai_budget
 from ..seo.util import HttpError
-from . import agent_budget, agent_facts, generate, products, prompts, service, tagging, tracking
+from . import (
+    agent_budget,
+    agent_facts,
+    generate,
+    products,
+    prompts,
+    service,
+    tagging,
+    tracking,
+    watch,
+)
 from .config import BRAND_STORE, creative_config, store_for
 from .patterns import season_for
 
@@ -212,6 +222,7 @@ def _plan(brand: str, notes: list[str]) -> dict[str, Any]:
         listing,
         today,
         results,
+        watch.told(watch.build(patterns, rows)),
     )
     if not facts:
         raise NothingToPlanError(
@@ -236,7 +247,7 @@ def _plan(brand: str, notes: list[str]) -> dict[str, Any]:
             ),
             prompts.AGENT_SCHEMA,
             "medium",
-            max_tokens=16000,  # with the prompt's size, keeps one plan under its $0.60 estimate
+            max_tokens=10000,  # with the prompt's size, keeps one plan under its $0.30 estimate
         )
     finally:
         ai_budget.record(claude.take_usage(), brand, agent_budget.PLAN_KIND)

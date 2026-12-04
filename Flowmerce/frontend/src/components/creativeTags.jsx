@@ -65,7 +65,7 @@ const PAGE_SIZE = 15;   // owner, 2 Dec 2026: 15 rows a page, then Previous / Ne
 const TOP_GROUPS = 10;
 
 /** One page of `rows` at a time; goes back to page 1 whenever the filtered list changes. */
-function usePaged(rows, size = PAGE_SIZE) {
+export function usePaged(rows, size = PAGE_SIZE) {
     const [page, setPage] = useState(0);
     const pages = Math.max(1, Math.ceil(rows.length / size));
     useEffect(() => { setPage(0); }, [rows]);
@@ -75,7 +75,7 @@ function usePaged(rows, size = PAGE_SIZE) {
 }
 
 /** "1–15 of 706" with previous / next, shown under a long table. */
-function Pager({ pg, noun }) {
+export function Pager({ pg, noun }) {
     if (pg.pages <= 1) return null;
     return (<div className="card-foot row" style={{ justifyContent: 'space-between' }}>
       <span className="small muted">{fmtInt(pg.from)}–{fmtInt(pg.to)} of {fmtInt(pg.total)} {noun}</span>

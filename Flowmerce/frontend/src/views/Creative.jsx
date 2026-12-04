@@ -1,7 +1,7 @@
 'use client';
 /* Creative Strategist: what the ads show (by format and hook), saved concept ideas with a ready brief, and the
  * creative pack Claude writes from those findings. One store at a time, like CRO: when the top bar says "All",
- * the page shows its own Ridhi / CPC switch. No tab bar: the sidebar's menu opens Insights / This week / Concepts / AI pack /
+ * the page shows its own Ridhi / CPC switch. No tab bar: the sidebar's menu opens Insights / This week / Concepts / Video hooks / AI pack /
  * Ad tags / Product context
  * (?tab=), and the title names the open one. */
 import { useEffect, useRef, useState } from 'react';
@@ -18,6 +18,7 @@ import { fmtSpan, isRangeKey, presetRange, rangeDays } from '../lib/cro';
 import { WeekTab } from '../components/creativeAgent';
 import { AdTagsTab, ProductsTab, WhatWinsSection } from '../components/creativeTags';
 import { LinkAds, Result, STAGE_FILTERS, Steps, trackingLine } from '../components/creativeTracking';
+import { VideoTab } from '../components/creativeVideo';
 
 const DEFAULT_RANGE = 'last-30-days';
 /** Today in the browser's own date, YYYY-MM-DD: ad figures carry no store timezone of their own,
@@ -30,6 +31,7 @@ const TABS = [
     { key: 'overview', label: 'Insights' },
     { key: 'week', label: 'This week' },
     { key: 'concepts', label: 'Concepts' },
+    { key: 'video', label: 'Video hooks' },
     { key: 'pack', label: 'AI pack' },
     { key: 'tags', label: 'Ad tags' },
     { key: 'products', label: 'Product context' },
@@ -88,6 +90,10 @@ function CreativePage({ brand }) {
       <div className="mt-16 creative-page">
         {tab === 'week' ? <WeekTab key={brand} brand={brand} briefs={(id) => <DesignerBriefs brand={brand} conceptId={id}/>}/>
             : tab === 'concepts' ? <ConceptsTab key={brand} brand={brand}/>
+            : tab === 'video' ? (<>
+                <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}><DateRangePicker value={range} today={today} onChange={setRange}/></div>
+                <VideoTab key={brand} brand={brand} range={range} save={(c) => <SaveConceptButton brand={brand} concept={c} variant="ghost"/>}/>
+              </>)
             : tab === 'pack' ? <PackTab brand={brand}/>
                 : tab === 'tags' ? (<>
                     <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}><DateRangePicker value={range} today={today} onChange={setRange}/></div>
@@ -336,7 +342,7 @@ function ConceptCard({ brand, concept, page, busy, onChange, onLinked, onBriefs 
       actions={<Pill tone={FUNNEL_TONE[concept.funnel_stage] ?? 'neutral'}>{FUNNEL_LABEL[concept.funnel_stage] ?? concept.funnel_stage}</Pill>}>
       {live ? <Steps concept={concept}/> : null}
       <Result concept={concept} currency={page.currency} minSpend={page.minSpend} busy={busy} onUnlink={(a) => onChange(concept, { unlink: a.adId }, 'Removed from this idea.')}/>
-      <div className="small"><b>Hook:</b> &ldquo;{concept.hook}&rdquo;</div>
+      {concept.hook ? <div className="small"><b>Hook:</b> &ldquo;{concept.hook}&rdquo;</div> : null}
       <div className="small mt-4"><b>Angle:</b> {concept.angle}</div>
       <div className="small mt-4">{concept.message}</div>
       {concept.offer ? <div className="small mt-4"><b>Offer:</b> {concept.offer}</div> : null}
@@ -495,7 +501,7 @@ function Formats({ formats, test }) {
     </div>);
 }
 
-function SaveConceptButton({ brand, concept }) {
+function SaveConceptButton({ brand, concept, variant = 'primary' }) {
     const [state, setState] = useState('idle');   // idle | saving | saved
     const toast = useToast();
     const save = async () => {
@@ -504,7 +510,7 @@ function SaveConceptButton({ brand, concept }) {
             await api.post(`/creative/concepts${qs({ brand })}`, {
                 title: concept.title, hook: concept.hook, angle: concept.angle, message: concept.message,
                 offer: concept.offer, funnel_stage: concept.funnel_stage, persona: concept.persona,
-                evidence: concept.evidence, origin: 'ai',
+                evidence: concept.evidence, origin: concept.origin ?? 'ai',
             });
             setState('saved');
         }
@@ -515,7 +521,7 @@ function SaveConceptButton({ brand, concept }) {
     };
     if (state === 'saved')
         return <Pill tone="ok">Saved to Concepts</Pill>;
-    return <Button size="sm" variant="primary" icon="star" loading={state === 'saving'} onClick={save}>Save to Concepts</Button>;
+    return <Button size="sm" variant={variant} icon="star" loading={state === 'saving'} onClick={save}>Save to Concepts</Button>;
 }
 
 function PackConcept({ brand, concept, n }) {

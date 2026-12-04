@@ -396,10 +396,14 @@ def patterns_for_prompt(
 
 
 def pack_prompt(
-    findings: dict[str, Any], brand: str, notes: str = "", patterns: dict[str, Any] | None = None
+    findings: dict[str, Any],
+    brand: str,
+    notes: str = "",
+    patterns: dict[str, Any] | None = None,
+    videos: list[str] | None = None,
 ) -> str:
-    """The ask for a creative pack: the figures, the tag patterns when there are any, the brand
-    guide, and the team's own notes."""
+    """The ask for a creative pack: the figures, the tag patterns when there are any, which parts of
+    the videos hold people (watch.told), the brand guide, and the team's own notes."""
     voice = brand_voice(brand)
     parts = [
         "Here are this store's ad figures for the period. Groups are by creative format, by the "
@@ -413,6 +417,12 @@ def pack_prompt(
             "The same ads tagged by the team, with each group's verdict and the top winners and "
             "losers. Spend is in the account currency.\n"
             f"<patterns>\n{_compact(trimmed)}\n</patterns>"
+        )
+    if videos:
+        parts.append(
+            "Where people stay and leave in the videos that sell. Build Reels on the parts that "
+            "hold.\n"
+            "<video_parts>\n" + "\n".join(videos) + "\n</video_parts>"
         )
     if voice:
         parts.append(
@@ -725,6 +735,9 @@ AGENT_SYSTEM = (
     "or hook the facts do not compare.\n"
     "- Do not repeat work the team skipped or already has, unless the facts have clearly changed; "
     "learn from the reasons given.\n"
+    "- A fact about a video's parts says where people stay or leave. For a `new_version` of it, "
+    "say which part to keep, which to rebuild and which ad to learn from. Do not describe scenes: "
+    "the editors decide those.\n"
     "- A fact about a saved idea says how an earlier suggestion did: build on those that won, and "
     "do not suggest one that lost again. An unclear one proves nothing either way.\n"
     "- A season needs its ads live before it starts; leave out one that is about to end.\n"

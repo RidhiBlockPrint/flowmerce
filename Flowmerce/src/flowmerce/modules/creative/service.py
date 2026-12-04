@@ -242,7 +242,11 @@ def _read_rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any
         ads,
         "daily",
         [
-            ("select", "ad_id,account_key,day,spend,impressions,clicks,purchases,value,v3,p75"),
+            (
+                "select",
+                "ad_id,account_key,day,spend,impressions,clicks,purchases,value,v3,plays,p25,p50,p75,"
+                "p95",
+            ),
             ("account_key", f"in.({key_list})"),
             ("day", f"gte.{since.isoformat()}"),
             ("day", f"lte.{until.isoformat()}"),
@@ -278,6 +282,11 @@ def _read_rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any
                 "purchases": row.get("purchases"),
                 "purchase_value": row.get("value"),
                 "video_3s_views": row.get("v3"),
+                "video_plays": row.get("plays"),  # these five: see watch.py
+                "video_p25": row.get("p25"),
+                "video_p50": row.get("p50"),
+                "video_p75": row.get("p75"),
+                "video_p95": row.get("p95"),
                 # No distinct "thruplay" event is synced; p75 (watched at least three-quarters of
                 # the video) is the closest available signal for whether the middle held attention.
                 "video_thruplays": row.get("p75"),
@@ -342,7 +351,7 @@ def _n_rows(
             (
                 "select",
                 "entity_id,day,platform,spend,impressions,clicks,purchases,purchase_value,"
-                "video_3s_views,video_p75",
+                "video_3s_views,video_plays,video_p25,video_p50,video_p75,video_p95",
             ),
             ("store_id", f"eq.{store_id}"),
             ("level", "eq.ad"),
@@ -372,6 +381,11 @@ def _n_rows(
                 "purchases": row.get("purchases"),
                 "purchase_value": row.get("purchase_value"),
                 "video_3s_views": row.get("video_3s_views"),
+                "video_plays": row.get("video_plays"),
+                "video_p25": row.get("video_p25"),
+                "video_p50": row.get("video_p50"),
+                "video_p75": row.get("video_p75"),
+                "video_p95": row.get("video_p95"),
                 "video_thruplays": row.get("video_p75"),  # the same stand-in as before (see _rows)
             }
         )
@@ -873,6 +887,42 @@ def creative_patterns(
         "ads": ads,
         **p.summary(ads, setup["rule"]),
     }
+
+
+def video_hooks(
+    brand: str, days: int | None = None, since: date | None = None, until: date | None = None
+) -> dict[str, Any]:
+    """Where the video ads keep and lose people, and what to make next (watch.py), for the period
+    (same period rule as `findings`). Products are not read: an ad's own tags say enough here."""
+    from . import patterns as p
+    from . import tagging, watch
+
+    cfg = creative_config()
+    if since is not None and until is not None:
+        since, until = _explicit_range(since, until)
+    else:
+        since, until = _range(cfg.insight_days if days is None else days)
+    rows, source, currency = _rows(brand, since, until)
+    tags = {} if source == "demo" else tagging.tags_by_ad(brand)
+    ads = p.ad_performance(rows, tags, {}, [], rules(brand)["rule"])
+    return {
+        "brand": brand,
+        "source": source,
+        "currency": currency,
+        "from": since.isoformat(),
+        "to": until.isoformat(),
+        **watch.build({"ads": ads}, rows),
+    }
+
+
+def watch_of(found: dict[str, Any]) -> dict[str, Any]:
+    """watch.build for the period `creative_patterns` answered for (its rows are still kept)."""
+    from . import watch
+
+    rows, _source, _currency = _rows(
+        found["brand"], date.fromisoformat(found["from"]), date.fromisoformat(found["to"])
+    )
+    return watch.build(found, rows)
 
 
 NEW_AD_DAYS = 7

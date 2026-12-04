@@ -271,7 +271,7 @@ def _work(brand: str, by: str) -> None:
         # High effort: the pack has to read a table of figures and then write for five formats.
         data, model = claude._structured(
             prompts.PACK_SYSTEM,
-            prompts.pack_prompt(findings, brand, notes, patterns),
+            prompts.pack_prompt(findings, brand, notes, patterns, _videos(patterns)),
             prompts.PACK_SCHEMA,
             "high",
             max_tokens=32000,
@@ -315,6 +315,17 @@ def _patterns(brand: str) -> dict[str, Any] | None:
     except Exception:  # noqa: BLE001 - optional context, never a reason to fail the pack
         log.info("Creative pack for %s: tag patterns not available", brand, exc_info=True)
         return None
+
+
+def _videos(patterns: dict[str, Any] | None) -> list[str]:
+    """Which parts of the selling videos hold people; none when it cannot be worked out."""
+    from . import watch
+
+    try:
+        return [t for t, _ad in watch.told(service.watch_of(patterns))] if patterns else []
+    except Exception:  # noqa: BLE001 - optional context, never a reason to fail the pack
+        log.info("Creative pack: video parts not available", exc_info=True)
+        return []
 
 
 def _team_notes(brand: str) -> str:

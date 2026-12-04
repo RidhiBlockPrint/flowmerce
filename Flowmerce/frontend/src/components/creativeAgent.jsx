@@ -18,7 +18,7 @@ const KIND = {
 const STATUS = { approved: ['Approved', 'ok'], skipped: ['Skipped', 'neutral'], done: ['Done', 'ok'] };
 const REASONS = [['not_now', 'Not now'], ['not_useful', 'Not useful'], ['already_done', 'Already done'], ['wrong', 'The facts are wrong'], ['', 'No reason']];
 const RUNNING_MS = 10000;
-const usd = (v) => `$${Number(v ?? 0).toFixed(2)}`;   // with cents: the whole week is $2.50
+const usd = (v) => `$${Number(v ?? 0).toFixed(2)}`;   // with cents: the whole week is $1.50
 
 function Work({ n, item, week, busy, onDecide, onBrief, briefs }) {
     const [skipping, setSkipping] = useState(false);
@@ -139,6 +139,7 @@ export function WeekTab({ brand, briefs }) {
         {d.error ? <div style={{ color: 'var(--crit)' }}>Last run: {d.error}</div> : null}
         {!d.configured ? <div>ANTHROPIC_API_KEY is not set, so no plan can be written yet.</div> : null}
         {d.notes.map((t) => <div key={t}>{t}</div>)}
+        {b.uses.length ? <div>Claude this week, all of Flowmerce: {b.uses.map((u) => `${u.name} ${usd(u.usd)}`).join(' · ')}. {usd(b.weekLeftUsd)} left, {usd(b.reservedUsd)} of it kept for blogs.</div> : null}
         {d.generatedAt ? <div>Written {fmtDateTime(d.generatedAt)} by {d.by}. The agent never changes an ad, a budget or the shop.</div> : null}
       </div>
     </>);

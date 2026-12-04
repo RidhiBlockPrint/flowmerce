@@ -109,10 +109,11 @@ def build(
     products: list[dict[str, Any]],
     today: date,
     results: Iterable[str] = (),
+    videos: Iterable[tuple[str, str]] = (),
 ) -> list[Fact]:
     """Every fact the plan may rest on: [{id, text, adId, adName, canStop}]. Empty when no ad has
     enough data to be judged: then there is nothing to plan from. `results` says how the earlier
-    ideas did (tracking.told)."""
+    ideas did (tracking.told), `videos` which parts of which videos hold people (watch.told)."""
     ads = [a for a in patterns.get("ads") or [] if a.get("verdict") != "insufficient_data"]
     if not ads:
         return []
@@ -204,6 +205,8 @@ def build(
 
     for text in results:
         add(text)
+    for text, ad_id in videos:
+        add(text, by_id.get(ad_id))
 
     for dim in DIMENSIONS:
         groups = [

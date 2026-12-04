@@ -282,6 +282,17 @@ def get_patterns(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     return _call(lambda: service.creative_patterns(brand, days, since, until))
 
 
+@creative.get("/video-hooks")
+def get_video_hooks(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Every video ad's share of people who stay through each quarter, and what the editors should
+    make next. Same period rule as `/insights`. Worked out from Meta's figures: no Claude call."""
+    require_perm(request, "view")
+    days = _int(request.query_params.get("days"), 0, 0, 400) or None
+    since = _date(request.query_params.get("from"))
+    until = _date(request.query_params.get("to"))
+    return _call(lambda: service.video_hooks(brand, days, since, until))
+
+
 @creative.get("/new-ads")
 def get_new_ads(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """The ads made in the last 7 days, newest first, and how many have no tags yet."""

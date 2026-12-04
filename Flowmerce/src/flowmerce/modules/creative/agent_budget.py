@@ -16,7 +16,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
-from ..seo.db import get
+from ..seo.db import all_rows, get
 from ..seo.services import ai_budget, auto_blog
 from ..seo.util import HttpError
 
@@ -25,8 +25,9 @@ BRIEF_KIND = "creative_agent_brief"
 TAG_KIND = "creative_agent_tagging"
 AGENT_KINDS = (PLAN_KIND, BRIEF_KIND, TAG_KIND)
 
-AGENT_WEEKLY_USD = 2.50
-TAG_WEEKLY_USD = 0.15  # per brand
+# Both brands together (was 2.50; lowered 4 Dec 2026, the first plan cost $0.08).
+AGENT_WEEKLY_USD = 1.50
+TAG_WEEKLY_USD = 0.10  # per brand
 RESERVE_USD = 2.00
 
 
@@ -89,10 +90,23 @@ def check(kind: str, brand: str) -> None:
         )
 
 
+def uses() -> list[dict[str, Any]]:
+    """What each part of Flowmerce has spent on Claude since Monday, the most first."""
+    rows = all_rows(
+        "SELECT CASE WHEN kind LIKE 'creative_agent%' THEN 'Weekly agent' "
+        "WHEN kind LIKE 'creative_%' THEN 'Creative buttons' "
+        "WHEN kind LIKE 'cro_%' THEN 'Conversion (CRO)' ELSE 'Blogs and SEO' END used_by, "
+        "SUM(cost_usd) usd FROM claude_usage WHERE day >= ? GROUP BY used_by ORDER BY usd DESC",
+        ai_budget.status()["weekStart"],
+    )
+    return [{"name": r["used_by"], "usd": round(float(r["usd"]), 2)} for r in rows]
+
+
 def state() -> dict[str, Any]:
     """The agent's spending this week, for its page."""
     blogs = blogs_due()
     return {
+        "uses": uses(),
         "spentUsd": round(spent(), 2),
         "limitUsd": AGENT_WEEKLY_USD,
         "planUsd": ai_budget.ESTIMATE_USD[PLAN_KIND],
