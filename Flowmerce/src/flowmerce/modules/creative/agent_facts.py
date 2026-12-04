@@ -108,9 +108,11 @@ def build(
     calendar: list[dict[str, str]],
     products: list[dict[str, Any]],
     today: date,
+    results: Iterable[str] = (),
 ) -> list[Fact]:
     """Every fact the plan may rest on: [{id, text, adId, adName, canStop}]. Empty when no ad has
-    enough data to be judged: then there is nothing to plan from."""
+    enough data to be judged: then there is nothing to plan from. `results` says how the earlier
+    ideas did (tracking.told)."""
     ads = [a for a in patterns.get("ads") or [] if a.get("verdict") != "insufficient_data"]
     if not ads:
         return []
@@ -199,6 +201,9 @@ def build(
             ad,
             can_stop=ad["verdict"] != "winner" and marketplace(ad) is None,
         )
+
+    for text in results:
+        add(text)
 
     for dim in DIMENSIONS:
         groups = [

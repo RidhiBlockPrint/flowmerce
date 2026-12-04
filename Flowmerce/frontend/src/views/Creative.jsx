@@ -17,6 +17,7 @@ import { DateRangePicker } from '../components/croDates';
 import { fmtSpan, isRangeKey, presetRange, rangeDays } from '../lib/cro';
 import { WeekTab } from '../components/creativeAgent';
 import { AdTagsTab, ProductsTab, WhatWinsSection } from '../components/creativeTags';
+import { LinkAds, Result, STAGE_FILTERS, Steps, trackingLine } from '../components/creativeTracking';
 
 const DEFAULT_RANGE = 'last-30-days';
 /** Today in the browser's own date, YYYY-MM-DD: ad figures carry no store timezone of their own,
@@ -86,7 +87,7 @@ function CreativePage({ brand }) {
       <PageHead title={title}/>
       <div className="mt-16 creative-page">
         {tab === 'week' ? <WeekTab key={brand} brand={brand} briefs={(id) => <DesignerBriefs brand={brand} conceptId={id}/>}/>
-            : tab === 'concepts' ? <ConceptsTab brand={brand}/>
+            : tab === 'concepts' ? <ConceptsTab key={brand} brand={brand}/>
             : tab === 'pack' ? <PackTab brand={brand}/>
                 : tab === 'tags' ? (<>
                     <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}><DateRangePicker value={range} today={today} onChange={setRange}/></div>
@@ -325,29 +326,38 @@ function Variations({ brand, concept }) {
     </div>);
 }
 
-function ConceptCard({ brand, concept }) {
+function ConceptCard({ brand, concept, page, busy, onChange, onLinked, onBriefs }) {
     const [open, setOpen] = useState(null);   // null | 'brief' | 'variations' | 'designer'
+    const [linking, setLinking] = useState(false);
+    const live = page.source !== 'demo';
+    const dropped = concept.stage === 'dropped';
     const evidence = Array.isArray(concept.evidence) ? concept.evidence : concept.evidence ? [concept.evidence] : [];
-    return (<Card title={concept.title} className="cc-prose"
+    return (<Card title={concept.title} className={`cc-prose${dropped ? ' cc-closed' : ''}`}
       actions={<Pill tone={FUNNEL_TONE[concept.funnel_stage] ?? 'neutral'}>{FUNNEL_LABEL[concept.funnel_stage] ?? concept.funnel_stage}</Pill>}>
+      {live ? <Steps concept={concept}/> : null}
+      <Result concept={concept} currency={page.currency} minSpend={page.minSpend} busy={busy} onUnlink={(a) => onChange(concept, { unlink: a.adId }, 'Removed from this idea.')}/>
       <div className="small"><b>Hook:</b> &ldquo;{concept.hook}&rdquo;</div>
       <div className="small mt-4"><b>Angle:</b> {concept.angle}</div>
       <div className="small mt-4">{concept.message}</div>
       {concept.offer ? <div className="small mt-4"><b>Offer:</b> {concept.offer}</div> : null}
       {evidence.length ? <ul className="small faint" style={{ margin: '8px 0 0', paddingLeft: 18 }}>{evidence.map((e, i) => <li key={i}>{e}</li>)}</ul> : null}
       <div className="row-wrap mt-12" style={{ gap: 8 }}>
+        {live && !dropped ? <Button size="sm" variant={concept.stage === 'to_make' ? 'primary' : undefined} icon="link" disabled={Boolean(busy)} onClick={() => setLinking(true)}>{concept.ads.length ? 'Link another ad' : 'Link ad'}</Button> : null}
         <Button size="sm" variant="ghost" onClick={() => setOpen(open === 'brief' ? null : 'brief')}>{open === 'brief' ? 'Hide brief' : 'View brief'}</Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen(open === 'variations' ? null : 'variations')}>{open === 'variations' ? 'Hide variations' : 'Variations'}</Button>
         <Button size="sm" variant="ghost" icon="edit" onClick={() => setOpen(open === 'designer' ? null : 'designer')}>{open === 'designer' ? 'Hide designer brief' : 'Designer brief'}</Button>
+        {live && dropped ? <Button size="sm" icon="undo" loading={busy === concept.id} disabled={Boolean(busy)} onClick={() => onChange(concept, { dropped: false }, 'Brought back.')}>Bring back</Button> : null}
+        {live && !dropped && !concept.ads.length ? <Button size="sm" variant="ghost" loading={busy === concept.id} disabled={Boolean(busy)} title="You will not make this idea. It stays under Dropped." onClick={() => onChange(concept, { dropped: true }, 'Moved to Dropped.')}>Drop</Button> : null}
       </div>
       {open === 'brief' ? <div className="mt-12"><Brief brand={brand} conceptId={concept.id}/></div> : null}
       {open === 'variations' ? <div className="mt-12"><Variations brand={brand} concept={concept}/></div> : null}
-      {open === 'designer' ? <div className="mt-12"><DesignerBriefs brand={brand} conceptId={concept.id}/></div> : null}
+      {open === 'designer' ? <div className="mt-12"><DesignerBriefs brand={brand} conceptId={concept.id} onWritten={onBriefs}/></div> : null}
+      {linking ? <LinkAds brand={brand} concept={concept} onClose={() => setLinking(false)} onLink={(d, n) => { setLinking(false); onLinked(d, n); }}/> : null}
     </Card>);
 }
 
 /** Claude's designer briefs for one saved concept: write a new one, copy it, approve a draft. */
-function DesignerBriefs({ brand, conceptId }) {
+function DesignerBriefs({ brand, conceptId, onWritten }) {
     const q = useApi(`/creative/concepts/${conceptId}/designer-briefs${qs({ brand })}`);
     const toast = useToast();
     const [busy, setBusy] = useState(null);
@@ -357,6 +367,7 @@ function DesignerBriefs({ brand, conceptId }) {
             await fn();
             if (ok) toast.ok(ok);
             q.reload();
+            if (key === 'write') onWritten?.();
         }
         catch (e) {
             toast.error(e);
@@ -398,15 +409,42 @@ function DesignerBriefs({ brand, conceptId }) {
 
 function ConceptsTab({ brand }) {
     const q = useApi(`/creative/concepts${qs({ brand })}`);
+    const { setData } = q;
+    const [show, setShow] = useState('');
+    const [busy, setBusy] = useState(null);   // the concept being changed
+    const toast = useToast();
+    const change = async (concept, body, ok) => {
+        setBusy(concept.id);
+        try {
+            setData(await api.patch(`/creative/concepts/${concept.id}/tracking${qs({ brand })}`, body));
+            toast.ok(ok);
+        }
+        catch (e) {
+            toast.error(e);
+        }
+        finally {
+            setBusy(null);
+        }
+    };
     if (q.error)
         return <ErrorState error={q.error} onRetry={q.reload}/>;
     if (!q.data)
         return <LoadingBlock rows={6}/>;
     const d = q.data;
+    const demo = d.source === 'demo';
+    const rows = d.concepts.filter(STAGE_FILTERS.find(([k]) => k === show)[2]);
     return (<>
-      <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}><SourceTag source={d.source}/><span className="muted small">{d.note}</span></div>
-      {!d.concepts.length ? <Empty icon="star" title="No concepts yet">Ask Claude for an AI pack to get a first set of ideas.</Empty>
-            : (<div className="col" style={{ gap: 16 }}>{d.concepts.map((c) => <ConceptCard key={c.id} brand={brand} concept={c}/>)}</div>)}
+      {demo ? <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}><SourceTag source={d.source}/><span className="muted small">{d.note}</span></div>
+            : d.concepts.length ? (<div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 12 }}>
+                <div className="seg sm" role="group" aria-label="Which ideas" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
+                  {STAGE_FILTERS.map(([k, l, test]) => <button key={k} type="button" aria-pressed={show === k} onClick={() => setShow(k)}>{l} · {fmtInt(d.concepts.filter(test).length)}</button>)}
+                </div>
+                <span className="small muted">{trackingLine(d.concepts)}</span>
+              </div>) : null}
+      {!d.concepts.length ? <Empty icon="star" title="No concepts yet">Approve an idea in This week, or save one from an AI pack.</Empty>
+            : !rows.length ? <Empty icon="star" title="No ideas here">Choose another group above.</Empty>
+            : (<div className="col" style={{ gap: 16 }}>{rows.map((c) => (<ConceptCard key={c.id} brand={brand} concept={c} page={d} busy={busy} onChange={change} onBriefs={q.reload}
+                onLinked={(data, n) => { setData(data); toast.ok(n === 1 ? 'Ad linked.' : `${fmtInt(n)} ads linked.`); }}/>))}</div>)}
     </>);
 }
 

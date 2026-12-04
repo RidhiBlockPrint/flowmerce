@@ -25,7 +25,7 @@ from ..seo.db import now
 from ..seo.integrations import claude
 from ..seo.services import ai_budget
 from ..seo.util import HttpError
-from . import agent_budget, agent_facts, generate, products, prompts, service, tagging
+from . import agent_budget, agent_facts, generate, products, prompts, service, tagging, tracking
 from .config import BRAND_STORE, creative_config, store_for
 from .patterns import season_for
 
@@ -203,8 +203,15 @@ def _plan(brand: str, notes: list[str]) -> dict[str, Any]:
     findings = _findings(brand)
     if findings is None:
         notes.append("The Ads diagnosis could not be read, so tiring ads are not in this plan.")
+    ideas, results = _ideas(brand, notes)
     facts = agent_facts.build(
-        patterns, agent_facts.last_days(rows), findings or [], calendar, listing, today
+        patterns,
+        agent_facts.last_days(rows),
+        findings or [],
+        calendar,
+        listing,
+        today,
+        results,
     )
     if not facts:
         raise NothingToPlanError(
@@ -223,7 +230,7 @@ def _plan(brand: str, notes: list[str]) -> dict[str, Any]:
                 facts,
                 listing[:MAX_PRODUCTS],
                 [_told(h) for h in [*_decided(saved), *(saved.get("history") or [])]],
-                [str(c.get("title") or "") for c in service.concepts(brand)["concepts"][:20]],
+                ideas,
                 brand,
                 generate._team_notes(brand),
             ),
@@ -261,6 +268,27 @@ def _findings(brand: str) -> list[dict[str, Any]] | None:
     except Exception:  # noqa: BLE001 - the plan still has the ads' own figures
         log.warning("Creative agent: no Ads diagnosis for %s", brand, exc_info=True)
         return None
+
+
+def _ideas(brand: str, notes: list[str]) -> tuple[list[str], list[str]]:
+    """The newest saved ideas with where each stands, and how those that became ads did."""
+    try:
+        seen = tracking.overview(brand)
+    except Exception:  # noqa: BLE001 - a plan can be written without them
+        log.warning("Creative agent: results of ideas of %s not read", brand, exc_info=True)
+        notes.append("The results of earlier ideas could not be read for this plan.")
+        return [str(c.get("title") or "") for c in service.concepts(brand)["concepts"][:20]], []
+    titles = [f"{c.get('title') or ''} ({_STANDS[c['stage']]})" for c in seen["concepts"][:20]]
+    return titles, tracking.told(seen)
+
+
+_STANDS = {
+    "to_brief": "no ad yet",
+    "to_make": "no ad yet",
+    "live": "ad live, no result yet",
+    "result": "has a result",
+    "dropped": "dropped by the team",
+}
 
 
 # ----------------------------------------------------------------------------- keeping the plan

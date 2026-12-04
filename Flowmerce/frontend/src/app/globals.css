@@ -1903,6 +1903,17 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 @media (max-width: 720px) { .creative-page .cc-fields { grid-template-columns: 1fr; } }
 .creative-page .cc-fields-first { margin-top: 0; }
 .creative-page .cc-closed { opacity: 0.65; }
+/* Concepts: what became of an idea (components/creativeTracking.jsx). */
+.ct-steps { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 14px; padding: 0; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.ct-steps li { display: inline-flex; align-items: center; gap: 6px; }
+.ct-steps li > span[aria-hidden] { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--line); font-size: 11px; font-weight: 700; }
+.ct-steps li.done { color: var(--ink); }
+.ct-steps li.done > span[aria-hidden] { background: var(--ok); border-color: var(--ok); color: var(--surface); }
+.ct-result { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); font-size: 14px; }
+.ct-ads { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ct-ads li { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ct-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; max-height: min(46vh, 420px); overflow-y: auto; }
+.ct-choices .new-ad { flex: none; padding-left: 10px; }
 .creative-page .cc-fields .small { line-height: 1.6; }
 .creative-page .cc-why { margin-top: 16px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); }
 .creative-page .cc-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 13px; line-height: 1.5; }

@@ -2,6 +2,23 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-04 (Creative: result tracking)
+
+### Added
+- Creative Strategist, Concepts: every saved idea shows how far it is: Idea, Brief, Ad live, Result. "Link ad" says which
+  Meta ads were made from it (the likeliest first, search by CR number; one ad belongs to one idea). The result is the
+  linked ads' own spend, sales and ROAS since they were made, judged together by the store's winner / loser rule; below
+  its minimum spend the idea stays "Ad live". A weak result of an ad that sells on Amazon or Etsy asks to check the
+  sales there. Ideas can be filtered by step, dropped and brought back; nothing is deleted and Meta is only read.
+- The weekly agent reads where each saved idea stands and how those that became ads did (at most 10 facts in its one
+  call; no extra Claude call).
+- `GET /api/creative/concepts/{id}/ads`, `PATCH /api/creative/concepts/{id}/tracking`; `GET /api/creative/concepts` also
+  answers with `stage`, `ads` and `result`. Links are kept in `app_settings` (`creative_tracking:<brand>`); no database
+  change. The page still sends one request; the ads to choose from are read only when "Link ad" opens.
+
+### Tests
+- `tests/unit/creative/test_tracking.py` (new).
+
 ## 2026-12-03 (Creative: weekly agent, after its first plan)
 
 ### Fixed

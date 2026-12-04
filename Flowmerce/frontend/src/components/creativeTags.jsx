@@ -55,7 +55,7 @@ const money = (currency) => (v) => (v === null || v === undefined ? '—' : fmtM
 const pct = (v) => (v === null || v === undefined ? '—' : `${v}%`);
 const roas = (v) => (v === null || v === undefined ? '—' : `${v}x`);
 
-function Thumb({ src, alt }) {
+export function Thumb({ src, alt }) {
     const box = { width: 40, height: 40, borderRadius: 8, flexShrink: 0, background: 'var(--surface-3)', border: '1px solid var(--line-2)', display: 'block' };
     // eslint-disable-next-line @next/next/no-img-element
     return src ? <img src={src} alt={alt || ''} loading="lazy" referrerPolicy="no-referrer" style={{ ...box, objectFit: 'cover' }}/> : <span style={box} aria-hidden/>;

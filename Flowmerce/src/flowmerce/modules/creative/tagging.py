@@ -224,27 +224,32 @@ def _ads_client() -> Any:
     return c
 
 
-def store_ads(brand: str, since: date | None = None) -> dict[str, dict[str, Any]]:
+def store_ads(
+    brand: str, since: date | None = None, ad_ids: list[str] | None = None
+) -> dict[str, dict[str, Any]]:
     """The store's ads from ads.ads (with their copy when synced), by id; with `since`, only those
-    made on that day or later."""
+    made on that day or later, with `ad_ids` only those."""
     from . import service
 
     store_for(brand)
     ads = _ads_client()
     if is_new_db(ads):
-        return _new_db_ads(brand, ads, since)
+        return _new_db_ads(brand, ads, since, ad_ids)
     accounts = ads.select("accounts", [("select", "key"), ("brand", f"eq.{brand}")], limit=50).rows
     keys = ",".join(str(a["key"]) for a in accounts if a.get("key"))
-    return service.ad_details(ads, keys, since) if keys else {}
+    return service.ad_details(ads, keys, since, ad_ids) if keys else {}
 
 
-def _new_db_ads(brand: str, ads: Any, since: date | None = None) -> dict[str, dict[str, Any]]:
+def _new_db_ads(
+    brand: str, ads: Any, since: date | None = None, ad_ids: list[str] | None = None
+) -> dict[str, dict[str, Any]]:
     """`store_ads` on the new database: flowmerce.ads_ad with its creative, by the platform's ad
-    id (external_id, the id the ad figures and creative_ad_tag use)."""
+    id (external_id, the id creative_ad_tag uses); `key` is the new database's own id, which the
+    daily figures use."""
     from ..ads.data import store_of
     from . import service
 
-    rows = service.new_db_ads(ads, str(store_of(brand, ads)["id"]), since)
+    rows = service.new_db_ads(ads, str(store_of(brand, ads)["id"]), since, ad_ids)
     out: dict[str, dict[str, Any]] = {}
     for r in rows:
         ad_id = str(r.get("external_id") or "")
@@ -253,6 +258,7 @@ def _new_db_ads(brand: str, ads: Any, since: date | None = None) -> dict[str, di
         creative = r.get("ads_creative") or {}
         out[ad_id] = {
             "id": ad_id,
+            "key": str(r.get("id") or ""),
             "account_key": "",
             "format": creative.get("format") or "",
             "name": r.get("name") or "",

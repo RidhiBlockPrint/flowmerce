@@ -151,10 +151,10 @@ def select_all(client: Any, table: str, params: list[tuple[str, str]], order: st
 
 
 def ad_details(
-    ads: Any, key_list: str, since: date | None = None
+    ads: Any, key_list: str, since: date | None = None, ad_ids: list[str] | None = None
 ) -> dict[str, dict[str, Any]]:
     """ads.ads rows for some accounts, by ad id, with the ad's copy when the database has it; with
-    `since`, only the ads made on that day or later.
+    `since`, only the ads made on that day or later, with `ad_ids` only those.
 
     The copy columns arrive with 120_creative_tags.sql. Before that file is run, asking for them is
     an error, so the read is repeated without them and the copy stays None (hooks then come back
@@ -170,6 +170,7 @@ def ad_details(
                 ("select", columns),
                 ("account_key", f"in.({key_list})"),
                 *([("created_time", f"gte.{since.isoformat()}")] if since else []),
+                *([("id", f"in.({','.join(ad_ids)})")] if ad_ids else []),
             ],
             "id.asc",
         )
@@ -285,11 +286,14 @@ def _read_rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any
     return out, "live", currency
 
 
-def new_db_ads(ads: Any, store_id: str, since: date | None = None) -> list[dict[str, Any]]:
+def new_db_ads(
+    ads: Any, store_id: str, since: date | None = None, ad_ids: list[str] | None = None
+) -> list[dict[str, Any]]:
     """Every ad of a store on the new database (with `since`, only those made on that day or
-    later), each with its creative's format, picture, copy and link. The copy is filled by the Ads
-    sync once new-database-sql/main_catch_up.sql has run; until then it is None. If the creative
-    columns are missing the read is repeated with the format only.
+    later; with `ad_ids`, only those of Meta's ids), each with its creative's format, picture, copy
+    and link. The copy is filled by the Ads sync once new-database-sql/main_catch_up.sql has run;
+    until then it is None. If the creative columns are missing the read is repeated with the format
+    only.
     """
     from ..ads.data import read_all
     from ..shipping.supabase import SupabaseError
@@ -297,6 +301,8 @@ def new_db_ads(ads: Any, store_id: str, since: date | None = None) -> list[dict[
     def read(creative: str) -> list[dict[str, Any]]:
         columns = f"id,external_id,name,src_created_at,ads_creative({creative})"
         made = [("src_created_at", f"gte.{since.isoformat()}")] if since else []
+        if ad_ids:
+            made.append(("external_id", f"in.({','.join(ad_ids)})"))
         return read_all(
             ads, "ads_ad", [("select", columns), ("store_id", f"eq.{store_id}"), *made]
         )

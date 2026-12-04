@@ -19,7 +19,7 @@ from ..seo.auth import require_perm
 from ..seo.integrations.claude import ClaudeError
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import agent, generate, products, review, service, tagging, taxonomy
+from . import agent, generate, products, review, service, tagging, taxonomy, tracking
 from .config import NEW_DB_SCHEMA, creative_schema
 
 creative = APIRouter(prefix="/api/creative")
@@ -123,9 +123,9 @@ def trend(request: Request, brand: str = "ridhi") -> dict[str, Any]:
 
 @creative.get("/concepts")
 def concepts(request: Request, brand: str = "ridhi") -> dict[str, Any]:
-    """The creative ideas for a store, newest first."""
+    """The creative ideas for a store, newest first, each with its stage, linked ads and result."""
     require_perm(request, "view")
-    return _call(lambda: service.concepts(brand))
+    return _call(lambda: tracking.overview(brand))
 
 
 @creative.post("/concepts")
@@ -144,6 +144,38 @@ def save_concept(
         brand,
         f"Saved concept: {str(body.get('title') or '')[:100]}",
     )
+    return out
+
+
+@creative.get("/concepts/{concept_id}/ads")
+def concept_ads(
+    request: Request, concept_id: str, brand: str = "ridhi", q: str = ""
+) -> dict[str, Any]:
+    """The Meta ads that can be linked to one idea, the likeliest first (`?q=` searches them)."""
+    require_perm(request, "view")
+    return _call(lambda: tracking.choices(brand, concept_id, q))
+
+
+@creative.patch("/concepts/{concept_id}/tracking")
+def track_concept(
+    request: Request, concept_id: str, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """One change to what became of an idea: {"link": [ad ids]}, {"unlink": ad id} or
+    {"dropped": true|false}. Answers like GET /concepts."""
+    user = require_perm(request, "view")
+    who = str(user.get("email") or user.get("name") or "team")
+    if body.get("link"):
+        out = _call(lambda: tracking.link(brand, concept_id, body["link"], who))
+        did = f"Linked {len(body['link'])} ads to an idea"
+    elif body.get("unlink"):
+        out = _call(lambda: tracking.unlink(brand, concept_id, str(body["unlink"])))
+        did = f"Took ad {str(body['unlink'])[:40]} off an idea"
+    elif isinstance(body.get("dropped"), bool):
+        out = _call(lambda: tracking.drop(brand, concept_id, body["dropped"], who))
+        did = "Dropped an idea" if body["dropped"] else "Brought an idea back"
+    else:
+        raise HttpError(400, "Send link, unlink or dropped.", "bad_request")
+    audit(user, "creative.concept.track", "creative_concept", concept_id, brand, did)
     return out
 
 

@@ -725,6 +725,8 @@ AGENT_SYSTEM = (
     "or hook the facts do not compare.\n"
     "- Do not repeat work the team skipped or already has, unless the facts have clearly changed; "
     "learn from the reasons given.\n"
+    "- A fact about a saved idea says how an earlier suggestion did: build on those that won, and "
+    "do not suggest one that lost again. An unclear one proves nothing either way.\n"
     "- A season needs its ads live before it starts; leave out one that is about to end.\n"
     "- `concept`: for `new_ad` and `new_version`, the idea a designer brief can be written from; "
     "for the others every text in it is empty and `funnel_stage` is tof.\n"
