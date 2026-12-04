@@ -202,6 +202,7 @@ const NEXT_STEP = {
     amazon_tracking_missing: { label: 'Add tracking', shopify: true },
     duplicate_tracking: { label: 'Fix tracking', shopify: true },
     customs_hold: { label: 'Send paperwork' },
+    carrier_hold: { label: 'Get address' },
     note_not_ready: { label: 'Update note', shopify: true },
 };
 

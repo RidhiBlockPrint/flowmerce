@@ -675,12 +675,75 @@ class BoardTest(unittest.TestCase):
         # nothing read from Shopify (it could not be reached): nothing is flagged
         self.assertEqual({x["key"]: x["orders"] for x in board.health(self.ds(rows))["items"]}["scans_missing"], 0)
 
+    def test_newer_shopify_scan_replaces_the_stored_one_and_shows_the_hold(self):
+        # #7583 stored: 14 Nov, in transit in the UK (17 days ago here = critical). Shopify: on hold in Jersey City.
+        r = row(row_id="cut", tracking_number="1874012103", order_id=11, order_name="#7583", last_scan_at=ago(17),
+                shipped_at=ago(18), last_scan_text="Arrived at DHL Sort Facility EAST MIDLANDS-GBR", last_scan_place="GB")
+        sn = snap([r])
+        sn.stock_orders = {11: "|".join(board.scan_tags([{
+            "trackingInfo": [{"number": "1874012103"}],
+            "events": {"nodes": [{"happenedAt": ago(14), "message": "Shipment is on hold", "status": "IN_TRANSIT",
+                                  "city": "JERSEY CITY", "province": None, "country": "US"}]}}]))}
+        d = board.build("all", now=NOW, snap=sn)
+        p = next(x for x in d.everything if x["order_number"] == "#7583")
+        self.assertEqual(p["lastScan"], NOW - timedelta(days=14))
+        self.assertEqual((p["last_scan_text"], p["last_scan_place"]), ("Shipment is on hold", "JERSEY CITY, US"))
+        self.assertEqual(p["stored_last_scan_at"], ago(17))
+        self.assertEqual([k for k, _ in p["issues"]], ["carrier_hold"])
+        self.assertIn("Shipment is on hold", p["issues"][0][1])
+        h = {x["key"]: x["orders"] for x in board.health(d)["items"]}
+        self.assertEqual((h["held"], h["scans_missing"]), (1, 1))          # held, and the sync lost the scans
+        self.assertEqual(board.health(d)["needAction"], 1)
+        # the snapshot's own row is never changed: other brands / later builds still see what was stored
+        self.assertEqual(sn.rows[0]["last_scan_at"], ago(17))
+        # an older Shopify scan never replaces a newer stored one
+        sn.stock_orders = {11: "|".join(board.scan_tags([{"trackingInfo": [{"number": "1874012103"}],
+                                                          "events": {"nodes": [{"happenedAt": ago(20), "message": "x"}]}}]))}
+        p = board.build("all", now=NOW, snap=sn).everything[0]
+        self.assertEqual((p["lastScan"], "stored_last_scan_at" in p), (NOW - timedelta(days=17), False))
+
+    def test_carrier_hold_words(self):
+        for text, held in (("Delayed: Bad Address", True), ("Shipment is on hold", True), ("Incorrect address", True),
+                           ("Recipient not available", True), ("Delivery refused by recipient", True),
+                           ("Held at FedEx location for pickup", True), ("In transit", False),
+                           ("Held at Post Office, At Customer Request", False),     # the customer asked for it ("Departed facility", False),
+                           ("Customs clearance status updated", False)):     # customs is its own check
+            d = self.ds([row(row_id="h", tracking_number="H1", order_name="#H", last_scan_text=text)])
+            self.assertEqual(bool(board.hold_text(d.everything[0])), held, text)
+
+    def test_order_detail_reads_scan_history_from_shopify_when_none_is_stored(self):
+        from unittest import mock
+        d = self.ds([row(row_id="cut", tracking_number="1874012103", order_id=11, order_name="#7583", tracking_id=None)])
+        hist = {"1874012103": [{"at": ago(3), "status": "in_transit", "description": "Departed", "location": "GB"},
+                               {"at": ago(1), "status": "in_transit", "description": "Shipment is on hold",
+                                "location": "JERSEY CITY, US"}]}
+        with mock.patch.object(board, "_shopify_events", return_value=hist) as asked:
+            out = board.order_detail(d, "#7583")
+        asked.assert_called_once_with("RBP", 11)
+        self.assertEqual([e["description"] for e in out["packages"][0]["events"]], ["Departed", "Shipment is on hold"])
+
+    def test_shopify_events_are_oldest_first_by_tracking_number(self):
+        from unittest import mock
+        answer = {"order": {"fulfillments": [{"trackingInfo": [{"number": " t1 "}], "events": {"nodes": [
+            {"happenedAt": "2026-11-17T16:53:51Z", "status": "IN_TRANSIT", "message": "Shipment is on hold",
+             "city": "JERSEY CITY", "province": None, "country": "US"},
+            {"happenedAt": "2026-11-13T13:02:54Z", "status": "IN_TRANSIT", "message": None, "city": None,
+             "province": None, "country": None}]}}]}}
+        with mock.patch("flowmerce.modules.seo.integrations.shopify.configured", return_value=True), \
+             mock.patch("flowmerce.modules.seo.integrations.shopify._gql", return_value=answer):
+            out = board._shopify_events("CPC", 12292308730015)
+        self.assertEqual([e["description"] for e in out["T1"]], ["In transit", "Shipment is on hold"])
+        self.assertEqual(out["T1"][1]["location"], "JERSEY CITY, US")
+        with mock.patch("flowmerce.modules.seo.integrations.shopify.configured", return_value=True), \
+             mock.patch("flowmerce.modules.seo.integrations.shopify._gql", side_effect=RuntimeError("down")):
+            self.assertEqual(board._shopify_events("CPC", 1), {})         # Shopify down: the panel still works
+
     def test_scan_tags_survive_odd_carrier_text(self):
         tags = board.scan_tags([{"trackingInfo": [{"number": " ab 12 "}, {"number": ""}],
                                  "events": {"nodes": [{"happenedAt": "2026-11-17T16:53:51Z",
                                                        "message": "On hold |\taddress\nneeded"}]}},
                                 {"trackingInfo": [{"number": "X"}], "events": {"nodes": []}}])
-        self.assertEqual(tags, ["scan:AB12\t2026-11-17T16:53:51Z\tOn hold address needed"])
+        self.assertEqual(tags, ["scan:AB12\t2026-11-17T16:53:51Z\tOn hold address needed\t\t"])
         facts = board.order_facts({7: "archived|" + tags[0]})
         self.assertTrue(facts[7]["archived"])
         self.assertEqual(facts[7]["scans"]["AB12"][1], "On hold address needed")

@@ -117,6 +117,7 @@ EXC_TYPES = {
     # no section: shown in the hand checks and Today's triage, but the order keeps its own section (an order is in one
     # section only; these do not decide which)
     "customs_hold": {"label": "Customs paperwork needed", "severity": "high", "section": None},
+    "carrier_hold": {"label": "Carrier is holding it", "severity": "high", "section": None},
     "note_not_ready": {"label": "Note says not ready", "severity": "medium", "section": None},
     "aftn_no_amazon": {"label": "Amazon has no tracking for it", "severity": "high", "section": "invalid"},
 }
@@ -129,6 +130,12 @@ AFTN_WAIT_DAYS = 14
 # required", "Package available for clearance", DHL "Further consignee information needed")
 CUSTOMS_RE = re.compile(r"\bMID\b|manufacturer|clearance|customs|\bbroker|import\s+(?:dut|tax)|duties|"
                         r"consignee\s+information|commercial\s+invoice", re.I)
+# the carrier holds the parcel for something other than customs: a wrong or short address, a refused or missed
+# delivery, or simply "on hold" (DHL #7583, 17 Nov 2026: "Bad Address", then "Shipment is on hold")
+HOLD_RE = re.compile(r"\bbad\s+address|address\s+(?:problem|issue|incorrect|incomplete|insufficient|unknown|correction)|"
+                     r"(?:incorrect|incomplete|wrong|invalid)\s+address|\bon\s+hold\b|held\s+(?:at|for|inventory)|"
+                     r"recipient\s+(?:not\s+available|unavailable|moved)|refused|unable\s+to\s+(?:locate|deliver)", re.I)
+HOLD_OK_RE = re.compile(r"customer'?s?\s+request|requested\s+by\s+(?:the\s+)?(?:customer|recipient)", re.I)  # their choice
 CUSTOMS_DONE_RE = re.compile(r"\bcleared\b|\breleased?\b|clearance\s+(?:is\s+)?complete", re.I)   # passed customs: no hold
 SORTS = ("priority", "order", "oldest")
 HAND_CHECKS = ("tracking_missing", "invalid", "checks")
@@ -263,7 +270,8 @@ def _load() -> Snapshot:
 OUT_OF_STOCK_RE = re.compile(r"out[\s-]*of[\s-]*stock|\boos\b|\bno\s+stock\b|\bnot\s+in\s+stock\b", re.I)
 STOCK_QUERY = """query($ids: [ID!]!) { nodes(ids: $ids) { ... on Order { id note sourceName closed tags
   fulfillments { service { handle } location { name } trackingInfo { company number }
-    events(first: 1, sortKey: HAPPENED_AT, reverse: true) { nodes { happenedAt message } } } } } }"""
+    events(first: 1, sortKey: HAPPENED_AT, reverse: true) { nodes { happenedAt message status city province country } }
+  } } } }"""
 # A fulfilled order whose note still says the item is not ready (owner's audit, 4 Dec 2026: 89 orders). Out of stock is
 # not here: the 2 Dec rule already counts those as sent from Amazon. Only the matched words are kept, never the note.
 NOT_READY = ((re.compile(r"\bstit?ch", re.I), "in stitching"), (re.compile(r"\bready\s+to\s+ship", re.I), "ready to ship"),
@@ -275,7 +283,7 @@ TIKTOK_ID_RE = re.compile(r"^TikTokOrderID:\s*(\d{10,})$", re.I)
 
 def scan_tags(fulfillments: list[dict[str, Any]] | None) -> list[str]:
     """Each fulfilment's newest carrier scan as Shopify has it, one tag per tracking number:
-    "scan:<NUMBER>\t<when>\t<carrier's words>". The database can be missing scans Shopify has (the shared sync kept
+    "scan:<NUMBER>\t<when>\t<carrier's words>\t<place>\t<status>". The database can be missing scans Shopify has (the shared sync kept
     only the first 20 per parcel, 4 Dec 2026: CPC #7583 held for a bad address, stored as in transit in the UK), so
     the health check compares the two."""
     out: list[str] = []
@@ -283,11 +291,14 @@ def scan_tags(fulfillments: list[dict[str, Any]] | None) -> list[str]:
         ev = ((f.get("events") or {}).get("nodes") or [None])[0] or {}
         if not ev.get("happenedAt"):
             continue
-        words = re.sub(r"[|\t\s]+", " ", ev.get("message") or "").strip()[:120]
+        def clean(v: Any, size: int) -> str:
+            return re.sub(r"[|\t\s]+", " ", str(v or "")).strip()[:size]
+        words = clean(ev.get("message"), 120)
+        place = clean(", ".join(x for x in (ev.get("city"), ev.get("province"), ev.get("country")) if x), 80)
         for t in f.get("trackingInfo") or []:
             number = re.sub(r"[|\t\s]+", "", t.get("number") or "").upper()
             if number:
-                out.append(f"scan:{number}\t{ev['happenedAt']}\t{words}")
+                out.append(f"scan:{number}\t{ev['happenedAt']}\t{words}\t{place}\t{clean(ev.get('status'), 30)}")
     return out
 
 
@@ -990,7 +1001,7 @@ def build(brand: str | None, now: datetime | None = None, snap: Snapshot | None 
     scoped = [s for s in snap.rows if s.get("store") in stores]
     facts = order_facts(snap.stock_orders)
     mcf = link_aftn(snap.mcf, scoped, facts)
-    source = fedex.overlay(amazon_mcf.overlay(scoped, mcf), snap.fedex)
+    source = with_shopify_scans(fedex.overlay(amazon_mcf.overlay(scoped, mcf), snap.fedex), facts)
     everything = [e for e in (_enrich(s, now) for s in source) if e]
     for e in everything:
         f = facts.get(_oid(e), {})
@@ -1023,9 +1034,26 @@ def _oid(r: dict[str, Any]) -> int:
     return int(r["order_id"]) if str(r.get("order_id") or "").isdigit() else 0
 
 
+def with_shopify_scans(rows: list[dict[str, Any]], facts: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Open parcels whose newest carrier scan in Shopify is newer than the one stored take Shopify's: its time, words
+    and place. The shared Shopify sync keeps only a parcel's first 20 scans (4 Dec 2026), so without this the clock, the
+    lists and the hold / lost checks would run on old news (CPC #7583 stored as in transit in the UK, really held in
+    New Jersey for a bad address). The stored time is kept in stored_last_scan_at for the "scans missing" health
+    check. Rows are copied, never changed in place: the snapshot is shared."""
+    out: list[dict[str, Any]] = []
+    for s in rows:
+        sc = (facts.get(_oid(s), {}).get("scans") or {}).get((s.get("tracking_number") or "").strip().upper())
+        stored = ts(s.get("last_scan_at"))
+        if sc and s.get("status") != "delivered" and (stored is None or sc[0] > stored):
+            s = {**s, "stored_last_scan_at": s.get("last_scan_at"), "last_scan_at": iso(sc[0]),
+                 "last_scan_text": sc[1] or s.get("last_scan_text"), "last_scan_place": sc[2] or s.get("last_scan_place")}
+        out.append(s)
+    return out
+
+
 def order_facts(stock: dict[int, str] | None) -> dict[int, dict[str, Any]]:
     """Snapshot.stock_orders' extra tags (order_tags, scan_tags) per order id: archived, not_ready, tiktok_id, and
-    scans (tracking number -> (time, carrier's words) of Shopify's newest scan)."""
+    scans (tracking number -> (time, carrier's words, place, status) of Shopify's newest scan)."""
     out: dict[int, dict[str, Any]] = {}
     for oid, why in (stock or {}).items():
         f: dict[str, Any] = {}
@@ -1039,9 +1067,9 @@ def order_facts(stock: dict[int, str] | None) -> dict[int, dict[str, Any]]:
             elif t == "tiktok":
                 f["tiktok"] = True
             elif t.startswith("scan:"):
-                number, at, words = (t[5:].split("\t") + ["", ""])[:3]
+                number, at, words, place, status = (t[5:].split("\t") + ["", "", "", ""])[:5]
                 if when := ts(at):
-                    f.setdefault("scans", {})[number] = (when, words)
+                    f.setdefault("scans", {})[number] = (when, words, place, status)
         if f:
             out[oid] = f
     return out
@@ -1111,6 +1139,18 @@ def customs_text(r: dict[str, Any]) -> str:
     return ""
 
 
+def hold_text(r: dict[str, Any]) -> str:
+    """The carrier's words when it holds an open parcel for an address or delivery problem; '' otherwise. A customs hold
+    is customs_text's, so it is not counted twice."""
+    if r["cat"] == "delivered" or customs_text(r):
+        return ""
+    fx = r.get("fedex") or {}
+    for text in (fx.get("exception"), r.get("last_scan_text"), fx.get("lastText")):
+        if text and HOLD_RE.search(text) and not HOLD_OK_RE.search(text):
+            return str(text).strip()
+    return ""
+
+
 def _assign_sections(rows: list[dict[str, Any]], now: datetime) -> None:
     """Each active parcel's own section, then every active parcel of an order moves to the order's first section, so
     an order is listed (and checked) once."""
@@ -1147,6 +1187,10 @@ def _assign_sections(rows: list[dict[str, Any]], now: datetime) -> None:
         if held:
             issues.append(("customs_hold", f"{r['carrier_name'] or 'The carrier'} is holding it: \"{held[:140]}\". Send "
                            f"what the carrier asks for (for FedEx \"MID required\": the manufacturer's name and address)."))
+        held = hold_text(r)
+        if held:
+            issues.append(("carrier_hold", f"{r['carrier_name'] or 'The carrier'} is holding it: \"{held[:140]}\". Get the "
+                           f"right address or details from the customer and give them to the carrier before it goes back."))
         if r.get("noteNotReady") and r["stage"] == "dispatched":
             issues.append(("note_not_ready", f"The order note says \"{r['noteNotReady']}\", but Shopify shows it "
                            f"fulfilled. Check the parcel really left, then update the note in Shopify."))
@@ -1452,6 +1496,8 @@ HEALTH = (   # key, label, tone, what to do (owner's audit, 4 Dec 2026)
     ("never_received", "Carrier never received it / number unknown", "crit",
      "Check the number on the carrier page and fix it in Shopify."),
     ("customs", "Customs paperwork needed", "warn", "Send what the carrier asks for."),
+    ("held", "Carrier is holding it (address or delivery problem)", "crit",
+     "Get the right address or details from the customer and give them to the carrier."),
     ("missing_tracking", "Dispatched with no tracking number", "warn", "Add the number in Shopify."),
     ("amazon_vs_shopify", "Amazon shipped it, Shopify not updated", "warn",
      "Add Amazon's tracking or mark it fulfilled in Shopify."),
@@ -1469,7 +1515,7 @@ HEALTH = (   # key, label, tone, what to do (owner's audit, 4 Dec 2026)
      "No Amazon status for them yet: counted as delivered (owner, 2 Dec)."),
 )
 _HEALTH_ISSUES = {"never_received": ("invalid_tracking", "fedex_not_found", "fedex_not_received"),
-                  "customs": ("customs_hold",), "missing_tracking": ("missing_tracking",),
+                  "customs": ("customs_hold",), "held": ("carrier_hold",), "missing_tracking": ("missing_tracking",),
                   "amazon_vs_shopify": ("amazon_not_in_shopify", "amazon_tracking_missing"),
                   "note_not_ready": ("note_not_ready",), "duplicate": ("duplicate_tracking",),
                   "aftn_no_amazon": ("aftn_no_amazon",)}
@@ -1486,7 +1532,8 @@ def scans_missing(r: dict[str, Any], now: datetime) -> bool:
     if not sc:
         return False
     when = sc[0]
-    return now - when > SCANS_MISSING_AGE and (r.get("lastScan") is None or when - r["lastScan"] > SCANS_MISSING_GAP)
+    stored = ts(r["stored_last_scan_at"]) if "stored_last_scan_at" in r else r.get("lastScan")
+    return now - when > SCANS_MISSING_AGE and (stored is None or when - stored > SCANS_MISSING_GAP)
 
 
 def health_rows(ds: Dataset) -> list[tuple[str, dict[str, Any]]]:
@@ -1950,6 +1997,36 @@ def _events(tracking_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
     return out
 
 
+SHOPIFY_EVENTS_QUERY = """query($id: ID!) { order(id: $id) { fulfillments { trackingInfo { number }
+  events(first: 100, sortKey: HAPPENED_AT, reverse: true) { nodes { happenedAt status message city province country } } } } }"""
+
+
+def _shopify_events(store: str, order_id: Any) -> dict[str, list[dict[str, Any]]]:
+    """Every carrier scan Shopify has for one order's parcels, by tracking number, oldest first: the history shown when
+    the database has none (the shared sync fills no scan rows, 4 Dec 2026). One read-only request, made only when an
+    order is opened. {} when Shopify cannot be read: the panel still shows the last scan."""
+    from ..seo.config import config
+    from ..seo.integrations import shopify
+    b = config.brands.get(STORE_BRAND.get(store or "", ""))
+    if b is None or not str(order_id or "").isdigit() or not shopify.configured(b):
+        return {}
+    try:
+        data = shopify._gql(b, SHOPIFY_EVENTS_QUERY, {"id": f"gid://shopify/Order/{order_id}"})
+    except Exception as e:  # noqa: BLE001 - an extra: the panel works without it
+        logging.getLogger(__name__).warning("shipping: scan history not read from Shopify: %s", e)
+        return {}
+    out: dict[str, list[dict[str, Any]]] = {}
+    for f in (data.get("order") or {}).get("fulfillments") or []:
+        events = [{"at": e.get("happenedAt"), "status": (e.get("status") or "").lower() or None,
+                   "description": e.get("message") or (e.get("status") or "").replace("_", " ").capitalize() or "Carrier update",
+                   "location": ", ".join(x for x in (e.get("city"), e.get("province"), e.get("country")) if x)}
+                  for e in reversed((f.get("events") or {}).get("nodes") or []) if e.get("happenedAt")]
+        for t in f.get("trackingInfo") or []:
+            if (t.get("number") or "").strip() and events:
+                out[t["number"].strip().upper()] = events
+    return out
+
+
 def _amazon_events(r: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     for e in r.get("amazon_events") or []:
@@ -1980,6 +2057,10 @@ def order_detail(ds: Dataset, order: str) -> dict[str, Any] | None:
     ev = _events([p["tracking_id"] for p in parcels if p.get("tracking_id")])
     fx_ev = fedex.events(p["tracking_number"] for p in parcels
                          if (p.get("fedex") or {}).get("found"))
+    # no stored history for a parcel with a number: read it from Shopify (one request for the whole order)
+    need = [p for p in parcels if p.get("tracking_number") and not ev.get(p.get("tracking_id") or "")
+            and not (p.get("fedex") and fx_ev.get(fedex.norm(p["tracking_number"]))) and not p.get("amazon_events")]
+    sh_ev = _shopify_events(first["store"], first.get("order_id")) if need else {}
     counts = {order: len(parcels)}
 
     def action(r: dict[str, Any]) -> str:
@@ -2007,7 +2088,8 @@ def order_detail(ds: Dataset, order: str) -> dict[str, Any] | None:
                       "scanDescription": r.get("last_scan_text") or "",
                       "events": (fx_ev.get(fedex.norm(r["tracking_number"]))
                                  if r.get("fedex") else None)
-                      or ev.get(r.get("tracking_id") or "", []) or _amazon_events(r),
+                      or ev.get(r.get("tracking_id") or "", []) or _amazon_events(r)
+                      or sh_ev.get((r.get("tracking_number") or "").strip().upper(), []),
                       "promisedAt": r.get("eta"), "deliveredAt": iso(r["deliveredAt"]), "rowKind": r["row_kind"]}
                      for r in parcels],
         "check": {"fulfillment": (first.get("fulfillment_status") or "").upper(),
