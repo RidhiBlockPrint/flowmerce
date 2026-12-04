@@ -2,6 +2,13 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-04 (Creative: open the ad from Video hooks)
+
+### Added
+- Video hooks: the name of every video, and the ad to learn from, opens the ad itself (its Facebook post) in a new tab;
+  "Copy for editors" carries the same links. They are made from the post number the Ads sync already keeps (`post_id`):
+  no extra request, no Meta call, no database change.
+
 ## 2026-12-04 (Creative: video hooks)
 
 ### Added

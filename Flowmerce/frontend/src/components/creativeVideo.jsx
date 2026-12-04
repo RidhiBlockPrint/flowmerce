@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { qs, useApi } from '../lib/api';
 import { fmtDay, fmtInt } from '../lib/format';
 import { fmtMoney } from '../lib/shipping';
+import { Icon } from './Icon';
 import { Button, Card, Empty, ErrorState, LoadingBlock, Pill } from './ui';
 import { useToast } from './overlays';
 import { Pager, tagLabel, Thumb, usePaged, VerdictPill } from './creativeTags';
@@ -17,6 +18,12 @@ const pct = (v) => (v === null || v === undefined ? '—' : `${Math.round(v)}%`)
 const roas = (v) => (v === null || v === undefined ? '—' : `${v}x`);
 const list = (keys) => keys.map((k) => `${WORD[k]} (${LABEL[k]})`).join(', ').replace(/, ([^,]*)$/, ' and $1');
 const short = (name) => (/^\s*CR\s*\d+/i.test(name) ? name.split('|').slice(0, 2).join('|').trim() : name);
+
+/** A name that opens the ad itself, its Facebook post, in a new tab. */
+function AdLink({ v, className = '', children }) {
+    if (!v.postUrl) return <span className={className} title={v.name}>{children}</span>;
+    return <a className={`cv-link ${className}`} href={v.postUrl} target="_blank" rel="noreferrer" title={`${v.name} (opens the ad in a new tab)`}><Icon name="external" size="sm"/> {children}</a>;
+}
 
 function Part({ value }) {
     if (!value) return <span className="faint" title="Fewer than 100 people reached this part">—</span>;
@@ -48,9 +55,9 @@ function Next({ n, s, v, model, m, save }) {
       <span className="cc-concept-n">{n}</span>
       <Thumb src={v.thumbnailUrl} alt=""/>
       <div className="cv-next-text">
-        <b>{title(s, v)}</b>
+        <b><AdLink v={v}>{title(s, v)}</AdLink></b>
         <div className="small muted" title={v.name}>ROAS {roas(v.roas)} · {m(v.value)} of sales</div>
-        <ul className="small">{lines.map((t) => <li key={t}>{t}</li>)}</ul>
+        <ul className="small">{lines.map((t) => <li key={t}>{t}{model && t.startsWith('Look at ') ? <> <AdLink v={model}><u>Open it</u></AdLink></> : null}</li>)}</ul>
       </div>
       {save({ title: title(s, v), hook: '', angle: lines[0], message: lines.slice(1).join(' '), evidence: [`${v.name}: ROAS ${roas(v.roas)}; people who stay ${PARTS.filter(([k]) => v.parts[k]).map(([k, l]) => `${l} ${pct(v.parts[k].share)}`).join(', ')}`], origin: 'human' })}
     </li>);
@@ -78,7 +85,8 @@ export function VideoTab({ brand, range, save }) {
     const m = (v) => fmtMoney(v, d.currency || 'USD');
     const byId = Object.fromEntries(all.map((v) => [v.adId, v]));
     const copy = async () => {
-        const text = d.next.map((s, i) => `${i + 1}. ${title(s, byId[s.adId])}\nAd: ${byId[s.adId].name}\n${steps(s, byId[s.adId], byId[s.learnFrom]).map((t) => `- ${t}`).join('\n')}`).join('\n\n');
+        const ad = (v) => [v.name, v.postUrl].filter(Boolean).join('\n');
+        const text = d.next.map((s, i) => `${i + 1}. ${title(s, byId[s.adId])}\nAd: ${ad(byId[s.adId])}\n${s.learnFrom ? `Learn from: ${ad(byId[s.learnFrom])}\n` : ''}${steps(s, byId[s.adId], byId[s.learnFrom]).map((t) => `- ${t}`).join('\n')}`).join('\n\n');
         try {
             await navigator.clipboard.writeText(text);
             toast.ok('Copied for the editors.');
@@ -110,7 +118,7 @@ export function VideoTab({ brand, range, save }) {
         <tbody>
           <tr className="cv-usual"><td><b>Usual for this store</b></td><td/>{PARTS.map(([k]) => <td key={k} className="r"><b>{pct(d.usual[k])}</b></td>)}<td/><td/><td/></tr>
           {pg.items.map((v) => (<tr key={v.adId}>
-              <td className="title-cell"><span className="ttl" title={v.name}>{v.name}</span><span className="sub">{v.running ? 'Running' : 'Not running now'}{v.gap ? ` · loses most in ${LABEL[v.gap.part]}` : ''}</span></td>
+              <td className="title-cell"><AdLink v={v} className="ttl">{v.name}</AdLink><span className="sub">{v.running ? 'Running' : 'Not running now'}{v.gap ? ` · loses most in ${LABEL[v.gap.part]}` : ''}</span></td>
               <td className="r">{pct(v.hookRate)}</td>
               {PARTS.map(([k]) => <td key={k} className="r"><Part value={v.parts[k]}/></td>)}
               <td className="r">{m(v.spend)}</td><td className="r"><b>{roas(v.roas)}</b></td>

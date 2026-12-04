@@ -104,6 +104,13 @@ def test_what_goes_with_a_strong_part() -> None:
     assert all(g["part"] == "p1" for g in seen["groups"])
 
 
+def test_a_video_opens_as_its_facebook_post() -> None:
+    made = video("1")
+    made[1]["post_id"] = "1022_1494"
+    urls = {v["adId"]: v["postUrl"] for v in page(made, video("2"))["videos"]}
+    assert (urls["1"], urls["2"]) == ("https://www.facebook.com/1022_1494", None)
+
+
 def test_claude_reads_the_suggestions_as_facts() -> None:
     seen = page(
         video("1", (0.5, 0.3, 0.6, 0.7), verdict="winner", value=5000, headline="Black Friday"),

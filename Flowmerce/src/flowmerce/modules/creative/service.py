@@ -122,7 +122,7 @@ _DEMO_ADS: list[dict[str, Any]] = [
 ]
 
 
-AD_BASE_COLUMNS = "id,account_key,format,name,thumbnail_url,created_time"
+AD_BASE_COLUMNS = "id,account_key,format,name,thumbnail_url,created_time,post_id"
 AD_COPY_COLUMNS = "primary_text,headline,link_url"
 
 
@@ -276,6 +276,7 @@ def _read_rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any
                 "primary_text": info.get("primary_text"),
                 "link_url": info.get("link_url"),
                 "thumbnail_url": info.get("thumbnail_url"),
+                "post_id": info.get("post_id"),
                 "spend": row.get("spend"),
                 "impressions": row.get("impressions"),
                 "clicks": row.get("clicks"),
@@ -308,7 +309,7 @@ def new_db_ads(
     from ..shipping.supabase import SupabaseError
 
     def read(creative: str) -> list[dict[str, Any]]:
-        columns = f"id,external_id,name,src_created_at,ads_creative({creative})"
+        columns = f"id,external_id,name,src_created_at,post_id,ads_creative({creative})"
         made = [("src_created_at", f"gte.{since.isoformat()}")] if since else []
         if ad_ids:
             made.append(("external_id", f"in.({','.join(ad_ids)})"))
@@ -375,6 +376,7 @@ def _n_rows(
                 "primary_text": creative.get("primary_text"),
                 "link_url": creative.get("link_url"),
                 "thumbnail_url": creative.get("thumbnail_url"),
+                "post_id": info.get("post_id"),
                 "spend": row.get("spend"),
                 "impressions": row.get("impressions"),
                 "clicks": row.get("clicks"),

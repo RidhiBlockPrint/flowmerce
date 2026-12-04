@@ -89,6 +89,11 @@ def _event(ad: Mapping[str, Any]) -> str | None:
     return next((n for n, words in EVENTS if re.search(words, text, re.IGNORECASE)), None)
 
 
+def post_url(post_id: Any) -> str | None:
+    """Where the ad itself can be watched: its Facebook post (Meta's "<page>_<post>")."""
+    return f"https://www.facebook.com/{post_id}" if re.fullmatch(r"\d+_\d+", str(post_id)) else None
+
+
 def build(patterns: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """The Video hooks page, from the ads of `service.creative_patterns` and the same period's
     ad-day rows (`service._rows`)."""
@@ -99,6 +104,7 @@ def build(patterns: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dic
             ad_sums = sums[str(r.get("ad_id") or "")]
             for k in ("video_plays", "video_p25", "video_p50", "video_p75", "video_p95"):
                 ad_sums[k] += float(r.get(k) or 0)
+    posts = {str(r.get("ad_id") or ""): r.get("post_id") for r in rows}
     last = last_days(rows)
     newest = max(last.values(), default="")
     recent = (
@@ -135,6 +141,7 @@ def build(patterns: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dic
                 "adId": ad_id,
                 "name": ad.get("name") or "",
                 "thumbnailUrl": ad.get("thumbnailUrl"),
+                "postUrl": post_url(posts.get(ad_id)),
                 "category": tags.get("category"),
                 "verdict": ad["verdict"],
                 "marketplace": marketplace(ad),
