@@ -262,7 +262,8 @@ def _load() -> Snapshot:
 
 OUT_OF_STOCK_RE = re.compile(r"out[\s-]*of[\s-]*stock|\boos\b|\bno\s+stock\b|\bnot\s+in\s+stock\b", re.I)
 STOCK_QUERY = """query($ids: [ID!]!) { nodes(ids: $ids) { ... on Order { id note sourceName closed tags
-  fulfillments { service { handle } location { name } trackingInfo { company number } } } } }"""
+  fulfillments { service { handle } location { name } trackingInfo { company number }
+    events(first: 1, sortKey: HAPPENED_AT, reverse: true) { nodes { happenedAt message } } } } } }"""
 # A fulfilled order whose note still says the item is not ready (owner's audit, 4 Dec 2026: 89 orders). Out of stock is
 # not here: the 2 Dec rule already counts those as sent from Amazon. Only the matched words are kept, never the note.
 NOT_READY = ((re.compile(r"\bstit?ch", re.I), "in stitching"), (re.compile(r"\bready\s+to\s+ship", re.I), "ready to ship"),
@@ -270,6 +271,24 @@ NOT_READY = ((re.compile(r"\bstit?ch", re.I), "in stitching"), (re.compile(r"\br
              (re.compile(r"\bnot\s+(?:yet\s+)?(?:shipped|dispatched|sent)\b", re.I), "not shipped"),
              (re.compile(r"\bpending\b", re.I), "pending"))
 TIKTOK_ID_RE = re.compile(r"^TikTokOrderID:\s*(\d{10,})$", re.I)
+
+
+def scan_tags(fulfillments: list[dict[str, Any]] | None) -> list[str]:
+    """Each fulfilment's newest carrier scan as Shopify has it, one tag per tracking number:
+    "scan:<NUMBER>\t<when>\t<carrier's words>". The database can be missing scans Shopify has (the shared sync kept
+    only the first 20 per parcel, 4 Dec 2026: CPC #7583 held for a bad address, stored as in transit in the UK), so
+    the health check compares the two."""
+    out: list[str] = []
+    for f in fulfillments or []:
+        ev = ((f.get("events") or {}).get("nodes") or [None])[0] or {}
+        if not ev.get("happenedAt"):
+            continue
+        words = re.sub(r"[|\t\s]+", " ", ev.get("message") or "").strip()[:120]
+        for t in f.get("trackingInfo") or []:
+            number = re.sub(r"[|\t\s]+", "", t.get("number") or "").upper()
+            if number:
+                out.append(f"scan:{number}\t{ev['happenedAt']}\t{words}")
+    return out
 
 
 def order_tags(note: str | None, closed: bool | None, tags: list[str] | None) -> list[str]:
@@ -332,7 +351,7 @@ def _stock_orders(rows: list[dict[str, Any]]) -> dict[int, str] | None:
                    "amazon" if by_hand_at("amazon") else
                    ("shop_tracked" if real else "shop") if by_hand_at("shop location") else "")
             tiktok = (n.get("sourceName") or "").lower() == "tiktok"   # only names its AFTN parcels: no reason to close
-            extra = order_tags(n.get("note"), n.get("closed"), n.get("tags"))
+            extra = order_tags(n.get("note"), n.get("closed"), n.get("tags")) + scan_tags(fs)
             found[oid] = "|".join(x for x in (why, "tiktok" if tiktok else "", *extra) if x) or None
         return found
 
@@ -979,6 +998,7 @@ def build(brand: str | None, now: datetime | None = None, snap: Snapshot | None 
         # the TikTok app archives every order it sends to Shopify: for those, archived says nothing (4 Dec 2026)
         e["archived"] = bool(f.get("archived")) and not e["channel"]
         e["noteNotReady"] = f.get("not_ready") or ""
+        e["shopifyScan"] = (f.get("scans") or {}).get((e.get("tracking_number") or "").strip().upper())
     marks = _marks(stores)
     _mark_reshipped(everything, snap)
     _mark_resolved(everything, marks)
@@ -1004,7 +1024,8 @@ def _oid(r: dict[str, Any]) -> int:
 
 
 def order_facts(stock: dict[int, str] | None) -> dict[int, dict[str, Any]]:
-    """Snapshot.stock_orders' extra tags (order_tags) per order id: archived, not_ready, tiktok_id."""
+    """Snapshot.stock_orders' extra tags (order_tags, scan_tags) per order id: archived, not_ready, tiktok_id, and
+    scans (tracking number -> (time, carrier's words) of Shopify's newest scan)."""
     out: dict[int, dict[str, Any]] = {}
     for oid, why in (stock or {}).items():
         f: dict[str, Any] = {}
@@ -1017,6 +1038,10 @@ def order_facts(stock: dict[int, str] | None) -> dict[int, dict[str, Any]]:
                 f["tiktok_id"] = t.split(":", 1)[1]
             elif t == "tiktok":
                 f["tiktok"] = True
+            elif t.startswith("scan:"):
+                number, at, words = (t[5:].split("\t") + ["", ""])[:3]
+                if when := ts(at):
+                    f.setdefault("scans", {})[number] = (when, words)
         if f:
             out[oid] = f
     return out
@@ -1438,6 +1463,8 @@ HEALTH = (   # key, label, tone, what to do (owner's audit, 4 Dec 2026)
      "Follow the open parcel; the order is not counted as delivered until it arrives."),
     ("aftn_no_amazon", "TikTok / Amazon shipping parcel Amazon has no record of (14+ days)", "warn",
      "Look it up in Amazon Seller Central or TikTok Seller Center."),
+    ("scans_missing", "Carrier scans missing: Shopify has a newer scan than Flowmerce", "warn",
+     "Check the carrier page: a hold or address problem may be hidden. The shared Shopify sync is losing scans."),
     ("aftn_unchecked", "AFTN parcels counted as delivered without Amazon's word", "info",
      "No Amazon status for them yet: counted as delivered (owner, 2 Dec)."),
 )
@@ -1446,6 +1473,20 @@ _HEALTH_ISSUES = {"never_received": ("invalid_tracking", "fedex_not_found", "fed
                   "amazon_vs_shopify": ("amazon_not_in_shopify", "amazon_tracking_missing"),
                   "note_not_ready": ("note_not_ready",), "duplicate": ("duplicate_tracking",),
                   "aftn_no_amazon": ("aftn_no_amazon",)}
+
+
+SCANS_MISSING_GAP = timedelta(hours=1)   # Shopify's newest scan is this much newer than the last one stored here
+SCANS_MISSING_AGE = timedelta(hours=3)   # and at least this old, so a sync that is a run or two behind does not trip it
+
+
+def scans_missing(r: dict[str, Any], now: datetime) -> bool:
+    """An open parcel whose newest carrier scan in Shopify is newer than the last scan the database has: the scans in
+    between never reached it (CPC #7583: stored up to 14 Nov in the UK, Shopify has DHL's 17 Nov bad-address hold)."""
+    sc = r.get("shopifyScan")
+    if not sc:
+        return False
+    when = sc[0]
+    return now - when > SCANS_MISSING_AGE and (r.get("lastScan") is None or when - r["lastScan"] > SCANS_MISSING_GAP)
 
 
 def health_rows(ds: Dataset) -> list[tuple[str, dict[str, Any]]]:
@@ -1466,6 +1507,8 @@ def health_rows(ds: Dataset) -> list[tuple[str, dict[str, Any]]]:
             out.append(("archived_problem", r))
         if r.get("partial"):
             out.append(("partly_delivered", r))
+        if scans_missing(r, ds.now):
+            out.append(("scans_missing", r))
     for r in ds.everything:
         why = r.get("deliveredBy") or r.get("resolved") or {}
         if (why.get("detail") or "").startswith("Sent with Amazon shipping (AFTN"):
@@ -1490,9 +1533,11 @@ def csv_health(ds: Dataset) -> tuple[str, int]:
     rank = {k: i for i, (k, *_) in enumerate(HEALTH)}
     rows = sorted(health_rows(ds), key=lambda x: (rank[x[0]], x[1]["brand"] or "", -(x[1]["days"] or 0)))
     return to_csv(["problem", "brand", "order_number", "carrier_name", "tracking_number", "days_since_last_update",
-                   "last_scan_at", "last_scan", "archived_in_shopify", "shopify_admin"],
+                   "last_scan_at", "last_scan", "shopify_newest_scan_at", "shopify_newest_scan", "archived_in_shopify",
+                   "shopify_admin"],
                   [[label[k], r["brand"], r["order_number"], r["carrier_name"], r["tracking_number"], r["days"],
-                    r["lastScan"], r.get("last_scan_text"), "yes" if r.get("archived") else "", shopify_url(r)]
+                    r["lastScan"], r.get("last_scan_text"), (r.get("shopifyScan") or (None, ""))[0],
+                    (r.get("shopifyScan") or (None, ""))[1], "yes" if r.get("archived") else "", shopify_url(r)]
                    for k, r in rows]), len(rows)
 
 

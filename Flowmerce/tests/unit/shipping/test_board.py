@@ -643,6 +643,48 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(board.list_rows(d, cat="reshipped")["total"], 0)
         self.assertEqual(board.list_rows(d, cat="resolved")["total"], 0)          # delivered is never "resolved"
 
+    def test_scans_missing_when_shopify_has_a_newer_scan_than_the_database(self):
+        # CPC #7583: the shared sync kept 20 scans ending 14 Nov in the UK; Shopify's newest scan is DHL's 17 Nov hold
+        rows = [row(row_id="cut", tracking_number="1874012103", order_id=11, order_name="#7583", last_scan_at=ago(3)),
+                row(row_id="ok", tracking_number="OK1", order_id=12, order_name="#2", last_scan_at=ago(2)),
+                row(row_id="lag", tracking_number="LAG1", order_id=13, order_name="#3", last_scan_at=ago(2)),
+                row(row_id="none", tracking_number="NONE1", order_id=14, order_name="#4", last_scan_at=None),
+                row(row_id="dl", tracking_number="DL1", order_id=15, order_name="#5", status="delivered",
+                    delivered_at=ago(1), last_scan_at=ago(1))]
+        fulfilments = {
+            11: [{"trackingInfo": [{"number": "1874012103"}],
+                  "events": {"nodes": [{"happenedAt": ago(0.5), "message": "Shipment is on hold"}]}}],
+            12: [{"trackingInfo": [{"number": "ok1"}],                                  # same scan as stored: fine
+                  "events": {"nodes": [{"happenedAt": ago(2), "message": "Departed"}]}}],
+            13: [{"trackingInfo": [{"number": "LAG1"}],                    # newer, but only an hour old: sync lag
+                  "events": {"nodes": [{"happenedAt": ago(1 / 24), "message": "Arrived"}]}}],
+            14: [{"trackingInfo": [{"number": "NONE1"}],                  # Shopify has scans, the database none
+                  "events": {"nodes": [{"happenedAt": ago(1), "message": "Picked up"}]}}],
+            15: [{"trackingInfo": [{"number": "DL1"}],                    # delivered: not an open problem
+                  "events": {"nodes": [{"happenedAt": ago(0.5), "message": "Delivered"}]}}],
+        }
+        sn = snap(rows)
+        sn.stock_orders = {oid: "|".join(board.scan_tags(fs)) for oid, fs in fulfilments.items()}
+        d = board.build("all", now=NOW, snap=sn)
+        h = {x["key"]: x for x in board.health(d)["items"]}
+        self.assertEqual(h["scans_missing"]["tone"], "warn")
+        self.assertEqual(sorted(r["order_number"] for k, r in board.health_rows(d) if k == "scans_missing"),
+                         ["#4", "#7583"])
+        body, _ = board.csv_health(d)
+        self.assertIn("Shipment is on hold", body)
+        # nothing read from Shopify (it could not be reached): nothing is flagged
+        self.assertEqual({x["key"]: x["orders"] for x in board.health(self.ds(rows))["items"]}["scans_missing"], 0)
+
+    def test_scan_tags_survive_odd_carrier_text(self):
+        tags = board.scan_tags([{"trackingInfo": [{"number": " ab 12 "}, {"number": ""}],
+                                 "events": {"nodes": [{"happenedAt": "2026-11-17T16:53:51Z",
+                                                       "message": "On hold |\taddress\nneeded"}]}},
+                                {"trackingInfo": [{"number": "X"}], "events": {"nodes": []}}])
+        self.assertEqual(tags, ["scan:AB12\t2026-11-17T16:53:51Z\tOn hold address needed"])
+        facts = board.order_facts({7: "archived|" + tags[0]})
+        self.assertTrue(facts[7]["archived"])
+        self.assertEqual(facts[7]["scans"]["AB12"][1], "On hold address needed")
+
     def test_delivered_order_hides_its_no_tracking_fulfilment_and_scan_says_delivered(self):
         rows = [
             # # RBP6462: DHL parcel delivered; a later Shopify fulfilment with no tracking number
