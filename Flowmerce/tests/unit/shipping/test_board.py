@@ -155,8 +155,7 @@ class BoardTest(unittest.TestCase):
 
     def test_home_figures_match_the_board(self):
         d = self.ds([
-            row(row_id="a", tracking_number="A", order_name="#1", status="exception", raw_status="FAILURE",
-                shipped_at=ago(20), last_scan_at=ago(12), last_scan_text="Delivery attempted"),
+            row(row_id="a", tracking_number="A", order_name="#1", shipped_at=ago(20), last_scan_at=ago(12)),
             row(row_id="b", tracking_number="B", order_name="#2", shipped_at=ago(2)),
             row(row_id="c", tracking_number="C", order_name="#3", store="CPC", shipped_at=ago(1)),
             row(row_id="d", tracking_number="D", order_name="#4", status="delivered", delivered_at=ago(2)),
@@ -198,24 +197,30 @@ class BoardTest(unittest.TestCase):
         self.assertEqual({(e["order"], e["type"]) for e in board.exception_rows(d)}, {("#1", "invalid_tracking"), ("#3", "invalid_tracking")})
         self.assertEqual(board.list_rows(d, cat="invalid")["total"], 2)
 
-    def test_a_carrier_exception_is_on_the_clock_like_any_parcel(self):
+    def test_a_carrier_delay_or_problem_is_a_hand_check(self):
+        # owner, 4 Dec 2026: any carrier's problem word, delays included, goes straight to the hand checks
         d = self.ds([
-            # a failure WITH carrier events: Critical when the last scan is 9+ days old; the status word is kept for display
-            row(row_id="b", tracking_number="E", order_name="#2", status="exception", raw_status="FAILURE",
-                shipped_at=ago(20), last_scan_at=ago(10), last_scan_text="Delivery attempted"),
-            # the hub's one status word is still a word from the carrier: on the clock, not invalid
+            # a delay WITH carrier events: a hand check, not Critical by scan age; the status word is kept for display
+            row(row_id="b", tracking_number="E", order_name="#2", status="exception", raw_status="DELAYED",
+                shipped_at=ago(20), last_scan_at=ago(10), last_scan_text="Package delayed", carrier_name="Canada Post"),
+            # the hub's one status word is still a word from the carrier: a problem, not invalid tracking
             row(row_id="a", tracking_number="H", status="exception", raw_status="failure", shipped_at=ago(41),
-                last_scan_at=ago(23), last_scan_text="Shopify shipment status: failure"),
-            # the team checked DHL and marked the parcel delivered
+                last_scan_at=ago(23), last_scan_text="Shopify shipment status: failure", carrier_name="Canada Post"),
+            # the team checked the carrier and marked the parcel delivered
             row(row_id="c", tracking_number="M", order_name="#3", status="exception", raw_status="failure", shipped_at=ago(41),
                 last_scan_at=ago(23), last_scan_text="Shopify shipment status: failure", team_mark="delivered"),
         ])
         by = {r["tracking_number"]: r for r in d.everything}
-        self.assertEqual((by["E"]["cat"], by["E"]["exc"]), ("red", "failure"))
-        self.assertEqual(by["H"]["cat"], "red")
+        self.assertEqual((by["E"]["cat"], by["E"]["exc"]), ("checks", "delayed"))
+        self.assertEqual(by["H"]["cat"], "checks")
         self.assertEqual(by["M"]["resolved"]["outcome"], "delivered")           # the team's mark: under Resolved
-        self.assertEqual(board.exception_rows(d), [])                 # no "carrier exception" list any more
-        self.assertEqual(board.summary(d)["critical"], 2)
+        got = {x["tracking"]: x for x in board.exception_rows(d)}
+        self.assertEqual({k: (x["type"], x["label"]) for k, x in got.items()},
+                         {"E": ("carrier_problem", "Carrier reports a problem"),
+                          "H": ("carrier_problem", "Carrier reports a problem")})
+        self.assertIn("Canada Post reports a delay", got["E"]["detail"])
+        self.assertIn("Canada Post reports a problem", got["H"]["detail"])
+        self.assertEqual(board.summary(d)["critical"], 0)
 
     def test_team_marks_apply_to_any_parcel(self):
         d = self.ds([
@@ -279,7 +284,7 @@ class BoardTest(unittest.TestCase):
         ])
         mine = [r for r in d.rows if r["order_number"] == "#RBP9564"]
         self.assertEqual(sorted(r["row_id"] for r in mine), ["fx", "m1"])          # the copy with the latest scan stays
-        self.assertEqual({r["cat"] for r in mine}, {"on_track"})                   # not sent to Fix in Shopify
+        self.assertEqual({r["cat"] for r in mine}, {"on_track"})                   # not sent to Needs checks
         self.assertEqual(board.public_row(d, mine[0], board._packages(d))["packages"], 2)
         types = {(x["order"], x["type"]) for x in board.exception_rows(d)}
         self.assertEqual(types, {("#10", "duplicate_tracking"), ("#11", "duplicate_tracking")})
@@ -297,7 +302,8 @@ class BoardTest(unittest.TestCase):
             row(row_id="o1", row_kind="order", order_name="#9", placed_at=ago(11), note_done=True, fulfillment_status="UNFULFILLED",
                 tracking_number=None, status=None, shipped_at=None, last_scan_at=None),
             row(row_id="o2", row_kind="amazon", order_name="#10", kind="mcf", carrier_name="Amazon Logistics US", tracking_number=None,
-                status="pending", shipped_at=None, last_scan_at=None, placed_at=ago(12), amazon_status="Amazon accepted"),
+                status="pending", shipped_at=None, last_scan_at=None, placed_at=ago(12), amazon_status="Amazon accepted",
+                amazon_requested_at=ago(1)),         # Amazon got it yesterday: not a hand check yet
             row(row_id="a", tracking_number="A", note_done=True),
         ])
         self.assertEqual([r["order_number"] for r in d.everything], ["#R1"])
@@ -364,7 +370,7 @@ class BoardTest(unittest.TestCase):
 
     def test_list_filters_and_sort(self):
         d = self.ds([row(row_id="a", tracking_number="A", shipped_at=ago(12), last_scan_at=ago(10)),
-                     row(row_id="b", tracking_number="B", order_name="#2", shipped_at=ago(1), status="exception", raw_status="DELAYED"),
+                     row(row_id="b", tracking_number="B", order_name="#2", shipped_at=ago(1)),
                      row(row_id="c", tracking_number="C", order_name="#3", shipped_at=ago(8), last_scan_at=ago(5))])
         out = board.list_rows(d, cat="")
         self.assertEqual([r["order"] for r in out["rows"]], ["#R1", "#3", "#2"])     # critical, yellow, on track
@@ -430,6 +436,94 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(board.customs_text({**base, "last_scan_text": "Cleared Customs at FedEx Facility"}), "")
         self.assertEqual(board.customs_text({**base, "last_scan_text": "International shipment release - Import"}), "")
         self.assertTrue(board.customs_text({**base, "last_scan_text": "Manufacturer name and address or MID required."}))
+
+    def test_a_carrier_problem_goes_straight_to_the_hand_checks(self):
+        from flowmerce.modules.shipping import dhl
+
+        def answer(number, code, text):   # fedex_tracking and dhl_tracking rows have the same columns
+            e = {"timestamp": ago(1), "statusCode": code, "description": text,
+                 "location": {"address": {"addressLocality": "LEIPZIG - GERMANY", "countryCode": "DE"}}}
+            return dhl.parse(number, {"shipments": [{"id": number, "service": "express", "events": [e],
+                                                     "status": {**e, "status": text.upper()}}]}, NOW)
+        rows = [row(row_id="a", tracking_number="1234567890", order_id=41, order_name="#41"),
+                row(row_id="b", tracking_number="1234567891", order_id=42, order_name="#42"),
+                row(row_id="c", tracking_number="885512345678", order_id=43, order_name="#43", carrier_name="FedEx"),
+                # the new database: FedEx's word filled straight into the tracking row, no separate FedEx answer
+                row(row_id="d", tracking_number="885512345679", order_id=44, order_name="#44", carrier_name="FedEx",
+                    status="exception", raw_status="EXCEPTION", last_scan_text="Delivery exception"),
+                # UPS: its word in the tracking row, like FedEx on the new database
+                row(row_id="e", tracking_number="1Z999", order_id=45, order_name="#45", carrier_name="UPS SurePost",
+                    status="exception", raw_status="EXCEPTION", last_scan_text="The receiver was not available"),
+                # USPS is its own carrier, not UPS
+                row(row_id="f", tracking_number="9400100", order_id=46, order_name="#46", carrier_name="USPS",
+                    status="exception", raw_status="EXCEPTION", last_scan_text="Notice left (no authorized recipient)"),
+                # Amazon: by carrier name, and Amazon's own feed on a parcel Amazon handed to USPS
+                row(row_id="h", tracking_number="TBA1", order_id=48, order_name="#48", carrier_name="Amazon Logistics US",
+                    status="exception", raw_status="EXCEPTION", last_scan_text="Delivery attempted"),
+                row(row_id="i", tracking_number="9300120", order_id=49, order_name="#49", carrier_name="USPS",
+                    source="amazon", status="exception", raw_status="CUSTOMER_ACTION",
+                    last_scan_text="Customer action required"),
+                # a delay too (owner, 4 Dec 2026)
+                row(row_id="j", tracking_number="TBA2", order_id=50, order_name="#50", carrier_name="Amazon Logistics",
+                    source="amazon", status="exception", raw_status="DELAYED", last_scan_text="Package delayed in transit"),
+                # any other carrier: the general "carrier reports a problem"
+                row(row_id="g", tracking_number="CP1", order_id=47, order_name="#47", carrier_name="Canada Post",
+                    status="exception", raw_status="EXCEPTION", last_scan_text="Delivery exception")]
+        sn = snap(rows)
+        sn.dhl = {"1234567890": answer("1234567890", "failure", "Shipment is on hold"),
+                  "1234567891": answer("1234567891", "transit", "Arrived at DHL Sort Facility")}
+        sn.fedex = {"885512345678": answer("885512345678", "failure", "Customer not available or business closed")}
+        d = board.build("all", now=NOW, snap=sn)
+        self.assertEqual({r["order_number"]: r["cat"] for r in d.rows},
+                         {"#41": "checks", "#42": "on_track", "#43": "checks", "#44": "checks", "#45": "checks",
+                          "#46": "checks", "#47": "checks", "#48": "checks", "#49": "checks", "#50": "checks"})
+        got = {x["order"]: x for x in board.exception_rows(d) if x["type"].endswith("_problem")}
+        self.assertEqual({o: x["type"] for o, x in got.items()},
+                         {"#41": "dhl_problem", "#43": "fedex_problem", "#44": "fedex_problem", "#45": "ups_problem",
+                          "#46": "usps_problem", "#47": "carrier_problem", "#48": "amazon_problem",
+                          "#49": "amazon_problem", "#50": "amazon_problem"})
+        self.assertIn("Canada Post reports a problem", got["#47"]["detail"])
+        self.assertIn("Amazon reports a delay", got["#50"]["detail"])
+        self.assertIn("Customer action required", got["#49"]["detail"])
+        self.assertIn("Shipment is on hold", got["#41"]["detail"])
+        self.assertIn("Check it with FedEx", got["#43"]["detail"])
+        self.assertIn("Delivery exception", got["#44"]["detail"])
+        self.assertIn("Check it with UPS", got["#45"]["detail"])
+        self.assertIn("Check it with USPS", got["#46"]["detail"])
+        self.assertEqual({h["key"]: h["orders"] for h in board.health(d)["items"]}["carrier_problem"], 9)
+
+    def test_a_cancelled_fulfilment_the_carrier_moves_and_an_unshipped_amazon_request_are_hand_checks(self):
+        # owner, 4 Dec 2026: two kinds of order the page used to leave out
+        rows = [
+            # cancelled in Shopify, but FedEx has it in transit
+            row(row_id="a", tracking_number="386024934368", order_id=51, order_name="#51", carrier_name="FedEx",
+                status="expired", raw_status="CANCELED", shipped_at=ago(1), last_scan_at=ago(0.2),
+                last_scan_text="In transit."),
+            # a voided label that never moved: still left out
+            row(row_id="b", tracking_number="920559", order_id=52, order_name="#52", carrier_name="USPS",
+                status="expired", raw_status="LABEL_VOIDED", shipped_at=ago(5), last_scan_at=ago(5),
+                last_scan_text="Shipping label printed"),
+            # Amazon got the request 5 days ago and has not shipped it
+            row(row_id="c", row_kind="amazon", kind="mcf", tracking_number=None, order_id=53, order_name="#53",
+                carrier_name="Amazon Logistics US", status="pending", raw_status="Processing", shipped_at=None,
+                last_scan_at=None, last_scan_text="Amazon: Processing", amazon_status="Processing",
+                amazon_ref="SHOP-53", amazon_requested_at=ago(5)),
+            # a request from yesterday: not yet
+            row(row_id="d", row_kind="amazon", kind="mcf", tracking_number=None, order_id=54, order_name="#54",
+                carrier_name="Amazon Logistics US", status="pending", raw_status="Planning", shipped_at=None,
+                last_scan_at=None, last_scan_text="Amazon: Planning", amazon_status="Planning", amazon_requested_at=ago(1)),
+        ]
+        d = self.ds(rows)
+        self.assertEqual({r["order_number"]: r["cat"] for r in d.rows}, {"#51": "checks", "#53": "checks"})
+        got = {x["order"]: x for x in board.exception_rows(d)}
+        self.assertEqual({o: x["type"] for o, x in got.items()}, {"#51": "fulfilment_cancelled", "#53": "amazon_not_shipped"})
+        self.assertIn("In transit.", got["#51"]["detail"])
+        self.assertIn("5 days ago", got["#53"]["detail"])
+        self.assertIn("SHOP-53", got["#53"]["detail"])
+        self.assertEqual(got["#53"]["tracking"], "")                  # no "Tracking missing" for a request not shipped
+        h = {x["key"]: x["orders"] for x in board.health(d)["items"]}
+        self.assertEqual((h["fulfilment_cancelled"], h["amazon_not_shipped"], h["missing_tracking"]), (1, 1, 0))
+        self.assertEqual(board.summary(d)["activeTotal"], 2)
 
     def test_archived_note_and_customs_are_flagged_without_moving_the_order(self):
         rows = [
@@ -533,8 +627,8 @@ class BoardTest(unittest.TestCase):
         self.assertEqual((by["DISP"]["resolved"]["outcome"], by["DISP"]["resolved"]["by"]), ("lost", "carrier"))
         self.assertEqual(by["UNDL"]["resolved"]["outcome"], "returned")
         self.assertIsNone(by["DLY"].get("resolved"))                              # a delay is still a delay
-        self.assertEqual([(r["tracking_number"], r["cat"]) for r in d.rows], [("DLY", "red")])
-        self.assertEqual(board.exception_rows(d), [])
+        self.assertEqual([(r["tracking_number"], r["cat"]) for r in d.rows], [("DLY", "checks")])   # owner, 4 Dec
+        self.assertEqual([x["tracking"] for x in board.exception_rows(d)], ["DLY"])
 
     def test_import_preview_writes_nothing_and_checks_rows(self):
         d = self.ds([row(row_id="s", row_kind="shipment", tracking_number=None, order_name="#S1", status="pending", last_scan_at=None),
@@ -549,11 +643,11 @@ class BoardTest(unittest.TestCase):
             row(row_id="9:1", row_kind="amazon", order_name="#A1", kind="mcf", carrier_name="USPS", tracking_number="9361289715570003153164",
                 status="pending", source="amazon", shipped_at=ago(4), last_scan_at=None, last_scan_text="Amazon: Shipped by Amazon",
                 fulfillment_status="UNFULFILLED", note_done=True, placed_at=ago(6), amazon_status="Shipped by Amazon"),
-            # with Amazon, not shipped yet: not tracked
+            # with Amazon since yesterday, not shipped yet: not tracked (a hand check after AMAZON_ANSWER_DAYS)
             row(row_id="9:2", row_kind="amazon", order_name="#A2", order_id=2, kind="mcf", carrier_name="Amazon Logistics US",
                 tracking_number=None, status="pending", source="amazon", shipped_at=None, last_scan_at=None, placed_at=ago(11),
-                fulfillment_status="UNFULFILLED", amazon_status="Amazon accepted"),
-            # moving with the carrier but Shopify does not know: Fix in Shopify
+                fulfillment_status="UNFULFILLED", amazon_status="Amazon accepted", amazon_requested_at=ago(1)),
+            # moving with the carrier but Shopify does not know: Needs checks
             row(row_id="9:5", row_kind="amazon", order_name="#A5", order_id=5, kind="mcf", carrier_name="USPS", tracking_number="9400111",
                 status="in_transit", source="amazon", shipped_at=ago(4), last_scan_at=ago(1), fulfillment_status="UNFULFILLED"),
             row(row_id="t", tracking_number="DHLX", order_name="#A4", order_id=4, kind="mcf", carrier_name="DHL Express",
@@ -944,10 +1038,16 @@ class BoardTest(unittest.TestCase):
         r = d.rows[0]
         self.assertEqual((r["row_kind"], r["stage"], r["normalized_tracking_status"]), ("amazon", "dispatched", "in_transit"))
         self.assertTrue(r["track_url"].startswith("https://track.amazon.com/"))
-        # Amazon has it but has not shipped yet: not dispatched, so not tracked
+        # Amazon got it yesterday and has not shipped yet: not dispatched, so not tracked
         d = self.mds([order], [self._mcf(order_status="Received", shipment_status=None, shipped_at=None, package_number=None,
-                                         tracking_number=None, tracking_status=None, delivered_at=None, last_event_at=None, events=[])])
+                                         tracking_number=None, tracking_status=None, delivered_at=None, last_event_at=None,
+                                         events=[], received_at=ago(1))])
         self.assertEqual((d.rows, d.everything), ([], []))
+        # three days on and still not shipped: Needs checks (owner, 4 Dec 2026)
+        d = self.mds([order], [self._mcf(order_status="Received", shipment_status=None, shipped_at=None, package_number=None,
+                                         tracking_number=None, tracking_status=None, delivered_at=None, last_event_at=None,
+                                         events=[], received_at=ago(3))])
+        self.assertEqual([(r["cat"], r["amazonUnshipped"]) for r in d.rows], [("checks", 3)])
 
     def test_cancelled_amazon_order_is_shown_nowhere(self):
         order = row(row_id="o", row_kind="order", order_name="# RBP1", tracking_number=None, carrier_name=None, status=None,
@@ -993,6 +1093,26 @@ class BoardTest(unittest.TestCase):
         # the same Amazon parcel already on the Shopify order is not an extra
         d = self.mds([shop], [self._mcf(tracking_number="FX1")])
         self.assertEqual(len(d.everything), 1)
+
+    def test_amazon_box_under_another_number_is_the_same_parcel(self):
+        # RBP8023: Shopify typed 9361...488 (no scans), Amazon shipped the same box as 9361...506 and delivered it
+        shop = row(row_id="s", order_name="# RBP1", carrier_name="USPS", tracking_number="9361289739070460026488",
+                   status="in_transit", kind="mcf", shipped_at=ago(19), last_scan_at=ago(18), fulfillment_status="FULFILLED")
+        amz = self._mcf(tracking_number="9361289739070506789506", carrier_code="USPS",
+                        shipped_at=(NOW - board.timedelta(days=19, minutes=5)).isoformat())
+        d = self.mds([shop], [amz])
+        self.assertEqual(len(d.everything), 1)
+        r = d.everything[0]
+        self.assertEqual((r["tracking_number"], r["cat"], r["amazon_tracking"]),
+                         ("9361289739070460026488", "delivered", "9361289739070506789506"))
+        self.assertIn("9361289739070506789506", r["track_url"])
+        self.assertEqual(board.public_row(d, r, {})["amazonTracking"], "9361289739070506789506")
+        # days apart: a reship, still its own parcel
+        later = self._mcf(tracking_number="9361289739070506789506", carrier_code="USPS", shipped_at=ago(10))
+        self.assertEqual(len(self.mds([shop], [later]).everything), 2)
+        # another carrier the same day: a split, still its own parcel
+        other = self._mcf(tracking_number="TBA9", shipped_at=(NOW - board.timedelta(days=19)).isoformat())
+        self.assertEqual(len(self.mds([shop], [other]).everything), 2)
 
     def test_unfulfillable_amazon_order_is_not_tracked(self):
         order = row(row_id="o", row_kind="order", order_name="# RBP1", tracking_number=None, carrier_name=None, status=None,

@@ -34,14 +34,14 @@ const DELIVERED_KEEP_DAYS = 100;
 const SECTIONS = ['tracking_missing', 'invalid', 'checks', 'red', 'orange', 'yellow', 'on_track'];
 const RANK = Object.fromEntries(SECTIONS.map((k, i) => [k, i]));
 const LABELS = { on_track: 'On track 0-3 days', yellow: 'Yellow 4-5 days', orange: 'Orange 6-8 days', red: 'Critical 9+ days',
-  tracking_missing: 'Tracking missing', invalid: 'Invalid tracking', checks: 'Fix in Shopify', delivered: 'Delivered' };
+  tracking_missing: 'Tracking missing', invalid: 'Invalid tracking', checks: 'Needs checks', delivered: 'Delivered' };
 const ACTIONS = { on_track: 'Continue monitoring.', yellow: 'Review if the carrier or the promised delivery date shows a problem.',
   orange: 'Prioritise for investigation.', red: 'Add to the urgent escalation list.', tracking_missing: 'Add the tracking number in Shopify.',
   invalid: 'The carrier has never reported anything on this number: check it on the carrier page, correct it in Shopify if it is wrong, then record a team mark.',
   delivered: 'None. Delivered.' };
 const AGING_KEYS = SECTIONS;            // the age charts list every active section, so their bars add up to the active total
 const AGING_LABELS = { red: 'Critical 9+', orange: 'Orange 6-8', yellow: 'Yellow 4-5', on_track: 'On track',
-  tracking_missing: 'Tracking missing', invalid: 'Invalid tracking', checks: 'Fix in Shopify' };
+  tracking_missing: 'Tracking missing', invalid: 'Invalid tracking', checks: 'Needs checks' };
 const HAND_CHECKS = ['tracking_missing', 'invalid', 'checks'];
 const TEAM_STATES = ['delivered', 'lost', 'failed', 'in_transit'];
 const OUTCOMES = { delivered: 'Delivered', lost: 'Lost', returned: 'Returned', refunded: 'Refunded', failed: "Couldn't deliver" };
@@ -208,7 +208,7 @@ export function seed(db) {
     const rec = sent(carrier, dispatchMs, { order_created_at: iso(dispatchMs - 20 * H), normalized_tracking_status: 'in_transit', _tag: 'H' });
     timeline(rec, dispatchMs, now - between(0.4, 2.5) * D, 4, ['in_transit', 'Delivered - left with resident'], false);
   }
-  // M: Amazon (MCF) shipped it but Shopify still shows the order unfulfilled (3): Fix in Shopify
+  // M: Amazon (MCF) shipped it but Shopify still shows the order unfulfilled (3): Needs checks
   for (let i = 0; i < 3; i += 1) {
     const dispatchMs = now - between(2, 6) * D;
     const rec = make({ row_kind: 'amazon', carrier_name: 'Marketplace Logistics', tracking_number: `TBA${ib(1e11, 9.99e11)}`, order_created_at: iso(dispatchMs - between(10, 40) * H),
@@ -221,7 +221,7 @@ export function seed(db) {
   records.sort((a, b) => ms(a.order_created_at) - ms(b.order_created_at));
   records.forEach((rec, i) => { rec.order_number = `DEMO-#${10001 + i}`; });
   const pool = records.filter((x) => x._tag === 'B');
-  for (let i = 0; i < 3; i += 1) pool[i * 2 + 1].tracking_number = pool[i * 2].tracking_number;     // duplicate tracking numbers: Fix in Shopify
+  for (let i = 0; i < 3; i += 1) pool[i * 2 + 1].tracking_number = pool[i * 2].tracking_number;     // duplicate tracking numbers: Needs checks
   const extras = [];
   pool.slice(8, 14).forEach((src, i) => {                                                           // second parcel on the same order
     const x = { ...JSON.parse(JSON.stringify(src)), tracking_number: tracking(src.carrier_name), _tag: 'multi' };
@@ -239,7 +239,7 @@ export function seed(db) {
       newTracking: x.tracking_number, newCarrier: x.carrier_name, newStatus: 'on_track', newAt: iso(newMs) };
     extras.push(x);
   });
-  const amz = pool[16];                                     // an Amazon parcel the Shopify order does not list: Fix in Shopify
+  const amz = pool[16];                                     // an Amazon parcel the Shopify order does not list: Needs checks
   if (amz) {
     const x = { ...JSON.parse(JSON.stringify(amz)), row_kind: 'amazon', carrier_name: 'Marketplace Logistics', tracking_number: `TBA${ib(1e11, 9.99e11)}`,
       amazon_status: 'Shipped', amazon_at: amz.fulfilled_at, amazon_ref: `MCF-DEMO-${ib(1000, 9999)}`, amazon_extra: [amz.tracking_number], _tag: 'amazon_extra' };
@@ -429,7 +429,7 @@ function valueAtRisk(d) {
   return { available: true, orders: totals.size, total: Math.round([...totals.values()].reduce((s, v) => s + v, 0) * 100) / 100, currency: 'USD', note: '' };
 }
 
-/** Every hand-check issue of the parcels in the Tracking missing, Invalid tracking and Fix in Shopify sections. */
+/** Every hand-check issue of the parcels in the Tracking missing, Invalid tracking and Needs checks sections. */
 function exceptionRows(d) {
   const out = [];
   d.active.filter((x) => HAND_CHECKS.includes(x.cat)).forEach((x) => x.issues.forEach(([type, detail]) => out.push({
@@ -484,7 +484,7 @@ function kpis(d) {
   const counts = countBy(d.active, (x) => x.cat);
   const values = { '': d.active.length, reshipped: d.reshipped.length };
   return [['', 'Total active shipments', 'neutral'], ['on_track', 'On track (0-3 days)', 'good'], ['yellow', 'Yellow 4-5 days', 'warn'], ['orange', 'Orange 6-8 days', 'orange'],
-    ['red', 'Critical 9+ days', 'bad'], ['tracking_missing', 'Tracking missing', 'bad'], ['invalid', 'Invalid tracking', 'info'], ['checks', 'Fix in Shopify', 'warn'],
+    ['red', 'Critical 9+ days', 'bad'], ['tracking_missing', 'Tracking missing', 'bad'], ['invalid', 'Invalid tracking', 'info'], ['checks', 'Needs checks', 'warn'],
     ['reshipped', 'Reshipped, old parcel still open', 'info']]
     .map(([key, label, tone]) => ({ key, label, value: key in values ? values[key] : counts[key] || 0, tone }));
 }

@@ -3,7 +3,8 @@
 * Runs in one daemon thread per process, never in a request, so no page waits for it.
 * The database itself refuses two refreshes at the same moment (unique lock on running sync_runs rows).
 * Any error is logged and recorded as a failed run; the thread keeps going and the SEO module is unaffected.
-* Also starts FedEx's own check (fedex.py, every FEDEX_CHECK_MINUTES, default 60) in its own thread.
+* Also starts FedEx's own check (fedex.py, every FEDEX_CHECK_MINUTES, default 60) and DHL's (dhl.py, every
+  DHL_CHECK_MINUTES, default 120), each in its own thread.
 * New database (SHIPPING_SCHEMA=flowmerce): the shared Shopify sync keeps the orders and parcels up to date on its
   own, so each round only reloads the Shipping page's data; Flowmerce never reads Shopify there.
 """
@@ -12,7 +13,7 @@ from __future__ import annotations
 import logging
 import threading
 
-from . import fedex
+from . import dhl, fedex
 from .config import is_new_db, shipping_config
 from .supabase import SupabaseError, client
 
@@ -44,6 +45,7 @@ def _loop(minutes: int) -> None:
 def start_refresher() -> bool:
     global _thread
     fedex.start()                   # own thread; off without FedEx keys (logs when it starts)
+    dhl.start()                     # own thread; off without DHL_API_KEY, or on the new database without "dhl" in NEW_DB_FLOWMERCE_FILLS
     cfg = shipping_config()
     if not cfg.configured or cfg.refresh_minutes <= 0 or (_thread and _thread.is_alive()):
         return False
@@ -56,3 +58,4 @@ def start_refresher() -> bool:
 def stop_refresher() -> None:
     _stop.set()
     fedex.stop()
+    dhl.stop()

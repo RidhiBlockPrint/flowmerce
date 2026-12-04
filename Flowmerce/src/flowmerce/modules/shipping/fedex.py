@@ -426,7 +426,7 @@ def set_api(c: FedExClient | None) -> None:
 
 
 # ------------------------------------------------------------------------------ Supabase
-def load(c: SupabaseClient | None = None) -> dict[str, dict[str, Any]] | None:
+def load(c: SupabaseClient | None = None, table: str = TABLE) -> dict[str, dict[str, Any]] | None:
     """FedEx's saved answers by tracking number (checked in the last KEEP_DAYS days, without the
     scans), or None when they cannot be read (118 not run yet, or Supabase unreachable): the board
     then works without them."""
@@ -440,7 +440,7 @@ def load(c: SupabaseClient | None = None) -> dict[str, dict[str, Any]] | None:
                  ("checked_at", f"gte.{since}")]
             if last is not None:
                 p.append(("tracking_number", f"gt.{last}"))
-            page = db.select(TABLE, p, limit=1000).rows
+            page = db.select(table, p, limit=1000).rows
             for r in page:
                 out[norm(r.get("tracking_number"))] = r
             if len(page) < 1000:
@@ -448,7 +448,7 @@ def load(c: SupabaseClient | None = None) -> dict[str, dict[str, Any]] | None:
             last = str(page[-1]["tracking_number"])
     except SupabaseError as e:
         if e.state != "schema_missing":
-            log.warning("FedEx answers could not be read from Supabase (%s)", e.state)
+            log.warning("%s answers could not be read from Supabase (%s)", table, e.state)
         return None
 
 
@@ -478,7 +478,7 @@ def events(numbers: Iterable[str],
     return out
 
 
-def _begin(c: SupabaseClient, triggered_by: str) -> Any:
+def _begin(c: SupabaseClient, triggered_by: str, source: str = "fedex", cursor: str = "track_api") -> Any:
     """Start a logged check (ops.sync_runs). None when another check is running. A check left
     "running" by a server that stopped mid-way would block every later one, so one older than 30
     minutes is closed first. The run's id is a number in ops, a uuid (text) in the new database.
@@ -486,11 +486,11 @@ def _begin(c: SupabaseClient, triggered_by: str) -> Any:
     New database (SHIPPING_SCHEMA=flowmerce): its run log has no "one running check" rule, so the
     database never refuses a second check; the stale ones are closed and a running one is looked for
     here instead."""
-    new = {"source": "fedex", "kind": "poll", "triggered_by": triggered_by[:120],
-           "cursor": "track_api"}
+    new = {"source": source, "kind": "poll", "triggered_by": triggered_by[:120],
+           "cursor": cursor}
     if is_new_db(c):
-        _close_stale(c)
-        running = c.select("sync_runs", [("select", "id"), ("source", "eq.fedex"),
+        _close_stale(c, source)
+        running = c.select("sync_runs", [("select", "id"), ("source", f"eq.{source}"),
                                          ("kind", "eq.poll"), ("status", "eq.running")],
                            limit=1).rows
         return None if running else c.insert_returning("sync_runs", new)["id"]
@@ -499,7 +499,7 @@ def _begin(c: SupabaseClient, triggered_by: str) -> Any:
     except SupabaseError as e:
         if e.state != "conflict":
             raise
-    _close_stale(c)
+    _close_stale(c, source)
     try:
         return int(c.insert_returning("sync_runs", new)["id"])
     except SupabaseError as e:
@@ -508,11 +508,11 @@ def _begin(c: SupabaseClient, triggered_by: str) -> Any:
         raise
 
 
-def _close_stale(c: SupabaseClient) -> None:
+def _close_stale(c: SupabaseClient, source: str = "fedex") -> None:
     """Close a check left "running" for 30 minutes (its server stopped or the check crashed)."""
     now = datetime.now(UTC)
     stale = (now - timedelta(minutes=30)).isoformat(timespec="seconds")
-    c.update("sync_runs", [("source", "eq.fedex"), ("kind", "eq.poll"), ("status", "eq.running"),
+    c.update("sync_runs", [("source", f"eq.{source}"), ("kind", "eq.poll"), ("status", "eq.running"),
                            ("started_at", f"lt.{stale}")],
              {"status": "failed", "finished_at": now.isoformat(timespec="seconds"),
               "error": "Interrupted (server stopped)."})
@@ -676,9 +676,9 @@ _stop = threading.Event()
 _thread: threading.Thread | None = None
 
 
-def _last_attempt() -> datetime | None:
+def _last_attempt(source: str = "fedex") -> datetime | None:
     try:
-        rows = client().select("sync_runs", [("select", "started_at"), ("source", "eq.fedex"),
+        rows = client().select("sync_runs", [("select", "started_at"), ("source", f"eq.{source}"),
                                              ("kind", "eq.poll"), ("order", "started_at.desc")],
                                limit=1).rows
     except SupabaseError:

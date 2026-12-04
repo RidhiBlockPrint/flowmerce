@@ -219,21 +219,22 @@ function journeyIndex(p) {
     return ['', 'pending', 'info_received'].includes(p.status || '') ? 1 : 2;
 }
 
-/** FedEx's own answer on a FedEx parcel (the server asks FedEx every hour): did FedEx receive it, and where is it. */
-export function fedexLines(fx) {
+/** The carrier's own answer on a FedEx or DHL parcel (the server asks FedEx and DHL itself): did the carrier receive
+ * it, and where is it. */
+export function fedexLines(fx, c = 'FedEx') {
     if (!fx)
         return [];
-    const checked = fx.checkedAt ? ` (asked FedEx ${timeAgo(fx.checkedAt)})` : '';
+    const checked = fx.checkedAt ? ` (asked ${c} ${timeAgo(fx.checkedAt)})` : '';
     if (fx.ack === 'not_found')
-        return [['FedEx', `FedEx does not know this tracking number${checked}.`]];
+        return [[c, `${c} does not know this tracking number${checked}.`]];
     const ack = fx.ack === 'received'
-        ? `Received by FedEx${fx.receivedAt ? ` ${fmtDateTime(fx.receivedAt)}` : ''}${fx.receivedPlace ? ` · ${fx.receivedPlace}` : ''}`
-        : fx.ack === 'cancelled' ? 'FedEx says this shipment was cancelled'
-            : `Not received by FedEx: label created${fx.labelAt ? ` ${fmtDateTime(fx.labelAt)}` : ''}, no pickup scan yet`;
+        ? `Received by ${c}${fx.receivedAt ? ` ${fmtDateTime(fx.receivedAt)}` : ''}${fx.receivedPlace ? ` · ${fx.receivedPlace}` : ''}`
+        : fx.ack === 'cancelled' ? `${c} says this shipment was cancelled`
+            : `Not received by ${c}: label created${fx.labelAt ? ` ${fmtDateTime(fx.labelAt)}` : ''}, no pickup scan yet`;
     const now = fx.deliveredAt
-        ? `Delivered ${fmtDateTime(fx.deliveredAt)}${fx.place ? ` · ${fx.place}` : ''} (confirmed by FedEx)`
+        ? `Delivered ${fmtDateTime(fx.deliveredAt)}${fx.place ? ` · ${fx.place}` : ''} (confirmed by ${c})`
         : `${fx.text || (fx.status || '').replace(/_/g, ' ') || 'No status'}${fx.lastText && fx.lastText !== fx.text ? `: ${fx.lastText}` : ''}${fx.place ? ` · ${fx.place}` : ''}${fx.eta ? ` · expected ${fmtDate(fx.eta)}` : ''}`;
-    return [['FedEx acknowledgement', `${ack}${checked}`], ['FedEx status', `${now}${fx.exception ? `. ${fx.exception}` : ''}${fx.service ? ` · ${fx.service}` : ''}`]];
+    return [[`${c} acknowledgement`, `${ack}${checked}`], [`${c} status`, `${now}${fx.exception ? `. ${fx.exception}` : ''}${fx.service ? ` · ${fx.service}` : ''}`]];
 }
 
 /** One parcel in the order drawer: key facts, the journey bar, the carrier timeline and the next step. */
@@ -246,7 +247,8 @@ function ParcelPanel({ p, order, many, onSaved }) {
         ...(p.deliveredBy?.detail ? [['Delivered', p.deliveredBy.detail]] : p.resolved ? [['Resolved', `${p.resolved.label} (${p.resolved.by === 'team' ? `team${p.resolved.who ? `: ${p.resolved.who}` : ''}` : p.resolved.by === 'shopify' ? 'Shopify' : `carrier: ${p.resolved.detail || 'last update'}`})${p.resolved.at ? ` · ${timeAgo(p.resolved.at)}` : ''}`]] : []),
         ...(p.reshipped ? [['Reshipped', `${p.reshipped.detail}${p.reshipped.newOrder && p.reshipped.newOrder !== order ? ` New order ${p.reshipped.newOrder}.` : ''}${p.reshipped.newTracking ? ` New tracking ${p.reshipped.newTracking}.` : ''} Close this old parcel in Shopify / Amazon.`]] : []),
         ...fedexLines(p.fedex),
-        ...(p.amazonStatus ? [['Amazon (MCF)', `${p.amazonStatus}${p.amazonAt ? ` · ${timeAgo(p.amazonAt)}` : ''}${p.amazonTracking && p.amazonTracking !== p.tracking ? ` · tracking ${p.amazonTracking}` : ''}`]] : []),
+        ...fedexLines(p.dhl, 'DHL'),
+        ...(p.amazonStatus ? [['Amazon (MCF)', `${p.amazonStatus}${p.amazonAt ? ` · ${timeAgo(p.amazonAt)}` : ''}${p.amazonTracking && p.amazonTracking !== p.tracking ? ` · Amazon's tracking ${p.amazonTracking} (Shopify has a different number)` : ''}`]] : []),
         ...(p.manual ? [['Team mark', `${TEAM_LABEL[p.manual.status] ?? p.manual.status}${p.manual.at ? ` · ${timeAgo(p.manual.at)}` : ''}`]] : []),
         ...(p.delayReason ? [['Delay reason', p.delayReason]] : []),
     ];

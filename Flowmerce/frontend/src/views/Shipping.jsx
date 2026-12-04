@@ -198,6 +198,16 @@ const NEXT_STEP = {
     invalid_tracking: { label: 'Check number' },
     fedex_not_found: { label: 'Fix tracking', shopify: true },
     fedex_not_received: { label: 'Check with FedEx' },
+    dhl_not_found: { label: 'Fix tracking', shopify: true },
+    dhl_not_received: { label: 'Check with DHL' },
+    dhl_problem: { label: 'Check with DHL' },
+    fedex_problem: { label: 'Check with FedEx' },
+    ups_problem: { label: 'Check with UPS' },
+    usps_problem: { label: 'Check with USPS' },
+    amazon_problem: { label: 'Check with Amazon' },
+    carrier_problem: { label: 'Check with carrier' },
+    fulfilment_cancelled: { label: 'Fulfil again', shopify: true },
+    amazon_not_shipped: { label: 'Check with Amazon' },
     amazon_not_in_shopify: { label: 'Mark fulfilled', shopify: true },
     amazon_tracking_missing: { label: 'Add tracking', shopify: true },
     duplicate_tracking: { label: 'Fix tracking', shopify: true },
@@ -292,9 +302,10 @@ function SyncCard({ source, onChanged }) {
         </ul>) : null}
       <AmazonSource a={source.amazonMcf} onChanged={onChanged}/>
       <FedExSource f={source.fedex} onChanged={onChanged}/>
+      <DhlSource d={source.dhl} onChanged={onChanged}/>
       <div className="muted xs mt-8">{byTeam
             ? 'Delivery dates come from Shopify, the carriers or Amazon, as the database team loads them, or from a tick on the parcel.'
-            : "Delivery dates come from Shopify's copy of the carrier tracking, from FedEx itself for FedEx parcels, or from Amazon for MCF parcels."}</div>
+            : "Delivery dates come from Shopify's copy of the carrier tracking, from FedEx and DHL themselves for their parcels, or from Amazon for MCF parcels."}</div>
     </Card>);
 }
 
@@ -372,6 +383,45 @@ function FedExSource({ f, onChanged }) {
       <div className="mt-4">Checked every {f.everyMinutes ? `${f.everyMinutes} minutes` : '(off)'}{f.lastOkAt ? `; last checked ${timeAgo(f.lastOkAt)} (${fmtDateTime(f.lastOkAt)})` : '; not checked yet'}{f.nextAt ? `; next ${fmtDateTime(f.nextAt)}` : ''}.</div>
       {f.problem ? <div className="mt-4" style={{ color: 'var(--crit)' }}>Last FedEx check failed: {f.problem}</div> : null}
       <div className="mt-8"><Button size="sm" icon="refresh" loading={busy} onClick={checkNow} title="Ask FedEx now about every open FedEx parcel">Check FedEx now</Button></div>
+    </div>);
+}
+
+/** DHL's own tracking (Flowmerce fills it, owner 4 Dec 2026): the last check, how the open DHL parcels stand with DHL,
+ * Check now. DHL's free key allows 250 calls a day, so the server caps how many numbers it asks. */
+function DhlSource({ d, onChanged }) {
+    const toast = useToast();
+    const [busy, setBusy] = useState(false);
+    if (!d)
+        return null;
+    const checkNow = async () => {
+        setBusy(true);
+        try {
+            const r = await api.post('/shipping/dhl/check');
+            if (r.state === 'ok') {
+                toast.ok(`Asked DHL about ${fmtInt(r.asked)} parcels: ${fmtInt(r.received)} received by DHL, ${fmtInt(r.labelOnly)} label only, ${fmtInt(r.notFound)} unknown to DHL.${r.error ? ` ${r.error}` : ''}`);
+                onChanged?.();
+            }
+            else
+                toast.error(r.error || 'DHL could not be checked.');
+        }
+        catch (e) {
+            toast.error(e);
+        }
+        finally {
+            setBusy(false);
+        }
+    };
+    if (!d.configured)
+        return (<div className="small mt-8">DHL tracking: <span style={{ color: 'var(--warn)' }}>not set up.</span> Add DHL_API_KEY to the server's .env.</div>);
+    if (d.off)
+        return (<div className="small mt-8">DHL tracking: <span style={{ color: 'var(--warn)' }}>off.</span> {d.offReason}</div>);
+    return (<div className="small mt-8">
+      {d.loaded
+            ? <>DHL tracking (DHL Shipment Tracking API): {fmtInt(d.checked)} of {fmtInt(d.open)} open DHL parcels checked. {fmtInt(d.received)} received by DHL, {fmtInt(d.labelOnly)} label only, {fmtInt(d.notFound)} unknown to DHL.</>
+            : <>DHL tracking: <span style={{ color: 'var(--warn)' }}>no DHL answers in Supabase yet</span> (run dhl_tracking.sql, then Check DHL now).</>}
+      <div className="mt-4">Checked every {d.everyMinutes ? `${d.everyMinutes} minutes` : '(off)'}, at most {fmtInt(d.dailyCalls)} numbers a day{d.lastOkAt ? `; last checked ${timeAgo(d.lastOkAt)} (${fmtDateTime(d.lastOkAt)})` : '; not checked yet'}{d.nextAt ? `; next ${fmtDateTime(d.nextAt)}` : ''}.</div>
+      {d.problem ? <div className="mt-4" style={{ color: 'var(--crit)' }}>Last DHL check failed: {d.problem}</div> : null}
+      <div className="mt-8"><Button size="sm" icon="refresh" loading={busy} onClick={checkNow} title="Ask DHL now about the open DHL parcels (uses DHL's daily allowance)">Check DHL now</Button></div>
     </div>);
 }
 
@@ -614,7 +664,7 @@ function ChecksTab({ brand, onOpen }) {
             const ex = d.exceptions;
             const shown = ex.rows.filter((r) => !kind || (r.types || [r.type]).includes(kind));
             return (<>
-          <Card title="Hand checks" sub={`${fmtInt(ex.total)} orders: tracking missing, invalid tracking, or a fix needed in Shopify. Each order is listed once, and is not in the Critical / Orange / Yellow lists. Click an order to see its tracking.`}
+          <Card title="Hand checks" sub={`${fmtInt(ex.total)} orders: tracking missing, invalid tracking, a carrier problem or delay, an Amazon request not shipped, or a fix needed in Shopify. Each order is listed once, and is not in the Critical / Orange / Yellow lists. Click an order to see its tracking.`}
             actions={<select className="select sm" style={{ width: 'auto' }} value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Type of check">
               <option value="">All types ({ex.total})</option>{ex.types.map((t) => <option key={t.key} value={t.key}>{t.label} ({ex.counts[t.key]})</option>)}</select>} flush>
             {!shown.length ? <Empty icon="checkCircle" title="Nothing to check">No orders of this type.</Empty> : (<Paged rows={shown} resetKey={kind}>{(page) => (<div className="table-wrap"><table className="t compact">

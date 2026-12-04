@@ -13,7 +13,7 @@ from fastapi import APIRouter, Body, Request, Response
 from ..seo.audit import audit
 from ..seo.auth import require_perm
 from ..seo.util import HttpError
-from . import board, fedex, mcf_sync, service
+from . import board, dhl, fedex, mcf_sync, service
 from .supabase import SupabaseError
 
 shipping = APIRouter(prefix="/api/shipping")
@@ -287,6 +287,24 @@ def fedex_check(request: Request) -> dict[str, Any]:
     ok = res["state"] == "ok"
     audit(user, "shipping.fedex_check" if ok else "shipping.fedex_check_failed", "sync_run",
           summary=(f"Asked FedEx about {res['asked']} parcels, saved {res['saved']} answers" if ok
+                   else (res.get("error") or res["state"])[:200]))
+    return res
+
+
+@shipping.post("/dhl/check")
+def dhl_check(request: Request) -> dict[str, Any]:
+    """Ask DHL now about the open DHL parcels (the same check that runs every 2 hours; it shares DHL's daily limit)."""
+    user = require_perm(request, "view")
+    try:
+        res = dhl.check(user["email"])
+    except SupabaseError as e:
+        audit(user, "shipping.dhl_check_failed", "sync_run", summary=e.message[:200])
+        raise _fail(e) from None
+    if res["state"] == "ok":
+        board.apply_dhl(dhl.load())
+    ok = res["state"] == "ok"
+    audit(user, "shipping.dhl_check" if ok else "shipping.dhl_check_failed", "sync_run",
+          summary=(f"Asked DHL about {res['asked']} parcels, saved {res['saved']} answers" if ok
                    else (res.get("error") or res["state"])[:200]))
     return res
 

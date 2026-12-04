@@ -105,3 +105,38 @@ def fedex_config() -> FedExConfig:
         base = FEDEX_PRODUCTION_URL
     return FedExConfig(api_key=_env("FEDEX_API_KEY"), secret=_env("FEDEX_SECRET_KEY"),
                        base_url=base, timeout=timeout, check_minutes=max(0, minutes))
+
+
+DHL_URL = "https://api-eu.dhl.com"
+
+
+@dataclass(frozen=True)
+class DhlConfig:
+    """DHL Shipment Tracking - Unified (developer.dhl.com). Only the API key is sent (header DHL-API-Key); it stays on
+    the server and is never logged. DHL's free key allows 250 calls a day, so the check asks only open DHL parcels,
+    every DHL_CHECK_MINUTES (default 120), and never more than DHL_DAILY_CALLS (default 200) numbers a day."""
+    api_key: str
+    timeout: float
+    check_minutes: int       # 0 = no background check ("Check DHL now" still works)
+    daily_calls: int         # numbers asked per UTC day, all checks together
+    pause: float             # seconds between two DHL calls (DHL allows about one call every few seconds)
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.api_key)
+
+
+def _int(key: str, default: int) -> int:
+    try:
+        return int(_env(key, str(default)))
+    except ValueError:
+        return default
+
+
+def dhl_config() -> DhlConfig:
+    try:
+        pause = float(_env("DHL_PAUSE_SECONDS", "5"))
+    except ValueError:
+        pause = 5.0
+    return DhlConfig(api_key=_env("DHL_API_KEY"), timeout=20.0, check_minutes=max(0, _int("DHL_CHECK_MINUTES", 120)),
+                     daily_calls=max(0, min(_int("DHL_DAILY_CALLS", 200), 250)), pause=max(0.0, pause))

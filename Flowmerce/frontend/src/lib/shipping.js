@@ -8,7 +8,7 @@ export const CAT = {
     on_track: { label: 'On track 0-3 days', tone: 'ok' },
     tracking_missing: { label: 'Tracking missing', tone: 'crit' },
     invalid: { label: 'Invalid tracking', tone: 'info' },
-    checks: { label: 'Fix in Shopify', tone: 'warn' },
+    checks: { label: 'Needs checks', tone: 'warn' },
     delivered: { label: 'Delivered', tone: 'ok' },
     reshipped: { label: 'Reshipped (old parcel)', tone: 'info' },
     resolved: { label: 'Resolved', tone: 'neutral' },
@@ -21,7 +21,7 @@ export const OUTCOMES = [['delivered', 'Delivered'], ['lost', 'Lost'], ['returne
 export const OUTCOME_REF = { reshipped: 'New tracking number', claim_filed: 'Claim number' };
 
 /** Quick filters above the shipment list. Keys are the `cat` values the API understands. Every active order is in
- *  exactly one of the sections (Critical ... Fix in Shopify), so no order is listed under two of them. */
+ *  exactly one of the sections (Critical ... Needs checks), so no order is listed under two of them. */
 export const CHIPS = [
     { key: '', label: 'All active' },
     { key: 'red', label: 'Critical' },
@@ -30,7 +30,7 @@ export const CHIPS = [
     { key: 'on_track', label: 'On track' },
     { key: 'tracking_missing', label: 'Tracking missing' },
     { key: 'invalid', label: 'Invalid tracking' },
-    { key: 'checks', label: 'Fix in Shopify' },
+    { key: 'checks', label: 'Needs checks' },
     { key: 'reshipped', label: 'Reshipped' },
     { key: 'resolved', label: 'Resolved' },
     { key: 'flagged', label: 'Flagged by team' },
@@ -114,7 +114,7 @@ const BANDS = ['on_track', 'yellow', 'orange', 'red', 'tracking_missing', 'inval
 const BAND_COLOUR = { on_track: 'var(--theme-good)', yellow: 'var(--theme-usual)', orange: 'var(--theme-peach)', red: 'var(--theme-low-strong)',
     tracking_missing: 'var(--theme-primary)', invalid: 'var(--theme-primary-soft)', checks: 'var(--theme-neutral)' };
 const BAND_NAME = { tracking_missing: ['Tracking missing', 'no number'], invalid: ['Invalid tracking', 'no carrier word'],
-    checks: ['Fix in Shopify', 'data to correct'] };
+    checks: ['Needs checks', 'a person must check'] };
 function splitLabel(label) {
     const m = /^(.*?)\s*\(?(\d+\s*[–-]\s*\d+\s*days|\d+\+\s*days)\)?$/.exec(label ?? '');
     return m ? [m[1], m[2]] : [label, ''];
