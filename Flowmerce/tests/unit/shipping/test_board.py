@@ -487,6 +487,38 @@ class BoardTest(unittest.TestCase):
         h = {x["key"]: x["orders"] for x in board.health(d)["items"]}
         self.assertEqual(h["aftn_unchecked"], 1)
 
+    def test_new_aftn_parcels_wait_for_amazon_then_become_a_hand_check(self):
+        now = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
+        at = lambda d: (now - timedelta(days=d)).isoformat()   # noqa: E731
+        rows = [
+            row(row_id="a", tracking_number="AFTN2001", order_id=51, order_name="#51", carrier_name="Other",
+                status="pending", shipped_at=at(3), last_scan_at=None),      # 3 days, no Amazon record: waiting
+            row(row_id="b", tracking_number="AFTN2002", order_id=52, order_name="#52", carrier_name="Other",
+                status="pending", shipped_at=at(15), last_scan_at=None),     # 15 days, still nothing: hand check
+            row(row_id="c", tracking_number="AFTN2003", order_id=53, order_name="#53", carrier_name="Other",
+                status="pending", shipped_at=at(25), last_scan_at=None),     # before 1 Dec: the 2 Dec rule
+            row(row_id="d", tracking_number="C54", order_id=54, order_name="#54", shipped_at=at(2), last_scan_at=at(1)),
+        ]
+        sn = board.Snapshot(rows, [{"source": "shopify", "kind": "import", "store": None, "last_ok_at": at(0.05),
+                                    "last_status": "ok"}], now)
+        sn.stock_orders = {51: "tiktok|tiktok_id:577000000000000051|archived", 52: "tiktok", 53: "tiktok"}
+        d = board.build("all", now=now, snap=sn)
+        by = {r["order_number"]: r for r in d.everything}
+        self.assertEqual({r["order_number"] for r in d.active}, {"#51", "#52", "#54"})
+        self.assertIn("AFTN", by["#53"]["deliveredBy"]["detail"])
+        self.assertTrue(by["#51"]["aftnWaiting"])
+        self.assertFalse(by["#51"]["archived"])                                # the TikTok app archives them all
+        self.assertNotEqual(by["#51"]["cat"], "invalid")                       # waiting is not invalid tracking
+        self.assertEqual([k for k, _ in by["#51"]["issues"]], [])
+        self.assertEqual(by["#52"]["cat"], "invalid")
+        self.assertEqual([k for k, _ in by["#52"]["issues"]], ["aftn_no_amazon"])
+        pub = board.list_rows(d, channel="tiktok")
+        self.assertEqual({r["order"] for r in pub["rows"]}, {"#51", "#52"})
+        self.assertEqual(pub["facets"]["tiktok"], 2)
+        self.assertTrue(next(r for r in pub["rows"] if r["order"] == "#51")["waitingAmazon"])
+        h = {x["key"]: x["orders"] for x in board.health(d)["items"]}
+        self.assertEqual((h["aftn_no_amazon"], h["aftn_unchecked"]), (1, 1))
+
     def test_carrier_lost_or_returned_is_resolved(self):
         d = self.ds([
             row(row_id="a", tracking_number="DISP", order_id=61, order_name="#L1", shipped_at=ago(30), status="exception",

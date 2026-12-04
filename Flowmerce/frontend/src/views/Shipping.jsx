@@ -266,7 +266,8 @@ function TriageRow({ r, onOpen }) {
         {issues.length > 1 ? <span className="triage-more">{issues.slice(1).map((i) => i.detail).join(' ')}</span> : null}
       </div>
       <div className="triage-tags">{tags.slice(0, 2).map((i) => <Pill key={i.type} tone={i.severity === 'high' ? 'crit' : 'warn'}>{i.label}</Pill>)}
-        {r.archived ? <Pill tone="neutral" title="Archived in Shopify: it is no longer in Shopify's open orders, so follow it here">Archived in Shopify</Pill> : null}</div>
+        {r.archived ? <Pill tone="neutral" title="Archived in Shopify: it is no longer in Shopify's open orders, so follow it here">Archived in Shopify</Pill> : null}
+        {r.waitingAmazon ? <Pill tone="info" title="Sent with Amazon shipping (AFTN number). No carrier page tracks it: the real tracking appears once Amazon's record for the order arrives (14 days at most, then it is a hand check)">Waiting for Amazon tracking</Pill> : null}</div>
       <div className="triage-acts">
         {step.shopify && r.shopifyUrl ? (<>
             <Button size="sm" variant="ghost" onClick={() => onOpen(r.order)}>Open</Button>
@@ -378,6 +379,7 @@ const PAGE = PAGE_SIZE;
 function ShipmentsTab({ brand, sp, update, onOpen }) {
     const cat = sp.get('cat') ?? '';
     const carrier = sp.get('carrier') ?? '';
+    const channel = sp.get('channel') ?? '';
     const status = sp.get('status') ?? '';
     const sort = sp.get('sort') ?? 'priority';
     const days = sp.get('days') ?? '';
@@ -388,7 +390,7 @@ function ShipmentsTab({ brand, sp, update, onOpen }) {
         const t = setTimeout(() => update({ q: text || null, page: null }), 250);
         return () => clearTimeout(t);
     }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
-    const filters = { brand, cat, carrier, status, sort, days, q: sp.get('q') };
+    const filters = { brand, cat, carrier, channel, status, sort, days, q: sp.get('q') };
     const q = useApi(`/shipping/shipments${qs({ ...filters, page, size: PAGE })}`);
     return (<SourceGate query={q}>
       {(d) => (<>
@@ -401,6 +403,8 @@ function ShipmentsTab({ brand, sp, update, onOpen }) {
               <input className="input sm" placeholder="Order or tracking number" value={text} onChange={(e) => setText(e.target.value)} aria-label="Search orders and tracking numbers"/></div>
             <select className="select sm" style={{ width: 'auto' }} value={carrier} onChange={(e) => update({ carrier: e.target.value || null, page: null })} aria-label="Carrier">
               <option value="">All carriers</option>{d.facets.carriers.map((c) => <option key={c}>{c}</option>)}</select>
+            <select className="select sm" style={{ width: 'auto' }} value={channel} onChange={(e) => update({ channel: e.target.value || null, page: null })} aria-label="Sales channel">
+              <option value="">All sales channels</option><option value="tiktok">TikTok Shop ({fmtInt(d.facets.tiktok ?? 0)})</option></select>
             <select className="select sm" style={{ width: 'auto' }} value={status} onChange={(e) => update({ status: e.target.value || null, page: null })} aria-label="Tracking status">
               <option value="">All tracking statuses</option>{d.facets.statuses.map((c) => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}</select>
             <select className="select sm" style={{ width: 'auto' }} value={days} onChange={(e) => update({ days: e.target.value || null, page: null })} aria-label="Order date">

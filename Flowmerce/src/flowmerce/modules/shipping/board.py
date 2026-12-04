@@ -118,7 +118,13 @@ EXC_TYPES = {
     # section only; these do not decide which)
     "customs_hold": {"label": "Customs paperwork needed", "severity": "high", "section": None},
     "note_not_ready": {"label": "Note says not ready", "severity": "medium", "section": None},
+    "aftn_no_amazon": {"label": "Amazon has no tracking for it", "severity": "high", "section": "invalid"},
 }
+# AFTN (Amazon shipping, mostly TikTok Shop) parcels dispatched from this day on wait for Amazon's record instead of
+# counting as delivered at once (owner, 4 Dec 2026); older ones keep the 2 Dec rule. After AFTN_WAIT_DAYS with no
+# Amazon record the order is a hand check.
+AFTN_WATCH_FROM = datetime(2026, 12, 1, tzinfo=UTC)
+AFTN_WAIT_DAYS = 14
 # the carrier holds the parcel until someone sends papers or pays (FedEx "Manufacturer name and address or MID
 # required", "Package available for clearance", DHL "Further consignee information needed")
 CUSTOMS_RE = re.compile(r"\bMID\b|manufacturer|clearance|customs|\bbroker|import\s+(?:dut|tax)|duties|"
@@ -911,7 +917,12 @@ def _mark_sent_from_amazon(everything: list[dict[str, Any]], stock: dict[int, st
     for r in everything:
         if (r.get("tracking_number") or "").strip().upper().startswith("AFTN"):
             r["carrier_name"] = "TikTok (Amazon shipping)" if "tiktok" in tags.get(oid(r), set()) else "Amazon shipping"
-            if r.get("source") != "amazon":
+            if r.get("source") == "amazon":
+                continue                       # Amazon's record is linked: its status decides
+            if r.get("shipped") and r["shipped"] >= AFTN_WATCH_FROM:
+                r["aftnWaiting"] = True        # waits for Amazon's record (owner, 4 Dec 2026)
+                r["invalid"] = False           # no carrier page tracks AFTN: a missing scan is expected
+            else:
                 aftn.add(oid(r))
     # a DHL number with no status or scan at all after the grace days (Invalid tracking): Flowmerce has no DHL connection
     # and Shopify passes no DHL updates, so it can never be checked: counted as delivered (owner, 2 Dec 2026)
@@ -947,7 +958,10 @@ def build(brand: str | None, now: datetime | None = None, snap: Snapshot | None 
     everything = [e for e in (_enrich(s, now) for s in source) if e]
     for e in everything:
         f = facts.get(_oid(e), {})
-        e["archived"], e["noteNotReady"] = bool(f.get("archived")), f.get("not_ready") or ""
+        e["channel"] = "tiktok" if f.get("tiktok") or f.get("tiktok_id") else ""
+        # the TikTok app archives every order it sends to Shopify: for those, archived says nothing (4 Dec 2026)
+        e["archived"] = bool(f.get("archived")) and not e["channel"]
+        e["noteNotReady"] = f.get("not_ready") or ""
     marks = _marks(stores)
     _mark_reshipped(everything, snap)
     _mark_resolved(everything, marks)
@@ -984,6 +998,8 @@ def order_facts(stock: dict[int, str] | None) -> dict[int, dict[str, Any]]:
                 f["not_ready"] = t.split(":", 1)[1]
             elif t.startswith("tiktok_id:"):
                 f["tiktok_id"] = t.split(":", 1)[1]
+            elif t == "tiktok":
+                f["tiktok"] = True
         if f:
             out[oid] = f
     return out
@@ -1069,6 +1085,10 @@ def _assign_sections(rows: list[dict[str, Any]], now: datetime) -> None:
             issues.append(("invalid_tracking", f"{r['carrier_name'] or 'The carrier'} has reported nothing on "
                            f"{r['tracking_number']} since it was dispatched {whole_days(r['shipped'], now) or 0} days ago. "
                            f"Check the number."))
+        if r.get("aftnWaiting") and (whole_days(r["shipped"], now) or 0) >= AFTN_WAIT_DAYS:
+            issues.append(("aftn_no_amazon", f"Sent with Amazon shipping ({r['tracking_number']}) "
+                           f"{whole_days(r['shipped'], now)} days ago and Amazon still has no record of it, so it cannot "
+                           f"be tracked. Look the order up in Amazon Seller Central or TikTok Seller Center."))
         if r["row_kind"] == "amazon" and r.get("amazon_extra"):
             issues.append(("amazon_tracking_missing", f"Amazon (MCF) sent a parcel"
                            f"{' (tracking ' + r['tracking_number'] + ')' if r['tracking_number'] else ''} that is not on the "
@@ -1351,7 +1371,7 @@ def exception_rows(ds: Dataset) -> list[dict[str, Any]]:
                         "severity": t["severity"], "detail": detail, "carrier": r["carrier_name"] or "Unknown",
                         "tracking": "" if r["missingTracking"] else r["tracking_number"], "days": r["days"],
                         "brand": r["brand"], "shopifyUrl": shopify_url(r), "section": r["cat"],
-                        "archived": bool(r.get("archived"))})
+                        "archived": bool(r.get("archived")), "waitingAmazon": bool(r.get("aftnWaiting"))})
     sev = {"high": 0, "medium": 1}
     out.sort(key=lambda x: (RANK[x["section"]], sev[x["severity"]], -(x["days"] or 0), x["order"]))
     return out
@@ -1396,13 +1416,16 @@ HEALTH = (   # key, label, tone, what to do (owner's audit, 4 Dec 2026)
      "Shopify no longer lists it as open: follow it here."),
     ("note_not_ready", "Note says not ready, but fulfilled", "info", "Check it left, then update the note."),
     ("duplicate", "Same tracking number on two orders", "info", "Correct the number in Shopify."),
+    ("aftn_no_amazon", "TikTok / Amazon shipping parcel Amazon has no record of (14+ days)", "warn",
+     "Look it up in Amazon Seller Central or TikTok Seller Center."),
     ("aftn_unchecked", "AFTN parcels counted as delivered without Amazon's word", "info",
      "No Amazon status for them yet: counted as delivered (owner, 2 Dec)."),
 )
 _HEALTH_ISSUES = {"never_received": ("invalid_tracking", "fedex_not_found", "fedex_not_received"),
                   "customs": ("customs_hold",), "missing_tracking": ("missing_tracking",),
                   "amazon_vs_shopify": ("amazon_not_in_shopify", "amazon_tracking_missing"),
-                  "note_not_ready": ("note_not_ready",), "duplicate": ("duplicate_tracking",)}
+                  "note_not_ready": ("note_not_ready",), "duplicate": ("duplicate_tracking",),
+                  "aftn_no_amazon": ("aftn_no_amazon",)}
 
 
 def health_rows(ds: Dataset) -> list[tuple[str, dict[str, Any]]]:
@@ -1715,7 +1738,7 @@ def _sort_key(sort: str) -> Any:
 
 
 def select_rows(ds: Dataset, q: str = "", carrier: str = "", cat: str = "", status: str = "", days: int = 0,
-                sort: str = "priority") -> list[dict[str, Any]]:
+                sort: str = "priority", channel: str = "") -> list[dict[str, Any]]:
     needle = q.strip().lower()
     cutoff = ds.now - timedelta(days=days) if days else None
     out = []
@@ -1733,6 +1756,8 @@ def select_rows(ds: Dataset, q: str = "", carrier: str = "", cat: str = "", stat
         elif cat and r["cat"] != cat:
             continue
         if carrier and r["carrier_name"] != carrier:
+            continue
+        if channel and r.get("channel") != channel:
             continue
         if status and r["normalized_tracking_status"] != status:
             continue
@@ -1803,6 +1828,7 @@ def public_row(ds: Dataset, r: dict[str, Any], packages: dict[str, int]) -> dict
         "trackUrl": r.get("track_url") or "", "shopifyUrl": shopify_url(r), "manual": r["manual"],
         "packages": packages.get(r["order_number"], 1), "missingTracking": r["missingTracking"],
         "invalid": r["invalid"], "flagged": flagged(ds, r), "brand": r["brand"],
+        "channel": r.get("channel") or "", "waitingAmazon": bool(r.get("aftnWaiting")) and cat not in ("delivered", "resolved"),
         "city": r.get("ship_city"), "state": r.get("ship_state"), "trackingId": r.get("tracking_id"),
         "kind": r.get("kind"), "rowKind": r["row_kind"],
         "amazonStatus": r.get("amazon_status") if amazon else None, "amazonAt": r.get("amazon_at") if amazon else None,
@@ -1832,7 +1858,8 @@ def list_rows(ds: Dataset, page: int = 0, size: int = 25, **filters: Any) -> dic
     return {"total": len(out), "page": page, "size": size, "pages": pages,
             "rows": [public_row(ds, r, pk) for r in out[page * size:(page + 1) * size]],
             "facets": {"carriers": sorted({r["carrier_name"] for r in ds.rows if r["carrier_name"]}),
-                       "statuses": sorted({r["normalized_tracking_status"] for r in ds.rows if r["normalized_tracking_status"]})}}
+                       "statuses": sorted({r["normalized_tracking_status"] for r in ds.rows if r["normalized_tracking_status"]}),
+                       "tiktok": sum(1 for r in ds.rows if r.get("channel") == "tiktok" and r["cat"] != "delivered")}}
 
 
 # ------------------------------------------------------------------------------------------------ order detail

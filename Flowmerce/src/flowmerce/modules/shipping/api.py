@@ -66,7 +66,7 @@ def summary(request: Request, brand: str = "all"):
 
 @shipping.get("/shipments")
 def shipments(request: Request, brand: str = "all", q: str = "", carrier: str = "", cat: str = "", status: str = "",
-              days: str = "", sort: str = "priority", page: str = "0", size: str = "25"):
+              days: str = "", sort: str = "priority", page: str = "0", size: str = "25", channel: str = ""):
     require_perm(request, "view")
     try:
         ds = _dataset(brand)
@@ -74,7 +74,7 @@ def shipments(request: Request, brand: str = "all", q: str = "", carrier: str = 
         return {**_unavailable(brand, e), "total": None, "rows": None}
     return board.envelope(ds, **board.list_rows(ds, page=_int(page, 0), size=_int(size, 25, 1, 200), q=q[:100],
                                                  carrier=carrier[:80], cat=cat[:20], status=status[:40],
-                                                 days=_int(days, 0, 0, 3650), sort=sort))
+                                                 days=_int(days, 0, 0, 3650), sort=sort, channel=channel[:20]))
 
 
 @shipping.get("/shipments/{order}")
@@ -145,7 +145,7 @@ def overview(request: Request, brand: str = "all"):
 
 @shipping.get("/export/{kind}")
 def export_kind(request: Request, kind: str, brand: str = "all", q: str = "", carrier: str = "", cat: str = "",
-                status: str = "", days: str = "", sort: str = "priority"):
+                status: str = "", days: str = "", sort: str = "priority", channel: str = ""):
     user = require_perm(request, "view")
     try:
         ds = _dataset(brand)
@@ -153,7 +153,7 @@ def export_kind(request: Request, kind: str, brand: str = "all", q: str = "", ca
         raise _fail(e) from None
     if kind == "shipments":
         rows = board.select_rows(ds, q=q[:100], carrier=carrier[:80], cat=cat[:20], status=status[:40],
-                                 days=_int(days, 0, 0, 3650), sort=sort)
+                                 days=_int(days, 0, 0, 3650), sort=sort, channel=channel[:20])
         body, n, name = board.csv_shipments(rows), len(rows), "shipments.csv"
     elif kind == "escalation":
         (body, n), name = board.csv_escalation(ds), "escalation-list.csv"
