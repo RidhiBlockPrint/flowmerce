@@ -8,6 +8,7 @@ are tested without spending anything.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -16,7 +17,7 @@ from tests.fixtures.seo import local_client
 from flowmerce.modules.creative import generate, prompts
 from flowmerce.modules.seo.db import run
 from flowmerce.modules.seo.integrations import claude
-from flowmerce.modules.seo.services import ai_budget
+from flowmerce.modules.seo.services import ai_budget, knowledge
 
 ENV_KEYS = (
     "META_SYSTEM_USER_TOKEN",
@@ -120,7 +121,26 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeClaude:
 
 
 # ---------------------------------------------------------------- brand voice in the prompt
-def test_brand_voice_sends_only_the_voice_and_claims_files() -> None:
+@pytest.fixture
+def ridhi_knowledge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Stand-in brand guides for Ridhi. The real ones are git-ignored (operator's computer only),
+    so CI never has them; these copy their file names, and the voice file is longer than the cap
+    so the trimming is tested too."""
+    folder = tmp_path / "ridhi"
+    folder.mkdir()
+    files = {
+        "01-project-instructions.md": "How the project runs.",
+        "02-brand-voice-bible.md": "Warm, plain, proud of the karigar. " * 1_500,
+        "03-master-brief.md": "Everything about the business.",
+        "05-aeo-geo-playbook.md": "How answer engines pick sources.",
+    }
+    for name, text in files.items():
+        (folder / name).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(knowledge, "KNOWLEDGE_DIR", tmp_path)
+    return tmp_path
+
+
+def test_brand_voice_sends_only_the_voice_and_claims_files(ridhi_knowledge: Path) -> None:
     """A brand's full knowledge runs to ~200,000 characters; only the voice rules belong in an ad
     prompt, and the rest would cost more than the answer is worth."""
     voice = prompts.brand_voice("ridhi")
@@ -135,7 +155,7 @@ def test_brand_voice_is_empty_for_a_brand_without_one() -> None:
     assert prompts.brand_voice("no-such-brand") == ""
 
 
-def test_pack_prompt_carries_the_figures_and_says_what_is_missing() -> None:
+def test_pack_prompt_carries_the_figures_and_says_what_is_missing(ridhi_knowledge: Path) -> None:
     findings = {"formats": [{"key": "video", "sampleOk": True}], "source": "demo"}
     with_guide = prompts.pack_prompt(findings, "ridhi")
     assert '"key":"video"' in with_guide  # compact JSON, no wasted tokens
