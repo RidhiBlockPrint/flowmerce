@@ -27,7 +27,7 @@ from ..audit import audit
 from ..db import Row, all_rows, get, now, run
 from ..integrations import image_gen, shopify
 from ..util import HttpError, s, slugify
-from . import dropbox_archive
+from . import dropbox_archive, learning
 from .brands import brand
 
 log = logging.getLogger(__name__)
@@ -177,6 +177,7 @@ def prompt_for(a: Row, sc: Row, refs: list[dict] | None = None) -> str:
         "the article and the scene describe. Add nothing from another occasion, holiday, season or culture, and no props the scene "
         "does not call for; the picture must read as part of this article and no other.",
         f"The brand's photographic style: {style}" if style else "",
+        learning.prompt_block(a["brand_id"], ("pictures",)),
         product,
         f"Format: a landscape image, aspect ratio {SIZE['ratio']}, {SIZE['width']} × {SIZE['height']} pixels.",
         REALISM,

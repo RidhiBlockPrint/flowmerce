@@ -2554,3 +2554,13 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ads-pair > section:last-child > .col { flex: 1; }
 .ads-pair .ads-plat { flex: 1; justify-content: space-between; }
 @media (max-width: 700px) { .ads-plat-figs, .ads-goal-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Learning (SEO & Blog): lessons learned from the team's choices */
+.learn-head { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 600; }
+.learn-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; }
+.learn-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.learn-text { flex: 1; min-width: 0; }
+.learn-add { display: flex; gap: 8px; align-items: center; }
+.learn-add .input { flex: 1; min-width: 0; width: auto; }
+.learn-add .select { flex: none; width: 170px; }
+.learn-aside summary { cursor: pointer; }

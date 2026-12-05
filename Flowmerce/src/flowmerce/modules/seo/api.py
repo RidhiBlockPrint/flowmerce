@@ -22,7 +22,7 @@ from .integrations.google import check_access, ga4_configured, gsc_configured, s
 from .integrations.shopify_public import fetch_public_articles
 from .integrations.status import all_statuses, mark_error, mark_success, record_check, status_of
 from .permissions import PERMISSIONS, ROLE_LABELS, is_role, perms_for
-from .services import ai_budget, ai_images, ai_jobs, analytics, articles, auto_blog, autopilot, blog_scenes, calendar_plan, dropbox_picker, excel, home, image_prompts, images, keyword_file, picture_studio, publishing, workflow
+from .services import ai_budget, ai_images, ai_jobs, analytics, articles, auto_blog, autopilot, blog_scenes, calendar_plan, dropbox_picker, excel, home, image_prompts, images, keyword_file, learning, picture_studio, publishing, workflow
 from .services.brands import all_brands, brand, brand_public, brand_settings, update_brand_settings
 from .services.demo import clear_demo, demo_loaded, load_demo
 from .services.sync import products_for, sync_ga4, sync_gsc, sync_shopify
@@ -685,6 +685,40 @@ def ai_assist(request: Request, body: dict = JSONBody):
         raise HttpError(502 if e.retryable else 422, str(e), e.kind)
     cost = ai_budget.record(claude.take_usage(), b, "assist")
     return {"suggestion": data, "model": model, "costUsd": cost, "budget": ai_budget.status()}
+
+
+# ---------------- learning from the team (services/learning.py) ----------------
+
+@api.get("/learning")
+def learning_overview(request: Request):
+    """The lessons Flowmerce learned from the team's choices, waiting and in use, for one brand or both."""
+    auth.require_perm(request, "view")
+    b = brand_q(request)
+    return learning.overview([b] if b else list(BRAND_IDS))
+
+
+@api.post("/learning/run")
+def learning_run(request: Request, body: dict = JSONBody):
+    """Look at the team's choices now instead of waiting for the weekly run (one Claude call, about $0.40)."""
+    u = auth.require_perm(request, "workflow:run")
+    b = brand_param(body.get("brand"))
+    r = learning.run_now(b, u, "manual")
+    return {"run": r, **learning.overview([b])}
+
+
+@api.post("/learning/lessons")
+def learning_add(request: Request, body: dict = JSONBody):
+    """A lesson a person writes: in use at once."""
+    u = auth.require_perm(request, "topic:decide")
+    return learning.add(u, brand_param(body.get("brand")), s(body.get("area"), 20), s(body.get("lesson"), 400))
+
+
+@api.post("/learning/lessons/{lid}")
+def learning_decide(lid: str, request: Request, body: dict = JSONBody):
+    """approve | reject | retire | restore one lesson, optionally with edited text."""
+    u = auth.require_perm(request, "topic:decide")
+    text = body.get("lesson")
+    return learning.decide(u, to_int(lid), s(body.get("decision"), 20), s(text, 400) if isinstance(text, str) else None)
 
 
 # ---------------- content calendar ----------------

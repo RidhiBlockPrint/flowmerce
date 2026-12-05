@@ -117,6 +117,10 @@ def compose(brand_id: str, scene: str, refs: list[dict], pin: bool = False) -> s
     pin=True: the tall Pinterest version."""
     f = PIN if pin else FORMAT[brand_id]
     parts = [scene.strip(), ""]
+    from . import learning
+    learned = learning.prompt_block(brand_id, ("pictures",))
+    if learned:
+        parts += [learned, ""]
     if refs:
         names = " and ".join(f"“{r['title']}”" for r in refs)
         one = len(refs) == 1

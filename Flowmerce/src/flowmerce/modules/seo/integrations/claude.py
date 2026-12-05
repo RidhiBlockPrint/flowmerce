@@ -181,6 +181,10 @@ def _brand_system(b: BrandConfig, v: dict) -> list[dict]:
     if standing:
         tail += ["", "Standing instructions from the team (follow them; where they conflict with the documents they win, "
                      "except that you still never invent facts):", standing]
+    from ..services import learning      # imported here: the lessons live in the database, read per request
+    learned = learning.prompt_block(b.id, ("topics", "writing"))
+    if learned:
+        tail += ["", learned]
     blocks = [first]
     tail_text = "\n".join(tail).strip()
     if tail_text:
@@ -430,7 +434,13 @@ def _image_system(b: BrandConfig, v: dict) -> str:
         "- No words, letters, numbers, logos, watermarks, borders, frames or collages in the image.",
         f"Audience note from the dashboard: {v['audience']}" if v.get("audience") else "",
         f"Never: {v['avoid']}" if v.get("avoid") else "",
+        _picture_lessons(b.id),
     ] if p)
+
+
+def _picture_lessons(brand_id: str) -> str:
+    from ..services import learning
+    return learning.prompt_block(brand_id, ("pictures",))
 
 
 def _image_block(url: str) -> dict:
@@ -542,6 +552,45 @@ def image_check(b: BrandConfig, v: dict, refs: list[dict], image_url: str) -> tu
                     "- problems: what is wrong, in one or two short sentences, or \"\".",
                 ])}]
     return _structured(_image_system(b, v), content, IMAGE_CHECK_SCHEMA, "low", max_tokens=4000)
+
+
+LESSONS_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["lessons"],
+    "properties": {"lessons": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False, "required": ["area", "lesson", "evidence", "examples", "replaces"],
+        "properties": {
+            "area": {"type": "string", "enum": ["topics", "writing", "pictures"]},
+            "lesson": {"type": "string"}, "evidence": {"type": "string"},
+            "examples": {"type": "integer"}, "replaces": {"type": ["integer", "null"]},
+        }}}}}
+
+
+def learn_lessons(b: BrandConfig, v: dict, signals: dict, current: list[dict], waiting: list[dict], rejected: list[dict]) -> tuple[dict, str]:
+    """services/learning.py: read what the team did and propose short lessons for future topics, drafts and pictures."""
+    parts = [
+        f"You help {b.name}'s blog agent learn from its team. Below is what the team did with Claude's work recently: topics they "
+        "chose, rejected or passed over; how they changed Claude's drafts before approving them; change and revision requests; "
+        "pictures they asked to change, remade, discarded or kept; and which live blogs got the most and fewest search clicks.",
+        "Find the patterns and write lessons that would make the next topics, drafts and pictures need fewer changes and do better in search.",
+        "Rules for each lesson:",
+        "- One clear instruction, at most two sentences, written to the AI that makes the next topic list, draft or picture prompt.",
+        "- Backed by at least two separate examples below (say how many in `examples`; give the evidence briefly in `evidence`, "
+        "quoting titles or requests). A single choice is not a pattern: skip it.",
+        "- area: topics (which topics to suggest), writing (drafts: length, structure, tone, titles, meta fields) or pictures "
+        "(scenes, styling, light, composition).",
+        "- Never a lesson that would invent facts, prices or claims, or put any fabric, print or product in a picture that is not "
+        "the store's own: those rules are fixed. Do not repeat what the brand documents already say.",
+        "- If a lesson in use is wrong or should be sharper, write the better one and put the old one's id in `replaces`; otherwise null.",
+        "- Do not repeat lessons already in use, waiting for review, or rejected by the team. If nothing new is supported, return an empty list.",
+        "- At most 8 lessons. Write in plain English.",
+        "",
+        "Lessons in use now (id, area, lesson):", json.dumps(current, ensure_ascii=False) if current else "(none yet)",
+        "Lessons waiting for the team's review:", json.dumps(waiting, ensure_ascii=False) if waiting else "(none)",
+        "Lessons the team rejected (do not propose these again):", json.dumps(rejected, ensure_ascii=False) if rejected else "(none)",
+        "",
+        "What the team did:", json.dumps(signals, ensure_ascii=False)[:60000],
+    ]
+    return _structured(_brand_system(b, v), "\n".join(parts), LESSONS_SCHEMA, "medium", max_tokens=8000)
 
 
 def ping() -> dict:

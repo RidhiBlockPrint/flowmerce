@@ -18,7 +18,7 @@ import time
 
 from ..config import BRAND_IDS
 from ..util import ms_since
-from . import auto_blog, autopilot, calendar_plan
+from . import auto_blog, autopilot, calendar_plan, learning
 from .runs import failures_since_success, last_run, last_successful_run
 from .workflow import is_paused, run_stage
 
@@ -56,6 +56,10 @@ def tick() -> None:
         calendar_plan.run_due()
     except Exception:  # noqa: BLE001 — the refresh below must still run
         log.exception("Content calendar run failed")
+    try:
+        learning.tick()                 # once a week per brand: learn from the team's choices (services/learning.py)
+    except Exception:  # noqa: BLE001
+        log.exception("Learning run failed")
     for b in BRAND_IDS:
         if is_paused(b) or not is_due(b):
             continue

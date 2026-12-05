@@ -2,6 +2,19 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-05 (SEO & Blog: Flowmerce learns from the team's choices)
+
+### Added
+- **Learning** (SEO & Blog, Advanced): once a week per brand Flowmerce reads what the team did since the last look:
+  topics chosen, rejected and passed over, how AI drafts were changed before approval, change and revision requests,
+  pictures remade, discarded or kept, and which articles get search clicks. One Claude call (about $0.40 a brand, from
+  the shared weekly budget; nothing is spent when there are fewer than 3 new choices) proposes short lessons with their
+  evidence, e.g. "Prefer topics about sizes and fit".
+- A lesson is used only after a person approves it (the wording can be edited first). Approved lessons go into the
+  topic and writing prompts and the picture prompts of that brand; the fact and own-products rules always win over a
+  lesson. Lessons can be rejected, retired, restored, or written by hand; a new lesson can replace an older one.
+- "Look now" runs the look at once instead of waiting for the week.
+
 ## 2026-12-05 (SEO & Blog: discard a made picture)
 
 ### Added

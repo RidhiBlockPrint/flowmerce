@@ -32,6 +32,7 @@ export const NAV = [
         { to: '/analytics', tab: 'ga4', label: 'GA4 traffic', icon: 'analytics' },
         { to: '/analytics', tab: 'articles', label: 'Traffic by article', icon: 'trend' },
         { to: '/automation', label: 'Automation', icon: 'automation' },
+        { to: '/learning', label: 'Learning', icon: 'sparkle' },
     ] },
     { id: 'shipping', kind: 'module', label: 'Shipping', to: '/shipping', icon: 'truck', blurb: 'Parcels on their way', items: [
         { to: '/shipping', tab: 'overview', label: 'Overview', icon: 'overview' },
