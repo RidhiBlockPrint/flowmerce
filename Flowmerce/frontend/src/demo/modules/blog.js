@@ -181,7 +181,7 @@ function demoScenes(db, id) {
   const scenes = [
     { id: a.id * 10 + 1, afterHeading: 'How to style it', description: 'A long dinner table laid with block-printed linens at dusk, candles lit.', alt: 'A dinner table laid with block-printed linens', status: pic ? 'ready' : 'queued', imageUrl: pic },
     { id: a.id * 10 + 2, afterHeading: 'How to care for it', description: 'Hands folding freshly washed printed cotton by a sunny window.', alt: 'Hands folding printed cotton', status: 'queued', imageUrl: '' },
-  ].map((x) => ({ ...x, inArticle: !!x.imageUrl && body.includes(x.imageUrl), error: null }));
+  ].filter((x) => !(db.discardedScenes ?? []).includes(x.id)).map((x) => ({ ...x, inArticle: !!x.imageUrl && body.includes(x.imageUrl), error: null }));
   return { active: true, configured: true, scenes };
 }
 
@@ -200,6 +200,13 @@ export const routes = [
     return { added: todo.length, ...demoScenes(db, a.id) };
   }],
   ['POST', '/articles/:id/scenes/retry', ({ params, db }) => demoScenes(db, params.id)],
+  ['POST', '/articles/:id/scenes/:sid/discard', ({ params, db }) => {
+    const x = demoScenes(db, params.id).scenes.find((y) => y.id === Number(params.sid));
+    if (!x) throw new DemoError(404, 'Picture not found.');
+    if (x.inArticle) throw new DemoError(409, 'This picture is in the text. Use Remove to take it out of the text first.', 'in_article');
+    db.discardedScenes = [...(db.discardedScenes ?? []), x.id];
+    return demoScenes(db, params.id);
+  }],
   ['GET', '/articles/:id/image-prompt', ({ params, db }) => imgState(db, params.id)],
   ['POST', '/articles/:id/image-prompt', ({ params, db }) => {
     const a = (db.articles ?? []).find((x) => x.id === Number(params.id));

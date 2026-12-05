@@ -874,6 +874,15 @@ def article_scenes_retry(aid: str, request: Request):
     return blog_scenes.public(to_int(aid))
 
 
+@api.post("/articles/{aid}/scenes/{sid}/discard")
+def article_scene_discard(aid: str, sid: str, request: Request):
+    """Throw away one made (or failed, or waiting) lifestyle picture that is not in the text."""
+    u = auth.require_perm(request, "article:write")
+    a = articles.get_article(to_int(aid))
+    blog_scenes.discard(u, a["id"], to_int(sid))
+    return blog_scenes.public(a["id"])
+
+
 @api.get("/articles/{aid}/studio")
 def picture_studio_state(aid: str, request: Request):
     """The picture studio (services/picture_studio.py): whether a picture can be made now, its cost, and every picture made before."""

@@ -235,3 +235,28 @@ def test_strict_rule_only_our_products_and_never_a_picture_without_one(pics, mon
     n = len(pics)
     assert blog_scenes.process_next() == "failed" and len(pics) == n            # nothing made, nothing spent
     assert "strict rule" in blog_scenes.scenes_of(a["id"])[0]["error"]
+
+
+def test_a_made_picture_nobody_wants_can_be_discarded_and_is_never_put_back(pics, monkeypatch, users):
+    a = _write_draft(monkeypatch, _notes(scenes=SCENES[:1]))
+    run("UPDATE articles SET status = 'approved', approved_hash = content_hash WHERE id = ?", a["id"])
+    assert blog_scenes.process_next() == "done"
+    sc = blog_scenes.public(a["id"])["scenes"][0]
+    assert sc["status"] == "ready" and sc["inArticle"] is False
+    blog_scenes.discard(users["admin"], a["id"], sc["id"])
+    assert blog_scenes.public(a["id"])["scenes"] == []
+    assert blog_scenes.insert_ready(a["id"], users["admin"], force=True) == 0   # "Add made pictures" has nothing to add
+    assert get("SELECT 1 FROM audit_log WHERE action = 'article.scene_discarded'") is not None
+
+
+def test_a_picture_in_the_text_or_being_made_is_not_discarded(pics, monkeypatch, users):
+    from flowmerce.modules.seo.util import HttpError
+    a = _write_draft(monkeypatch, _notes(scenes=SCENES[:2]))
+    blog_scenes.process_next()                     # a draft: the made picture goes into the text
+    made, waiting = blog_scenes.public(a["id"])["scenes"]
+    assert made["inArticle"] is True
+    with pytest.raises(HttpError, match="in the text"):
+        blog_scenes.discard(users["admin"], a["id"], made["id"])
+    run("UPDATE article_scenes SET status = 'working' WHERE id = ?", waiting["id"])
+    with pytest.raises(HttpError, match="being made"):
+        blog_scenes.discard(users["admin"], a["id"], waiting["id"])

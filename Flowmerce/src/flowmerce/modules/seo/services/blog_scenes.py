@@ -303,6 +303,23 @@ def insert_ready(article_id: int, user: Row | None = None, force: bool = False) 
     return len(todo)
 
 
+def discard(user: Row, article_id: int, scene_id: int) -> None:
+    """A person does not want this lifestyle picture: it leaves the article's list, so nothing puts it into the text later
+    (a Claude revision, "Add made pictures"). Only one that is not in the text and not being made right now; the picture
+    file itself stays in Shopify Files and Dropbox."""
+    sc = get("SELECT * FROM article_scenes WHERE id = ? AND article_id = ?", scene_id, article_id)
+    if not sc:
+        raise HttpError(404, "Picture not found.")
+    if sc["status"] == "working":
+        raise HttpError(409, "This picture is being made right now. Discard it when it is done.", "busy")
+    a = get("SELECT brand_id, body_html FROM articles WHERE id = ?", article_id)
+    if sc["image_url"] and sc["image_url"] in ((a or {}).get("body_html") or ""):
+        raise HttpError(409, "This picture is in the text. Use Remove to take it out of the text first.", "in_article")
+    run("DELETE FROM article_scenes WHERE id = ?", scene_id)
+    audit(user, "article.scene_discarded", "article", article_id, sc["brand_id"], f'{sc["status"]}: {s(sc["description"], 140)}',
+          {"sceneId": scene_id, "imageUrl": sc["image_url"]})
+
+
 def retry(user: Row, article_id: int) -> list[Row]:
     """Make the failed scenes again."""
     run("UPDATE article_scenes SET status = 'queued', attempts = 0, error = NULL, next_at = NULL, updated_at = ? WHERE article_id = ? AND status = 'failed'",

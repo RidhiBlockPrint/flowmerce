@@ -2,6 +2,14 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-05 (SEO & Blog: discard a made picture)
+
+### Added
+- Pictures window: "Discard" for a lifestyle picture that was made (or failed, or is waiting) but is not in the text.
+  It leaves the article's list, so neither "Add made pictures" nor a Claude revision puts it in later; the file stays in
+  Shopify Files and Dropbox; audited. Not for a picture in the text (use Remove) or one being made.
+  `POST /api/articles/{id}/scenes/{sceneId}/discard`.
+
 ## 2026-12-04 (Creative: an ad's details on Video hooks)
 
 ### Changed

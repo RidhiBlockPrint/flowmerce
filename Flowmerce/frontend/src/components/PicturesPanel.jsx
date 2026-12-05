@@ -128,6 +128,12 @@ function PicturesWindow({ article, draft, set, setBody, editable, products, scen
         setBody(html);
         toast.ok(`${ready.length} picture${ready.length === 1 ? '' : 's'} placed in the article. Save to keep them.`);
     };
+    // A made (or failed, or waiting) picture nobody wants: it leaves the list, so nothing puts it in the text later.
+    const discard = async () => {
+        setBusy(true);
+        try { await api.post(`/articles/${article.id}/scenes/${cur.scene.id}/discard`); toast.ok('Picture discarded. It will not be added to the article.'); setKey('featured'); reloadScenes(); }
+        catch (e) { toast.error(e); } finally { setBusy(false); }
+    };
     const retry = async () => {
         setBusy(true);
         try { await api.post(`/articles/${article.id}/scenes/retry`); toast.ok('Making the failed pictures again.'); reloadScenes(); }
@@ -176,6 +182,7 @@ function PicturesWindow({ article, draft, set, setBody, editable, products, scen
               <Button variant="primary" icon="sparkle" onClick={() => setStudio(cur)}>{cur.url ? 'Change picture' : 'Choose or make a picture'}</Button>
               {cur.kind === 'scene' && cur.url && cur.scene.status === 'ready' ? <Button icon="plus" onClick={() => placeFor(cur, cur.url, cur.alt)}>Add to the article</Button> : null}
               {(cur.kind === 'featured' && cur.url) || cur.kind === 'image' ? <Button variant="ghost" icon="x" onClick={remove}>Remove</Button> : null}
+              {cur.kind === 'scene' && cur.scene.status !== 'working' ? <Button variant="ghost" icon="x" loading={busy} onClick={discard} title="Throw this picture away: it will not be added to the article">Discard</Button> : null}
             </div>) : null}
         </section>
       </div>
