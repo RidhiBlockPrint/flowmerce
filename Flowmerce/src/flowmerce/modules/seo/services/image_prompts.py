@@ -132,8 +132,8 @@ def compose(brand_id: str, scene: str, refs: list[dict], pin: bool = False) -> s
                   "textiles allowed: every tablecloth, runner, napkin, cushion, stocking or throw shown must be one of them; do not add "
                   "any other fabric, plain or patterned, and no tassels, fringe, lace, piping or trim the photo does not show. Never invent a design.", ""]
     else:
-        parts += ["STRICT RULE: only the store's own products and prints may appear. Do not show any printed, patterned, floral, "
-                  "striped or checked fabric; any fabric in the frame is plain and solid-coloured.", ""]
+        parts += ["STRICT RULE: only the store's own products and prints may appear, and no product photo comes with this prompt, "
+                  "so show no tablecloth, runner, napkins, cushions or any other fabric at all, plain or patterned.", ""]
     parts += [f"Format: a {f['shape']} image, aspect ratio {f['ratio']}, {f['width']} × {f['height']} pixels. "
               f"If the tool offers only preset shapes, choose {f['ratio']}. {f['safe']}",
               "It must look like a real photograph taken with a good camera: natural textures, true-to-life colour, no illustration, "
@@ -205,7 +205,22 @@ def build_style(brand_id: str) -> dict:
     return value
 
 
+# The parts of the brand's visual style every new picture follows. Owner, 2026-12-05: every picture came out as the same room
+# because the style also fixed the walls, the table, the props and a centred camera; those now come from each scene.
+STYLE_KEEP = ("light", "colour palette", "color palette", "mood", "avoid")
+
+
+def scene_style(text: str) -> str:
+    """Only the Light, Colour palette, Mood and Avoid lines of a style description (all of it if it has no such labels)."""
+    lines = [ln for ln in (text or "").splitlines() if ln.split(":", 1)[0].strip().lower() in STYLE_KEEP]
+    return "\n".join(lines) if lines else (text or "")
+
+
 def _style_text(brand_id: str) -> str:
+    return scene_style(_full_style_text(brand_id))
+
+
+def _full_style_text(brand_id: str) -> str:
     st = style_of(brand_id)
     if _style_stale(st):
         try:

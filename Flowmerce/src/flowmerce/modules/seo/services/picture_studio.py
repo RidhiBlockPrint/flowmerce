@@ -94,7 +94,9 @@ def _plan(a: Row, slot: str, chosen: list[dict] | None = None) -> tuple[str, lis
         p = get("SELECT prompt, references_json, alt_text, status FROM image_prompts WHERE article_id = ?", a["id"])
         refs = json.loads(p["references_json"] or "[]")[:3] if p else []
         if p and p["status"] == "ready" and p["prompt"] and refs:
-            return p["prompt"], refs, size, p["alt_text"] or a["title"]
+            scene, _sep, rest = p["prompt"].partition("\n\n")     # compose(): Claude's scene, a blank line, then the fixed rules
+            scene = blog_scenes.clean_description(scene)
+            return f"{scene}\n\n{rest}" if rest else scene, blog_scenes.cover_kinds(a, scene, refs), size, p["alt_text"] or a["title"]
         sc = {"id": 0, "after_heading": "", "description": f"The featured banner of the article “{a['title']}”: one calm, inviting scene "
               "that shows what the article promises.", "alt_text": a["title"]}
     else:
@@ -108,20 +110,32 @@ def _plan(a: Row, slot: str, chosen: list[dict] | None = None) -> tuple[str, lis
     return prompt, refs, size, sc.get("alt_text") or a["title"]
 
 
+# Words that ask for something to be taken out of a picture: then no product photo is added for it.
+_REMOVE = re.compile(r"\b(?:remove|take (?:off|away|out)|without|get rid of|delete|no more)\b", re.I)
+
+
+def change_refs(a: Row, instruction: str, refs: list[dict]) -> list[dict]:
+    """For "change": a textile the person asks for ("a matching tablecloth of our brand") gets its real product photo, unless
+    they ask for something to be removed."""
+    return refs if _REMOVE.search(instruction or "") else blog_scenes.cover_kinds(a, instruction, refs)
+
+
 def _change_prompt(base_prompt: str, instruction: str, refs: list[dict], size: dict) -> str:
+    """The original description is not sent again (owner, 2026-12-05): an old one asked for "a plain green cloth", so asking to
+    change or remove that cloth kept bringing it back. `base_prompt` stays in the signature for callers."""
     names = " and ".join(f"“{r['title']}”" for r in refs)
     return "\n".join(p for p in [
         "Edit the FIRST attached picture. Change only this, as the person asked:",
         instruction.strip(),
-        "Keep everything else exactly as it is: the composition, room, setting, light, camera angle, colours and every product "
-        "in it. Do not add text, letters, logos or watermarks.",
+        "Keep everything else as it is: the composition, room, setting, light and camera angle. Do not add text, letters, logos "
+        "or watermarks.",
         (f"The other attached photo{'s show' if len(refs) > 1 else ' shows'} the real product{'s' if len(refs) > 1 else ''} {names}: "
-         "wherever they appear, they must still look exactly like those photos (same print, pattern, colours, borders and proportions).")
+         "wherever they appear, they must look exactly like those photos (same print, pattern, colours, borders and proportions). "
+         "If the person asks for a different or new tablecloth, runner, napkin or other textile, use the matching product from these "
+         "photos, never a plain or invented fabric.")
         if refs else "",
         f"It must stay a realistic photograph, aspect ratio {size['ratio']}.",
         blog_scenes.REALISM,
-        "For reference, the picture was first made from this description:",
-        base_prompt,
     ] if p)
 
 
@@ -188,6 +202,8 @@ def make(user: dict, article_id: int, body: dict) -> dict[str, Any]:
         raise HttpError(409, "A picture for this place is being made right now. Wait for it to finish.", "busy")
     picked = body.get("products") if isinstance(body.get("products"), list) else []
     prompt, refs, size, alt = _plan(a, slot, chosen_products(a["brand_id"], picked) if picked else None)
+    if mode == "change":
+        refs = change_refs(a, instruction, refs)
     if not refs:       # strict rule (owner, 2026-12-02): never a picture without our own products
         raise HttpError(409, blog_scenes.NO_PRODUCT, "no_product")
     t = now()

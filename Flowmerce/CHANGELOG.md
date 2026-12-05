@@ -2,6 +2,20 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-05 (SEO & Blog: AI pictures stop inventing a plain green tablecloth)
+
+### Fixed
+- AI pictures kept showing a plain green tablecloth the store does not sell. Picture plans written before the 2 Dec
+  own-products rule asked for "a plain green cloth, no printed patterns", and no tablecloth photo was sent with them.
+  That wording is now taken out before a picture is made, and every textile a picture names (tablecloth, runner,
+  napkins, placemats, stockings, cushions, quilts) gets the closest real catalogue product as a reference photo (a
+  third napkin makes room for a missing tablecloth). A textile with no product is left out ("bare wooden table").
+- Picture studio "Change": the original description is no longer sent again, so "remove the tablecloth" or "use our
+  tablecloth" is followed; asking for a textile attaches the matching product photo.
+- Every picture looked like the same room: AI pictures now take only Light, Colour palette, Mood and Avoid from the
+  brand's visual style; walls, table, props and camera come from each scene.
+- A copy-paste banner prompt without product photos now asks for no fabric at all instead of "plain, solid fabric".
+
 ## 2026-12-05 (SEO & Blog: Flowmerce learns from the team's choices)
 
 ### Added
