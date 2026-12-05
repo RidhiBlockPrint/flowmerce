@@ -2,6 +2,14 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-05 (SEO & Blog: a refused picture key says what is wrong)
+
+### Fixed
+- When Google Gemini refuses GEMINI_API_KEY, the picture window now says which problem it is: not a valid key,
+  restricted to other IP addresses, websites or apps, limited to other Google APIs, the Gemini API switched off in the
+  key's project, or the project suspended. It names the key by its last 4 characters so it can be compared with the
+  working one. Before, every case said only "Gemini rejected the API key", and a wrong key showed as a refused request.
+
 ## 2026-12-05 (SEO & Blog: AI pictures stop inventing a plain green tablecloth)
 
 ### Fixed
