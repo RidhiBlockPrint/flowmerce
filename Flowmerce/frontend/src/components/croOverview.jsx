@@ -516,7 +516,7 @@ export function HeatmapCard({ q }) {
     const best = byOrders ? [] : bestHours(d.cells, 3);
     const at = (w, h) => d.cells[w * 24 + h];
     const info = `Last ${d.days} complete days, store time. ${byOrders ? 'Orders placed per hour.' : 'Conversion per weekday-hour against the average; hours with under 20 visits are left blank.'}`;
-    return (<section className="card ov-card" aria-labelledby="ov-heat">
+    return (<section className="card ov-card ov-heat-card" aria-labelledby="ov-heat">
       <div className="ov-card-head"><h2 id="ov-heat">Best hours to sell <InfoMark text={info}/></h2></div>
       {d.note ? <div className="muted xs" style={{ marginBottom: 8 }}>{d.note}</div> : null}
       {best.length ? <div className="small" style={{ marginBottom: 8 }}>Best: {best.map((c) => `${DAY_NAMES[c.weekday]} ${fmtHour(c.hour)} (${pct(c.cvr, 1)})`).join(' · ')}{d.average_cvr !== null ? <span className="muted"> · average {pct(d.average_cvr)}</span> : null}</div> : null}

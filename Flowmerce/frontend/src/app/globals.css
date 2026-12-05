@@ -1591,6 +1591,13 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .hm-c[class*=" h"] { border-color: transparent; }
 .hm-legend { display: flex; align-items: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
 .hm-legend .hm-c { width: 14px; height: 12px; display: inline-block; }
+/* Best hours card: when the card beside it is taller, the day rows grow to fill the card instead of leaving blank space. */
+.ov-heat-card { display: flex; flex-direction: column; }
+.ov-heat-card .heatmap-wrap { flex: 1 1 auto; display: flex; }
+.ov-heat-card .heatmap { flex: 1 1 auto; }
+.ov-heat-card .hm-row + .hm-row { flex: 1 1 auto; align-items: stretch; }
+.ov-heat-card .hm-row + .hm-row .hm-d { align-self: center; }
+.ov-heat-card .hm-row + .hm-row .hm-c { height: auto; min-height: 16px; }
 .vital { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .vital-worse { color: var(--crit); }
 .ovbars { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 4px; align-items: end; height: 170px; margin-top: 14px; }
