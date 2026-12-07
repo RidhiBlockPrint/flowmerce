@@ -18,6 +18,7 @@ from ..util import HttpError, norm_keyword, s, similarity
 from .articles import content_of, create_article, hash_content
 from .brands import brand, brand_settings
 from .runs import last_run, record_run
+from .blog_orders import sync_blog_orders
 from .sync import sync_ga4, sync_gsc, sync_shopify
 
 STAGES = [
@@ -214,6 +215,8 @@ def _performance_tracking(brand_id: str) -> dict:
         attempt("GA4", sync_ga4)
     else:
         parts.append("GA4 not set up")
+    if config.seo_blog_orders:          # blog revenue (owner, 7 Dec 2026), switched on per copy
+        attempt("Blog orders", sync_blog_orders)
     if errors and not any(p.endswith("✓") for p in parts):
         raise RuntimeError(" · ".join(errors))
     return {"message": " · ".join(parts + errors), "details": {"errors": errors}, "status": "failed" if errors else "succeeded"}

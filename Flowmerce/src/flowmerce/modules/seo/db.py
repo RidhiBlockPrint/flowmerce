@@ -592,6 +592,24 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX learned_lessons_brand ON learned_lessons(brand_id, status, area)
     """,
+    # Blog revenue (owner, 7 Dec 2026; services/blog_orders.py): Shopify orders whose customer visited a blog article
+    # before buying. Only those orders are kept, and no customer details. order_day is the store's business date;
+    # amount_cents is Shopify's current total (after refunds) in the smallest unit. blog_path is the first blog page
+    # in the customer's journey; arrived_on_blog = 1 when that was also the first page of their first visit.
+    """
+    CREATE TABLE blog_orders (
+      brand_id TEXT NOT NULL,
+      order_id TEXT NOT NULL,
+      order_day TEXT NOT NULL,
+      amount_cents INTEGER NOT NULL,
+      currency TEXT NOT NULL,
+      blog_path TEXT NOT NULL,
+      arrived_on_blog INTEGER NOT NULL DEFAULT 0,
+      synced_at TEXT NOT NULL,
+      PRIMARY KEY (brand_id, order_id)
+    );
+    CREATE INDEX blog_orders_day ON blog_orders(brand_id, order_day)
+    """,
 ]
 
 _conn: sqlite3.Connection | None = None

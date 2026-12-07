@@ -6,7 +6,8 @@ read_products, set as RIDHI_SHOPIFY_ADMIN_TOKEN / CPC_SHOPIFY_ADMIN_TOKEN. It ne
 Writes are deliberately narrow. Drafts stay in Flowmerce and are never sent here (owner decision 2026-11-24). The only
 function that writes an article is publish_article(), called by services/publishing.py after an authorized publish
 request: live now, or (a schedule) saved hidden with a future publishDate, which Shopify shows at that time.
-upload_image() stores a picture in the store's Files for a featured image (needs the extra scope write_files)."""
+upload_image() stores a picture in the store's Files for a featured image (needs the extra scope write_files).
+list_orders_with_journey() only reads orders, for blog revenue (needs read_orders)."""
 from __future__ import annotations
 
 import threading
@@ -215,6 +216,48 @@ def list_products(b: BrandConfig) -> Listing:
         if not d["products"]["pageInfo"]["hasNextPage"]:
             return out
         after = d["products"]["pageInfo"]["endCursor"]
+    out.truncated = True
+    return out
+
+
+# Blog revenue (owner, 7 Dec 2026): which orders came from customers who visited a blog article first. Read-only.
+# A journey lists the customer's visits before the order; the first 10 are enough (the check of 7 Dec found blog
+# visits at most 8 days before the order). Needs read_orders; without read_all_orders Shopify shows only 60 days.
+ORDER_PAGES = 200            # 50 orders a page: 10,000 orders at most per read
+JOURNEY_VISITS = 10
+ORDERS_WITH_JOURNEY = f"""query($q: String!, $after: String) {{
+  shop {{ ianaTimezone }}
+  orders(first: 50, after: $after, query: $q) {{
+    pageInfo {{ hasNextPage endCursor }}
+    nodes {{
+      legacyResourceId createdAt cancelledAt test
+      currentTotalPriceSet {{ shopMoney {{ amount currencyCode }} }}
+      customerJourneySummary {{
+        firstVisit {{ landingPage }}
+        moments(first: {JOURNEY_VISITS}) {{ nodes {{ ... on CustomerVisit {{ landingPage }} }} }}
+      }}
+    }}
+  }}
+}}"""
+
+
+class OrderListing(Listing):
+    """Orders as Shopify returns them, plus the store's time zone (for each order's business date)."""
+    timezone: str = "UTC"
+
+
+def list_orders_with_journey(b: BrandConfig, updated_since: str) -> OrderListing:
+    """Every order changed on or after `updated_since` (YYYY-MM-DD), with the pages its customer landed on before
+    buying. Changed, not created, so a later refund or cancellation is read again."""
+    out = OrderListing()
+    after = None
+    for _ in range(ORDER_PAGES):
+        d = _gql(b, ORDERS_WITH_JOURNEY, {"q": f"updated_at:>={updated_since}", "after": after})
+        out.timezone = (d.get("shop") or {}).get("ianaTimezone") or "UTC"
+        out.extend(d["orders"]["nodes"])
+        if not d["orders"]["pageInfo"]["hasNextPage"]:
+            return out
+        after = d["orders"]["pageInfo"]["endCursor"]
     out.truncated = True
     return out
 

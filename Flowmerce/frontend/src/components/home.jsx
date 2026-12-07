@@ -5,7 +5,7 @@ import { BrandTag, Empty } from './ui';
 import { LineChart } from './charts';
 import { CountUp } from './motion';
 import { PLATFORM_LABEL, explainAdsError, ratioTone, usd, x2 } from '../lib/ads';
-import { conversionBand, pct } from '../lib/cro';
+import { conversionBand, money, pct } from '../lib/cro';
 import { fmtDay, fmtInt, timeAgo } from '../lib/format';
 
 /** A titled list on Home with a real empty state and an optional link to the full page. */
@@ -91,12 +91,12 @@ function Spark({ values, color = 'var(--theme-primary)', height = 34 }) {
     </svg>);
 }
 
-/** Columns for the last days, the last one in navy; `colors` overrides a column's colour. */
-function Columns({ days, value, colors, height = 56, letters = true }) {
+/** Columns for the last days, the last one in navy; `colors` overrides a column's colour, `format` the tooltip figure. */
+export function Columns({ days, value, colors, height = 56, letters = true, format = fmtInt }) {
     const max = Math.max(1, ...days.map((d) => value(d) || 0));
     return (<div>
-      <div className="hb-cols" style={{ height }}>
-        {days.map((d, i) => (<span key={d.date} title={`${fmtDay(d.date)}: ${fmtInt(value(d))}`}
+      <div className={`hb-cols${days.length > 14 ? ' dense' : ''}`} style={{ height }}>
+        {days.map((d, i) => (<span key={d.date} title={`${fmtDay(d.date)}: ${format(value(d))}`}
           style={{ height: `${Math.max(3, ((value(d) || 0) / max) * 100)}%`, background: i === days.length - 1 ? 'var(--theme-primary)' : colors?.[i] ?? 'var(--theme-primary-soft)' }}/>))}
       </div>
       {letters ? <div className="hb-cols-l">{days.map((d) => <span key={d.date}>{weekday(d.date)}</span>)}</div> : null}
@@ -338,8 +338,12 @@ export function GoalTile({ goal, oneBrand = false }) {
     </section>);
 }
 
-/** The small row of operations figures: delivery problems, on-time delivery, decisions waiting, data freshness. */
-export function OpsRow({ shipProblems, shipSummary, waiting, ordersSyncedAt, adsBrands }) {
+/**
+ * The small row of operations figures: delivery problems, on-time delivery, decisions waiting, revenue from blogs, data
+ * freshness. Blog revenue (owner, 7 Dec 2026) is the last 30 days of orders from shoppers who read a blog article first
+ * (GET /api/home `blogRevenue`); null until Shopify's orders have been read, shown as "—".
+ */
+export function OpsRow({ shipProblems, shipSummary, waiting, blogRevenue, ordersSyncedAt, adsBrands }) {
     const oldest = (vals) => vals.filter(Boolean).sort()[0] ?? null;
     const adsTo = oldest((adsBrands ?? []).map((b) => b.meta_saved_to));
     const onTime = shipSummary?.delivery30?.onTimePct;
@@ -351,6 +355,8 @@ export function OpsRow({ shipProblems, shipSummary, waiting, ordersSyncedAt, ads
       {op('Delivery problems', `${fmtInt(shipSummary?.activeTotal)} parcels on the way`, fmtInt(shipProblems), shipProblems ? 'crit' : '', '/shipping')}
       {op('On time · 30 days', 'delivered parcels', has(onTime) ? `${onTime}%` : '—', has(onTime) ? (onTime >= 90 ? 'ok' : onTime >= 75 ? 'warn' : 'crit') : '', '/shipping')}
       {op('Waiting for you', 'SEO & Blog decisions', fmtInt(waiting), waiting ? 'warn' : '', '/publishing')}
+      {op(`Blog revenue · ${blogRevenue?.days ?? 30} days`, blogRevenue ? `${fmtInt(blogRevenue.orders)} ${blogRevenue.orders === 1 ? 'order' : 'orders'} from readers` : 'not measured yet',
+          blogRevenue ? money(blogRevenue.cents / 100, 'USD', 0) : '—', '', '/blog')}
       {op('Data as of', adsTo ? `orders · ads to ${fmtDay(adsTo)}` : 'store orders', ordersSyncedAt ? timeAgo(ordersSyncedAt).replace(' ago', '') : '—', '', '/settings/data')}
     </div>);
 }

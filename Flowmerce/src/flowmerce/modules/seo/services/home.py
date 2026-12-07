@@ -18,7 +18,7 @@ from ..config import config
 from ..db import all_rows, now
 from ..integrations.status import all_statuses
 from ..util import add_days, today
-from . import analytics, workflow
+from . import analytics, blog_orders, workflow
 from .demo import demo_loaded
 
 WINDOW_DAYS = 28
@@ -28,7 +28,7 @@ MAX_APPROVALS = 10
 
 STAGE_LABEL = {s["key"]: s["label"] for s in workflow.STAGES}
 APPROVAL_KINDS = {"review": "Content approval", "authorize": "Publish approval", "topic": "Topic approval"}
-SYNC_LABEL = {"shopify": "Shopify Admin API", "gsc": "Search Console", "ga4": "GA4"}
+SYNC_LABEL = {"shopify": "Shopify Admin API", "gsc": "Search Console", "ga4": "GA4", "blog_orders": "Shopify blog orders"}
 
 REPORTS_NOTE = (
     "Dated reports are not produced yet. The SEO & Blog pipeline records its runs, shown under job and sync "
@@ -151,6 +151,7 @@ def build_home(brand_ids: list[str], alerts: list[dict], tasks: list[dict], ship
         "demoMode": config.demo_mode,
         "brief": _brief(approvals, shaped_alerts),
         "metrics": _metrics(brand_ids, frm, to),
+        "blogRevenue": blog_orders.revenue(brand_ids),
         "trend": _trend(brand_ids, frm, to),
         "articles": _articles(brand_ids),
         "shipping": shipping,

@@ -2,6 +2,46 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-07 (SEO & Blog: revenue from blogs)
+
+### Added
+- **Revenue from blogs** (owner, 7 Dec 2026): Shopify orders whose customer visited a blog article before buying,
+  with the money going to the first blog article they read (also under a market prefix such as /en-ca; not the
+  blog's index or tag pages). Fully refunded orders do not count. "Last 30 days" uses each store's own dates. Shown on Home (a "Blog revenue · 30 days" tile in the
+  small row), on SEO & Blog > Overview (first tile, with the top article) and as Orders and Revenue columns in
+  Traffic by article. No page makes an extra request.
+- `seo/services/blog_orders.py`, `list_orders_with_journey` in `seo/integrations/shopify.py` (read-only order query),
+  table `blog_orders` (migration in `seo/db.py`; only blog orders, no customer details), demo figures, and
+  `tests/unit/seo/test_blog_orders.py`.
+- Switch `SEO_BLOG_ORDERS=true`, **off by default**: while off, nothing is read and the tiles show "—". When on, the
+  6-hour Performance tracking refresh also reads orders (first time 60 days, then only orders changed since the last
+  read). Switched on locally first; Render later, with the owner's yes.
+
+### Changed
+- **SEO & Blog > Overview redesigned** (owner, 7 Dec 2026: a dashboard the CRO and heads of department can read at a
+  glance). Top: four results cards for the last 30 days against the 30 before: revenue from blogs (with its daily
+  columns), the blog conversion rate (orders from blog readers divided by visits that began on a blog page, over the
+  visitors card's days; on All only brands with both figures count), blog visitors (Google Analytics) and Google clicks (Search Console, which settles about 3 days late, so
+  its 30 days end 3 days ago). On All each card shows both brands added, with each brand's share under it (owner's
+  choice "Combined with split", this page only). Then the top 5 articles (money first, then clicks, then visitors)
+  beside "Dates ahead" (the next 3 seasonal dates from the blog calendar); both stretch so their bottoms line up.
+  The "Needs you" panel was removed (owner, 7 Dec 2026); blogs to authorize stay on Publishing and its sidebar count.
+  The ring and six small tiles became one slim bar for the automatic blogs (next 4 weeks by state, average quality,
+  projected clicks, Claude cost). Featured images open with "Show", so the page makes 2 requests on open instead of 3.
+- `blog_orders.revenue()` reads each brand's orders once and also gives each brand's and each article's share, the
+  30 days before and the money per day; `analytics.blog_results()` and `analytics.top_articles()` give the results
+  band, reusing those orders so the top articles add up to the revenue card; `blog_orders.orders_in_windows()` counts
+  blog orders in the visitors card's days and the days before, in one read, for the conversion rate; `analytics.article_rows()` is
+  `article_performance()` with the orders passed in; Home's `Columns` takes a `format`.
+- Home: the small row holds five tiles; on a tablet the last one spans the row so there is no gap.
+
+Known limits: Shopify shows only the last 60 days of orders, and about 8% of orders have no first landing page, so
+the figure is a minimum. Not yet copied to the ERP database. For the first days after blog orders are first read, the conversion
+rate's "30 days before" misses a couple of days of orders (that window starts 62 days back, the first read 60), so it
+reads a little low until the stored history covers it.
+Undo: remove `SEO_BLOG_ORDERS` (nothing is read; the tiles show "—"). To remove the code, delete the new files and
+revert the edits listed above; the empty `blog_orders` table can stay.
+
 ## 2026-12-07 (Ads: the credential check works again)
 
 ### Fixed

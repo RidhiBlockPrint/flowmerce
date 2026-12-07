@@ -18,6 +18,48 @@ const TITLES = {
 };
 const pyWeekday = (iso) => (new Date(`${iso}T12:00:00`).getDay() + 6) % 7;   // 0 = Monday, like Python
 
+/** Made-up blog revenue for the last 30 days (GET /blog/overview and GET /home `blogRevenue`; services/blog_orders.py). */
+const DEMO_BLOG_REVENUE = {
+  ridhi: { orders: 7, cents: 84500, arrivedOrders: 2, previousCents: 51200, previousOrders: 4, days: { 3: 12000, 9: 9500, 14: 21000, 18: 8000, 22: 15500, 26: 11000, 29: 7500 },
+    top: { path: '/blogs/news/how-to-measure-a-table-for-a-tablecloth', title: 'How to measure a table for a tablecloth' } },
+  cpc: { orders: 3, cents: 26400, arrivedOrders: 1, previousCents: 9800, previousOrders: 1, days: { 6: 8400, 17: 9000, 25: 9000 },
+    top: { path: '/blogs/blogs/christmas-table-ideas', title: 'Christmas table ideas' } },
+};
+/** Made-up search and visitor figures for the Overview's results band (GET /blog/overview `results`; services/analytics.py). */
+const DEMO_TRAFFIC = {
+  ridhi: { clicks: 412, clicksBefore: 318, impressions: 18640, sessions: 2930, sessionsBefore: 2410, live: 18, orders: 7, ordersBefore: 4 },
+  cpc: { clicks: 96, clicksBefore: 104, impressions: 5210, sessions: 780, sessionsBefore: 640, live: 11, orders: 3, ordersBefore: 1 },
+};
+const DEMO_TOP = [
+  { id: 1, title: 'How to measure a table for a tablecloth', brand: 'ridhi', clicks: 148, sessions: 960, orders: 4, revenueCents: 52000 },
+  { id: 2, title: 'Christmas table ideas', brand: 'cpc', clicks: 41, sessions: 310, orders: 2, revenueCents: 17400 },
+  { id: 3, title: 'Caring for block-printed cotton', brand: 'ridhi', clicks: 96, sessions: 540, orders: 2, revenueCents: 21000 },
+  { id: 4, title: 'Linen or cotton napkins?', brand: 'ridhi', clicks: 77, sessions: 402, orders: 1, revenueCents: 11500 },
+  { id: 5, title: 'Setting a table for eight', brand: 'cpc', clicks: 29, sessions: 188, orders: 1, revenueCents: 9000 },
+  { id: 6, title: 'A guide to table runners', brand: 'ridhi', clicks: 54, sessions: 260, orders: 0, revenueCents: 0 },
+];
+
+export function demoBlogResults(brands) {
+  const sum = (k) => brands.reduce((n, b) => n + DEMO_TRAFFIC[b][k], 0);
+  const rates = (x) => ({ ...x, conversion: x.orders / x.sessions, conversionBefore: x.ordersBefore / x.sessionsBefore });
+  return { window: { from: dayAgo(32), to: dayAgo(3) }, previousWindow: { from: dayAgo(62), to: dayAgo(33) },
+    brands: Object.fromEntries(brands.map((b) => [b, rates(DEMO_TRAFFIC[b])])),
+    totals: rates(Object.fromEntries(Object.keys(DEMO_TRAFFIC.ridhi).map((k) => [k, sum(k)]))),
+    top: DEMO_TOP.filter((a) => brands.includes(a.brand)).sort((x, y) => y.revenueCents - x.revenueCents || y.clicks - x.clicks).slice(0, 5) };
+}
+
+export function demoBlogRevenue(brands) {
+  const ids = brands.filter((b) => DEMO_BLOG_REVENUE[b]);
+  const best = ids.map((b) => ({ b, ...DEMO_BLOG_REVENUE[b] })).sort((x, y) => y.cents - x.cents)[0];
+  return { from: dayAgo(29), to: dayAgo(0), days: 30, brands: ids,
+    orders: ids.reduce((n, b) => n + DEMO_BLOG_REVENUE[b].orders, 0), cents: ids.reduce((n, b) => n + DEMO_BLOG_REVENUE[b].cents, 0),
+    arrivedOrders: ids.reduce((n, b) => n + DEMO_BLOG_REVENUE[b].arrivedOrders, 0),
+    byBrand: Object.fromEntries(ids.map((b) => [b, { orders: DEMO_BLOG_REVENUE[b].orders, cents: DEMO_BLOG_REVENUE[b].cents }])),
+    previous: { orders: ids.reduce((n, b) => n + DEMO_BLOG_REVENUE[b].previousOrders, 0), cents: ids.reduce((n, b) => n + DEMO_BLOG_REVENUE[b].previousCents, 0) },
+    daily: Array.from({ length: 30 }, (_, i) => ids.reduce((n, b) => n + (DEMO_BLOG_REVENUE[b].days[i] ?? 0), 0)),
+    topArticle: best ? { brand: best.b, id: null, ...best.top } : null };
+}
+
 export function seed(db) {
   const slots = [];
   let id = 1;
@@ -58,6 +100,8 @@ function overview(db, brand) {
     projection: { clicksPerArticleMonth: brand === 'cpc' ? 14 : 21, basedOnArticles: 12, monthlyClicksFromNext4Weeks: next4 * (brand === 'cpc' ? 14 : 21),
       claudeUsdNext4Weeks: Math.round(next4 * 2.0 * 100) / 100, blogEstimateUsd: 2.0, averageQuality: scores.length ? Math.round(scores.reduce((a, x) => a + x, 0) / scores.length) : null },
     budget: { todayUsd: 0.6, dailyLimitUsd: 3, remainingTodayUsd: 2.4, monthlyBudgetUsd: 90, monthUsd: 21.4, warning: null },
+    blogRevenue: demoBlogRevenue(brand ? [brand] : BRAND_IDS),
+    results: demoBlogResults(brand ? [brand] : BRAND_IDS),
     events: [{ key: 'christmas', name: 'Christmas', date: `${new Date().getFullYear()}-12-25` }],
   };
 }

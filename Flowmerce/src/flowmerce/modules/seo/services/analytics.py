@@ -14,6 +14,7 @@ from ..config import config
 from ..db import Row, all_rows, get
 from ..integrations.status import status_of
 from ..util import add_days, days_between, page_path
+from . import blog_orders
 
 LABEL = {"api": "Live API", "excel": "Manual import (Excel)", "demo": "Demo fixture — not real data"}
 # Why a range has no rows, from the integration's own status.
@@ -131,7 +132,12 @@ def _could_have_traffic(r: Row, to: str) -> bool:
 
 
 def article_performance(brand_id: str, frm: str, to: str) -> dict:
-    """One row per article. Columns from a source with no data stay None ("—"), never 0. A 0 is shown only when the
+    """One row per article, with its blog orders over the same days (see article_rows)."""
+    return article_rows(brand_id, frm, to, blog_orders.by_article(brand_id, frm, to))
+
+
+def article_rows(brand_id: str, frm: str, to: str, sold: dict[str, dict] | None) -> dict:
+    """One row per article; `sold` is orders and cents per blog path (None before blog orders were first read). Columns from a source with no data stay None ("—"), never 0. A 0 is shown only when the
     source has data for the range and the article was live but received no clicks or sessions."""
     g = _pick_source("gsc_page_daily", brand_id, frm, to)
     a = _pick_source("ga4_page_daily", brand_id, frm, to)
@@ -145,6 +151,7 @@ def article_performance(brand_id: str, frm: str, to: str) -> dict:
     for r in all_rows("SELECT id, title, status, live_url, published_at, shopify_published FROM articles WHERE brand_id = ? AND live_url IS NOT NULL ORDER BY published_at DESC", brand_id):
         p = page_path(r["live_url"])
         sc, an = gsc.get(p), ga.get(p)
+        so = sold.get(p, {"orders": 0, "cents": 0}) if sold is not None else None
         zero_ok = _could_have_traffic(r, to)
         g_on = bool(g["kind"]) and (sc is not None or zero_ok)
         a_on = bool(a["kind"]) and (an is not None or zero_ok)
@@ -157,8 +164,10 @@ def article_performance(brand_id: str, frm: str, to: str) -> dict:
             "sessions": (an or {}).get("sessions", 0) if a_on else None,
             "engagementRate": an["engaged"] / an["sessions"] if a_on and an and an["sessions"] else None,
             "keyEvents": (an or {}).get("key_events", 0) if a_on else None,
+            "orders": so["orders"] if so is not None else None,
+            "revenueCents": so["cents"] if so is not None else None,
         })
-    return {"brand": brand_id, "sources": {"gsc": g, "ga4": a}, "rows": rows}
+    return {"brand": brand_id, "sources": {"gsc": g, "ga4": a}, "rows": rows, "ordersMeasured": sold is not None}
 
 
 def article_queries(brand_id: str, url: str) -> dict | None:
@@ -171,3 +180,85 @@ def article_queries(brand_id: str, url: str) -> dict | None:
     return {"source": qp["source"], "period": {"from": qp["start_date"], "to": qp["end_date"]},
             "rows": all_rows("""SELECT query, clicks, impressions, position FROM gsc_query_period WHERE brand_id = ? AND page = ? AND source = ? AND start_date = ? AND end_date = ?
                                 ORDER BY clicks DESC, impressions DESC LIMIT 25""", brand_id, p, qp["source"], qp["start_date"], qp["end_date"])}
+
+
+# ---------------- the SEO & Blog Overview's results band (owner, 7 Dec 2026) ----------------
+
+RESULTS_DAYS = 30
+SEARCH_LAG_DAYS = 3        # Search Console settles about 3 days after the day it describes
+TOP_ARTICLES = 5
+RESULT_KEYS = ("clicks", "clicksBefore", "impressions", "sessions", "sessionsBefore", "live")
+RATE_KEYS = (("orders", "sessions", "conversion"), ("ordersBefore", "sessionsBefore", "conversionBefore"))
+
+
+def blog_results(brand_ids: list[str], today: str, sold: dict[str, dict[str, dict]]) -> dict:
+    """The Overview's results band: Google clicks, times shown, blog visitors and the blog conversion rate for the last
+    30 days of data against the 30 before, live articles, and the top articles. Per brand and added together (on All the Overview shows the
+    total with each brand's share). A brand with no data for a figure is None there and left out of the total.
+    `sold` is the revenue card's orders per brand and blog path (blog_orders.revenue "byArticle"), so the top
+    articles add up to that card and the orders are not read again."""
+    to = add_days(today, -SEARCH_LAG_DAYS)
+    frm = add_days(to, -(RESULTS_DAYS - 1))
+    per = {b: _with_conversion({**_traffic(b, frm, to), "live": _live_articles(b),
+                                **(blog_orders.orders_in_windows(b, _prev(frm, to)["from"], frm, to) or {"orders": None, "ordersBefore": None})})
+           for b in brand_ids}
+    return {"window": {"from": frm, "to": to}, "previousWindow": _prev(frm, to), "brands": per,
+            "totals": {**{k: _sum_known([p[k] for p in per.values()]) for k in RESULT_KEYS}, **_total_conversion(list(per.values()))},
+            "top": top_articles(brand_ids, frm, to, sold)}
+
+
+def _traffic(brand_id: str, frm: str, to: str) -> dict:
+    """Clicks, times shown and visitors for the window and the 30 days before, one query per source."""
+    before_from = _prev(frm, to)["from"]
+    g = _pick_source("gsc_page_daily", brand_id, before_from, to)["kind"]
+    a = _pick_source("ga4_page_daily", brand_id, before_from, to)["kind"]
+    sc = get("""SELECT SUM(CASE WHEN date >= ? THEN clicks END) clicks, SUM(CASE WHEN date >= ? THEN impressions END) impressions,
+                       SUM(CASE WHEN date < ? THEN clicks END) before FROM gsc_page_daily
+                WHERE brand_id = ? AND source = ? AND date BETWEEN ? AND ?""", frm, frm, frm, brand_id, g, before_from, to) if g else None
+    an = get("""SELECT SUM(CASE WHEN date >= ? THEN sessions END) sessions, SUM(CASE WHEN date < ? THEN sessions END) before
+                FROM ga4_page_daily WHERE brand_id = ? AND source = ? AND date BETWEEN ? AND ?""", frm, frm, brand_id, a, before_from, to) if a else None
+    return {"clicks": (sc["clicks"] or 0) if sc else None, "clicksBefore": (sc["before"] or 0) if sc else None,
+            "impressions": (sc["impressions"] or 0) if sc else None,
+            "sessions": (an["sessions"] or 0) if an else None, "sessionsBefore": (an["before"] or 0) if an else None}
+
+
+def conversion_rate(orders: int | None, sessions: int | None) -> float | None:
+    """Blog conversion rate (owner, 7 Dec 2026): orders from shoppers who read a blog article, divided by the visits
+    that began on a blog page, over the same days. None when either is not measured or there were no visits."""
+    if orders is None or not sessions:
+        return None
+    return orders / sessions
+
+
+def _with_conversion(brand: dict) -> dict:
+    return {**brand, **{rate: conversion_rate(brand[o], brand[s]) for o, s, rate in RATE_KEYS}}
+
+
+def _total_conversion(brands: list[dict]) -> dict:
+    """Both brands' rate together: orders over visits of only the brands where both are measured, so a brand without
+    order data does not lower the rate. Also the orders added together, for the card's line of context."""
+    out: dict = {}
+    for o, s, rate in RATE_KEYS:
+        both = [b for b in brands if b[o] is not None and b[s] is not None]
+        out[o] = sum(b[o] for b in both) if both else None
+        out[rate] = conversion_rate(out[o], sum(b[s] for b in both)) if both else None
+    return out
+
+
+def _live_articles(brand_id: str) -> int:
+    return int(get("SELECT COUNT(*) n FROM articles WHERE brand_id = ? AND shopify_published = 1", brand_id)["n"])  # type: ignore[index]
+
+
+def _sum_known(values: list) -> int | None:
+    known = [v for v in values if v is not None]
+    return sum(known) if known else None
+
+
+def top_articles(brand_ids: list[str], frm: str, to: str, sold: dict[str, dict[str, dict]]) -> list[dict]:
+    """The best live articles across the brands: most blog revenue first, then Google clicks, then visitors. Clicks and
+    visitors cover the results window; orders and revenue come from `sold` (None for a brand not yet measured)."""
+    rows = [{"id": r["id"], "title": r["title"], "brand": b, "clicks": r["clicks"], "sessions": r["sessions"],
+             "orders": r["orders"], "revenueCents": r["revenueCents"]}
+            for b in brand_ids for r in article_rows(b, frm, to, sold.get(b))["rows"] if r["live"]]
+    rows.sort(key=lambda r: (r["revenueCents"] or 0, r["clicks"] or 0, r["sessions"] or 0), reverse=True)
+    return rows[:TOP_ARTICLES]

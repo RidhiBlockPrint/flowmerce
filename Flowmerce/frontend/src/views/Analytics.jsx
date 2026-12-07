@@ -6,6 +6,7 @@ import { useNavigate, useSearchParams } from '../lib/nav';
 import { api, useApi, qs, download } from '../lib/api';
 import { useApp, useBrandParam } from '../lib/app';
 import { fmtCompact, fmtDate, fmtInt, fmtPct, fmtPos, fmtSeconds, pctChange } from '../lib/format';
+import { money } from '../lib/cro';
 import { Button, Card, Delta, ErrorState, LoadingBlock, PageHead, SourceBadge, BrandTag, Paged } from '../components/ui';
 import { useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
@@ -184,16 +185,17 @@ function ArticlesTab() {
 <div className="table-wrap">
         <table className="t compact">
           <thead>
-            <tr className="group-head"><th /><th colSpan={4} style={{ color: 'var(--info)' }}>Search Console</th><th colSpan={3} className="hide-sm" style={{ color: 'var(--ok)' }}>GA4</th></tr>
-            <tr><th>Article</th><Th k="clicks">Clicks</Th><Th k="impressions">Impr.</Th><Th k="ctr" cls="hide-sm">CTR</Th><Th k="position">Pos.</Th><Th k="sessions" cls="hide-sm">Sessions</Th><Th k="engagementRate" cls="hide-sm">Engaged</Th><Th k="keyEvents" cls="hide-sm">Key ev.</Th></tr>
+            <tr className="group-head"><th /><th colSpan={4} style={{ color: 'var(--info)' }}>Search Console</th><th colSpan={3} className="hide-sm" style={{ color: 'var(--ok)' }}>GA4</th><th colSpan={2} title="Orders from shoppers who read this article before buying (Shopify)">Shopify orders</th></tr>
+            <tr><th>Article</th><Th k="clicks">Clicks</Th><Th k="impressions">Impr.</Th><Th k="ctr" cls="hide-sm">CTR</Th><Th k="position">Pos.</Th><Th k="sessions" cls="hide-sm">Sessions</Th><Th k="engagementRate" cls="hide-sm">Engaged</Th><Th k="keyEvents" cls="hide-sm">Key ev.</Th><Th k="orders">Orders</Th><Th k="revenueCents">Revenue</Th></tr>
           </thead>
           <tbody>
             {pageRows.map((a) => (<tr key={a.id} className="clickable" onClick={() => nav(`/articles/${a.id}?tab=performance`)}>
                 <td className="title-cell"><span className="ttl">{a.title}</span><span className="sub row"><BrandTag id={a.brand} brands={me.brands}/> {fmtDate(a.published_at)}</span></td>
                 <td className="r">{fmtInt(a.clicks)}</td><td className="r">{fmtCompact(a.impressions)}</td><td className="r hide-sm">{fmtPct(a.ctr)}</td><td className="r">{fmtPos(a.position)}</td>
                 <td className="r hide-sm">{fmtInt(a.sessions)}</td><td className="r hide-sm">{fmtPct(a.engagementRate)}</td><td className="r hide-sm">{fmtInt(a.keyEvents)}</td>
+                <td className="r">{fmtInt(a.orders)}</td><td className="r">{a.revenueCents === null || a.revenueCents === undefined ? '—' : money(a.revenueCents / 100, 'USD', 0)}</td>
               </tr>))}
-            {!rows.length ? <tr><td colSpan={8} className="muted small" style={{ padding: 16 }}>No published articles with a URL have been synced yet, so there is nothing to measure.</td></tr> : null}
+            {!rows.length ? <tr><td colSpan={10} className="muted small" style={{ padding: 16 }}>No published articles with a URL have been synced yet, so there is nothing to measure.</td></tr> : null}
           </tbody>
         </table>
       </div>

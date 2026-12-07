@@ -34,7 +34,7 @@ from ..audit import audit
 from ..config import BRAND_IDS, is_brand
 from ..db import all_rows, get, now, run
 from ..util import HttpError, norm_keyword, page_path, s, similarity
-from . import ai_budget, answer_checks
+from . import ai_budget, analytics, answer_checks, blog_orders
 from .articles import content_of, hash_content
 from .brands import brand
 
@@ -455,6 +455,8 @@ def overview(brand_id: str | None) -> dict[str, Any]:
     scores = [x["checks"]["score"] for x in rows if x["checks"]["score"] is not None]
     by_status = {k: sum(1 for x in upcoming if x["status"] == k) for k in SLOT_STATUSES}
     budget = ai_budget.status()
+    brands = [brand_id] if brand_id else list(BRAND_IDS)
+    revenue = blog_orders.revenue(brands)
     return {
         "brand": brand_id, "today": t.isoformat(), "from": start, "to": end, "settings": {**st, "weekdayNames": [WEEKDAY_NAMES[d] for d in st["weekdays"]]},
         "slots": rows,
@@ -466,6 +468,8 @@ def overview(brand_id: str | None) -> dict[str, Any]:
             "averageQuality": round(sum(scores) / len(scores)) if scores else None,
         },
         "budget": budget,
+        "blogRevenue": revenue,
+        "results": analytics.blog_results(brands, t.isoformat(), (revenue or {}).get("byArticle", {})),
         "events": _events(brand_id, t.isoformat(), end),
     }
 

@@ -99,6 +99,7 @@ Blueprint: `docs/01-architecture.md` section 7.2.
 | Semrush data | Only an Excel import path (`services/excel.py`); no Semrush API connection found | Planned (API) |
 | Google Trends, Judge.me reviews and questions, decay detection on existing articles | No matches found in the module | Planned |
 | Fully automatic blogs (topic, keywords, draft, images, AEO/GEO/LLMO check, scheduling) | `services/auto_blog.py`, `services/answer_checks.py`, `/blog` overview (owner decisions 2026-11-20: 2 a week per brand, hidden drafts only) | Implemented and unit-tested, not run live |
+| Revenue from blogs (owner, 2026-12-07): Shopify orders whose customer visited a blog article before buying, on Home, the Overview and Traffic by article | `services/blog_orders.py`, `integrations/shopify.py` (`list_orders_with_journey`), table `blog_orders`, switch `SEO_BLOG_ORDERS` (off by default) | Implemented and unit-tested; read once from live Shopify into the local app and browser-checked on 7 Dec. Not on Render (switch off there). Not copied to the ERP database yet |
 | Moving to the planned shared PostgreSQL schema | Uses SQLite | Depends on B1 |
 
 ## F. Engineering improvements
