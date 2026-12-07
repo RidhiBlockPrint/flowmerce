@@ -52,7 +52,7 @@ def main() -> None:
     status, location, _ = fetch(raw, f"{base}/auth/login", {"username": user, "password": password + "x", "next": "/"})
     checks.append(("wrong password is refused", status == 303 and "error=invalid" in location))
 
-    req = urllib.request.Request(f"{base}/auth/login", data=urllib.parse.urlencode(
+    req = urllib.request.Request(f"{base}/auth/login", data=urllib.parse.urlencode(  # noqa: S310
         {"username": user, "password": password, "next": "/"}).encode())
     try:
         raw.open(req, timeout=30)
