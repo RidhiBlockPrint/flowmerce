@@ -9,6 +9,8 @@ Flowmerce/data/
 Flowmerce/backups/
 **/node_modules/
 **/.next/
+# each browser-preview server builds into its own .next-<name> folder (owner, 7 Dec 2026)
+**/.next-*/
 **/.venv/
 __pycache__/
 .pytest_cache/
