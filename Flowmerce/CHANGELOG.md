@@ -2,6 +2,20 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-07 (Working rules: CLAUDE.md and new project rules)
+
+### Added
+- `CLAUDE.md` at the top of the repository, so Claude reads `PROJECT_RULES.md` and the project's commands and traps at
+  the start of every session (before, the rules were only read when someone opened them).
+
+### Changed
+- `PROJECT_RULES.md`, adopted from the owner's general working rules: an error strategy stated per feature; time in
+  UTC with business dates in the store's time zone; time limits and retries for outside calls that never use up a
+  daily limit; risky changes behind a switch that is off by default; saves and syncs safe to repeat, with a dry run
+  before bulk changes; tests that fail on broken code and cover date and time edges; find the cause before fixing;
+  the completion report now says how to undo the change.
+- Undo: delete `CLAUDE.md` and revert this `PROJECT_RULES.md` change with git.
+
 ## 2026-12-05 (SEO & Blog: a refused picture key says what is wrong)
 
 ### Fixed
