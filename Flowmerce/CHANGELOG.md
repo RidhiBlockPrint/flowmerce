@@ -2,6 +2,19 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-07 (Ads: the credential check works again)
+
+### Fixed
+- `scripts/ads_check_access.py` crashed before checking anything: it was written on 25 Nov for the first Ads module
+  and still imported `ads/google.py` and `metric_row`, which went when the Ads teammate's module replaced it. It now
+  uses today's Ads settings and clients. Per brand and platform it names the `.env` values that are empty (and a
+  Google customer ID without ten digits), shows the ad account's name, currency and time zone, when a Meta token
+  stops working, and the spend and impressions of the last complete days in the store's time zone. Still read-only.
+  The list of every account a token can see and Meta's usage meter were dropped: today's clients have no such calls.
+  Run on 7 Dec against the real accounts: Ridhi Meta and Google and CPC Meta answered; CPC Google is not set up.
+- Tests: `tests/unit/ads/test_check_access_script.py` (no network).
+- Undo: restore the script with `git checkout <commit before this> -- scripts/ads_check_access.py` and delete the test.
+
 ## 2026-12-07 (Working rules: CLAUDE.md and new project rules)
 
 ### Added
