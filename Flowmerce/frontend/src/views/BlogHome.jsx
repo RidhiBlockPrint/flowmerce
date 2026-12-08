@@ -17,7 +17,7 @@ import { CountUp, ProgressRing } from '../components/motion';
 import { useToast } from '../components/overlays';
 import { ImagePromptBackfill } from '../components/ImagePrompt';
 import { AutoBlogSwitch } from '../components/claude';
-import { MonthNav, ScheduleDialog, WEEKDAYS, addDays, addMonths, monthDays, monthTitle, useWheelMonths } from '../components/calendar';
+import { MonthNav, PlanAgainButton, ScheduleDialog, WEEKDAYS, addDays, addMonths, monthDays, monthTitle, useWheelMonths } from '../components/calendar';
 import { Notice } from '../components/notices';
 import { money } from '../lib/cro';
 import { Chip, Columns, ListCard, ListRow } from '../components/home';
@@ -238,7 +238,7 @@ function OverviewCalendar({ brand, brands, canRun, today, onChanged }) {
             toast.error(e);
         }
     };
-    const selSlots = bySlot.get(sel) ?? [];
+    const selSlots = (cal.data?.slots ?? []).filter((s) => s.publish_on === sel);   // cancelled ones too, for Plan again
     const selEvents = byEvent.get(sel) ?? [];
     return (<>
       <div className="ovcal-head">
@@ -286,6 +286,7 @@ function OverviewCalendar({ brand, brands, canRun, today, onChanged }) {
                   <div className="row-wrap mt-4" style={{ gap: 6 }}>
                     {s.article_id ? <Link className="btn ghost xs" href={`/articles/${s.article_id}`}>Open article</Link> : null}
                     {canRun && ['planned', 'writing'].includes(s.status) ? <Button size="xs" variant="secondary" icon="x" onClick={() => cancel(s)}>{s.status === 'writing' ? 'Stop writing' : 'Cancel this blog'}</Button> : null}
+                    {canRun ? <PlanAgainButton slot={s} today={today} estimateUsd={cal.data?.blogEstimateUsd} onDone={reload}/> : null}
                   </div>
                 </div>);
             })}

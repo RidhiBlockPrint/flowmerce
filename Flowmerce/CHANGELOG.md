@@ -2,6 +2,31 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-08 (SEO & Blog: a stopped blog can be tried again)
+
+### Fixed
+- **A paid blog draft is no longer thrown away over a long picture description** (owner, 8 Dec 2026). On 7 Dec the
+  Ridhi blog for 11 Dec ("How to Host Christmas Dinner at Home") stopped: Claude wrote the article ($0.77), but one
+  lifestyle picture's alt text ran past 250 characters, a limit Claude had never been told, so the whole draft was
+  rejected. Claude is now told the limits (alt text 250, description 800; `SCENE_ALT_MAX`, `SCENE_DESCRIPTION_MAX` in
+  `integrations/claude.py`), and a picture description or alt text that is still too long is shortened at a word and
+  logged (`services/ai_results.py`). Every other check, including unsafe markup and the our-products-only picture
+  rules, still rejects the draft.
+
+### Added
+- **Try again / Plan again** for a blog that did not happen (`auto_blog.plan_again`, `POST /api/blog/slots/{id}/plan-again`,
+  `PlanAgainButton` in `components/calendar.jsx`), on the SEO & Blog Overview's day panel and the Content calendar:
+  "Try again" for a stopped or missed blog, "Plan again" for a cancelled one (Overview only; the Content calendar does
+  not show cancelled blogs). It keeps the blog's day and topic, starts at once if the day is within 5 days, and says
+  roughly what it costs. Refused, with the reason, when the day is today or past, an article was already written (open
+  it instead), or the topic is already on another day.
+
+### Known limits
+- "Move to another day" for a planned blog is not built; cancel it and use "Blog on a day".
+- A missed blog cannot be tried again in practice: it is only marked missed once its day has come, and Try again needs a
+  day still ahead. Use "Blog on a day" for a later day.
+- The stopped blog's own message still reads as Claude's technical reason.
+
 ## 2026-12-07 (SEO & Blog: revenue from blogs)
 
 ### Added

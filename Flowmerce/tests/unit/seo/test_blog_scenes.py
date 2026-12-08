@@ -137,6 +137,31 @@ def test_a_worker_without_scenes_still_works_and_scenes_are_capped():
         ai_results._validate_notes(_notes(scenes=[{"description": "x", "where": "nowhere"}]))
 
 
+def test_a_too_long_picture_alt_is_shortened_and_the_paid_draft_is_kept(pics, monkeypatch):
+    # 7 Dec 2026: a Ridhi draft was thrown away because one scene's alt text, naming long product titles, ran past 250.
+    long_alt = "AIT Pic product 1 hand block printed cotton tablecloth in indigo with matching napkins, " * 4
+    a = _write_draft(monkeypatch, _notes(scenes=[{**SCENES[0], "alt": long_alt}]))
+    assert a is not None and a["status"] == "draft"
+    alt = blog_scenes.scenes_of(a["id"])[0]["alt_text"]
+    assert len(alt) <= claude.SCENE_ALT_MAX and alt.endswith("…") and alt.startswith("AIT Pic product 1 hand")
+
+
+def test_picture_text_is_cut_at_a_word_and_only_when_too_long():
+    scene = {"after_heading": "", "description": "Linen on a line. " * 60, "alt": "x" * claude.SCENE_ALT_MAX, "products": []}
+    out = ai_results._validate_notes(_notes(scenes=[scene]))["scenes"][0]
+    assert out["alt"] == "x" * claude.SCENE_ALT_MAX                               # exactly at the limit: kept whole
+    assert len(out["description"]) <= claude.SCENE_DESCRIPTION_MAX and out["description"].endswith("line…")
+    assert ai_results.cut_at_word("one two three", 9) == "one two…"
+    assert ai_results.cut_at_word("a" * 20, 10) == "a" * 9 + "…"            # one long word: cut inside it
+    with pytest.raises(ai_results.ResultError):                                    # shortening never lets unsafe markup through
+        ai_results._validate_notes(_notes(scenes=[{**scene, "alt": "<script>x</script>" * 30}]))
+
+
+def test_claude_is_told_the_picture_text_limits():
+    assert f"at most {claude.SCENE_ALT_MAX} characters" in claude.NOTES_RULES
+    assert f"at most {claude.SCENE_DESCRIPTION_MAX} characters" in claude.NOTES_RULES
+
+
 def test_scenes_wait_while_automatic_images_are_off(pics, monkeypatch):
     a = _write_draft(monkeypatch, _notes(scenes=SCENES))
     assert blog_scenes.still_working(a["id"], now()) is True

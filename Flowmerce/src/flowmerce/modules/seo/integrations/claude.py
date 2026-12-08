@@ -287,7 +287,11 @@ NOTES_SCHEMA = {
             "properties": {"after_heading": {"type": "string"}, "description": {"type": "string"}, "alt": {"type": "string"},
                            "products": {"type": "array", "items": {"type": "string"}}}}},
     }}
-NOTES_RULES = """notes (shown to the team beside the draft, never published):
+# Picture text limits, told to Claude below and applied in services/ai_results.py. On 7 Dec 2026 a Ridhi draft was thrown
+# away because a scene's alt text naming long product titles ran past 250 characters, and Claude had not been told.
+SCENE_ALT_MAX = 250
+SCENE_DESCRIPTION_MAX = 800
+NOTES_RULES = f"""notes (shown to the team beside the draft, never published):
 - secondary_keywords: the related terms the article covers.
 - needs_confirmation: every claim, fact or brand decision a person must confirm before publishing (open questions from the brand documents that this article touches, facts you could not verify). Be specific.
 - recommendations: concrete actions that would make this article or its results better (photos to take, older posts that should link here, a product page to fix, outreach ideas). At most 8.
@@ -306,7 +310,8 @@ NOTES_RULES = """notes (shown to the team beside the draft, never published):
   titles copied exactly from the product list (the tablecloth, runner, napkins, stockings and so on the picture shows; their
   real photos are sent to the image tool, which copies them exactly); description, that moment in one or two sentences for a
   photographer (setting, light, mood, where each listed product sits, and how it follows the picture before it), naming
-  those products by their titles; alt, its alt text naming the products."""
+  those products by their titles, at most {SCENE_DESCRIPTION_MAX} characters; alt, one short sentence of alt text naming
+  the products (a shortened product name is fine), at most {SCENE_ALT_MAX} characters."""
 
 ARTICLE_FIELDS = ["title", "handle", "meta_title", "meta_description", "summary_html", "body_html", "tags", "image_url", "image_alt", "notes"]
 ARTICLE_SCHEMA = {

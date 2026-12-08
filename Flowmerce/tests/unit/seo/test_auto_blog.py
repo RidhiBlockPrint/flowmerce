@@ -9,7 +9,7 @@ import pytest
 from flowmerce.modules.seo.db import all_rows, get, now, run
 from flowmerce.modules.seo.integrations import claude
 from flowmerce.modules.seo.services import ai_budget, ai_jobs, answer_checks, auto_blog, autopilot, workflow
-from tests.fixtures.seo import DRAFT_RESULT, TOPIC_RESULT
+from tests.fixtures.seo import DRAFT_RESULT, TOPIC_RESULT, make_topic
 
 IMG = "https://cdn.shopify.com/s/files/ait-tablecloth.jpg"
 IMG2 = "https://cdn.shopify.com/s/files/ait-napkins.jpg"
@@ -260,3 +260,75 @@ def test_a_topic_written_by_hand_meanwhile_is_put_forward_instead_of_written_aga
     s = get("SELECT * FROM auto_blogs WHERE id = ?", slot["id"])
     assert s["status"] == "ready" and s["article_id"] == a["id"] and s["run_id"] is None
     assert get("SELECT run_on FROM content_schedule WHERE article_id = ? AND action = 'publish'", a["id"])["run_on"] == slot["publish_on"]
+
+
+# ---------------------------------------------------------------- Try again / Plan again (owner, 8 Dec 2026)
+
+def _slot(status, days_ahead, **cols):
+    """A blog on the calendar in `status`, `days_ahead` days from today (0 = today)."""
+    day = (_today() + timedelta(days=days_ahead)).isoformat()
+    extra = "".join(f", {k}" for k in cols)
+    return run(f"INSERT INTO auto_blogs (brand_id, publish_on, status, message, created_at, updated_at{extra}) VALUES ('ridhi', ?, ?, 'Claude failed.', ?, ?"
+               + ", ?" * len(cols) + ")", day, status, now(), now(), *cols.values()).last_id
+
+
+def test_a_stopped_blog_far_ahead_is_planned_again_for_its_own_day(pipe, users):
+    sid = _slot("failed", 20)
+    again = auto_blog.plan_again(users["admin"], sid)
+    assert again["status"] == "planned" and again["message"].startswith("Planned again by")
+    assert again["publish_on"] == (_today() + timedelta(days=20)).isoformat()
+    assert get("SELECT 1 FROM audit_log WHERE action = 'auto_blog.plan_again' AND entity_id = ?", str(sid)) is not None
+
+
+def test_a_stopped_blog_due_soon_starts_writing_at_once_with_a_new_run(pipe, users):
+    sid = _slot("planned", 3)
+    auto_blog.start_due(_today())
+    old = get("SELECT run_id FROM auto_blogs WHERE id = ?", sid)["run_id"]
+    run("UPDATE autopilot_runs SET status = 'failed' WHERE id = ?", old)       # Claude's answer was rejected
+    run("UPDATE auto_blogs SET status = 'failed' WHERE id = ?", sid)
+    again = auto_blog.plan_again(users["admin"], sid)
+    assert again["status"] == "writing" and again["run_id"] not in (None, old)
+
+
+def test_a_missed_and_a_cancelled_blog_can_be_planned_again(pipe, users):
+    assert auto_blog.plan_again(users["admin"], _slot("missed", 20))["status"] == "planned"
+    run("DELETE FROM auto_blogs")
+    assert auto_blog.plan_again(users["admin"], _slot("skipped", 20))["status"] == "planned"
+
+
+def test_tomorrow_can_be_tried_again_but_today_cannot(pipe, users):
+    with pytest.raises(Exception) as e:
+        auto_blog.plan_again(users["admin"], _slot("failed", 0))
+    assert getattr(e.value, "code", "") == "day_passed"
+    run("DELETE FROM auto_blogs")
+    assert auto_blog.plan_again(users["admin"], _slot("failed", 1))["status"] in ("planned", "writing")
+
+
+@pytest.mark.parametrize("status", ["planned", "writing", "ready"])
+def test_only_a_blog_that_did_not_happen_can_be_planned_again(pipe, users, status):
+    with pytest.raises(Exception) as e:
+        auto_blog.plan_again(users["admin"], _slot(status, 20))
+    assert getattr(e.value, "status", 0) == 409
+
+
+def test_a_blog_already_written_is_finished_from_its_article_not_written_again(pipe, users):
+    tid = make_topic(title="AIT Written already")
+    aid = run("INSERT INTO articles (brand_id, topic_id, title, handle, primary_keyword, status, created_at, updated_at) VALUES ('ridhi', ?, 'AIT Written', 'ait-written', 'ait written', 'draft', ?, ?)",
+              tid, now(), now()).last_id
+    with pytest.raises(Exception) as e:
+        auto_blog.plan_again(users["admin"], _slot("failed", 20, article_id=aid))
+    assert getattr(e.value, "code", "") == "already_written"
+
+
+def test_a_topic_already_on_another_day_is_not_planned_twice(pipe, users):
+    first = auto_blog.schedule_topic(users["admin"], {"brand": "ridhi", "publish_on": (_today() + timedelta(days=25)).isoformat(), "title": "AIT Christmas table runners"})
+    sid = _slot("failed", 20, topic_id=first["topic_id"])
+    with pytest.raises(Exception) as e:
+        auto_blog.plan_again(users["admin"], sid)
+    assert getattr(e.value, "code", "") == "already_scheduled"
+
+
+def test_a_blog_no_longer_on_the_calendar_says_so(pipe, users):
+    with pytest.raises(Exception) as e:
+        auto_blog.plan_again(users["admin"], 987654)
+    assert getattr(e.value, "status", 0) == 404

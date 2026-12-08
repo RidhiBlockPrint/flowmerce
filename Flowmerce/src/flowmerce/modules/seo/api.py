@@ -735,7 +735,7 @@ def calendar_view(request: Request):
     # `slots`: the blogs Flowmerce writes for a day in this range (automatic ones and topics a person put on a day), so any
     # month or year can be shown, not only the weeks the SEO & Blog overview covers.
     return {"from": start, "to": end, "events": calendar_plan.events_between(b, start, end), "schedule": calendar_plan.list_schedule(b, start, end),
-            "slots": auto_blog.slots(b, start, end), "today": ai_budget.today(),
+            "slots": auto_blog.slots(b, start, end), "today": ai_budget.today(), "blogEstimateUsd": round(auto_blog.BLOG_ESTIMATE_USD, 2),
             "upcoming": calendar_plan.upcoming(b), "budget": ai_budget.status(),
             "scheduledPublishes": all_rows("SELECT id, brand_id, title, publish_at, status FROM articles WHERE publish_at IS NOT NULL AND substr(publish_at,1,10) BETWEEN ? AND ?"
                                            + (" AND brand_id = ?" if b else ""), start, end, *([b] if b else []))}
@@ -830,6 +830,12 @@ def blog_slot_schedule(request: Request, body: dict = JSONBody):
 def blog_slot_cancel(sid: str, request: Request):
     """Cancel one automatic blog: skipped if it has not started, stopped and skipped while Claude is writing it."""
     return auto_blog.cancel(auth.require_perm(request, "workflow:run"), to_int(sid))
+
+
+@api.post("/blog/slots/{sid}/plan-again")
+def blog_slot_plan_again(sid: str, request: Request):
+    """Put a stopped, missed or cancelled blog back on the calendar for its own day ("Try again" / "Plan again")."""
+    return auto_blog.plan_again(auth.require_perm(request, "workflow:run"), to_int(sid))
 
 
 @api.get("/articles/{aid}/answer-checks")

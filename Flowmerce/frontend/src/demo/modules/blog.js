@@ -68,7 +68,7 @@ export function seed(db) {
     for (let i = 1; i <= 28; i++) {
       const day = dayAgo(-i);
       if (![1, 4].includes(pyWeekday(day))) continue;
-      const status = n < 2 ? 'ready' : n === 2 ? 'writing' : 'planned';
+      const status = n < 2 ? 'ready' : n === 2 ? 'writing' : n === 3 && b === 'ridhi' ? 'failed' : 'planned';   // one stopped blog shows Try again
       const score = status === 'ready' ? 92 - n * 4 : status === 'writing' ? 74 : null;
       slots.push({ id: id++, brand_id: b, publish_on: day, status, title: status === 'planned' ? null : TITLES[b][n % 8],
         score, groups: score ? { fields: 100, seo: score, aeo: score - 6, geo: score - 10, llmo: score + 2 > 100 ? 100 : score + 2 } : {} });
@@ -84,7 +84,8 @@ function overview(db, brand) {
     topic_id: s.topic_id ?? null, scheduled_topic: !!s.topic_id,
     article_title: s.status === 'ready' ? s.title : null, topic_title: s.title, article_status: s.status === 'ready' ? 'publish_requested' : null,
     primary_keyword: s.title ? s.title.toLowerCase().split(' ').slice(0, 4).join(' ') : '',
-    message: s.status === 'ready' ? 'Approved and kept in Flowmerce. Publish request waits for a reviewer.' : s.status === 'writing' ? 'Claude is writing the draft' : '',
+    message: s.message ?? (s.status === 'ready' ? 'Approved and kept in Flowmerce. Publish request waits for a reviewer.' : s.status === 'writing' ? 'Claude is writing the draft'
+      : s.status === 'failed' ? "Claude failed: Claude's answer was rejected: alt is longer than 250 characters." : ''),
     checks: { score: s.score, groups: s.groups, open: s.score && s.score < 90 ? ['Specific facts and figures'] : [], words: s.score ? 1400 : null, images: s.score ? 4 : null },
   }));
   const upcoming = rows.filter((r) => r.publish_on > dayAgo(0));
@@ -205,7 +206,7 @@ function calendarView(db, query) {
   const today = dayAgo(0);
   const upcoming = eventsBetween(today, dayAgo(-90)).filter((e) => e.date >= today);
   return {
-    from, to, today, events: eventsBetween(from, to),
+    from, to, today, events: eventsBetween(from, to), blogEstimateUsd: 2.0,
     schedule: (db.calendarSchedule ?? []).filter((x) => (!brand || x.brand_id === brand) && x.run_on >= from && x.run_on <= to),
     slots: overview(db, brand).slots.filter((x) => x.publish_on >= from && x.publish_on <= to),
     upcoming,
@@ -324,6 +325,7 @@ export const routes = [
     return { ...overview(db, body.brand).slots.find((x) => x.id === slot.id), topic_title: t.title };
   }],
   ['POST', '/blog/slots/:id/cancel', ({ params, db }) => cancelSlot(db, params.id)],
+  ['POST', '/blog/slots/:id/plan-again', ({ params, db }) => planAgain(db, params.id)],
   // "Write a blog" (server: services/autopilot.py). The demo never calls Claude: a run "writes" for a few seconds, then
   // ends without an article, and can be stopped while it runs.
   ['GET', '/autopilot', ({ query, db }) => ({ runs: runsOf(db).filter((r) => !BRAND_IDS.includes(query.brand) || r.brand_id === query.brand).map((r) => tickRun(r)).reverse().slice(0, 10),
@@ -349,6 +351,15 @@ function cancelSlot(db, id) {
   if (!s) throw new DemoError(404, 'That slot does not exist.');
   if (!['planned', 'writing'].includes(s.status)) throw new DemoError(409, 'Only a blog that is planned or being written can be cancelled.');
   s.status = 'skipped';
+  return s;
+}
+/** The demo's "Try again" / "Plan again": the same checks as auto_blog.plan_again, then back to planned (no Claude). */
+function planAgain(db, id) {
+  const s = db.blog.slots.find((x) => x.id === Number(id));
+  if (!s) throw new DemoError(404, 'That blog is no longer on the calendar. Reload the page.');
+  if (!['failed', 'missed', 'skipped'].includes(s.status)) throw new DemoError(409, 'Only a stopped, missed or cancelled blog can be planned again.');
+  if (s.publish_on <= dayAgo(0)) throw new DemoError(409, 'That day has passed. Use "Blog on a day" to put this topic on a later day.', 'day_passed');
+  Object.assign(s, { status: 'planned', message: 'Planned again by you (demo).', score: null, groups: {} });
   return s;
 }
 const runsOf = (db) => (db.autopilotRuns ??= []);
