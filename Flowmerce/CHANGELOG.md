@@ -32,6 +32,8 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   `integrations/claude.py`), and a picture description or alt text that is still too long is shortened at a word and
   logged (`services/ai_results.py`). Every other check, including unsafe markup and the our-products-only picture
   rules, still rejects the draft.
+- **No underline on the Overview's results tiles** when the mouse is over them (owner, 8 Dec 2026): the hover style
+  for every link was overriding the tiles' own (`.bo-tile:hover` in `globals.css`).
 
 ### Added
 - **Try again / Plan again** for a blog that did not happen (`auto_blog.plan_again`, `POST /api/blog/slots/{id}/plan-again`,
