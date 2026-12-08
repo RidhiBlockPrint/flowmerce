@@ -368,7 +368,18 @@ def _info(c: Ctx) -> dict[str, Any]:
         "to": c.to.isoformat(),
         "days": c.days,
         "compare": cmp,
+        "data_from": data_from(c),
     }
+
+
+def data_from(c: Ctx) -> str | None:
+    """The first day the shown ad figures are complete from: the later first day of the accounts
+    shown (Meta, and Google when it is shown). Before it the pages have no ad figures, which is not
+    the same as no spend (Home, 8 Dec 2026)."""
+    days = [str(c.account["first_day"])] if c.meta_on and c.account.get("first_day") else []
+    if c.google_on and c.g_account and c.g_account.get("first_day"):
+        days.append(str(c.g_account["first_day"]))
+    return max(days) if days else None
 
 
 def _rate_now(c: Ctx) -> float:
@@ -1768,6 +1779,7 @@ def company(
                 "goal": o["goal"],
                 "meta_saved_to": o["meta_saved_to"],
                 "google_saved_to": o["google_saved_to"],
+                "data_from": o["data_from"],
             }
         )
     # Each platform's spend over the brands that use it (Home's Meta / Google split, 2026-11-27).
@@ -1787,6 +1799,8 @@ def company(
         "to": first["to"],
         "days": first["days"],
         "compare": first["compare"],
+        # Both brands' figures are complete only from the later brand's first day.
+        "data_from": max((p["o"]["data_from"] for p in ready if p["o"]["data_from"]), default=None),
         "metrics": out_metrics,
         "brands": brands,
         "platforms": platforms,

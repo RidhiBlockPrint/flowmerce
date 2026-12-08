@@ -219,3 +219,14 @@ export function filterCampaigns(campaigns, f = {}) {
         && (!f.line || c.product_line === f.line)
         && (!f.status || (f.status === 'active' ? c.status === 'ACTIVE' : c.status !== 'ACTIVE')));
 }
+
+/**
+ * How much of the chosen days the stored ad figures cover (Home, 8 Dec 2026). `ads.data_from` is the first day the Ads
+ * answer has figures for; before it there is no ad data, which is not the same as no spend, so Home must not show $0.
+ * Answers { state: 'all' | 'part' | 'none', from } where 'none' means every chosen day is before `from`.
+ */
+export function adsCoverage(ads) {
+    const from = ads?.data_from ?? null;
+    if (!from || !ads?.to || ads.from >= from) return { state: 'all', from };
+    return { state: ads.to < from ? 'none' : 'part', from };
+}

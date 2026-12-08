@@ -982,3 +982,48 @@ def test_flowmerce_fills_ads_on_the_new_database_when_the_setting_says_so(
     assert ads_config().first_load_days == 184
     monkeypatch.setenv("ADS_FIRST_LOAD_DAYS", "5")  # never less than a full re-read
     assert ads_config().first_load_days == 28
+
+
+# ------------------------------------------------- where the ad figures start (Home, 8 Dec 2026)
+def _ctx(platform: str, meta_first: str | None, google_first: str | None) -> service.Ctx:
+    g_row = {"first_day": google_first} if google_first else None
+    return service.Ctx(
+        "ridhi",
+        platform,
+        "meta:ridhi",
+        {"first_day": meta_first},
+        TODAY,
+        Y,
+        Y,
+        "previous",
+        {},
+        g_key="google:ridhi" if g_row else None, g_account=g_row,
+    )
+
+
+@pytest.mark.parametrize(
+    ("platform", "meta_first", "google_first", "expected"),
+    [
+        ("all", "2026-06-01", None, "2026-06-01"),  # Google not connected: Meta's first day
+        ("all", "2026-06-01", "2026-06-20", "2026-06-20"),  # both shown: complete from the later
+        ("meta", "2026-06-01", "2026-06-20", "2026-06-01"),  # Google not shown
+        ("google", "2026-06-01", "2026-06-20", "2026-06-20"),  # Meta not shown
+        ("all", "2025-12-01", "2025-12-01", "2025-12-01"),  # after the back-fill
+        ("all", None, None, None),
+    ],
+)
+def test_data_from_is_the_later_first_day_of_the_accounts_shown(
+    platform: str, meta_first: str | None, google_first: str | None, expected: str | None
+) -> None:
+    assert service.data_from(_ctx(platform, meta_first, google_first)) == expected
+
+
+def test_overview_and_company_say_where_the_ad_figures_start(
+    fake: FakeData, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CPC_META_AD_ACCOUNT_ID", "456")  # the fake answers CPC the same
+    monkeypatch.setenv("CPC_META_ACCESS_TOKEN", "test-token")
+    first = fake.account_row["first_day"]  # type: ignore[index]
+    assert service.overview("ridhi", "all", None, None, None)["data_from"] == first
+    both = service.company(None, None, None)
+    assert both["data_from"] == first and [b["data_from"] for b in both["brands"]] == [first, first]

@@ -43,13 +43,22 @@ CRO uses Shipping's `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` and each brand'
 | `RIDHI_META_AD_ACCOUNT_ID`, `CPC_META_AD_ACCOUNT_ID` | none | Each brand's Meta ad account (with or without `act_`). A brand without one is skipped |
 | `RIDHI_META_ACCESS_TOKEN`, `CPC_META_ACCESS_TOKEN` | none | A token with the `ads_read` permission (read-only). The page shows how many days it has left |
 | `ADS_SYNC_MINUTES` | `60` | How often the background job reads the Meta and Google accounts into schema `ads`; `0` turns it off. On the new database (`SHIPPING_SCHEMA=flowmerce`) only when `NEW_DB_FLOWMERCE_FILLS` lists `ads`; otherwise the job does not start and "sync now" answers `off` |
-| `ADS_FIRST_LOAD_DAYS` | `90` | How many days an ad account's first copy reads (28 to 730). The new database was first loaded from 1 Jun 2026 (184 days) |
+| `ADS_FIRST_LOAD_DAYS` | `90` | How many days an ad account's first copy reads (28 to 730). The new database was first loaded from 1 Jun 2026 (184 days); older days are added with `scripts/ads_backfill.py` (below) |
 | `NEW_DB_FLOWMERCE_FILLS` | (empty) | New database only: the data streams Flowmerce copies itself, comma separated. Today only `ads`. One writer per table: list a stream only once nothing else writes its tables |
 | `META_APP_ID`, `META_APP_SECRET`, `META_BUSINESS_ID` | none | Not used yet (kept in `.env` for a system-user token later) |
 | `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET`, `GOOGLE_ADS_REFRESH_TOKEN` | none | One Google login (OAuth, scope `adwords`) that can read the brands' Google Ads accounts. Read-only use only |
 | `RIDHI_GOOGLE_ADS_CUSTOMER_ID`, `CPC_GOOGLE_ADS_CUSTOMER_ID` | none | Each brand's Google Ads account (10 digits, dashes allowed). A brand without one shows Meta only |
 | `GOOGLE_ADS_DEVELOPER_TOKEN` | none | Optional: Google answered this login without one (27 Nov 2026). Set it if Google starts asking |
 | `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | none | Optional: a manager account to read the brand accounts through (when the login reaches them only via a manager) |
+
+**Ads back-fill.** The hourly sync never reaches further back than an account's first copy. To add older days, run
+from the `Flowmerce` folder `.venv\Scripts\python.exe scripts\ads_backfill.py --since 2025-12-01` (dry run: reads Meta
+and Google, prints rows and spend, writes nothing), then the same with `--write`. It is read-only toward Meta and
+Google, takes about 5 minutes, and uses each account's sync lock (an account busy with a sync is skipped: run it
+again). Running it twice gives the same rows. **Undo:** in Supabase delete the account's rows dated before its old
+first day from `flowmerce.ads_daily` (its store and platform; Meta and Google both keep their daily totals there)
+and, for Google, from `flowmerce.ads_google_item_daily`, then set
+`flowmerce.ads_account.first_day` back to that day (`2026-06-01` for the 8 Dec 2026 run).
 
 Ads uses Shipping's `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`. Before the page can show anything:
 1. run `db/central/115_ads.sql` in Supabase (SQL Editor), then `117_ads_google.sql` for Google;
