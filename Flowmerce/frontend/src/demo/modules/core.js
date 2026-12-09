@@ -50,7 +50,7 @@ export const routes = [
     const user = currentUser(db);
     return {
       user, permissions: ROLE_PERMS[user.role], brands: brandsPublic().map((b) => ({ ...b, settings: brandSettingsFor(db, b.id) })), livePublishing: true,
-      demoLoaded: false, demoMode: false, localOperator: false, preview: true,
+      demoLoaded: false, demoMode: false, localOperator: false, preview: true, pagesOff: [], // the demo shows every page
     };
   }],
   ['POST', '/demo/role', ({ body, db }) => {

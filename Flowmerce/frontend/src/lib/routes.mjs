@@ -16,6 +16,8 @@
  *
  * `perm` hides an item from roles that cannot use it. `badge: 'publishing'` shows the number of publish requests that
  * need attention next to the item; `badge: 'newAds'` the ads made in the last days that have no tags yet.
+ * `switch` hides an item while the server lists that name in `pagesOff` (/api/auth/me): a page still behind a setting
+ * (owner, 7 Dec 2026: In production stays out of the sidebar until SHIPPING_PRODUCTION_PAGE is on).
  */
 export const NAV = [
     { id: 'home', kind: 'link', label: 'Home', to: '/', icon: 'home', end: true, blurb: 'Today across every module' },
@@ -36,6 +38,7 @@ export const NAV = [
     ] },
     { id: 'shipping', kind: 'module', label: 'Shipping', to: '/shipping', icon: 'truck', blurb: 'Parcels on their way', items: [
         { to: '/shipping', tab: 'overview', label: 'Overview', icon: 'overview' },
+        { to: '/shipping', tab: 'production', label: 'In production', icon: 'clock', switch: 'shippingProduction' },
         { to: '/shipping', tab: 'shipments', label: 'Shipments', icon: 'truck' },
         { to: '/shipping', tab: 'checks', label: 'Hand checks', icon: 'alert' },
     ], advanced: [
@@ -97,6 +100,16 @@ export function itemActive(item, pathname, tab, end = false) {
     if (!pathMatches(pathname, item.to, end))
         return false;
     return item.tab ? (tab || defaultTab(item.to)) === item.tab : true;
+}
+
+/**
+ * Whether the sidebar shows a menu item: the role may use it (`perm`) and no setting has switched it off (`switch`
+ * named in `pagesOff`). `can` is the frame's permission check; `pagesOff` the names from /api/auth/me.
+ */
+export function navItemShown(item, can, pagesOff = []) {
+    const allowed = !item.perm || can(item.perm);
+    const switchedOn = !item.switch || !pagesOff.includes(item.switch);
+    return allowed && switchedOn;
 }
 
 /** The menu's name for a page's tab, so a page can say where you are now that it has no tab strip of its own. */

@@ -89,12 +89,13 @@ const SECTIONS = ['tracking_missing', 'invalid', 'checks', 'red', 'orange', 'yel
 export function ShipmentsTable({ rows, onOpen, empty }) {
     if (!rows.length)
         return <Empty icon="truck" title="No shipments match">{empty ?? 'Nothing matches these filters.'}</Empty>;
+    // `ship-list`: on a phone each row is drawn as a card (globals.css); the cell order below is what places them.
     return (<div className="table-wrap">
-      <table className="t compact">
+      <table className="t compact ship-list">
         <thead><tr><th>Order</th><th>Status</th><th className="hide-sm">Carrier</th><th className="hide-sm">Tracking</th><th>Since update</th><th className="hide-md">Last scan</th><th className="hide-md">Dispatched</th></tr></thead>
         <tbody>
           {rows.map((r) => (<tr key={r.key}>
-              <td className="nowrap"><Button size="xs" variant="ghost" onClick={() => onOpen(r.order)} title="Open this order">{r.order}</Button><ShopifyOrderLink url={r.shopifyUrl}/>{r.packages > 1 ? <span className="faint xs"> · {r.packages} parcels</span> : null}</td>
+              <td className="nowrap"><Button size="xs" variant="ghost" onClick={() => onOpen(r.order, r.brand)} title="Open this order">{r.order}</Button><ShopifyOrderLink url={r.shopifyUrl}/>{r.packages > 1 ? <span className="faint xs"> · {r.packages} parcels</span> : null}</td>
               <td><div className="row-wrap" style={{ gap: 4 }}>
                   <CatPill cat={r.cat} resolved={r.resolved}/>
                   {r.exception ? <Pill tone="crit">{r.exception.replace(/_/g, ' ')}</Pill> : null}
@@ -176,10 +177,11 @@ function OrderActions({ order, detail, setData, brand, onChanged }) {
     </Card>);
 }
 
-const TEAM_MARKS = [['', 'Not checked'], ['in_transit', 'Still in transit'], ['delivered', 'Delivered'], ['lost', 'Lost'], ['failed', "Couldn't deliver"]];
+const TEAM_MARKS = [['', 'Not checked'], ['checked', 'Checked – number is correct'], ['in_transit', 'Still in transit'], ['delivered', 'Delivered'], ['lost', 'Lost'], ['failed', "Couldn't deliver"]];
 
 /** A person checks the parcel on the carrier page and records what they found. Delivered, Lost and Couldn't deliver
- *  move the parcel to Resolved at once (owner, 2 Dec). */
+ *  move the parcel to Resolved at once (owner, 2 Dec). "Checked – number is correct" takes it out of Invalid tracking
+ *  for 5 days; if the carrier still has said nothing by then it is listed again (owner, 5 Dec). */
 function TeamMark({ parcel, onSaved }) {
     const [mark, setMark] = useState(parcel.manual?.status ?? '');
     const [busy, setBusy] = useState(false);
@@ -250,6 +252,7 @@ function ParcelPanel({ p, order, many, onSaved }) {
         ...fedexLines(p.dhl, 'DHL'),
         ...(p.amazonStatus ? [['Amazon (MCF)', `${p.amazonStatus}${p.amazonAt ? ` · ${timeAgo(p.amazonAt)}` : ''}${p.amazonTracking && p.amazonTracking !== p.tracking ? ` · Amazon's tracking ${p.amazonTracking} (Shopify has a different number)` : ''}`]] : []),
         ...(p.manual ? [['Team mark', `${TEAM_LABEL[p.manual.status] ?? p.manual.status}${p.manual.at ? ` · ${timeAgo(p.manual.at)}` : ''}`]] : []),
+        ...(p.checkedUntil ? [['Off Invalid tracking until', `${fmtDate(p.checkedUntil)} (back on the list then if the carrier has still said nothing)`]] : []),
         ...(p.delayReason ? [['Delay reason', p.delayReason]] : []),
     ];
     return (<section className="parcel">
@@ -291,7 +294,9 @@ export function OrderDrawer({ order, brand, onClose, onChanged }) {
     const q = useApi(`/shipping/shipments/${encodeURIComponent(order)}${brand ? `?brand=${brand}` : ''}`);
     const d = q.data;
     const saved = () => { q.reload(); onChanged?.(); };   // a team mark: the drawer and the lists behind it
-    return (<Drawer title={`Order ${order}`} onClose={onClose}>
+    const { brandOf } = useApp();
+    const who = brand && brand !== 'all' ? brandOf(brand)?.short ?? brand : null;   // two brands can share an order number
+    return (<Drawer title={`Order ${order}${who ? ` · ${who}` : ''}`} onClose={onClose}>
       {q.error ? <ErrorState error={q.error} onRetry={q.reload}/> : !d ? <LoadingBlock rows={6}/> : (<div className="col" style={{ gap: 16, padding: '16px 18px 24px' }}>
           {d.shopifyUrl ? <div><ShopifyOrderLink url={d.shopifyUrl} label="Open in Shopify"/></div> : null}
           {d.excluded ? <div className="callout warn"><Icon name="info"/><div>This order is {d.excluded}, so it is left out of the active figures.</div></div> : null}

@@ -5,6 +5,7 @@ shipping_summary, feed_freshness); this module only validates inputs, shapes ans
 Nothing here writes to the hub's `public` tables. The only writes are: running ops.refresh_from_shopify_orders()
 (which reads public.orders / public.sync_runs and fills ops.*), recording a failed refresh, and a person's team
 mark (ops.set_team_mark)."""
+
 from __future__ import annotations
 
 import csv
@@ -12,20 +13,30 @@ import io
 import re
 from typing import Any
 
-from .rules import (ALLOWED_FILTERS, ALLOWED_SORTS, TEAM_MARKS, clamp_int, freshness, search_filter,
-                    status_view)
+from ..seo.util import HttpError
 from .config import is_new_db
+from .rules import (
+    ALLOWED_FILTERS,
+    ALLOWED_SORTS,
+    TEAM_MARKS,
+    clamp_int,
+    freshness,
+    search_filter,
+    status_view,
+)
 from .supabase import SupabaseError, client
 
 # The frontend's brand switch uses the SEO ids; the database uses store codes.
 STORE_FOR_BRAND = {"ridhi": "RBP", "cpc": "CPC", "RBP": "RBP", "CPC": "CPC"}
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
-LIST_COLUMNS = ("tracking_id,store,order_id,order_name,placed_at,shipment_id,seq,kind,kind_inferred,step,"
-                "carrier_id,carrier_name,tracking_number,track_url,status,raw_status,status_detail,source,"
-                "delivery_confirmed,shipped_at,last_scan_at,last_scan_place,delivered_at,eta,last_check_ok_at,"
-                "last_check_error,active,team_mark,team_mark_by,team_mark_at,days_since_dispatch,hours_since_scan,"
-                "open_exceptions,age_band,no_movement,unverified")
+LIST_COLUMNS = (
+    "tracking_id,store,order_id,order_name,placed_at,shipment_id,seq,kind,kind_inferred,step,"
+    "carrier_id,carrier_name,tracking_number,track_url,status,raw_status,status_detail,source,"
+    "delivery_confirmed,shipped_at,last_scan_at,last_scan_place,delivered_at,eta,last_check_ok_at,"
+    "last_check_error,active,team_mark,team_mark_by,team_mark_at,days_since_dispatch,hours_since_scan,"
+    "open_exceptions,age_band,no_movement,unverified"
+)
 
 PROBLEM_LABELS = {
     "no_scans": "Tracking number but no scan yet",
@@ -51,7 +62,9 @@ def _store_param(brand: str | None) -> list[tuple[str, str]]:
 
 
 def _decorate(row: dict[str, Any]) -> dict[str, Any]:
-    row["status_view"] = status_view(row.get("status"), row.get("source"), row.get("delivery_confirmed"))
+    row["status_view"] = status_view(
+        row.get("status"), row.get("source"), row.get("delivery_confirmed")
+    )
     return row
 
 
@@ -75,8 +88,15 @@ def summary(brand: str | None) -> dict[str, Any]:
     except SupabaseError as e:
         return {"source": _source_error(e), "totals": None, "freshness": [], "problems": []}
 
-    keys = ("open_tracking", "in_transit", "out_for_delivery", "delivered_30d", "delivered_confirmed_30d",
-            "exceptions", "unverified")
+    keys = (
+        "open_tracking",
+        "in_transit",
+        "out_for_delivery",
+        "delivered_30d",
+        "delivered_confirmed_30d",
+        "exceptions",
+        "unverified",
+    )
     totals: dict[str, Any] = {k: sum(int(r.get(k) or 0) for r in per_store) for k in keys}
     totals["stores"] = [r["store"] for r in per_store]
 
@@ -88,8 +108,15 @@ def summary(brand: str | None) -> dict[str, Any]:
 
     merged: dict[str, dict[str, Any]] = {}
     for p in problems:
-        m = merged.setdefault(p["problem"], {"problem": p["problem"], "label": PROBLEM_LABELS.get(p["problem"], p["problem"]),
-                                             "severity": p["severity"], "n": 0})
+        m = merged.setdefault(
+            p["problem"],
+            {
+                "problem": p["problem"],
+                "label": PROBLEM_LABELS.get(p["problem"], p["problem"]),
+                "severity": p["severity"],
+                "n": 0,
+            },
+        )
         m["n"] += int(p["n"])
         if p["severity"] == "red":
             m["severity"] = "red"
@@ -106,6 +133,7 @@ def home_snapshot(brand_ids: list[str]) -> dict[str, Any] | None:
     Home costs no extra Supabase reads once Shipping data is loaded and shows the same numbers as Shipping.
     None when Supabase is not set up or not reachable, so Shipping can never break Home."""
     from . import board
+
     brands = [b for b in brand_ids if b in BRAND_FOR_STORE.values()]
     if not brands:
         return None
@@ -114,15 +142,24 @@ def home_snapshot(brand_ids: list[str]) -> dict[str, Any] | None:
         board.reload_in_background()
         return {"loading": True}
     try:
-        ds = board.dataset("all")    # the board Shipping already built; home_figures keeps only the selected brands
-    except (SupabaseError, RuntimeError, ValueError, board.HttpError):
+        ds = board.dataset(
+            "all"
+        )  # the board Shipping already built; home_figures keeps only the selected brands
+    except SupabaseError, RuntimeError, ValueError, HttpError:
         return None
     return board.home_figures(ds, brands)
 
 
 # ---------------------------------------------------------------------------------------- list
-def _list_params(brand: str | None, q: str | None, status: str | None, band: str | None, carrier: str | None,
-                 view: str | None, flag: str | None) -> list[tuple[str, str]]:
+def _list_params(
+    brand: str | None,
+    q: str | None,
+    status: str | None,
+    band: str | None,
+    carrier: str | None,
+    view: str | None,
+    flag: str | None,
+) -> list[tuple[str, str]]:
     p: list[tuple[str, str]] = [*_store_param(brand)]
     if view == "delivered":
         p.append(("status", "eq.delivered"))
@@ -150,19 +187,39 @@ def _list_params(brand: str | None, q: str | None, status: str | None, band: str
     return p
 
 
-def list_shipments(brand: str | None = None, q: str | None = None, status: str | None = None,
-                   band: str | None = None, carrier: str | None = None, view: str | None = None,
-                   flag: str | None = None, sort: str | None = None, direction: str | None = None,
-                   page: Any = 1, size: Any = 25) -> dict[str, Any]:
+def list_shipments(
+    brand: str | None = None,
+    q: str | None = None,
+    status: str | None = None,
+    band: str | None = None,
+    carrier: str | None = None,
+    view: str | None = None,
+    flag: str | None = None,
+    sort: str | None = None,
+    direction: str | None = None,
+    page: Any = 1,
+    size: Any = 25,
+) -> dict[str, Any]:
     page_n = clamp_int(page, 1, 1, 100000)
     size_n = clamp_int(size, 25, 1, 200)
     col = ALLOWED_SORTS.get(sort or "days", "days_since_dispatch")
     d = "asc" if direction == "asc" else "desc"
-    params = [("select", LIST_COLUMNS), *_list_params(brand, q, status, band, carrier, view, flag),
-              ("order", f"{col}.{d}.nullslast,tracking_id.asc")]
-    res = client().select("shipment_list", params, count=True, offset=(page_n - 1) * size_n, limit=size_n)
-    return {"rows": [_decorate(r) for r in res.rows], "total": res.total, "page": page_n, "size": size_n,
-            "sort": sort or "days", "dir": d}
+    params = [
+        ("select", LIST_COLUMNS),
+        *_list_params(brand, q, status, band, carrier, view, flag),
+        ("order", f"{col}.{d}.nullslast,tracking_id.asc"),
+    ]
+    res = client().select(
+        "shipment_list", params, count=True, offset=(page_n - 1) * size_n, limit=size_n
+    )
+    return {
+        "rows": [_decorate(r) for r in res.rows],
+        "total": res.total,
+        "page": page_n,
+        "size": size_n,
+        "sort": sort or "days",
+        "dir": d,
+    }
 
 
 # ---------------------------------------------------------------------------------------- detail
@@ -170,59 +227,130 @@ def shipment_detail(tracking_id: str) -> dict[str, Any] | None:
     if not UUID_RE.match(tracking_id or ""):
         return None
     c = client()
-    rows = c.select("shipment_list", [("select", LIST_COLUMNS), ("tracking_id", f"eq.{tracking_id}")], limit=1).rows
+    rows = c.select(
+        "shipment_list", [("select", LIST_COLUMNS), ("tracking_id", f"eq.{tracking_id}")], limit=1
+    ).rows
     if not rows:
         return None
     row = _decorate(rows[0])
-    scans = c.select("tracking_scans", [
-        ("select", "id,scanned_at,received_at,status,raw_status,message,city,country,source,mapped_rule"),
-        ("tracking_id", f"eq.{tracking_id}"), ("order", "scanned_at.desc,id.desc")], limit=200).rows
-    events = c.select("events", [
-        ("select", "id,at,type,by,title,data"), ("order_id", f"eq.{row['order_id']}"),
-        ("order", "at.desc,id.desc")], limit=200).rows
-    siblings = c.select("shipment_list", [
-        ("select", "tracking_id,seq,carrier_name,tracking_number,status,source,delivery_confirmed,age_band"),
-        ("order_id", f"eq.{row['order_id']}"), ("tracking_id", f"neq.{tracking_id}")], limit=50).rows
-    exceptions = c.select("shipping_exceptions", [
-        ("select", "id,kind,severity,source,detected_at,description,status,owner,resolution,closed_at"),
-        ("shipment_id", f"eq.{row['shipment_id']}"), ("order", "detected_at.desc")], limit=50).rows
+    scans = c.select(
+        "tracking_scans",
+        [
+            (
+                "select",
+                "id,scanned_at,received_at,status,raw_status,message,city,country,source,mapped_rule",
+            ),
+            ("tracking_id", f"eq.{tracking_id}"),
+            ("order", "scanned_at.desc,id.desc"),
+        ],
+        limit=200,
+    ).rows
+    events = c.select(
+        "events",
+        [
+            ("select", "id,at,type,by,title,data"),
+            ("order_id", f"eq.{row['order_id']}"),
+            ("order", "at.desc,id.desc"),
+        ],
+        limit=200,
+    ).rows
+    siblings = c.select(
+        "shipment_list",
+        [
+            (
+                "select",
+                "tracking_id,seq,carrier_name,tracking_number,status,source,delivery_confirmed,age_band",
+            ),
+            ("order_id", f"eq.{row['order_id']}"),
+            ("tracking_id", f"neq.{tracking_id}"),
+        ],
+        limit=50,
+    ).rows
+    exceptions = c.select(
+        "shipping_exceptions",
+        [
+            (
+                "select",
+                "id,kind,severity,source,detected_at,description,status,owner,resolution,closed_at",
+            ),
+            ("shipment_id", f"eq.{row['shipment_id']}"),
+            ("order", "detected_at.desc"),
+        ],
+        limit=50,
+    ).rows
     for s in scans:
         s["status_view"] = status_view(s.get("status"), s.get("source"), False)
-    return {"shipment": row, "scans": scans, "events": events,
-            "siblings": [_decorate(s) for s in siblings], "exceptions": exceptions}
+    return {
+        "shipment": row,
+        "scans": scans,
+        "events": events,
+        "siblings": [_decorate(s) for s in siblings],
+        "exceptions": exceptions,
+    }
 
 
 # ---------------------------------------------------------------------------------------- diagnostics
-def diagnostics(brand: str | None = None, problem: str | None = None, page: Any = 1, size: Any = 25) -> dict[str, Any]:
+def diagnostics(
+    brand: str | None = None, problem: str | None = None, page: Any = 1, size: Any = 25
+) -> dict[str, Any]:
     page_n = clamp_int(page, 1, 1, 100000)
     size_n = clamp_int(size, 25, 1, 200)
     p: list[tuple[str, str]] = [("select", "*"), *_store_param(brand)]
     if problem in PROBLEM_LABELS:
         p.append(("problem", f"eq.{problem}"))
     p.append(("order", "severity.desc,order_name.asc.nullslast"))
-    res = client().select("diagnostics_list", p, count=True, offset=(page_n - 1) * size_n, limit=size_n)
+    res = client().select(
+        "diagnostics_list", p, count=True, offset=(page_n - 1) * size_n, limit=size_n
+    )
     for r in res.rows:
-        r["label"] = PROBLEM_LABELS.get(r.get("problem"), r.get("problem"))
-    return {"rows": res.rows, "total": res.total, "page": page_n, "size": size_n, "labels": PROBLEM_LABELS}
+        r["label"] = PROBLEM_LABELS.get(str(r.get("problem")), r.get("problem"))
+    return {
+        "rows": res.rows,
+        "total": res.total,
+        "page": page_n,
+        "size": size_n,
+        "labels": PROBLEM_LABELS,
+    }
 
 
 # ---------------------------------------------------------------------------------------- carriers
 def carriers(brand: str | None = None) -> dict[str, Any]:
-    rows = client().select("carrier_performance", [("select", "*"), ("order", "month.desc,carrier_id.asc")],
-                           limit=500).rows
+    rows = (
+        client()
+        .select(
+            "carrier_performance",
+            [("select", "*"), ("order", "month.desc,carrier_id.asc")],
+            limit=500,
+        )
+        .rows
+    )
     names = {r["id"]: r["name"] for r in client().select("carriers", [("select", "id,name")]).rows}
     by: dict[str, dict[str, Any]] = {}
     for r in rows:
-        b = by.setdefault(r["carrier_id"], {"carrier_id": r["carrier_id"], "name": names.get(r["carrier_id"], r["carrier_id"]),
-                                            "shipments": 0, "delivered": 0, "with_problem": 0, "months": []})
+        b = by.setdefault(
+            r["carrier_id"],
+            {
+                "carrier_id": r["carrier_id"],
+                "name": names.get(r["carrier_id"], r["carrier_id"]),
+                "shipments": 0,
+                "delivered": 0,
+                "with_problem": 0,
+                "months": [],
+            },
+        )
         b["shipments"] += int(r.get("shipments") or 0)
         b["delivered"] += int(r.get("delivered") or 0)
         b["with_problem"] += int(r.get("with_problem") or 0)
         b["months"].append(r)
     out = sorted(by.values(), key=lambda x: -x["shipments"])
     for b in out:
-        b["problem_pct"] = round(100 * b["with_problem"] / b["shipments"], 1) if b["shipments"] else None
-    return {"carriers": out, "note": "Transit times count from dispatch until a carrier feed reports pickup."}
+        b["problem_pct"] = (
+            round(100 * b["with_problem"] / b["shipments"], 1) if b["shipments"] else None
+        )
+    return {
+        "carriers": out,
+        "note": "Transit times count from dispatch until a carrier feed reports pickup.",
+    }
 
 
 # ---------------------------------------------------------------------------------------- refresh
@@ -241,13 +369,22 @@ def refresh(triggered_by: str, read_shopify: bool = True) -> dict[str, Any]:
     if is_new_db(c):
         return {"ok": True, "result": c.rpc("refresh_from_tracker", {}), "shopify": []}
     from . import shopify_source
+
     shopify = shopify_source.sync_all(triggered_by) if read_shopify else []
     try:
         result = c.rpc("refresh_from_shopify_orders", {})
     except SupabaseError as e:
         try:
-            c.insert("sync_runs", {"source": "shopify", "kind": "import", "status": "failed",
-                                   "error": e.message[:1000], "triggered_by": triggered_by[:120]})
+            c.insert(
+                "sync_runs",
+                {
+                    "source": "shopify",
+                    "kind": "import",
+                    "status": "failed",
+                    "error": e.message[:1000],
+                    "triggered_by": triggered_by[:120],
+                },
+            )
         except SupabaseError:
             pass
         raise
@@ -262,15 +399,34 @@ def set_mark(tracking_id: str, mark: str | None, note: str | None, by: str) -> d
     if mark is not None and mark not in TEAM_MARKS:
         raise SupabaseError("bad_request", f"Mark must be one of: {', '.join(TEAM_MARKS)}.")
     note = (note or "").strip()[:1000] or None
-    if mark is None and note is None:
-        raise SupabaseError("bad_request", "Choose a mark or write a note.")
-    return client().rpc("set_team_mark", {"p_tracking_id": tracking_id, "p_mark": mark, "p_note": note, "p_by": by})
+    # no mark and no note clears the parcel's mark ("Not checked"); a note alone keeps the mark (set_team_mark)
+    res: dict[str, Any] = client().rpc(
+        "set_team_mark", {"p_tracking_id": tracking_id, "p_mark": mark, "p_note": note, "p_by": by}
+    )
+    return res
 
 
 # ---------------------------------------------------------------------------------------- CSV export
-EXPORT_COLUMNS = ["order_name", "seq", "carrier_name", "tracking_number", "status", "raw_status", "source",
-                  "delivery_confirmed", "age_band", "days_since_dispatch", "shipped_at", "last_scan_at",
-                  "last_scan_place", "delivered_at", "no_movement", "open_exceptions", "team_mark", "track_url"]
+EXPORT_COLUMNS = [
+    "order_name",
+    "seq",
+    "carrier_name",
+    "tracking_number",
+    "status",
+    "raw_status",
+    "source",
+    "delivery_confirmed",
+    "age_band",
+    "days_since_dispatch",
+    "shipped_at",
+    "last_scan_at",
+    "last_scan_place",
+    "delivered_at",
+    "no_movement",
+    "open_exceptions",
+    "team_mark",
+    "track_url",
+]
 
 
 def _cell(v: Any) -> str:
@@ -279,10 +435,20 @@ def _cell(v: Any) -> str:
     return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
 
 
-def export_csv(brand: str | None = None, q: str | None = None, status: str | None = None, band: str | None = None,
-               carrier: str | None = None, view: str | None = None, flag: str | None = None) -> str:
-    params = [("select", ",".join(EXPORT_COLUMNS)), *_list_params(brand, q, status, band, carrier, view, flag),
-              ("order", "days_since_dispatch.desc.nullslast")]
+def export_csv(
+    brand: str | None = None,
+    q: str | None = None,
+    status: str | None = None,
+    band: str | None = None,
+    carrier: str | None = None,
+    view: str | None = None,
+    flag: str | None = None,
+) -> str:
+    params = [
+        ("select", ",".join(EXPORT_COLUMNS)),
+        *_list_params(brand, q, status, band, carrier, view, flag),
+        ("order", "days_since_dispatch.desc.nullslast"),
+    ]
     rows: list[dict[str, Any]] = []
     for offset in range(0, 10000, 1000):
         page = client().select("shipment_list", params, offset=offset, limit=1000).rows

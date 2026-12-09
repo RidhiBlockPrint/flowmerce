@@ -2,6 +2,248 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-09 (Shipping: the health list checked against real orders)
+
+The owner's health export (285 Ridhi rows, 165 orders) was checked parcel by parcel against the board. Five rules
+listed parcels wrongly or hid them; each is fixed in `shipping/board.py` with tests in `tests/unit/shipping/test_board.py`
+(`HealthListCheckedTest` and the updated `test_parcel_delivered_by_another_carrier_leaves_the_delay_figures`).
+
+### Fixed
+- **FedEx India's paperwork hold is Customs.** 72 Ridhi parcels have sat in New Delhi since 5-7 Dec with "Improper or
+  missing paperwork, contact Customer Service". FedEx's own answer only says "Shipment exception"; Shopify's scan has
+  the reason. While the carrier's own last word is only a bare "Shipment exception", Shopify's newest scan now
+  counts for the customs check, and "paperwork" is a customs word. A carrier reason of its own ("Recipient not
+  available") still wins over Shopify's older words, so an address problem is never filed as customs. Live: Customs paperwork needed 4 -> 76, carrier problem 78 -> 6.
+- **"Archived in Shopify, but the parcel has a problem" judges the parcel itself**, not the worst parcel of its order:
+  6 parcels moving normally left the list.
+- **"Lost or returned, no next step" skips parcels already sent again** (the board's own reshipped signals: same
+  items sent again, another carrier delivered the order, a replacement order). Ridhi 12 -> 9 (# RBP8259, # RBP9008,
+  # RBP9203), CPC 7 -> 4.
+- **A Shopify scan that only says a label exists is not a carrier scan.** It no longer becomes the parcel's last scan,
+  so a parcel FedEx never received is listed as "Carrier never received it" (# RBP6838, # RBP8727) instead of
+  "Carrier scans missing" (2 -> 0). `is_label_only` is the one test for label-only words.
+
+### Changed
+- **A tracked parcel sent after the order was delivered stays open** (owner, 9 Dec 2026), as partly delivered, and as
+  never received once the carrier has said nothing for 3 days. Before, any parcel the carrier never scanned, and any
+  extra Amazon parcel (#7254), closed with the delivered order. A later fulfilment with no tracking number still
+  closes (# RBP6462). Live: 6 more parcels open (# RBP8701, # RBP8727, # RBP8970, # RBP9332, # RBP9504, CPC #9167),
+  5 of them Amazon parcels moving now.
+- Live result (local, 9 Dec): Ridhi 285 rows / 165 orders -> 281 / 167; CPC 52 / 44 -> 50 / 42.
+- Undo: revert the edits to `shipping/board.py` (`CUSTOMS_RE`, `customs_text`, `is_label_only`, `with_shopify_scans`,
+  `scans_missing`, `health_rows`, `_sent_after_delivery`, `_mark_order_delivered`) and their tests.
+
+## 2026-12-09 (Shipping Overview and Analytics on the shared layout grid)
+
+Owner approved 9 Dec 2026 ("Yes, build it"), after the Creative Insights and Ads pages.
+
+### Changed
+- **Shipping > Overview:** the Active shipments ring and the four figures beside it are now two exact halves (one class,
+  `ship-hero`, because Home shares `.ov-hero` and is untouched). Same content; the halves stack below 1000 px.
+- **Shipping > Analytics:** the six-figure band is now separate boxes on the shared grid: Active shipments and
+  Critical (9+ days) as the two large boxes, then Days since last scan, Hand checks, Value at risk and Carriers in use
+  as four small ones. On a phone the large boxes are full width and the small ones two across. Click-throughs and colours kept.
+- **Overview hero made shorter (owner, 9 Dec 2026):** smaller ring, tighter legend rows and figure boxes, shorter bar pictures, all scoped to Shipping (`.ship-page .ship-hero`). Demo height 366 px to 283 px; 8 legend rows still fit. Backup: `data/undo/globals.before-ship-compact-2026-12-09.css`.
+- **Journey boxes and section headings shortened too:** under `.ship-page` only (padding, 20 px figures, 18 px headings). Demo: boxes about 83 px, triage heading starts about 40 px higher. Backup: `data/undo/globals.before-ship-compact2-2026-12-09.css`.
+- **Triage chips and rows tightened:** chips 24 px, rows 44-48 px (about 8 px less each), smaller age badges and tags, under `.ship-page` only. Backup: `data/undo/globals.before-ship-compact3-2026-12-09.css`.
+- **Medium widths (1001-1280 px, sidebar open):** found at 1100 px that names like "Tracking missing" and the week dates were cut off after the halves change; the ring now shrinks to 96 px and the day ranges hide there. 390 px re-checked: stacked, no sideways scroll (the filter chips scroll inside their own strip, as before). At 1100 px the triage rows stack to about 77 px (existing narrow-screen layout, not changed). Backup: `data/undo/globals.before-ship-compact4-2026-12-09.css`.
+- **Narrow triage rows (701-1100 px):** the reason now sits beside the order instead of under it, so rows are 45-48 px instead of 77 px; on a phone it stays under with less padding (rows about 96 px, no clipping). Backup: `data/undo/globals.before-ship-compact5-2026-12-09.css`.
+- No list, count or section was added, removed or overlapped (one order, one section stays true). In production,
+  Shipments and Hand checks are lists and were left alone.
+- Files: `frontend/src/views/Shipping.jsx`, `frontend/src/app/globals.css` (old `.ship-band`/`.ship-cell` rules replaced
+  by `.ship-box`; new Shipping grid rules at the end), new `frontend/tests/shipping-layout.test.mjs` (9 tests).
+
+### Not checked
+- Demo data only (no live Shipping data); Safari and Firefox; the other Shipping tabs were not changed or re-checked.
+- Browser checks at 1440, 1100 and 390 px passed (no sideways scroll). Not committed; goes in with the Shipping commit.
+
+### To undo
+- Undo by hand, because both files also hold other uncommitted work: put back the old hero class and the old band and
+  `BandCell` in `Shipping.jsx`, the old `.ship-band`/`.ship-cell` rules in `globals.css`, remove the "Shipping on the
+  layout grid" section at its end, and delete `frontend/tests/shipping-layout.test.mjs`. The copies in
+  `data/undo/*ship*2026-12-09*` show the old text.
+
+## 2026-12-08 (Shipping on a phone)
+
+From the phone work (owner, 8 Dec 2026: the CEO reads Flowmerce mostly on a phone); only Shipping's part goes live here.
+
+### Changed
+- **Shipments:** below 640px the five filters fold behind one Filters button that counts the filters set
+  (`activeFilterCount` in `lib/shipping.js`), and each order is a card (order and days on top, status below).
+- **Hand checks:** each order is a card: order and its type on top, what is wrong across the whole card below.
+
+## 2026-12-07 (Shipping: In production page, phase 1)
+
+### Added
+- Shipping > **In production** (owner, 7 Dec 2026): orders placed but not dispatched yet, in four groups by calendar
+  days waiting in India time (0-4, 5-8, 9-12, 13+). Orders sent to Amazon (MCF) that Amazon has not shipped show the
+  stage "With Amazon", read from Amazon's own MCF data as on the Shipping board (shipped or cancelled by Amazon wins
+  over the team's note). Partly fulfilled orders are tagged "Partially shipped" and stay in the shipping lists for the
+  parcel already sent (the owner's chosen exception to one place per order); a split order whose other part is at
+  Amazon shows "With Amazon", and one whose Amazon part shipped is not listed. Left out: cancelled, refunded and
+  partly refunded orders, and orders the board counts as sent from Amazon instead (out-of-stock note, Amazon MCF
+  location). Clicking an order shows its journey: placed, sent to Amazon, each parcel dispatched, its latest
+  scan and delivery, then what it is waiting for.
+- `shipping/production.py` (the rules), `GET /api/shipping/production` (one request; reads the board already loaded
+  for the other Shipping pages, no extra database read), `components/shippingProduction.jsx`, the sidebar item, demo
+  answers, and tests `tests/unit/shipping/test_production.py` and `frontend/tests/shipping-production.test.mjs`.
+- Switch `SHIPPING_PRODUCTION_PAGE=on`, **off by default**: while off, the page says it is switched off and reads
+  nothing. Switch it on locally first, then on Render.
+- Known limits: the database lists orders with nothing sent for 60 days after they were placed (partly shipped orders
+  are listed at any age). Production stages (cutting, QC, press...) are phase 2 and need a new database view.
+- Checked on real orders (local, 7 Dec): three rules were fixed before release. An Amazon parcel with a tracking
+  number but no ship date counts as shipped; a fully fulfilled order is never listed whatever its MCF note says;
+  a sent parcel carrying Amazon's own tracking is Amazon's parcel, not a request still at Amazon. The "With
+  Amazon" hint shows the word of the request still waiting.
+- **Run 7 Dec on the ERP database** `new-database-sql/shipping_production_stage.sql` (undo: `_rollback.sql`), phase 2: a read-only view
+  `flowmerce.order_production_stage`, one row per waiting Shopify order with its slowest line's production step
+  (planned, fabric ready, cutting, stitching, QC, press, ready) and the board's "Need from printer" / "OOS" flags.
+  It runs with its owner's rights like `erp_order_link`, readable by Flowmerce's server account only.
+- In production shows each order's **production step** (the ERP step of its slowest item, with when it got there),
+  "Waiting for printer" and "Out of stock" pills, and the step in the order's journey. Orders the ERP has no items
+  for say "Not in the ERP". The view (about 1,900 rows on 7 Dec, two pages of 1,000, each worked out by the
+  database) took the page from 0.16-0.54 s to up to 0.97 s, so the steps of both brands are kept in memory for
+  5 minutes (owner's OK, 7 Dec; under 1 MB; `STEPS_KEEP_SECONDS` in `shipping/api.py`). A failed read is not kept,
+  and "Refresh now" reads them again. An order with
+  two ERP rows shows the slower one with all items and flags. If the view cannot be read, the page shows the
+  orders without steps ("Step not read"), says so, and logs why. Live check (7 Dec): of 1,016 waiting orders, 737 have a step
+  (272 nothing recorded yet, 147 planned, 122 fabric ready, 13 cutting, 46 stitching, 46 QC, 55 press, 36 ready),
+  194 waiting for printer, 150 out of stock; 279 are not in the ERP (most placed in the last 4 days or with Amazon).
+- The **In production** sidebar item is hidden while `SHIPPING_PRODUCTION_PAGE` is off (owner, 7 Dec 2026), so no one
+  opens a page that only says it is switched off. `/api/auth/me` (the answer every page already asks for on opening, no
+  extra request) now lists `pagesOff`; the sidebar item carries `switch: 'shippingProduction'` and `navItemShown` in
+  `lib/routes.mjs` leaves it out. Typing the address still opens the page, which says it is switched off. The demo
+  shows every page. Tests: `tests/integration/seo/test_http.py` (off, empty, on) and `frontend/tests/routes.test.mjs`.
+- Undo: remove `SHIPPING_PRODUCTION_PAGE` (the page reads nothing and leaves the sidebar). To remove the code, delete the new files and
+  revert the edits to `shipping/api.py`, `shipping/config.py`, `seo/api.py` (`pages_off`), `views/Shipping.jsx`,
+  `components/Shell.jsx`, `demo/modules/core.js`, `lib/routes.mjs`,
+  `lib/shipping.js`, `demo/modules/shipping.js`, `tests/routes.test.mjs` and `tests/integration/seo/test_http.py`.
+
+## 2026-12-05 (Shipping: Hand checks match Amazon's real MCF timings)
+
+Checked against Amazon's own data (9,965 MCF parcels since 1 Jun: 9 in 10 ship within 2 business days of the request
+and arrive 1-2 business days after shipping).
+
+### Fixed
+- An **Amazon (MCF) request not shipped** for an order Shopify already shows sent another way (part from India, or a
+  request nobody cancelled) was never shown; it is now an "Amazon has not shipped it" hand check after 3 days, naming
+  the other parcel and saying to cancel Amazon's part if it is not needed (# RBP9829, #9190, # RBP10092, #9127, #9048,
+  #8955).
+- A stuck Amazon request no longer closes because another parcel of the order was delivered (#9143, #9049, #9167).
+- A second Amazon box still moving is no longer closed by the first box's delivery, including when one Shopify
+  fulfilment lists both numbers: the order shows as partly delivered (#9268, # RBP9734).
+- Amazon's **DELIVERY_ATTEMPTED** status was ignored; it is now an "Amazon reports a problem" hand check worded as a
+  failed delivery attempt (# RBP8489).
+- A parcel waiting at the post office or a pickup point ("available for pickup", "ready for pickup") is its own hand
+  check, **Waiting for customer pickup** (button "Tell customer"), not an Amazon delay; it counts under "held" in the
+  health check (owner, 5 Dec 2026: # RBP9854).
+
+### Changed
+- Amazon's **"delayed"** flag is a hand check only once the parcel's expected date has passed (Amazon flags parcels
+  delayed the day after shipping). Live: 8 orders shipped 2-4 Dec, due 4-5 Dec, left Hand checks for now.
+- Live Hand checks: 45 to 50 orders.
+
+### Tests
+- `tests/unit/shipping/test_board.py`: 5 new tests. 207 shipping tests pass; ruff and mypy clean (also fixed an import
+  order in fedex.py and a return type in shopify_source.py).
+
+## 2026-12-05 (Shipping: partly refunded orders leave every list)
+
+### Changed
+- An order Shopify shows as **partly refunded** now counts as refunded, like a full refund: out of every list and the
+  active figures, listed under Resolved as "Refunded (partly)" (owner, 5 Dec 2026: # RBP9718, $10.16 of $52.99, was a
+  hand check). Live: 4 orders, active 710 to 706; # RBP6372 left Today's triage. Resolved orders (team or carrier
+  outcome) were already out of every list.
+
+### Tests
+- `tests/unit/shipping/test_board.py`: a partly refunded order is in no list and shows under Resolved. 202 shipping
+  tests pass.
+
+## 2026-12-05 (Shipping: no "Note says not ready"; routine customs clearance is not a hold)
+
+### Removed
+- The **Note says not ready** hand check (and its health-check line and "Update note" button). The order note ("in
+  stitching", "ready to ship") is a reminder the team writes for itself, not shipping data: a parcel in transit follows
+  its tracking only (owner, 5 Dec 2026). Live: 18 orders out of Today's triage.
+
+### Fixed
+- FedEx's "Package available for clearance" (every international parcel reaching US customs) counted as **Customs
+  paperwork needed**: 6 Ridhi parcels on 5 Dec. It is a routine step and no longer a hold; "MID required" and the like
+  still are. Live: customs 7 to 1 (#8702, MID). Today's triage now 47.
+
+### Tests
+- `tests/unit/shipping/test_board.py`: a note saying "in stitching" is no hand check; "available for clearance" is no
+  customs hold. 201 shipping tests pass.
+
+## 2026-12-05 (Shipping: a Lost filter on Shipments)
+
+### Added
+- **Lost** filter next to Resolved on the Shipments tab (`cat=lost`): only orders resolved as Lost, by a team mark or
+  outcome or by the carrier's own word ("dispose of the shipment", destroyed). Live: 5 orders. No extra request.
+
+### Tests
+- `tests/unit/shipping/test_board.py`: the Lost filter lists only the lost parcels. 201 shipping tests pass.
+
+## 2026-12-05 (Shipping: Amazon hand checks wait 2 days, split MCF orders, one brand per order panel)
+
+### Changed
+- **Shipped by Amazon, unfulfilled in Shopify** is a hand check only once Amazon shipped it 2+ days ago
+  (`AMAZON_FULFIL_DAYS`): marking it fulfilled in Shopify takes the team a day or two (owner, 5 Dec). Before that the
+  parcel is on its normal clock. Live: 41 orders to 1.
+- **Amazon parcel not on the Shopify order** is no longer a hand check: these are split orders (part from India with
+  FedEx International Priority, part from Amazon's US stock), both parcels real and tracked (checked 5 Dec: # RBP10045,
+  # RBP8453 and 6 more, FedEx parcels received 3-4 Dec and moving). The Amazon parcel is listed as one more parcel of
+  the order. Live: 27 orders to 0. Today's triage 129 to 63.
+
+### Fixed
+- The order panel opened every order with that number in both brands: Ridhi #5798 (DHL, label only) and CPC #5798
+  (FedEx, delivered 31 Aug) showed as one order. It now opens with the row's brand and says it in the title
+  ("Order #5798 · Ridhi").
+
+### Tests
+- `tests/unit/shipping/test_board.py`: 2-day wait (0.3, 1.5 and 2.1 days); a split MCF order is not a hand check.
+  201 shipping tests pass.
+
+## 2026-12-05 (Shipping: Flowmerce asks FedEx again on the new database)
+
+### Fixed
+- Since the move to the new database (1 Dec) the hourly FedEx check was off there ("the database team fills carrier
+  tracking"), but nothing filled `flowmerce.fedex_tracking` (0 rows), so FedEx parcels Shopify never heard about showed
+  as Invalid tracking even when FedEx had delivered them (CPC #8268 delivered 24 Nov, Ridhi # RBP9559 delivered 1 Dec).
+  The FedEx check now follows the DHL switch: with `fedex` in `NEW_DB_FLOWMERCE_FILLS` Flowmerce asks FedEx and saves
+  into `flowmerce.fedex_tracking` itself (owner, 5 Dec 2026). Same table shape and rights as `dhl_tracking`: no
+  database change.
+- First check, 5 Dec 05:22 UTC from the local app: 482 open FedEx parcels asked, 482 saved (478 received by FedEx,
+  4 label only, 0 unknown). Invalid tracking went from 4 orders to 0.
+
+### Needs
+- `fedex` added to `NEW_DB_FLOWMERCE_FILLS` locally (`ads,dhl,fedex`). On Render it is still `ads,dhl`: add `fedex`
+  there together with the Shipping commit, or the hourly check does not run there (the hosted board already reads the
+  saved answers).
+
+### Tests
+- `tests/unit/shipping/test_fedex.py`: off on the new database without `fedex` in the list; checks and saves with it.
+
+## 2026-12-05 (Shipping: "Checked – number is correct" takes an order off Invalid tracking)
+
+### Added
+- Team mark **Checked – number is correct** in the order panel: for a number the carrier has not scanned yet but the team
+  has confirmed is right. The order leaves Invalid tracking (and today's triage) for 5 days from the mark
+  (`CHECKED_HOLD_DAYS`) and sits in its clock band meanwhile; if the carrier has still said nothing by then it is listed
+  again. The panel shows the date it comes back. Saved on the parcel in the shared database (the `checked` value it
+  already allowed): no database change, nothing sent to Shopify or the carrier.
+
+### Fixed
+- "Not checked" in the order panel never cleared a team mark: the app refused it ("Choose a mark or write a note") and
+  the database's `set_team_mark` kept the old mark whenever the new one was empty. The app now sends the clear (no mark
+  and no note = cleared; a note alone still keeps the mark). The database half is
+  `new-database-sql/team_mark_clear.sql` (undo: `team_mark_clear_rollback.sql`), run on the live ERP database on
+  5 Dec 2026 (checked after: fixed, security definer, empty search path and EXECUTE rights unchanged).
+
+### Tests
+- `tests/unit/shipping/test_board.py`: checked within the hold, checked longer ago, not checked.
+- `tests/unit/shipping/test_shipping.py`: no mark and no note is sent as a clear. 199 shipping tests pass.
+
 ## 2026-12-08 (Ads: figures before 1 June)
 
 ### Added

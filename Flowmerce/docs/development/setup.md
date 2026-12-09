@@ -104,6 +104,7 @@ Without the two keys the Shipping page works as before, on Shopify's information
 | `FEDEX_CHECK_MINUTES` | `60` | How often the open FedEx parcels are checked; `0` turns the background check off ("Check FedEx now" still works). **Never on the new database**: the database team fills carrier tracking there |
 | `FEDEX_API_URL` | `https://apis.fedex.com` | `https://apis-sandbox.fedex.com` for FedEx's test data; any other address is ignored, so the keys only ever go to FedEx |
 | `FEDEX_TIMEOUT_SECONDS` | `20` | How long one FedEx request may take |
+| `SHIPPING_PRODUCTION_PAGE` | (off) | `on` shows Shipping > In production (orders not dispatched yet, by days waiting; owner, 7 Dec 2026). Off: the page says it is switched off and reads nothing. Switch it on locally first, then on Render; to undo, remove it |
 
 FedEx's answers are saved in Supabase, so `db/central/118_fedex_tracking.sql` must have been run (Shipping's
 `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`). The check runs in the shipping refresher's process; on the hosted app

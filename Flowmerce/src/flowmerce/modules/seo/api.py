@@ -104,7 +104,15 @@ def me(request: Request):
     """The local operator: the administrator record every local request acts as, with its permissions."""
     u = auth.require_user(request)
     return {"user": {**u, "roleLabel": ROLE_LABELS[u["role"]]}, "permissions": perms_for(u["role"]), "brands": all_brands(),
-            "livePublishing": config.allow_live_publish, "demoLoaded": demo_loaded(), "demoMode": config.demo_mode, "localOperator": True}
+            "livePublishing": config.allow_live_publish, "demoLoaded": demo_loaded(), "demoMode": config.demo_mode, "localOperator": True,
+            "pagesOff": pages_off()}
+
+
+def pages_off() -> list[str]:
+    """Pages a setting has switched off, so the sidebar leaves them out (owner, 7 Dec 2026). Each name matches a
+    sidebar item's `switch` in frontend/src/lib/routes.mjs. An empty list means every page is on."""
+    from ..shipping.config import production_page_on  # Shipping's own switch reader; it only reads the environment
+    return [] if production_page_on() else ["shippingProduction"]
 
 
 @api.post("/auth/password")

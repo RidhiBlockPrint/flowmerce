@@ -2477,11 +2477,9 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ship-page .t th { padding: 7px 10px; }
 .ship-page .triage-row { padding: 7px 14px; }
 .ship-page .chips { margin-bottom: 8px; }
-.ship-band { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); padding: 0; overflow: hidden; }
-.ship-cell { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-left: 1px solid var(--line-2); min-width: 0; }
-.ship-cell:first-child { border-left: 0; }
-.ship-cell.click { cursor: pointer; }
-.ship-cell.click:hover { background: var(--surface-2); }
+.ship-box { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; min-width: 0; }
+.ship-box.click { cursor: pointer; }
+.ship-box.click:hover { background: var(--surface-2); }
 .ship-cell-label { font-size: 11.5px; color: var(--muted); font-weight: 600; display: block; }
 .ship-cell-value { font-size: 22px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.2; display: block; }
 .ship-cell-foot { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); min-width: 0; }
@@ -2609,3 +2607,102 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .learn-add .input { flex: 1; min-width: 0; width: auto; }
 .learn-add .select { flex: none; width: 170px; }
 .learn-aside summary { cursor: pointer; }
+
+/* The Shipments Filters button exists only on a phone; on a wider screen the filters show in the toolbar as before. */
+.ship-filters-btn { display: none; }
+.ship-more { display: contents; }
+/* Shipping on a phone (owner, 8 Dec 2026: the CEO reads Flowmerce mostly on a phone). */
+@media (max-width: 640px) {
+  /* Shipments: the five filters fold behind one Filters button; each order is a card (order and days on top, status
+     below) instead of a table row. */
+  .ship-filters-btn { display: inline-flex; }
+  .ship-more { display: none; }
+  .ship-more.open { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+  .ship-more.open > .select { flex: 1 1 100%; width: 100% !important; }
+  .ship-toolbar > .input-icon { flex: 1; width: auto !important; }
+  /* Shipments and Hand checks: each order is a card instead of a table row. */
+  .table-wrap > .t:is(.ship-list, .check-list) thead { display: none; }
+  .table-wrap > .t:is(.ship-list, .check-list), .table-wrap > .t:is(.ship-list, .check-list) tbody { display: block; }
+  .table-wrap > .t:is(.ship-list, .check-list) tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center;
+    padding: 10px 12px; border-bottom: 1px solid var(--line-2); }
+  .table-wrap > .t:is(.ship-list, .check-list) td { display: block; padding: 0; border: 0; }
+  .table-wrap > .t.ship-list td:nth-child(5) { grid-column: 2; grid-row: 1; font-weight: 650; }
+  .table-wrap > .t.ship-list td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  /* Hand checks (8 Dec 2026): order and its type on top, what is wrong across the whole card below. The squeezed
+     "What is wrong" column made each row 5 lines tall. */
+  .table-wrap > .t.check-list tr { grid-template-columns: auto minmax(0, 1fr); }   /* the order number never gives way */
+  .table-wrap > .t.check-list td:nth-child(2) > .row { justify-content: flex-end; }
+  .table-wrap > .t.check-list td:nth-child(2) .pill { white-space: normal; text-align: right; }
+  .table-wrap > .t.check-list td:nth-child(4) { grid-column: 1 / -1; }
+  .table-wrap > .t.check-list td:first-child > .btn { margin-left: -8px; }   /* order number lines up with the text below */
+}
+
+/* ---------- layout grid (owner approved 9 Dec 2026) ----------
+   One 12-column grid with three box sizes, so the boxes of every page line up alike: large (.span-6), small
+   (.span-3) and wide (.span-12). One gap between rows and columns; boxes in a row are as tall as the tallest.
+   First used on Creative Strategist > Insights; other pages move over one by one. Tablet and small laptop (up to 1280 px): small boxes pair up;
+   phone: large boxes go full width and small boxes stay two across. */
+.layout-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.layout-grid > .span-3 { grid-column: span 3; }
+.layout-grid > .span-6 { grid-column: span 6; }
+.layout-grid > .span-12 { grid-column: span 12; }
+@media (max-width: 1280px) { .layout-grid > .span-3 { grid-column: span 6; } }
+@media (max-width: 640px) { .layout-grid > .span-6 { grid-column: span 12; } .layout-grid { gap: 12px; } }
+/* Shipping on the layout grid (owner approved 9 Dec 2026). The Overview's ring and four figures are two exact halves
+   (one class on the hero, because Home shares .ov-hero); the Analytics figures are two large boxes (Active shipments,
+   Critical) and four small ones. The page keeps its tighter 12 px gap. Half boxes stack below 1000 px, the old
+   breakpoint; small boxes pair up below 1280 px like the other grid pages. */
+.ship-page .ship-hero > * { grid-column: span 6; }
+@media (max-width: 1000px) { .ship-page .ship-hero > * { grid-column: span 12; } }
+.ship-page .ship-grid { gap: 12px; }
+.ship-box.is-large { padding: 16px 20px; }
+.ship-box.is-large .ship-cell-value { font-size: 38px; }
+@media (max-width: 640px) { .ship-box.is-large .ship-cell-value { font-size: 30px; } }
+
+/* Shipping Overview hero, shorter (owner, 9 Dec 2026: "more shorter in height, remove as much white space as you can").
+   Tighter ring, legend rows, figure boxes and bar pictures, for Shipping only (Home shares these classes). */
+.ship-page .ship-hero .age-card .card-body { padding: 10px 16px 12px; gap: 6px; }
+.ship-page .ship-hero .age-body { gap: 18px; }
+.ship-page .ship-hero .age-ring { width: 120px; height: 120px; }
+.ship-page .ship-hero .age-legend { gap: 0; }
+.ship-page .ship-hero .age-item { padding: 3px 8px; row-gap: 3px; grid-template-rows: auto 3px; }
+.ship-page .ship-hero .age-bar { height: 3px; }
+.ship-page .ship-hero .ov-minis { gap: 10px; }
+.ship-page .ship-hero .mini { padding: 8px 14px 9px; gap: 1px; }
+.ship-page .ship-hero .mini-label, .ship-page .ship-hero .mini-foot { line-height: 1.2; }
+.ship-page .ship-hero .mini-value { font-size: 24px; line-height: 1.1; }
+.ship-page .ship-hero .mini-viz { padding-top: 6px; }
+.ship-page .ship-hero .viz-bars { height: 26px; }
+.ship-page .ship-hero .viz-scale, .ship-page .ship-hero .viz-labels { margin-top: 3px; }
+/* Same shortening for the journey boxes and the triage heading under the hero (owner, 9 Dec 2026). */
+.ship-page .ship-hero { margin-bottom: 10px; }
+.ship-page .journey { margin-bottom: 8px; }
+.ship-page .journey-step { padding: 7px 12px 8px; gap: 4px; }
+.ship-page .journey-value { font-size: 20px; line-height: 1.15; }
+.ship-page .journey-flag { padding: 1px 8px; }
+.ship-page .sec-head { margin-bottom: 6px; }
+.ship-page .sec-head h2 { font-size: 18px; }
+/* And the triage filter chips and rows (owner, 9 Dec 2026). */
+.ship-page .chips { gap: 5px; margin-bottom: 6px; }
+.ship-page .chip { height: 24px; padding: 0 9px; font-size: 12px; }
+.ship-page .triage { margin-top: 6px; margin-bottom: 10px; }
+.ship-page .triage-row { padding: 4px 14px; gap: 12px; }
+.ship-page .triage-age { height: 24px; border-radius: 8px; }
+.ship-page .triage-meta { line-height: 1.25; }
+.ship-page .triage-tags .pill { min-height: 20px; padding-top: 1px; padding-bottom: 1px; }
+/* Medium widths (sidebar open, about 1000-1280 px): the halves get narrow, so the ring shrinks and the week labels get
+   smaller to keep names and dates from being cut off (found in the 1100 px check, 9 Dec 2026). */
+@media (max-width: 1280px) and (min-width: 1001px) {
+  .ship-page .ship-hero .age-ring { width: 96px; height: 96px; }
+  .ship-page .ship-hero .age-body { gap: 12px; }
+  .ship-page .ship-hero .age-card .card-body { padding-left: 12px; padding-right: 12px; }
+  .ship-page .ship-hero .age-range { display: none; }
+  .ship-page .ship-hero .viz-labels { font-size: 9px; gap: 1px; }
+}
+/* Narrow triage rows (the list stacks at 1100 px and below): from 701 px up, keep the reason beside the order on one
+   line instead of under it, which makes each row about half as tall; on a phone it stays under, with less padding. */
+@media (max-width: 1100px) and (min-width: 701px) {
+  .ship-page .triage-row { grid-template-columns: 44px minmax(120px, .7fr) minmax(0, 1.6fr) auto; }
+  .ship-page .triage-why { grid-column: 3; grid-row: 1; }
+}
+@media (max-width: 700px) { .ship-page .triage-row { padding: 6px 12px; gap: 4px 10px; } }

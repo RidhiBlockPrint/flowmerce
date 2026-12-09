@@ -15,7 +15,7 @@ import { AmbientBackground } from './AmbientBackground';
 import { LoadGate, PagePlaceholder } from './LoadGate';
 import { Notice, NoticeProvider, useNotices } from './notices';
 import { IS_DEMO } from '../demo';
-import { NAV, SETTINGS, hrefOf, itemActive, moduleOf, parentOf, pathMatches, showsSearch, usesRange } from '../lib/routes.mjs';
+import { NAV, SETTINGS, hrefOf, itemActive, moduleOf, navItemShown, parentOf, pathMatches, showsSearch, usesRange } from '../lib/routes.mjs';
 export function Shell({ children }) {
     const { me, can, brand } = useApp();
     const [navOpen, setNavOpen] = useState(false);
@@ -82,7 +82,7 @@ export function Shell({ children }) {
             <Suspense fallback={null}>
               {NAV.filter((e) => e.kind !== 'module').map((e) => <HomeNav key={e.id} entry={e}/>)}
               <div className="nav-label nav-modules">Modules</div>
-              {NAV.filter((e) => e.kind === 'module').map((e) => <ModuleNav key={e.id} entry={e} can={can} counts={badges} alert={failedPublish}/>)}
+              {NAV.filter((e) => e.kind === 'module').map((e) => <ModuleNav key={e.id} entry={e} can={can} pagesOff={me?.pagesOff} counts={badges} alert={failedPublish}/>)}
             </Suspense>
           </nav>)}
           <div className="sidebar-foot">
@@ -183,13 +183,13 @@ function HomeNav({ entry }) {
  * modules. A module that is one page with tabs (Shipping, CRO, Ads) opens that page from its own entry too. Each module
  * has its own colour (globals.css, .nav-module[data-mod]); the open module is a tinted panel holding its pages.
  */
-function ModuleNav({ entry, can, counts, alert: failed }) {
+function ModuleNav({ entry, can, pagesOff, counts, alert: failed }) {
     const pathname = usePathname() ?? '/';
     const tab = useQuery()?.get('tab') ?? '';
     const here = moduleOf(pathname) === entry.id;
     const [open, setOpen] = useState(here);
     useEffect(() => { setOpen(here); }, [here]);
-    const allowed = (list) => (list ?? []).filter((i) => !i.perm || can(i.perm));
+    const allowed = (list) => (list ?? []).filter((i) => navItemShown(i, can, pagesOff));
     const items = allowed(entry.items);
     const advanced = allowed(entry.advanced);
     const advancedHere = advanced.some((i) => itemActive(i, pathname, tab));
@@ -229,7 +229,7 @@ function SettingsNav({ can }) {
       <Link href="/" className="nav-item nav-back"><Icon name="chevronLeft"/>Back to Flowmerce</Link>
       <div className="nav-label nav-settings-label"><Icon name={SETTINGS.icon} size="sm"/>{SETTINGS.label}</div>
       <ul className="nav-sub flat">
-        {SETTINGS.items.filter((i) => !i.perm || can(i.perm)).map((i) => (<li key={i.to}><NavItem to={i.to} icon={i.icon}>{i.label}</NavItem></li>))}
+        {SETTINGS.items.filter((i) => navItemShown(i, can)).map((i) => (<li key={i.to}><NavItem to={i.to} icon={i.icon}>{i.label}</NavItem></li>))}
       </ul>
     </nav>);
 }
