@@ -1072,7 +1072,7 @@ def _n_structure(key: str, c: SupabaseClient) -> dict[str, Any]:
                 (
                     "select",
                     "external_id,name,status,src_created_at,post_id,lt_spend,lt_purchases,lt_value,"
-                    "ads_group(external_id,ads_campaign(external_id)),ads_creative(format,video_seconds)",
+                    "ads_group(external_id,ads_campaign(external_id)),ads_creative(external_id,format,video_seconds)",
                 ),
                 *mine,
             ],
@@ -1115,6 +1115,8 @@ def _n_structure(key: str, c: SupabaseClient) -> dict[str, Any]:
                 "status": r.get("status") or "",
                 "created_time": r.get("src_created_at"),
                 "post_id": r.get("post_id"),
+                # Meta's creative id, so the sync can tell a changed creative (light_ads).
+                "creative_id": creative.get("external_id"),
                 "format": creative.get("format") or "image",
                 "video_length_s": creative.get("video_seconds"),
                 "lt_spend": r.get("lt_spend"),

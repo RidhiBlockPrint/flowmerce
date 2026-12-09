@@ -197,6 +197,18 @@ def ads_client() -> SupabaseClient:
     return _client
 
 
+def light_creatives_on() -> bool:
+    """On an hourly round, read an ad's creative from Meta only when it is new or changed; the full
+    round still reads them all (owner, 9 Dec 2026: reading all ~1,900 creatives every hour kept
+    Meta's request limit full). Off until ADS_LIGHT_CREATIVES=on, switched on locally first, then
+    on Render. To undo, remove the setting: every ad's creative is then read every round again."""
+    return _is_on("ADS_LIGHT_CREATIVES")
+
+
+def _is_on(name: str) -> bool:
+    return (os.environ.get(name) or "").strip().lower() in ("on", "1", "true", "yes")
+
+
 def set_ads_client(client: SupabaseClient | None) -> None:
     """Tests swap in a client with a fake transport."""
     global _client

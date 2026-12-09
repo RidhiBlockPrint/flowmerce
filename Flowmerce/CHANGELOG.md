@@ -2,6 +2,30 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-09 (Ads: a reached Meta request limit waits for the hourly round)
+
+### Fixed
+- **The Meta copy kept Ridhi's request limit full** (owner, 9 Dec 2026). When Meta answered that an ad account had used
+  90% of its limit, the Ads job tried every account again 5 minutes later, as for a network blip. Each retry spent
+  more of Meta's processing-time allowance (91% for Ridhi, 62% for CPC; requests were only 1%), and this computer and
+  Render both ran the job, so from 08:00 UTC Ridhi failed every run (16-22 runs an hour instead of 2). A reached
+  limit now waits for the normal hourly round (`ads/scheduler.py`, `LASTING`); other passing failures still retry
+  in 5 minutes. Test: `tests/unit/ads/test_google.py`. This computer's `.env` now has `ADS_SYNC_MINUTES=0`, so only
+  Render copies the ad accounts (the local app still reads the shared database).
+
+### Changed
+- **The Meta copy reads ad creatives only when needed** (owner, 9 Dec 2026: "Yes, build it"). Measured the same day:
+  reading every ad with its creative and 600 px picture used 86% of Meta's hourly processing time for CPC's 1,050
+  ads, while every other request together used under 2%. Behind `ADS_LIGHT_CREATIVES` (off by default; on locally,
+  off on Render), an hourly round asks Meta for the cheap ad list (about 1%) and reads the full creative only for ads
+  that are new or on a changed creative (a dry run on 9 Dec: 0 of 1,050 CPC ads and 4 of 758 Ridhi ads). Every other
+  ad keeps its saved picture and copy; its status, name and ad set still update every round. The full round (about
+  once a day) still reads every creative: Meta's picture links expire 1.3-4.5 days after reading, and paused ads are
+  shown too. So the heavy read runs about once a day instead of every hour. Files: `ads/light_ads.py` (new), `ads/sync.py` (`save_ads`),
+  `ads/meta.py` (`ad_list`, `ads(ids)`), `ads/data.py` (saved creative id), `ads/config.py`
+  (`light_creatives_on`). Tests: `tests/unit/ads/test_light_ads.py`, `tests/unit/ads/test_meta.py`. Undo: remove the
+  setting.
+
 ## 2026-12-09 (Shipping: the health list checked against real orders)
 
 The owner's health export (285 Ridhi rows, 165 orders) was checked parcel by parcel against the board. Five rules

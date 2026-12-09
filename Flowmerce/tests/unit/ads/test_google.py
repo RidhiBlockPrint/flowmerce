@@ -463,6 +463,13 @@ def test_only_passing_failures_bring_the_next_round_forward() -> None:
     assert not needs_retry({"ridhi": ok, "ridhi:google": {"state": "waiting"}})
     assert not needs_retry({"cpc:google": {"state": "failed", "reason": "permission"}})
     assert not needs_retry({"ridhi": {"state": "failed", "reason": "token_expired"}})
+    # A reached request limit waits for the hourly round: retries kept Meta's limit full (9 Dec).
+    assert not needs_retry({"ridhi": {"state": "failed", "reason": "rate_limited"}, "cpc": ok})
+    assert not needs_retry({"ridhi:google": {"state": "failed", "reason": "rate_limited"}})
     assert needs_retry({"ridhi": {"state": "failed", "reason": "connection_failed"}})
+    # Another account's passing failure still brings the round forward.
+    assert needs_retry(
+        {"ridhi": {"state": "failed", "reason": "rate_limited"}, "cpc": {"state": "locked"}}
+    )
     assert needs_retry({"ridhi": {"state": "locked"}})
     assert needs_retry({"ridhi": {"state": "failed", "error": "database down"}})  # no reason given
