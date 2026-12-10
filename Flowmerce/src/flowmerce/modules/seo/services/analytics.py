@@ -62,6 +62,18 @@ def _gsc_totals(brand_id: str, src: str, frm: str, to: str) -> dict:
     return {"clicks": c, "impressions": i, "ctr": c / i if i else None, "position": (r.get("pw") or 0) / i if i else None}
 
 
+def search_pages(brand_id: str, frm: str, to: str) -> dict[str, dict[str, int]]:
+    """Google search clicks and impressions per page URL for frm..to, from the stored Search Console rows (blog
+    pages only: SEO reads Search Console for /blogs/ URLs). Empty when there are no rows. For CRO's drop points
+    funnel (8 Dec 2026)."""
+    source = _pick_source("gsc_page_daily", brand_id, frm, to)
+    if not source["kind"]:
+        return {}
+    rows = all_rows("""SELECT page, SUM(clicks) clicks, SUM(impressions) impressions FROM gsc_page_daily
+                       WHERE brand_id = ? AND source = ? AND date BETWEEN ? AND ? GROUP BY page""", brand_id, source["kind"], frm, to)
+    return {r["page"]: {"clicks": int(r["clicks"] or 0), "impressions": int(r["impressions"] or 0)} for r in rows}
+
+
 def gsc_report(brand_id: str, frm: str, to: str) -> dict:
     source = _pick_source("gsc_page_daily", brand_id, frm, to)
     if not source["kind"]:

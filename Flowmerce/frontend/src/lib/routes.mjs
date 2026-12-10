@@ -49,6 +49,7 @@ export const NAV = [
         // The action plan and its results first (2026-11-30): what Shopify's reports do not give.
         { to: '/cro', tab: 'recommendations', label: 'Action plan', icon: 'sparkle' },
         { to: '/cro', tab: 'experiments', label: 'Experiments', icon: 'flag' },
+        { to: '/cro', tab: 'drop-points', label: 'Drop points', icon: 'filter' },
         { to: '/cro', tab: 'conversion', label: 'Conversion', icon: 'target' },
         { to: '/cro', tab: 'landing', label: 'Landing pages', icon: 'link' },
         { to: '/cro', tab: 'checkout', label: 'Cart & checkout', icon: 'store' },
@@ -60,13 +61,23 @@ export const NAV = [
         { to: '/cro', tab: 'changes', label: 'Change log', icon: 'history' },
     ] },
     // Meta and Google Ads in one module (owner decision 2026-11-24); a tab for one platform only shows that platform.
+    // While ADS_BUYER_PLAN is on, the media buyer's plan leads in the sheet's order and the classic pages move under
+    // Advanced (`demote`), so the menu gets shorter, not longer (owner, 10 Dec 2026, docs/plans/ads-work-lists.md).
     { id: 'ads', kind: 'module', label: 'Ads', to: '/ads', icon: 'trend', blurb: 'Meta and Google Ads', items: [
-        { to: '/ads', tab: 'overview', label: 'Overview', icon: 'overview' },
-        { to: '/ads', tab: 'campaigns', label: 'Campaigns', icon: 'list' },
-        { to: '/ads', tab: 'creatives', label: 'Creatives', icon: 'image' },
-        { to: '/ads', tab: 'funnel', label: 'Funnel', icon: 'filter' },
-        { to: '/ads', tab: 'diagnosis', label: 'Diagnosis', icon: 'target' },
-        { to: '/ads', tab: 'actions', label: 'Actions', icon: 'tasks' },
+        { to: '/ads', tab: 'overview', label: 'Overview', icon: 'overview', demote: 'adsBuyerPlan' },
+        { to: '/ads', tab: 'campaigns', label: 'Campaigns', icon: 'list', demote: 'adsBuyerPlan' },
+        { to: '/ads', tab: 'creatives', label: 'Creatives', icon: 'image', demote: 'adsBuyerPlan' },
+        { to: '/ads', tab: 'funnel', label: 'Funnel', icon: 'filter', demote: 'adsBuyerPlan' },
+        { to: '/ads', tab: 'diagnosis', label: 'Diagnosis', icon: 'target', demote: 'adsBuyerPlan' },
+        { to: '/ads', tab: 'actions', label: 'Actions', icon: 'tasks', demote: 'adsBuyerPlan' },
+        { to: '/ads', tab: 'tests', label: 'Tests', icon: 'flag', demote: 'adsBuyerPlan' },
+        { to: '/ads', tab: 'start', label: 'Start here', icon: 'tasks', switch: 'adsBuyerPlan' },
+        { to: '/ads', tab: 'fix', label: '1 Fix old text', icon: 'edit', switch: 'adsBuyerPlan' },
+        { to: '/ads', tab: 'retests', label: '2 Re-tests', icon: 'history', switch: 'adsBuyerPlan' },
+        { to: '/ads', tab: 'launch', label: '3 Where to launch', icon: 'upload', switch: 'adsBuyerPlan' },
+        { to: '/ads', tab: 'copytests', label: '4 Copy tests', icon: 'edit', switch: 'adsBuyerPlan' },
+        { to: '/ads', tab: 'audtests', label: '5 Audience tests', icon: 'users', switch: 'adsBuyerPlan' },
+        { to: '/ads', tab: 'losing', label: '6 Stop losing ads', icon: 'alert', switch: 'adsBuyerPlan' },
     ], advanced: [
         { to: '/ads', tab: 'search', label: 'Search terms', icon: 'search' },
         { to: '/ads', tab: 'gap', label: 'ABO to CBO gap', icon: 'link' },
@@ -80,6 +91,9 @@ export const NAV = [
         { to: '/creative', tab: 'pack', label: 'AI pack', icon: 'sparkle' },
         { to: '/creative', tab: 'tags', label: 'Ad tags', icon: 'image', badge: 'newAds' },
         { to: '/creative', tab: 'products', label: 'Product context', icon: 'sheet' },
+        // The media buyer's sheets, Phase 2 (owner, 9 Dec 2026): one row per new file to make.
+        { to: '/creative', tab: 'vbriefs', label: 'Video briefs', icon: 'video' },
+        { to: '/creative', tab: 'sbriefs', label: 'Static briefs', icon: 'image' },
     ] },
 ];
 
@@ -110,6 +124,18 @@ export function navItemShown(item, can, pagesOff = []) {
     const allowed = !item.perm || can(item.perm);
     const switchedOn = !item.switch || !pagesOff.includes(item.switch);
     return allowed && switchedOn;
+}
+
+/**
+ * A module's pages as the sidebar lists them: `items` and `advanced`, each only what navItemShown allows, and an item
+ * with `demote` moved to the top of Advanced while that switch is on (not in `pagesOff`). Before the frame has
+ * loaded (`pagesOff` unknown) nothing moves.
+ */
+export function moduleLists(entry, can, pagesOff) {
+    const shown = (list) => (list ?? []).filter((i) => navItemShown(i, can, pagesOff ?? []));
+    const demoted = (i) => Boolean(i.demote && pagesOff && !pagesOff.includes(i.demote));
+    const items = shown(entry.items);
+    return { items: items.filter((i) => !demoted(i)), advanced: [...items.filter(demoted), ...shown(entry.advanced)] };
 }
 
 /** The menu's name for a page's tab, so a page can say where you are now that it has no tab strip of its own. */

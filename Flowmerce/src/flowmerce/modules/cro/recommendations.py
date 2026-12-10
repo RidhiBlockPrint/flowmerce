@@ -683,9 +683,7 @@ def _landing_items(
                     p["sessions"],
                     gap,
                     aov,
-                    "a blog post is counted against a quarter of the store rate"
-                    if content
-                    else "",
+                    "a blog post is counted against a quarter of the store rate" if content else "",
                 ),
                 diagnosis=diagnosis,
                 steps=steps,

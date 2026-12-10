@@ -42,7 +42,7 @@ def set_goal(brand: str, body: dict[str, Any], user: dict[str, Any]) -> dict[str
     """Set (or clear with 0) the monthly revenue goal."""
     try:
         value = round(float(body.get("monthly_revenue")), 2)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         raise HttpError(400, "monthly_revenue must be a number.", "bad_request") from None
     if not 0 <= value <= MAX_GOAL:
         raise HttpError(400, "The goal must be between 0 and 100,000,000.", "bad_request")

@@ -15,7 +15,7 @@ import httpx
 import pytest
 from tests.fixtures.seo import local_client
 
-from flowmerce.modules.cro import alarms, config, data, service, sync
+from flowmerce.modules.cro import alarms, config, data, service, shopify, sync
 from flowmerce.modules.cro.config import set_cro_client
 from flowmerce.modules.shipping.config import ShippingConfig
 from flowmerce.modules.shipping.supabase import SupabaseClient, SupabaseError
@@ -41,6 +41,7 @@ def _clean() -> Iterator[None]:
     yield
     data.forget_snapshots()
     data._first.clear()
+    set_cro_client(None)
 
 
 class FakeDb:
@@ -570,6 +571,35 @@ def test_timezone_fallback_reads_flowmerce_store() -> None:
     assert data.db_timezone("RBP", FakeDb().client()) == "America/New_York"
 
 
+def test_the_store_timezone_comes_from_the_database_not_shopify(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Owner, 10 Dec 2026: a page request never asks Shopify. Phoenix is Cotton Print Club's own
+    zone, corrected in flowmerce.store on 10 Dec, and it does not change its clocks."""
+    phoenix = {**STORE, "code": "CPC", "timezone": "America/Phoenix"}
+    fake = FakeDb({"store": [phoenix]})
+    set_cro_client(fake.client())
+    monkeypatch.setattr(
+        shopify, "gql_for", lambda *a, **k: pytest.fail("a page must not ask Shopify")
+    )
+    assert data.store_zone("CPC") == ZoneInfo("America/Phoenix")
+    assert service.store_timezone("CPC") == ZoneInfo("America/Phoenix")
+    summer = datetime(2026, 7, 1, 2, 30, tzinfo=UTC)  # 19:30 the day before, in Phoenix
+    assert summer.astimezone(service.store_timezone("CPC")).date() == date(2026, 6, 30)
+
+
+def test_a_store_without_a_timezone_falls_back_to_utc() -> None:
+    no_zone = {k: v for k, v in STORE.items() if k != "timezone"}
+    set_cro_client(FakeDb({"store": [no_zone]}).client())
+    assert data.store_zone("RBP") == ZoneInfo("UTC")
+
+
+@pytest.mark.parametrize("stored", ["", "Not/A_Zone", "../x"])
+def test_a_blank_or_unknown_timezone_falls_back_to_utc(stored: str) -> None:
+    set_cro_client(FakeDb({"store": [{**STORE, "timezone": stored}]}).client())
+    assert data.store_zone("RBP") == ZoneInfo("UTC")
+
+
 # ------------------------------------------------------------------------------------------ routes
 @pytest.fixture
 def app(monkeypatch: pytest.MonkeyPatch) -> Any:
@@ -598,3 +628,68 @@ def test_routes_take_text_ids(app: Any, monkeypatch: pytest.MonkeyPatch) -> None
     r = c.delete("/api/cro/change-log/missing?brand=ridhi", headers=headers)
     assert r.status_code == 404
     assert seen == [NEW_ID, 12, "missing"]
+
+
+# ------------------------------------------------------------------------------- product list
+GID = "gid://shopify/Product/"
+
+
+def catalog_db() -> FakeDb:
+    return FakeDb(
+        {
+            "product": [
+                {"id": "p1", "external_id": f"{GID}101", "title": "Taupe Quilt", "handle": "taupe",
+                 "product_type": "Quilt",
+                 "variant": [{"price": "97.99", "removed_at": None},
+                             {"price": "84.50", "removed_at": None},
+                             {"price": "12.00", "removed_at": "2026-12-01T00:00:00Z"},
+                             {"price": "n/a", "removed_at": None}]},
+                {"id": "p2", "external_id": f"{GID}102", "title": "Napkins", "handle": None,
+                 "product_type": None, "variant": []},
+                {"id": "p3", "external_id": "not-a-shopify-id", "title": "Odd", "variant": []},
+            ]
+        }
+    )  # fmt: skip
+
+
+@pytest.fixture
+def no_catalog_kept() -> Iterator[None]:
+    data._catalogs.clear()
+    yield
+    data._catalogs.clear()
+
+
+@pytest.mark.usefixtures("no_catalog_kept")
+def test_the_product_list_comes_from_the_database_by_shopify_number() -> None:
+    fake = catalog_db()
+    got = data.product_catalog("RBP", fake.client())
+    assert got == {
+        101: {"title": "Taupe Quilt", "handle": "taupe", "product_type": "Quilt", "price": 84.5},
+        102: {"title": "Napkins", "handle": None, "product_type": "", "price": None},
+    }  # the removed $12 variant is not the "from" price; an id that is not Shopify's is left out
+    ((params, _),) = fake.sent("GET", "product")
+    assert ("store_id", f"eq.{STORE_ID}") in params and ("removed_at", "is.null") in params
+
+
+@pytest.mark.usefixtures("no_catalog_kept")
+def test_the_product_list_is_read_once_then_refreshed_before_it_runs_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = catalog_db()
+    clock = [1000.0]
+    monkeypatch.setattr(data.time, "monotonic", lambda: clock[0])
+    assert data.warm_catalog("RBP", fake.client()) is True
+    data.product_catalog("RBP", fake.client())  # a page: served from memory
+    assert data.warm_catalog("RBP", fake.client()) is False  # fresh: kept
+    assert len(fake.sent("GET", "product")) == 1
+    clock[0] += data.CATALOG_SECONDS - data.CATALOG_REFRESH_LEFT + 1
+    assert data.warm_catalog("RBP", fake.client()) is True  # under half an hour left
+    assert len(fake.sent("GET", "product")) == 2
+
+
+@pytest.mark.usefixtures("no_catalog_kept")
+def test_the_old_database_has_no_product_list() -> None:
+    old = SupabaseClient(ShippingConfig("https://x", "k", "cro", 5, 0))
+    with pytest.raises(SupabaseError) as e:
+        data.product_catalog("RBP", old)
+    assert e.value.state == "not_found"

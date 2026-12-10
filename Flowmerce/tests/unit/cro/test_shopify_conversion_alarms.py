@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from flowmerce.modules.cro import alarms, conversion, recommendations, shopify
+from flowmerce.modules.cro import alarms, conversion, data, recommendations, shopify
 
 
 def node(**over: Any) -> dict[str, Any]:
@@ -348,8 +348,8 @@ def test_a_burst_of_report_queries_is_capped_and_shared() -> None:
 def test_settled_days_are_kept_longer_than_today(monkeypatch: pytest.MonkeyPatch) -> None:
     from zoneinfo import ZoneInfo
 
-    monkeypatch.setattr(shopify, "shop_info", lambda store: {"timezone": "America/New_York"})
     ny = ZoneInfo("America/New_York")
+    monkeypatch.setattr(data, "store_zone", lambda store: ny)  # from the database, not Shopify
     short = float(conversion.cro_config().cache_seconds)
     q = "FROM sessions SHOW sessions SINCE 2026-11-14 UNTIL 2026-11-20"
     # 20 Nov ended at local midnight; at 01:00 it is still settling, at 04:00 it is final
@@ -361,6 +361,8 @@ def test_settled_days_are_kept_longer_than_today(monkeypatch: pytest.MonkeyPatch
     today_q = "FROM sessions SHOW sessions SINCE 2026-11-14 UNTIL 2026-11-21"
     assert conversion.ttl_for("RBP", today_q, datetime(2026, 11, 21, 15, 0, tzinfo=ny)) == short
     assert conversion.ttl_for("RBP", "FROM sessions SHOW sessions SINCE -8d UNTIL today") == short
+    impossible = "FROM sessions SHOW sessions SINCE 2026-02-01 UNTIL 2026-02-30"
+    assert conversion.ttl_for("RBP", impossible) == short  # a day that does not exist
 
 
 def test_the_cache_never_grows_past_its_limit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -415,8 +417,11 @@ def test_the_warm_up_reads_each_default_view_once_and_keeps_going(
     ):
         monkeypatch.setattr(service, name, fake(name))
     monkeypatch.setattr(service, "recommendation_list", fake("recommendation_list", fail=True))
+    room: list[str] = []  # the warm-up checks for room before every read
+    monkeypatch.setattr(service, "_leave_room_for_pages", lambda store, brand: room.append(store))
     out = service.warm_views("ridhi", pause=0)
     assert out["failed"] == ["recommendations"] and out["reads"] == len(seen)
+    assert room == ["RBP"] * len(seen)
     day = next(rq for name, rq in seen if name == "overview")
     assert (day.frm, day.to, day.compare) == (
         "2026-11-20",

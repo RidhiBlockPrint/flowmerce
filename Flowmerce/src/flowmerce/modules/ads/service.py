@@ -12,6 +12,7 @@ for Google alone answers GoogleNotConnectedError with the reason.
 from __future__ import annotations
 
 import functools
+import logging
 from collections import defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -20,12 +21,23 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from ..shipping.supabase import SupabaseError
-from . import data, metrics, store_fit
+from . import ad_tests, data, metrics, store_fit
 from . import diagnosis as dx
-from .config import BRAND_STORE, STORE_TIMEZONE, check_brand, google_account, meta_account
+from .config import (
+    BRAND_STORE,
+    STORE_TIMEZONE,
+    action_checks_on,
+    buyer_plan_on,
+    check_brand,
+    google_account,
+    meta_account,
+    sheet_test_rule_on,
+)
 from .google_ads import CHANNEL_TYPE
 from .metrics import Totals, block, div, pct, ratio
 from .sync import account_today
+
+log = logging.getLogger(__name__)
 
 MAX_RANGE_DAYS = 366
 TREND_MIN_DAYS = 14
@@ -523,7 +535,68 @@ def _side(
     }
 
 
+def _trend_rows(
+    c: Ctx,
+    meta: dict[str, Any],
+    google: dict[str, Any],
+    store: dict[str, Any],
+    start: date,
+    end: date,
+) -> list[dict[str, Any]]:
+    """One row a day from `start` to `end`: every platform's spend, store sales, MER and the day's
+    colour on the strip."""
+    trend: list[dict[str, Any]] = []
+    d = start
+    while d <= end:
+        m = meta.get(d.isoformat()) or {}
+        gd = google.get(d.isoformat()) or {}
+        s = store.get(d.isoformat()) or {}
+        m_spend = float(m.get("spend") or 0)
+        g_spend = float(gd.get("spend") or 0)
+        spend = m_spend + g_spend
+        sales = float(s.get("sales") or 0)
+        ex = sales - float(s.get("bulk_amount") or 0)
+        day_mer = div(ex, spend)
+        trend.append(
+            {
+                "date": d.isoformat(),
+                "meta_spend": round(m_spend, 2),
+                "google_spend": round(g_spend, 2) if c.g_key else None,
+                "spend": round(spend, 2),
+                "sales": round(sales, 2),
+                "sales_ex_bulk": round(ex, 2),
+                "mer": ratio(sales, spend),
+                "mer_ex_bulk": None if day_mer is None else round(day_mer, 2),
+                "meta_roas": ratio(float(m.get("value") or 0), m_spend),
+                "google_roas": ratio(float(gd.get("value") or 0), g_spend) if c.g_key else None,
+                "purchases": float(m.get("purchases") or 0) + float(gd.get("purchases") or 0),
+                "orders": int(s.get("orders") or 0),
+                "colour": metrics.day_colour(day_mer, c.rules),
+                "in_range": c.frm <= d <= c.to,
+            }
+        )
+        d += timedelta(days=1)
+    return trend
+
+
 # ------------------------------------------------------------------ overview
+@_kept
+def days(brand: str, platform: str, frm: str | None, to: str | None) -> dict[str, Any]:
+    """The Overview strip's days by week or month (owner, 7 Dec 2026): one row a day from `frm` to
+    `to` (up to 366 days), as in the overview's trend, with the gate lines that colour them."""
+    c = context(brand, platform, frm, to, "none", None)
+    meta, google, store = _together(
+        lambda: _meta_days(c, c.frm, c.to),
+        lambda: _google_days(c, c.frm, c.to),
+        lambda: _store(c, c.frm, c.to),
+    )
+    return {
+        **_info(c),
+        "trend": _trend_rows(c, meta, google, store, c.frm, c.to),
+        "gate_lines": {"green": c.rules["gate_green_3d"], "red": c.rules["gate_red"]},
+    }
+
+
 @_kept
 def overview(
     brand: str,
@@ -579,37 +652,7 @@ def overview(
     complete = all(x is not None and x >= c.to for x in saved)
     week = _side(every, store, c.to - timedelta(days=6), c.to)
     g = metrics.gate(mer(3), mer(7), week["total_spend"] / 7, c.rules, complete)
-    trend = []
-    d = trend_from
-    while d <= c.to:
-        m = meta.get(d.isoformat()) or {}
-        gd = google.get(d.isoformat()) or {}
-        s = store.get(d.isoformat()) or {}
-        m_spend = float(m.get("spend") or 0)
-        g_spend = float(gd.get("spend") or 0)
-        spend = m_spend + g_spend
-        sales = float(s.get("sales") or 0)
-        ex = sales - float(s.get("bulk_amount") or 0)
-        day_mer = div(ex, spend)
-        trend.append(
-            {
-                "date": d.isoformat(),
-                "meta_spend": round(m_spend, 2),
-                "google_spend": round(g_spend, 2) if c.g_key else None,
-                "spend": round(spend, 2),
-                "sales": round(sales, 2),
-                "sales_ex_bulk": round(ex, 2),
-                "mer": ratio(sales, spend),
-                "mer_ex_bulk": None if day_mer is None else round(day_mer, 2),
-                "meta_roas": ratio(float(m.get("value") or 0), m_spend),
-                "google_roas": ratio(float(gd.get("value") or 0), g_spend) if c.g_key else None,
-                "purchases": float(m.get("purchases") or 0) + float(gd.get("purchases") or 0),
-                "orders": int(s.get("orders") or 0),
-                "colour": metrics.day_colour(day_mer, c.rules),
-                "in_range": d >= c.frm,
-            }
-        )
-        d += timedelta(days=1)
+    trend = _trend_rows(c, meta, google, store, trend_from, c.to)
     goal = c.rules["goal_daily_sales"]
     avg_sales = week["sales_ex_bulk"] / 7
 
@@ -752,6 +795,7 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
     )
     camps = {x["id"]: x for x in st["campaigns"]}
     sets = {x["id"]: x for x in st["ad_sets"]}
+    judge = metrics.verdict_by_sheet if sheet_test_rule_on() else metrics.verdict
     rows = []
     for a in st["ads"]:
         w = win.get(a["id"], {})
@@ -776,7 +820,7 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
             life = Totals(spend=d14.spend, purchases=d14.purchases, value=d14.value)
         if life.spend < d14.spend:  # lifetime is refreshed nightly: never below the last 14 days
             life = Totals(spend=d14.spend, purchases=d14.purchases, value=d14.value)
-        verdict, reason = metrics.verdict(d3, d7, life, ctype == "abo", c.rules)
+        verdict, reason = judge(d3, d7, life, ctype == "abo", c.rules)
         launched = _local_day(a.get("created_time"), c)
         raw = w.get("cur") or {}
         p25, p50, p75, p95 = (int(raw.get(k) or 0) for k in ("p25", "p50", "p75", "p95"))
@@ -842,6 +886,9 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
                 if video
                 else None,
                 "_ctype": ctype,
+                "_text": f"{a.get('primary_text') or ''}\n{a.get('headline') or ''}",
+                "_primary": str(a.get("primary_text") or ""),
+                "_headline": str(a.get("headline") or ""),
                 "_life": life,
                 "_d3": d3,
                 "_d7": d7,
@@ -855,7 +902,8 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
 def ad_spend_with_links(brand: str, frm: str, to: str) -> dict[str, Any]:
     """Every Meta ad with spend in frm..to (store-local days, YYYY-MM-DD) and the page it links to,
     for CRO's "Ads x landing pages" (2026-11-30): spend, Meta purchases and value, landing page
-    views and the link. Ads without a saved link are counted in `unlinked_spend`."""
+    views, impressions (CRO's drop points, 8 Dec 2026) and the link. Ads without a saved link are
+    counted in `unlinked_spend`."""
     c = context(brand, "meta", frm, to)
     (rows, _st, _w), links = _together(lambda: _ads(c), lambda: data.ad_links(c.key))
     out, unlinked = [], 0.0
@@ -875,6 +923,7 @@ def ad_spend_with_links(brand: str, frm: str, to: str) -> dict[str, Any]:
                 "purchases": a["purchases"],
                 "value": a["value"],
                 "lpv": a["lpv"],
+                "impressions": a["impressions"],
                 "link_url": link,
             }
         )
@@ -1288,10 +1337,13 @@ def _gap_pairs(
     c: Ctx, rows: list[dict[str, Any]], camps: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     by_id = {x["id"]: x for x in camps}
-    cbo_posts: dict[str, set[str]] = defaultdict(set)
+    cbo_by_id = {x["id"]: x for x in camps if x["type"] == "cbo"}
+    chosen = _chosen_targets(c.brand)
+    cbo_posts: dict[str, set[str]] = defaultdict(set)  # by product line, and by CBO campaign id
     for a in rows:
         if a["_ctype"] == "cbo" and a["post_id"]:
             cbo_posts[a["product_line"]].add(a["post_id"])
+            cbo_posts[a["campaign_id"]].add(a["post_id"])
     scale = _scaling(camps)
     tests: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for a in rows:
@@ -1301,12 +1353,16 @@ def _gap_pairs(
     pairs = []
     for cid, ads in tests.items():
         line = ads[0]["product_line"]
-        target = scale.get(line)
+        picked = cbo_by_id.get(chosen.get(cid, ""))
+        target = picked or scale.get(line)
+        # The team's chosen CBO: "already" means already in that campaign. Automatic: in any CBO
+        # of the product line, as before.
+        posts = cbo_posts[picked["id"]] if picked else cbo_posts[line]
         out = []
         for a in ads:
             life = a["_life"]
             ok = metrics.proven(life, c.rules)
-            already = bool(a["post_id"] and a["post_id"] in cbo_posts[line])
+            already = bool(a["post_id"] and a["post_id"] in posts)
             v = _gap_verdict(ok, already, target is not None, a["verdict"], life, c.rules)
             if v == "already" and target:
                 why = f"Already running in {target['name']}."
@@ -1375,6 +1431,300 @@ def gap(brand: str) -> dict[str, Any]:
         "note": "Ads are matched by their post, not by their code, because a code can be reused "
         "for a different "
         "product.",
+    }
+
+
+# ------------------------------------------------------------------ Ads > Tests (owner, 9 Dec 2026)
+# The media buyer's sheet, steps 3 to 5: where new versions are tested and where winners move to,
+# the copy tests and the audience tests, each row with the team's status, owner, due date and note.
+# Errors: the figures always show. Reading the team's rows falls back quietly to "To do" (logged)
+# and pauses saving, saying why: the table is missing (new-database-sql/ads_work_items.sql not
+# run yet) or the database did not answer (try again in a few minutes; the page answer is kept up
+# to 5 minutes). A save fails loudly: a missing table names the file to run, any other database
+# error goes to the page as it is. Nothing is ever written to Meta.
+WORK_STATUSES = ("todo", "in_progress", "done", "skipped")
+WORK_KINDS = {"launch": "launch", "copy": "copy_test", "audience": "audience_test"}
+# The media buyer's plan pages (buyer_service.py, 10 Dec 2026) keep their rows in the same table.
+PLAN_KINDS = {"fix": "fix_text", "retest": "retest", "stop": "stop_loser"}
+NOTE_MAX = 2000
+OWNER_MAX = 100
+TARGET_MAX = 200
+SAVING_NOTES = {
+    "missing": "Every figure below is live, but status, owner and due date cannot be saved until "
+    "new-database-sql/ads_work_items.sql is run in Supabase.",
+    "unreachable": "The team's status, owner and due dates could not be read from the database "
+    "just now, so saving is paused: reload the page in a few minutes.",
+}
+
+
+@_kept
+def tests(brand: str) -> dict[str, Any]:
+    """The Tests page: the launch map, copy tests and audience tests, in one answer."""
+    c = _recent(brand)
+    rows, _st, _w = _ads(c)
+    camps = _campaign_rows(c, rows)
+    items, saving = _work_items_quietly(brand)
+    r = c.rules
+    launch = _launch_map(camps, items)
+    test_in = _test_campaign_by_line(launch)
+    stamp = c.today.strftime("%d-%b-%y")
+    running = ad_tests.running_audience_tests(rows)
+    return {
+        "brand": brand,
+        "as_of": c.to.isoformat(),
+        "today": c.today.isoformat(),
+        "saving_ready": saving == "ready",
+        "saving_note": SAVING_NOTES.get(saving),
+        "rule": _test_rule(r),
+        "launch": launch,
+        "scale_choices": _scaling_choices(camps),
+        "copy": {
+            "candidates": [
+                _copy_row(a, items, test_in, stamp, r) for a in ad_tests.copy_candidates(rows, r)
+            ],
+            "running": ad_tests.copy_results(rows, r),
+            "texts": list(ad_tests.COPY_TEXTS),
+        },
+        "audience": {
+            "candidates": [
+                _audience_row(a, items, stamp)
+                for a in ad_tests.audience_candidates(rows, r)
+            ],
+            "running": ad_tests.audience_results(rows, r),
+            "running_count": running,
+            "max_running": int(r["audience_max_running"]),
+            "budget": round(r["audience_daily_budget"]),
+            "days": int(r["audience_test_days"]),
+        },
+        "read_only": "Flowmerce changes nothing in Meta: make each test in Ads Manager with the "
+        "ad set name shown, and its results appear here.",
+    }
+
+
+def mark_work_item(brand: str, item_id: str, changes: Any, by: str) -> dict[str, Any]:
+    """Save the team's status, owner, due date, note or (for a launch) scaling campaign of one
+    Tests row. Fails loudly: a save the person cannot see working is worse than an error."""
+    if not isinstance(changes, dict) or not changes:
+        raise InputError(
+            "Send what to change: status, owner, due_date, note, target or new_text."
+        )
+    prefix = item_id.split(":", 1)[0]
+    kind = WORK_KINDS.get(prefix) or PLAN_KINDS.get(prefix)
+    if kind is None:
+        raise InputError(f"Unknown Tests row {item_id!r}: reload the page.")
+    if prefix in PLAN_KINDS and not buyer_plan_on():
+        raise NotReadyError("switched_off", "The media buyer's plan pages are switched off.")
+    checked = _checked_work(changes)
+    if "new_text" in checked and kind != "fix_text":
+        raise InputError(f"Only an old-text fix has a new text, not {item_id!r}.")
+    if "target" in checked:
+        _check_target(brand, item_id, kind, checked["target"])
+    try:
+        saved = data.set_work_item(brand, item_id, kind, checked, by)
+    except SupabaseError as e:
+        if e.state != "schema_missing":
+            raise
+        raise NotReadyError(
+            "schema_missing",
+            "Saving on the Tests page is not ready: run new-database-sql/ads_work_items.sql in "
+            "Supabase first.",
+        ) from e
+    return {"item_id": item_id, **_work(saved)}
+
+
+def _check_target(brand: str, item_id: str, kind: str, target: str | None) -> None:
+    """A chosen scaling campaign must be one of this brand's CBO campaigns, and only a launch
+    row has one (the screen offers only these; the server is the real lock)."""
+    if kind != "launch":
+        raise InputError(f"Only a launch row has a scaling campaign, not {item_id!r}.")
+    if target is not None and target not in {x["id"] for x in tests(brand)["scale_choices"]}:
+        raise InputError(
+            f"Campaign {target!r} is not one of this brand's scaling (CBO) campaigns: reload the "
+            "page and choose from the list."
+        )
+
+
+def _checked_work(changes: dict[str, Any]) -> dict[str, Any]:
+    """The changed fields, checked; InputError names the field to correct."""
+    out: dict[str, Any] = {}
+    for k, v in changes.items():
+        if k == "status":
+            if v not in WORK_STATUSES:
+                raise InputError(f"status must be one of {', '.join(WORK_STATUSES)}.")
+            out[k] = v
+        elif k == "due_date":
+            out[k] = _due(v)
+        elif k in ("owner", "note", "target", "new_text"):
+            text = str(v or "").strip()
+            limit = OWNER_MAX if k == "owner" else TARGET_MAX if k == "target" else NOTE_MAX
+            if len(text) > limit:
+                raise InputError(f"{k} is longer than {limit} characters.")
+            out[k] = text or None
+        else:
+            raise InputError(f"Unknown field {k!r}.")
+    return out
+
+
+def _due(v: Any) -> str | None:
+    if v in (None, ""):
+        return None
+    try:
+        return date.fromisoformat(str(v)).isoformat()
+    except ValueError:
+        raise InputError("due_date must be a date as YYYY-MM-DD.") from None
+
+
+def _work_items_quietly(brand: str) -> tuple[dict[str, dict[str, Any]], str]:
+    """The team's rows and how reading them went: "ready", "missing" (the SQL file not run yet)
+    or "unreachable" (any other database failure). Never fails, so the figures still show; a
+    failure leaves a log line and every row shows To do."""
+    try:
+        return data.work_items(brand), "ready"
+    except SupabaseError as e:
+        saving = "missing" if e.state == "schema_missing" else "unreachable"
+        log.warning("Ads %s: Tests rows not read (%s: %s)", brand, saving, e.state)
+        return {}, saving
+
+
+def _work(row: dict[str, Any] | None) -> dict[str, Any]:
+    """One row's saved fields, or To do."""
+    row = row or {}
+    return {k: row.get(k) for k in data.WORK_ITEM_FIELDS} | {"status": row.get("status") or "todo"}
+
+
+def _chosen_targets(brand: str) -> dict[str, str]:
+    """{test campaign id: the scaling campaign the team chose} from the launch map."""
+    items, _ready = _work_items_quietly(brand)
+    return {
+        k.split(":", 1)[1]: str(v["target"])
+        for k, v in items.items()
+        if k.startswith("launch:") and v.get("target")
+    }
+
+
+def _launch_map(
+    camps: list[dict[str, Any]], items: dict[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Each live testing (ABO) campaign: where new versions go, and the scaling (CBO) campaign its
+    winners move to: the team's choice, else the product's CBO that spent the most."""
+    auto = _scaling(camps)
+    by_id = {x["id"]: x for x in camps if x["type"] == "cbo"}
+    out = []
+    for x in sorted(camps, key=lambda x: -x["spend"]):
+        if x["type"] != "abo" or (x["status"] != "ACTIVE" and not x["spend"]):
+            continue
+        item_id = f"launch:{x['id']}"
+        work = _work(items.get(item_id))
+        automatic = auto.get(x["product_line"])
+        target = by_id.get(str(work.get("target") or "")) or automatic
+        out.append(
+            {
+                "item_id": item_id,
+                "product_line": x["product_line"],
+                "line_label": metrics.LINE_LABEL.get(x["product_line"], x["product_line"]),
+                "test_campaign_id": x["id"],
+                "test_campaign": x["name"],
+                "spend_7d": x["spend"],
+                "scale_campaign_id": target["id"] if target else None,
+                "scale_campaign": target["name"] if target else None,
+                "automatic_campaign": automatic["name"] if automatic else None,
+                "chosen": bool(work.get("target")),
+                "work": work,
+            }
+        )
+    return out
+
+
+def _scaling_choices(camps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every scaling (CBO) campaign a launch can send its winners to, live ones first."""
+    return [
+        {"id": x["id"], "name": x["name"], "live": x["status"] == "ACTIVE"}
+        for x in sorted(
+            (x for x in camps if x["type"] == "cbo"),
+            key=lambda x: (x["status"] != "ACTIVE", x["name"]),
+        )
+    ]
+
+
+def _test_campaign_by_line(launch: list[dict[str, Any]]) -> dict[str, str]:
+    """The testing campaign that spent the most for each product line."""
+    out: dict[str, str] = {}
+    for x in launch:
+        out.setdefault(x["product_line"], x["test_campaign"])
+    return out
+
+
+def _test_rule(r: dict[str, float]) -> dict[str, Any]:
+    on = sheet_test_rule_on()
+    return {
+        "sheet_rule_on": on,
+        "test_spend": r["test_spend"],
+        "win_roas": r["win_roas"],
+        "extend_roas": r["extend_roas"],
+        "extend_days": r["extend_days"],
+        "max_offer_pct": r["max_offer_pct"],
+        "words": (
+            f"After ${r['test_spend']:g}: ROAS {r['win_roas']:g}+ wins, {r['extend_roas']:g} to "
+            f"{r['win_roas']:g} gets {r['extend_days']:g} more days, under {r['extend_roas']:g} is "
+            "turned off."
+            if on
+            else f"The verdicts still follow the Daily sheet (${r['test_spend']:g}, then "
+            f"${r['proven_spend']:g}). The media buyer's rule is switched off "
+            "(ADS_SHEET_TEST_RULE)."
+        ),
+    }
+
+
+def _copy_row(
+    a: dict[str, Any],
+    items: dict[str, dict[str, Any]],
+    test_in: dict[str, str],
+    stamp: str,
+    r: dict[str, float],
+) -> dict[str, Any]:
+    texts = len(ad_tests.COPY_TEXTS)
+    return {
+        "item_id": f"copy:{a['code']}",
+        "code": a["code"],
+        "name": a["name"],
+        "where": f"{a['campaign']} › {a['ad_set']}",
+        "purchases": a["lifetime"]["purchases"],
+        "roas": a["lifetime"]["roas"],
+        "last_7": {"purchases": a["purchases_7d"], "roas": a["roas_7d"]},
+        # The winner's words: the copy test keeps its headline, and Claude writes the three new
+        # texts from them (buyer_service.draft_copy_texts).
+        "headline": a["_headline"],
+        "primary_text": a["_primary"],
+        "test_campaign": test_in.get(a["product_line"]),
+        "new_ad_set": f"{a['code']} | Copy test | {stamp}",
+        "budget": f"{texts} ads × ${r['test_spend']:g} = ${texts * r['test_spend']:,.0f} over "
+        f"{r['copy_test_days']:g} days",
+        "work": _work(items.get(f"copy:{a['code']}")),
+    }
+
+
+def _audience_row(
+    a: dict[str, Any], items: dict[str, dict[str, Any]], stamp: str
+) -> dict[str, Any]:
+    return {
+        "code": a["code"],
+        "name": a["name"],
+        "where": f"{a['campaign']} › {a['ad_set']}",
+        "ad_set": a["ad_set"],
+        "purchases": a["lifetime"]["purchases"],
+        "roas": a["lifetime"]["roas"],
+        "control_name": f"{a['code']} | CONTROL | {stamp}",
+        "tests": [
+            {
+                "item_id": f"audience:{a['code']}:{key}",
+                "key": key,
+                "label": label,
+                "how": how,
+                "test_name": f"{a['code']} | TEST - {label} | {stamp}",
+                "work": _work(items.get(f"audience:{a['code']}:{key}")),
+            }
+            for key, label, how in ad_tests.AUDIENCE_TESTS
+        ],
     }
 
 
@@ -1467,9 +1817,77 @@ def _actions(c: Ctx) -> list[dict[str, Any]]:
                 "evidence": f"{a['reason']} Weakest step: {a['weakest']['label']}.",
             }
         )
-    order = {"stop": 0, "refresh": 1, "budget": 2, "iterate": 3}
+    if action_checks_on():
+        for card in [*_old_offer_cards(c, rows), *_fair_test_cards(c, rows)]:
+            push(card)
+    order = {"offer": 0, "stop": 1, "test": 2, "refresh": 3, "budget": 4, "iterate": 5}
     out.sort(key=lambda a: order[a["group"]])
     return [{"n": i + 1, **a} for i, a in enumerate(out)]
+
+
+# The most "Needs a fair test" cards shown at once, newest ads first: those are the versions the
+# team just made. On 9 Dec 2026 Ridhi had 48 starved test ads, most of them forgotten for months.
+MOST_FAIR_TEST_CARDS = 10
+
+
+def _old_offer_cards(c: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Live ads whose words name a sale that is over or a bigger discount than the store gives
+    (owner, 9 Dec 2026). Catalogue ads are left out: their words come from the product feed.
+    Judged on the ad account's today, so Black Friday words are flagged from the Saturday."""
+    live = [a for a in rows if a["status"] == "ACTIVE" and a["_ctype"] != "catalog"]
+    if live and not any(a["_text"].strip() for a in live):
+        # No words were saved (the old database, or the sync has not read them): no card can say
+        # "clean", so the log says why the group is empty.
+        log.info(
+            "Ads %s: no ad text saved for %d live ads; old sale text not checked", c.key, len(live)
+        )
+    cards = []
+    for a in live:
+        reasons = metrics.stale_offer_reasons(a["_text"], c.today, c.rules["max_offer_pct"])
+        if reasons:
+            cards.append(
+                {
+                    "id": f"offer:{a['id']}",
+                    "group": "offer",
+                    "title": a["name"],
+                    "where": f"{a['campaign']} › {a['ad_set']}",
+                    "current": "Old sale text",
+                    "proposed": "Text with the live offer",
+                    "evidence": " ".join(reasons),
+                    "confidence": "High",
+                }
+            )
+    return cards
+
+
+def _fair_test_cards(c: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Live ads in testing (ABO) campaigns that have run a few days without their test spend, so
+    nobody knows yet whether they work (owner, 9 Dec 2026). Scaling campaigns are left out: there
+    Meta itself chooses which ads get the money."""
+    test = c.rules["test_spend"]
+    starved = [
+        a
+        for a in rows
+        if a["_ctype"] == "abo"
+        and metrics.is_starved(a["status"], a["days_live"], a["_life"].spend, test)
+    ]
+    starved.sort(key=lambda a: a["days_live"] or 0)
+    return [
+        {
+            "id": f"test:{a['id']}",
+            "group": "test",
+            "title": a["name"],
+            "where": f"{a['campaign']} › {a['ad_set']}",
+            "current": (
+                f"${round(a['_life'].spend):,} of ${round(test):,} after {a['days_live']} days"
+            ),
+            "proposed": f"New ad set: ${round(test):,} over {metrics.FAIR_TEST_DAYS} days",
+            "evidence": "A new version is judged only after its test spend; it has not had it.",
+            # The new ad set's own daily budget, as the card proposes it, for the few test days.
+            "daily_impact": round(test / metrics.FAIR_TEST_DAYS),
+        }
+        for a in starved[:MOST_FAIR_TEST_CARDS]
+    ]
 
 
 @_kept
@@ -1668,6 +2086,46 @@ def search_terms(
 
 # ------------------------------------------------------------------ both brands (the company view)
 BRAND_LABEL = {"ridhi": "Ridhi Block Print", "cpc": "Cotton Print Club"}
+
+
+@_kept
+def company_days(frm: str | None, to: str | None) -> dict[str, Any]:
+    """The company view's strip by week or month (owner, 7 Dec 2026): both brands' ad spend and
+    store sales added up a day, from `frm` to `to` (up to 366 days), with the company MER. As in
+    `company`, only spend, store sales and orders are added; a brand not ready is left out."""
+    from .config import BRANDS
+
+    def one(brand: str) -> dict[str, Any] | None:
+        try:
+            return days(brand, "all", frm, to)
+        except NotReadyError:
+            return None
+
+    parts = [p for p in _together(*(lambda b=b: one(b) for b in BRANDS)) if p is not None]
+    if not parts:
+        raise NotReadyError("not_configured", "No brand's ad account is ready yet.")
+    added: dict[str, dict[str, Any]] = {}
+    for p in parts:
+        for r in p["trend"]:
+            t = added.setdefault(
+                r["date"], {"date": r["date"], "spend": 0.0, "sales_ex_bulk": 0.0, "orders": 0}
+            )
+            t["spend"] += float(r["spend"] or 0)
+            t["sales_ex_bulk"] += float(r["sales_ex_bulk"] or 0)
+            t["orders"] += int(r["orders"] or 0)
+    trend = []
+    for d in sorted(added):
+        t = added[d]
+        m = div(t["sales_ex_bulk"], t["spend"])
+        trend.append(
+            {
+                **t,
+                "spend": round(t["spend"], 2),
+                "sales_ex_bulk": round(t["sales_ex_bulk"], 2),
+                "mer_ex_bulk": None if m is None else round(m, 2),
+            }
+        )
+    return {"from": parts[0]["from"], "to": parts[0]["to"], "trend": trend}
 
 
 @_kept

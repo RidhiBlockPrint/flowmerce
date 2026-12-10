@@ -1,21 +1,30 @@
-"""Shopify access for CRO: orders with money fields and line items, ShopifyQL, the shop's timezone,
-the product list (price and type per product).
+"""Shopify access for CRO: orders with money fields and line items, and ShopifyQL reports. (The
+store's timezone and product list are read from the database: `data.store_zone`,
+`data.product_catalog`.)
 
 Uses the brand's existing Admin API client (`seo.integrations.shopify`), so the keys stay in
 Flowmerce's .env and every module talks to Shopify through one app per store. Nothing about the
 customer is requested.
+
+Reports (ShopifyQL): Shopify allows each store 1,000 report points a clock minute (a Drop points
+query costs about 34, measured 8 Dec 2026). Report reads ask once (report_gql_for): when the
+allowance is used up the page is told at once when to try again, instead of waiting up to 20 s in
+silence (seen 8 Dec 2026). Each answer notes what is left, so the background warm-up can wait and
+leave room for pages (report_room_wait). Orders keep the shared helper's logged waits.
 """
 
 from __future__ import annotations
 
-import time
+import logging
+import threading
 from collections.abc import Callable, Iterator
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from .config import STORE_BRAND
 
 Gql = Callable[[str, dict[str, Any] | None], dict[str, Any]]
+log = logging.getLogger(__name__)
 
 
 class AnalyticsError(Exception):
@@ -59,8 +68,6 @@ query CroShopifyQL($q: String!) {
 }
 """
 
-SHOP_QUERY = "{ shop { ianaTimezone currencyCode } }"
-
 
 def _brand(store: str) -> Any:
     from ..seo.config import config
@@ -87,6 +94,97 @@ def gql_for(store: str) -> Gql:
         return result
 
     return call
+
+
+def report_gql_for(store: str) -> Gql:
+    """A caller for ShopifyQL reports that asks once: SlowDown when the store's report allowance is
+    used up (shopifyql says when to try again). Every answer notes what is left (note_allowance)."""
+    from ..seo.integrations.shopify import SlowDown, ask_once
+
+    b = _brand(store)
+
+    def call(query: str, variables: dict[str, Any] | None = None) -> dict[str, Any]:
+        try:
+            body = ask_once(b, query, variables)
+        except SlowDown as e:
+            note_allowance(store, e.extensions)
+            raise
+        note_allowance(store, body.get("extensions") or {})
+        result: dict[str, Any] = body["data"]
+        return result
+
+    return call
+
+
+# ------------------------------------------------------------------------- report allowance
+# store -> (points left, when Shopify's minute resets), from the store's last report answer
+_allowance: dict[str, tuple[int, datetime]] = {}
+_allowance_lock = threading.Lock()
+
+
+MAX_ROOM_WAIT = 60.0  # Shopify's allowance is per clock minute: never wait longer than one
+
+
+def note_allowance(store: str, extensions: dict[str, Any]) -> None:
+    """Remember what Shopify's answer says is left of the store's report allowance. Within one
+    minute the lowest figure wins (answers to reads sent together can arrive out of order). An
+    answer without readable figures changes nothing and only goes to the log."""
+    reset = _reset_at(extensions)
+    left = _points_left(extensions)
+    if left is None or reset is None:
+        return
+    with _allowance_lock:
+        known = _allowance.get(store)
+        if known is None or known[1] != reset or left < known[0]:
+            _allowance[store] = (left, reset)
+
+
+def report_room_wait(store: str, need: int, now: datetime) -> float:
+    """Seconds to wait before using `need` report points: 0 when Shopify's last answer left at least
+    that much or its minute has reset since; otherwise until it resets, at most MAX_ROOM_WAIT."""
+    with _allowance_lock:
+        known = _allowance.get(store)
+    if known is None or known[0] >= need or known[1] <= now:
+        return 0.0
+    return min(MAX_ROOM_WAIT, (known[1] - now).total_seconds())
+
+
+def busy_message(slow: Any, now: datetime) -> str:
+    """What a page says when Shopify asks us to slow down (`slow`: the SlowDown it raised): the wait
+    Shopify gave, otherwise until its minute resets, otherwise a minute."""
+    reset = _reset_at(slow.extensions)
+    if slow.retry_after is not None:
+        when = f"in about {max(1, round(slow.retry_after))} seconds"
+    elif reset and reset > now:
+        when = f"in about {max(1, round((reset - now).total_seconds()))} seconds"
+    else:
+        when = "in a minute"
+    return (
+        "Shopify asked us to slow down for this store: its report allowance is 1,000 points a "
+        f"minute, shared with the background refresh. Try again {when}."
+    )
+
+
+def _points_left(extensions: dict[str, Any]) -> int | None:
+    raw = (extensions.get("shopifyqlCost") or {}).get("currentlyAvailable")
+    try:
+        return int(raw) if raw is not None else None
+    except TypeError, ValueError:
+        log.info("CRO: Shopify sent an unreadable report allowance figure: %r", raw)
+        return None
+
+
+def _reset_at(extensions: dict[str, Any]) -> datetime | None:
+    """When Shopify's report minute resets; a time without a zone is read as UTC."""
+    raw = (extensions.get("shopifyqlCost") or {}).get("windowResetAt")
+    if not raw:
+        return None
+    try:
+        at = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        log.info("CRO: Shopify sent an unreadable report reset time: %r", raw)
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=UTC)
 
 
 # ------------------------------------------------------------------------------------------ orders
@@ -178,8 +276,14 @@ def shopifyql(gql: Gql, query: str) -> list[dict[str, Any]]:
     """Run one ShopifyQL query. Raises AnalyticsError with a plain state when it cannot be
     answered.
     """
+    from ..seo.integrations.shopify import SlowDown
+
     try:
         data = gql(SHOPIFYQL_QUERY, {"q": query})["shopifyqlQuery"]
+    except SlowDown as e:
+        log.warning("CRO: Shopify's report allowance is used up: %s", e)
+        busy = busy_message(e, datetime.now(UTC))
+        raise AnalyticsError("shopify_error", busy) from None
     except Exception as e:  # noqa: BLE001 - every Shopify failure becomes one explained state
         message = getattr(e, "message", None) or str(e)
         if "read_reports" in message or "shopifyqlQuery" in message:
@@ -199,87 +303,3 @@ def shopifyql(gql: Gql, query: str) -> list[dict[str, Any]]:
             "query_error", f"Shopify rejected the analytics query: {data['parseErrors']}"
         )
     return _rows(data.get("tableData") or {})
-
-
-# ------------------------------------------------------------------------------------------ shop
-_shop_cache: dict[str, tuple[float, dict[str, str]]] = {}
-SHOP_CACHE_SECONDS = 6 * 3600
-
-
-def shop_info(store: str, gql: Gql | None = None) -> dict[str, str]:
-    """The shop's timezone and currency as Shopify reports them (cached for 6 hours)."""
-    cached = _shop_cache.get(store)
-    if cached and cached[0] > time.monotonic():
-        return cached[1]
-    shop = (gql or gql_for(store))(SHOP_QUERY, None)["shop"]
-    info = {
-        "timezone": str(shop.get("ianaTimezone") or "UTC"),
-        "currency": str(shop.get("currencyCode") or "USD"),
-    }
-    _shop_cache[store] = (time.monotonic() + SHOP_CACHE_SECONDS, info)
-    return info
-
-
-# --------------------------------------------------------------------------------------- products
-PRODUCTS_QUERY = """
-query CroProducts($after: String) {
-  products(first: 250, after: $after) {
-    pageInfo { hasNextPage endCursor }
-    nodes {
-      legacyResourceId title handle productType
-      priceRangeV2 { minVariantPrice { amount } }
-    }
-  }
-}
-"""
-_catalog_cache: dict[str, tuple[float, dict[int, dict[str, Any]]]] = {}
-CATALOG_PAGES = 80  # 20,000 products at most
-
-
-def product_catalog(store: str, gql: Gql | None = None) -> dict[int, dict[str, Any]]:
-    """Every product's title, handle, type and lowest variant price ("from $X"), by product id
-    (cached for 6 hours)."""
-    cached = _catalog_cache.get(store)
-    if cached and cached[0] > time.monotonic():
-        return cached[1]
-    call = gql or gql_for(store)
-    out: dict[int, dict[str, Any]] = {}
-    after = None
-    for _ in range(CATALOG_PAGES):
-        page = call(PRODUCTS_QUERY, {"after": after})["products"]
-        for n in page.get("nodes") or []:
-            pid = _int_id(n.get("legacyResourceId"))
-            if pid is None:
-                continue
-            price = ((n.get("priceRangeV2") or {}).get("minVariantPrice") or {}).get("amount")
-            try:
-                value: float | None = round(float(price), 2) if price is not None else None
-            except TypeError, ValueError:
-                value = None
-            out[pid] = {
-                "title": str(n.get("title") or ""),
-                "handle": n.get("handle"),
-                "product_type": str(n.get("productType") or ""),
-                "price": value,
-            }
-        info = page.get("pageInfo") or {}
-        if not info.get("hasNextPage"):
-            break
-        after = info.get("endCursor")
-    _catalog_cache[store] = (time.monotonic() + SHOP_CACHE_SECONDS, out)
-    return out
-
-
-CATALOG_REFRESH_LEFT = 3600  # the background job reads the list again when less than this is left
-
-
-def warm_catalog(store: str, gql: Gql | None = None) -> bool:
-    """Keep the product list cached (called by the background job), so no page waits the ~2 s
-    it takes to read: read again when the cached copy has less than an hour left. True when it
-    was read now."""
-    cached = _catalog_cache.get(store)
-    if cached and cached[0] - time.monotonic() > CATALOG_REFRESH_LEFT:
-        return False
-    _catalog_cache.pop(store, None)
-    product_catalog(store, gql)
-    return True

@@ -34,15 +34,29 @@ MIN_VISITS = 200  # Shopify visits a page needs before its rate is trusted
 def by_page(ads: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Ad rows added up per landing path (pure)."""
     acc: dict[str, dict[str, Any]] = defaultdict(
-        lambda: {"spend": 0.0, "lpv": 0, "purchases": 0.0, "value": 0.0, "ads": []}
+        lambda: {
+            "spend": 0.0,
+            "lpv": 0,
+            "impressions": 0,
+            "purchases": 0.0,
+            "value": 0.0,
+            "ads": [],
+        }
     )
     for a in ads:
         p = acc[norm_path(a.get("link_url"))]
         p["spend"] += float(a.get("spend") or 0)
         p["lpv"] += int(a.get("lpv") or 0)
+        p["impressions"] += int(a.get("impressions") or 0)
         p["purchases"] += float(a.get("purchases") or 0)
         p["value"] += float(a.get("value") or 0)
-        p["ads"].append({"name": a.get("name") or "", "spend": float(a.get("spend") or 0)})
+        p["ads"].append(
+            {
+                "name": a.get("name") or "",
+                "spend": float(a.get("spend") or 0),
+                "lpv": int(a.get("lpv") or 0),
+            }
+        )
     for p in acc.values():
         p["ads"].sort(key=lambda x: -x["spend"])
     return dict(acc)

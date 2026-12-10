@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from flowmerce.modules.cro import conversion, products, recommendations, shopify
+from flowmerce.modules.cro import conversion, data, products, recommendations
 from flowmerce.modules.cro.data import Line, Order, Snapshot
 from flowmerce.modules.cro.periods import days_window
 
@@ -22,11 +22,9 @@ CUR = (date(2026, 11, 1), date(2026, 11, 20))
 def _clean_cache() -> Any:
     conversion.clear_cache()
     products.clear_cache()
-    shopify._catalog_cache.clear()
     yield
     conversion.clear_cache()
     products.clear_cache()
-    shopify._catalog_cache.clear()
 
 
 def at(day: int, hour: int = 12) -> datetime:
@@ -229,13 +227,25 @@ CATALOG = {
 }
 
 
+@pytest.fixture
+def catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The product list as the database keeps it (no Shopify call)."""
+    listed = {k: {"title": t, "handle": f"h{k}", "product_type": pt, "price": float(pr)}
+              for k, (t, pt, pr) in CATALOG.items()}  # fmt: skip
+    monkeypatch.setattr(data, "product_catalog", lambda store: listed)
+
+
+@pytest.fixture
+def no_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fails(store: str) -> Any:
+        raise data.SupabaseError("network", "database not reachable")
+
+    monkeypatch.setattr(data, "product_catalog", fails)
+
+
 def shop_fake() -> Any:
     def gql(query: str, v: dict[str, Any] | None = None) -> dict[str, Any]:
-        if "CroProducts" in query:
-            nodes = [{"legacyResourceId": str(k), "title": t, "handle": f"h{k}", "productType": pt,
-                      "priceRangeV2": {"minVariantPrice": {"amount": pr}}}
-                     for k, (t, pt, pr) in CATALOG.items()]  # fmt: skip
-            return {"products": {"nodes": nodes, "pageInfo": {"hasNextPage": False}}}
+        assert "CroProducts" not in query  # the product list is read from the database
         rows = [
             {"product_id": "1", "gross_sales": "1000", "discounts": "-50", "returns": "-100",
              "net_sales": "850", "net_items_sold": "10", "orders": "9"},
@@ -249,6 +259,7 @@ def shop_fake() -> Any:
     return gql
 
 
+@pytest.mark.usefixtures("catalog")
 def test_insights_join_shopify_and_ga4_by_product_id() -> None:
     days = [(CUR[0] + timedelta(days=i)).isoformat() for i in range(20)]
     post = ga4_fake(days, [("shopify_US_1_9", 900, 60), ("shopify_US_2_9", 100, 12),
@@ -271,12 +282,11 @@ def test_insights_join_shopify_and_ga4_by_product_id() -> None:
     assert {b["band"] for b in got["price_bands"]} == {"$25-49", "$75-99"}
 
 
+@pytest.mark.usefixtures("no_catalog")
 def test_insights_wait_for_enough_ga4_days_and_survive_failures() -> None:
     post = ga4_fake(["2026-11-19", "2026-11-20"], [("shopify_US_1_9", 90, 6)])
 
     def no_reports(query: str, v: dict[str, Any] | None = None) -> dict[str, Any]:
-        if "CroProducts" in query:
-            raise RuntimeError("no products scope")
         return {"shopifyqlQuery": {"parseErrors": ["no"], "tableData": None}}
 
     orders = [order(1, 19)]
@@ -307,23 +317,8 @@ def test_leaky_products_become_ranked_recommendations() -> None:
     assert recommendations.leaky_items(None) == []
 
 
-def test_the_product_list_is_refreshed_before_it_runs_out(monkeypatch: pytest.MonkeyPatch) -> None:
-    reads: list[int] = []
-
-    def gql(query: str, v: dict[str, Any] | None = None) -> dict[str, Any]:
-        reads.append(1)
-        return {"products": {"nodes": [], "pageInfo": {"hasNextPage": False}}}
-
-    clock = [1000.0]
-    monkeypatch.setattr(shopify.time, "monotonic", lambda: clock[0])
-    assert shopify.warm_catalog("RBP", gql) is True and len(reads) == 1
-    assert shopify.warm_catalog("RBP", gql) is False and len(reads) == 1  # fresh: kept
-    clock[0] += shopify.SHOP_CACHE_SECONDS - shopify.CATALOG_REFRESH_LEFT + 1
-    assert shopify.warm_catalog("RBP", gql) is True and len(reads) == 2  # under an hour left
-
-
 def test_ga4_answers_for_settled_days_are_kept_longer(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(shopify, "shop_info", lambda store: {"timezone": "America/New_York"})
+    monkeypatch.setattr(data, "store_zone", lambda store: NY)  # from the database, not Shopify
     now = datetime(2026, 11, 21, 15, 0, tzinfo=NY)
     assert products.ga4_ttl("RBP", date(2026, 11, 19), now) == conversion.FINAL_TTL
     assert products.ga4_ttl("RBP", date(2026, 11, 20), now) == float(

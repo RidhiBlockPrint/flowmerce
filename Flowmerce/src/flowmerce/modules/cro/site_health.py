@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import shopify
-from .conversion import HUMAN
+from .conversion import HUMAN, run
 from .traffic import Window, num, rate, run_many, since
 
 # metric -> (good up to, poor above, unit): Google's Core Web Vitals limits.
@@ -32,6 +32,29 @@ CWV_SHOW = (
 )
 MOBILE = "WHERE device_type = 'Mobile' "
 FIELDS = {"lcp": "lcp_p75_ms", "inp": "inp_p75_ms", "cls": "p75_cls"}
+
+
+MIN_SPEED_LOADS = 100  # fewer measured loads of a page and Shopify's p75 is too thin to judge
+
+
+def page_speed(store: str, path: str, w: Window, gql: shopify.Gql | None = None) -> str | None:
+    """'poor' when the page's mobile LCP or INP is poor against Google's limits, 'good' when both
+    measured ones are not, None when Shopify has under MIN_SPEED_LOADS mobile loads of the page for
+    the window or none of the two measured. One Shopify report query (raises AnalyticsError)."""
+    if "'" in path or "\\" in path:
+        return None  # a quote would end the ShopifyQL string early
+    rows = run(
+        store,
+        f"FROM web_performance SHOW {CWV_SHOW} {MOBILE}AND page_path = '{path}' {since(w)}",
+        gql,
+    )
+    if not rows or num(rows[0].get("page_loads")) < MIN_SPEED_LOADS:
+        return None
+    ratings = [vitals(rows[0])[m]["rating"] for m in ("lcp", "inp")]
+    measured = [r for r in ratings if r is not None]
+    if not measured:
+        return None
+    return "poor" if "poor" in measured else "good"
 
 
 def rating(metric: str, value: float | None) -> str | None:

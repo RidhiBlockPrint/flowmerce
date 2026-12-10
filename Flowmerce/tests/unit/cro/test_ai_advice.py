@@ -237,20 +237,24 @@ def test_the_team_notes_reach_claude_and_are_kept_per_store(env: Any) -> None:
     assert ai_advice.set_notes("ridhi", "", "a@b.c")["text"] == ""  # clearing is allowed
 
 
-def test_an_older_short_plan_from_today_is_replaced_once(env: Any) -> None:
-    ai_advice._save("ridhi", {"status": "ready", "day": "2026-11-20", "advice": {"actions": []}})
-    assert ai_advice.state("ridhi")["fresh"] is False and ai_advice.state("ridhi")["version"] == 1
-    ai_advice.start("ridhi", "admin", auto=True)
-    ai_advice.start("ridhi", "admin", auto=True)
-    assert get("SELECT COUNT(*) n FROM claude_usage")["n"] == 1
+def test_opening_the_page_never_asks_claude(env: Any) -> None:
+    # Owner, 9 Dec 2026: the section is to be removed, so opening it spends nothing.
+    answer = ai_advice.start("ridhi", "admin", auto=True)
+    assert get("SELECT COUNT(*) n FROM claude_usage")["n"] == 0
+    assert answer["status"] != "running" and "prompt" not in env
 
 
-def test_opening_the_page_asks_at_most_once_a_day(env: Any) -> None:
+def test_opening_the_page_with_an_old_plan_keeps_it(env: Any) -> None:
+    old = {"status": "ready", "day": "2026-11-20", "advice": {"actions": []}}
+    ai_advice._save("ridhi", old)
     ai_advice.start("ridhi", "admin", auto=True)
-    ai_advice.start("ridhi", "admin", auto=True)
+    assert get("SELECT COUNT(*) n FROM claude_usage")["n"] == 0
+    assert ai_advice.state("ridhi")["day"] == "2026-11-20"
+
+
+def test_refresh_still_asks_claude(env: Any) -> None:
+    ai_advice.start("ridhi", "admin")
     assert get("SELECT COUNT(*) n FROM claude_usage")["n"] == 1
-    ai_advice.start("ridhi", "admin")  # Refresh always asks
-    assert get("SELECT COUNT(*) n FROM claude_usage")["n"] == 2
 
 
 def test_nothing_is_sent_when_todays_limit_is_used(

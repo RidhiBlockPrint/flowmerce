@@ -24,9 +24,8 @@ import threading
 import time
 from datetime import date, datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
 
-from . import shopify
+from . import data, shopify
 from .config import cro_config
 
 FUNNEL_FIELDS = (
@@ -92,9 +91,9 @@ def ttl_for(store: str, query: str, now: datetime | None = None) -> float:
         return short  # "UNTIL today" or no end: reaches today
     try:
         last = date.fromisoformat(m.group(1))
-        tz = ZoneInfo(shopify.shop_info(store)["timezone"])  # cached for 6 hours
-    except Exception:  # noqa: BLE001 - no timezone: keep the short reuse
+    except ValueError:  # a date that does not exist (e.g. 2026-02-30): keep the short reuse
         return short
+    tz = data.store_zone(store)  # from the database, read once per process
     now = (now or datetime.now(tz)).astimezone(tz)
     ended = datetime(last.year, last.month, last.day, tzinfo=tz) + timedelta(days=1)
     return FINAL_TTL if now - ended >= timedelta(hours=SETTLING_HOURS) else short
@@ -139,7 +138,7 @@ def run(store: str, query: str, gql: shopify.Gql | None = None) -> list[dict[str
         if hit is not None:
             return hit
         with slot:
-            rows = shopify.shopifyql(gql or shopify.gql_for(store), query)
+            rows = shopify.shopifyql(gql or shopify.report_gql_for(store), query)
         _store_answer(key, rows, ttl_for(store, query))
     return rows
 

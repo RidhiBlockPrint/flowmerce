@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
 import { Button } from './ui';
-import { RANGE_COMPARES, TO_DATE, bfcm, compareRange, fmtSpan, presetRange, rangeDays, rangeLabel, shiftDay } from '../lib/cro';
+import { RANGE_COMPARES, TO_DATE, bfcm, compareRange, fitInside, fmtSpan, presetRange, rangeDays, rangeLabel, shiftDay } from '../lib/cro';
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -26,15 +26,20 @@ function parseTyped(text) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** Keeps an open panel inside the window: when it would run past the right edge, it moves left (never past 16 px). */
+/** Keeps an open panel inside the page area, between the sidebar and the scrollbar: it moves left, and narrows when
+ *  the area is narrower than the panel (tablets). */
 function useFit(panel, open) {
     useLayoutEffect(() => {
         const el = panel.current;
         if (!open || !el) return;
         el.style.left = '0px';
-        const r = el.getBoundingClientRect();
-        const over = r.right - (window.innerWidth - 16);
-        if (over > 0) el.style.left = `${-Math.min(over, r.left - 16)}px`;
+        el.style.maxWidth = '';
+        // Measured without the opening animation's scale: its button's box plus the panel's own offset and width.
+        const left = (el.offsetParent ? el.offsetParent.getBoundingClientRect().left : 0) + el.offsetLeft;
+        const page = el.closest('.main')?.getBoundingClientRect();
+        const fit = fitInside({ left, width: el.offsetWidth }, { left: page ? page.left : 0, right: document.documentElement.clientWidth });
+        if (fit.maxWidth !== null) el.style.maxWidth = `${fit.maxWidth}px`;
+        el.style.left = `${fit.shift}px`;
     }, [panel, open]);
 }
 
