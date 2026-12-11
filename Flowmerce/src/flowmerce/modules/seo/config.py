@@ -101,6 +101,10 @@ class Config:
     identity_url = env("FLOWMERCE_SUPABASE_URL").rstrip("/")
     identity_key = env("FLOWMERCE_SUPABASE_KEY")
     identity_schema = env("FLOWMERCE_SUPABASE_SCHEMA", "flowmerce")
+    # The project's *secret* key (owner, 11 Dec 2026): used only by Settings → Team to create a person's sign-in and
+    # to reset a password (team_supabase.py). Without it the Team page still edits roles and access, but cannot add
+    # people or reset passwords. Only in the host's settings: never in the browser, the code or a log.
+    identity_secret_key = env("FLOWMERCE_SUPABASE_SECRET_KEY")
 
     # Safety switch. Until an admin sets this, the server refuses every request that would make an
     # article visible on a storefront, whoever asks. Hidden Shopify drafts are still allowed.

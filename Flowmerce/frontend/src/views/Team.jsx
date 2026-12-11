@@ -7,11 +7,13 @@ import { generatePassword } from '../lib/passwords.mjs';
 import { Button, Card, ErrorState, LoadingBlock, PageHead, Pill } from '../components/ui';
 import { ConfirmDialog, Dialog, useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
+import { Handover, SupabaseTeam } from '../components/teamAccess';
 
 /**
  * Settings → Team (online workspace only): who can sign in, and what each person's role allows.
- * An administrator adds a person, gets a generated password to pass on, and can change their role, reset their
- * password or deactivate them. The API enforces all of it (users:manage); this page only asks.
+ * With Supabase sign-in the page is components/teamAccess.jsx (roles with a level per section). Otherwise, with the
+ * earlier local accounts: an administrator adds a person, gets a generated password to pass on, and can change their
+ * role, reset their password or deactivate them. The API enforces all of it (users:manage); this page only asks.
  */
 const ROLE_NOTES = {
     admin: 'Everything, including this Team page, integrations and brand settings.',
@@ -32,50 +34,6 @@ export default function Team() {
     if (!can('users:manage'))
         return <ErrorState error={new Error('Only administrators can manage the team.')}/>;
     return me.identity === 'supabase' ? <SupabaseTeam /> : <TeamList />;
-}
-
-/**
- * People come from Supabase (the owner adds, changes and removes them there). This is the list as the database
- * shows it to the signed-in administrator; nothing can be changed here.
- */
-function SupabaseTeam() {
-    const q = useApi('/users', { remember: false });
-    const members = q.data?.members ?? [];
-    return (<>
-      <PageHead title="Team" sub="Who can sign in to the online workspace, and what each person can open."/>
-      <div className="callout info mb-16" role="note">
-        <Icon name="info"/>
-        <div><b>People are managed in Supabase.</b> The owner adds a person, sets their role, stores and sections, and switches them off there.
-          A person who is switched off is signed out of Flowmerce within a minute. Everyone changes their own password from the account menu (bottom left).</div>
-      </div>
-      <ErrorState error={q.error} onRetry={q.reload}/>
-      {q.data?.membersError ? <div className="callout crit mb-16" role="alert"><Icon name="alert"/><div>{q.data.membersError}</div></div> : null}
-      {!q.data ? <LoadingBlock /> : (<div className="col gap-16">
-        <div className="card flush">
-          <div className="table-wrap">
-            <table className="t">
-              <thead><tr><th>Person</th><th>Role</th><th>Sections</th><th className="hide-sm">Stores</th><th className="hide-sm">Costs</th><th>Status</th></tr></thead>
-              <tbody>
-                {members.map((m) => (<tr key={m.id}>
-                    <td className="title-cell"><span className="ttl">{m.name}{m.you ? <span className="faint"> (you)</span> : null}</span></td>
-                    <td><span className="pill outline">{m.roleLabel}</span></td>
-                    <td className="small">{m.sections.length ? m.sections.join(', ') : <span className="faint">none</span>}</td>
-                    <td className="hide-sm small">{m.allStores ? 'All stores' : 'Selected stores'}</td>
-                    <td className="hide-sm small">{m.canSeeCosts || m.role === 'owner' || m.role === 'admin' ? 'Can see' : <span className="faint">Hidden</span>}</td>
-                    <td>{m.active ? <Pill tone="ok" dot>Active</Pill> : <Pill dot>Switched off</Pill>}</td>
-                  </tr>))}
-                {!members.length && !q.data.membersError ? <tr><td colSpan={6} className="muted small">No people to show.</td></tr> : null}
-              </tbody>
-            </table>
-          </div>
-        </div>
-        <Card title="What each role can do" sub="Roles come from Supabase. Sections decide which parts of Flowmerce a person can open.">
-          <dl className="kv">
-            {(q.data.memberRoles ?? []).map((r) => (<div key={r.key} style={{ display: 'contents' }}><dt>{r.label}</dt><dd>{r.note}</dd></div>))}
-          </dl>
-        </Card>
-      </div>)}
-    </>);
 }
 
 function TeamList() {
@@ -153,35 +111,6 @@ function TeamList() {
           <p style={{ margin: 0 }}>{dialog.user.name} is signed out straight away and cannot sign in again until you reactivate them. Their past work and audit history stay as they are.</p>
         </ConfirmDialog>) : null}
     </>);
-}
-
-/** The sign-in details to pass on. The password is shown here once and cannot be looked up later. */
-function Handover({ email, password }) {
-    const toast = useToast();
-    const address = typeof window === 'undefined' ? '' : `${window.location.origin}/login`;
-    const text = `Flowmerce sign-in\n${address}\nEmail: ${email}\nPassword: ${password}`;
-    const copy = async () => {
-        try {
-            await navigator.clipboard.writeText(text);
-            toast.ok('Sign-in details copied.');
-        }
-        catch {
-            toast.error(new Error('Could not copy. Select the details and copy them by hand.'));
-        }
-    };
-    return (<div className="col gap-12">
-      <div className="callout warn" role="note">
-        <Icon name="key"/>
-        <div><b>Pass these on now.</b> The password is shown only this once. If it is lost, reset it from the Team page.</div>
-      </div>
-      <dl className="kv">
-        <div style={{ display: 'contents' }}><dt>Sign-in page</dt><dd className="mono small">{address}</dd></div>
-        <div style={{ display: 'contents' }}><dt>Email</dt><dd className="mono small">{email}</dd></div>
-        <div style={{ display: 'contents' }}><dt>Password</dt><dd className="mono strong" data-testid="handover-password">{password}</dd></div>
-      </dl>
-      <div><Button icon="copy" onClick={copy}>Copy sign-in details</Button></div>
-      <p className="muted small" style={{ margin: 0 }}>They can choose their own password after signing in: account menu (bottom left) → Change password.</p>
-    </div>);
 }
 
 function AddPerson({ roles, onClose, onDone }) {

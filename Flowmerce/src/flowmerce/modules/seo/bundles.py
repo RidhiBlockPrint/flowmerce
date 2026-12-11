@@ -17,6 +17,7 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 
 from . import api as seo_api
+from . import section_access
 from .util import HttpError
 
 bundles = APIRouter(prefix="/api")
@@ -26,14 +27,15 @@ bundles = APIRouter(prefix="/api")
 def home_page(request: Request, brand: str = "all"):
     """Home's SEO & Blog summary, the article counts and the shipping summary. Shipping is
     optional: if that module cannot answer, `shipping` is null and the rest of Home still shows."""
+    access = (getattr(request.state, "user", None) or {}).get("access")
     out = {
         "home": seo_api.home_data(request),
-        "counts": seo_api.article_counts(request),
+        # Article counts are SEO & Blog figures: none for a person who cannot open that section (section_access.py).
+        "counts": seo_api.article_counts(request) if section_access.can_open(access, "seo") else [],
         "shipping": None,
     }
-    access = (getattr(request.state, "user", None) or {}).get("access")
-    if access and "shipping" not in access["sections"]:
-        return out  # signed in through Supabase without the Shipping section (app.py)
+    if not section_access.can_open(access, "shipping"):
+        return out  # signed in through Supabase with Shipping hidden (section_access.py)
     try:
         from ..shipping.api import summary
 

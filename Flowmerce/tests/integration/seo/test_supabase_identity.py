@@ -1,166 +1,21 @@
 """Hosted mode with people from Supabase (identity.py): sign-in, access, re-checks, sign-out and passwords,
 through the real HTTP stack.
 
-Supabase itself is played by `FakeSupabase` below (an httpx transport), which behaves like the real project
-did when it was probed on 2026-11-25: Supabase Auth's token, user and logout endpoints, and the REST views
-`my_access` and `member` in schema `flowmerce`. No test reaches the network.
+Supabase itself is played by `FakeSupabase` (tests/fixtures/supabase.py). No test reaches the network.
 """
-import json
-
-import httpx
 import pytest
+from tests.fixtures.seo import PASSWORD, local_client
+from tests.fixtures.supabase import KEY, H, age_checks, login, signed_in
 
 from flowmerce.modules.seo import auth, identity
 from flowmerce.modules.seo.app import create_app
 from flowmerce.modules.seo.config import config
-from flowmerce.modules.seo.db import all_rows, get, run
-from tests.fixtures.seo import PASSWORD, local_client
-
-H = {"X-Requested-With": "blog-ops"}
-INTERNAL = "internal-secret-for-tests-0123456789"
-FRONTEND = {**H, "X-Flowmerce-Internal": INTERNAL}
-KEY = "sb_publishable_test_key"
-WS = "d4073f80-0000-0000-0000-000000000001"
-STORES = {"RBP": "Ridhi Block Print", "CPC": "Cotton Print Club"}
-
-
-class FakeSupabase(httpx.BaseTransport):
-    """Just enough of Supabase Auth and the `flowmerce` REST views for these tests."""
-
-    def __init__(self):
-        self.people = {}        # email -> {id, password, name, role, active, stores, sections, costs, member}
-        self.access_tokens = {}   # token -> email
-        self.refresh_tokens = {}  # token -> email
-        self.calls = []
-        self.down = False
-        self.n = 0
-        self.expires_in = 3600
-        self.reject_password = None
-
-    def person(self, email, role="editor", *, password=PASSWORD, active=True, stores=("RBP", "CPC"),
-               sections=("home", "shipping", "seo", "cro", "ads"), costs=False, member=True, name=None):
-        self.people[email] = {"id": f"00000000-0000-4000-8000-{len(self.people):012d}", "password": password,
-                              "name": name or email.split("@")[0].title(), "role": role, "active": active,
-                              "stores": list(stores), "sections": list(sections), "costs": costs, "member": member}
-        return self.people[email]
-
-    def _issue(self, email):
-        self.n += 1
-        access, refresh = f"access-{self.n}", f"refresh-{self.n}"
-        self.access_tokens[access] = email
-        self.refresh_tokens[refresh] = email
-        return httpx.Response(200, json={"access_token": access, "refresh_token": refresh, "token_type": "bearer",
-                                         "expires_in": self.expires_in,
-                                         "user": {"id": self.people[email]["id"], "email": email}})
-
-    def handle_request(self, request):
-        path, params = request.url.path, dict(request.url.params)
-        self.calls.append((request.method, path, params))
-        if self.down:
-            raise httpx.ConnectError("Supabase is down", request=request)
-        if request.headers.get("apikey") != KEY:
-            return httpx.Response(401, json={"message": "Invalid API key"})
-        bearer = request.headers.get("authorization", "").removeprefix("Bearer ")
-        who = self.access_tokens.get(bearer)
-        body = json.loads(request.content) if request.content else {}
-
-        if path == "/auth/v1/token" and params.get("grant_type") == "password":
-            p = self.people.get(str(body.get("email", "")).lower())
-            if not p or p["password"] != body.get("password"):
-                return httpx.Response(400, json={"code": 400, "error_code": "invalid_credentials", "msg": "Invalid login credentials"})
-            return self._issue(str(body["email"]).lower())
-        if path == "/auth/v1/token" and params.get("grant_type") == "refresh_token":
-            email = self.refresh_tokens.pop(body.get("refresh_token"), None)     # single use, like Supabase
-            if not email:
-                return httpx.Response(400, json={"code": 400, "error_code": "refresh_token_not_found", "msg": "Invalid Refresh Token"})
-            return self._issue(email)
-        if path == "/auth/v1/logout":
-            if who:
-                del self.access_tokens[bearer]
-                for t in [t for t, e in self.refresh_tokens.items() if e == who and t.split("-")[1] == bearer.split("-")[1]]:
-                    del self.refresh_tokens[t]
-            return httpx.Response(204)
-        if path == "/auth/v1/user" and request.method == "PUT":
-            if not who:
-                return httpx.Response(401, json={"error_code": "bad_jwt"})
-            if self.reject_password:
-                return httpx.Response(422, json={"code": 422, "error_code": self.reject_password, "msg": "no"})
-            self.people[who]["password"] = body["password"]
-            return httpx.Response(200, json={"id": self.people[who]["id"]})
-
-        if path.startswith("/rest/v1/"):
-            if request.headers.get("accept-profile") != "flowmerce":
-                return httpx.Response(406, json={"message": "wrong schema"})
-            if not who:      # the publishable key alone opens nothing
-                return httpx.Response(401, json={"code": "42501", "message": "permission denied for schema flowmerce"})
-            p = self.people[who]
-            visible = p["member"] and p["active"]
-            if path == "/rest/v1/my_access":
-                rows = [{"workspace_id": WS, "workspace_name": "Ridhi", "role": p["role"], "title": None,
-                         "can_see_costs": p["costs"], "sections": p["sections"], "store_id": f"store-{code}",
-                         "store": code, "store_name": STORES[code]} for code in p["stores"]] if visible else []
-                return httpx.Response(200, json=rows)
-            if path == "/rest/v1/member":
-                rows = [{"user_id": x["id"], "display_name": x["name"], "role": x["role"], "is_active": x["active"],
-                         "all_stores": len(x["stores"]) == 2, "sections": x["sections"], "can_see_costs": x["costs"]}
-                        for x in self.people.values() if x["member"]] if visible else []
-                if "user_id" in params:
-                    rows = [r for r in rows if f"eq.{r['user_id']}" == params["user_id"]]
-                return httpx.Response(200, json=rows)
-        return httpx.Response(404, json={"message": "not found"})
-
-    def count(self, path):
-        return sum(1 for _m, p, _q in self.calls if p == path)
+from flowmerce.modules.seo.db import get, now, run
 
 
 @pytest.fixture(scope="module")
 def app():
     return create_app()
-
-
-@pytest.fixture
-def supabase(monkeypatch, users):
-    fake = FakeSupabase()
-    monkeypatch.setattr(config, "hosted", True)
-    monkeypatch.setattr(config, "internal_secret", INTERNAL)
-    monkeypatch.setattr(config, "login_user", "admin")
-    monkeypatch.setattr(config, "login_password", "owner-key-for-tests-0123456789")
-    monkeypatch.setattr(config, "identity_url", "https://project.supabase.test")
-    monkeypatch.setattr(config, "identity_key", KEY)
-    identity.set_transport(fake)
-    identity.ensure_tables()
-    auth._failures.clear()
-    before = {r["id"]: r for r in all_rows("SELECT * FROM users")}
-    audit_from = get("SELECT COALESCE(MAX(id), 0) n FROM audit_log")["n"]
-    yield fake
-    identity.set_transport(None)
-    auth._failures.clear()
-    run("DELETE FROM sessions")
-    run("DELETE FROM audit_log WHERE id > ?", audit_from)
-    for row in all_rows("SELECT id FROM users"):
-        if row["id"] not in before:
-            run("DELETE FROM users WHERE id = ?", row["id"])
-    for uid, r in before.items():
-        run("UPDATE users SET email = ?, name = ?, role = ?, password_hash = ?, active = ?, last_login_at = ? WHERE id = ?",
-            r["email"], r["name"], r["role"], r["password_hash"], r["active"], r["last_login_at"], uid)
-
-
-def login(app, email, password=PASSWORD, **extra):
-    return local_client(app).post("/api/auth/login", headers=FRONTEND,
-                                  json={"username": email, "password": password, "address": "203.0.113.7", **extra})
-
-
-def signed_in(app, email, password=PASSWORD):
-    r = login(app, email, password)
-    assert r.status_code == 200, r.text
-    c = local_client(app)
-    c.cookies.set("fm_session", f"v2.4102444800.{r.json()['token']}.signature-checked-by-the-frontend")
-    return c
-
-
-def age_checks(seconds=identity.RECHECK_SECONDS + 1):
-    """As if this much time had passed since each session's access was last read."""
-    run("UPDATE identity_sessions SET checked_at = checked_at - ?", seconds)
 
 
 # ---------------- signing in ----------------
@@ -368,12 +223,15 @@ def test_shipping_and_cro_are_closed_without_that_section(app, supabase):
     assert c.get("/api/auth/me").json()["access"]["sections"] == ["home", "seo"]
 
 
-def test_ads_and_creative_need_the_ads_section(app, supabase):
+def test_ads_and_creative_are_closed_without_their_sections(app, supabase):
     supabase.person("noads@ridhi.test", "editor", sections=("home", "seo"))
     c = signed_in(app, "noads@ridhi.test")
-    for path in ("/api/ads", "/api/ads/overview", "/api/creative", "/api/creative/ads"):
+    for path in ("/api/ads", "/api/ads/overview"):
         r = c.get(path)
         assert r.status_code == 403 and "Ads section" in r.json()["error"], path
+    for path in ("/api/creative", "/api/creative/ads"):
+        r = c.get(path)
+        assert r.status_code == 403 and "Creative Strategist section" in r.json()["error"], path
     # Batched reads pass through the same check.
     part = c.get("/api/batch", params={"a": "/ads/overview"}).json()["a"]
     assert part["__error"]["status"] == 403
@@ -388,6 +246,90 @@ def test_home_leaves_out_shipping_without_that_section(app, supabase, monkeypatc
     page = signed_in(app, "seoonly@ridhi.test").get("/api/home/page")
     assert page.status_code == 200 and page.json()["shipping"] is None and "home" in page.json()
     assert signed_in(app, "ships@ridhi.test").get("/api/home/page").json()["shipping"] == {"active": 7}
+
+
+# ---------------- named roles: Hidden / View only / Full per section (owner, 11 Dec 2026) ----------------
+
+ADS_TEAM = {"ads": "full", "shipping": "view"}          # the owner's example: Ads in full, Shipping view only
+SHIPPING_TEAM = {"shipping": "full"}                   # Shipping in full and nothing else
+
+
+def refused_by_section(r) -> bool:
+    """The guard's own refusal (section_access.py), not a handler's answer."""
+    return r.status_code == 403 and r.json().get("error", "").startswith(
+        ("You have not been given", "You can look at", "Only owners and admins"))
+
+
+def test_the_ads_team_changes_ads_looks_at_shipping_and_sees_nothing_else(app, supabase):
+    # Choice A (owner, 11 Dec 2026): team members are "viewer" in the database; the levels decide.
+    supabase.person("ads@ridhi.test", "viewer", levels=ADS_TEAM, access_role="Ads team")
+    c = signed_in(app, "ads@ridhi.test")
+    assert not refused_by_section(c.patch("/api/ads/rules", json={}, headers=H))
+    assert not refused_by_section(c.get("/api/shipping/overview"))
+    looked = c.post("/api/shipping/shipments/1001/note", json={"note": "x"}, headers=H)
+    assert looked.status_code == 403 and looked.json()["error"].startswith("You can look at Shipping but not change it")
+    for path in ("/api/cro/overview", "/api/creative/ads", "/api/articles", "/api/home/page", "/api/tasks"):
+        r = c.get(path)
+        assert refused_by_section(r) and "have not been given" in r.json()["error"], path
+    me = c.get("/api/auth/me").json()
+    assert me["access"]["sections"] == ["shipping", "ads"] and me["access"]["accessRole"] == "Ads team"
+    assert me["access"]["levels"] == {"home": "hidden", "seo": "hidden", "shipping": "view", "cro": "hidden",
+                                      "ads": "full", "creative": "hidden"}
+    assert me["user"]["role"] == "viewer"   # no SEO & Blog changes: the Flowmerce role that only looks
+
+
+def test_the_shipping_team_changes_shipping_and_nothing_else_is_open(app, supabase):
+    supabase.person("ship@ridhi.test", "viewer", levels=SHIPPING_TEAM, access_role="Shipping team")
+    c = signed_in(app, "ship@ridhi.test")
+    assert not refused_by_section(c.post("/api/shipping/shipments/1001/note", json={"note": "x"}, headers=H))
+    for path in ("/api/ads/overview", "/api/cro/overview", "/api/home", "/api/overview", "/api/users"):
+        assert refused_by_section(c.get(path)), path
+    part = c.get("/api/batch", params={"a": "/ads/overview", "b": "/shipping/overview"}).json()
+    assert part["a"]["__error"]["status"] == 403 and "__error" not in (part["b"] or {})
+
+
+def test_full_seo_in_a_named_role_writes_content_and_view_only_does_not(app, supabase):
+    supabase.person("writer@ridhi.test", "viewer", levels={"seo": "full"}, access_role="Writers")
+    supabase.person("reader@ridhi.test", "viewer", levels={"seo": "view"}, access_role="Readers")
+    topic = {"brand_id": "ridhi", "title": "Levels topic", "primary_keyword": "levels test keyword"}
+    made = signed_in(app, "writer@ridhi.test").post("/api/topics", json=topic, headers=H)
+    assert made.status_code == 200
+    run("DELETE FROM topics WHERE id = ?", made.json()["id"])
+    reader = signed_in(app, "reader@ridhi.test")
+    assert reader.get("/api/topics").status_code == 200
+    r = reader.post("/api/topics", json=topic, headers=H)
+    assert r.status_code == 403 and r.json()["error"].startswith("You can look at SEO & Blog")
+
+
+def test_an_admin_opens_everything_whatever_the_levels_say(app, supabase):
+    supabase.person("boss@ridhi.test", "admin", levels={"home": "full"}, access_role="Ignored for admins")
+    c = signed_in(app, "boss@ridhi.test")
+    for path in ("/api/ads/overview", "/api/cro/overview", "/api/users", "/api/audit", "/api/articles"):
+        assert not refused_by_section(c.get(path)), path
+    assert set(c.get("/api/auth/me").json()["access"]["levels"].values()) == {"full"}
+
+
+def test_home_without_seo_shows_no_seo_figures_but_keeps_shipping(app, supabase, monkeypatch):
+    from flowmerce.modules.shipping import service as shipping_service
+
+    monkeypatch.setattr(shipping_service, "home_snapshot", lambda brands: {"all": {"problems": 3}})
+    supabase.person("ops@ridhi.test", "viewer", levels={"home": "view", "shipping": "full"}, access_role="Ops")
+    home = signed_in(app, "ops@ridhi.test").get("/api/home").json()
+    assert home["shipping"] == {"all": {"problems": 3}}
+    assert (home["brands"], home["approvals"], home["approvalsTotal"], home["alerts"], home["articles"]) == ([], [], 0, [], [])
+
+
+def test_homes_combined_read_gives_no_article_counts_without_seo(app, supabase):
+    supabase.person("ops@ridhi.test", "viewer", levels={"home": "view"}, access_role="Ops")
+    supabase.person("writer@ridhi.test", "viewer", levels={"home": "view", "seo": "view"}, access_role="Writers")
+    run("INSERT INTO articles (brand_id, title, handle, status, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+        "ridhi", "Counted article", "counted-article", "draft", now(), now())
+    try:
+        page = signed_in(app, "ops@ridhi.test").get("/api/home/page").json()
+        assert page["counts"] == [] and page["home"]["articles"] == []
+        assert signed_in(app, "writer@ridhi.test").get("/api/home/page").json()["counts"] != []
+    finally:
+        run("DELETE FROM articles WHERE title = 'Counted article'")
 
 
 def test_only_the_stores_a_person_was_given_are_offered(app, supabase):
@@ -405,23 +347,24 @@ def test_actions_are_recorded_under_the_person(app, supabase):
 
 # ---------------- people are managed in Supabase ----------------
 
-def test_admins_see_the_people_list_from_supabase_and_cannot_change_it_here(app, supabase):
+def test_the_old_people_routes_point_to_the_team_page(app, supabase):
     supabase.person("owner@ridhi.test", "owner", name="Asha")
     supabase.person("viewer@ridhi.test", "viewer", active=False)
     c = signed_in(app, "owner@ridhi.test")
     body = c.get("/api/users").json()
-    assert body["managedBy"] == "supabase"
-    assert [(m["name"], m["role"], m["active"], m["you"]) for m in body["members"]] == [("Asha", "owner", True, True), ("Viewer", "viewer", False, False)]
+    assert body["managedBy"] == "supabase" and "members" not in body   # people: GET /api/users/team (team.py)
     assert [u["email"] for u in body["users"]] == ["owner@ridhi.test"]   # local records: only people who have signed in
     new = {"email": "new@ridhi.test", "name": "New", "role": "reviewer", "password": "a long enough password"}
     for r in (c.post("/api/users", json=new, headers=H), c.patch(f"/api/users/{body['users'][0]['id']}", json={"name": "x"}, headers=H)):
         assert r.status_code == 409 and r.json()["code"] == "managed_elsewhere"
 
 
-def test_people_who_are_not_admins_do_not_get_the_supabase_list(app, supabase):
+def test_people_who_are_not_admins_cannot_open_settings(app, supabase):
     supabase.person("editor@ridhi.test", "editor")
-    body = signed_in(app, "editor@ridhi.test").get("/api/users").json()
-    assert body["members"] == [] and "email" not in body["users"][0]
+    c = signed_in(app, "editor@ridhi.test")
+    for path in ("/api/users", "/api/audit", "/api/integrations"):
+        r = c.get(path)
+        assert r.status_code == 403 and r.json()["error"] == "Only owners and admins can open Settings.", path
 
 
 # ---------------- signing out and passwords ----------------

@@ -13,7 +13,7 @@ from urllib.parse import unquote
 from fastapi import APIRouter, Body, Request, Response
 from starlette.concurrency import run_in_threadpool
 
-from . import auth, identity
+from . import auth, identity, section_access
 from .audit import audit
 from .config import BRAND_IDS, config, is_brand
 from .db import all_rows, get, now, run
@@ -216,6 +216,7 @@ def me(request: Request):
             "localOperator": not config.hosted, "pagesOff": pages_off(),
             "identity": "supabase" if access else "local",
             "access": {"role": access["supabase_role"], "sections": access["sections"], "stores": access["stores"],
+                       "levels": access.get("levels", {}), "accessRole": access.get("access_role"),
                        "canSeeCosts": access["can_see_costs"], "workspace": access["workspace"]} if access else None}
 
 
@@ -419,8 +420,12 @@ def home_data(request: Request):
     """Read-only summary for the Home page: real SEO & Blog records only, never synthetic figures (see services/home.py)."""
     u = auth.require_perm(request, "view")
     bl = brands_for(request)
+    access = u.get("access")
     from ..shipping import service as shipping_service  # optional module: Home still works if Shipping is down
-    return home.build_home(bl, _alerts(bl), _tasks_for(u), shipping_service.home_snapshot(bl))
+    shipping = shipping_service.home_snapshot(bl) if section_access.can_open(access, "shipping") else None
+    if not section_access.can_open(access, "seo"):
+        return home.build_home([], [], [], shipping)  # SEO & Blog hidden: none of its figures, alerts or tasks
+    return home.build_home(bl, _alerts(bl), _tasks_for(u), shipping)
 
 
 # ---------------- articles ----------------
@@ -1464,23 +1469,10 @@ def users(request: Request):
     rows = all_rows("SELECT id, email, name, role, active, created_at, last_login_at, password_hash FROM users ORDER BY active DESC, name")
     extra: dict[str, Any] = {}
     if identity.enabled():
-        # People are kept in Supabase. `users` stays the local records work is assigned to (only people who have
-        # signed in); `members` is the real list, read as this person, for administrators to look at.
+        # People are kept in Supabase and managed on Settings → Team (team.py, GET /api/users/team). `users` stays
+        # the local records work is assigned to: only people who have signed in.
         rows = [x for x in rows if x["password_hash"] == identity.MIRROR_PASSWORD_HASH]
-        extra = {"managedBy": "supabase", "members": [], "memberRoles": [
-            {"key": k, "label": v, "note": identity.ROLE_NOTES[k]} for k, v in identity.ROLE_LABELS.items()]}
-        token = auth.session_token(request)
-        tokens = identity.tokens_for(auth.sha256(token)) if full and token else None
-        if tokens:
-            try:
-                extra["members"] = [{
-                    "id": m.get("user_id"), "name": m.get("display_name"), "role": m.get("role"),
-                    "roleLabel": identity.ROLE_LABELS.get(str(m.get("role")), m.get("role")), "active": bool(m.get("is_active")),
-                    "allStores": bool(m.get("all_stores")), "sections": m.get("sections") or [],
-                    "canSeeCosts": bool(m.get("can_see_costs")), "you": m.get("user_id") == tokens.user_id,
-                } for m in identity.list_members(tokens.access)]
-            except identity.IdentityError:
-                extra["membersError"] = "The people list could not be read from Supabase right now."
+        extra = {"managedBy": "supabase"}
     rows = [{k: v for k, v in x.items() if k != "password_hash"} for x in rows]
     return {"users": rows if full else [{k: x[k] for k in ("id", "name", "role", "active")} for x in rows],
             "roles": [{"key": k, "label": v, "permissions": perms_for(k)} for k, v in ROLE_LABELS.items()],
@@ -1489,7 +1481,8 @@ def users(request: Request):
 
 def _people_are_managed_here() -> None:
     if identity.enabled():
-        raise HttpError(409, "People are added, changed and removed in Supabase, not in Flowmerce.", "managed_elsewhere")
+        raise HttpError(409, "People are added and changed on Settings → Team, with their own Supabase sign-in.",
+                        "managed_elsewhere")
 
 
 @api.post("/users")

@@ -42,13 +42,70 @@ When `FLOWMERCE_SUPABASE_URL` and `FLOWMERCE_SUPABASE_KEY` are both set on the h
 
 Without the two settings the hosted copy behaves as in ADR 0011, and the owner's computer as in ADR 0005.
 
+## Addition, 2026-12-11: named roles with a level per section (owner)
+
+Status: approved design, being built on this branch. `access_roles.sql` was run on the ERP project on 2026-12-11
+(owner); `access_roles_named_role_wins.sql` was run there the same day (owner). Built on this branch: points 3, 4 and 5
+(step 4, Settings → Team, `modules/seo/team.py`); point 6: the menu and Settings show only what a person may open, and Shipping leaves out its change buttons at View
+only (step 6); Ads, CRO and Creative Strategist still show theirs (see the limits below).
+
+The owner asked for access that is "very customisable", for example the Meta Ads team with Ads in full and
+Shipping view only, and the Shipping team with Shipping in full and nothing else shown. Owner's answers that day:
+keep this branch and the shared ERP project; owners and admins see and change everything; people and passwords are
+managed inside Flowmerce (Settings → Team), which replaces point 7 above (built 2026-12-11).
+
+1. **Named roles hold the levels.** `flowmerce.access_role` (file `new-database-sql/access_roles.sql`): a name and a
+   level per section, each `hidden`, `view` or `full`; a section left out is hidden. Sections, listed once in
+   `flowmerce.access_sections()`: home, seo, shipping, cro, ads, creative. Settings is owners and admins only.
+2. **A person may have one named role** (`member.access_role_id`, optional). `my_access.section_levels` gives the
+   levels that apply: owners and admins every section in full; with a named role, its levels as they are
+   (`access_roles_named_role_wins.sql`; the first file capped a viewer at view, which choice A rules out); without
+   one, today's `member.sections` at full (view for a viewer), Creative with Ads.
+3. **Choice A (owner, 2026-12-11): team members are "viewer" in the database.** When Flowmerce gives someone a named
+   role it sets `member.role` = viewer (owners and admins kept) and `member.sections` = the sections not hidden. So
+   the database's own rules (`can_edit`) let only owners and admins change data directly in Supabase, even though the
+   publishable key is public; Flowmerce's server checks the levels and makes the changes with its own key. Rejected:
+   choice B, making every shared ERP table check the section level as well (stronger if screens later save as the
+   person, but many changes to the shared project). The Flowmerce role follows the SEO & Blog level, because only
+   SEO & Blog routes ask for more than "view": full there is SEO Manager, anything less Viewer (`section_access.py`).
+   One exception, open for the owner: switching Creative's weekly agent (`PATCH /api/creative/agent`, it spends Claude
+   money) asks for `workflow:run`, so today only a person with SEO & Blog at full may do it.
+4. **The server is the lock** (built, `modules/seo/section_access.py`). Every `/api/...` address belongs to one
+   section in one table, SEO & Blog included; hidden refuses reads, view refuses every change, Settings is owners and
+   admins only (the audit log's workbook export too, though the other exports are SEO & Blog's), and an address in no
+   section is refused to everyone else (fail closed). Home leaves out the SEO &
+   Blog figures and the Shipping summary for a person who cannot open those sections.
+5. **Settings → Team** (built, `team.py`, `team_supabase.py`, `components/teamAccess.jsx`) edits the roles' grid and
+   each person's role, stores and on/off switch with the signed-in admin's own token (the database lets owners and
+   admins write `member`, `member_store` and `access_role`). Creating a sign-in and resetting a password need the
+   project's secret key (`FLOWMERCE_SUPABASE_SECRET_KEY`), held only by the server; without it the page still edits
+   roles and access. Rules: the owner's row is changed in Supabase only; nobody changes their own access or switches
+   themself off; one active owner or admin always remains; a role still given to someone cannot be deleted. A change
+   applies at the person's next request; a password reset signs them out. Because the ERP project's sign-ins are
+   shared with other apps, Flowmerce never takes over a sign-in it did not make: adding an email that already has a
+   sign-in is refused, and a password is reset only for sign-ins Flowmerce made (marked `app_metadata.made_by =
+   flowmerce` when made); others are reset in Supabase. Only the owner resets an admin's password. A reset password
+   is still that person's password for every app on the shared project. Every read asks for the admin's own
+   workspace only.
+6. **Home shows only the sections a person may see**; the menu, the brand switch and the tagging reminder follow the
+   same levels.
+
+Undo, after switching Supabase sign-in off: first `new-database-sql/access_roles_named_role_wins_rollback.sql` (if that
+file was run), then `new-database-sql/access_roles_rollback.sql`.
+
 ## Not done here (known limits)
 
 - **Screens still read the old sources.** Shipping and CRO still use the earlier Supabase project with its service
   role key, and SEO & Blog its SQLite file. So the per-person rules of the new database (only their stores, costs
-  hidden) are not yet applied to that data; only the menu, the two section checks and the viewer rule are. Moving
+  hidden) are not yet applied to that data; only the menu and the per-section levels on every address are. Moving
   each screen to the new schema, read as the person, is the next piece of work.
-- **SEO & Blog routes are not matched to the `seo` section on the server**; the menu and the page hide them.
+- **CRO's sales chart reads the content calendar** (`/api/calendar`, an SEO & Blog address). A person with CRO but
+  without SEO & Blog sees the chart without the calendar shading. Open: whether calendar events belong to both.
+- **Buttons still show in View only Ads, CRO and Creative Strategist**; the server refuses the change with a
+  message. Shipping leaves them out (`useChangeable` in `lib/app.jsx`) and SEO & Blog hides its own through its
+  permission checks. The other three wait until the unsaved work on their screens in the main folder is committed.
+- **Three links still lead non-admins to Settings pages they cannot open** (Home's "Data as of", and "set it up
+  under Integrations" on SEO & Blog's figures and Automation); the page then says it is not part of their access.
 - **No "Reviewer / Approver".** Nobody maps to it, so approving content and publishing is done by owners and admins.
 - **A viewer's local record** carries the role "reviewer" in `users.role`, because that column only allows the three
   local roles. Nothing reads it for permissions in this mode, but lists that pick people by that column would

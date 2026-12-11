@@ -18,7 +18,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import identity
+from . import identity, section_access
 from .api import api
 from .audit import audit
 from .auth import (
@@ -29,6 +29,7 @@ from .auth import (
     local_operator,
 )
 from .bundles import bundles
+from .team import team
 from .config import config
 from .db import get, now, open_db, run
 from .integrations.status import sweep_stuck_syncs
@@ -40,35 +41,10 @@ from .util import HttpError
 # The backend only returns JSON (and the /api/docs page, which is exempt below), so nothing may load or embed.
 CSP = "default-src 'none'; frame-ancestors 'none'"
 
-# API paths -> the section a person needs for them in Supabase (flowmerce.member.sections).
-# Supabase has no Creative section; Creative Strategist works on the ads, so it goes with Ads
-# (frontend lib/routes.mjs does the same).
-SECTION_PATHS = {
-    "/api/shipping": "shipping",
-    "/api/cro": "cro",
-    "/api/ads": "ads",
-    "/api/creative": "ads",
-}
-
-
 def access_refusal(user: dict, method: str, path: str) -> str | None:
-    """Why this person's access (from Supabase, identity.py) rules the call out, or None.
-
-    Checked before any handler, on top of the per-route permission checks:
-      * a viewer changes nothing, anywhere (Shipping and CRO routes only ask for "view");
-      * Shipping, CRO, Ads and Creative are closed to people who were not given that section
-        (Home's combined read leaves out the Shipping summary for them, bundles.py).
-    SEO & Blog routes are not matched to a section here; the menu hides them. A person without Supabase access
-    (local operator mode, or the earlier local accounts) is not affected."""
-    access = user.get("access")
-    if not access:
-        return None
-    for prefix, section in SECTION_PATHS.items():
-        if (path == prefix or path.startswith(prefix + "/")) and section not in access["sections"]:
-            return f"You have not been given the {section.upper() if section == 'cro' else section.capitalize()} section."
-    if access["supabase_role"] == "viewer" and method not in ("GET", "HEAD", "OPTIONS") and not path.startswith("/api/auth/"):
-        return "Your role can look at everything but cannot change anything."
-    return None
+    """Why this person's access (Supabase, identity.py) rules the call out, or None. Checked before any handler, on
+    top of the per-route permission checks: Hidden / View only / Full per section (section_access.py)."""
+    return section_access.refusal(user.get("access"), method, path)
 
 
 def create_app() -> FastAPI:
@@ -136,6 +112,7 @@ def create_app() -> FastAPI:
         print(f"[{ref}] {request.method} {request.url.path}\n{traceback.format_exc()}")
         return JSONResponse({"error": f"Something went wrong on the server (ref {ref}). {str(e)[:300]}".strip(), "code": "server_error"}, status_code=500)
 
+    app.include_router(team)  # Settings → Team with Supabase sign-in; before api's /users/{uid}
     app.include_router(api)
     app.include_router(bundles)  # combined reads (/api/batch, /api/home/page)
     _include_shipping(app)   # must come before the /api catch-all below

@@ -3,7 +3,7 @@
    file only shows them, and shows "unavailable" (never zero) when the server says the data is not there. */
 import { useState } from 'react';
 import { api, useApi } from '../lib/api';
-import { useApp } from '../lib/app';
+import { useApp, useChangeable } from '../lib/app';
 import { fmtDate, fmtDateTime, fmtInt, timeAgo } from '../lib/format';
 import { CAT, OUTCOME, SOURCE_TITLE, TEAM_LABEL, dayText, fmtMoney, missingParts, OUTCOMES, OUTCOME_REF } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, Kv, LoadingBlock, Pill } from './ui';
@@ -151,11 +151,9 @@ function OrderActions({ order, detail, setData, brand, onChanged }) {
       </div>
       {a.reviewedBy ? <div className="muted xs mt-8">Checked by {a.reviewedBy}.</div> : null}
       <div className="mt-12">
-        {a.outcome ? (<div className="row-wrap">
-            <Pill tone="neutral">Resolved: {a.outcomeLabel}{a.outcomeRef ? ` · ${OUTCOME_REF[a.outcome] ?? 'Ref'} ${a.outcomeRef}` : ''}</Pill>
-            <span className="muted xs">by {a.outcomeBy || 'the team'} · {timeAgo(a.outcomeAt)}. Out of Critical and the delay figures.</span>
+        {a.outcome ? (<OutcomeLine annotation={a}>
             <Button size="sm" loading={busy === 'clear_outcome'} onClick={() => run('clear_outcome', {}, 'Outcome removed. The order is back in the active figures.')}>Undo</Button>
-          </div>) : (<>
+          </OutcomeLine>) : (<>
             <div className="small">Outcome Shopify does not show (removes the order from Critical and the delay figures):</div>
             <div className="row-wrap mt-4">{OUTCOMES.map(([k, l]) => (<Button key={k} size="sm" variant={refFor === k ? 'primary' : undefined}
                 loading={busy === 'outcome' && pending === k}
@@ -173,8 +171,34 @@ function OrderActions({ order, detail, setData, brand, onChanged }) {
           onKeyDown={(e) => { if (e.key === 'Enter' && text.trim())
               run('note', { text }); }}/>
         <Button size="sm" loading={busy === 'note'} disabled={!text.trim()} onClick={() => run('note', { text })}>Add note</Button></div>
-      {a.notes.length ? (<div className="alert-list mt-8">{a.notes.map((n) => (<div key={n.at + n.text} className="alert-item"><span className="sev info"/><span className="small">{n.text}<span className="muted xs" style={{ display: 'block' }}>{n.by} · {timeAgo(n.at)}</span></span></div>))}</div>) : <div className="muted xs mt-8">No notes yet.</div>}
+      <TeamNotes notes={a.notes}/>
     </Card>);
+}
+
+/** What the team recorded on the order, for a person with Shipping at "view": the same facts, no buttons (owner,
+ *  11 Dec 2026). The server refuses their changes anyway (backend seo/section_access.py). */
+function TeamRecord({ annotation: a }) {
+    return (<Card title="Team actions" sub="What the team recorded. You can look at Shipping but not change it.">
+      <div className="row-wrap">
+        <Pill tone={a.reviewedAt ? 'ok' : 'neutral'}>{a.reviewedAt ? `Checked ${timeAgo(a.reviewedAt)}` : 'Not checked yet'}</Pill>
+        {a.flagged ? <Pill tone="warn">Flagged for escalation</Pill> : null}
+      </div>
+      {a.reviewedBy ? <div className="muted xs mt-8">Checked by {a.reviewedBy}.</div> : null}
+      {a.outcome ? <div className="mt-12"><OutcomeLine annotation={a}/></div> : null}
+      <TeamNotes notes={a.notes}/>
+    </Card>);
+}
+
+function OutcomeLine({ annotation: a, children }) {
+    return (<div className="row-wrap">
+      <Pill tone="neutral">Resolved: {a.outcomeLabel}{a.outcomeRef ? ` · ${OUTCOME_REF[a.outcome] ?? 'Ref'} ${a.outcomeRef}` : ''}</Pill>
+      <span className="muted xs">by {a.outcomeBy || 'the team'} · {timeAgo(a.outcomeAt)}. Out of Critical and the delay figures.</span>
+      {children}
+    </div>);
+}
+
+function TeamNotes({ notes }) {
+    return notes.length ? (<div className="alert-list mt-8">{notes.map((n) => (<div key={n.at + n.text} className="alert-item"><span className="sev info"/><span className="small">{n.text}<span className="muted xs" style={{ display: 'block' }}>{n.by} · {timeAgo(n.at)}</span></span></div>))}</div>) : <div className="muted xs mt-8">No notes yet.</div>;
 }
 
 const TEAM_MARKS = [['', 'Not checked'], ['checked', 'Checked – number is correct'], ['in_transit', 'Still in transit'], ['delivered', 'Delivered'], ['lost', 'Lost'], ['failed', "Couldn't deliver"]];
@@ -241,6 +265,7 @@ export function fedexLines(fx, c = 'FedEx') {
 
 /** One parcel in the order drawer: key facts, the journey bar, the carrier timeline and the next step. */
 function ParcelPanel({ p, order, many, onSaved }) {
+    const canChange = useChangeable('shipping');   // a team mark already set is listed with the parcel's facts
     const at = journeyIndex(p);
     const bad = ['red', 'orange', 'tracking_missing'].includes(p.cat);
     const warn = p.cat === 'yellow';
@@ -286,7 +311,7 @@ function ParcelPanel({ p, order, many, onSaved }) {
       <div className="row-wrap mt-8">
         {p.trackUrl ? <a className="btn sm" href={p.trackUrl} target="_blank" rel="noreferrer">Track on carrier site <Icon name="external" size="sm"/></a> : null}
       </div>
-      {p.trackingId && !['delivered', 'resolved'].includes(p.cat) ? <TeamMark parcel={p} onSaved={onSaved}/> : null}
+      {canChange && p.trackingId && !['delivered', 'resolved'].includes(p.cat) ? <TeamMark parcel={p} onSaved={onSaved}/> : null}
     </section>);
 }
 
@@ -295,6 +320,7 @@ export function OrderDrawer({ order, brand, onClose, onChanged }) {
     const d = q.data;
     const saved = () => { q.reload(); onChanged?.(); };   // a team mark: the drawer and the lists behind it
     const { brandOf } = useApp();
+    const canChange = useChangeable('shipping');
     const who = brand && brand !== 'all' ? brandOf(brand)?.short ?? brand : null;   // two brands can share an order number
     return (<Drawer title={`Order ${order}${who ? ` · ${who}` : ''}`} onClose={onClose}>
       {q.error ? <ErrorState error={q.error} onRetry={q.reload}/> : !d ? <LoadingBlock rows={6}/> : (<div className="col" style={{ gap: 16, padding: '16px 18px 24px' }}>
@@ -302,7 +328,7 @@ export function OrderDrawer({ order, brand, onClose, onChanged }) {
           {d.excluded ? <div className="callout warn"><Icon name="info"/><div>This order is {d.excluded}, so it is left out of the active figures.</div></div> : null}
           {d.packages.map((p) => <ParcelPanel key={p.key} p={p} order={order} many={d.packages.length > 1} onSaved={saved}/>)}
           {d.destination ? <div className="muted small">Ship to {d.destination.city}, {d.destination.state} <span className="faint">(city and state only)</span></div> : null}
-          <OrderActions order={order} detail={d} setData={q.setData} brand={brand} onChanged={onChanged}/>
+          {canChange ? <OrderActions order={order} detail={d} setData={q.setData} brand={brand} onChanged={onChanged}/> : <TeamRecord annotation={d.annotation}/>}
           <Card title="Order check">
             {d.check ? (<Kv items={[
                   ['Fulfilment', d.check.fulfillment || '—'],

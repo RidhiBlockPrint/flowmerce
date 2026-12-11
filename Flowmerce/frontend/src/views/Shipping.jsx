@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 import { useSearchParams } from '../lib/nav';
 import { tabLabel } from '../lib/routes.mjs';
 import { useApi, partOf, qs, download } from '../lib/api';
-import { useBrandParam } from '../lib/app';
+import { useBrandParam, useChangeable } from '../lib/app';
 import { fmtDateTime, fmtInt, timeAgo } from '../lib/format';
 import { AGE_FILTERS, CAT, CHIPS, SORTS, activeFilterCount, ageSegments, dayText, fmtMoney } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, LoadingBlock, PAGE_SIZE, PageHead, Paged, Pill } from '../components/ui';
@@ -38,6 +38,8 @@ export default function Shipping() {
     const [rev, setRev] = useState(0);
     const [refreshing, setRefreshing] = useState(false);
     const toast = useToast();
+    // A person with Shipping at "view" looks only: buttons that change something are left out (owner, 11 Dec 2026).
+    const canChange = useChangeable('shipping');
     const refresh = async () => {
         setRefreshing(true);
         try {
@@ -67,7 +69,7 @@ export default function Shipping() {
     };
     return (<>
       <PageHead title={tab === 'overview' ? 'Shipping' : tabLabel('/shipping', tab)} crumbs={tab === 'overview' ? null : 'Shipping'}
-        actions={<Button icon="refresh" loading={refreshing} onClick={refresh} title="Read the latest changes from Shopify into Flowmerce now">Refresh now</Button>}/>
+        actions={canChange ? <Button icon="refresh" loading={refreshing} onClick={refresh} title="Read the latest changes from Shopify into Flowmerce now">Refresh now</Button> : null}/>
       <div className="mt-12 ship-page" key={rev}>
         {tab === 'production' ? <ProductionTab brand={brand}/>
             : tab === 'shipments' ? <ShipmentsTab brand={brand} sp={sp} update={update} onOpen={openOrder}/>
@@ -299,10 +301,11 @@ const STORE_NAME = { RBP: 'Ridhi', CPC: 'CPC' };
 
 function SyncCard({ source, onChanged }) {
     const f = source.freshness ?? {};
+    const canChange = useChangeable('shipping');   // the text mentions the refresh button only to people who have it
     // new database: the database team fills every source; Flowmerce only reads (owner's decision, 30 Nov 2026)
     const byTeam = Boolean(source.amazonMcf?.sync?.byDatabaseTeam || source.fedex?.byDatabaseTeam);
     return (<Card title="Data source" sub={byTeam ? 'Filled by the database team; Flowmerce only reads it' : 'Shopify, read by Flowmerce and merged in Supabase'}>
-      <div className="small">{byTeam ? 'Last Shopify update' : 'Last merge'}: {f.lastChecked ? `${timeAgo(f.lastChecked)} (${fmtDateTime(f.lastChecked)})` : 'not recorded'}.{byTeam ? ' The shared Shopify sync keeps it current.' : ' Refreshes every 15 minutes; Refresh now does it at once.'}</div>
+      <div className="small">{byTeam ? 'Last Shopify update' : 'Last merge'}: {f.lastChecked ? `${timeAgo(f.lastChecked)} (${fmtDateTime(f.lastChecked)})` : 'not recorded'}.{byTeam ? ' The shared Shopify sync keeps it current.' : ` Refreshes every 15 minutes${canChange ? '; Refresh now does it at once' : ''}.`}</div>
       {f.stores?.length ? (<ul className="small" style={{ margin: '8px 0 0', paddingLeft: 18 }}>
           {f.stores.map((s) => (<li key={s.store}>{STORE_NAME[s.store] ?? s.store}: {s.status === 'failed' ? <span style={{ color: 'var(--crit)' }}>last read failed{s.error ? ` (${s.error})` : ''}</span> : s.lastOkAt ? `read ${timeAgo(s.lastOkAt)}` : 'not read yet'}</li>))}
         </ul>) : null}
@@ -318,6 +321,7 @@ function SyncCard({ source, onChanged }) {
 function AmazonSource({ a, onChanged }) {
     const toast = useToast();
     const [busy, setBusy] = useState(false);
+    const canChange = useChangeable('shipping');
     const s = a?.sync ?? {};
     const syncNow = async () => {
         setBusy(true);
@@ -350,7 +354,7 @@ function AmazonSource({ a, onChanged }) {
       <div className="mt-4">Sheet copy: {s.schedule ?? 'daily'}{s.lastOkAt ? `; last copied ${timeAgo(s.lastOkAt)} (${fmtDateTime(s.lastOkAt)})` : '; not copied yet'}{s.nextAt ? `; next ${fmtDateTime(s.nextAt)}` : ''}.</div>
       {a?.problem ? (<div className="mt-4" style={{ color: 'var(--crit)' }}>Last copy failed: {a.problem}
           {a.serviceAccount ? <> Share the sheet (Viewer) with <code className="xs">{a.serviceAccount}</code>.</> : null}</div>) : null}
-      <div className="mt-8"><Button size="sm" icon="refresh" loading={busy} onClick={syncNow} title="Copy the MCF tracking sheet into Supabase now">Sync MCF sheet now</Button></div>
+      {canChange ? <div className="mt-8"><Button size="sm" icon="refresh" loading={busy} onClick={syncNow} title="Copy the MCF tracking sheet into Supabase now">Sync MCF sheet now</Button></div> : null}
     </div>);
 }
 
@@ -358,6 +362,7 @@ function AmazonSource({ a, onChanged }) {
 function FedExSource({ f, onChanged }) {
     const toast = useToast();
     const [busy, setBusy] = useState(false);
+    const canChange = useChangeable('shipping');
     if (!f)
         return null;
     const checkNow = async () => {
@@ -385,10 +390,10 @@ function FedExSource({ f, onChanged }) {
     return (<div className="small mt-8">
       {f.loaded
             ? <>FedEx tracking (FedEx Track API{f.sandbox ? ', test data' : ''}): {fmtInt(f.checked)} of {fmtInt(f.open)} open FedEx parcels checked. {fmtInt(f.received)} received by FedEx, {fmtInt(f.labelOnly)} label only, {fmtInt(f.notFound)} unknown to FedEx.</>
-            : <>FedEx tracking: <span style={{ color: 'var(--warn)' }}>no FedEx answers in Supabase yet</span> (run 118_fedex_tracking.sql, then Check FedEx now).</>}
+            : <>FedEx tracking: <span style={{ color: 'var(--warn)' }}>no FedEx answers in Supabase yet</span> (run 118_fedex_tracking.sql{canChange ? ', then Check FedEx now' : ''}).</>}
       <div className="mt-4">Checked every {f.everyMinutes ? `${f.everyMinutes} minutes` : '(off)'}{f.lastOkAt ? `; last checked ${timeAgo(f.lastOkAt)} (${fmtDateTime(f.lastOkAt)})` : '; not checked yet'}{f.nextAt ? `; next ${fmtDateTime(f.nextAt)}` : ''}.</div>
       {f.problem ? <div className="mt-4" style={{ color: 'var(--crit)' }}>Last FedEx check failed: {f.problem}</div> : null}
-      <div className="mt-8"><Button size="sm" icon="refresh" loading={busy} onClick={checkNow} title="Ask FedEx now about every open FedEx parcel">Check FedEx now</Button></div>
+      {canChange ? <div className="mt-8"><Button size="sm" icon="refresh" loading={busy} onClick={checkNow} title="Ask FedEx now about every open FedEx parcel">Check FedEx now</Button></div> : null}
     </div>);
 }
 
@@ -397,6 +402,7 @@ function FedExSource({ f, onChanged }) {
 function DhlSource({ d, onChanged }) {
     const toast = useToast();
     const [busy, setBusy] = useState(false);
+    const canChange = useChangeable('shipping');
     if (!d)
         return null;
     const checkNow = async () => {
@@ -424,10 +430,10 @@ function DhlSource({ d, onChanged }) {
     return (<div className="small mt-8">
       {d.loaded
             ? <>DHL tracking (DHL Shipment Tracking API): {fmtInt(d.checked)} of {fmtInt(d.open)} open DHL parcels checked. {fmtInt(d.received)} received by DHL, {fmtInt(d.labelOnly)} label only, {fmtInt(d.notFound)} unknown to DHL.</>
-            : <>DHL tracking: <span style={{ color: 'var(--warn)' }}>no DHL answers in Supabase yet</span> (run dhl_tracking.sql, then Check DHL now).</>}
+            : <>DHL tracking: <span style={{ color: 'var(--warn)' }}>no DHL answers in Supabase yet</span> (run dhl_tracking.sql{canChange ? ', then Check DHL now' : ''}).</>}
       <div className="mt-4">Checked every {d.everyMinutes ? `${d.everyMinutes} minutes` : '(off)'}, at most {fmtInt(d.dailyCalls)} numbers a day{d.lastOkAt ? `; last checked ${timeAgo(d.lastOkAt)} (${fmtDateTime(d.lastOkAt)})` : '; not checked yet'}{d.nextAt ? `; next ${fmtDateTime(d.nextAt)}` : ''}.</div>
       {d.problem ? <div className="mt-4" style={{ color: 'var(--crit)' }}>Last DHL check failed: {d.problem}</div> : null}
-      <div className="mt-8"><Button size="sm" icon="refresh" loading={busy} onClick={checkNow} title="Ask DHL now about the open DHL parcels (uses DHL's daily allowance)">Check DHL now</Button></div>
+      {canChange ? <div className="mt-8"><Button size="sm" icon="refresh" loading={busy} onClick={checkNow} title="Ask DHL now about the open DHL parcels (uses DHL's daily allowance)">Check DHL now</Button></div> : null}
     </div>);
 }
 
@@ -673,6 +679,7 @@ function ReshippedCard({ rs, onOpen }) {
 function ChecksTab({ brand, onOpen }) {
     const q = useApi(`/shipping/checks${qs({ brand })}`);
     const [kind, setKind] = useState('');
+    const canChange = useChangeable('shipping');   // the sheet check is sent as a change, so "view" cannot use it
     return (<SourceGate query={q}>
       {(d) => {
             const ex = d.exceptions;
@@ -695,7 +702,7 @@ function ChecksTab({ brand, onOpen }) {
               </table></div>)}</Paged>)}
           </Card>
           <ReshippedCard rs={d.reshipped} onOpen={onOpen}/>
-          <ImportPreview brand={brand}/>
+          {canChange ? <ImportPreview brand={brand}/> : null}
         </>);
         }}
     </SourceGate>);

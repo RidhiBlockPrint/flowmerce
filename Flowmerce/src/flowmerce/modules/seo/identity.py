@@ -28,19 +28,13 @@ from typing import Any
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
 
+from . import section_access
 from .config import config
-from .db import get, now, run
+from .db import all_rows, get, now, run
 
 # Supabase role -> the Flowmerce role whose permissions apply (permissions.py). Supabase's own label is shown.
 ROLE_MAP = {"owner": "admin", "admin": "admin", "manager": "seo_manager", "editor": "seo_manager", "viewer": "viewer"}
 ROLE_LABELS = {"owner": "Owner", "admin": "Admin", "manager": "Manager", "editor": "Editor", "viewer": "Viewer"}
-ROLE_NOTES = {
-    "owner": "Everything in Flowmerce, including settings and approving publishing.",
-    "admin": "Everything in Flowmerce, including settings and approving publishing.",
-    "manager": "Writes and edits content, runs automation and requests publishing.",
-    "editor": "Writes and edits content, runs automation and requests publishing.",
-    "viewer": "Can look at everything they are given, and change nothing.",
-}
 # Stored in users.role, which only allows the three local roles. Permissions never come from that column here.
 _LOCAL_ROLE = {"admin": "admin", "seo_manager": "seo_manager", "viewer": "reviewer"}
 # users.password_hash for a record that mirrors a Supabase person: no password behind it, nothing can match it.
@@ -98,8 +92,9 @@ def _client() -> httpx.Client:
         return _http
 
 
-def _send(method: str, path: str, *, token: str | None = None, schema: bool = False, **kw: Any) -> httpx.Response:
-    headers = {"apikey": config.identity_key, "Accept": "application/json"}
+def _send(method: str, path: str, *, token: str | None = None, schema: bool = False,
+          headers: dict[str, str] | None = None, **kw: Any) -> httpx.Response:
+    headers = {"apikey": config.identity_key, "Accept": "application/json", **(headers or {})}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     if schema:
@@ -195,12 +190,15 @@ def read_access(access_token: str) -> dict[str, Any] | None:
     role = str(first.get("role") or "")
     if role not in ROLE_MAP:
         return None            # a role this version does not know: no access rather than a guess
+    levels = section_access.levels_from_access_row(first, role)
     return {
         "supabase_role": role,
-        "role": ROLE_MAP[role],
+        "role": section_access.flowmerce_role(role, levels),
         "workspace_id": str(first.get("workspace_id") or ""),
         "workspace": str(first.get("workspace_name") or ""),
-        "sections": sorted({str(s) for s in (first.get("sections") or [])}),
+        "levels": levels,
+        "sections": section_access.open_sections(levels),
+        "access_role": str(first.get("access_role_name") or "") or None,
         "stores": sorted({str(x.get("store")) for x in rows if x.get("store")}),
         "can_see_costs": bool(first.get("can_see_costs")) or role in ("owner", "admin"),
     }
@@ -217,16 +215,6 @@ def read_display_name(access_token: str, user_id: str, email: str) -> str:
         return name[:120] or fallback
     except (IdentityError, ValueError):
         return fallback
-
-
-def list_members(access_token: str) -> list[dict[str, Any]]:
-    """Everyone in the workspace, as this person is allowed to see them (read-only: people are managed in Supabase)."""
-    r = _send("GET", "/rest/v1/member", token=access_token, schema=True, params={
-        "select": "user_id,display_name,role,is_active,all_stores,sections,can_see_costs,created_at",
-        "order": "is_active.desc,display_name.asc"})
-    if r.status_code != 200:
-        raise IdentityError("unavailable", f"Supabase member list answered {r.status_code}.")
-    return [x for x in r.json() if isinstance(x, dict)]
 
 
 # ---------------- tokens at rest ----------------
@@ -347,6 +335,19 @@ def tokens_for(session_id: str) -> Tokens | None:
     """This session's Supabase tokens, for calls made as the person. Never put them in a response."""
     row = get(_ROW, session_id, now())
     return _unseal(row["sealed_tokens"], row["supabase_user_id"], row["email"]) if row else None
+
+
+def recheck_soon(supabase_user_id: str) -> None:
+    """Read this person's access again on their next request, so a change on Settings → Team applies at once
+    instead of within the minute (RECHECK_SECONDS)."""
+    run("UPDATE identity_sessions SET checked_at = 0 WHERE supabase_user_id = ?", supabase_user_id)
+
+
+def end_all_for(supabase_user_id: str) -> None:
+    """Sign this person out of Flowmerce everywhere (after a password reset)."""
+    rows = all_rows("SELECT session_id FROM identity_sessions WHERE supabase_user_id = ?", supabase_user_id)
+    for row in rows:
+        end(row["session_id"])
 
 
 def end(session_id: str) -> None:
