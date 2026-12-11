@@ -2,6 +2,31 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-11 (CRO Homepage ideas, phase 1; committed 11 Dec 2026, not pushed)
+
+### Added
+- CRO › **Homepage ideas**, its own sidebar page after Page attention (owner, 11 Dec 2026;
+  `docs/plans/cro-homepage-ideas.md`). Nobody can see another brand's clicks, so the page shows what each watched brand
+  puts on its homepage, top to bottom (sections, headings, buttons, prices, marked New or Changed since the week before,
+  and what is gone), next to our own homepage's figures per device: how often visits that start on the homepage order
+  against the whole store, where visitors go next (GA4, US visitors, 28 days), and scroll, quick-backs and script errors
+  (stored Clarity rows). One request when the page opens. On phones one brand is shown at a time, picked from a list.
+- Watched brands per store (`app_settings` `cro_homepage_sites:{brand}`), at most 6, edited on the page
+  (`PUT /api/cro/homepage-sites`, audited). Ridhi starts from a suggested list; CPC from none.
+- Weekly read behind `CRO_HOMEPAGE_READ` (off by default), on its own background thread (`cro-homepage`): plain web
+  requests named `FlowmerceHomepageCheck/1.0` that obey `robots.txt` and stop at a refusal; no browser, no sign-in, no
+  Shopify write. Only public websites: a saved address must be a website name (no IP address, localhost or .local
+  name), and every host reached, redirects included, must resolve to public addresses. The read waits until Tuesday
+  noon store time so Sunday's GA4 and Clarity figures are in; the figures cover the four whole weeks before. Stored in `flowmerce.cro_homepage_read` and `flowmerce.cro_homepage_idea` (kept 400 days); needs
+  `new-database-sql/cro_homepage.sql` (undo: `cro_homepage_rollback.sql`). No Claude in phase 1.
+- Tests: `tests/unit/cro/test_homepage_read.py`, `tests/unit/cro/test_homepage_ideas.py`,
+  `frontend/tests/cro-homepage.test.mjs`.
+- `cro_homepage.sql` run in Supabase and switched on locally 11 Dec 2026; the first read saved all 8 homepages and both stores' figures (switch off on the Droplet).
+
+### Known limits
+- Sections a homepage fills in with JavaScript after it loads (for example Brooklinen's product rows) are not in the
+  read. Sites that are not built on Shopify sections show "could not be read".
+
 ## 2026-12-11 (CRO screens easier to read on phones; pushed 11 Dec 2026)
 
 ### Changed

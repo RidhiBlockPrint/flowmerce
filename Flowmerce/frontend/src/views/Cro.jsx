@@ -25,6 +25,7 @@ import { DateRangePicker } from '../components/croDates';
 import { LabTests, RealVisits, VisitorReport } from '../components/croSiteHealth';
 import { ClarityLinks, PageAttention } from '../components/croAttention';
 import { VisitorJourney } from '../components/croJourney';
+import { HomepageIdeas } from '../components/croHomepage';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/overlays';
 import { Button, Card, Field, LoadingBlock, OneBrandOnly, PageHead, Paged, Pill, Skeleton } from '../components/ui';
@@ -108,6 +109,7 @@ function CroPage({ brand }) {
               : tab === 'drop-points' ? <DropPointsTab brand={brand} range={range} today={today} onRange={setRange}/>
               : tab === 'journey' ? <VisitorJourney brand={brand}/>
               : tab === 'attention' ? <PageAttention brand={brand}/>
+              : tab === 'homepage' ? <HomepageIdeas brand={brand}/>
               : tab === 'landing' ? <LandingTab rq={rq}/>
               : tab === 'site' ? <SiteHealthTab rq={rq}/>
                 : tab === 'checkout' ? <CheckoutTab rq={rq}/>

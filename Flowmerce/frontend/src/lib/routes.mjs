@@ -55,6 +55,8 @@ export const NAV = [
         // Their own pages, next to Drop points (owner, 11 Dec 2026); they were views 7 and 8 of Landing pages.
         { to: '/cro', tab: 'journey', label: 'Visitor journey', icon: 'users' },
         { to: '/cro', tab: 'attention', label: 'Page attention', icon: 'eye' },
+        // Our homepage against the brands we watch, read once a week (owner, 11 Dec 2026).
+        { to: '/cro', tab: 'homepage', label: 'Homepage ideas', icon: 'home' },
         { to: '/cro', tab: 'conversion', label: 'Conversion', icon: 'target' },
         { to: '/cro', tab: 'landing', label: 'Landing pages', icon: 'link' },
         { to: '/cro', tab: 'checkout', label: 'Cart & checkout', icon: 'store' },
