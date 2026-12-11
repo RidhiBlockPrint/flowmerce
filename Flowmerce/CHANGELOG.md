@@ -2,6 +2,28 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-11 (CRO pages and Home no longer freeze when many people open them at once)
+
+### Fixed
+- **Every CRO page and Home's figures could hang for good when many people opened them at the same moment.** CRO
+  reads through one shared set of 24 background workers (`cro/service.py` `_together`). Three requests hand a step
+  to a worker that then waits on more reads from the same 24: Home's period tiles (`GET /api/cro/home-period`,
+  each store's read, so 2 workers per visitor on All and 1 for one brand), and Drop points' grid and one page's
+  Why (the stored GA4 and Clarity read, 1 worker each). Once about 24 of these ran at once, every worker waited on
+  reads none of them could start and nothing answered again until the app restarted. Shown with the test's fake
+  reads, 4 runs each: Home on All froze with 16 people every time (12 people: once), Home for one brand and the
+  Why with 24, the Drop points grid with 32 (24 people: twice). Ads Diagnosis reads CRO's site health on this pool
+  too, so it would have stopped with it. Found while checking CRO for the Ads freeze fixed today; the same fix.
+  - Now a read that no worker has started yet is run by the thread that is waiting for it, so nobody ever waits
+    on a read stuck in the queue. With free workers the reads still run at the same time, so pages are not
+    slower. The note above the pool, which said its jobs never use it, is corrected.
+  - Tests: `tests/unit/cro/test_read_pool.py` (17 tests, about 3 s: answer order, reads still side by side, one
+    worker, the first error, each of the 4 requests on a one-worker pool, and the crowds above). Today's code
+    failed 10 of them; with the fix all pass.
+  - Undo: revert this change. By hand: in `src/flowmerce/modules/cro/service.py`, `_together`, put back
+    `return [f.result() for f in futures]` and its old one-line docstring, put back the old comment above
+    `_pool`, and delete `tests/unit/cro/test_read_pool.py`.
+
 ## 2026-12-11 (Ads pages no longer freeze when a few people open them at once)
 
 ### Fixed
