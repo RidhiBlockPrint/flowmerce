@@ -88,6 +88,7 @@ credential of its own, only Supabase access.
 | `CREATIVE_DEMO` | on while neither brand's Meta account is configured | Sample insights and concepts instead of the Ads module's real figures. `DEMO_MODE=true` forces it on and `false` cannot defeat that |
 | `CREATIVE_INSIGHT_DAYS` | `28` | How many complete days one round of insights reads by default, before the page's own date picker overrides it (7-180) |
 | `CREATIVE_MIN_IMPRESSIONS` | `1000` | Below this a group is marked "too early to judge" rather than acted on |
+| `CREATIVE_IN_DOLLARS` | (off) | `on` shows Creative Strategist in US dollars (owner, 11 Dec 2026): Ridhi's rupee ad figures are turned into dollars at the rupee rate on Ads > Rules, and the briefs drop their "(₹…)" brackets. The stored minimum spend stays in rupees. With no rate set, the page keeps rupees and the log says why. Undo: remove it and restart. |
 
 Claude writes the creative packs and the trend recommendations through the SEO module's existing connection: the same
 `ANTHROPIC_API_KEY`, the same model and the same daily limit (`seo/services/ai_budget.py`), recorded under the kinds

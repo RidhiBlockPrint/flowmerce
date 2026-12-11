@@ -2,11 +2,10 @@
 takes back the ones no worker has started (11 Dec 2026, the same fix as the Ads pool). Home's
 period tiles and both Drop points requests nest this way; with today's pool of 24 they froze once
 about 24 such reads ran at once. Pools here are made per test, so a freeze cannot spill into
-others; every store read is a fake, and any outside connection is refused."""
+others; every store read is a fake (and tests/conftest.py refuses any outside connection)."""
 
 from __future__ import annotations
 
-import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -22,15 +21,6 @@ from flowmerce.modules.cro import company, data, drop_funnel, goals, service
 
 WAIT_S = 20  # a frozen page never answers; a working one answers in well under a second
 POOL_SIZE = 24  # service._pool's size on the Droplet
-
-
-@pytest.fixture(autouse=True)
-def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse(*a: Any, **k: Any) -> None:
-        raise OSError("this test must not reach the network")
-
-    monkeypatch.setattr(socket, "create_connection", refuse)
-    monkeypatch.setattr(socket.socket, "connect", refuse)
 
 
 def pool_of(workers: int, monkeypatch: pytest.MonkeyPatch) -> ThreadPoolExecutor:
