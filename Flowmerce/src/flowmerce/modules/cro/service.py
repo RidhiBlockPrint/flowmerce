@@ -20,12 +20,14 @@ from ..shipping.supabase import SupabaseError
 from . import (
     ads_landing,
     alarms,
+    attention,
     brief,
     conversion,
     data,
     drop_cards,
     drop_funnel,
     experiments,
+    journey,
     landing,
     landing_detail,
     metrics,
@@ -644,6 +646,20 @@ def site_health(brand: str, rq: RangeQuery) -> dict[str, Any]:
     return {**shopify_part, **stored}
 
 
+def page_attention(brand: str) -> dict[str, Any]:
+    """Landing pages > Page attention: Clarity's stored figures per page and device over the last
+    week, worst first, with the Open in Clarity links (attention.py; no call to Clarity)."""
+    store, tz, now = _ctx(brand)
+    return {"brand": brand, **attention.for_tab(brand, store, _today(tz, now))}
+
+
+def visitor_journey(brand: str) -> dict[str, Any]:
+    """Landing pages > Visitor journey: the newest stored daily read (journey.py; never asks GA4
+    or Shopify when the page opens)."""
+    store, _tz, _now = _ctx(brand)
+    return {"brand": brand, **journey.for_tab(store)}
+
+
 @_kept
 def overview_trends(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Average order value by day and sales by sales channel."""
@@ -949,6 +965,7 @@ def _drop_run(brand: str, rq: RangeQuery, device: str) -> _DropRun:
             **_search_late(cur, reaches, device),
         },
         "search_pages": "all" if cro_config().gsc_page_read else "blogs",
+        **attention.link_info(brand),  # the Why card's Open in Clarity links
     }
     return _DropRun(answer, rows, src, w, cur, store, tz)
 

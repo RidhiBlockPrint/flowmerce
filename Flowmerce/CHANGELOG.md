@@ -2,6 +2,31 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-11 (CRO Page attention, Open in Clarity and the Visitor journey; not committed)
+
+### Added
+- CRO › Landing pages › **7. Page attention** (managers' meeting of 10 Dec 2026; `docs/plans/cro-journey.md`): each
+  landing page's Clarity figures over the last 7 stored days (quick backs, rage and dead clicks, script errors, scroll,
+  time on page) per device, worst first; pages under 30 Clarity visits are counted, not ranked. Built from the stored
+  Clarity rows only (`cro/attention.py`, `GET /api/cro/page-attention`): no extra Clarity call.
+- **Open heatmap / Watch recordings** buttons on Page attention and under the Drop points Why card: they open the
+  store's Clarity project and copy the page's address (Clarity has no documented deep link). Hidden until
+  `RIDHI_CLARITY_PROJECT_ID` / `CPC_CLARITY_PROJECT_ID` are set.
+- CRO › Landing pages › **8. Visitor journey** (`cro/journey.py`, `GET /api/cro/journey`): visits → viewed a product
+  (GA4, people) → cart → checkout → order (Shopify, visits) over 28 complete days, for the store, per device and for
+  the 15 busiest landing pages, with average minutes to checkout and an estimate of the minutes in checkout (Shopify's
+  time to first purchase minus time to first checkout). Read once per store's day in the CRO round behind
+  `CRO_JOURNEY_READ` (off), stored in `flowmerce.cro_journey`, kept 90 days.
+- `seo/integrations/google.py`: `ga4_run_funnel_report` (GA4 Data API v1alpha `runFunnelReport`, same time limit and
+  retries as `ga4_run_report`).
+- `new-database-sql/cro_journey.sql` (and `_rollback.sql`): table `flowmerce.cro_journey`. Run in Supabase on 11 Dec 2026;
+  first real reads saved the same day with `CRO_JOURNEY_READ` on locally.
+- Tests: `tests/unit/cro/test_attention.py`, `tests/unit/cro/test_journey.py`, `frontend/tests/cro-journey.test.mjs`.
+
+### Changed
+- The CRO round's answer carries `journey`; the round tests fake it, so a switched-on `.env` never calls Shopify or GA4.
+- The Drop points answer carries `clarity` and `home` for the Why card's buttons (no extra request).
+
 ## 2026-12-10 (CRO Site health in plain words, with Google's lab tests and visitor report)
 
 ### Added

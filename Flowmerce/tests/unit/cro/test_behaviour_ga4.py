@@ -484,6 +484,7 @@ def quiet_round(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str]]:
     from flowmerce.modules.cro import (
         alarms,
         brief_mail,
+        journey,
         scheduler,
         search_pages,
         service,
@@ -511,6 +512,7 @@ def quiet_round(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str]]:
     monkeypatch.setattr(behaviour, "read_ga4_pages_if_due", reader("ga4"))
     monkeypatch.setattr(search_pages, "read_if_due", reader("search"))
     monkeypatch.setattr(speed_tests, "read_field_if_due", reader("crux"))
+    monkeypatch.setattr(journey, "read_journey_if_due", reader("journey"))
     return asked
 
 
@@ -527,10 +529,12 @@ def test_the_round_asks_every_read_with_each_stores_own_time(
             ("ga4", "RBP", "America/New_York"),
             ("search", "RBP", "America/New_York"),
             ("crux", "RBP", "America/New_York"),
+            ("journey", "RBP", "America/New_York"),
             ("clarity", "CPC", "America/Los_Angeles"),
             ("ga4", "CPC", "America/Los_Angeles"),
             ("search", "CPC", "America/Los_Angeles"),
             ("crux", "CPC", "America/Los_Angeles"),
+            ("journey", "CPC", "America/Los_Angeles"),
         ]
     )
 
@@ -545,6 +549,7 @@ def test_the_round_files_each_read_under_its_own_name(monkeypatch: pytest.Monkey
     assert out["stores"]["CPC"]["ga4_pages"] == {"state": "ga4 read for CPC"}
     assert out["stores"]["CPC"]["search_pages"] == {"state": "search read for CPC"}
     assert out["stores"]["CPC"]["visitor_report"] == {"state": "crux read for CPC"}
+    assert out["stores"]["RBP"]["journey"] == {"state": "journey read for RBP"}
     assert out["stores"]["RBP"]["state"] == "skipped"  # the order sync's answer is kept beside them
 
 
@@ -565,3 +570,4 @@ def test_a_store_without_a_time_zone_skips_every_read_and_the_round_goes_on(
     assert out["stores"]["CPC"]["ga4_pages"]["state"] == "failed"
     assert out["stores"]["CPC"]["search_pages"]["state"] == "failed"
     assert out["stores"]["CPC"]["visitor_report"]["state"] == "failed"
+    assert out["stores"]["CPC"]["journey"]["state"] == "failed"

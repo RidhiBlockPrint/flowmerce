@@ -4,7 +4,8 @@ snapshot, check the alarms of each store and keep its product list cached; then,
 store, read Microsoft Clarity's behaviour figures and GA4's page report (behaviour.py, only with
 CRO_CLARITY_READ=true / CRO_GA4_PAGE_READ=true), Search Console's figures for every page
 (search_pages.py, only with CRO_GSC_PAGE_READ=true) and Google's visitor report per website
-(speed_tests.py, only with CRO_CRUX_READ=true);
+(speed_tests.py, only with CRO_CRUX_READ=true) and the visitor journey (journey.py, only with
+CRO_JOURNEY_READ=true);
 then read the CRO pages' default views (service.warm_views) so a visit answers from the cache. At
 start-up it first loads both stores' snapshots, timezones and product lists, so the first visit to
 Home or the CRO page does not wait for them; the first round, 30 s later, warms the views.
@@ -28,7 +29,7 @@ from typing import Any
 
 from ..shipping.config import shipping_config
 from ..shipping.supabase import SupabaseError
-from . import alarms, behaviour, brief_mail, data, search_pages, service, speed_tests, sync
+from . import alarms, behaviour, brief_mail, data, journey, search_pages, service, speed_tests, sync
 from .config import STORE_BRAND, cro_config
 
 log = logging.getLogger(__name__)
@@ -81,8 +82,8 @@ def run_once() -> dict[str, Any]:
 
 def _behaviour_reads(store: str) -> dict[str, Any]:
     """The store's daily Clarity read, GA4 page report (behaviour.py), Search Console pages
-    (search_pages.py) and Google's visitor report (speed_tests.py) when due; each off unless
-    switched on. Never raises."""
+    (search_pages.py), Google's visitor report (speed_tests.py) and the visitor journey
+    (journey.py) when due; each off unless switched on. Never raises."""
     try:
         local_now = datetime.now(UTC).astimezone(service.store_timezone(store))
     except Exception as e:  # noqa: BLE001 - the reads wait for the next round
@@ -93,12 +94,14 @@ def _behaviour_reads(store: str) -> dict[str, Any]:
             "ga4_pages": failed,
             "search_pages": failed,
             "visitor_report": failed,
+            "journey": failed,
         }
     return {
         "clarity": behaviour.read_clarity_if_due(store, local_now),
         "ga4_pages": behaviour.read_ga4_pages_if_due(store, local_now),
         "search_pages": search_pages.read_if_due(store, local_now),
         "visitor_report": speed_tests.read_field_if_due(store, local_now),
+        "journey": journey.read_journey_if_due(store, local_now),
     }
 
 

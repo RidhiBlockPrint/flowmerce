@@ -117,6 +117,14 @@ def ga4_run_report(b: BrandConfig, body: dict, hooks: Hooks = Hooks()) -> dict:
     return _ask_with_retries(GoogleCall("GA4", SCOPE_GA4, url, b.id, body), hooks)
 
 
+def ga4_run_funnel_report(b: BrandConfig, body: dict, hooks: Hooks = Hooks()) -> dict:
+    """One GA4 runFunnelReport for the brand's property (CRO visitor journey, owner 11 Dec 2026), with the same time
+    limit and attempts as ga4_run_report. Google offers it only as v1alpha ("may change before beta"), so this is the
+    one place that names it; cro/journey.py falls back quietly when it fails. Raises GoogleApiError naming the brand."""
+    url = f"https://analyticsdata.googleapis.com/v1alpha/properties/{quote(b.ga4_property_id, safe='')}:runFunnelReport"
+    return _ask_with_retries(GoogleCall("GA4 funnel", SCOPE_GA4, url, b.id, body), hooks)
+
+
 def gsc_search_analytics(b: BrandConfig, body: dict, hooks: Hooks = Hooks()) -> dict:
     """One Search Console searchAnalytics query for the brand's property, for any page (gsc_query below reads blog
     pages only), with the same time limit and attempts as ga4_run_report (CRO drop points, owner 8 Dec 2026). Raises

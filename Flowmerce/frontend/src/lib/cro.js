@@ -581,3 +581,57 @@ export function fitInside(panel, area, gap = 16) {
     const left = Math.max(area.left + gap, Math.min(panel.left, area.right - gap - width));
     return { shift: left - panel.left, maxWidth: width < panel.width ? width : null };
 }
+
+/* ------------------------------------------------------------------ page attention and visitor journey */
+/* Owner, 11 Dec 2026 (docs/plans/cro-journey.md): Clarity's behaviour figures per landing page and the visitor journey,
+ * in plain words. The figures come from /api/cro/page-attention (cro/attention.py) and /api/cro/journey
+ * (cro/journey.py); these are only their words and formats. */
+
+/** Clarity's problems on a page, in the order the table shows them. Script errors are shown, never ranked. */
+export const ATTENTION_PROBLEMS = [
+    { key: 'quick_backs', label: 'Quick backs', help: 'Visits that left for another page and came straight back: the page did not give what they expected.' },
+    { key: 'rage_clicks', label: 'Rage clicks', help: 'Visits with fast repeated clicks on one spot: something did not respond.' },
+    { key: 'dead_clicks', label: 'Dead clicks', help: 'Visits with a click on something that is not a link or a button.' },
+    { key: 'script_errors', label: 'Script errors', help: 'Visits where a script on the page failed, often an app or a tracking tag. Shown, not ranked.' },
+];
+export const ATTENTION_DEVICES = [{ key: 'all', label: 'All devices' }, { key: 'mobile', label: 'Phones' }, { key: 'desktop', label: 'Computers' }, { key: 'tablet', label: 'Tablets' }];
+export const JOURNEY_DEVICE = { mobile: 'Phones', desktop: 'Computers', tablet: 'Tablets' };
+
+/** A share of visits (0-1) as a whole percent; "—" without one. */
+export function shareText(rate, digits = 0) {
+    return rate === null || rate === undefined || Number.isNaN(rate) ? '—' : pct(rate * 100, digits);
+}
+
+/** Seconds as "45 s" or "2 min 5 s"; "—" without a figure. Rounded once, so 59.6 s reads "1 min 0 s", never "60 s". */
+export function secondsText(s) {
+    if (s === null || s === undefined || Number.isNaN(s)) return '—';
+    const whole = Math.round(s);
+    return whole < 60 ? `${whole} s` : `${Math.floor(whole / 60)} min ${whole % 60} s`;
+}
+
+/** Minutes to one decimal ("2.8 min"); "—" without a figure. */
+export function minutesText(m) {
+    return m === null || m === undefined || Number.isNaN(m) ? '—' : `${Number(m).toFixed(1)} min`;
+}
+
+/** The ranked problems (script errors are shown, never ranked; as cro/attention.py RANKED_BY). */
+const ATTENTION_RANKED = ['rage_clicks', 'dead_clicks', 'quick_backs'];
+
+/**
+ * Page attention's rows for one device, worst first on that device's own figures (the server ranks on all devices
+ * together): its worst share of quick backs, rage and dead clicks, then busiest, then by path. Pages with fewer than
+ * `minVisits` visits on that device come last, busiest first, marked `few` (their shares say little).
+ */
+export function attentionRows(pages, device, minVisits) {
+    const rows = pages.map((p) => {
+        const f = p.devices[device];
+        const worst = Math.max(...ATTENTION_RANKED.map((k) => f.problems[k]?.rate ?? 0));
+        return { path: p.path, f, worst, few: f.visits < minVisits };
+    });
+    return rows.sort((a, b) => (a.few - b.few) || (a.few ? 0 : b.worst - a.worst) || (b.f.visits - a.f.visits) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+/** The page's full address on the store's web address, for Clarity's URL box. */
+export function pageAddress(home, path) {
+    return home ? `https://${home}${path}` : path;
+}

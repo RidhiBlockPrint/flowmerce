@@ -651,6 +651,32 @@ function normal(z) {
 }
 
 /* ------------------------------------------------------------------ routes */
+/** Page attention and the visitor journey (owner, 11 Dec 2026; cro/attention.py and cro/journey.py), shaped like the real
+ * answers: Clarity's stored figures per page and device, and the stored daily journey read. Demo figures only. */
+const DEMO_CLARITY = { heatmaps: 'https://clarity.microsoft.com/projects/view/demo00000/heatmaps', recordings: 'https://clarity.microsoft.com/projects/view/demo00000/impressions' };
+function demoAttention(brand, to) {
+  const fig = (visits, quick, rage, dead, errors, scroll, time) => {
+    const p = (r) => ({ went: Math.round(visits * r), of: visits, rate: visits ? Math.round(r * 10000) / 10000 : null });
+    return { visits, problems: { quick_backs: p(quick), rage_clicks: p(rage), dead_clicks: p(dead), script_errors: p(errors) }, scroll, time_s: time, active_s: time === null ? null : Math.round(time * 0.4 * 10) / 10 };
+  };
+  const page = (path, visits, quick, rage, dead) => ({ path, devices: {
+    all: fig(visits, quick, rage, dead, 0.82, 54.3, 61.2), mobile: fig(Math.round(visits * 0.7), quick + 0.03, rage, dead, 0.85, 49.8, 55.4),
+    desktop: fig(Math.round(visits * 0.25), Math.max(0, quick - 0.06), rage, dead + 0.01, 0.74, 66.1, 80.5), tablet: fig(Math.round(visits * 0.05), quick, 0, 0, 0.8, 51.0, null) } });
+  return { brand, days: 7, min_visits: 30, from: shiftDate(to, -6), to, more: 0, too_few: 212, home: brand === 'cpc' ? 'cpc.example' : 'ridhi.example', clarity: DEMO_CLARITY, notes: {},
+    pages: [page('/collections/sale', 164, 0.42, 0.02, 0.05), page('/collections/quilts', 388, 0.31, 0.01, 0.03), page('/', 512, 0.24, 0, 0.02), page('/products/demo-indigo-quilt', 97, 0.12, 0.03, 0)] };
+}
+function demoJourney(brand, to) {
+  const from = shiftDate(to, -27);
+  const row = (name, people, product, visits, cart, checkout, ordered, toCheckout, inCheckout) => ({ name, people, product_rate: people ? Math.round((product / people) * 10000) / 10000 : null,
+    visits, cart, checkout, ordered, cart_rate: cart / visits, checkout_rate: checkout / visits, order_rate: ordered / visits,
+    to_cart_min: Math.round(toCheckout * 6.5) / 10, to_checkout_min: toCheckout, to_purchase_min: Math.round((toCheckout + inCheckout) * 10) / 10, checkout_min: inCheckout });
+  return { brand, notes: {}, journey: { period: { from, to }, read_at: `${to}T09:00:00Z`, ga4: true,
+    all: row('', 48353, 25124, 67150, 5191, 2981, 1994, 5.4, 2.8),
+    devices: [row('mobile', 36450, 19344, 54329, 3890, 2233, 1451, 5.4, 2.5), row('desktop', 7665, 3447, 7419, 863, 511, 376, 7.4, 3.9), row('tablet', 4036, 2162, 5402, 435, 239, 168, 4.4, 2.1)],
+    landing_pages: [row('/collections/quilts', 8880, 2942, 12204, 494, 271, 124, 6.1, 4.8), row('/', 4475, 1860, 5785, 797, 461, 348, 5.0, 2.8),
+      row('/products/demo-indigo-quilt', 769, 762, 1011, 140, 82, 61, 3.2, 1.9), row('/blogs/news/care-guide', 1126, 26, 1490, 9, 4, 2, 6.8, null)] } };
+}
+
 export const routes = [
   ['GET', '/cro/overview', ({ query, db }) => {
     const { brand } = storeOf(query);
@@ -826,6 +852,8 @@ export const routes = [
       page_by_source: grid(['/collections/quilts', '/', '/collections/tablecloths', '/products/demo-indigo-quilt', '/collections/sale'], ['social', 'direct', 'search', 'email'], 2),
       type_by_device: grid(['Collection', 'Homepage', 'Product', 'Article'], ['mobile', 'desktop', 'tablet'], 2.2) };
   }],
+  ['GET', '/cro/page-attention', ({ query, db }) => demoAttention(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
+  ['GET', '/cro/journey', ({ query, db }) => demoJourney(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
   ['GET', '/cro/site-health', ({ query, db }) => {
     const { brand } = storeOf(query);
     const p = plan(db, brand, query, 28, false);
@@ -1574,7 +1602,7 @@ function dropPoints(db, query) {
   const offset = Math.max(0, Number(query.offset) || 0);
   return { brand, window: { from, to, base_from: null, base_to: null }, device, periods, min_visits: least, store,
     pages: pages.slice(offset, offset + DP_ROWS), left_out: DEMO_PAGES.length - pages.length, offset, page_size: DP_ROWS, total_pages: pages.length,
-    cut_off: false, search_pages: 'blogs', industry_source: DP_INDUSTRY_SOURCE,
+    cut_off: false, search_pages: 'blogs', industry_source: DP_INDUSTRY_SOURCE, clarity: DEMO_CLARITY, home: brand === 'cpc' ? 'cpc.example' : 'ridhi.example',
     ...(device === 'all' ? { seen_read: { search: brand === 'cpc' ? 'not_read' : 'read', ads: 'read' } } : {}),
     missing: { ...(brand === 'cpc' ? { search: 'Google search impressions could not be read: demo shows this note for Cotton Print Club.' } : {}), clarity_votes: DP_CLARITY_NOTE } };
 }

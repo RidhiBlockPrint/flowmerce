@@ -77,6 +77,7 @@ class CroConfig:
     lab_test_read: bool  # daily PageSpeed lab tests (speed_tests.py); CRO_LAB_TEST_READ=true
     crux_read: bool  # daily Chrome UX Report per website (speed_tests.py); CRO_CRUX_READ=true
     lab_pages: int  # top landing pages given a lab test each day, besides the homepage
+    journey_read: bool  # daily visitor journey (journey.py); off unless CRO_JOURNEY_READ=true
 
 
 def cro_config() -> CroConfig:
@@ -110,6 +111,10 @@ def cro_config() -> CroConfig:
         in ("true", "1", "yes"),
         crux_read=(os.environ.get("CRO_CRUX_READ") or "").strip().lower() in ("true", "1", "yes"),
         lab_pages=_int_env("CRO_LAB_TEST_PAGES", 10, 1, 25),
+        # Owner, 11 Dec 2026 (docs/plans/cro-journey.md): GA4's product step and Shopify's
+        # journey once a day, off until switched on (local first, then the Droplet).
+        journey_read=(os.environ.get("CRO_JOURNEY_READ") or "").strip().lower()
+        in ("true", "1", "yes"),
     )
 
 

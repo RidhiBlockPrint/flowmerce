@@ -1777,6 +1777,11 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .lab-row.head { display: none; }
   .lab-page, .lab-fix { grid-column: 1 / -1; }
 }
+/* CRO visitor journey (owner, 11 Dec 2026; components/croJourney.jsx): the whole store's steps as small tiles. */
+.vj-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.vj-step { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--line-2); border-radius: 12px; min-width: 0; }
+.vj-step b { font-size: 22px; line-height: 1.2; }
+.vj-step.time { border-style: dashed; }
 .cro-panel { background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 12px; padding: 12px 14px; }
 .cro-abn-box { position: relative; cursor: crosshair; }
 .cro-abn-box svg { display: block; width: 100%; height: auto; }

@@ -23,6 +23,8 @@ import { FunnelByPage, LandingCompare, PageDive, PagesDaily } from '../component
 import { PageGrid, StepCards, WhyCard } from '../components/croDropPoints';
 import { DateRangePicker } from '../components/croDates';
 import { LabTests, RealVisits, VisitorReport } from '../components/croSiteHealth';
+import { ClarityLinks, PageAttention } from '../components/croAttention';
+import { VisitorJourney } from '../components/croJourney';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/overlays';
 import { Button, Card, Field, LoadingBlock, OneBrandOnly, PageHead, Paged, Pill, Skeleton } from '../components/ui';
@@ -655,6 +657,7 @@ function DropPointsTab({ brand, range, today, onRange }) {
           <StepCards funnel={picked ?? d.store} searchPages={d.search_pages}
             seenNotes={seenGaps({ seen: (picked ?? d.store).seen, seenRead: d.seen_read, searchPages: d.search_pages, device: d.device, path: picked?.path })}/>
           {picked ? <WhyCard page={picked} why={pickedWhy ?? picked.why} loading={!answer && !w.error}/> : null}
+          {picked && d.clarity ? <div className="row small" style={{ gap: 8, flexWrap: 'wrap' }}><span className="muted">See it in Clarity:</span><ClarityLinks links={d.clarity} home={d.home} path={picked.path}/></div> : null}
           <PageGrid d={d} picked={picked?.path} pickedWhy={pickedWhy} onPick={setPicked} onOffset={setOffset}/>
           {w.error && picked ? <Notice tone="warn" title="Page speed not shown">{`The page's own check did not answer (${w.error.message ?? 'no reply'}); the list's verdict is shown without its mobile speed.`}</Notice> : null}
           {Object.entries({ ...d.missing, ...(picked ? answer?.missing : null) }).map(([k, msg]) => <Notice key={k} tone="warn" title={DROP_MISSING_TITLE[k] ?? 'Not shown'}>{msg}</Notice>)}
@@ -675,6 +678,8 @@ function DropPointsTab({ brand, range, today, onRange }) {
 const LANDING_VIEWS = [
     { key: 'all', label: '1. All landing pages' }, { key: 'compare', label: '2. Week / Month compare' }, { key: 'funnel', label: '3. Funnel by page' },
     { key: 'daily', label: '4. Date-wise' }, { key: 'segments', label: '5. Page type, source, device' }, { key: 'grids', label: '6. Page × source grids' },
+    // Owner, 11 Dec 2026 (docs/plans/cro-journey.md): each loads its stored figures only when opened.
+    { key: 'attention', label: '7. Page attention' }, { key: 'journey', label: '8. Visitor journey' },
 ];
 
 /** The Landing pages tab: six views of the store's landing pages; every page name opens its deep dive in the left-side
@@ -690,7 +695,9 @@ function LandingTab({ rq }) {
           : view === 'funnel' ? <FunnelByPage brand={rq.brand} onOpen={open}/>
             : view === 'daily' ? <PagesDaily brand={rq.brand} onOpen={open}/>
               : view === 'grids' ? <GridCard rq={rq}/>
-                : <LandingReport rq={rq} part={view} onOpen={open}/>}
+                : view === 'attention' ? <PageAttention brand={rq.brand}/>
+                  : view === 'journey' ? <VisitorJourney brand={rq.brand}/>
+                    : <LandingReport rq={rq} part={view} onOpen={open}/>}
       {dive ? <PageDive brand={rq.brand} path={dive.path} type={dive.type} onClose={() => setDive(null)}/> : null}
     </div>);
 }
