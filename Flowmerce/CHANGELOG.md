@@ -2,6 +2,30 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-11 (Tests stay off the network)
+
+### Fixed
+- **Tests no longer read the live database on a developer's computer** (owner, 11 Dec 2026). The app loads the local
+  `.env` when it is imported, so every test got the live Supabase address and key and the Google service account.
+  26 tests (24 CRO, 1 Ads, 1 SEO Home, some of them from background read pools) made 285 reads of the live database
+  on every local run; with the uncommitted work of that day it was 43 tests and one Google sign-in. Nothing was
+  written. GitHub's test run has no `.env` and was never affected.
+  - `tests/fixtures/seo.py` now blanks `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `GOOGLE_SERVICE_ACCOUNT_FILE`
+    for every test, next to the picture and Dropbox keys it already blanked. Tests see no database and no Google
+    service account set up, as on GitHub. Other keys in `.env` (Google Ads, Meta, Shopify) still reach the test
+    process; no test used them, and the guard below refuses any call they would make.
+  - New guard in `tests/conftest.py`: every real HTTP request and every connection or name lookup for another
+    computer is refused with `NetworkInTestError`. Refusals made before the summary, including reads a test left
+    queued on a background pool (finished before the list is printed), are listed under "network calls refused"
+    and turn the run red even when every test passed. The last line can still read "N passed": the red section
+    and the exit code are the signal.
+  - Timed with the network blocked: the full suite took 151 s before and 85 s after (the old run waited on retries
+    of refused reads). A normal local run before the fix was not timed.
+  - Only test files and these notes changed; no app code.
+  - Undo: take the three names out of the list in `tests/fixtures/seo.py` and restore `tests/conftest.py` to its
+    previous version (a docstring and the `pytest_plugins` line), for example with
+    `git checkout df2a3e91 -- tests/conftest.py` from `Flowmerce/` (unchanged since the first commit).
+
 ## 2026-12-11 (Creative Strategist in US dollars)
 
 ### Changed

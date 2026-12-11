@@ -9,7 +9,7 @@
 - **Logging:** use `logging.getLogger(__name__)`; never log secrets, tokens, passwords or customer personal data.
 - **Imports:** absolute (`from flowmerce.config import ...`), standard library first, sorted by ruff.
 - **Modularity:** one responsibility per file; modules do not import each other's internals.
-- **Testing:** new behaviour and bug fixes ship with tests. Unit tests in `tests/unit/`, interaction tests in `tests/integration/`. Tests must not need network or real credentials.
+- **Testing:** new behaviour and bug fixes ship with tests. Unit tests in `tests/unit/`, interaction tests in `tests/integration/`. Tests must not need network or real credentials: `tests/conftest.py` refuses every real network call and turns the run red, and `tests/fixtures/seo.py` blanks the live database keys and the Google service account from a developer's `.env`.
 - **Secrets:** environment variables only; `.env` is git-ignored; keep `.env.example` current.
 - **Legacy exclusions:** `src/flowmerce/modules/seo`, its tests and `scripts/run_seo.py` are excluded from ruff and mypy in `pyproject.toml` because they were migrated unchanged. New code in those folders should meet the standards; remove the exclusions as files are cleaned up.
 - **Navigation (every module, owner rule 2026-11-24):** the left sidebar is the only way between a module's pages and tabs. Do not add a tab strip that repeats it; list each tab in `frontend/src/lib/routes.mjs` (with a `blurb` for a new module and its colour in `globals.css`, `.nav-module[data-mod]`) and name the tab on screen in the page title (`tabLabel`). Tabs inside one record (like the article editor's) are fine.

@@ -9,8 +9,12 @@ import pytest
 os.environ["SCHEDULER"] = "false"
 os.environ["ALLOW_LIVE_PUBLISH"] = "false"   # beats a developer's .env (config never overrides a real variable): tests expect it off
 # Real picture and Dropbox keys in a developer's .env must never reach a test: tests that need them use stand-ins.
+# Nor may the live database's address and key or the Google service account (11 Dec 2026): with them, 26 tests read
+# the live database on every local run. Blanked, tests see no database and no service account set up, as on GitHub's
+# test run. Set before the import below, because the SEO config fixes its values when it is imported.
 for _key in ("GEMINI_API_KEY", "IMAGE_MODEL",
-             "DROPBOX_APP_KEY", "DROPBOX_APP_SECRET", "DROPBOX_REFRESH_TOKEN", "DROPBOX_PICKER_ROOT"):
+             "DROPBOX_APP_KEY", "DROPBOX_APP_SECRET", "DROPBOX_REFRESH_TOKEN", "DROPBOX_PICKER_ROOT",
+             "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "GOOGLE_SERVICE_ACCOUNT_FILE"):
     os.environ[_key] = ""
 
 from flowmerce.modules.seo.auth import hash_password  # noqa: E402
