@@ -36,7 +36,7 @@ Not possible, and why:
 
 ## 3. What the screens show
 
-**CRO › Landing pages › 7. Page attention** (one request on open: `GET /api/cro/page-attention?brand=`):
+**CRO › Page attention** (its own sidebar page since 11 Dec 2026, owner; it was Landing pages › 7; one request on open: `GET /api/cro/page-attention?brand=`):
 a table of up to 50 pages, worst first by the highest of quick backs, rage clicks and dead clicks (each as a share of
 the visits Clarity counted for it), then busiest first. The device switch re-ranks on that device's own figures; a
 page with fewer than 30 visits on that device goes last, without shares. Columns: visits, quick backs, rage clicks, dead clicks, script
@@ -45,7 +45,7 @@ part). A device switch: all, phones, computers, tablets. With a project id, each
 **Watch recordings**; the same two buttons sit under the Drop points Why card for the page picked there (the Drop
 points answer carries `clarity` and `home`, no extra request).
 
-**CRO › Landing pages › 8. Visitor journey** (one request on open: `GET /api/cro/journey?brand=`): the whole store's
+**CRO › Visitor journey** (its own sidebar page since 11 Dec 2026, owner; it was Landing pages › 8; one request on open: `GET /api/cro/journey?brand=`): the whole store's
 28 complete days as tiles (visits, viewed a product, added to cart, reached checkout, ordered, in checkout ≈), then a
 table per device (phones first) and one for Shopify's 15 busiest landing pages.
 

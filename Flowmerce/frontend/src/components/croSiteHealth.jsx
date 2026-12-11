@@ -9,15 +9,16 @@ import { pct } from '../lib/cro';
 import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, changeText, fixText, fmtMeasure, limitText } from '../lib/speed';
 import { Card } from './ui';
 
-/** One measurement row: plain words, Google's name and what it means for shoppers, then one cell per device. */
+/** One measurement row: plain words, Google's name and what it means for shoppers, then one cell per device. On phones
+ * only the plain words and the figures show (owner, 11 Dec 2026: fewer words, no LCP / CLS jargon). */
 function SpeedRows({ keys, cells, limits, shoppers = true }) {
     return (<div className="speed-rows">
       <div className="speed-row head" aria-hidden="true"><span/>{DEVICES.map((d) => <span key={d.key} className="cro-cap">{d.label}</span>)}</div>
       {keys.map((k) => (<div key={k} className="speed-row">
         <div className="speed-what">
           <div className="strong">{MEASURES[k].label}</div>
-          <div className="muted xs">{MEASURES[k].name}{limitText(k, limits) ? ` · ${limitText(k, limits)}` : ''}</div>
-          {shoppers ? <div className="small">{MEASURES[k].shoppers}</div> : null}
+          <div className="muted xs hide-sm">{MEASURES[k].name}{limitText(k, limits) ? ` · ${limitText(k, limits)}` : ''}</div>
+          {shoppers ? <div className="small hide-sm">{MEASURES[k].shoppers}</div> : null}
         </div>
         {DEVICES.map((d) => <SpeedCell key={d.key} k={k} device={d.label} m={cells[d.key]?.[k]}/>)}
       </div>))}
@@ -33,7 +34,7 @@ function SpeedCell({ k, device, m }) {
       <span className="dev">{device}</span>
       <span className="v num">{fmtMeasure(k, m.p75)}</span>
       {r ? <span className={`lane-chip ${r.lane}`}>{r.label}</span> : null}
-      {m.good_share !== null && m.good_share !== undefined ? <span className="xs muted">{pct(m.good_share, 0)} of visits good · {pct(m.poor_share, 0)} poor</span> : null}
+      {m.good_share !== null && m.good_share !== undefined ? <span className="xs muted">{pct(m.good_share, 0)} of visits good<span className="hide-sm"> · {pct(m.poor_share, 0)} poor</span></span> : null}
       {change ? <span className={`xs ${m.change > 0 ? 'down' : m.change < 0 ? 'up' : 'muted'}`}>{change}</span> : null}
     </div>);
 }
@@ -44,9 +45,9 @@ export function RealVisits({ devices, limits }) {
     const loads = DEVICES.map((d) => (cells[d.key] ? `${d.label.toLowerCase()} ${fmtInt(cells[d.key].page_loads)}` : null)).filter(Boolean).join(' · ');
     const medians = DEVICES.map((d) => (cells[d.key]?.lcp_median ? `${fmtMeasure('lcp', cells[d.key].lcp_median)} on ${d.label.toLowerCase()}` : null)).filter(Boolean);
     return (<Card className="span-12" title="How fast the store is for shoppers"
-      sub={`Real visits recorded by Shopify. Each figure is what 3 in 4 visits get or better (Google's 75th percentile)${loads ? ` · page loads: ${loads}` : ''}`}>
+      sub={`Real visits recorded by Shopify: what 3 in 4 visits get or better${loads ? ` · page loads: ${loads}` : ''}`}>
       {loads ? <SpeedRows keys={FIELD_KEYS} cells={cells} limits={limits}/> : <div className="muted small">Shopify has no page speed for these days yet.</div>}
-      {medians.length ? <div className="muted small mt-8">A typical visit (the middle one): main content shows in {medians.join(' and ')}. Google rates the 75th percentile, so this one has no mark.</div> : null}
+      {medians.length ? <div className="muted small mt-8 hide-sm">A typical visit (the middle one): main content shows in {medians.join(' and ')}. Google rates the 75th percentile, so this one has no mark.</div> : null}
     </Card>);
 }
 
@@ -57,7 +58,7 @@ export function VisitorReport({ field, limits }) {
     const period = DEVICES.map((d) => field[d.key]?.period).find(Boolean);
     const none = DEVICES.filter((d) => field[d.key]?.status === 'no_data').map((d) => d.label.toLowerCase());
     return (<Card className="span-12" title="Google's report of real Chrome visits"
-      sub={`The whole store, ${period ? `${fmtDate(period.from)} – ${fmtDate(period.to)}` : 'Google’s last 28 days'}. Google's own record of real Chrome visits, the data behind the Core Web Vitals report in Search Console.`}>
+      sub={`The whole store, ${period ? `${fmtDate(period.from)} – ${fmtDate(period.to)}` : 'Google’s last 28 days'}. Google's own record of real Chrome visits (the same figures as Search Console).`}>
       <SpeedRows keys={FIELD_KEYS} cells={cells} limits={limits} shoppers={false}/>
       {none.length ? <div className="muted small mt-8">Google has too few Chrome visits on {none.join(' and ')} to report.</div> : null}
     </Card>);
@@ -80,12 +81,13 @@ function ScoreChip({ t }) {
     return <span className={`lane-chip ${r?.lane ?? 'plain'}`}><span className="num strong">{t.score}</span> {SCORE_WORDS[t.rating] ?? ''}</span>;
 }
 
-/** Google's lab test of the homepage and the busiest landing pages, once a day; a page opens to its timings and fixes. */
+/** Google's lab test of the homepage and the busiest landing pages, once a day; a page opens to its timings and fixes.
+ * On phones a row shows the page, its phone score and the biggest fix; the computer score is in the opened page. */
 export function LabTests({ lab, limits }) {
     const [open, setOpen] = useState(null);
     if (!lab) return null;
     return (<Card className="span-12" title="Google's lab test of the busiest pages" flush
-      sub={`Tested ${fmtDate(lab.tested_on)} by Google PageSpeed Insights, out of 100, on a simulated mid-range phone and on a computer. Lab scores move by a few points from one test to the next; the real visits above are what shoppers get.`}>
+      sub={`Tested ${fmtDate(lab.tested_on)} by Google, out of 100, on a phone and a computer. Scores move a few points from day to day; the real visits above are what shoppers get. Tap a page for its details.`}>
       <div className="lab-rows">
         <div className="lab-row head" aria-hidden="true"><span className="cro-cap">Page</span>{DEVICES.map((d) => <span key={d.key} className="cro-cap">{d.label}</span>)}<span className="cro-cap">Biggest fix on phones</span></div>
         {lab.pages.map((p) => {
@@ -95,7 +97,7 @@ export function LabTests({ lab, limits }) {
               <button type="button" className="lab-page" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : p.path)}>
                 <span className="ellipsis strong" title={p.path}>{p.path === '/' ? 'Homepage' : p.path}</span>
               </button>
-              {DEVICES.map((d) => <span key={d.key} className="lab-score"><span className="dev">{d.label}</span><ScoreChip t={p.devices[d.key]}/></span>)}
+              {DEVICES.map((d) => <span key={d.key} className={`lab-score${d.key === 'mobile' ? '' : ' hide-sm'}`}><span className="dev">{d.label}</span><ScoreChip t={p.devices[d.key]}/></span>)}
               <span className="small lab-fix">{phone?.fixes?.length ? fixText(phone.fixes[0]) : <span className="muted">{notTested(phone)}</span>}</span>
               {isOpen ? <LabDetail page={p} limits={limits}/> : null}
             </div>);
@@ -115,7 +117,7 @@ function LabDetail({ page, limits }) {
               <ul className="lab-times">{LAB_KEYS.filter((k) => t.metrics[k] !== undefined).map((k) => {
                   const r = RATING[t.ratings?.[k]];
                   return <li key={k}><span>{MEASURES[k].label} <span className="num strong">{fmtMeasure(k, t.metrics[k])}</span></span>
-                    {r ? <span className={`lane-chip ${r.lane}`}>{r.label}</span> : null}<span className="muted xs">{MEASURES[k].name}{limitText(k, limits) ? '' : ' · lab only, no Google limit'}</span></li>;
+                    {r ? <span className={`lane-chip ${r.lane}`}>{r.label}</span> : null}<span className="muted xs hide-sm">{MEASURES[k].name}{limitText(k, limits) ? '' : ' · lab only, no Google limit'}</span></li>;
               })}</ul>
               {t.fixes.length ? (<><div className="small strong mt-8">What Google suggests</div><ol className="lab-fixes">{t.fixes.map((f) => <li key={f.id} className="small">{fixText(f)}</li>)}</ol></>) : <div className="muted small mt-8">Google lists no fix.</div>}
             </>) : <div className="muted small" title={t?.message ?? ''}>{notTested(t)}</div>}

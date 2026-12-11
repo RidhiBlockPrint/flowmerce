@@ -14,7 +14,7 @@ import { Card } from './ui';
 
 const NOTE_TITLE = { clarity: 'Page attention not shown.', links: 'Open in Clarity not set up.' };
 
-/** Landing pages > 7. Page attention: one request, when the view is opened. */
+/** CRO > Page attention (its own sidebar page since 11 Dec 2026; it was Landing pages > 7): one request, when opened. */
 export function PageAttention({ brand }) {
     const q = useApi(`/cro/page-attention${qs({ brand })}`);
     const [device, setDevice] = useState('all');

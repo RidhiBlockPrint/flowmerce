@@ -16,6 +16,10 @@ export const TABS = [
     { key: 'experiments', label: 'Experiments' },
     // Where visitors drop between being seen and buying (owner, 7-8 Dec 2026; docs/plans/cro-drop-points.md).
     { key: 'drop-points', label: 'Drop points' },
+    // Their own pages (owner, 11 Dec 2026); they were views 7 and 8 of Landing pages. Each reads its stored figures
+    // in one request when opened and has its own fixed days, so no date picker.
+    { key: 'journey', label: 'Visitor journey' },
+    { key: 'attention', label: 'Page attention' },
     { key: 'conversion', label: 'Conversion' },
     { key: 'landing', label: 'Landing pages' },
     { key: 'checkout', label: 'Cart & checkout' },
@@ -412,7 +416,7 @@ export function toCsv(rows) {
 
 /* ------------------------------------------------------------------ landing pages, site health, payments */
 /* Page speed words live in lib/speed.js (one place, owner 10 Dec 2026); kept importable from here. */
-export { RATING, VITALS, fmtVital } from './speed.js';
+export { RATING, VITALS, fmtVital, plainVital } from './speed.js';
 
 /** Shopify's machine labels made readable: 'credit_card' -> 'Credit card', 'shopify_pay' -> 'Shop Pay'. */
 const LABELS = { shopify_pay: 'Shop Pay', apple_pay: 'Apple Pay', google_pay: 'Google Pay', paypal: 'PayPal', cardserver_token: 'Saved card', meta_pay: 'Meta Pay' };

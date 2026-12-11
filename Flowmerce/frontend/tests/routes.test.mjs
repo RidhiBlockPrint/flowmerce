@@ -17,7 +17,7 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['Home', null, null],
         ['SEO & Blog', ['Overview', 'Blog pipeline', 'Content calendar', 'Publishing', 'Articles'], ['Topics', 'Keywords', 'Search Console', 'GA4 traffic', 'Traffic by article', 'Automation', 'Learning']],
         ['Shipping', ['Overview', 'In production', 'Shipments', 'Hand checks'], ['Analytics']],
-        ['Conversion (CRO)', ['Overview', 'Site health', 'Action plan', 'Experiments', 'Drop points', 'Conversion', 'Landing pages', 'Cart & checkout', 'Products', 'Sales'], ['Alarms', 'Change log']],
+        ['Conversion (CRO)', ['Overview', 'Site health', 'Action plan', 'Experiments', 'Drop points', 'Visitor journey', 'Page attention', 'Conversion', 'Landing pages', 'Cart & checkout', 'Products', 'Sales'], ['Alarms', 'Change log']],
         ['Ads', ['Overview', 'Campaigns', 'Creatives', 'Funnel', 'Diagnosis', 'Actions'], ['Search terms', 'ABO to CBO gap', 'Rules']],
         ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Product context'], []],
     ]);
@@ -155,4 +155,15 @@ test('Shipping has no date range or article search', () => {
     assert.equal(showsSearch('/cro'), false);
     assert.equal(showsSearch('/ads'), false);
     assert.equal(showsSearch('/creative'), false);
+});
+
+test('Visitor journey and Page attention are their own CRO pages, right after Drop points (owner, 11 Dec 2026)', async () => {
+    const { TABS } = await import('../src/lib/cro.js');
+    const items = NAV.find((e) => e.id === 'cro').items.map((i) => i.tab);
+    const at = items.indexOf('drop-points');
+    assert.deepEqual(items.slice(at, at + 3), ['drop-points', 'journey', 'attention']);
+    assert.equal(tabLabel('/cro', 'journey'), 'Visitor journey');
+    assert.equal(tabLabel('/cro', 'attention'), 'Page attention');
+    // The CRO page knows both tabs, so the sidebar link does not fall back to the Overview.
+    assert.ok(TABS.some((t) => t.key === 'journey') && TABS.some((t) => t.key === 'attention'));
 });

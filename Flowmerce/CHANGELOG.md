@@ -2,6 +2,25 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-11 (CRO screens easier to read on phones; pushed 11 Dec 2026)
+
+### Changed
+- Phones (640 px and narrower, the whole app): text a size bigger with more room (body 15 px, small text 14 px, the
+  smallest 13 px, tables 14 px, wider letter, word and line spacing; owner, 11 Dec 2026). The phone body text was 13.5 px.
+  Computers keep their sizes.
+- CRO Site health on phones: Google's names (LCP, "lab only"), the long shopper explanations and the typical-visit line
+  are left out; Google's lab test rows show the page, its phone score and the biggest fix, with the computer score in
+  the opened page; the speed tables leave out page loads. Shorter card notes on every width.
+- CRO Overview's Site health tile and the speed tables say "Page shows", "Reacts to a tap" and "Page jumps" instead of
+  LCP, INP and CLS (Google's names stay in the hover text); a tap's time is in seconds and a page's jumps are a word
+  (Hardly, A bit, A lot) from Google's rating (`lib/speed.js` `plainVital`). The search line reads "Shoppers who
+  searched: x% bought · others y%".
+- CRO Landing pages › Ads × landing pages on phones: one card per page with ad spend, conversion, what is left per ad
+  visit and the verdict; the full table stays on computers.
+- Visitor journey and Page attention are their own pages in the sidebar, right after Drop points; Landing pages keeps
+  views 1-6.
+- CRO Sales: Discount codes first, then the sales breakdown and order health.
+
 ## 2026-12-11 (CRO pages and Home no longer freeze when many people open them at once)
 
 ### Fixed

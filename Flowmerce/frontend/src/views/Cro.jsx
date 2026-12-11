@@ -11,7 +11,7 @@ import { tabLabel } from '../lib/routes.mjs';
 import { fmtDate, fmtDateTime, fmtDay, fmtInt, isoDay, timeAgo } from '../lib/format';
 import {
     ADVICE_AREA, AREAS, EFFORT_TONE, IMPACT_TONE, PRIORITY_TONE, RULE_KIND, TABS, storeTimezone,
-    VITALS, areaLabel, conversionScale, effectiveCompare, fmtSpan, fmtVital, heatLevel, isRangeKey, money, pct, presetRange, rangeDays, readable, seenGaps, seriesOf, shiftDay, signedPct,
+    VITALS, areaLabel, conversionScale, effectiveCompare, fmtSpan, plainVital, heatLevel, isRangeKey, money, pct, presetRange, rangeDays, readable, seenGaps, seriesOf, shiftDay, signedPct,
     signedPts, stripFrom, stripUnit, todayIn,
 } from '../lib/cro';
 import { LineChart } from '../components/charts';
@@ -106,6 +106,8 @@ function CroPage({ brand }) {
         {RANGE_TABS.includes(tab) && !rq ? null
             : tab === 'conversion' ? <ConversionTab rq={rq}/>
               : tab === 'drop-points' ? <DropPointsTab brand={brand} range={range} today={today} onRange={setRange}/>
+              : tab === 'journey' ? <VisitorJourney brand={brand}/>
+              : tab === 'attention' ? <PageAttention brand={brand}/>
               : tab === 'landing' ? <LandingTab rq={rq}/>
               : tab === 'site' ? <SiteHealthTab rq={rq}/>
                 : tab === 'checkout' ? <CheckoutTab rq={rq}/>
@@ -674,12 +676,11 @@ function DropPointsTab({ brand, range, today, onRange }) {
  * sort, and a pages × traffic source (or page type × device) grid coloured against the grid's own average.
  */
 /* The Landing pages tab's six views (owner request 2026-11-23, numbered like the CRO prototype). 1, 5 and 6 follow the
- * date range above; 2, 3 and 4 use their own fixed windows of complete days. */
+ * date range above; 2, 3 and 4 use their own fixed windows of complete days. Page attention and the Visitor journey
+ * were views 7 and 8 until they got their own sidebar pages (owner, 11 Dec 2026). */
 const LANDING_VIEWS = [
     { key: 'all', label: '1. All landing pages' }, { key: 'compare', label: '2. Week / Month compare' }, { key: 'funnel', label: '3. Funnel by page' },
     { key: 'daily', label: '4. Date-wise' }, { key: 'segments', label: '5. Page type, source, device' }, { key: 'grids', label: '6. Page × source grids' },
-    // Owner, 11 Dec 2026 (docs/plans/cro-journey.md): each loads its stored figures only when opened.
-    { key: 'attention', label: '7. Page attention' }, { key: 'journey', label: '8. Visitor journey' },
 ];
 
 /** The Landing pages tab: six views of the store's landing pages; every page name opens its deep dive in the left-side
@@ -695,9 +696,7 @@ function LandingTab({ rq }) {
           : view === 'funnel' ? <FunnelByPage brand={rq.brand} onOpen={open}/>
             : view === 'daily' ? <PagesDaily brand={rq.brand} onOpen={open}/>
               : view === 'grids' ? <GridCard rq={rq}/>
-                : view === 'attention' ? <PageAttention brand={rq.brand}/>
-                  : view === 'journey' ? <VisitorJourney brand={rq.brand}/>
-                    : <LandingReport rq={rq} part={view} onOpen={open}/>}
+                : <LandingReport rq={rq} part={view} onOpen={open}/>}
       {dive ? <PageDive brand={rq.brand} path={dive.path} type={dive.type} onClose={() => setDive(null)}/> : null}
     </div>);
 }
@@ -724,7 +723,8 @@ function AdsLandingCard({ brand }) {
     return (<Card title="Ads × landing pages" flush
       sub={`Meta spend ${fmtDate(d.window.from)} – ${fmtDate(d.window.to)} per page the ads link to, and how that page converts for every visitor (Shopify). Store conversion ${pct(d.store_conversion_rate)}.`}
       actions={d.flagged_spend ? <span className="lane-chip lane-due">{money(d.flagged_spend, 'USD', 0)} on pages to fix</span> : null}>
-      {d.pages.length ? (<div className="table-wrap"><table className="t compact sticky-first">
+      {d.pages.length ? <AdsLandingPhoneCards rows={rows}/> : null}
+      {d.pages.length ? (<div className="table-wrap hide-sm"><table className="t compact sticky-first">
         <thead><tr><th>Page</th><th className="r">Ad spend</th><th className="r hide-sm">Ad visits</th><th className="r">Conversion</th><th className="r hide-sm">Bounce</th>
           <th className="r" title="What one ad visit cost">Cost / ad visit</th><th className="r" title="The page's revenue per visit minus the cost of an ad visit, before product costs">Left / ad visit</th><th>Verdict</th></tr></thead>
         <tbody>{rows.map((r) => {
@@ -743,10 +743,28 @@ function AdsLandingCard({ brand }) {
         })}</tbody>
       </table></div>) : <div className="muted small" style={{ padding: 16 }}>No Meta ad with a saved link spent money in these days.</div>}
       <div className="row muted xs" style={{ justifyContent: 'space-between', padding: '8px 16px 12px', gap: 8, flexWrap: 'wrap' }}>
-        <span>Conversion and bounce are the page&rsquo;s own for every visitor. Fix and Scale pages also appear in the Action plan.{d.unlinked_spend ? ` ${money(d.unlinked_spend, 'USD', 0)} of spend is on ads without a saved link.` : ''}</span>
+        <span><span className="hide-sm">Conversion and bounce are the page&rsquo;s own for every visitor. Fix and Scale pages also appear in the Action plan.</span>{d.unlinked_spend ? ` ${money(d.unlinked_spend, 'USD', 0)} of spend is on ads without a saved link.` : ''}</span>
         {d.pages.length > 8 ? <button type="button" className="link-btn" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${d.pages.length}`}</button> : null}
       </div>
     </Card>);
+}
+
+/** Ads x landing pages on phones (owner, 11 Dec 2026): one small card per page with only what decides it (spend,
+ * conversion, what is left per ad visit and the verdict); the ad names and the other columns stay on computers. */
+function AdsLandingPhoneCards({ rows }) {
+    return (<div className="only-sm ads-lp-cards">{rows.map((r) => {
+        const v = ADS_VERDICT[r.verdict] ?? ADS_VERDICT.ok;
+        const left = r.left_per_ad_visit;
+        return (<div key={r.path} className="ads-lp-card">
+          <div className="ads-lp-top"><b className="ads-lp-path">{r.path}</b><span className={`lane-chip ${v.lane}`}>{v.label}</span></div>
+          <div className="ads-lp-figs">
+            <div><span>Ad spend</span><b className="num">{money(r.spend, 'USD', 0)}</b></div>
+            <div><span>Conversion</span><b className="num">{r.conversion_rate === null ? '—' : pct(r.conversion_rate)}</b></div>
+            <div><span>Left per ad visit</span><b className={`num ${left === null ? '' : left >= 0 ? 'chg-up' : 'chg-down'}`}>{left === null ? '—' : money(left)}</b></div>
+          </div>
+          {r.better_page ? <div className="small">Better page now: <b>{r.better_page}</b> ({pct(r.better_page_cvr)})</div> : null}
+        </div>);
+    })}</div>);
 }
 
 /** Views 1 (every page, with the tiles) and 5 (page types, sources, devices) of the range's landing page report. */
@@ -915,10 +933,10 @@ function SiteHealthTab({ rq }) {
 }
 
 function VitalsTable({ rows, head, pick }) {
-    const cell = (m, v) => { const r = v?.rating; return <span className={`cro-vd ${r === 'good' ? 'up' : r === 'poor' ? 'down' : r ? 'cro-warn' : 'muted'}`}><i/>{fmtVital(m, v?.p75)}</span>; };
+    const cell = (m, v) => { const r = v?.rating; return <span className={`cro-vd ${r === 'good' ? 'up' : r === 'poor' ? 'down' : r ? 'cro-warn' : 'muted'}`}><i/>{plainVital(m, v?.p75, v?.rating)}</span>; };
     return (<div className="table-wrap"><table className="t compact">
-      <thead><tr><th>{head}</th><th className="r">Page loads</th>{VITALS.map((v) => <th key={v.key} className="r" title={v.help}>{v.key.toUpperCase()}</th>)}</tr></thead>
-      <tbody>{rows.slice(0, 15).map((r) => (<tr key={pick(r)}><td style={{ maxWidth: 260 }}><div className="ellipsis strong" title={pick(r)}>{pick(r)}</div></td><td className="r">{fmtInt(r.page_loads)}</td>
+      <thead><tr><th>{head}</th><th className="r hide-sm">Page loads</th>{VITALS.map((v) => <th key={v.key} className="r" title={v.help}>{v.short}</th>)}</tr></thead>
+      <tbody>{rows.slice(0, 15).map((r) => (<tr key={pick(r)}><td style={{ maxWidth: 260 }}><div className="ellipsis strong" title={pick(r)}>{pick(r)}</div></td><td className="r hide-sm">{fmtInt(r.page_loads)}</td>
         {VITALS.map((m) => <td key={m.key} className="r">{cell(m.key, r[m.key])}</td>)}</tr>))}</tbody>
     </table></div>);
 }
@@ -1357,7 +1375,9 @@ function SalesTab({ rq }) {
         codes: `/cro/discount-codes${qs(rq)}`,
         customers: `/cro/customers${qs(rq)}`,
     });
-    return (<><div className="grid cols-2">
+    // Discount codes first, then the sales breakdown and order health (owner, 11 Dec 2026).
+    return (<><DiscountCodesCard rq={rq} q={codes}/>
+    <div className="grid cols-2">
       <Card title="Total sales breakdown" flush>
         <CroGate query={q}>
           {(d) => (<>
@@ -1384,7 +1404,6 @@ function SalesTab({ rq }) {
         </CroGate>
       </Card>
     </div>
-    <DiscountCodesCard rq={rq} q={codes}/>
     <CustomersCards rq={rq} q={customers}/></>);
 }
 

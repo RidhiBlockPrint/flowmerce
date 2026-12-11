@@ -21,7 +21,7 @@ const STEPS = [
     { key: 'order_rate', label: 'Ordered', source: 'Shopify', help: 'Visits that completed checkout, out of all visits (Shopify).' },
 ];
 
-/** Landing pages > 8. Visitor journey: one request, when the view is opened. */
+/** CRO > Visitor journey (its own sidebar page since 11 Dec 2026; it was Landing pages > 8): one request, when opened. */
 export function VisitorJourney({ brand }) {
     const q = useApi(`/cro/journey${qs({ brand })}`);
     return (<CroGate query={q}>
