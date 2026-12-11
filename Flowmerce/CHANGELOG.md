@@ -2,6 +2,28 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-11 (Creative Strategist in US dollars)
+
+### Changed
+- **Creative Strategist shows Ridhi in US dollars** (owner, 11 Dec 2026), behind `CREATIVE_IN_DOLLARS` (off; on in
+  the local `.env`). Ridhi's Meta account reports in rupees. With the switch on, every ad figure Creative shows or
+  gives Claude is turned into dollars at the rupee rate the team keeps on Ads > Rules, so Ads and Creative show the
+  same dollars. That covers spend, revenue and cost per purchase on Overview, Ad tags, Video hooks, Concepts results
+  and "About this ad", plus the spend floors. The Video and Static briefs drop their "(₹…)" brackets.
+  - The minimum spend to judge an ad stays stored in rupees: Ridhi's ₹1,000 shows as $11.36. Dollars typed on the
+    Rules form are saved back in rupees, and an unchanged $11.36 keeps ₹1,000 exactly.
+  - One rate for everything: today's, in the ad account's time zone, as Ads uses. Figures and the rule are
+    therefore always turned at the same rate, whatever period is picked.
+  - With no rate set, or an ad account or rate that can't be read, the page keeps rupees, labelled so, and the log
+    says why. Switched off, the Rules page reads nothing extra.
+  - `ads/data.py` gains `per_dollar(currency, day)`, the one quiet rate reader that Ads' "$ (₹)" figures and
+    Creative share. The Creative tests now clear a `CREATIVE_IN_DOLLARS` set in the local `.env`
+    (`tests/unit/creative/conftest.py`).
+  - CPC was already in dollars and is unchanged.
+  - Claude's recommendations and concepts saved before the change still quote rupees in their text.
+  - New `creative/dollars.py`; tests in `tests/unit/creative/test_creative_in_dollars.py`.
+  - Undo: remove `CREATIVE_IN_DOLLARS` and restart.
+
 ## 2026-12-11 (CRO Page attention, Open in Clarity and the Visitor journey; pushed 11 Dec 2026)
 
 ### Added

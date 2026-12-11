@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from ..seo.db import now
-from . import generate, products, service, tagging
+from . import dollars, generate, products, service, tagging
 from . import patterns as p
 from .agent_facts import marketplace
 from .config import creative_config, is_new_db, store_for
@@ -188,18 +188,18 @@ def overview(brand: str) -> dict[str, Any]:
     if creative_config().demo:
         rows = [{**c, "stage": "to_brief", "ads": [], "result": None} for c in concepts]
         return {**listed, "concepts": rows, "currency": "USD", "minSpend": None}
-    from ..ads import data as ads_data
-
     saved = _saved(brand)
     ids = [str(c["id"]) for c in concepts]
     linked = sorted({str(a["id"]) for i in ids for a in saved["links"].get(i, [])})
     with ThreadPoolExecutor(max_workers=3) as pool:
         briefs = pool.submit(_briefed, ids)
         figures = pool.submit(_figures, brand, linked)
-        rules = pool.submit(service._creative_rows, "rule", store_for(brand))
-        briefed, rows = briefs.result(), figures.result()
-        rule_rows = rules.result()
-    rule = p.rule_from_row(rule_rows[0] if rule_rows else None)
+        rules = pool.submit(service.stored_rule, store_for(brand))
+        briefed, rows, rule = briefs.result(), figures.result(), rules.result()
+    per_dollar = dollars.rate(brand)
+    if per_dollar is not None:  # CREATIVE_IN_DOLLARS (dollars.py)
+        rows = dollars.rows_in_dollars(rows, per_dollar)
+        rule = dollars.rule_in_dollars(rule, per_dollar)
     by_id = {a["adId"]: a for a in p.ad_performance(rows, {}, {}, [], rule, keep_idle=True)}
     out = []
     for c in concepts:
@@ -207,11 +207,10 @@ def overview(brand: str) -> dict[str, Any]:
         judged = judge(saved["links"].get(cid, []), by_id, rule)
         stage = stage_of(cid in saved["dropped"], cid in briefed, judged["result"])
         out.append({**c, "stage": stage, "briefed": cid in briefed, **judged})
-    meta = ads_data.account(f"meta:{brand}") or {}
     return {
         **listed,
         "concepts": out,
-        "currency": str(meta.get("currency") or "USD").strip() or "USD",
+        "currency": dollars.USD if per_dollar else dollars.account_currency(brand),
         "minSpend": rule["min_spend"],
     }
 
