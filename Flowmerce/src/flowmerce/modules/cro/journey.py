@@ -6,7 +6,10 @@ per landing page, over the last WINDOW_DAYS complete days. Two sources, each for
 well (both checked against each other on 11 Dec 2026, 7 days):
 * GA4 gives the only "viewed a product" step: of the people who started a visit, how many then
   viewed a product (runFunnelReport, a closed funnel session_start -> view_item). Counted in
-  people (GA4's active users).
+  people (GA4's active users), visitors in the United States only (owner, 11 Dec 2026): GA4
+  keeps bot visits Shopify leaves out (Cotton Print Club, 19 Nov-9 Dec 2026: about 20,000
+  computer visits of 2-4 seconds from Singapore, Brazil and other countries), and both stores
+  sell to the US. With the filter CPC's GA4 computer visitors (8,390) match Shopify's (7,894).
 * Shopify gives visits, added to cart, reached checkout and completed checkout (its own sessions
   report, bots left out). GA4 missed about half of Shopify's checkouts in that check (Ridhi 353
   begin_checkout against 644 visits that reached checkout), so GA4 is not used past the product.
@@ -69,6 +72,7 @@ SHOPIFY_TIMES = {  # time field -> the count it is an average over
     "time_to_first_purchase": ("to_purchase_s", "ordered"),
 }
 GA4_STEPS = {1: "visit", 2: "product"}  # funnel step number -> our key
+GA4_COUNTRY = "United States"  # GA4's product step counts US visitors only (see above)
 GA4_TOTAL = "RESERVED_TOTAL"
 
 
@@ -82,25 +86,25 @@ def funnel_body(w: Window, breakdown: str, pages: list[str] | None = None) -> di
     """GA4's closed funnel session_start -> view_item over `w`, split by `breakdown` (pure). GA4
     picks each step's top values on its own, so a landing page in step 1's list can be missing
     from step 2's (seen 11 Dec 2026); with `pages` (Shopify's busiest landing pages) both steps
-    are asked about exactly those pages."""
+    are asked about exactly those pages. Only visitors in GA4_COUNTRY are counted."""
 
     def step(name: str, event: str) -> dict[str, Any]:
         return {"name": name, "filterExpression": {"funnelEventFilter": {"eventName": event}}}
 
-    only = (
-        {
-            "dimensionFilter": {
+    filters: list[dict[str, Any]] = [
+        {"filter": {"fieldName": "country", "stringFilter": {"value": GA4_COUNTRY}}}
+    ]
+    if pages:
+        filters.append(
+            {
                 "filter": {
                     "fieldName": "landingPage",
                     "inListFilter": {"values": pages, "caseSensitive": False},
                 }
             }
-        }
-        if pages
-        else {}
-    )
+        )
     return {
-        **only,
+        "dimensionFilter": {"andGroup": {"expressions": filters}},
         "dateRanges": [{"startDate": w[0].isoformat(), "endDate": w[1].isoformat()}],
         "funnel": {
             "isOpenFunnel": False,

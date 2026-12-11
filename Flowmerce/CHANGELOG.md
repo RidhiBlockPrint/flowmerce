@@ -2,6 +2,14 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-11 (CRO Visitor journey: GA4 counts US visitors only; pushed 11 Dec 2026)
+
+### Changed
+- The Visitor journey's "viewed a product" step (GA4) counts visitors in the United States only (owner, 11 Dec 2026;
+  `cro/journey.py` `GA4_COUNTRY`). CPC's GA4 counted about 20,000 bot visits from Singapore, Brazil and other countries
+  that Shopify leaves out, so it showed 27,678 computer visitors against Shopify's 7,894; with the filter it is 8,558
+  against 7,686. The screen says "US people". Findings in `docs/plans/cro-journey.md` section 5.
+
 ## 2026-12-11 (CRO Page attention, Open in Clarity and the Visitor journey; pushed 11 Dec 2026)
 
 ### Added

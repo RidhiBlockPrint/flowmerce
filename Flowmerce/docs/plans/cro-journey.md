@@ -26,7 +26,7 @@ as far as Clarity and GA4 allow, with no extra Clarity calls:
 |---|---|---|---|
 | 1. Page attention | Built from the Clarity rows `behaviour.py` already stores daily | 0 extra Clarity calls (Clarity allows 10 a day per project) | Clarity figures start 7 Dec 2026, so up to 7 days; pages under 30 Clarity visits in the 7 days are counted, not ranked |
 | 2. Open in Clarity | Open the project's Heatmaps / Recordings page and copy the page's full address | Clarity documents no link that opens one page's heatmap or recordings (checked 11 Dec 2026) | One paste into Clarity's URL filter; needs each store's Clarity project id |
-| 3. Journey | **A**: GA4 for the "viewed a product" step only (in people); Shopify for visits, cart, checkout, order | GA4 missed about half of Shopify's checkouts (section 5) | Two units on one screen (people, visits), labelled |
+| 3. Journey | **A**: GA4 for the "viewed a product" step only (in people; US visitors only since the same day, section 5); Shopify for visits, cart, checkout, order | GA4 missed about half of Shopify's checkouts (section 5) | Two units on one screen (people, visits), labelled |
 | 4. Checkout time | **A**: Shopify's average time to first purchase minus average time to first checkout, labelled an estimate | The only figure we can read | The two averages cover different visits; a negative gap is shown as "—" |
 
 Not possible, and why:
@@ -64,7 +64,7 @@ repeats or skips a row; past 6,000 rows the oldest days are left out and the log
   `landing_page_path` (top 15 by sessions). Fields: sessions, sessions with cart additions, sessions that reached
   checkout, sessions that completed checkout, `time_to_first_cart`, `time_to_first_checkout`,
   `time_to_first_purchase` (average seconds from the start of the visit).
-- **GA4**: 2 calls to `runFunnelReport` (Data API **v1alpha**) through `google.ga4_run_funnel_report` (60 s time
+- **GA4** (United States visitors only, see section 5): 2 calls to `runFunnelReport` (Data API **v1alpha**) through `google.ga4_run_funnel_report` (60 s time
   limit, up to 3 attempts for network failures and 5xx, as the other GA4 calls): a closed funnel `session_start →
   view_item`, broken down by `deviceCategory`, then by `landingPage` filtered to Shopify's 15 busiest pages. The
   filter matters: without it GA4 picks each step's top 15 on its own, and a page could miss its product step (seen on
@@ -98,9 +98,21 @@ holds about 2,500 rows for the length of one request.
 - First saved read (11 Dec 2026), Cotton Print Club, 12 Nov to 9 Dec: 30,338 Shopify visits, 55% viewed a product,
   5.7% added to cart, 3.8% reached checkout, 2.4% ordered, checkout about 3.1 min. All 15 busiest landing pages had
   GA4's product step once the funnel was filtered to Shopify's list.
-- **Open question for the owner**: on CPC, GA4 counts 27,678 desktop people against 7,894 Shopify desktop visits
-  (and 42,076 people in all against 30,338 visits).
-  GA4's device split for CPC looks inconsistent with Shopify's (possibly a GA4 tagging quirk); not investigated.
+- **CPC's GA4 counted far more computer visitors than Shopify** (27,678 people against 7,894 visits; 42,076 against
+  30,338 in all). Checked 11 Dec 2026 with read-only GA4 reports, 12 Nov-9 Dec:
+  - **Bot visits from abroad.** About 20,000 computer visits from Singapore (10,425), Brazil (4,072), Colombia,
+    Argentina, Vietnam, Russia, Pakistan and Mexico, each 2-4 seconds long on average, on Windows or Linux Chrome,
+    "direct" or "(not set)", each a first visit. Most came 19-24 Nov (9,111 visits on 21 Nov alone). Shopify leaves
+    bots out; GA4 does not. Ridhi has the same pattern on a small scale (1,354 computer visits from Singapore).
+  - **Not a doubled tag**: CPC's phone visits match (GA4 18,245, Shopify 19,919), `session_start` is below sessions,
+    and only the store's own addresses send data.
+  - **CPC's GA4 starts on 19 Nov 2026** (Ridhi's has data from 1 Sep), so until about 17 Dec its 28 days hold only
+    the days since then.
+  - **Decision (owner, 11 Dec 2026): GA4's product step counts US visitors only** (`journey.GA4_COUNTRY`), for both
+    stores; both sell to the US. After the re-read: CPC computers 8,558 GA4 people against 7,686 Shopify visits;
+    Ridhi 44,616 people (was 48,353; its India computer visits, probably the team, are left out too).
+  - Not changed: Drop points' GA4 votes read the same GA4 data with the bots in; the 19-24 Nov burst can move CPC
+    pages' "usual" there.
 - In Clarity's stored week, rage and dead clicks were 0 on every ranked page; quick backs reached 49% (CPC `/search`);
   script errors were often 75-100% of visits.
 
