@@ -426,6 +426,36 @@ Owner approved 9 Dec 2026 ("Yes, build it"), after the Creative Insights and Ads
   `WhyCard`, `VoteMarks`, `WhyLine` and the two grid columns, the `w` request in `Cro.jsx`, the phase 4 helpers in
   `lib/cro.js`, the demo `dpWhy`/`dropPointWhy` and the "phase 4" block after the Drop points styles in `globals.css`.
 
+## 2026-12-08 (Smooth page changes and loading outlines shaped like the page)
+
+The owner approved the next two steps after the Apple motion set; the iPhone check was skipped at the owner's request.
+
+### Changed
+- **Choosing a page in the sidebar** now fades the old page out and the new one in, a little lifted, while the top bar
+  and the sidebar stay still (about a third of a second). If the hosted app is slow to answer, the fade lets go after
+  0.6 s so the screen never looks frozen; the page then changes as before. Ctrl/Cmd-clicks (new tab), the page already
+  open, people who ask for less motion and browsers without the feature (Firefox, Safari before 18) work exactly as
+  before. Links inside pages are unchanged.
+  Clicking a second page while a fade is still running takes over: the screen ends on the second page and the fade
+  ends once, when that page arrives.
+- **The loading outline has the shape of the page that is coming**: Home's large tile beside the small ones, an
+  overview's date controls, three cards and charts, or a list's filter chips and table rows. Other pages keep the
+  general outline. When the data arrives the outline fades out over the page instead of being swapped for it; a page
+  that needs no wait shows at once, as before. Which page gets which outline is one table, `lib/placeholders.js`.
+- No new requests or server work: page request counts are unchanged.
+
+### Not checked
+- A real iPhone (skipped at the owner's request), Safari and Firefox.
+- The fade on the hosted app: in the demo preview a page the server had not prepared yet took up to 1.5 s (development
+  mode only); a prepared page arrived in 0.2 s and the whole fade took 0.5 s.
+
+### To undo
+- Delete `frontend/src/components/pageTransition.js`, `frontend/src/lib/placeholders.js` and
+  `frontend/tests/page-change.test.mjs`; in `components/Shell.jsx` remove `createPageChanger`, `PageChange`,
+  `PageArrival` and the `onClick` on the sidebar links; in `components/LoadGate.jsx` go back to one `PagePlaceholder`
+  without `outline`, `leaving` and `fading`; remove the "page changes fade" section at the end of `app/globals.css` and
+  the outline rules after `.load-gate-row`.
+
 ## 2026-12-08 (CRO Drop points: the rules for votes, money at stake and causes)
 
 ### Added
@@ -532,6 +562,41 @@ From the phone work (owner, 8 Dec 2026: the CEO reads Flowmerce mostly on a phon
   `stored_newest_day` and `SETTLE_DAYS` in `search_pages.py`, the `search_late` title in `views/Cro.jsx` and the tests.
   No stored data changes.
 
+## 2026-12-08 (Apple motion: one rhythm, cards that rise as you scroll, a top bar that gets out of the way)
+
+The owner approved the motion ideas taken from Apple's MacBook page and Liquid Glass article (parts A-F).
+
+### Changed
+- **One motion rhythm (A).** Every entrance, chart draw and slide now uses four named timings and three named curves
+  measured on apple.com, instead of 26 typed-in values. Charts and bars draw in 0.5 s (some took up to 1.2 s).
+- **Cards rise into place as you scroll to them (B)** on every page, instead of all cards moving at once on open.
+  Cards already on screen are simply there. The rise is over once a card is 96 px onto the screen, so no card is ever
+  left faded, and it ends at a fixed place, so cards that never lifted on hover still don't. Rows that scroll inside
+  their own box (the Calendar agenda) keep their old entrance. Browsers that cannot tie motion to scrolling show every
+  card at once.
+- **Top bar (C):** clear while the page is at the top, glass once the page scrolls under it. On computers the page
+  behind a drawer is softly blurred as well as dimmed (not on phones, to keep them smooth; not behind dialogs, whose
+  own glass would lose its blur).
+- **Phone top bar (D)** slides away while reading down and comes back on the first scroll up. It stays while anything
+  in it is in use (an open brand menu).
+- **Phones (E):** the 14-day strip and the pipeline summary stop neatly on a card when swiped; chip rows and switches
+  settle on a chip. Switches and menus have nested corners (pill 8 px inside a 12 px frame, menu rows 7 px inside 14 px).
+- **Finishing touches (F):** arrows on buttons and links nudge 2 px toward where they lead; big Home, Creative and Ads
+  figures sit a little tighter; charts wait to draw until their card scrolls into view, so every chart is seen drawing.
+- Everything is off for anyone who asks the phone or computer for less motion; nothing adds requests or server work.
+
+### Not checked
+- A real iPhone or iPad (checked at 390 px and 778 px in the browser pane on 12 pages, including Calendar).
+- Safari and Firefox. Safari 26 (iPhone, 2025) can tie motion to scrolling, so the CEO's iPhone most likely gets the
+  scroll rise and the clear top bar: a real-iPhone check matters. Older Safari and Firefox show cards at once.
+
+### To undo
+- Remove the "Apple motion" section at the end of `frontend/src/app/globals.css` and the motion settings in its
+  `:root`, putting back the typed-in curves (a copy of the file from just before is kept, not committed, at
+  `Flowmerce/data/undo/globals.before-apple-motion-2026-12-08.css`); delete
+  `components/topbarTuck.js`, `components/chartsInView.js` and `tests/apple-motion.test.mjs`; remove their two lines
+  from `components/Shell.jsx` and the `icon-<name>` class from `components/Icon.jsx`.
+
 ## 2026-12-08 (Date picker fits on tablets and small laptops)
 
 ### Fixed
@@ -546,6 +611,138 @@ From the phone work (owner, 8 Dec 2026: the CEO reads Flowmerce mostly on a phon
   panels inside the page area, no sideways scroll. Not checked on a real tablet.
 - To undo: put back the old `useFit` in `croDates.jsx`, remove `fitInside` from `lib/cro.js` and its six tests from
   `tests/cro-dates.test.mjs`, and remove the `@media (min-width: 761px) and (max-width: 1024px)` `.dp-*` rule.
+
+## 2026-12-08 (Glass: lit edges, a lens rim and a light that follows the mouse)
+
+The owner compared five glass styles side by side (a demo page outside the app, after studying Apple's MacBook page
+and its Liquid Glass announcement) and chose "option 3" for its look and low cost.
+
+### Changed
+- **Small floating parts** (the top bar, menus, date and month pickers, the tag reminder, messages and the selected
+  All / Ridhi / CPC and Day / Week / Month pill) are now two layers: a frosted centre and a clearer, brighter rim that
+  lets the colours behind show at the edge, like the edge of a lens. Light catches the top-left edge and a faint shade
+  sits on the bottom-right, so the glass reads as thick and rounded. The top bar's rim is thinner so page text never
+  reads through it. The selected pill sits on the switch's solid track, so it gets the lit edges, rim and light without
+  a blur (a blur there would only repeat the grey and cost work on every switch).
+- **Large panels** (drawers, dialogs, the sliding sidebar, search results) keep one frosted layer with the same lit
+  edges: the rim needs a second blur, which would cost too much on a big area.
+- **The light follows the mouse** on computers (`components/glassShine.js`, started once by `Shell.jsx`; 8 tests in
+  `tests/glass-shine.test.mjs`): one listener for the whole app, at most one update per screen refresh, and the light's
+  position is registered as not passed down, so moving it re-styles only the glass part, not the tables inside a
+  drawer. Phones, tablets and people who ask for less motion get a still light.
+- No new requests, packages or server work. "Reduce transparency" still gives solid panels.
+
+### Fixed
+- **Pop-ups inside a page were never frosted** (date picker, month picker, tag reminder, messages): the opening "rise"
+  animation kept its end state, which stops the browser from blurring what is behind anything inside it. The page
+  wrapper (`.content > .load-gate`), messages, the tag reminder, the month picker and "Show more" sections now use
+  fill `backwards`. Cards and tiles keep `both` on purpose: switching them would also switch on hover lifts that have
+  never worked, a visible change not asked for. So a menu inside a card is still solid-looking rather than frosted.
+- Not checked: Safari on a real iPhone or Mac (the -webkit- versions are written but untested), and frame rates on a
+  real phone.
+- **To undo:** in `globals.css` put back the earlier glass block (the "glass (only where the browser can blur)" rules
+  and `--glass-edge`, plus the three `@property --shine-*` lines), remove `.content > .load-gate { ... }` and change the
+  four `rise ... backwards` back to `both`; delete `components/glassShine.js` and
+  `tests/glass-shine.test.mjs` and the two `startGlassShine` lines in `Shell.jsx`.
+
+## 2026-12-08 (Phone: Hand checks as cards, bigger touch areas for small links)
+
+### Changed
+- **Shipping > Hand checks on a phone:** each order is now a card (order number and check type on top, what is wrong
+  across the card below) instead of a table row squeezed to 88-257 px tall; rows are now 80-155 px. A long type such as
+  "Amazon parcel not on the Shopify order" wraps beside the order number instead of covering it (`.check-list`, added
+  to the table in `views/Shipping.jsx`). Computers keep the table.
+- **Small links are easier to tap on a phone:** article and topic titles, keyword and store links, CRO page paths and
+  sort headers, Shipping order numbers and age totals now have a touch area at least 32 px tall without anything on
+  the page moving. The journey flags keep their look and get a clear touch layer around them. Shipping > Analytics
+  legend keys get real 32 px rows (their touch areas would otherwise have overlapped). Checked on all 50 pages at
+  390 px: no tap targets under 32 px left, no new sideways scrolling, and no two links whose touch areas overlap. The
+  coloured bar segments on Shipping > Analytics stay thin on purpose: the legend keys below do the same thing.
+- Not checked: a real phone, and links inside drawers and dialogs (they sit outside the page area, so they are not
+  enlarged yet).
+- **To undo:** remove the Hand checks and touch-area lines in the phone block of `globals.css` (from "Shipments and
+  Hand checks" to `.segbar-key { min-height: 32px; }`, keeping the Shipments rules as `.ship-list` only) and the
+  `check-list` class in `views/Shipping.jsx`.
+
+## 2026-12-08 (Whole-app check: overlaps fixed, smoother motion)
+
+Every page (50) was checked in the browser at 390, 820 and 1280 px for sideways scrolling, cut-off or overlapping
+text and broken pictures (owner, 8 Dec 2026).
+
+### Fixed
+- **Shipping > Hand checks on a phone** slid sideways: the "All types" drop-down grew to its longest option. Drop-downs
+  on a phone now stay inside their card.
+- **Ads > Diagnosis on a phone:** "What moved ROAS" ran past the card's edge; its columns now fit a phone.
+- **CRO > Conversion, "vs comparison" column:** two lines of figures were squashed on top of each other in a 14 px grey
+  bar, because the cell and the discount share bar used the same style name. The cell has its own style now (`.cro-vs-lines`).
+- **Ads > Campaigns, Kind column:** a long kind ran under the green Active pill; it now ends in "…" with the full text
+  on hover.
+- **CRO > Overview chart:** event labels close together (Thanksgiving, Black Friday) drew over each other; a label that
+  would overlap now sits a row higher (`eventLabelRows` in `lib/cro.js`, 5 tests in `cro-overview.test.mjs`); on a
+  narrow chart (a phone) they show the star only (the Table view and screen readers give the name).
+
+### Changed
+- **Smoother on tablets and computers:** the moving background draws at most 30 times a second instead of at the
+  screen's full rate (60-120), and holds still while the page scrolls (`ambient.worker.js`, `AmbientBackground.jsx`,
+  4 tests in `ambient.test.mjs`). It moves too slowly for the difference to show, and the glass top bar no longer has to
+  re-blur on every frame.
+- The Ads verdict dot's pulse and the CRO Overview's day window now move by scale and slide (done by the graphics
+  chip) instead of repainting or re-laying out the page on every frame. The pulse ring is now the dot's own colour (was
+  grey). `.ovbar-fill` in globals.css is unused (no page draws it): a cleanup for later.
+- Not checked: frame rates on a real phone or tablet (the browser preview was not on screen, so no frame counts were
+  taken). The pause seen on first opening CRO > Overview (61-132 ms) was the development server preparing the page;
+  later openings had no pause.
+- **To undo:** revert these lines in `globals.css` (phone drop-down and Diagnosis rules, `.cro-vs-lines`, `.ov-evlab.icon-only`, the verdict dot,
+  `.ov-win`), `views/Cro.jsx`, `views/Ads.jsx`, `components/croOverview.jsx`, `lib/cro.js`, `ambient.worker.js` and
+  `AmbientBackground.jsx`, and delete `tests/ambient.test.mjs` and the five new tests in `cro-overview.test.mjs`.
+
+## 2026-12-08 (Glass layers and sizes for every screen)
+
+### Changed
+- **Floating layers are frosted glass** (owner, 8 Dec 2026: "liquid glass, as minimal as Apple"): the top bar, the
+  sliding sidebar, side drawers, dialogs, menus, search results, date pickers and messages blur what is behind them.
+  Cards, tiles, tables and charts stay solid so figures read cleanly. Glass is at least 72% opaque (84% where text
+  sits) and falls back to solid colour when the browser has no blur or the person asks for less transparency; the
+  sliding and pop-up motion stops when they ask for less motion. The selected Day / Week / Month button is a raised
+  white pill (it fades in; it does not slide between buttons). The top bar gains a soft shadow once the page scrolls.
+  Rules in the "Liquid glass and screen sizes" section at the end of `frontend/src/app/globals.css`.
+- **Four screen sizes** (phone up to 640 px, tablet 641-1024, laptop 1025-1439, wide 1440 and up): page titles and
+  headline figures keep their phone size up to 640 px and today's computer size from 1025 px, and grow smoothly on
+  tablets in between (computers are unchanged; on a phone the tile figures of Home and the SEO & Blog Overview go from 40 to 32 px). Home's small
+  tiles shrink their number when a tile is narrow; on a tablet, cards sit two to a row and an odd last card takes the
+  full row.
+- **Tablet sidebar is a strip of module tiles** (76 px, names on hover and to screen readers). Tapping the open
+  module's tile, the account chip, or the menu button opens the full sidebar over the page, with a Close button
+  (`useTabletWidth` in `components/Shell.jsx`). Computers (1025 px and wider) keep today's sidebar; phones keep the
+  slide-in menu.
+- Checked in the browser at 390, 820, 1024, 1280 and 1920 px: no sideways scrolling, desktop sidebar unchanged.
+  Not checked on a real iPhone, iPad or Android device; older pages keep about 25 of their own size breakpoints.
+- **To undo:** delete the "Liquid glass and screen sizes" section at the end of `globals.css`, put back the phone
+  sizes it replaced (`.page-title` 22 px and `.kpi-value` 21 px below 640 px, `.hb-huge` 44 px below 700 px,
+  `.ads-kpi-value` 28 px below 640 px), and remove `useTabletWidth`, `strip` and the account-chip click in `Shell.jsx`.
+
+## 2026-12-08 (Flowmerce on a phone)
+
+### Changed
+- **Every page reads better on a phone** (owner, 8 Dec 2026: the CEO reads Flowmerce mostly on a phone). Phone-only
+  rules (below 640 px wide) at the end of `frontend/src/app/globals.css`; the desktop layout is unchanged (checked at
+  1280 px). Buttons, chips and Day / Week / Month are at least 36-40 px tall (before: 12 to 92 controls a page under
+  32 px; after: 0 on Home, Shipments and Ads, 1-4 text links on CRO). Small labels are at least 12 px (Home: 66 below
+  11.5 px before, 11 after). No Back link (the menu is the way back); a single page button such as Refresh now sits
+  beside the title. Period and chip rows stay on one line and slide sideways. On the Ads Campaigns, CBO health and ads
+  tables the name column stays in view while the rest slides (opt-in class `sticky-first`, so other tables keep their
+  row tints). The top bar, page edges and messages leave room for the iPhone notch and home bar, upright and sideways. Form fields use 16 px text so the iPhone does not zoom in.
+- **Home on a phone:** Orders, Average order, Conversion and Visits sit two to a row (`hb-small` on the small tiles in
+  `components/home.jsx`), and the operations figures too; the page is about 15% shorter (3,188 px to 2,645 px).
+- **Shipments on a phone:** the five drop-downs and Export CSV fold behind one **Filters** button that counts the
+  filters set ("Filters (1)"; a changed sort is not counted, since it hides no order), and each order is a card (order and days since the last scan on top, status below)
+  instead of a table row (`ship-list` in `components/shipping.jsx`, `ShipmentsTab` in `views/Shipping.jsx`). The first
+  orders now show on the first screen. The filters work as before (same address parameters); new
+  `activeFilterCount` in `lib/shipping.js` with 4 tests (`frontend/tests/shipping-filters.test.mjs`).
+- **Ads Overview on a phone:** the headline figures come before Today's plan (`ads-strip` in `views/Ads.jsx`).
+- **No moving background on a phone** (`components/AmbientBackground.jsx`): it only cost battery there.
+- Not checked on a real iPhone or Android phone (browser at 390 px only); the notch spacing in particular needs a real
+  iPhone. Some CRO chart labels are still under 12 px.
 
 ## 2026-12-08 (SEO & Blog: a stopped blog can be tried again)
 

@@ -119,6 +119,12 @@ export function navItemShown(item, can, pagesOff = []) {
     return allowed && switchedOn;
 }
 
+/** A module's pages as the sidebar lists them: `items` and `advanced`, each only what navItemShown allows. */
+export function moduleLists(entry, can, pagesOff) {
+    const shown = (list) => (list ?? []).filter((i) => navItemShown(i, can, pagesOff ?? []));
+    return { items: shown(entry.items), advanced: shown(entry.advanced) };
+}
+
 /** The menu's name for a page's tab, so a page can say where you are now that it has no tab strip of its own. */
 export function tabLabel(to, tab) {
     const want = tab || defaultTab(to);

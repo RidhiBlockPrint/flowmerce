@@ -11,6 +11,12 @@ const COLOURS = ['#2DBE86', '#F0A020', '#4B8BFF', '#A07BF5', '#FF6B4F', '#27C4D9
 // Radians per millisecond for a point with s = 1 (the old speed: s * 0.3 per frame at 60 frames a second).
 const SPEED = (0.3 * 60) / 1000;
 
+/* The points drift slowly, so 30 drawings a second look the same as 60 or 120 while costing the screen half or less:
+ * every drawing also makes the glass top bar re-blur what is under it (8 Dec 2026). */
+const DRAW_EVERY_MS = 1000 / 30;
+/** True when enough time has passed since the last drawing (`lastDrawn` 0 = nothing drawn yet). */
+export const dueForDraw = (now, lastDrawn) => !lastDrawn || now - lastDrawn >= DRAW_EVERY_MS - 1;
+
 const frame = (fn) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fn) : setTimeout(() => fn(performance.now()), 16));
 const cancel = (id) => (typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame(id) : clearTimeout(id));
 
@@ -51,12 +57,13 @@ export function createAmbient(canvas, { w, h, dpr, still }) {
         }
     };
     const loop = (t) => {
-        // At most 100 ms of movement per frame, so coming back to the tab never makes the points leap.
+        if (running) id = frame(loop);
+        if (!dueForDraw(t, last)) return;
+        // At most 100 ms of movement per drawing, so coming back to the tab never makes the points leap.
         const dt = last ? Math.min(t - last, 100) : 0;
         last = t;
         for (const p of pts) p.a += p.s * SPEED * dt;
         draw();
-        if (running) id = frame(loop);
     };
     const resume = () => {
         if (still) { draw(); return; }

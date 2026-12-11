@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { REDIRECTS } from '../redirects.mjs';
-import { NAV, NAV_ITEMS, SETTINGS, hrefOf, itemActive, moduleOf, navItemShown, parentOf, pathMatches, showsSearch, tabLabel, usesRange } from '../src/lib/routes.mjs';
+import { NAV, NAV_ITEMS, SETTINGS, defaultTab, hrefOf, itemActive, moduleLists, moduleOf, navItemShown, parentOf, pathMatches, showsSearch, tabLabel, usesRange } from '../src/lib/routes.mjs';
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'app');
 const pageExists = (path) => existsSync(join(APP, path.replace(/^\//, '').replace(/:id/g, '[id]').replace(/:brand/g, '[brand]'), 'page.jsx'));

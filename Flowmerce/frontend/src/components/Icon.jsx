@@ -81,7 +81,7 @@ const PATHS = {
 };
 export function Icon({ name, size, className = '', title }) {
     const d = PATHS[name] ?? PATHS.info;
-    return (<svg className={`icon ${size ?? ''} ${className}`} viewBox="0 0 24 24" aria-hidden={title ? undefined : true} role={title ? 'img' : undefined}>
+    return (<svg className={`icon icon-${name} ${size ?? ''} ${className}`} viewBox="0 0 24 24" aria-hidden={title ? undefined : true} role={title ? 'img' : undefined}>
       {title ? <title>{title}</title> : null}
       <path d={d}/>
     </svg>);
