@@ -2,6 +2,30 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-11 (Shipping: Invalid tracking says which parcel needs the check)
+
+The owner saw numbers that scan under "Invalid tracking". An order is listed in its worst parcel's section with all its
+parcels, so a parcel moving fine appeared there beside its sister parcel that has no carrier word.
+
+### Changed
+- **Shipments list:** a parcel listed only because of its order shows its own state ("On track 0-3 days") and "Listed with
+  its order: another parcel is in Invalid tracking" (the same for Tracking missing, Needs checks and the late lists). In
+  an order of several parcels, the one in a hand-check section says "This parcel needs the check". `parcelStatus` in
+  `frontend/src/lib/shipping.js`; tests in `frontend/tests/shipping-parcel-status.test.mjs`.
+
+### Fixed
+- **"· 2 parcels" counts one brand's order only.** Ridhi and Cotton Print Club share order numbers; the parcel count (list
+  and order panel) now keys on brand and order number (`_packages`, `_order_key` in `shipping/board.py`), so an order is
+  never given the other brand's parcels. No count changed on 11 Dec (no active number shared by both brands).
+- **An order number both brands use is never opened as one order.** On both brands together, the order panel and its
+  notes and marks refuse such a number with "Order … exists in both Ridhi Block Print and Cotton Print Club. Pick one brand at the
+  top, then open the order again." (409), instead of listing both brands' parcels together and saving a note to the
+  first one's store. The screen already opens every order with its own brand (5 Dec), so this guards links and calls
+  made without one (`_find` in `shipping/board.py`).
+- Undo: revert `parcelStatus` and its use in `ShipmentsTable` (`frontend/src/components/shipping.jsx`), delete the test
+  file, and revert `_packages` / `_order_key` / `public_row` / the order panel's `counts` / `_find` in
+  `shipping/board.py` with the three tests in `test_board.py`.
+
 ## 2026-12-11 (CRO Homepage ideas, phase 1; committed 11 Dec 2026, not pushed)
 
 ### Added

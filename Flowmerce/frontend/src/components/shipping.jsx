@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { api, useApi } from '../lib/api';
 import { useApp } from '../lib/app';
 import { fmtDate, fmtDateTime, fmtInt, timeAgo } from '../lib/format';
-import { CAT, OUTCOME, SOURCE_TITLE, TEAM_LABEL, dayText, fmtMoney, missingParts, OUTCOMES, OUTCOME_REF } from '../lib/shipping';
+import { CAT, OUTCOME, SOURCE_TITLE, TEAM_LABEL, dayText, fmtMoney, missingParts, OUTCOMES, OUTCOME_REF, parcelStatus } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, Kv, LoadingBlock, Pill } from './ui';
 import { Drawer, useToast } from './overlays';
 import { Icon } from './Icon';
@@ -83,9 +83,6 @@ export function ShopifyOrderLink({ url, label }) {
       aria-label={label ? undefined : 'Open this order in Shopify admin'}><Icon name="external" size="sm"/>{label ?? null}</a>);
 }
 
-/* the active sections: a parcel listed with the rest of its order shows its own section underneath */
-const SECTIONS = ['tracking_missing', 'invalid', 'checks', 'red', 'orange', 'yellow', 'on_track'];
-
 export function ShipmentsTable({ rows, onOpen, empty }) {
     if (!rows.length)
         return <Empty icon="truck" title="No shipments match">{empty ?? 'Nothing matches these filters.'}</Empty>;
@@ -94,22 +91,22 @@ export function ShipmentsTable({ rows, onOpen, empty }) {
       <table className="t compact ship-list">
         <thead><tr><th>Order</th><th>Status</th><th className="hide-sm">Carrier</th><th className="hide-sm">Tracking</th><th>Since update</th><th className="hide-md">Last scan</th><th className="hide-md">Dispatched</th></tr></thead>
         <tbody>
-          {rows.map((r) => (<tr key={r.key}>
+          {rows.map((r) => { const own = r.resolved ? { cat: r.cat, note: '' } : parcelStatus(r); return (<tr key={r.key}>
               <td className="nowrap"><Button size="xs" variant="ghost" onClick={() => onOpen(r.order, r.brand)} title="Open this order">{r.order}</Button><ShopifyOrderLink url={r.shopifyUrl}/>{r.packages > 1 ? <span className="faint xs"> · {r.packages} parcels</span> : null}</td>
               <td><div className="row-wrap" style={{ gap: 4 }}>
-                  <CatPill cat={r.cat} resolved={r.resolved}/>
+                  <CatPill cat={own.cat} resolved={r.resolved}/>
                   {r.exception ? <Pill tone="crit">{r.exception.replace(/_/g, ' ')}</Pill> : null}
                   {r.flagged ? <Pill tone="info">Flagged</Pill> : null}
                   {r.archived ? <Pill tone="neutral" title="Archived in Shopify: it is no longer in Shopify's open orders, so follow it here">Archived in Shopify</Pill> : null}
                   {r.waitingAmazon ? <Pill tone="info" title="Sent with Amazon shipping (AFTN number). No carrier page tracks it: the real tracking appears once Amazon's record for the order arrives (14 days at most, then it is a hand check)">Waiting for Amazon tracking</Pill> : null}
                   {r.partial ? <Pill tone="warn" title="Another parcel of this order was delivered; this one is still on its way, so the order is not counted as delivered yet">Partly delivered ({r.partial.delivered} of {r.partial.of} parcels)</Pill> : null}
-                </div>{r.ownCat && r.ownCat !== r.cat && SECTIONS.includes(r.cat) ? <div className="faint xs">This parcel: {CAT[r.ownCat]?.label ?? r.ownCat}</div> : null}</td>
+                </div>{own.note ? <div className="faint xs">{own.note}</div> : null}</td>
               <td className="hide-sm small">{r.carrier || <span className="faint">Unknown</span>}</td>
               <td className="hide-sm small mono">{r.missingTracking ? <span className="faint">Missing</span> : r.trackUrl ? <a href={r.trackUrl} target="_blank" rel="noreferrer">{r.tracking}</a> : r.tracking}</td>
               <td className="small nowrap" title="Days since the last carrier scan (since dispatch while there is no scan yet)">{dayText(r.days)}</td>
               <td className="hide-md small" title={r.lastScanAt ? fmtDateTime(r.lastScanAt) : ''}>{r.lastScanAt ? <>{timeAgo(r.lastScanAt)}<div className="faint xs ellipsis" style={{ maxWidth: 200 }}>{r.lastScan}</div></> : <span className="faint">No scan data</span>}</td>
               <td className="hide-md small nowrap">{r.dispatchedAt ? fmtDateTime(r.dispatchedAt) : <span className="faint">Not yet</span>}</td>
-            </tr>))}
+            </tr>); })}
         </tbody>
       </table>
     </div>);
