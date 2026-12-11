@@ -120,9 +120,15 @@ _READS = ThreadPoolExecutor(max_workers=8, thread_name_prefix="ads-read")
 
 def _together(*reads: Callable[[], Any]) -> list[Any]:
     """Run independent reads at the same time; their answers in order (the first error is
-    raised)."""
+    raised).
+
+    A read no worker has started yet is taken back and run by the thread that waits for it, so a
+    read on the pool that waits on other reads (Company, Actions, Campaigns, Creatives) never waits
+    on one queued behind it. Waiting with `f.result()` alone could freeze every Ads page: with four
+    people opening Company at once, all 8 workers waited on reads none of them could start (shown
+    with the tests' fake data, 11 Dec 2026)."""
     futures = [_READS.submit(r) for r in reads]
-    return [f.result() for f in futures]
+    return [r() if f.cancel() else f.result() for f, r in zip(futures, reads, strict=True)]
 
 
 def _kept[**P, R](fn: Callable[P, R]) -> Callable[P, R]:

@@ -2,6 +2,25 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-11 (Ads pages no longer freeze when a few people open them at once)
+
+### Fixed
+- **Every Ads page could hang for good when a few people opened Ads pages at the same moment.** The Ads pages
+  read the database through one shared set of 8 background workers (`service._together`). Some pages hand a step
+  to a worker that then waits on more reads from the same 8: Company (Home and Ads Overview on All) and Actions
+  (also loaded by Ads Overview for one brand) tie up 2 workers per visitor, Campaigns 1-2, Creatives and CRO's
+  "Ads x landing pages" 1. With four people opening Company at once, all 8 workers waited on reads none of them
+  could start, and every Ads page stopped answering (shown with the test's fake data, 4 runs out of 4; found by
+  the Ads > Today review, 11 Dec 2026).
+  - Now a read that no worker has started yet is run by the thread that is waiting for it, so nobody ever waits
+    on a read stuck in the queue. With free workers the reads still run at the same time, so pages are not
+    slower. This also covers pages added later that nest the same way.
+  - Tests: `tests/unit/ads/test_read_pool.py` (8 tests: answer order, reads still side by side, one worker,
+    the first error, and 4 to 8 people opening Company, Actions and Campaigns at once).
+  - Undo: revert this change. By hand: in `src/flowmerce/modules/ads/service.py`, `_together`, put back
+    `return [f.result() for f in futures]` and its old two-line docstring, and delete
+    `tests/unit/ads/test_read_pool.py`.
+
 ## 2026-12-11 (CRO Drop points: GA4 page figures count US visitors only; pushed 11 Dec 2026)
 
 ### Changed
