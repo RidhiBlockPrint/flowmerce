@@ -8,6 +8,8 @@
 
 export const TABS = [
     { key: 'overview', label: 'Overview' },
+    // Page speed in plain words, next to the Overview (owner, 10 Dec 2026); it was under Advanced.
+    { key: 'site', label: 'Site health' },
     // What to do and whether it worked come right after the Overview (2026-11-30): this is what
     // Shopify's own reports do not give. They were under Advanced from 2026-11-21.
     { key: 'recommendations', label: 'Action plan' },
@@ -20,7 +22,6 @@ export const TABS = [
     { key: 'products', label: 'Products' },
     { key: 'sales', label: 'Sales' },
     // Opened now and then: kept in the sidebar's Advanced group.
-    { key: 'site', label: 'Site health', advanced: true },
     { key: 'alarms', label: 'Alarms', advanced: true },
     { key: 'changes', label: 'Change log', advanced: true },
 ];
@@ -410,26 +411,8 @@ export function toCsv(rows) {
 }
 
 /* ------------------------------------------------------------------ landing pages, site health, payments */
-/** Google's Core Web Vitals as the Site health tab names them. */
-export const VITALS = [
-    { key: 'lcp', label: 'Main content shows (LCP)', help: 'Largest Contentful Paint: how long until the biggest image or text block is on screen. Good: 2.5 s or less.' },
-    { key: 'inp', label: 'Reacts to a tap (INP)', help: 'Interaction to Next Paint: how long the page takes to respond to a tap or click. Good: 200 ms or less.' },
-    { key: 'cls', label: 'Layout stays put (CLS)', help: 'Cumulative Layout Shift: how much the page jumps while loading. Good: 0.1 or less.' },
-];
-/** Google's rating of a vital, as a calendar-lane chip. */
-export const RATING = {
-    good: { label: 'Good', lane: 'lane-live' },
-    needs_improvement: { label: 'Needs work', lane: 'lane-event' },
-    poor: { label: 'Poor', lane: 'lane-due' },
-};
-
-/** A vital's p75 for display: LCP in seconds, INP in milliseconds, CLS as a plain number. */
-export function fmtVital(metric, v) {
-    if (v === null || v === undefined || Number.isNaN(v)) return '—';
-    if (metric === 'cls') return Number(v).toFixed(2);
-    if (metric === 'lcp') return `${(v / 1000).toFixed(2)} s`;
-    return `${Math.round(v)} ms`;
-}
+/* Page speed words live in lib/speed.js (one place, owner 10 Dec 2026); kept importable from here. */
+export { RATING, VITALS, fmtVital } from './speed.js';
 
 /** Shopify's machine labels made readable: 'credit_card' -> 'Credit card', 'shopify_pay' -> 'Shop Pay'. */
 const LABELS = { shopify_pay: 'Shop Pay', apple_pay: 'Apple Pay', google_pay: 'Google Pay', paypal: 'PayPal', cardserver_token: 'Saved card', meta_pay: 'Meta Pay' };

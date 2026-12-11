@@ -11,7 +11,7 @@ import { tabLabel } from '../lib/routes.mjs';
 import { fmtDate, fmtDateTime, fmtDay, fmtInt, isoDay, timeAgo } from '../lib/format';
 import {
     ADVICE_AREA, AREAS, EFFORT_TONE, IMPACT_TONE, PRIORITY_TONE, RULE_KIND, TABS, storeTimezone,
-    RATING, VITALS, areaLabel, conversionScale, effectiveCompare, fmtSpan, fmtVital, heatLevel, isRangeKey, money, pct, presetRange, rangeDays, readable, seenGaps, seriesOf, shiftDay, signedPct,
+    VITALS, areaLabel, conversionScale, effectiveCompare, fmtSpan, fmtVital, heatLevel, isRangeKey, money, pct, presetRange, rangeDays, readable, seenGaps, seriesOf, shiftDay, signedPct,
     signedPts, stripFrom, stripUnit, todayIn,
 } from '../lib/cro';
 import { LineChart } from '../components/charts';
@@ -22,6 +22,7 @@ import { DayStrip, GaugeCard, HealthTile, HeatmapCard, JourneyCard, OrdersCard, 
 import { FunnelByPage, LandingCompare, PageDive, PagesDaily } from '../components/croLanding';
 import { PageGrid, StepCards, WhyCard } from '../components/croDropPoints';
 import { DateRangePicker } from '../components/croDates';
+import { LabTests, RealVisits, VisitorReport } from '../components/croSiteHealth';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/overlays';
 import { Button, Card, Field, LoadingBlock, OneBrandOnly, PageHead, Paged, Pill, Skeleton } from '../components/ui';
@@ -872,55 +873,38 @@ function GridCard({ rq }) {
 
 /* ------------------------------------------------------------------ Site health */
 /**
- * Site health (approved design 2026-11-21, under Advanced): mobile page speed as three tiles coloured by Google's
- * rating, the daily loading-time chart against the 2.5 s limit, speed by page type and for the busiest mobile pages,
- * and site search.
+ * Site health (owner, 10 Dec 2026: next to the Overview, in plain words): real visits on phones and computers side by
+ * side, Google's report of real Chrome visits and Google's daily lab test of the busiest pages (components/
+ * croSiteHealth.jsx), then the daily loading-time chart, speed by page type and for the busiest phone pages, and site
+ * search. One request; the Google figures are read once a day in the background and stored, never when the page opens.
  */
+const SPEED_NOTE_TITLE = { lab: 'Lab tests not shown.', field: 'Chrome report not shown.' };
 function SiteHealthTab({ rq }) {
     const q = useApi(`/cro/site-health${qs(rq)}`);
     return (<CroGate query={q}>
-      {(d) => {
-          const mob = d.devices.Mobile || Object.values(d.devices)[0];
-          const desk = d.devices.Desktop;
-          return (<>
-            <WindowNote w={d.window} to={d.to}/>
-            {d.late_note ? <Notice tone="info" icon="clock">{d.late_note}</Notice> : null}
-            <Card title="Mobile page speed" sub={mob ? `What 3 in 4 mobile visits experience (Google's 75th percentile) · ${fmtInt(mob.page_loads)} page loads` : 'Page speed'}>
-              {mob ? (<>
-                <div className="cro-three">{VITALS.map((m) => <VitalTile key={m.key} metric={m} v={mob[m.key]}/>)}</div>
-                {desk ? <p className="muted small" style={{ margin: '12px 0 0' }}>Desktop: {VITALS.map((m) => `${m.key.toUpperCase()} ${fmtVital(m.key, desk[m.key]?.p75)}`).join(' · ')}.</p> : null}
-                {d.trend.length > 1 ? (<div className="mt-16"><div className="small strong">Mobile loading time (LCP) by day · dashed line = Google&rsquo;s 2.5 s limit</div>
-                  <LineChart ariaLabel="Mobile loading time by day" height={200} yFormat={(v) => `${v.toFixed(1)} s`} extremes="low"
-                    refLine={{ y: 2.5, label: 'Good: 2.5 s' }} series={[seriesOf(d.trend, 'lcp_s', 'lcp', 'Loading time', 'var(--info)')]}/></div>) : null}
-              </>) : <div className="muted small">Shopify has no page speed for these days yet.</div>}
-            </Card>
-            {d.speed_available ? (<Card title="Mobile speed by page type" flush>
-              <VitalsTable rows={d.page_types} head="Page type" pick={(r) => r.label}/>
-              <div className="pad-x small strong" style={{ paddingTop: 12 }}>Most-visited mobile pages</div>
-              <VitalsTable rows={d.pages} head="Page" pick={(r) => r.path}/>
-            </Card>) : null}
-            <SearchCard s={d.search}/>
-            <Notice tone="info" title="Not shown yet.">JavaScript errors and 404 pages (Shopify does not record them); rage clicks and scroll depth (need Microsoft Clarity).</Notice>
-            <MissingNote errors={d.errors} names={{ device: 'page speed', page_type: 'speed by page type', pages: 'speed by page', trend: 'the speed trend',
-                search_conv: 'site search', top_terms: 'top searches', zero_terms: 'searches with no results', term_clicks: 'search click rates' }}/>
-          </>);
-      }}
+      {(d) => (<>
+        <WindowNote w={d.window} to={d.to}/>
+        {d.late_note ? <Notice tone="info" icon="clock">{d.late_note}</Notice> : null}
+        {Object.entries(d.speed_notes ?? {}).map(([k, msg]) => <Notice key={k} tone="info" title={SPEED_NOTE_TITLE[k] ?? 'Google speed figures not shown.'}>{msg}</Notice>)}
+        <div className="layout-grid">
+          <RealVisits devices={d.devices} limits={d.limits}/>
+          {d.trend.length > 1 ? (<Card className="span-12" title="Phone loading time by day" sub="Main content shows in (LCP), 3 in 4 phone visits · dashed line = Google&rsquo;s 2.5 s limit">
+            <LineChart ariaLabel="Phone loading time by day" height={200} yFormat={(v) => `${v.toFixed(1)} s`} extremes="low"
+              refLine={{ y: 2.5, label: 'Good: 2.5 s' }} series={[seriesOf(d.trend, 'lcp_s', 'lcp', 'Loading time', 'var(--info)')]}/></Card>) : null}
+          <VisitorReport field={d.speed?.field} limits={d.limits}/>
+          <LabTests lab={d.speed?.lab} limits={d.limits}/>
+          {d.speed_available ? (<Card className="span-12" title="Phone speed by page type" flush>
+            <VitalsTable rows={d.page_types} head="Page type" pick={(r) => r.label}/>
+            <div className="pad-x small strong" style={{ paddingTop: 12 }}>Most-visited pages on phones</div>
+            <VitalsTable rows={d.pages} head="Page" pick={(r) => r.path}/>
+          </Card>) : null}
+        </div>
+        <SearchCard s={d.search}/>
+        <Notice tone="info" title="Not shown yet.">JavaScript errors and 404 pages (Shopify does not record them); rage clicks and scroll depth (need Microsoft Clarity).</Notice>
+        <MissingNote errors={d.errors} names={{ device: 'page speed', page_type: 'speed by page type', pages: 'speed by page', trend: 'the speed trend',
+            search_conv: 'site search', top_terms: 'top searches', zero_terms: 'searches with no results', term_clicks: 'search click rates' }}/>
+      </>)}
     </CroGate>);
-}
-
-/** One Core Web Vital as a tile tinted by Google's rating, with its change against the comparison. */
-function VitalTile({ metric, v }) {
-    const r = RATING[v?.rating];
-    const tint = v?.rating === 'good' ? 'good' : v?.rating === 'poor' ? 'poor' : v?.rating ? 'work' : '';
-    const ch = v?.change;
-    const chText = ch === null || ch === undefined ? 'no comparison' : ch === 0 ? 'no change vs before'
-        : `${ch > 0 ? '+' : '−'}${metric.key === 'cls' ? Math.abs(ch).toFixed(2) : metric.key === 'lcp' ? `${(Math.abs(ch) / 1000).toFixed(2)} s` : `${Math.abs(ch)} ms`} ${ch > 0 ? 'slower' : 'faster'} than before`;
-    return (<div className={`cro-vital ${tint}`} title={metric.help}>
-      <div className="top"><span>{metric.label}</span>{r ? <span className={`lane-chip ${r.lane}`}>{r.label}</span> : null}</div>
-      <span className="v num">{fmtVital(metric.key, v?.p75)}</span>
-      <span className={ch > 0 ? 'down' : ch < 0 ? 'up' : 'muted'} style={{ fontSize: 12 }}>{chText.replace('slower', metric.key === 'cls' ? 'more shift' : 'slower').replace('faster', metric.key === 'cls' ? 'steadier' : 'faster')}</span>
-      {v?.good_share !== null && v?.good_share !== undefined ? <span className="s">{pct(v.good_share, 1)} of loads good · {pct(v.poor_share, 1)} poor</span> : null}
-    </div>);
 }
 
 function VitalsTable({ rows, head, pick }) {

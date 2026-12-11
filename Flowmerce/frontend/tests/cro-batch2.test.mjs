@@ -11,7 +11,7 @@ const get = (p) => demoRequest('GET', p);
 test('vitals read the way people say them', () => {
     assert.equal(fmtVital('lcp', 1416), '1.42 s');
     assert.equal(fmtVital('inp', 128.4), '128 ms');
-    assert.equal(fmtVital('cls', 0.123), '0.12');
+    assert.equal(fmtVital('cls', 0.123), '0.13');   // rounded up since 10 Dec 2026 (lib/speed.js)
     assert.equal(fmtVital('lcp', null), '—');
     assert.deepEqual(VITALS.map((v) => v.key), ['lcp', 'inp', 'cls']);
     assert.ok(RATING.good && RATING.needs_improvement && RATING.poor);

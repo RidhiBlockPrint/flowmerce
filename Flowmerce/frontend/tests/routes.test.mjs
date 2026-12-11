@@ -17,7 +17,7 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['Home', null, null],
         ['SEO & Blog', ['Overview', 'Blog pipeline', 'Content calendar', 'Publishing', 'Articles'], ['Topics', 'Keywords', 'Search Console', 'GA4 traffic', 'Traffic by article', 'Automation', 'Learning']],
         ['Shipping', ['Overview', 'In production', 'Shipments', 'Hand checks'], ['Analytics']],
-        ['Conversion (CRO)', ['Overview', 'Action plan', 'Experiments', 'Drop points', 'Conversion', 'Landing pages', 'Cart & checkout', 'Products', 'Sales'], ['Site health', 'Alarms', 'Change log']],
+        ['Conversion (CRO)', ['Overview', 'Site health', 'Action plan', 'Experiments', 'Drop points', 'Conversion', 'Landing pages', 'Cart & checkout', 'Products', 'Sales'], ['Alarms', 'Change log']],
         ['Ads', ['Overview', 'Campaigns', 'Creatives', 'Funnel', 'Diagnosis', 'Actions'], ['Search terms', 'ABO to CBO gap', 'Rules']],
         ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Product context'], []],
     ]);

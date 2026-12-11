@@ -46,6 +46,8 @@ export const NAV = [
     ] },
     { id: 'cro', kind: 'module', label: 'Conversion (CRO)', to: '/cro', icon: 'target', blurb: 'Visitors into orders', items: [
         { to: '/cro', tab: 'overview', label: 'Overview', icon: 'overview' },
+        // Page speed in plain words, next to the Overview (owner, 10 Dec 2026); it was under Advanced.
+        { to: '/cro', tab: 'site', label: 'Site health', icon: 'monitor' },
         // The action plan and its results first (2026-11-30): what Shopify's reports do not give.
         { to: '/cro', tab: 'recommendations', label: 'Action plan', icon: 'sparkle' },
         { to: '/cro', tab: 'experiments', label: 'Experiments', icon: 'flag' },
@@ -56,7 +58,6 @@ export const NAV = [
         { to: '/cro', tab: 'products', label: 'Products', icon: 'library' },
         { to: '/cro', tab: 'sales', label: 'Sales', icon: 'trend' },
     ], advanced: [
-        { to: '/cro', tab: 'site', label: 'Site health', icon: 'monitor' },
         { to: '/cro', tab: 'alarms', label: 'Alarms', icon: 'clock' },
         { to: '/cro', tab: 'changes', label: 'Change log', icon: 'history' },
     ] },

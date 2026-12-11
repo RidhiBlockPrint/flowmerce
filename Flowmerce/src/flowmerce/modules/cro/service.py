@@ -34,6 +34,7 @@ from . import (
     recommendations,
     search_pages,
     shopify,
+    speed_tests,
     traffic,
 )
 from . import customers as customers_mod
@@ -633,8 +634,14 @@ def geo(brand: str, rq: RangeQuery) -> dict[str, Any]:
 
 @_kept
 def site_health(brand: str, rq: RangeQuery) -> dict[str, Any]:
-    """Page speed and site search."""
-    return _session_report(brand, rq, site_health_mod.site_health)
+    """Page speed and site search for the range (Shopify), with Google's stored lab tests and
+    visitor report (speed_tests.py, read from the database at the same time; never from Google)."""
+    store, tz, now = _ctx(brand)
+    shopify_part, stored = _together(
+        lambda: _session_report(brand, rq, site_health_mod.site_health),
+        lambda: speed_tests.for_tab(store, _today(tz, now)),
+    )
+    return {**shopify_part, **stored}
 
 
 @_kept

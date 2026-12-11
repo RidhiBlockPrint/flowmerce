@@ -1,0 +1,117 @@
+// Run with: node --test tests/cro-speed.test.mjs   (from the frontend folder; no packages needed)
+// CRO Site health in plain words (owner, 10 Dec 2026): the one place for speed words (lib/speed.js), figures next to
+// a limit never rounded onto the wrong side, change and fix lines, and the demo answer the tab reads.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, changeText, fixText, fmtMeasure, fmtSeconds, fmtShift, limitText, sayMeasure } from '../src/lib/speed.js';
+import { RATING as CRO_RATING, VITALS, fmtVital } from '../src/lib/cro.js';
+import { demoRequest } from '../src/demo/index.js';
+
+test('every measurement has plain words, Google\'s full name and a line for shoppers', () => {
+    for (const k of [...FIELD_KEYS, ...LAB_KEYS]) {
+        const m = MEASURES[k];
+        assert.ok(m.label && m.name && m.shoppers, k);
+    }
+    assert.deepEqual(FIELD_KEYS, ['lcp', 'inp', 'cls', 'fcp', 'ttfb']);
+    assert.ok(LAB_KEYS.every((k) => FIELD_KEYS.includes(k) || MEASURES[k].lab));
+});
+
+test('the owner\'s sentences', () => {
+    assert.equal(sayMeasure('lcp', 2100), 'Main content shows in 2.10 s');
+    assert.equal(sayMeasure('inp', 200), 'Page reacts to a tap in 0.20 s');
+    assert.equal(sayMeasure('cls', 0.16), 'Page jumps while loading: 0.16');
+    assert.equal(sayMeasure('cls', 0), 'Page jumps while loading: none');
+    assert.equal(sayMeasure('nope', 1), '');
+});
+
+test('figures round up, so one just over a limit never shows as the limit (2.5 s, 4.0 s, 0.1, 0.25)', () => {
+    assert.equal(fmtSeconds(2500), '2.50 s');   // exactly the limit: good, and shown as the limit
+    assert.equal(fmtSeconds(2501), '2.51 s');   // rated "needs work": must not read 2.50 s
+    assert.equal(fmtSeconds(2505), '2.51 s');   // 2.505.toFixed(2) would give 2.50
+    assert.equal(fmtSeconds(2499), '2.50 s');   // good, and not above the limit
+    assert.equal(fmtSeconds(4000), '4.00 s');
+    assert.equal(fmtSeconds(4001), '4.01 s');
+    assert.equal(fmtSeconds(200), '0.20 s');
+    assert.equal(fmtSeconds(201), '0.21 s');
+    assert.equal(fmtSeconds(4126.4), '4.13 s');
+    assert.equal(fmtSeconds(1100), '1.10 s');   // 1.1 * 100 is 110.00000000000001 in JavaScript
+    assert.equal(fmtShift(0.07), '0.07');       // 0.07 * 100 is 7.000000000000001
+    assert.equal(fmtShift(0.101), '0.11');
+    assert.equal(fmtShift(0.251), '0.26');
+    assert.equal(fmtShift('0.10'), '0.10');      // Google sends CLS as text
+    assert.equal(fmtSeconds(0), '0.00 s');
+    assert.equal(fmtSeconds(null), '—');
+    assert.equal(fmtSeconds(undefined), '—');
+    assert.equal(fmtSeconds('x'), '—');
+    assert.equal(fmtSeconds(''), '—');
+    assert.equal(fmtShift(0.1), '0.10');
+    assert.equal(fmtShift(0.25), '0.25');
+    assert.equal(fmtShift(null), '—');
+    assert.equal(fmtMeasure('cls', 0.123), '0.13');
+    assert.equal(fmtMeasure('ttfb', 695), '0.70 s');
+    assert.equal(fmtMeasure('ttfb', 800), '0.80 s');
+    assert.equal(fmtMeasure('fcp', 1800), '1.80 s');
+});
+
+test('the limits line comes from the server\'s limits, and nothing without them', () => {
+    const limits = { lcp: { good: 2500, poor: 4000 }, cls: { good: 0.1, poor: 0.25 } };
+    assert.equal(limitText('lcp', limits), 'Good: 2.50 s or less · poor above 4.00 s');
+    assert.equal(limitText('cls', limits), 'Good: 0.10 or less · poor above 0.25');
+    assert.equal(limitText('tbt', limits), '');
+    assert.equal(limitText('lcp', undefined), '');
+});
+
+test('a change says slower or faster, more or less jumping, and nothing without a comparison', () => {
+    assert.equal(changeText('lcp', 120), '0.12 s slower than before');
+    assert.equal(changeText('inp', -12), '0.01 s faster than before');   // a change rounds to the nearest
+    assert.equal(changeText('cls', 0.02), '0.02 more jumping than before');
+    assert.equal(changeText('cls', -0.05), '0.05 less jumping than before');
+    assert.equal(changeText('lcp', 0), 'no change vs before');
+    assert.equal(changeText('inp', -4), '4 ms faster than before');    // never "0.00 s faster"
+    assert.equal(changeText('lcp', 4), '4 ms slower than before');
+    assert.equal(changeText('lcp', 5), '0.01 s slower than before');
+    assert.equal(changeText('cls', 0.001), 'under 0.01 more jumping than before');
+    assert.equal(changeText('lcp', null), null);
+    assert.equal(changeText('lcp', undefined), null);
+});
+
+test('a fix reads in plain words with Google\'s biggest single saving, never the savings added up', () => {
+    assert.equal(fixText({ id: 'image-delivery-insight', title: 'Improve image delivery', savings: { LCP: 150 } }),
+        "Photos are bigger than they need to be · Google's estimate: main content could show about 0.15 s sooner");
+    assert.equal(fixText({ id: 'x', title: 'Render blocking', savings: { LCP: 300, FCP: 300, TBT: 100 } }),
+        "Render blocking · Google's estimate: main content could show about 0.30 s sooner");
+    assert.equal(fixText({ id: 'bootup-time', savings: { TBT: 1200, CLS: 0.2 } }),
+        "Scripts take too long to run (often apps and tracking tags) · Google's estimate: page could be busy about 1.20 s less");
+    assert.equal(fixText({ id: 'new-audit', title: "Google's own words", savings: {} }), "Google's own words");
+    assert.equal(fixText({}), 'A fix Google suggests');
+});
+
+test('ratings and lab score words cover Google\'s three bands; phones come first', () => {
+    for (const k of ['good', 'needs_improvement', 'poor']) assert.ok(RATING[k].label && RATING[k].lane && SCORE_WORDS[k], k);
+    assert.deepEqual(DEVICES.map((d) => d.key), ['mobile', 'desktop']);
+});
+
+test('the Overview\'s speed words are the same ones, still importable from lib/cro', () => {
+    assert.equal(CRO_RATING, RATING);
+    assert.deepEqual(VITALS.map((v) => v.key), ['lcp', 'inp', 'cls']);
+    assert.equal(fmtVital('lcp', 1416), '1.42 s');
+    assert.equal(fmtVital('lcp', 2504), '2.51 s');   // the tables round up too: rated "needs work", not shown as 2.50
+    assert.equal(fmtVital('cls', 0.101), '0.11');
+    assert.equal(fmtVital('cls', 0.1), '0.10');
+    assert.equal(fmtVital('inp', 200), '200 ms');
+});
+
+test('the demo Site health answer has what the tab reads: five measures, lab tests and the Chrome report', async () => {
+    const d = await demoRequest('GET', '/cro/site-health?brand=ridhi&from=2026-11-10&to=2026-12-07&compare=previous');
+    const phone = d.devices.Mobile;
+    for (const k of FIELD_KEYS) assert.ok(phone[k] && 'p75' in phone[k] && 'rating' in phone[k], k);
+    assert.ok(phone.lcp_median > 0 && phone.lcp_median < phone.lcp.p75);
+    for (const k of FIELD_KEYS) assert.ok(d.limits[k].good < d.limits[k].poor, k);
+    assert.equal(phone.inp.rating, 'needs_improvement');     // 218 ms
+    const pages = d.speed.lab.pages;
+    assert.equal(pages[0].path, '/');
+    assert.equal(pages[0].devices.mobile.status, 'did_not_finish');
+    assert.ok(pages.every((p) => p.devices.mobile && p.devices.desktop));
+    assert.equal(d.speed.field.desktop.status, 'no_data');
+    assert.deepEqual(d.speed_notes, {});
+});

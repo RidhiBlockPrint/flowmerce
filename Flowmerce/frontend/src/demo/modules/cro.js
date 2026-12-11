@@ -111,8 +111,35 @@ function sessionDays(p) {
   return { cur, base };
 }
 const windowOf = (cur, base) => ({ from: cur[0]?.date ?? null, to: cur[cur.length - 1]?.date ?? null, base_from: base[0]?.date ?? null, base_to: base[base.length - 1]?.date ?? null });
-const LIMITS = { lcp: [2500, 4000], inp: [200, 500], cls: [0.1, 0.25] };
+const LIMITS = { lcp: [2500, 4000], inp: [200, 500], cls: [0.1, 0.25], fcp: [1800, 3000], ttfb: [800, 1800] };  // as site_health.LIMITS
 const rating = (m, v) => (v <= LIMITS[m][0] ? 'good' : v > LIMITS[m][1] ? 'poor' : 'needs_improvement');
+/** Google's stored lab tests and Chrome visitor report, as /cro/site-health adds them (speed_tests.py): the homepage
+ * did not finish on phones once, like Ridhi's real homepage on 10 Dec 2026. */
+function demoSpeedTests(to) {
+  const fix = (id, title, savings) => ({ id, title, score: 0, savings });
+  const lab = (score, lcp, tbt, cls, fixes) => ({ day: to, status: 'ok', score, rating: score >= 90 ? 'good' : score >= 50 ? 'needs_improvement' : 'poor',
+    metrics: { lcp, fcp: Math.round(lcp * 0.4), tbt, cls, si: Math.round(lcp * 1.4) },
+    ratings: { lcp: rating('lcp', lcp), fcp: rating('fcp', Math.round(lcp * 0.4)), cls: rating('cls', cls) }, fixes, message: null });
+  const phoneFixes = [fix('mainthread-work-breakdown', 'Minimize main-thread work', { TBT: 1350 }), fix('bootup-time', 'Reduce JavaScript execution time', { TBT: 1200 }), fix('image-delivery-insight', 'Improve image delivery', { LCP: 150 })];
+  const page = (path, rank, mobile, desktop) => ({ path, rank, devices: { mobile, desktop } });
+  const crux = (lcp, inp, cls, fcp, ttfb) => {
+    const m = (key, p75, g, p) => ({ p75, rating: rating(key, p75), good_share: g, poor_share: p });
+    return { day: to, status: 'ok', period: { from: '2026-11-08', to: '2026-12-05' },
+      lcp: m('lcp', lcp, 86.2, 4.1), inp: m('inp', inp, 74.5, 5.3), cls: m('cls', cls, 95.8, 1.1), fcp: m('fcp', fcp, 88.0, 2.9), ttfb: m('ttfb', ttfb, 79.4, 3.2) };
+  };
+  return {
+    speed: {
+      lab: { tested_on: to, pages: [
+        page('/', 0, { day: to, status: 'did_not_finish', score: null, rating: null, metrics: {}, ratings: {}, fixes: [], message: 'PageSpeed did not answer within 180 s for ridhi / (mobile).' }, lab(78, 2100, 180, 0.02, [fix('render-blocking-insight', 'Render blocking requests', { LCP: 300, FCP: 300 })])),
+        page('/collections/quilts', 1, lab(49, 4126, 1360, 0.161, phoneFixes), lab(91, 1300, 60, 0.01, [])),
+        page('/products/demo-indigo-quilt', 2, lab(62, 3300, 520, 0.05, phoneFixes.slice(1)), lab(95, 1100, 20, 0.0, [])),
+      ] },
+      field: { mobile: crux(1321, 218, 0, 1060, 438), desktop: { day: to, status: 'no_data', period: null } },
+    },
+    speed_notes: {},
+  };
+}
+
 /** The Conversion tab's funnel by device with the "viewed a product" step (about half of visits view a product). */
 function demoFunnel(t, from, to) {
   if (!t || !t.sessions) return null;
@@ -803,15 +830,19 @@ export const routes = [
     const { brand } = storeOf(query);
     const p = plan(db, brand, query, 28, false);
     const { cur, base } = sessionDays(p);
-    const vit = (lcp, inp, cls, loads, prev) => ({ page_loads: loads,
+    // Shopify's real visits: LCP, INP and CLS with shares, FCP and TTFB without (Shopify gives no counts for them).
+    const vit = (lcp, inp, cls, loads, prev, fcp = Math.round(lcp * 0.68), ttfb = Math.round(lcp * 0.4)) => ({ page_loads: loads, lcp_median: Math.round(lcp * 0.76),
+      fcp: { p75: fcp, rating: rating('fcp', fcp), good_share: null, poor_share: null, previous_p75: prev ? fcp + 40 : null, change: prev ? -40 : null },
+      ttfb: { p75: ttfb, rating: rating('ttfb', ttfb), good_share: null, poor_share: null, previous_p75: prev ? ttfb : null, change: prev ? 0 : null },
       lcp: { p75: lcp, rating: rating('lcp', lcp), good_share: 92.4, poor_share: 2.1, previous_p75: prev ? lcp + 60 : null, change: prev ? -60 : null },
       inp: { p75: inp, rating: rating('inp', inp), good_share: 88.1, poor_share: 3.0, previous_p75: prev ? inp - 12 : null, change: prev ? 12 : null },
       cls: { p75: cls, rating: rating('cls', cls), good_share: 96.5, poor_share: 1.2, previous_p75: prev ? cls : null, change: prev ? 0 : null } });
     const loads = sum(cur, 'sessions') * 2;
     const trend = cur.map((d, i) => ({ date: d.date, page_loads: Math.round(d.sessions * 1.4), lcp_s: round(1.35 + ((i * 7) % 5) / 20, 2), inp_ms: 130 + (i % 4) * 6, cls: 0.03 }));
     return { brand, ...info(p), window: windowOf(cur, base),
-      limits: { lcp: { good: 2500, poor: 4000, unit: 'ms' }, inp: { good: 200, poor: 500, unit: 'ms' }, cls: { good: 0.1, poor: 0.25, unit: '' } },
-      speed_available: true, devices: { Mobile: vit(1480, 138, 0.04, Math.round(loads * 0.78), true), Desktop: vit(1720, 122, 0.03, Math.round(loads * 0.22), true) },
+      limits: Object.fromEntries(Object.entries(LIMITS).map(([k, [good, poor]]) => [k, { good, poor, unit: k === 'cls' ? '' : 'ms' }])),
+      speed_available: true, devices: { Mobile: vit(1480, 218, 0.04, Math.round(loads * 0.78), true, 1006, 695), Desktop: vit(1720, 122, 0.03, Math.round(loads * 0.22), true) },
+      ...demoSpeedTests(p.to),
       page_types: [['Collection', 1520, 140, 0.04], ['Homepage', 1390, 120, 0.02], ['Product', 1610, 150, 0.06], ['Article', 2680, 110, 0.12]].map(([label, l, n, c]) => ({ label, ...vit(l, n, c, 4000, false) })),
       pages: [['/collections/quilts', 1530], ['/', 1390], ['/collections/tablecloths', 1480], ['/products/demo-indigo-quilt', 1660], ['/blogs/news/care-guide', 2710]].map(([path, l]) => ({ path, ...vit(l, 140, 0.05, 2000, false) })),
       trend, late_note: null, errors: {},

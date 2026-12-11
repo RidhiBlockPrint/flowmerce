@@ -18,7 +18,7 @@ Each connector lives in `flowmerce/connectors/<provider>/` and does only five th
 | Google Ads API | Ads | ads, creative, seo (optional) | Read + approved write | Polling (GAQL search stream) | Verify |
 | Google Search Console API | SEO | seo, cro | Read | Daily polling | Verify |
 | Google Analytics 4 Data API | Analytics | cro, seo, ads | Read | Daily polling | Verify |
-| PageSpeed Insights + CrUX API | Performance | cro, page | Read | Weekly + on deploy | Verify |
+| PageSpeed Insights + CrUX API | Performance | cro, page | Read | Daily polling (built 2026-12-10, off until switched on) | Verify |
 | Microsoft Clarity Data Export | Behaviour | cro | Read | Daily polling | Verify |
 | Amazon SP-API (Fulfillment Outbound, FBA Inventory, Notifications) | Fulfilment | ship | Read + approved write | Polling + notifications | Verify |
 | AfterShip Tracking API **or** 17TRACK API | Tracking | ship | Read (register trackings) | Webhooks + polling fallback | Verify |
@@ -139,7 +139,8 @@ Shopify's `themeFilesUpsert` mutation needs `write_themes` **and an exemption gr
 
 - **Auth**: Google API key.
 - **Reads**: PSI `runPagespeed` (lab data: performance score, LCP, CLS, TBT) for mobile and desktop; CrUX `queryRecord` for real-user field data (LCP, CLS, INP) where the URL or origin has enough traffic.
-- **Lands in**: `cro.speed_audit`, `page.validation_check (check_name='lighthouse')`.
+- **Lands in**: `cro.speed_audit`, `page.validation_check (check_name='lighthouse')` (older design; no code fills them).
+- **In use (CRO Site health, built 2026-12-10, off until switched on; `docs/plans/cro-site-health.md`)**: through `seo/integrations/google.py`, key `GOOGLE_SPEED_API_KEY` in the `X-Goog-Api-Key` header. `pagespeed_run`: GET `pagespeedonline/v5/runPagespeed` with `url`, `strategy=mobile|desktop`, `category=performance`; 180 s time limit, a time-out is not retried, a network failure or 5xx gets 3 attempts (waits 5 s, 20 s). Kept per test: the performance score, lab LCP, FCP, TBT, CLS, Speed Index and server response time, and up to 3 failing `insights` / `diagnostics` audits by Google's biggest single estimated saving (Lighthouse 13.7.0, checked 2026-12-10). `crux_record`: POST `records:queryRecord` with `origin` and `formFactor=PHONE|DESKTOP`, 30 s time limit (not retried after a time-out: it runs in the CRO round); a 404 means too few visits and is stored as `no_data`. Both read by `cro/speed_tests.py` once per store's day (switches `CRO_LAB_TEST_READ`, `CRO_CRUX_READ`) into `flowmerce.cro_page_speed`. Quotas: PageSpeed 25,000 a day and 400 per 100 s per project (secondary sources, to confirm in Google Cloud); CrUX 150 a minute. Measured 2026-12-10: CPC's homepage test took 24.9 s; Ridhi's homepage did not finish within 180 s twice (cause unknown).
 
 ### 4.4 Microsoft Clarity Data Export API  (documentation checked 2026-12-07; first real reads the same day)
 

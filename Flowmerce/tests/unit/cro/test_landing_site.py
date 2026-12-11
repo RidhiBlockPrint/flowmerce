@@ -233,6 +233,54 @@ def test_vitals_ratings_and_shares() -> None:
     assert v["lcp"]["change"] == -84 and v["inp"]["change"] is None
 
 
+@pytest.mark.parametrize(
+    ("metric", "value", "expected"),
+    [
+        ("lcp", 2500, "good"),  # exactly the limit is good
+        ("lcp", 2501, "needs_improvement"),
+        ("lcp", 4000, "needs_improvement"),  # exactly the poor limit still needs work
+        ("lcp", 4001, "poor"),
+        ("lcp", 0, "good"),
+        ("inp", 200, "good"),
+        ("inp", 500, "needs_improvement"),
+        ("inp", 501, "poor"),
+        ("cls", 0.1, "good"),
+        ("cls", 0.101, "needs_improvement"),
+        ("cls", 0.25, "needs_improvement"),
+        ("cls", 0.251, "poor"),
+        ("fcp", 1800, "good"),
+        ("fcp", 3000, "needs_improvement"),
+        ("fcp", 3001, "poor"),
+        ("ttfb", 800, "good"),
+        ("ttfb", 1800, "needs_improvement"),
+        ("ttfb", 1801, "poor"),
+        ("lcp", None, None),
+        ("ttfb", None, None),
+    ],
+)
+def test_ratings_on_googles_limits(metric: str, value: float | None, expected: str | None) -> None:
+    assert site_health.rating(metric, value) == expected
+
+
+def test_fcp_ttfb_and_the_median_come_with_each_row_but_shares_only_where_counted() -> None:
+    v = site_health.vitals(
+        {
+            "page_loads": "9635",
+            "ttfb_p75_ms": "695.0",
+            "fcp_p75_ms": "983.0",
+            "lcp_p75_ms": "1440.0",
+            "lcp_p50_ms": "1100.0",
+            "p75_cls": "0.1004",  # rounded to 0.1 before rating: good
+        }
+    )
+    assert v["lcp_median"] == 1100.0
+    assert v["ttfb"] == {"p75": 695.0, "rating": "good", "good_share": None, "poor_share": None}
+    assert v["fcp"]["rating"] == "good" and v["cls"]["rating"] == "good"
+    empty = site_health.vitals({"page_loads": "0"})
+    assert empty["lcp_median"] is None and empty["fcp"]["rating"] is None
+    assert site_health.with_change(v, {"ttfb": {"p75": 700.0}})["ttfb"]["change"] == -5
+
+
 def test_search_summary() -> None:
     out = site_health.search_summary(
         {

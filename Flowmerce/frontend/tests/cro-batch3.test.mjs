@@ -1,5 +1,5 @@
 // Run with: node --test tests/cro-batch3.test.mjs   (from the frontend folder; no packages needed)
-// CRO batch 3 and the approved screens: Site health, Recommendations and Experiments under Advanced, recommendation
+// CRO batch 3 and the approved screens: Site health (next to the Overview since 10 Dec 2026), Recommendations and Experiments, recommendation
 // status, experiments, the free-shipping amount, and the demo answers the new screens read (same shapes as the API).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -9,15 +9,15 @@ import { demoRequest, resetDemo } from '../src/demo/index.js';
 
 const get = (p) => demoRequest('GET', p);
 
-test('the Action plan and Experiments come right after the Overview; Site health sits under Advanced', () => {
+test('Site health comes right after the Overview (owner, 10 Dec 2026), then the Action plan and Experiments', () => {
     const adv = TABS.filter((t) => t.advanced).map((t) => t.key);
-    assert.ok(adv.includes('site'));
-    assert.ok(!adv.includes('landing') && !adv.includes('overview') && !adv.includes('recommendations') && !adv.includes('experiments'));
-    assert.deepEqual(TABS.slice(0, 3).map((t) => t.key), ['overview', 'recommendations', 'experiments']);
+    assert.ok(!adv.includes('site') && !adv.includes('landing') && !adv.includes('overview') && !adv.includes('recommendations') && !adv.includes('experiments'));
+    assert.deepEqual(TABS.slice(0, 4).map((t) => t.key), ['overview', 'site', 'recommendations', 'experiments']);
     const cro = NAV.find((e) => e.id === 'cro');
-    assert.deepEqual(cro.items.slice(0, 3).map((i) => i.tab), ['overview', 'recommendations', 'experiments']);
-    assert.equal(cro.items[1].label, 'Action plan');
-    assert.equal(cro.advanced[0].tab, 'site');
+    assert.deepEqual(cro.items.slice(0, 4).map((i) => i.tab), ['overview', 'site', 'recommendations', 'experiments']);
+    assert.equal(cro.items[1].label, 'Site health');
+    assert.equal(cro.items[2].label, 'Action plan');
+    assert.ok(!cro.advanced.some((i) => i.tab === 'site'));
     assert.ok(cro.items.some((i) => i.tab === 'landing'));
 });
 

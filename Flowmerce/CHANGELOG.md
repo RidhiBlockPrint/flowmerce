@@ -2,6 +2,32 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-10 (CRO Site health in plain words, with Google's lab tests and visitor report)
+
+### Added
+- CRO › Site health shows every speed measurement in plain words (owner, 10 Dec 2026; `docs/plans/cro-site-health.md`):
+  "Main content shows in", "Page reacts to a tap in", "Page jumps while loading", "First text or picture shows in",
+  "Store starts answering in", each with Google's full name and limits, a Good / Needs work / Poor mark and a line on
+  what it means for shoppers; phones and computers side by side, phones first; the typical (median) visit below.
+  The words live in `frontend/src/lib/speed.js`; Google's limits and ratings stay on the server.
+- Shopify's FCP, TTFB and median LCP are read with the other speed figures (`site_health.py`; FCP 1.8 s / 3.0 s and
+  TTFB 0.8 s / 1.8 s added to `LIMITS`).
+- Google PageSpeed lab tests once a day for the homepage and the 10 busiest landing pages, mobile and desktop, in their
+  own background thread (`cro/speed_tests.py`, switch `CRO_LAB_TEST_READ`, page count `CRO_LAB_TEST_PAGES`): score,
+  lab timings and Google's top 3 fixes in plain words. A page Google cannot finish in 180 s is shown as "Did not finish".
+- Google's Chrome UX Report for each store's website once a day in the CRO round (switch `CRO_CRUX_READ`); the reader
+  takes any website, for a later competitor comparison.
+- `seo/integrations/google.py`: `pagespeed_run` and `crux_record` (key `GOOGLE_SPEED_API_KEY` in a request header,
+  time limits, retries with growing waits; a lab time-out is not retried). A Google time-out is now its own state
+  (`timeout`) and is retried like a network failure for GA4 and Search Console; a 404 is `not_found`.
+- `new-database-sql/cro_page_speed.sql` (and `_rollback.sql`): table `flowmerce.cro_page_speed`. Run in Supabase on 10 Dec 2026.
+- `.env.example`: every setting name the app reads, without values.
+
+### Changed
+- Site health moved out of Advanced to right after Overview in the sidebar (`routes.mjs`, `lib/cro.js` `TABS`).
+- `VITALS`, `RATING` and `fmtVital` moved to `lib/speed.js`; `lib/cro.js` re-exports them.
+- The CRO round's answer carries `visitor_report`; the round tests fake it, so a switched-on `.env` never calls Google.
+
 ## 2026-12-10 (CRO Drop points: the Seen card says why a source has no figures)
 
 ### Fixed
