@@ -2,7 +2,7 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
-## 2026-12-11 (CRO Page attention, Open in Clarity and the Visitor journey; not committed)
+## 2026-12-11 (CRO Page attention, Open in Clarity and the Visitor journey; pushed 11 Dec 2026)
 
 ### Added
 - CRO › Landing pages › **7. Page attention** (managers' meeting of 10 Dec 2026; `docs/plans/cro-journey.md`): each

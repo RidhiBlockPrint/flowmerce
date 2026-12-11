@@ -5,8 +5,8 @@ checked in the browser on the stored Clarity rows and on demo answers. The table
 was run in Supabase on 11 Dec 2026; `CRO_JOURNEY_READ` is switched on in the local `.env` and the first real reads were
 saved the same day (Ridhi 38 rows in 7.3 s, Cotton Print Club 39 rows in 5.1 s, GA4 answering for both) and checked on
 screen. Both stores' Clarity project ids were added to the local `.env` the same day and the buttons checked on live
-CPC pages (the Clarity page itself needs the owner's Clarity sign-in, so opening it was not checked here). **Not
-committed**; off on the Droplet.
+CPC pages (the Clarity page itself needs the owner's Clarity sign-in, so opening it was not checked here). **Pushed to
+`main` on 11 Dec 2026** (owner's "Yes, push"); off on the Droplet until switched on there.
 
 ## 1. The goal
 
