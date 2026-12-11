@@ -47,6 +47,8 @@ RETRY_PAUSES = (5, 15, 45, 0)
 RATE_LIMIT_CODES = {4, 17, 32, 613, *range(80000, 80015)}
 USAGE_LIMIT_PCT = 90
 THUMBNAIL_PX = 600  # width and height asked for an ad's picture
+AD_FIELDS = "id,name,campaign_id,adset_id,effective_status,created_time"
+IDS_PER_REQUEST = 50  # ads whose creative is read in one request (Meta's filter takes a list)
 
 
 class MetaError(Exception):
@@ -265,25 +267,38 @@ class MetaClient:
             )
         )
 
-    def ads(self) -> list[dict[str, Any]]:
+    def ads(self, ids: list[str] | None = None) -> list[dict[str, Any]]:
         """Every ad with its campaign, ad set, status and creative (post, video, thumbnail, and
-        the copy and link that `ad_copy` reads).
+        the copy and link that `ad_copy` reads); only the ads in `ids` when given (read
+        IDS_PER_REQUEST at a time).
 
         Meta's thumbnails are 64 x 64 unless a size is asked for, too small to see a print in. If
         Meta rejects the size, the ads are read without it, so the sync never fails for a picture.
         The size goes on the request (as documented for creatives) and on the nested creative.
+        This is the costly read (9 Dec 2026: all 1,050 CPC ads used 86% of Meta's hourly processing
+        time); `ad_list` is the cheap one.
         """
+        if ids is None:
+            return self._ads_with_creative({})
+        out: list[dict[str, Any]] = []
+        for i in range(0, len(ids), IDS_PER_REQUEST):
+            chunk = ids[i : i + IDS_PER_REQUEST]
+            filtering = [{"field": "id", "operator": "IN", "value": chunk}]
+            out += self._ads_with_creative({"filtering": json.dumps(filtering)})
+        return out
 
-        def read(size: str, params: dict[str, int]) -> list[dict[str, Any]]:
+    def _ads_with_creative(self, params: dict[str, Any]) -> list[dict[str, Any]]:
+        def read(size: str, sizes: dict[str, int]) -> list[dict[str, Any]]:
             return list(
                 self.rows(
                     f"{self.account.account_id}/ads",
                     {
-                        "fields": "id,name,campaign_id,adset_id,effective_status,created_time,"
-                        f"creative{size}{{id,object_type,video_id,effective_object_story_id,"
-                        "thumbnail_url,body,title,object_story_spec,asset_feed_spec}",
+                        "fields": f"{AD_FIELDS},creative{size}{{id,object_type,video_id,"
+                        "effective_object_story_id,thumbnail_url,body,title,object_story_spec,"
+                        "asset_feed_spec}",
                         "limit": 100,
                         **params,
+                        **sizes,
                     },
                 )
             )
@@ -298,6 +313,17 @@ class MetaClient:
                 raise
             log.warning("Ads: Meta refused the bigger ad pictures; reading the small ones.")
             return read("", {})
+
+    def ad_list(self) -> list[dict[str, Any]]:
+        """Every ad with its campaign, ad set, status and creative id only: no picture or copy, so
+        Meta does little work for it. `light_ads.ads_to_read` compares the creative ids with the
+        saved ones to find the ads whose creative must be read with `ads`."""
+        return list(
+            self.rows(
+                f"{self.account.account_id}/ads",
+                {"fields": f"{AD_FIELDS},creative{{id}}", "limit": 500},
+            )
+        )
 
     def daily(self, since: date, until: date) -> list[dict[str, Any]]:
         """One row per ad per account day with delivery between `since` and `until`, as ads.daily

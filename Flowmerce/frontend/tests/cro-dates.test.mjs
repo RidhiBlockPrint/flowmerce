@@ -4,7 +4,7 @@
 // and the demo's answers to the new comparisons.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RANGE_COMPARES, bfcm, compareRange, effectiveCompare, fmtSpan, isRangeKey, presetRange, rangeLabel } from '../src/lib/cro.js';
+import { RANGE_COMPARES, bfcm, compareRange, effectiveCompare, fitInside, fmtSpan, isRangeKey, presetRange, rangeLabel } from '../src/lib/cro.js';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
 const TODAY = '2026-11-24';   // a Tuesday
@@ -88,4 +88,32 @@ test('the demo answers the new comparisons', async () => {
     assert.equal(c.compare, 'custom');
     assert.ok(c.baseline_label.startsWith('vs '));
     await assert.rejects(demoRequest('GET', `/cro/overview?brand=ridhi&from=${from}&to=${to}&compare=custom&cfrom=${to}`), (e) => e.status === 400);
+});
+
+// The open panel stays inside the page area, between the sidebar and the scrollbar (8 Dec 2026: on tablets it ran
+// under the sidebar strip and past the right edge). The page area here: from 76 (strip) to 765 (scrollbar), 16 apart.
+const TABLET = { left: 76, right: 765 };
+
+test('a panel that already fits stays where it is, at its own width', () => {
+    assert.deepEqual(fitInside({ left: 300, width: 400 }, TABLET), { shift: 0, maxWidth: null });
+});
+
+test('a panel running past the right edge moves left until it sits 16 px inside', () => {
+    assert.deepEqual(fitInside({ left: 500, width: 400 }, TABLET), { shift: -151, maxWidth: null });
+});
+
+test('a panel starting under the sidebar moves right to 16 px inside the page area', () => {
+    assert.deepEqual(fitInside({ left: 40, width: 400 }, TABLET), { shift: 52, maxWidth: null });
+});
+
+test('a panel wider than the page area is narrowed to fit and starts 16 px inside it', () => {
+    assert.deepEqual(fitInside({ left: 300, width: 748 }, TABLET), { shift: -208, maxWidth: 657 });
+});
+
+test('a panel exactly as wide as the room left is not narrowed', () => {
+    assert.deepEqual(fitInside({ left: 92, width: 657 }, TABLET), { shift: 0, maxWidth: null });
+});
+
+test('an area too small for the margins gives a panel of no width, never a negative one', () => {
+    assert.deepEqual(fitInside({ left: 0, width: 300 }, { left: 0, right: 20 }), { shift: 16, maxWidth: 0 });
 });

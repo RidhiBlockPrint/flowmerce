@@ -31,10 +31,12 @@ from .config import (
     QUICK_RELOAD_DAYS,
     MetaAccount,
     ads_config,
+    light_creatives_on,
     meta_account,
 )
 from .diagnosis import SETTLE_DAYS
-from .meta import MetaClient, MetaError, ad_copy, ad_row, minor_to_major
+from .light_ads import ads_to_read, full_rows, light_row
+from .meta import MetaClient, MetaError, minor_to_major
 
 log = logging.getLogger(__name__)
 SPAN_DAYS = 7
@@ -200,10 +202,7 @@ def _sync(
             ],
             c,
         )
-        data.save_ads(
-            [{**ad_row(key, a), **ad_copy(a), "synced_at": now.isoformat()} for a in meta.ads()],
-            c,
-        )
+        save_ads(key, meta, c, full, now)
         for a, b in spans(since, today):
             got = meta.daily(a, b)
             n = data.replace_daily(key, a, b, got, c)
@@ -274,6 +273,37 @@ def snapshot(key: str, meta: MetaClient, today: date, c: SupabaseClient | None) 
         else:
             log.warning("Ads: the 7-day snapshot of %s was not saved: %s", key, e.message)
     return 0
+
+
+def save_ads(
+    key: str, meta: MetaClient, c: SupabaseClient | None, full: bool, now: datetime
+) -> None:
+    """Save the account's ads. With ADS_LIGHT_CREATIVES on, an hourly round reads the creative of
+    new and changed ads only (`light_ads`); the full round, and every round with the switch off,
+    reads every ad's creative as before. The old database keeps no creative ids, so there every
+    ad is read the old way too."""
+    saved = (
+        {a["id"]: a for a in data.structure(key, c, fresh=True)["ads"]}
+        if light_creatives_on() and not full
+        else {}
+    )
+    knows_creatives = any(a.get("creative_id") for a in saved.values())
+    if not knows_creatives:  # switch off, full round, old database or nothing saved yet
+        data.save_ads(full_rows(key, meta.ads(), now), c)
+        return
+    listed = meta.ad_list()
+    ids = ads_to_read(listed, saved)
+    read = full_rows(key, meta.ads(ids), now) if ids else []
+    got = {r["id"] for r in read}
+    data.save_ads(read, c)
+    data.save_ads(
+        [
+            light_row(key, a, saved[str(a["id"])], now)
+            for a in listed
+            if str(a["id"]) not in got and str(a["id"]) in saved
+        ],
+        c,
+    )
 
 
 def _record_failure(acc: MetaAccount, e: MetaError, c: SupabaseClient | None) -> None:

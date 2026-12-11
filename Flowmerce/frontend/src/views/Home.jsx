@@ -82,7 +82,7 @@ export default function Home() {
         {h.cvr_error ? <div className="hb-note"><ExplainedError error={{ code: h.cvr_error.state, message: h.cvr_error.message }}/></div> : null}
       </>)}
 
-      <OpsRow shipProblems={data.shipping?.all?.problems} shipSummary={shipSummary.data} waiting={loading ? null : data.approvalsTotal}
+      <OpsRow shipProblems={data.shipping?.all?.problems} shipSummary={shipSummary.data} waiting={loading ? null : data.approvalsTotal} blogRevenue={loading ? null : data.blogRevenue}
         ordersSyncedAt={h?.orders_synced_at} adsBrands={ads.data?.brands}/>
 
       {loading || error ? (<More id="home" label="Show the to-do list, content pipeline and brand report">

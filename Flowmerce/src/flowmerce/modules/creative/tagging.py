@@ -22,7 +22,7 @@ import os
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -30,7 +30,7 @@ import httpx
 
 from ..seo.integrations import claude
 from ..seo.services import ai_budget
-from . import products, review, taxonomy
+from . import agent_budget, products, review, taxonomy
 from .config import is_new_db, store_for
 
 log = logging.getLogger(__name__)
@@ -167,14 +167,14 @@ def _image_block(url: str) -> dict[str, Any] | None:
 
 
 def _ask(
-    prompt: str, image_url: str | None, schema: dict[str, Any], brand: str
+    prompt: str, image_url: str | None, schema: dict[str, Any], brand: str, kind: str = KIND
 ) -> tuple[dict[str, Any], str]:
     """One schema-constrained Claude call, with the picture when there is one.
 
     When Claude cannot use the picture the call is repeated once with text only rather than
-    failing the item.
+    failing the item. `kind` is what the call is recorded as (the weekly agent has its own).
     """
-    ai_budget.check(KIND)  # 429 daily_limit: nothing is sent to Claude
+    agent_budget.check(kind, brand)  # 429 daily_limit: nothing is sent to Claude
     blocks: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
     image = _image_block(image_url) if image_url else None
     if image:
@@ -187,17 +187,17 @@ def _ask(
                 max_tokens=4000,
                 model=TAG_MODEL,
             )
-            ai_budget.record(claude.take_usage(), brand, KIND)
+            ai_budget.record(claude.take_usage(), brand, kind)
             return data, model
         except claude.ClaudeError as exc:
-            ai_budget.record(claude.take_usage(), brand, KIND)
+            ai_budget.record(claude.take_usage(), brand, kind)
             if exc.kind in ("refusal", "truncated", "invalid_output"):
                 raise
             log.info("Creative tagging: image not usable (%s); retrying with text only", exc.kind)
     data, model = claude._structured(
         SYSTEM, blocks, schema, "low", max_tokens=4000, model=TAG_MODEL
     )
-    ai_budget.record(claude.take_usage(), brand, KIND)
+    ai_budget.record(claude.take_usage(), brand, kind)
     return data, model
 
 
@@ -224,26 +224,32 @@ def _ads_client() -> Any:
     return c
 
 
-def store_ads(brand: str) -> dict[str, dict[str, Any]]:
-    """The store's ads from ads.ads (with their copy when synced), by id."""
+def store_ads(
+    brand: str, since: date | None = None, ad_ids: list[str] | None = None
+) -> dict[str, dict[str, Any]]:
+    """The store's ads from ads.ads (with their copy when synced), by id; with `since`, only those
+    made on that day or later, with `ad_ids` only those."""
     from . import service
 
     store_for(brand)
     ads = _ads_client()
     if is_new_db(ads):
-        return _new_db_ads(brand, ads)
+        return _new_db_ads(brand, ads, since, ad_ids)
     accounts = ads.select("accounts", [("select", "key"), ("brand", f"eq.{brand}")], limit=50).rows
     keys = ",".join(str(a["key"]) for a in accounts if a.get("key"))
-    return service.ad_details(ads, keys) if keys else {}
+    return service.ad_details(ads, keys, since, ad_ids) if keys else {}
 
 
-def _new_db_ads(brand: str, ads: Any) -> dict[str, dict[str, Any]]:
+def _new_db_ads(
+    brand: str, ads: Any, since: date | None = None, ad_ids: list[str] | None = None
+) -> dict[str, dict[str, Any]]:
     """`store_ads` on the new database: flowmerce.ads_ad with its creative, by the platform's ad
-    id (external_id, the id the ad figures and creative_ad_tag use)."""
+    id (external_id, the id creative_ad_tag uses); `key` is the new database's own id, which the
+    daily figures use."""
     from ..ads.data import store_of
     from . import service
 
-    rows = service.new_db_ads(ads, str(store_of(brand, ads)["id"]))
+    rows = service.new_db_ads(ads, str(store_of(brand, ads)["id"]), since, ad_ids)
     out: dict[str, dict[str, Any]] = {}
     for r in rows:
         ad_id = str(r.get("external_id") or "")
@@ -252,6 +258,7 @@ def _new_db_ads(brand: str, ads: Any) -> dict[str, dict[str, Any]]:
         creative = r.get("ads_creative") or {}
         out[ad_id] = {
             "id": ad_id,
+            "key": str(r.get("id") or ""),
             "account_key": "",
             "format": creative.get("format") or "",
             "name": r.get("name") or "",
@@ -264,14 +271,18 @@ def _new_db_ads(brand: str, ads: Any) -> dict[str, dict[str, Any]]:
     return out
 
 
-def tags_by_ad(brand: str) -> dict[str, dict[str, Any]]:
-    """creative.ad_tag rows of the store, by ad id."""
+def tags_by_ad(brand: str, ad_ids: list[str] | None = None) -> dict[str, dict[str, Any]]:
+    """creative.ad_tag rows of the store (or only those of `ad_ids`), by ad id."""
     from .service import select_all
 
     rows = select_all(
         products.client(),
         "ad_tag",
-        [("select", "*"), ("store", f"eq.{store_for(brand)}")],
+        [
+            ("select", "*"),
+            ("store", f"eq.{store_for(brand)}"),
+            *([("ad_id", f"in.({','.join(ad_ids)})")] if ad_ids else []),
+        ],
         "ad_id.asc",
     )
     return {str(r["ad_id"]): r for r in rows}
@@ -313,6 +324,7 @@ def tag_ads(
     retag: bool = False,
     skip: set[str] | None = None,
     only: list[str] | None = None,
+    kind: str = KIND,
 ) -> dict[str, Any]:
     """Ask Claude to tag up to `limit` untagged ads, newest first, WORKERS at a time. Ads in
     `skip` (ones that already failed in this run) are left out. With `only` (see `retag_ads`),
@@ -365,7 +377,7 @@ def tag_ads(
             f"Candidate products:\n{listed or '(none)'}"
         )
         try:
-            raw, model = _ask(prompt, ad.get("thumbnail_url"), ad_schema(candidates), brand)
+            raw, model = _ask(prompt, ad.get("thumbnail_url"), ad_schema(candidates), brand, kind)
             values = _checked(raw, AD_FIELDS)
         except claude.ClaudeError as exc:
             return {"id": str(ad["id"]), "name": ad.get("name") or "", "error": str(exc)}
@@ -453,7 +465,11 @@ def update_ad(brand: str, ad_id: str, fields: dict[str, Any]) -> dict[str, Any]:
 
 # ------------------------------------------------------------------------------ products
 def tag_products(
-    brand: str, limit: int, retag: bool = False, skip: set[str] | None = None
+    brand: str,
+    limit: int,
+    retag: bool = False,
+    skip: set[str] | None = None,
+    kind: str = KIND,
 ) -> dict[str, Any]:
     """Ask Claude for print, color, category and season fit of up to `limit` untagged products,
     WORKERS at a time. Products in `skip` (failed earlier in this run) are left out."""
@@ -483,7 +499,7 @@ def tag_products(
             "The image, if attached, is the product's main photo."
         )
         try:
-            raw, model = _ask(prompt, p.get("image_url"), PRODUCT_SCHEMA, brand)
+            raw, model = _ask(prompt, p.get("image_url"), PRODUCT_SCHEMA, brand, kind)
             values = _checked(raw, taxonomy.PRODUCT_FIELDS)
         except claude.ClaudeError as exc:
             return {"id": p["handle"], "name": p.get("title") or "", "error": str(exc)}

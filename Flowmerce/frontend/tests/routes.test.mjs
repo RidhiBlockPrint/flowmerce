@@ -5,7 +5,10 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { REDIRECTS } from '../redirects.mjs';
-import { NAV, NAV_ITEMS, SECTION_MODULES, SETTINGS, hrefOf, itemActive, moduleAllowed, moduleOf, parentOf, pathMatches, showsSearch, tabLabel, usesRange } from '../src/lib/routes.mjs';
+import {
+  NAV, NAV_ITEMS, SECTION_MODULES, SETTINGS, hrefOf, itemActive, moduleAllowed, moduleOf, navItemShown, parentOf,
+  pathMatches, showsSearch, tabLabel, usesRange,
+} from '../src/lib/routes.mjs';
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'app');
 const pageExists = (path) => existsSync(join(APP, path.replace(/^\//, '').replace(/:id/g, '[id]').replace(/:brand/g, '[brand]'), 'page.jsx'));
@@ -15,11 +18,11 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
     const labels = (list) => (list ?? []).map((i) => i.label);
     assert.deepEqual(NAV.map((e) => [e.label, e.kind === 'module' ? labels(e.items) : null, e.kind === 'module' ? labels(e.advanced) : null]), [
         ['Home', null, null],
-        ['SEO & Blog', ['Overview', 'Blog pipeline', 'Content calendar', 'Publishing', 'Articles'], ['Topics', 'Keywords', 'Search Console', 'GA4 traffic', 'Traffic by article', 'Automation']],
-        ['Shipping', ['Overview', 'Shipments', 'Hand checks'], ['Analytics']],
-        ['Conversion (CRO)', ['Overview', 'Action plan', 'Experiments', 'Conversion', 'Landing pages', 'Cart & checkout', 'Products', 'Sales'], ['Site health', 'Alarms', 'Change log']],
+        ['SEO & Blog', ['Overview', 'Blog pipeline', 'Content calendar', 'Publishing', 'Articles'], ['Topics', 'Keywords', 'Search Console', 'GA4 traffic', 'Traffic by article', 'Automation', 'Learning']],
+        ['Shipping', ['Overview', 'In production', 'Shipments', 'Hand checks'], ['Analytics']],
+        ['Conversion (CRO)', ['Overview', 'Site health', 'Action plan', 'Experiments', 'Drop points', 'Conversion', 'Landing pages', 'Cart & checkout', 'Products', 'Sales'], ['Alarms', 'Change log']],
         ['Ads', ['Overview', 'Campaigns', 'Creatives', 'Funnel', 'Diagnosis', 'Actions'], ['Search terms', 'ABO to CBO gap', 'Rules']],
-        ['Creative Strategist', ['Insights', 'Concepts', 'AI pack', 'Ad tags', 'Product context'], []],
+        ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Product context'], []],
     ]);
     assert.deepEqual(SETTINGS.items.map((i) => i.label), ['Integrations', 'Brands', 'Data management', 'Team', 'Audit log']);
 });
@@ -78,7 +81,7 @@ test('a page with tabs opens on its first listed tab, and the menu names the tab
 });
 
 test('each page belongs to one module, so the sidebar can expand and highlight the right parent', () => {
-    for (const p of ['/blog', '/pipeline', '/articles', '/articles/42', '/topics', '/calendar', '/publishing', '/analytics', '/automation'])
+    for (const p of ['/blog', '/pipeline', '/articles', '/articles/42', '/topics', '/calendar', '/publishing', '/analytics', '/automation', '/learning'])
         assert.equal(moduleOf(p), 'seo', p);
     assert.equal(moduleOf('/'), 'home');
     assert.equal(moduleOf('/shipping'), 'shipping');
@@ -130,6 +133,24 @@ test('the merged pages keep working through their old addresses', () => {
 
 test('the audit log is offered only to roles that may view it', () => {
     assert.equal(NAV_ITEMS.find((i) => i.label === 'Audit log').perm, 'audit:view');
+});
+
+test('In production is left out of the sidebar while its setting is off, and shown once it is on', () => {
+    const production = NAV_ITEMS.find((i) => i.label === 'In production');
+    const everyone = () => true;
+    assert.equal(navItemShown(production, everyone, ['shippingProduction']), false);
+    assert.equal(navItemShown(production, everyone, []), true);
+    assert.equal(navItemShown(production, everyone), true, 'before the frame has loaded, nothing is hidden by a switch');
+});
+
+test('a switched-off page hides only its own item, and a role check still applies to switchable items', () => {
+    const off = ['shippingProduction'];
+    const shown = NAV_ITEMS.filter((i) => navItemShown(i, () => true, off)).map((i) => i.label);
+    assert.deepEqual(NAV_ITEMS.filter((i) => !shown.includes(i.label)).map((i) => i.label), ['In production']);
+    const auditLog = NAV_ITEMS.find((i) => i.label === 'Audit log');
+    assert.equal(navItemShown(auditLog, () => false, []), false);
+    assert.equal(navItemShown({ ...auditLog, switch: 'x' }, () => true, ['x']), false);
+    assert.equal(navItemShown({ ...auditLog, switch: 'x' }, () => false, []), false);
 });
 
 test('active-link matching treats a section and its children as one place, but Home only matches itself', () => {

@@ -18,6 +18,48 @@ const TITLES = {
 };
 const pyWeekday = (iso) => (new Date(`${iso}T12:00:00`).getDay() + 6) % 7;   // 0 = Monday, like Python
 
+/** Made-up blog revenue for the last 30 days (GET /blog/overview and GET /home `blogRevenue`; services/blog_orders.py). */
+const DEMO_BLOG_REVENUE = {
+  ridhi: { orders: 7, cents: 84500, arrivedOrders: 2, previousCents: 51200, previousOrders: 4, days: { 3: 12000, 9: 9500, 14: 21000, 18: 8000, 22: 15500, 26: 11000, 29: 7500 },
+    top: { path: '/blogs/news/how-to-measure-a-table-for-a-tablecloth', title: 'How to measure a table for a tablecloth' } },
+  cpc: { orders: 3, cents: 26400, arrivedOrders: 1, previousCents: 9800, previousOrders: 1, days: { 6: 8400, 17: 9000, 25: 9000 },
+    top: { path: '/blogs/blogs/christmas-table-ideas', title: 'Christmas table ideas' } },
+};
+/** Made-up search and visitor figures for the Overview's results band (GET /blog/overview `results`; services/analytics.py). */
+const DEMO_TRAFFIC = {
+  ridhi: { clicks: 412, clicksBefore: 318, impressions: 18640, sessions: 2930, sessionsBefore: 2410, live: 18, orders: 7, ordersBefore: 4 },
+  cpc: { clicks: 96, clicksBefore: 104, impressions: 5210, sessions: 780, sessionsBefore: 640, live: 11, orders: 3, ordersBefore: 1 },
+};
+const DEMO_TOP = [
+  { id: 1, title: 'How to measure a table for a tablecloth', brand: 'ridhi', clicks: 148, sessions: 960, orders: 4, revenueCents: 52000 },
+  { id: 2, title: 'Christmas table ideas', brand: 'cpc', clicks: 41, sessions: 310, orders: 2, revenueCents: 17400 },
+  { id: 3, title: 'Caring for block-printed cotton', brand: 'ridhi', clicks: 96, sessions: 540, orders: 2, revenueCents: 21000 },
+  { id: 4, title: 'Linen or cotton napkins?', brand: 'ridhi', clicks: 77, sessions: 402, orders: 1, revenueCents: 11500 },
+  { id: 5, title: 'Setting a table for eight', brand: 'cpc', clicks: 29, sessions: 188, orders: 1, revenueCents: 9000 },
+  { id: 6, title: 'A guide to table runners', brand: 'ridhi', clicks: 54, sessions: 260, orders: 0, revenueCents: 0 },
+];
+
+export function demoBlogResults(brands) {
+  const sum = (k) => brands.reduce((n, b) => n + DEMO_TRAFFIC[b][k], 0);
+  const rates = (x) => ({ ...x, conversion: x.orders / x.sessions, conversionBefore: x.ordersBefore / x.sessionsBefore });
+  return { window: { from: dayAgo(32), to: dayAgo(3) }, previousWindow: { from: dayAgo(62), to: dayAgo(33) },
+    brands: Object.fromEntries(brands.map((b) => [b, rates(DEMO_TRAFFIC[b])])),
+    totals: rates(Object.fromEntries(Object.keys(DEMO_TRAFFIC.ridhi).map((k) => [k, sum(k)]))),
+    top: DEMO_TOP.filter((a) => brands.includes(a.brand)).sort((x, y) => y.revenueCents - x.revenueCents || y.clicks - x.clicks).slice(0, 5) };
+}
+
+export function demoBlogRevenue(brands) {
+  const ids = brands.filter((b) => DEMO_BLOG_REVENUE[b]);
+  const best = ids.map((b) => ({ b, ...DEMO_BLOG_REVENUE[b] })).sort((x, y) => y.cents - x.cents)[0];
+  return { from: dayAgo(29), to: dayAgo(0), days: 30, brands: ids,
+    orders: ids.reduce((n, b) => n + DEMO_BLOG_REVENUE[b].orders, 0), cents: ids.reduce((n, b) => n + DEMO_BLOG_REVENUE[b].cents, 0),
+    arrivedOrders: ids.reduce((n, b) => n + DEMO_BLOG_REVENUE[b].arrivedOrders, 0),
+    byBrand: Object.fromEntries(ids.map((b) => [b, { orders: DEMO_BLOG_REVENUE[b].orders, cents: DEMO_BLOG_REVENUE[b].cents }])),
+    previous: { orders: ids.reduce((n, b) => n + DEMO_BLOG_REVENUE[b].previousOrders, 0), cents: ids.reduce((n, b) => n + DEMO_BLOG_REVENUE[b].previousCents, 0) },
+    daily: Array.from({ length: 30 }, (_, i) => ids.reduce((n, b) => n + (DEMO_BLOG_REVENUE[b].days[i] ?? 0), 0)),
+    topArticle: best ? { brand: best.b, id: null, ...best.top } : null };
+}
+
 export function seed(db) {
   const slots = [];
   let id = 1;
@@ -26,7 +68,7 @@ export function seed(db) {
     for (let i = 1; i <= 28; i++) {
       const day = dayAgo(-i);
       if (![1, 4].includes(pyWeekday(day))) continue;
-      const status = n < 2 ? 'ready' : n === 2 ? 'writing' : 'planned';
+      const status = n < 2 ? 'ready' : n === 2 ? 'writing' : n === 3 && b === 'ridhi' ? 'failed' : 'planned';   // one stopped blog shows Try again
       const score = status === 'ready' ? 92 - n * 4 : status === 'writing' ? 74 : null;
       slots.push({ id: id++, brand_id: b, publish_on: day, status, title: status === 'planned' ? null : TITLES[b][n % 8],
         score, groups: score ? { fields: 100, seo: score, aeo: score - 6, geo: score - 10, llmo: score + 2 > 100 ? 100 : score + 2 } : {} });
@@ -42,7 +84,8 @@ function overview(db, brand) {
     topic_id: s.topic_id ?? null, scheduled_topic: !!s.topic_id,
     article_title: s.status === 'ready' ? s.title : null, topic_title: s.title, article_status: s.status === 'ready' ? 'publish_requested' : null,
     primary_keyword: s.title ? s.title.toLowerCase().split(' ').slice(0, 4).join(' ') : '',
-    message: s.status === 'ready' ? 'Approved and kept in Flowmerce. Publish request waits for a reviewer.' : s.status === 'writing' ? 'Claude is writing the draft' : '',
+    message: s.message ?? (s.status === 'ready' ? 'Approved and kept in Flowmerce. Publish request waits for a reviewer.' : s.status === 'writing' ? 'Claude is writing the draft'
+      : s.status === 'failed' ? "Claude failed: Claude's answer was rejected: alt is longer than 250 characters." : ''),
     checks: { score: s.score, groups: s.groups, open: s.score && s.score < 90 ? ['Specific facts and figures'] : [], words: s.score ? 1400 : null, images: s.score ? 4 : null },
   }));
   const upcoming = rows.filter((r) => r.publish_on > dayAgo(0));
@@ -58,6 +101,8 @@ function overview(db, brand) {
     projection: { clicksPerArticleMonth: brand === 'cpc' ? 14 : 21, basedOnArticles: 12, monthlyClicksFromNext4Weeks: next4 * (brand === 'cpc' ? 14 : 21),
       claudeUsdNext4Weeks: Math.round(next4 * 2.0 * 100) / 100, blogEstimateUsd: 2.0, averageQuality: scores.length ? Math.round(scores.reduce((a, x) => a + x, 0) / scores.length) : null },
     budget: { todayUsd: 0.6, dailyLimitUsd: 3, remainingTodayUsd: 2.4, monthlyBudgetUsd: 90, monthUsd: 21.4, warning: null },
+    blogRevenue: demoBlogRevenue(brand ? [brand] : BRAND_IDS),
+    results: demoBlogResults(brand ? [brand] : BRAND_IDS),
     events: [{ key: 'christmas', name: 'Christmas', date: `${new Date().getFullYear()}-12-25` }],
   };
 }
@@ -161,7 +206,7 @@ function calendarView(db, query) {
   const today = dayAgo(0);
   const upcoming = eventsBetween(today, dayAgo(-90)).filter((e) => e.date >= today);
   return {
-    from, to, today, events: eventsBetween(from, to),
+    from, to, today, events: eventsBetween(from, to), blogEstimateUsd: 2.0,
     schedule: (db.calendarSchedule ?? []).filter((x) => (!brand || x.brand_id === brand) && x.run_on >= from && x.run_on <= to),
     slots: overview(db, brand).slots.filter((x) => x.publish_on >= from && x.publish_on <= to),
     upcoming,
@@ -181,7 +226,7 @@ function demoScenes(db, id) {
   const scenes = [
     { id: a.id * 10 + 1, afterHeading: 'How to style it', description: 'A long dinner table laid with block-printed linens at dusk, candles lit.', alt: 'A dinner table laid with block-printed linens', status: pic ? 'ready' : 'queued', imageUrl: pic },
     { id: a.id * 10 + 2, afterHeading: 'How to care for it', description: 'Hands folding freshly washed printed cotton by a sunny window.', alt: 'Hands folding printed cotton', status: 'queued', imageUrl: '' },
-  ].map((x) => ({ ...x, inArticle: !!x.imageUrl && body.includes(x.imageUrl), error: null }));
+  ].filter((x) => !(db.discardedScenes ?? []).includes(x.id)).map((x) => ({ ...x, inArticle: !!x.imageUrl && body.includes(x.imageUrl), error: null }));
   return { active: true, configured: true, scenes };
 }
 
@@ -200,6 +245,13 @@ export const routes = [
     return { added: todo.length, ...demoScenes(db, a.id) };
   }],
   ['POST', '/articles/:id/scenes/retry', ({ params, db }) => demoScenes(db, params.id)],
+  ['POST', '/articles/:id/scenes/:sid/discard', ({ params, db }) => {
+    const x = demoScenes(db, params.id).scenes.find((y) => y.id === Number(params.sid));
+    if (!x) throw new DemoError(404, 'Picture not found.');
+    if (x.inArticle) throw new DemoError(409, 'This picture is in the text. Use Remove to take it out of the text first.', 'in_article');
+    db.discardedScenes = [...(db.discardedScenes ?? []), x.id];
+    return demoScenes(db, params.id);
+  }],
   ['GET', '/articles/:id/image-prompt', ({ params, db }) => imgState(db, params.id)],
   ['POST', '/articles/:id/image-prompt', ({ params, db }) => {
     const a = (db.articles ?? []).find((x) => x.id === Number(params.id));
@@ -273,6 +325,7 @@ export const routes = [
     return { ...overview(db, body.brand).slots.find((x) => x.id === slot.id), topic_title: t.title };
   }],
   ['POST', '/blog/slots/:id/cancel', ({ params, db }) => cancelSlot(db, params.id)],
+  ['POST', '/blog/slots/:id/plan-again', ({ params, db }) => planAgain(db, params.id)],
   // "Write a blog" (server: services/autopilot.py). The demo never calls Claude: a run "writes" for a few seconds, then
   // ends without an article, and can be stopped while it runs.
   ['GET', '/autopilot', ({ query, db }) => ({ runs: runsOf(db).filter((r) => !BRAND_IDS.includes(query.brand) || r.brand_id === query.brand).map((r) => tickRun(r)).reverse().slice(0, 10),
@@ -298,6 +351,15 @@ function cancelSlot(db, id) {
   if (!s) throw new DemoError(404, 'That slot does not exist.');
   if (!['planned', 'writing'].includes(s.status)) throw new DemoError(409, 'Only a blog that is planned or being written can be cancelled.');
   s.status = 'skipped';
+  return s;
+}
+/** The demo's "Try again" / "Plan again": the same checks as auto_blog.plan_again, then back to planned (no Claude). */
+function planAgain(db, id) {
+  const s = db.blog.slots.find((x) => x.id === Number(id));
+  if (!s) throw new DemoError(404, 'That blog is no longer on the calendar. Reload the page.');
+  if (!['failed', 'missed', 'skipped'].includes(s.status)) throw new DemoError(409, 'Only a stopped, missed or cancelled blog can be planned again.');
+  if (s.publish_on <= dayAgo(0)) throw new DemoError(409, 'That day has passed. Use "Blog on a day" to put this topic on a later day.', 'day_passed');
+  Object.assign(s, { status: 'planned', message: 'Planned again by you (demo).', score: null, groups: {} });
   return s;
 }
 const runsOf = (db) => (db.autopilotRuns ??= []);

@@ -11,6 +11,7 @@ import { articleCounts, tasksFor, trafficSummary } from './content.js';
 import { automationAlerts, homeRuns } from './automation.js';
 import { shippingHomeSummary } from './shipping.js';
 import { brandSettingsFor } from './settings.js';
+import { demoBlogRevenue } from './blog.js';
 
 const ROLE_PERMS = {
   admin: ALL_PERMISSIONS,
@@ -49,7 +50,7 @@ export const routes = [
     const user = currentUser(db);
     return {
       user, permissions: ROLE_PERMS[user.role], brands: brandsPublic().map((b) => ({ ...b, settings: brandSettingsFor(db, b.id) })), livePublishing: true,
-      demoLoaded: false, demoMode: false, localOperator: false, preview: true,
+      demoLoaded: false, demoMode: false, localOperator: false, preview: true, pagesOff: [], // the demo shows every page
     };
   }],
   ['POST', '/demo/role', ({ body, db }) => {
@@ -87,6 +88,7 @@ export const routes = [
       generatedAt: hoursAgo(0), window: { from, to, days: WINDOW_DAYS }, brands: ids, demoFixturesLoaded: false, demoMode: false,
       brief,
       metrics: ids.flatMap((b) => [metric(b, 'gsc_clicks', 'Search clicks', traffic[b].clicks), metric(b, 'gsc_impressions', 'Search impressions', traffic[b].impressions), metric(b, 'ga4_sessions', 'Sessions', traffic[b].sessions)]),
+      blogRevenue: demoBlogRevenue(ids),
       trend: ids.map((b) => ({ brand: b, points: traffic[b].series.map((p) => ({ x: p.date, y: p.clicks })) })),
       articles: ids.map((b) => ({ brand: b, ...articleCounts(db, b) })),
       approvals: approvals.slice(0, 10), approvalsTotal: approvals.length, alerts,

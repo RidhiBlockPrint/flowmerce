@@ -408,7 +408,10 @@ def sync_state(store: str, c: SupabaseClient | None = None) -> dict[str, Any] | 
 
 def db_timezone(store: str, c: SupabaseClient | None = None) -> str:
     """The store's timezone as the database keeps it (ops.stores; flowmerce.store on the new
-    database). Raises SupabaseError, IndexError or KeyError when it cannot be read."""
+    database). Raises SupabaseError, IndexError or KeyError when it cannot be read.
+
+    Read once per process (`store_row`), so a timezone corrected in the database reaches the app
+    on its next restart."""
     c = c or cro_client()
     if is_new_db(c):
         return str(store_row(store, c)["timezone"])
@@ -1018,6 +1021,16 @@ def _store_tz(store: str, c: SupabaseClient) -> ZoneInfo:
         return ZoneInfo("UTC")
 
 
+def store_zone(store: str) -> ZoneInfo:
+    """The store's own timezone, from the database (owner, 10 Dec 2026: pages never ask Shopify).
+    UTC when it cannot be read, said in the log, because local days then may not match Shopify's."""
+    try:
+        return ZoneInfo(db_timezone(store))
+    except SupabaseError, IndexError, KeyError, ValueError, ZoneInfoNotFoundError:
+        log.warning("CRO: no timezone for %s in the database; using UTC", store)
+        return ZoneInfo("UTC")
+
+
 def _day_ts(day: str, tz: ZoneInfo) -> str:
     """A store-local day as the timestamp the new tables keep: noon store time, so the day reads
     the same in any timezone a reader uses."""
@@ -1458,3 +1471,70 @@ def _n_experiment_write[T](write: Callable[[], T], values: dict[str, Any]) -> T:
                 e.code,
             ) from None
         raise
+
+
+# ------------------------------------------------------------------------------------------
+# product list (owner, 10 Dec 2026: pages read the database, never Shopify)
+CATALOG_SECONDS = 3600  # the shared sync refreshes flowmerce.product every hour
+CATALOG_REFRESH_LEFT = 1800  # read again when less is left: longer than one 15-minute job round
+_catalogs: dict[str, tuple[float, dict[int, dict[str, Any]]]] = {}
+
+
+def product_catalog(store: str, c: SupabaseClient | None = None) -> dict[int, dict[str, Any]]:
+    """Every product's title, handle, type and lowest variant price ("from $X"), by Shopify product
+    number, from flowmerce.product and flowmerce.variant (kept by the shared Shopify sync). Removed
+    products and variants are left out. Kept in memory for CATALOG_SECONDS. Raises SupabaseError
+    when it cannot be read (and 'not_found' on the old database, which has no product table)."""
+    cached = _catalogs.get(store)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    c = c or cro_client()
+    if not is_new_db(c):
+        raise SupabaseError("not_found", "The product list is only kept in the new database.")
+    rows = _all(
+        c,
+        "product",
+        [
+            ("select", "id,external_id,title,handle,product_type,variant(price,removed_at)"),
+            ("store_id", f"eq.{_store_id(store, c)}"),
+            ("removed_at", "is.null"),
+            ("order", "id"),
+        ],
+    )
+    out = {pid: _catalog_entry(r) for r in rows if (pid := _gid_int(r.get("external_id")))}
+    _catalogs[store] = (time.monotonic() + CATALOG_SECONDS, out)
+    return out
+
+
+def _catalog_entry(row: dict[str, Any]) -> dict[str, Any]:
+    """One product in the shape the Products tab uses; the price is the lowest live variant's."""
+    prices = [
+        p
+        for v in row.get("variant") or []
+        if not v.get("removed_at") and (p := _price(v.get("price"))) is not None
+    ]
+    return {
+        "title": str(row.get("title") or ""),
+        "handle": row.get("handle"),
+        "product_type": str(row.get("product_type") or ""),
+        "price": round(min(prices), 2) if prices else None,
+    }
+
+
+def _price(value: Any) -> float | None:
+    """A variant price, or None when it is missing or unreadable (never a made-up $0)."""
+    try:
+        return float(value) if value is not None else None
+    except TypeError, ValueError:
+        return None
+
+
+def warm_catalog(store: str, c: SupabaseClient | None = None) -> bool:
+    """Keep the product list fresh (called by the background job), so no page waits for it: read
+    again when the kept copy has less than CATALOG_REFRESH_LEFT left. True when it was read now."""
+    cached = _catalogs.get(store)
+    if cached and cached[0] - time.monotonic() > CATALOG_REFRESH_LEFT:
+        return False
+    _catalogs.pop(store, None)
+    product_catalog(store, c)
+    return True

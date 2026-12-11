@@ -553,6 +553,18 @@ def fx_rate(currency: str, on: date, c: SupabaseClient | None = None) -> float:
     return _small_read(("fx", currency, on), c, read)
 
 
+def per_dollar(currency: str, on: date) -> float | None:
+    """Units of `currency` for one US dollar on a day, from Ads > Rules, for pages that show a
+    second currency (Ads' "$ (₹)" figures, Creative in dollars). None when no rate is set (fx_rate
+    answers 1) or it cannot be read (logged), so the caller keeps its own figures."""
+    try:
+        rate = fx_rate(currency, on)
+    except SupabaseError as e:
+        log.warning("Ads: %s rate not read (%s)", currency, e.state)
+        return None
+    return rate if rate > 1 else None
+
+
 def fx_since(currency: str, c: SupabaseClient | None = None) -> str | None:
     """The day the current rate started."""
 
@@ -1072,7 +1084,7 @@ def _n_structure(key: str, c: SupabaseClient) -> dict[str, Any]:
                 (
                     "select",
                     "external_id,name,status,src_created_at,post_id,lt_spend,lt_purchases,lt_value,"
-                    "ads_group(external_id,ads_campaign(external_id)),ads_creative(format,video_seconds)",
+                    "ads_group(external_id,ads_campaign(external_id)),ads_creative(external_id,format,video_seconds)",
                 ),
                 *mine,
             ],
@@ -1115,6 +1127,8 @@ def _n_structure(key: str, c: SupabaseClient) -> dict[str, Any]:
                 "status": r.get("status") or "",
                 "created_time": r.get("src_created_at"),
                 "post_id": r.get("post_id"),
+                # Meta's creative id, so the sync can tell a changed creative (light_ads).
+                "creative_id": creative.get("external_id"),
                 "format": creative.get("format") or "image",
                 "video_length_s": creative.get("video_seconds"),
                 "lt_spend": r.get("lt_spend"),

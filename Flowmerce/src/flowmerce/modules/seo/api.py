@@ -22,7 +22,7 @@ from .integrations.google import check_access, ga4_configured, gsc_configured, s
 from .integrations.shopify_public import fetch_public_articles
 from .integrations.status import all_statuses, mark_error, mark_success, record_check, status_of
 from .permissions import PERMISSIONS, ROLE_LABELS, is_role, perms_for
-from .services import ai_budget, ai_images, ai_jobs, analytics, articles, auto_blog, autopilot, blog_scenes, calendar_plan, dropbox_picker, excel, home, image_prompts, images, keyword_file, picture_studio, publishing, workflow
+from .services import ai_budget, ai_images, ai_jobs, analytics, articles, auto_blog, autopilot, blog_scenes, calendar_plan, dropbox_picker, excel, home, image_prompts, images, keyword_file, learning, picture_studio, publishing, workflow
 from .services.brands import all_brands, brand, brand_public, brand_settings, update_brand_settings
 from .services.demo import clear_demo, demo_loaded, load_demo
 from .services.sync import products_for, sync_ga4, sync_gsc, sync_shopify
@@ -213,10 +213,17 @@ def me(request: Request):
         brands = [b for b in brands if b["id"] in allowed]
     return {"user": _public_user(u), "permissions": perms_for(u["role"]), "brands": brands,
             "livePublishing": config.allow_live_publish, "demoLoaded": demo_loaded(), "demoMode": config.demo_mode,
-            "localOperator": not config.hosted,
+            "localOperator": not config.hosted, "pagesOff": pages_off(),
             "identity": "supabase" if access else "local",
             "access": {"role": access["supabase_role"], "sections": access["sections"], "stores": access["stores"],
                        "canSeeCosts": access["can_see_costs"], "workspace": access["workspace"]} if access else None}
+
+
+def pages_off() -> list[str]:
+    """Pages a setting has switched off, so the sidebar leaves them out (owner, 7 Dec 2026). Each name matches a
+    sidebar item's `switch` in frontend/src/lib/routes.mjs. An empty list means every page is on."""
+    from ..shipping.config import production_page_on  # Shipping's own switch reader; it only reads the environment
+    return [] if production_page_on() else ["shippingProduction"]
 
 
 @api.post("/auth/password")
@@ -854,6 +861,40 @@ def ai_assist(request: Request, body: dict = JSONBody):
     return {"suggestion": data, "model": model, "costUsd": cost, "budget": ai_budget.status()}
 
 
+# ---------------- learning from the team (services/learning.py) ----------------
+
+@api.get("/learning")
+def learning_overview(request: Request):
+    """The lessons Flowmerce learned from the team's choices, waiting and in use, for one brand or both."""
+    auth.require_perm(request, "view")
+    b = brand_q(request)
+    return learning.overview([b] if b else list(BRAND_IDS))
+
+
+@api.post("/learning/run")
+def learning_run(request: Request, body: dict = JSONBody):
+    """Look at the team's choices now instead of waiting for the weekly run (one Claude call, about $0.40)."""
+    u = auth.require_perm(request, "workflow:run")
+    b = brand_param(body.get("brand"))
+    r = learning.run_now(b, u, "manual")
+    return {"run": r, **learning.overview([b])}
+
+
+@api.post("/learning/lessons")
+def learning_add(request: Request, body: dict = JSONBody):
+    """A lesson a person writes: in use at once."""
+    u = auth.require_perm(request, "topic:decide")
+    return learning.add(u, brand_param(body.get("brand")), s(body.get("area"), 20), s(body.get("lesson"), 400))
+
+
+@api.post("/learning/lessons/{lid}")
+def learning_decide(lid: str, request: Request, body: dict = JSONBody):
+    """approve | reject | retire | restore one lesson, optionally with edited text."""
+    u = auth.require_perm(request, "topic:decide")
+    text = body.get("lesson")
+    return learning.decide(u, to_int(lid), s(body.get("decision"), 20), s(text, 400) if isinstance(text, str) else None)
+
+
 # ---------------- content calendar ----------------
 
 @api.get("/calendar")
@@ -868,7 +909,7 @@ def calendar_view(request: Request):
     # `slots`: the blogs Flowmerce writes for a day in this range (automatic ones and topics a person put on a day), so any
     # month or year can be shown, not only the weeks the SEO & Blog overview covers.
     return {"from": start, "to": end, "events": calendar_plan.events_between(b, start, end), "schedule": calendar_plan.list_schedule(b, start, end),
-            "slots": auto_blog.slots(b, start, end), "today": ai_budget.today(),
+            "slots": auto_blog.slots(b, start, end), "today": ai_budget.today(), "blogEstimateUsd": round(auto_blog.BLOG_ESTIMATE_USD, 2),
             "upcoming": calendar_plan.upcoming(b), "budget": ai_budget.status(),
             "scheduledPublishes": all_rows("SELECT id, brand_id, title, publish_at, status FROM articles WHERE publish_at IS NOT NULL AND substr(publish_at,1,10) BETWEEN ? AND ?"
                                            + (" AND brand_id = ?" if b else ""), start, end, *([b] if b else []))}
@@ -965,6 +1006,12 @@ def blog_slot_cancel(sid: str, request: Request):
     return auto_blog.cancel(auth.require_perm(request, "workflow:run"), to_int(sid))
 
 
+@api.post("/blog/slots/{sid}/plan-again")
+def blog_slot_plan_again(sid: str, request: Request):
+    """Put a stopped, missed or cancelled blog back on the calendar for its own day ("Try again" / "Plan again")."""
+    return auto_blog.plan_again(auth.require_perm(request, "workflow:run"), to_int(sid))
+
+
 @api.get("/articles/{aid}/answer-checks")
 def article_answer_checks(aid: str, request: Request):
     """Required fields, SEO, AEO, GEO and LLMO checks for one article (services/answer_checks.py)."""
@@ -1039,6 +1086,15 @@ def article_scenes_retry(aid: str, request: Request):
     u = auth.require_perm(request, "workflow:run")
     blog_scenes.retry(u, articles.get_article(to_int(aid))["id"])
     return blog_scenes.public(to_int(aid))
+
+
+@api.post("/articles/{aid}/scenes/{sid}/discard")
+def article_scene_discard(aid: str, sid: str, request: Request):
+    """Throw away one made (or failed, or waiting) lifestyle picture that is not in the text."""
+    u = auth.require_perm(request, "article:write")
+    a = articles.get_article(to_int(aid))
+    blog_scenes.discard(u, a["id"], to_int(sid))
+    return blog_scenes.public(a["id"])
 
 
 @api.get("/articles/{aid}/studio")

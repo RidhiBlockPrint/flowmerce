@@ -89,6 +89,7 @@ def test_live_rows_come_from_the_new_ads_tables(fake: FakeDb) -> None:
                     "id": AD_UUID,
                     "external_id": "120001",
                     "name": "CR1 | craft",
+                    "post_id": "10_20",
                     "ads_creative": {
                         "format": "video",
                         "thumbnail_url": "https://x.fbcdn.net/t.jpg",
@@ -109,7 +110,11 @@ def test_live_rows_come_from_the_new_ads_tables(fake: FakeDb) -> None:
                     "purchases": 3,
                     "purchase_value": 9_000,
                     "video_3s_views": 2_500,
+                    "video_plays": 9_000,
+                    "video_p25": 2_000,
+                    "video_p50": 900,
                     "video_p75": 400,
+                    "video_p95": 250,
                 },
             ],
         }
@@ -127,12 +132,18 @@ def test_live_rows_come_from_the_new_ads_tables(fake: FakeDb) -> None:
             "primary_text": None,
             "link_url": "https://shop/products/oak-quilt",
             "thumbnail_url": "https://x.fbcdn.net/t.jpg",
+            "post_id": "10_20",
             "spend": 880,
             "impressions": 10_000,
             "clicks": 150,
             "purchases": 3,
             "purchase_value": 9_000,
             "video_3s_views": 2_500,
+            "video_plays": 9_000,
+            "video_p25": 2_000,
+            "video_p50": 900,
+            "video_p75": 400,
+            "video_p95": 250,
             "video_thruplays": 400,
         }
     ]

@@ -20,9 +20,10 @@ with its arithmetic, the steps, how to measure the result and how sure Claude is
 generic advice that no figure supports and advice that assumes setup Claude cannot see.
 
 A plan is kept per store in the app's settings table (the local database), with the day it was made
-in the store's time zone. The page asks for a new plan at most once a day by itself (`auto=True`);
-"Refresh" asks for one at any time. Claude runs in a background thread; the page reads the state
-until it is "ready" or "failed".
+in the store's time zone. Opening the page no longer asks for a plan by itself (owner, 9 Dec 2026:
+the section is to be removed, so it must not spend Claude money unasked): `auto=True` only answers
+the saved state. "Refresh" asks for one at any time. Claude runs in a background thread; the page
+reads the state until it is "ready" or "failed".
 """
 
 from __future__ import annotations
@@ -894,24 +895,22 @@ def state(brand: str) -> dict[str, Any]:
 
 def _fresh(brand: str, saved: dict[str, Any]) -> bool:
     """A plan of the current kind made on the store's today. An older, shorter plan (version 1)
-    counts as stale, so opening the page once replaces it with the deep dive."""
+    counts as stale."""
     return saved.get("day") == _store_today(brand) and saved.get("version", 1) >= PLAN_VERSION
 
 
 def start(brand: str, by: str, auto: bool = False) -> dict[str, Any]:
-    """Ask Claude for a new plan in the background. `auto` (the page opening) only asks when there
-    is no current plan from today and no failure today, so opening the page never spends more than
-    once a day."""
+    """Ask Claude for a new plan in the background (the Refresh button). `auto` (the page opening)
+    never asks: it answers the saved state (owner, 9 Dec 2026)."""
     store_for(brand)  # raises for an unknown brand
+    if auto:
+        return state(brand)
     if not claude.configured():
         raise HttpError(
             412,
             "ANTHROPIC_API_KEY is not set on the server, so Claude cannot analyse the store.",
             "pending_setup",
         )
-    saved = _load(brand)
-    if auto and (_fresh(brand, saved) or (saved.get("failed_at") or "")[:10] == ai_budget.today()):
-        return state(brand)
     with _lock:
         if brand in _running:
             return state(brand)

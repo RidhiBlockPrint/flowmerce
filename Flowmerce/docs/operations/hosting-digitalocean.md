@@ -99,6 +99,7 @@ only, and no value is shown in chat. Then:
 | `FLOWMERCE_LOGIN_USER` | `admin` | The sign-in name |
 | `FLOWMERCE_LOGIN_PASSWORD` | A new random password, 24+ characters | The sign-in password. Not the Render one |
 | `CLIENT_IP_HEADER` | `do-connecting-ip` | DigitalOcean puts the visitor's real address in this header. Without it, one person's 5 wrong passwords could lock everyone out for 15 minutes |
+| `FLOWMERCE_SUPABASE_URL`, `FLOWMERCE_SUPABASE_KEY` | Leave out for now | Per-person sign-in through Supabase (ADR 0012; branch `worktree-team-logins`, not live, 11 Dec 2026). Without both, the one shared sign-in above stays as it is. Go-live steps will be written here when the owner approves going live |
 | `LITESTREAM_BUCKET` | `flowmerce-data` | SEO backup (step 1) |
 | `LITESTREAM_ENDPOINT` | `https://xkpktnsdmpkwaingvdbd.storage.supabase.co/storage/v1/s3` | |
 | `LITESTREAM_REGION` | `ap-south-1` | |

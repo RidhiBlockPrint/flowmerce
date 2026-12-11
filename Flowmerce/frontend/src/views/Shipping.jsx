@@ -7,17 +7,21 @@ import { tabLabel } from '../lib/routes.mjs';
 import { useApi, partOf, qs, download } from '../lib/api';
 import { useBrandParam } from '../lib/app';
 import { fmtDateTime, fmtInt, timeAgo } from '../lib/format';
-import { AGE_FILTERS, CAT, CHIPS, SORTS, ageSegments, dayText, fmtMoney } from '../lib/shipping';
+import { AGE_FILTERS, CAT, CHIPS, SORTS, activeFilterCount, ageSegments, dayText, fmtMoney } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, LoadingBlock, PAGE_SIZE, PageHead, Paged, Pill } from '../components/ui';
 import { useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
+import { Notice } from '../components/notices';
 import { LineChart } from '../components/charts';
 import { Journey, MiniGrid, MiniStat, RingCard, SectionHead } from '../components/dash';
 import { ImportPreview, OrderDrawer, ShipmentsTable, ShopifyOrderLink, SourceGate } from '../components/shipping';
+import { ProductionTab } from '../components/shippingProduction';
 
 /* The sections of the page. No tab bar: the sidebar's Shipping menu opens them (?tab=); the title names the open one. */
 const TABS = [
     { key: 'overview', label: 'Overview' },
+    // Orders placed but not dispatched yet, by days waiting (owner, 7 Dec 2026)
+    { key: 'production', label: 'In production' },
     { key: 'shipments', label: 'Shipments' },
     { key: 'checks', label: 'Hand checks' },
     // Read now and then, not every day: in the sidebar's Advanced group.
@@ -29,6 +33,8 @@ export default function Shipping() {
     const tab = TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : 'overview';
     const brand = useBrandParam();
     const [open, setOpen] = useState(null);
+    // an order is opened with its own brand: Ridhi and CPC both have orders with the same number (#5798, 5 Dec 2026)
+    const openOrder = (order, b) => setOpen({ order, brand: b || null });
     const [rev, setRev] = useState(0);
     const [refreshing, setRefreshing] = useState(false);
     const toast = useToast();
@@ -63,12 +69,13 @@ export default function Shipping() {
       <PageHead title={tab === 'overview' ? 'Shipping' : tabLabel('/shipping', tab)} crumbs={tab === 'overview' ? null : 'Shipping'}
         actions={<Button icon="refresh" loading={refreshing} onClick={refresh} title="Read the latest changes from Shopify into Flowmerce now">Refresh now</Button>}/>
       <div className="mt-12 ship-page" key={rev}>
-        {tab === 'shipments' ? <ShipmentsTab brand={brand} sp={sp} update={update} onOpen={setOpen}/>
+        {tab === 'production' ? <ProductionTab brand={brand}/>
+            : tab === 'shipments' ? <ShipmentsTab brand={brand} sp={sp} update={update} onOpen={openOrder}/>
             : tab === 'analytics' ? <AnalyticsTab brand={brand} update={update}/>
-                : tab === 'checks' ? <ChecksTab brand={brand} onOpen={setOpen}/>
-                    : <OverviewTab brand={brand} update={update} onOpen={setOpen} onChanged={() => setRev((n) => n + 1)}/>}
+                : tab === 'checks' ? <ChecksTab brand={brand} onOpen={openOrder}/>
+                    : <OverviewTab brand={brand} update={update} onOpen={openOrder} onChanged={() => setRev((n) => n + 1)}/>}
       </div>
-      {open ? <OrderDrawer order={open} brand={brand} onClose={() => setOpen(null)} onChanged={() => setRev((n) => n + 1)}/> : null}
+      {open ? <OrderDrawer key={`${open.brand ?? brand}|${open.order}`} order={open.order} brand={open.brand ?? brand} onClose={() => setOpen(null)} onChanged={() => setRev((n) => n + 1)}/> : null}
     </>);
 }
 
@@ -85,11 +92,12 @@ function OverviewTab({ brand, update, onOpen, onChanged }) {
     const toast = useToast();
     return (<SourceGate query={q}>
       {(d) => (<>
-          <div className="ov-hero">
+          <div className="ov-hero layout-grid ship-hero">
             <AgeCard kpis={d.kpis} go={(cat) => update({ tab: 'shipments', cat: cat || null, page: null })}/>
             <HeadlineNumbers d={d} an={an.data} update={update}/>
           </div>
           <JourneyStrip steps={d.journey ?? []} update={update}/>
+          <HealthNotice health={ck.data?.health} brand={brand}/>
           <Triage query={ck} onOpen={onOpen} update={update}
             extra={d.critical ? <Button size="sm" icon="download" onClick={() => download(`/shipping/export/escalation${qs({ brand })}`).catch(toast.error)}
               title="Download the critical orders to send to the carriers">Escalation list (CSV)</Button> : null}/>
@@ -196,10 +204,39 @@ const NEXT_STEP = {
     invalid_tracking: { label: 'Check number' },
     fedex_not_found: { label: 'Fix tracking', shopify: true },
     fedex_not_received: { label: 'Check with FedEx' },
+    dhl_not_found: { label: 'Fix tracking', shopify: true },
+    dhl_not_received: { label: 'Check with DHL' },
+    dhl_problem: { label: 'Check with DHL' },
+    fedex_problem: { label: 'Check with FedEx' },
+    ups_problem: { label: 'Check with UPS' },
+    usps_problem: { label: 'Check with USPS' },
+    amazon_problem: { label: 'Check with Amazon' },
+    carrier_problem: { label: 'Check with carrier' },
+    fulfilment_cancelled: { label: 'Fulfil again', shopify: true },
+    amazon_not_shipped: { label: 'Check with Amazon' },
     amazon_not_in_shopify: { label: 'Mark fulfilled', shopify: true },
     amazon_tracking_missing: { label: 'Add tracking', shopify: true },
     duplicate_tracking: { label: 'Fix tracking', shopify: true },
+    customs_hold: { label: 'Send paperwork' },
+    carrier_hold: { label: 'Get address' },
+    carrier_pickup: { label: 'Tell customer' },
 };
+
+/** The shipping health check, listed under Updates (no box on the page): open problems by kind, worked out from the
+ *  current board at every refresh, with the list of problem orders to download. Nothing when all is clear. */
+function HealthNotice({ health, brand }) {
+    const toast = useToast();
+    const items = (health?.items ?? []).filter((x) => x.orders > 0);
+    if (!items.length)
+        return null;
+    const tone = items.some((x) => x.tone === 'crit') ? 'crit' : items.some((x) => x.tone === 'warn') ? 'warn' : 'info';
+    return (<Notice tone={tone} title={`Shipping health: ${fmtInt(health.needAction)} order${health.needAction === 1 ? '' : 's'} need action.`}>
+      <ul className="small" style={{ margin: '4px 0 6px', paddingLeft: 18 }}>
+        {items.map((x) => <li key={x.key}><b>{fmtInt(x.orders)}</b> · {x.label}. <span className="muted">{x.hint}</span></li>)}
+      </ul>
+      <Button size="sm" icon="download" onClick={() => download(`/shipping/export/health${qs({ brand })}`).catch(toast.error)}>Problem orders (CSV)</Button>
+    </Notice>);
+}
 
 /** Today's hand checks, most urgent first, each with its next step. The full list lives on the Hand checks tab. `extra`
  *  is a further action for the heading (the escalation list download). */
@@ -238,19 +275,22 @@ function TriageRow({ r, onOpen }) {
     return (<div className="triage-row">
       <span className={`triage-age tone-${tone}`} title={days === null ? 'No day count' : `${days} days since the last update`}>{days === null ? '—' : `${days}d`}</span>
       <div className="triage-order">
-        <button type="button" className="triage-num" onClick={() => onOpen(r.order)} title="Open this order">{r.order}</button>
+        <button type="button" className="triage-num" onClick={() => onOpen(r.order, r.brand)} title="Open this order">{r.order}</button>
         <span className="triage-meta">{r.carrier}{r.brand ? ` · ${r.brand === 'ridhi' ? 'Ridhi' : r.brand === 'cpc' ? 'CPC' : r.brand}` : ''}</span>
       </div>
       <div className="triage-why">
         <span className="triage-detail">{issues[0].detail}</span>
         {issues.length > 1 ? <span className="triage-more">{issues.slice(1).map((i) => i.detail).join(' ')}</span> : null}
       </div>
-      <div className="triage-tags">{tags.slice(0, 2).map((i) => <Pill key={i.type} tone={i.severity === 'high' ? 'crit' : 'warn'}>{i.label}</Pill>)}</div>
+      <div className="triage-tags">{tags.slice(0, 2).map((i) => <Pill key={i.type} tone={i.severity === 'high' ? 'crit' : 'warn'}>{i.label}</Pill>)}
+        {r.archived ? <Pill tone="neutral" title="Archived in Shopify: it is no longer in Shopify's open orders, so follow it here">Archived in Shopify</Pill> : null}
+        {r.waitingAmazon ? <Pill tone="info" title="Sent with Amazon shipping (AFTN number). No carrier page tracks it: the real tracking appears once Amazon's record for the order arrives (14 days at most, then it is a hand check)">Waiting for Amazon tracking</Pill> : null}
+        {r.partial ? <Pill tone="warn" title="Another parcel of this order was delivered; this one is still on its way, so the order is not counted as delivered yet">Partly delivered ({r.partial.delivered} of {r.partial.of} parcels)</Pill> : null}</div>
       <div className="triage-acts">
         {step.shopify && r.shopifyUrl ? (<>
-            <Button size="sm" variant="ghost" onClick={() => onOpen(r.order)}>Open</Button>
+            <Button size="sm" variant="ghost" onClick={() => onOpen(r.order, r.brand)}>Open</Button>
             <a className="btn sm dark" href={r.shopifyUrl} target="_blank" rel="noreferrer" title="Opens the order in Shopify admin">{step.label} <Icon name="external" size="sm"/></a>
-          </>) : <button type="button" className="btn sm dark" onClick={() => onOpen(r.order)}>{step.label}</button>}
+          </>) : <button type="button" className="btn sm dark" onClick={() => onOpen(r.order, r.brand)}>{step.label}</button>}
       </div>
     </div>);
 }
@@ -268,9 +308,10 @@ function SyncCard({ source, onChanged }) {
         </ul>) : null}
       <AmazonSource a={source.amazonMcf} onChanged={onChanged}/>
       <FedExSource f={source.fedex} onChanged={onChanged}/>
+      <DhlSource d={source.dhl} onChanged={onChanged}/>
       <div className="muted xs mt-8">{byTeam
             ? 'Delivery dates come from Shopify, the carriers or Amazon, as the database team loads them, or from a tick on the parcel.'
-            : "Delivery dates come from Shopify's copy of the carrier tracking, from FedEx itself for FedEx parcels, or from Amazon for MCF parcels."}</div>
+            : "Delivery dates come from Shopify's copy of the carrier tracking, from FedEx and DHL themselves for their parcels, or from Amazon for MCF parcels."}</div>
     </Card>);
 }
 
@@ -351,23 +392,65 @@ function FedExSource({ f, onChanged }) {
     </div>);
 }
 
+/** DHL's own tracking (Flowmerce fills it, owner 4 Dec 2026): the last check, how the open DHL parcels stand with DHL,
+ * Check now. DHL's free key allows 250 calls a day, so the server caps how many numbers it asks. */
+function DhlSource({ d, onChanged }) {
+    const toast = useToast();
+    const [busy, setBusy] = useState(false);
+    if (!d)
+        return null;
+    const checkNow = async () => {
+        setBusy(true);
+        try {
+            const r = await api.post('/shipping/dhl/check');
+            if (r.state === 'ok') {
+                toast.ok(`Asked DHL about ${fmtInt(r.asked)} parcels: ${fmtInt(r.received)} received by DHL, ${fmtInt(r.labelOnly)} label only, ${fmtInt(r.notFound)} unknown to DHL.${r.error ? ` ${r.error}` : ''}`);
+                onChanged?.();
+            }
+            else
+                toast.error(r.error || 'DHL could not be checked.');
+        }
+        catch (e) {
+            toast.error(e);
+        }
+        finally {
+            setBusy(false);
+        }
+    };
+    if (!d.configured)
+        return (<div className="small mt-8">DHL tracking: <span style={{ color: 'var(--warn)' }}>not set up.</span> Add DHL_API_KEY to the server's .env.</div>);
+    if (d.off)
+        return (<div className="small mt-8">DHL tracking: <span style={{ color: 'var(--warn)' }}>off.</span> {d.offReason}</div>);
+    return (<div className="small mt-8">
+      {d.loaded
+            ? <>DHL tracking (DHL Shipment Tracking API): {fmtInt(d.checked)} of {fmtInt(d.open)} open DHL parcels checked. {fmtInt(d.received)} received by DHL, {fmtInt(d.labelOnly)} label only, {fmtInt(d.notFound)} unknown to DHL.</>
+            : <>DHL tracking: <span style={{ color: 'var(--warn)' }}>no DHL answers in Supabase yet</span> (run dhl_tracking.sql, then Check DHL now).</>}
+      <div className="mt-4">Checked every {d.everyMinutes ? `${d.everyMinutes} minutes` : '(off)'}, at most {fmtInt(d.dailyCalls)} numbers a day{d.lastOkAt ? `; last checked ${timeAgo(d.lastOkAt)} (${fmtDateTime(d.lastOkAt)})` : '; not checked yet'}{d.nextAt ? `; next ${fmtDateTime(d.nextAt)}` : ''}.</div>
+      {d.problem ? <div className="mt-4" style={{ color: 'var(--crit)' }}>Last DHL check failed: {d.problem}</div> : null}
+      <div className="mt-8"><Button size="sm" icon="refresh" loading={busy} onClick={checkNow} title="Ask DHL now about the open DHL parcels (uses DHL's daily allowance)">Check DHL now</Button></div>
+    </div>);
+}
+
 /* ------------------------------------------------------------------ Shipments */
 const PAGE = PAGE_SIZE;
 
 function ShipmentsTab({ brand, sp, update, onOpen }) {
     const cat = sp.get('cat') ?? '';
     const carrier = sp.get('carrier') ?? '';
+    const channel = sp.get('channel') ?? '';
     const status = sp.get('status') ?? '';
     const sort = sp.get('sort') ?? 'priority';
     const days = sp.get('days') ?? '';
     const page = Number(sp.get('page') ?? '0');
     const [text, setText] = useState(sp.get('q') ?? '');
+    const [filtersOpen, setFiltersOpen] = useState(false);
+    const setCount = activeFilterCount({ carrier, channel, status, days });
     const toast = useToast();
     useEffect(() => {
         const t = setTimeout(() => update({ q: text || null, page: null }), 250);
         return () => clearTimeout(t);
     }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
-    const filters = { brand, cat, carrier, status, sort, days, q: sp.get('q') };
+    const filters = { brand, cat, carrier, channel, status, sort, days, q: sp.get('q') };
     const q = useApi(`/shipping/shipments${qs({ ...filters, page, size: PAGE })}`);
     return (<SourceGate query={q}>
       {(d) => (<>
@@ -375,11 +458,17 @@ function ShipmentsTab({ brand, sp, update, onOpen }) {
             {CHIPS.map((c) => <button key={c.key || 'all'} className="chip" aria-pressed={cat === c.key} onClick={() => update({ cat: c.key || null, page: null })}>{c.label}</button>)}
             {cat && !CHIPS.some((c) => c.key === cat) ? <button className="chip" aria-pressed onClick={() => update({ cat: null, page: null })}>{CAT[cat]?.label ?? cat} ✕</button> : null}
           </div>
-          <div className="toolbar" style={{ marginBottom: 0 }}>
+          <div className="toolbar ship-toolbar" style={{ marginBottom: 0 }}>
             <div className="input-icon" style={{ width: 240, maxWidth: '100%' }}><Icon name="search"/>
               <input className="input sm" placeholder="Order or tracking number" value={text} onChange={(e) => setText(e.target.value)} aria-label="Search orders and tracking numbers"/></div>
+            {/* Phone only (globals.css): the drop-downs and Export fold behind this button, which counts the filters set. */}
+            <Button size="sm" icon="filter" className="ship-filters-btn" aria-expanded={filtersOpen} aria-controls="ship-more"
+              onClick={() => setFiltersOpen((o) => !o)}>{setCount ? `Filters (${setCount})` : 'Filters'}</Button>
+            <div id="ship-more" className={`ship-more${filtersOpen ? ' open' : ''}`}>
             <select className="select sm" style={{ width: 'auto' }} value={carrier} onChange={(e) => update({ carrier: e.target.value || null, page: null })} aria-label="Carrier">
               <option value="">All carriers</option>{d.facets.carriers.map((c) => <option key={c}>{c}</option>)}</select>
+            <select className="select sm" style={{ width: 'auto' }} value={channel} onChange={(e) => update({ channel: e.target.value || null, page: null })} aria-label="Sales channel">
+              <option value="">All sales channels</option><option value="tiktok">TikTok Shop ({fmtInt(d.facets.tiktok ?? 0)})</option></select>
             <select className="select sm" style={{ width: 'auto' }} value={status} onChange={(e) => update({ status: e.target.value || null, page: null })} aria-label="Tracking status">
               <option value="">All tracking statuses</option>{d.facets.statuses.map((c) => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}</select>
             <select className="select sm" style={{ width: 'auto' }} value={days} onChange={(e) => update({ days: e.target.value || null, page: null })} aria-label="Order date">
@@ -388,6 +477,7 @@ function ShipmentsTab({ brand, sp, update, onOpen }) {
               {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>
             <span style={{ marginLeft: 'auto' }}/>
             <Button size="sm" icon="download" onClick={() => download(`/shipping/export/shipments${qs(filters)}`).catch(toast.error)}>Export CSV</Button>
+            </div>
           </div>
           <Card flush foot={(<div className="pager" style={{ display: 'contents' }}>
               <span className="muted small">{d.total === 0 ? 'No matches' : `${page * PAGE + 1}–${Math.min((page + 1) * PAGE, d.total)} of ${fmtInt(d.total)}`}</span><span className="spacer"/>
@@ -445,9 +535,10 @@ function AnalyticsTab({ brand, update }) {
             const go = (patch) => update({ tab: 'shipments', page: null, ...patch });
             const v = k.valueAtRisk;
             return (<div className="col ship-page" style={{ gap: 12 }}>
-          <div className="card ship-band">
-            <BandCell label="Active shipments" value={fmtInt(k.active)} onClick={() => go({ cat: null })}><Meter pct={k.onTrackPct} tone="ok"/><small>{k.onTrackPct}% on track</small></BandCell>
-            <BandCell label="Critical (9+ days)" value={fmtInt(k.critical)} tone="crit" onClick={() => go({ cat: 'red' })}><Meter pct={k.criticalPct} tone="crit"/><small>{k.criticalPct}% of active</small></BandCell>
+          {/* Shared layout grid (owner, 9 Dec 2026): the two answers are the large boxes, the four supporting figures the small ones. */}
+          <div className="layout-grid ship-grid">
+            <BandCell large label="Active shipments" value={fmtInt(k.active)} onClick={() => go({ cat: null })}><Meter pct={k.onTrackPct} tone="ok"/><small>{k.onTrackPct}% on track</small></BandCell>
+            <BandCell large label="Critical (9+ days)" value={fmtInt(k.critical)} tone="crit" onClick={() => go({ cat: 'red' })}><Meter pct={k.criticalPct} tone="crit"/><small>{k.criticalPct}% of active</small></BandCell>
             <BandCell label="Days since last scan" value={k.avgDays === null ? '—' : `${k.avgDays} d`}><small>average, active parcels</small></BandCell>
             <BandCell label="Hand checks" value={fmtInt(k.handChecks)} tone={k.handChecks ? 'warn' : undefined} onClick={() => update({ tab: 'checks' })}><small>need a person</small></BandCell>
             <BandCell label="Value at risk" value={!v.available || v.total === null ? '—' : fmtMoney(v.total, v.currency)} tone={v.total ? 'crit' : undefined}><small>{v.available ? 'critical orders, once each' : v.reason}</small></BandCell>
@@ -475,9 +566,9 @@ function AnalyticsTab({ brand, update }) {
     </SourceGate>);
 }
 
-function BandCell({ label, value, tone, onClick, children }) {
+function BandCell({ label, value, tone, onClick, large = false, children }) {
     const props = onClick ? { role: 'button', tabIndex: 0, onClick, onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } } : {};
-    return (<div className={`ship-cell${onClick ? ' click' : ''}`} {...props}>
+    return (<div className={`card ship-box ${large ? 'is-large span-6' : 'span-3'}${onClick ? ' click' : ''}`} {...props}>
       <span className="ship-cell-label">{label}</span>
       <span className="ship-cell-value" style={tone ? { color: `var(--${tone})` } : undefined}>{value}</span>
       <span className="ship-cell-foot">{children}</span>
@@ -568,10 +659,10 @@ function ReshippedCard({ rs, onOpen }) {
       {!rs.rows.length ? <Empty icon="checkCircle" title="No reshipped parcels found">No old parcel is waiting to be closed.</Empty> : (<Paged rows={rs.rows}>{(page) => (<div className="table-wrap"><table className="t compact">
           <thead><tr><th>Order</th><th>Old parcel</th><th>How we know</th><th>Sent again as</th><th className="hide-sm">Next step</th></tr></thead>
           <tbody>{page.map((r) => (<tr key={r.key}>
-              <td className="nowrap"><Button size="xs" variant="ghost" onClick={() => onOpen(r.order)} title="Open this order">{r.order}</Button><ShopifyOrderLink url={r.shopifyUrl}/></td>
+              <td className="nowrap"><Button size="xs" variant="ghost" onClick={() => onOpen(r.order, r.brand)} title="Open this order">{r.order}</Button><ShopifyOrderLink url={r.shopifyUrl}/></td>
               <td className="small">{r.carrier}{r.tracking ? <span className="mono faint"> {r.tracking}</span> : null}<div className="faint xs">{r.oldStatus.replace(/_/g, ' ') || '—'}{r.days !== null ? ` · ${dayText(r.days)} since update` : ''}</div></td>
               <td className="small"><Pill tone="info">{r.howLabel}</Pill><div className="faint xs">{r.detail}</div></td>
-              <td className="small">{r.newOrder && r.newOrder !== r.order ? <Button size="xs" variant="ghost" onClick={() => onOpen(r.newOrder)}>{r.newOrder}</Button> : null}{r.newCarrier ? <div className="faint xs">{r.newCarrier}{r.newTracking ? ` ${r.newTracking}` : ''}{r.newStatus ? ` · ${CAT[r.newStatus]?.label ?? r.newStatus}` : ''}</div> : <div className="faint xs">not dispatched yet</div>}</td>
+              <td className="small">{r.newOrder && r.newOrder !== r.order ? <Button size="xs" variant="ghost" onClick={() => onOpen(r.newOrder, r.brand)}>{r.newOrder}</Button> : null}{r.newCarrier ? <div className="faint xs">{r.newCarrier}{r.newTracking ? ` ${r.newTracking}` : ''}{r.newStatus ? ` · ${CAT[r.newStatus]?.label ?? r.newStatus}` : ''}</div> : <div className="faint xs">not dispatched yet</div>}</td>
               <td className="small hide-sm">{r.action}</td>
             </tr>))}</tbody>
         </table></div>)}</Paged>)}
@@ -587,15 +678,15 @@ function ChecksTab({ brand, onOpen }) {
             const ex = d.exceptions;
             const shown = ex.rows.filter((r) => !kind || (r.types || [r.type]).includes(kind));
             return (<>
-          <Card title="Hand checks" sub={`${fmtInt(ex.total)} orders: tracking missing, invalid tracking, or a fix needed in Shopify. Each order is listed once, and is not in the Critical / Orange / Yellow lists. Click an order to see its tracking.`}
+          <Card title="Hand checks" sub={`${fmtInt(ex.total)} orders: tracking missing, invalid tracking, a carrier problem or delay, an Amazon request not shipped, or a fix needed in Shopify. Each order is listed once, and is not in the Critical / Orange / Yellow lists. Click an order to see its tracking.`}
             actions={<select className="select sm" style={{ width: 'auto' }} value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Type of check">
               <option value="">All types ({ex.total})</option>{ex.types.map((t) => <option key={t.key} value={t.key}>{t.label} ({ex.counts[t.key]})</option>)}</select>} flush>
-            {!shown.length ? <Empty icon="checkCircle" title="Nothing to check">No orders of this type.</Empty> : (<Paged rows={shown} resetKey={kind}>{(page) => (<div className="table-wrap"><table className="t compact">
+            {!shown.length ? <Empty icon="checkCircle" title="Nothing to check">No orders of this type.</Empty> : (<Paged rows={shown} resetKey={kind}>{(page) => (<div className="table-wrap"><table className="t compact check-list">
                 <thead><tr><th>Order</th><th>Type</th><th className="hide-sm">Carrier</th><th>What is wrong</th></tr></thead>
                 <tbody>{page.map((r) => {
                     const issues = r.issues || [r];
                     return (<tr key={`${r.brand}|${r.order}`}>
-                    <td className="nowrap"><Button size="xs" variant="ghost" onClick={() => onOpen(r.order)} title="Open this order">{r.order}</Button><ShopifyOrderLink url={r.shopifyUrl}/></td>
+                    <td className="nowrap"><Button size="xs" variant="ghost" onClick={() => onOpen(r.order, r.brand)} title="Open this order">{r.order}</Button><ShopifyOrderLink url={r.shopifyUrl}/></td>
                     <td><div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>{[...new Map(issues.map((i) => [i.type, i])).values()].map((i) => (
                         <Pill key={i.type} tone={i.severity === 'high' ? 'crit' : 'warn'}>{i.label}</Pill>))}</div></td>
                     <td className="hide-sm small">{r.carrier}</td>

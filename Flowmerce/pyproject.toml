@@ -61,6 +61,10 @@ select = ["E", "F", "I", "B", "UP", "N", "S"]
 "tests/**" = ["S101", "S105", "S106"]
 # Launcher and smoke test: long user-facing messages and a friendly early Python-version check.
 "scripts/*.py" = ["E501", "UP036"]
+# Shipping is written with wider lines on purpose (long Shopify/carrier queries and the rules behind each check kept on
+# one line). Owner's choice, 5 Dec 2026: allow them rather than rewrap the module; every other rule still applies.
+"src/flowmerce/modules/shipping/**" = ["E501"]
+"tests/unit/shipping/**" = ["E501"]
 
 [tool.mypy]
 python_version = "3.14"

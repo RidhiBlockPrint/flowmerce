@@ -152,6 +152,11 @@ class Config:
     ai_retry_base_seconds = int(env("AI_RETRY_BASE_SECONDS", "5"))
     ai_retry_max_seconds = int(env("AI_RETRY_MAX_SECONDS", "300"))
     scheduler = flag("SCHEDULER", True)
+    # Copy SEO data into the ERP database every 15 minutes (services/erp_copy.py). On in ONE Flowmerce only.
+    seo_erp_copy = flag("SEO_ERP_COPY", False)
+    # Read Shopify orders every 6 hours to count revenue from blog readers (services/blog_orders.py). Owner, 7 Dec 2026:
+    # off by default, switched on locally first, then on Render.
+    seo_blog_orders = flag("SEO_BLOG_ORDERS", False)
     admin_email = env("ADMIN_EMAIL")
     admin_password = env("ADMIN_PASSWORD")
 

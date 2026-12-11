@@ -31,7 +31,7 @@ from ..seo.db import get, now, run
 from ..seo.integrations import claude
 from ..seo.services import ai_budget
 from ..seo.util import HttpError
-from . import prompts, service
+from . import agent_budget, prompts, service
 from .config import store_for
 
 log = logging.getLogger(__name__)
@@ -271,7 +271,7 @@ def _work(brand: str, by: str) -> None:
         # High effort: the pack has to read a table of figures and then write for five formats.
         data, model = claude._structured(
             prompts.PACK_SYSTEM,
-            prompts.pack_prompt(findings, brand, notes, patterns),
+            prompts.pack_prompt(findings, brand, notes, patterns, _videos(patterns)),
             prompts.PACK_SCHEMA,
             "high",
             max_tokens=32000,
@@ -315,6 +315,17 @@ def _patterns(brand: str) -> dict[str, Any] | None:
     except Exception:  # noqa: BLE001 - optional context, never a reason to fail the pack
         log.info("Creative pack for %s: tag patterns not available", brand, exc_info=True)
         return None
+
+
+def _videos(patterns: dict[str, Any] | None) -> list[str]:
+    """Which parts of the selling videos hold people; none when it cannot be worked out."""
+    from . import watch
+
+    try:
+        return [t for t, _ad in watch.told(service.watch_of(patterns))] if patterns else []
+    except Exception:  # noqa: BLE001 - optional context, never a reason to fail the pack
+        log.info("Creative pack: video parts not available", exc_info=True)
+        return []
 
 
 def _team_notes(brand: str) -> str:
@@ -636,9 +647,12 @@ def brief_to_markdown(concept: dict[str, Any], brief: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def designer_brief(brand: str, concept_id: int | str, by: str) -> dict[str, Any]:
+def designer_brief(
+    brand: str, concept_id: int | str, by: str, kind: str = BRIEF_KIND
+) -> dict[str, Any]:
     """Claude writes a designer brief for one saved concept; it is kept in creative.brief as a
-    draft that somebody approves. Runs in the caller's request (one medium-effort call)."""
+    draft that somebody approves. Runs in the caller's request (one medium-effort call). `kind` is
+    what the call is recorded as: the weekly agent's briefs count against its own limit."""
     from . import products
 
     store = store_for(brand)
@@ -650,7 +664,7 @@ def designer_brief(brand: str, concept_id: int | str, by: str) -> dict[str, Any]
         product_rows = [p for p in products.listing(brand) if p.get("source")]
     except Exception:  # noqa: BLE001 - product context is optional for a brief
         product_rows = []
-    ai_budget.check(BRIEF_KIND)
+    agent_budget.check(kind, brand)
     try:
         data, model = claude._structured(
             prompts.DESIGNER_BRIEF_SYSTEM,
@@ -660,7 +674,7 @@ def designer_brief(brand: str, concept_id: int | str, by: str) -> dict[str, Any]
             max_tokens=8000,
         )
     finally:
-        cost = ai_budget.record(claude.take_usage(), brand, BRIEF_KIND)
+        cost = ai_budget.record(claude.take_usage(), brand, kind)
     brief = clean_brief(data)
     row = service.save_brief(
         store,

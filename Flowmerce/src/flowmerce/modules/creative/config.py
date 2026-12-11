@@ -143,3 +143,12 @@ def set_creative_client(client: object | None) -> None:
     if _creative is not None and _creative is not client and callable(close):
         close()
     _creative = client
+
+
+def in_dollars_on() -> bool:
+    """Creative Strategist in US dollars (owner, 11 Dec 2026; see dollars.py): Ridhi's rupee
+    figures are shown in dollars at the rate on Ads > Rules. Off until CREATIVE_IN_DOLLARS=on:
+    switch it on locally first, then on the Droplet. Removing it undoes it (rupees again; nothing
+    stored is changed)."""
+    flag = (os.environ.get("CREATIVE_IN_DOLLARS") or "").strip().lower()
+    return flag in ("on", "1", "true", "yes")

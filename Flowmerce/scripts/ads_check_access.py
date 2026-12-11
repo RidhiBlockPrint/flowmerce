@@ -1,11 +1,12 @@
-"""Read-only check of the Meta Ads and Google Ads credentials.
+"""Read-only check of the Meta Ads and Google Ads credentials, brand by brand.
 
-Run this once the manager has filled the values into .env. It proves that the credentials work and
-that the accounts can be read, and nothing else: it makes only GET-style reads, writes nothing to
-either platform, and writes nothing to the database.
+Run it after filling or changing the Ads values in .env. It proves that each brand's credentials
+work and that its ad account can be read, and nothing else: it only reads, writes nothing to either
+platform and nothing to the database.
 
-What it prints: which values are missing, which ad accounts the credentials can see, and the spend
-and impressions of the last seven complete days. It never prints a token, a secret, a URL or a
+What it prints, per brand and platform: which .env values are missing, the ad account's name,
+currency and time zone, when a Meta token stops working, and the spend and impressions of the last
+complete days in the store's own time zone. It never prints a token, a secret, a URL or a
 customer's personal data.
 
 Usage:  .venv\\Scripts\\python.exe scripts\\ads_check_access.py
@@ -13,143 +14,60 @@ Usage:  .venv\\Scripts\\python.exe scripts\\ads_check_access.py
 
 Exit codes: 0 = every configured platform answered, 1 = nothing is configured yet,
             2 = something is configured but a platform refused.
+
+Errors: a refusal or a network failure is printed for that brand and platform (the clients'
+messages hold no secrets) and the check goes on with the rest; the exit code says whether any
+failed. Repaired 7 Dec 2026: the Ads module it was written for (Nov 2026) was replaced, so it
+imported code that no longer exists.
 """
 from __future__ import annotations
 
 import argparse
+import os
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from flowmerce.modules.ads.config import (  # noqa: E402
-    STORE_BRAND,
-    ads_config,
-    google_credentials,
-    meta_credentials,
+    BRANDS,
+    STORE_TIMEZONE,
+    google_account,
+    meta_account,
 )
-from flowmerce.modules.ads.google import GoogleAdsClient, GoogleAdsError  # noqa: E402
-from flowmerce.modules.ads.google import metric_row as google_metric_row  # noqa: E402
+from flowmerce.modules.ads.google_ads import GoogleAdsClient, GoogleAdsError  # noqa: E402
 from flowmerce.modules.ads.meta import MetaClient, MetaError  # noqa: E402
-from flowmerce.modules.ads.meta import metric_row as meta_metric_row  # noqa: E402
+
+DEFAULT_DAYS = 7
+MAX_DAYS = 90
+GOOGLE_LOGIN = ("GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET", "GOOGLE_ADS_REFRESH_TOKEN")
+GOOGLE_CUSTOMER_DIGITS = 10
+
+Span = tuple[date, date]
 
 
-def _totals(rows: list[dict[str, object]], convert) -> tuple[float, int, str]:  # type: ignore[no-untyped-def]
-    """Add up spend and impressions across the daily rows."""
-    spend = 0.0
-    impressions = 0
-    currency = ""
-    for row in rows:
-        values = convert(row)
-        spend += float(values.get("spend") or 0)
-        impressions += int(values.get("impressions") or 0)
-        currency = currency or str(values.get("currency") or "")
-    return spend, impressions, currency
-
-
-def check_meta(store: str, days: int, timeout: float) -> bool:
-    """Read Meta for one store. Returns False when it is configured but refused."""
-    creds = meta_credentials(store)
-    print(f"\n--- {store} · Meta Ads (API {creds.api_version})")
-    if not creds.configured:
-        print(f"    not configured; missing: {', '.join(creds.missing)}")
-        return True
-    client = MetaClient(creds, timeout=timeout)
-    try:
-        accounts = client.accounts()
-        print(f"    token can see {len(accounts)} ad account(s):")
-        for account in accounts:
-            print(
-                f"      {account.get('id', '?')}  {account.get('name', '')}  "
-                f"{account.get('currency', '')}  status={account.get('account_status', '?')}"
-            )
-        ids = {str(a.get("id") or "") for a in accounts}
-        if accounts and creds.account_id not in ids:
-            print(
-                f"    WARNING: the configured account {creds.account_id} is not in that list. "
-                "The system user may not be assigned to it."
-            )
-        until = datetime.now(UTC).date() - timedelta(days=1)
-        since = until - timedelta(days=days - 1)
-        rows = client.insights(since, until, level="account")
-        spend, impressions, currency = _totals(rows, meta_metric_row)
-        print(
-            f"    {since} to {until}: spend {spend:,.2f} {currency}, "
-            f"{impressions:,} impressions, {len(rows)} day row(s)"
-        )
-        if client.throttle.tier:
-            print(
-                f"    throttle: app {client.throttle.app_pct:.0f}%, "
-                f"account {client.throttle.account_pct:.0f}%, tier {client.throttle.tier}"
-            )
-        return True
-    except MetaError as exc:
-        print(f"    FAILED ({exc.state}): {exc.message}")
-        return False
-    finally:
-        client.close()
-
-
-def check_google(store: str, days: int, timeout: float) -> bool:
-    """Read Google Ads for one store. Returns False when it is configured but refused."""
-    creds = google_credentials(store)
-    print(f"\n--- {store} · Google Ads (API {creds.api_version})")
-    if not creds.configured:
-        print(f"    not configured; missing: {', '.join(creds.missing)}")
-        return True
-    client = GoogleAdsClient(creds, timeout=timeout)
-    try:
-        customers = client.accessible_customers()
-        print(f"    credentials can reach {len(customers)} customer id(s): {', '.join(customers) or '-'}")
-        if customers and creds.customer_id not in customers:
-            print(
-                f"    NOTE: {creds.customer_id} is not in that list. That is normal when the "
-                "account sits under a manager account; GOOGLE_ADS_LOGIN_CUSTOMER_ID must then be set."
-            )
-        account = client.account()
-        customer = account.get("customer") if isinstance(account, dict) else None
-        if isinstance(customer, dict):
-            print(
-                f"    account: {customer.get('descriptiveName', '')}  "
-                f"{customer.get('currencyCode', '')}  {customer.get('timeZone', '')}  "
-                f"status={customer.get('status', '?')}"
-            )
-        until = datetime.now(UTC).date() - timedelta(days=1)
-        since = until - timedelta(days=days - 1)
-        rows = client.daily_metrics(since, until, level="campaign")
-        spend, impressions, currency = _totals(rows, google_metric_row)
-        print(
-            f"    {since} to {until}: spend {spend:,.2f} {currency}, "
-            f"{impressions:,} impressions, {len(rows)} campaign-day row(s)"
-        )
-        return True
-    except GoogleAdsError as exc:
-        print(f"    FAILED ({exc.state}): {exc.message}")
-        return False
-    finally:
-        client.close()
-
-
-def main() -> int:
+def main(argv: list[str] | None = None, now: datetime | None = None,
+         transport: httpx.BaseTransport | None = None) -> int:
+    """Check every brand's Meta and Google access; `now` and `transport` are for tests."""
     parser = argparse.ArgumentParser(description="Read-only check of the Meta and Google Ads credentials")
-    parser.add_argument("--days", type=int, default=7, help="how many complete days to read (default 7)")
-    args = parser.parse_args()
-    days = max(1, min(90, args.days))
+    parser.add_argument("--days", type=int, default=DEFAULT_DAYS,
+                        help=f"how many complete days to read (default {DEFAULT_DAYS})")
+    days = max(1, min(MAX_DAYS, parser.parse_args(argv).days))
+    moment = now or datetime.now(UTC)
 
-    cfg = ads_config()
-    print("Flowmerce · Ads credential check (read-only; nothing is changed or stored)")
-    if cfg.demo:
-        print("ADS_DEMO is on, so the app itself is showing sample figures. This check still reads live.")
-
-    configured = False
+    print("Flowmerce - Ads credential check (read-only; nothing is changed or stored)")
+    configured = any(meta_account(b) or google_account(b) for b in BRANDS)
     ok = True
-    for store in STORE_BRAND:
-        if meta_credentials(store).configured or google_credentials(store).configured:
-            configured = True
-        ok = check_meta(store, days, cfg.timeout) and ok
-        ok = check_google(store, days, cfg.timeout) and ok
+    for brand in BRANDS:
+        span = complete_days(brand, days, moment)
+        ok = check_meta(brand, span, transport) and ok
+        ok = check_google(brand, span, transport) and ok
 
     print()
     if not configured:
@@ -160,6 +78,96 @@ def main() -> int:
         return 2
     print("Every configured platform answered. The credentials work for reading.")
     return 0
+
+
+def complete_days(brand: str, days: int, now: datetime) -> Span:
+    """The last `days` complete days in the brand's store time zone, ending yesterday there.
+
+    Meta and Google count each day in the ad account's own time zone (printed next to the totals), so
+    an account set west of its store can still be inside "yesterday" just after the store's midnight.
+    """
+    yesterday = now.astimezone(ZoneInfo(STORE_TIMEZONE[brand])).date() - timedelta(days=1)
+    return yesterday - timedelta(days=days - 1), yesterday
+
+
+def check_meta(brand: str, span: Span, transport: httpx.BaseTransport | None = None) -> bool:
+    """Read one brand's Meta ad account. False only when it is configured but refused."""
+    print(f"\n--- {brand} - Meta Ads")
+    account = meta_account(brand)
+    if account is None:
+        print(f"    not configured; missing in .env: {', '.join(missing_meta(brand))}")
+        return True
+    with MetaClient(account, transport=transport) as client:
+        try:
+            info = client.account_info()
+            token = client.token_info()
+            rows = client.daily(*span)
+        except MetaError as exc:
+            print(f"    FAILED ({exc.state}): {exc.message}")
+            return False
+    print(f"    account: {info.get('name', '')}  {info.get('currency', '')}  {info.get('timezone_name', '')}  "
+          f"status={info.get('account_status', '?')}")
+    print(f"    token: {_token_text(token.valid, token.expires_at)}")
+    _print_totals(span, rows, str(info.get("currency") or ""), "ad-day")
+    return token.valid
+
+
+def check_google(brand: str, span: Span, transport: httpx.BaseTransport | None = None) -> bool:
+    """Read one brand's Google Ads account. False only when it is configured but refused."""
+    print(f"\n--- {brand} - Google Ads")
+    account = google_account(brand)
+    if account is None:
+        print(f"    not configured; missing in .env: {', '.join(missing_google(brand))}")
+        return True
+    client = GoogleAdsClient(account, transport=transport)
+    try:
+        info = client.account_info()
+        rows = client.daily("campaign", *span)
+    except GoogleAdsError as exc:
+        print(f"    FAILED ({exc.state}): {exc.message}")
+        return False
+    finally:
+        client.close()
+    print(f"    account: {info['name']}  {info['currency']}  {info['timezone']}")
+    _print_totals(span, rows, info["currency"], "campaign-day")
+    return True
+
+
+def missing_meta(brand: str) -> list[str]:
+    """The brand's Meta values that are empty in .env."""
+    prefix = brand.upper()
+    return [name for name in (f"{prefix}_META_AD_ACCOUNT_ID", f"{prefix}_META_ACCESS_TOKEN") if not _env(name)]
+
+
+def missing_google(brand: str) -> list[str]:
+    """The Google values that are empty in .env, and a customer ID that is not ten digits."""
+    missing = [name for name in GOOGLE_LOGIN if not _env(name)]
+    customer_key = f"{brand.upper()}_GOOGLE_ADS_CUSTOMER_ID"
+    digits = sum(ch.isdigit() for ch in _env(customer_key))
+    if not digits:
+        missing.append(customer_key)
+    elif digits != GOOGLE_CUSTOMER_DIGITS:
+        missing.append(f"{customer_key} (has {digits} digits, needs {GOOGLE_CUSTOMER_DIGITS})")
+    return missing
+
+
+def _env(name: str) -> str:
+    return (os.environ.get(name) or "").strip()
+
+
+def _token_text(valid: bool, expires_at: datetime | None) -> str:
+    """How long a Meta token keeps working, in words."""
+    if not valid:
+        return "NOT VALID: make a new one in Meta Business Settings"
+    return f"valid until {expires_at:%Y-%m-%d}" if expires_at else "valid; Meta gave no end date"
+
+
+def _print_totals(span: Span, rows: list[dict[str, Any]], currency: str, unit: str) -> None:
+    """Spend and impressions over the days read."""
+    spend = sum(float(r.get("spend") or 0) for r in rows)
+    impressions = sum(int(r.get("impressions") or 0) for r in rows)
+    print(f"    {span[0]} to {span[1]}: spend {spend:,.2f} {currency}, {impressions:,} impressions, "
+          f"{len(rows)} {unit} row(s)")
 
 
 if __name__ == "__main__":

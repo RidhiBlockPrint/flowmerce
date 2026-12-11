@@ -201,6 +201,14 @@ def _start_ads_scheduler() -> None:
         print(f"Ads background job not started:\n{traceback.format_exc()}")
 
 
+def _start_creative_agent() -> None:
+    try:
+        from ..creative import agent
+        agent.start_background()
+    except Exception:  # noqa: BLE001
+        print(f"Creative weekly agent not started:\n{traceback.format_exc()}")
+
+
 def _start_cro_scheduler() -> None:
     try:
         from ..cro import scheduler as cro_scheduler
@@ -270,4 +278,5 @@ def startup(with_scheduler: bool = True) -> FastAPI:
         _start_shipping_refresher()
         _start_cro_scheduler()
         _start_ads_scheduler()
+        _start_creative_agent()
     return app

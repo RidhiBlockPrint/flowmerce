@@ -27,7 +27,7 @@ from ..audit import audit
 from ..db import Row, all_rows, get, now, run
 from ..integrations import image_gen, shopify
 from ..util import HttpError, s, slugify
-from . import dropbox_archive
+from . import dropbox_archive, learning
 from .brands import brand
 
 log = logging.getLogger(__name__)
@@ -85,7 +85,79 @@ def _stems(text: str) -> set[str]:
     return {w[:5] for w in norm_keyword(text).split(" ") if len(w) > 2 and w not in _STOP}
 
 
+# The textiles a product title or a picture's words name. Owner, 2026-12-05: Gemini kept painting a plain green tablecloth
+# the store does not sell, because a plan asked for "a plain green cloth" and no tablecloth photo went with it. Every
+# textile a picture's words name now gets a real product photo of that kind, or the picture is told to leave it out.
+KINDS: dict[str, tuple[str, str]] = {   # kind: (pattern in a product title, pattern in a picture's words)
+    "tablecloth": (r"table ?cloth",
+                   r"\btable ?cloths?\b|\b(?:plain|green|red|white|cream|cotton|linen|solid|printed)\s+cloths?\b(?!\s+napkin)"
+                   r"|\btable\b[^.]{0,40}\bdressed in\b"),
+    "runner": (r"runner", r"\brunners?\b"),
+    "napkin": (r"napkin", r"\bnapkins?\b"),
+    "placemat": (r"place ?mat", r"\bplace ?mats?\b"),
+    "stocking": (r"stocking", r"\bstockings?\b"),
+    "cushion": (r"cushion|pillow", r"\bcushions?\b|\bpillows?\b"),
+    "quilt": (r"quilt", r"\bquilts?\b"),
+}
+LEAVE_OUT = {"tablecloth": "no tablecloth (the bare wooden table top shows)", "runner": "no table runner", "napkin": "no napkins",
+             "placemat": "no placemats", "stocking": "no stockings", "cushion": "no cushions or pillows", "quilt": "no quilt"}
+MAX_REFS = 4
+# Plans made before 2 Dec asked for plain, unprinted fabric (the rule then). That wording is taken out before a picture is made.
+_PLAIN = re.compile(r"\b(?:plain|solid(?:[- ]colou?red)?|unpatterned)\s+(?=(?:[\w-]+\s+){0,2}(?:cotton|linens?|cloths?|fabrics?"
+                    r"|table ?cloths?|runners?|napkins?)\b)", re.I)
+_NO_PRINTS = re.compile(r"[;,]?\s*\(?\bno (?:printed )?(?:patterns?|prints?)(?: or (?:patterns?|prints?))?\)?", re.I)
+
+
+def clean_description(text: str) -> str:
+    """A picture's words without the old "plain cloth, no printed patterns" wording: the products rule decides the fabric."""
+    t = _PLAIN.sub("", _NO_PRINTS.sub("", text or ""))
+    t = re.sub(r"([.,;])[.,;]+", r"\1", re.sub(r"\s+([.,;])", r"\1", t))
+    return re.sub(r"\s{2,}", " ", t).strip()
+
+
+def kinds_named(text: str) -> set[str]:
+    return {k for k, (_title, said) in KINDS.items() if re.search(said, text or "", re.I)}
+
+
+def kinds_of(refs: list[dict]) -> set[str]:
+    return {k for r in refs for k, (title, _said) in KINDS.items() if re.search(title, r["title"], re.I)}
+
+
+def cover_kinds(a: Row, text: str, refs: list[dict], limit: int = MAX_REFS) -> list[dict]:
+    """`refs` plus, for every textile `text` names that no reference shows, the catalogue product of that kind closest to the
+    article and to the products already chosen (so an Agate Green napkin brings the Agate Green tablecloth)."""
+    from ..util import similarity
+    missing = kinds_named(text) - kinds_of(refs)
+    if not missing:
+        return refs
+    rows = all_rows("SELECT title, url, image_url FROM products WHERE brand_id = ? AND image_url != ''", a["brand_id"])
+    body = a["body_html"] or ""
+    context = f"{a['title']} {text} " + " ".join(r["title"] for r in refs)
+    want = _stems(context)
+    out = list(refs)
+    for k in [k for k in KINDS if k in missing]:          # the tablecloth first: it covers most of a table picture
+        cands = [p for p in rows if re.search(KINDS[k][0], p["title"], re.I) and all(p["image_url"] != r["url"] for r in out)]
+        if cands and len(out) >= limit:
+            # full: a second product of a kind already shown (a third napkin) makes room for the missing kind
+            spare = next((i for i in range(len(out) - 1, -1, -1) if kinds_of([out[i]]) and kinds_of([out[i]]) <= kinds_of(out[:i])), None)
+            if spare is None:
+                continue
+            out.pop(spare)
+        if cands:
+            best = max(cands, key=lambda p: (len(_stems(p["title"]) & want) + (1 if p["url"] and p["url"] in body else 0),
+                                             similarity(p["title"], context)))
+            out.append({"title": best["title"], "url": best["image_url"]})
+    return out
+
+
 def references_for(a: Row, sc: Row, limit: int = 3) -> list[dict]:
+    """The products the picture names (_named_references), plus a real product for every textile its words name that those
+    do not show (cover_kinds)."""
+    words = clean_description(f"{sc['description']} {sc.get('alt_text') or ''}")
+    return cover_kinds(a, words, _named_references(a, sc, limit))
+
+
+def _named_references(a: Row, sc: Row, limit: int = 3) -> list[dict]:
     """The catalogue products a picture shows, as reference photos [{title, url}], at most `limit`. STRICT RULE (owner,
     2026-12-02): a picture shows only our own products and prints, so this list is never meant to be empty:
       1. the exact titles Claude listed for the scene (products_json);
@@ -168,15 +240,19 @@ def prompt_for(a: Row, sc: Row, refs: list[dict] | None = None) -> str:
         style = ""
     b = brand(a["brand_id"])
     product = strict_products_rule(b.name, refs or [])
+    description = clean_description(sc["description"])
+    absent = [LEAVE_OUT[k] for k in sorted(kinds_named(description) - kinds_of(refs or []))]
     return "\n".join(p for p in [
         f"A realistic editorial lifestyle photograph for a blog article by {b.name}, an online store of hand block-printed cotton home "
         f"textiles. The article: “{a['title']}”." + (f" What it is about: {a['meta_description'].strip()}" if a["meta_description"] else ""),
         f"This picture sits in the section “{sc['after_heading']}”." if sc["after_heading"] else "",
-        f"The scene: {sc['description'].strip()}",
+        f"The scene: {description}",
+        ("None of our product photos shows these, so leave them out of the picture: " + "; ".join(absent) + ".") if absent else "",
         "Follow the article's theme and setting strictly: the same occasion, season, time of day, type of room, country and mood that "
         "the article and the scene describe. Add nothing from another occasion, holiday, season or culture, and no props the scene "
         "does not call for; the picture must read as part of this article and no other.",
         f"The brand's photographic style: {style}" if style else "",
+        learning.prompt_block(a["brand_id"], ("pictures",)),
         product,
         f"Format: a landscape image, aspect ratio {SIZE['ratio']}, {SIZE['width']} × {SIZE['height']} pixels.",
         REALISM,
@@ -301,6 +377,23 @@ def insert_ready(article_id: int, user: Row | None = None, force: bool = False) 
     if user:
         audit(user, "article.scenes_added", "article", article_id, a["brand_id"], f"{len(todo)} lifestyle picture(s)")
     return len(todo)
+
+
+def discard(user: Row, article_id: int, scene_id: int) -> None:
+    """A person does not want this lifestyle picture: it leaves the article's list, so nothing puts it into the text later
+    (a Claude revision, "Add made pictures"). Only one that is not in the text and not being made right now; the picture
+    file itself stays in Shopify Files and Dropbox."""
+    sc = get("SELECT * FROM article_scenes WHERE id = ? AND article_id = ?", scene_id, article_id)
+    if not sc:
+        raise HttpError(404, "Picture not found.")
+    if sc["status"] == "working":
+        raise HttpError(409, "This picture is being made right now. Discard it when it is done.", "busy")
+    a = get("SELECT brand_id, body_html FROM articles WHERE id = ?", article_id)
+    if sc["image_url"] and sc["image_url"] in ((a or {}).get("body_html") or ""):
+        raise HttpError(409, "This picture is in the text. Use Remove to take it out of the text first.", "in_article")
+    run("DELETE FROM article_scenes WHERE id = ?", scene_id)
+    audit(user, "article.scene_discarded", "article", article_id, sc["brand_id"], f'{sc["status"]}: {s(sc["description"], 140)}',
+          {"sceneId": scene_id, "imageUrl": sc["image_url"]})
 
 
 def retry(user: Row, article_id: int) -> list[Row]:

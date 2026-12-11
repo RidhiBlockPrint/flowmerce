@@ -53,7 +53,13 @@ Small changes get proportionate process. Do not redesign unrelated components.
 - **Logging:** use `logging.getLogger(__name__)`; consistent format; never log secrets, tokens, passwords or customer personal data.
 - **Configuration and secrets:** environment-based; no secrets in source code; `.env` is git-ignored and `.env.example` is kept current and safe.
 - **Dependencies:** avoid unnecessary packages; add one only with a stated reason recorded in `docs/development/setup.md` and declared in `pyproject.toml`.
+- **Error strategy per feature (owner, 7 Dec 2026):** each feature's header docstring or comment states what fails loudly to the user (saves, money, stock, shipping status), what falls back quietly to today's behaviour (switches, background checks) and what only goes to the log. A quiet fallback still logs why.
+- **Time and money (owner, 7 Dec 2026):** store moments in UTC; work out business dates (days waited, weeks, months) in the store's own time zone; store dates as YYYY-MM-DD. Money and quantities are whole numbers in the smallest unit, rounded once, at the edge.
+- **Outside calls (owner, 7 Dec 2026):** every call to an outside service (Shopify, DHL, FedEx, Amazon, Meta, Google, Gemini, Claude) goes through that integration's own helper, has a time limit, a few retries with growing waits only for failures worth retrying, and a clear message naming the record. Retries never use up a daily call limit (DHL: 250 a day).
+- **Risky changes behind a switch (owner, 7 Dec 2026):** because a push to `main` is live on Render at once, a change that could break a working screen or a background job ships behind a setting that is off by default, is switched on locally first, then on Render, and is removed once settled. The way back is written down before going live.
+- **Safe to repeat (owner, 7 Dec 2026):** a save, import, sync or retry that runs twice gives the same result. Before any bulk change to stored data, back up and do a dry run that shows counts.
 - **Testing:** new behaviour and bug fixes ship with tests (unit tests for isolated logic, integration tests for component interaction). Tests must not need the network or real credentials. Legacy-code lint and type exclusions are tracked in the roadmap and removed as files are cleaned up; new code must meet the standards in full.
+  - **Tests with teeth (owner, 7 Dec 2026):** a broken copy of the code must make the test fail. Test the edges: 0, empty, the last day of the month, a weekend, midnight, a time-zone change. The current time and time zone are passed in as test inputs, never read from the clock inside the rule. When a bug turns up, test its neighbours too. A screen change also gets a browser check.
 - **Light pages (owner rule, 2 Dec 2026):** every new page, and every change to an existing page, is built with the least code and the least server work its requirement needs, so the hosted app (Render free plan: about a tenth of one processor, 512 MB) does not slow down or crash as pages are added. Measured on 2 Dec 2026: requests sent together queue behind each other there, so calls that take 0.14 s alone took about 2 s on a page that sent five at once.
   - **Few requests:** when a page opens it makes at most 3 requests of its own, besides the shared frame (`/api/auth/me`, `/api/shell`). Reads a page always needs together come from one combined route that calls the existing handlers, with `useApi(path, { parts })` filing each part under its own address (examples: `seo/bundles.py`, `/api/shipping/overview`). A tab, drawer or "Show more" section loads its data only when opened.
   - **Read data once:** within one request, a source (database table, view, external API) is read once and shared, never once per figure. Lists are limited and paged on the server; a page never downloads a whole table to show part of it.
@@ -94,6 +100,7 @@ Documentation must describe what exists. Never document functionality that does 
 - Never say code, tests, integrations or features work unless evidence supports it. State what was actually run, the result, and what was **not** run or verified.
 - Never claim a test passed if it was not executed successfully. If checks from an earlier session were not re-run, say so.
 - For a bug: record the observed problem, the root cause where established, the fix and a regression test where appropriate. Label a hypothesis as a hypothesis; do not present it as a proven cause.
+- Find the cause before fixing: do not pile up conditions or flags until one case passes. A failure that happens now and then is real until proven otherwise; never rerun a check until it happens to pass.
 - Errors are handled by: identify the exact error and context, explain the likely cause in plain language, investigate before touching unrelated files, apply a targeted fix, verify it, document it.
 
 ## 8. Guided development (owner support)
@@ -105,7 +112,7 @@ Documentation must describe what exists. Never document functionality that does 
 
 ## 9. Completion report
 
-At the end of each meaningful task report: (1) what was completed, (2) files created, modified or deleted, (3) what each important file is responsible for, (4) tests and checks actually performed, (5) whether they passed or failed, (6) known limitations and unresolved issues, (7) the next recommended task and why.
+At the end of each meaningful task report: (1) what was completed, (2) files created, modified or deleted, (3) what each important file is responsible for, (4) tests and checks actually performed, (5) whether they passed or failed, (6) known limitations and unresolved issues, (7) the next recommended task and why, (8) how to undo the change (added 7 Dec 2026). Before the report, reread the diff and fix anything obvious, and have a change of more than a few lines read by the reviewer agent.
 
 ## 10. Handover
 

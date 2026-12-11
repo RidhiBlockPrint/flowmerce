@@ -96,7 +96,7 @@ def restore_database() -> None:
     DB_FILE.parent.mkdir(parents=True, exist_ok=True)
     log("restoring the SEO database from storage (if a copy exists) ...")
     subprocess.run(  # noqa: S603
-        ["litestream", "restore", "-config", str(LITESTREAM_CONFIG),
+        ["litestream", "restore", "-config", str(LITESTREAM_CONFIG),  # noqa: S607 - found on the image's PATH
          "-if-db-not-exists", "-if-replica-exists", str(DB_FILE)],
         check=True,
     )
@@ -191,12 +191,12 @@ def main() -> None:
     if use_litestream:
         # Started once the API has created the database; listed first so it is stopped last (final copy).
         procs.insert(0, subprocess.Popen(  # noqa: S603
-            ["litestream", "replicate", "-config", str(LITESTREAM_CONFIG)]))
+            ["litestream", "replicate", "-config", str(LITESTREAM_CONFIG)]))  # noqa: S607 - on PATH
         log("continuous backup of the SEO database is running")
 
     web_port = os.environ.get("PORT", "10000")
     procs.append(subprocess.Popen(  # noqa: S603
-        ["node", "node_modules/next/dist/bin/next", "start", "-H", "0.0.0.0", "-p", web_port],  # noqa: S104
+        ["node", "node_modules/next/dist/bin/next", "start", "-H", "0.0.0.0", "-p", web_port],  # noqa: S104, S607
         cwd=FRONTEND,
     ))
     log(f"frontend is up on port {web_port} (sign-in required)")

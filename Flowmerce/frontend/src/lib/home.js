@@ -48,11 +48,11 @@ export function useHomePeriod(brand, period) {
 export function companyFromOverview(brand, o) {
     const m = o.metrics ?? {};
     return {
-        from: o.from, to: o.to, days: o.days, compare: o.compare,
+        from: o.from, to: o.to, days: o.days, compare: o.compare, data_from: o.data_from ?? null,
         metrics: { spend: m.total_spend, sales: m.sales, sales_ex_bulk: m.sales_ex_bulk, orders: m.orders, mer_ex_bulk: m.mer_ex_bulk, cost_per_order: m.cost_per_order },
         brands: [{ brand, ready: true, gate: o.gate, targets: o.targets, gate_lines: o.gate_lines,
             metrics: { total_spend: m.total_spend, sales_ex_bulk: m.sales_ex_bulk, mer_ex_bulk: m.mer_ex_bulk, orders: m.orders },
-            share_of_spend: 100, platforms: o.platforms ?? [], goal: o.goal, meta_saved_to: o.meta_saved_to, google_saved_to: o.google_saved_to }],
+            share_of_spend: 100, platforms: o.platforms ?? [], goal: o.goal, meta_saved_to: o.meta_saved_to, google_saved_to: o.google_saved_to, data_from: o.data_from ?? null }],
         platforms: (o.platforms ?? []).filter((p) => p.spend !== null && p.spend !== undefined)
             .map((p) => ({ platform: p.platform, spend: p.spend, share_of_spend: p.share_of_spend, roas: p.roas })),
         trend: (o.trend ?? []).map((r) => ({ date: r.date, spend: r.spend, sales_ex_bulk: r.sales_ex_bulk, mer_ex_bulk: r.mer_ex_bulk,

@@ -9,17 +9,18 @@ import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
 import { useApp, useBrandParam } from '../lib/app';
-import { useNavigate } from '../lib/nav';
 import { fmtDate, fmtInt } from '../lib/format';
 import { Button, Card, ErrorState, LoadingBlock, PageHead, Pill } from '../components/ui';
 import { Icon } from '../components/Icon';
-import { MiniGrid, MiniStat, RingCard, SectionHead } from '../components/dash';
-import { ProgressRing } from '../components/motion';
+import { SectionHead } from '../components/dash';
+import { CountUp, ProgressRing } from '../components/motion';
 import { useToast } from '../components/overlays';
 import { ImagePromptBackfill } from '../components/ImagePrompt';
 import { AutoBlogSwitch } from '../components/claude';
-import { MonthNav, ScheduleDialog, WEEKDAYS, addDays, addMonths, monthDays, monthTitle, useWheelMonths } from '../components/calendar';
+import { MonthNav, PlanAgainButton, ScheduleDialog, WEEKDAYS, addDays, addMonths, monthDays, monthTitle, useWheelMonths } from '../components/calendar';
 import { Notice } from '../components/notices';
+import { money } from '../lib/cro';
+import { Chip, Columns, ListCard, ListRow } from '../components/home';
 
 /** How each slot state reads and is coloured. */
 export const SLOT = {
@@ -57,43 +58,150 @@ export default function BlogHome() {
 }
 
 function Overview({ d, onChanged, canRun, brands, brand }) {
-    const nav = useNavigate();
-    const c = d.counts;
-    const p = d.projection;
-    const segments = ['ready', 'writing', 'planned', 'missed', 'failed'].map((k) => ({ key: k, name: SLOT[k].label, range: SLOT[k].long, value: c[k] ?? 0, color: SLOT[k].color }));
-    const budgetShare = d.budget?.monthlyBudgetUsd ? Math.round((p.claudeUsdNext4Weeks / d.budget.monthlyBudgetUsd) * 100) : null;
+    const [images, setImages] = useState(false);
     return (<>
       {!d.settings.enabled ? <Notice tone="warn" icon="pause" title="Automatic blogs are off.">The calendar shows what Flowmerce would write; nothing is written until an admin starts them.
         Start them in one copy of Flowmerce only (this computer or the online workspace): each copy has its own records, so running both would write every blog twice.</Notice> : null}
-      <div className="ov-hero">
-        <RingCard label="Blogs in the next 4 weeks" total={c.upcoming} centerLabel="planned" segments={segments}
-          pill={{ tone: 'info', label: `${d.settings.weekdayNames.join(' & ')} · 10:00` }}/>
-        <MiniGrid>
-          <MiniStat label="Waiting for a reviewer" value={fmtInt(c.waitingForReviewer)} tone={c.waitingForReviewer ? 'warn' : undefined}
-            foot="Blogs to authorize" onClick={() => nav('/publishing')} title="Open Publishing to authorize them"/>
-          <MiniStat label="Live in the last 30 days" value={fmtInt(c.liveLast30)} foot="Articles published on Shopify"/>
-          <MiniStat label="Average quality" value={p.averageQuality === null ? '—' : `${p.averageQuality}/100`} tone={p.averageQuality === null ? undefined : scoreTone(p.averageQuality)}
-            foot="Fields, SEO, AEO, GEO, LLMO">
-            {p.averageQuality !== null ? <span className="viz-meter"><span className="fill" style={{ width: `${p.averageQuality}%`, background: METER[scoreTone(p.averageQuality)] ?? 'var(--theme-primary)' }}/></span> : null}
-          </MiniStat>
-          <MiniStat label="Projected clicks a month" value={p.monthlyClicksFromNext4Weeks === null ? '—' : `+${fmtInt(p.monthlyClicksFromNext4Weeks)}`}
-            foot={p.clicksPerArticleMonth === null ? 'Needs 28 days of Search Console data and 3 live articles' : `From the next ${c.next4Weeks} blogs, at today's ${p.clicksPerArticleMonth} a month per live article (${p.basedOnArticles} articles)`}/>
-          <MiniStat label="Claude cost, next 4 weeks" value={`$${p.claudeUsdNext4Weeks.toFixed(2)}`}
-            foot={`About $${p.blogEstimateUsd.toFixed(2)} a blog${budgetShare !== null ? ` · ${budgetShare}% of a month's budget` : ''}`}>
-            {budgetShare !== null ? <span className="viz-meter"><span className="fill" style={{ width: `${Math.min(100, budgetShare)}%`, background: 'var(--theme-primary)' }}/></span> : null}
-          </MiniStat>
-          <MiniStat label="Claude this week" value={`$${Number(d.budget?.todayUsd ?? 0).toFixed(2)}`} foot={`of $${Number(d.budget?.dailyLimitUsd ?? 0).toFixed(2)} weekly limit`}>
-            <span className="viz-meter"><span className="fill" style={{ width: `${Math.min(100, (100 * (d.budget?.todayUsd ?? 0)) / (d.budget?.dailyLimitUsd || 1))}%`, background: 'var(--theme-primary)' }}/></span>
-          </MiniStat>
-        </MiniGrid>
+      <Results d={d} brands={brands} split={!brand && brands.length > 1}/>
+      <div className="bo-row">
+        <TopArticles d={d} brands={brands} showBrand={!brand}/>
+        <DatesAhead events={d.events} today={d.today}/>
       </div>
+      <ContentEngine d={d}/>
       <SectionHead title="Blog calendar" note="Scroll or pick any month; click a day to see its blogs, cancel one or put a blog on it."/>
       <OverviewCalendar brand={brand} brands={brands} canRun={canRun} today={d.today} onChanged={onChanged}/>
       <SectionHead title="Coming up" note="What each blog is, and how its quality check came out."/>
       <ComingUp d={d} onChanged={onChanged} canRun={canRun} brands={brands}/>
-      <SectionHead title="Featured images" note="One AI image prompt per article, sized for the store's blog."/>
-      <ImagePromptBackfill brand={brand} canRun={canRun}/>
+      <SectionHead title="Featured images" note="One AI image prompt per article, sized for the store's blog."
+        action={<Button size="sm" variant="ghost" icon={images ? undefined : 'chevronDown'} onClick={() => setImages(!images)}>{images ? 'Hide' : 'Show'}</Button>}/>
+      {images ? <ImagePromptBackfill brand={brand} canRun={canRun}/> : null}
     </>);
+}
+
+/* ------------------------------------------------------------------ results (owner, 7 Dec 2026)
+ * What the blogs bring, for the CRO and heads of department: money first, then visitors and Google clicks, each for the
+ * last 30 days against the 30 before. On All each figure is both brands added, with each brand's share under it
+ * (owner's choice "Combined with split", this page only). "—" means not measured, never 0. */
+
+const known = (v) => v !== null && v !== undefined;
+const dollars = (cents) => money(cents / 100, 'USD', 0);
+/** Percent change against the period before; nothing when there is no earlier figure to compare with. */
+const changePct = (now, before) => (known(now) && known(before) && before > 0 ? ((now - before) / before) * 100 : null);
+const shortName = (id, brands) => brands?.find((b) => b.id === id)?.short ?? id;
+const dayMonth = (iso) => fmtDate(iso, { day: 'numeric', month: 'short' });
+/** A rate such as 0.0021 as "0.21%". */
+const percent = (rate) => `${(rate * 100).toFixed(2)}%`;
+
+function Results({ d, brands, split }) {
+    const r = d.blogRevenue;
+    const { totals: t, brands: per, window: w } = d.results;
+    const shares = (pick, format) => (split ? Object.keys(per).map((id) => ({ id, label: shortName(id, brands), value: pick(id), format })) : null);
+    const days = r ? r.daily.map((cents, i) => ({ date: addDays(r.from, i), dollars: cents / 100 })) : [];
+    return (<div className="bo-results">
+      <ResultTile href="/analytics?tab=articles" label={`Revenue from blogs · ${r?.days ?? 30} days`}
+        help="Shopify orders from shoppers who read a blog article before buying. Open revenue by article"
+        value={r ? dollars(r.cents) : '—'} change={r ? changePct(r.cents, r.previous.cents) : null}
+        foot={!r ? 'Not measured yet: Shopify orders have not been read'
+            : `${fmtInt(r.orders)} ${r.orders === 1 ? 'order' : 'orders'} · was ${dollars(r.previous.cents)} the 30 days before`}
+        shares={r ? shares((id) => r.byBrand[id]?.cents ?? null, dollars) : null}>
+        {r ? <Columns days={days} value={(x) => x.dollars} height={48} letters={false} format={(v) => money(v, 'USD', 0)}/> : null}
+        {r ? <span className="bo-axis"><span>{dayMonth(r.from)}</span><span>{dayMonth(r.to)}</span></span> : null}
+      </ResultTile>
+      <ResultTile href="/analytics?tab=articles" label="Blog conversion rate"
+        help="Orders from shoppers who read a blog article, divided by the visits that began on a blog page, over the same days"
+        value={known(t.conversion) ? percent(t.conversion) : '—'} change={changePct(t.conversion, t.conversionBefore)}
+        foot={!known(t.conversion) ? 'Needs blog orders and Google Analytics visits for the same days'
+            : `${fmtInt(t.orders)} ${t.orders === 1 ? 'order' : 'orders'} from blog readers · ${dayMonth(w.from)} – ${dayMonth(w.to)}`}
+        shares={shares((id) => per[id].conversion, percent)}>
+        <Compare now={t.conversion} before={t.conversionBefore} format={percent}/>
+      </ResultTile>
+      <ResultTile href="/analytics?tab=ga4" label="Blog visitors" help="Visits that began on a blog page (Google Analytics)"
+        value={known(t.sessions) ? fmtInt(t.sessions) : '—'} change={changePct(t.sessions, t.sessionsBefore)}
+        foot={`Visits that began on a blog page · ${dayMonth(w.from)} – ${dayMonth(w.to)}`}
+        shares={shares((id) => per[id].sessions, fmtInt)}>
+        <Compare now={t.sessions} before={t.sessionsBefore}/>
+      </ResultTile>
+      <ResultTile href="/analytics" label="Google clicks" help="Clicks from Google search to blog pages (Search Console)"
+        value={known(t.clicks) ? fmtInt(t.clicks) : '—'} change={changePct(t.clicks, t.clicksBefore)}
+        foot={known(t.impressions) ? `Shown ${fmtInt(t.impressions)} times in Google search` : 'Search Console has no data for these days'}
+        shares={shares((id) => per[id].clicks, fmtInt)}>
+        <Compare now={t.clicks} before={t.clicksBefore}/>
+      </ResultTile>
+    </div>);
+}
+
+/** One results card: the figure, its change, a line of context, each brand's share on All, and a small chart. */
+function ResultTile({ href, label, help, value, change, foot, shares, children }) {
+    return (<Link href={href} className="card hb-tile bo-tile" title={help}>
+      <span className="hb-label">{label}</span>
+      <span className="hb-fig"><span className="hb-num"><CountUp value={value}/></span><Chip v={change}/></span>
+      <span className="hb-sub">{foot}</span>
+      {shares ? <span className="bo-shares">{shares.map((s) => (<span key={s.id}><i className={`brand-dot ${s.id}`}/>{s.label} <b>{known(s.value) ? s.format(s.value) : '—'}</b></span>))}</span> : null}
+      <span className="hb-tile-viz">{children}</span>
+    </Link>);
+}
+
+/** The last 30 days against the 30 before, as two bars on one scale. */
+function Compare({ now, before, format = fmtInt }) {
+    if (!known(now) && !known(before)) return null;
+    const max = Math.max(now ?? 0, before ?? 0) || 1;
+    const bar = (label, v, cls) => (<span className={`bo-cmp ${cls}`}><span className="bo-cmp-l">{label}</span>
+      <span className="bo-cmp-bar"><i style={{ width: `${((v ?? 0) / max) * 100}%` }}/></span><b>{known(v) ? format(v) : '—'}</b></span>);
+    return <>{bar('Last 30 days', now, 'now')}{bar('30 days before', before, 'before')}</>;
+}
+
+/** The articles that bring the most: money first, then Google clicks, then visitors. Click one to open it. */
+function TopArticles({ d, brands, showBrand }) {
+    const measured = !!d.blogRevenue;
+    return (<ListCard title="Top articles" sub={`Revenue over ${d.blogRevenue?.days ?? 30} days; clicks and visitors ${dayMonth(d.results.window.from)} – ${dayMonth(d.results.window.to)}`}
+      to="/analytics?tab=articles" linkLabel="Every article" icon="blogs" emptyTitle="No live articles yet" emptyText="Articles show here once they are live on Shopify.">
+      {d.results.top.map((a, i) => (<ListRow key={`${a.brand}-${a.id}`} icon="trend" tone={i === 0 && a.revenueCents ? 'ok' : undefined} to={`/articles/${a.id}`}
+        title={a.title} brand={a.brand} brands={brands} showBrand={showBrand}
+        meta={`${known(a.clicks) ? fmtInt(a.clicks) : '—'} Google clicks · ${known(a.sessions) ? fmtInt(a.sessions) : '—'} visitors${measured ? ` · ${fmtInt(a.orders ?? 0)} ${a.orders === 1 ? 'order' : 'orders'}` : ''}`}
+        trailing={measured ? <span className="bo-money">{dollars(a.revenueCents ?? 0)}</span> : null}/>))}
+    </ListCard>);
+}
+
+/** The next seasonal dates (the same events as the calendar), so a blog for each can be planned in time (owner, 7 Dec 2026). */
+function DatesAhead({ events, today }) {
+    const daysTo = (iso) => Math.round((new Date(`${iso}T12:00:00`) - new Date(`${today}T12:00:00`)) / DAY_MS);
+    return (<ListCard title="Dates ahead" sub="Seasonal dates on the blog calendar" to="/calendar" linkLabel="Content calendar" icon="calendar"
+      emptyTitle="No dates ahead" emptyText="Add a date on the content calendar.">
+      {events.filter((e) => e.date >= today).slice(0, 3).map((e) => (<ListRow key={`${e.key}-${e.date}`} icon="star" title={e.name}
+        meta={`${fmtDate(e.date, { weekday: 'short', day: 'numeric', month: 'short' })} · in ${daysTo(e.date)} ${daysTo(e.date) === 1 ? 'day' : 'days'}`}/>))}
+    </ListCard>);
+}
+
+/** The automatic blogs at a glance: the next 4 weeks by state, then what they are expected to bring and cost. */
+function ContentEngine({ d }) {
+    const c = d.counts;
+    const p = d.projection;
+    const parts = ['ready', 'writing', 'planned', 'missed', 'failed'].map((k) => ({ k, n: c[k] ?? 0 })).filter((x) => x.n);
+    const budgetShare = d.budget?.monthlyBudgetUsd ? Math.round((p.claudeUsdNext4Weeks / d.budget.monthlyBudgetUsd) * 100) : null;
+    return (<section className="card bo-engine" aria-label="Automatic blogs">
+      <div className="bo-engine-plan">
+        <div className="hb-head"><span className="hb-label">Blogs in the next 4 weeks</span><Pill tone="info">{d.settings.weekdayNames.join(' & ')} · 10:00</Pill></div>
+        <div className="hb-fig"><span className="hb-mid">{fmtInt(c.upcoming)}</span><span className="hb-sub">{fmtInt(c.liveLast30)} went live in the last 30 days · {fmtInt(d.results.totals.live ?? 0)} live in all</span></div>
+        <div className="hb-split">{parts.map((x) => <span key={x.k} title={`${SLOT[x.k].label}: ${x.n}`} style={{ width: `${(x.n / Math.max(1, c.upcoming)) * 100}%`, background: SLOT[x.k].color }}/>)}</div>
+        <div className="bo-legend">{parts.map((x) => <span key={x.k}><i style={{ background: SLOT[x.k].color }}/>{SLOT[x.k].label} <b>{x.n}</b></span>)}</div>
+      </div>
+      <EngineFigure label="Average quality" value={p.averageQuality === null ? '—' : `${p.averageQuality}/100`} tone={p.averageQuality === null ? null : scoreTone(p.averageQuality)}
+        foot="Fields, SEO, AEO, GEO, LLMO" fill={p.averageQuality} color={METER[scoreTone(p.averageQuality)]}/>
+      <EngineFigure label="Projected clicks a month" value={p.monthlyClicksFromNext4Weeks === null ? '—' : `+${fmtInt(p.monthlyClicksFromNext4Weeks)}`}
+        foot={p.clicksPerArticleMonth === null ? 'Needs 28 days of Search Console data and 3 live articles' : `From the next ${c.next4Weeks} blogs at ${p.clicksPerArticleMonth} a month each`}/>
+      <EngineFigure label="Claude cost, next 4 weeks" value={`$${p.claudeUsdNext4Weeks.toFixed(2)}`}
+        foot={`About $${p.blogEstimateUsd.toFixed(2)} a blog · this week $${Number(d.budget?.todayUsd ?? 0).toFixed(2)} of $${Number(d.budget?.dailyLimitUsd ?? 0).toFixed(2)}`}
+        fill={budgetShare === null ? null : Math.min(100, budgetShare)} color="var(--theme-primary)"/>
+    </section>);
+}
+
+function EngineFigure({ label, value, tone, foot, fill, color }) {
+    return (<div className="bo-engine-fig">
+      <span className="hb-label">{label}</span>
+      <span className={`hb-mid${tone ? ` t-${tone}` : ''}`}>{value}</span>
+      <span className="hb-sub">{foot}</span>
+      {known(fill) ? <span className="viz-meter"><span className="fill" style={{ width: `${fill}%`, background: color ?? 'var(--theme-primary)' }}/></span> : null}
+    </div>);
 }
 
 /**
@@ -130,7 +238,7 @@ function OverviewCalendar({ brand, brands, canRun, today, onChanged }) {
             toast.error(e);
         }
     };
-    const selSlots = bySlot.get(sel) ?? [];
+    const selSlots = (cal.data?.slots ?? []).filter((s) => s.publish_on === sel);   // cancelled ones too, for Plan again
     const selEvents = byEvent.get(sel) ?? [];
     return (<>
       <div className="ovcal-head">
@@ -178,6 +286,7 @@ function OverviewCalendar({ brand, brands, canRun, today, onChanged }) {
                   <div className="row-wrap mt-4" style={{ gap: 6 }}>
                     {s.article_id ? <Link className="btn ghost xs" href={`/articles/${s.article_id}`}>Open article</Link> : null}
                     {canRun && ['planned', 'writing'].includes(s.status) ? <Button size="xs" variant="secondary" icon="x" onClick={() => cancel(s)}>{s.status === 'writing' ? 'Stop writing' : 'Cancel this blog'}</Button> : null}
+                    {canRun ? <PlanAgainButton slot={s} today={today} estimateUsd={cal.data?.blogEstimateUsd} onDone={reload}/> : null}
                   </div>
                 </div>);
             })}

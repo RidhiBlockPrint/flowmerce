@@ -15,7 +15,9 @@
  * (.nav-module[data-mod]).
  *
  * `perm` hides an item from roles that cannot use it. `badge: 'publishing'` shows the number of publish requests that
- * need attention next to the item.
+ * need attention next to the item; `badge: 'newAds'` the ads made in the last days that have no tags yet.
+ * `switch` hides an item while the server lists that name in `pagesOff` (/api/auth/me): a page still behind a setting
+ * (owner, 7 Dec 2026: In production stays out of the sidebar until SHIPPING_PRODUCTION_PAGE is on).
  */
 export const NAV = [
     { id: 'home', kind: 'link', label: 'Home', to: '/', icon: 'home', end: true, blurb: 'Today across every module' },
@@ -32,9 +34,11 @@ export const NAV = [
         { to: '/analytics', tab: 'ga4', label: 'GA4 traffic', icon: 'analytics' },
         { to: '/analytics', tab: 'articles', label: 'Traffic by article', icon: 'trend' },
         { to: '/automation', label: 'Automation', icon: 'automation' },
+        { to: '/learning', label: 'Learning', icon: 'sparkle' },
     ] },
     { id: 'shipping', kind: 'module', label: 'Shipping', to: '/shipping', icon: 'truck', blurb: 'Parcels on their way', items: [
         { to: '/shipping', tab: 'overview', label: 'Overview', icon: 'overview' },
+        { to: '/shipping', tab: 'production', label: 'In production', icon: 'clock', switch: 'shippingProduction' },
         { to: '/shipping', tab: 'shipments', label: 'Shipments', icon: 'truck' },
         { to: '/shipping', tab: 'checks', label: 'Hand checks', icon: 'alert' },
     ], advanced: [
@@ -42,16 +46,18 @@ export const NAV = [
     ] },
     { id: 'cro', kind: 'module', label: 'Conversion (CRO)', to: '/cro', icon: 'target', blurb: 'Visitors into orders', items: [
         { to: '/cro', tab: 'overview', label: 'Overview', icon: 'overview' },
+        // Page speed in plain words, next to the Overview (owner, 10 Dec 2026); it was under Advanced.
+        { to: '/cro', tab: 'site', label: 'Site health', icon: 'monitor' },
         // The action plan and its results first (2026-11-30): what Shopify's reports do not give.
         { to: '/cro', tab: 'recommendations', label: 'Action plan', icon: 'sparkle' },
         { to: '/cro', tab: 'experiments', label: 'Experiments', icon: 'flag' },
+        { to: '/cro', tab: 'drop-points', label: 'Drop points', icon: 'filter' },
         { to: '/cro', tab: 'conversion', label: 'Conversion', icon: 'target' },
         { to: '/cro', tab: 'landing', label: 'Landing pages', icon: 'link' },
         { to: '/cro', tab: 'checkout', label: 'Cart & checkout', icon: 'store' },
         { to: '/cro', tab: 'products', label: 'Products', icon: 'library' },
         { to: '/cro', tab: 'sales', label: 'Sales', icon: 'trend' },
     ], advanced: [
-        { to: '/cro', tab: 'site', label: 'Site health', icon: 'monitor' },
         { to: '/cro', tab: 'alarms', label: 'Alarms', icon: 'clock' },
         { to: '/cro', tab: 'changes', label: 'Change log', icon: 'history' },
     ] },
@@ -70,9 +76,11 @@ export const NAV = [
     ] },
     { id: 'creative', kind: 'module', label: 'Creative Strategist', to: '/creative', icon: 'sparkle', blurb: 'AI creative, from the ad figures', items: [
         { to: '/creative', tab: 'overview', label: 'Insights', icon: 'analytics' },
+        { to: '/creative', tab: 'week', label: 'This week', icon: 'tasks' },
         { to: '/creative', tab: 'concepts', label: 'Concepts', icon: 'star' },
+        { to: '/creative', tab: 'video', label: 'Video hooks', icon: 'video' },
         { to: '/creative', tab: 'pack', label: 'AI pack', icon: 'sparkle' },
-        { to: '/creative', tab: 'tags', label: 'Ad tags', icon: 'image' },
+        { to: '/creative', tab: 'tags', label: 'Ad tags', icon: 'image', badge: 'newAds' },
         { to: '/creative', tab: 'products', label: 'Product context', icon: 'sheet' },
     ] },
 ];
@@ -94,6 +102,16 @@ export function itemActive(item, pathname, tab, end = false) {
     if (!pathMatches(pathname, item.to, end))
         return false;
     return item.tab ? (tab || defaultTab(item.to)) === item.tab : true;
+}
+
+/**
+ * Whether the sidebar shows a menu item: the role may use it (`perm`) and no setting has switched it off (`switch`
+ * named in `pagesOff`). `can` is the frame's permission check; `pagesOff` the names from /api/auth/me.
+ */
+export function navItemShown(item, can, pagesOff = []) {
+    const allowed = !item.perm || can(item.perm);
+    const switchedOn = !item.switch || !pagesOff.includes(item.switch);
+    return allowed && switchedOn;
 }
 
 /** The menu's name for a page's tab, so a page can say where you are now that it has no tab strip of its own. */

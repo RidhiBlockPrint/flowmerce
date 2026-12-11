@@ -3,7 +3,7 @@
 // the axis rounding and the CSV download.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { conversionBand, conversionScale, niceAxis, salesWindow, toCsv } from '../src/lib/cro.js';
+import { conversionBand, conversionScale, eventLabelRows, niceAxis, salesWindow, toCsv } from '../src/lib/cro.js';
 
 const days = (n, start = 1) => Array.from({ length: n }, (_, i) => ({ date: `d${start + i}`, net: start + i }));
 
@@ -57,4 +57,25 @@ test('axis tops are round numbers', () => {
 
 test('CSV quotes cells with commas and quotes, and leaves blanks for missing values', () => {
     assert.equal(toCsv([['Day', 'Note'], ['2026-11-19', 'a, "b"'], ['2026-11-18', null]]), 'Day,Note\n2026-11-19,"a, ""b"""\n2026-11-18,');
+});
+
+test('event labels far apart share the bottom row', () => {
+    assert.deepEqual(eventLabelRows([{ x: 50, width: 60 }, { x: 200, width: 60 }]), [0, 0]);
+});
+
+test('an event label that would overlap the one before moves up a row', () => {
+    assert.deepEqual(eventLabelRows([{ x: 100, width: 110 }, { x: 140, width: 100 }]), [0, 1]);
+});
+
+test('a third label goes back down once the bottom row is clear again', () => {
+    assert.deepEqual(eventLabelRows([{ x: 100, width: 110 }, { x: 140, width: 100 }, { x: 260, width: 60 }]), [0, 1, 0]);
+});
+
+test('labels just touching need the gap; exactly the gap apart is fine', () => {
+    assert.deepEqual(eventLabelRows([{ x: 50, width: 100 }, { x: 152, width: 100 }]), [0, 1]);
+    assert.deepEqual(eventLabelRows([{ x: 50, width: 100 }, { x: 154, width: 100 }]), [0, 0]);
+});
+
+test('no events, no rows', () => {
+    assert.deepEqual(eventLabelRows([]), []);
 });

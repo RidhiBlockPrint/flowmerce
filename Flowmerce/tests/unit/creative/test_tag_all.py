@@ -61,7 +61,9 @@ def test_tag_all_stops_cleanly_at_the_daily_limit(
     _products(live, 45)
     stub = StubClaude()
 
-    def limited(prompt: str, image_url: str | None, schema: dict[str, Any], brand: str) -> Any:
+    def limited(
+        prompt: str, image_url: str | None, schema: dict[str, Any], brand: str, *_: str
+    ) -> Any:
         if len(stub.calls) >= 25:
             raise HttpError(429, "Today's Claude limit is used up.", "daily_limit")
         return stub(prompt, image_url, schema, brand)
@@ -80,7 +82,9 @@ def test_tag_all_does_not_loop_on_items_claude_cannot_tag(
     _products(live, 5)
     stub = StubClaude()
 
-    def picky(prompt: str, image_url: str | None, schema: dict[str, Any], brand: str) -> Any:
+    def picky(
+        prompt: str, image_url: str | None, schema: dict[str, Any], brand: str, *_: str
+    ) -> Any:
         if "Product 2" in prompt:
             raise claude.ClaudeError("Claude declined this request (refusal).", "refusal")
         return stub(prompt, image_url, schema, brand)

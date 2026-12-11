@@ -10,6 +10,7 @@ Privacy: the Order column is sometimes a customer's name instead of an order num
 (RBP1234, #1234, Shopify #1234 1, SHOP-RBP1234, or a plain 3-6 digit number); names, street addresses and links are
 never kept. "Where" is the city / state of Amazon's last scan.
 """
+
 from __future__ import annotations
 
 import os
@@ -23,11 +24,18 @@ import httpx
 SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly"
 DEFAULT_SHEET_ID = "1xVradFTHDhL1bvyCnxUtg_9N2p49ift9dUKTGVoqYNY"
 IST = timedelta(hours=5, minutes=30)
-MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
-ORDER_PATTERNS = (re.compile(r"^\s*(?:SHOP-)?RBP\s*-?(\d{3,6})\b", re.I),     # RBP8870, SHOP-RBP8862-1
-                  re.compile(r"#\s*(?:RBP)?\s*(\d{3,6})\b", re.I),           # #8306, Shopify #8608 1, Shopify # RBP8000 1
-                  re.compile(r"^\s*SHOP-(\d{3,6})\b", re.I),                  # SHOP-8306
-                  re.compile(r"^\s*(\d{3,6})\s*$"))                           # 8306
+MONTHS = {
+    m: i
+    for i, m in enumerate(
+        ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1
+    )
+}
+ORDER_PATTERNS = (
+    re.compile(r"^\s*(?:SHOP-)?RBP\s*-?(\d{3,6})\b", re.I),  # RBP8870, SHOP-RBP8862-1
+    re.compile(r"#\s*(?:RBP)?\s*(\d{3,6})\b", re.I),  # #8306, Shopify #8608 1, Shopify # RBP8000 1
+    re.compile(r"^\s*SHOP-(\d{3,6})\b", re.I),  # SHOP-8306
+    re.compile(r"^\s*(\d{3,6})\s*$"),
+)  # 8306
 
 _state_lock = threading.Lock()
 _last: dict[str, Any] = {"ok": None, "error": None, "at": None, "rows": 0}
@@ -73,7 +81,9 @@ def status() -> dict[str, Any]:
 
 def _remember(ok: bool, error: str | None = None, rows: int = 0) -> None:
     with _state_lock:
-        _last.update(ok=ok, error=error, at=datetime.now(UTC).isoformat(timespec="seconds"), rows=rows)
+        _last.update(
+            ok=ok, error=error, at=datetime.now(UTC).isoformat(timespec="seconds"), rows=rows
+        )
 
 
 def order_number(*texts: str | None) -> str | None:
@@ -126,26 +136,53 @@ def parse(values: list[list[Any]], now: datetime | None = None) -> list[dict[str
                 return head.index(n.lower())
         return None
 
-    ix = {k: col(*v) for k, v in {
-        "brand": ("Brand",), "order": ("Order",), "mcf": ("MCF id", "MCF ID"), "status": ("Order status",),
-        "received": ("Received",), "speed": ("Speed",), "parcel": ("Parcel",), "carrier": ("Carrier",),
-        "tracking": ("Tracking",), "shipped": ("Shipped",), "arrives": ("Arrives by",), "now": ("Now",),
-        "last": ("Last scan",), "where": ("Where",), "delivered": ("Delivered (IST)",), "checked": ("Checked (IST)",),
-        "last_iso": ("_lastIso",), "flag": ("Flag",), "aftn": ("AFTN", "AFTN id")}.items()}
+    ix = {
+        k: col(*v)
+        for k, v in {
+            "brand": ("Brand",),
+            "order": ("Order",),
+            "mcf": ("MCF id", "MCF ID"),
+            "status": ("Order status",),
+            "received": ("Received",),
+            "speed": ("Speed",),
+            "parcel": ("Parcel",),
+            "carrier": ("Carrier",),
+            "tracking": ("Tracking",),
+            "shipped": ("Shipped",),
+            "arrives": ("Arrives by",),
+            "now": ("Now",),
+            "last": ("Last scan",),
+            "where": ("Where",),
+            "delivered": ("Delivered (IST)",),
+            "checked": ("Checked (IST)",),
+            "last_iso": ("_lastIso",),
+            "flag": ("Flag",),
+            "aftn": ("AFTN", "AFTN id"),
+        }.items()
+    }
     if ix["mcf"] is None or ix["brand"] is None:
         raise ValueError("The sheet has no 'MCF id' or 'Brand' column.")
 
     out: list[dict[str, Any]] = []
     for raw in values[1:]:
-        def cell(k: str) -> str:
+
+        def cell(k: str, raw: list[Any] = raw) -> str:
             i = ix[k]
-            return str(raw[i]).strip() if i is not None and i < len(raw) and raw[i] is not None else ""
+            return (
+                str(raw[i]).strip() if i is not None and i < len(raw) and raw[i] is not None else ""
+            )
 
         sfo = cell("mcf")
         if not sfo:
             continue
         brand = cell("brand").lower()
-        store = "RBP" if brand.startswith("ridhi") or brand == "rbp" else "CPC" if brand.startswith("cpc") else None
+        store = (
+            "RBP"
+            if brand.startswith("ridhi") or brand == "rbp"
+            else "CPC"
+            if brand.startswith("cpc")
+            else None
+        )
         now_status = cell("now").upper() or None
         last_iso = _iso(cell("last_iso"))
         where = [p.strip() for p in cell("where").split(",") if p.strip()]
@@ -153,20 +190,36 @@ def parse(values: list[list[Any]], now: datetime | None = None) -> list[dict[str
         if now_status == "DELIVERED":
             delivered = last_iso or _ist(cell("delivered"), now)
         tracking = cell("tracking") or None
-        out.append({
-            "sfo_id": sfo, "store": store, "displayable_order_id": order_number(cell("order"), sfo),
-            "order_status": cell("status") or None, "received_at": _date(cell("received")), "order_status_at": None,
-            "speed": cell("speed") or None,
-            "amazon_shipment_id": None, "shipment_status": "SHIPPED" if tracking or _date(cell("shipped")) else None,
-            "shipped_at": _date(cell("shipped")), "package_number": cell("parcel") or None,
-            "tracking_number": tracking, "carrier_code": cell("carrier") or None,
-            "estimated_arrival": _date(cell("arrives")),
-            "tracking_status": now_status, "tracking_status_text": cell("last") or None,
-            "delivered_at": delivered, "last_event_at": last_iso, "last_event_text": cell("last") or None,
-            "last_event_city": where[0] if where else None, "last_event_state": where[1] if len(where) > 1 else None,
-            "events": [], "fetched_at": _ist(cell("checked"), now), "sheet_flag": cell("flag") or None,
-            "aftn": aftn(cell("aftn")), "_source": "sheet",
-        })
+        out.append(
+            {
+                "sfo_id": sfo,
+                "store": store,
+                "displayable_order_id": order_number(cell("order"), sfo),
+                "order_status": cell("status") or None,
+                "received_at": _date(cell("received")),
+                "order_status_at": None,
+                "speed": cell("speed") or None,
+                "amazon_shipment_id": None,
+                "shipment_status": "SHIPPED" if tracking or _date(cell("shipped")) else None,
+                "shipped_at": _date(cell("shipped")),
+                "package_number": cell("parcel") or None,
+                "tracking_number": tracking,
+                "carrier_code": cell("carrier") or None,
+                "estimated_arrival": _date(cell("arrives")),
+                "tracking_status": now_status,
+                "tracking_status_text": cell("last") or None,
+                "delivered_at": delivered,
+                "last_event_at": last_iso,
+                "last_event_text": cell("last") or None,
+                "last_event_city": where[0] if where else None,
+                "last_event_state": where[1] if len(where) > 1 else None,
+                "events": [],
+                "fetched_at": _ist(cell("checked"), now),
+                "sheet_flag": cell("flag") or None,
+                "aftn": aftn(cell("aftn")),
+                "_source": "sheet",
+            }
+        )
     return out
 
 
@@ -175,26 +228,32 @@ def load() -> list[dict[str, Any]] | None:
     The reason is kept for status(); the page works without the sheet."""
     try:
         from ..seo.integrations.google import _token
+
         headers = {"Authorization": f"Bearer {_token(SCOPE)}"}
         base = f"https://sheets.googleapis.com/v4/spreadsheets/{sheet_id()}"
         tabs = sheet_tabs()
         if tabs is None:
-            res = httpx.get(base, params={"fields": "sheets.properties.title"}, headers=headers, timeout=30)
+            res = httpx.get(
+                base, params={"fields": "sheets.properties.title"}, headers=headers, timeout=30
+            )
             if res.status_code >= 300:
                 _remember(False, _reason(res))
                 return None
             tabs = [s["properties"]["title"] for s in res.json().get("sheets") or []]
-        res = httpx.get(f"{base}/values:batchGet", params=[("ranges", "'" + t_.replace("'", "''") + "'") for t_ in tabs] +
-                        [("majorDimension", "ROWS"), ("valueRenderOption", "FORMATTED_VALUE")], headers=headers, timeout=60)
+        params: list[tuple[str, str | int | float | bool | None]] = [
+            ("ranges", "'" + t_.replace("'", "''") + "'") for t_ in tabs
+        ]
+        params += [("majorDimension", "ROWS"), ("valueRenderOption", "FORMATTED_VALUE")]
+        res = httpx.get(f"{base}/values:batchGet", params=params, headers=headers, timeout=60)
         if res.status_code >= 300:
             _remember(False, _reason(res))
             return None
         rows: list[dict[str, Any]] = []
         used = []
-        for title, vr in zip(tabs, res.json().get("valueRanges") or []):
+        for title, vr in zip(tabs, res.json().get("valueRanges") or [], strict=False):
             try:
                 part = parse(vr.get("values") or [])
-            except ValueError:          # a tab without the MCF columns (notes, a summary): not MCF data
+            except ValueError:  # a tab without the MCF columns (notes, a summary): not MCF data
                 continue
             rows += part
             used.append(title)
@@ -206,14 +265,18 @@ def load() -> list[dict[str, Any]] | None:
         with _state_lock:
             _last["tabs"] = used
         return rows
-    except Exception as e:   # no key file, network, a renamed column: show why, keep the page working
+    except (
+        Exception
+    ) as e:  # no key file, network, a renamed column: show why, keep the page working
         msg = getattr(e, "message", None) or str(e)
         _remember(False, f"The MCF sheet could not be read: {msg[:160]}")
         return None
 
 
 def _reason(res: httpx.Response) -> str:
-    msg = ((res.json() if res.content else {}).get("error") or {}).get("message") or res.reason_phrase
+    msg = ((res.json() if res.content else {}).get("error") or {}).get(
+        "message"
+    ) or res.reason_phrase
     if "has not been used" in msg or "is disabled" in msg:
         return "The Google Sheets API is not enabled for Flowmerce's Google Cloud project."
     if res.status_code in (403, 404):

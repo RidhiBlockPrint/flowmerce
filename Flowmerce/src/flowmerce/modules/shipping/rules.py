@@ -2,9 +2,11 @@
 
 The database decides the facts (status, source, delivery confirmation, age band). These rules only decide
 how honestly to *describe* them, so the same words are used on every screen."""
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Any
 
 STATUS_LABELS = {
     "pending": "Unverified",
@@ -17,28 +19,53 @@ STATUS_LABELS = {
     "expired": "Tracking expired",
 }
 STATUS_TONES = {
-    "pending": "neutral", "info_received": "info", "in_transit": "info", "out_for_delivery": "info",
-    "delivered": "ok", "exception": "crit", "returned": "warn", "expired": "neutral",
+    "pending": "neutral",
+    "info_received": "info",
+    "in_transit": "info",
+    "out_for_delivery": "info",
+    "delivered": "ok",
+    "exception": "crit",
+    "returned": "warn",
+    "expired": "neutral",
 }
 SOURCE_LABELS = {
-    "shopify": "Shopify", "tracker_import": "Shopify (old tracker import)", "amazon": "Amazon",
-    "aggregator": "Tracking service", "carrier_api": "Carrier", "manual": "Entered by hand",
+    "shopify": "Shopify",
+    "tracker_import": "Shopify (old tracker import)",
+    "amazon": "Amazon",
+    "aggregator": "Tracking service",
+    "carrier_api": "Carrier",
+    "manual": "Entered by hand",
 }
 # Sources that can confirm a delivery. Shopify alone cannot.
 CONFIRMING_SOURCES = {"amazon", "aggregator", "carrier_api"}
 
 ALLOWED_SORTS = {
-    "days": "days_since_dispatch", "shipped": "shipped_at", "scan": "last_scan_at",
-    "order": "order_name", "carrier": "carrier_id", "status": "status",
+    "days": "days_since_dispatch",
+    "shipped": "shipped_at",
+    "scan": "last_scan_at",
+    "order": "order_name",
+    "carrier": "carrier_id",
+    "status": "status",
 }
 ALLOWED_FILTERS = {
-    "status": {"pending", "info_received", "in_transit", "out_for_delivery", "delivered", "exception", "returned", "expired"},
+    "status": {
+        "pending",
+        "info_received",
+        "in_transit",
+        "out_for_delivery",
+        "delivered",
+        "exception",
+        "returned",
+        "expired",
+    },
     "band": {"green", "yellow", "orange", "red", "delivered", "closed"},
 }
 TEAM_MARKS = ("delivered", "lost", "failed", "in_transit", "checked")
 
 
-def status_view(status: str | None, source: str | None, delivery_confirmed: bool | None) -> dict:
+def status_view(
+    status: str | None, source: str | None, delivery_confirmed: bool | None
+) -> dict[str, Any]:
     """Label, tone and an honest qualifier for one tracking status."""
     s = status or "pending"
     label = STATUS_LABELS.get(s, s.replace("_", " ").capitalize())
@@ -64,13 +91,18 @@ def parse_ts(value: str | None) -> datetime | None:
         d = datetime.fromisoformat(v)
     except ValueError:
         return None
-    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    return d if d.tzinfo else d.replace(tzinfo=UTC)
 
 
-def freshness(last_ok_at: str | None, last_status: str | None, now: datetime | None = None,
-              warn_hours: float = 3, stale_hours: float = 26) -> dict:
+def freshness(
+    last_ok_at: str | None,
+    last_status: str | None,
+    now: datetime | None = None,
+    warn_hours: float = 3,
+    stale_hours: float = 26,
+) -> dict[str, Any]:
     """How current a feed is. Never calls old data 'live'."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     ok = parse_ts(last_ok_at)
     if ok is None:
         return {"level": "none", "label": "Never synced", "hours": None}
@@ -83,7 +115,13 @@ def freshness(last_ok_at: str | None, last_status: str | None, now: datetime | N
         level = "warn"
     else:
         level = "ok"
-    label = "Last success " + ("under an hour ago" if hours < 1 else f"{int(hours)} h ago" if hours < 48 else f"{int(hours // 24)} days ago")
+    label = "Last success " + (
+        "under an hour ago"
+        if hours < 1
+        else f"{int(hours)} h ago"
+        if hours < 48
+        else f"{int(hours // 24)} days ago"
+    )
     if last_status == "failed":
         label += " · latest attempt failed"
     return {"level": level, "label": label, "hours": round(hours, 1)}
@@ -92,7 +130,7 @@ def freshness(last_ok_at: str | None, last_status: str | None, now: datetime | N
 def clamp_int(value: str | int | None, default: int, lo: int, hi: int) -> int:
     try:
         n = int(value) if value not in (None, "") else default
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return default
     return max(lo, min(hi, n))
 

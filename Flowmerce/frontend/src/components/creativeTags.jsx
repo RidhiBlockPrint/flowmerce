@@ -4,7 +4,7 @@
  * suggests tags and a person confirms or corrects them (a manual edit is never changed by Claude again). */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, qs, useApi, useApiOr, useBatch } from '../lib/api';
-import { fmtInt } from '../lib/format';
+import { addDays, fmtDay, fmtInt, timeAgo } from '../lib/format';
 import { fmtMoney } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, Field, LoadingBlock, Pill, Tabs } from './ui';
 import { Dialog, useToast } from './overlays';
@@ -55,7 +55,7 @@ const money = (currency) => (v) => (v === null || v === undefined ? '—' : fmtM
 const pct = (v) => (v === null || v === undefined ? '—' : `${v}%`);
 const roas = (v) => (v === null || v === undefined ? '—' : `${v}x`);
 
-function Thumb({ src, alt }) {
+export function Thumb({ src, alt }) {
     const box = { width: 40, height: 40, borderRadius: 8, flexShrink: 0, background: 'var(--surface-3)', border: '1px solid var(--line-2)', display: 'block' };
     // eslint-disable-next-line @next/next/no-img-element
     return src ? <img src={src} alt={alt || ''} loading="lazy" referrerPolicy="no-referrer" style={{ ...box, objectFit: 'cover' }}/> : <span style={box} aria-hidden/>;
@@ -65,7 +65,7 @@ const PAGE_SIZE = 15;   // owner, 2 Dec 2026: 15 rows a page, then Previous / Ne
 const TOP_GROUPS = 10;
 
 /** One page of `rows` at a time; goes back to page 1 whenever the filtered list changes. */
-function usePaged(rows, size = PAGE_SIZE) {
+export function usePaged(rows, size = PAGE_SIZE) {
     const [page, setPage] = useState(0);
     const pages = Math.max(1, Math.ceil(rows.length / size));
     useEffect(() => { setPage(0); }, [rows]);
@@ -75,7 +75,7 @@ function usePaged(rows, size = PAGE_SIZE) {
 }
 
 /** "1–15 of 706" with previous / next, shown under a long table. */
-function Pager({ pg, noun }) {
+export function Pager({ pg, noun }) {
     if (pg.pages <= 1) return null;
     return (<div className="card-foot row" style={{ justifyContent: 'space-between' }}>
       <span className="small muted">{fmtInt(pg.from)}–{fmtInt(pg.to)} of {fmtInt(pg.total)} {noun}</span>
@@ -86,6 +86,9 @@ function Pager({ pg, noun }) {
       </span>
     </div>);
 }
+
+/** Tells the app frame (Shell.jsx) to count again what is left to tag. */
+export const tagsChanged = () => window.dispatchEvent(new Event('flowmerce:tags'));
 
 /** Run an action with a busy flag; toast the result or the error; then call onDone. */
 function useAction(onDone) {
@@ -165,7 +168,7 @@ export function WhatWinsSection({ brand, range, q: given, rules }) {
         {['winner', 'average', 'loser', 'insufficient_data'].map((v) => (<a key={v} href={`/creative${qs({ tab: 'tags', store: brand, verdict: v })}`} className="stat">
             <div className="v">{fmtInt(d.verdicts[v])}</div><div className="l"><VerdictPill verdict={v}/></div>
           </a>))}
-        <a href={`/creative${qs({ tab: 'tags', store: brand, review: 1 })}`} className="stat"><div className="v">{fmtInt(d.untagged)}</div><div className="l">Ads without tags</div></a>
+        <a href={`/creative${qs({ tab: 'tags', store: brand, show: 'untagged' })}`} className="stat"><div className="v">{fmtInt(d.untagged)}</div><div className="l">Ads without tags</div></a>
       </div>
       <div className="grid cols-2 mb-16">
         <AdList title="Top winners" sub={`ROAS at or above ${roas(d.rule.target_roas)} with enough spend`} ads={d.topWinners} m={m} empty="No ad has reached the target ROAS with enough spend yet."/>
@@ -207,11 +210,14 @@ function AdList({ title, sub, ads, m, empty }) {
 }
 
 const RULE_FIELDS = [
-    ['min_spend', 'Minimum spend to judge an ad', 'In the ad account currency. Below it, the ad is “not enough data”.'],
+    ['min_spend', 'Minimum spend to judge an ad', null], // hint: spendHint(currency)
     ['min_impressions', 'Minimum impressions to judge an ad', ''],
     ['target_roas', 'Winner at ROAS of at least', ''],
     ['breakeven_roas', 'Loser below ROAS of', 'Usually your break-even ROAS.'],
 ];
+
+/** The currency the minimum spend is typed in: dollars with CREATIVE_IN_DOLLARS on (11 Dec 2026), else the account's. */
+const spendHint = (currency) => `In ${currency === 'USD' ? 'US dollars' : currency ? `${currency}, the ad account's currency` : 'the ad account currency'}. Below it, the ad is “not enough data”.`;
 
 function RulesCards({ brand, onSaved, q: given }) {
     const q = useApiOr(given, `/creative/rules${qs({ brand })}`);
@@ -227,7 +233,7 @@ function RulesCards({ brand, onSaved, q: given }) {
       <Card title="Winner and loser rules" sub={demo ? 'Defaults; editable once an ad account is connected.' : undefined}
         foot={<Button size="sm" variant="primary" icon="check" disabled={demo} loading={busy === 'rule'} onClick={() => run('rule', () => api.put(`/creative/rules${qs({ brand })}`, Object.fromEntries(Object.entries(rule).map(([k, v]) => [k, Number(v)]))), 'Rules saved.')}>Save rules</Button>}>
         <div className="form-grid">
-          {RULE_FIELDS.map(([k, label, hint]) => (<Field key={k} label={label} hint={hint}>
+          {RULE_FIELDS.map(([k, label, hint]) => (<Field key={k} label={label} hint={hint ?? spendHint(q.data.currency)}>
               <input className="input" type="number" min="0" step="any" value={rule[k] ?? ''} disabled={demo} onChange={(e) => setRule({ ...rule, [k]: e.target.value })}/>
             </Field>))}
         </div>
@@ -246,21 +252,71 @@ function RulesCards({ brand, onSaved, q: given }) {
 }
 
 /* ------------------------------------------------------------------ Ad tags tab */
-export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
+/** The viewer's own calendar day of a moment, YYYY-MM-DD. */
+const localDay = (at) => new Date(at).toLocaleDateString('en-CA');
+
+/** The ads made in Meta in the last days, by name under the day they were made (the viewer's own day): today and
+ * yesterday always, older days on request. A click opens the ad's tags. */
+function NewAdsCard({ data, busy, onTag, onOpen }) {
+    const { ads, days, untagged, readAt, readOk } = data;
+    const [older, setOlder] = useState(false);
+    const today = localDay(Date.now());
+    const stale = !readOk || (readAt && Date.now() - new Date(readAt) > 6 * 3600e3);   // it is read about every hour
+    const byDay = { [today]: [], [addDays(today, -1)]: [] };
+    for (const a of ads) (byDay[localDay(a.createdAt)] ??= []).push(a);
+    const list = Object.keys(byDay).sort().reverse();
+    // Today and yesterday, and when both are empty also the last day that had new ads.
+    const open = Math.max(2, list.findIndex((day) => byDay[day].length) + 1);
+    const name = (day) => (day === today ? 'Today' : day === addDays(today, -1) ? 'Yesterday' : fmtDay(day));
+    return (<Card flush className="mb-16" title="New ads" sub={<>{`Made in Meta in the last ${days} days: ${fmtInt(ads.length)}, ${fmtInt(untagged)} not tagged yet. `}
+          {readAt ? <span style={stale ? { color: 'var(--warn)' } : undefined}>{readOk ? `Meta last read ${timeAgo(readAt)}.` : `The last read of Meta failed (${timeAgo(readAt)}).`}{stale ? ' Newer ads may be missing.' : ''}</span> : null}</>}
+      actions={untagged ? <Button size="sm" variant="primary" icon="sparkle" loading={busy} onClick={onTag}>Tag {Math.min(untagged, 50)} new with Claude</Button> : null}
+      foot={list.length > open ? <Button size="sm" variant="ghost" icon={older ? 'arrowUp' : 'arrowDown'} onClick={() => setOlder(!older)}>{older ? 'Hide older days' : `Show older days (${list.length - open})`}</Button> : null}>
+      {list.slice(0, older ? undefined : open).map((day) => (<div key={day} className="new-ads-day">
+          <div><b>{name(day)}</b><div className="faint xs">{byDay[day].length ? `${fmtInt(byDay[day].length)} new` : fmtDay(day)}</div></div>
+          <div className="new-ads-list">
+            {byDay[day].length ? byDay[day].map((a) => (<button key={a.adId} type="button" className="new-ad" title={a.name} onClick={() => onOpen(a)}>
+                <Thumb src={a.thumbnailUrl} alt=""/>
+                <span className="new-ad-name">{a.name}</span>
+                <SourcePill source={a.tags.source} confirmed={a.tags.confirmed}/>
+              </button>)) : <span className="small muted">No new ads.</span>}
+          </div>
+        </div>))}
+    </Card>);
+}
+
+const AD_STATES = [['', 'All'], ['new', 'New'], ['untagged', 'Not tagged'], ['review', 'To review']];
+
+export function AdTagsTab({ brand, range, verdict, show, setFilter }) {
     // One request for the tab (GET /api/batch, the "Light pages" rule); "Tag all" keeps its own, as it is asked
     // again while tagging runs.
-    const { q, tax, productList } = useBatch({
+    const { q, fresh, tax, productList } = useBatch({
         q: `/creative/patterns${qs({ brand, from: range.from, to: range.to })}`,
+        fresh: `/creative/new-ads${qs({ brand })}`,
         tax: '/creative/taxonomy',
         productList: `/creative/products${qs({ brand })}`,
     });
     const [search, setSearch] = useState('');
     const [editing, setEditing] = useState(null);
     const [varying, setVarying] = useState(null);
-    const { busy, run } = useAction(() => q.reload());
-    const rows = useMemo(() => (q.data?.ads ?? []).filter((a) => (!verdict || a.verdict === verdict)
-        && (!review || (a.tags.source === 'ai' && !a.tags.confirmed && a.verdict !== 'insufficient_data'))
-        && (!search || `${a.name} ${a.headline ?? ''} ${a.primaryText ?? ''}`.toLowerCase().includes(search.toLowerCase()))), [q.data, verdict, review, search]);
+    const changed = () => { q.reload(); tagsChanged(); };
+    const { busy, run } = useAction(changed);
+    // The ads that delivered in the period, and after them the new ones that have not delivered yet.
+    const { all, made, states } = useMemo(() => {
+        const delivered = q.data?.ads ?? [];
+        const ids = new Set(delivered.map((a) => a.adId));
+        const list = [...delivered, ...(fresh.data?.ads ?? []).filter((a) => !ids.has(a.adId))];
+        const when = new Map((fresh.data?.ads ?? []).map((a) => [a.adId, a.createdAt]));
+        return { all: list, made: when, states: {
+            '': list,
+            new: list.filter((a) => when.has(a.adId)),
+            untagged: list.filter((a) => !a.tags.source),
+            review: list.filter((a) => a.tags.source === 'ai' && !a.tags.confirmed && a.verdict !== 'insufficient_data'),
+        } };
+    }, [q.data, fresh.data]);
+    const review = show === 'review';
+    const rows = useMemo(() => (states[show] ?? all).filter((a) => (!verdict || a.verdict === verdict)
+        && (!search || `${a.name} ${a.headline ?? ''} ${a.primaryText ?? ''}`.toLowerCase().includes(search.toLowerCase()))), [all, states, show, verdict, search]);
     const pg = usePaged(rows);
     if (q.error) return <ErrorState error={q.error} onRetry={q.reload}/>;
     if (!q.data) return <LoadingBlock rows={8}/>;
@@ -270,19 +326,26 @@ export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
     // Claude's unconfirmed tags, highest spend first; the server picks the old ones among them.
     const again = rows.filter((a) => a.tags.source === 'ai' && !a.tags.confirmed)
         .sort((a, b) => b.sums.spend - a.sums.spend).map((a) => a.adId);
+    const tagNewest = (key, limit) => run(key, () => api.post(`/creative/tags/run${qs({ brand })}`, { limit }), (r) => `Claude tagged ${r.tagged} ads; ${r.untaggedLeft} left.`);
     return (<>
+      {fresh.data && !demo ? <NewAdsCard data={fresh.data} busy={busy === 'tagNew'}
+        onTag={() => tagNewest('tagNew', Math.min(fresh.data.untagged, 50))} onOpen={setEditing}/> : null}
+      {fresh.error ? <div className="callout warn mb-12"><div>New ads could not be read: {fresh.error.message}</div></div> : null}
       <div className="toolbar">
+        <div className="seg sm" role="group" aria-label="Which ads">
+          {AD_STATES.map(([k, l]) => (<button key={k} type="button" aria-pressed={show === k} onClick={() => setFilter({ show: k, review: '' })}
+              title={k === 'review' ? "Claude's tags on ads with enough spend to be judged; small ads do not change any decision" : undefined}>{l} · {fmtInt(states[k].length)}</button>))}
+        </div>
         <select className="select sm" style={{ width: 'auto' }} value={verdict} onChange={(e) => setFilter({ verdict: e.target.value })} aria-label="Verdict">
           <option value="">All verdicts</option>
           {Object.entries(VERDICT).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
-        <label className="row small" title="Claude's tags on ads with enough spend to be judged; small ads do not change any decision"><input type="checkbox" checked={review} onChange={(e) => setFilter({ review: e.target.checked ? '1' : '' })}/> To review (ads with enough data)</label>
         <input className="input sm" style={{ width: 240 }} placeholder="Search name or copy" value={search} onChange={(e) => setSearch(e.target.value)}/>
         <span className="small muted" style={{ marginLeft: 'auto' }}>{rows.length} ads</span>
         {review && rows.length && !demo ? <Button size="sm" icon="check" loading={busy === 'confirmAds'}
           onClick={() => { if (window.confirm(`Confirm Claude's tags on all ${rows.length} ads shown?`)) run('confirmAds', () => api.post(`/creative/tags/confirm${qs({ brand })}`, { adIds: rows.map((a) => a.adId) }), (r) => `Confirmed ${r.confirmed} ads.`); }}>Confirm all {fmtInt(rows.length)} shown</Button> : null}
-        <Button size="sm" icon="sparkle" variant="primary" disabled={demo || !d.untagged} loading={busy === 'tag'}
-          onClick={() => run('tag', () => api.post(`/creative/tags/run${qs({ brand })}`, { limit: 20 }), (r) => `Claude tagged ${r.tagged} ads; ${r.untaggedLeft} left.`)}>Tag 20 with Claude</Button>
+        <Button size="sm" icon="sparkle" variant="primary" disabled={demo || !states.untagged.length} loading={busy === 'tag'}
+          onClick={() => tagNewest('tag', 20)}>Tag 20 with Claude</Button>
         <TagAllButton brand={brand} kind="ads" disabled={demo} onDone={q.reload}/>
         <Button size="sm" icon="sparkle" disabled={demo || !again.length} loading={busy === 'retag'}
           title="Claude looks again at 20 of the ads shown, highest spend first, whose tags it made before it could see their picture and text. Tags you set or confirmed stay."
@@ -294,7 +357,7 @@ export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
         <thead><tr><th/><th>Ad</th><th>Hook</th><th>Visual</th><th>Format</th><th>Print / color</th><th>Category · product</th><th>Collection · season</th><th className="r">Spend</th><th className="r">ROAS</th><th className="r">CTR</th><th>Verdict</th><th>Tags</th><th/></tr></thead>
         <tbody>{pg.items.map((a) => (<tr key={a.adId} className={demo ? undefined : 'clickable'} onClick={demo ? undefined : () => setEditing(a)}>
             <td style={{ width: 52 }}><Thumb src={a.thumbnailUrl} alt={a.name}/></td>
-            <td className="title-cell"><span className="ttl" title={a.name}>{a.name}</span><span className="sub" title={a.primaryText ?? ''}>{a.tags.hook_text ? `“${a.tags.hook_text}”` : (a.headline || a.primaryText || '')}</span></td>
+            <td className="title-cell"><span className="ttl" title={a.name}>{made.has(a.adId) ? <Pill tone="accent" title={`Made in Meta on ${fmtDay(made.get(a.adId))}`}>New · {fmtDay(made.get(a.adId))}</Pill> : null} {a.name}</span><span className="sub" title={a.primaryText ?? ''}>{a.tags.hook_text ? `“${a.tags.hook_text}”` : (a.headline || a.primaryText || '')}</span></td>
             <td className="small nowrap">{tagLabel(a.tags.hook_type)}</td>
             <td className="small nowrap">{tagLabel(a.tags.visual_style)}</td>
             <td className="small nowrap">{tagLabel(a.tags.format)}</td>
@@ -310,11 +373,11 @@ export function AdTagsTab({ brand, range, verdict, review, setFilter }) {
                 ? <Button size="sm" variant="ghost" icon="sparkle" onClick={() => setVarying(a)}>Variations</Button> : null}</td>
           </tr>))}</tbody>
       </table></div>
-      {!rows.length ? <Empty icon="image" title="No ads match">{d.ads.length ? 'Change the filters or the period.' : 'No ads delivered in this period.'}</Empty> : null}
+      {!rows.length ? <Empty icon="image" title="No ads match">{all.length ? 'Change the filters or the period.' : 'No ads delivered in this period.'}</Empty> : null}
       <Pager pg={pg} noun="ads"/>
       </div>
       {editing && tax.data ? (<TagDialog title="Ad tags" sub={editing.name} initial={{ ...editing.tags, product_handle: editing.tags.product ?? '' }} onClose={() => setEditing(null)}
-          onSave={async (body) => { await api.patch(`/creative/tags/${encodeURIComponent(editing.adId)}${qs({ brand })}`, body); q.reload(); }}
+          onSave={async (body) => { await api.patch(`/creative/tags/${encodeURIComponent(editing.adId)}${qs({ brand })}`, body); changed(); }}
           fields={[
             { key: 'hook_type', label: 'Hook type', options: tax.data.hook_type },
             { key: 'visual_style', label: 'Visual style', options: tax.data.visual_style },
@@ -392,7 +455,8 @@ export function ProductsTab({ brand }) {
     const [print, setPrint] = useState('');
     const [search, setSearch] = useState('');
     const [editing, setEditing] = useState(null);
-    const { busy, run } = useAction(() => q.reload());
+    const changed = () => { q.reload(); tagsChanged(); };
+    const { busy, run } = useAction(changed);
     const all = q.data?.products ?? [];
     const counts = useMemo(() => ({
         all: all.length,
@@ -459,7 +523,7 @@ export function ProductsTab({ brand }) {
       <Pager pg={pg} noun="products"/>
       </div>
       {editing && tax.data ? (<TagDialog title="Product attributes" sub={editing.title} initial={editing} onClose={() => setEditing(null)}
-          onSave={async (body) => { await api.patch(`/creative/products/${encodeURIComponent(editing.handle)}${qs({ brand })}`, body); q.reload(); }}
+          onSave={async (body) => { await api.patch(`/creative/products/${encodeURIComponent(editing.handle)}${qs({ brand })}`, body); changed(); }}
           fields={[
             { key: 'print', label: 'Print', options: tax.data.print },
             { key: 'color', label: 'Color', options: tax.data.color },
@@ -486,6 +550,7 @@ function TagAllButton({ brand, kind, disabled, onDone }) {
     useEffect(() => {
         if (was.current === 'running' && job.status !== 'running') {
             onDone?.();
+            tagsChanged();
             if (job.message) (job.status === 'done' ? toast.ok : toast.info)(job.message);
         }
         was.current = job.status;

@@ -8,6 +8,7 @@
  *   useWheelMonths  scrolling the mouse wheel (or a trackpad) over the calendar moves a month at a time; PageUp and
  *                   PageDown do the same while the calendar has focus
  *   ScheduleDialog  "Add to the calendar": a blog for a day (POST /blog/slots) or a single task (POST /calendar/schedule)
+ *   PlanAgainButton "Try again" / "Plan again" for a blog that stopped, was missed or was cancelled
  */
 import { useEffect, useRef, useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
@@ -118,6 +119,36 @@ export function useWheelMonths(ref, onShift, enabled = true) {
         el.addEventListener('keydown', key);
         return () => { el.removeEventListener('wheel', wheel); el.removeEventListener('keydown', key); };
     }, [ref, enabled]);
+}
+
+/**
+ * "Try again" for a blog that stopped or was missed, "Plan again" for one that was cancelled (owner, 8 Dec 2026):
+ * POST /blog/slots/{id}/plan-again puts it back on its own day. Shown only while that day is ahead and no article was
+ * written (the server checks the same). It spends Claude money, so the button says roughly how much.
+ */
+export function PlanAgainButton({ slot, today, estimateUsd, onDone }) {
+    const toast = useToast();
+    const [busy, setBusy] = useState(false);
+    if (!['failed', 'missed', 'skipped'].includes(slot.status) || slot.article_id || slot.publish_on <= today)
+        return null;
+    const label = slot.status === 'skipped' ? 'Plan again' : 'Try again';
+    const cost = estimateUsd ? ` (up to about $${Number(estimateUsd).toFixed(2)} of Claude)` : '';
+    const go = async () => {
+        setBusy(true);
+        try {
+            await api.post(`/blog/slots/${slot.id}/plan-again`);
+            toast.ok(`Back on the calendar for ${fmtDate(slot.publish_on)}. Claude writes it again.`);
+            onDone();
+        }
+        catch (e) {
+            toast.error(e);
+        }
+        finally {
+            setBusy(false);
+        }
+    };
+    return <Button size="xs" variant="secondary" icon="refresh" loading={busy} onClick={go}
+      title={`Claude writes this blog again for ${fmtDate(slot.publish_on)}${cost}`}>{label}{cost}</Button>;
 }
 
 export function ScheduleDialog({ initial, upcoming, onClose, onSaved }) {

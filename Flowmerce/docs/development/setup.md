@@ -33,6 +33,16 @@ Runtime dependencies of the core package: none (standard library only). The `seo
 | `CRO_BRIEF_HOUR` | `8` | Store-local hour from which the day's brief is emailed (once a day per store) |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM` | (empty) / `587` | Mail server for the brief (STARTTLS); `SMTP_FROM` defaults to `SMTP_USER` |
 | `FLOWMERCE_APP_URL` | (empty) | The app's address, for the "Open the action plan" link at the end of the brief |
+| `CRO_CLARITY_READ` | `false` | Once a day per store, read the last 24 hours of Microsoft Clarity behaviour figures per page into `flowmerce.cro_behaviour_daily` (needs `new-database-sql/cro_behaviour_daily.sql` run). Switch on in one copy of the app only (Render, which runs the jobs) |
+| `CRO_GSC_PAGE_READ` | `false` | Once per store's local day, read Search Console's clicks and impressions for every page into `flowmerce.cro_behaviour_daily` as `source='gsc'` (the first read goes back 400 days; later reads re-read the last 3 stored days). Drop points then shows Google search for every page instead of blog pages only. Needs `new-database-sql/cro_search_pages.sql` run first. Uses the SEO module's Google service account and the brand's Search Console property. Safe in both copies (a repeat overwrites the same rows), but one is enough |
+| `CRO_GA4_PAGE_READ` | `false` | Once per store's local day, read GA4's page report for the last 3 days (per page, page x device, page x channel) into `flowmerce.cro_behaviour_daily` as `source='ga4'`. Uses the SEO module's Google service account and `<BRAND>_GA4_PROPERTY_ID`. Safe in both copies (a repeat overwrites the same rows), but one is enough |
+| `RIDHI_CLARITY_TOKEN` / `CPC_CLARITY_TOKEN` | (empty) | Each store's Clarity Data Export token (Clarity → Settings → Data Export → Generate new API token). Without it that store is not read. Secret: `.env` and Render only |
+| `CRO_JOURNEY_READ` | `false` | Once per store's local day, in the CRO round, read the visitor journey for the last 28 complete days into `flowmerce.cro_journey`: 3 ShopifyQL reports (store, device, 15 busiest landing pages) and 2 GA4 `runFunnelReport` calls (v1alpha) for the "viewed a product" step. GA4 failing stores the journey without that step. Shown on CRO › Landing pages › 8. Visitor journey. Needs `new-database-sql/cro_journey.sql` run first. See `docs/plans/cro-journey.md` |
+| `RIDHI_CLARITY_PROJECT_ID` / `CPC_CLARITY_PROJECT_ID` | (empty) | Each store's Clarity project id (Clarity → Settings → Overview, or the id in the project's address). Shows the Open heatmap / Watch recordings buttons on CRO › Landing pages › 7. Page attention and under the Drop points Why card. Not a secret; no Clarity call is made with it |
+| `CRO_CRUX_READ` | `false` | Once per store's local day, in the CRO round, read Google's Chrome UX Report (real Chrome visits, Google's last 28 days) for the store's website on phones and computers into `flowmerce.cro_page_speed` (`source='field'`). Shown on CRO › Site health. Needs `GOOGLE_SPEED_API_KEY` and `new-database-sql/cro_page_speed.sql` run first. 4 calls a day for both stores |
+| `CRO_LAB_TEST_READ` | `false` | Once per store's local day, in its own background thread (`cro-lab-tests`), run Google PageSpeed Insights lab tests on the homepage and the busiest landing pages, mobile and desktop, into `flowmerce.cro_page_speed` (`source='lab'`). Each test can take up to 3 minutes; about 44 calls a day for both stores with the default page count. Read when the job starts, so switching it on needs a restart. Needs `GOOGLE_SPEED_API_KEY` and the same SQL. See `docs/plans/cro-site-health.md` |
+| `CRO_LAB_TEST_PAGES` | `10` | How many of the busiest landing pages (last 7 complete days) get a lab test each day besides the homepage, 1-25 |
+| `GOOGLE_SPEED_API_KEY` | (empty) | Google Cloud API key for PageSpeed Insights and the Chrome UX Report (project `flowmerce-514705`; enable only those two APIs on the key). Sent in a request header, never in an address or a log. Secret: `.env` and the Droplet only |
 
 CRO uses Shipping's `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` and each brand's existing Shopify keys (`RIDHI_SHOPIFY_*`, `CPC_SHOPIFY_*`). Supabase must expose the `cro` schema (Data API → Exposed schemas), and `db/central/112_cro.sql`, `113_cro_orders.sql` and `114_cro_tracking.sql` (recommendation status, experiments, free-shipping amount) must have been run. Conversion figures need each store's app to have the `read_reports` scope and Level 2 protected customer data access. The Products tab's views and product groups use GA4 through the SEO module's Google service account (`GOOGLE_SERVICE_ACCOUNT_FILE`, `RIDHI_GA4_PROPERTY_ID`, `CPC_GA4_PROPERTY_ID`); without them the tab still shows sales, refunds, price bands and products bought together.
 
@@ -42,14 +52,24 @@ CRO uses Shipping's `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` and each brand'
 |---|---|---|
 | `RIDHI_META_AD_ACCOUNT_ID`, `CPC_META_AD_ACCOUNT_ID` | none | Each brand's Meta ad account (with or without `act_`). A brand without one is skipped |
 | `RIDHI_META_ACCESS_TOKEN`, `CPC_META_ACCESS_TOKEN` | none | A token with the `ads_read` permission (read-only). The page shows how many days it has left |
-| `ADS_SYNC_MINUTES` | `60` | How often the background job reads the Meta and Google accounts into schema `ads`; `0` turns it off. On the new database (`SHIPPING_SCHEMA=flowmerce`) only when `NEW_DB_FLOWMERCE_FILLS` lists `ads`; otherwise the job does not start and "sync now" answers `off` |
-| `ADS_FIRST_LOAD_DAYS` | `90` | How many days an ad account's first copy reads (28 to 730). The new database was first loaded from 1 Jun 2026 (184 days) |
+| `ADS_SYNC_MINUTES` | `60` | How often the background job reads the Meta and Google accounts into schema `ads`; `0` turns it off. On the new database (`SHIPPING_SCHEMA=flowmerce`) only when `NEW_DB_FLOWMERCE_FILLS` lists `ads`; otherwise the job does not start and "sync now" answers `off`. Only one copy should run it: on 9 Dec 2026 two copies kept Meta's request limit full, so this computer has `0` and Render reads the accounts |
+| `ADS_LIGHT_CREATIVES` | (off) | `on` makes an hourly Meta copy read an ad's creative (picture, text, link) only when the ad is new or its creative changed (owner, 9 Dec 2026); every other ad keeps its saved creative, and status, name and ad set still come from Meta's cheap ad list. The full round (about once a day) still reads every creative, because Meta's picture links expire 1.3-4.5 days after reading. Measured 9 Dec: reading all 1,050 CPC creatives used 86% of Meta's hourly processing time, the cheap list about 1%. Does nothing on the old database (it keeps no creative ids). On locally, off on Render until checked there. Undo: remove the setting (`modules/ads/light_ads.py`). |
+| `ADS_FIRST_LOAD_DAYS` | `90` | How many days an ad account's first copy reads (28 to 730). The new database was first loaded from 1 Jun 2026 (184 days); older days are added with `scripts/ads_backfill.py` (below) |
 | `NEW_DB_FLOWMERCE_FILLS` | (empty) | New database only: the data streams Flowmerce copies itself, comma separated. Today only `ads`. One writer per table: list a stream only once nothing else writes its tables |
 | `META_APP_ID`, `META_APP_SECRET`, `META_BUSINESS_ID` | none | Not used yet (kept in `.env` for a system-user token later) |
 | `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET`, `GOOGLE_ADS_REFRESH_TOKEN` | none | One Google login (OAuth, scope `adwords`) that can read the brands' Google Ads accounts. Read-only use only |
 | `RIDHI_GOOGLE_ADS_CUSTOMER_ID`, `CPC_GOOGLE_ADS_CUSTOMER_ID` | none | Each brand's Google Ads account (10 digits, dashes allowed). A brand without one shows Meta only |
 | `GOOGLE_ADS_DEVELOPER_TOKEN` | none | Optional: Google answered this login without one (27 Nov 2026). Set it if Google starts asking |
 | `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | none | Optional: a manager account to read the brand accounts through (when the login reaches them only via a manager) |
+
+**Ads back-fill.** The hourly sync never reaches further back than an account's first copy. To add older days, run
+from the `Flowmerce` folder `.venv\Scripts\python.exe scripts\ads_backfill.py --since 2025-12-01` (dry run: reads Meta
+and Google, prints rows and spend, writes nothing), then the same with `--write`. It is read-only toward Meta and
+Google, takes about 5 minutes, and uses each account's sync lock (an account busy with a sync is skipped: run it
+again). Running it twice gives the same rows. **Undo:** in Supabase delete the account's rows dated before its old
+first day from `flowmerce.ads_daily` (its store and platform; Meta and Google both keep their daily totals there)
+and, for Google, from `flowmerce.ads_google_item_daily`, then set
+`flowmerce.ads_account.first_day` back to that day (`2026-06-01` for the 8 Dec 2026 run).
 
 Ads uses Shipping's `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`. Before the page can show anything:
 1. run `db/central/115_ads.sql` in Supabase (SQL Editor), then `117_ads_google.sql` for Google;
@@ -68,6 +88,7 @@ credential of its own, only Supabase access.
 | `CREATIVE_DEMO` | on while neither brand's Meta account is configured | Sample insights and concepts instead of the Ads module's real figures. `DEMO_MODE=true` forces it on and `false` cannot defeat that |
 | `CREATIVE_INSIGHT_DAYS` | `28` | How many complete days one round of insights reads by default, before the page's own date picker overrides it (7-180) |
 | `CREATIVE_MIN_IMPRESSIONS` | `1000` | Below this a group is marked "too early to judge" rather than acted on |
+| `CREATIVE_IN_DOLLARS` | (off) | `on` shows Creative Strategist in US dollars (owner, 11 Dec 2026): Ridhi's rupee ad figures are turned into dollars at the rupee rate on Ads > Rules, and the briefs drop their "(₹…)" brackets. The stored minimum spend stays in rupees. With no rate set, the page keeps rupees and the log says why. Undo: remove it and restart. |
 
 Claude writes the creative packs and the trend recommendations through the SEO module's existing connection: the same
 `ANTHROPIC_API_KEY`, the same model and the same daily limit (`seo/services/ai_budget.py`), recorded under the kinds
@@ -95,6 +116,7 @@ Without the two keys the Shipping page works as before, on Shopify's information
 | `FEDEX_CHECK_MINUTES` | `60` | How often the open FedEx parcels are checked; `0` turns the background check off ("Check FedEx now" still works). **Never on the new database**: the database team fills carrier tracking there |
 | `FEDEX_API_URL` | `https://apis.fedex.com` | `https://apis-sandbox.fedex.com` for FedEx's test data; any other address is ignored, so the keys only ever go to FedEx |
 | `FEDEX_TIMEOUT_SECONDS` | `20` | How long one FedEx request may take |
+| `SHIPPING_PRODUCTION_PAGE` | (off) | `on` shows Shipping > In production (orders not dispatched yet, by days waiting; owner, 7 Dec 2026). Off: the page says it is switched off and reads nothing. Switch it on locally first, then on Render; to undo, remove it |
 
 FedEx's answers are saved in Supabase, so `db/central/118_fedex_tracking.sql` must have been run (Shipping's
 `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`). The check runs in the shipping refresher's process; on the hosted app

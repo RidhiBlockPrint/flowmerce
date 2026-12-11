@@ -8,20 +8,28 @@ may only create records of the kind that task is allowed to create:
 
 A result never approves, publishes or schedules anything, and changes an existing record only as a content_revision:
 through the normal save path, so a changed text drops any earlier approval. validate() has no side effects;
-store() writes, and is called inside the caller's transaction so the job and its result change together."""
+store() writes, and is called inside the caller's transaction so the job and its result change together.
+
+Errors: a result that breaks a rule is rejected loudly (the job fails and says which rule), with one exception (8 Dec
+2026, after a paid Ridhi draft was thrown away): a lifestyle picture's description or alt text that is merely too long
+is shortened at a word and logged, because it is a note for the image tool, not published copy on its own."""
 from __future__ import annotations
 
 import json
+import logging
 import re
+import sys
 from typing import Any
 
 from ..config import config
 from ..db import all_rows, get, now, run
+from ..integrations.claude import SCENE_ALT_MAX, SCENE_DESCRIPTION_MAX
 from ..util import HttpError, norm_keyword, s, strip_html
 from .articles import create_article, save_article
 from .brands import brand_settings
 from .knowledge import brand_knowledge
 
+log = logging.getLogger(__name__)
 Job = dict[str, Any]
 MAX_RESULT_BYTES = 256 * 1024
 MAX_TOPICS = 50          # absolute ceiling; a job is held to the count it asked for (at most MAX_REQUESTED)
@@ -179,12 +187,30 @@ def _validate_scenes(scenes: Any) -> list[Job]:
     for i, sc in enumerate(scenes[:MAX_SCENES], 1):
         keys = {"after_heading", "description", "alt"} | ({"products"} if isinstance(sc, dict) and "products" in sc else set())
         sc = _exact_keys(sc, keys, f"Scene {i}")
-        desc = _text(sc, "description", 800, required=False)
+        desc = _shortened(sc, "description", SCENE_DESCRIPTION_MAX, f"Scene {i}")
         products = sc.get("products") if isinstance(sc.get("products"), list) else []
         if desc:
-            out.append({"after_heading": _text(sc, "after_heading", 200, required=False), "description": desc, "alt": _text(sc, "alt", 250, required=False),
+            out.append({"after_heading": _text(sc, "after_heading", 200, required=False), "description": desc,
+                        "alt": _shortened(sc, "alt", SCENE_ALT_MAX, f"Scene {i}"),
                         "products": [str(p)[:200] for p in products[:3] if isinstance(p, str) and p.strip()]})
     return out
+
+
+def _shortened(d: Job, key: str, max_len: int, where: str) -> str:
+    """Optional picture text, held to every other check, but cut to `max_len` at a word instead of rejecting the draft."""
+    v = _text(d, key, sys.maxsize, required=False)
+    if len(v) <= max_len:
+        return v
+    log.info("%s %s was %d characters; shortened to %d", where, key, len(v), max_len)
+    return cut_at_word(v, max_len)
+
+
+def cut_at_word(text: str, max_len: int) -> str:
+    """`text` in at most `max_len` characters, ending at a whole word with an ellipsis."""
+    head = text[:max_len - 1]
+    if " " in head:
+        head = head.rsplit(" ", 1)[0]
+    return head.rstrip(" .,;:-") + "\u2026"
 
 
 _HREF = re.compile(r"""<a\s[^>]*href=["']([^"']+)["']""", re.I)

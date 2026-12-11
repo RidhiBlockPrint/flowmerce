@@ -101,6 +101,63 @@ def _texts(node: Any, out: list[str]) -> list[str]:
     return out
 
 
+def _google_reason(node: Any) -> tuple[str, str]:
+    """(reason, message) from a Google error answer, whatever its shape (a list or an object; ErrorInfo in details)."""
+    reason = message = ""
+    if isinstance(node, list):
+        for x in node:
+            r, m = _google_reason(x)
+            reason, message = reason or r, message or m
+    elif isinstance(node, dict):
+        if isinstance(node.get("reason"), str):
+            reason = node["reason"]
+        if isinstance(node.get("message"), str):
+            message = node["message"]
+        for v in node.values():
+            if isinstance(v, (list, dict)):
+                r, m = _google_reason(v)
+                reason, message = reason or r, message or m
+    return reason, message
+
+
+_KEY_BLOCKED_BY = {"API_KEY_IP_ADDRESS_BLOCKED": "IP addresses", "API_KEY_HTTP_REFERRER_BLOCKED": "websites",
+                   "API_KEY_ANDROID_APP_BLOCKED": "Android apps", "API_KEY_IOS_APP_BLOCKED": "iPhone apps"}
+
+
+def _key_problem(r: Any) -> str | None:
+    """What is wrong with GEMINI_API_KEY, in words a person can act on, or None when the refusal is not about the key.
+    Google answers 400 API_KEY_INVALID for a key that does not exist, and 403 for a real key it will not accept here
+    (restricted to other IP addresses, websites or APIs, or the Gemini API switched off in the key's project)."""
+    try:
+        reason, message = _google_reason(r.json())
+    except ValueError:
+        reason, message = "", ""
+    key = config.gemini_api_key or ""
+    which = f"the key ending “…{key[-4:]}”" if len(key) >= 8 else "the key"
+    where = "Fix GEMINI_API_KEY in the server's settings (on Render: Environment), then let it restart."
+    if reason == "API_KEY_INVALID" or "api key not valid" in message.lower():
+        return (f"Google Gemini says {which} is not a valid key: it may be mistyped, cut short, deleted, or pasted with quotes "
+                f"or spaces. Copy it again from Google AI Studio. {where}")
+    if r.status_code not in (401, 403):
+        return None
+    if reason in _KEY_BLOCKED_BY:
+        return (f"Google Gemini blocked {which}: it is restricted to certain {_KEY_BLOCKED_BY[reason]}, and this server is not one "
+                "of them. In Google Cloud Console (APIs & Services → Credentials), open the key and set Application restrictions "
+                "to None, or allow this server. Then try again.")
+    if reason == "API_KEY_SERVICE_BLOCKED":
+        return (f"Google Gemini blocked {which}: the key is limited to other Google APIs. In Google Cloud Console (APIs & Services → "
+                "Credentials), open the key and add the Generative Language API under API restrictions, or remove them. Then try again.")
+    if reason == "SERVICE_DISABLED":
+        return (f"The Gemini API is switched off in the Google project of {which}. Turn on the Generative Language API in that "
+                "project (Google Cloud Console → APIs & Services → Library), or use a key made in Google AI Studio. Then try again.")
+    if reason in ("CONSUMER_SUSPENDED", "BILLING_DISABLED"):
+        return (f"Google has suspended the project of {which}, or its billing is off. Check the project in Google Cloud Console, "
+                "or use a key from another project.")
+    detail = f" Google said: {message}" + (f" ({reason})" if reason else "") if message or reason else ""
+    return (f"Google Gemini refused {which}.{detail} Check that GEMINI_API_KEY is the key from Google AI Studio, with nothing "
+            f"added or missing. {where}")
+
+
 def _post(url: str, headers: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
     import httpx
     try:
@@ -109,8 +166,10 @@ def _post(url: str, headers: dict[str, str], body: dict[str, Any]) -> dict[str, 
         raise ImageGenError("The image service did not answer in time.", "timeout", retryable=True) from e
     except httpx.HTTPError as e:
         raise ImageGenError(f"Could not reach the image service ({type(e).__name__}).", "connection", retryable=True) from e
-    if r.status_code in (401, 403):
-        raise ImageGenError("Google Gemini rejected the API key (GEMINI_API_KEY). Check the key in Google AI Studio, then restart Flowmerce.", "auth")
+    if r.status_code in (400, 401, 403):
+        key_problem = _key_problem(r)
+        if key_problem:
+            raise ImageGenError(key_problem, "auth")
     if r.status_code == 429:
         raise ImageGenError("The image service's rate limit or quota was reached.", "rate_limit", retryable=True)
     if r.status_code >= 500:

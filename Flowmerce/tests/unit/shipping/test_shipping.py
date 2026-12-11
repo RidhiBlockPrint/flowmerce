@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qsl
 
 import httpx
@@ -69,7 +69,7 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(rules.status_view("weird_word", None, None)["label"], "Weird word")
 
     def test_freshness_levels(self):
-        now = datetime(2026, 11, 17, 12, tzinfo=timezone.utc)
+        now = datetime(2026, 11, 17, 12, tzinfo=UTC)
         iso = lambda h: (now - timedelta(hours=h)).isoformat()  # noqa: E731
         self.assertEqual(rules.freshness(iso(0.5), "ok", now)["level"], "ok")
         self.assertEqual(rules.freshness(iso(5), "ok", now)["level"], "warn")
@@ -175,7 +175,7 @@ class ServiceTest(unittest.TestCase):
             "shipping_summary": [{"store": "RBP", "open_tracking": 10, "in_transit": 3, "out_for_delivery": 1,
                                   "delivered_30d": 5, "delivered_confirmed_30d": 0, "exceptions": 2, "unverified": 4}],
             "feed_freshness": [{"source": "shopify", "kind": "import", "store": None,
-                                "last_ok_at": datetime.now(timezone.utc).isoformat(), "last_status": "ok"}],
+                                "last_ok_at": datetime.now(UTC).isoformat(), "last_status": "ok"}],
             "diagnostics_summary": [{"store": "RBP", "problem": "kind_unconfirmed", "severity": "amber", "n": 50},
                                     {"store": "RBP", "problem": "no_movement", "severity": "red", "n": 3}],
         })
@@ -194,8 +194,12 @@ class ServiceTest(unittest.TestCase):
             service.set_mark("not-a-uuid", "lost", None, "a@b")
         with self.assertRaises(SupabaseError):
             service.set_mark("00000000-0000-0000-0000-000000000000", "stolen", None, "a@b")
-        with self.assertRaises(SupabaseError):
-            service.set_mark("00000000-0000-0000-0000-000000000000", None, "  ", "a@b")
+
+    def test_no_mark_and_no_note_clears_the_mark(self):
+        rec = use({"rpc/set_team_mark": {"ok": True}})
+        service.set_mark("00000000-0000-0000-0000-000000000000", None, "  ", "ops@x")
+        body = json.loads(rec.requests[-1].content)
+        self.assertEqual((body["p_mark"], body["p_note"]), (None, None))
 
     def test_mark_calls_rpc(self):
         rec = use({"rpc/set_team_mark": {"ok": True}})
@@ -250,6 +254,7 @@ class HomeSnapshotTest(unittest.TestCase):
 
     def test_home_never_waits_for_the_first_board_read(self):
         from unittest import mock
+
         from flowmerce.modules.shipping import board
         with mock.patch.object(board, "reload_in_background") as bg:
             self.assertEqual(service.home_snapshot(["ridhi"]), {"loading": True})
@@ -257,6 +262,7 @@ class HomeSnapshotTest(unittest.TestCase):
 
     def test_supabase_down_gives_none_not_an_error(self):
         from unittest import mock
+
         from flowmerce.modules.shipping import board
         with mock.patch.object(board, "loaded", return_value=True),                 mock.patch.object(board, "dataset", side_effect=SupabaseError("unreachable", "boom")):
             self.assertIsNone(service.home_snapshot(["ridhi"]))
@@ -299,13 +305,13 @@ class ShopifySourceTest(unittest.TestCase):
         self.assertFalse(self.ss.reuse_detail({"updatedAt": "T1"}, None))
 
     def test_cursor_window(self):
-        now = datetime(2026, 11, 17, 12, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 11, 17, 12, 0, tzinfo=UTC)
         since, first = self.ss.since_from_cursor(None, now)
         self.assertTrue(first)
         self.assertEqual(since, now - timedelta(days=60))
         since, first = self.ss.since_from_cursor("orders_updated_at:2026-11-17T11:00:00Z", now)
         self.assertFalse(first)
-        self.assertEqual(since, datetime(2026, 11, 17, 10, 50, tzinfo=timezone.utc))
+        self.assertEqual(since, datetime(2026, 11, 17, 10, 50, tzinfo=UTC))
         self.assertTrue(self.ss.since_from_cursor("hub_run:5", now)[1])
 
     def _supabase(self, run_post=None):
@@ -341,7 +347,7 @@ class ShopifySourceTest(unittest.TestCase):
     def test_store_run_writes_snapshot_and_cursor(self):
         rec = self._supabase()
         res = self.ss.sync_store("RBP", "test", gql=self._fake_shopify(),
-                                 now=datetime(2026, 11, 17, tzinfo=timezone.utc))
+                                 now=datetime(2026, 11, 17, tzinfo=UTC))
         self.assertEqual((res["state"], res["orders"]), ("ok", 1))
         up = next(r for r in rec.requests if r.method == "POST" and r.url.path.endswith("/shopify_orders"))
         self.assertIn(("on_conflict", "id"), parse_qsl(up.url.query.decode()))
@@ -387,10 +393,10 @@ class ShopifySourceTest(unittest.TestCase):
         from unittest import mock
         rec = use({"shopify_orders": [{"id": 13}]})                   # #13 is already stored: left alone
         with mock.patch.object(self.ss, "_orders_bulk", return_value=self._old_orders()) as bulk:
-            res = self.ss.backfill_store("RBP", gql=lambda q, v=None: {}, now=datetime(2026, 11, 23, tzinfo=timezone.utc),
+            res = self.ss.backfill_store("RBP", gql=lambda q, v=None: {}, now=datetime(2026, 11, 23, tzinfo=UTC),
                                          write=False)
         self.assertEqual((bulk.call_args.kwargs["created_before"], bulk.call_args.kwargs["created_after"]),
-                         (datetime(2026, 9, 24, tzinfo=timezone.utc), datetime(2026, 7, 26, tzinfo=timezone.utc)))
+                         (datetime(2026, 9, 24, tzinfo=UTC), datetime(2026, 7, 26, tzinfo=UTC)))
         self.assertEqual(res, {"store": "RBP", "orders": 3, "alreadyStored": 1, "new": 2, "openFulfilments": 1, "written": 0})
         self.assertFalse([r for r in rec.requests if r.method != "GET"])
 
@@ -405,7 +411,7 @@ class ShopifySourceTest(unittest.TestCase):
             return {"nodes": [{"legacyResourceId": "72", "events": {"pageInfo": {"hasNextPage": False}, "nodes": []},
                                "fulfillmentLineItems": {"nodes": []}}]}
         with mock.patch.object(self.ss, "_orders_bulk", return_value=self._old_orders()):
-            res = self.ss.backfill_store("RBP", gql=gql, now=datetime(2026, 11, 23, tzinfo=timezone.utc))
+            res = self.ss.backfill_store("RBP", gql=gql, now=datetime(2026, 11, 23, tzinfo=UTC))
         self.assertEqual((res["new"], res["written"]), (3, 3))
         self.assertEqual(asked, [["gid://shopify/Fulfillment/72", "gid://shopify/Fulfillment/73"]])   # not the delivered one
         up = [r for r in rec.requests if r.method == "POST"]
@@ -418,8 +424,8 @@ class ShopifySourceTest(unittest.TestCase):
             seen.append((variables or {}).get("q", ""))
             raise RuntimeError("stop")
         with self.assertRaises(RuntimeError):
-            self.ss._orders_bulk(gql, None, created_before=datetime(2026, 9, 24, tzinfo=timezone.utc),
-                                 created_after=datetime(2026, 7, 26, tzinfo=timezone.utc))
+            self.ss._orders_bulk(gql, None, created_before=datetime(2026, 9, 24, tzinfo=UTC),
+                                 created_after=datetime(2026, 7, 26, tzinfo=UTC))
         self.assertIn("created_at:<'2026-09-24T00:00:00Z' created_at:>='2026-07-26T00:00:00Z'", seen[0])
 
     def test_refresh_reads_shopify_first_then_merges(self):
@@ -456,7 +462,7 @@ class SqlFilesTest(unittest.TestCase):
     def test_exceptions_not_hidden_as_fulfilled(self):
         seed = (self.dir / "090_seed.sql").read_text(encoding="utf-8")
         for word in ("NOT_DELIVERED", "DELAYED", "ATTEMPTED_DELIVERY"):
-            line = next(l for l in seed.splitlines() if f"'{word}'" in l and "'shopify'" in l)
+            line = next(x for x in seed.splitlines() if f"'{word}'" in x and "'shopify'" in x)
             self.assertIn("'exception'", line)
 
     def test_refresh_reads_the_hub_tables_not_the_old_tracker(self):

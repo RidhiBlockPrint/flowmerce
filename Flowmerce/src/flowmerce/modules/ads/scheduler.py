@@ -41,8 +41,10 @@ last_run: dict[str, Any] = {"state": "not_run_yet"}
 RETRY_MINUTES = 5
 # Failures that waiting a few minutes does not fix (no access, closed account, sign-in refused, a
 # request Google or Meta rejects): they wait for the next normal round instead of re-running every
-# account (and spending Meta's hourly allowance) every RETRY_MINUTES.
-LASTING = {"permission", "not_enabled", "token_expired", "bad_request"}
+# account (and spending Meta's hourly allowance) every RETRY_MINUTES. A reached request limit is one
+# of them (9 Dec 2026): Meta counts the last hour, and retrying every few minutes kept Ridhi's
+# account at 90-93% of its processing time all morning, so the account never recovered.
+LASTING = {"permission", "not_enabled", "token_expired", "bad_request", "rate_limited"}
 
 
 def needs_retry(brands: dict[str, dict[str, Any]]) -> bool:

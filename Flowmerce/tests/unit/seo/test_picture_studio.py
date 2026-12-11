@@ -11,7 +11,8 @@ def test_change_prompt_edits_the_first_picture_and_keeps_products_exact():
                                       {"ratio": "4:3"})
     assert p.startswith("Edit the FIRST attached picture")
     assert "Warmer light, fewer candles" in p and "Navy Blue Stripe Table Runner" in p and "look exactly like" in p
-    assert "A buffet at dusk." in p and "aspect ratio 4:3" in p
+    assert "A buffet at dusk." not in p and "aspect ratio 4:3" in p      # the old description is not sent again (2026-12-05)
+    assert "never a plain or invented fabric" in p
 
 
 def test_section_text_reads_only_its_own_section():

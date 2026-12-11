@@ -3,6 +3,7 @@ overlay and the FedEx rules on the Shipping board. No network: FedEx answers thr
 httpx.MockTransport, Supabase is a mock. The tracking numbers are made up."""
 
 import json
+import os
 import unittest
 from datetime import UTC, datetime, timedelta
 from unittest import mock
@@ -721,6 +722,7 @@ class NewDatabaseOffTest(unittest.TestCase):
                            check_minutes=60)
         with (mock.patch.object(fedex, "client", return_value=c),
               mock.patch.object(fedex, "fedex_config", return_value=keys),
+              mock.patch.dict(os.environ, {"NEW_DB_FLOWMERCE_FILLS": "ads,dhl"}),
               mock.patch.object(fedex, "shipping_config",
                                 return_value=mock.Mock(configured=True))):
             res = fedex.check("person@example.com")
@@ -733,6 +735,29 @@ class NewDatabaseOffTest(unittest.TestCase):
                          (True, 0, None, None))
         for write in (c.insert_returning, c.upsert, c.update, c.insert):
             write.assert_not_called()
+
+    def test_listed_in_flowmerce_fills_it_checks_and_saves_on_the_new_database(self):
+        """Owner, 5 Dec 2026: nothing filled flowmerce.fedex_tracking, so with "fedex" in NEW_DB_FLOWMERCE_FILLS
+        Flowmerce asks FedEx and saves there itself (as DHL)."""
+        c = mock.Mock()
+        c.cfg.schema = "flowmerce"
+        c.select.return_value = mock.Mock(rows=[])          # no check running
+        c.insert_returning.return_value = {"id": "run-uuid"}
+        keys = FedExConfig(api_key="k", secret="s", base_url="https://apis.fedex.com", timeout=5,
+                           check_minutes=60)
+        answer = {"tracking_number": "385182190560", "found": True, "status": "delivered", "code": "DL",
+                  "received_at": "2026-11-05T00:00:00Z", "delivered_at": "2026-11-24T22:17:00Z"}
+        with (mock.patch.object(fedex, "client", return_value=c),
+              mock.patch.object(fedex, "fedex_config", return_value=keys),
+              mock.patch.dict(os.environ, {"NEW_DB_FLOWMERCE_FILLS": "ads, dhl, FedEx"}),
+              mock.patch.object(board, "dataset", return_value=None),
+              mock.patch.object(board, "fedex_numbers", return_value=["385182190560"]),
+              mock.patch.object(fedex, "_answers", return_value={"385182190560": answer})):
+            res = fedex.check("person@example.com")
+            st = fedex.state([], None)
+        self.assertEqual((res["state"], res["asked"], res["saved"]), ("ok", 1, 1))
+        c.upsert.assert_called_once_with("fedex_tracking", [answer], "tracking_number")
+        self.assertFalse(st["byDatabaseTeam"])
 
 
 if __name__ == "__main__":

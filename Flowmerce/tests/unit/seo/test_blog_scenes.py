@@ -137,6 +137,31 @@ def test_a_worker_without_scenes_still_works_and_scenes_are_capped():
         ai_results._validate_notes(_notes(scenes=[{"description": "x", "where": "nowhere"}]))
 
 
+def test_a_too_long_picture_alt_is_shortened_and_the_paid_draft_is_kept(pics, monkeypatch):
+    # 7 Dec 2026: a Ridhi draft was thrown away because one scene's alt text, naming long product titles, ran past 250.
+    long_alt = "AIT Pic product 1 hand block printed cotton tablecloth in indigo with matching napkins, " * 4
+    a = _write_draft(monkeypatch, _notes(scenes=[{**SCENES[0], "alt": long_alt}]))
+    assert a is not None and a["status"] == "draft"
+    alt = blog_scenes.scenes_of(a["id"])[0]["alt_text"]
+    assert len(alt) <= claude.SCENE_ALT_MAX and alt.endswith("…") and alt.startswith("AIT Pic product 1 hand")
+
+
+def test_picture_text_is_cut_at_a_word_and_only_when_too_long():
+    scene = {"after_heading": "", "description": "Linen on a line. " * 60, "alt": "x" * claude.SCENE_ALT_MAX, "products": []}
+    out = ai_results._validate_notes(_notes(scenes=[scene]))["scenes"][0]
+    assert out["alt"] == "x" * claude.SCENE_ALT_MAX                               # exactly at the limit: kept whole
+    assert len(out["description"]) <= claude.SCENE_DESCRIPTION_MAX and out["description"].endswith("line…")
+    assert ai_results.cut_at_word("one two three", 9) == "one two…"
+    assert ai_results.cut_at_word("a" * 20, 10) == "a" * 9 + "…"            # one long word: cut inside it
+    with pytest.raises(ai_results.ResultError):                                    # shortening never lets unsafe markup through
+        ai_results._validate_notes(_notes(scenes=[{**scene, "alt": "<script>x</script>" * 30}]))
+
+
+def test_claude_is_told_the_picture_text_limits():
+    assert f"at most {claude.SCENE_ALT_MAX} characters" in claude.NOTES_RULES
+    assert f"at most {claude.SCENE_DESCRIPTION_MAX} characters" in claude.NOTES_RULES
+
+
 def test_scenes_wait_while_automatic_images_are_off(pics, monkeypatch):
     a = _write_draft(monkeypatch, _notes(scenes=SCENES))
     assert blog_scenes.still_working(a["id"], now()) is True
@@ -235,3 +260,97 @@ def test_strict_rule_only_our_products_and_never_a_picture_without_one(pics, mon
     n = len(pics)
     assert blog_scenes.process_next() == "failed" and len(pics) == n            # nothing made, nothing spent
     assert "strict rule" in blog_scenes.scenes_of(a["id"])[0]["error"]
+
+
+def test_a_made_picture_nobody_wants_can_be_discarded_and_is_never_put_back(pics, monkeypatch, users):
+    a = _write_draft(monkeypatch, _notes(scenes=SCENES[:1]))
+    run("UPDATE articles SET status = 'approved', approved_hash = content_hash WHERE id = ?", a["id"])
+    assert blog_scenes.process_next() == "done"
+    sc = blog_scenes.public(a["id"])["scenes"][0]
+    assert sc["status"] == "ready" and sc["inArticle"] is False
+    blog_scenes.discard(users["admin"], a["id"], sc["id"])
+    assert blog_scenes.public(a["id"])["scenes"] == []
+    assert blog_scenes.insert_ready(a["id"], users["admin"], force=True) == 0   # "Add made pictures" has nothing to add
+    assert get("SELECT 1 FROM audit_log WHERE action = 'article.scene_discarded'") is not None
+
+
+def test_a_picture_in_the_text_or_being_made_is_not_discarded(pics, monkeypatch, users):
+    from flowmerce.modules.seo.util import HttpError
+    a = _write_draft(monkeypatch, _notes(scenes=SCENES[:2]))
+    blog_scenes.process_next()                     # a draft: the made picture goes into the text
+    made, waiting = blog_scenes.public(a["id"])["scenes"]
+    assert made["inArticle"] is True
+    with pytest.raises(HttpError, match="in the text"):
+        blog_scenes.discard(users["admin"], a["id"], made["id"])
+    run("UPDATE article_scenes SET status = 'working' WHERE id = ?", waiting["id"])
+    with pytest.raises(HttpError, match="being made"):
+        blog_scenes.discard(users["admin"], a["id"], waiting["id"])
+
+
+# ---------------------------------------------------------------- owner, 2026-12-05: no more plain green tablecloths
+
+GREEN = [("ait-cov-cloth", "Cotton Block Print Tablecloth - Agate Green"), ("ait-cov-cloth2", "Cotton Printed Tablecloth - Camellia Pink"),
+         ("ait-cov-nap", "Cotton Cloth Napkins - Agate Green"), ("ait-cov-run", "Cotton Block Print Table Runner - Agate Green")]
+OLD_PLAN = ("The finished result in the evening: a full dining table laid with a plain green cloth, a second-green runner, folded green "
+            "napkins with a rosemary sprig at each place, a low evergreen centerpiece and lit candles; no printed patterns.")
+
+
+@pytest.fixture
+def green():
+    for h, title in GREEN:
+        run("INSERT OR REPLACE INTO products (brand_id, handle, title, url, image_url, product_type, synced_at, source) VALUES (?,?,?,?,?,?,?,?)",
+            "ridhi", h, title, f"https://ridhiblockprint.com/products/{h}", f"https://cdn.shopify.com/s/files/{h}.jpg", "", now(), "test")
+    yield {"brand_id": "ridhi", "title": "8 Christmas Table Ideas for a Green Holiday Table", "body_html": ""}
+    run("DELETE FROM products WHERE handle LIKE 'ait-cov-%'")
+
+
+def test_old_plain_cloth_wording_is_taken_out_of_a_picture_plan():
+    t = blog_scenes.clean_description(OLD_PLAN)
+    assert "plain" not in t and "no printed patterns" not in t
+    assert "laid with a green cloth" in t and t.endswith("lit candles.")
+    assert blog_scenes.clean_description("Folded plain cotton fabrics in greens. No prints.") == "Folded cotton fabrics in greens."
+
+
+def test_every_textile_a_picture_names_gets_a_real_product_of_that_kind(green):
+    sc = {"description": OLD_PLAN, "alt_text": "", "after_heading": "", "products_json": '["Cotton Cloth Napkins - Agate Green"]'}
+    titles = [r["title"] for r in blog_scenes.references_for(green, sc)]
+    assert titles[0] == "Cotton Cloth Napkins - Agate Green"
+    assert "Cotton Block Print Tablecloth - Agate Green" in titles          # the matching green, not the pink one
+    assert "Cotton Block Print Table Runner - Agate Green" in titles
+    assert "Cotton Cloth Napkins" not in " ".join(t for t in titles if "Tablecloth" in t)
+
+
+def test_a_missing_tablecloth_takes_the_place_of_a_third_napkin(green):
+    for h in ("ait-cov-nap2", "ait-cov-nap3"):
+        run("INSERT OR REPLACE INTO products (brand_id, handle, title, url, image_url, product_type, synced_at, source) VALUES (?,?,?,?,?,?,?,?)",
+            "ridhi", h, f"Cotton Cloth Napkins - {h}", "", f"https://cdn.shopify.com/s/files/{h}.jpg", "", now(), "test")
+    naps = [{"title": f"Cotton Cloth Napkins - {h}", "url": f"https://cdn.shopify.com/s/files/{h}.jpg"} for h in ("ait-cov-nap", "ait-cov-nap2", "ait-cov-nap3")]
+    titles = [r["title"] for r in blog_scenes.cover_kinds(green, OLD_PLAN, naps)]
+    assert len(titles) == 4 and "Cotton Block Print Tablecloth - Agate Green" in titles
+    assert "Cotton Block Print Table Runner - Agate Green" in titles and titles[0] == naps[0]["title"]
+
+
+def test_a_textile_with_no_product_photo_is_left_out_of_the_picture(green, monkeypatch):
+    monkeypatch.setattr(image_prompts, "_style_text", lambda brand_id: "")
+    sc = {"description": OLD_PLAN, "alt_text": "", "after_heading": "8. Set the table", "products_json": "[]"}
+    p = blog_scenes.prompt_for({**green, "meta_description": ""}, sc, [{"title": "Cotton Cloth Napkins - Agate Green", "url": "x"}])
+    assert "plain green cloth" not in p
+    line = next(ln for ln in p.splitlines() if ln.startswith("None of our product photos"))
+    assert "no tablecloth (the bare wooden table top shows)" in line and "no table runner" in line and "napkins" not in line
+
+
+def test_a_change_asking_for_our_tablecloth_attaches_one_and_a_removal_does_not(green):
+    from flowmerce.modules.seo.services import picture_studio
+    refs = [{"title": "Cotton Block Print Table Runner - Agate Green", "url": "https://cdn.shopify.com/s/files/ait-cov-run.jpg"}]
+    asked = picture_studio.change_refs(green, "change this table cloth to a matching cloth of our brand", refs)
+    assert [r["title"] for r in asked][-1] == "Cotton Block Print Tablecloth - Agate Green"
+    assert picture_studio.change_refs(green, "remove the table cloth from the table.", refs) == refs
+
+
+def test_pictures_take_only_light_colour_and_mood_from_the_brand_style():
+    style = "Light: soft daylight.\nColour palette: sage and indigo.\nBackgrounds and surfaces: cream panelled walls.\n" \
+            "Props and styling: brass candlesticks.\nComposition and camera: centred.\nMood: calm.\nAvoid: clutter."
+    kept = image_prompts.scene_style(style)
+    assert "soft daylight" in kept and "sage" in kept and "calm" in kept and "clutter" in kept
+    assert "panelled" not in kept and "candlesticks" not in kept and "centred" not in kept
+    assert image_prompts.scene_style("No labels here.") == "No labels here."

@@ -7,6 +7,7 @@
    when their day comes, within the daily Claude limit (services/calendar_plan.py), and the 6-hour rule
    (services/autopilot.py): a scheduled article nobody approved 6 hours before its publish time is approved
    automatically and saved as a HIDDEN Shopify draft. It never publishes: a reviewer still authorizes going live.
+4. SEO_ERP_COPY=true: copies whatever changed into the ERP database's flowmerce schema (services/erp_copy.py).
 
 After a failed run it does not wait the full 6 hours: it retries with a growing delay (30 min, 1 h, 2 h,
 4 h, then every 6 h) so a temporary outage heals quickly without hammering a service that keeps failing."""
@@ -18,7 +19,7 @@ import time
 
 from ..config import BRAND_IDS
 from ..util import ms_since
-from . import auto_blog, autopilot, calendar_plan
+from . import auto_blog, autopilot, calendar_plan, erp_copy, learning
 from .runs import failures_since_success, last_run, last_successful_run
 from .workflow import is_paused, run_stage
 
@@ -56,6 +57,10 @@ def tick() -> None:
         calendar_plan.run_due()
     except Exception:  # noqa: BLE001 — the refresh below must still run
         log.exception("Content calendar run failed")
+    try:
+        learning.tick()                 # once a week per brand: learn from the team's choices (services/learning.py)
+    except Exception:  # noqa: BLE001
+        log.exception("Learning run failed")
     for b in BRAND_IDS:
         if is_paused(b) or not is_due(b):
             continue
@@ -63,6 +68,10 @@ def tick() -> None:
             run_stage("performance_tracking", b, None, "scheduler")
         except Exception as e:  # noqa: BLE001 — recorded on the run and integration status
             log.warning("Scheduled refresh for %s could not start: %s", b, getattr(e, "message", None) or e)
+    try:
+        erp_copy.tick()                 # SEO_ERP_COPY=true: copy what changed into the ERP database
+    except Exception:  # noqa: BLE001 — the next tick tries again
+        log.exception("SEO copy to the ERP database failed")
 
 
 def start_scheduler() -> None:

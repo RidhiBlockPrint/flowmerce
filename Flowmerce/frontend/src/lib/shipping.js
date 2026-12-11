@@ -8,17 +8,20 @@ export const CAT = {
     on_track: { label: 'On track 0-3 days', tone: 'ok' },
     tracking_missing: { label: 'Tracking missing', tone: 'crit' },
     invalid: { label: 'Invalid tracking', tone: 'info' },
-    checks: { label: 'Fix in Shopify', tone: 'warn' },
+    checks: { label: 'Needs checks', tone: 'warn' },
     delivered: { label: 'Delivered', tone: 'ok' },
     reshipped: { label: 'Reshipped (old parcel)', tone: 'info' },
     resolved: { label: 'Resolved', tone: 'neutral' },
 };
 
 /** Outcomes the team can record for an order Shopify does not know about. */
-export const OUTCOMES = [['delivered', 'Delivered'], ['lost', 'Lost'], ['returned', 'Returned'], ['refunded', 'Refunded']];
+export const OUTCOMES = [['delivered', 'Delivered'], ['lost', 'Lost'], ['returned', 'Returned'], ['refunded', 'Refunded'],
+    ['reshipped', 'Reshipped'], ['claim_filed', 'Claim filed']];
+/** Outcomes that carry a reference number: what the box asks for. */
+export const OUTCOME_REF = { reshipped: 'New tracking number', claim_filed: 'Claim number' };
 
 /** Quick filters above the shipment list. Keys are the `cat` values the API understands. Every active order is in
- *  exactly one of the sections (Critical ... Fix in Shopify), so no order is listed under two of them. */
+ *  exactly one of the sections (Critical ... Needs checks), so no order is listed under two of them. */
 export const CHIPS = [
     { key: '', label: 'All active' },
     { key: 'red', label: 'Critical' },
@@ -27,9 +30,10 @@ export const CHIPS = [
     { key: 'on_track', label: 'On track' },
     { key: 'tracking_missing', label: 'Tracking missing' },
     { key: 'invalid', label: 'Invalid tracking' },
-    { key: 'checks', label: 'Fix in Shopify' },
+    { key: 'checks', label: 'Needs checks' },
     { key: 'reshipped', label: 'Reshipped' },
     { key: 'resolved', label: 'Resolved' },
+    { key: 'lost', label: 'Lost' },
     { key: 'flagged', label: 'Flagged by team' },
 ];
 
@@ -39,6 +43,16 @@ export const SORTS = [
     { key: 'order', label: 'Order number' },
 ];
 
+/**
+ * How many of the Shipments drop-down filters are set (carrier, sales channel, tracking status, order date). On a phone
+ * these fold behind one Filters button (owner, 8 Dec 2026), so the button shows this count: a filtered list never looks
+ * like the full one. The sort folds there too but is not counted, because it never hides an order. The status chips
+ * and the search box stay in view and are not counted.
+ */
+export function activeFilterCount({ carrier, channel, status, days }) {
+    return [carrier, channel, status, days].filter(Boolean).length;
+}
+
 export const AGE_FILTERS = [
     { key: '', label: 'Any order date' },
     { key: '7', label: 'Ordered in the last 7 days' },
@@ -47,7 +61,7 @@ export const AGE_FILTERS = [
     { key: '60', label: 'Last 60 days' },
 ];
 
-export const TEAM_LABEL = { delivered: 'Marked delivered', lost: 'Marked lost', failed: "Marked couldn't deliver", in_transit: 'Marked in transit' };
+export const TEAM_LABEL = { delivered: 'Marked delivered', lost: 'Marked lost', failed: "Marked couldn't deliver", in_transit: 'Marked in transit', checked: 'Checked – number is correct' };
 
 export const PART_LABEL = {
     shipments: 'Shipments',
@@ -111,7 +125,7 @@ const BANDS = ['on_track', 'yellow', 'orange', 'red', 'tracking_missing', 'inval
 const BAND_COLOUR = { on_track: 'var(--theme-good)', yellow: 'var(--theme-usual)', orange: 'var(--theme-peach)', red: 'var(--theme-low-strong)',
     tracking_missing: 'var(--theme-primary)', invalid: 'var(--theme-primary-soft)', checks: 'var(--theme-neutral)' };
 const BAND_NAME = { tracking_missing: ['Tracking missing', 'no number'], invalid: ['Invalid tracking', 'no carrier word'],
-    checks: ['Fix in Shopify', 'data to correct'] };
+    checks: ['Needs checks', 'a person must check'] };
 function splitLabel(label) {
     const m = /^(.*?)\s*\(?(\d+\s*[–-]\s*\d+\s*days|\d+\+\s*days)\)?$/.exec(label ?? '');
     return m ? [m[1], m[2]] : [label, ''];
@@ -129,3 +143,15 @@ export function ageSegments(kpis, go) {
     });
     return { total, onTrack, segments };
 }
+
+/* ------------------------------------------------------------------ In production (owner, 7 Dec 2026) */
+/** Colour of each "days waiting" group: the server decides the group, the browser only colours it. */
+export const PRODUCTION_GROUP_TONE = { '0_4': 'ok', '5_8': 'warn', '9_12': 'warn', '13_plus': 'crit' };
+/** Colour of each stage label. */
+export const PRODUCTION_STAGE_TONE = { not_sent: 'neutral', with_amazon: 'info' };
+/** Colour of each ERP production step (phase 2): made and handed to the shop is good news, the rest is in progress. */
+export const PRODUCTION_STEP_TONE = { no_step: 'neutral', planned: 'neutral', fabric_ready: 'info', cutting: 'info',
+    stitching: 'info', qc: 'info', press: 'info', ready: 'ok' };
+
+/** The orders of one group ('' = every order waiting). */
+export const ordersInGroup = (orders, group) => (group ? orders.filter((o) => o.group === group) : orders);

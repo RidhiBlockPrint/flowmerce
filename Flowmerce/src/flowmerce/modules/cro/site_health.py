@@ -1,9 +1,11 @@
 """Page speed (Core Web Vitals) and site search, from Shopify (ShopifyQL).
 
 * Page speed: the 75th-percentile Largest Contentful Paint (LCP), Interaction to Next Paint (INP)
-  and Cumulative Layout Shift (CLS) against Google's limits, by device (with the comparison
-  period), by page type and for the busiest mobile pages, plus a daily mobile trend. ShopifyQL
-  `web_performance`.
+  and Cumulative Layout Shift (CLS), and Google's supporting First Contentful Paint (FCP) and Time
+  to First Byte (TTFB), against Google's limits, by device (with the comparison period), by page
+  type and for the busiest mobile pages, plus the median LCP and a daily mobile trend. ShopifyQL
+  `web_performance`. The plain words for each measure live in frontend/src/lib/speed.js.
+* Stored lab tests and Google's visitor report (speed_tests.py) are added by service.site_health.
 * Site search: the share of visits that search, how searchers convert against everyone else, top
   searches and searches that found nothing. ShopifyQL `search_conversions`, `searches`,
   `search_queries`.
@@ -12,44 +14,91 @@ Shopify publishes both about 1-2 days late; a window with nothing published yet 
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from . import shopify
-from .conversion import HUMAN
+from .conversion import HUMAN, run
 from .traffic import Window, num, rate, run_many, since
 
-# metric -> (good up to, poor above, unit): Google's Core Web Vitals limits.
+# metric -> (good up to, poor above, unit): Google's limits. LCP, INP and CLS are the Core Web
+# Vitals; FCP and TTFB are Google's supporting measures (web.dev, owner 10 Dec 2026). A value equal
+# to a limit is on the better side: 2500 ms is good, 4000 ms needs work, 4001 ms is poor.
 LIMITS: dict[str, tuple[float, float, str]] = {
     "lcp": (2500.0, 4000.0, "ms"),
     "inp": (200.0, 500.0, "ms"),
     "cls": (0.1, 0.25, ""),
+    "fcp": (1800.0, 3000.0, "ms"),
+    "ttfb": (800.0, 1800.0, "ms"),
 }
 CWV_SHOW = (
-    "page_loads, lcp_p75_ms, inp_p75_ms, p75_cls, "
+    "page_loads, lcp_p75_ms, inp_p75_ms, p75_cls, fcp_p75_ms, ttfb_p75_ms, lcp_p50_ms, "
     "lcp_good_view_count, lcp_okay_view_count, lcp_poor_view_count, "
     "inp_good_view_count, inp_okay_view_count, inp_poor_view_count, "
     "cls_good_view_count, cls_okay_view_count, cls_poor_view_count"
 )
 MOBILE = "WHERE device_type = 'Mobile' "
-FIELDS = {"lcp": "lcp_p75_ms", "inp": "inp_p75_ms", "cls": "p75_cls"}
+FIELDS = {
+    "lcp": "lcp_p75_ms",
+    "inp": "inp_p75_ms",
+    "cls": "p75_cls",
+    "fcp": "fcp_p75_ms",
+    "ttfb": "ttfb_p75_ms",
+}
+MEDIAN_FIELD = "lcp_p50_ms"  # main content for half of the visits; shown without a mark (Google
+# judges the 75th percentile, so a median against its limits would flatter the store)
+
+
+MIN_SPEED_LOADS = 100  # fewer measured loads of a page and Shopify's p75 is too thin to judge
+
+
+def page_speed(store: str, path: str, w: Window, gql: shopify.Gql | None = None) -> str | None:
+    """'poor' when the page's mobile LCP or INP is poor against Google's limits, 'good' when both
+    measured ones are not, None when Shopify has under MIN_SPEED_LOADS mobile loads of the page for
+    the window or none of the two measured. One Shopify report query (raises AnalyticsError)."""
+    if "'" in path or "\\" in path:
+        return None  # a quote would end the ShopifyQL string early
+    rows = run(
+        store,
+        f"FROM web_performance SHOW {CWV_SHOW} {MOBILE}AND page_path = '{path}' {since(w)}",
+        gql,
+    )
+    if not rows or num(rows[0].get("page_loads")) < MIN_SPEED_LOADS:
+        return None
+    ratings = [vitals(rows[0])[m]["rating"] for m in ("lcp", "inp")]
+    measured = [r for r in ratings if r is not None]
+    if not measured:
+        return None
+    return "poor" if "poor" in measured else "good"
 
 
 def rating(metric: str, value: float | None) -> str | None:
-    """'good' | 'needs_improvement' | 'poor' for a p75 value."""
+    """'good' | 'needs_improvement' | 'poor' for a p75 value against LIMITS; None without a value
+    (pure). A value equal to a limit is on the better side."""
     if value is None:
         return None
     good, poor, _ = LIMITS[metric]
     return "good" if value <= good else ("poor" if value > poor else "needs_improvement")
 
 
+def _measured(raw: Any, metric: str) -> float | None:
+    """A Shopify figure as a number (CLS to 3 decimals, times to whole ms); None when empty."""
+    if raw in (None, ""):
+        return None
+    # Times to whole ms, a half rounded up: Python's round() would put 2500.5 ms at 2500, under the
+    # limit it is over.
+    return round(num(raw), 3) if metric == "cls" else float(math.floor(num(raw) + 0.5))
+
+
 def vitals(row: dict[str, Any]) -> dict[str, Any]:
-    """One row's page loads and, per metric, its p75, rating and good / poor shares (pure)."""
-    out: dict[str, Any] = {"page_loads": int(num(row.get("page_loads")))}
+    """One row's page loads, the median time to the main content and, per metric, its p75, rating
+    and good / poor shares (shares only where Shopify counts them: LCP, INP, CLS) (pure)."""
+    out: dict[str, Any] = {
+        "page_loads": int(num(row.get("page_loads"))),
+        "lcp_median": _measured(row.get(MEDIAN_FIELD), "lcp"),
+    }
     for m, key in FIELDS.items():
-        raw = row.get(key)
-        v: float | None = None
-        if raw not in (None, ""):
-            v = round(num(raw), 3) if m == "cls" else float(round(num(raw)))
+        v = _measured(row.get(key), m)
         good, okay, poor = (
             int(num(row.get(f"{m}_{b}_view_count"))) for b in ("good", "okay", "poor")
         )

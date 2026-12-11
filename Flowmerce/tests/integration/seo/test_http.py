@@ -47,6 +47,14 @@ def test_local_client_needs_no_login(app, users):
     assert c.get("/api/home").status_code == 200
 
 
+@pytest.mark.parametrize(("setting", "pages_off"), [("", ["shippingProduction"]), ("off", ["shippingProduction"]),
+                                                    ("on", [])])
+def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, setting, pages_off):
+    # Owner, 7 Dec 2026: In production stays out of the sidebar until SHIPPING_PRODUCTION_PAGE is on.
+    monkeypatch.setenv("SHIPPING_PRODUCTION_PAGE", setting)
+    assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
+
+
 def test_permission_checks_still_run_for_the_operator(app, monkeypatch):
     monkeypatch.setitem(permissions.ROLE_PERMS, "admin", ["audit:view"])
     assert local_client(app).get("/api/articles").status_code == 403

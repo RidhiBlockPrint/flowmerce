@@ -19,7 +19,7 @@ from ..seo.auth import require_perm
 from ..seo.integrations.claude import ClaudeError
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import generate, products, review, service, tagging, taxonomy
+from . import about_ad, agent, generate, products, review, service, tagging, taxonomy, tracking
 from .config import NEW_DB_SCHEMA, creative_schema
 
 creative = APIRouter(prefix="/api/creative")
@@ -123,9 +123,9 @@ def trend(request: Request, brand: str = "ridhi") -> dict[str, Any]:
 
 @creative.get("/concepts")
 def concepts(request: Request, brand: str = "ridhi") -> dict[str, Any]:
-    """The creative ideas for a store, newest first."""
+    """The creative ideas for a store, newest first, each with its stage, linked ads and result."""
     require_perm(request, "view")
-    return _call(lambda: service.concepts(brand))
+    return _call(lambda: tracking.overview(brand))
 
 
 @creative.post("/concepts")
@@ -144,6 +144,38 @@ def save_concept(
         brand,
         f"Saved concept: {str(body.get('title') or '')[:100]}",
     )
+    return out
+
+
+@creative.get("/concepts/{concept_id}/ads")
+def concept_ads(
+    request: Request, concept_id: str, brand: str = "ridhi", q: str = ""
+) -> dict[str, Any]:
+    """The Meta ads that can be linked to one idea, the likeliest first (`?q=` searches them)."""
+    require_perm(request, "view")
+    return _call(lambda: tracking.choices(brand, concept_id, q))
+
+
+@creative.patch("/concepts/{concept_id}/tracking")
+def track_concept(
+    request: Request, concept_id: str, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """One change to what became of an idea: {"link": [ad ids]}, {"unlink": ad id} or
+    {"dropped": true|false}. Answers like GET /concepts."""
+    user = require_perm(request, "view")
+    who = str(user.get("email") or user.get("name") or "team")
+    if body.get("link"):
+        out = _call(lambda: tracking.link(brand, concept_id, body["link"], who))
+        did = f"Linked {len(body['link'])} ads to an idea"
+    elif body.get("unlink"):
+        out = _call(lambda: tracking.unlink(brand, concept_id, str(body["unlink"])))
+        did = f"Took ad {str(body['unlink'])[:40]} off an idea"
+    elif isinstance(body.get("dropped"), bool):
+        out = _call(lambda: tracking.drop(brand, concept_id, body["dropped"], who))
+        did = "Dropped an idea" if body["dropped"] else "Brought an idea back"
+    else:
+        raise HttpError(400, "Send link, unlink or dropped.", "bad_request")
+    audit(user, "creative.concept.track", "creative_concept", concept_id, brand, did)
     return out
 
 
@@ -248,6 +280,40 @@ def get_patterns(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     since = _date(request.query_params.get("from"))
     until = _date(request.query_params.get("to"))
     return _call(lambda: service.creative_patterns(brand, days, since, until))
+
+
+@creative.get("/video-hooks")
+def get_video_hooks(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Every video ad's share of people who stay through each quarter, and what the editors should
+    make next. Same period rule as `/insights`. Worked out from Meta's figures: no Claude call."""
+    require_perm(request, "view")
+    days = _int(request.query_params.get("days"), 0, 0, 400) or None
+    since = _date(request.query_params.get("from"))
+    until = _date(request.query_params.get("to"))
+    return _call(lambda: service.video_hooks(brand, days, since, until))
+
+
+@creative.get("/ad-details")
+def get_ad_details(request: Request, ad: str, brand: str = "ridhi") -> dict[str, Any]:
+    """One ad with its ad set and campaign, read when somebody opens it on Video hooks."""
+    require_perm(request, "view")
+    since = _date(request.query_params.get("from"))
+    until = _date(request.query_params.get("to"))
+    return _call(lambda: about_ad.details(brand, ad, since, until))
+
+
+@creative.get("/new-ads")
+def get_new_ads(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """The ads made in the last 7 days, newest first, and how many have no tags yet."""
+    require_perm(request, "view")
+    return _call(lambda: service.new_ads(brand))
+
+
+@creative.get("/to-tag")
+def get_to_tag(request: Request, fresh: bool = False) -> list[dict[str, Any]]:
+    """New ads and products without tags, for every brand (kept 5 minutes unless `fresh`)."""
+    require_perm(request, "view")
+    return _call(lambda: service.to_tag(fresh))
 
 
 @creative.get("/rules")
@@ -460,4 +526,63 @@ def tag_all_start(request: Request, brand: str = "ridhi", kind: str = "products"
     user, who = _user(request)
     out = _call(lambda: tagging.start_all(brand, kind, who))
     audit(user, "creative.tag_all", "creative_store", None, brand, f"Started tagging all {kind}")
+    return out
+
+
+# ------------------------------------------------------------------------- the weekly agent
+@creative.get("/agent")
+def agent_state(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """This week's plan, whether the agent is on, and what it has spent. Reads only Flowmerce's own
+    database; opening the page never spends money."""
+    require_perm(request, "view")
+    return _call(lambda: agent.state(brand))
+
+
+@creative.patch("/agent")
+def agent_switch(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Switch the Monday run on or off, for both brands (the permission automatic blogs need)."""
+    user = require_perm(request, "workflow:run")
+    on = body.get("enabled") if isinstance(body, dict) else None
+    if not isinstance(on, bool):
+        raise HttpError(400, "enabled must be true or false.", "bad_request")
+    agent.set_enabled(on, str(user.get("email") or user.get("name") or "team"))
+    audit(user, "creative.agent.switch", "app_settings", agent.SETTINGS_KEY, "",
+          f"Weekly agent {'on' if on else 'off'}")
+    return _call(lambda: agent.state(brand))
+
+
+@creative.post("/agent/run")
+def agent_run(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Write this week's plan now. Returns at once; the work runs in the background."""
+    user, who = _user(request)
+    out = _call(lambda: agent.start(brand, who))
+    audit(user, "creative.agent.run", "creative_store", None, brand, "Asked for this week's plan")
+    return out
+
+
+@creative.post("/agent/decide")
+def agent_decide(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Approve, skip, finish or bring back one piece of work: {id, action, reason?}."""
+    user, who = _user(request)
+    item, action = str(body.get("id") or "")[:80], str(body.get("action") or "")[:20]
+    reason = str(body.get("reason") or "")[:40]
+    out = _call(lambda: agent.decide(brand, item, action, reason, who))
+    title = next((i["title"] for i in out["items"] if i["id"] == item), "")
+    audit(user, f"creative.agent.{action}", "creative_store", item, brand, title)
+    return out
+
+
+@creative.post("/agent/brief")
+def agent_brief(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Claude writes the designer brief of one approved piece of work: {id}."""
+    user, who = _user(request)
+    item = str(body.get("id") or "")[:80]
+    out = _call(lambda: agent.write_brief(brand, item, who))
+    audit(user, "creative.agent.brief", "creative_store", item, brand, "Designer brief written")
     return out

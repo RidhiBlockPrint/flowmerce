@@ -9,8 +9,9 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from flowmerce.modules.cro import company, goals, service
+from flowmerce.modules.cro import company, conversion, goals, service
 from flowmerce.modules.cro.periods import metric_block
+from flowmerce.modules.cro.shopify import AnalyticsError
 
 PREV = "vs previous period"
 D = date(2026, 11, 26)
@@ -292,3 +293,95 @@ def test_a_bad_period_or_brand_is_refused(fake: Calls) -> None:
         company.home_period(None, "week")
     with pytest.raises(service.InputError):
         company.home_period("all", None)
+
+
+def test_home_strip_reads_14_days_13_weeks_or_12_months_ending_today() -> None:
+    """Home's Day / Week / Month strip (owner, 7 Dec 2026) reads the same days as the CRO page's."""
+    from datetime import date as _date
+
+    from flowmerce.modules.cro.company import strip_range
+
+    today = _date(2026, 12, 7)  # a Monday
+    assert strip_range("day", today) == (_date(2026, 11, 24), today)
+    assert strip_range("week", today) == (_date(2026, 9, 13), today)  # a Sunday, 12 weeks back
+    assert strip_range("month", today) == (_date(2026, 1, 1), today)
+    assert strip_range("month", _date(2026, 3, 31)) == (_date(2025, 4, 1), _date(2026, 3, 31))
+
+
+def test_a_tile_of_the_strip_opens_its_own_days(fake: Calls) -> None:
+    """Clicking a week or month on Home's strip (owner, 7 Dec 2026) shows those days everywhere."""
+    w = company.home_period("ridhi", "custom", "2026-11-15", "2026-11-21")
+    assert (w["period"], w["from"], w["to"], w["is_partial"]) == (
+        "custom",
+        "2026-11-15",
+        "2026-11-21",
+        False,
+    )
+    reads = [rq for name, _, rq in fake if name == "overview" and rq.compare == "previous"]
+    assert reads and all((rq.frm, rq.to) == ("2026-11-15", "2026-11-21") for rq in reads)
+    now = company.home_period("ridhi", "custom", "2026-11-22", "2026-11-27")
+    assert now["is_partial"] is True  # this week so far, today included
+    for frm, to in [
+        ("2026-11-21", "2026-11-15"),  # out of order
+        ("2026-11-15", "2026-11-28"),  # after today
+        ("2025-01-01", "2026-11-26"),  # more than 366 days
+        ("", "2026-11-26"),
+    ]:
+        with pytest.raises(service.InputError):
+            company.home_period("ridhi", "custom", frm, to)
+
+
+def test_a_picked_week_charts_exactly_its_own_days() -> None:
+    assert company.chart_start("custom", date(2026, 11, 29), date(2026, 12, 5)) == date(
+        2026, 11, 29
+    )
+
+
+def test_a_picked_month_charts_exactly_its_own_days() -> None:
+    assert company.chart_start("custom", date(2026, 11, 1), date(2026, 11, 30)) == date(2026, 11, 1)
+
+
+def test_a_picked_single_day_keeps_the_fourteen_day_chart() -> None:
+    assert company.chart_start("custom", date(2026, 12, 5), date(2026, 12, 5)) == date(2026, 11, 22)
+
+
+def test_a_preset_week_keeps_the_fourteen_day_chart() -> None:
+    assert company.chart_start("7d", date(2026, 11, 29), date(2026, 12, 5)) == date(2026, 11, 22)
+
+
+def no_full_conversion_report(*_: Any) -> dict[str, Any]:
+    raise AssertionError("the strip must not read the CRO page's full conversion report")
+
+
+def test_the_strip_reads_each_stores_daily_visits_only(
+    fake: Calls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A year of the device split got CPC throttled on All (7 Dec 2026): the strip reads only the
+    daily sessions it shows, once per store, and adds both stores' visits."""
+    reads: list[tuple[str, date, date]] = []
+
+    def daily_visits(store: str, first: date, last: date, today: date) -> list[dict[str, Any]]:
+        reads.append((store, first, last))
+        return [{"date": first.isoformat(), "sessions": 50, "completed_checkout": 1}]
+
+    monkeypatch.setattr(conversion, "daily_between", daily_visits)
+    monkeypatch.setattr(service, "conversion_trend", no_full_conversion_report)
+    strip = company.home_strip(None, "month")
+    assert sorted(store for store, _, _ in reads) == ["CPC", "RIDHI"]
+    assert {(first, last) for _, first, last in reads} == {
+        (date.fromisoformat(strip["from"]), date.fromisoformat(strip["to"]))
+    }
+    assert strip["days"][0]["sessions"] == 100
+
+
+def test_the_strip_keeps_its_sales_when_shopify_visits_cannot_be_read(
+    fake: Calls, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def refused(*_: Any) -> list[dict[str, Any]]:
+        raise AnalyticsError("shopify_error", "Shopify kept rate-limiting the request")
+
+    monkeypatch.setattr(conversion, "daily_between", refused)
+    strip = company.home_strip("ridhi", "week")
+    assert strip["days"] and all(d["sessions"] is None for d in strip["days"])
+    assert all(d["orders"] == 3 for d in strip["days"])
+    assert "visits for RIDHI could not be read" in caplog.text  # the quiet fallback says why
