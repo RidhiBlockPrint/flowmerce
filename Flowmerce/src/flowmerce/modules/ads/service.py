@@ -855,7 +855,8 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
 def ad_spend_with_links(brand: str, frm: str, to: str) -> dict[str, Any]:
     """Every Meta ad with spend in frm..to (store-local days, YYYY-MM-DD) and the page it links to,
     for CRO's "Ads x landing pages" (2026-11-30): spend, Meta purchases and value, landing page
-    views and the link. Ads without a saved link are counted in `unlinked_spend`."""
+    views, impressions (CRO's drop points, 8 Dec 2026) and the link. Ads without a saved link are
+    counted in `unlinked_spend`."""
     c = context(brand, "meta", frm, to)
     (rows, _st, _w), links = _together(lambda: _ads(c), lambda: data.ad_links(c.key))
     out, unlinked = [], 0.0
@@ -875,6 +876,7 @@ def ad_spend_with_links(brand: str, frm: str, to: str) -> dict[str, Any]:
                 "purchases": a["purchases"],
                 "value": a["value"],
                 "lpv": a["lpv"],
+                "impressions": a["impressions"],
                 "link_url": link,
             }
         )

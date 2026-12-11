@@ -71,6 +71,9 @@ class CroConfig:
     warm_views: bool  # the background job reads the CRO pages' default views after each round
     cache_max: int  # ShopifyQL answers kept in memory at most
     read_workers: int  # ShopifyQL queries one report runs at the same time (traffic.run_many)
+    clarity_read: bool  # the daily Clarity read (behaviour.py); off unless CRO_CLARITY_READ=true
+    ga4_page_read: bool  # daily GA4 page report (behaviour.py); off unless CRO_GA4_PAGE_READ=true
+    gsc_page_read: bool  # daily Search Console pages (search_pages.py); CRO_GSC_PAGE_READ=true
 
 
 def cro_config() -> CroConfig:
@@ -88,6 +91,15 @@ def cro_config() -> CroConfig:
         # once; the hosted copy runs 3 queries at a time per report instead of 8 to keep its memory
         # and threads down (see the Dockerfile).
         read_workers=_int_env("CRO_READ_WORKERS", 8, 1, 16),
+        # Owner, 7 Dec 2026 (docs/plans/cro-drop-points.md): off until switched on, Render first.
+        clarity_read=(os.environ.get("CRO_CLARITY_READ") or "").strip().lower()
+        in ("true", "1", "yes"),
+        # Owner, 8 Dec 2026 (phase 2 of the same plan): off until switched on.
+        ga4_page_read=(os.environ.get("CRO_GA4_PAGE_READ") or "").strip().lower()
+        in ("true", "1", "yes"),
+        # Owner, 8 Dec 2026: Search Console for every page, off until switched on (local first).
+        gsc_page_read=(os.environ.get("CRO_GSC_PAGE_READ") or "").strip().lower()
+        in ("true", "1", "yes"),
     )
 
 

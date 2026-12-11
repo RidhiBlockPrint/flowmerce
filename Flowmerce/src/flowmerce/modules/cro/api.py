@@ -222,6 +222,29 @@ def landing_grids(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     return _call(lambda: service.landing_grids(brand, _rq(request, 28, today=False)))
 
 
+@cro.get("/drop-points")
+def drop_points(
+    request: Request, brand: str = "ridhi", device: str = "all", offset: str = "0"
+) -> dict[str, Any]:
+    """The Drop points funnel: the store's steps and GRID_ROWS landing pages from `offset`, worst
+    first, against our usual and last year (default: yesterday)."""
+    require_perm(request, "view")
+    rq = _rq(request)
+    at = _int(offset, 0, 0, 100_000)
+    return _call(lambda: service.drop_points_page(brand, rq, device[:10], at))
+
+
+@cro.get("/drop-points/why")
+def drop_point_why(
+    request: Request, path: str, brand: str = "ridhi", device: str = "all"
+) -> dict[str, Any]:
+    """The Why of one landing page: verdict, votes, money at stake, likely cause and its mobile
+    speed. Asked only when a page's card is opened."""
+    require_perm(request, "view")
+    rq = _rq(request)
+    return _call(lambda: service.drop_point_why(brand, rq, device[:10], path[:2000]))
+
+
 @cro.get("/traffic-changes")
 def traffic_changes(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """Device and channel changes with the top movers (default: last 7 complete days)."""
@@ -276,7 +299,17 @@ def home_period(request: Request, brand: str = "", period: str = "") -> dict[str
     """Home's dashboard for one store, or both stores added together (no brand), for a period
     (today, yesterday, 7d, 30d or mtd; default yesterday) against the period before."""
     require_perm(request, "view")
-    return _call(lambda: company.home_period(brand or None, period[:10] or None))
+    frm = (request.query_params.get("from") or "")[:10] or None
+    to = (request.query_params.get("to") or "")[:10] or None
+    return _call(lambda: company.home_period(brand or None, period[:10] or None, frm, to))
+
+
+@cro.get("/home-strip")
+def home_strip(request: Request, brand: str = "", unit: str = "") -> dict[str, Any]:
+    """Home's strip: one store's days, or both stores added (no brand), for the last 14 days, 13
+    weeks or 12 months (unit day, week or month) ending today."""
+    require_perm(request, "view")
+    return _call(lambda: company.home_strip(brand or None, unit[:10] or None))
 
 
 @cro.get("/recommendations")

@@ -49,6 +49,7 @@ export const NAV = [
         // The action plan and its results first (2026-11-30): what Shopify's reports do not give.
         { to: '/cro', tab: 'recommendations', label: 'Action plan', icon: 'sparkle' },
         { to: '/cro', tab: 'experiments', label: 'Experiments', icon: 'flag' },
+        { to: '/cro', tab: 'drop-points', label: 'Drop points', icon: 'filter' },
         { to: '/cro', tab: 'conversion', label: 'Conversion', icon: 'target' },
         { to: '/cro', tab: 'landing', label: 'Landing pages', icon: 'link' },
         { to: '/cro', tab: 'checkout', label: 'Cart & checkout', icon: 'store' },

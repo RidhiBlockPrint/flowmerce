@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import json
 import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
 
@@ -56,6 +59,89 @@ def _post(url: str, scope: str, body: dict) -> dict:
             raise RuntimeError(f"Google refused access (403): {msg}. Add the service account to this property.")
         raise RuntimeError(f"Google API {res.status_code}: {msg}")
     return data
+
+
+class GoogleApiError(RuntimeError):
+    """A Google API request that failed. `state`: refused (401/403), quota (429), server_error (5xx), connection_failed
+    or error (other 4xx, or an answer that is not JSON)."""
+
+    def __init__(self, state: str, message: str) -> None:
+        super().__init__(message)
+        self.state = state
+        self.message = message
+
+
+GA4_RETRY_PAUSES = (5.0, 20.0)  # seconds before the 2nd and 3rd attempt (network failure or 5xx only)
+GA4_TIMEOUT_SECONDS = 60.0
+
+
+@dataclass(frozen=True)
+class Hooks:
+    """How a call reaches Google and waits between attempts; tests pass a fake transport and sleep."""
+
+    transport: httpx.BaseTransport | None = None
+    sleep: Callable[[float], None] = time.sleep
+
+
+@dataclass(frozen=True)
+class GoogleCall:
+    """One request to a Google API: `api` names it in messages ("GA4", "Search Console")."""
+
+    api: str
+    scope: str
+    url: str
+    brand_id: str
+    body: dict
+
+
+def ga4_run_report(b: BrandConfig, body: dict, hooks: Hooks = Hooks()) -> dict:
+    """One GA4 runReport for the brand's property, with a time limit and up to 3 attempts for a network failure or a 5xx
+    (CRO drop points, owner 7 Dec 2026; the older reports above keep `_post`). A refusal (401/403) or GA4's quota (429)
+    is not asked again. Raises GoogleApiError naming the brand."""
+    url = f"https://analyticsdata.googleapis.com/v1beta/properties/{quote(b.ga4_property_id, safe='')}:runReport"
+    return _ask_with_retries(GoogleCall("GA4", SCOPE_GA4, url, b.id, body), hooks)
+
+
+def gsc_search_analytics(b: BrandConfig, body: dict, hooks: Hooks = Hooks()) -> dict:
+    """One Search Console searchAnalytics query for the brand's property, for any page (gsc_query below reads blog
+    pages only), with the same time limit and attempts as ga4_run_report (CRO drop points, owner 8 Dec 2026). Raises
+    GoogleApiError naming the brand."""
+    url = f"https://searchconsole.googleapis.com/webmasters/v3/sites/{quote(b.gsc_property, safe='')}/searchAnalytics/query"
+    return _ask_with_retries(GoogleCall("Search Console", SCOPE_GSC, url, b.id, body), hooks)
+
+
+def _ask_with_retries(call: GoogleCall, hooks: Hooks) -> dict:
+    """Up to 3 attempts, only after a network failure or a 5xx; the answer, or the last GoogleApiError."""
+    last = GoogleApiError("error", f"{call.api} was not asked for {call.brand_id}.")
+    with httpx.Client(timeout=httpx.Timeout(GA4_TIMEOUT_SECONDS, connect=15.0), transport=hooks.transport) as http:
+        for attempt, pause in enumerate((0.0, *GA4_RETRY_PAUSES)):
+            if attempt:
+                hooks.sleep(pause)
+            try:
+                return _ask(http, call)
+            except GoogleApiError as e:
+                if e.state not in ("server_error", "connection_failed"):
+                    raise
+                last = e
+    raise last
+
+
+def _ask(http: httpx.Client, call: GoogleCall) -> dict:
+    """One POST; the answer, or a GoogleApiError naming the brand."""
+    try:
+        res = http.post(call.url, json=call.body, headers={"Authorization": f"Bearer {_token(call.scope)}"})
+    except httpx.HTTPError as e:
+        raise GoogleApiError("connection_failed", f"Could not reach {call.api} for {call.brand_id} ({type(e).__name__}).") from None
+    try:
+        data = res.json() if res.content else {}
+    except ValueError:
+        data = None
+    if res.status_code < 300 and isinstance(data, dict):
+        return data
+    msg = ((data.get("error") or {}).get("message") if isinstance(data, dict) else None) or res.reason_phrase
+    states = {401: "refused", 403: "refused", 429: "quota"}
+    state = states.get(res.status_code) or ("server_error" if res.status_code >= 500 else "error")
+    raise GoogleApiError(state, f"{call.api} answered {res.status_code} for {call.brand_id}: {str(msg)[:200]}")
 
 
 def gsc_configured(b: BrandConfig) -> bool:

@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from ..shipping.supabase import SupabaseError
 from . import (
@@ -23,6 +23,8 @@ from . import (
     brief,
     conversion,
     data,
+    drop_cards,
+    drop_funnel,
     experiments,
     landing,
     landing_detail,
@@ -30,16 +32,21 @@ from . import (
     payments,
     playbook,
     recommendations,
+    search_pages,
     shopify,
     traffic,
 )
 from . import customers as customers_mod
+from . import drop_points as drop_rules
 from . import products as products_mod
 from . import site_health as site_health_mod
 from .config import (
     MIN_ORDERS_FOR_COMPARISON,
     MIN_SESSIONS_FOR_COMPARISON,
+    cro_client,
+    cro_config,
     free_shipping_threshold,
+    is_new_db,
     store_for,
 )
 from .metrics import SalesReport
@@ -108,22 +115,8 @@ class InputError(ValueError):
 
 
 def store_timezone(store: str) -> ZoneInfo:
-    """The store's timezone as Shopify reports it.
-
-    When Shopify cannot be asked: the database's store timezone (ops.stores, or flowmerce.store on
-    the new database), then UTC (both said in the logs, because local days then may not match
-    Shopify's)."""
-    try:
-        return ZoneInfo(shopify.shop_info(store)["timezone"])
-    except Exception:  # noqa: BLE001 - a missing timezone must not break the page
-        log.warning(
-            "CRO: could not read the timezone of %s from Shopify; using the database", store
-        )
-    try:
-        return ZoneInfo(data.db_timezone(store))
-    except SupabaseError, IndexError, KeyError, ZoneInfoNotFoundError:
-        log.warning("CRO: no timezone for %s in the database either; using UTC", store)
-        return ZoneInfo("UTC")
+    """The store's timezone, from the database (`flowmerce.store`); UTC when it cannot be read."""
+    return data.store_zone(store)
 
 
 def today_for(store: str) -> date:
@@ -883,6 +876,400 @@ def ads_landing_report(brand: str) -> dict[str, Any]:
     }
 
 
+# ----------------------------------------------------------------------------- drop points
+# The Drop points funnel (drop_funnel.py has the rules and the error strategy). Shopify not
+# answering for the range fails the page; every other source falls back to "no figure", is listed
+# under `missing` and logged here.
+SeenByPeriod = dict[str, dict[str, dict[str, Any]] | None]
+
+
+@dataclass(frozen=True)
+class _DropRun:
+    """One Drop points read: its answer and the raw figures the Why of a page is judged on."""
+
+    answer: dict[str, Any]
+    rows: dict[str, list[dict[str, Any]] | None]
+    src: drop_funnel.Sources
+    w: drop_funnel.Windows
+    cur: Days
+    store: str
+    tz: ZoneInfo
+
+
+def drop_points(brand: str, rq: RangeQuery, device: str) -> dict[str, Any]:
+    """The store's funnel and every landing page with enough visits for one device ('all' for
+    every device), against our usual and the same days last year, worst page first."""
+    return _drop_run(brand, rq, device).answer
+
+
+@_kept
+def _drop_run(brand: str, rq: RangeQuery, device: str) -> _DropRun:
+    """One Drop points read, kept like a page answer (the Why of a page asks for the same one)."""
+    if device not in drop_funnel.DEVICES:
+        raise InputError(f"device must be one of: {', '.join(drop_funnel.DEVICES)}.")
+    store, tz, now, p = _plan(brand, rq)
+    today = _today(tz, now)
+    cur, _ = _windows(p, today)
+    w = drop_funnel.windows(cur)
+    seen = _seen_by_period if device == "all" else _no_seen  # impressions are not split by device
+    (rows, errors), (ads, ads_why), (search, search_why), reaches = _together(
+        lambda: drop_funnel.read_shopify(store, w),
+        lambda: seen(brand, w, _ad_impressions),
+        lambda: seen(brand, w, _search_impressions),
+        lambda: _search_reaches(store, today),
+    )
+    for name in ("pages_now", "store_now"):
+        traffic.required(rows, errors, name)
+    src = drop_funnel.Sources(
+        pages={
+            x: drop_funnel.page_counts(rows.get(f"pages_{x}"), device) for x in drop_funnel.PERIODS
+        },
+        store={
+            x: drop_funnel.store_counts(rows.get(f"store_{x}"), device) for x in drop_funnel.PERIODS
+        },
+        search=search,
+        ads=ads,
+    )
+    answer = {
+        "brand": brand,
+        **_window_info(cur, None),
+        **drop_funnel.build(src, w, device),
+        "cut_off": any(
+            len(rows.get(f"pages_{x}") or []) >= drop_funnel.ROW_LIMIT for x in drop_funnel.PERIODS
+        ),
+        "missing": {
+            **_drop_missing(brand, errors, {"ads": ads_why, "search": search_why}),
+            **_search_late(cur, reaches, device),
+        },
+        "search_pages": "all" if cro_config().gsc_page_read else "blogs",
+    }
+    return _DropRun(answer, rows, src, w, cur, store, tz)
+
+
+def drop_points_page(brand: str, rq: RangeQuery, device: str, offset: int) -> dict[str, Any]:
+    """drop_points with GRID_ROWS landing pages from `offset`, each with GA4's behaviour figures and
+    its Why (verdict, votes, money at stake, likely cause); both are read only for the pages
+    shown. Errors: Shopify not answering fails loudly (drop_points); GA4, Clarity and the money
+    figure fall back quietly, each named under `missing`."""
+    run = _drop_run(brand, rq, device)
+    shown = run.answer["pages"][offset : offset + drop_funnel.GRID_ROWS]
+    behaviour, (average, money_why) = _together(
+        lambda: _page_behaviour(run, [r["path"] for r in shown], device),
+        lambda: _average_order(run),
+    )
+    ga4 = drop_funnel.ga4_figures(behaviour.ga4, run.cur)
+    whys = _judge_pages(run, shown, behaviour, average, device)
+    return {
+        **run.answer,
+        "pages": [{**r, "ga4": ga4.get(r["path"]), "why": whys[r["path"]]} for r in shown],
+        "offset": offset,
+        "page_size": drop_funnel.GRID_ROWS,
+        "total_pages": len(run.answer["pages"]),
+        "missing": {
+            **run.answer["missing"],
+            **_unread(behaviour, money_why, None),
+            **_clarity_votes_note(whys, behaviour),
+        },
+    }
+
+
+def drop_point_why(brand: str, rq: RangeQuery, device: str, path: str) -> dict[str, Any]:
+    """The Why of one landing page, with its mobile speed (one more Shopify report, so only for the
+    page whose card is open). The speed is the evidence for the 'too slow on phones' cause."""
+    run = _drop_run(brand, rq, device)
+    row = next((r for r in run.answer["pages"] if r["path"] == path), None)
+    if row is None:
+        raise InputError(f"{path} is not one of this store's landing pages for these days.")
+    behaviour, (average, money_why), (speed, speed_why) = _together(
+        lambda: _page_behaviour(run, [path], device),
+        lambda: _average_order(run),
+        lambda: _page_speed(run, path),
+    )
+    whys = _judge_pages(run, [row], behaviour, average, device, speed)
+    return {
+        "path": path,
+        "why": whys[path],
+        "missing": {
+            **_unread(behaviour, money_why, speed_why),
+            **_clarity_votes_note(whys, behaviour),
+        },
+    }
+
+
+def _seen_by_period(
+    brand: str, w: drop_funnel.Windows, read: Callable[[str, Days], dict[str, dict[str, Any]]]
+) -> tuple[SeenByPeriod, str | None]:
+    """One Seen source per period ({path: figures}); a period it cannot answer is None, with the
+    first reason given."""
+    out: SeenByPeriod = {}
+    why = None
+    for period in drop_funnel.PERIODS:
+        try:
+            out[period] = read(brand, getattr(w, period))
+        except Exception as e:  # noqa: BLE001 - another module's read only hides this figure
+            log.info("CRO drop points: %s for %s %s not read: %s", read.__name__, brand, period, e)
+            out[period] = None
+            why = why or str(getattr(e, "message", "") or e)[:200] or type(e).__name__
+    return out, why
+
+
+def _no_seen(
+    brand: str, w: drop_funnel.Windows, read: Callable[[str, Days], dict[str, dict[str, Any]]]
+) -> tuple[SeenByPeriod, str | None]:
+    """No Seen read for one device: its figures are not split by device, so the page has none."""
+    return dict.fromkeys(drop_funnel.PERIODS), None
+
+
+def _ad_impressions(brand: str, w: Days) -> dict[str, dict[str, Any]]:
+    """Meta ad impressions and landing page views per landing path (the Ads module's figures)."""
+    from ..ads import service as ads_service
+
+    spend = ads_service.ad_spend_with_links(brand, w[0].isoformat(), w[1].isoformat())
+    return ads_landing.by_page(spend["ads"])
+
+
+def _search_impressions(brand: str, w: Days) -> dict[str, dict[str, Any]]:
+    """Google search clicks and impressions per path: every page from the stored Search Console
+    rows (search_pages.py) when CRO_GSC_PAGE_READ is on; otherwise the SEO module's blog pages,
+    as before 8 Dec 2026."""
+    if cro_config().gsc_page_read:
+        return search_pages.stored_by_page(store_for(brand), w)
+    from ..seo.services import analytics
+
+    out: dict[str, dict[str, Any]] = {}
+    for url, figs in analytics.search_pages(brand, w[0].isoformat(), w[1].isoformat()).items():
+        page = out.setdefault(landing.norm_path(url), {"clicks": 0, "impressions": 0})
+        page["clicks"] += figs["clicks"]
+        page["impressions"] += figs["impressions"]
+    return out
+
+
+@dataclass(frozen=True)
+class GoogleReach:
+    """The newest day Google's search figures cover; `known` when it is the newest stored day,
+    otherwise Search Console's usual delay (an estimate)."""
+
+    day: date
+    known: bool
+
+
+def _search_reaches(store: str, today: date) -> GoogleReach:
+    """How far Google's search figures reach: the newest stored Search Console day when every page
+    is read (CRO_GSC_PAGE_READ), otherwise an estimate from Search Console's usual delay (the SEO
+    module's blog figures come from the same reports). A failed read falls back to the estimate,
+    logged: only the note depends on it."""
+    estimate = GoogleReach(today - timedelta(days=search_pages.SETTLE_DAYS), known=False)
+    if not cro_config().gsc_page_read:
+        return estimate
+    try:
+        newest = search_pages.stored_newest_day(store)
+    except Exception as e:  # noqa: BLE001 - only the note falls back
+        log.info("CRO drop points: newest Google search day for %s not read: %s", store, e)
+        return estimate
+    return GoogleReach(newest, known=True) if newest else estimate
+
+
+def _search_late(cur: Days, reach: GoogleReach, device: str) -> dict[str, str]:
+    """A note for the Updates drawer when the range ends after the day Google's search figures
+    reach, so the Google search line counts fewer showings than there were, or none (owner, 8 Dec
+    2026). One device has no Google line, so no note."""
+    if device != "all" or cur[1] <= reach.day:
+        return {}
+    if not reach.known:
+        return {
+            "search_late": "Google sends its search figures 2-3 days late, so the last days of "
+            "this range may have none yet and the Google search line may count too few showings."
+        }
+    return {
+        "search_late": f"Google sends its search figures 2-3 days late. They reach "
+        f"{reach.day.day} {reach.day:%b}, so the Google search line has nothing for the days "
+        "after that. For a full count, pick a range that ends on or before that day."
+    }
+
+
+DROP_MISSING = {
+    "usual": "Shopify did not answer for our usual 28 days, so there is no usual to compare with.",
+    "last_year": "Shopify did not answer for the same days last year.",
+    "ads": "Meta ad impressions could not be read",
+    "search": "Google search impressions could not be read",
+}
+CLARITY_VOTES_NOTE = (
+    "Clarity has {days} of the {need} days of its own figures it needs to vote, so until it does a "
+    "page is a drop point only when Shopify and GA4 both say it is worse."
+)
+
+
+def _drop_missing(
+    brand: str, errors: dict[str, str], seen_why: dict[str, str | None]
+) -> dict[str, str]:
+    """What the page could not show and why, for its Updates drawer; each one is logged."""
+    out: dict[str, str] = {}
+    for period in ("usual", "last_year"):
+        failed = [errors[k] for k in (f"pages_{period}", f"store_{period}") if k in errors]
+        if failed:
+            log.info("CRO drop points: %s %s not read: %s", brand, period, failed[0])
+            out[period] = DROP_MISSING[period]
+    for source, why in seen_why.items():
+        if why:
+            out[source] = f"{DROP_MISSING[source]}: {why}"
+    return out
+
+
+@dataclass(frozen=True)
+class PageBehaviour:
+    """The stored GA4 and Clarity rows of the pages shown, from the start of the usual days to the
+    end of the range, and why one of them could not be read (None: it was read)."""
+
+    ga4: list[dict[str, Any]]
+    clarity: list[dict[str, Any]]
+    ga4_why: str | None = None
+    clarity_why: str | None = None
+
+
+def _page_behaviour(run: _DropRun, paths: list[str], device: str) -> PageBehaviour:
+    """GA4's rows for the device and Clarity's rows for every device, read for the pages shown."""
+    if not paths:
+        return PageBehaviour([], [])
+    try:
+        c = cro_client()
+        if not is_new_db(c):
+            return PageBehaviour(
+                [], [], "GA4 page figures need the new database.", "Clarity needs the new database."
+            )
+        window = (run.w.usual[0], run.cur[1])
+        ask = drop_funnel.Ga4Ask(data.store_row(run.store, c)["id"], paths, window, device)
+    except SupabaseError as e:
+        log.warning("CRO drop points: stored behaviour for %s not read: %s", run.store, e.message)
+        why = f"could not be read: {e.message[:200]}"
+        return PageBehaviour([], [], f"GA4 page figures {why}", f"Clarity figures {why}")
+    (ga4, ga4_why), (clarity, clarity_why) = _together(
+        lambda: _stored_rows(c, drop_funnel.read_ga4, ask, "GA4 page figures"),
+        lambda: _stored_rows(c, drop_funnel.read_clarity, ask, "Clarity figures"),
+    )
+    return PageBehaviour(ga4, clarity, ga4_why, clarity_why)
+
+
+def _stored_rows(
+    c: Any, read: Callable[[Any, drop_funnel.Ga4Ask], list[dict[str, Any]]], ask: Any, label: str
+) -> tuple[list[dict[str, Any]], str | None]:
+    """One source's stored rows, or ([], why) when the database cannot give them (logged)."""
+    try:
+        return read(c, ask), None
+    except SupabaseError as e:
+        log.warning("CRO drop points: %s for %s not read: %s", label, ask.store_id, e.message)
+        return [], f"{label} could not be read: {e.message[:200]}"
+
+
+def _average_order(run: _DropRun) -> tuple[drop_cards.AverageOrder | None, str | None]:
+    """The store's orders and what they came to over the usual days, from the order copy (no
+    Shopify report): the average order the money at stake is worked out with. None when there were
+    no orders then (not an error) or the copy could not be read (with the reason)."""
+    first, last = run.w.usual
+    window = days_window(first, last, run.tz)
+    try:
+        orders = data.snapshot_since(run.store, window.start).orders
+    except Exception as e:  # noqa: BLE001 - only the money figure is lost
+        log.warning("CRO drop points: order copy for %s not read: %s", run.store, e)
+        return None, "The money at stake could not be worked out: the order copy could not be read."
+    stats = metrics.order_stats(orders, window)
+    if not stats["orders"]:
+        return None, None
+    return drop_cards.AverageOrder(round(stats["revenue"] * 100), int(stats["orders"])), None
+
+
+def _page_speed(run: _DropRun, path: str) -> tuple[str | None, str | None]:
+    """The page's mobile speed ('poor', 'good' or None) from one Shopify report, and why it is
+    missing when Shopify could not answer."""
+    try:
+        return site_health_mod.page_speed(run.store, path, run.cur), None
+    except AnalyticsError as e:
+        log.info(
+            "CRO drop points: page speed of %s for %s not read: %s", path, run.store, e.message
+        )
+        return None, f"The page's mobile speed could not be read: {e.message[:200]}"
+
+
+def _judge_pages(
+    run: _DropRun,
+    shown: list[dict[str, Any]],
+    behaviour: PageBehaviour,
+    average: drop_cards.AverageOrder | None,
+    device: str,
+    speed: str | None = None,
+) -> dict[str, dict[str, Any]]:
+    """The Why of each page shown (drop_cards.judge), by path."""
+    devices = (drop_cards.ALL, *drop_cards.DEVICES)
+    counts = {
+        d: (
+            drop_funnel.page_counts(run.rows.get("pages_now"), d) or {},
+            drop_funnel.page_counts(run.rows.get("pages_usual"), d),
+        )
+        for d in devices
+    }
+    ga4, clarity = _by_path(behaviour.ga4), _by_path(behaviour.clarity)
+    out = {}
+    for row in shown:
+        path = row["path"]
+        shopify = {
+            d: (now.get(path), None if usual is None else usual.get(path) or drop_cards.NO_COUNTS)
+            for d, (now, usual) in counts.items()
+        }
+        page = drop_cards.PageInputs(
+            device=device,
+            shopify=shopify,
+            ga4=ga4.get(path, []),
+            clarity=clarity.get(path, []),
+            steps={s["key"]: s["state"] for s in row["steps"]},
+            top_ad_visits=_top_ad_visits(run, path, device),
+            orders_lost=row["orders_lost"],
+            speed=speed,
+        )
+        out[path] = drop_cards.judge(page, run.cur, run.w.usual, average)
+    return out
+
+
+def _by_path(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    out: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        out.setdefault(str(r["page_path"]), []).append(r)
+    return out
+
+
+def _top_ad_visits(run: _DropRun, path: str, device: str) -> int | None:
+    """Landing-page views of the page's biggest single ad (all devices only: ad figures are not
+    split by device); None when the ads could not be read."""
+    ads = run.src.ads["now"]
+    if device != drop_cards.ALL or ads is None:
+        return None
+    return max((int(a.get("lpv") or 0) for a in (ads.get(path) or {}).get("ads", [])), default=0)
+
+
+def _unread(
+    behaviour: PageBehaviour, money_why: str | None, speed_why: str | None
+) -> dict[str, str]:
+    """What the Why could not use and why, for the Updates drawer."""
+    named = {
+        "ga4": behaviour.ga4_why,
+        "clarity": behaviour.clarity_why,
+        "money": money_why,
+        "speed": speed_why,
+    }
+    return {k: v for k, v in named.items() if v}
+
+
+def _clarity_votes_note(
+    whys: dict[str, dict[str, Any]], behaviour: PageBehaviour
+) -> dict[str, str]:
+    """Says why Clarity cannot vote yet: it needs MIN_HISTORY_DAYS days of its own figures in the
+    usual days. Nothing when it can vote or when no page is shown."""
+    if not whys or behaviour.clarity_why:  # not read is not the same as no days: say that instead
+        return {}
+    days = max(w["votes"]["clarity"]["days"] for w in whys.values())
+    if days >= drop_rules.MIN_HISTORY_DAYS:
+        return {}
+    return {"clarity_votes": CLARITY_VOTES_NOTE.format(days=days, need=drop_rules.MIN_HISTORY_DAYS)}
+
+
 def _store_rates(
     land: dict[str, Any] | None, report: dict[str, Any] | None
 ) -> tuple[float | None, float | None]:
@@ -1498,6 +1885,9 @@ def delete_change(brand: str, entry_id: data.RowId) -> bool:
 # wait.
 WARM_PAUSE = 2.0
 WARM_CACHED = 0.3  # a read faster than this came from the cache
+# Report points the warm-up leaves for pages opened meanwhile: Drop points asks 6 reports of about
+# 34 points at once (measured 8 Dec 2026), with room to spare.
+WARM_RESERVE = 400
 
 
 def warm_views(brand: str, pause: float = WARM_PAUSE) -> dict[str, Any]:
@@ -1554,6 +1944,7 @@ def warm_views(brand: str, pause: float = WARM_PAUSE) -> dict[str, Any]:
     failed: list[str] = []
     fetched = 0
     for name, read in reads:
+        _leave_room_for_pages(store, brand)
         t0 = time.monotonic()
         try:
             read()
@@ -1569,3 +1960,12 @@ def warm_views(brand: str, pause: float = WARM_PAUSE) -> dict[str, Any]:
         "failed": failed,
         "seconds": round(time.monotonic() - started, 1),
     }
+
+
+def _leave_room_for_pages(store: str, brand: str) -> None:
+    """Wait, when Shopify's last report answer left less than WARM_RESERVE points, until its minute
+    resets, so a page opened meanwhile is not refused (owner, 8 Dec 2026)."""
+    wait = shopify.report_room_wait(store, WARM_RESERVE, datetime.now(UTC))
+    if wait > 0:
+        log.info("CRO warm-up for %s waits %.0f s for Shopify's report allowance", brand, wait)
+        time.sleep(wait)

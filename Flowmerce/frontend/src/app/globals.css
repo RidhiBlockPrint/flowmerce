@@ -1391,10 +1391,16 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ov-day.in { box-shadow: inset 0 0 0 1.5px var(--ink-2); }
 .ov-day.sel { background: var(--ink); color: #fff; }
 .ov-day.sel .w, .ov-day.sel .o { color: #d9d2cb; }
+.ov-day.still { cursor: default; } .ov-day.still:hover { background: var(--surface-3); transform: none; }
+.ov-day .c { font-size: 11px; font-weight: 650; white-space: nowrap; color: var(--muted); }
+.ov-day.sel .c.chg-up { color: #9fd6a6; } .ov-day.sel .c.chg-down { color: #f2a99f; }
 .ov-day-bar { height: 4px; border-radius: 4px; margin-top: auto; }
 .z-high { background: var(--z-high); } .z-mid { background: var(--z-mid); } .z-low { background: var(--z-low); } .z-none { background: var(--line); }
-/* the three cards */
-.ov-trio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; align-items: end; }
+/* the three cards: tops and bottoms level (owner, 8 Dec 2026). The conversion card stretches to the side columns'
+   height and spreads its parts evenly, so no gap opens above or under it. */
+.ov-trio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; align-items: stretch; }
+.ov-trio > .ov-halo { display: flex; flex-direction: column; }
+.ov-trio > .ov-halo > .card { flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
 @media (max-width: 1100px) { .ov-trio { grid-template-columns: minmax(0, 1fr); } }
 .ov-halo { padding: 6px; border-radius: 22px; background: var(--surface-2); border: 1px solid var(--line); box-shadow: 0 14px 34px rgba(30, 26, 23, 0.08); }
 .ov-halo > .card { border-radius: 17px; box-shadow: none; }
@@ -1457,6 +1463,8 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ov-dot { fill: var(--info); stroke: var(--surface); stroke-width: 2; }
 .ov-peak { position: absolute; transform: translate(-50%, -150%); background: var(--info); color: #fff; font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 7px; white-space: nowrap; pointer-events: none; }
 .ov-evlab { position: absolute; transform: translateX(-50%); pointer-events: none; }
+/* On a narrow chart (a phone) an event shows its star only; croOverview.jsx decides, so its spacing matches. */
+.ov-chart .ov-evlab.icon-only { font-size: 0; gap: 0; padding: 3px 5px; }
 .ov-tip { position: absolute; top: 30%; min-width: 210px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 28px rgba(30, 26, 23, 0.14);
   padding: 10px 12px; font-size: 12px; pointer-events: none; z-index: 2; }
 .ov-tip .d { font-weight: 700; font-size: 12.5px; margin-bottom: 6px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -1464,7 +1472,9 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ov-brush { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); position: relative; height: 40px; overflow: hidden; }
 .ov-brush svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ov-brush path { fill: var(--info); fill-opacity: 0.12; stroke: var(--info); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
-.ov-win { position: absolute; top: 0; bottom: 0; right: 0; background: rgba(47, 93, 138, 0.1); border-left: 2px solid var(--info); transition: left 0.3s ease; }
+/* Full width, slid sideways by `transform` (the strip clips the rest): sliding no longer re-lays out the page on every
+   frame, as moving `left` did (8 Dec 2026). */
+.ov-win { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; background: rgba(47, 93, 138, 0.1); border-left: 2px solid var(--info); transition: transform 0.3s ease; }
 .ov-table-wrap { overflow: auto; max-height: 360px; border: 1px solid var(--line-2); border-radius: 10px; }
 /* journey and actions */
 .ov-two { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; align-items: start; }
@@ -1569,10 +1579,6 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ov-movers { display: flex; flex-direction: column; gap: 10px; }
 .ov-mover { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: baseline; font-size: 13.5px; }
 @media (max-width: 640px) { .ov-mover { grid-template-columns: auto minmax(0, 1fr); } .ov-mover > :last-child { grid-column: 2; } }
-/* "Do these first" rows on the CRO Overview: each one opens the Action plan. */
-.ov-todo { font: inherit; color: inherit; text-align: left; width: 100%; background: transparent; border: 1px solid var(--line-2); border-radius: 12px; padding: 10px 12px; cursor: pointer; }
-.ov-todo:hover { background: var(--hover, rgba(0, 0, 0, .03)); border-color: var(--line); }
-.ov-todo:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
 /* The morning brief's full text, as it goes to WhatsApp or email. */
 .brief-text { white-space: pre-wrap; font: 12.5px/1.55 var(--mono, ui-monospace, monospace); background: var(--line-2); border-radius: 10px; padding: 12px 14px; margin: 8px 0 0; max-height: 360px; overflow: auto; }
 .owner-row { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line-2); }
@@ -1645,7 +1651,69 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .cro-fstep .prev { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .cro-fstep .prev span { display: block; height: 5px; border-radius: 5px; background: #d9d2cb; }
 .cro-fstep .prev em { font-style: normal; font-size: 11px; color: var(--muted); white-space: nowrap; }
-.cro-stack { display: flex; flex-direction: column; gap: 1px; font-size: 11.5px; text-align: right; }
+/* The "vs comparison" cell's lines, one under another. A name of its own (8 Dec 2026): it shared .cro-stack with the
+   share bar further down, which squashed these lines into a 14px bar (.cro-vs is the discount panels' grid). */
+.cro-vs-lines { display: flex; flex-direction: column; gap: 1px; font-size: 11.5px; text-align: right; }
+/* Tablets (8 Dec 2026): the panel is narrowed to fit beside the sidebar strip (useFit in croDates.jsx), so the presets
+   column gives up a little room and the two months keep their weekday names apart. */
+@media (min-width: 761px) and (max-width: 1024px) {
+  .dp-panel { grid-template-columns: 200px minmax(0, 1fr); }
+  .dp-main { padding: 14px 12px; }
+  .dp-cal { gap: 10px; }
+}
+/* CRO Drop points (8 Dec 2026): six step cards level in one row, the biggest drop outlined; page grid cells tinted. */
+.drop-steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+.drop-steps.seen-wide { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.drop-step .v { font-size: 26px; }
+.drop-step.drop-worst { border: 2px solid var(--crit); }
+.seen-wide .drop-seen { grid-column: span 2; }
+.drop-seen-lines { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
+.drop-seen-line { display: flex; flex-direction: column; gap: 3px; }
+.drop-seen-rate { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+.drop-grid td.drop-poor { background: var(--crit-soft); }
+.drop-grid td.drop-good { background: var(--ok-soft); }
+.drop-grid tr.drop-picked td { box-shadow: inset 0 2px 0 var(--line), inset 0 -2px 0 var(--line); background-color: var(--surface-2); }
+.drop-grid tr.drop-picked td.drop-poor { background: var(--crit-soft); }
+.drop-grid tr.drop-picked td.drop-good { background: var(--ok-soft); }
+@media (max-width: 1200px) {
+  .drop-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .drop-steps.seen-wide { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .seen-wide .drop-seen { grid-column: 1 / -1; }
+}
+/* Narrow screens and phones (owner, 8 Dec 2026: the CEO reads on a phone): two cards a row, Seen and Bought across the
+   full width so no half row is left empty. */
+@media (max-width: 760px) {
+  .drop-steps, .drop-steps.seen-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .drop-steps > .drop-seen, .drop-steps > :last-child { grid-column: 1 / -1; }
+  .drop-step { padding: 12px; }
+  .drop-step .v, .drop-seen-rate { font-size: 22px; }
+}
+.drop-grid td.drop-page { max-width: 280px; }
+/* CRO Drop points, phase 4 (9 Dec 2026): vote marks in the page list and the Why card of the picked page. */
+.vote-marks { display: inline-flex; gap: 4px; align-items: center; flex: none; }
+.vote-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface); box-sizing: border-box; }
+.vote-dot.worse { background: var(--crit); border-color: var(--crit); }
+.vote-dot.better { background: var(--ok); border-color: var(--ok); }
+.vote-dot.usual { background: var(--faint); border-color: var(--faint); }
+.drop-why-cell { min-width: 240px; }
+.drop-why-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.drop-why { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
+.drop-why-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.drop-why-votes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.drop-witness { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.drop-witness .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.drop-measure { display: flex; flex-direction: column; gap: 1px; }
+.vote-chip { font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 7px; background: var(--surface-2); color: var(--ink-2); }
+.vote-chip.worse { background: var(--crit-soft); color: var(--crit); }
+.vote-chip.better { background: var(--ok-soft); color: var(--ok); }
+.drop-cause { display: flex; flex-direction: column; gap: 2px; }
+.lane-chip.poor { background: var(--crit-soft); color: var(--crit); }
+.lane-chip.good { background: var(--ok-soft); color: var(--ok); }
+.lane-chip.warn { background: var(--warn-soft); color: var(--warn); }
+@media (max-width: 760px) {
+  .drop-why-votes { grid-template-columns: minmax(0, 1fr); }
+  .drop-why { padding: 12px; }
+}
 .th-sort { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; padding: 0; }
 .t tr.fade td { opacity: .55; }
 .t tr.flag td { background: #fdf6f5; }
@@ -2411,12 +2479,6 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .cro-root .act2-money b { font-size: 20px; }
 .cro-root .act2-money span { font-size: 12.5px; }
 .cro-root .ov-mover { font-size: 15px; }
-/* "Do these first": one clean line per action (rank, title, money); long paths end in "…". */
-.ov-todo { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 14px; }
-.ov-todo .t { min-width: 0; display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; }
-.ov-todo .t b { font-size: 15.5px; font-weight: 650; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-.ov-todo .m { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ov-todo .who { flex: none; }
 
 /* Dropbox picker (components/DropboxPicker.jsx) and the product-photo grid in ImageSource */
 .imgsrc-dbx { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -2706,3 +2768,18 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .ship-page .triage-why { grid-column: 3; grid-row: 1; }
 }
 @media (max-width: 700px) { .ship-page .triage-row { padding: 6px 12px; gap: 4px 10px; } }
+
+/* CRO on a phone (owner, 8 Dec 2026: the CEO reads Flowmerce mostly on a phone). Only the CRO parts of the branch's
+   phone rules (cro-drop-points, 10 Dec 2026); the app-wide phone, tablet, glass and motion changes are not in here. */
+@media (max-width: 640px) {
+  .ov-strip { grid-template-columns: repeat(14, minmax(76px, 1fr)); }
+  .ov-day .w, .ov-day .o, .ov-day .c { font-size: 12px; }
+  .ov-trio > .ov-halo { order: -1; }   /* the Store conversion gauge comes first */
+  /* Wide tables marked `sticky-first` (only CRO's Drop points grid uses it): the page column stays in view while the
+     rest slides; its shadow shows there is more to the right. */
+  .table-wrap > .t.sticky-first th:first-child, .table-wrap > .t.sticky-first td:first-child:not([colspan]) { position: sticky; left: 0; z-index: 1;
+    background: var(--surface); box-shadow: 1px 0 0 var(--line-2), 6px 0 8px -6px rgba(30, 26, 23, 0.18); }
+  .table-wrap > .t.sticky-first thead th:first-child { z-index: 2; background: var(--surface-2); }
+  .table-wrap > .t.drop-grid tr.drop-picked > td:first-child { background: var(--surface-2); }   /* the picked page keeps its tint */
+  .drop-grid td.drop-page { max-width: 150px; }   /* the pinned page name leaves room for the steps */
+}

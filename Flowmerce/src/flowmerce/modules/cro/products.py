@@ -48,7 +48,7 @@ from typing import Any
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from . import shopify
+from . import data, shopify
 from .config import STORE_BRAND, cro_config
 from .conversion import FINAL_TTL, run
 from .data import Snapshot
@@ -233,12 +233,7 @@ def ga4_ttl(store: str, last: date, now: datetime | None = None) -> float:
     """How long a GA4 answer is reused: FINAL_TTL when its last day is GA4_SETTLED_DAYS or more
     before the store's today (GA4 has finished processing it), else `cache_seconds`."""
     short = float(cro_config().cache_seconds)
-    try:
-        from zoneinfo import ZoneInfo
-
-        today = (now or datetime.now(ZoneInfo(shopify.shop_info(store)["timezone"]))).date()
-    except Exception:  # noqa: BLE001 - no timezone: keep the short reuse
-        return short
+    today = (now or datetime.now(data.store_zone(store))).date()
     return FINAL_TTL if last <= today - timedelta(days=GA4_SETTLED_DAYS) else short
 
 
@@ -744,7 +739,7 @@ def insights(
 
     def catalog_read() -> tuple[dict[int, dict[str, Any]], str | None]:
         try:
-            return shopify.product_catalog(store, gql), None
+            return data.product_catalog(store), None
         except Exception as e:  # noqa: BLE001 - prices then come from sales / items
             return {}, str(getattr(e, "message", e))[:300]
 

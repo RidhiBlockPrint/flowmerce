@@ -2,6 +2,119 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-10 (CRO Drop points: the Seen card says why a source has no figures)
+
+### Fixed
+- Drop points' Seen card said "No impressions for these days" whenever it had no figures, also when Google search was
+  not read or had nothing stored and when Meta ads were not set up (found in the real-data check of 10 Dec 2026: Search
+  Console had 5,769 Ridhi and 3,532 CPC impressions stored for those days). The answer now carries `seen_read`
+  (`drop_funnel.seen_read`: `read`, `none_stored` or `not_read` per source, all devices only) and the card gives each
+  source without figures one line saying why (`seenGaps` in `lib/cro.js`): not read (reason in Updates), only blog
+  pages read, nothing stored for these days, or no showings. Meta lines name ads with a saved link, the only ones the
+  Ads module counts. A source with figures shows them, as before, and the other source now gets its own line instead of
+  disappearing; the lines follow the answer's own device, not the switch, while a new answer loads. No new request.
+  Tests: `test_drop_funnel.py` (2), `cro-drop-points.test.mjs` (5).
+- `test_search_impressions_join_url_spellings_of_one_blog_page` read `CRO_GSC_PAGE_READ` from the local `.env` and
+  failed with it on; it now clears the switch itself, as the tests in `test_search_pages.py` do.
+
+## 2026-12-10 (CRO Drop points onto main: the CRO work only)
+
+The Drop points work was handed over as a zip and as the branch `cro-drop-points`, both copies of a working folder
+that also held unfinished Ads work (the media buyer's plan), app-wide glass, motion, phone and tablet styles, and files
+that were not in either copy. This branch, `cro-drop-points-dev`, starts from `main` and brings in the CRO work only
+(owner, 10 Dec 2026). The entries below dated 7-10 Dec are the CRO ones from that branch.
+
+### Added
+- `seo/integrations/shopify.py`: `ask_once` and `SlowDown`, which CRO's report reads needed and the handover did not
+  contain. `ask_once` asks Shopify once and never sleeps; a 429 or THROTTLED answer raises `SlowDown` with Shopify's
+  Retry-After and the answer's `extensions` (the report allowance). `_gql` is unchanged. Tests:
+  `tests/unit/seo/test_shopify_ask_once.py` (9).
+- "Drop points" in the CRO menu, after Experiments (`lib/routes.mjs`, `tests/routes.test.mjs`).
+
+### Changed
+- `ads/service.py`: only `ad_spend_with_links` passes each ad's `impressions` on (Drop points' "Seen" step). The
+  branch's media buyer's plan (`ad_tests`, work items) is not in here.
+- `globals.css`: only the CRO styles (Drop points, the Why card, the Overview's level cards and day strip, the date
+  picker on tablets, a CRO-only phone block). The glass, motion, loading-outline, tablet-sidebar and Shipping phone
+  styles are not in here.
+
+### Removed
+- "Do these first" and "What moved orders" from the CRO Overview, as the branch has it (owner, 10 Dec 2026), and their
+  styles.
+
+## 2026-12-10 (CRO: the product list and the store time zone come from the database)
+
+### Changed
+- **CRO › Products and Ads diagnosis read the product list from the database, not Shopify** (owner, 10 Dec 2026: pages
+  never call Shopify when opened; plan `docs/plans/pages-read-from-database.md`, step 1). Titles, types and "from $X"
+  prices come from `flowmerce.product` and `flowmerce.variant`, which the shared sync refreshes every hour; removed
+  products and variants are left out (`modules/cro/data.py` `product_catalog`). Checked on 10 Dec: the same 1,060 Ridhi
+  and 504 Cotton Print Club products and prices as Shopify's own list.
+- **CRO reads each store's time zone from the database, not Shopify** (same plan, step 1). Nearly every CRO page
+  request used to ask Shopify for it (kept 6 hours, asked again after every restart). It now comes from
+  `flowmerce.store.timezone`, read once per process (`modules/cro/data.py` `store_zone`); UTC, with a log line, when
+  it cannot be read. Before the switch the database had Cotton Print Club on America/New_York while its Shopify store
+  is on America/Phoenix; the database team corrected it on 10 Dec at 05:30 UTC at the owner's request. A restart
+  picks up a corrected zone.
+
+### Removed
+- The Shopify product-list and shop-information reads in `modules/cro/shopify.py` (`product_catalog`,
+  `warm_catalog`, `shop_info`).
+
+## 2026-12-09 (CRO Drop points: the Why of each page on the screen)
+
+### Added
+- **Drop points phase 4** (owner, 9 Dec 2026, "Yes, build it"; `docs/plans/cro-drop-points.md` sections 4, 5 and 10): the
+  phase 3 rules now reach the screen.
+  - **Page list:** two new columns for the 15 pages shown: "At stake" (orders lost x the store's average order) and "Why"
+    (three small marks for Shopify, GA4 and Clarity: red worse, green better, grey as usual, hollow too little data;
+    then the verdict and the likely cause in one line). List order is unchanged (one average order, so money has the
+    same order as orders lost). A page with no drop shows no money.
+  - **Why card** for the picked page: the verdict, each source's vote with its figures now and usually (clues such as
+    engaged sessions are marked and do not vote), the likely cause with where the fix starts, or "Cause unclear", or for
+    sources that disagree a pointer to the Clarity recordings.
+  - **Updates notice** "Clarity cannot vote yet" until Clarity has 21 days of its own figures (it has 0 on 9 Dec), so
+    until then a drop point needs Shopify and GA4 to agree.
+  - **Requests:** opening the tab is still one request (the Why of the 15 pages comes inside it; stored GA4 and Clarity
+    rows and the order copy are read together, right after Shopify's reports because they need the pages shown;
+    nothing new is asked of Shopify). Memory: each kept page answer now also holds Shopify's page rows (about 2,100
+    rows a period for Ridhi, roughly 2 MB a key, estimated not measured), kept 5 minutes per brand, range and device
+    as before. Picking a page makes
+    one more, `/api/cro/drop-points/why`, because only that card needs the page's mobile speed (one Shopify report).
+  - Server: `cro/drop_cards.py` (new, pure: puts one page's votes, money and cause together, Clarity's "PC" read as
+    desktop), `cro/service.py` (`_drop_run` kept like a page answer, `drop_points_page`, `drop_point_why`,
+    `PageBehaviour`, `_average_order`), `cro/drop_funnel.py` (`read_clarity`), `cro/site_health.py` (`page_speed`),
+    `cro/ads_landing.py` (per-ad landing-page views, for the "one ad sends most visits" evidence), `cro/api.py` (route).
+    Frontend: `croDropPoints.jsx` (`WhyCard`, vote marks), `views/Cro.jsx`, `lib/cro.js`, `demo/modules/cro.js`.
+  - Votes exist only for the pages shown. The promise-mismatch cause works for ads only (no search terms are stored
+    per page); until Clarity votes, causes lean on Shopify and GA4 and are mostly "Unclear".
+  - Checked: demo and live Ridhi at desktop and 390 px (no sideways page scroll). Live, one day (7 Dec): opening the
+    tab made 1 request of its own, 1.8-3.0 s the first time (Shopify's six reports, as before) and 0.2-0.4 s once
+    Shopify's answers were kept; the Why request took 0.5-0.6 s.
+  - Tests: `tests/unit/cro/test_drop_cards.py` (21; 8 broken copies were each caught), changes in `test_drop_funnel.py`,
+    5 new in `frontend/tests/cro-drop-points.test.mjs`.
+
+### Changed
+- `ads_landing.by_page` ads entries now carry `lpv` (landing-page views). The "Biggest drop" chip is red.
+
+### Not done (phase 5, not approved yet)
+- Claude's wording of the action plan and the "Start experiment" link.
+
+### To undo
+- Delete `cro/drop_cards.py` and `tests/unit/cro/test_drop_cards.py`; in `cro/service.py` put `drop_points` and
+  `drop_points_page` back to the earlier single function (no `_drop_run`, `PageBehaviour`, `_average_order`,
+  `_judge_pages`, `drop_point_why`); remove `read_clarity`/`_read_stored` in `drop_funnel.py`, `page_speed` in
+  `site_health.py`, the `/drop-points/why` route in `api.py`, the `lpv` key in `ads_landing.py`; in the frontend remove
+  `WhyCard`, `VoteMarks`, `WhyLine` and the two grid columns, the `w` request in `Cro.jsx`, the phase 4 helpers in
+  `lib/cro.js`, the demo `dpWhy`/`dropPointWhy` and the "phase 4" block after the Drop points styles in `globals.css`.
+
+## 2026-12-09 (CRO: the Action plan no longer runs Claude by itself)
+
+### Changed
+- **Opening CRO › Action plan no longer asks Claude for a plan** (owner, 9 Dec 2026: the section is to be removed). The
+  page's once-a-day automatic request (`auto: true`) now only answers the saved plan; only "Refresh" spends from the
+  Claude budget (`modules/cro/ai_advice.py` `start`).
+
 ## 2026-12-09 (Ads: a reached Meta request limit waits for the hourly round)
 
 ### Fixed
@@ -87,6 +200,118 @@ Owner approved 9 Dec 2026 ("Yes, build it"), after the Creative Insights and Ads
   layout grid" section at its end, and delete `frontend/tests/shipping-layout.test.mjs`. The copies in
   `data/undo/*ship*2026-12-09*` show the old text.
 
+## 2026-12-08 (Date picker fits on tablets and small laptops)
+
+### Fixed
+- **The date picker and "Compare to" panels** on the CRO and Ads pages no longer run under the sidebar or past the
+  right edge of the screen on tablets and small laptops (seen at 780 px: the panel was 748 px wide, started under the
+  76 px sidebar strip and made the page scroll sideways). The open panel now stays inside the page area, 16 px from
+  the sidebar and the scrollbar, and narrows when the page area is narrower than the panel. On tablets (761-1024 px)
+  the presets column is a little narrower so the two months keep their weekday names apart. Phones (one column) and
+  wide screens look as before. Code: `fitInside` in `frontend/src/lib/cro.js`, `useFit` in
+  `frontend/src/components/croDates.jsx`, a tablet rule after the `.dp-*` phone rule in `app/globals.css`.
+- Checked in the browser on the demo preview at 390, 780, 1060 and 1280 px on CRO Overview and Ads Overview: both
+  panels inside the page area, no sideways scroll. Not checked on a real tablet.
+- To undo: put back the old `useFit` in `croDates.jsx`, remove `fitInside` from `lib/cro.js` and its six tests from
+  `tests/cro-dates.test.mjs`, and remove the `@media (min-width: 761px) and (max-width: 1024px)` `.dp-*` rule.
+
+## 2026-12-08 (CRO Drop points: a note when Google's search figures are not in yet)
+
+### Added
+- **Drop points says when Google's search figures are not in yet** (owner, 8 Dec 2026). Google sends its final search
+  figures 2-3 days late, so a range ending yesterday showed no Google search line, or too few showings, without a
+  reason. When the range ends after the last day Google covers, the Updates drawer now says so. With
+  `CRO_GSC_PAGE_READ` on it names that day (the newest stored Search Console day, one small read in parallel with the
+  page's others). Otherwise, or if that read fails (logged), it says the last days "may" have none yet, from the usual
+  3-day delay (`search_pages.SETTLE_DAYS`). One device has no Google line, so no note. Code: `service._search_reaches`,
+  `service._search_late`, `search_pages.stored_newest_day`; title in `views/Cro.jsx`. 14 unit tests.
+  Checked in the browser at desktop and 390 px with the switch off. With the switch on (named day) it is checked by
+  tests only, until the local app is restarted.
+
+### To undo
+- Remove `_search_reaches`/`_search_late`/`GoogleReach` and the fourth read in `service.drop_points`,
+  `stored_newest_day` and `SETTLE_DAYS` in `search_pages.py`, the `search_late` title in `views/Cro.jsx` and the tests.
+  No stored data changes.
+
+## 2026-12-08 (CRO: no more silent 20-second waits when Shopify's report allowance runs out)
+
+### Fixed
+- **A CRO page no longer waits 20 seconds in silence when Shopify is busy** (owner, 8 Dec 2026). Cotton Print Club's
+  Drop points once took 23 s and came back empty. Shopify allows each store 1,000 report points a clock minute; one
+  Drop points query costs about 34 and the page asks six at once (measured the same day). After a restart the
+  background warm-up re-reads every CRO view, so a page opened then could find the minute used up. The shared Shopify
+  helper then waited 2 + 4 + 6 + 8 s without a log line and gave up. The cause is the best fit to the numbers, not
+  seen in a log (there was none).
+  - `seo/integrations/shopify.py`: every wait and the final give-up are logged with the brand. New `ask_once` asks
+    once and raises `SlowDown` (or `TooManyRequests` for HTTP 429) with Shopify's cost figures. `_gql` keeps its
+    waits for every other caller (orders, articles, Shipping, Creative), pinned by tests before the change.
+  - `cro/shopify.py`: report reads ask once (`report_gql_for`, used by `cro/conversion.run`). When the allowance is
+    used up the page says so at once: "...used up for this minute... Try again in about 40 seconds." Each answer
+    notes what is left; within one minute the lowest figure wins, and a time without a zone is read as UTC.
+  - `cro/service.py`: the warm-up waits until Shopify's minute resets whenever fewer than 400 points
+    (`WARM_RESERVE`) are left, at most 60 s, so a page opened meanwhile has room.
+  - 33 new unit tests (`tests/unit/seo/test_shopify_slow_down.py`, `tests/unit/cro/test_report_allowance.py`, one
+    added to the warm-up test). Live check: both stores' Drop points read through the new path (about 2.5 s). Not
+    checked live: the "used up" message, which would mean using up a store's allowance on purpose.
+
+### To undo
+- In `cro/conversion.py` put back `shopify.gql_for(store)` and remove `_leave_room_for_pages` from `warm_views`.
+  That restores the old waits; the logging can stay.
+
+## 2026-12-08 (CRO Drop points: an Industry line on three cards)
+
+### Added
+- **Drop points shows how home stores usually do** (owner, 8 Dec 2026). Under three of the whole store's cards a muted
+  line gives Littledata's median for Home & Furniture Shopify stores (78 stores, 31 Aug - 28 Nov 2026) with our own
+  share counted the same way: Visits "Industry 1.0% of visits buy · ours 3.8%" (mobile 1.1%, desktop 1.3%), Added to
+  cart "Industry 5.9% of visits add to cart" (all devices only), Bought "Industry 44.0% of checkouts buy" (all
+  devices only). The best fifth of stores shows on hover. The source is named and linked in the funnel heading.
+  Cards without a published figure (Viewed a product, Reached checkout, Seen, tablets, single pages) get no line.
+  Context only: it never changes a verdict.
+  - `cro/industry.py` (new): the fixed table and `lines`; `cro/drop_funnel.build` adds `store.industry` and
+    `industry_source`. Frontend: `industryText` (`lib/cro.js`), `IndustryLine` (`croDropPoints.jsx`), the heading
+    link (`views/Cro.jsx`), demo figures (`demo/modules/cro.js`).
+  - The 16 direct competitors from the owner's competitor playbook are in `docs/plans/cro-drop-points.md`
+    (open question 5) as the competitors to watch.
+  - 12 new tests (`tests/unit/cro/test_industry.py`, 4 in `frontend/tests/cro-drop-points.test.mjs`). Browser check
+    on live Ridhi data, desktop and 390 px.
+
+### To undo
+- Delete `cro/industry.py` and its test, remove the `industry` and `industry_source` lines from
+  `drop_funnel.build`, and remove `industryText`, `IndustryLine`, the heading link and the demo `DP_INDUSTRY` figures.
+
+## 2026-12-08 (CRO Drop points: the rules for votes, money at stake and causes)
+
+### Added
+- **Drop points' rules (phase 3)** (owner, 8 Dec 2026; `docs/plans/cro-drop-points.md` section 4), as plain
+  functions in `cro/drop_points.py`. Not on the screen yet: phase 4 wires them in.
+  - Three witnesses vote on a page and device against its own usual 28 days, with the funnel's 95% test: Shopify
+    (orders out of visits), GA4 (add-to-carts out of sessions) and Clarity (visits with rage clicks, dead clicks or
+    quick backs; higher is worse). A witness needs 21 days of its own figures and 30 visits.
+  - Two "worse" make a drop point, even if the third source says "better" (owner, 9 Dec 2026). One "worse" puts
+    the page on watch; one "worse" with a "better" means the sources disagree and no cause is given.
+  - Money at stake: orders lost x the store's average order, in cents, rounded once. Pages without a usual have no
+    money figure and come after the priced ones, most visits first.
+  - The likely cause from a fixed table of six patterns, named only with all of its evidence, otherwise "Unclear".
+    "Many searches found nothing" was left out: Shopify's searches are not tied to a page.
+
+### Changed
+- **The GA4 page report reads 31 days back once** (`cro/behaviour.py`, `ga4_ranges`), so GA4 can vote at once
+  instead of from about 26 Dec. When the history is short, the daily read also asks the days 4-31 back in four
+  week-long pieces, newest first, each saved before the next. "Short" means: within the last 31 days, the oldest
+  day that all three reads (page, page x device, page x channel) have stored is under 29 days back, or one of them
+  has none. So a read that fails part-way, even half-way through a piece, is done again next time, and so is the
+  first read after the read was switched off for a while (`oldest_ga4_day`). Which day a stored row covers is now
+  one helper (`behaviour.stored_day`, the middle of its window), also used by the funnel's GA4 figures. Only where `CRO_GA4_PAGE_READ` is on (locally); it runs on the first GA4 read after the
+  local app restarts. Expected size, from the first reads' figures: about 500 rows a day for Ridhi and 340 for
+  Cotton Print Club, so about 24,000 rows (not measured).
+- 66 new tests (`tests/unit/cro/test_drop_points.py`) and 17 in `test_behaviour_ga4.py` (including days in Los
+  Angeles and Kolkata); 23 broken copies of the rules were each caught by a test.
+
+### To undo
+- Delete `cro/drop_points.py` and its test. In `cro/behaviour.py` make `read_ga4_pages` read `[GA4_DAYS]` only
+  (drop `ga4_ranges` and `oldest_ga4_day`; `stored_day` can stay). Rows the history read saved are ordinary GA4 rows; they can stay.
+
 ## 2026-12-08 (Shipping on a phone)
 
 From the phone work (owner, 8 Dec 2026: the CEO reads Flowmerce mostly on a phone); only Shipping's part goes live here.
@@ -95,6 +320,86 @@ From the phone work (owner, 8 Dec 2026: the CEO reads Flowmerce mostly on a phon
 - **Shipments:** below 640px the five filters fold behind one Filters button that counts the filters set
   (`activeFilterCount` in `lib/shipping.js`), and each order is a card (order and days on top, status below).
 - **Hand checks:** each order is a card: order and its type on top, what is wrong across the whole card below.
+
+## 2026-12-07 (CRO: the top strip follows the date picker, week on week and month on month)
+
+### Changed
+- The CRO Overview's "Last 14 days" strip now follows the date picker. Pick weeks (Last N weeks, Week to date) and it
+  shows the last 12 weeks; pick months, quarters or a year (Last N months, Month to date, a quarter, Year to date) and
+  it shows the last 12 months. Each tile has its orders, the change against the week or month before (green up, red
+  down) and a line coloured by how well it converted against the other tiles. The unfinished current week or month is
+  compared with the same days of the one before. Clicking a tile picks that week or month and keeps the strip in weeks
+  or months (?g=week|month). A week or month whose figures start part-way is left out. Other picks keep the 14 days.
+- A Day / Week / Month switch sits beside the strip's title, so the strip can be changed without opening the date
+  picker. It changes only the strip, not the chosen dates, and holds until the date picker is used again.
+- The same Day / Week / Month switch on the Ads Overview's strip (store sales, ad spend and MER a week or month, the
+  change in store sales against the one before, the bar coloured by MER against the spend call's lines; it follows the
+  date picker as on CRO) and on Home, where a new strip above the tiles shows total sales and orders by day, week or
+  month for the brand chosen in the top bar (both added on All), coloured by conversion. Clicking a Home tile shows
+  that day, week or month in every tile below, against the same number of days before (GET /api/cro/home-period
+  takes period=custom&from=&to=); a period button, or the same tile again, goes back.
+- CRO Overview: picking two or more days (a week or month tile, or dates from the picker) now shows exactly those days
+  in Net sales by day (against the same number of days before), Visits by day and Average order. The first two get a
+  button for the chosen length (e.g. 7D, 30D), selected, beside 7D / 14D / 28D. They now read the whole chosen month;
+  before, they read 28 days, so a month was cut short and a week showed four weeks. Best hours to sell keeps its 28
+  days (fewer would leave most hours empty).
+- Ads Overview (one brand and the company view): the two daily charts under the strip now draw exactly the chosen
+  days, named in their titles, so picking a day, week or month tile changes them too. Before, they always drew at least
+  14 days, so a picked week showed the week before as well and looked unchanged. One chosen day keeps the 14 days
+  ending on it (one point cannot make a line).
+- Home's Month strip on All was slow: 24 s the first time on the local app (each store about 3 s alone). The strip
+  read the CRO page's full conversion report for a year, which also asks Shopify for a year's split by device that the
+  strip never shows; six year-long analytics queries at once got Cotton Print Club throttled, and each refusal waits
+  2, 4, 6 then 8 s. The strip now reads only each store's daily visits (`cro/company.py` `_daily_visits`): 6.0 s the
+  first time, 0.008 s after. If Shopify's visits cannot be read, the strip keeps its sales and shows visits as not
+  reported (logged). The demo now holds about 13 months of sample days (was 70), so its Month strip shows 12 months
+  and its Week strip 12 weeks; before, it showed 3 months and 10 weeks.
+- Day / Week / Month switch on Home, CRO and Ads: while the new strip loaded (seconds for a year on the real app), the
+  page kept the answer for the unit before and drew it under the new one, so Week showed 2 weeks and Month showed only
+  Oct, Nov and Dec, and a tile clicked then picked from those. The strip now shows its loading block until the answer
+  for the chosen unit arrives (`lib/cro.js` `stripReady`). Only the demo hid this: it answers at once.
+- Ads Overview (one brand and the company view): the Day / Week / Month strip now leads the page, under the date
+  picker, as on Home and CRO. It used to sit near the bottom, in the card with the two daily charts; those charts stay
+  where they were and still follow a picked tile.
+- The Ads demo also holds about 13 months of sample days (was 90), so the Ads Overview's Month strip shows 12 months
+  for one brand and for the company view. Only the demo changes.
+- Home: picking a week or month tile now draws exactly those days in the Sales chart (against the same number of
+  days before), the Orders and Visits columns, the Average order line and the ad spend line in the Ads tile. Before,
+  the Sales chart always drew at least 14 days and the small tiles their last 6-14 days, so a picked month was cut
+  short and a week showed the week before too. One picked day, or a period button, keeps today's charts.
+  (`cro/company.py` `chart_start`; `lib/cro.js` `tileDays`. A picked week early on shows only its finished days.)
+- The Ads company view (top bar on All) gets the same strip with Day / Week / Month: both brands' store sales, ad spend
+  and MER added up. The brands have different spend-call lines, so the bar there compares each tile's MER with the
+  other tiles shown (above usual, usual, below usual).
+
+### Added
+- GET /api/ads/days (daily spend, store sales and MER for up to 366 days), GET /api/ads/company-days (the same for both
+  brands added up) and GET /api/cro/home-strip (Home's days for
+  the last 14 days, 13 weeks or 12 months ending today). Both are read in the page's one batch request.
+
+## 2026-12-07 (CRO: plan for "Where visitors drop", and phase 1: the daily Clarity read)
+
+### Added
+- **Daily Microsoft Clarity read** (owner approved phase 1 of `docs/plans/cro-drop-points.md`, 7 Dec 2026), off
+  until `CRO_CLARITY_READ=true`. From the first CRO round after each store's midnight, it reads Clarity's last 24
+  hours (pages, pages x device, pages x channel) into the new table `flowmerce.cro_behaviour_daily`, and logs every
+  call in `flowmerce.cro_clarity_call`. A read counts as done only once its rows are saved, so a failed read is
+  tried again next round. It makes at most 8 calls in any 24 hours (Clarity allows 10 a day), stops for 24 hours
+  after a refused token or Clarity's limit, and removes rows after 400 days. It runs after both stores' orders and
+  alarms, so a slow Clarity never delays them. Code: `cro/clarity.py`, `cro/behaviour.py`, hooked into
+  `cro/scheduler.py`. SQL: `new-database-sql/cro_behaviour_daily.sql` (run by the owner the same day). Tokens:
+  `RIDHI_CLARITY_TOKEN`, `CPC_CLARITY_TOKEN`. First real read the same day: Clarity answers `Url`, not `URL`
+  (the first read saved nothing), so the page field is now read whatever its case. Only the store's own web
+  address and its myshopify address are kept (Shopify theme previews are skipped and counted). Findings are in
+  `docs/02-connectors-and-apis.md` §4.4. Then, on the owner's yes, Clarity is stored **one row per page**: ad tags
+  had split one page into up to 249 web addresses (2,150 rows from one Ridhi read, now 149 pages). Counts are
+  added up, click shares are worked out over all the page's sessions, and scroll depth and time are weighted by
+  visits; a figure with no rule is left out and logged. 60 unit tests.
+  The 3,009 rows saved per web address that morning were rebuilt as 627 page rows on the owner's yes (backup
+  and dry run first; one-off script kept outside the project).
+- `docs/plans/cro-drop-points.md`: plan (phase 1 built, see above) to find where shoppers leave each page, using Shopify, GA4
+  and Microsoft Clarity as three witnesses (a page counts only when two agree), with Meta ads and Search Console as
+  context, a fixed table of causes and a page-specific fix. Waits for the owner's yes, phase by phase.
 
 ## 2026-12-07 (Shipping: In production page, phase 1)
 

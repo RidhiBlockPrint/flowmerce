@@ -19,14 +19,17 @@ For one store the CRO page's own figures are returned unchanged.
 from __future__ import annotations
 
 import calendar
+import logging
 from collections.abc import Callable, Sequence
 from datetime import date, timedelta
 from typing import Any
 
-from . import goals, service
+from . import conversion, goals, service
 from .config import MIN_ORDERS_FOR_COMPARISON, MIN_SESSIONS_FOR_COMPARISON
 from .periods import metric_block
 from .shopify import AnalyticsError
+
+log = logging.getLogger(__name__)
 
 BRANDS = ("ridhi", "cpc")
 PERIODS = ("today", "yesterday", "7d", "30d", "mtd")
@@ -45,9 +48,14 @@ def _ratio(a: float | None, b: float | None, scale: float = 1.0) -> float | None
     return round(a / b * scale, 2)
 
 
-def period_range(period: str, today: date) -> tuple[date, date]:
+def period_range(
+    period: str, today: date, span: tuple[date, date] | None = None
+) -> tuple[date, date]:
     """The first and last day of a period, in store days: today; yesterday; the last 7 or 30
-    complete days (yesterday back); the month to date (today included)."""
+    complete days (yesterday back); the month to date (today included); or `span` for a custom
+    period (a day, week or month picked on Home's strip, checked by home_period)."""
+    if period == "custom" and span is not None:
+        return span
     if period == "today":
         return today, today
     if period == "yesterday":
@@ -242,12 +250,24 @@ def month_goal(
     }
 
 
-def _read(brand: str, period: str, today: date) -> dict[str, Any]:
+def chart_start(period: str, first: date, last: date) -> date:
+    """First day of Home's sales chart. A week or month picked on the strip ("custom") is drawn
+    exactly (owner, 7 Dec 2026: the tiles change the charts below); a preset, or one picked day,
+    shows at least CHART_DAYS days."""
+    n = (last - first).days + 1
+    if period == "custom" and n >= 2:
+        return first
+    return last - timedelta(days=max(CHART_DAYS, n) - 1)
+
+
+def _read(
+    brand: str, period: str, today: date, picked: tuple[date, date] | None = None
+) -> dict[str, Any]:
     """One store's reports for Home: the period against the one before, the chart's days (and the
     days before them), the daily visits behind the conversion band, and the month so far."""
-    first, last = period_range(period, today)
+    first, last = period_range(period, today, picked)
     n = (last - first).days + 1
-    chart_first = last - timedelta(days=max(CHART_DAYS, n) - 1)
+    chart_first = chart_start(period, first, last)
     prev_first = first - timedelta(days=n)
     span_first = min(last - timedelta(days=HISTORY_DAYS - 1), chart_first, prev_first)
 
@@ -287,18 +307,35 @@ def _read(brand: str, period: str, today: date) -> dict[str, Any]:
     }
 
 
-def home_period(brand: str | None, period: str | None) -> dict[str, Any]:
-    """Home for one store (`brand`) or both (`brand` None) for a period (default: yesterday):
+def _custom_span(frm: str | None, to: str | None, today: date) -> tuple[date, date]:
+    """A custom period's days: both dates given, in order, not after today, at most 366 days."""
+    try:
+        first, last = date.fromisoformat(frm or ""), date.fromisoformat(to or "")
+    except ValueError:
+        raise service.InputError("A custom period needs from and to as YYYY-MM-DD.") from None
+    if first > last or last > today:
+        raise service.InputError("Pick days in order, ending today at the latest.")
+    if (last - first).days + 1 > 366:
+        raise service.InputError("Pick at most 366 days.")
+    return first, last
+
+
+def home_period(
+    brand: str | None, period: str | None, frm: str | None = None, to: str | None = None
+) -> dict[str, Any]:
+    """Home for one store (`brand`) or both (`brand` None) for a period (default: yesterday), or
+    for any days `frm`..`to` with period "custom" (a tile of Home's strip, owner 7 Dec 2026):
     the KPI blocks against the period before, the sales breakdown, the sales chart (at least 14
     days, with the days before them), the daily figures behind the small tiles, each brand's share
     of sales (both stores) and the month's goal. The module docstring says how stores are added."""
     period = period or "yesterday"
-    if period not in PERIODS:
-        raise service.InputError(f"period must be one of {', '.join(PERIODS)}")
+    if period not in (*PERIODS, "custom"):
+        raise service.InputError(f"period must be one of {', '.join(PERIODS)} or custom")
     brands = [brand] if brand else list(BRANDS)
     ctx = {b: service._ctx(b) for b in brands}  # an unknown brand is an InputError
     today = min(service._today(tz, now) for _, tz, now in ctx.values())
-    parts = service._together(*(lambda b=b: _read(b, period, today) for b in brands))
+    picked = _custom_span(frm, to, today) if period == "custom" else None
+    parts = service._together(*(lambda b=b: _read(b, period, today, picked) for b in brands))
     first, last = parts[0]["range"]
     n = (last - first).days + 1
     partial = last == today
@@ -360,4 +397,64 @@ def home_period(brand: str | None, period: str | None) -> dict[str, Any]:
         "last_order_at": max((x for x in last_orders if x), default=None),
         "orders_synced_at": min((x for x in synced if x), default=None),
         "cvr_error": next((p["cvr_error"] for p in parts if p["cvr_error"]), None),
+    }
+
+
+STRIP_UNITS = ("day", "week", "month")
+
+
+def strip_range(unit: str, today: date) -> tuple[date, date]:
+    """The days Home's strip reads, ending today: 14 days; 13 weeks, Sunday to Saturday as in
+    Shopify (12 shown, one more so the first has a week before it); or 12 months (a 13th would pass
+    the 366-day limit)."""
+    if unit == "week":
+        sunday = today - timedelta(days=(today.weekday() + 1) % 7)
+        return sunday - timedelta(weeks=12), today
+    if unit == "month":
+        months = today.year * 12 + today.month - 1 - 11
+        return date(months // 12, months % 12 + 1, 1), today
+    return today - timedelta(days=13), today
+
+
+def _daily_visits(store: str, first: date, last: date, today: date) -> list[dict[str, Any]]:
+    """Shopify's sessions and completed checkouts for each complete day, or none when Shopify
+    analytics cannot be read (logged; the strip then shows visits as not reported)."""
+    try:
+        return conversion.daily_between(store, first, last, today)
+    except AnalyticsError as e:
+        log.warning("Home strip: visits for %s could not be read: %s", store, e)
+        return []
+
+
+def home_strip(brand: str | None, unit: str | None) -> dict[str, Any]:
+    """Home's strip by day, week or month (owner, 7 Dec 2026): one store's days, or both stores'
+    added up, ending today (orders, sales, visits and conversion a day). The page groups them into
+    weeks or months; nothing else is worked out here.
+
+    Visits are read as Shopify's daily sessions only, not the CRO page's full conversion report:
+    that also asks for a year's split by device, which the strip never shows, and on All six
+    year-long ShopifyQL queries at once got CPC throttled (measured 7 Dec 2026 on the
+    local app, All, first read: 24 s before, 6 s after). Failures: sales fail loudly; visits
+    Shopify cannot give fall back to "not reported" (logged), as on Home's tiles."""
+    unit = unit or "day"
+    if unit not in STRIP_UNITS:
+        raise service.InputError(f"unit must be one of {', '.join(STRIP_UNITS)}")
+    brands = [brand] if brand else list(BRANDS)
+    ctx = {b: service._ctx(b) for b in brands}  # an unknown brand is an InputError
+    today = min(service._today(tz, now) for _, tz, now in ctx.values())
+    first, last = strip_range(unit, today)
+    rq = service.RangeQuery(frm=first.isoformat(), to=last.isoformat(), compare="none")
+
+    def one(b: str) -> list[dict[str, Any]]:
+        trend = service.sales_trend(b, rq)
+        return store_days(trend["current"], _daily_visits(ctx[b][0], first, last, today))
+
+    parts = service._together(*(lambda b=b: one(b) for b in brands))
+    return {
+        "brands": brands,
+        "unit": unit,
+        "from": first.isoformat(),
+        "to": last.isoformat(),
+        "today": today.isoformat(),
+        "days": parts[0] if len(parts) == 1 else combine_days(parts),
     }
