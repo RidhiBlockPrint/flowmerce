@@ -180,6 +180,26 @@ def ads_config() -> AdsConfig:
     )
 
 
+def sheet_test_rule_on() -> bool:
+    """Judge test ads by the media buyer's sheet (owner, 9 Dec 2026): after the test spend, ROAS
+    2.2+ wins, 1.8-2.2 gets 2 more days, under 1.8 is turned off. Off until ADS_SHEET_TEST_RULE=on,
+    switched on locally first, then on Render. To undo, remove the setting: every verdict is then
+    the Daily sheet's $110 / $220 rule again."""
+    return _is_on("ADS_SHEET_TEST_RULE")
+
+
+def light_creatives_on() -> bool:
+    """On an hourly round, read an ad's creative from Meta only when it is new or changed; the full
+    round still reads them all (owner, 9 Dec 2026: reading all ~1,900 creatives every hour kept
+    Meta's request limit full). Off until ADS_LIGHT_CREATIVES=on, switched on locally first, then
+    on Render. To undo, remove the setting: every ad's creative is then read every round again."""
+    return _is_on("ADS_LIGHT_CREATIVES")
+
+
+def _is_on(name: str) -> bool:
+    return (os.environ.get(name) or "").strip().lower() in ("on", "1", "true", "yes")
+
+
 _client: SupabaseClient | None = None
 
 
@@ -195,18 +215,6 @@ def ads_client() -> SupabaseClient:
             dataclasses.replace(shipping_config(), schema=ads_schema()), transport
         )
     return _client
-
-
-def light_creatives_on() -> bool:
-    """On an hourly round, read an ad's creative from Meta only when it is new or changed; the full
-    round still reads them all (owner, 9 Dec 2026: reading all ~1,900 creatives every hour kept
-    Meta's request limit full). Off until ADS_LIGHT_CREATIVES=on, switched on locally first, then
-    on Render. To undo, remove the setting: every ad's creative is then read every round again."""
-    return _is_on("ADS_LIGHT_CREATIVES")
-
-
-def _is_on(name: str) -> bool:
-    return (os.environ.get(name) or "").strip().lower() in ("on", "1", "true", "yes")
 
 
 def set_ads_client(client: SupabaseClient | None) -> None:

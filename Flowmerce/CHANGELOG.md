@@ -155,6 +155,69 @@ parcels, so a parcel moving fine appeared there beside its sister parcel that ha
   that Shopify leaves out, so it showed 27,678 computer visitors against Shopify's 7,894; with the filter it is 8,558
   against 7,686. The screen says "US people". Findings in `docs/plans/cro-journey.md` section 5.
 
+## 2026-12-11 (Ads: the pages Today replaced are deleted)
+
+### Removed
+- **Ads > Actions, Search terms, Funnel, Tests and the media buyer's plan pages** (Start here and steps 1 to 6), with
+  their routes (`/api/ads/actions`, `/search-terms`, `/tests`, `/plan`, `/plan/tests`, `/plan/items/...`,
+  `/plan/facts`), demo answers and tests (owner, 11 Dec 2026: "Yes, delete them"; `docs/plans/ads-today.md`, step 2).
+  Deleted files: `modules/ads/buyer_service.py`, `frontend/src/components/adsPlan.jsx`, `adsTests.jsx`,
+  `tests/unit/ads/test_buyer_copy_tests.py`. Every changed file was first copied to
+  `backups/ads-old-pages-2026-12-11/` (local only), which is the way back.
+- **The switches `ADS_TODAY`, `ADS_ACTION_CHECKS` and `ADS_BUYER_PLAN`.** Left in an `.env` they do nothing.
+
+### Changed
+- Ads > Today, its old-sale-text and fair-test cards and Home's Ad funnel box are always on. The Ads menu is Today,
+  Overview, Campaigns, Creatives, and under Advanced Diagnosis, ABO to CBO gap and Rules.
+- Overview's "Today's plan" box lists Today's top 4 cards, and its button opens Today.
+- The live offer is edited on Ads > Rules (`PATCH /api/ads/rules/offer`, at most 200 characters, audit entry
+  `ads.live_offer_saved`); Rules still opens if the offer cannot be read.
+- Where a product's winners move to is no longer picked by hand: the ABO to CBO gap and Creative's briefs use the
+  product's scaling campaign that spent the most (`service.launch_map`). `buyer_plan.py` keeps only the losing-ads
+  rule; `ad_tests.py` only what Today and the briefs use. No database change.
+
+## 2026-12-11 (Ads > Today: one list of what to change, ranked by money)
+
+### Added
+- **Ads > Today** (owner, 11 Dec 2026; `docs/plans/ads-today.md`), behind `ADS_TODAY` (off; on in the local `.env`).
+  The media buyer's one list a day for the brand in the top bar: first the store's sales per $1 of all ads above, at
+  or below the break-even (new Rules setting "Break-even MER", 3.0), with Meta's and Google's claims shown apart,
+  then every change the existing rules call for (stop,
+  budget, scale a winner, new version, old sale text, fair test, losing ads, ad sets not spending for 3 days, test
+  results, next tests, Diagnosis's "act" findings, Google negative and own keywords), ranked by money per day, at
+  most 6 of a kind, 15 a page. Ads younger than 3 full days, ads in their test and running tests wait under "Not
+  today" with the day to look again.
+  - **Stalled tests** (owner, 11 Dec 2026): live test ads still under the $110 test spend after 14+ full days get one
+    card per ad set. ABO ads with a purchase at ROAS 2.2+ are re-tested in their own ad set ($110 over 3 days), the
+    rest and every CBO ad are turned off. They leave the waiting list; Today's Fair test card keeps ads under 14 days.
+    Retargeting and bottom-of-funnel ad sets ("retarget", "remarket", "BOF" or "BOFU" in the campaign or ad set
+    name) are left out, as they spend little by nature (owner, 11 Dec 2026).
+    Any other card about a stalled ad (Fair test, Old sale text, Next test) is left out, so no ad shows twice; an
+    old sale in a re-test's text is named on its line. Ads are named in full, as codes repeat. On 11 Dec: Ridhi 16
+    ad sets (36 ads off, 5 re-tests), CPC 11 (18 off, 4 re-tests), 6 shown at a time like every kind. The demo has
+    one such ad.
+  - Done, Dismiss (with a reason) and Look again (a day up to 60 days ahead) per card, with Undo and a history. A Done
+    or Dismiss holds 7 days, so a rule that still applies brings the card back.
+  - Read-only towards Meta and Google: Done only records the change the buyer made there.
+  - One request when the page opens; the ad rows are read once for every rule. Measured locally: 0.93 s for a first
+    read of CPC (Actions alone 0.89 s), 0.07 s once kept.
+  - With the switch on, the Ads menu leads with Today, Diagnosis moves under Advanced, and Funnel, Actions, Tests,
+    Search terms and the plan steps leave the menu (their pages still open from old links). Home gains a folded "Ad
+    funnel" box for its own days, read only when opened; on All each brand's funnel shows on its own.
+  - The reason and look-again day need `new-database-sql/ads_today.sql`, run in Supabase by the owner on 11
+    Dec 2026 (undo `ads_today_rollback.sql`). Where it has not been run, a mark says which file to run and
+    saves nothing.
+  - New `ads/today.py` (rules), `ads/today_service.py` (the answer and marks), `GET /api/ads/today`,
+    `POST /api/ads/today/mark`, `frontend/src/components/adsToday.jsx`; tests `tests/unit/ads/test_today.py`,
+    `test_today_service.py`, `frontend/tests/ads-today.test.mjs`. The demo answers Today and shows its menu.
+  - Undo: remove `ADS_TODAY` and restart.
+
+### Changed
+- `ads/service.py`: each ad row also carries its last 3 days' spend, and the Actions rules can run on rows already read
+  (`_action_cards`). `ads/data.py` reads and saves a mark's reason and look-again day (`action_marks`); a mark from
+  Actions or Diagnosis now clears an older Today reason and day (saved as before until `ads_today.sql` is run).
+- `routes.mjs`: an Ads menu entry may be moved under Advanced by any of several switches (`demote` takes a list).
+
 ## 2026-12-11 (Creative Strategist in US dollars)
 
 ### Changed
@@ -268,6 +331,81 @@ that were not in either copy. This branch, `cro-drop-points-dev`, starts from `m
 - "Do these first" and "What moved orders" from the CRO Overview, as the branch has it (owner, 10 Dec 2026), and their
   styles.
 
+## 2026-12-10 (Ads and Creative: the sheet's figures on the work lists, and part B of the briefs)
+
+### Added
+- **Hook rate and hold rate as the media buyer's sheet counts them** (owner, 10 Dec 2026): hook rate = people who
+  watched 25% ÷ impressions; hold rate = ThruPlays ÷ impressions. Shown with their formulas on Stop losing ads,
+  Re-tests and the Video and Static briefs, next to spend, ROAS and average watch time. An image ad shows "—"; a
+  carousel of videos counts as a video once someone watched 25% of it.
+- **ThruPlays** come with the same daily Meta read (one more field, no new request) into the new column
+  `ads_daily.video_thruplays` (`new-database-sql/ads_thruplays.sql`, not yet run; undo with
+  `ads_thruplays_rollback.sql`). Days before it show "—", never a guess.
+- **Funnel per row**: on Stop losing ads (the ad's ad set) and Re-tests (the ad), a Funnel button opens impressions →
+  link clicks → landing page views → add to cart → checkout → purchases, with the share kept and lost at each step and
+  what one person there cost (spend ÷ people), over 7 or 30 days. On the briefs, the funnel of the winner's creative
+  (every copy and version) or its product. One request, only when opened (`GET /api/ads/plan/funnel`).
+- **Every work-list table sorts** by clicking a column (again to reverse); card lists (copy tests, briefs) get "Sort
+  by". **Hooks tested** (different opening lines tried by ads that spent) on copy tests and briefs. Money shows as
+  $ with ₹ at the day's rate and its % change against the period before of the same length.
+- **Briefs, part B of `docs/plans/ads-work-lists.md`** (behind `CREATIVE_VERSION_BRIEFS`): a winner is the creative
+  as a whole, its paused copies added up (10+ purchases at ROAS 2.2+, decision 6), shown through its live copy; CR43-3
+  is a creative of its own and ads without a code go by name; "Brief this ad" puts any ad on by its Ad ID (and Take
+  off removes it); each winner shows its Ad ID, Ads Manager link and landing page; ads made for the sale (BFS, Black
+  Friday, Thanksgiving, Cyber Monday) get a Christmas version first; each page gets one row from the other format's
+  winners (a motion version of a static, a video frame of a video); every static row uses the live offer, and a
+  static cannot be drafted until the offer is filled in (decision 9); "Write all empty rows" drafts winner by winner;
+  Claude's allowance is $6 this first week (to 13 Dec), then $3 (decision 7).
+### Changed
+- The briefs judge a weak hold on the share of people past the hook who watch to the end, so a weak hook no longer
+  also counts as a weak hold.
+- Undo: revert the files listed in `docs/FILE_REGISTRY.md` under "sheet figures" and run
+  `new-database-sql/ads_thruplays_rollback.sql` if the SQL file was run. Nothing is committed.
+
+## 2026-12-10 (Ads: the media buyer's plan, steps 1, 2 and 6)
+
+### Added
+- **Ads gets the media buyer's plan: Start here, Fix old text, Re-tests, Stop losing ads and Live offer facts**
+  (owner, 10 Dec 2026, from the "Ridhi - Media buyer action plan" sheet of 9 Dec 2026, rebuilding the Ads and Creative
+  modules around the three sheets). Free rules over the ad figures of the last 7 days
+  (`modules/ads/buyer_plan.py`), one page answer with the team's saved rows and the brand's offer facts
+  (`modules/ads/buyer_service.py`), one screen (`frontend/src/components/adsPlan.jsx`):
+  - **Fix old text** lists live ads whose words name a sale that is over, offer more than the store's highest live
+    discount, or use an old sale code the team has named. One item per post, so the same post in a testing and a
+    scaling campaign is fixed once. Each says what to do; a code the team marked dead turns the ad off today instead
+    of being edited, and a sale built into the picture or video is turned off once its new version is live. The new
+    text can be typed or drafted by Claude (about $0.02, only on a press), and is checked against the confirmed
+    claims, old sale words and prices the ad or the live offer does not state.
+  - **Re-tests** groups versions in testing campaigns that ran 3 days or more without their $110, at most 4 per new
+    ad set, with the ad set name, campaign and daily budget to use.
+  - **Stop losing ads** lists live ads in a scaling campaign that spent $500 or more in 7 days at a ROAS under 1.50:
+    turn the AD off, and lower the campaign budget by 15-20% unless a winner in the same campaign can take the spend.
+  - **Live offer facts** (one card per brand): the live offer in the words to use, the old sale codes, and whether
+    they still work. Every drafted text uses them.
+  Every row keeps the team's status, owner and due date in `flowmerce.ads_work_item` beside Ads > Tests. Behind
+  `ADS_BUYER_PLAN` (off everywhere). Checked on 10 Dec on live Ridhi figures: 9 texts to fix (CR396 and CR432 among
+  them), 43 versions in 13 re-test ad sets, and the sheet's own three losing ads (CR47, CR227, CR181). One request
+  when a page opens, 3.4 s cold and 0.003 s warm; Cotton Print Club 0.5 s. 57 new tests
+  (`tests/unit/ads/test_buyer_plan.py`); every rule was broken on purpose and the tests caught it.
+
+### Changed
+- `new-database-sql/ads_work_items.sql` (run in the ERP database by the owner on 10 Dec 2026) now also carries the plan's three row kinds
+  (`fix_text`, `retest`, `stop_loser`), a `new_text` column, and a new `flowmerce.ads_offer_facts` table. Undo:
+  `ads_work_items_rollback.sql`.
+- The claims check reads a price with a comma only between thousands, so "now $36.99, hand block printed" is no longer
+  reported as a new price (`modules/creative/version_words.py`); it can now also rewrite a live ad's primary text, and
+  takes the live offer as words it may use.
+- After review (10 Dec 2026): a new ad text is also checked against the brand's highest live discount (70%), and
+  Claude is told that ceiling; the check shows straight after a draft or a typed save; a post is judged by the same ad
+  whose words are shown and rewritten; an old code ending in a sign ("SAVE20!") is found; a Claude failure on "Draft
+  the new text" says so (502 `claude_error`) instead of "Something went wrong"; the allowance message names both
+  brief words and ad texts; `ads_work_items.sql` now also brings a 9 Dec table up to the 10 Dec shape.
+
+### Fixed
+- Two tests no longer depend on the real date or the real database: the plan's page tests pin today, and an Ads >
+  Tests check (`test_an_unreachable_database_does_not_ask_for_the_sql_file`) no longer drops its fakes and reads the
+  live table, which it started doing once `ads_work_items.sql` was run.
+
 ## 2026-12-10 (CRO: the product list and the store time zone come from the database)
 
 ### Changed
@@ -349,6 +487,73 @@ listed parcels wrongly or hid them; each is fixed in `shipping/board.py` with te
 - Undo: revert the edits to `shipping/board.py` (`CUSTOMS_RE`, `customs_text`, `is_label_only`, `with_shopify_scans`,
   `scans_missing`, `health_rows`, `_sent_after_delivery`, `_mark_order_delivered`) and their tests.
 
+## 2026-12-09 (Ads > Tests: the media buyer's sheet, phase 1)
+
+From the owner's review of the Ridhi media buyer's action plan (Phase 1, approved 9 Dec 2026). Nothing is written to
+Meta: the team makes each test in Ads Manager and Flowmerce reads it back by its ad set name.
+
+### Added
+- **Ads > Tests** (new sidebar item under Ads, Meta only; one request when it opens, `GET /api/ads/tests`):
+  - *Where to test, where winners move*: every testing (ABO) campaign with the scaling (CBO) campaign its winners move
+    to. The team may choose another scaling campaign; the choice also moves Gap and Actions.
+  - *Copy tests*: winners with 20+ purchases at ROAS 2.2+ (6 at most, one per creative) with the ad set name to use
+    (`CODE | Copy test | date`) and the budget; running copy tests ("CODE | Copy test" ad sets) are judged after 3 days
+    (best ROAS with 5+ purchases).
+  - *Audience tests*: proven winners (30+ purchases at ROAS 2.2+) with the three tests from the sheet (placements,
+    optimise for purchases, audience suggestions), the CONTROL and TEST ad set names, $50 a day for 5 days, 2 at a
+    time; running tests compare TEST with CONTROL (ROAS 15% higher and 10+ purchases wins).
+  - Per row: status, owner and due date, saved with `PATCH /api/ads/tests/{item}` (audited as `ads.test_item_saved`).
+- **The media buyer's judging rule** behind `ADS_SHEET_TEST_RULE` (off by default): from $110 up to $220 a test ad
+  wins at ROAS 2.2 (ABO: "graduate", copy the same post), gets 2 more days between 1.8 and 2.2, and is turned off
+  under 1.8. Under $110 and from $220 the Daily sheet's rules stand.
+- 13 new settings on the Rules tab (three groups: judging a test, copy tests, audience tests). The Rules tab refuses
+  a "more days" ROAS above the win ROAS, and extra days that would reach the proven spend.
+- `ads/ad_tests.py` (test ad set names, candidates and answers, pure functions); `data.work_items` and
+  `set_work_item`.
+- `new-database-sql/ads_work_items.sql` (tables `flowmerce.ads_work_item` and `ads_work_item_history`, RLS on) and its
+  `_rollback.sql`. Until it is run the page shows every figure and says saving is not ready.
+- `tests/unit/ads/test_ad_tests.py` (54 tests); `frontend/src/components/adsTests.jsx`; the demo answers both routes.
+
+### Notes
+- `copy_winner_purchases` = 20 is Flowmerce's starting value: the sheet named its 6 winners without a number.
+- Live Ridhi read (9 Dec, read-only): 7 testing campaigns mapped, copy candidates CR396, CR208, CR180, CR228, CR445,
+  CR432 (the sheet chose CR396, CR432, CR372, CR155, V6/CR420, CR208); 8 audience candidates; no test running yet.
+- Undo: remove `ADS_SHEET_TEST_RULE`; run `new-database-sql/ads_work_items_rollback.sql`; revert the files above.
+
+## 2026-12-09 (Ads Actions: old sale text and starved test ads)
+
+From the owner's review of three Claude-on-Meta reports (Step A, approved 9 Dec 2026). Behind `ADS_ACTION_CHECKS`,
+off by default; nothing is written to Meta.
+
+### Added
+- **"Old sale text" cards on Ads > Actions:** a live ad whose primary text or headline still names Thanksgiving,
+  Black Friday, Cyber Monday or Christmas after that day (the 90 days before it count as current), or offers more off
+  than the store's highest live discount. Catalogue campaigns are left out. They come first in the list.
+- **"Needs a fair test" cards:** a live ad in a testing (ABO) campaign that has run 3 days or more and spent less than
+  the test spend ($110), so it was never judged. The newest 10 are shown. Scaling (CBO) campaigns are left out, since
+  Meta itself decides which ads get money there.
+- **Rules tab › Live offer › Highest live discount (%):** 70 for both brands (owner, 9 Dec 2026); 0 turns the discount
+  check off.
+- The ad sync's stored ad text (`ads_creative.primary_text`, `headline`) is now read for the Actions list (new
+  database only).
+- `tests/unit/ads/test_action_checks.py`: 29 tests with fixed dates (sale-day edges including the 90-day lead,
+  discount phrasings, "100% cotton", starved-ad edges, catalogue left out, at most 10 cards, switch off, order), and
+  one test in `test_new_database.py` that the ad's words are read from `ads_creative`.
+- Each fair-test card adds the new ad set's daily budget (test spend ÷ 3, $37) to the "daily budget" line on Actions.
+- The sale-day check uses the ad account's today, so Black Friday words are flagged from the Saturday. When no live ad
+  has saved words (the old database), the log says why no "Old sale text" card appears.
+
+### Checked
+- Read-only on live Ridhi data with the switch on: 15 old-sale cards and 10 fair-test cards (48 starved test ads in all);
+  the Actions answer took 0.30-0.40 s warm both off and on (the two checks alone take about 6 ms).
+- Demo: Rules tab field shown at desktop and 390 px; no console errors. Its hint says it works only while the checks
+  are switched on.
+
+### Not checked
+- Cotton Print Club live data; the Actions tab in a browser against the live app (only the demo was opened).
+- Words inside pictures and videos are not read; only the ad's first primary text is checked; retired discount codes
+  (for example BLACK20) are not checked yet.
+
 ## 2026-12-09 (Shipping Overview and Analytics on the shared layout grid)
 
 Owner approved 9 Dec 2026 ("Yes, build it"), after the Creative Insights and Ads pages.
@@ -378,6 +583,40 @@ Owner approved 9 Dec 2026 ("Yes, build it"), after the Creative Insights and Ads
   `BandCell` in `Shipping.jsx`, the old `.ship-band`/`.ship-cell` rules in `globals.css`, remove the "Shipping on the
   layout grid" section at its end, and delete `frontend/tests/shipping-layout.test.mjs`. The copies in
   `data/undo/*ship*2026-12-09*` show the old text.
+
+## 2026-12-09 (Ads Overview on the shared layout grid)
+
+Second page on the grid the owner chose (option C with B's order), after Creative Strategist Insights. The CRO page,
+the other Ads tabs and the Ads company view are unchanged.
+
+### Changed
+- **Order on the Ads Overview:** the Day strip, Today's plan, then MER and Store sales as two equal large boxes, then
+  Ad spend and Meta ROAS as small boxes beside the four supporting figures (Store orders, Average order, Ad cost per
+  order, Meta purchases, now two by two in one box), then Daily sales goal beside Meta and Google, then the two charts.
+  Before, the goal and the platforms were the only pair; the four figures ran as a thin strip of their own.
+- **Equal rows:** every row's boxes are the same height, so the page is about 300 px shorter (2,112 px against 2,423
+  at 1440 px wide, with demo data) and has no half-empty boxes.
+- **Up to 1280 px wide** (laptop with the sidebar open, tablet): the half-width boxes take the whole row and the four
+  figures run four across again. **Phone:** one column; Ad spend and Meta ROAS stay two across.
+- **Changed from the approved plan, after seeing the real page:** the plan put the goal card beside Ad spend and Meta
+  ROAS, with the four figures in one full-width box. With the goal card beside them, the two small tiles stretched to
+  462 px and were mostly empty, so the four figures now sit two by two in a half-width box beside the two small tiles,
+  and the goal card sits beside Meta and Google. The owner accepted this change on 9 Dec 2026.
+- No figure, chart or request was added or removed; the page still reads from the same one combined request.
+- Removed the `.ads-pair` styles from `globals.css`: the goal and platforms pair they laid out no longer exists, and nothing else used them.
+
+### Not checked
+- Only the demo's sample data was seen (Ridhi, platform All). Live figures, the Meta-only and Google-only views, a
+  brand with a missing platform, and Safari and Firefox were not looked at.
+- Between 1281 and about 1400 px the two-by-two figures box is narrow (about 450 px); it was not measured there.
+
+### To undo
+- Copy `Flowmerce/data/undo/Ads.before-layout-grid-2026-12-09.jsx` over `frontend/src/views/Ads.jsx`. That file also
+  holds other uncommitted Ads work from before, which the copy contains, so the copy is the state just before this
+  change.
+- Remove the "Ads Overview on the layout grid" section at the end of `globals.css` (backup before the change:
+  `Flowmerce/data/undo/globals.before-ads-layout-grid-2026-12-09.css`).
+- Delete `frontend/tests/ads-layout.test.mjs`.
 
 ## 2026-12-09 (CRO Drop points: the Why of each page on the screen)
 

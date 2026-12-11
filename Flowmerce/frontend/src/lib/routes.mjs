@@ -16,6 +16,8 @@
  *
  * `perm` hides an item from roles that cannot use it. `badge: 'publishing'` shows the number of publish requests that
  * need attention next to the item; `badge: 'newAds'` the ads made in the last days that have no tags yet.
+ * `defaultTab: true` marks a page's default tab when an everyday item lists a later tab of that page first (owner, 10 Dec
+ * 2026: Article scorecard, /analytics?tab=articles, sits under Articles while Search Console stays the page's default).
  * `switch` hides an item while the server lists that name in `pagesOff` (/api/auth/me): a page still behind a setting
  * (owner, 7 Dec 2026: In production stays out of the sidebar until SHIPPING_PRODUCTION_PAGE is on).
  */
@@ -67,15 +69,16 @@ export const NAV = [
         { to: '/cro', tab: 'changes', label: 'Change log', icon: 'history' },
     ] },
     // Meta and Google Ads in one module (owner decision 2026-11-24); a tab for one platform only shows that platform.
+    // Today leads (owner, 11 Dec 2026, docs/plans/ads-today.md): it replaced Actions, Tests, Search terms, Funnel (now a
+    // box on Home) and the media buyer's numbered plan pages, which were deleted. Overview stays the page's default tab,
+    // so /ads opens as before.
     { id: 'ads', kind: 'module', label: 'Ads', to: '/ads', icon: 'trend', blurb: 'Meta and Google Ads', items: [
-        { to: '/ads', tab: 'overview', label: 'Overview', icon: 'overview' },
+        { to: '/ads', tab: 'today', label: 'Today', icon: 'tasks' },
+        { to: '/ads', tab: 'overview', label: 'Overview', icon: 'overview', defaultTab: true },
         { to: '/ads', tab: 'campaigns', label: 'Campaigns', icon: 'list' },
         { to: '/ads', tab: 'creatives', label: 'Creatives', icon: 'image' },
-        { to: '/ads', tab: 'funnel', label: 'Funnel', icon: 'filter' },
-        { to: '/ads', tab: 'diagnosis', label: 'Diagnosis', icon: 'target' },
-        { to: '/ads', tab: 'actions', label: 'Actions', icon: 'tasks' },
     ], advanced: [
-        { to: '/ads', tab: 'search', label: 'Search terms', icon: 'search' },
+        { to: '/ads', tab: 'diagnosis', label: 'Diagnosis', icon: 'target' },
         { to: '/ads', tab: 'gap', label: 'ABO to CBO gap', icon: 'link' },
         { to: '/ads', tab: 'rules', label: 'Rules', icon: 'settings' },
     ] },
@@ -92,11 +95,8 @@ export const NAV = [
 
 /** A page's default tab: the first of its tabs listed in the menu (shown when the address has no ?tab=). */
 export function defaultTab(to) {
-    for (const e of NAV)
-        for (const i of e.kind === 'module' ? [...e.items, ...(e.advanced ?? [])] : [])
-            if (i.to === to && i.tab)
-                return i.tab;
-    return 'overview';
+    const tabs = NAV.flatMap((e) => (e.kind === 'module' ? [...e.items, ...(e.advanced ?? [])] : [])).filter((i) => i.to === to && i.tab);
+    return (tabs.find((i) => i.defaultTab) ?? tabs[0])?.tab ?? 'overview';
 }
 
 /** Where a menu item goes: its page, plus `?tab=` for a tab other than the page's first one. */

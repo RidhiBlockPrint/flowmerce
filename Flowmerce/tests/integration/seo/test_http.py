@@ -55,6 +55,16 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
 
 
+@pytest.mark.parametrize("setting", ["", "on", "off"])
+def test_no_ads_page_is_switched_off_whatever_the_old_settings_say(app, monkeypatch, setting):
+    # Owner, 11 Dec 2026: Today replaced the pages ADS_BUYER_PLAN, ADS_TODAY and ADS_ACTION_CHECKS used to
+    # switch, and those settings now do nothing, even if one is left in an .env.
+    for name in ("ADS_BUYER_PLAN", "ADS_TODAY", "ADS_ACTION_CHECKS"):
+        monkeypatch.setenv(name, setting)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert not [n for n in pages_off if n.startswith("ads")]
+
+
 def test_permission_checks_still_run_for_the_operator(app, monkeypatch):
     monkeypatch.setitem(permissions.ROLE_PERMS, "admin", ["audit:view"])
     assert local_client(app).get("/api/articles").status_code == 403

@@ -18,10 +18,33 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['SEO & Blog', ['Overview', 'Blog pipeline', 'Content calendar', 'Publishing', 'Articles'], ['Topics', 'Keywords', 'Search Console', 'GA4 traffic', 'Traffic by article', 'Automation', 'Learning']],
         ['Shipping', ['Overview', 'In production', 'Shipments', 'Hand checks'], ['Analytics']],
         ['Conversion (CRO)', ['Overview', 'Site health', 'Action plan', 'Experiments', 'Drop points', 'Visitor journey', 'Page attention', 'Homepage ideas', 'Conversion', 'Landing pages', 'Cart & checkout', 'Products', 'Sales'], ['Alarms', 'Change log']],
-        ['Ads', ['Overview', 'Campaigns', 'Creatives', 'Funnel', 'Diagnosis', 'Actions'], ['Search terms', 'ABO to CBO gap', 'Rules']],
+        ['Ads', ['Today', 'Overview', 'Campaigns', 'Creatives'], ['Diagnosis', 'ABO to CBO gap', 'Rules']],
         ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Product context'], []],
     ]);
     assert.deepEqual(SETTINGS.items.map((i) => i.label), ['Integrations', 'Brands', 'Data management', 'Audit log']);
+});
+
+const adsMenu = (pagesOff) => {
+    const { items, advanced } = moduleLists(NAV.find((e) => e.id === 'ads'), () => true, pagesOff);
+    return [items.map((i) => i.label), advanced.map((i) => i.label)];
+};
+
+test('Today leads the Ads menu and Diagnosis sits under Advanced, whatever the switches (owner, 11 Dec 2026)', () => {
+    const menu = [['Today', 'Overview', 'Campaigns', 'Creatives'], ['Diagnosis', 'ABO to CBO gap', 'Rules']];
+    assert.deepEqual(adsMenu([]), menu);
+    assert.deepEqual(adsMenu(undefined), menu, 'before the frame has loaded');
+    assert.deepEqual(adsMenu(['adsToday', 'adsBuyerPlan', 'adsBeforeToday']), menu, 'the retired switches change nothing');
+});
+
+test('the pages Today replaced are gone from the Ads menu', () => {
+    const tabs = NAV_ITEMS.filter((i) => i.to === '/ads').map((i) => i.tab);
+    for (const gone of ['actions', 'tests', 'search', 'funnel', 'start', 'fix', 'retests', 'launch', 'copytests', 'audtests', 'losing'])
+        assert.ok(!tabs.includes(gone), gone);
+});
+
+test('Overview stays the Ads page\'s default tab, so /ads opens as before and Today has its own address', () => {
+    assert.equal(defaultTab('/ads'), 'overview');
+    assert.equal(hrefOf(NAV.find((e) => e.id === 'ads').items.find((i) => i.tab === 'today')), '/ads?tab=today');
 });
 
 test('Automation lives inside SEO & Blog (Advanced), and Shipping and CRO open their own page', () => {

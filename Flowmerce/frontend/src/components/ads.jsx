@@ -1,13 +1,15 @@
 'use client';
 /* Building blocks for the Ads page (views/Ads.jsx): loading and explained errors, the date range, tiles, verdict and
- * status chips, the scaling gate, the coloured day strip, video drop-off bars, funnel bars and sortable table heads.
+ * status chips, the scaling gate, the coloured day strip, video drop-off bars, funnel bars, sortable table heads, and
+ * the team rows of Tests and the media buyer's plan (status fields, "Write all empty texts").
  * Only existing styles are used (app/globals.css); anything specific is a small inline style. */
 import { useState } from 'react';
+import { useToast } from './overlays';
 import { Icon } from './Icon';
 import { ComparePicker, DateRangePicker } from './croDates';
 import { CountUp } from './motion';
 import { Button, ErrorState, LoadingBlock, Pill } from './ui';
-import { AD_STATUS, GAP_VERDICTS, PLATFORM_LABEL, VERDICTS, explainAdsError, pct1, ratioTone, sortRows, usd, x2 } from '../lib/ads';
+import { AD_STATUS, GAP_VERDICTS, PLATFORM_LABEL, VERDICTS, explainAdsError, pct1, ratioTone, sortRows, usd, writeEach, x2 } from '../lib/ads';
 import { rangeDays, signedPct } from '../lib/cro';
 import { fmtDate, fmtInt } from '../lib/format';
 
@@ -174,4 +176,25 @@ export function SearchBox({ value, onChange, placeholder }) {
       <Icon name="search" size="sm"/>
       <input className="input sm" type="search" value={value} placeholder={placeholder} aria-label={placeholder} onChange={(e) => onChange(e.target.value)} style={{ width: '100%' }}/>
     </div>);
+}
+
+/* ------------------------------------------------------------------ Write all empty texts (Creative's briefs) */
+/**
+ * "Write all empty texts" (owner, 10 Dec 2026): Claude writes the rows one at a time (writeEach), the page shows how far
+ * it got, and a failure (an allowance used up) stops the rest while the texts already written stay. `writeOne(id)` writes
+ * one row and throws to stop; `doneWords(n)` is the message once all are written.
+ */
+export function useWriteAll(writeOne, doneWords) {
+    const [writing, setWriting] = useState(null); // { done, total } while it runs
+    const toast = useToast();
+    const writeAll = async (ids) => {
+        try {
+            toast.ok(doneWords(await writeEach(ids, writeOne, (done, total) => setWriting({ done, total }))));
+        } catch (e) {
+            toast.error(e);
+        } finally {
+            setWriting(null);
+        }
+    };
+    return { writing, writeAll };
 }

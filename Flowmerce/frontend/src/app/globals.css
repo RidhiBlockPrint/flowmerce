@@ -2316,8 +2316,6 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   background: var(--surface); padding: 0 4px; border-radius: 4px; }
 .ads-goal-labels { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; font-size: 11.5px; color: var(--muted); text-align: center; }
 
-/* The goal and the platforms side by side; stacked where the goal card would grow taller than its neighbour. */
-.ads-pair { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: stretch; }
 .ads-plat { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 12px; }
 .ads-plat-share { font-size: 13px; font-weight: 650; color: var(--ink-2); white-space: nowrap; }
 .ads-plat-figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
@@ -2327,13 +2325,12 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .ads-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ads-plan { grid-template-columns: minmax(0, 1fr); }
   .ads-plan-todo { border-left: 0; border-top: 1px solid var(--line-2); }
-  .ads-pair { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
   .ads-minis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ads-mini:nth-child(3) { border-left: 0; }
   .ads-mini:nth-child(n+3) { border-top: 1px solid var(--line-2); }
-  .ads-kpi-value, .ads-goal-now { font-size: 28px; }
+  .ads-goal-now { font-size: 28px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ads-verdict-dot::after, .ads-meter-track .z, .ads-meter-dot, .ads-goal-col .b, .ads-goal-bar > span, .ads-goal-bar > span::after { animation: none; }
@@ -2705,9 +2702,6 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ads-goal-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ads-goal-facts > div { padding: 8px 10px; }
 .ads-goal-days { min-height: 120px; }
-.ads-pair > section:last-child { display: flex; flex-direction: column; }
-.ads-pair > section:last-child > .col { flex: 1; }
-.ads-pair .ads-plat { flex: 1; justify-content: space-between; }
 @media (max-width: 700px) { .ads-plat-figs, .ads-goal-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* Learning (SEO & Blog): lessons learned from the team's choices */
@@ -3153,6 +3147,26 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .drop-why-votes { grid-template-columns: minmax(0, 1fr); }
   .drop-why { padding: 12px; }
 }
+
+/* Ads Overview on the layout grid (owner approved 9 Dec 2026). Each box is wrapped in a grid cell, so the card inside
+   fills the cell and a row's boxes are equally tall. The large boxes show their figure bigger. The four supporting
+   figures sit in a half-width box (two by two) beside the two small tiles; the goal and the platforms share a row.
+   Up to 1280 px the half-width boxes take the whole row (figures four across again), or they would sit beside an
+   empty half. Scoped to .ads-grid because the CRO page shares the Ads figure styles and is not on the grid yet. */
+.ads-grid > div > .card { height: 100%; }
+.ads-grid > .is-large .ads-kpi { padding: 22px 24px 16px; }
+.ads-grid > .is-large .ads-kpi-value { font-size: 44px; }
+.ads-grid > .ads-plat-box > .card { display: flex; flex-direction: column; }
+.ads-grid > .ads-plat-box .col { flex: 1; }
+.ads-grid > .ads-plat-box .ads-plat { flex: 1; justify-content: space-between; }
+@media (min-width: 1281px) {
+  .ads-grid > .ads-stats-box .ads-minis { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; }
+  .ads-grid > .ads-stats-box .ads-mini:nth-child(odd) { border-left: 0; }
+  .ads-grid > .ads-stats-box .ads-mini:nth-child(n+3) { border-top: 1px solid var(--line-2); }
+  .ads-grid > .ads-stats-box .ads-mini { justify-content: center; }
+}
+@media (max-width: 1280px) { .ads-grid > .ads-half { grid-column: span 12; } }
+@media (max-width: 640px) { .ads-grid > .is-large .ads-kpi-value { font-size: 34px; } }
 
 /* Shipping on the layout grid (owner approved 9 Dec 2026). The Overview's ring and four figures are two exact halves
    (one class on the hero, because Home shares .ov-hero); the Analytics figures are two large boxes (Active shipments,

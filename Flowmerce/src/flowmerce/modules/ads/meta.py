@@ -30,6 +30,8 @@ log = logging.getLogger(__name__)
 # Insights fields read per ad per day. Purchases are Meta's `purchase` action and add-to-cart /
 # checkout started its combined website + app counts (`omni_*`): these are the ones that reproduce
 # the Daily sheet (checked 2026-11-24).
+# ThruPlays (owner, 10 Dec 2026, for the media buyer's hold rate) are one more field of the same
+# request, not another request.
 # The ad's own name, ad set and campaign come along too: Meta's lists of campaigns, ad sets and ads
 # leave out archived and deleted ones, but their days still have figures. The new database keeps
 # figures only for ads it knows, so it makes a placeholder from these (ads_replace_daily).
@@ -37,7 +39,7 @@ INSIGHT_FIELDS = (
     "ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,"
     "date_start,spend,impressions,inline_link_clicks,outbound_clicks,actions,action_values,"
     "video_play_actions,video_p25_watched_actions,video_p50_watched_actions,video_p75_watched_actions,"
-    "video_p95_watched_actions,video_avg_time_watched_actions"
+    "video_p95_watched_actions,video_avg_time_watched_actions,video_thruplay_watched_actions"
 )
 MIN_PAGE = 25
 # Seconds to wait before asking again after a network failure or a Meta server error (the last
@@ -539,6 +541,7 @@ def daily_row(r: dict[str, Any]) -> dict[str, Any]:
         "p95": video("video_p95_watched_actions"),
         "plays": int(plays),
         "watch_s": round(avg_watch * plays, 1),
+        "thruplays": video("video_thruplay_watched_actions"),
     }
 
 
@@ -608,12 +611,17 @@ def ad_copy(a: dict[str, Any]) -> dict[str, str | None]:
     )
     return {
         "primary_text": _first(
-            cr.get("body"), link_data.get("message"), video_data.get("message"),
+            cr.get("body"),
+            link_data.get("message"),
+            video_data.get("message"),
             _feed_text(feed, "bodies"),
         ),
         "headline": _first(
-            cr.get("title"), link_data.get("name"), video_data.get("title"),
-            _feed_text(feed, "titles"), *(c.get("name") for c in children),
+            cr.get("title"),
+            link_data.get("name"),
+            video_data.get("title"),
+            _feed_text(feed, "titles"),
+            *(c.get("name") for c in children),
         ),
         "link_url": _first(
             link_data.get("link"), *(c.get("link") for c in children), cta, feed_link
