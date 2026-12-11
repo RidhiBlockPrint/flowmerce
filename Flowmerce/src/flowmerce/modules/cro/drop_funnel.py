@@ -391,6 +391,8 @@ def orders_lost(now: Counts, usual: Counts | None, least: int) -> int | None:
 
 # ----------------------------------------------------------------------------- GA4 per page
 GA4_READ_PAGES = 20  # pages of 1,000 rows: 15 pages x 366 days fits
+# A unique order for one source and channel (cro_behaviour_daily's key), oldest first.
+STORED_ORDER = "window_start.asc,page_url.asc,device.asc"
 
 
 @dataclass(frozen=True)
@@ -419,7 +421,8 @@ def _read_stored(
     c: SupabaseClient, ask: Ga4Ask, source: str, only: list[tuple[str, str]]
 ) -> list[dict[str, Any]]:
     """The stored rows of one source for the asked pages, a day either side of the window (a
-    source's days sit in its own time zone), 1,000 rows at a time."""
+    source's days sit in its own time zone), 1,000 rows at a time. The order is unique (the
+    table's key less the columns filtered on), so no row is read twice or skipped between pages."""
     paths = [p for p in ask.paths if '"' not in p]
     if not paths:
         return []
@@ -432,7 +435,7 @@ def _read_stored(
         ("page_path", "in.(" + ",".join(f'"{p}"' for p in paths) + ")"),
         ("window_start", f"gte.{ask.window[0] - timedelta(days=1)}"),
         ("window_start", f"lt.{ask.window[1] + timedelta(days=2)}"),
-        ("order", "window_start.asc"),
+        ("order", STORED_ORDER),
     ]
     rows: list[dict[str, Any]] = []
     for n in range(GA4_READ_PAGES):

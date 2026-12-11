@@ -249,7 +249,15 @@ file, for the owner to run.
   counts over the last 24 hours rather than by calendar day, and 2 of Clarity's 10 calls stay free for a manual
   check. After a refused token or Clarity's limit, the reads stop for 24 hours.
 - **GA4 reader:** once a day, the last 3 settled days. GA4 finishes a day within about 48 hours, as `products.py`
-  already allows for.
+  already allows for. **US visitors only** since 11 Dec 2026 (owner): GA4 kept about 20,000 bot visits from
+  Singapore, Brazil and other countries on Cotton Print Club (19 Nov-9 Dec, 2-4 seconds each), which can move a
+  page's "usual". Rows stored before the change (Ridhi 18,326 from 7 Nov, CPC 8,099 from 19 Nov) still count every
+  country. **Still to do, with the owner's yes, once the live server runs the new code** (local and live share one
+  database, so older code would write the bots back): back up the GA4 rows to `Flowmerce/data/`, show a dry-run
+  count, remove them, and let the next read fill the last 31 days again (it does so by itself when the history is
+  short).
+- **Reading stored rows:** `drop_funnel._read_stored` pages 1,000 rows at a time in a unique order (day, page address,
+  device), so no row repeats or goes missing between pages (fixed 11 Dec 2026; before, it was ordered by day alone).
 - Memory and processor cost: two short HTTP reads a day and a few thousand rows, with no in-memory cache. Local
   stays off (memory note: only Render runs jobs).
 - **Clarity's figures cover a 24-hour window, not the store's day.** The window is stored as it is, and the page

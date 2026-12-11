@@ -111,8 +111,9 @@ holds about 2,500 rows for the length of one request.
   - **Decision (owner, 11 Dec 2026): GA4's product step counts US visitors only** (`journey.GA4_COUNTRY`), for both
     stores; both sell to the US. After the re-read: CPC computers 8,558 GA4 people against 7,686 Shopify visits;
     Ridhi 44,616 people (was 48,353; its India computer visits, probably the team, are left out too).
-  - Not changed: Drop points' GA4 votes read the same GA4 data with the bots in; the 19-24 Nov burst can move CPC
-    pages' "usual" there.
+  - Drop points' GA4 votes read the same GA4 data. From the same day (owner's yes) `cro/behaviour.py` also asks GA4
+    for US visitors only; the GA4 rows already stored (Ridhi 18,326 from 7 Nov, CPC 8,099 from 19 Nov) still hold
+    the bots until they are removed and read again (see `cro-drop-points.md` section 7).
 - In Clarity's stored week, rage and dead clicks were 0 on every ranked page; quick backs reached 49% (CPC `/search`);
   script errors were often 75-100% of visits.
 
@@ -129,8 +130,6 @@ the project ids to hide the buttons. Dropping the table: `cro_journey_rollback.s
 commit; nothing else depends on it.
 
 ## 7. Not done (later)
-- `drop_funnel._read_stored` pages the same table ordered by `window_start` alone, which can repeat or skip rows at a
-  page boundary (found in the review of 11 Dec 2026; not changed here, it is outside this work).
-- The CPC GA4 device question in section 5.
+- The CPC GA4 device question in section 5: answered the same day (bots from abroad; US only).
 - A per-page "attention" line inside the Drop points Why card (the buttons are there; the figures are on the
   Page attention view).

@@ -2,6 +2,18 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-11 (CRO Drop points: GA4 page figures count US visitors only; pushed 11 Dec 2026)
+
+### Changed
+- The daily GA4 page report behind Drop points' GA4 votes (`cro/behaviour.py`, `GA4_COUNTRY`) asks for visitors in
+  the United States only (owner, 11 Dec 2026), as the Visitor journey already does: GA4 kept bot visits from abroad
+  that Shopify leaves out. GA4 rows stored before the change still count every country; removing and reading them
+  again waits for the live server to run this code (`docs/plans/cro-drop-points.md` section 7).
+
+### Fixed
+- Drop points read stored GA4 and Clarity rows 1,000 at a time ordered by day alone, so past 1,000 rows a row could
+  repeat or go missing between pages. The order is now unique (day, page address, device; `drop_funnel.STORED_ORDER`).
+
 ## 2026-12-11 (CRO Visitor journey: GA4 counts US visitors only; pushed 11 Dec 2026)
 
 ### Changed
