@@ -2,7 +2,7 @@
 /* CRO Visitor journey and checkout time (owner, managers' meeting of 10 Dec 2026; docs/plans/cro-journey.md parts 3
  * and 4): landing page -> viewed a product -> cart -> checkout -> order for the whole store, per device and per busiest
  * landing page, with the average minutes to each step and an ESTIMATE of the minutes spent in checkout. GA4 gives only
- * the product step (in people); Shopify gives the rest (in visits), because GA4 misses about half of Shopify's
+ * the product step (in people, US visitors only: GA4 keeps bot visits from abroad); Shopify gives the rest (in visits), because GA4 misses about half of Shopify's
  * checkouts. Every figure comes from /api/cro/journey (modules/cro/journey.py), read once a day and stored. */
 import { qs, useApi } from '../lib/api';
 import { fmtDate, fmtDateTime, fmtInt } from '../lib/format';
@@ -15,7 +15,7 @@ const NOTE_TITLE = { journey: 'Visitor journey not shown.', ga4: 'The product st
 
 /** The steps of one journey row, each with its share and where it comes from. */
 const STEPS = [
-    { key: 'product_rate', label: 'Viewed a product', source: 'GA4', help: 'Of the people who started a visit, the share who then viewed a product (GA4, in people).' },
+    { key: 'product_rate', label: 'Viewed a product', source: 'GA4', help: 'Of the people in the US who started a visit, the share who then viewed a product (GA4, in people; visitors from other countries are left out because GA4 counts bot visits from abroad).' },
     { key: 'cart_rate', label: 'Added to cart', source: 'Shopify', help: 'Visits with an add to cart, out of all visits (Shopify).' },
     { key: 'checkout_rate', label: 'Reached checkout', source: 'Shopify', help: 'Visits that reached checkout, out of all visits (Shopify).' },
     { key: 'order_rate', label: 'Ordered', source: 'Shopify', help: 'Visits that completed checkout, out of all visits (Shopify).' },
@@ -30,10 +30,10 @@ export function VisitorJourney({ brand }) {
           return (<>
             {Object.entries(d.notes ?? {}).map(([k, msg]) => <Notice key={k} tone="info" title={NOTE_TITLE[k] ?? 'Not shown.'}>{msg}</Notice>)}
             {j ? (<>
-              <Card title="Visitor journey" sub={`${fmtDate(j.period.from)} – ${fmtDate(j.period.to)} (28 complete days)${j.read_at ? `, read ${fmtDateTime(j.read_at)}` : ''}. Viewed a product comes from GA4 in people; the other steps and the times come from Shopify in visits (GA4 misses about half of the checkouts Shopify counts).`}>
+              <Card title="Visitor journey" sub={`${fmtDate(j.period.from)} – ${fmtDate(j.period.to)} (28 complete days)${j.read_at ? `, read ${fmtDateTime(j.read_at)}` : ''}. Viewed a product comes from GA4 in people, US visitors only; the other steps and the times come from Shopify in visits (GA4 misses about half of the checkouts Shopify counts).`}>
                 <div className="vj-steps" role="list">
                   <div className="vj-step" role="listitem"><span className="muted xs">Visits (Shopify)</span><b className="num">{fmtInt(j.all.visits ?? 0)}</b>
-                    <span className="muted xs">{j.all.people !== null ? `${fmtInt(j.all.people)} people (GA4)` : 'GA4 not read'}</span></div>
+                    <span className="muted xs">{j.all.people !== null ? `${fmtInt(j.all.people)} US people (GA4)` : 'GA4 not read'}</span></div>
                   {STEPS.map((s) => (<div key={s.key} className="vj-step" role="listitem" title={s.help}>
                     <span className="muted xs">{s.label} ({s.source})</span><b className="num">{shareText(j.all[s.key], 1)}</b>
                   </div>))}

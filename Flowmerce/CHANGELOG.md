@@ -26,6 +26,26 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
     previous version (a docstring and the `pytest_plugins` line), for example with
     `git checkout df2a3e91 -- tests/conftest.py` from `Flowmerce/` (unchanged since the first commit).
 
+## 2026-12-11 (CRO Drop points: GA4 page figures count US visitors only; pushed 11 Dec 2026)
+
+### Changed
+- The daily GA4 page report behind Drop points' GA4 votes (`cro/behaviour.py`, `GA4_COUNTRY`) asks for visitors in
+  the United States only (owner, 11 Dec 2026), as the Visitor journey already does: GA4 kept bot visits from abroad
+  that Shopify leaves out. GA4 rows stored before the change still count every country; removing and reading them
+  again waits for the live server to run this code (`docs/plans/cro-drop-points.md` section 7).
+
+### Fixed
+- Drop points read stored GA4 and Clarity rows 1,000 at a time ordered by day alone, so past 1,000 rows a row could
+  repeat or go missing between pages. The order is now unique (day, page address, device; `drop_funnel.STORED_ORDER`).
+
+## 2026-12-11 (CRO Visitor journey: GA4 counts US visitors only; pushed 11 Dec 2026)
+
+### Changed
+- The Visitor journey's "viewed a product" step (GA4) counts visitors in the United States only (owner, 11 Dec 2026;
+  `cro/journey.py` `GA4_COUNTRY`). CPC's GA4 counted about 20,000 bot visits from Singapore, Brazil and other countries
+  that Shopify leaves out, so it showed 27,678 computer visitors against Shopify's 7,894; with the filter it is 8,558
+  against 7,686. The screen says "US people". Findings in `docs/plans/cro-journey.md` section 5.
+
 ## 2026-12-11 (Creative Strategist in US dollars)
 
 ### Changed

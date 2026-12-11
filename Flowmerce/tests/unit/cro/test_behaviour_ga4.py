@@ -230,6 +230,9 @@ def test_the_report_pages_through_every_row(monkeypatch: pytest.MonkeyPatch) -> 
     assert [b["offset"] for b in seen] == [0, 2] and {b["limit"] for b in seen} == {2}
     assert seen[0]["dateRanges"] == [{"startDate": "3daysAgo", "endDate": "yesterday"}]
     assert [d["name"] for d in seen[0]["dimensions"]] == ["date", "pagePath"]
+    # US visitors only on every page of the report: GA4 keeps bot visits from abroad (11 Dec 2026)
+    us = {"filter": {"fieldName": "country", "stringFilter": {"value": "United States"}}}
+    assert [b["dimensionFilter"] for b in seen] == [us, us]
 
 
 def test_a_report_without_a_time_zone_is_an_error() -> None:

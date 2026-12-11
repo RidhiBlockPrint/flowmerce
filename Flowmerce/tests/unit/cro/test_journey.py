@@ -64,15 +64,23 @@ def test_the_funnel_is_closed_from_a_visit_to_a_product_view() -> None:
     ]
     assert events == ["session_start", "view_item"]
     assert body["funnelBreakdown"]["breakdownDimension"] == {"name": "deviceCategory"}
-    assert "dimensionFilter" not in body
+    assert body["dimensionFilter"] == {
+        "andGroup": {
+            "expressions": [
+                {"filter": {"fieldName": "country", "stringFilter": {"value": "United States"}}}
+            ]
+        }
+    }
 
 
 def test_landing_pages_are_asked_about_shopifys_own_list() -> None:
     body = journey.funnel_body(W, "landingPage", ["/", "/collections/quilts"])
-    got = body["dimensionFilter"]["filter"]
+    country, got = (f["filter"] for f in body["dimensionFilter"]["andGroup"]["expressions"])
+    assert country["stringFilter"] == {"value": "United States"}  # bots from abroad left out
     assert got["fieldName"] == "landingPage"
     assert got["inListFilter"]["values"] == ["/", "/collections/quilts"]
-    assert "dimensionFilter" not in journey.funnel_body(W, "landingPage", [])
+    no_pages = journey.funnel_body(W, "landingPage", [])["dimensionFilter"]["andGroup"]
+    assert [f["filter"]["fieldName"] for f in no_pages["expressions"]] == ["country"]
 
 
 def test_ga4s_answer_is_counted_per_value_with_the_total_under_empty() -> None:
@@ -404,7 +412,12 @@ def test_the_read_stores_shopify_and_ga4_for_the_28_days(shopify: list[str]) -> 
     out = journey.read_journey_if_due("RBP", JUST_AFTER_MIDNIGHT, connections(db, transport))
     assert out == {"state": "ok", "ga4": "ok", "rows": 8}
     assert len(shopify) == 3 and len(seen) == 2
-    assert seen[1]["dimensionFilter"]["filter"]["inListFilter"]["values"] == ["/", "/a"]
+    asked = [f["filter"] for f in seen[1]["dimensionFilter"]["andGroup"]["expressions"]]
+    assert asked[1]["inListFilter"]["values"] == ["/", "/a"]
+    assert all(
+        b["dimensionFilter"]["andGroup"]["expressions"][0]["filter"]["fieldName"] == "country"
+        for b in seen
+    )
     rows = saved(db)
     assert {(r["source"], r["split"], r["split_value"]) for r in rows} == {
         ("shopify", "all", ""),
