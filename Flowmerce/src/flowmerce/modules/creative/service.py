@@ -29,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from . import insights
+from . import dollars, insights
 from .config import BRAND_STORE, MIN_SPEND, creative_config, is_new_db, store_for
 
 log = logging.getLogger(__name__)
@@ -195,8 +195,18 @@ def _rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any]], s
 
     return ads_data.answer(
         ("creative_rows", brand, since.isoformat(), until.isoformat()),
-        lambda: _read_rows(brand, since, until),
+        lambda: _rows_shown(brand, since, until),
     )
+
+
+def _rows_shown(brand: str, since: date, until: date) -> tuple[list[dict[str, Any]], str, str]:
+    """`_read_rows`, in US dollars when CREATIVE_IN_DOLLARS is on (dollars.py)."""
+    rows, source, currency = _read_rows(brand, since, until)
+    convert = source == "live" and currency != dollars.USD
+    per_dollar = dollars.rate(brand) if convert else None
+    if per_dollar is None:
+        return rows, source, currency
+    return dollars.rows_in_dollars(rows, per_dollar), source, dollars.USD
 
 
 def _read_rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any]], str, str]:
@@ -420,7 +430,7 @@ def findings(
     by_format = insights.by_format(rows)
     by_hook = insights.by_hook(rows)
     by_platform = insights.by_platform(rows)
-    low, spend_floor = cfg.min_impressions, MIN_SPEND
+    low, spend_floor = cfg.min_impressions, _spend_floor(brand, source, currency)
     return {
         "brand": brand,
         "source": source,
@@ -443,6 +453,15 @@ def findings(
             "sampleOk = false has too little behind it to act on yet."
         ),
     }
+
+
+def _spend_floor(brand: str, source: str, currency: str) -> float:
+    """MIN_SPEND in the account's currency, or in dollars when the figures were turned into them
+    (at the same rate: dollars.rate has one rate a day)."""
+    if source != "live" or currency != dollars.USD:
+        return MIN_SPEND
+    per_dollar = dollars.rate(brand)
+    return MIN_SPEND if per_dollar is None else round(MIN_SPEND / per_dollar, 2)
 
 
 def _day_point(day: str, acc: dict[str, float]) -> dict[str, Any]:
@@ -799,13 +818,23 @@ def rules(brand: str) -> dict[str, Any]:
         return {"brand": brand, "source": "demo", "rule": dict(p.DEFAULT_RULE),
                 "seasons": list(p.DEFAULT_SEASONS)}
     store = store_for(brand)
-    rule_rows = _creative_rows("rule", store)
+    rule = stored_rule(store)
+    per_dollar = dollars.rate(brand)
     return {
         "brand": brand,
         "source": "live",
-        "rule": p.rule_from_row(rule_rows[0] if rule_rows else None),
+        "rule": dollars.rule_in_dollars(rule, per_dollar) if per_dollar else rule,
+        "currency": dollars.USD if per_dollar else None,  # None: "the ad account currency"
         "seasons": p.ordered_calendar(_creative_rows("season", store)),
     }
+
+
+def stored_rule(store: str) -> dict[str, float]:
+    """The store's winner / loser rule as saved, its minimum spend in the account's currency."""
+    from . import patterns as p
+
+    rule_rows = _creative_rows("rule", store)
+    return p.rule_from_row(rule_rows[0] if rule_rows else None)
 
 
 def save_rule(brand: str, values: dict[str, Any], by: str) -> dict[str, Any]:
@@ -815,7 +844,11 @@ def save_rule(brand: str, values: dict[str, Any], by: str) -> dict[str, Any]:
 
     products.require_live("Saving the rules")
     store = store_for(brand)
-    merged = p.check_rule(values, rules(brand)["rule"])
+    # Dollars typed while CREATIVE_IN_DOLLARS is on are kept in the account's currency (dollars.py).
+    per_dollar = dollars.rate(brand)
+    stored = stored_rule(store)
+    typed = dollars.rule_from_dollars(values, stored, per_dollar) if per_dollar else values
+    merged = p.check_rule(typed, stored)
     row: dict[str, Any] = {"store": store, **merged, "updated_by": by}
     # creative.rule.min_impressions is an integer column: PostgREST refuses "1000.0".
     row["min_impressions"] = round(merged["min_impressions"])

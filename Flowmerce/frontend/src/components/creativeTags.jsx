@@ -210,11 +210,14 @@ function AdList({ title, sub, ads, m, empty }) {
 }
 
 const RULE_FIELDS = [
-    ['min_spend', 'Minimum spend to judge an ad', 'In the ad account currency. Below it, the ad is “not enough data”.'],
+    ['min_spend', 'Minimum spend to judge an ad', null], // hint: spendHint(currency)
     ['min_impressions', 'Minimum impressions to judge an ad', ''],
     ['target_roas', 'Winner at ROAS of at least', ''],
     ['breakeven_roas', 'Loser below ROAS of', 'Usually your break-even ROAS.'],
 ];
+
+/** The currency the minimum spend is typed in: dollars with CREATIVE_IN_DOLLARS on (11 Dec 2026), else the account's. */
+const spendHint = (currency) => `In ${currency === 'USD' ? 'US dollars' : currency ? `${currency}, the ad account's currency` : 'the ad account currency'}. Below it, the ad is “not enough data”.`;
 
 function RulesCards({ brand, onSaved, q: given }) {
     const q = useApiOr(given, `/creative/rules${qs({ brand })}`);
@@ -230,7 +233,7 @@ function RulesCards({ brand, onSaved, q: given }) {
       <Card title="Winner and loser rules" sub={demo ? 'Defaults; editable once an ad account is connected.' : undefined}
         foot={<Button size="sm" variant="primary" icon="check" disabled={demo} loading={busy === 'rule'} onClick={() => run('rule', () => api.put(`/creative/rules${qs({ brand })}`, Object.fromEntries(Object.entries(rule).map(([k, v]) => [k, Number(v)]))), 'Rules saved.')}>Save rules</Button>}>
         <div className="form-grid">
-          {RULE_FIELDS.map(([k, label, hint]) => (<Field key={k} label={label} hint={hint}>
+          {RULE_FIELDS.map(([k, label, hint]) => (<Field key={k} label={label} hint={hint ?? spendHint(q.data.currency)}>
               <input className="input" type="number" min="0" step="any" value={rule[k] ?? ''} disabled={demo} onChange={(e) => setRule({ ...rule, [k]: e.target.value })}/>
             </Field>))}
         </div>

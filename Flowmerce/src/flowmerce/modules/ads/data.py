@@ -553,6 +553,18 @@ def fx_rate(currency: str, on: date, c: SupabaseClient | None = None) -> float:
     return _small_read(("fx", currency, on), c, read)
 
 
+def per_dollar(currency: str, on: date) -> float | None:
+    """Units of `currency` for one US dollar on a day, from Ads > Rules, for pages that show a
+    second currency (Ads' "$ (₹)" figures, Creative in dollars). None when no rate is set (fx_rate
+    answers 1) or it cannot be read (logged), so the caller keeps its own figures."""
+    try:
+        rate = fx_rate(currency, on)
+    except SupabaseError as e:
+        log.warning("Ads: %s rate not read (%s)", currency, e.state)
+        return None
+    return rate if rate > 1 else None
+
+
 def fx_since(currency: str, c: SupabaseClient | None = None) -> str | None:
     """The day the current rate started."""
 
