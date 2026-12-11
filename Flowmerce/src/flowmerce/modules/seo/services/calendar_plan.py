@@ -363,6 +363,13 @@ def run_due(limit: int = 50) -> int:
     return done
 
 
+def run_publish_entry(e: dict[str, Any]) -> int:
+    """Run one publish entry now instead of at the next scheduler tick (a blog that publishes itself, the moment it is
+    finished). Returns 1 when a request was made."""
+    from . import publishing
+    return _run_publish(e, ai_budget.today(), publishing)
+
+
 def _run_publish(e: dict[str, Any], today_s: str, publishing: Any) -> int:
     a = get("SELECT * FROM articles WHERE id = ?", e["article_id"]) if e["article_id"] else None
     if not a:
@@ -379,10 +386,32 @@ def _run_publish(e: dict[str, Any], today_s: str, publishing: Any) -> int:
     if not user:
         _finish(e["id"], "failed", "The person who scheduled this no longer exists; request publishing from the article.")
         return 0
+    from . import auto_blog
+    sends_itself = auto_blog.publishes_itself(a["id"])
     when = _publish_at(e["run_on"])
-    if e["run_on"] < today_s or datetime.fromisoformat(when.replace("Z", "+00:00")) < datetime.now(timezone.utc) + timedelta(minutes=15):
+    passed = e["run_on"] < today_s or datetime.fromisoformat(when.replace("Z", "+00:00")) < datetime.now(timezone.utc) + timedelta(minutes=15)
+    if passed and not sends_itself:
         _finish(e["id"], "failed", "The publish day has passed; request publishing from the article.")
         return 0
-    publishing.request_publish(user, a["id"], "schedule", when, f"From the content calendar ({e['run_on']})")
-    _finish(e["id"], "done", "Publish request made; a reviewer must authorize it.")
+    # A blog that publishes itself and missed its 10:00 goes live at once (owner, 9 Dec 2026: no delay).
+    req = publishing.request_publish(user, a["id"], "publish_now" if passed else "schedule", None if passed else when,
+                                     f"From the content calendar ({e['run_on']})")
+    if not sends_itself:
+        _finish(e["id"], "done", "Publish request made; a reviewer must authorize it.")
+        return 1
+    _finish(e["id"], "done", _send_automatically(publishing, req, a, None if passed else e["run_on"]))
     return 1
+
+
+def _send_automatically(publishing: Any, req: dict[str, Any], a: dict[str, Any], day: str | None) -> str:
+    """Send a blog that publishes itself. If it cannot be sent (server switch off, Shopify refuses) the request stays
+    under Publishing for a person, and the reason shows on the entry and the blog's calendar slot. Returns the outcome."""
+    from . import auto_blog
+    try:
+        publishing.send_automatically(req["id"])
+        message = f"Sent to Shopify by Flowmerce; it goes live on {day} at {PUBLISH_HOUR_LOCAL:02d}:00." if day else "Published on Shopify by Flowmerce."
+    except HttpError as err:
+        log.warning("Automatic publish of article %s failed: %s", a["id"], err.message)
+        message = f"Flowmerce could not send it to Shopify: {err.message} It waits under Publishing for a person."
+    auto_blog.note_on_slot(a["id"], message)
+    return message

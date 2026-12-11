@@ -13,6 +13,9 @@ Every 15 minutes (services/scheduler.py) and whenever a Claude job finishes (ser
              once as a revision request.
   schedule   the draft is approved as "Flowmerce (auto)" (it stays in Flowmerce) and a publish request for the slot's day
              is placed on the content calendar. It goes to Shopify only when a reviewer authorizes that request.
+  publish    with SEO_AUTO_PUBLISH on (owner, 9 Dec 2026), a blog whose final check found nothing open is sent to Shopify
+             at once by Flowmerce, hidden until 10:00 on its day (or live straight away if that time has passed): see
+             publishes_itself(). A blog with open checks still waits for a reviewer.
 
 A slot whose day passes before its blog was written (Claude limit used up, automation paused) is marked missed. A person
 can cancel a slot (cancel()): one not started yet is skipped, one being written is stopped (autopilot.stop) and skipped.
@@ -31,7 +34,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from ..audit import audit
-from ..config import BRAND_IDS, is_brand
+from ..config import BRAND_IDS, config, is_brand
 from ..db import all_rows, get, now, run
 from ..util import HttpError, norm_keyword, page_path, s, similarity
 from . import ai_budget, analytics, answer_checks, blog_orders
@@ -377,26 +380,62 @@ def after_draft(r: Row, article_id: int) -> str | None:
 
 
 def finish(r: Row, article_id: int) -> str:
-    """Approve (the blog stays in Flowmerce) and place the publish request for the slot's day on the calendar."""
+    """Approve (the blog stays in Flowmerce) and place the publish request for the slot's day on the calendar; a blog that
+    publishes itself is sent to Shopify straight away instead of waiting for the next scheduler tick."""
     from . import autopilot, calendar_plan
     result = check_article(article_id)
     _record(r, article_id, result, "Final check")
     approved = autopilot.approve_article(article_id, f"written by the automatic blog pipeline (quality score {result['score']}/100)")
     outcome = "Approved and kept in Flowmerce." if approved else autopilot.NOT_APPROVED
     slot = get("SELECT * FROM auto_blogs WHERE id = ?", r.get("slot_id")) if r.get("slot_id") else None
-    if slot and approved:
-        user = autopilot._acting_user(r["created_by"])
-        if user and not get("SELECT 1 FROM content_schedule WHERE article_id = ? AND action = 'publish' AND status = 'planned'", article_id):
-            try:
-                calendar_plan.add_entry(user, {"brand": slot["brand_id"], "action": "publish", "run_on": slot["publish_on"], "article_id": article_id})
-            except HttpError as e:
-                outcome += f" It could not be put on the calendar: {e.message}"
-        open_ = len(result["failures"])
-        _set(slot["id"], status="ready", article_id=article_id,
-             message=f"{outcome} Publish request for {slot['publish_on']} waits for a reviewer." + (f" {open_} check(s) still open." if open_ else ""))
-    elif slot:
+    if not slot:
+        return outcome
+    if not approved:
         _set(slot["id"], status="failed", article_id=article_id, message=outcome)
+        return outcome
+    entry = None
+    user = autopilot._acting_user(r["created_by"])
+    if user and not get("SELECT 1 FROM content_schedule WHERE article_id = ? AND action = 'publish' AND status = 'planned'", article_id):
+        try:
+            entry = calendar_plan.add_entry(user, {"brand": slot["brand_id"], "action": "publish", "run_on": slot["publish_on"], "article_id": article_id})
+        except HttpError as e:
+            outcome += f" It could not be put on the calendar: {e.message}"
+    open_ = len(result["failures"])
+    then = (f"Flowmerce sends it to Shopify for {slot['publish_on']}." if not open_ and config.seo_auto_publish
+            else f"Publish request for {slot['publish_on']} waits for a reviewer.")
+    _set(slot["id"], status="ready", article_id=article_id,
+         message=f"{outcome} {then}" + (f" {open_} check(s) still open." if open_ else ""))
+    if entry and publishes_itself(article_id):
+        _send_now(entry)
     return outcome
+
+
+def publishes_itself(article_id: int) -> bool:
+    """True for a blog Flowmerce may send to Shopify with no person (owner, 9 Dec 2026): SEO_AUTO_PUBLISH is on, the
+    automatic pipeline wrote it for a calendar slot, and its final quality check found nothing open."""
+    if not config.seo_auto_publish:
+        return False
+    slot = get("SELECT checks_json FROM auto_blogs WHERE article_id = ? AND status = 'ready'", article_id)
+    if not slot:
+        return False
+    checks = json.loads(slot["checks_json"] or "{}")
+    return "failures" in checks and not checks["failures"]
+
+
+def _send_now(entry: Row) -> None:
+    """Send a finished blog that publishes itself at once. If the request cannot even be made, the calendar entry stays
+    planned and the next scheduler tick tries again; the slot says why."""
+    from . import calendar_plan
+    try:
+        calendar_plan.run_publish_entry(entry)
+    except HttpError as e:
+        log.warning("Publish request for article %s not made yet: %s", entry["article_id"], e.message)
+        note_on_slot(int(entry["article_id"]), f"Approved; sending to Shopify is waiting: {e.message} Flowmerce tries again within 15 minutes.")
+
+
+def note_on_slot(article_id: int, message: str) -> None:
+    """Show what happened to a blog's publishing on its calendar slot."""
+    run("UPDATE auto_blogs SET message = ?, updated_at = ? WHERE article_id = ?", s(message, 500), now(), article_id)
 
 
 def _record(r: Row, article_id: int, result: dict[str, Any], label: str) -> None:

@@ -826,6 +826,33 @@ The Creative half of this entry (work lists, briefs, versions) comes with the Cr
   `cro/api.py`, `cro/config.py`, `seo/api.py`, `views/Cro.jsx`, `lib/cro.js`, `routes.mjs`, `globals.css` (`.tt-*`,
   `.rec3-*`) and the demo. Tables: `team_tasks_rollback.sql`.
 
+## 2026-12-10 (SEO & Blog: article scorecard)
+
+### Added
+- **Article scorecard** (owner, managers' meeting 10 Dec 2026; plan `docs/plans/article-scorecard.md`). The old
+  "Traffic by article" page is now **SEO & Blog > Article scorecard**, in the everyday list under Articles. Each published
+  article shows what it is made of and what it earns:
+  - picture: the featured picture and the pictures in the text, as AI banner, AI lifestyle, catalogue photo or "Not
+    recorded" (uploaded in Shopify, so Flowmerce cannot say; most imported articles);
+  - products featured, links out (to articles and products) and links in (from the brand's other live articles);
+  - words, headings and the published date;
+  - GA4 visits, Search Console clicks and position, and sales.
+- Clicking an article opens its scorecard drawer, which loads only when opened (`GET /articles/{id}/scorecard`). The
+  list makes one request (`GET /analytics/scorecards`): about 0.08 s for both brands on the local app (the old traffic
+  list: 0.02 s); the drawer about 0.05 s.
+- Everything is worked out from stored rows on each request: nothing new is saved, no new job, nothing written to Shopify.
+
+### Changed
+- Sales on this page show only while `SEO_BLOG_ORDERS` is on (owner, 10 Dec 2026); before, the page showed figures
+  from any earlier read. Refunded orders still count as nothing.
+- The page shows the scorecard figures only: impressions, CTR, engagement and key events stay on the Search Console and
+  GA4 pages and in the article's Performance tab.
+- The sidebar can mark a page's default tab (`defaultTab: true` in `routes.mjs`), so Search Console stays the default
+  for `/analytics` while the scorecard sits higher in the list.
+- Undo: delete `services/scorecard.py`, `components/articleScorecard.jsx`, `lib/scorecard.js` and their tests, and
+  revert the scorecard lines in `api.py`, `analytics.py` (`articles` argument), `views/Analytics.jsx`, `routes.mjs`,
+  `globals.css` (`.sc-*`) and the demo. No stored data changed.
+
 ## 2026-12-10 (CRO: weekly and monthly goal pace)
 
 ### Added
@@ -949,6 +976,33 @@ The Creative half of this entry (work lists, briefs, versions) comes with the Cr
 - **Opening CRO › Action plan no longer asks Claude for a plan** (owner, 9 Dec 2026: the section is to be removed). The
   page's once-a-day automatic request (`auto: true`) now only answers the saved plan; only "Refresh" spends from the
   Claude budget (`modules/cro/ai_advice.py` `start`).
+
+## 2026-12-09 (SEO & Blog: calendar blogs publish themselves)
+
+### Added
+- **Calendar blogs go to Shopify with no person authorizing them** (owner, 9 Dec 2026: "every blog published on Shopify
+  automatically ... no delay and no authorization on the publishing part"). With the new switch `SEO_AUTO_PUBLISH` on, a
+  blog the automatic pipeline wrote, pictured and checked is sent to Shopify the moment it is finished, hidden until
+  10:00 on its calendar day; if that time has already passed it goes live at once. Each send is recorded as
+  "publish.authorize_auto" in the audit log, and the blog's calendar slot says what happened
+  (`services/auto_blog.py` `publishes_itself`, `services/publishing.py` `send_automatically`,
+  `services/calendar_plan.py` `run_publish_entry`).
+
+### Changed
+- **The owner's read-only rule for Shopify blogs is lifted for these blogs only.** Products, orders and shipping stay
+  read-only.
+- **What still stops a blog:**
+  - A blog whose final quality check still has open points waits for a reviewer, as before.
+  - Blogs written by a person also wait for a reviewer.
+  - `ALLOW_LIVE_PUBLISH` stays the server's master switch.
+  - A send Shopify refuses is marked failed under Publishing, where a person can retry it.
+
+### Known limits
+- **Off by default.** Turn it on locally first, then on the Droplet. The Droplet also needs `SCHEDULER=true` before it
+  writes any blog.
+- **Blogs already waiting are not sent.** They were finished before the switch existed and still need one click under
+  Publishing.
+- **Undo:** set `SEO_AUTO_PUBLISH=false`; blogs go back to waiting for a reviewer.
 
 ## 2026-12-09 (Ads: a reached Meta request limit waits for the hourly round)
 
@@ -1579,7 +1633,69 @@ text and broken pictures (owner, 8 Dec 2026).
 
 ## 2026-12-08 (SEO & Blog: a stopped blog can be tried again)
 
+### Added
+- **CRO > Drop points: Google search for every page** (owner, 8 Dec 2026). The Seen step used Search Console figures
+  for blog pages only, which is 6-10% of the times Google shows our stores (measured the same day; collections are
+  39-45%). `cro/search_pages.py` now stores clicks and impressions for every page once a day in
+  `flowmerce.cro_behaviour_daily` (`source='gsc'`, every page kept, 400 days, about 420 rows a day for both stores);
+  the first read goes back 400 days so "last year" works at once. Asked through the new
+  `google.gsc_search_analytics` (time limit and retries shared with GA4's call). The label then says "Google search"
+  instead of "Google search, blog pages". Only pages on the store's own hosts count (`clarity.store_hosts`, shared
+  with Clarity): the properties are whole domains. The GA4 page read and this read now share one daily-read wrapper
+  (`behaviour.DailyRead`), and both remove old rows by the read's own time instead of the clock. Behind
+  `CRO_GSC_PAGE_READ` (off); needs `new-database-sql/cro_search_pages.sql` (undo: `cro_search_pages_rollback.sql`).
+  35 unit tests, 2 screen tests.
+- **CRO > Drop points: where visitors drop, as a funnel** (owner, 8 Dec 2026; `docs/plans/cro-drop-points.md`). A new
+  CRO tab shows step cards Seen → Visits → Viewed product → Added to cart → Reached checkout → Bought for the chosen
+  dates and device, each against our usual 28 days before and the same days last year ("348 fewer carts than usual"),
+  with the biggest drop marked. Below, the 15 landing pages losing the most orders against their own usual, each step
+  tinted worse or better, with GA4 engaged, scrolled and time per visit; picking a page switches the cards to it, and
+  "Next" pages through the rest on the server. Seen counts Meta ad impressions and Google search impressions for blog
+  pages only (search for product pages comes later). Read only, one request when the tab opens
+  (`GET /api/cro/drop-points`, `cro/drop_funnel.py`); a missing source shows as an Updates notice. Ad impressions are
+  now passed on by `ads/service.ad_spend_with_links`, and `seo/services/analytics.search_pages` is new. 40 unit tests
+  (`tests/unit/cro/test_drop_funnel.py`) and 8 screen tests (`frontend/tests/cro-drop-points.test.mjs`); checked in the
+  browser on demo data and on live data for both stores.
+- **CRO drop points, phase 2: GA4's page report** (owner, 8 Dec 2026; `docs/plans/cro-drop-points.md`). Once per
+  store's local day the CRO round reads the last 3 GA4 days per page, per page x device and per page x channel:
+  page views, sessions, engaged sessions, engagement time, users, 90% scrolls, add to carts, checkouts and
+  purchases. Rows go to `flowmerce.cro_behaviour_daily` as `source='ga4'`, one per GA4 day in the GA4 property's own
+  time zone; re-reading a day overwrites it. Pages under 5 sessions a day are skipped. GA4 is asked through the new
+  `google.ga4_run_report` (60 s limit, 3 attempts for network failures and 5xx only). Behind `CRO_GA4_PAGE_READ`
+  (off by default; switched on in the local app on 8 Dec at the owner's request, still off on Render). The first
+  saved read stored 1,525 rows for Ridhi and 1,014 for Cotton Print Club (3 days x page, device, channel); a repeat
+  read left the counts unchanged. 39 unit tests (`tests/unit/cro/test_behaviour_ga4.py`, including the CRO round filing both reads).
+
+### Changed
+- **The other CRO tabs on a phone** (owner, 8 Dec 2026; every tab checked at 390 px). Eight wide tables keep their
+  first column pinned while the figures slide, with names capped at 160 px: Conversion (by device, by channel, by
+  country and US state), Landing pages (Ads x landing pages, 1,518 px wide before, 601 px now), Products (Bought
+  together, All products), Sales (Discount codes), Alarms (Rules). No text under 12 px on a phone: table headings,
+  pills, Action plan labels, chart axes and the small figures on Conversion, Cart & checkout, Products and Sales.
+  The heading size is a shared style, so other modules' table headings are 12 px on phones too. Desktop unchanged.
+  `sticky-first` on those tables in `views/Cro.jsx`; rules in the `app/globals.css` phone block.
+- **CRO Overview on a phone** (owner, 8 Dec 2026; checked at 390 px). The Store conversion gauge comes first, the
+  holidays in Net sales by day show as stars only (their names overlapped; the Table view still lists them), and the
+  note on Visits by day stays inside its card, so the page no longer slides sideways. Its small labels (day letters,
+  heatmap hours, gauge ends, peak and vitals) are now 12 px, like the other CRO tabs. Desktop unchanged.
+  `app/globals.css` (phone block) and `tipSide` in `components/croOverview.jsx`.
+- **CRO > Drop points on a phone** (owner, 8 Dec 2026; checked at 390 px). The step cards sit two to a row, with Seen
+  and Bought across the full width, instead of one per row (about 300 px less scrolling). In the page table the page
+  name stays pinned on the left while the steps slide sideways, and a picked page keeps its tint. Phones and narrow
+  screens only; desktop is unchanged. CSS in `app/globals.css` plus the shared `sticky-first` class on the table in
+  `components/croDropPoints.jsx`.
+
+### Removed
+- **CRO Overview: "Do these first" and "What moved orders"** (owner, 8 Dec 2026). Both cards are gone from the
+  Overview; the actions and their money stay on the Action plan tab. The Overview now asks one request fewer when it
+  opens (the "Do these first" batch) and its combined read no longer asks `/cro/traffic-changes`, which other CRO tabs
+  still use. Code: `TopActions` removed from `views/Cro.jsx`, `MoversCard` from `components/croOverview.jsx`, the
+  `.ov-todo` styles from `app/globals.css`.
+
 ### Fixed
+- **CRO Overview: the three cards line up** (owner, 8 Dec 2026). The Store conversion card sat about 40 px lower
+  than Sales and Site health, because the row lined its cards up at the bottom. The row now stretches all three to
+  the same height and the conversion card spreads its parts evenly. CSS only (`.ov-trio` in `app/globals.css`).
 - **A paid blog draft is no longer thrown away over a long picture description** (owner, 8 Dec 2026). On 7 Dec the
   Ridhi blog for 11 Dec ("How to Host Christmas Dinner at Home") stopped: Claude wrote the article ($0.77), but one
   lifestyle picture's alt text ran past 250 characters, a limit Claude had never been told, so the whole draft was
