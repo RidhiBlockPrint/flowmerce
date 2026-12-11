@@ -55,6 +55,7 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("CRO_TEAM_TASKS", "on")
     monkeypatch.setenv("CRO_COMPETITORS", "on")
     monkeypatch.setenv("SHIPPING_ORDER_JOURNEY", "on")
+    monkeypatch.setenv("CREATIVE_COMPETITOR_ADS", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
 
 

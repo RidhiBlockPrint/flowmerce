@@ -2,7 +2,7 @@
 /* Creative Strategist: what the ads show (by format and hook), saved concept ideas with a ready brief, and the
  * creative pack Claude writes from those findings. One store at a time, like CRO: when the top bar says "All",
  * the page shows its own Ridhi / CPC switch. No tab bar: the sidebar's menu opens Insights / This week / Concepts / Video hooks / AI pack /
- * Ad tags / Product context
+ * Ad tags / Product context / Video briefs / Static briefs
  * (?tab=), and the title names the open one. */
 import { useEffect, useRef, useState } from 'react';
 import { api, qs, useApi, useBatch } from '../lib/api';
@@ -17,8 +17,10 @@ import { DateRangePicker } from '../components/croDates';
 import { fmtSpan, isRangeKey, presetRange, rangeDays } from '../lib/cro';
 import { WeekTab } from '../components/creativeAgent';
 import { AdTagsTab, ProductsTab, WhatWinsSection } from '../components/creativeTags';
+import { CompetitorAdsTab } from '../components/creativeCompetitorAds';
 import { LinkAds, Result, STAGE_FILTERS, Steps, trackingLine } from '../components/creativeTracking';
 import { VideoTab } from '../components/creativeVideo';
+import { VersionBriefsTab } from '../components/creativeVersions';
 
 const DEFAULT_RANGE = 'last-30-days';
 /** Today in the browser's own date, YYYY-MM-DD: ad figures carry no store timezone of their own,
@@ -34,7 +36,11 @@ const TABS = [
     { key: 'video', label: 'Video hooks' },
     { key: 'pack', label: 'AI pack' },
     { key: 'tags', label: 'Ad tags' },
+    // Competitors' ads logged by hand (owner, 10 Dec 2026); the sidebar hides it while CREATIVE_COMPETITOR_ADS is off.
+    { key: 'competitor-ads', label: 'Competitor ads' },
     { key: 'products', label: 'Product context' },
+    { key: 'vbriefs', label: 'Video briefs' },
+    { key: 'sbriefs', label: 'Static briefs' },
 ];
 const FUNNEL_LABEL = { tof: 'Top of funnel', mof: 'Middle of funnel', bof: 'Bottom of funnel' };
 const FUNNEL_TONE = { tof: 'info', mof: 'neutral', bof: 'ok' };
@@ -99,7 +105,10 @@ function CreativePage({ brand }) {
                     <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}><DateRangePicker value={range} today={today} onChange={setRange}/></div>
                     <AdTagsTab brand={brand} range={range} verdict={sp.get('verdict') ?? ''} show={sp.get('review') === '1' ? 'review' : ['new', 'untagged', 'review'].includes(sp.get('show')) ? sp.get('show') : ''} setFilter={update}/>
                   </>)
+                    : tab === 'competitor-ads' ? <CompetitorAdsTab key={brand} brand={brand} today={today}/>
                     : tab === 'products' ? <ProductsTab brand={brand}/>
+                    : tab === 'vbriefs' ? <VersionBriefsTab key={`${brand}-video`} brand={brand} kind="video"/>
+                    : tab === 'sbriefs' ? <VersionBriefsTab key={`${brand}-static`} brand={brand} kind="static"/>
                         : <InsightsTab brand={brand} range={range} setRange={setRange} today={today}/>}
       </div>
     </>);
@@ -154,18 +163,19 @@ function totals(formats) {
 function KpiRow({ d, money }) {
     const tot = totals(d.formats);
     const cmp = d.comparisons.formatHookRate;
+    // Order: the two answers first (large), then what explains them (small). Sizes come from the shared layout grid.
     const tiles = [
+        { label: 'Revenue', value: money(tot.value), foot: `${fmtInt(Math.round(tot.purchases))} purchases`, tone: 'ok', size: 'large' },
+        { label: 'ROAS', value: tot.roas === null ? '—' : `${tot.roas}x`, foot: 'revenue ÷ spend', tone: tot.roas !== null && tot.roas < 1 ? 'crit' : 'ok', size: 'large' },
         { label: 'Spend', value: money(tot.spend), foot: `${fmtInt(d.adsSeen)} ads`, tone: 'ink' },
-        { label: 'Revenue', value: money(tot.value), foot: `${fmtInt(Math.round(tot.purchases))} purchases`, tone: 'ok' },
-        { label: 'ROAS', value: tot.roas === null ? '—' : `${tot.roas}x`, foot: 'revenue ÷ spend', tone: tot.roas !== null && tot.roas < 1 ? 'crit' : 'ok' },
         { label: 'CTR', value: pct1(tot.ctr), foot: `${fmtInt(tot.clicks)} clicks`, tone: 'blue' },
         { label: 'Cost per purchase', value: tot.cpa === null ? '—' : money(Math.round(tot.cpa)), foot: `${fmtInt(tot.impressions)} impressions`, tone: 'warn' },
         cmp?.usable
             ? { label: 'Best format · hook rate', value: pct1(cmp.best.hookRate), foot: `${cap(cmp.best.label || cmp.best.key)} · worst ${cap(cmp.worst.label || cmp.worst.key)} ${pct1(cmp.worst.hookRate)}`, tone: 'violet' }
             : { label: 'Best format · hook rate', value: '—', foot: 'not enough video data yet', tone: 'violet' },
     ];
-    return (<div className="cc-kpis mb-16">
-      {tiles.map((k) => (<div key={k.label} className={`cc-tile t-${k.tone}`}>
+    return (<div className="layout-grid mb-16">
+      {tiles.map((k) => (<div key={k.label} className={`cc-tile t-${k.tone} ${k.size === 'large' ? 'is-large span-6' : 'span-3'}`}>
           <div className="cc-tile-label">{k.label}</div>
           <div className="cc-tile-value">{k.value}</div>
           <div className="cc-tile-foot" title={k.foot}>{k.foot}</div>
@@ -279,9 +289,9 @@ function InsightsTab({ brand, range, setRange, today }) {
       <KpiRow d={d} money={money}/>
       <GroupsCard d={d} money={money}/>
       <div className="muted xs mt-8">{d.note} &ldquo;Enough&rdquo; data: at least {fmtInt(d.thresholds.minImpressions)} impressions and {money(d.thresholds.minSpend)} spend.</div>
+      <div className="mt-16"><RecommendationsSection brand={brand}/></div>
       <h2 className="section-title mt-24">Winners, losers and what they have in common</h2>
       <WhatWinsSection brand={brand} range={range} q={wins} rules={rules}/>
-      <div className="mt-16"><RecommendationsSection brand={brand}/></div>
     </>);
 }
 

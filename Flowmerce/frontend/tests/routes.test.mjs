@@ -22,7 +22,7 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['Shipping', ['Overview', 'In production', 'Shipments', 'Hand checks'], ['Analytics']],
         ['Conversion (CRO)', ['Overview', 'Site health', 'Action plan', 'Team tasks', 'Experiments', 'Drop points', 'Visitor journey', 'Page attention', 'Homepage ideas', 'Conversion', 'Landing pages', 'Cart & checkout', 'Products', 'Sales', 'Competitors'], ['Alarms', 'Change log']],
         ['Ads', ['Today', 'Overview', 'Campaigns', 'Creatives'], ['Diagnosis', 'ABO to CBO gap', 'Rules']],
-        ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Product context'], []],
+        ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Product context', 'Video briefs', 'Static briefs'], []],
     ]);
     assert.deepEqual(SETTINGS.items.map((i) => i.label), ['Integrations', 'Brands', 'Data management', 'Team', 'Audit log']);
 });
@@ -139,6 +139,15 @@ test('Team tasks shows under the Action plan only while CRO_TEAM_TASKS is on', (
     assert.equal(croMenu(['croTeamTasks']).includes('Team tasks'), false);
     const on = croMenu([]);
     assert.equal(on[on.indexOf('Action plan') + 1], 'Team tasks');
+});
+
+test('Competitors and Competitor ads show only while their own switches are on', () => {
+    // Owner, 10 Dec 2026: the server lists croCompetitors / creativeCompetitorAds in pagesOff while each switch is off.
+    assert.equal(croMenu(['croCompetitors']).includes('Competitors'), false);
+    assert.equal(croMenu(['creativeCompetitorAds']).includes('Competitors'), true, 'the other switch leaves CRO alone');
+    const creativeMenu = (off) => moduleLists(NAV.find((e) => e.id === 'creative'), () => true, off).items.map((i) => i.label);
+    assert.equal(creativeMenu(['creativeCompetitorAds']).includes('Competitor ads'), false);
+    assert.equal(creativeMenu(['croCompetitors']).includes('Competitor ads'), true);
 });
 
 test('Automation lives inside SEO & Blog (Advanced), and Shipping and CRO open their own page', () => {

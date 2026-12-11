@@ -145,10 +145,27 @@ def set_creative_client(client: object | None) -> None:
     _creative = client
 
 
+def version_briefs_on() -> bool:
+    """Creative Strategist > Video briefs and Static briefs (owner, 9 Dec 2026, Phase 2 of the media
+    buyer's sheets). Off until CREATIVE_VERSION_BRIEFS=on: switch it on locally first, then on
+    Render; removing it undoes it (the pages say they are switched off)."""
+    flag = (os.environ.get("CREATIVE_VERSION_BRIEFS") or "").strip().lower()
+    return flag in ("on", "1", "true", "yes")
+
+
 def in_dollars_on() -> bool:
     """Creative Strategist in US dollars (owner, 11 Dec 2026; see dollars.py): Ridhi's rupee
     figures are shown in dollars at the rate on Ads > Rules. Off until CREATIVE_IN_DOLLARS=on:
     switch it on locally first, then on the Droplet. Removing it undoes it (rupees again; nothing
     stored is changed)."""
     flag = (os.environ.get("CREATIVE_IN_DOLLARS") or "").strip().lower()
+    return flag in ("on", "1", "true", "yes")
+
+
+def competitor_ads_on() -> bool:
+    """Creative Strategist > Competitor ads (owner, 10 Dec 2026; docs/plans/competitors.md): the
+    team logs competitors' ads by hand, tagged like our own. Off until CREATIVE_COMPETITOR_ADS=on:
+    switch it on locally first, then on the Droplet, after new-database-sql/competitors.sql has run.
+    Removing it undoes it: the tab leaves the sidebar, logged ads and screenshots stay stored."""
+    flag = (os.environ.get("CREATIVE_COMPETITOR_ADS") or "").strip().lower()
     return flag in ("on", "1", "true", "yes")

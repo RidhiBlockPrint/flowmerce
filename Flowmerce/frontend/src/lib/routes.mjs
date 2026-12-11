@@ -93,7 +93,12 @@ export const NAV = [
         { to: '/creative', tab: 'video', label: 'Video hooks', icon: 'video' },
         { to: '/creative', tab: 'pack', label: 'AI pack', icon: 'sparkle' },
         { to: '/creative', tab: 'tags', label: 'Ad tags', icon: 'image', badge: 'newAds' },
+        // Competitors' ads logged by hand beside our own tags (owner, 10 Dec 2026); hidden while CREATIVE_COMPETITOR_ADS is off.
+        { to: '/creative', tab: 'competitor-ads', label: 'Competitor ads', icon: 'eye', switch: 'creativeCompetitorAds' },
         { to: '/creative', tab: 'products', label: 'Product context', icon: 'sheet' },
+        // The media buyer's sheets, Phase 2 (owner, 9 Dec 2026): one row per new file to make.
+        { to: '/creative', tab: 'vbriefs', label: 'Video briefs', icon: 'video' },
+        { to: '/creative', tab: 'sbriefs', label: 'Static briefs', icon: 'image' },
     ] },
 ];
 

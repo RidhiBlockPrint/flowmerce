@@ -974,6 +974,45 @@ The Creative half of this entry (work lists, briefs, versions) comes with the Cr
   (`light_creatives_on`). Tests: `tests/unit/ads/test_light_ads.py`, `tests/unit/ads/test_meta.py`. Undo: remove the
   setting.
 
+## 2026-12-09 (Creative Strategist > Video briefs and Static briefs: the media buyer's sheets, phase 2)
+
+The owner's video editor and static designer sheets, as two Creative Strategist pages (owner, 9 Dec 2026: "Yes, build
+Phase 2"). Behind `CREATIVE_VERSION_BRIEFS` (off by default; off locally and on Render). Saving needs
+`new-database-sql/creative_versions.sql` run in Supabase (not run yet). Nothing is written to Meta.
+
+### Added
+- **Video briefs and Static briefs** (sidebar items under Creative Strategist): one block per winning ad (active, 10+
+  purchases at the win ROAS of Ads > Rules, a creative code such as CR396; at most 30, P1 still winning this week,
+  P2 winning over 30 days, P3 later) with its results, hook rate and share who watch to the end against the account's
+  usual, where viewers leave (in seconds when the video length is known), the testing campaign, the new ad set name and
+  the scaling campaign a winner moves to (from Ads > Tests). One row per new file to make: what changes (everything
+  else KEEP), the exact words, what the editor needs, sizes, file name, and whether it is already in Meta (an ad named
+  `CR396-C`). A weak hook puts the three hook versions first; few viewers to the end puts the scene change and short
+  cut first. Print swaps name 1-2 other active prints of the winner's collection (every print is made to order).
+- **Status, owner, due date, note and words per row**, saved one field at a time with a history line
+  (`flowmerce.creative_version`, `creative_version_history`). Words a person types are a draft until someone approves
+  them; changing approved words makes them a draft again. An approval only lands on the words the approver saw (the
+  row must be unchanged since the page opened). Flowmerce's own fixed words are never saved over, and a version
+  already in Meta keeps showing "Uploaded to Meta" until someone picks another status.
+- **"Draft words"**: one Claude call per winner (low effort, about $0.05-0.15) writes the words of the rows that have
+  no words at all, saved as drafts; a person's typed draft or an earlier draft is never replaced, so a second press
+  costs nothing. Capped at $3 a week per brand inside the shared Claude budget; refused before any
+  spending when saving is not ready. A claims guard flags unconfirmed claims (hand-quilted, free shipping, customer
+  counts, reviews, star ratings), order-by, ships-by or holiday delivery wording, a sale day that is over and any price or % the winner
+  does not already use. Flowmerce's own words (print to use, where to cut, lifestyle, story) need no approval.
+- Files: `creative/version_briefs.py` (the rules), `creative/version_words.py` (prompt and claims guard),
+  `creative/versions.py` (page, saving, drafting), routes in `creative/api.py`, `frontend/src/components/creativeVersions.jsx`,
+  tests `tests/unit/creative/test_version_briefs.py` (78).
+
+### Changed
+- `tests/unit/ads/test_ad_tests.py`: the rule-words test sets `ADS_SHEET_TEST_RULE` itself, so the local `.env` no
+  longer decides its result.
+
+### Architecture
+- Claude is called through `claude._structured` with the module's own prompt, as the other Creative outputs do, rather
+  than a new function in the SEO Claude helper. Scene-by-scene maps are not built: Flowmerce keeps only the video id,
+  not the video.
+
 ## 2026-12-09 (Shipping: the health list checked against real orders)
 
 The owner's health export (285 Ridhi rows, 165 orders) was checked parcel by parcel against the board. Five rules
@@ -1135,6 +1174,36 @@ the other Ads tabs and the Ads company view are unchanged.
 - Remove the "Ads Overview on the layout grid" section at the end of `globals.css` (backup before the change:
   `Flowmerce/data/undo/globals.before-ads-layout-grid-2026-12-09.css`).
 - Delete `frontend/tests/ads-layout.test.mjs`.
+
+## 2026-12-09 (Creative Strategist Insights on one shared layout grid)
+
+The owner was not satisfied with the alignment of the boxes and charts and chose option C (one strict grid with three
+box sizes) with option B's order (the answer first), tried first on Creative Strategist > Insights. The CRO page and
+every other page are unchanged for now.
+
+### Changed
+- **Insights figures:** Revenue and ROAS are the two large boxes on top (equal size), then Spend, CTR, Cost per
+  purchase and Best format as four equal small boxes. Before, six equal tiles ran across in a row of 6 / 3 / 2.
+- **Order on the page:** figures, Performance by group, Recommendations, then the winners and losers detail.
+  Recommendations moved up from the bottom: it says what to do, so it comes before the long tables.
+- **Tablet and phone:** small boxes pair up up to 1280 px wide (tablet and small laptop); on a phone the large boxes go full width and the small ones
+  stay two across.
+- **Shared grid:** `.layout-grid` with `.span-3` (small), `.span-6` (large), `.span-12` (wide), one 16 px gap, equal
+  heights per row, at the end of `globals.css`. Other pages move over one by one when the owner approves.
+
+### Not checked
+- The demo has no sample data for this page ("No demo data for GET /creative/insights"), so the tiles were checked in
+  the browser by putting the same markup and styles into the page (desktop 1440, tablet 900, phone 390): equal sizes,
+  straight edges, no sideways scroll. The real page with live data, and the Recommendations and winners sections in
+  their new place, were not seen. Safari and Firefox were not tested.
+- The winners and losers table has ten columns, so it stays full width; it was not put beside Recommendations.
+
+### To undo
+- Copy `Flowmerce/data/undo/Creative.before-layout-grid-2026-12-09.jsx` over `frontend/src/views/Creative.jsx`.
+- Remove the "layout grid" section at the end of `globals.css` and put back the three `.cc-kpis` lines (see
+  `Flowmerce/data/undo/globals.before-layout-grid-2026-12-09.css`; that copy also holds other uncommitted work from
+  before, so restore only those lines by hand).
+- Delete `frontend/tests/creative-layout.test.mjs`.
 
 ## 2026-12-09 (CRO Drop points: the Why of each page on the screen)
 
