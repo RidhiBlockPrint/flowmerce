@@ -48,6 +48,43 @@ test('discount codes: with vs without a code add up to all orders, with the comp
     assert.ok(d.previous && d.previous.with_code.orders > 0);
 });
 
+test('goal pace (CRO_GOAL_PACE): no goal gives no pace; with a goal the month adds up to it and only complete days count', async () => {
+    resetDemo();
+    await demoRequest('PUT', '/cro/goal?brand=ridhi', { monthly_revenue: 0 });
+    const none = await get('/cro/goal-pace?brand=ridhi');
+    assert.equal(none.goal, 0);
+    assert.ok(!('month' in none));
+    await demoRequest('PUT', '/cro/goal?brand=ridhi', { monthly_revenue: 90000 });
+    const p = await get('/cro/goal-pace?brand=ridhi');
+    assert.equal(p.month.target, 90000);
+    assert.ok(['last_year', 'weekdays'].includes(p.method));
+    assert.ok(p.month.complete_days < p.month.days && p.week.days === 7);
+    assert.ok(['on_pace', 'behind', 'not_started'].includes(p.month.state));
+    assert.ok(p.month.target_so_far <= p.month.target);
+});
+
+test('bundles (CRO_BUNDLES): pairs carry support, confidence, lift and revenue; ideas need 5+ orders above chance', async () => {
+    resetDemo();
+    const r = await get('/cro/product-insights?brand=ridhi');
+    const b = r.baskets;
+    for (const x of [...b.pairs, ...b.families]) for (const k of ['key', 'a', 'b', 'orders_together', 'support', 'confidence_a_b', 'confidence_b_a', 'lift', 'revenue', 'revenue_share']) assert.ok(k in x, k);
+    for (const x of [...b.ideas_by_lift, ...b.ideas_by_revenue]) assert.ok(x.orders_together >= b.min_bundle_orders && x.lift > 1);
+    assert.ok(b.idea_count >= 1);
+    const lifts = b.ideas_by_lift.map((x) => x.lift);
+    assert.deepEqual(lifts, [...lifts].sort((x, y) => y - x));
+});
+
+test('promo code health (CRO_CODE_HEALTH): every listed code has revenue and a trend, and the codes to check', async () => {
+    resetDemo();
+    const d = await get('/cro/discount-codes?brand=ridhi');
+    const h = d.health;
+    for (const c of d.codes) for (const k of ['revenue', 'revenue_share', 'previous_orders', 'orders_change_pct', 'revenue_change_pct', 'is_new']) assert.ok(k in h.codes[c.code], `${c.code} ${k}`);
+    assert.equal(h.codes.SPRING15.is_new, true);
+    assert.ok(h.unused_live.every((u) => !h.codes[u.code]));   // a live code with orders is never "not used"
+    assert.ok(h.stopped.every((s) => !h.codes[s.code] && s.previous_orders >= h.min_stopped_orders));
+    assert.equal(h.live_check.state, 'ready');
+});
+
 test('leaky products join the impact-ranked recommendations', async () => {
     resetDemo();
     const r = await get('/cro/recommendations?brand=ridhi');

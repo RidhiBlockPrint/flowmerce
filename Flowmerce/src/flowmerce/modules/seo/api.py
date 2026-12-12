@@ -223,8 +223,11 @@ def me(request: Request):
 def pages_off() -> list[str]:
     """Pages a setting has switched off, so the sidebar leaves them out (owner, 7 Dec 2026). Each name matches a
     sidebar item's `switch` in frontend/src/lib/routes.mjs. An empty list means every page is on."""
-    from ..shipping.config import production_page_on  # Shipping's own switch reader; it only reads the environment
-    return [] if production_page_on() else ["shippingProduction"]
+    from ..cro.config import competitors_on, team_tasks_on
+    from ..shipping.config import production_page_on
+    off = [] if production_page_on() else ["shippingProduction"]
+    off = off if competitors_on() else [*off, "croCompetitors"]
+    return off if team_tasks_on() else [*off, "croTeamTasks"]
 
 
 @api.post("/auth/password")

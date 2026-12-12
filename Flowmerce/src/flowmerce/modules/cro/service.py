@@ -21,22 +21,28 @@ from . import (
     ads_landing,
     alarms,
     attention,
+    baskets,
     brief,
     conversion,
     data,
     drop_cards,
     drop_funnel,
     experiments,
+    goal_pace,
+    goals,
     journey,
     landing,
     landing_detail,
     metrics,
     payments,
     playbook,
+    promo_codes,
     recommendations,
     search_pages,
     shopify,
     speed_tests,
+    task_data,
+    tasks,
     traffic,
 )
 from . import customers as customers_mod
@@ -44,6 +50,7 @@ from . import drop_points as drop_rules
 from . import products as products_mod
 from . import site_health as site_health_mod
 from .config import (
+    BRAND_STORE,
     MIN_ORDERS_FOR_COMPARISON,
     MIN_SESSIONS_FOR_COMPARISON,
     cro_client,
@@ -51,6 +58,7 @@ from .config import (
     free_shipping_threshold,
     is_new_db,
     store_for,
+    team_tasks_on,
 )
 from .metrics import SalesReport
 from .periods import (
@@ -546,23 +554,75 @@ def _session_report(
 @_kept
 def product_insights(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """The Products tab: Shopify's sales and refunds per product, GA4 product views and the product
-    groups, price bands and products bought together, for the range's complete days."""
+    groups, price bands and products bought together, for the range's complete days; with
+    CRO_BUNDLES on, also the basket analysis and bundle ideas, from the same orders."""
     store, tz, now, p = _plan(brand, rq)
     cur, base = _windows(p, _today(tz, now))
     snap = _orders_for(store, p)
-    return {
+    out = {
         "brand": brand,
         **_range_info(p),
         **_window_info(cur, base),
         **products_mod.insights(store, tz, cur, snap),
         "order_data": _order_data(store),
     }
+    if cro_config().bundles:
+        window = days_window(cur[0], cur[1], tz)
+        out["baskets"] = baskets.analysis(snap, window, products_mod.category)
+    return out
+
+
+# ------------------------------------------------------------------------------------------
+# goal pace (managers, 10 Dec 2026; CRO_GOAL_PACE)
+PACE_HISTORY_SECONDS = 6 * 3600.0  # one year of daily totals (~400 numbers), kept per store-day
+PACE_UNREADABLE = "Shopify's daily sales could not be read just now, so there is no weekly pace."
+
+
+def goal_pace_page(brand: str) -> dict[str, Any]:
+    """This week's and this month's pace against the monthly goal. Quiet fallback: switched off,
+    no goal set, or the sales report unreadable (logged) each answer without a pace, and the plain
+    month bar stays as it is today."""
+    if not cro_config().goal_pace:
+        return {"on": False}
+    store, tz, now = _ctx(brand)
+    today = _today(tz, now)
+    goal = float(goals.goal(brand)["monthly_revenue"])
+    out: dict[str, Any] = {"on": True, "brand": brand, "today": today.isoformat(), "goal": goal}
+    if not goal:
+        return out
+    try:
+        sales = _daily_totals(store, goal_pace.history_start(today), today - timedelta(days=1))
+    except Exception as e:  # noqa: BLE001 - any failure: the card says so, the month bar stays
+        log.warning("CRO goal pace: no sales report for %s: %s", store, getattr(e, "message", e))
+        return {**out, "error": PACE_UNREADABLE}
+    return {**out, **goal_pace.pace(round(goal * 100), sales, today)}
+
+
+def _daily_totals(store: str, first: date, last: date) -> dict[date, int]:
+    """Shopify's total sales per store-local day, in cents; kept for the rest of the store's day
+    (the days are complete, so they do not change)."""
+    key = ("goal_pace", store, first.isoformat(), last.isoformat())
+
+    def read() -> dict[date, int]:
+        report = conversion.sales_daily(store, first, last)
+        return {date.fromisoformat(d): round(r["total"] * 100) for d, r in report.items()}
+
+    return data.recent(key, read, PACE_HISTORY_SECONDS)
+
+
+def _live_codes(store: str) -> promo_codes.LiveCodes:
+    """The store's live campaign codes, their start days in the store's own time zone."""
+    return promo_codes.read_live(store, data.store_zone(store))
 
 
 @_kept
 def discount_codes(brand: str, rq: RangeQuery) -> dict[str, Any]:
-    """Orders with vs without a discount code, and per code (Shopify), for the range."""
-    return _session_report(brand, rq, products_mod.discount_codes)
+    """Orders with vs without a discount code, and per code (Shopify), for the range; with
+    CRO_CODE_HEALTH on, also each code's revenue and trend and the codes to check."""
+    live = _live_codes if cro_config().code_health else None
+    return _session_report(
+        brand, rq, lambda store, cur, base: products_mod.discount_codes(store, cur, base, live=live)
+    )
 
 
 @_kept
@@ -1327,11 +1387,14 @@ def recommendation_list(brand: str) -> dict[str, Any]:
     about 13 sources (Shopify, GA4, Supabase, Ads) and took up to 21 s on the hosted server
     (2 Dec 2026), and the Overview, the Recommendations tab, the brief and the AI advice all ask
     for them. They read complete days only; a status change, any other CRO write and every sync
-    clear the kept answer at once (data.forget_reads). Callers only read the answer."""
-    store = _ctx(brand)[0]
-    return data.recent(
+    clear the kept answer at once (data.forget_reads). Callers only read the answer. While
+    CRO_TEAM_TASKS is on, each card also carries its team task (`_with_tasks`), read apart from the
+    kept answer so giving a card to someone never rebuilds the plan."""
+    store, tz, now = _ctx(brand)
+    base = data.recent(
         ("recommendations", store), lambda: _build_recommendations(brand), REC_KEEP_SECONDS
     )
+    return _with_tasks(brand, base, _today(tz, now)) if team_tasks_on() else base
 
 
 def _build_recommendations(brand: str) -> dict[str, Any]:
@@ -1620,6 +1683,332 @@ def _track_done(
         return {"state": "error", "message": str(e)}
     except SupabaseError as e:
         return {"state": "error", "message": e.message}
+
+
+# ------------------------------------------------------------------------------------------
+# team tasks (cro/tasks.py has the rules and the feature's error strategy; task_data.py the tables)
+TASKS_MISSING = (
+    "Team tasks cannot be saved yet: run new-database-sql/team_tasks.sql in Supabase once."
+)
+
+
+def _tasks_on() -> None:
+    if not team_tasks_on():
+        raise InputError("Team tasks are switched off (CRO_TEAM_TASKS).")
+
+
+def _tasks_read(store: str, today: date) -> tuple[list[dict[str, Any]], str | None]:
+    """The store's tasks for the board and the cards, or ([], why) when they cannot be read: the
+    Action plan then works as before (quiet fallback, said in the log and on the page)."""
+    since = (today - timedelta(days=tasks.DONE_SHOWN_DAYS)).isoformat()
+    try:
+        return task_data.tasks(store, since), None
+    except SupabaseError as e:
+        log.warning("CRO: team tasks for %s cannot be read (%s): %s", store, e.state, e.message)
+        return [], TASKS_MISSING if e.state == "schema_missing" else e.message
+
+
+def _task_view(row: dict[str, Any], brand: str, today: date) -> dict[str, Any]:
+    """A task as the pages show it: its brand, whether it is late and the role's name."""
+    return {
+        **row,
+        "brand": brand,
+        "overdue": tasks.overdue(row, today),
+        "role_label": tasks.ROLES.get(str(row.get("role")), "Other"),
+    }
+
+
+def _with_tasks(brand: str, base: dict[str, Any], today: date) -> dict[str, Any]:
+    """The kept recommendations answer with each card's task and the team list for the Assign
+    box, as a new answer (the kept one is shared and never changed)."""
+    store = store_for(brand)
+    rows, error = _tasks_read(store, today)
+    by_key = {str(t["source_key"]): _task_view(t, brand, today) for t in rows}
+    return {
+        **base,
+        "recommendations": [{**r, "task": by_key.get(r["key"])} for r in base["recommendations"]],
+        "tasks_available": error is None,
+        "tasks_error": error,
+        "people": _people_read(store) if error is None else [],
+    }
+
+
+def _people_read(store: str) -> list[dict[str, Any]]:
+    """The team list, or [] when it cannot be read (said in the log; Assign then offers no
+    names)."""
+    try:
+        return task_data.people(store)
+    except SupabaseError as e:
+        log.warning("CRO: the team list cannot be read (%s): %s", e.state, e.message)
+        return []
+
+
+def team_board(brand: str) -> dict[str, Any]:
+    """The Team tasks page in one answer: the tasks of one brand or, for 'all', of both (each
+    marked with its brand and late in its own store's time zone), and the team list."""
+    _tasks_on()
+    brands = list(BRAND_STORE) if brand == "all" else [brand]
+    rows: list[dict[str, Any]] = []
+    errors: list[str] = []
+    today: dict[str, str] = {}
+    for b in brands:
+        store, tz, now = _ctx(b)
+        day = _today(tz, now)
+        today[b] = day.isoformat()
+        got, error = _tasks_read(store, day)
+        rows += [_task_view(t, b, day) for t in got]
+        if error:
+            errors.append(error)
+    people: list[dict[str, Any]] = []
+    if not errors:
+        try:
+            people = task_data.people(_ctx(brands[0])[0])
+        except SupabaseError as e:
+            log.warning("CRO: the team list cannot be read (%s): %s", e.state, e.message)
+            errors.append(TASKS_MISSING if e.state == "schema_missing" else e.message)
+    return {
+        "brand": brand,
+        "tasks": tasks.board_order(rows),
+        "people": people,
+        "roles": [{"key": k, "label": v} for k, v in tasks.ROLES.items()],
+        "statuses": [{"key": k, "label": v} for k, v in tasks.STATUSES.items()],
+        "today": today,
+        "available": not errors,
+        "error": errors[0] if errors else None,
+    }
+
+
+class _NotKeptError(Exception):
+    """Raised inside data.recent so nothing is kept: the plan is not built for a Done press."""
+
+
+def _kept_card(brand: str, key: str) -> dict[str, Any] | None:
+    """The card from the Action plan this server already keeps, or None: never builds the plan,
+    which can take 21 s (reviewer, 10 Dec 2026). The task's own copy is enough for the check."""
+
+    def not_kept() -> dict[str, Any]:
+        raise _NotKeptError
+
+    try:
+        base = data.recent(("recommendations", store_for(brand)), not_kept, REC_KEEP_SECONDS)
+    except _NotKeptError:
+        return None
+    return next((r for r in base["recommendations"] if r["key"] == key), None)
+
+
+def _card(brand: str, key: str) -> dict[str, Any] | None:
+    """The card with this key on the brand's current Action plan (the kept answer), or None."""
+    base = data.recent(
+        ("recommendations", store_for(brand)),
+        lambda: _build_recommendations(brand),
+        REC_KEEP_SECONDS,
+    )
+    return next((r for r in base["recommendations"] if r["key"] == key), None)
+
+
+def _task_key(body: dict[str, Any]) -> str:
+    key = str(body.get("key") or "").strip()
+    if not 1 <= len(key) <= 300:
+        raise InputError("Give the Action plan card's key.")
+    return key
+
+
+def assign_task(brand: str, body: dict[str, Any], by: str) -> dict[str, Any]:
+    """Give an Action plan card to someone (role, person, due date). The first time, the task
+    keeps a copy of the card; after that only who and when change. Assigning twice gives one
+    task."""
+    _tasks_on()
+    store, tz, now = _ctx(brand)
+    key = _task_key(body)
+    rec = _card(brand, key)
+    title = str(rec["title"]) if rec else key
+    try:
+        fields = tasks.assignment(body, title)
+    except ValueError as e:
+        raise InputError(str(e)) from None
+    if rec is None and task_data.task(store, key) is None:
+        raise InputError(
+            f"'{key}' is no longer on the Action plan: open the plan again and assign from its "
+            "card."
+        )
+    copy = tasks.task_copy(rec) if rec else {"title": title[: tasks.TITLE_MAX]}
+    row, created = task_data.assign(store, key, copy, fields, by)
+    return {**_task_view(row, brand, _today(tz, now)), "created": created}
+
+
+def set_task_status(
+    brand: str, key: str, body: dict[str, Any], by: str, now: datetime | None = None
+) -> dict[str, Any]:
+    """Move a task to To do, Doing or Done. The card's own status follows (Open, In progress,
+    Done). Done is dated on the store's own day at `now`; it writes the Change log line and starts
+    the before/after check once. A side step that fails keeps the Done and comes
+    back as a warning naming the card; pressing Done again retries it."""
+    _tasks_on()
+    store, tz, clock = _ctx(brand)
+    moment = now or clock
+    today = tasks.business_day(moment, tz)
+    try:
+        status = tasks.status(body.get("status"), key)
+    except ValueError as e:
+        raise InputError(str(e)) from None
+    if status != "done":
+        row = task_data.set_status(store, key, status, by)
+        if row is None:
+            raise InputError(f"No team task for '{key}': assign the card first.")
+        out = _task_view(row, brand, today)
+        return {**out, "warnings": _card_status(store, key, status, by, str(out["title"]))}
+    rec = _kept_card(brand, key)  # before the card's status changes, which forgets the plan
+    done, flipped = task_data.mark_done(store, key, today.isoformat(), by)
+    if done is None:
+        raise InputError(f"No team task for '{key}': assign the card first.")
+    day = date.fromisoformat(str(done["done_on"]))  # the first Done day, also on a retry
+    warnings = _card_status(store, key, "done", by, str(done["title"])) if flipped else []
+    warnings += _write_change_line(brand, store, day, done, (moment, by))
+    warnings += _start_check(store, day, done, rec, moment, by)
+    return {**_task_view(done, brand, today), "warnings": warnings}
+
+
+def _card_status(store: str, key: str, status: str, by: str, title: str) -> list[str]:
+    """Set the card's own status to follow its task; a warning naming the card when it fails."""
+    try:
+        data.set_rec_status(store, key, tasks.CARD_STATUS[status], by)
+        return []
+    except SupabaseError as e:
+        log.warning("CRO: card status of %s for %s not saved: %s", key, store, e.message)
+        return [f"The task for '{title}' is saved, but the card's status is not: {e.message}"]
+
+
+def _write_change_line(
+    brand: str, store: str, day: date, task: dict[str, Any], pressed: tuple[datetime, str]
+) -> list[str]:
+    """The Done task's Change log line, written once by the request that claims it. A line an
+    earlier request wrote but could not link is found again, never written twice. `pressed` is
+    when and by whom Done was pressed."""
+    moment, by = pressed
+    if tasks.is_finished(task.get("change_log_id")):
+        return []
+    key = str(task["source_key"])
+    try:
+        claimed = task_data.claim(store, key, "change_log_id", moment)
+    except SupabaseError as e:
+        log.warning("CRO: Change log claim for %s failed: %s", key, e.message)
+        return [_no_change_line(task)]
+    if claimed is None:
+        return [_busy(task, "Change log line")]  # another press is writing it now
+    try:
+        entry_id = _logged_line(store, day, task) or _add_change_line(brand, day, task, by)
+    except (SupabaseError, InputError) as e:
+        log.warning("CRO: Change log line for %s not written: %s", key, e)
+        _give_back(store, key, "change_log_id", claimed)
+        return [_no_change_line(task)]
+    try:
+        task_data.finish(store, key, "change_log_id", claimed, entry_id)
+    except SupabaseError as e:
+        # The line is written: keep the claim, so it goes stale and the next Done finds the line.
+        log.warning("CRO: Change log line %s not linked to %s: %s", entry_id, key, e.message)
+    return []
+
+
+def _logged_line(store: str, day: date, task: dict[str, Any]) -> str | None:
+    """The id of this task's Change log line on its Done day, when one is already written."""
+    line = tasks.change_line(task)
+    for entry in data.change_log(store, day.isoformat()):
+        same_day = str(entry.get("entry_date"))[:10] == day.isoformat()
+        if same_day and str(entry.get("change") or "").strip() == line.strip():
+            return str(entry.get("id"))
+    return None
+
+
+def _add_change_line(brand: str, day: date, task: dict[str, Any], by: str) -> str:
+    entry = add_change(
+        brand,
+        {
+            "entry_date": day.isoformat(),
+            "change": tasks.change_line(task),
+            "area": tasks.change_area(str(task.get("role"))),
+            "owner": task.get("person") or tasks.ROLES.get(str(task.get("role"))),
+        },
+        by,
+    )
+    return str(entry.get("id"))
+
+
+def _busy(task: dict[str, Any], step: str) -> str:
+    title = task.get("title")
+    return (
+        f"'{title}' is Done; its {step} is being saved by another press: look again in a few "
+        "minutes."
+    )
+
+
+def _no_change_line(task: dict[str, Any]) -> str:
+    title = task.get("title")
+    return f"'{title}' is Done, but its Change log line is not written: press Done again."
+
+
+def _give_back(store: str, key: str, step: task_data.SideStep, claimed: str) -> None:
+    try:
+        task_data.finish(store, key, step, claimed, None)
+    except SupabaseError as e:
+        # Left as it is, the claim goes stale and the next Done press takes it over.
+        log.warning("CRO: %s claim for %s not given back: %s", step, key, e.message)
+
+
+def _start_check(
+    store: str,
+    day: date,
+    task: dict[str, Any],
+    rec: dict[str, Any] | None,
+    moment: datetime,
+    by: str,
+) -> list[str]:
+    """The card's before/after check from the Done day, started once by the request that claims
+    it (never a second one for the same card: _track_done finds one already started)."""
+    if tasks.is_finished(task.get("experiment_id")):
+        return []
+    key = str(task["source_key"])
+    try:
+        claimed = task_data.claim(store, key, "experiment_id", moment)
+    except SupabaseError as e:
+        log.warning("CRO: check claim for %s failed: %s", key, e.message)
+        return [_no_check(task, e.message)]
+    if claimed is None:
+        return [_busy(task, "before/after check")]  # another press is starting it now
+    tracking = _track_done(store, day, key, tasks.track_of(task, rec), by)
+    exp_id = tracking.get("experiment_id") or _tracked_id(store, key, tracking)
+    if not exp_id:
+        _give_back(store, key, "experiment_id", claimed)
+        return [_no_check(task, str(tracking.get("message") or "no check was started"))]
+    try:
+        task_data.finish(store, key, "experiment_id", claimed, str(exp_id))
+    except SupabaseError as e:
+        log.warning("CRO: check id for %s not kept on the task: %s", key, e.message)
+    return []
+
+
+def _tracked_id(store: str, key: str, tracking: dict[str, Any]) -> str | None:
+    """The id of the check already following this card (started by an earlier press, or from the
+    card itself), so the task links to it instead of starting another."""
+    if tracking.get("state") != "already_tracked":
+        return None
+    known = [r for r in data.experiments(store) if str(r.get("rec_key") or "") == key[:300]]
+    return str(known[0]["id"]) if known and known[0].get("id") else None
+
+
+def _no_check(task: dict[str, Any], why: str) -> str:
+    title = task.get("title")
+    return f"'{title}' is Done, but its before/after check did not start: {why}. Press Done again."
+
+
+def set_team(brand: str, body: dict[str, Any], by: str) -> dict[str, Any]:
+    """Save the team list the Assign box offers (first names and roles)."""
+    _tasks_on()
+    store, _, _ = _ctx(brand)
+    try:
+        team = tasks.team(body)
+    except ValueError as e:
+        raise InputError(str(e)) from None
+    return {"people": task_data.set_people(store, team, by)}
 
 
 # ------------------------------------------------------------------------------------------

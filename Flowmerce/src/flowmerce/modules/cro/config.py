@@ -78,6 +78,9 @@ class CroConfig:
     crux_read: bool  # daily Chrome UX Report per website (speed_tests.py); CRO_CRUX_READ=true
     lab_pages: int  # top landing pages given a lab test each day, besides the homepage
     journey_read: bool  # daily visitor journey (journey.py); off unless CRO_JOURNEY_READ=true
+    code_health: bool  # promo code health on Discount codes (promo_codes.py); CRO_CODE_HEALTH
+    bundles: bool  # basket analysis and bundle ideas on Products (baskets.py); CRO_BUNDLES
+    goal_pace: bool  # weekly and monthly goal pace on the Overview (goal_pace.py); CRO_GOAL_PACE
 
 
 def cro_config() -> CroConfig:
@@ -115,6 +118,14 @@ def cro_config() -> CroConfig:
         # journey once a day, off until switched on (local first, then the Droplet).
         journey_read=(os.environ.get("CRO_JOURNEY_READ") or "").strip().lower()
         in ("true", "1", "yes"),
+        # Managers, 10 Dec 2026: revenue, trend and unused codes per promo code; off until on.
+        code_health=(os.environ.get("CRO_CODE_HEALTH") or "").strip().lower()
+        in ("true", "1", "yes"),
+        # Managers, 10 Dec 2026: support, confidence, lift and bundle ideas; off until on.
+        bundles=(os.environ.get("CRO_BUNDLES") or "").strip().lower() in ("true", "1", "yes"),
+        # Managers, 10 Dec 2026: the monthly goal split by week with a usual-sales pattern.
+        goal_pace=(os.environ.get("CRO_GOAL_PACE") or "").strip().lower()
+        in ("true", "1", "yes"),
     )
 
 
@@ -133,6 +144,23 @@ def free_shipping_threshold(store: str) -> float | None:
     except ValueError:
         return None
     return value if value > 0 else None
+
+
+def team_tasks_on() -> bool:
+    """Team tasks from the Action plan (managers' request, 10 Dec 2026; see
+    docs/plans/cro-team-tasks.md): the Assign button, the Team tasks page and Done writing the
+    Change log. Off until CRO_TEAM_TASKS=on, switched on locally first, then on the live server.
+    To undo, remove the setting: the Action plan works as before and tasks already saved stay in
+    the database."""
+    return (os.environ.get("CRO_TEAM_TASKS") or "").strip().lower() in ("on", "1", "true", "yes")
+
+
+def competitors_on() -> bool:
+    """CRO > Competitors and its weekly Chrome UX Report read (owner, 10 Dec 2026; see
+    docs/plans/competitors.md). Off until CRO_COMPETITORS=on: switch it on locally first, then on
+    the Droplet, after new-database-sql/competitors.sql has run. To undo, remove the setting: the
+    tab leaves the sidebar, the weekly read stops, stored figures stay."""
+    return (os.environ.get("CRO_COMPETITORS") or "").strip().lower() in ("on", "1", "true", "yes")
 
 
 def store_for(brand: str) -> str:
