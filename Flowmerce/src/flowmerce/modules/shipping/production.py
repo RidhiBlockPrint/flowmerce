@@ -70,6 +70,7 @@ GROUPS: tuple[tuple[str, str, int, int | None], ...] = (
 STAGES = {"not_sent": "Not dispatched", "with_amazon": "With Amazon"}
 REFUNDED = ("REFUNDED", "PARTIALLY_REFUNDED")
 SENT_KINDS = ("tracking", "shipment")
+PARCEL_KEYS = ("dispatched", "scan", "delivered")  # the journey lines one parcel adds
 # why the board counts an order as sent from Amazon instead (board._stock_orders): out-of-stock note, Amazon MCF
 # location. "shop" (a part handed over from Shop location) is not here: the rest of the order may still be in making.
 SENT_BY_BOARD = ("note", "amazon")
@@ -110,8 +111,10 @@ FILTERS = (
 
 
 def board_rows(snap: Snapshot, stores: tuple[str, ...]) -> list[dict[str, Any]]:
-    """The snapshot rows of these stores with Amazon's own MCF data laid over them, the same first step as board.build:
-    Amazon's word replaces the team's MCF note (shipped, cancelled, unfulfillable)."""
+    """The snapshot rows of these stores with Amazon's own MCF data laid over them: Amazon's word replaces the team's MCF
+    note (shipped, cancelled, unfulfillable). Unlike board.build it does not merge an Amazon hand-off into one parcel
+    or lay the FedEx / DHL reads over the rows, so the order panel's journey takes its parcel lines from the panel's own
+    parcels instead (with_parcels)."""
     scoped = [r for r in snap.rows if r.get("store") in stores]
     return amazon_mcf.overlay(scoped, link_aftn(snap.mcf, scoped, order_facts(snap.stock_orders)))
 
@@ -419,7 +422,7 @@ def journey(
         steps.append(amazon)
     for r in parts:
         if r.get("row_kind") in SENT_KINDS or r.get("row_kind") == "amazon":
-            steps += _parcel_steps(r)
+            steps += _parcel_steps(_row_facts(r))
     steps.sort(key=lambda s: s["at"] or "")
     if stage is None:
         return steps
@@ -442,39 +445,111 @@ def _sent_to_amazon(parts: list[dict[str, Any]]) -> dict[str, Any] | None:
     return {"key": "amazon", "label": "Sent to Amazon", "at": iso(min(asked)), "detail": word}
 
 
-def _parcel_steps(r: dict[str, Any]) -> list[dict[str, Any]]:
-    """One sent parcel's steps: dispatched, its latest carrier scan, delivered."""
-    parcel = (
-        " ".join(x for x in (r.get("carrier_name"), r.get("tracking_number")) if x)
-        or "No tracking number"
-    )
+def with_parcels(
+    story: dict[str, Any] | None, packages: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """The journey with its parcel lines taken from the order panel's parcels (owner, 12 Dec 2026). They are the parcels
+    the board settled on: an Amazon order handed to FedEx or UPS is one parcel with that carrier's number, scans and
+    delivery (amazon_mcf._one_tracking), never Amazon's old number beside it. A sent parcel the panel does not list
+    (dispatched before the tracking window, board.TRACK_DAYS / AMAZON_TRACK_DAYS, and never confirmed) keeps its lines
+    from the raw rows, so an old box never drops out of the story (reviewer, 12 Dec 2026)."""
+    if story is None or not packages:
+        return story
+    listed = _listed_numbers(packages)
+    kept = [
+        s
+        for s in story["journey"]
+        if s["key"] != "waiting"
+        and (s["key"] not in PARCEL_KEYS or _number(s.get("tracking")) not in listed)
+    ]
+    waiting = [s for s in story["journey"] if s["key"] == "waiting"]
+    lines = [line for p in packages for line in _parcel_steps(_package_facts(p))]
+    return {**story, "journey": [*sorted([*kept, *lines], key=lambda s: s["at"] or ""), *waiting]}
+
+
+def _listed_numbers(packages: list[dict[str, Any]]) -> set[str]:
+    """The tracking numbers the panel's parcels stand for: their own, and Amazon's number a hand-off took over. "" when a
+    listed parcel has no number, so a raw parcel without one is not shown twice."""
+    return {
+        _number(p.get(k))
+        for p in packages
+        for k in ("tracking", "amazonTracking")
+        if k == "tracking" or p.get(k)
+    }
+
+
+def _number(tracking: Any) -> str:
+    """A tracking number as the board compares them: no spaces, upper case."""
+    return str(tracking or "").replace(" ", "").upper()
+
+
+def _row_facts(r: dict[str, Any]) -> dict[str, Any]:
+    """A raw board row's parcel facts for _parcel_steps."""
+    return {
+        "carrier": r.get("carrier_name"),
+        "tracking": r.get("tracking_number"),
+        "dispatched": r.get("shipped_at"),
+        "scan_at": r.get("last_scan_at"),
+        "scan": ", ".join(x for x in (r.get("last_scan_text"), r.get("last_scan_place")) if x),
+        "delivered": r.get("delivered_at"),
+    }
+
+
+def _package_facts(p: dict[str, Any]) -> dict[str, Any]:
+    """An order panel parcel's facts for _parcel_steps. Its latest scan is the newest of the scans the panel lists for it
+    and the parcel's own last scan: a carrier's stored list can stop before the delivery the parcel already knows of
+    (# RBP8268, 12 Dec 2026), and a hand-off's own last scan can be Amazon's older word (#8268)."""
+    own = {
+        "at": p.get("lastScanAt"),
+        "description": p.get("lastScan"),
+        "location": p.get("location"),
+    }
+    scans = [(at, e) for e in [*(p.get("events") or []), own] if (at := ts(e.get("at")))]
+    newest: dict[str, Any] = max(scans, key=lambda x: x[0], default=(None, {}))[1]
+    return {
+        "carrier": p.get("carrier"),
+        "tracking": p.get("tracking"),
+        "dispatched": p.get("dispatchedAt"),
+        "scan_at": newest.get("at"),
+        "scan": ", ".join(x for x in (newest.get("description"), newest.get("location")) if x),
+        "delivered": p.get("deliveredAt"),
+    }
+
+
+def _parcel_steps(f: dict[str, Any]) -> list[dict[str, Any]]:
+    """One sent parcel's steps from its facts (_row_facts, _package_facts): dispatched, its latest carrier scan,
+    delivered."""
+    parcel = " ".join(x for x in (f["carrier"], f["tracking"]) if x) or "No tracking number"
+    number = f["tracking"] or ""  # which parcel the line is about (with_parcels)
     out: list[dict[str, Any]] = []
-    if shipped := ts(r.get("shipped_at")):
+    if shipped := ts(f["dispatched"]):
         out.append(
             {
                 "key": "dispatched",
                 "label": "Parcel dispatched",
                 "at": iso(shipped),
                 "detail": parcel,
+                "tracking": number,
             }
         )
-    if scan := ts(r.get("last_scan_at")):
-        where = ", ".join(x for x in (r.get("last_scan_text"), r.get("last_scan_place")) if x)
+    if scan := ts(f["scan_at"]):
         out.append(
             {
                 "key": "scan",
                 "label": "Latest carrier scan",
                 "at": iso(scan),
-                "detail": where or parcel,
+                "detail": f["scan"] or parcel,
+                "tracking": number,
             }
         )
-    if delivered := ts(r.get("delivered_at")):
+    if delivered := ts(f["delivered"]):
         out.append(
             {
                 "key": "delivered",
                 "label": "Parcel delivered",
                 "at": iso(delivered),
                 "detail": parcel,
+                "tracking": number,
             }
         )
     return out

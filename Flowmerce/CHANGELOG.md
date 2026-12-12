@@ -2,6 +2,18 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-12 (Shipping: an Amazon hand-off's Journey follows the partner's parcel)
+
+### Fixed
+- **Order panel, Journey:** an Amazon MCF order Amazon handed to FedEx or UPS (#8268 CPC on the live site, 12 Dec
+  2026) listed Amazon's old number as a second "Parcel dispatched", Amazon's stale word as the latest scan and no
+  delivery, while the FedEx parcel below it said delivered. The Journey now takes its parcel lines from the panel's
+  own parcels (`production.with_parcels`), so it shows one dispatch, the newest scan the parcel lists and the delivery.
+  A sent parcel the panel does not list (dispatched before the tracking window) keeps its lines from the raw rows,
+  and a parcel's latest scan is the newest of its listed scans and its own last scan (# RBP8268: FedEx's stored list
+  stopped before the delivery). Only with `SHIPPING_ORDER_JOURNEY` on. Tests: `JourneyFromPanelParcelsTest` in `tests/unit/shipping/test_order_desk.py`.
+  Undo: revert this change (`api._with_story` back to `_order_story` alone).
+
 ## 2026-12-12 (Shipping: Amazon-shipped website orders follow Amazon's tracking)
 
 ### Changed

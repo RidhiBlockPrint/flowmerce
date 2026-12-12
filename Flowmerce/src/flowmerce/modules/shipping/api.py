@@ -147,7 +147,7 @@ def _with_story(ds: board.Dataset, d: dict[str, Any]) -> dict[str, Any]:
     if not order_journey_on():
         return d
     steps = _production_steps()
-    story = _order_story(ds, d, steps)
+    story = production.with_parcels(_order_story(ds, d, steps), d.get("packages") or [])
     if not _wants_stock(story, d):
         return {**d, "journey": story}
     if steps is None:  # every waiting order would look not started

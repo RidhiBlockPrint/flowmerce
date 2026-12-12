@@ -208,6 +208,89 @@ class OrderStoryTest(unittest.TestCase):
         self.assertIsNone(production.order_story([], NOW))
 
 
+def handed_to_fedex() -> list[dict[str, Any]]:
+    """An Amazon MCF order Amazon handed to FedEx, as the raw rows have it: Amazon's own number with Amazon's last word,
+    and the FedEx number Shopify holds with no delivery of its own."""
+    return [parcel(row_kind="amazon", row_id="a1", carrier_name="Amazon Logistics US", tracking_number="TBA1",
+                   shipped_at=ago(10), last_scan_at=ago(5), last_scan_text="Delivery date is currently unavailable",
+                   last_scan_place="Edgewood"),
+            parcel(carrier_name="FedEx", tracking_number="F1", shipped_at=ago(10), last_scan_at=None,
+                   last_scan_text=None, last_scan_place=None)]
+
+
+def fedex_package(**kw: Any) -> dict[str, Any]:
+    """The one parcel the order panel settled on (board.order_detail): FedEx, delivered, with FedEx's scans."""
+    base = {"carrier": "FedEx", "tracking": "F1", "amazonTracking": "TBA1", "dispatchedAt": ago(10), "lastScanAt": ago(5),
+            "lastScan": "Delivery date is currently unavailable", "location": "Edgewood", "deliveredAt": ago(3),
+            "events": [{"at": ago(4), "description": "FedEx: On FedEx vehicle for delivery", "location": "White Marsh, MD"},
+                       {"at": ago(3), "description": "FedEx: Delivered", "location": "Phoenix, MD"}]}
+    return {**base, **kw}
+
+
+class JourneyFromPanelParcelsTest(unittest.TestCase):
+    """Owner, 12 Dec 2026 (#8268 on the live site): the Journey listed Amazon's old number as a second dispatch, Amazon's
+    stale scan as the latest one and no delivery, while the FedEx parcel below it said delivered."""
+
+    def story(self, packages: list[dict[str, Any]], parts: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+        story = production.with_parcels(production.order_story(parts or handed_to_fedex(), NOW), packages)
+        assert story is not None
+        return list(story["journey"])
+
+    def test_a_hand_off_shows_one_dispatch_the_partners_latest_scan_and_the_delivery(self) -> None:
+        lines = self.story([fedex_package()])
+        by_key = {k: [s for s in lines if s["key"] == k] for k in production.PARCEL_KEYS}
+        self.assertEqual([s["detail"] for s in by_key["dispatched"]], ["FedEx F1"])
+        self.assertEqual([s["detail"] for s in by_key["scan"]], ["FedEx: Delivered, Phoenix, MD"])
+        self.assertEqual([s["at"] for s in by_key["scan"]], [production.iso(production.ts(ago(3)))])
+        self.assertEqual([s["detail"] for s in by_key["delivered"]], ["FedEx F1"])
+        self.assertNotIn("TBA1", " ".join(s["detail"] for s in lines))
+        self.assertEqual(lines[-1]["key"], "delivered")
+
+    def test_the_parcels_own_last_scan_wins_when_it_is_newer_than_its_listed_scans(self) -> None:
+        # # RBP8268: FedEx's stored list stopped at the local facility; the parcel itself already knew of the delivery
+        lines = self.story([fedex_package(lastScanAt=ago(2), lastScan="Delivered", location="Phoenix, MD")])
+        self.assertEqual([s["detail"] for s in lines if s["key"] == "scan"], ["Delivered, Phoenix, MD"])
+
+    def test_without_scans_the_parcels_own_last_scan_is_used(self) -> None:
+        lines = self.story([fedex_package(events=[], lastScanAt=ago(3), lastScan="Delivered", location="Phoenix, MD")])
+        self.assertEqual([s["detail"] for s in lines if s["key"] == "scan"], ["Delivered, Phoenix, MD"])
+
+    def test_the_order_lines_stay_and_waiting_stays_last(self) -> None:
+        parts = [unsent(), parcel(fulfillment_status="PARTIALLY_FULFILLED", amazon_requested_at=ago(11))]
+        story = production.order_story(parts, NOW, None, production.steps_by_order([step("press")]))
+        assert story is not None
+        before = [s["key"] for s in story["journey"] if s["key"] not in production.PARCEL_KEYS]
+        after = production.with_parcels(story, [fedex_package(deliveredAt=None)])
+        assert after is not None
+        self.assertEqual([s["key"] for s in after["journey"] if s["key"] not in production.PARCEL_KEYS], before)
+        self.assertEqual(after["journey"][-1]["key"], "waiting")
+        self.assertEqual((after["stage"], after["step"]), (story["stage"], story["step"]))
+
+    def test_an_old_parcel_the_panel_does_not_list_keeps_its_raw_lines(self) -> None:
+        # reviewer, 12 Dec 2026: an Amazon box dispatched before the tracking window is not in the panel; its dispatch
+        # stays in the journey beside the parcel the panel lists
+        old = parcel(row_kind="amazon", row_id="a2", carrier_name="Amazon Logistics US", tracking_number="TBA9",
+                     shipped_at=ago(50), last_scan_at=None, last_scan_text=None, last_scan_place=None)
+        lines = self.story([fedex_package()], [*handed_to_fedex(), old])
+        dispatched = [s["detail"] for s in lines if s["key"] == "dispatched"]
+        self.assertEqual(sorted(dispatched), ["Amazon Logistics US TBA9", "FedEx F1"])  # never the taken-over TBA1
+
+    def test_an_order_with_no_panel_parcels_keeps_the_raw_lines(self) -> None:
+        # older than the tracking window: the panel has no parcels, the journey still tells what the rows know
+        raw = self.story([])
+        self.assertIn("Amazon Logistics US TBA1", [s["detail"] for s in raw if s["key"] == "dispatched"])
+        self.assertIsNone(production.with_parcels(None, [fedex_package()]))
+
+    def test_the_order_panel_builds_its_journey_from_its_parcels(self) -> None:
+        d = {"order": "#R1", "brand": "ridhi", "packages": [fedex_package()], "annotation": None}
+        with unittest.mock.patch.object(api, "order_journey_on", return_value=True), \
+                unittest.mock.patch.object(api, "_production_steps", return_value={}), \
+                unittest.mock.patch.object(api, "_order_story", return_value=production.order_story(handed_to_fedex(), NOW)):
+            out = api._with_story(dataset([]), d)
+        details = [s["detail"] for s in out["journey"]["journey"] if s["key"] == "dispatched"]
+        self.assertEqual(details, ["FedEx F1"])
+
+
 def delivered_at(when: datetime, **kw: Any) -> dict[str, Any]:
     """A parcel delivered at an exact moment."""
     return parcel(status="delivered", raw_status="DELIVERED", delivered_at=when.isoformat(),
