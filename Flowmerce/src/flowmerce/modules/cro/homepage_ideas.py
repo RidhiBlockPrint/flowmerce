@@ -413,9 +413,7 @@ def read_week(
                     "message": got.message[:500],
                     # only our own homepage keeps its links ("Where our homepage visitors go")
                     "sections": (
-                        got.sections
-                        if site == ours
-                        else homepage_read.without_links(got.sections)
+                        got.sections if site == ours else homepage_read.without_links(got.sections)
                     ),
                     "read_at": datetime.now(UTC).isoformat(),
                     **extra,
