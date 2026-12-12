@@ -48,7 +48,8 @@ from typing import Any
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from . import data, shopify
+from . import data, promo_codes, shopify
+from .baskets import MIN_PAIR_ORDERS, product_key
 from .config import STORE_BRAND, cro_config
 from .conversion import FINAL_TTL, run
 from .data import Snapshot
@@ -75,7 +76,6 @@ BANDS: tuple[tuple[int, int | None], ...] = (
     (300, None),
 )
 PAIR_LIMIT = 20
-MIN_PAIR_ORDERS = 2  # a pair bought together only once is chance
 CODE_LIMIT = 15
 GA4_PAGE = 100_000
 GA4_SETTLED_DAYS = 2  # GA4 finishes processing a day within about 48 hours
@@ -302,7 +302,7 @@ def code_summary(rows: list[dict[str, Any]], total_rows: list[dict[str, Any]]) -
     no_code: dict[str, Any] = {}
     by_code: dict[str, list[float]] = {}
     for r in rows:
-        code = str(r.get("discount_code") or "").strip().upper()
+        code = promo_codes.code_key(r.get("discount_code"))
         if not code:
             no_code = r
             continue
@@ -340,9 +340,15 @@ def code_summary(rows: list[dict[str, Any]], total_rows: list[dict[str, Any]]) -
 
 
 def discount_codes(
-    store: str, cur: Days, base: Days | None, gql: shopify.Gql | None = None
+    store: str,
+    cur: Days,
+    base: Days | None,
+    gql: shopify.Gql | None = None,
+    live: Callable[[str], promo_codes.LiveCodes] | None = None,
 ) -> dict[str, Any]:
-    """Discount codes for `cur`, with the comparison's with-code share and average order."""
+    """Discount codes for `cur`, with the comparison's with-code share and average order. With
+    `live` (the store's live campaign codes; CRO_CODE_HEALTH) it adds each code's revenue and
+    trend and the codes to check (promo_codes.health)."""
     queries = {
         "codes": f"FROM sales SHOW {CODE_SHOW} GROUP BY discount_code {since(cur)} "
         "ORDER BY orders DESC LIMIT 1000",
@@ -354,12 +360,26 @@ def discount_codes(
             "ORDER BY orders DESC LIMIT 1000"
         )
         queries["base_total"] = f"FROM sales SHOW {CODE_SHOW} {since(base)}"
-    rows, errors = run_many(store, queries, gql)
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="cro-live-codes") as pool:
+        # The live-code list (3-5 s when not kept, 10 Dec 2026) is read while the reports run.
+        live_codes = pool.submit(live, store) if live is not None else None
+        rows, errors = run_many(store, queries, gql)
     out = code_summary(required(rows, errors, "codes"), required(rows, errors, "total"))
     prev = None
     if base and rows.get("base_codes") is not None and rows.get("base_total") is not None:
         p = code_summary(rows["base_codes"] or [], rows["base_total"] or [])
         prev = {k: p[k] for k in ("total_orders", "with_code", "without_code")}
+    if live_codes is not None:
+        report = promo_codes.CodeReport(
+            codes=rows["codes"] or [],
+            total=rows["total"] or [],
+            last_day=cur[1],
+            shown=tuple(c["code"] for c in out["codes"]),
+            base_codes=rows["base_codes"] if prev else None,
+            base_total=rows["base_total"] if prev else None,
+            base_failed=bool(base) and prev is None,
+        )
+        out["health"] = promo_codes.health(report, live_codes.result())
     return {**out, "previous": prev, "skipped": sorted(errors)}
 
 
@@ -371,10 +391,7 @@ def bought_together(snap: Snapshot, w: Window, limit: int = PAIR_LIMIT) -> dict[
     baskets: dict[int, dict[str, str]] = {}
     for ln in snap.lines:
         if ln.order_id in keep:
-            key = (
-                f"id:{ln.product_id}" if ln.product_id is not None else f"title:{ln.title.lower()}"
-            )
-            baskets.setdefault(ln.order_id, {})[key] = ln.title
+            baskets.setdefault(ln.order_id, {})[product_key(ln)] = ln.title
     single: Counter[str] = Counter()
     pairs: Counter[tuple[str, str]] = Counter()
     titles: dict[str, str] = {}

@@ -52,6 +52,8 @@ def test_local_client_needs_no_login(app, users):
 def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, setting, pages_off):
     # Owner, 7 Dec 2026: In production stays out of the sidebar until SHIPPING_PRODUCTION_PAGE is on.
     monkeypatch.setenv("SHIPPING_PRODUCTION_PAGE", setting)
+    monkeypatch.setenv("CRO_TEAM_TASKS", "on")
+    monkeypatch.setenv("CRO_COMPETITORS", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
 
 
@@ -63,6 +65,13 @@ def test_no_ads_page_is_switched_off_whatever_the_old_settings_say(app, monkeypa
         monkeypatch.setenv(name, setting)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert not [n for n in pages_off if n.startswith("ads")]
+
+
+@pytest.mark.parametrize(("setting", "tasks_off"), [("", True), ("off", True), ("on", False)])
+def test_the_sidebar_is_told_whether_cro_team_tasks_are_on(app, monkeypatch, setting, tasks_off):
+    # Managers' request, 10 Dec 2026: the Team tasks page stays out of the sidebar until CRO_TEAM_TASKS is on.
+    monkeypatch.setenv("CRO_TEAM_TASKS", setting)
+    assert ("croTeamTasks" in local_client(app).get("/api/auth/me").json()["pagesOff"]) is tasks_off
 
 
 def test_permission_checks_still_run_for_the_operator(app, monkeypatch):

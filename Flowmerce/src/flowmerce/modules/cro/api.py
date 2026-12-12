@@ -12,6 +12,7 @@ Errors the page can explain come back with a `code`:
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Body, Request
@@ -20,9 +21,21 @@ from ..seo.audit import audit
 from ..seo.auth import require_perm
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import ai_advice, alarms, company, data, goals, homepage_ideas, scheduler, service, sync
+from . import (
+    ai_advice,
+    alarms,
+    company,
+    competitor_speed,
+    competitors,
+    data,
+    goals,
+    homepage_ideas,
+    scheduler,
+    service,
+    sync,
+)
 from .benchmarks import BENCHMARKS
-from .config import NEW_DB_SCHEMA, cro_schema, store_for
+from .config import NEW_DB_SCHEMA, competitors_on, cro_client, cro_schema, store_for
 from .shopify import AnalyticsError
 
 cro = APIRouter(prefix="/api/cro")
@@ -391,6 +404,14 @@ def goal(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     return goals.goal(brand)
 
 
+@cro.get("/goal-pace")
+def goal_pace(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """This week's and this month's pace against the monthly goal (CRO_GOAL_PACE; {"on": false}
+    when off)."""
+    require_perm(request, "view")
+    return _call(lambda: service.goal_pace_page(brand))
+
+
 @cro.put("/goal")
 def set_goal(
     request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
@@ -659,6 +680,67 @@ def set_rec_owner(
     return result
 
 
+# ------------------------------------------------------------------------------------------
+# team tasks (CRO_TEAM_TASKS, new-database-sql/team_tasks.sql; cro/tasks.py)
+@cro.get("/tasks")
+def team_tasks(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """The Team tasks page: tasks of one brand or 'all', and the team list, in one answer."""
+    require_perm(request, "view")
+    return _call(lambda: service.team_board(brand))
+
+
+@cro.post("/tasks")
+def assign_task(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:  # noqa: B008
+    """Give an Action plan card to someone (role, person, due date); again = change it."""
+    user = require_perm(request, "view")
+    task = _call(lambda: service.assign_task(brand, body, _who(user)))
+    audit(
+        user,
+        "cro.task_assign",
+        "team_task",
+        task["source_key"],
+        brand,
+        summary=f"CRO: '{task['title']}' to {task['role_label']} {task.get('person') or ''}".strip()
+        + f", due {task.get('due_date') or '-'}",
+    )
+    return task
+
+
+@cro.post("/tasks/status")
+def set_task_status(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:  # noqa: B008
+    """Move a task to To do, Doing or Done (Done writes the Change log line and starts the
+    before/after check once)."""
+    user = require_perm(request, "view")
+    key = str(body.get("key") or "").strip()
+    if not 1 <= len(key) <= 300:
+        raise HttpError(400, "Give the Action plan card's key.", "bad_request")
+    task = _call(lambda: service.set_task_status(brand, key, body, _who(user)))
+    audit(
+        user,
+        "cro.task_status",
+        "team_task",
+        key,
+        brand,
+        summary=f"CRO: '{task['title']}' marked {task['status']}",
+    )
+    return task
+
+
+@cro.put("/team")
+def set_team(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:  # noqa: B008
+    """Save the team list the Assign box offers (first names and roles)."""
+    user = require_perm(request, "view")
+    result = _call(lambda: service.set_team(brand, body, _who(user)))
+    audit(user, "cro.team", "team_person", None, brand, summary="CRO: changed the team list")
+    return result
+
+
 @cro.get("/experiments")
 def experiment_list(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """Every experiment with its result from Shopify."""
@@ -717,3 +799,66 @@ def delete_experiment(request: Request, exp_id: str, brand: str = "ridhi") -> di
         summary="CRO: removed an experiment",
     )
     return {"deleted": _row_id(exp_id)}
+
+
+# ------------------------------------------------------------------------------------------
+# competitors (CRO_COMPETITORS, new-database-sql/competitors.sql; cro/competitors.py,
+# cro/competitor_speed.py)
+def _competitors_on() -> None:
+    if not competitors_on():
+        raise HttpError(
+            404, "Competitors are switched off (CRO_COMPETITORS).", "switched_off"
+        )
+
+
+def _listed[T](fn: Callable[[], T]) -> T:
+    """A competitor call: a value that cannot be used is a 400 naming the brand."""
+    try:
+        return _call(fn)
+    except competitors.CompetitorError as e:
+        raise HttpError(400, str(e), "bad_request") from None
+
+
+@cro.get("/competitors")
+def competitor_speed_view(request: Request, brand: str = "all") -> dict[str, Any]:
+    """CRO > Competitors in one answer: our store(s) and the competitors compared on speed."""
+    require_perm(request, "view")
+    _competitors_on()
+    if brand != "all":
+        _known(brand)
+    return _call(lambda: competitor_speed.speed_view(brand, datetime.now(UTC)))
+
+
+@cro.get("/competitors/list")
+def competitor_list(request: Request) -> dict[str, Any]:
+    """The whole competitor list and its groups, for the Edit list drawer (loaded when opened)."""
+    require_perm(request, "view")
+    _competitors_on()
+    rows = _call(lambda: competitors.competitor_list(cro_client()))
+    return {"competitors": rows, "groups": competitors.GROUPS}
+
+
+@cro.post("/competitors")
+def add_competitor(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:  # noqa: B008
+    """Put a brand on the list."""
+    user = require_perm(request, "view")
+    _competitors_on()
+    row = _listed(lambda: competitors.add(body, _who(user), cro_client(), datetime.now(UTC)))
+    audit(user, "cro.competitor_add", "competitor", row.get("id"), "",
+          summary=f"Competitors: added {row.get('name')}")
+    return row
+
+
+@cro.patch("/competitors/{competitor_id}")
+def change_competitor(
+    request: Request, competitor_id: str, body: dict[str, Any] = _BODY
+) -> dict[str, Any]:  # noqa: B008
+    """Change one brand (website, group, kind, which brand it competes with, speed, tracking)."""
+    user = require_perm(request, "view")
+    _competitors_on()
+    row = _listed(
+        lambda: competitors.change(competitor_id, body, _who(user), cro_client(), datetime.now(UTC))
+    )
+    audit(user, "cro.competitor_change", "competitor", competitor_id, "",
+          summary=f"Competitors: changed {row.get('name')} ({', '.join(sorted(body))})")
+    return row
