@@ -2,6 +2,197 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-12 (Team sign-in comes to main; live on the Droplet)
+
+Owner, 12 Dec 2026: per-person sign-in with Hidden / View only / Full per section (built on the team-logins branch,
+24-25 Nov and 11 Dec 2026) comes to main through a pull request, with GitHub main (ceb1e7d8) brought into the branch first. The same
+work reached the Droplet copy through ravikumar7357/ridhi-apps PR #309 (deployed 12 Dec 2026), and the owner switched
+it on there the same day by adding `FLOWMERCE_SUPABASE_URL`, `FLOWMERCE_SUPABASE_KEY` and
+`FLOWMERCE_SUPABASE_SECRET_KEY` to the Droplet's `.env`. The local app is unchanged: on this computer it still opens
+without signing in.
+
+### Fixed
+- `tests/fixtures/seo.py` also blanks `FLOWMERCE_SUPABASE_URL`, `FLOWMERCE_SUPABASE_KEY` and
+  `FLOWMERCE_SUPABASE_SECRET_KEY`: with them in a developer's `.env`, 29 hosted sign-in tests went to the live ERP
+  project and the network guard turned the run red.
+
+### Changed
+- `tests/conftest.py`: main's network guard kept, plus the Supabase test fixtures (`tests.fixtures.supabase`).
+- Status lines now say the sign-in is live on the Droplet: `docs/FILE_REGISTRY.md`, ADR 0012
+  (`docs/decisions/0012-supabase-sign-in.md`), `docs/operations/hosting-digitalocean.md`, and the 11 Dec entries below.
+
+### Way back
+- On the Droplet: restore `/opt/flowmerce/.env.before-team-sign-in` and recreate the container on the image it already
+  runs (a plain restart keeps the old settings; see `docs/operations/hosting-digitalocean.md`); the one shared sign-in
+  works again. Full undo: revert the pull request's merge commit on main (and PR #309 in ravikumar7357/ridhi-apps).
+
+### Not done yet
+- Ads, CRO and Creative Strategist still show change buttons to a person with View only; the server refuses the change.
+- ADR numbers 0011 and 0012 are each used twice; `teamAccess.jsx` and `lib/team.mjs` read `NEXT_PUBLIC_BASE_PATH`
+  directly; no test yet for Home skipping the CRO and Ads reads; `cryptography` is not listed in
+  `docs/development/setup.md`; the hosting doc and `lib/clientIp.mjs` still describe the old wrong-password pause.
+
+## 2026-12-11 (Team sign-in: hide what a person cannot use)
+
+Owner, 11 Dec 2026: step 6. Built on the team-logins branch. Apart from the audit export below, the server
+already refused all of this, so the change is what people see, not what they may do.
+
+- **Fixed** (security) The audit log could be downloaded by a team member with SEO & Blog at Full: Data management's
+  "Export a report" offered it through `/api/data/export/audit`, which the server counted as SEO & Blog's, while
+  `/api/audit` was refused. That address is now a Settings address (owners and admins only,
+  `section_access.py`), and the list leaves the Audit log out for anyone who does not see that Settings page. Found
+  by the reviewer; the gap came with step 3 of this branch and was never live.
+
+- **Changed** Settings follows the server's rule for people who sign in through Supabase: owners and admins see every
+  Settings page; everyone else sees only Data management, and only when they may open SEO & Blog (its addresses are
+  SEO & Blog's). Someone with no Settings page left gets no Settings link (the Shipping team, the Meta ads team).
+  Your own computer, local sign-in and the demo are unchanged (`lib/routes.mjs` `settingsItems`). A Settings address
+  typed by hand shows "This Settings page is not part of your access" instead of a failed load (`pageAllowed`).
+- **Changed** Shipping at "view" (for example the Meta ads team): Refresh now, Sync MCF sheet now, Check FedEx now,
+  Check DHL now, the tracking-sheet check and the team-mark picker are left out, and the order drawer shows what the
+  team recorded (checked, flagged, outcome, notes) without buttons. Texts that name those buttons ("then Check
+  FedEx now", "Refresh now does it at once") leave that part out too. People at "full" see Shipping as before.
+- **Added** `useChangeable(module)` and `useSettingsPages()` in `lib/app.jsx`, so a screen asks the shared rules;
+  `frontend/tests/access-on-screen.test.mjs` pins the frame, Data management and the Shipping controls behind them.
+- Not done: Ads, CRO and Creative Strategist still show their change buttons at "view" (the server refuses them with
+  a message). Their screens have unsaved work in the main folder, so changing them on this branch would clash; each
+  is a few lines with `useChangeable` once that work is committed. SEO & Blog hides its buttons through its existing
+  permission checks (a person with SEO & Blog at "view" is a Viewer); not re-checked page by page in this step.
+  Three links still point non-admins at Settings pages they cannot open: Home's "Data as of" (to Data management,
+  for someone without SEO & Blog; Home has unsaved work in the main folder too), and the "set it up under
+  Integrations" links on SEO & Blog's figures and Automation. Following one now shows the note above.
+- Checks: frontend tests 274 passed; pytest 2,308 passed (30 subtests); ruff and mypy (155 files) clean; deliberate
+  breaks of each new rule and guard were all caught (21 on the screens, 1 on the server); reviewer PASS after one
+  SEND BACK.
+- **Checked in the browser** (2026-12-11, at 1440 and 390 px; two temporary previews of the branch and one test
+  sign-in on the ERP project with SEO & Blog and Ads at "full" and Shipping at "view", all removed afterwards; the
+  owner set the test password). The menu showed SEO & Blog, Shipping and Ads only; Settings led straight to Data
+  management, with no Audit log in its report list, and the server refused the audit workbook (403). Typed
+  addresses to Team, Integrations and Audit log showed the lock note; `/settings/xyz` showed "Page not found".
+  Shipping had no Refresh now, no Sync, no Check FedEx/DHL and no sheet check; the order drawer showed the
+  read-only "Team actions" card with no team-mark picker. Ads > Actions kept its Done and Skip buttons. No
+  sideways scroll at 390 px.
+
+## 2026-12-11 (Team sign-in: checked with test sign-ins on the ERP project)
+
+Owner, 11 Dec 2026: step 5. Three test sign-ins (an Ads team person, a Shipping team person, a test admin) and two
+test roles were made on the ERP project by SQL, used, and removed the same day; the project is back to 1 member and
+no roles. Flowmerce's audit log keeps the history lines of the test changes.
+
+- **Checked against the real Supabase** (branch server code): each person's levels and the server lock per section
+  (Ads team: Ads full, Shipping view only, the rest hidden; Shipping team: Shipping only; neither opens Team);
+  the Team page (one request, 0.27-0.37 s); a role change reaching its person at their next click; one store only;
+  switching off signs out at once; own access refused; Add person and Reset password say the secret key is
+  missing; a viewer's own token cannot make itself admin in Supabase (0 rows changed).
+- **Checked in the browser** (two temporary previews of the branch, removed afterwards with their 131 MB build
+  folder): sign-in as each person, desktop and 390 px; menus show only the person's sections; Home hidden sends
+  them to their first section; the Team page's edit, new-role and save; a name-only edit keeps the role.
+- **Changed** People table on Settings → Team: role and status sit under each name, and the row buttons show icons
+  only on phones (with their full names for screen readers), so the table fits 390 px without scrolling sideways.
+- Found, not changed: a person who is not an admin still sees the Settings link (Integrations, Brands, Data
+  management), which the server refuses (to be fixed in step 6 with the View only buttons).
+- **Owner row set** (owner, 11 Dec 2026): the workspace had no "owner", only an admin. An owner sign-in was made
+  on the ERP project for the owner's own email, with every section and all stores; the password was generated
+  inside Postgres and never seen, so the owner sets it in Supabase. The earlier member stays an admin.
+
+## 2026-12-11 (Team sign-in: Settings → Team)
+
+Owner, 11 Dec 2026: step 4 of per-person sign-in. Built on the team-logins branch; nothing was written to
+the ERP project by this step.
+
+- **Added** Settings → Team for the online workspace with Supabase sign-in (`modules/seo/team.py`, its Supabase calls
+  in `team_supabase.py`, screen `components/teamAccess.jsx`). Roles: a name and Hidden / View only / Full for each of
+  Home, SEO & Blog, Shipping, CRO, Ads, Creative Strategist; editing a role changes it for its people at their next
+  click. People: add (own sign-in, generated password shown once), give a role or Admin, choose stores, switch off
+  and on, reset a password. One request when the page opens (`GET /api/users/team`).
+- **Rules on the server**: owners and admins only; the owner's row is changed in Supabase only; nobody changes their
+  own access or switches themself off; one active owner or admin always remains; a role still given to someone
+  cannot be deleted; a named role makes the person "viewer" in the database (choice A).
+- **Added** setting `FLOWMERCE_SUPABASE_SECRET_KEY` (host only), needed to add people and reset passwords. Without it
+  the page still edits roles and access, and says why the two buttons are off.
+- **Changed** `/api/users` no longer returns the read-only Supabase people list (the Team page reads
+  `/api/users/team`); `identity.list_members` and `identity.ROLE_NOTES` removed.
+- **Changed** The stand-in Supabase used by tests moved to `tests/fixtures/supabase.py` and learned roles, stores and
+  the secret-key sign-in calls.
+- **Shared sign-ins are never taken over** (the ERP project's sign-ins also open other apps): an email that already
+  has a sign-in is refused, not added; a password is reset only for sign-ins Flowmerce made (marked in Supabase
+  when made), others in Supabase; only the owner resets an admin's password; every read asks for the admin's own
+  workspace only. A reset password is still that person's password for every app on the shared project.
+- **Editing someone keeps their role unless you pick another**: a person with no role yet shows "Choose a role"
+  and keeps having none when only their name or stores change. The handover's sign-in address keeps the app's
+  folder (`/flowmerce/login`). Row buttons wrap on a phone.
+- **Half-made changes say so**: a half-added person has their workspace rows and sign-in removed; when Supabase
+  does not answer while making a sign-in, the message says to check before adding again; a run-out sign-in is
+  told to sign in again. Not built: buttons in View only sections still show (the server refuses them).
+- Tests: `tests/integration/seo/test_team_supabase.py` (38), `tests/unit/seo/test_team_rules.py` (9) and
+  `frontend/tests/team.test.mjs` (5). Eighteen deliberate breaks of the rules (last admin, own access, owner row,
+  undoing a half-made person, the next-click re-read, sign-out after a reset, unknown stores, choice A, the secret
+  key, resetting a sign-in made elsewhere, admins resetting admins, the Flowmerce mark, the workspace filter, a
+  run-out sign-in, an edit sending an unpicked role, the sign-in address) each made tests fail. Not run: a browser
+  check (the branch folder has no installed packages; planned for step 5 with test sign-ins), `next build`, the
+  real ERP project.
+
+## 2026-12-11 (Team sign-in: the server lock per section)
+
+Owner, 11 Dec 2026: step 3 of per-person sign-in, with choice A (team members are "viewer" in the database; Flowmerce
+checks the levels). Built on the team-logins branch.
+
+- **Added** `modules/seo/section_access.py`: every `/api` address belongs to one section (Home, SEO & Blog, Shipping,
+  CRO, Ads, Creative Strategist), Settings or "open". Hidden refuses reading, View only refuses every change, Full
+  allows (route permissions still apply). Settings and addresses in no section: owners and admins only.
+- **Changed** Sign-in reads each person's levels from `my_access.section_levels` (before that column existed: their
+  sections at full). The Flowmerce role follows the SEO & Blog level: full = SEO Manager, else Viewer; owners and
+  admins = Admin. `/api/auth/me` returns the levels and the named role.
+- **Changed** Creative Strategist is its own section (it used to open with Ads); Home is a section.
+- **Changed** Home's server reads (`/api/home`, `/api/home/page`) leave out SEO & Blog figures and article counts and
+  the Shipping summary for people who cannot open them; Home's sales tiles need CRO, its ad tile needs Ads, and are
+  not asked for otherwise. The frame asks for SEO tasks and shows the article search only for people with SEO & Blog,
+  and asks for the tagging list only for people with Creative at full. A person without Home lands on their first
+  section (the address is replaced, so Back does not bounce).
+- **Changed** Non-admins get "Only owners and admins can open Settings" for Team, Audit and Integrations (they used to
+  get an empty Team list).
+- **Added** `new-database-sql/access_roles_named_role_wins.sql` (+ rollback), run on the ERP project on 2026-12-11 at
+  the owner's request (view's grants, settings and 12 columns unchanged; 1 member, no roles): a named role's levels
+  apply as they are (the first file capped a viewer at view, which choice A rules out).
+- Tests: `tests/unit/seo/test_section_access.py` (new; one fails when any API address has no section) and new cases in
+  `test_supabase_identity.py` for the Ads team, the Shipping team, SEO full vs view, admins, Home without SEO.
+  Five deliberate breaks of the code (view letting changes through, an address left out, an unknown level trusted,
+  Home keeping SEO figures, Settings open to all) each made tests fail. Checks: pytest 2,259 passed, ruff (the two new files also linted and type-checked on their own with `--strict`, as
+  `modules/seo` is left out of the project-wide lint), mypy,
+  frontend tests 256, compile check of the frame. Not run: a browser check (no installed packages in the branch
+  folder), `next build`, signing in against the real project.
+- Not yet: buttons in View only sections still show (the server refuses them with a message); CRO's sales chart
+  loses its calendar shading for people without SEO & Blog (the calendar is an SEO & Blog address); switching
+  Creative's weekly agent needs SEO & Blog at full (owner to decide).
+
+## 2026-12-11 (Team sign-in: access roles in the database)
+
+Owner, 11 Dec 2026: step 2 of per-person sign-in, Hidden / View only / Full per section for named roles.
+
+- **Added** `new-database-sql/access_roles.sql` (+ `access_roles_rollback.sql`), written against the structure read from
+  the ERP project that day, and **run there the same day at the owner's request** (in one transaction; afterwards
+  `my_access` has 12 columns, no roles yet, the one member unchanged). Adds `flowmerce.access_role` (a named role and its level per section),
+  an optional `member.access_role_id`, the section list in one place (`access_sections()`), and three columns at
+  the end of `my_access` (`access_role_id`, `access_role_name`, `section_levels`). Owners and admins always get
+  every section (owner's answer that day), also an admin whose `member.sections` were trimmed; a viewer is capped
+  at "view"; everyone else without a named role keeps today's access (`member.sections` at full, Creative with Ads).
+  Same read and write rules as `member`; changes go to the existing `audit_log`.
+- **Added** ADR 0012: the approved design for named roles (2026-12-11 addition).
+- Checked without changing anything: the level rules and the allowed-values check against made-up rows, and the
+  view's query planned (EXPLAIN) against the real tables with a stand-in for `access_role`, which does not exist yet.
+  Not checked: running the file itself (no test copy of the database).
+
+## 2026-12-11 (Team sign-in branch brought up to date with main, again)
+
+Owner request 2026-12-11: step 1 of per-person sign-in with Hidden / View only / Full per section. Main (5c79e76b, which
+includes the CRO Drop points, Site health and Visitor journey work) merged into the team-logins branch.
+Checks are listed in the completion report of that day.
+
+- **Changed** The sidebar keeps main's switched-off pages (`pagesOff`) and menu badges, and still shows only the
+  modules a person was given. Settings items follow main's `navItemShown` and the branch's hosted-only rule.
+- **Changed** `/api/auth/me` returns main's `pagesOff` beside the person's access.
+- **Changed** `docs/operations/hosting-digitalocean.md` lists the two Supabase sign-in settings as "leave out for now".
+
 ## 2026-12-11 (Shipping: Invalid tracking says which parcel needs the check)
 
 The owner saw numbers that scan under "Invalid tracking". An order is listed in its worst parcel's section with all its
@@ -1440,6 +1631,20 @@ and arrive 1-2 business days after shipping).
 ### Tests
 - `tests/unit/creative/test_new_ads.py` (new).
 
+## 2026-12-02 (Team sign-in branch brought up to date with main)
+
+Owner request 2026-12-02: resolve the team-logins branch against main, on the branch only (not live). Verified: Python
+suite (1,364 passed; the 2 Creative brand-voice tests need the git-ignored brand guides, which this copy lacks), the
+sign-in tests (61, 3 new), frontend tests (156), `next build`. Not checked: signing in against the real project, the
+Docker image, Render.
+
+- **Changed** Sections: Ads is now a section like Shipping and CRO (menu and API). Creative opens with the Ads section,
+  because Supabase has no Creative section. Home's combined read leaves out the Shipping summary for a person without
+  the Shipping section.
+- **Changed** The sidebar keeps main's Home items and "Modules" group, showing only the modules a person was given.
+- **Changed** The sign-in lockout stays in the API (ADR 0011); the address it uses comes from `lib/clientIp.mjs`, so
+  `CLIENT_IP_HEADER` (DigitalOcean) still applies.
+
 ## 2026-12-02 (SEO & Blog: undo)
 
 ### Added
@@ -1879,6 +2084,7 @@ placeholder logic was checked with read-only queries on the live new database. *
 - **Changed** Ads page: status ARCHIVED reads "Archived or deleted".
 - **Fixed** `shipping/board.py` `freshness()`: on the new database the shared Shopify sync (`shopify.orders`) decides
   freshness even when leftover `poll` / `import` rows from trials exist.
+
 ## 2026-11-30 (SEO & Blog: 7-8 pictures per blog, telling the title's journey)
 
 Owner request 2026-11-30, after the picture-led change below: "fill at least 7-8 photos telling the whole journey of the
@@ -2222,6 +2428,31 @@ show it (86% of Google's claimed sales came from brand search, on $104 of $854).
   failures that waiting does not fix (no access, closed account, refused sign-in) now wait for the normal round, and
   missing Google tables are a calm "waiting", so Meta's hourly allowance is not spent on retries.
 
+## 2026-11-25 (Hosted copy: sign-in through Supabase Auth)
+
+Owner request 2026-11-25, after the handover for the ERP's Supabase project (schema `flowmerce`, publishable key only):
+build sign-in on that design. Verified: the Python suite (848, 28 new in `test_supabase_identity.py`), frontend tests
+(114, 1 new), `next build` in hosted mode, and a hosted-mode copy on this computer signing in against the real project
+with the supplied login, read-only (11 checks: wrong password refused, owner key refused, sign-in, who is signed in, no
+token in any answer, people list from Supabase, people cannot be added here, sign-out), plus the Team page in the
+browser. Not checked: a viewer or a restricted person on the real project (the supplied login is an admin), changing a
+password on the real project, the Docker image, and the live Render workspace.
+
+- **Architecture** [ADR 0012](docs/decisions/0012-supabase-sign-in.md): with `FLOWMERCE_SUPABASE_URL` and
+  `FLOWMERCE_SUPABASE_KEY` set, Supabase Auth checks the password and `flowmerce.my_access` says what the person may
+  open. Their tokens stay on the server, encrypted. Access is read again at most once a minute.
+- **Added** `modules/seo/identity.py`: Supabase sign-in, token renewal, sign-out, password change, `my_access`, the
+  member list, and the `identity_sessions` table.
+- **Added** Role "viewer" (looks, changes nothing). Supabase roles map to Flowmerce permissions: owner and admin to
+  Admin, manager and editor to SEO Manager, viewer to Viewer. A viewer's changing request is refused on every route.
+- **Added** Sections: the menu shows only the modules a person was given, and the Shipping and CRO APIs refuse a
+  person without that section. The brand switch offers only the person's stores.
+- **Changed** Settings → Team is a read-only list from Supabase in this mode; adding or changing people in Flowmerce
+  answers 409. The owner key signs nobody in.
+- **Changed** `is_role` accepts only the three roles the local `users` table allows.
+- **Added** Dependency `cryptography` (seals the stored tokens).
+- **Not done** Shipping, CRO and SEO & Blog still read their earlier data sources; see the ADR's "Not done here".
+
 ## 2026-11-25 (Creative Strategist: Claude writes the creative)
 
 Owner request 2026-11-25, from a product spec the owner shared (purpose, what it monitors, main outputs). Read against
@@ -2327,6 +2558,36 @@ in legacy files are unchanged.
   in a new form: the question is now which access level the Cloud project holds.
 - **Architecture** Both ad APIs are called over REST with `httpx`, already a project dependency. Google's official
   `google-ads` package would be a new dependency, which the project rules require the owner to approve first.
+
+## 2026-11-24 (Hosted copy: each person signs in with their own account)
+
+Owner request 2026-11-24: separate logins for each team member; everyone can open every section; the admin creates
+accounts and hands over the password. Verified: the Python suite (820, 31 new in `test_hosted_auth.py`), frontend tests
+(113, 8 new), `next build` in hosted and local mode, the local smoke test (`ci_smoke.py --web`), the hosted probe (23
+checks) against a hosted-mode copy on this computer with an empty database, and in the browser: sign-in, Team page,
+adding a person, a reviewer's menu, and an ended session returning to sign-in. Not checked: the Docker image (no Docker
+on this computer; the CI job "Hosted container" covers it) and the live Render workspace.
+
+- **Architecture** [ADR 0011](docs/decisions/0011-hosted-team-sign-in.md): on the hosted copy the Python API decides who
+  is signed in. Every `/api` call acts as the person whose session it carries, with their role; the Next.js middleware
+  stays the public gate and hands sign-in to the API. Local operator mode and the demo are unchanged. No database change.
+- **Added** Settings → Team (administrators, hosted copy only): add a person with a generated password shown once,
+  edit name, email and role, reset a password, deactivate and reactivate. Deactivating, resetting or changing a role
+  signs that person out at once.
+- **Added** Account menu on the hosted copy: the signed-in person's name and role, Change password (their other
+  devices are signed out) and Sign out.
+- **Added** The owner key: `admin` with `FLOWMERCE_LOGIN_PASSWORD` signs in as the first administrator. It is the first
+  way in and the way back in; changing it in Render signs everyone out once.
+- **Changed** The sign-in page asks for an email. Wrong passwords pause sign-in per person (8 from one address, 20 from
+  any) instead of pausing everyone behind one address after 5. Sign-ins, failed sign-ins for real accounts, sign-outs
+  and password changes are in the audit log under the person's own name.
+- **Changed** `PATCH /api/users/{id}` can correct an email, checks a new password before changing anything, and keeps
+  an administrator's own session when they edit their own name or email.
+- **Changed** `scripts/hosted_probe.py` also checks that a person signs in as themselves, that a role is enforced, that
+  a browser cannot call the sign-in API or pose as the server, and that deactivating signs a person out
+  (`--gate-only` leaves those out).
+- **Removed** `frontend/src/views/Users.jsx` (unmounted read-only list), replaced by `views/Team.jsx`.
+
 ## 2026-11-24 (Ads pages about twice as fast; repeat visits instant; Home asks for sales once)
 
 Owner request 2026-11-24: test the loading speed of every page, newly built ones especially, then speed up Ads. Measured
@@ -2540,6 +2801,7 @@ frontend tests (93 passed). Not yet tried against a real Shopify store.
 - **Changed** A scheduled article is no longer marked live until Shopify shows it (the Shopify sync switches it to
   published then). It is not listed as a Shopify draft, and "Save as hidden Shopify draft" is refused for it so a draft
   save cannot change or clear the schedule.
+
 
 ## 2026-11-24 (CRO: Shopify-style date picker and comparison; tidier Overview)
 

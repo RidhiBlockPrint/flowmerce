@@ -99,6 +99,7 @@ only, and no value is shown in chat. Then:
 | `FLOWMERCE_LOGIN_USER` | `admin` | The sign-in name |
 | `FLOWMERCE_LOGIN_PASSWORD` | A new random password, 24+ characters | The sign-in password. Not the Render one |
 | `CLIENT_IP_HEADER` | `do-connecting-ip` | DigitalOcean puts the visitor's real address in this header. Without it, one person's 5 wrong passwords could lock everyone out for 15 minutes |
+| `FLOWMERCE_SUPABASE_URL`, `FLOWMERCE_SUPABASE_KEY`, `FLOWMERCE_SUPABASE_SECRET_KEY` | Set on the Droplet since 12 Dec 2026 | Per-person sign-in through Supabase (`docs/decisions/0012-supabase-sign-in.md`; switched on 12 Dec 2026). Without the first two, the one shared sign-in above stays as it is. The secret key is needed only to add people and reset passwords on Settings → Team; it goes in the Droplet's `.env` only, never in code or chat. Switched on 12 Dec 2026: the owner backed up the file as `/opt/flowmerce/.env.before-team-sign-in`, added the three lines and recreated the container on the image it already ran. Way back: restore that backup and recreate the container the same way; the one shared sign-in works again |
 | `LITESTREAM_BUCKET` | `flowmerce-data` | SEO backup (step 1) |
 | `LITESTREAM_ENDPOINT` | `https://xkpktnsdmpkwaingvdbd.storage.supabase.co/storage/v1/s3` | |
 | `LITESTREAM_REGION` | `ap-south-1` | |

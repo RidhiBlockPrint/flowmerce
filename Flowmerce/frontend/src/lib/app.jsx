@@ -1,6 +1,8 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { addDays, isoDay } from './format';
+import { IS_DEMO } from '../demo';
+import { moduleChangeable, settingsItems } from './routes.mjs';
 const Ctx = createContext(null);
 /* Search Console data settles ~3 days after the fact, so ranges end 3 days ago by default. */
 export function presetRange(preset) {
@@ -51,6 +53,19 @@ export function useApp() {
     if (!c)
         throw new Error('useApp outside provider');
     return c;
+}
+/** Whether the signed-in person may change things in a module (its section is at "full"), so a screen can leave out
+ *  buttons that would only be refused. Always true on your own computer and in the demo. Hiding is a convenience: the
+ *  server refuses the change anyway (backend seo/section_access.py). */
+export function useChangeable(moduleId) {
+    const { me } = useApp();
+    return moduleChangeable(moduleId, me.access?.levels);
+}
+/** The Settings pages the signed-in person sees, in menu order (routes.mjs settingsItems). `hosted` pages (Team) exist
+ *  only where people sign in: not on your own computer, and not in the demo. */
+export function useSettingsPages() {
+    const { me, can } = useApp();
+    return settingsItems(can, { signIn: !me.localOperator && !IS_DEMO, access: me.access });
 }
 /** Brand query value for API calls: undefined means both. */
 export function useBrandParam() {

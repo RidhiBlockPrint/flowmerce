@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { More } from '../components/More';
 import { useApp } from '../lib/app';
 import { useNavigate } from '../lib/nav';
+import { moduleAllowed } from '../lib/routes.mjs';
 import { HOME_PERIODS, useHomeAds, useHomePage, useHomePeriod } from '../lib/home';
 import { conversionScale } from '../lib/cro';
 import { fmtCompact, fmtInt, timeAgo } from '../lib/format';
@@ -56,9 +57,13 @@ export default function Home() {
     const oneBrand = brand !== 'all';
     const showBrand = !oneBrand;
     const [period, setPeriod] = useState('yesterday');
-    const q = useHomePeriod(brand, period);
+    // A person signed in through Supabase sees only the sections they may open: no sales figures without CRO, no ad
+    // figures without Ads (owner, 11 Dec 2026). On your own computer everything is open.
+    const croOpen = moduleAllowed('cro', me.access?.sections);
+    const adsOpen = moduleAllowed('ads', me.access?.sections);
+    const q = useHomePeriod(brand, period, { open: croOpen });
     const h = q.data;
-    const ads = useHomeAds(brand, h?.from, h?.to);
+    const ads = useHomeAds(brand, { from: h?.from, to: h?.to, open: adsOpen });
     // One request for the SEO & Blog summary, the article counts and the shipping summary. The shipping summary is
     // also remembered under the Shipping page's address, so either page shows the other's answer at once.
     const { data, loading, error, reload, counts, shipSummary } = useHomePage(brand);
@@ -71,11 +76,11 @@ export default function Home() {
     return (<>
       <PageHead title="Home" sub={sub} actions={<Seg label="Period" options={HOME_PERIODS} value={period} onChange={setPeriod}/>}/>
 
-      {q.error && !h ? <ExplainedError error={q.error} onRetry={q.reload}/> : !h ? <LoadingBlock rows={8}/> : (<>
+      {!croOpen ? null : q.error && !h ? <ExplainedError error={q.error} onRetry={q.reload}/> : !h ? <LoadingBlock rows={8}/> : (<>
         <div className="hb-grid">
           <SalesHero h={h} scope={scope}/>
           <StoreTiles h={h} scale={scale}/>
-          <AdsTile ads={ads.data} error={ads.error} scope={scope} today={h.period === 'today'}/>
+          {adsOpen ? <AdsTile ads={ads.data} error={ads.error} scope={scope} today={h.period === 'today'}/> : null}
           <MixTile h={h} ads={ads.data} brands={brands} oneBrand={oneBrand} today={h.period === 'today'}/>
           <GoalTile goal={h.goal} oneBrand={oneBrand}/>
         </div>
