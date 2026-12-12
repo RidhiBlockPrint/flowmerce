@@ -20,7 +20,18 @@ from ..seo.audit import audit
 from ..seo.auth import require_perm
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import ai_advice, alarms, company, data, goals, homepage_ideas, scheduler, service, sync
+from . import (
+    ai_advice,
+    alarms,
+    company,
+    data,
+    goals,
+    homepage_ideas,
+    homepage_offers,
+    scheduler,
+    service,
+    sync,
+)
 from .benchmarks import BENCHMARKS
 from .config import NEW_DB_SCHEMA, cro_schema, store_for
 from .shopify import AnalyticsError
@@ -229,6 +240,15 @@ def homepage_view(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     require_perm(request, "view")
     _known(brand)
     return homepage_ideas.for_tab(brand)
+
+
+@cro.get("/homepage-offers")
+def homepage_offers_view(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """The offers calendar: what each homepage offered in the last 12 weeks, from stored reads
+    only. Asked for only when the calendar card is opened."""
+    require_perm(request, "view")
+    _known(brand)
+    return homepage_offers.calendar(brand)
 
 
 @cro.put("/homepage-sites")

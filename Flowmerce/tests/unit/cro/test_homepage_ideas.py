@@ -298,6 +298,8 @@ def figures(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     monkeypatch.setattr(hi, "read_figures", fake)
     monkeypatch.setattr(hi.clarity, "web_address", lambda b: "www." + OURS)
+    # Offers are tested in test_homepage_offers.py; here the table has no offers column yet.
+    monkeypatch.setattr(hi.homepage_offers, "column_ready", lambda c, store_id: False)
     return calls
 
 

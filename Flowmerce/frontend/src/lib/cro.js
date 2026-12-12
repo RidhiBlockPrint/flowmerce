@@ -693,3 +693,58 @@ export function homepageFigures(figures, device) {
         next: figures?.ga4?.next?.[device]?.pages ?? [],
     };
 }
+
+/**
+ * Offers calendar (owner, 12 Dec 2026; docs/plans/cro-offers-calendar.md): one week's offers in short lines for a
+ * calendar cell, the main discount first, then free shipping. Empty when the homepage showed no offer.
+ */
+export function offerLines(o) {
+    if (!o)
+        return [];
+    const lines = [];
+    if (o.pct)
+        lines.push(o.pct_up_to ? `Up to ${o.pct}% off` : `${o.pct}% off`);
+    else if (o.dollars_off)
+        lines.push(`$${o.dollars_off} off`);
+    else if (o.product_pct)
+        lines.push(`Some products ${o.product_pct}% off`);
+    else if (o.sale)
+        lines.push('Sale');
+    if (o.free_ship_over === 0)
+        lines.push('Free shipping, all orders');
+    else if (o.free_ship_over)
+        lines.push(`Free shipping over $${o.free_ship_over}`);
+    else if (o.free_ship)
+        lines.push('Free shipping');
+    return lines;
+}
+
+/** The small tags under a calendar cell: events, a deadline and codes. */
+export function offerTags(o) {
+    if (!o)
+        return [];
+    return [...(o.events ?? []), ...(o.deadline ? [o.deadline] : []), ...(o.codes ?? []).map((c) => `Code ${c}`)];
+}
+
+const range = ([a, b], f) => (a === b ? f(a) : `${f(a)}–${f(b)}`);
+const shipOurs = (c) => (!c.ours_free_ship ? 'ours none shown'
+    : c.ours_free_ship_over === 0 ? 'ours on every order'
+        : c.ours_free_ship_over ? `ours over $${c.ours_free_ship_over}` : 'ours yes, no minimum shown');
+const shipTheirs = (c) => {
+    if (!c.theirs_with_free_ship)
+        return 'theirs none shown';
+    const n = `theirs ${c.theirs_with_free_ship} of ${c.theirs_read} brands`;
+    const lo = c.theirs_free_ship_over;
+    if (!lo)
+        return n;
+    return lo[1] === 0 ? `${n}, on every order` : `${n}, minimum ${range(lo, (v) => `$${v}`)}`;
+};
+
+/** The comparison line above the calendar: our biggest discount and free shipping against the watched brands'. */
+export function offersCompareText(c) {
+    if (!c || !c.theirs_read)
+        return null;
+    const ours = c.ours_pct ? `ours ${c.ours_pct}%` : 'ours none shown';
+    const theirs = c.theirs_pct ? `theirs ${range(c.theirs_pct, (v) => `${v}%`)} (${c.theirs_with_pct} of ${c.theirs_read} brands)` : 'theirs none shown';
+    return `Biggest discount: ${ours}, ${theirs}. Free shipping: ${shipOurs(c)}; ${shipTheirs(c)}.`;
+}

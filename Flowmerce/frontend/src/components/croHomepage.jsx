@@ -4,11 +4,12 @@
  * week from the public page, with what changed since the read before) next to our own homepage's figures: where
  * visitors go next and how homepage visits buy (GA4, US visitors) and how far they scroll (Clarity). One request when
  * the page opens: /api/cro/homepage-ideas (modules/cro/homepage_ideas.py), stored answers only. The words come from
- * lib/cro.js. Phone layout: one brand at a time, picked from a list (the computer layout shows them side by side). */
+ * lib/cro.js. Phone layout: one brand at a time, picked from a list (the computer layout shows them side by side).
+ * The Offers calendar card (12 Dec 2026) asks for /api/cro/homepage-offers only when opened. */
 import { useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
-import { fmtDate, fmtInt } from '../lib/format';
-import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, homepageFigures, sectionName, shareText } from '../lib/cro';
+import { fmtDate, fmtDay, fmtInt } from '../lib/format';
+import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, homepageFigures, offerLines, offersCompareText, offerTags, sectionName, shareText } from '../lib/cro';
 import { CroEmpty, CroGate, Seg } from './cro';
 import { Notice } from './notices';
 import { useToast } from './overlays';
@@ -26,6 +27,7 @@ export function HomepageIdeas({ brand }) {
         {Object.entries(d.notes ?? {}).map(([k, msg]) => <Notice key={k} tone="info" title={NOTE_TITLE[k] ?? 'Not shown.'}>{msg}</Notice>)}
         <OurNumbers figures={d.figures}/>
         {d.sites.length ? <SideBySide sites={d.sites}/> : null}
+        <OffersCalendar brand={brand}/>
         <WatchList brand={brand} watch={d.watch} onSaved={q.reload}/>
       </>)}
     </CroGate>);
@@ -111,6 +113,69 @@ function SectionItem({ x, n }) {
       {x.prices.length ? <div className="muted xs num">{x.prices.slice(0, 4).join(' · ')}</div> : null}
       {!heads.length && !x.buttons.length && x.role !== 'top_bar' ? <div className="muted xs">{x.images ? `${x.images} picture${x.images === 1 ? '' : 's'}, no words` : x.text.slice(0, 90)}</div> : null}
     </li>);
+}
+
+/** Offers calendar (owner, 12 Dec 2026): what each homepage offered, week by week. Its request is made only when the
+ * card is opened (light pages rule), so the page itself still makes one request on open. */
+function OffersCalendar({ brand }) {
+    const [open, setOpen] = useState(false);
+    const q = useApi(open ? `/cro/homepage-offers${qs({ brand })}` : null);
+    const sub = 'What each homepage offered, week by week, from the weekly read. Only what the homepage shows: offers in the cart, emails or pop-ups are not seen.';
+    if (!open)
+        return (<Card title="Offers calendar" sub={sub}><Button icon="calendar" onClick={() => setOpen(true)}>Show offers calendar</Button></Card>);
+    return (<Card title="Offers calendar" sub={sub}>
+      <CroGate query={q}>
+        {(d) => (<>
+          {Object.entries(d.notes ?? {}).map(([k, msg]) => <Notice key={k} tone="info" title="Offers calendar.">{msg}</Notice>)}
+          {offersCompareText(d.compare) ? <div className="small" style={{ marginBottom: 12 }}><b>Week of {fmtDate(d.compare.week)}:</b> {offersCompareText(d.compare)}</div> : null}
+          {d.sites.length ? <OffersTable d={d}/> : <CroEmpty icon="calendar" title="No offers yet">The calendar fills week by week.</CroEmpty>}
+        </>)}
+      </CroGate>
+    </Card>);
+}
+
+function OffersTable({ d }) {
+    const [pick, setPick] = useState(d.sites[0].site);
+    const picked = d.sites.find((s) => s.site === pick) ?? d.sites[0];
+    const shown = d.weeks.filter((w) => d.sites.some((s) => s.cells[w])).reverse(); // newest week first
+    if (!shown.length)
+        return <CroEmpty icon="calendar" title="No weeks read yet">The calendar fills week by week.</CroEmpty>;
+    return (<>
+      <div className="hide-sm table-wrap"><table className="t compact">
+        <thead><tr><th>Brand</th>{shown.map((w) => <th key={w}>{fmtDay(w)}</th>)}</tr></thead>
+        <tbody>{d.sites.map((s) => (<tr key={s.site}>
+          <td className="strong" style={{ whiteSpace: 'nowrap' }}>{s.site}{s.is_ours ? <> <Pill tone="ok">Ours</Pill></> : null}</td>
+          {shown.map((w) => <td key={w} style={{ minWidth: 150, verticalAlign: 'top' }}><OfferCell cell={s.cells[w]}/></td>)}
+        </tr>))}</tbody>
+      </table></div>
+      <div className="only-sm">
+        <select className="select" aria-label="Brand for offers" value={picked.site} onChange={(e) => setPick(e.target.value)} style={{ width: '100%', marginBottom: 12 }}>
+          {d.sites.map((s) => <option key={s.site} value={s.site}>{s.is_ours ? `${s.site} (ours)` : s.site}</option>)}
+        </select>
+        <ol style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {shown.map((w) => (<li key={w} style={{ border: '1px solid var(--line-2)', borderRadius: 10, padding: '8px 10px' }}>
+            <div className="muted xs">Week of {fmtDate(w)}</div><OfferCell cell={picked.cells[w]}/>
+          </li>))}
+        </ol>
+      </div>
+    </>);
+}
+
+function OfferCell({ cell }) {
+    if (!cell)
+        return <span className="muted xs">Not read</span>;
+    if (cell.status !== 'read')
+        return <span className="muted xs">{cell.status === 'refused' ? 'Refused' : 'Could not be read'}</span>;
+    if (!cell.offers)
+        return <span className="muted xs">Offers not read yet</span>;
+    const lines = offerLines(cell.offers);
+    const tags = offerTags(cell.offers);
+    if (!lines.length && !tags.length)
+        return <span className="muted xs">No offer shown</span>;
+    return (<div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      {lines.map((l, i) => <div key={l} className={i ? 'muted xs' : 'small strong'}>{l}</div>)}
+      {tags.length ? <div className="row" style={{ gap: 4, flexWrap: 'wrap', marginTop: 2 }}>{tags.map((t) => <Pill key={t} tone="neutral">{t}</Pill>)}</div> : null}
+    </div>);
 }
 
 /** The brands watched for this store: add or remove websites, then save. */

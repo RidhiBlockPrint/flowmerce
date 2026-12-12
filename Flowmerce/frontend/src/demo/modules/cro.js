@@ -698,6 +698,33 @@ function demoHomepage(brand, to) {
   return { brand, switched_on: true, watch, sites, figures, figures_week: week,
     notes: { clarity: "Clarity's homepage figures cover 5 days so far; scroll figures are steady after about 28 days." } };
 }
+// CRO Offers calendar (cro/homepage_offers.py): 12 weeks of made-up offers for the demo brands.
+function demoOffers(brand, to) {
+  const page = demoHomepage(brand, to);
+  const week = page.figures_week;
+  const weeks = Array.from({ length: 12 }, (_, i) => shiftDate(week, -7 * (11 - i)));
+  const offer = (o) => ({ v: 1, pct: null, pct_up_to: false, where: null, product_pct: null, dollars_off: null, free_ship: false, free_ship_over: null, codes: [], deadline: null, events: [], sale: false, ...o });
+  const plan = {
+    ours: (i) => offer({ pct: i >= 6 ? 70 : 50, pct_up_to: true, where: 'top_bar', product_pct: 47, free_ship: true, free_ship_over: 0, sale: true, codes: i >= 9 ? ['XMAS15'] : [], events: i >= 9 ? ['Christmas'] : i >= 6 && i <= 8 ? ['Black Friday'] : [] }),
+    'rival-one.example': (i) => offer({ free_ship: true, free_ship_over: 250, events: i >= 8 ? ['Holiday', 'Gift guide'] : [] }),
+    'rival-two.example': (i) => offer({ pct: i >= 7 ? 25 : null, where: i >= 7 ? 'slideshow' : null, free_ship: true, free_ship_over: 150, events: i >= 8 ? ['Gift guide'] : [] }),
+    'big-brand.example': (i) => offer({ pct: i >= 6 && i <= 8 ? 25 : i >= 9 ? 40 : null, pct_up_to: i >= 9, where: 'top_bar', free_ship: true, free_ship_over: 100, sale: i >= 6, deadline: i >= 10 ? 'Ends soon' : null, events: i >= 6 && i <= 8 ? ['Black Friday'] : i >= 9 ? ['Gift guide'] : [] }),
+  };
+  const sites = page.sites.map((s) => {
+    const make = s.is_ours ? plan.ours : plan[s.site];
+    const cells = Object.fromEntries(weeks.map((w, i) => [w, i === 4 && !s.is_ours ? { status: 'failed', offers: null } : { status: 'read', offers: make ? make(i) : offer({}) }]));
+    return { site: s.site, is_ours: s.is_ours, cells };
+  });
+  const theirs = sites.filter((s) => !s.is_ours).map((s) => s.cells[week].offers);
+  const pcts = theirs.map((o) => o.pct).filter(Boolean);
+  const ships = theirs.map((o) => o.free_ship_over).filter((v) => v !== null);
+  const ours = sites[0].cells[week].offers;
+  return { brand, weeks, sites, notes: {},
+    compare: { week, ours_pct: ours.pct, ours_free_ship: ours.free_ship, ours_free_ship_over: ours.free_ship_over, theirs_read: theirs.length,
+      theirs_pct: pcts.length ? [Math.min(...pcts), Math.max(...pcts)] : null, theirs_with_pct: pcts.length,
+      theirs_with_free_ship: theirs.filter((o) => o.free_ship || o.free_ship_over !== null).length,
+      theirs_free_ship_over: ships.length ? [Math.min(...ships), Math.max(...ships)] : null } };
+}
 function demoJourney(brand, to) {
   const from = shiftDate(to, -27);
   const row = (name, people, product, visits, cart, checkout, ordered, toCheckout, inCheckout) => ({ name, people, product_rate: people ? Math.round((product / people) * 10000) / 10000 : null,
@@ -888,6 +915,7 @@ export const routes = [
   ['GET', '/cro/page-attention', ({ query, db }) => demoAttention(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
   ['GET', '/cro/journey', ({ query, db }) => demoJourney(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
   ['GET', '/cro/homepage-ideas', ({ query, db }) => demoHomepage(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
+  ['GET', '/cro/homepage-offers', ({ query, db }) => demoOffers(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
   ['PUT', '/cro/homepage-sites', ({ query, body }) => {
     const { brand } = storeOf(query);
     const sites = (body?.sites ?? []).map((s) => String(s).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0]).filter(Boolean);

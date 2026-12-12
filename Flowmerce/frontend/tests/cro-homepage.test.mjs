@@ -3,7 +3,7 @@
 // view uses (lib/cro.js) and the demo answers in the same shape as /api/cro/homepage-ideas and /api/cro/homepage-sites.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, TABS, homepageFigures, sectionName } from '../src/lib/cro.js';
+import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, TABS, homepageFigures, offerLines, offersCompareText, offerTags, sectionName } from '../src/lib/cro.js';
 import { NAV, tabLabel } from '../src/lib/routes.mjs';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
@@ -66,4 +66,57 @@ test('saving the watched brands in the demo cleans the addresses and changes the
     assert.equal(saved.saved, true);
     const d = await get('/cro/homepage-ideas?brand=ridhi');
     assert.deepEqual(d.sites.map((s) => s.site), ['ridhi.example', 'rival-two.example']);
+});
+
+// ----------------------------------------------------------------------------- Offers calendar (owner, 12 Dec 2026)
+const none = { pct: null, pct_up_to: false, product_pct: null, dollars_off: null, free_ship: false, free_ship_over: null, codes: [], deadline: null, events: [], sale: false };
+
+test('a calendar cell shows the main discount first, then free shipping', () => {
+    assert.deepEqual(offerLines({ ...none, pct: 70, pct_up_to: true, free_ship: true, free_ship_over: 0 }), ['Up to 70% off', 'Free shipping, all orders']);
+    assert.deepEqual(offerLines({ ...none, pct: 25, free_ship: true, free_ship_over: 100 }), ['25% off', 'Free shipping over $100']);
+    assert.deepEqual(offerLines({ ...none, dollars_off: 135 }), ['$135 off']);
+    assert.deepEqual(offerLines({ ...none, product_pct: 47, sale: true }), ['Some products 47% off']); // never as store-wide
+    assert.deepEqual(offerLines({ ...none, sale: true, free_ship: true }), ['Sale', 'Free shipping']);
+    assert.deepEqual(offerLines(none), []);
+    assert.deepEqual(offerLines(null), []);
+});
+
+test('the tags under a cell: events, the deadline, then codes', () => {
+    assert.deepEqual(offerTags({ ...none, events: ['Gift guide'], deadline: 'Ends soon', codes: ['XMAS15'] }), ['Gift guide', 'Ends soon', 'Code XMAS15']);
+    assert.deepEqual(offerTags(null), []);
+});
+
+test('the comparison line sets ours against the watched brands', () => {
+    const c = { week: '2026-12-07', ours_pct: 70, ours_free_ship: true, ours_free_ship_over: 0, theirs_read: 6, theirs_pct: [25, 40], theirs_with_pct: 2, theirs_with_free_ship: 4, theirs_free_ship_over: [100, 250] };
+    assert.equal(offersCompareText(c), 'Biggest discount: ours 70%, theirs 25%–40% (2 of 6 brands). Free shipping: ours on every order; theirs 4 of 6 brands, minimum $100–$250.');
+    assert.equal(offersCompareText({ ...c, ours_pct: null, theirs_pct: [40, 40], theirs_with_pct: 1, ours_free_ship: false, ours_free_ship_over: null, theirs_with_free_ship: 0, theirs_free_ship_over: null }),
+        'Biggest discount: ours none shown, theirs 40% (1 of 6 brands). Free shipping: ours none shown; theirs none shown.');
+});
+
+test('free shipping words: a minimum, no minimum shown, and every order', () => {
+    const c = { ours_pct: 70, theirs_read: 6, theirs_pct: null, theirs_with_pct: 0 };
+    const ship = (x) => offersCompareText({ ...c, ...x }).split('Free shipping: ')[1];
+    // the live week of 7 Dec 2026: Ridhi says "Free Worldwide Shipping" with no minimum; theirs run from every order to $250
+    assert.equal(ship({ ours_free_ship: true, ours_free_ship_over: null, theirs_with_free_ship: 6, theirs_free_ship_over: [0, 250] }),
+        'ours yes, no minimum shown; theirs 6 of 6 brands, minimum $0–$250.');
+    assert.equal(ship({ ours_free_ship: true, ours_free_ship_over: 100, theirs_with_free_ship: 2, theirs_free_ship_over: [0, 0] }),
+        'ours over $100; theirs 2 of 6 brands, on every order.');
+    assert.equal(ship({ ours_free_ship: true, ours_free_ship_over: 0, theirs_with_free_ship: 3, theirs_free_ship_over: [150, 150] }),
+        'ours on every order; theirs 3 of 6 brands, minimum $150.');
+    assert.equal(ship({ ours_free_ship: false, ours_free_ship_over: null, theirs_with_free_ship: 1, theirs_free_ship_over: null }),
+        'ours none shown; theirs 1 of 6 brands.');
+    assert.equal(offersCompareText({ ...c, theirs_read: 0 }), null); // no brand read: no comparison
+    assert.equal(offersCompareText(null), null);
+});
+
+test('the demo calendar answers 12 weeks for ours and the watched brands', async () => {
+    resetDemo();
+    const page = await get('/cro/homepage-ideas?brand=ridhi');
+    const d = await get('/cro/homepage-offers?brand=ridhi');
+    assert.equal(d.weeks.length, 12);
+    assert.deepEqual(d.sites.map((s) => s.site), page.sites.map((s) => s.site));
+    assert.equal(d.weeks.at(-1), page.figures_week);
+    assert.ok(d.sites.every((s) => d.weeks.every((w) => s.cells[w])));
+    assert.equal(d.compare.week, d.weeks.at(-1));
+    assert.ok(d.sites.some((s) => Object.values(s.cells).some((c) => c.status === 'failed' && c.offers === null)));
 });

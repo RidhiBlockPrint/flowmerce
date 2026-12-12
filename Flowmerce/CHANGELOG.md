@@ -2,6 +2,31 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-12 (CRO Offers calendar, phase 1; not committed)
+
+### Added
+- CRO › Homepage ideas › **Offers calendar** (owner, 12 Dec 2026; `docs/plans/cro-offers-calendar.md`): what each
+  homepage offered week by week for the last 12 weeks, newest first, ours first. Each cell shows the biggest store-wide
+  discount, the free-shipping threshold, events, a deadline and codes. Above it, one line compares ours with the
+  watched brands (biggest discount; free shipping: ours, and how many of theirs offer it with their lowest
+  and highest minimum order). Loaded only when the card is opened, so the page still makes
+  one request on open. Phones show one brand at a time.
+- `cro/homepage_offers.py`: reads the offers from the sections the weekly read already stores (no new outside
+  request). A discount on product cards is kept apart from a store-wide one. `GET /api/cro/homepage-offers`.
+- The weekly read saves each homepage's offers (`cro_homepage_read.offers`), once `new-database-sql/cro_offers.sql`
+  has added that column (undo: `cro_offers_rollback.sql`); until then reads are saved as before. Reads stored earlier
+  get their offers from their own sections, up to 100 per run (the whole 12-week calendar in one run).
+- Reviewer fixes before commit: the calendar reads only the watched sites, newest week first (brands watched
+  earlier could push this week past the row limit); free shipping takes a threshold only from "over / of / on /
+  spend $N" or "$N+" (not "free shipping + $25 off"), rounds $49.99 up to $50 and reads "$1,200"; capital words
+  ("NO CODE NEEDED") are not codes; "save 30-70%" and "buy one, get one" are read; a product grid's badges and
+  product names are no longer store-wide offers; the comparison skips a failed week and brands not yet filled.
+- Tests: `tests/unit/cro/test_homepage_offers.py`, more in `frontend/tests/cro-homepage.test.mjs`.
+
+### Known limits
+- Only what the homepage shows: offers in the cart, by email or in a pop-up are not seen. A section's text is kept up
+  to 240 characters, so an offer far down a long section can be missed.
+
 ## 2026-12-11 (CRO Homepage ideas, phase 1; committed 11 Dec 2026, not pushed)
 
 ### Added

@@ -5,7 +5,8 @@ Once a week per store (Monday to Sunday in the store's own time, from Tuesday no
 and Clarity figures are in), behind CRO_HOMEPAGE_READ (off by default), its own background thread
 (scheduler.py) does:
 * our homepage and each watched brand's homepage (homepage_read.py), one at a time, each saved as
-  it comes in flowmerce.cro_homepage_read;
+  it comes in flowmerce.cro_homepage_read, with the offers it shows (homepage_offers.py) once
+  new-database-sql/cro_offers.sql has added that column; older reads get theirs filled in;
 * our homepage's own figures, saved in flowmerce.cro_homepage_idea: where visitors went next from
   the homepage and how homepage visits buy against the whole store (GA4, visitors in the United
   States only, as the rest of CRO, over the four whole weeks, Monday to Sunday, before the read's
@@ -41,7 +42,7 @@ from ..seo.config import config
 from ..seo.integrations import google
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseClient, SupabaseError
-from . import attention, behaviour, clarity, data, homepage_read
+from . import attention, behaviour, clarity, data, homepage_offers, homepage_read
 from .config import STORE_BRAND, cro_client, is_new_db, store_for
 from .drop_cards import CLARITY_DEVICE
 from .landing import norm_path
@@ -375,8 +376,16 @@ def read_week(
     ).rows
     stored = {str(r["site"]): str(r["status"]) for r in stored_rows}
     out: dict[str, Any] = {"state": "ok", "week": week.isoformat(), "sites": {}}
+    # The offers column comes with new-database-sql/cro_offers.sql; until it is run, reads are
+    # saved without it, as before.
+    with_offers = homepage_offers.column_ready(c, owner["store_id"])
     for site in sites_due(listed, stored):
         got = read(site)
+        extra = (
+            {"offers": homepage_offers.offers(got.sections) if got.status == "read" else None}
+            if with_offers
+            else {}
+        )
         c.upsert(
             READ_TABLE,
             [
@@ -390,6 +399,7 @@ def read_week(
                     "message": got.message[:500],
                     "sections": got.sections,
                     "read_at": datetime.now(UTC).isoformat(),
+                    **extra,
                 }
             ],
             "store_id,week_start,site",
@@ -421,6 +431,7 @@ def read_week(
             "store_id,week_start",
         )
     out["figures"] = figures.get("ga4_state")
+    out["offers_filled"] = homepage_offers.fill_missing(c, owner["store_id"]) if with_offers else 0
     old = (week - timedelta(days=KEEP_DAYS)).isoformat()
     for table in (READ_TABLE, IDEA_TABLE):
         c.delete_returning(
