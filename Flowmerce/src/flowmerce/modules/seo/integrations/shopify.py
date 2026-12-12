@@ -7,9 +7,15 @@ Writes are deliberately narrow. Drafts stay in Flowmerce and are never sent here
 function that writes an article is publish_article(), called by services/publishing.py after an authorized publish
 request: live now, or (a schedule) saved hidden with a future publishDate, which Shopify shows at that time.
 upload_image() stores a picture in the store's Files for a featured image (needs the extra scope write_files).
-list_orders_with_journey() only reads orders, for blog revenue (needs read_orders)."""
+list_orders_with_journey() only reads orders, for blog revenue (needs read_orders).
+
+Slowing down: when Shopify asks us to (HTTP 429, or THROTTLED in the answer), _gql waits and asks again, at most
+ATTEMPTS times; every wait and the final give-up go to the log with the brand (owner, 8 Dec 2026: a CRO page once
+waited 20 s in silence). ask_once() asks once and raises SlowDown instead, for callers that would rather say so at
+once (CRO's reports)."""
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from typing import Any
@@ -27,6 +33,10 @@ ARTICLE_FIELDS = """
   seoDescription: metafield(namespace: "global", key: "description_tag") { value }
 """
 
+
+log = logging.getLogger(__name__)
+ATTEMPTS = 4  # asks of one request when Shopify keeps asking us to slow down
+MAX_WAIT_SECONDS = 10.0  # longest single wait _gql makes, whatever Shopify's Retry-After says
 
 _tokens: dict[str, tuple[str, float]] = {}   # brand id -> (access token, monotonic expiry); memory only
 _token_lock = threading.Lock()
@@ -58,14 +68,6 @@ def _access_token(b: BrandConfig, force: bool = False) -> str:
         return token
 
 
-def _retry_after(res: Any, fallback: float) -> float:
-    """Seconds to wait after a 429: Shopify's Retry-After header when it sends one (capped at 10 s), otherwise `fallback`."""
-    try:
-        return min(10.0, max(0.0, float(res.headers.get("Retry-After"))))
-    except (TypeError, ValueError, AttributeError):
-        return fallback
-
-
 def check_access(b: BrandConfig) -> dict:
     """Connection test in two separate steps, so the result says which one failed:
     auth = an access token was obtained (static token present, or the client id/secret exchange worked);
@@ -86,50 +88,43 @@ def check_access(b: BrandConfig) -> dict:
     return out
 
 
-def _gql(b: BrandConfig, query: str, variables: dict | None = None) -> dict:
-    if not configured(b):
-        raise HttpError(412, f"Shopify Admin API is not set up for {b.name}.", "pending_setup")
-    url = f"https://{b.shop_domain}/admin/api/{config.shopify_api_version}/graphql.json"
-    refreshed = False
-    for attempt in range(4):
-        res = httpx.post(url, json={"query": query, "variables": variables or {}},
-                         headers={"X-Shopify-Access-Token": _access_token(b)}, timeout=30)
-        if res.status_code == 401 and not b.admin_token and not refreshed:   # the short-lived token expired: get a new one once
-            refreshed = True
-            _access_token(b, force=True)
-            continue
-        if res.status_code == 429:
-            time.sleep(_retry_after(res, 1.5 * (attempt + 1)))
-            continue
-        if res.status_code in (401, 403):
-            raise RuntimeError(f"Shopify {res.status_code}: the access token for {b.name} was refused or lacks a scope "
-                               "(needs read_content, write_content, read_products).")
-        if res.status_code >= 300:
-            raise RuntimeError(f"Shopify {res.status_code}: {res.text[:300]}")
-        data = res.json()
-        errors = data.get("errors") or []
-        if any((e.get("extensions") or {}).get("code") == "THROTTLED" for e in errors):
-            time.sleep(2 * (attempt + 1))
-            continue
-        if errors:
-            raise RuntimeError("Shopify: " + "; ".join(e.get("message", "") for e in errors))
-        return data["data"]
-    raise RuntimeError("Shopify kept rate-limiting the request; try again shortly.")
-
-
 class SlowDown(RuntimeError):
     """Shopify asked this store to slow down: HTTP 429, or a THROTTLED error in the answer. Raised by ask_once, which
-    never waits, so the caller can tell the person at once instead of sleeping (CRO's report reads, 8 Dec 2026).
+    never waits, so the caller can tell the person at once instead of sleeping (CRO's report reads, 8 Dec 2026);
+    _gql catches it, waits and asks again.
 
     `retry_after`: seconds from Shopify's Retry-After header, None when it sent none.
     `extensions`: the answer's `extensions` ({} when there were none); ShopifyQL reports put their per-minute
-    allowance there (`shopifyqlCost`: points left and when the minute resets), which CRO reads (cro/shopify.py)."""
+    allowance there (`shopifyqlCost`: points left and when the minute resets), which CRO reads (cro/shopify.py).
+    `step`: seconds added to each of _gql's waits when Shopify did not say how long."""
 
-    def __init__(self, message: str, retry_after: float | None, extensions: dict[str, Any]) -> None:
+    step = 2.0
+
+    def __init__(self, message: str, retry_after: float | None = None, extensions: dict | None = None) -> None:
         super().__init__(message)
         self.message = message
         self.retry_after = retry_after
-        self.extensions = extensions
+        self.extensions = extensions or {}
+
+
+class TooManyRequests(SlowDown):
+    """Shopify answered HTTP 429."""
+
+    step = 1.5
+
+
+def _gql(b: BrandConfig, query: str, variables: dict | None = None) -> dict:
+    """Ask Shopify and return the answer's data. When Shopify asks us to slow down, wait and ask again, at most
+    ATTEMPTS times; each wait is logged with the brand."""
+    for attempt in range(ATTEMPTS):
+        try:
+            return ask_once(b, query, variables)["data"]
+        except SlowDown as e:
+            wait = min(MAX_WAIT_SECONDS, e.retry_after) if e.retry_after is not None else e.step * (attempt + 1)
+            log.warning("%s; waiting %.1f s (ask %d of %d)", e, wait, attempt + 1, ATTEMPTS)
+            time.sleep(wait)
+    log.warning("Shopify kept asking %s to slow down; gave up after %d asks", b.name, ATTEMPTS)
+    raise RuntimeError("Shopify kept rate-limiting the request; try again shortly.")
 
 
 def _retry_after_seconds(res: Any) -> float | None:
@@ -142,31 +137,34 @@ def _retry_after_seconds(res: Any) -> float | None:
 
 def ask_once(b: BrandConfig, query: str, variables: dict | None = None) -> dict[str, Any]:
     """One Admin GraphQL request that never sleeps: the whole answer (`data` and `extensions`), or SlowDown when Shopify
-    asks this store to slow down. Unlike _gql it does not wait and try again on a 429 or THROTTLED: a page waiting up to
-    20 s in silence was the problem it solves. A 401 with a short-lived client-credentials token gets a new token and is
-    sent once more (an expired token is not a slow-down). Other refusals raise the same errors as _gql."""
+    asks this store to slow down. A 401 with a short-lived client-credentials token gets a new token and is sent once
+    more (an expired token is not a slow-down). Raises HttpError when the brand is not set up, RuntimeError for
+    anything else."""
     if not configured(b):
         raise HttpError(412, f"Shopify Admin API is not set up for {b.name}.", "pending_setup")
-    url = f"https://{b.shop_domain}/admin/api/{config.shopify_api_version}/graphql.json"
-    body = {"query": query, "variables": variables or {}}
-    res = httpx.post(url, json=body, headers={"X-Shopify-Access-Token": _access_token(b)}, timeout=30)
-    if res.status_code == 401 and not b.admin_token:
-        res = httpx.post(url, json=body, headers={"X-Shopify-Access-Token": _access_token(b, force=True)}, timeout=30)
+    res = _post(b, query, variables, _access_token(b))
+    if res.status_code == 401 and not b.admin_token:   # the short-lived token expired: get a new one once
+        res = _post(b, query, variables, _access_token(b, force=True))
     if res.status_code == 429:
-        raise SlowDown(f"Shopify asked {b.name} to slow down (429).", _retry_after_seconds(res), {})
+        raise TooManyRequests(f"Shopify asked {b.name} to slow down (HTTP 429)", _retry_after_seconds(res))
     if res.status_code in (401, 403):
         raise RuntimeError(f"Shopify {res.status_code}: the access token for {b.name} was refused or lacks a scope "
                            "(needs read_content, write_content, read_products).")
     if res.status_code >= 300:
         raise RuntimeError(f"Shopify {res.status_code}: {res.text[:300]}")
     answer: dict[str, Any] = res.json()
-    extensions = answer.get("extensions") or {}
     errors = answer.get("errors") or []
     if any((e.get("extensions") or {}).get("code") == "THROTTLED" for e in errors):
-        raise SlowDown(f"Shopify asked {b.name} to slow down (throttled).", _retry_after_seconds(res), extensions)
+        raise SlowDown(f"Shopify asked {b.name} to slow down (throttled)", _retry_after_seconds(res), answer.get("extensions"))
     if errors:
         raise RuntimeError("Shopify: " + "; ".join(e.get("message", "") for e in errors))
     return answer
+
+
+def _post(b: BrandConfig, query: str, variables: dict | None, token: str) -> Any:
+    url = f"https://{b.shop_domain}/admin/api/{config.shopify_api_version}/graphql.json"
+    return httpx.post(url, json={"query": query, "variables": variables or {}},
+                      headers={"X-Shopify-Access-Token": token}, timeout=30)
 
 
 class MissingScope(RuntimeError):

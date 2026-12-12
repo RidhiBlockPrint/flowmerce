@@ -26,7 +26,7 @@ from .services import ai_budget, ai_images, ai_jobs, analytics, articles, auto_b
 from .services.brands import all_brands, brand, brand_public, brand_settings, update_brand_settings
 from .services.demo import clear_demo, demo_loaded, load_demo
 from .services.sync import products_for, sync_ga4, sync_gsc, sync_shopify
-from .util import HttpError, add_days, days_between, norm_keyword, s, safe_json, today
+from .util import HttpError, add_days, days_between, norm_keyword, read_limited, s, safe_json, today
 
 api = APIRouter(prefix="/api")
 JSONBody = Body(default_factory=dict)
@@ -858,7 +858,7 @@ async def image_upload(request: Request):
     """A featured image from the person's computer: the raw file is the request body (?brand=&filename=&alt=). It is
     stored in the brand's Shopify Files and its URL is returned for the article's image field."""
     u = auth.require_perm(request, "article:write")
-    data = await _read_limited(request, images.MAX_BYTES)
+    data = await read_limited(request, images.MAX_BYTES)
     return await run_in_threadpool(images.upload, u, str(q(request, "brand") or ""), data, s(q(request, "filename"), 200), s(q(request, "alt"), 500))
 
 
@@ -1013,21 +1013,6 @@ def image_prompts_style(request: Request, body: dict = JSONBody):
     return image_prompts.refresh_style(u, brand_param(body.get("brand")))
 
 
-async def _read_limited(request: Request, limit: int) -> bytes:
-    """The request body, read in chunks and refused as soon as it passes `limit` bytes. Content-Length is not trusted:
-    a missing, wrong or chunked-encoding length cannot get more than `limit` bytes into memory."""
-    declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > limit:
-        raise HttpError(413, f"The request body is larger than {limit // 1024} KB.", "payload_too_large")
-    chunks, total = [], 0
-    async for chunk in request.stream():
-        total += len(chunk)
-        if total > limit:
-            raise HttpError(413, f"The request body is larger than {limit // 1024} KB.", "payload_too_large")
-        chunks.append(chunk)
-    return b"".join(chunks)
-
-
 def _reject_constant(name: str) -> None:
     raise ValueError(f"{name} is not valid JSON")
 
@@ -1049,7 +1034,7 @@ async def hook(request: Request):
     given = request.headers.get("X-Workflow-Secret", "")
     if not hmac.compare_digest(hashlib.sha256(secret.encode()).digest(), hashlib.sha256(given.encode()).digest()):
         raise HttpError(401, "Bad secret.")
-    raw = await _read_limited(request, ai_jobs.WEBHOOK_MAX_BYTES)
+    raw = await read_limited(request, ai_jobs.WEBHOOK_MAX_BYTES)
     try:
         body = json.loads(raw.decode("utf-8"), parse_constant=_reject_constant)
     except (ValueError, UnicodeDecodeError, RecursionError) as e:
