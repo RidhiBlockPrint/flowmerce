@@ -2,6 +2,30 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-12 (Flowmerce's own sign-in: nobody is made to change their password)
+
+### Changed
+- Owner, 12 Dec 2026, after the first sign-in on the Droplet: the password an owner or admin gives on Settings → Team
+  works straight away and stays until the person changes it themselves (account menu → Change password). The forced
+  "Choose your own password" box, and the server's hold on every other call until a password was chosen, are removed
+  (`accounts.py`, `app.py`, `api.py` no longer sends `mustChangePassword`, `Shell.jsx`). New people and resets save
+  `must_change_password = false`; the two people moved across on 12 Dec still carry `true`, which nothing reads now.
+  A reset is recorded in the table's history as "password_set", with the owner or admin who gave it as the actor.
+- The owner key still signs in as the owner only until an owner has a password; the owner sets one from the account
+  menu when they want.
+
+### Fixed
+- Typing in the forced password box pulled the cursor back to the first field on every key (the box was rebuilt with
+  a new close action each time, and the dialog re-focused on every rebuild). The box is gone, and `Dialog`
+  (`overlays.jsx`) now focuses once when it opens, whatever the screen around it passes.
+
+### Not checked
+- No browser check: the Change password box only shows in the hosted app with a real sign-in (the demo has no account
+  menu). To check after the deploy: open account menu → Change password and type in each box.
+
+### Way back
+- Revert this change; or, as before, unset `FLOWMERCE_SIGN_IN` on the Droplet and restart.
+
 ## 2026-12-12 (Flowmerce's own sign-in, steps 1-4: behind a switch, off)
 
 ### Architecture

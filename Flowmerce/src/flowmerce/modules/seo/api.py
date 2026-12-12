@@ -289,7 +289,6 @@ def _access_view(access: dict) -> dict:
     return {"role": access.get("db_role") or access["supabase_role"], "sections": access["sections"],
             "stores": access["stores"], "levels": access.get("levels", {}), "accessRole": access.get("access_role"),
             "canSeeCosts": access["can_see_costs"], "workspace": access["workspace"],
-            "mustChangePassword": bool(access.get("must_change_password")),
             "hasPassword": bool(access.get("has_password", True))}
 
 

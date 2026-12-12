@@ -431,8 +431,8 @@ def reset_supabase_password(user_id: str, who: str, password: str) -> str:
 
 
 def reset_own_password(a: Admin, user_id: str, who: str, password: str) -> str:
-    """Every sign-in in Flowmerce's own table is Flowmerce's: the new password is given, the person
-    must choose their own at the next sign-in, and is signed out everywhere now. Their email."""
+    """Every sign-in in Flowmerce's own table is Flowmerce's: the new password works straight away
+    and the person is signed out everywhere now. Their email."""
     at = accounts.stamp(datetime.now(UTC))
     with supabase_errors(f"reset {who}'s password"):
         email = team_accounts.reset_password(

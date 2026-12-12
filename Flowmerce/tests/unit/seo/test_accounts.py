@@ -1,5 +1,5 @@
 """The rules of Flowmerce's own sign-in (accounts.py) that need no server: the pause after wrong
-passwords, what a person may open, and what a person who must choose a password may still call."""
+passwords, and what a person may open."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -101,32 +101,8 @@ def test_only_the_picked_stores_when_all_stores_is_off():
     assert accounts.stores_of(a_person(all_stores=False)) == []
 
 
-def test_no_password_yet_means_it_must_be_chosen():
-    access = accounts.access_of(a_person(password_hash=None, must_change_password=False))
-    assert access["must_change_password"] is True and access["has_password"] is False
-    reset = accounts.access_of(a_person(must_change_password=True))
-    assert reset["must_change_password"] is True and reset["has_password"] is True
-
-
-# ---------------- before a new password is chosen ----------------
-
-
-def test_only_me_password_and_sign_out_open_before_a_new_password():
-    waiting = {"access": accounts.access_of(a_person(must_change_password=True))}
-    for path in ("/api/auth/me", "/api/auth/password", "/api/auth/logout"):
-        assert accounts.refusal_before_new_password(waiting, path) is None
-    for path in ("/api/shipping/overview", "/api/brands", "/api/auth/mee"):
-        assert (
-            accounts.refusal_before_new_password(waiting, path) == "Choose your own password first."
-        )
-
-
-def test_everyone_else_is_not_held_back():
-    assert (
-        accounts.refusal_before_new_password(
-            {"access": accounts.access_of(a_person())}, "/api/brands"
-        )
-        is None
-    )
-    assert accounts.refusal_before_new_password({"access": None}, "/api/brands") is None
-    assert accounts.refusal_before_new_password({}, "/api/brands") is None
+def test_access_says_whether_a_password_is_set_and_ignores_the_old_must_change_flag():
+    none_yet = accounts.access_of(a_person(password_hash=None))
+    assert none_yet["has_password"] is False and none_yet["sections"]
+    flagged = accounts.access_of(a_person(must_change_password=True))
+    assert flagged["has_password"] is True and "must_change_password" not in flagged

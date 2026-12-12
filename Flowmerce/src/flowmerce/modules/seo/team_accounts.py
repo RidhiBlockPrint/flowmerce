@@ -103,13 +103,13 @@ def set_sections_of_role_holders(
 
 
 def add_person(actor: str, row: dict[str, Any], email: str, password_hash: str) -> dict[str, Any]:
-    """Add a person with their sign-in in one step. They choose their own password at their first
-    sign-in (must_change_password)."""
+    """Add a person with their sign-in in one step. The password given here works straight away;
+    they may change it later from the account menu (owner, 12 Dec 2026)."""
     stored = {
         **_as_stored(row),
         "email": email,
         "password_hash": password_hash,
-        "must_change_password": True,
+        "must_change_password": False,
     }
     with _as_identity_errors():
         return _as_team_row(_one(store.change_rows("POST", "auth", json=stored, actor=actor)))
@@ -137,11 +137,12 @@ def set_person_stores(actor: str, workspace_id: str, user_id: str, store_ids: li
 
 
 def reset_password(actor: str, user_id: str, password_hash: str, at: str) -> str:
-    """Give a person a new password that they must replace at their next sign-in; their email.
-    The new password_changed_at signs out every session they have (accounts.py)."""
+    """Give a person a new password that works straight away; their email. The new
+    password_changed_at signs out every session they have (accounts.py). The table's history
+    records it as "password_set", naming the owner or admin who gave it as the actor."""
     changes = {
         "password_hash": password_hash,
-        "must_change_password": True,
+        "must_change_password": False,
         "password_changed_at": at,
         "failed_sign_ins": 0,
         "locked_until": None,

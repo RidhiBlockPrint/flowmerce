@@ -43,10 +43,9 @@ CSP = "default-src 'none'; frame-ancestors 'none'"
 
 def access_refusal(user: dict, method: str, path: str) -> str | None:
     """Why this person's access (Supabase, identity.py, or Flowmerce's own sign-in, accounts.py) rules the call out,
-    or None. Checked before any handler, on top of the per-route permission checks: first a new password that must
-    be chosen, then Hidden / View only / Full per section (section_access.py)."""
-    return (accounts.refusal_before_new_password(user, path)
-            or section_access.refusal(user.get("access"), method, path))
+    or None. Checked before any handler, on top of the per-route permission checks: Hidden / View only / Full per
+    section (section_access.py)."""
+    return section_access.refusal(user.get("access"), method, path)
 
 
 def create_app() -> FastAPI:

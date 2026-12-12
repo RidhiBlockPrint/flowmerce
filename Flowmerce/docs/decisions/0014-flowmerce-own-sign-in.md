@@ -22,16 +22,16 @@ With `FLOWMERCE_SIGN_IN=flowmerce`, `FLOWMERCE_SUPABASE_URL` and `FLOWMERCE_SUPA
 - The table is read and written only with the project's full-access key, from the server. Row rules are on and the
   public key and signed-in Supabase users have no right at all (checked 2026-12-12: both refused).
 - Eight wrong passwords in a row pause the account for 15 minutes, kept in the table.
-- A new or reset person must choose their own password before any other call is answered.
-- The owner key signs in only while no owner has a password, as the oldest owner, who must then choose one.
+- The password an owner or admin gives works straight away; a person changes it only if they want to (owner,
+  12 Dec 2026, replacing a first version that forced a new password at the first sign-in).
+- The owner key signs in only while no owner has a password, as the oldest owner, who can then set one.
 - A session reads its person again at most once a minute: switched off, no access, or a changed password ends it.
 - The database writes the history of every change itself, naming the person sent as `X-Flowmerce-Actor`.
 
 ## Rationale
 
 One shared sign-in store means a change made for one app (a password policy, a person removed, a key leaked) touches
-every app. Flowmerce's own table keeps its people apart, and Flowmerce can set its own rules (the pause, the forced
-password choice, the owner rule) without asking the other apps.
+every app. Flowmerce's own table keeps its people apart, and Flowmerce can set its own rules (the pause, the owner rule) without asking the other apps.
 
 ## Alternatives considered
 
@@ -58,7 +58,7 @@ password choice, the owner rule) without asking the other apps.
 
 - Step 3 (built 12 Dec 2026, switch off): Settings → Team keeps people, stores and roles in the new table
   (`team_accounts.py`, chosen in `team.backend()`). A person and their sign-in are one row, added in one step; a new
-  or reset person must choose their own password; every change names the owner or admin in the table's history.
+  or reset person's password works straight away; every change names the owner or admin in the table's history.
 - Step 4: `new-database-sql/flowmerce_auth_move_people.sql` (dry run, move, check). Its rows are not undone one by
   one (the table never deletes a person); before the switch is on they are harmless, and the full undo is
   `flowmerce_auth_rollback.sql` then `flowmerce_auth.sql` again.

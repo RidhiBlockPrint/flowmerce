@@ -12,10 +12,12 @@ store, identity.py) is unchanged.
   * Eight wrong passwords in a row pause the account for 15 minutes. The count and the pause are
     kept in the table, so a restart does not clear them; auth.py's pauses per name and per
     address still apply on top.
-  * A new person, or one whose password an owner or admin reset, must choose their own before
-    anything else opens: the server refuses every other call until they do.
+  * The password an owner or admin gives on Settings → Team works straight away and stays until
+    the person changes it themselves from the account menu; nobody is made to change it (owner,
+    12 Dec 2026, after trying the first version that forced a new password at first sign-in).
   * The owner key signs in only while no switched-on owner has a password, as the oldest such
-    owner, who must then choose one. Once any owner has a password, it signs nobody in.
+    owner, who can then set one from the account menu. Once any owner has a password, it signs
+    nobody in.
   * A session reads its person again at most once a minute (one try, 5 seconds). Switched off,
     gone, without access, or a password changed since the session began: the session ends.
 
@@ -52,8 +54,6 @@ PAUSE = timedelta(minutes=15)
 RECHECK_SECONDS = 60  # how often a session reads its person again
 OUTAGE_GRACE_SECONDS = 15 * 60  # Supabase unreachable: keep the last known access this long
 ROLE_LABELS = {"owner": "Owner", "admin": "Admin", "member": "Member"}
-# What a person who must choose a new password may still call: who they are, the change, sign-out.
-OPEN_BEFORE_NEW_PASSWORD = {"/api/auth/me", "/api/auth/password", "/api/auth/logout"}
 
 
 class SignInRefusedError(Exception):
@@ -192,7 +192,6 @@ def access_of(person: dict[str, Any]) -> dict[str, Any] | None:
         "access_role": str(named.get("name") or "") or None,
         "stores": stores_of(person),
         "can_see_costs": role in ("owner", "admin"),
-        "must_change_password": bool(person.get("must_change_password")) or not has_password,
         "has_password": has_password,
     }
 
@@ -206,15 +205,6 @@ def stores_of(person: dict[str, Any]) -> list[str]:
     else:
         picked = [x.get("store") for x in person.get("auth_store") or [] if isinstance(x, dict)]
     return sorted({str(s["code"]) for s in picked if isinstance(s, dict) and s.get("code")})
-
-
-def refusal_before_new_password(user: dict[str, Any], path: str) -> str | None:
-    """Why this call waits until the person has chosen their own password, or None when it may
-    go ahead."""
-    access = user.get("access") or {}
-    if access.get("must_change_password") and path not in OPEN_BEFORE_NEW_PASSWORD:
-        return "Choose your own password first."
-    return None
 
 
 # ---------------- sessions ----------------

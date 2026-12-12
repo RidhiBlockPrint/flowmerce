@@ -56,9 +56,7 @@ def test_the_table_checks_the_password_and_gives_the_access(app, own_sign_in):
         "home",
         "shipping",
     ]
-    assert (
-        member["access"]["mustChangePassword"] is False and member["access"]["hasPassword"] is True
-    )
+    assert member["access"]["hasPassword"] is True and "mustChangePassword" not in member["access"]
 
 
 def test_every_call_to_the_table_uses_the_secret_key_and_names_the_person(app, own_sign_in):
@@ -157,7 +155,8 @@ def test_the_owner_key_signs_in_as_the_oldest_owner_until_one_has_a_password(app
     c = signed_in(app, *OWNER_KEY)
     me = c.get("/api/auth/me").json()
     assert me["user"]["email"] == first["email"]
-    assert me["access"]["mustChangePassword"] is True and me["access"]["hasPassword"] is False
+    assert me["access"]["hasPassword"] is False
+    assert c.get("/api/brands").status_code == 200  # nothing is held back until a password is set
     assert (
         c.post(
             "/api/auth/password", headers=FRONTEND, json={"current": "", "next": NEW}
@@ -181,12 +180,12 @@ def test_a_wrong_owner_key_is_a_wrong_password(app, own_sign_in):
 # ---------------- choosing a password ----------------
 
 
-def test_a_reset_person_can_open_nothing_but_the_password_change(app, own_sign_in):
+def test_nobody_is_made_to_change_their_password_and_may_change_it_when_they_want(app, own_sign_in):
+    # Owner, 12 Dec 2026: no forced change. The two people moved across on 12 Dec still carry the
+    # old flag (must_change_password); it holds nothing back.
     own_sign_in.person("ravi@ridhi.test", access_role=shipping_desk(own_sign_in), must_change=True)
     c = signed_in(app, "ravi@ridhi.test")
-    assert c.get("/api/auth/me").status_code == 200
-    held = c.get("/api/brands")
-    assert held.status_code == 403 and held.json()["error"] == "Choose your own password first."
+    assert c.get("/api/brands").status_code == 200
     wrong = c.post(
         "/api/auth/password", headers=FRONTEND, json={"current": "not it at all", "next": NEW}
     )

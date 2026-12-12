@@ -451,7 +451,7 @@ function LocalOperatorBadge() {
               <a className="menu-item" href="/auth/logout"><Icon name="logout"/>Sign out</a>
             </>)}
           </Menu>
-          {changing || me.access?.mustChangePassword ? <ChangePassword onClose={() => setChanging(false)}/> : null}
+          {changing ? <ChangePassword onClose={() => setChanging(false)}/> : null}
         </>);
     }
     return (<div className="user-chip" role="status" style={{ cursor: 'default', background: 'none' }} title={`Local operator mode: no sign-in, this computer only. Actions are recorded as ${me.user.name} (${me.user.email}).`}>
@@ -463,16 +463,13 @@ function LocalOperatorBadge() {
     </div>);
 }
 /**
- * A signed-in person chooses their own password. Their other devices are signed out; this one stays signed in.
- * With Flowmerce's own sign-in a new person, or one whose password was reset, must choose one first: the box then
- * opens by itself and cannot be closed, because the server refuses everything else until it is done.
+ * A signed-in person chooses their own password, when they want to (owner, 12 Dec 2026: nobody is made to). Their
+ * other devices are signed out; this one stays signed in.
  */
 function ChangePassword({ onClose }) {
     const toast = useToast();
     const { me, refreshMe } = useApp();
-    const required = Boolean(me.access?.mustChangePassword);
     const needsCurrent = currentPasswordNeeded(me);
-    const close = required ? () => {} : onClose;
     const [f, setF] = useState({ current: '', next: '', again: '' });
     const [show, setShow] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -488,8 +485,7 @@ function ChangePassword({ onClose }) {
         try {
             await api.post('/auth/password', { current: f.current, next: f.next });
             toast.ok('Password changed. Your other devices were signed out.');
-            if (required)
-                await refreshMe();
+            await refreshMe();   // the owner key's first password: from now on the current one is asked for
             onClose();
         }
         catch (err) {
@@ -500,8 +496,8 @@ function ChangePassword({ onClose }) {
         }
     };
     const type = show ? 'text' : 'password';
-    return (<Dialog title={required ? 'Choose your own password' : 'Change password'} sub={required ? 'Flowmerce opens once you have chosen one. Use at least 12 characters. A few unrelated words work well.' : 'Use at least 12 characters. A few unrelated words work well.'} onClose={close} footer={<>
-        {required ? <a className="btn ghost" href="/auth/logout">Sign out</a> : <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>}
+    return (<Dialog title="Change password" sub="Use at least 12 characters. A few unrelated words work well." onClose={onClose} footer={<>
+        <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
         <Button variant="primary" onClick={save} disabled={!ready} loading={busy}>Change password</Button>
       </>}>
       <form className="col gap-12" onSubmit={save}>

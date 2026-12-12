@@ -48,8 +48,9 @@ test('the online Team page opens for both sign-ins, and the local list otherwise
 test('with Flowmerce\'s own sign-in the Team page never sends people to Supabase', () => {
   const own = teamWording('flowmerce');
   for (const sentence of Object.values(own)) assert.doesNotMatch(sentence, /Supabase|ERP project/);
-  assert.match(own.resetNote, /choose their own password when they next sign in/);
-  assert.match(own.handoverNote, /first sign in/);
+  assert.match(own.resetNote, /works straight away/);
+  assert.match(own.handoverNote, /straight away/);
+  assert.doesNotMatch(own.resetNote + own.handoverNote, /must|first sign in/);
 });
 
 test('with Supabase sign-in the Team page keeps today\'s sentences', () => {

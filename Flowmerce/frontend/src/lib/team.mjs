@@ -44,16 +44,16 @@ export function isOnlineTeam(me) {
 
 /**
  * The Team page's sentences that depend on where sign-ins are kept: `signIn` is the page's own answer
- * ("flowmerce" or "supabase"). With Flowmerce's own sign-in nothing is shared with other apps, and a new or reset
- * person must choose their own password when they next sign in.
+ * ("flowmerce" or "supabase"). With Flowmerce's own sign-in nothing is shared with other apps, and the password
+ * given here works straight away until the person changes it themselves (owner, 12 Dec 2026).
  */
 export function teamWording(signIn) {
     if (signIn === 'flowmerce') {
         return {
             peopleSub: 'Each person has their own sign-in. The owner is not changed on this page.',
             ownerCell: 'Owner',
-            resetNote: 'Their current password stops working and they are signed out of Flowmerce everywhere. They choose their own password when they next sign in.',
-            handoverNote: 'They choose their own password when they first sign in with this one.',
+            resetNote: 'Their current password stops working and they are signed out of Flowmerce everywhere. The new one works straight away.',
+            handoverNote: 'They sign in with this straight away. If they want, they change it later: account menu (bottom left) → Change password.',
         };
     }
     return {

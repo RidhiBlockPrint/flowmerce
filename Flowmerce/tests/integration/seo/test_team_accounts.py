@@ -81,20 +81,19 @@ def test_a_table_outage_says_so_and_changes_nothing(owner, team):
 # ---------------- people ----------------
 
 
-def test_a_new_person_is_one_row_that_must_choose_their_own_password(app, owner, team):
+def test_a_new_person_is_one_row_and_their_password_works_straight_away(app, owner, team):
     before = len(team.calls)
     r = add(owner)
     assert r.status_code == 200 and r.json()["email"] == "kiran@ridhi.test"
     row = team.by_email("kiran@ridhi.test")
-    assert row["role"] == "admin" and row["must_change_password"] is True
+    assert row["role"] == "admin" and row["must_change_password"] is False
     assert row["password_hash"] != NEW_PASSWORD and auth.verify_password(
         NEW_PASSWORD, row["password_hash"]
     )
     made = writes(team, before)
     assert [(c[0], c[3]) for c in made] == [("POST", "auth")]
     assert made[0][2] == team.asha["id"]  # the history names Asha as the one who added Kiran
-    kiran = signed_in(app, "kiran@ridhi.test", NEW_PASSWORD).get("/api/auth/me").json()
-    assert kiran["access"]["mustChangePassword"] is True
+    assert signed_in(app, "kiran@ridhi.test", NEW_PASSWORD).get("/api/brands").status_code == 200
 
 
 def test_a_person_with_a_named_role_gets_its_sections_and_is_stored_as_member(app, owner, team):
@@ -184,10 +183,9 @@ def test_a_reset_password_works_the_old_one_does_not_and_they_are_signed_out(app
     r = reset(owner, team.meta["id"])
     assert r.status_code == 200 and r.json() == {"email": "meta@ridhi.test"}
     assert meta.get("/api/auth/me").status_code == 401
-    assert team.meta["must_change_password"] is True and team.meta["failed_sign_ins"] == 0
+    assert team.meta["must_change_password"] is False and team.meta["failed_sign_ins"] == 0
     assert team.meta["password_changed_at"] != "2026-12-01T00:00:00+00:00"  # ends other sessions
-    after = signed_in(app, "meta@ridhi.test", NEW_PASSWORD).get("/api/auth/me").json()
-    assert after["access"]["mustChangePassword"] is True
+    assert signed_in(app, "meta@ridhi.test", NEW_PASSWORD).get("/api/brands").status_code == 200
     assert login(app, "meta@ridhi.test").status_code == 401  # the old password
 
 
