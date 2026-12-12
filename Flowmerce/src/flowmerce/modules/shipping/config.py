@@ -53,6 +53,22 @@ def production_page_on() -> bool:
     return _env("SHIPPING_PRODUCTION_PAGE").lower() in ("on", "1", "true", "yes")
 
 
+def mcf_one_tracking_on() -> bool:
+    """One tracking number for an Amazon (MCF) box handed to another carrier (owner, 12 Dec 2026): Amazon's parcel and
+    the Shopify parcel of the same box are one parcel even when one says "Amazon Logistics" and the other names the
+    delivery partner, which keeps its own number. Off until SHIPPING_MCF_ONE_TRACKING=on, switched on locally first,
+    then on the Droplet. To undo, remove the setting: both numbers show again as two parcels."""
+    return _env("SHIPPING_MCF_ONE_TRACKING").lower() in ("on", "1", "true", "yes")
+
+
+def order_journey_on() -> bool:
+    """The order desk (owner, 12 Dec 2026): In production orders open the shipped orders' panel with its actions and
+    stage filters, Shipments gets a Delivered section, and the Overview gets an order search. Off until
+    SHIPPING_ORDER_JOURNEY=on, switched on locally first, then on the Droplet. To undo, remove the setting: every page
+    is then as it was before."""
+    return _env("SHIPPING_ORDER_JOURNEY").lower() in ("on", "1", "true", "yes")
+
+
 NEW_DB_SCHEMA = "flowmerce"  # SHIPPING_SCHEMA of the new database (multi-workspace design, its own Shopify sync)
 
 

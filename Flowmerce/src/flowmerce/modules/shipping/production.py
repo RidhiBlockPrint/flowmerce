@@ -25,6 +25,17 @@ order the ERP has no lines for shows no step.
 Errors: nothing here writes or fails loudly. When the snapshot cannot be read, the route reports the source state as
 every Shipping read does. An order without a placed date is left out and counted in `undated`, never shown as day 0.
 When the ERP view cannot be read, the route passes no steps: the page shows the orders without them and says so.
+
+Order desk (owner, 12 Dec 2026), only with SHIPPING_ORDER_JOURNEY on: stage filters (FILTERS), "Received, not started"
+(not in the ERP yet, or only planned), Ready 2+ days not sent (READY_LATE_DAYS, India calendar days), the team's
+Cancelled / Refunded / Moved / On hold (board.PRODUCTION_OUTCOMES: the first three move the order to `closed`, On hold
+keeps it listed) and the order's whole journey (order_story). Errors for the desk:
+  * Loud: saving a team action (unknown action 400, Moved or On hold without a reason 400, unknown order 404, one order
+    number on both brands 409); the screen shows the message and keeps what was typed.
+  * Quiet: ERP steps not read, as above (the step filters and "Not started" then count nothing, rather than claim every
+    order; the reason is logged where the steps are read, api._read_production_steps). Search: when the snapshot cannot be
+    read, /find answers `orders: None` and the screen says the search is unavailable.
+  * Log only: nothing extra; Shopify is never written.
 """
 
 from __future__ import annotations
@@ -34,7 +45,17 @@ from datetime import datetime
 from typing import Any
 
 from . import amazon_mcf
-from .board import IST, STORE_BRAND, Snapshot, iso, link_aftn, order_facts, shopify_url, ts
+from .board import (
+    IST,
+    STORE_BRAND,
+    Snapshot,
+    iso,
+    link_aftn,
+    order_facts,
+    production_outcome,
+    shopify_url,
+    ts,
+)
 
 UNSENT_WINDOW_DAYS = (
     60  # flow_board lists orders with nothing sent for 60 days after they were placed
@@ -69,6 +90,23 @@ STEPS = {
     "ready": "Ready, handed to shop",
 }
 STEP_COLUMNS = "store,order_id,erp_order_no,stage,stage_rank,stage_at,lines,lines_ready,waiting_for_printer,out_of_stock"
+READY_LATE_DAYS = 2  # ready in the ERP this many calendar days and still not dispatched: flagged (owner, 12 Dec 2026)
+# the page's stage filters (owner, 12 Dec 2026), in the order they are shown. "not_started": received but not in
+# production yet, i.e. the ERP has no items for it or has only planned it.
+FILTERS = (
+    ("not_started", "Not started"),
+    ("fabric_ready", "Fabric ready"),
+    ("cutting", "Cutting"),
+    ("stitching", "Stitching"),
+    ("qc", "QC"),
+    ("press", "Press"),
+    ("ready", "Ready"),
+    ("ready_late", f"Ready {READY_LATE_DAYS}+ days, not sent"),
+    ("with_amazon", "With Amazon"),
+    ("printer", "Waiting for printer"),
+    ("out_of_stock", "Out of stock"),
+    ("on_hold", "On hold"),
+)
 
 
 def board_rows(snap: Snapshot, stores: tuple[str, ...]) -> list[dict[str, Any]]:
@@ -118,11 +156,14 @@ def production_board(
     now: datetime,
     sent: set[int] | None = None,
     steps: dict[tuple[str, str], dict[str, Any]] | None = None,
+    marks: dict[tuple[str, int], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Every order waiting to be dispatched, longest waiting first, with the number of orders in each group.
-    `rows` are board_rows(); `sent` the order ids the board counts as sent (sent_by_board); `steps` the ERP's
-    production steps (steps_by_order), None when they could not be read."""
+    """Every order waiting to be dispatched, longest waiting first, with the number of orders in each group and each
+    stage filter. `rows` are board_rows(); `sent` the order ids the board counts as sent (sent_by_board); `steps` the
+    ERP's production steps (steps_by_order), None when they could not be read; `marks` the team's order marks. An
+    order the team marked Cancelled, Refunded or Moved leaves the list for `closed` (owner, 12 Dec 2026)."""
     listed: list[dict[str, Any]] = []
+    closed: list[dict[str, Any]] = []
     undated = 0
     for parts in _orders(rows).values():
         stage = _stage(parts, sent or set())
@@ -133,9 +174,18 @@ def production_board(
             undated += 1
             continue
         row = _order_row(parts, placed, days_waiting(placed, now), stage)
-        listed.append(with_step(row, (steps or {}).get(_key(parts[0]))))
+        row = with_step(row, (steps or {}).get(_key(parts[0])))
+        team = production_outcome(_mark(marks, parts[0]))
+        row = {**row, "team": team, "filters": filters_of(row, team, now, steps is not None)}
+        (closed if team and team["closes"] else listed).append(row)
     listed.sort(key=lambda r: (-r["days"], r["brand"], r["order"]))
+    closed.sort(key=lambda r: r["team"]["at"] or "", reverse=True)
     return {
+        "filters": [
+            {"key": k, "label": label, "count": sum(k in r["filters"] for r in listed)}
+            for k, label in FILTERS
+        ],
+        "closed": closed,
         "groups": [
             {"key": key, "label": label, "count": sum(r["group"] == key for r in listed)}
             for key, label, _, _ in GROUPS
@@ -146,6 +196,47 @@ def production_board(
         "windowDays": UNSENT_WINDOW_DAYS,
         "stepsShown": steps is not None,
     }
+
+
+def _mark(marks: dict[tuple[str, int], dict[str, Any]] | None, r: dict[str, Any]) -> dict[str, Any]:
+    """The team's marks row of the order of this row; empty when there is none or it has no Shopify order id."""
+    oid = str(r.get("order_id") or "")
+    return (marks or {}).get((r.get("store") or "", int(oid)), {}) if oid.isdigit() else {}
+
+
+def filters_of(
+    row: dict[str, Any], team: dict[str, Any] | None, now: datetime, steps_read: bool
+) -> list[str]:
+    """The stage filters (FILTERS) an order is in. Without the ERP's steps no step filter applies: "not started" would
+    otherwise claim every order."""
+    out = (
+        [row["step"]]
+        if row.get("step") in STEPS and row["step"] not in ("no_step", "planned")
+        else []
+    )
+    if steps_read and not_started(row):
+        out.append("not_started")
+    if (
+        row.get("step") == "ready"
+        and (at := ts(row.get("stepAt")))
+        and days_waiting(at, now) >= READY_LATE_DAYS
+    ):
+        out.append("ready_late")
+    if row["stage"] == "with_amazon":
+        out.append("with_amazon")
+    if row.get("printer"):
+        out.append("printer")
+    if row.get("outOfStock"):
+        out.append("out_of_stock")
+    if team and team["key"] == "on_hold":
+        out.append("on_hold")
+    return out
+
+
+def not_started(row: dict[str, Any]) -> bool:
+    """Whether a waiting order is accepted but not in production yet: still to be sent from India (not with Amazon) and
+    the ERP has no step for it, or only "planned" (owner, 12 Dec 2026)."""
+    return row.get("stage") == "not_sent" and row.get("step") in (None, "no_step", "planned")
 
 
 def days_waiting(placed: datetime, now: datetime) -> int:
@@ -292,13 +383,35 @@ def with_step(row: dict[str, Any], step: dict[str, Any] | None) -> dict[str, Any
         "at": at,
         "detail": f"{ready} of {lines} item{'' if lines == 1 else 's'} ready",
     }
-    done, waiting = row["journey"][:-1], row["journey"][-1]
-    return {**out, "journey": [*sorted([*done, event], key=lambda s: s["at"] or ""), waiting]}
+    done = [s for s in row["journey"] if s["key"] != "waiting"]
+    waiting = [s for s in row["journey"] if s["key"] == "waiting"]
+    return {**out, "journey": [*sorted([*done, event], key=lambda s: s["at"] or ""), *waiting]}
 
 
-def journey(parts: list[dict[str, Any]], placed: datetime, stage: str) -> list[dict[str, Any]]:
-    """The order's steps so far, oldest first, ending with what it is waiting for: placed, sent to Amazon (once per
-    order), and for each parcel already sent its dispatch, latest carrier scan and delivery."""
+def order_story(
+    parts: list[dict[str, Any]],
+    now: datetime,
+    sent: set[int] | None = None,
+    steps: dict[tuple[str, str], dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """One order's whole journey for its order panel, wherever it is (owner, 12 Dec 2026): placed, its ERP production
+    step while it is still waiting to be dispatched, sent to Amazon, each parcel's dispatch, latest scan and delivery, and what it waits for while it is not
+    dispatched. `parts` are the order's board_rows(); None when they have no placed date."""
+    placed = ts(parts[0].get("placed_at")) if parts else None
+    if placed is None:
+        return None
+    stage = _stage(parts, sent or set())
+    row = {"stage": stage, "journey": journey(parts, placed, stage)}
+    # a dispatched order is followed by its carrier, not production (owner, 12 Dec 2026): its ERP step is left out
+    return with_step(row, (steps or {}).get(_key(parts[0])) if stage else None)
+
+
+def journey(
+    parts: list[dict[str, Any]], placed: datetime, stage: str | None
+) -> list[dict[str, Any]]:
+    """The order's steps so far, oldest first, ending with what it is waiting for when it is still waiting (`stage`
+    set): placed, sent to Amazon (once per order), and for each parcel already sent its dispatch, latest carrier scan
+    and delivery."""
     steps: list[dict[str, Any]] = [
         {"key": "placed", "label": "Order placed", "at": iso(placed), "detail": ""}
     ]
@@ -308,6 +421,8 @@ def journey(parts: list[dict[str, Any]], placed: datetime, stage: str) -> list[d
         if r.get("row_kind") in SENT_KINDS or r.get("row_kind") == "amazon":
             steps += _parcel_steps(r)
     steps.sort(key=lambda s: s["at"] or "")
+    if stage is None:
+        return steps
     waiting = (
         "Waiting for Amazon to ship it" if stage == "with_amazon" else "Waiting to be dispatched"
     )

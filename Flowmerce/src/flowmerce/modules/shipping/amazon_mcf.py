@@ -13,7 +13,12 @@ every morning by mcf_sync.py. It lays that data over the board rows before the r
   * an Amazon parcel for an order Shopify already shows fulfilled with other tracking numbers is added as an extra
     parcel ("amazon_extra"): its tracking number is missing from the Shopify order. Except when it is the same box
     under another number (same carrier, shipped within a day, Shopify's number unknown to Amazon): then Amazon's word
-    goes on that Shopify parcel instead ("amazon_same_parcel", # RBP8023).
+    goes on that Shopify parcel instead ("amazon_same_parcel", # RBP8023);
+  * with SHIPPING_MCF_ONE_TRACKING on (owner, 12 Dec 2026), a box Amazon handed to a delivery partner is one parcel
+    too: one side says Amazon Logistics, the other names the partner (FedEx, DHL, USPS, UPS...). The partner's number
+    is kept, because its carrier gives the exact tracking; Amazon's number stays on the parcel as a reference
+    ("amazon_hand_off"). Two different partners are never paired. The error strategy is unchanged: Amazon's data
+    missing leaves the board as Shopify has it.
 
 The view holds no names, street addresses, phone numbers or e-mails.
 """
@@ -151,9 +156,10 @@ def _carrier(code: str | None) -> str:
 
 
 def overlay(
-    rows: list[dict[str, Any]], packages: list[dict[str, Any]] | None
+    rows: list[dict[str, Any]], packages: list[dict[str, Any]] | None, hand_off: bool = False
 ) -> list[dict[str, Any]]:
-    """The board rows with Amazon's word applied. Returns a new list; input rows are not changed."""
+    """The board rows with Amazon's word applied. Returns a new list; input rows are not changed. `hand_off`
+    (SHIPPING_MCF_ONE_TRACKING) pairs a box Amazon handed to another carrier with its Shopify parcel."""
     if not packages:
         return rows
     by_tracking = {
@@ -252,10 +258,13 @@ def overlay(
             closed = (p.get("order_status") or "").lower() in CLOSED_ORDER
             if not t or t in on_board or p.get("aftn") in on_board or closed:
                 continue
-            twin = _same_parcel(p, shopify[key], by_tracking, paired)
+            twin = _same_parcel(p, shopify[key], by_tracking, paired, hand_off)
             if twin is not None:
                 paired.add(id(twin))
                 r2 = copy_of[id(twin)]
+                if _is_hand_off(p, twin):
+                    _one_tracking(r2, p)
+                    continue
                 _apply(r2, p)
                 r2["amazon_same_parcel"] = True
                 r2["track_url"] = track_url(p.get("tracking_number")) or r2.get("track_url")
@@ -321,6 +330,7 @@ def _same_parcel(
     shop_rows: list[dict[str, Any]],
     by_tracking: dict[str, Any],
     paired: set[int],
+    hand_off: bool = False,
 ) -> dict[str, Any] | None:
     """The Shopify parcel that IS this Amazon package under another tracking number, or None.
 
@@ -333,7 +343,7 @@ def _same_parcel(
     shipped = _when(p.get("shipped_at"))
     if shipped is None:
         return None
-    carrier = _carrier(p.get("carrier_code")).lower()
+    carrier = _carrier(p.get("carrier_code"))
     best: tuple[float, dict[str, Any]] | None = None
     for r in shop_rows:
         own = str(r.get("tracking_number") or "").strip().upper()
@@ -341,7 +351,9 @@ def _same_parcel(
             continue
         if not (r.get("kind") == "mcf" or r.get("amazon_ref")):
             continue
-        if (r.get("carrier_name") or "").strip().lower() != carrier:
+        if not _carriers_match(
+            carrier, r.get("carrier_name") or "", hand_off and r.get("kind") == "mcf"
+        ):
             continue
         at = _when(r.get("shipped_at"))
         if at is None:
@@ -350,6 +362,80 @@ def _same_parcel(
         if gap <= SAME_PARCEL_HOURS * 3600 and (best is None or gap < best[0]):
             best = (gap, r)
     return best[1] if best else None
+
+
+def _carriers_match(amazon_carrier: str, shopify_carrier: str, hand_off: bool) -> bool:
+    """Whether Amazon's and Shopify's carriers can be the same box: the same carrier, or (hand_off) one of them Amazon's
+    own and the other a named delivery partner. Two different partners never match, nor does a blank carrier.
+
+    The caller passes hand_off only for a Shopify parcel sent from Amazon's location (kind "mcf"): the hub puts the
+    order's Amazon word on every parcel of the order (amazon_ref), so a FedEx or DHL parcel sent from India the same
+    day would otherwise swallow Amazon's own part of a split order (reviewer, 12 Dec 2026: 22 of 26 first pairings)."""
+    a, s = amazon_carrier.strip().lower(), shopify_carrier.strip().lower()
+    if a == s:
+        return True
+    if not hand_off:
+        return False
+    return (_is_amazon_own(a) and _is_partner(s)) or (_is_amazon_own(s) and _is_partner(a))
+
+
+def _is_amazon_own(carrier: str) -> bool:
+    """Amazon's own delivery network (Amazon Logistics, with or without "US"), not a delivery partner."""
+    return carrier.strip().lower().startswith("amazon")
+
+
+def _is_partner(carrier: str) -> bool:
+    """A named delivery partner with its own tracking (FedEx, DHL, USPS, UPS...): not Amazon, not blank or "other"."""
+    c = carrier.strip().lower()
+    return bool(c) and not _is_amazon_own(c) and c not in _NO_CARRIER
+
+
+_NO_CARRIER = ("other", "unknown", "unknown carrier")
+
+
+def _is_hand_off(p: dict[str, Any], shop_row: dict[str, Any]) -> bool:
+    """Whether a paired Amazon package and Shopify parcel name different carriers: a box handed to a partner."""
+    return (
+        _carrier(p.get("carrier_code")).strip().lower()
+        != (shop_row.get("carrier_name") or "").strip().lower()
+    )
+
+
+def _one_tracking(r: dict[str, Any], p: dict[str, Any]) -> None:
+    """A box Amazon handed to a delivery partner, as one parcel with the partner's tracking (owner, 12 Dec 2026).
+
+    Shopify names the partner: its number and carrier stay, Amazon's number is kept as a reference, and Amazon's word
+    only closes the parcel when Amazon says delivered (any source's delivered closes a parcel, owner 30 Nov 2026).
+    Amazon names the partner: the parcel takes Amazon's partner number, carrier and status, and Shopify's Amazon number
+    becomes the reference."""
+    shopify_number = r.get("tracking_number")
+    if _is_amazon_own(r.get("carrier_name") or ""):
+        _apply(r, p)
+        r["tracking_number"] = p.get("tracking_number")
+        r["carrier_name"] = _carrier(p.get("carrier_code"))
+        r["track_url"] = track_url(p.get("tracking_number"))
+        r["amazon_tracking"] = shopify_number
+        # Amazon named the partner: its scans belong to the number shown
+        r["amazon_hand_off"] = "amazon"
+        return
+    kept = {k: r.get(k) for k in _CARRIER_WORD}
+    _apply(r, p)
+    if r.get("status") != "delivered":
+        r.update(kept)  # the partner's own scans win; Amazon's word stays as a reference line
+    r["amazon_hand_off"] = "shopify"
+
+
+# the parcel's own carrier word, kept when Amazon's word must not replace it (_one_tracking)
+_CARRIER_WORD = (
+    "status",
+    "raw_status",
+    "source",
+    "last_scan_at",
+    "last_scan_text",
+    "last_scan_place",
+    "delivered_at",
+    "eta",
+)
 
 
 def _reshipped_by(p: dict[str, Any], live: list[dict[str, Any]]) -> dict[str, Any] | None:
