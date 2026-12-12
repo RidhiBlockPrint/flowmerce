@@ -1,0 +1,67 @@
+'use client';
+/* CRO > Products: what people buy together, and bundle ideas (managers' request, 10 Dec 2026; behind CRO_BUNDLES).
+ * Every figure comes from the Products tab's own answer (`baskets`, modules/cro/baskets.py); this file only lays it
+ * out. No stock wording: every print is made to order. */
+import { useState } from 'react';
+import { fmtInt } from '../lib/format';
+import { money, pct } from '../lib/cro';
+import { Seg } from './cro';
+import { Card } from './ui';
+
+const IDEA_ORDER = [{ key: 'lift', label: 'Strongest link' }, { key: 'revenue', label: 'Most revenue' }];
+const PAIR_LEVEL = [{ key: 'pairs', label: 'Products' }, { key: 'families', label: 'Product types' }];
+
+/** The Bundles card: bundle ideas on top, then every pair of products (or product types) bought together. */
+export function BundlesCard({ b }) {
+    const [order, setOrder] = useState('lift');
+    const [level, setLevel] = useState('pairs');
+    const ideas = order === 'lift' ? b.ideas_by_lift : b.ideas_by_revenue;
+    const rows = b[level];
+    return (<Card title="Bundles" sub="What people buy in the same order · cancelled orders left out" flush
+      actions={<div style={{ textAlign: 'right' }}><div className="num" style={{ fontSize: 22, fontWeight: 700 }}>{pct(b.orders ? (b.multi_product_orders / b.orders) * 100 : null, 1)}</div>
+        <div className="muted xs">of orders had 2+ products ({fmtInt(b.multi_product_orders)} of {fmtInt(b.orders)})</div></div>}>
+      <div className="pad-x">
+        <div className="row" style={{ justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', margin: '4px 0 6px' }}>
+          <div><b>Bundle ideas</b> <span className="muted small">· pairs bought together in {fmtInt(b.min_bundle_orders)}+ orders, more often than chance</span></div>
+          {b.idea_count ? <Seg label="Rank bundle ideas" options={IDEA_ORDER} value={order} onChange={setOrder}/> : null}
+        </div>
+        {b.idea_count ? null : <div className="muted small" style={{ paddingBottom: 10 }}>No pair was bought together in {fmtInt(b.min_bundle_orders)} or more orders, more often than chance, in these days. A longer range gives more orders to go on.</div>}
+      </div>
+      {b.idea_count ? (<div className="table-wrap"><table className="t compact sticky-first">
+        <thead><tr><th>Bundle</th><th className="r">Orders together</th><th className="r">Orders with the first that also had the second</th><th className="r">vs chance</th><th className="r">Revenue</th></tr></thead>
+        <tbody>{ideas.map((x) => (<tr key={x.key}>
+          <td style={{ maxWidth: 300 }}><PairName x={x}/></td><td className="r num">{fmtInt(x.orders_together)}</td>
+          <td className="r num">{pct(x.confidence_a_b, 1)}</td><td className="r"><span className="lane-chip lane-research">×{x.lift}</span></td>
+          <td className="r num">{money(x.revenue, 'USD', 0)}</td>
+        </tr>))}</tbody>
+      </table></div>) : null}
+      {b.idea_count > ideas.length ? <div className="pad-x muted xs">Showing the top {fmtInt(ideas.length)} of {fmtInt(b.idea_count)} ideas.</div> : null}
+      <div className="pad-x">
+        <div className="row" style={{ justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', margin: '14px 0 6px' }}>
+          <div><b>Bought together</b> <span className="muted small">· pairs in {fmtInt(b.min_pair_orders)}+ orders, most orders first</span></div>
+          <Seg label="Pairs of" options={PAIR_LEVEL} value={level} onChange={setLevel}/>
+        </div>
+      </div>
+      {rows.length ? (<div className="table-wrap"><table className="t compact sticky-first">
+        <thead><tr><th>Pair</th><th className="r">Orders together</th><th className="r">Share of all orders</th><th className="r">If the first, the second</th>
+          <th className="r hide-sm">If the second, the first</th><th className="r">vs chance</th><th className="r hide-sm">Revenue · share</th></tr></thead>
+        <tbody>{rows.map((x) => (<tr key={x.key}>
+          <td style={{ maxWidth: 300 }}><PairName x={x}/></td><td className="r num">{fmtInt(x.orders_together)}</td>
+          <td className="r num">{pct(x.support, 2)}</td><td className="r num">{pct(x.confidence_a_b, 1)}</td>
+          <td className="r num hide-sm">{pct(x.confidence_b_a, 1)}</td><td className="r num">×{x.lift}</td>
+          <td className="r num hide-sm">{money(x.revenue, 'USD', 0)} <span className="muted xs">· {pct(x.revenue_share, 1)}</span></td>
+        </tr>))}</tbody>
+      </table></div>) : <div className="pad-x muted small">No two {level === 'pairs' ? 'products' : 'product types'} were bought together in {fmtInt(b.min_pair_orders)} or more orders in these days.</div>}
+      {level === 'pairs' && b.pair_count > rows.length ? <div className="pad-x muted xs">Showing {fmtInt(rows.length)} of {fmtInt(b.pair_count)} pairs.</div> : null}
+      <div className="pad-x muted xs" style={{ padding: '10px 16px 12px' }}>
+        &ldquo;Share of all orders&rdquo;: orders with both, out of every order. &ldquo;If the first, the second&rdquo;: of the orders with the first, how many also had the second.
+        &ldquo;vs chance&rdquo;: how many times more often the two are bought together than if buyers picked them independently (×1 = chance).
+        Revenue: what the two brought in those orders, price × units before discounts; its share is of all product revenue in these days.
+      </div>
+    </Card>);
+}
+
+/** A pair as two lines: the more often bought first. */
+function PairName({ x }) {
+    return (<><div className="ellipsis strong" title={x.a}>{x.a}</div><div className="ellipsis muted small" title={x.b}>+ {x.b}</div></>);
+}

@@ -108,6 +108,8 @@ only, and no value is shown in chat. Then:
 | `SCHEDULER` | `false` | Rehearsal: no jobs. The SEO job writes drafts into the live Shopify stores |
 | `ALLOW_LIVE_PUBLISH` | `false` | Rehearsal: nothing is published |
 | `FEDEX_CHECK_MINUTES` | `0` | Rehearsal |
+| `CRO_COMPETITORS`, `CREATIVE_COMPETITOR_ADS` | `false` | Competitors pages (owner, 10 Dec 2026; `docs/plans/competitors.md`). `new-database-sql/competitors.sql` was run in Supabase on 10 Dec 2026; switch each on locally first, then here. `CREATIVE_COMPETITOR_ADS` does nothing until the Creative work is in |
+| `GOOGLE_SPEED_API_KEY` | The free Google Cloud key, restricted to PageSpeed Insights and the Chrome UX Report API (Encrypt) | CRO Site health's lab tests and visitor report, and the weekly speed read for CRO > Competitors; without it nothing is read and the pages say so |
 | Everything else in Main's `.env` (Shopify, Meta, Google Ads, Anthropic, Dropbox, Gemini, …) | As it is | |
 
 **Encrypt** hides a value from logs. Anyone on the DigitalOcean team who can open the app's console or change its

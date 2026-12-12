@@ -270,6 +270,9 @@ def test_recommendations_are_built_once_then_kept_until_a_write(
 ) -> None:
     """The build reads about 13 sources (up to 21 s hosted, 2 Dec 2026): pages share one answer for
     15 minutes; any CRO write for that store (data.forget_reads) makes the next read build anew."""
+    # Team tasks off, whatever the local .env says: this test is about the kept answer, and with the
+    # switch on each card also gets its task (11 Dec 2026: CRO_TEAM_TASKS=on locally failed it).
+    monkeypatch.delenv("CRO_TEAM_TASKS", raising=False)
     service.data.forget_reads()
     builds: list[str] = []
     monkeypatch.setattr(

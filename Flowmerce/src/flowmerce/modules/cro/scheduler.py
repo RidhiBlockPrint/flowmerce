@@ -3,9 +3,10 @@
 snapshot, check the alarms of each store and keep its product list cached; then, once a day per
 store, read Microsoft Clarity's behaviour figures and GA4's page report (behaviour.py, only with
 CRO_CLARITY_READ=true / CRO_GA4_PAGE_READ=true), Search Console's figures for every page
-(search_pages.py, only with CRO_GSC_PAGE_READ=true) and Google's visitor report per website
+(search_pages.py, only with CRO_GSC_PAGE_READ=true), Google's visitor report per website
 (speed_tests.py, only with CRO_CRUX_READ=true) and the visitor journey (journey.py, only with
-CRO_JOURNEY_READ=true);
+CRO_JOURNEY_READ=true); once a week, Google's Chrome UX Report speed of our stores and the
+competitors (competitor_speed.py, only with CRO_COMPETITORS=on and GOOGLE_SPEED_API_KEY);
 then read the CRO pages' default views (service.warm_views) so a visit answers from the cache. At
 start-up it first loads both stores' snapshots, timezones and product lists, so the first visit to
 Home or the CRO page does not wait for them; the first round, 30 s later, warms the views.
@@ -37,6 +38,7 @@ from . import (
     alarms,
     behaviour,
     brief_mail,
+    competitor_speed,
     data,
     homepage_ideas,
     journey,
@@ -83,6 +85,8 @@ def run_once() -> dict[str, Any]:
     last_run = out  # orders and alarms are up to date: say so before the warm-up
     for store in STORE_BRAND:  # after every store's orders and alarms: a slow read delays none
         out["stores"][store].update(_behaviour_reads(store))
+    # Weekly CrUX speed of our stores and the competitors (CRO_COMPETITORS; never raises).
+    out["competitor_speed"] = competitor_speed.read_if_due(datetime.now(UTC))
     if not cro_config().warm_views:  # CRO_WARM_VIEWS=false (the hosted copy): pages read on demand
         for store in STORE_BRAND:
             out["stores"][store]["warm"] = "off"

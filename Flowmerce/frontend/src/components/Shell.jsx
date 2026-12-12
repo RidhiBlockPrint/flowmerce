@@ -1,5 +1,5 @@
 'use client';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams as useQuery } from 'next/navigation';
 import { useNavigate } from '../lib/nav';
@@ -13,19 +13,33 @@ import { useApp, useSettingsPages, presetRange } from '../lib/app';
 import { fmtDate, timeAgo } from '../lib/format';
 import { DemoBanner } from './DemoBanner';
 import { AmbientBackground } from './AmbientBackground';
+import { startGlassShine } from './glassShine';
+import { startTopbarTuck } from './topbarTuck';
+import { startChartsInView } from './chartsInView';
+import { createPageChanger } from './pageTransition';
 import { LoadGate, PagePlaceholder } from './LoadGate';
 import { Notice, NoticeProvider, useNotices } from './notices';
 import { IS_DEMO } from '../demo';
 import {
-  NAV, SETTINGS, firstAllowedPath, hrefOf, itemActive, moduleAllowed, moduleChangeable, moduleOf, navItemShown, parentOf,
+  NAV, SETTINGS, firstAllowedPath, hrefOf, itemActive, moduleAllowed, moduleChangeable, moduleLists, moduleOf, parentOf,
   pageAllowed, pathMatches, showsSearch, usesRange,
 } from '../lib/routes.mjs';
 export function Shell({ children }) {
     const { me, can, brand } = useApp();
     const [navOpen, setNavOpen] = useState(false);
+    const strip = useTabletWidth() && !navOpen;
     const [tasksOpen, setTasksOpen] = useState(false);
     const loc = { pathname: usePathname() ?? '/' };
     useEffect(() => { setNavOpen(false); setTasksOpen(false); }, [loc.pathname]);
+    useEffect(() => startGlassShine(window), []);   // the glass's light follows the mouse on computers
+    useEffect(() => startTopbarTuck(window), []);   // on phones the top bar slides away while reading down
+    useEffect(() => startChartsInView(window), []);   // charts draw when their card scrolls into view
+    // Sidebar links fade the old page into the new one (components/pageTransition.js); made once the page runs in a browser.
+    const router = useRouter();
+    // Made in the first render, so it hears the first page arrive; on the server it has no window and never fades.
+    const pageChanger = useRef(null);
+    pageChanger.current ??= createPageChanger(typeof window === 'undefined' ? undefined : window, (href) => router.push(href));
+    const onNavClick = useCallback((event, href) => pageChanger.current?.onLinkClick(event, href), []);
     useEffect(() => {
         if (!navOpen)
             return undefined;
@@ -45,7 +59,6 @@ export function Shell({ children }) {
     const allowedModules = NAV.filter((e) => e.kind === 'module' && moduleAllowed(e.id, sections));
     const homePath = loc.pathname === '/' && !moduleAllowed('home', sections) ? firstAllowedPath(sections) : null;
     const settingsPages = useSettingsPages();
-    const router = useRouter();
     // No Home: their first section. Replace, not push, so the Back button does not land on / and bounce again.
     useEffect(() => { if (homePath) router.replace(homePath); }, [homePath, router]);
     const { publishing: counts, tasks } = frame;
@@ -83,14 +96,14 @@ export function Shell({ children }) {
     const pendingPublish = counts.data?.requests.filter((r) => r.status === 'pending' || r.status === 'failed').length ?? 0;
     const badges = { publishing: pendingPublish, newAds: (toTag.data ?? []).reduce((n, b) => n + (brand === 'all' || brand === b.brand ? b.ads : 0), 0) };
     const failedPublish = counts.data?.requests.some((r) => r.status === 'failed') ?? false;
-    return (<NoticeProvider>
+    return (<NoticeProvider><PageChange.Provider value={onNavClick}>
       <a className="skip-link" href="#main">Skip to content</a>
       {IS_DEMO ? <DemoBanner /> : null}
       <AmbientBackground />
       <div className="shell">
         {navOpen ? <div className="sidebar-scrim" onClick={() => setNavOpen(false)}/> : null}
         <aside id="sidebar" className={`sidebar ${navOpen ? 'open' : ''}`} aria-label="Main navigation" {...(navOpen ? { role: 'dialog', 'aria-modal': true } : {})}>
-          <Link href="/" className="logo">
+          <Link href="/" className="logo" onClick={(e) => onNavClick(e, '/')}>
             <Logo size={20} tagline />
           </Link>
           <button type="button" className="btn ghost icon-only sidebar-close" aria-label="Close navigation" onClick={() => setNavOpen(false)}><Icon name="close"/></button>
@@ -98,10 +111,11 @@ export function Shell({ children }) {
             <Suspense fallback={null}>
               {NAV.filter((e) => e.kind !== 'module' && moduleAllowed(e.id, sections)).map((e) => <HomeNav key={e.id} entry={e}/>)}
               {allowedModules.length ? <div className="nav-label nav-modules">Modules</div> : null}
-              {allowedModules.map((e) => <ModuleNav key={e.id} entry={e} can={can} pagesOff={me?.pagesOff} counts={badges} alert={failedPublish}/>)}
+              {allowedModules.map((e) => <ModuleNav key={e.id} entry={e} can={can} pagesOff={me?.pagesOff} counts={badges} alert={failedPublish} strip={strip} openNav={() => setNavOpen(true)}/>)}
             </Suspense>
           </nav>)}
-          <div className="sidebar-foot">
+          {/* The account menu has no room in the strip (it would be cut off, hiding Sign out): there the chip opens the full sidebar. */}
+          <div className="sidebar-foot" onClickCapture={strip ? (e) => { if (e.target.closest('.user-chip')) { e.stopPropagation(); setNavOpen(true); } } : undefined}>
             {inSettings || !settingsPages.length ? null : <NavItem to={settingsPages[0].to} icon={SETTINGS.icon} module="settings" active={false}>{SETTINGS.label}</NavItem>}
             {IS_DEMO ? <DemoUserChip /> : <LocalOperatorBadge />}
           </div>
@@ -125,7 +139,7 @@ export function Shell({ children }) {
             {inBlog ? <ClaudeBudgetBanner b={frame.budget}/> : null}
             {/* Each page (and each ?tab=) appears all at once, when its data has answered: components/LoadGate.jsx */}
             {pageAllowed(loc.pathname, { access: me.access, settingsPages })
-              ? <Suspense fallback={<PagePlaceholder/>}><LoadGate>{children}</LoadGate></Suspense>
+              ? <Suspense fallback={<PagePlaceholder/>}><PageArrival changer={pageChanger}/><LoadGate>{children}</LoadGate></Suspense>
               : (<div className="callout info" role="note"><Icon name="lock"/>
                   <div><b>{inSettings ? 'This Settings page is not part of your access.' : 'You have not been given this section.'}</b> Ask the owner to add it to your access if you need it.</div>
                 </div>)}
@@ -134,7 +148,17 @@ export function Shell({ children }) {
       </div>
       <TagReminder rows={toTag.data}/>
       {tasksOpen ? <TasksDrawer tasks={allTasks} loading={tasks.loading} onClose={() => setTasksOpen(false)}/> : null}
-    </NoticeProvider>);
+    </PageChange.Provider></NoticeProvider>);
+}
+/** The sidebar links' click handler for the page-change fade (no-op on the server and until the page runs). */
+const PageChange = createContext(() => {});
+/** Tells the page-change fade which page (or tab) is on screen: runs right after it is laid out, before it is drawn.
+ *  The app's own address, so the demo build's base path never makes the open page look like another one. */
+function PageArrival({ changer }) {
+    const pathname = usePathname() ?? '/';
+    const query = useQuery()?.toString() ?? '';
+    useLayoutEffect(() => { changer.current?.arrived(pathname, query); }, [changer, pathname, query]);
+    return null;
 }
 /**
  * Updates: the open page's status and issue notices (components/notices.jsx), most serious first, instead of boxes at
@@ -193,7 +217,8 @@ function ModuleHead({ entry }) {
 function HomeNav({ entry }) {
     const pathname = usePathname() ?? '/';
     const active = pathMatches(pathname, entry.to, entry.end);
-    return (<Link href={entry.to} className={`nav-item nav-parent nav-home ${active ? 'active' : ''}`} data-mod={entry.id} aria-current={active ? 'page' : undefined}>
+    const onNavClick = useContext(PageChange);
+    return (<Link href={entry.to} onClick={(e) => onNavClick(e, entry.to)} className={`nav-item nav-parent nav-home ${active ? 'active' : ''}`} data-mod={entry.id} aria-current={active ? 'page' : undefined} title={entry.label}>
       <ModuleHead entry={entry}/>
     </Link>);
 }
@@ -203,15 +228,13 @@ function HomeNav({ entry }) {
  * modules. A module that is one page with tabs (Shipping, CRO, Ads) opens that page from its own entry too. Each module
  * has its own colour (globals.css, .nav-module[data-mod]); the open module is a tinted panel holding its pages.
  */
-function ModuleNav({ entry, can, pagesOff, counts, alert: failed }) {
+function ModuleNav({ entry, can, pagesOff, counts, alert: failed, strip, openNav }) {
     const pathname = usePathname() ?? '/';
     const tab = useQuery()?.get('tab') ?? '';
     const here = moduleOf(pathname) === entry.id;
     const [open, setOpen] = useState(here);
     useEffect(() => { setOpen(here); }, [here]);
-    const allowed = (list) => (list ?? []).filter((i) => navItemShown(i, can, pagesOff));
-    const items = allowed(entry.items);
-    const advanced = allowed(entry.advanced);
+    const { items, advanced } = moduleLists(entry, can, pagesOff);
     const advancedHere = advanced.some((i) => itemActive(i, pathname, tab));
     const [advOpen, setAdvOpen] = useState(advancedHere);
     useEffect(() => { if (advancedHere) setAdvOpen(true); }, [advancedHere]);
@@ -220,6 +243,7 @@ function ModuleNav({ entry, can, pagesOff, counts, alert: failed }) {
     const alert = failed && entry.id === 'seo'; // only publishing can fail
     const advancedCount = advanced.reduce((n, i) => n + badgeCount(i), 0);
     const listId = `nav-${entry.id}`;
+    const onNavClick = useContext(PageChange);
     const item = (i) => (<li key={hrefOf(i)}><NavItem to={hrefOf(i)} icon={i.icon} count={badgeCount(i)} alert={alert} active={itemActive(i, pathname, tab)}>{i.label}</NavItem></li>);
     const head = (<>
       <ModuleHead entry={entry}/>
@@ -227,8 +251,9 @@ function ModuleNav({ entry, can, pagesOff, counts, alert: failed }) {
       <Icon name={open ? 'chevronDown' : 'chevronRight'} size="sm" className="nav-chevron"/>
     </>);
     return (<div className={`nav-module${here ? ' here' : ''}${open ? ' open' : ''}`} data-mod={entry.id}>
-      {entry.to && !here ? <Link href={entry.to} className="nav-item nav-parent" aria-controls={listId}>{head}</Link>
-          : (<button type="button" className={`nav-item nav-parent ${here ? 'parent-active' : ''}`} aria-expanded={open} aria-controls={listId} onClick={() => setOpen((o) => !o)}>{head}</button>)}
+      {entry.to && !here ? <Link href={entry.to} onClick={(e) => onNavClick(e, entry.to)} className="nav-item nav-parent" aria-controls={listId} title={entry.label}>{head}</Link>
+          : (<button type="button" className={`nav-item nav-parent ${here ? 'parent-active' : ''}`} aria-expanded={strip ? false : open} aria-controls={listId} title={entry.label}
+              onClick={strip ? openNav : () => setOpen((o) => !o)}>{head}</button>)}
       {open ? (<ul id={listId} className="nav-sub">
           {items.map(item)}
           {advanced.length ? (<li className="nav-adv">
@@ -243,10 +268,25 @@ function ModuleNav({ entry, can, pagesOff, counts, alert: failed }) {
         </ul>) : null}
     </div>);
 }
+/* On a tablet (641-1024px, the same widths as in globals.css) the closed sidebar is a strip of module tiles with no room
+ * for a module's pages: tapping the open module's tile there opens the full sidebar instead (owner, 8 Dec 2026). */
+const TABLET_QUERY = '(min-width: 641px) and (max-width: 1024px)';
+function useTabletWidth() {
+    const [tablet, setTablet] = useState(false);
+    useEffect(() => {
+        const query = matchMedia(TABLET_QUERY);
+        const update = () => setTablet(query.matches);
+        update();
+        query.addEventListener('change', update);
+        return () => query.removeEventListener('change', update);
+    }, []);
+    return tablet;
+}
 /** Settings replaces the module list with its own pages and a way back. */
 function SettingsNav({ items }) {
+    const onNavClick = useContext(PageChange);
     return (<nav aria-label="Settings">
-      <Link href="/" className="nav-item nav-back"><Icon name="chevronLeft"/>Back to Flowmerce</Link>
+      <Link href="/" className="nav-item nav-back" onClick={(e) => onNavClick(e, '/')}><Icon name="chevronLeft"/>Back to Flowmerce</Link>
       <div className="nav-label nav-settings-label"><Icon name={SETTINGS.icon} size="sm"/>{SETTINGS.label}</div>
       <ul className="nav-sub flat">
         {items.map((i) => (<li key={i.to}><NavItem to={i.to} icon={i.icon}>{i.label}</NavItem></li>))}
@@ -256,7 +296,8 @@ function SettingsNav({ items }) {
 function NavItem({ to, icon, children, count, alert, end, active: forced }) {
     const pathname = usePathname() ?? '/';
     const active = forced ?? pathMatches(pathname, to, end);
-    return (<Link href={to} className={`nav-item ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined}>
+    const onNavClick = useContext(PageChange);
+    return (<Link href={to} onClick={(e) => onNavClick(e, to)} className={`nav-item ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined}>
       {icon ? <Icon name={icon}/> : null}
       {children}
       {count ? <span className={`count ${alert ? 'alert' : ''}`}>{count}</span> : null}

@@ -8,6 +8,8 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from urllib.parse import urlparse
 
+from starlette.requests import Request
+
 
 class HttpError(Exception):
     def __init__(self, status: int, message: str, code: str = "error", details: Any = None):
@@ -16,6 +18,24 @@ class HttpError(Exception):
         self.message = message
         self.code = code
         self.details = details
+
+
+async def read_limited(request: Request, limit: int) -> bytes:
+    """The request body, read in chunks and refused as soon as it passes `limit` bytes. Content-Length is not trusted:
+    a missing, wrong or chunked-encoding length cannot get more than `limit` bytes into memory. Shared by every upload
+    route (SEO pictures and the AI webhook, later also Creative's Competitor ads screenshots; moved here from seo/api.py
+    on 10 Dec 2026)."""
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise HttpError(413, f"The request body is larger than {limit // 1024} KB.", "payload_too_large")
+    chunks, total = [], 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > limit:
+            raise HttpError(413, f"The request body is larger than {limit // 1024} KB.", "payload_too_large")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
 
 
 def sha256(s: str) -> str:

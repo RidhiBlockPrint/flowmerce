@@ -135,6 +135,7 @@ def gsc_search_analytics(b: BrandConfig, body: dict, hooks: Hooks = Hooks()) -> 
 
 PAGESPEED_URL = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
 CRUX_URL = "https://chromeuxreport.googleapis.com/v1/records:queryRecord"
+CRUX_HISTORY_URL = "https://chromeuxreport.googleapis.com/v1/records:queryHistoryRecord"
 # A Shopify home page took 25 s to test; Ridhi's did not finish within 180 s, twice (10 Dec 2026).
 PAGESPEED_TIMEOUT_SECONDS = 180.0
 CRUX_TIMEOUT_SECONDS = 30.0
@@ -166,6 +167,20 @@ def crux_record(origin: str, form_factor: str, key: str, name: str, hooks: Hooks
         if e.state == "not_found":
             return None
         raise
+
+
+def crux_history(api_key: str, origin: str, form_factor: str, hooks: Hooks = Hooks()) -> dict:
+    """Chrome UX Report history for a whole website (`origin`, e.g. https://www.example.com) on one device (PHONE or
+    DESKTOP): Google's weekly 28-day windows of real Chrome visits (CRO Competitors, owner 10 Dec 2026). Free, same key
+    as crux_record. A website with too few Chrome visitors answers 404 (GoogleApiError state 'not_found'); the caller
+    decides what that means. Raises GoogleApiError naming the website."""
+    body = {"origin": origin, "formFactor": form_factor,
+            "metrics": ["largest_contentful_paint", "interaction_to_next_paint", "cumulative_layout_shift"]}
+    call = GoogleCall(
+        "Chrome UX Report", "", CRUX_HISTORY_URL, origin, body, api_key=api_key,
+        timeout=CRUX_TIMEOUT_SECONDS, retry_states=("server_error", "connection_failed"),
+    )
+    return _ask_with_retries(call, hooks)
 
 
 def _ask_with_retries(call: GoogleCall, hooks: Hooks) -> dict:

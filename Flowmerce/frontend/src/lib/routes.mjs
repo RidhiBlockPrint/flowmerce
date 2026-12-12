@@ -50,6 +50,7 @@ export const NAV = [
         { to: '/cro', tab: 'site', label: 'Site health', icon: 'monitor' },
         // The action plan and its results first (2026-11-30): what Shopify's reports do not give.
         { to: '/cro', tab: 'recommendations', label: 'Action plan', icon: 'sparkle' },
+        { to: '/cro', tab: 'tasks', label: 'Team tasks', icon: 'users', switch: 'croTeamTasks' },
         { to: '/cro', tab: 'experiments', label: 'Experiments', icon: 'flag' },
         { to: '/cro', tab: 'drop-points', label: 'Drop points', icon: 'filter' },
         // Their own pages, next to Drop points (owner, 11 Dec 2026); they were views 7 and 8 of Landing pages.
@@ -62,6 +63,8 @@ export const NAV = [
         { to: '/cro', tab: 'checkout', label: 'Cart & checkout', icon: 'store' },
         { to: '/cro', tab: 'products', label: 'Products', icon: 'library' },
         { to: '/cro', tab: 'sales', label: 'Sales', icon: 'trend' },
+        // Our speed beside named competitors' (owner, 10 Dec 2026; docs/plans/competitors.md); hidden while CRO_COMPETITORS is off.
+        { to: '/cro', tab: 'competitors', label: 'Competitors', icon: 'flag', switch: 'croCompetitors' },
     ], advanced: [
         { to: '/cro', tab: 'alarms', label: 'Alarms', icon: 'clock' },
         { to: '/cro', tab: 'changes', label: 'Change log', icon: 'history' },
@@ -117,6 +120,12 @@ export function navItemShown(item, can, pagesOff = []) {
     const allowed = !item.perm || can(item.perm);
     const switchedOn = !item.switch || !pagesOff.includes(item.switch);
     return allowed && switchedOn;
+}
+
+/** A module's pages as the sidebar lists them: `items` and `advanced`, each only what navItemShown allows. */
+export function moduleLists(entry, can, pagesOff) {
+    const shown = (list) => (list ?? []).filter((i) => navItemShown(i, can, pagesOff ?? []));
+    return { items: shown(entry.items), advanced: shown(entry.advanced) };
 }
 
 /** The menu's name for a page's tab, so a page can say where you are now that it has no tab strip of its own. */
