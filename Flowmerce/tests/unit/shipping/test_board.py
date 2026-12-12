@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import unittest
+import unittest.mock
 from datetime import UTC, datetime, timedelta
 
 from flowmerce.modules.seo.db import open_db
@@ -617,6 +618,65 @@ class BoardTest(unittest.TestCase):
         self.assertIn("AFTN", byo["#43"]["deliveredBy"]["detail"])                 # nothing from Amazon: fallback
         h = {x["key"]: x["orders"] for x in board.health(d)["items"]}
         self.assertEqual(h["aftn_unchecked"], 1)
+
+    # ---- AFTN orders with no TikTok id: linked by brand + order number (owner, 12 Dec 2026)
+    @staticmethod
+    def mcf_package(sfo_id, store, number, received_days_ago, status="DELIVERED", tracking="TBA1"):
+        return {"sfo_id": sfo_id, "store": store, "displayable_order_id": number, "order_status": "Complete",
+                "received_at": ago(received_days_ago), "tracking_number": tracking, "carrier_code": "Amazon",
+                "tracking_status": status, "delivered_at": ago(1) if status == "DELIVERED" else None,
+                "last_event_at": ago(1), "last_event_text": "Departed facility", "package_number": "1"}
+
+    def aftn_row(self, number, store="CPC", placed_days_ago=12, order_id=71):
+        return row(row_id=f"r{number}", tracking_number=f"AFTN{number}", store=store, order_id=order_id,
+                   order_name=f"#{number}", placed_at=ago(placed_days_ago), carrier_name="Other", status="pending",
+                   shipped_at=ago(10), last_scan_at=None)
+
+    def linked_aftn(self, rows, packages, facts=None):
+        return {p["sfo_id"]: p.get("aftn") for p in board.link_aftn(packages, rows, facts or {})}
+
+    def test_aftn_order_without_tiktok_id_follows_amazon_by_order_number(self):
+        rows = [self.aftn_row("7001", order_id=71)]
+        sn = snap(rows)
+        sn.mcf = [self.mcf_package("CPC-7001", "CPC", "7001", 11, status="IN_TRANSIT")]
+        sn.stock_orders = {71: ""}                                                # a website order: no TikTok id
+        d = board.build("all", now=NOW, snap=sn)
+        by = {r["order_number"]: r for r in d.everything}
+        self.assertEqual(by["#7001"]["normalized_tracking_status"], "in_transit")  # Amazon: still moving
+        self.assertIn("#7001", {r["order_number"] for r in d.active})
+
+    def test_aftn_order_number_never_links_the_other_brand(self):
+        rows = [self.aftn_row("7002", store="CPC")]
+        links = self.linked_aftn(rows, [self.mcf_package("RBP-7002", "RBP", "RBP7002", 11)])
+        self.assertEqual(links, {"RBP-7002": None})
+
+    def test_aftn_order_number_links_only_inside_the_order_window(self):
+        rows = [self.aftn_row("7003", placed_days_ago=100)]
+        cases = {101: True, 102: False, 100 - 60: True, 100 - 61: False}  # one day before .. 60 days after the order
+        for received, expected in cases.items():
+            with self.subTest(received_days_ago=received):
+                links = self.linked_aftn(rows, [self.mcf_package("CPC-7003", "CPC", "7003", received)])
+                self.assertEqual(links["CPC-7003"] == "AFTN7003", expected)
+
+    def test_aftn_order_without_placed_date_is_not_linked_by_number(self):
+        rows = [self.aftn_row("7004") | {"placed_at": None}]
+        self.assertEqual(self.linked_aftn(rows, [self.mcf_package("CPC-7004", "CPC", "7004", 11)]),
+                         {"CPC-7004": None})
+
+    def test_tiktok_id_wins_over_the_order_number(self):
+        rows = [self.aftn_row("7005", order_id=75)]
+        packages = [self.mcf_package("577000000000000075", "CPC", None, 11, tracking="TBA75"),
+                    self.mcf_package("CPC-7005", "CPC", "7005", 11, tracking="TBA7005")]
+        links = self.linked_aftn(rows, packages, {75: {"tiktok_id": "577000000000000075"}})
+        self.assertEqual(links, {"577000000000000075": "AFTN7005", "CPC-7005": None})
+
+    def test_aftn_order_with_no_amazon_match_keeps_the_2_dec_fallback(self):
+        rows = [self.aftn_row("7006", order_id=76)]
+        sn = snap(rows)
+        sn.mcf = [self.mcf_package("CPC-9999", "CPC", "9999", 11)]
+        sn.stock_orders = {76: ""}
+        d = board.build("all", now=NOW, snap=sn)
+        self.assertIn("AFTN", d.everything[0]["deliveredBy"]["detail"])
 
     def test_new_aftn_parcels_wait_for_amazon_then_become_a_hand_check(self):
         now = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
@@ -1244,7 +1304,83 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(len(self.mds([shop], [later]).everything), 2)
         # another carrier the same day: a split, still its own parcel
         other = self._mcf(tracking_number="TBA9", shipped_at=(NOW - board.timedelta(days=19)).isoformat())
-        self.assertEqual(len(self.mds([shop], [other]).everything), 2)
+        self.assertEqual(len(self.one_tracking([shop], [other], on=False).everything), 2)  # whatever .env says
+
+    def one_tracking(self, rows, mcf, on=True):
+        """The board with SHIPPING_MCF_ONE_TRACKING on (or off) for one build."""
+        with unittest.mock.patch.dict("os.environ", {"SHIPPING_MCF_ONE_TRACKING": "on" if on else ""}):
+            return self.mds(rows, mcf)
+
+    def handed_to_fedex(self, **kw):
+        """Sent from Amazon's location (kind "mcf"), Shopify names FedEx, Amazon's record says Amazon Logistics, 23 hours
+        apart (12 Dec 2026)."""
+        base = dict(row_id="s", order_name="# RBP1", carrier_name="FedEx", tracking_number="FX1", status="in_transit",
+                    kind="mcf", amazon_ref="SHOP-RBP1-1", shipped_at=ago(8), last_scan_at=ago(1),
+                    last_scan_text="Departed FedEx hub", fulfillment_status="FULFILLED")
+        return row(**{**base, **kw})
+
+    def amazon_tba(self, **kw):
+        base = dict(tracking_number="TBA9", carrier_code="AMZL", tracking_status="IN_TRANSIT", delivered_at=None,
+                    shipped_at=(NOW - board.timedelta(days=8, hours=-23)).isoformat(), last_event_at=ago(0.5))
+        return self._mcf(**{**base, **kw})
+
+    def test_a_box_amazon_handed_to_fedex_is_one_parcel_with_fedex_tracking(self):
+        d = self.one_tracking([self.handed_to_fedex()], [self.amazon_tba()])
+        self.assertEqual(len(d.everything), 1)
+        r = d.everything[0]
+        self.assertEqual((r["tracking_number"], r["carrier_name"], r["amazon_tracking"]), ("FX1", "FedEx", "TBA9"))
+        self.assertEqual((r["source"], r["last_scan_text"]), ("shopify", "Departed FedEx hub"))  # FedEx's own word
+        self.assertEqual(r["track_url"], "u")                                        # not Amazon's page
+        self.assertEqual(board.order_detail(d, "# RBP1")["packages"][0]["amazonTracking"], "TBA9")
+
+    def test_switched_off_the_hand_off_stays_two_parcels(self):
+        d = self.one_tracking([self.handed_to_fedex()], [self.amazon_tba()], on=False)
+        self.assertEqual(sorted(r["tracking_number"] for r in d.everything), ["FX1", "TBA9"])
+
+    def test_amazon_saying_delivered_closes_the_handed_off_parcel(self):
+        d = self.one_tracking([self.handed_to_fedex()], [self.amazon_tba(tracking_status="DELIVERED", delivered_at=ago(0.5))])
+        self.assertEqual([(r["tracking_number"], r["cat"], r["status"], r["source"]) for r in d.everything],
+                         [("FX1", "delivered", "delivered", "amazon")])
+
+    def test_amazon_naming_the_partner_gives_the_parcel_the_partners_number(self):
+        shop = row(row_id="s", tracking_id="tid5", order_name="# RBP1", carrier_name="Amazon Logistics", tracking_number="TBA5",
+                   status="in_transit", kind="mcf", shipped_at=ago(8), last_scan_at=ago(2), fulfillment_status="FULFILLED")
+        usps = self.amazon_tba(tracking_number="9361289739070500000001", carrier_code="USPS")
+        d = self.one_tracking([shop], [usps])
+        self.assertEqual(len(d.everything), 1)
+        r = d.everything[0]
+        self.assertEqual((r["tracking_number"], r["carrier_name"], r["amazon_tracking"], r["source"]),
+                         ("9361289739070500000001", "USPS", "TBA5", "amazon"))
+        self.assertIn("9361289739070500000001", r["track_url"])
+        # the history under that number is Amazon's, not the old Amazon number's own scans (reviewer, 12 Dec 2026)
+        tba_scans = {r["tracking_id"]: [{"at": ago(3), "status": "in_transit", "description": "TBA scan", "location": ""}]}
+        with unittest.mock.patch.object(board, "_events", lambda ids: tba_scans):
+            events = board.order_detail(d, "# RBP1")["packages"][0]["events"]
+        self.assertTrue(events and all(e["description"].startswith("Amazon: ") for e in events), events)
+
+    def test_two_different_partners_are_never_one_parcel(self):
+        shop = row(row_id="s", order_name="# RBP1", carrier_name="USPS", tracking_number="9361289739070500000002",
+                   status="in_transit", kind="mcf", shipped_at=ago(8), last_scan_at=ago(2), fulfillment_status="FULFILLED")
+        d = self.one_tracking([shop], [self.amazon_tba(tracking_number="1Z999", carrier_code="UPS")])
+        self.assertEqual(len(d.everything), 2)
+
+    def test_a_partner_parcel_sent_from_india_is_not_paired(self):
+        # DHL sent from India the same day as Amazon's part is a split order, even though the hub puts the order's
+        # Amazon link (amazon_ref) on every parcel of the order (reviewer, 12 Dec 2026)
+        india = row(row_id="s", order_name="# RBP1", carrier_name="DHL Express", tracking_number="DHL1", status="in_transit",
+                    kind="own", amazon_ref="SHOP-RBP1-1", shipped_at=ago(8), last_scan_at=ago(1),
+                    fulfillment_status="FULFILLED")
+        self.assertEqual(sorted(r["tracking_number"] for r in self.one_tracking([india], [self.amazon_tba()]).everything),
+                         ["DHL1", "TBA9"])
+
+    def test_a_parcel_with_no_named_carrier_is_not_a_partner(self):
+        for blank in ("", "Other"):
+            d = self.one_tracking([self.handed_to_fedex(carrier_name=blank)], [self.amazon_tba()])
+            self.assertEqual(len(d.everything), 2, blank)
+
+    def test_a_hand_off_days_apart_is_a_reship_not_the_same_box(self):
+        d = self.one_tracking([self.handed_to_fedex()], [self.amazon_tba(shipped_at=ago(3))])
+        self.assertEqual(len(d.everything), 2)
 
     def test_unfulfillable_amazon_order_is_not_tracked(self):
         order = row(row_id="o", row_kind="order", order_name="# RBP1", tracking_number=None, carrier_name=None, status=None,

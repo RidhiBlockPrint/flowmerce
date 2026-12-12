@@ -294,6 +294,10 @@ h1, h2, h3, h4 { margin: 0; font-weight: 400; }
 .kpis.kpis-8 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (min-width: 1320px) { .kpis.kpis-8 { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .kpis.kpis-8 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Five tiles (Shipping > In production with the order desk): one row from tablets up; on phones 2 per row with the
+   first tile full width, never one tile alone (owner rule: no empty space). */
+.kpis.kpis-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 640px) { .kpis.kpis-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpis.kpis-5 > :first-child { grid-column: span 2; } }
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px 12px; box-shadow: var(--shadow-1); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .kpi-label { font-size: 12.5px; color: var(--muted); font-weight: 550; display: flex; align-items: center; gap: 6px; }
 .kpi-value { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }

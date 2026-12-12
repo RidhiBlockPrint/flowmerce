@@ -5,16 +5,16 @@ import { api } from '../lib/api';
 import { useSearchParams } from '../lib/nav';
 import { tabLabel } from '../lib/routes.mjs';
 import { useApi, partOf, qs, download } from '../lib/api';
-import { useBrandParam, useChangeable } from '../lib/app';
+import { useApp, useBrandParam, useChangeable } from '../lib/app';
 import { fmtDateTime, fmtInt, timeAgo } from '../lib/format';
-import { AGE_FILTERS, CAT, CHIPS, SORTS, activeFilterCount, ageSegments, dayText, fmtMoney } from '../lib/shipping';
+import { AGE_FILTERS, CAT, CHIPS, SORTS, activeFilterCount, ageSegments, dayText, fmtMoney, journeyOn } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, LoadingBlock, PAGE_SIZE, PageHead, Paged, Pill } from '../components/ui';
 import { useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
 import { Notice } from '../components/notices';
 import { LineChart } from '../components/charts';
 import { Journey, MiniGrid, MiniStat, RingCard, SectionHead } from '../components/dash';
-import { ImportPreview, OrderDrawer, ShipmentsTable, ShopifyOrderLink, SourceGate } from '../components/shipping';
+import { ImportPreview, OrderDrawer, OrderSearch, ShipmentsTable, ShopifyOrderLink, SourceGate } from '../components/shipping';
 import { ProductionTab } from '../components/shippingProduction';
 
 /* The sections of the page. No tab bar: the sidebar's Shipping menu opens them (?tab=); the title names the open one. */
@@ -71,7 +71,7 @@ export default function Shipping() {
       <PageHead title={tab === 'overview' ? 'Shipping' : tabLabel('/shipping', tab)} crumbs={tab === 'overview' ? null : 'Shipping'}
         actions={canChange ? <Button icon="refresh" loading={refreshing} onClick={refresh} title="Read the latest changes from Shopify into Flowmerce now">Refresh now</Button> : null}/>
       <div className="mt-12 ship-page" key={rev}>
-        {tab === 'production' ? <ProductionTab brand={brand}/>
+        {tab === 'production' ? <ProductionTab brand={brand} onOpen={openOrder}/>
             : tab === 'shipments' ? <ShipmentsTab brand={brand} sp={sp} update={update} onOpen={openOrder}/>
             : tab === 'analytics' ? <AnalyticsTab brand={brand} update={update}/>
                 : tab === 'checks' ? <ChecksTab brand={brand} onOpen={openOrder}/>
@@ -92,6 +92,7 @@ function OverviewTab({ brand, update, onOpen, onChanged }) {
     const ck = partOf(ov, 'checks');
     const an = partOf(ov, 'analytics');
     const toast = useToast();
+    const { me } = useApp();
     return (<SourceGate query={q}>
       {(d) => (<>
           <div className="ov-hero layout-grid ship-hero">
@@ -100,6 +101,8 @@ function OverviewTab({ brand, update, onOpen, onChanged }) {
           </div>
           <JourneyStrip steps={d.journey ?? []} update={update}/>
           <HealthNotice health={ck.data?.health} brand={brand}/>
+          {/* owner, 12 Dec 2026: the search sits just above Today's triage, not at the top of the page */}
+          {journeyOn(me) ? <OrderSearch brand={brand} onOpen={onOpen}/> : null}
           <Triage query={ck} onOpen={onOpen} update={update}
             extra={d.critical ? <Button size="sm" icon="download" onClick={() => download(`/shipping/export/escalation${qs({ brand })}`).catch(toast.error)}
               title="Download the critical orders to send to the carriers">Escalation list (CSV)</Button> : null}/>
@@ -452,6 +455,7 @@ function ShipmentsTab({ brand, sp, update, onOpen }) {
     const [filtersOpen, setFiltersOpen] = useState(false);
     const setCount = activeFilterCount({ carrier, channel, status, days });
     const toast = useToast();
+    const { me } = useApp();
     useEffect(() => {
         const t = setTimeout(() => update({ q: text || null, page: null }), 250);
         return () => clearTimeout(t);
@@ -461,7 +465,7 @@ function ShipmentsTab({ brand, sp, update, onOpen }) {
     return (<SourceGate query={q}>
       {(d) => (<>
           <div className="chips" role="group" aria-label="Quick filters">
-            {CHIPS.map((c) => <button key={c.key || 'all'} className="chip" aria-pressed={cat === c.key} onClick={() => update({ cat: c.key || null, page: null })}>{c.label}</button>)}
+            {CHIPS.filter((c) => !c.journey || journeyOn(me)).map((c) => <button key={c.key || 'all'} className="chip" aria-pressed={cat === c.key} onClick={() => update({ cat: c.key || null, page: null })}>{c.label}</button>)}
             {cat && !CHIPS.some((c) => c.key === cat) ? <button className="chip" aria-pressed onClick={() => update({ cat: null, page: null })}>{CAT[cat]?.label ?? cat} ✕</button> : null}
           </div>
           <div className="toolbar ship-toolbar" style={{ marginBottom: 0 }}>
@@ -491,9 +495,9 @@ function ShipmentsTab({ brand, sp, update, onOpen }) {
               <span className="small muted">Page {d.page + 1} of {d.pages}</span>
               <Button size="sm" disabled={d.page >= d.pages - 1} onClick={() => update({ page: String(d.page + 1) })}>Next <Icon name="chevronRight" size="sm"/></Button>
             </div>)}>
-            <ShipmentsTable rows={d.rows} onOpen={onOpen}/>
+            <ShipmentsTable rows={d.rows} onOpen={onOpen} delivered={cat === 'delivered'}/>
           </Card>
-          <div className="muted xs">Only dispatched parcels are listed. Delivered orders (by any source), orders not sent yet, and cancelled or refunded orders are not shown. Days count from the last carrier scan (from dispatch while there is none). Every order is in one section only.</div>
+          {cat === 'delivered' ? <div className="muted xs">Parcels delivered in the last {d.deliveredDays} days (India calendar days, today included), newest first. They are shown only here and in the order search, never in the active lists or figures.</div> : <div className="muted xs">Only dispatched parcels are listed. Delivered orders (by any source), orders not sent yet, and cancelled or refunded orders are not shown. Days count from the last carrier scan (from dispatch while there is none). Every order is in one section only.</div>}
         </>)}
     </SourceGate>);
 }

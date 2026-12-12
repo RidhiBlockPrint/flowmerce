@@ -1,4 +1,5 @@
 /* Shipping page helpers: category names and tones, filter chips, and plain-words text for the data source. */
+import { fmtDate } from './format.js';
 
 /** Category -> label and pill tone. The server computes the category; the browser only displays it. */
 export const CAT = {
@@ -52,6 +53,7 @@ export const CHIPS = [
     { key: 'resolved', label: 'Resolved' },
     { key: 'lost', label: 'Lost' },
     { key: 'flagged', label: 'Flagged by team' },
+    { key: 'delivered', label: 'Delivered', journey: true },   // owner, 12 Dec 2026: only here and in the search; the window comes from the server
 ];
 
 export const SORTS = [
@@ -172,3 +174,53 @@ export const PRODUCTION_STEP_TONE = { no_step: 'neutral', planned: 'neutral', fa
 
 /** The orders of one group ('' = every order waiting). */
 export const ordersInGroup = (orders, group) => (group ? orders.filter((o) => o.group === group) : orders);
+
+/** The orders of one group and one stage filter (owner, 12 Dec 2026); '' = no filter. The server decides each order's filters. */
+export const ordersShown = (orders, group, filter) =>
+    ordersInGroup(orders, group).filter((o) => !filter || (o.filters ?? []).includes(filter));
+
+/* What the team records on an order not dispatched yet (owner, 12 Dec 2026), in Flowmerce only. Moved and On hold
+ * must say where or why; the server refuses them without it. */
+export const PRODUCTION_OUTCOMES = [['cancelled', 'Cancelled'], ['refunded', 'Refunded'], ['moved', 'Moved to another process'], ['on_hold', 'On hold']];
+export const PRODUCTION_ASK = { moved: 'Where did it go? For example: sent from stock, merged into #1234', on_hold: 'Why is it on hold?' };
+
+/** Whether the order desk (unsent orders' panel, Delivered, order search) is on: SHIPPING_ORDER_JOURNEY on the server. */
+export const journeyOn = (me) => !(me?.pagesOff ?? []).includes('shippingJourney');
+
+/** An order item's stock in India, in plain words with the date of the copy (owner, 12 Dec 2026: the India list is
+ *  not live, so every figure says how old it is). "Not in the India stock list" is not the same as none in stock. */
+export function indiaStockText(india) {
+    if (!india)
+        return 'Not in the India stock list';
+    const sets = india.pack > 1 ? ` (sets of ${india.pack}, ${india.pieces} pieces)` : '';
+    const listing = india.status ? ` · listing: ${india.status}` : '';   // the listing state, not a stock state
+    return `${india.qty} in stock${sets}${listing}${rowsText(india.rows)}${asOfText(india.asOf)}`;
+}
+
+/** An order item's Amazon (FBA) stock in the order's own store, with Amazon's own date. */
+export function amazonStockText(amazon) {
+    if (!amazon)
+        return 'Not found in Amazon stock';   // no row matched: not the same as none at Amazon
+    return `${amazon.fulfillable} ready to send · ${amazon.inbound} on the way · ${amazon.reserved} reserved${rowsText(amazon.rows)}${asOfText(amazon.asOf)}`;
+}
+
+const rowsText = (rows) => (rows > 1 ? ` · added up from ${rows} stock rows` : '');
+
+const asOfText = (iso) => (iso ? ` · as of ${fmtDate(iso)}` : ' · date unknown');
+
+// A parcel's tracking history in the order panel shows its newest scans only (owner, 12 Dec 2026: some parcels have
+// dozens); "Show all" opens the rest.
+export const SCANS_SHOWN = 5;
+
+/** A parcel's scans newest first (`events` come oldest first); the panel shows the first SCANS_SHOWN until opened. */
+export function newestFirst(events) {
+    return [...(events ?? [])].reverse();
+}
+
+/** The Journey card's line for a dispatched order (owner, 12 Dec 2026: followed by its carrier, not production):
+ *  each parcel's carrier and its word, e.g. "FedEx: in transit · USPS: delivered". '' with no parcel. */
+export function carrierWord(packages) {
+    return (packages ?? [])
+        .map((p) => `${p.carrier || 'Unknown carrier'}: ${(p.status || '').replace(/_/g, ' ') || 'no scan yet'}`)
+        .join(' · ');
+}

@@ -2,6 +2,156 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-12 (Shipping: an Amazon hand-off's Journey follows the partner's parcel)
+
+### Fixed
+- **Order panel, Journey:** an Amazon MCF order Amazon handed to FedEx or UPS (#8268 CPC on the live site, 12 Dec
+  2026) listed Amazon's old number as a second "Parcel dispatched", Amazon's stale word as the latest scan and no
+  delivery, while the FedEx parcel below it said delivered. The Journey now takes its parcel lines from the panel's
+  own parcels (`production.with_parcels`), so it shows one dispatch, the newest scan the parcel lists and the delivery.
+  A sent parcel the panel does not list (dispatched before the tracking window) keeps its lines from the raw rows,
+  and a parcel's latest scan is the newest of its listed scans and its own last scan (# RBP8268: FedEx's stored list
+  stopped before the delivery). Only with `SHIPPING_ORDER_JOURNEY` on. Tests: `JourneyFromPanelParcelsTest` in `tests/unit/shipping/test_order_desk.py`.
+  Undo: revert this change (`api._with_story` back to `_order_story` alone).
+
+## 2026-12-12 (Shipping: Amazon-shipped website orders follow Amazon's tracking)
+
+### Changed
+- **Shipping: AFTN orders without a TikTok id follow Amazon's tracking** (owner, 12 Dec 2026). Website and other
+  sales-app orders the team sent with Amazon shipping (AFTN number) are now linked to their Amazon MCF order by brand
+  + Shopify order number, if Amazon received that MCF order from the day before the order up to 60 days after it
+  (`AFTN_ORDER_MATCH_DAYS`). Until now only TikTok orders were linked (by TikTok order id, which still wins); the
+  rest counted as delivered without proof. Live data: all 27 such orders link (17 delivered by Amazon, 10 from
+  May-June with no Amazon status keep the 2 Dec fallback), so nothing reopens today; new ones show in transit,
+  delayed or "Waiting for Amazon tracking". `board.link_aftn`, `_in_order_window`, `_package_to_follow`; tests in
+  `tests/unit/shipping/test_board.py`. Undo: drop the order-number branch in `link_aftn` and its six tests.
+
+## 2026-12-12 (Shipping: the order desk, behind SHIPPING_ORDER_JOURNEY)
+
+The owner asked, as a shipping and production head would, for In production to work like the shipped orders, for a
+Delivered section and for one search that opens any order's whole journey. Everything is behind the new setting
+`SHIPPING_ORDER_JOURNEY` (off by default); while it is off every page is as before.
+
+### Added
+- **In production, order panel:** an order opens the same panel as a shipped order (journey, team actions, notes, order
+  check). New buttons for an order not dispatched yet: **Cancelled**, **Refunded**, **Moved to another process** (says
+  where it went) and **On hold** (says why). They are saved in Flowmerce only (`shipping_order_marks.production_*`,
+  four new columns added on start); Shopify is never changed. Cancelled, Refunded and Moved take the order off the
+  list into "closed before dispatch"; On hold keeps it listed with its reason. Each can be undone.
+- **In production, stage filters** with counts: Not started, Fabric ready, Cutting, Stitching, QC, Press, Ready, Ready
+  2+ days not sent, With Amazon, Waiting for printer, Out of stock, On hold. **"Received, not started"** (not in the
+  ERP yet, or only planned) is its own figure beside the age groups. An order Ready in the ERP for 2+ calendar days
+  (India time) and not dispatched gets a red "Ready, not sent" pill.
+- **Shipments > Delivered:** parcels delivered in the last 60 calendar days in India time (today included), newest
+  first, with the delivery date. Shown only there and in the order search, never in the active lists or figures
+  (owner, 12 Dec 2026). The window is set once on the server (`DELIVERED_SHOWN_DAYS`); the screen shows its number.
+- **Overview > Find an order:** an order or tracking number (3+ letters or digits) finds the order wherever it is (not
+  dispatched, closed before dispatch, a shipping section, delivered, resolved, cancelled), the order with that number
+  first, at most 5 results (owner); opening it shows its whole journey (placed, production step, Amazon, each parcel's dispatch, scans, delivery).
+  An order dispatched longer ago than the board follows (120 days, Amazon 45) says "Dispatched, older than the tracking
+  window", never "not dispatched". `GET /api/shipping/find`.
+
+### Changed
+- The order panel's save answers with the journey too, so it stays on screen after a save.
+- `/api/auth/me` lists `shippingJourney` in `pagesOff` while the setting is off.
+- With the setting off the server answers as before too: the save route refuses the production actions ("Unknown
+  action.") and notes on orders the board does not track (404), and Delivered and its export list nothing.
+- A failed save in the order panel keeps the reason the person typed.
+- Order search: an order with one parcel delivered and another still open says "Shipping: <section> · 1 of 2
+  parcels delivered", not "Delivered" (owner spotted #RBP8727, 12 Dec; it stays open by the 4 Dec rule).
+- Order panel (owner, 12 Dec): the Stock card shows only for an order accepted but not in production yet (not in the
+  ERP, or only planned) and not closed by the team; other orders send no stock read. A dispatched order's journey has
+  no production step any more, and the line under "Journey" gives its carriers' word instead. A parcel's tracking
+  history shows its 5 newest scans with "Show all N scans" for the rest. Order search shows at most 5 results.
+- Amazon (MCF) hand-offs as one parcel, behind the new setting `SHIPPING_MCF_ONE_TRACKING` (off): when Amazon's record
+  says Amazon Logistics and Shopify names the delivery partner (or the other way round) for the same box, shipped
+  within a day from Amazon's location, the board shows one parcel with the partner's number, and that number's
+  history; Amazon's number stays as a reference line. Never paired: two different partners, a blank or "Other"
+  carrier, or a parcel sent from India (the hub puts the order's Amazon link on every parcel, so that link alone is
+  not proof; reviewer). On the 12 Dec data: 4 doubled parcels become one, all delivered; no order changes list. With
+  the ERP's production steps unreadable, no order shows the Stock card (each would look not started), and the log
+  says why.
+
+- **Stock on the order journey:** the order panel lists each item with its stock in India and at Amazon (FBA), each
+  figure with its date. Tables chosen by the owner 12 Dec: `planning.india_stock` (one row per SKU; a one-time copy
+  from the ERP of 14 Nov 2026, shown "as of 14 Nov" by the owner's choice) and `flowmerce.fba_stock` (the order's own
+  store). A SKU a list does not hold says "not found", never 0. Read from a new read-only view
+  `flowmerce.order_stock`, one small request per panel; `new-database-sql/shipping_order_stock.sql` was **run by
+  the owner on 12 Dec** (undo: `shipping_order_stock_rollback.sql`): of the last 60 days' order items, India stock was
+  found for 73% (CPC) and 57% (Ridhi), Amazon stock for 79% and 65%, every Amazon match in the order's own store. The
+  stock read takes about 0.05 s per panel once warm.
+
+### Not done yet
+- India stock is not kept up to date: the copy into `planning.india_stock` belongs to the ERP project, not Flowmerce.
+- Unsent orders older than 60 days are still not read (the database view stops there).
+
+Undo: remove `SHIPPING_ORDER_JOURNEY` (every page as before; saved marks stay unused). To remove the code, revert this
+change; the four `production_*` columns can stay, nothing else reads them.
+## 2026-12-12 (CRO Homepage ideas: "They do it, we don't"; uncommitted)
+
+### Added
+- CRO › Homepage ideas › **They do it, we don't** (owner's "Haan, phase A banao", 12 Dec 2026;
+  `docs/plans/cro-homepage-ideas.md` section 14), from the competitor research of the same day: ten things a homepage
+  can do to sell (order-by date for delivery, gift card, gift guide, shop the look, heading on the first screen, craft
+  near the top, store rating, loyalty, free gift over an amount, press), ours against the watched brands read this
+  week, what they show and we don't first. Each tick keeps the words it came from ("See the words"). Same answer as
+  the page, so still one request on open.
+- `cro/homepage_signals.py` (pure) and `GET /api/cro/homepage-sites/suggest`: "From the competitor list" in Brands we
+  watch offers the store's active direct competitors that have a website in CRO › Competitors' list, asked only when
+  pressed.
+- Tests: `tests/unit/cro/test_homepage_signals.py`, more in `test_homepage_ideas.py`, `test_homepage_read.py` and
+  `frontend/tests/cro-homepage.test.mjs`; 22 deliberately broken copies of the new code each made a test fail, and 16
+  more after the reviewer fixes.
+- Card made plain and readable (owner, 12 Dec 2026): "What other brands do that we don't", with "Ideas to try" (each with why it helps,
+  "What we can do" and the brands' own words), "We already do this" and one line for what nobody shows; text 14-21 px
+  instead of 11.5-12.5 px; each signal in `homepage_signals.py` now carries a plain `todo` line.
+- Reviewer fixes before commit: free shipping, delivery, gift wrapping or monogramming "with every order" is no free
+  gift; loyalty needs a programme word; "featured in our ..." is no press; a rating needs its number (and "175k+
+  reviews" counts); more order-by forms; "From the competitor list" reads nothing while `CRO_COMPETITORS` is off; the
+  page reads only the listed sites' rows; Updates says when no watched brand was read.
+
+### Changed
+- Brands we watch: at most 12 per store (was 6). Ridhi's suggested list is now the playbook's direct competitors this
+  reader can read (John Robshaw, Heather Taylor Home, Pomegranate, August Table, Juliska, Kim Seybert, Furbish Studio,
+  Maison d'Hermine, Amanda Lindroth, Block Shop) instead of the list with Brooklinen and Parachute. A saved list is
+  not changed.
+
+### Known limits
+- Only the headings, buttons and first 240 characters of each section's text are kept by the read, so words further
+  down are missed; "near the top" is by section order. Non-Shopify pages and pages built in the browser are not read.
+- On 12 Dec 2026 Cloudflare refused the reader on 11 of 15 sites from this computer; not yet checked from the Droplet.
+- None of the 16 direct competitors has a website in the competitor list yet, so "From the competitor list" offers
+  none until the team adds them (CRO › Competitors, Edit list; that page is behind `CRO_COMPETITORS`).
+
+## 2026-12-12 (CRO Offers calendar, phase 1; committed 12 Dec 2026)
+
+### Added
+- CRO › Homepage ideas › **Offers calendar** (owner, 12 Dec 2026; `docs/plans/cro-offers-calendar.md`): what each
+  homepage offered week by week for the last 12 weeks, newest first, ours first. Each cell shows the biggest store-wide
+  discount, the free-shipping threshold, events, a deadline and codes. Above it, one line compares ours with the
+  watched brands (biggest discount; free shipping: ours, and how many of theirs offer it with their lowest
+  and highest minimum order). Loaded only when the card is opened, so the page still makes
+  one request on open. Phones show one brand at a time.
+- `cro/homepage_offers.py`: reads the offers from the sections the weekly read already stores (no new outside
+  request). A discount on product cards is kept apart from a store-wide one. `GET /api/cro/homepage-offers`.
+- The weekly read saves each homepage's offers (`cro_homepage_read.offers`), once `new-database-sql/cro_offers.sql`
+  has added that column (undo: `cro_offers_rollback.sql`); until then reads are saved as before. Reads stored earlier
+  get their offers from their own sections, up to 100 per run (the whole 12-week calendar in one run).
+- Reviewer fixes before commit: the calendar reads only the watched sites, newest week first (brands watched
+  earlier could push this week past the row limit); free shipping takes a threshold only from "over / of / on /
+  spend $N" or "$N+" (not "free shipping + $25 off"), rounds $49.99 up to $50 and reads "$1,200"; capital words
+  ("NO CODE NEEDED") are not codes; "save 30-70%" and "buy one, get one" are read; a product grid's badges and
+  product names are no longer store-wide offers; the comparison skips a failed week and brands not yet filled.
+- Tests: `tests/unit/cro/test_homepage_offers.py`, more in `frontend/tests/cro-homepage.test.mjs`.
+
+### Done after building
+- 12 Dec 2026: the owner ran `cro_offers.sql` in Supabase; the 8 stored reads (7 Ridhi, 1 CPC) were
+  filled after a dry run (a second run filled 0).
+
+### Known limits
+- Only what the homepage shows: offers in the cart, by email or in a pop-up are not seen. A section's text is kept up
+  to 240 characters, so an offer far down a long section can be missed.
+
 ## 2026-12-12 (Team sign-in comes to main; live on the Droplet)
 
 Owner, 12 Dec 2026: per-person sign-in with Hidden / View only / Full per section (built on the team-logins branch,

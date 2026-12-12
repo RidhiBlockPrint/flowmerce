@@ -3,7 +3,7 @@
 // view uses (lib/cro.js) and the demo answers in the same shape as /api/cro/homepage-ideas and /api/cro/homepage-sites.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, TABS, homepageFigures, sectionName } from '../src/lib/cro.js';
+import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, TABS, gapCount, gapsText, homepageFigures, offerLines, offersCompareText, offerTags, sectionName, signalWhere } from '../src/lib/cro.js';
 import { NAV, tabLabel } from '../src/lib/routes.mjs';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
@@ -66,4 +66,105 @@ test('saving the watched brands in the demo cleans the addresses and changes the
     assert.equal(saved.saved, true);
     const d = await get('/cro/homepage-ideas?brand=ridhi');
     assert.deepEqual(d.sites.map((s) => s.site), ['ridhi.example', 'rival-two.example']);
+});
+
+// ----------------------------------------------------------------------------- Offers calendar (owner, 12 Dec 2026)
+const none = { pct: null, pct_up_to: false, product_pct: null, dollars_off: null, free_ship: false, free_ship_over: null, codes: [], deadline: null, events: [], sale: false };
+
+test('a calendar cell shows the main discount first, then free shipping', () => {
+    assert.deepEqual(offerLines({ ...none, pct: 70, pct_up_to: true, free_ship: true, free_ship_over: 0 }), ['Up to 70% off', 'Free shipping, all orders']);
+    assert.deepEqual(offerLines({ ...none, pct: 25, free_ship: true, free_ship_over: 100 }), ['25% off', 'Free shipping over $100']);
+    assert.deepEqual(offerLines({ ...none, dollars_off: 135 }), ['$135 off']);
+    assert.deepEqual(offerLines({ ...none, product_pct: 47, sale: true }), ['Some products 47% off']); // never as store-wide
+    assert.deepEqual(offerLines({ ...none, sale: true, free_ship: true }), ['Sale', 'Free shipping']);
+    assert.deepEqual(offerLines(none), []);
+    assert.deepEqual(offerLines(null), []);
+});
+
+test('the tags under a cell: events, the deadline, then codes', () => {
+    assert.deepEqual(offerTags({ ...none, events: ['Gift guide'], deadline: 'Ends soon', codes: ['XMAS15'] }), ['Gift guide', 'Ends soon', 'Code XMAS15']);
+    assert.deepEqual(offerTags(null), []);
+});
+
+test('the comparison line sets ours against the watched brands', () => {
+    const c = { week: '2026-12-07', ours_pct: 70, ours_free_ship: true, ours_free_ship_over: 0, theirs_read: 6, theirs_pct: [25, 40], theirs_with_pct: 2, theirs_with_free_ship: 4, theirs_free_ship_over: [100, 250] };
+    assert.equal(offersCompareText(c), 'Biggest discount: ours 70%, theirs 25%–40% (2 of 6 brands). Free shipping: ours on every order; theirs 4 of 6 brands, minimum $100–$250.');
+    assert.equal(offersCompareText({ ...c, ours_pct: null, theirs_pct: [40, 40], theirs_with_pct: 1, ours_free_ship: false, ours_free_ship_over: null, theirs_with_free_ship: 0, theirs_free_ship_over: null }),
+        'Biggest discount: ours none shown, theirs 40% (1 of 6 brands). Free shipping: ours none shown; theirs none shown.');
+});
+
+test('free shipping words: a minimum, no minimum shown, and every order', () => {
+    const c = { ours_pct: 70, theirs_read: 6, theirs_pct: null, theirs_with_pct: 0 };
+    const ship = (x) => offersCompareText({ ...c, ...x }).split('Free shipping: ')[1];
+    // the live week of 7 Dec 2026: Ridhi says "Free Worldwide Shipping" with no minimum; theirs run from every order to $250
+    assert.equal(ship({ ours_free_ship: true, ours_free_ship_over: null, theirs_with_free_ship: 6, theirs_free_ship_over: [0, 250] }),
+        'ours yes, no minimum shown; theirs 6 of 6 brands, minimum $0–$250.');
+    assert.equal(ship({ ours_free_ship: true, ours_free_ship_over: 100, theirs_with_free_ship: 2, theirs_free_ship_over: [0, 0] }),
+        'ours over $100; theirs 2 of 6 brands, on every order.');
+    assert.equal(ship({ ours_free_ship: true, ours_free_ship_over: 0, theirs_with_free_ship: 3, theirs_free_ship_over: [150, 150] }),
+        'ours on every order; theirs 3 of 6 brands, minimum $150.');
+    assert.equal(ship({ ours_free_ship: false, ours_free_ship_over: null, theirs_with_free_ship: 1, theirs_free_ship_over: null }),
+        'ours none shown; theirs 1 of 6 brands.');
+    assert.equal(offersCompareText({ ...c, theirs_read: 0 }), null); // no brand read: no comparison
+    assert.equal(offersCompareText(null), null);
+});
+
+test('the demo calendar answers 12 weeks for ours and the watched brands', async () => {
+    resetDemo();
+    const page = await get('/cro/homepage-ideas?brand=ridhi');
+    const d = await get('/cro/homepage-offers?brand=ridhi');
+    assert.equal(d.weeks.length, 12);
+    assert.deepEqual(d.sites.map((s) => s.site), page.sites.map((s) => s.site));
+    assert.equal(d.weeks.at(-1), page.figures_week);
+    assert.ok(d.sites.every((s) => d.weeks.every((w) => s.cells[w])));
+    assert.equal(d.compare.week, d.weeks.at(-1));
+    assert.ok(d.sites.some((s) => Object.values(s.cells).some((c) => c.status === 'failed' && c.offers === null)));
+});
+
+// ----------------------------------------------------------------------------- They do it, we don't (owner, 12 Dec 2026)
+test('where a signal was seen: the top bar or the section number', () => {
+    assert.equal(signalWhere({ words: 'Order by Dec 14', at: 1, top_bar: true }), 'in the top bar');
+    assert.equal(signalWhere({ words: 'Big sale', at: 3, top_bar: false }), 'near the top of the page');
+    assert.equal(signalWhere({ words: 'Shop the look', at: 4, top_bar: false }), 'further down the page');
+});
+
+test('the gap card says how many brands were read and how many things we do not show', () => {
+    assert.equal(gapsText(null), null);
+    assert.equal(gapsText({ read: 0, ours_read: true, gaps: 0 }), null); // nothing read: no card
+    assert.equal(gapsText({ read: 6, ours_read: true, gaps: 7 }), "We checked 6 competitor homepages. They do 7 things that we don't.");
+    assert.equal(gapsText({ read: 1, ours_read: true, gaps: 1 }), "We checked 1 competitor homepage. They do 1 thing that we don't.");
+    assert.equal(gapsText({ read: 3, ours_read: true, gaps: 0 }), "We checked 3 competitor homepages. They do nothing on this list that we don't.");
+    assert.match(gapsText({ read: 3, ours_read: false, gaps: 0 }), /our own homepage could not be checked/);
+    assert.equal(gapCount({ brands: [{}, {}, {}, {}] }, 10), '4 of 10 brands do this');
+    assert.equal(gapCount({ brands: [{}] }, 1), '1 of 1 brand does this');
+    assert.equal(gapCount({ brands: [] }, 1), '0 of 1 brand do this');
+});
+
+test('the demo page carries the gap count in the same answer, gaps first, only watched brands', async () => {
+    resetDemo(); // the demo keeps a saved watch list, so set the three demo brands first
+    await demoRequest('PUT', '/cro/homepage-sites?brand=ridhi', { sites: ['rival-one.example', 'rival-two.example', 'big-brand.example'] });
+    const d = await get('/cro/homepage-ideas?brand=ridhi');
+    const g = d.gaps;
+    assert.equal(g.read, 3);
+    assert.equal(g.gaps, g.rows.filter((r) => r.gap).length);
+    assert.ok(g.gaps > 0);
+    assert.ok(g.rows.slice(0, g.gaps).every((r) => r.gap)); // what they show and we don't comes first
+    assert.ok(g.rows.every((r) => r.brands.every((b) => d.watch.sites.includes(b.site) && b.words && b.at)));
+    await demoRequest('PUT', '/cro/homepage-sites?brand=ridhi', { sites: ['rival-two.example'] });
+    const one = (await get('/cro/homepage-ideas?brand=ridhi')).gaps;
+    assert.equal(one.read, 1);
+    assert.ok(one.rows.every((r) => r.brands.every((b) => b.site === 'rival-two.example')));
+    assert.equal(one.rows.find((r) => r.key === 'order_by').gap, false); // only big-brand showed it
+});
+
+test('the watch list can take brands from the competitor list (demo), and holds up to 12', async () => {
+    resetDemo();
+    const s = await get('/cro/homepage-sites/suggest?brand=ridhi');
+    assert.ok(s.brands.length > 0 && s.brands.every((b) => b.name && /\.example$/.test(b.site)));
+    assert.equal(typeof s.no_website, 'number');
+    assert.equal(s.off, null);
+    const many = Array.from({ length: 14 }, (_, i) => `rival-${i}.example`);
+    const saved = await demoRequest('PUT', '/cro/homepage-sites?brand=ridhi', { sites: many });
+    assert.equal(saved.max, 12);
+    assert.equal(saved.sites.length, 12);
 });

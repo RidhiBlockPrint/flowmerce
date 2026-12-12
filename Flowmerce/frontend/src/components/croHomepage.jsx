@@ -4,17 +4,20 @@
  * week from the public page, with what changed since the read before) next to our own homepage's figures: where
  * visitors go next and how homepage visits buy (GA4, US visitors) and how far they scroll (Clarity). One request when
  * the page opens: /api/cro/homepage-ideas (modules/cro/homepage_ideas.py), stored answers only. The words come from
- * lib/cro.js. Phone layout: one brand at a time, picked from a list (the computer layout shows them side by side). */
+ * lib/cro.js. Phone layout: one brand at a time, picked from a list (the computer layout shows them side by side).
+ * The Offers calendar card (12 Dec 2026) asks for /api/cro/homepage-offers only when opened. "They do it, we don't"
+ * (12 Dec 2026) comes in the same answer; "From the competitor list" asks /api/cro/homepage-sites/suggest only when
+ * pressed. */
 import { useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
-import { fmtDate, fmtInt } from '../lib/format';
-import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, homepageFigures, sectionName, shareText } from '../lib/cro';
+import { fmtDate, fmtDay, fmtInt } from '../lib/format';
+import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, gapCount, gapsText, homepageFigures, offerLines, offersCompareText, offerTags, sectionName, shareText, signalWhere } from '../lib/cro';
 import { CroEmpty, CroGate, Seg } from './cro';
 import { Notice } from './notices';
 import { useToast } from './overlays';
 import { Button, Card, Pill } from './ui';
 
-const NOTE_TITLE = { switch: 'Homepage read.', brands: 'No brands watched.', ga4: 'GA4 figures missing.', clarity: 'Clarity figures still few.' };
+const NOTE_TITLE = { switch: 'Homepage read.', brands: 'No brands watched.', ga4: 'GA4 figures missing.', clarity: 'Clarity figures still few.', gaps: 'Nothing to compare yet.' };
 const MARK = { new: { tone: 'accent', label: 'New' }, changed: { tone: 'info', label: 'Changed' } };
 const COLUMNS = { display: 'grid', gridAutoFlow: 'column', gridAutoColumns: 'minmax(230px, 1fr)', gap: 14, overflowX: 'auto', padding: '4px 2px 8px' };
 
@@ -24,11 +27,67 @@ export function HomepageIdeas({ brand }) {
     return (<CroGate query={q}>
       {(d) => (<>
         {Object.entries(d.notes ?? {}).map(([k, msg]) => <Notice key={k} tone="info" title={NOTE_TITLE[k] ?? 'Not shown.'}>{msg}</Notice>)}
+        <TheyDoWeDont gaps={d.gaps}/>
         <OurNumbers figures={d.figures}/>
         {d.sites.length ? <SideBySide sites={d.sites}/> : null}
+        <OffersCalendar brand={brand}/>
         <WatchList brand={brand} watch={d.watch} onSaved={q.reload}/>
       </>)}
     </CroGate>);
+}
+
+/** "They do it, we don't" (owner, 12 Dec 2026): ten things a homepage can do to sell, ours against the brands read this
+ * week, what they show and we don't first. Every tick keeps the words it came from, under "See the words". */
+// Large, plain type on purpose (owner, 12 Dec 2026: the small 11-12 px text was too hard to read).
+const BIG = { h2: { fontSize: 21, fontWeight: 650, margin: 0 }, h3: { fontSize: 17, fontWeight: 650, margin: '22px 0 10px' },
+    lead: { fontSize: 16, lineHeight: 1.5, margin: '6px 0 0', color: 'var(--ink-2)' }, body: { fontSize: 15, lineHeight: 1.55 },
+    note: { fontSize: 14, lineHeight: 1.5, color: 'var(--muted)' } };
+const LIST = { listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 12 };
+
+/** What the watched brands' homepages do that ours doesn't, as ideas to try, then what we already do. */
+function TheyDoWeDont({ gaps }) {
+    if (!gaps || !gaps.read) return null;
+    const ideas = gaps.rows.filter((r) => r.gap);
+    const done = gaps.ours_read ? gaps.rows.filter((r) => r.ours) : [];
+    const nobody = gaps.ours_read ? gaps.rows.filter((r) => !r.ours && !r.brands.length) : [];
+    return (<Card>
+      <h2 style={BIG.h2}>What other brands do that we don&rsquo;t</h2>
+      <p style={BIG.lead}>{gapsText(gaps)}</p>
+      <p style={{ ...BIG.note, margin: '4px 0 0' }}>Checked every week from each brand&rsquo;s homepage. Open &ldquo;See what they wrote&rdquo; for the proof.</p>
+      {ideas.length ? (<>
+        <h3 style={BIG.h3}>Ideas to try ({ideas.length})</h3>
+        <ol style={LIST}>{ideas.map((r) => <IdeaRow key={r.key} r={r} read={gaps.read}/>)}</ol>
+      </>) : null}
+      {done.length ? (<>
+        <h3 style={BIG.h3}>We already do this ({done.length})</h3>
+        <ul style={LIST}>{done.map((r) => (<li key={r.key} style={{ ...BIG.body, background: 'var(--ok-soft)', borderRadius: 10, padding: '12px 14px' }}>
+          <b style={{ color: 'var(--ok)' }}>&#10003; {r.label}</b>
+          <span style={{ color: 'var(--ink-2)' }}> &middot; on our page {signalWhere(r.ours)}{r.brands.length ? ` · ${gapCount(r, gaps.read)} too` : ''}</span>
+        </li>))}</ul>
+      </>) : null}
+      {nobody.length ? <p style={{ ...BIG.note, margin: '18px 0 0' }}>No brand shows these yet: {nobody.map((r) => r.label).join(', ')}.</p> : null}
+    </Card>);
+}
+
+/** One idea: what it is, why it helps, what we can do, and the brands' own words. */
+function IdeaRow({ r, read }) {
+    return (<li style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '14px 16px', background: 'var(--surface)' }}>
+      <div className="row" style={{ gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <b style={{ fontSize: 18 }}>{r.label}</b>
+        <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--warn)', background: 'var(--warn-soft)', borderRadius: 999, padding: '3px 12px' }}>{gapCount(r, read)}</span>
+      </div>
+      <p style={{ ...BIG.body, margin: '6px 0 0', color: 'var(--ink-2)' }}>{r.hint}</p>
+      {r.todo ? <p style={{ ...BIG.body, margin: '10px 0 0', padding: '10px 14px', background: 'var(--surface-3)', borderRadius: 8 }}><b>What we can do:</b> {r.todo}</p> : null}
+      <details style={{ marginTop: 10 }}>
+        <summary style={{ fontSize: 15, cursor: 'pointer', color: 'var(--ink-2)' }}>See what they wrote</summary>
+        <ul style={{ ...LIST, gap: 8, marginTop: 10 }}>
+          {r.brands.map((b) => (<li key={b.site} style={{ ...BIG.body, borderLeft: '3px solid var(--line)', paddingLeft: 12 }}>
+            <b>{b.site}</b> <span style={{ color: 'var(--muted)' }}>({signalWhere(b)})</span>
+            <div style={{ color: 'var(--ink-2)' }}>&ldquo;{b.words}&rdquo;</div>
+          </li>))}
+        </ul>
+      </details>
+    </li>);
 }
 
 /** Our homepage's own figures for one device at a time. */
@@ -113,13 +172,103 @@ function SectionItem({ x, n }) {
     </li>);
 }
 
+/** Offers calendar (owner, 12 Dec 2026): what each homepage offered, week by week. Its request is made only when the
+ * card is opened (light pages rule), so the page itself still makes one request on open. */
+function OffersCalendar({ brand }) {
+    const [open, setOpen] = useState(false);
+    const q = useApi(open ? `/cro/homepage-offers${qs({ brand })}` : null);
+    const sub = 'What each homepage offered, week by week, from the weekly read. Only what the homepage shows: offers in the cart, emails or pop-ups are not seen.';
+    if (!open)
+        return (<Card title="Offers calendar" sub={sub}><Button icon="calendar" onClick={() => setOpen(true)}>Show offers calendar</Button></Card>);
+    return (<Card title="Offers calendar" sub={sub}>
+      <CroGate query={q}>
+        {(d) => (<>
+          {Object.entries(d.notes ?? {}).map(([k, msg]) => <Notice key={k} tone="info" title="Offers calendar.">{msg}</Notice>)}
+          {offersCompareText(d.compare) ? <div className="small" style={{ marginBottom: 12 }}><b>Week of {fmtDate(d.compare.week)}:</b> {offersCompareText(d.compare)}</div> : null}
+          {d.sites.length ? <OffersTable d={d}/> : <CroEmpty icon="calendar" title="No offers yet">The calendar fills week by week.</CroEmpty>}
+        </>)}
+      </CroGate>
+    </Card>);
+}
+
+function OffersTable({ d }) {
+    const [pick, setPick] = useState(d.sites[0].site);
+    const picked = d.sites.find((s) => s.site === pick) ?? d.sites[0];
+    const shown = d.weeks.filter((w) => d.sites.some((s) => s.cells[w])).reverse(); // newest week first
+    if (!shown.length)
+        return <CroEmpty icon="calendar" title="No weeks read yet">The calendar fills week by week.</CroEmpty>;
+    return (<>
+      <div className="hide-sm table-wrap"><table className="t compact">
+        <thead><tr><th>Brand</th>{shown.map((w) => <th key={w}>{fmtDay(w)}</th>)}</tr></thead>
+        <tbody>{d.sites.map((s) => (<tr key={s.site}>
+          <td className="strong" style={{ whiteSpace: 'nowrap' }}>{s.site}{s.is_ours ? <> <Pill tone="ok">Ours</Pill></> : null}</td>
+          {shown.map((w) => <td key={w} style={{ minWidth: 150, verticalAlign: 'top' }}><OfferCell cell={s.cells[w]}/></td>)}
+        </tr>))}</tbody>
+      </table></div>
+      <div className="only-sm">
+        <select className="select" aria-label="Brand for offers" value={picked.site} onChange={(e) => setPick(e.target.value)} style={{ width: '100%', marginBottom: 12 }}>
+          {d.sites.map((s) => <option key={s.site} value={s.site}>{s.is_ours ? `${s.site} (ours)` : s.site}</option>)}
+        </select>
+        <ol style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {shown.map((w) => (<li key={w} style={{ border: '1px solid var(--line-2)', borderRadius: 10, padding: '8px 10px' }}>
+            <div className="muted xs">Week of {fmtDate(w)}</div><OfferCell cell={picked.cells[w]}/>
+          </li>))}
+        </ol>
+      </div>
+    </>);
+}
+
+function OfferCell({ cell }) {
+    if (!cell)
+        return <span className="muted xs">Not read</span>;
+    if (cell.status !== 'read')
+        return <span className="muted xs">{cell.status === 'refused' ? 'Refused' : 'Could not be read'}</span>;
+    if (!cell.offers)
+        return <span className="muted xs">Offers not read yet</span>;
+    const lines = offerLines(cell.offers);
+    const tags = offerTags(cell.offers);
+    if (!lines.length && !tags.length)
+        return <span className="muted xs">No offer shown</span>;
+    return (<div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      {lines.map((l, i) => <div key={l} className={i ? 'muted xs' : 'small strong'}>{l}</div>)}
+      {tags.length ? <div className="row" style={{ gap: 4, flexWrap: 'wrap', marginTop: 2 }}>{tags.map((t) => <Pill key={t} tone="neutral">{t}</Pill>)}</div> : null}
+    </div>);
+}
+
+/** "From the competitor list": the store's direct competitors with a website, to add with one press. */
+function Suggestions({ suggest, shown, full, onAdd }) {
+    if (suggest.off) return <div className="muted small mt-16">{suggest.off}</div>;
+    const left = suggest.brands.filter((b) => !shown.includes(b.site));
+    const empty = !suggest.brands.length ? 'No direct competitor has a website yet.' : !left.length ? 'All of them are already watched.' : null;
+    return (<div className="mt-16">
+      <div className="muted xs">Direct competitors with a website{suggest.no_website ? `; ${suggest.no_website} still have none (add it in CRO › Competitors, Edit list)` : ''}:</div>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+        {left.map((b) => (<button key={b.site} type="button" className="chip" disabled={full} title={`Watch ${b.site}`} onClick={() => onAdd(b.site)}>+ {b.name}</button>))}
+        {empty ? <span className="muted small">{empty}</span> : null}
+      </div>
+    </div>);
+}
+
 /** The brands watched for this store: add or remove websites, then save. */
 function WatchList({ brand, watch, onSaved }) {
     const toast = useToast();
     const [list, setList] = useState(null);
     const [typed, setTyped] = useState('');
     const [saving, setSaving] = useState(false);
+    const [suggest, setSuggest] = useState(null);
+    const [asking, setAsking] = useState(false);
     const shown = list ?? watch.sites;
+    const full = shown.length >= watch.max;
+    const fromList = async () => {
+        setAsking(true);
+        try {
+            setSuggest(await api.get(`/cro/homepage-sites/suggest${qs({ brand })}`));
+        } catch (e) {
+            toast.error(e);
+        } finally {
+            setAsking(false);
+        }
+    };
     const add = () => {
         const v = typed.trim();
         if (!v || shown.includes(v) || shown.length >= watch.max) return;
@@ -149,7 +298,9 @@ function WatchList({ brand, watch, onSaved }) {
         <input className="input" style={{ flex: '1 1 200px' }} placeholder="Add a website" value={typed} aria-label="Add a website"
           onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} disabled={shown.length >= watch.max}/>
         <Button icon="plus" onClick={add} disabled={!typed.trim() || shown.length >= watch.max}>Add</Button>
+        <Button icon="users" loading={asking} onClick={fromList}>From the competitor list</Button>
         <Button variant="primary" loading={saving} onClick={save} disabled={list === null}>Save</Button>
       </div>
+      {suggest ? <Suggestions suggest={suggest} shown={shown} full={full} onAdd={(site) => setList([...shown, site])}/> : null}
     </Card>);
 }

@@ -5,10 +5,13 @@ Rules (agreed with operations on 23 Nov 2026):
     sent longer ago is not listed (agreed 23 Nov: older history would flood Critical). For a parcel Amazon (MCF) sent
     the window is AMAZON_TRACK_DAYS (45): Amazon's tracking is not available after that (owner, 2 Dec). Orders not sent yet (Shopify unfulfilled, or with Amazon but not shipped)
     are not shown anywhere, and neither are cancelled or refunded orders (nor cancelled Amazon MCF orders).
+    Exception, only with SHIPPING_ORDER_JOURNEY on (owner, 12 Dec 2026): the order search (find_orders) finds any order
+    the snapshot holds, and its panel opens for orders the board does not track (unsent_detail).
   * Delivered by ANY evidence (Shopify, the carrier, FedEx's own tracking (fedex.py), Amazon's MCF
     data or its word on the order, a last scan saying
     "Delivered", a team mark or outcome, another parcel of the order, a shared tracking number): the whole order is
-    delivered and leaves every list; it only counts in the delivery figures. So is an order the team sent from Amazon
+    delivered and leaves every list; it only counts in the delivery figures. Exception, only with
+    SHIPPING_ORDER_JOURNEY on (owner, 12 Dec 2026): Shipments > Delivered lists the last DELIVERED_SHOWN_DAYS of them. So is an order the team sent from Amazon
     because it was out of stock: its Shopify note says out of stock, or it was fulfilled by hand from the Amazon MCF
     location (owner, 2 Dec; _stock_orders). And a Ridhi order the team fulfilled by hand from "Shop location" with no
     real carrier tracking (carrier "Other" or no number, # 5942), or whose carrier scans have not moved for 30+ days;
@@ -58,7 +61,7 @@ from ..seo.db import now as db_now
 from ..seo.integrations.google import service_account_email
 from ..seo.util import HttpError
 from . import amazon_mcf, dhl, fedex, mcf_sync
-from .config import is_new_db
+from .config import is_new_db, mcf_one_tracking_on, order_journey_on
 from .supabase import SupabaseError, client
 
 UTC = UTC
@@ -149,6 +152,17 @@ OUTCOMES = {
 # parcel's tracking number, or the carrier's claim number
 TEAM_OUTCOMES = ("delivered", "lost", "returned", "refunded", "reshipped", "claim_filed")
 REF_OUTCOMES = {"reshipped": "new tracking", "claim_filed": "claim"}
+# what the team records on an order not dispatched yet (owner, 12 Dec 2026), kept in Flowmerce only: Shopify is never
+# changed. The first three take the order off the In production list; On hold keeps it there with its reason.
+PRODUCTION_OUTCOMES = {
+    "cancelled": "Cancelled",
+    "refunded": "Refunded",
+    "moved": "Moved to another process",
+    "on_hold": "On hold",
+}
+PRODUCTION_CLOSES = ("cancelled", "refunded", "moved")
+# Shipments > Delivered lists orders delivered in the last 60 days (owner, 12 Dec 2026)
+DELIVERED_SHOWN_DAYS = 60
 LOST_RE = re.compile(r"\bdispos(?:e|al|ed)\b|\bdestroy(?:ed)?\b|\blost\b", re.I)
 RETURN_RE = re.compile(
     r"return(?:ed|ing)?\s+to\s+(?:the\s+)?(?:sender|shipper|seller|origin|amazon)|\brts\b", re.I
@@ -1616,7 +1630,11 @@ def build(brand: str | None, now: datetime | None = None, snap: Snapshot | None 
     facts = order_facts(snap.stock_orders)
     mcf = link_aftn(snap.mcf, scoped, facts)
     source = with_shopify_scans(
-        dhl.overlay(fedex.overlay(amazon_mcf.overlay(scoped, mcf), snap.fedex), snap.dhl), facts
+        dhl.overlay(
+            fedex.overlay(amazon_mcf.overlay(scoped, mcf, mcf_one_tracking_on()), snap.fedex),
+            snap.dhl,
+        ),
+        facts,
     )
     everything = [e for e in (_enrich(s, now) for s in source) if e]
     for e in everything:
@@ -1731,32 +1749,65 @@ def link_aftn(
     order id (the Shopify tag TikTokOrderID). Link each AFTN number to that MCF order's package, so the board reads
     Amazon's real status instead of the 2 Dec "counted as delivered" fallback (owner's audit, 4 Dec 2026: 29 of 42 AFTN
     orders link this way). With several packages the one not delivered yet is used: the order has not fully arrived.
-    A package already linked (the MCF sheet's AFTN column) is left alone. Returns new package dicts; input unchanged."""
+    A package already linked (the MCF sheet's AFTN column) is left alone. Returns new package dicts; input unchanged.
+
+    An AFTN order with no TikTok id (website and other sales-app orders the team sent with Amazon shipping) is linked
+    by brand + Shopify order number instead (owner, 12 Dec 2026: all 27 such orders matched this way). The brands
+    share order numbers, so the brand must match, and the MCF order must be created within the order's window
+    (_in_order_window), so an old order with the same number is never used. Without a match the parcel keeps the
+    2 Dec fallback, as before."""
     if not packages:
         return packages
     by_sfo: dict[str, list[dict[str, Any]]] = {}
+    by_order: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for p in packages:
         d = amazon_mcf._digits(p.get("sfo_id"))
         if len(d) >= 10:
             by_sfo.setdefault(d, []).append(p)
+        number, store = amazon_mcf._digits(p.get("displayable_order_id")), amazon_mcf._store_of(p)
+        if number and store:
+            by_order.setdefault((store, number), []).append(p)
     linked = {p["aftn"] for p in packages if p.get("aftn")}
     pick: dict[int, str] = {}  # id(package) -> AFTN number
     for r in rows:
         n = (r.get("tracking_number") or "").strip().upper()
+        if not n.startswith("AFTN") or n in linked:
+            continue
         tid = facts.get(_oid(r), {}).get("tiktok_id")
-        if not n.startswith("AFTN") or not tid or n in linked:
-            continue
-        mine = [p for p in by_sfo.get(tid, []) if p.get("tracking_number")]
-        if not mine:
-            continue
-        open_ = [p for p in mine if (p.get("tracking_status") or "").upper() != "DELIVERED"]
-        best = (
-            min(open_, key=lambda p: p.get("last_event_at") or "")
-            if open_
-            else max(mine, key=lambda p: p.get("delivered_at") or p.get("last_event_at") or "")
-        )
-        pick[id(best)] = n
+        if tid:
+            mine = by_sfo.get(tid, [])
+        else:
+            same_number = by_order.get((r.get("store") or "", amazon_mcf._digits(r.get("order_name"))), [])
+            mine = [p for p in same_number if _in_order_window(r, p)]
+        best = _package_to_follow([p for p in mine if p.get("tracking_number")])
+        if best is not None:
+            pick[id(best)] = n
     return [dict(p, aftn=pick[id(p)]) if id(p) in pick else p for p in packages]
+
+
+# An MCF order belongs to a Shopify order with the same number only if Amazon received it from the day before the
+# order (time zones) up to AFTN_ORDER_MATCH_DAYS after it. The longest real gap on 12 Dec 2026 was 49 days (an item
+# Amazon sent late).
+AFTN_ORDER_MATCH_DAYS = 60
+
+
+def _in_order_window(row: dict[str, Any], package: dict[str, Any]) -> bool:
+    """Whether Amazon received this MCF order within the Shopify order's window (missing dates: no)."""
+    placed, received = amazon_mcf._day(row.get("placed_at")), amazon_mcf._day(package.get("received_at"))
+    if placed is None or received is None:
+        return False
+    return -1 <= (received - placed).days <= AFTN_ORDER_MATCH_DAYS
+
+
+def _package_to_follow(packages: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The package whose status the AFTN parcel follows: the oldest one not delivered yet (the order has not fully
+    arrived), else the last one delivered. None when there is no package."""
+    if not packages:
+        return None
+    open_ = [p for p in packages if (p.get("tracking_status") or "").upper() != "DELIVERED"]
+    if open_:
+        return min(open_, key=lambda p: p.get("last_event_at") or "")
+    return max(packages, key=lambda p: p.get("delivered_at") or p.get("last_event_at") or "")
 
 
 def _merge_split_parcels(everything: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -3261,15 +3312,19 @@ def select_rows(
     needle = q.strip().lower()
     cutoff = ds.now - timedelta(days=days) if days else None
     out = []
+    # Shipments > Delivered exists only with the order desk on; off, "delivered" lists nothing, as before 12 Dec
+    delivered_list = cat == "delivered" and order_journey_on()
     source = (
         (ds.reshipped or [])
         if cat == "reshipped"
         else (ds.resolved or [])
         if cat in ("resolved", "lost")
+        else delivered_shown(ds)
+        if delivered_list
         else ds.rows
     )
     for r in source:
-        if r["cat"] == "delivered":
+        if r["cat"] == "delivered" and not delivered_list:
             continue
         if cutoff and (not r["created"] or r["created"] < cutoff):
             continue
@@ -3296,8 +3351,27 @@ def select_rows(
         ):
             continue
         out.append(r)
+    # newest delivery first, whatever the sort asks: it is a record, not a work list
+    if delivered_list:
+        return out
     out.sort(key=_sort_key(sort))
     return out
+
+
+def delivered_shown(ds: Dataset) -> list[dict[str, Any]]:
+    """Parcels delivered in the last DELIVERED_SHOWN_DAYS calendar days in India time, today included (by delivery
+    date, else order date), newest first. Shown only in Shipments > Delivered and the order search, never in the
+    active lists or figures (owner, 12 Dec 2026)."""
+    since = ds.now.astimezone(IST).date() - timedelta(days=DELIVERED_SHOWN_DAYS)
+    recent = [
+        (when, r)
+        for r in ds.everything
+        if r["cat"] == "delivered"
+        and not r["excluded"]
+        and (when := r.get("deliveredAt") or r.get("created")) is not None
+        and when.astimezone(IST).date() >= since
+    ]
+    return [r for _, r in sorted(recent, key=lambda x: x[0], reverse=True)]
 
 
 def shopify_url(r: dict[str, Any]) -> str:
@@ -3334,15 +3408,14 @@ def _amazon_parcel(r: dict[str, Any]) -> bool:
     """Whether the order's Amazon (MCF) word belongs to THIS parcel. The board carries the order's latest Amazon status
     on every parcel of the order, so a FedEx parcel the team sent itself (# RBP8183) would otherwise read "Shipped by
     Amazon" with the USPS parcel's number."""
-    if r["row_kind"] == "amazon" or r.get(
-        "amazon_same_parcel"
-    ):  # same box, Shopify has another number (# RBP8023)
+    # same box, Shopify has another number (# RBP8023), or Amazon handed it to a delivery partner (12 Dec 2026)
+    if r["row_kind"] == "amazon" or r.get("amazon_same_parcel") or r.get("amazon_hand_off"):
         return True
     amazon_no = (r.get("amazon_tracking") or "").strip().upper()
     own = (r.get("tracking_number") or "").strip().upper()
     if (
         own.startswith("AFTN") and amazon_no
-    ):  # linked to its Amazon package by the TikTok order id (link_aftn)
+    ):  # linked to its Amazon package by the TikTok order id, else brand + order number (link_aftn)
         return True
     if amazon_no and own:
         return amazon_no == own
@@ -3394,6 +3467,7 @@ def public_row(
         "orderCreatedAt": iso(r["created"]),
         "dispatchedAt": iso(r["shipped"]),
         "lastScanAt": iso(r["lastScan"]),
+        "deliveredAt": iso(r.get("deliveredAt")),
         "lastScan": r.get("last_scan_text") or "",
         "expectedAt": r.get("eta"),
         "trackUrl": r.get("track_url") or "",
@@ -3453,6 +3527,7 @@ def list_rows(ds: Dataset, page: int = 0, size: int = 25, **filters: Any) -> dic
         "page": page,
         "size": size,
         "pages": pages,
+        "deliveredDays": DELIVERED_SHOWN_DAYS,  # the screen names the Delivered window from here, never its own copy
         "rows": [public_row(ds, r, pk) for r in out[page * size : (page + 1) * size]],
         "facets": {
             "carriers": sorted({r["carrier_name"] for r in ds.rows if r["carrier_name"]}),
@@ -3472,11 +3547,30 @@ def list_rows(ds: Dataset, page: int = 0, size: int = 25, **filters: Any) -> dic
 
 # ------------------------------------------------------------------------------------------------ order detail
 def _find(ds: Dataset, order: str) -> list[dict[str, Any]]:
-    """The rows of one order. Ridhi and Cotton Print Club share order numbers, so on both brands together a number that
-    both use is refused with what to do, never shown or noted as one order (reviewer, 11 Dec 2026): the screen opens an
-    order with its own brand, so this only guards a link or call made without one."""
-    rows = [r for r in ds.everything if r["order_number"] == order]
-    found = {r.get("brand") or "" for r in rows}
+    """The board's rows of one order, one brand's only (_one_brand): the screen opens an order with its own brand, so
+    the guard only stops a link or call made without one."""
+    return _one_brand(order, [r for r in ds.everything if r["order_number"] == order])
+
+
+def _unsent(ds: Dataset, order: str) -> list[dict[str, Any]]:
+    """The snapshot's own rows of an order the board does not track (not dispatched yet, waiting at Amazon, or older
+    than the board's window), as the snapshot has them, so it can still be opened and noted (owner, 12 Dec 2026)."""
+    stores = set(brand_stores(ds.brand))
+    return _one_brand(
+        order,
+        [
+            r
+            for r in ds.snap.rows
+            if r.get("store") in stores
+            and (r.get("order_name") or str(r.get("order_id") or "")) == order
+        ],
+    )
+
+
+def _one_brand(order: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rows, when they are one brand's order. Ridhi and Cotton Print Club share order numbers, so on both brands
+    together a number that both use is refused with what to do (reviewer, 11 Dec 2026)."""
+    found = {r.get("brand") or STORE_BRAND.get(r.get("store") or "", "") for r in rows}
     if len(found) > 1:
         from ..seo.config import config  # the brands' display names, kept in one place
 
@@ -3606,6 +3700,22 @@ def annotation(store: str, order_id: int) -> dict[str, Any]:
         "outcomeAt": m.get("outcome_at"),
         "outcomeBy": m.get("outcome_by"),
         "outcomeRef": m.get("outcome_ref") or None,
+        "production": production_outcome(m),
+    }
+
+
+def production_outcome(m: dict[str, Any]) -> dict[str, Any] | None:
+    """What the team recorded on an order not dispatched yet (PRODUCTION_OUTCOMES), from its marks row; None if nothing."""
+    key = m.get("production_outcome") or ""
+    if key not in PRODUCTION_OUTCOMES:
+        return None
+    return {
+        "key": key,
+        "label": PRODUCTION_OUTCOMES[key],
+        "closes": key in PRODUCTION_CLOSES,
+        "at": m.get("production_outcome_at"),
+        "by": m.get("production_outcome_by"),
+        "ref": m.get("production_outcome_ref") or None,
     }
 
 
@@ -3678,6 +3788,9 @@ def order_detail(ds: Dataset, order: str) -> dict[str, Any] | None:
                     if r.get("fedex") or r.get("dhl")
                     else None
                 )
+                # Amazon named the partner (amazon_mcf._one_tracking): Amazon's scans are that number's, not the
+                # old Amazon number's record behind tracking_id
+                or (_amazon_events(r) if r.get("amazon_hand_off") == "amazon" else None)
                 or ev.get(r.get("tracking_id") or "", [])
                 or _amazon_events(r)
                 or sh_ev.get((r.get("tracking_number") or "").strip().upper(), []),
@@ -3705,12 +3818,214 @@ def order_detail(ds: Dataset, order: str) -> dict[str, Any] | None:
     }
 
 
+FIND_MIN_CHARS = 3  # the order search waits for this many letters or digits
+# orders shown for one search (owner, 12 Dec 2026: 5, so Today's triage below stays in view)
+FIND_LIMIT = 5
+
+
+def find_orders(ds: Dataset, q: str) -> list[dict[str, Any]]:
+    """Orders whose number or any tracking number holds the text, each with where it is now (owner, 12 Dec 2026: one
+    search that finds an order in production, shipping, delivered or closed). The order whose number is the text comes
+    first, then other order numbers holding it, then tracking numbers; newest first within each. It searches everything
+    the snapshot holds for the brand, tracked or not; [] for fewer than FIND_MIN_CHARS characters."""
+    needle = re.sub(r"[^a-z0-9]", "", q.lower())
+    if len(needle) < FIND_MIN_CHARS:
+        return []
+    stores = set(brand_stores(ds.brand))
+    hits: dict[tuple[str, str], tuple[int, dict[str, Any]]] = {}
+    raw: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for r in ds.snap.rows:
+        if r.get("store") not in stores:
+            continue
+        number = r.get("order_name") or str(r.get("order_id") or "")
+        key = (r.get("store") or "", number)
+        raw.setdefault(key, []).append(r)
+        rank = _find_rank(needle, number, r.get("tracking_number") or "")
+        if rank is not None and rank < hits.get(key, (9, r))[0]:
+            hits[key] = (rank, r)
+    tracked: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for r in ds.everything:
+        tracked.setdefault((r.get("store") or "", r["order_number"]), []).append(r)
+    found = [
+        (
+            rank,
+            {
+                "order": number,
+                "brand": STORE_BRAND.get(store, store),
+                "placedAt": iso(ts(r.get("placed_at"))),
+                "where": where_now(
+                    tracked.get((store, number), []), raw[(store, number)], _production_mark(ds, r)
+                ),
+            },
+        )
+        for (store, number), (rank, r) in hits.items()
+    ]
+    newest = sorted(found, key=lambda f: f[1]["placedAt"] or "", reverse=True)
+    return [f for _, f in sorted(newest, key=lambda f: f[0])][:FIND_LIMIT]
+
+
+def _find_rank(needle: str, number: str, tracking: str) -> int | None:
+    """0: the order number is the text; 1: the order number holds it; 2: a tracking number holds it; None: no match.
+    Each field on its own, never a match across the two."""
+    plain = re.sub(r"[^a-z0-9]", "", number.lower())
+    if plain == needle or re.sub(r"[^0-9]", "", plain) == needle:
+        return 0
+    if needle in plain:
+        return 1
+    return 2 if needle in re.sub(r"[^a-z0-9]", "", tracking.lower()) else None
+
+
+def _production_mark(ds: Dataset, r: dict[str, Any]) -> dict[str, Any] | None:
+    """What the team recorded on this order before dispatch (Cancelled, On hold...), from the board's marks."""
+    oid = str(r.get("order_id") or "")
+    if not oid.isdigit():
+        return None
+    return production_outcome(ds.marks.get((r.get("store") or "", int(oid)), {}))
+
+
+def where_now(
+    rows: list[dict[str, Any]], raw: list[dict[str, Any]], team: dict[str, Any] | None = None
+) -> str:
+    """Where an order is now, in a few words: from the board's rows of it, else from its snapshot rows (`raw`) and what
+    the team recorded before dispatch (`team`, production_outcome). A parcel still open comes first: an order with one
+    parcel delivered and another on its way stays open (owner, 4 Dec 2026), so it is never called "Delivered". Nor is
+    an order Shopify shows only partly fulfilled: the rest is still to be dispatched (#7157, 12 Dec 2026)."""
+    if still_open := _open_parcels(rows):
+        worst = min(still_open, key=lambda r: SECTIONS.index(r["cat"]))
+        part = worst.get("partial")
+        delivered = f" · {part['delivered']} of {part['of']} parcels delivered" if part else ""
+        return f"Shipping: {LABELS[worst['cat']]}{delivered}"
+    if _rest_not_sent(raw) and not (team and team["closes"]):
+        return PARTLY_SENT_LABEL
+    if any(r["cat"] == "delivered" for r in rows):
+        return "Delivered"
+    if done := next((r["resolved"] for r in rows if r.get("resolved")), None):
+        return f"Resolved: {done['label']}"
+    if excluded := next((r["excluded"] for r in rows if r["excluded"]), None):
+        return str(excluded).capitalize()
+    if any(r.get("cancelled_at") for r in raw):
+        return "Cancelled"
+    if any(r.get("reshipped") for r in rows):
+        return "Reshipped"
+    if sent_before_window(raw):
+        return UNTRACKED_LABEL
+    if team:
+        return (
+            f"Closed before dispatch: {team['label']}"
+            if team["closes"]
+            else f"Not dispatched yet, {team['label'].lower()}"
+        )
+    return "Not dispatched yet"
+
+
+def _open_parcels(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The order's parcels still in a shipping section: not reshipped, resolved, cancelled or refunded."""
+    return [
+        r
+        for r in rows
+        if r.get("cat") in SECTIONS
+        and not r.get("reshipped")
+        and not r.get("resolved")
+        and not r["excluded"]
+    ]
+
+
+UNTRACKED_LABEL = "Dispatched, older than the tracking window"
+PARTLY_SENT_LABEL = "Partly dispatched: the rest is not dispatched yet"
+
+
+def _rest_not_sent(raw: list[dict[str, Any]]) -> bool:
+    """Whether Shopify shows the order only partly fulfilled, not cancelled or refunded: part of it still waits to be
+    dispatched, as on the In production page."""
+    return any(
+        "PARTIAL" in (r.get("fulfillment_status") or "").upper()
+        and not r.get("cancelled_at")
+        and "REFUNDED" not in (r.get("financial_status") or "").upper()
+        for r in raw
+    )
+
+
+def sent_before_window(raw: list[dict[str, Any]]) -> bool:
+    """The snapshot shows the order was dispatched (a parcel with a dispatch date, or Shopify fulfilled), though the
+    board no longer follows it: sent more than TRACK_DAYS ago (Amazon: AMAZON_TRACK_DAYS). Never "not dispatched"."""
+    return any(
+        (r.get("row_kind") != "order" and r.get("shipped_at"))
+        or (r.get("fulfillment_status") or "").upper() in ("FULFILLED", "PARTIALLY_FULFILLED")
+        for r in raw
+    )
+
+
+def unsent_detail(ds: Dataset, order: str) -> dict[str, Any] | None:
+    """The order panel of an order the board does not track (not dispatched yet, or out of its window): no parcels,
+    the same order check and team actions (owner, 12 Dec 2026). None when the snapshot has no such order."""
+    rows = _unsent(ds, order)
+    if not rows:
+        return None
+    first = next((r for r in rows if r.get("row_kind") == "order"), rows[0])
+    oid = str(first.get("order_id") or "")
+    paid = (first.get("financial_status") or "").upper()
+    return {
+        "order": order,
+        "excluded": "cancelled"
+        if first.get("cancelled_at")
+        else "refunded"
+        if paid in ("REFUNDED", "PARTIALLY_REFUNDED")
+        else None,
+        "brand": STORE_BRAND.get(first.get("store") or "", ""),
+        "shopifyUrl": shopify_url(first),
+        "destination": None,
+        "items": [],
+        "packages": [],
+        "sentUntracked": UNTRACKED_LABEL if sent_before_window(rows) else None,
+        "check": {
+            "fulfillment": (first.get("fulfillment_status") or "").upper(),
+            "financial": paid,
+            "cancelled": bool(first.get("cancelled_at")),
+            "notesSayDone": bool(first.get("note_done")),
+            "createdAt": iso(ts(first.get("placed_at"))),
+            "total": float(first["total"]) if first.get("total") is not None else None,
+            "currency": first.get("currency") or "",
+            "amazon": first.get("amazon_status"),
+            "amazonAt": first.get("amazon_at"),
+            "amazonRef": first.get("amazon_ref"),
+            "amazonKnown": ds.snap.amazon,
+        },
+        "checkAvailable": True,
+        # an Amazon-only record has no Shopify order id, so nothing can be noted on it
+        "annotation": annotation(first["store"], int(oid)) if oid.isdigit() else None,
+    }
+
+
+def _set_production_outcome(store: str, oid: int, key: str, ref: str, at: str, by: str) -> None:
+    """Record what happened to an order not dispatched yet. Moved and On hold need to say where or why; the text is
+    kept plain and short (it is shown back on the screen as text, never as HTML)."""
+    key = (key or "").strip().lower()
+    if key not in PRODUCTION_OUTCOMES:
+        raise HttpError(
+            400, f"Choose one of: {', '.join(PRODUCTION_OUTCOMES.values())}.", "bad_request"
+        )
+    why = re.sub(r"\s+", " ", ref or "").strip()[:120]
+    if key in ("moved", "on_hold") and not why:
+        need = "where the order went" if key == "moved" else "why the order is on hold"
+        raise HttpError(400, f"Write {need} first.", "bad_request")
+    run(
+        "UPDATE shipping_order_marks SET production_outcome = ?, production_outcome_at = ?, "
+        "production_outcome_by = ?, production_outcome_ref = ? WHERE store = ? AND order_id = ?",
+        key,
+        at,
+        by,
+        why or None,
+        store,
+        oid,
+    )
+
+
 def annotate(
     ds: Dataset, order: str, action: str, text: str, by: str, ref: str = ""
 ) -> dict[str, Any]:
-    pkgs = _find(ds, order)
-    if not pkgs:
-        raise HttpError(404, "No shipment found for that order.", "not_found")
+    pkgs = _find(ds, order) or _unsent(ds, order)
+    if not pkgs or not str(pkgs[0].get("order_id") or "").isdigit():
+        raise HttpError(404, f"No order {order} found in Shopify for this brand.", "not_found")
     store, oid = pkgs[0]["store"], int(pkgs[0]["order_id"])
     at = db_now()
     run("INSERT OR IGNORE INTO shipping_order_marks (store, order_id) VALUES (?, ?)", store, oid)
@@ -3775,6 +4090,15 @@ def annotate(
             store,
             oid,
         )
+    elif action == "production":
+        _set_production_outcome(store, oid, text, ref, at, by)
+    elif action == "clear_production":
+        run(
+            "UPDATE shipping_order_marks SET production_outcome = NULL, production_outcome_at = NULL, "
+            "production_outcome_by = NULL, production_outcome_ref = NULL WHERE store = ? AND order_id = ?",
+            store,
+            oid,
+        )
     elif action == "clear_outcome":
         run(
             "UPDATE shipping_order_marks SET outcome = NULL, outcome_at = NULL, outcome_by = NULL, outcome_ref = NULL "
@@ -3800,7 +4124,7 @@ def annotate(
         ds.marks = _marks(brand_stores(ds.brand))
     ds.memo.clear()  # this board changed in place: its figures must be worked out again
     forget_built()  # other brands' boards still show the old mark: rebuild them
-    detail = order_detail(ds, order)
+    detail = order_detail(ds, order) or unsent_detail(ds, order)
     if detail is None:  # found a moment ago, so only a concurrent reload can cause this
         raise HttpError(404, "No shipment found for that order.", "not_found")
     return detail
