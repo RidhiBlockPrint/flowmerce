@@ -12,6 +12,7 @@ for Google alone answers GoogleNotConnectedError with the reason.
 from __future__ import annotations
 
 import functools
+import logging
 from collections import defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -19,13 +20,23 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from ..creative.insights import hook_of
 from ..shipping.supabase import SupabaseError
 from . import data, metrics, store_fit
 from . import diagnosis as dx
-from .config import BRAND_STORE, STORE_TIMEZONE, check_brand, google_account, meta_account
+from .config import (
+    BRAND_STORE,
+    STORE_TIMEZONE,
+    check_brand,
+    google_account,
+    meta_account,
+    sheet_test_rule_on,
+)
 from .google_ads import CHANNEL_TYPE
 from .metrics import Totals, block, div, pct, ratio
 from .sync import account_today
+
+log = logging.getLogger(__name__)
 
 MAX_RANGE_DAYS = 366
 TREND_MIN_DAYS = 14
@@ -52,7 +63,6 @@ READ_ONLY = (
     "mark "
     "it done here."
 )
-GOOGLE_RULES_NOTE = "No Google rules are agreed yet, so there are no automatic Google suggestions."
 GLOSSARY = [
     (
         "MER",
@@ -529,7 +539,68 @@ def _side(
     }
 
 
+def _trend_rows(
+    c: Ctx,
+    meta: dict[str, Any],
+    google: dict[str, Any],
+    store: dict[str, Any],
+    start: date,
+    end: date,
+) -> list[dict[str, Any]]:
+    """One row a day from `start` to `end`: every platform's spend, store sales, MER and the day's
+    colour on the strip."""
+    trend: list[dict[str, Any]] = []
+    d = start
+    while d <= end:
+        m = meta.get(d.isoformat()) or {}
+        gd = google.get(d.isoformat()) or {}
+        s = store.get(d.isoformat()) or {}
+        m_spend = float(m.get("spend") or 0)
+        g_spend = float(gd.get("spend") or 0)
+        spend = m_spend + g_spend
+        sales = float(s.get("sales") or 0)
+        ex = sales - float(s.get("bulk_amount") or 0)
+        day_mer = div(ex, spend)
+        trend.append(
+            {
+                "date": d.isoformat(),
+                "meta_spend": round(m_spend, 2),
+                "google_spend": round(g_spend, 2) if c.g_key else None,
+                "spend": round(spend, 2),
+                "sales": round(sales, 2),
+                "sales_ex_bulk": round(ex, 2),
+                "mer": ratio(sales, spend),
+                "mer_ex_bulk": None if day_mer is None else round(day_mer, 2),
+                "meta_roas": ratio(float(m.get("value") or 0), m_spend),
+                "google_roas": ratio(float(gd.get("value") or 0), g_spend) if c.g_key else None,
+                "purchases": float(m.get("purchases") or 0) + float(gd.get("purchases") or 0),
+                "orders": int(s.get("orders") or 0),
+                "colour": metrics.day_colour(day_mer, c.rules),
+                "in_range": c.frm <= d <= c.to,
+            }
+        )
+        d += timedelta(days=1)
+    return trend
+
+
 # ------------------------------------------------------------------ overview
+@_kept
+def days(brand: str, platform: str, frm: str | None, to: str | None) -> dict[str, Any]:
+    """The Overview strip's days by week or month (owner, 7 Dec 2026): one row a day from `frm` to
+    `to` (up to 366 days), as in the overview's trend, with the gate lines that colour them."""
+    c = context(brand, platform, frm, to, "none", None)
+    meta, google, store = _together(
+        lambda: _meta_days(c, c.frm, c.to),
+        lambda: _google_days(c, c.frm, c.to),
+        lambda: _store(c, c.frm, c.to),
+    )
+    return {
+        **_info(c),
+        "trend": _trend_rows(c, meta, google, store, c.frm, c.to),
+        "gate_lines": {"green": c.rules["gate_green_3d"], "red": c.rules["gate_red"]},
+    }
+
+
 @_kept
 def overview(
     brand: str,
@@ -585,37 +656,7 @@ def overview(
     complete = all(x is not None and x >= c.to for x in saved)
     week = _side(every, store, c.to - timedelta(days=6), c.to)
     g = metrics.gate(mer(3), mer(7), week["total_spend"] / 7, c.rules, complete)
-    trend = []
-    d = trend_from
-    while d <= c.to:
-        m = meta.get(d.isoformat()) or {}
-        gd = google.get(d.isoformat()) or {}
-        s = store.get(d.isoformat()) or {}
-        m_spend = float(m.get("spend") or 0)
-        g_spend = float(gd.get("spend") or 0)
-        spend = m_spend + g_spend
-        sales = float(s.get("sales") or 0)
-        ex = sales - float(s.get("bulk_amount") or 0)
-        day_mer = div(ex, spend)
-        trend.append(
-            {
-                "date": d.isoformat(),
-                "meta_spend": round(m_spend, 2),
-                "google_spend": round(g_spend, 2) if c.g_key else None,
-                "spend": round(spend, 2),
-                "sales": round(sales, 2),
-                "sales_ex_bulk": round(ex, 2),
-                "mer": ratio(sales, spend),
-                "mer_ex_bulk": None if day_mer is None else round(day_mer, 2),
-                "meta_roas": ratio(float(m.get("value") or 0), m_spend),
-                "google_roas": ratio(float(gd.get("value") or 0), g_spend) if c.g_key else None,
-                "purchases": float(m.get("purchases") or 0) + float(gd.get("purchases") or 0),
-                "orders": int(s.get("orders") or 0),
-                "colour": metrics.day_colour(day_mer, c.rules),
-                "in_range": d >= c.frm,
-            }
-        )
-        d += timedelta(days=1)
+    trend = _trend_rows(c, meta, google, store, trend_from, c.to)
     goal = c.rules["goal_daily_sales"]
     avg_sales = week["sales_ex_bulk"] / 7
 
@@ -758,6 +799,7 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
     )
     camps = {x["id"]: x for x in st["campaigns"]}
     sets = {x["id"]: x for x in st["ad_sets"]}
+    judge = metrics.verdict_by_sheet if sheet_test_rule_on() else metrics.verdict
     rows = []
     for a in st["ads"]:
         w = win.get(a["id"], {})
@@ -782,11 +824,12 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
             life = Totals(spend=d14.spend, purchases=d14.purchases, value=d14.value)
         if life.spend < d14.spend:  # lifetime is refreshed nightly: never below the last 14 days
             life = Totals(spend=d14.spend, purchases=d14.purchases, value=d14.value)
-        verdict, reason = metrics.verdict(d3, d7, life, ctype == "abo", c.rules)
+        verdict, reason = judge(d3, d7, life, ctype == "abo", c.rules)
         launched = _local_day(a.get("created_time"), c)
         raw = w.get("cur") or {}
         p25, p50, p75, p95 = (int(raw.get(k) or 0) for k in ("p25", "p50", "p75", "p95"))
         plays = int(raw.get("plays") or 0)
+        with_video = metrics.has_video(a.get("format"), p25)
         name = str(a.get("name") or "")
         parts = [p.strip() for p in name.split("|")]
         rows.append(
@@ -803,6 +846,7 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
                 "campaign_type": ctype,
                 "product_line": metrics.product_line(str(camp.get("name") or "")),
                 "ad_set": (sets.get(a["ad_set_id"]) or {}).get("name", ""),
+                "ad_set_id": a["ad_set_id"],
                 "launched": launched.isoformat() if launched else None,
                 "days_live": (c.to - launched).days + 1 if launched else None,
                 "is_new": bool(launched and (c.to - launched).days < 7),
@@ -821,6 +865,8 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
                 "roas_7d": ratio(d7.value, d7.spend),
                 "roas_14d": ratio(d14.value, d14.spend),
                 "spend_7d": round(d7.spend, 2),
+                # Ads > Today's "not spending" check (owner, 11 Dec 2026).
+                "spend_3d": round(d3.spend, 2),
                 "purchases_7d": d7.purchases,
                 "lifetime": {
                     "spend": round(life.spend, 2),
@@ -844,10 +890,18 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
                     "length_s": float(a["video_length_s"])
                     if a.get("video_length_s") is not None
                     else None,
+                    # The media buyer's sheet (owner, 10 Dec 2026): shares of all impressions.
+                    "sheet_hook_rate": metrics.hook_rate(p25, cur.impressions),
+                    "hold_rate": _hold_rate(raw),
                 }
-                if video
+                if with_video
                 else None,
+                "prev_spend": round(prev.spend, 2),
+                "opening": hook_of(a.get("primary_text"))[0],
                 "_ctype": ctype,
+                "_text": f"{a.get('primary_text') or ''}\n{a.get('headline') or ''}",
+                "_primary": str(a.get("primary_text") or ""),
+                "_headline": str(a.get("headline") or ""),
                 "_life": life,
                 "_d3": d3,
                 "_d7": d7,
@@ -856,6 +910,63 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
             }
         )
     return rows, st, win
+
+
+def _hold_rate(raw: dict[str, Any]) -> float | None:
+    """ThruPlays ÷ the impressions of the days that carry them (none before 10 Dec 2026, or before
+    new-database-sql/ads_thruplays.sql is run)."""
+    if raw.get("thruplays") is None:
+        return None
+    return metrics.hold_rate(float(raw["thruplays"]), float(raw.get("tp_impressions") or 0))
+
+
+@_kept
+def every_ad_lifetime(brand: str) -> dict[str, Any]:
+    """Every Meta ad the account has, paused and archived ones included, with its lifetime totals
+    in US dollars, its landing page and the ad account's id, for the Creative briefs: they judge a
+    creative by all its copies added up (owner, 10 Dec 2026, work-lists decision 6)."""
+    c = _recent(brand)
+    st, links, rate = _together(
+        lambda: data.structure(c.key), lambda: data.ad_links(c.key), lambda: _rate_now(c)
+    )
+    camps = {x["id"]: x for x in st["campaigns"]}
+    sets = {x["id"]: x for x in st["ad_sets"]}
+    ads = []
+    for a in st["ads"]:
+        camp = camps.get(a["campaign_id"]) or {}
+        daily = camp.get("daily_budget")
+        budget = float(daily) / rate if daily is not None else None
+        spend = float(a.get("lt_spend") or 0) / rate
+        value = float(a.get("lt_value") or 0) / rate
+        name = str(a.get("name") or "")
+        ads.append(
+            {
+                "id": str(a["id"]),
+                "code": metrics.ad_code(name),
+                "name": name,
+                "status": a.get("status"),
+                "format": a.get("format"),
+                "campaign": camp.get("name"),
+                "campaign_type": metrics.campaign_type(
+                    str(camp.get("name") or ""), camp.get("objective"), budget
+                ),
+                "product_line": metrics.product_line(str(camp.get("name") or "")),
+                "ad_set": (sets.get(a["ad_set_id"]) or {}).get("name", ""),
+                "ad_set_id": a["ad_set_id"],
+                "lifetime": {
+                    "spend": round(spend, 2),
+                    "purchases": float(a.get("lt_purchases") or 0),
+                    "value": round(value, 2),
+                    "roas": ratio(value, spend),
+                },
+            }
+        )
+    acc = meta_account(brand)
+    return {
+        "ads": ads,
+        "links": links,
+        "account_id": acc.account_id.removeprefix("act_") if acc else None,
+    }
 
 
 def ad_spend_with_links(brand: str, frm: str, to: str) -> dict[str, Any]:
@@ -1160,14 +1271,7 @@ def _google_campaign_rows(c: Ctx) -> list[dict[str, Any]]:
 
 
 # ------------------------------------------------------------------ funnel
-FUNNEL_META = [
-    ("impressions", "Impressions"),
-    ("link_clicks", "Link clicks"),  # the Daily sheet's funnel; outbound clicks can be below LPV
-    ("lpv", "Landing page views"),
-    ("atc", "Add to cart"),
-    ("ic", "Checkout started"),
-    ("purchases", "Purchases"),
-]
+FUNNEL_META = list(metrics.FUNNEL_STEPS)  # the Daily sheet's funnel (metrics.py)
 
 
 FUNNEL_GOOGLE = [("impressions", "Impressions"), ("clicks", "Clicks"), ("purchases", "Purchases")]
@@ -1260,6 +1364,51 @@ def funnel(
                 else ["Google Ads is not connected for this brand, so its funnel is not shown."]
             ),
         ],
+    }
+
+
+# ------------------------------------------------------------------ funnel of one group
+GROUP_FUNNEL_DAYS = (7, 30)  # the work lists judge on 7 days, the briefs on 30
+MOST_GROUP_ADS = 300
+OUTBOUND_NOTE = (
+    "Clicks here are outbound clicks: link clicks per ad come once "
+    "new-database-sql/ads_thruplays.sql is run."
+)
+
+
+@_kept
+def group_funnel(
+    brand: str, days: int, ad_set: str | None = None, ads: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    """The funnel of one ad set, or of a group of ads (a creative with its versions, or a product's
+    ads as Creative tags them), over the last `days` complete days: each step with the share kept
+    and lost and what one person reaching it cost (owner, 10 Dec 2026). Read only when a row of a
+    work list is opened (light pages)."""
+    if days not in GROUP_FUNNEL_DAYS:
+        raise InputError(f"days must be one of {', '.join(map(str, GROUP_FUNNEL_DAYS))}.")
+    if not ad_set and not ads:
+        raise InputError("Say which ad set or which ads.")
+    if len(ads) > MOST_GROUP_ADS:
+        raise InputError(f"At most {MOST_GROUP_ADS} ads in one funnel.")
+    base = context(brand, "meta")
+    c = replace(base, frm=base.to - timedelta(days=days - 1))
+    st, win = _together(lambda: data.structure(c.key), lambda: _windows(c))
+    ids = set(ads) or {str(a["id"]) for a in st["ads"] if str(a.get("ad_set_id")) == ad_set}
+    rows = [win[i]["cur"] for i in ids if "cur" in win.get(i, {})]
+    sums = {k: sum(float(r.get(k) or 0) for r in rows) for k, _ in metrics.FUNNEL_STEPS}
+    outbound = bool(rows) and "link_clicks" not in rows[0]
+    if outbound:
+        sums["link_clicks"] = sum(float(r.get("clicks") or 0) for r in rows)
+    spend = round(sum(float(r.get("spend") or 0) for r in rows), 2)
+    return {
+        "brand": brand,
+        "from": c.frm.isoformat(),
+        "to": c.to.isoformat(),
+        "days": days,
+        "ads": len(ids),
+        "spend": spend,
+        "steps": metrics.funnel_drops(sums, spend),
+        "note": OUTBOUND_NOTE if outbound else None,
     }
 
 
@@ -1386,14 +1535,49 @@ def gap(brand: str) -> dict[str, Any]:
     }
 
 
+# ------------------------------------------------------------------ where new versions are tested
+@_kept
+def launch_map(brand: str) -> dict[str, Any]:
+    """Where a new version of a winning ad is tested, and the ROAS it must reach (Creative's version
+    briefs; the media buyer's sheet, 9 Dec 2026): each live testing (ABO) campaign of the last 7
+    days, the most spent first, with the scaling (CBO) campaign its winners move to, which is the
+    product's CBO that spent the most."""
+    c = _recent(brand)
+    rows, _st, _w = _ads(c)
+    return {"win_roas": c.rules["win_roas"], "launch": _launch_rows(_campaign_rows(c, rows))}
+
+
+def _launch_rows(camps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    scaling = _scaling(camps)
+    out = []
+    for x in sorted(camps, key=lambda x: -x["spend"]):
+        if x["type"] != "abo" or (x["status"] != "ACTIVE" and not x["spend"]):
+            continue
+        target = scaling.get(x["product_line"])
+        out.append(
+            {
+                "product_line": x["product_line"],
+                "line_label": metrics.LINE_LABEL.get(x["product_line"], x["product_line"]),
+                "test_campaign_id": x["id"],
+                "test_campaign": x["name"],
+                "spend_7d": x["spend"],
+                "scale_campaign_id": target["id"] if target else None,
+                "scale_campaign": target["name"] if target else None,
+            }
+        )
+    return out
+
+
 # ------------------------------------------------------------------ suggestions
 def x2(v: float | None) -> str:
     """A ratio for a sentence: 1.87, or n/a."""
     return "n/a" if v is None else f"{v:.2f}"
 
 
-def _actions(c: Ctx) -> list[dict[str, Any]]:
-    (rows, _st, _w), marks = _together(lambda: _ads(c), lambda: data.action_status(c.brand))
+def _action_cards(c: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rules' suggestions (stop, refresh, budget, iterate, old sale text, needs a fair test)
+    from ad rows already read: Ads > Today (today_service.py) passes its own rows, read once, and
+    ranks the cards."""
     camps = _campaign_rows(c, rows)
     out: list[dict[str, Any]] = []
 
@@ -1404,7 +1588,6 @@ def _actions(c: Ctx) -> list[dict[str, Any]]:
                 "confidence": "Medium",
                 "daily_impact": 0,
                 **a,
-                "status": marks.get(a["id"], "open"),
             }
         )
 
@@ -1475,61 +1658,83 @@ def _actions(c: Ctx) -> list[dict[str, Any]]:
                 "evidence": f"{a['reason']} Weakest step: {a['weakest']['label']}.",
             }
         )
-    order = {"stop": 0, "refresh": 1, "budget": 2, "iterate": 3}
+    for card in [*_old_offer_cards(c, rows), *_fair_test_cards(c, rows)]:
+        push(card)
+    order = {"offer": 0, "stop": 1, "test": 2, "refresh": 3, "budget": 4, "iterate": 5}
     out.sort(key=lambda a: order[a["group"]])
     return [{"n": i + 1, **a} for i, a in enumerate(out)]
 
 
-@_kept
-def actions(brand: str, platform: str) -> dict[str, Any]:
-    """The rules' suggestions from the last 7 days, with what the team marked, and the history."""
-    c = _recent(brand)
-    acts, past = _together(
-        lambda: [] if platform == "google" else _actions(c), lambda: data.action_history(brand)
-    )
-    history = [
-        {
-            "id": h["id"],
-            "brand": brand,
-            "action_id": h["action_id"],
-            "title": h["title"],
-            "group": h["grp"],
-            "status": h["status"],
-            "by": h.get("by_user") or "team",
-            "at": h["at"],
-        }
-        for h in past
+# The most "Needs a fair test" cards shown at once, newest ads first: those are the versions the
+# team just made. On 9 Dec 2026 Ridhi had 48 starved test ads, most of them forgotten for months.
+MOST_FAIR_TEST_CARDS = 10
+
+
+def _old_offer_cards(c: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Live ads whose words name a sale that is over or a bigger discount than the store gives
+    (owner, 9 Dec 2026). Catalogue ads are left out: their words come from the product feed.
+    Judged on the ad account's today, so Black Friday words are flagged from the Saturday."""
+    live = [a for a in rows if a["status"] == "ACTIVE" and a["_ctype"] != "catalog"]
+    if live and not any(a["_text"].strip() for a in live):
+        # No words were saved (the old database, or the sync has not read them): no card can say
+        # "clean", so the log says why the group is empty.
+        log.info(
+            "Ads %s: no ad text saved for %d live ads; old sale text not checked", c.key, len(live)
+        )
+    cards = []
+    for a in live:
+        reasons = metrics.stale_offer_reasons(a["_text"], c.today, c.rules["max_offer_pct"])
+        if reasons:
+            cards.append(
+                {
+                    "id": f"offer:{a['id']}",
+                    "group": "offer",
+                    "title": a["name"],
+                    "where": f"{a['campaign']} › {a['ad_set']}",
+                    "current": "Old sale text",
+                    "proposed": "Text with the live offer",
+                    "evidence": " ".join(reasons),
+                    "confidence": "High",
+                }
+            )
+    return cards
+
+
+def _fair_test_cards(c: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Live ads in testing (ABO) campaigns that have run a few days without their test spend, so
+    nobody knows yet whether they work (owner, 9 Dec 2026). Scaling campaigns are left out: there
+    Meta itself chooses which ads get the money."""
+    test = c.rules["test_spend"]
+    starved = [
+        a
+        for a in rows
+        if a["_ctype"] == "abo"
+        and metrics.is_starved(a["status"], a["days_live"], a["_life"].spend, test)
     ]
-    open_ = [a for a in acts if a["status"] == "open"]
-    return {
-        "brand": brand,
-        "platform": platform,
-        "as_of": c.to.isoformat(),
-        "actions": acts,
-        "open": len(open_),
-        "daily_impact": sum(a["daily_impact"] for a in open_),
-        "history": history,
-        "google_note": GOOGLE_RULES_NOTE,
-        "read_only": READ_ONLY,
-    }
-
-
-def mark_action(brand: str, action_id: str, status: str, by: str) -> dict[str, Any]:
-    """Mark a suggestion done, skipped or open again. LookupError when it no longer applies."""
-    if status not in ("open", "done", "skipped"):
-        raise InputError("status must be 'open', 'done' or 'skipped'.")
-    action = next((a for a in _actions(_recent(brand)) if a["id"] == action_id), None)
-    if action is None:
-        raise LookupError("That suggestion no longer applies.")
-    data.set_action_status(brand, action, status, by)
-    return {**action, "status": status}
+    starved.sort(key=lambda a: a["days_live"] or 0)
+    return [
+        {
+            "id": f"test:{a['id']}",
+            "group": "test",
+            "title": a["name"],
+            "where": f"{a['campaign']} › {a['ad_set']}",
+            "current": (
+                f"${round(a['_life'].spend):,} of ${round(test):,} after {a['days_live']} days"
+            ),
+            "proposed": f"New ad set: ${round(test):,} over {metrics.FAIR_TEST_DAYS} days",
+            "evidence": "A new version is judged only after its test spend; it has not had it.",
+            # The new ad set's own daily budget, as the card proposes it, for the few test days.
+            "daily_impact": round(test / metrics.FAIR_TEST_DAYS),
+        }
+        for a in starved[:MOST_FAIR_TEST_CARDS]
+    ]
 
 
 # ------------------------------------------------------------------ rules
 @_kept
 def rules(brand: str) -> dict[str, Any]:
     """Every threshold for the brand, the rupee rate when Meta bills in another currency, the
-    defaults, the glossary."""
+    defaults, the glossary and the live offer (None when it cannot be read just now)."""
     c = _recent(brand)
     currency = str(c.account.get("currency") or "USD")
     values: dict[str, Any] = dict(c.rules)
@@ -1545,6 +1750,7 @@ def rules(brand: str) -> dict[str, Any]:
         "defaults": defaults,
         "meta_currency": currency,
         "glossary": [{"term": t, "meaning": m} for t, m in GLOSSARY],
+        "offer": _live_offer_quietly(brand),
     }
 
 
@@ -1570,6 +1776,56 @@ def save_rules(brand: str, changes: Any, by: str) -> dict[str, Any]:
         data.save_rules(brand, {**data.rules(brand), **ok}, by)
     data.forget(c.key)
     return rules(brand)
+
+
+# The live offer (owner, 10 Dec 2026; on Ads > Rules since 11 Dec 2026): Creative's version briefs
+# write it into every new version, so an ad never repeats a sale that is over. Errors: reading it
+# falls back quietly to None (logged) so Rules still shows; a save fails loudly, and a missing table
+# names the file to run.
+OFFER_MAX = 200
+
+
+def save_live_offer(brand: str, changes: Any, by: str) -> dict[str, Any]:
+    """Save the brand's live offer ({live_offer: text}; empty clears it)."""
+    text = _checked_offer(changes)
+    try:
+        saved = data.set_offer_facts(brand, {"live_offer": text}, by)
+    except SupabaseError as e:
+        if e.state != "schema_missing":
+            raise
+        raise NotReadyError(
+            "schema_missing",
+            "The live offer cannot be saved yet: run new-database-sql/ads_work_items.sql in "
+            "Supabase first.",
+        ) from e
+    return _offer(saved)
+
+
+def _checked_offer(changes: Any) -> str | None:
+    if not isinstance(changes, dict) or set(changes) != {"live_offer"}:
+        raise InputError("Send the live offer as {live_offer: text}.")
+    text = str(changes["live_offer"] or "").strip()
+    if len(text) > OFFER_MAX:
+        raise InputError(f"The live offer is longer than {OFFER_MAX} characters.")
+    return text or None
+
+
+def _live_offer_quietly(brand: str) -> dict[str, Any] | None:
+    try:
+        return _offer(data.offer_facts(brand))
+    except SupabaseError as e:
+        log.warning("Ads %s: live offer not read (%s)", brand, e.state)
+        return None
+
+
+def _offer(row: dict[str, Any]) -> dict[str, Any]:
+    return {k: row.get(k) for k in ("live_offer", "updated_by", "updated_at")}
+
+
+def rupees_per_dollar(on: date) -> float | None:
+    """Rupees for one US dollar on a day, for Creative's "$ (₹)" figures. None when no rate is set
+    or it cannot be read: the page then shows dollars only, so no rupee figure is made up."""
+    return data.per_dollar("INR", on)
 
 
 TERMS_SHOWN = 300  # rows per list; the rest have the least spend
@@ -1676,6 +1932,46 @@ def search_terms(
 
 # ------------------------------------------------------------------ both brands (the company view)
 BRAND_LABEL = {"ridhi": "Ridhi Block Print", "cpc": "Cotton Print Club"}
+
+
+@_kept
+def company_days(frm: str | None, to: str | None) -> dict[str, Any]:
+    """The company view's strip by week or month (owner, 7 Dec 2026): both brands' ad spend and
+    store sales added up a day, from `frm` to `to` (up to 366 days), with the company MER. As in
+    `company`, only spend, store sales and orders are added; a brand not ready is left out."""
+    from .config import BRANDS
+
+    def one(brand: str) -> dict[str, Any] | None:
+        try:
+            return days(brand, "all", frm, to)
+        except NotReadyError:
+            return None
+
+    parts = [p for p in _together(*(lambda b=b: one(b) for b in BRANDS)) if p is not None]
+    if not parts:
+        raise NotReadyError("not_configured", "No brand's ad account is ready yet.")
+    added: dict[str, dict[str, Any]] = {}
+    for p in parts:
+        for r in p["trend"]:
+            t = added.setdefault(
+                r["date"], {"date": r["date"], "spend": 0.0, "sales_ex_bulk": 0.0, "orders": 0}
+            )
+            t["spend"] += float(r["spend"] or 0)
+            t["sales_ex_bulk"] += float(r["sales_ex_bulk"] or 0)
+            t["orders"] += int(r["orders"] or 0)
+    trend = []
+    for d in sorted(added):
+        t = added[d]
+        m = div(t["sales_ex_bulk"], t["spend"])
+        trend.append(
+            {
+                **t,
+                "spend": round(t["spend"], 2),
+                "sales_ex_bulk": round(t["sales_ex_bulk"], 2),
+                "mer_ex_bulk": None if m is None else round(m, 2),
+            }
+        )
+    return {"from": parts[0]["from"], "to": parts[0]["to"], "trend": trend}
 
 
 @_kept

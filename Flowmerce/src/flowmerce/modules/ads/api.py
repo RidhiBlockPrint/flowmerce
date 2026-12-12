@@ -19,7 +19,7 @@ from ..seo.audit import audit
 from ..seo.auth import require_perm
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import scheduler, service
+from . import scheduler, service, today_service
 from .config import NEW_DB_SCHEMA, ads_schema
 
 ads = APIRouter(prefix="/api/ads")
@@ -102,6 +102,13 @@ def overview(request: Request, brand: str = "ridhi", platform: str = "all") -> d
     )
 
 
+@ads.get("/days")
+def days(request: Request, brand: str = "ridhi", platform: str = "all") -> dict[str, Any]:
+    """Daily spend, store sales and MER for up to 366 days: the Overview strip by week or month."""
+    require_perm(request, "view")
+    return _call(lambda: service.days(brand, platform, _q(request, "from"), _q(request, "to")))
+
+
 @ads.get("/company")
 def company(request: Request) -> dict[str, Any]:
     """Both brands together (the company view): spend, store sales, MER, each brand's spend call."""
@@ -111,6 +118,13 @@ def company(request: Request) -> dict[str, Any]:
             _q(request, "from"), _q(request, "to"), _q(request, "compare"), _q(request, "cfrom")
         )
     )
+
+
+@ads.get("/company-days")
+def company_days(request: Request) -> dict[str, Any]:
+    """Both brands' daily spend, store sales and MER (up to 366 days): the company strip."""
+    require_perm(request, "view")
+    return _call(lambda: service.company_days(_q(request, "from"), _q(request, "to")))
 
 
 @ads.get("/campaigns")
@@ -192,13 +206,6 @@ def mark_diagnosis(
     return out
 
 
-@ads.get("/search-terms")
-def search_terms(request: Request, brand: str = "ridhi") -> dict[str, Any]:
-    """Google keywords, search terms and products for the chosen days."""
-    require_perm(request, "view")
-    return _call(lambda: service.search_terms(brand, *_range(request)))
-
-
 @ads.get("/gap")
 def gap(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """Proven test ads missing from the scaling campaign."""
@@ -206,31 +213,47 @@ def gap(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     return _call(lambda: service.gap(brand))
 
 
-@ads.get("/actions")
-def actions(request: Request, brand: str = "ridhi", platform: str = "all") -> dict[str, Any]:
-    """The rules' suggestions, what the team marked, and the history."""
+@ads.get("/today")
+def today(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Ads > Today: the media buyer's ranked list for the brand (owner, 11 Dec 2026)."""
     require_perm(request, "view")
-    return _call(lambda: service.actions(brand, platform))
+    return _call(lambda: today_service.today(brand))
 
 
-@ads.patch("/actions/{action_id}")
-def mark_action(
-    request: Request, action_id: str, brand: str = "ridhi", body: dict[str, Any] = _BODY
+@ads.post("/today/mark")
+def mark_today(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
 ) -> dict[str, Any]:
-    """Mark a suggestion done, skipped or open again (in Flowmerce only: nothing changes in the ad
-    account)."""
+    """Mark a Today card done, dismissed (with a reason), later (with a look-again day) or open
+    again. The card's id is in the body: ids hold colons, spaces and quotes. Flowmerce only:
+    nothing changes in Meta or Google."""
     user = require_perm(request, "view")
-    status = str((body or {}).get("status") or "")
-    out = _call(lambda: service.mark_action(brand, action_id[:200], status, _who(user)))
+    change = body or {}
+    out = _call(lambda: today_service.mark(brand, change, _who(user)))
     audit(
         user,
-        "ads.action_marked",
+        "ads.today_marked",
         "ads_action",
-        action_id[:200],
+        str(out["id"])[:200],
         brand,
-        f"Marked {status}: {out.get('title', '')}",
+        f"Marked {out['state']}: {out.get('title', '')}"
+        + (f" ({out['reason']})" if out.get("reason") else "")
+        + (f" until {out['look_again']}" if out.get("look_again") else ""),
     )
     return out
+
+
+@ads.get("/plan/funnel")
+def plan_funnel(
+    request: Request, brand: str = "ridhi", days: int = 7, ad_set: str | None = None
+) -> dict[str, Any]:
+    """The funnel of one of Creative's version briefs, read when its row is opened: an ad set
+    (`ad_set`) or a group of ads (`ads`, comma-separated ids), over the last `days` (7 or 30). The
+    address keeps the name of the media buyer's plan it was built for (10 Dec 2026)."""
+    require_perm(request, "view")
+    listed = (request.query_params.get("ads") or "")[:8000]
+    ids = tuple(sorted({i.strip() for i in listed.split(",") if i.strip()}))
+    return _call(lambda: service.group_funnel(brand, days, ad_set, ids))
 
 
 @ads.get("/rules")
@@ -248,6 +271,25 @@ def save_rules(
     user = require_perm(request, "view")
     out = _call(lambda: service.save_rules(brand, body, _who(user)))
     audit(user, "ads.rules_changed", "ads_rules", brand, brand, "Changed Ads rules", details=body)
+    return out
+
+
+@ads.patch("/rules/offer")
+def save_live_offer(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Save the brand's live offer, which Creative's version briefs write into new versions."""
+    user = require_perm(request, "view")
+    out = _call(lambda: service.save_live_offer(brand, body, _who(user)))
+    audit(
+        user,
+        "ads.live_offer_saved",
+        "ads_offer_facts",
+        brand,
+        brand,
+        "Saved the live offer",
+        details=body,
+    )
     return out
 
 

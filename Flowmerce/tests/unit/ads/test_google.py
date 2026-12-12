@@ -420,7 +420,7 @@ def test_google_not_set_says_which_key(
         o["platforms"][1]["account"] == "Not connected yet"
         and o["metrics"]["spend"]["value"] == 7000
     )
-    r = local_client(app).get("/api/ads/search-terms?brand=ridhi")
+    r = local_client(app).get("/api/ads/overview?brand=ridhi&platform=google")
     assert r.status_code == 503 and r.json()["code"] == "google_not_connected"
 
 

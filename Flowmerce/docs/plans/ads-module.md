@@ -85,10 +85,8 @@ Platform: All / Meta / Google. A tab that belongs to one platform is hidden when
 | Overview | All, Meta, Google | Spend, Shopify sales, MER, platform ROAS, purchases, orders, AOV, CPA for the chosen period and its comparison; the scaling gate (red / amber / green) with the recommended daily spend; daily trend with each day coloured; progress to the daily sales goal ("Road to $20k"); Meta and Google side by side | Daily: Summary, Road to $20k, Daily trend. Scorecard: Timeline |
 | Campaigns | All, Meta, Google | Meta: campaign, then ad set, then ad, with CBO health (delivering ads, top-ad share of spend, budget call). Google: campaign, then ad group or asset group, split by Search / Performance Max / Display / Shopping, brand campaigns marked | Daily: Campaigns, Ad sets, Ads, CBO health |
 | Creatives | Meta | Every ad with its verdict, 7-day / 3-day / 14-day / lifetime ROAS, CTR, add-to-cart rate, hook rate and video drop-off; new ads under 7 days with the weakest step; the $110 tests; the winners bench | Scorecard: Scorecard, New ads. Daily: Creative tests, Winners bench |
-| Search terms | Google | Keywords, search terms and products with spend, clicks, purchases and value | new |
-| Funnel | Meta (full), Google (short) | Impression, click, landing page view, add to cart, checkout started, purchase, each step against the comparison period; Shopify sessions and store conversion rate beside it | Daily: Funnel |
+| Today | All | One ranked list a day of what the media buyer should change (owner, 11 Dec 2026; `docs/plans/ads-today.md`). It replaced Search terms, Funnel, Actions and Tests, which were deleted that day; the funnel is a folded box on Home | Actions, Tests, Search terms |
 | ABO to CBO gap | Meta | Test-campaign ads that pass the "proven" rule and are not in the matching scaling campaign: Add / Watch / Already in / Stop / Too early | Gap file |
-| Actions | All, Meta, Google | Rule-based suggestions (Stop, Refresh, Budget up or down, Iterate) with the figures behind each and the daily budget effect; a status the team sets (open / done / skipped); history | Daily: Actions, Action history |
 | Rules | All | Every threshold, target and the rupee rate in one editable place, per brand; the glossary | Daily: Rules. Scorecard: Glossary |
 
 ### Filters
@@ -116,6 +114,8 @@ without bulk orders; each ad against the account average.
 | Meta add to cart, checkouts started | Meta's combined website + in-app counts (`omni_add_to_cart`, `omni_initiated_checkout`). These are the ones that match the sheets |
 | Meta CTR | Outbound clicks divided by impressions (the Scorecard's definition). The Daily sheet uses link clicks; one definition is used everywhere |
 | Hook rate | 3-second video views divided by impressions. The old proxy (watched 25%) stays as a second column so old and new numbers can be compared |
+| Hook rate and hold rate on the work lists (owner, 10 Dec 2026) | The media buyer's sheet: hook = watched 25% divided by impressions; hold = ThruPlays divided by impressions, counted only over days that carry ThruPlays (read from 10 Dec 2026, "-" before). The classic Creatives tab keeps its 3-second hook rate |
+| Funnel cost each (work lists) | Spend divided by the people who reached that step (impressions, link clicks, landing page views, add to cart, checkout, purchases) |
 | Google spend | Cost as Google reports it |
 | Google purchases and value | **Only the purchase conversion action.** Google's own "conversions" total also counts a click action ("Ridhi Shopify (web) click": 17 of 71 in the week checked) |
 | Brand search | Shown separately. In the week checked, $5,683 of Ridhi's $7,274 Google conversion value came from the brand Search campaign on $100 of spend, so one blended Google ROAS misleads |
@@ -137,6 +137,32 @@ without bulk orders; each ad against the account average.
   least 1.8 and steady frequency; stop when 7-day ROAS is under 1.5 on $110 or more of 7-day spend; iterate between 1.5 and 2.2.
 - **Campaign policy:** never suggest pausing a campaign; each CBO keeps 4 to 8 delivering ads.
 - **Targets:** Meta ROAS 2.2 or more; MER 2.5 or more (floor 2.2 while scaling).
+
+- **Ads > Tests (owner, 9 Dec 2026, the media buyer's sheet, phase 1; page deleted 11 Dec 2026, its answers and next tests are cards on Today and winners go to the product's CBO that spent the most):** where each product's new versions are
+  tested and which scaling campaign its winners move to (the team may choose; Gap and Actions follow the choice); copy
+  tests (winner with 3 texts, judged after 3 days on ROAS with 5+ purchases) and audience tests (CONTROL against TEST
+  with one setting changed, $50 a day for 5 days, 2 at a time, TEST wins at +15% ROAS with 10+ purchases). Tests are
+  found by their ad set names. Status, owner and due date per row in `flowmerce.ads_work_item`.
+- **The media buyer's judging rule (behind `ADS_SHEET_TEST_RULE`):** between $110 and $220, ROAS 2.2+ wins, 1.8-2.2
+  gets 2 more days, under 1.8 stops.
+- **Phase 2, Creative briefs (owner, 9 Dec 2026; behind `CREATIVE_VERSION_BRIEFS`):** Creative Strategist > Video
+  briefs and Static briefs, one row per new version of each winner; Claude drafts the words on a press ($3 a week per
+  brand) and a person approves them. Saving needs `new-database-sql/creative_versions.sql` (not run). Phase 3 (offer
+  and claims guard on Ads) is not built.
+- **The media buyer's plan, steps 1, 2 and 6 (owner, 10 Dec 2026; deleted with `ADS_BUYER_PLAN` on 11 Dec 2026: losing ads are Stop cards on Today and the live offer is on Rules):** Ads > Start here,
+  Fix old text, Re-tests, Stop losing ads and Live offer facts. Old text: a live ad naming a sale that is over, a
+  discount above the highest live one, or an old code the team named, one item per post; Claude drafts the new text on
+  a press (about $0.02, the briefs' $3 a week per brand). Re-tests: starved versions grouped at most 4 per new ad set,
+  $110 each over 3 days. Losing ads: $500+ in 7 days at ROAS under 1.50 in a scaling campaign. The team's rows share
+  `flowmerce.ads_work_item`; the offer facts are `flowmerce.ads_offer_facts` (both in `ads_work_items.sql`, run 10 Dec 2026).
+  Steps 3 to 5 are Ads > Tests; the Creative briefs cover the editor and designer sheets.
+  Part A of the work-lists plan (built 10 Dec 2026): all six steps in the menu and on Start here, steps 3 to 5 as their
+  own pages, Text A/B/C on copy tests, "Write all empty texts", Ad IDs on losing ads, re-tests after 7 days.
+- **Work lists per person (owner, 10 Dec 2026, plan `docs/plans/ads-work-lists.md`, part A approved and built):** the media
+  buyer, video editor and static designer each get a list built like the sheets, with Ad IDs, ready words and hand-offs.
+- **Old sale text and fair tests (owner, 9 Dec 2026; always on as cards on Ads > Today since 11 Dec 2026):** a live ad whose words name a sale day that is
+  over (Thanksgiving, Black Friday, Cyber Monday, Christmas) or offer more than the highest live discount (70%) gets an
+  "Old sale text" card; a live ABO test ad 3 days or more under the $110 test spend gets "Needs a fair test" (newest 10).
 
 Every number above is a setting on the Rules tab, per brand. No Google rules exist yet (see open decisions).
 

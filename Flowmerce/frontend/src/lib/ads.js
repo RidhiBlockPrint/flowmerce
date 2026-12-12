@@ -5,18 +5,20 @@
  * (1.87 means $1.87 of sales per $1 spent) and money is in US dollars.
  */
 import { money } from './cro.js';
+import { addDays } from './format.js';
 
-/** `only`: the tab belongs to one platform and is hidden while the other is chosen. `range`: it reads a date range. */
+/** `only`: the tab belongs to one platform and is hidden while the other is chosen. `range`: it reads a date range.
+ * `platforms: false`: the tab shows Meta and Google together, so the platform switch is hidden. */
 export const TABS = [
     { key: 'overview', label: 'Overview', range: true },
+    // The media buyer's one ranked list a day (owner, 11 Dec 2026; docs/plans/ads-today.md): the last 7 full days, no
+    // range bar, Meta and Google cards together.
+    { key: 'today', label: 'Today', platforms: false },
     { key: 'campaigns', label: 'Campaigns', range: true },
     { key: 'creatives', label: 'Creatives', only: 'meta', range: true },
-    { key: 'funnel', label: 'Funnel', range: true },
+    // Opened now and then: under the sidebar's Advanced group.
     // Why the Meta ads lose money (docs/plans/ads-root-cause.md): its own 7/14/28 settled-day window, not the range bar.
-    { key: 'diagnosis', label: 'Diagnosis', only: 'meta' },
-    { key: 'actions', label: 'Actions' },
-    // Opened now and then: under the tab bar's "Advanced" menu and the sidebar's Advanced group.
-    { key: 'search', label: 'Search terms', only: 'google', range: true, advanced: true },
+    { key: 'diagnosis', label: 'Diagnosis', only: 'meta', advanced: true },
     { key: 'gap', label: 'ABO to CBO gap', only: 'meta', advanced: true },
     { key: 'rules', label: 'Rules', advanced: true },
 ];
@@ -81,18 +83,53 @@ export const GAP_VERDICTS = {
     early: { label: 'Too early', tone: 'neutral' },
 };
 
-export const ACTION_GROUPS = {
-    stop: { label: 'Stop', tone: 'crit' },
-    refresh: { label: 'Refresh', tone: 'info' },
-    budget: { label: 'Budget', tone: 'warn' },
-    iterate: { label: 'Iterate', tone: 'accent' },
-    diagnosis: { label: 'Diagnosis', tone: 'warn' },
+/* Ads > Today (owner, 11 Dec 2026; docs/plans/ads-today.md). The kinds' names come from the server (/api/ads/today
+ * `groups`); only their colour is chosen here. */
+export const TODAY_TONES = {
+    stop: 'crit', offer: 'crit', budget: 'warn', idle: 'warn', stalled: 'warn', diagnosis: 'warn', result: 'ok', refresh: 'ok', test: 'info',
+    grow: 'info', google: 'info', iterate: 'accent',
 };
-export const ACTION_STATUS = [
-    { key: 'open', label: 'Open' },
-    { key: 'done', label: 'Done' },
-    { key: 'skipped', label: 'Skipped' },
-];
+/** Today's cards shown at a time (owner, 2 Dec 2026: lists show 15 rows). */
+export const TODAY_PAGE = 15;
+/** The Done button names where the change is made: a Diagnosis card is fixed on the site or in the shop, not in an
+ * ad account. */
+export const todayDoneLabel = (card) => (card.group === 'diagnosis' ? 'Done' : card.platform === 'google' ? 'Done in Google Ads' : 'Done in Ads Manager');
+/** The store line's word against the break-even (the server's `state`); none with no ad spend. The brand makes money
+ * only above it (owner, 11 Dec 2026), so exactly at it is a warning, not good news. */
+export const BREAK_EVEN_WORD = {
+    above: { tone: 'ok', word: 'above break-even' },
+    at: { tone: 'warn', word: 'at break-even' },
+    below: { tone: 'crit', word: 'below break-even' },
+};
+export const breakEvenWord = (state) => BREAK_EVEN_WORD[state] ?? { tone: 'neutral', word: 'no ad spend in these days' };
+/** How a saved mark reads in Today's history (a snooze is saved as skipped with a day). */
+export const TODAY_HISTORY = { done: 'Done', skipped: 'Dismissed', open: 'Reopened' };
+/** The day "Look again" offers first: three days after the ad account's today. */
+export const lookAgainDefault = (today) => addDays(today, 3);
+/** The earliest look-again day among waiting ads or snoozed cards (YYYY-MM-DD), or null when none has one. */
+export const nextLook = (items) => items.map((x) => x.look_again).filter(Boolean).sort()[0] ?? null;
+/** The folded line under Today's list: how many ads and tests wait for more data, and the first day one is due. */
+export function waitingLine(count, items, fmt) {
+    if (!count)
+        return 'Nothing is waiting for more data.';
+    const next = nextLook(items);
+    return `${count} waiting for more data${next ? ` · next look ${fmt(next)}` : ''}`;
+}
+/**
+ * "Write all empty texts" (Creative's version briefs): Claude writes one row at a time, in order, so a page shows its
+ * progress and an allowance that runs out stops the rest. `writeOne(id)` writes one row (it throws to stop);
+ * `onStep(done, total)` reports progress. Resolves to the number written; rows written before a failure stay.
+ */
+export async function writeEach(ids, writeOne, onStep = () => {}) {
+    let done = 0;
+    for (const id of ids) {
+        onStep(done, ids.length);
+        await writeOne(id);
+        done += 1;
+    }
+    onStep(done, ids.length);
+    return done;
+}
 
 /** The scaling gate and the day colours: a label, the theme colour to draw it with, the ink for text in it, and its
  *  pale background. */
@@ -114,6 +151,7 @@ export const RULE_GROUPS = [
         { key: 'target_roas', label: 'Meta ROAS target' },
         { key: 'target_mer', label: 'MER target' },
         { key: 'mer_floor', label: 'MER floor while scaling' },
+        { key: 'break_even_mer', label: 'Break-even MER', hint: 'Store sales per $1 of all ad spend (bulk orders left out) at which the brand breaks even. Ads > Today measures the last 7 days against it.' },
     ] },
     { title: 'Scaling gate (MER without bulk orders)', fields: [
         { key: 'gate_green_3d', label: 'Green: 3-day MER at least' },
@@ -137,6 +175,28 @@ export const RULE_GROUPS = [
         { key: 'scale_3d_roas', label: 'Scale: 3-day ROAS at least' },
         { key: 'scale_min_purchases', label: 'Scale: 7-day purchases at least' },
         { key: 'graduate_min_purchases', label: 'Graduate: lifetime purchases at least' },
+    ] },
+    { title: "Judging a test: the media buyer's rule", fields: [
+        { key: 'win_roas', label: 'Win: ROAS at least', hint: "Used while the media buyer's rule is switched on (ADS_SHEET_TEST_RULE)." },
+        { key: 'extend_roas', label: 'More days: ROAS at least', hint: 'Below this the ad is turned off.' },
+        { key: 'extend_days', label: 'More days to give' },
+    ] },
+    { title: 'Copy tests', fields: [
+        { key: 'copy_winner_purchases', label: 'Winner: lifetime purchases at least', hint: "Flowmerce's starting value; the sheet named 6 winners without a number." },
+        { key: 'copy_test_days', label: 'Judge after days' },
+        { key: 'copy_min_purchases', label: 'Winning text: purchases at least' },
+    ] },
+    { title: 'Audience tests', fields: [
+        { key: 'audience_min_purchases', label: 'Winner: lifetime purchases at least' },
+        { key: 'audience_min_roas', label: 'Winner: lifetime ROAS at least' },
+        { key: 'audience_daily_budget', label: 'Daily budget per copy', unit: '$' },
+        { key: 'audience_test_days', label: 'Judge after days' },
+        { key: 'audience_win_pct', label: 'TEST wins: ROAS higher by at least', unit: '%' },
+        { key: 'audience_test_purchases', label: 'TEST wins: purchases at least' },
+        { key: 'audience_max_running', label: 'Tests running at once, at most' },
+    ] },
+    { title: 'Live offer', fields: [
+        { key: 'max_offer_pct', label: 'Highest live discount', unit: '%', hint: 'A live ad offering more gets an Old sale text card on Today. 0 turns this off.' },
     ] },
 ];
 

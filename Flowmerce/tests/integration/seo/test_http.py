@@ -66,6 +66,16 @@ def test_the_screen_is_told_whether_the_order_desk_is_on(app, monkeypatch, setti
     assert ("shippingJourney" in pages_off) is journey_off
 
 
+@pytest.mark.parametrize("setting", ["", "on", "off"])
+def test_no_ads_page_is_switched_off_whatever_the_old_settings_say(app, monkeypatch, setting):
+    # Owner, 11 Dec 2026: Today replaced the pages ADS_BUYER_PLAN, ADS_TODAY and ADS_ACTION_CHECKS used to
+    # switch, and those settings now do nothing, even if one is left in an .env.
+    for name in ("ADS_BUYER_PLAN", "ADS_TODAY", "ADS_ACTION_CHECKS"):
+        monkeypatch.setenv(name, setting)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert not [n for n in pages_off if n.startswith("ads")]
+
+
 @pytest.mark.parametrize(("setting", "tasks_off"), [("", True), ("off", True), ("on", False)])
 def test_the_sidebar_is_told_whether_cro_team_tasks_are_on(app, monkeypatch, setting, tasks_off):
     # Managers' request, 10 Dec 2026: the Team tasks page stays out of the sidebar until CRO_TEAM_TASKS is on.
