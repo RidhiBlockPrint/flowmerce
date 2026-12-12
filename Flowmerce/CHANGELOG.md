@@ -167,12 +167,12 @@ parcels, so a parcel moving fine appeared there beside its sister parcel that ha
 - **The switches `ADS_TODAY`, `ADS_ACTION_CHECKS` and `ADS_BUYER_PLAN`.** Left in an `.env` they do nothing.
 
 ### Changed
-- Ads > Today, its old-sale-text and fair-test cards and Home's Ad funnel box are always on. The Ads menu is Today,
+- Ads > Today, its old-sale-text and fair-test cards and Home's Ad funnel box (in the Home change) are always on. The Ads menu is Today,
   Overview, Campaigns, Creatives, and under Advanced Diagnosis, ABO to CBO gap and Rules.
 - Overview's "Today's plan" box lists Today's top 4 cards, and its button opens Today.
 - The live offer is edited on Ads > Rules (`PATCH /api/ads/rules/offer`, at most 200 characters, audit entry
   `ads.live_offer_saved`); Rules still opens if the offer cannot be read.
-- Where a product's winners move to is no longer picked by hand: the ABO to CBO gap and Creative's briefs use the
+- Where a product's winners move to is no longer picked by hand: the ABO to CBO gap and Creative's briefs (in the Creative change) use the
   product's scaling campaign that spent the most (`service.launch_map`). `buyer_plan.py` keeps only the losing-ads
   rule; `ad_tests.py` only what Today and the briefs use. No database change.
 
@@ -332,6 +332,8 @@ that were not in either copy. This branch, `cro-drop-points-dev`, starts from `m
   styles.
 
 ## 2026-12-10 (Ads and Creative: the sheet's figures on the work lists, and part B of the briefs)
+
+The Creative half of this entry (work lists, briefs, versions) comes with the Creative change.
 
 ### Added
 - **Hook rate and hold rate as the media buyer's sheet counts them** (owner, 10 Dec 2026): hook rate = people who

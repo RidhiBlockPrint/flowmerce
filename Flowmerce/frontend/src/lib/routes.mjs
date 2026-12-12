@@ -17,7 +17,8 @@
  * `perm` hides an item from roles that cannot use it. `badge: 'publishing'` shows the number of publish requests that
  * need attention next to the item; `badge: 'newAds'` the ads made in the last days that have no tags yet.
  * `defaultTab: true` marks a page's default tab when an everyday item lists a later tab of that page first (owner, 10 Dec
- * 2026: Article scorecard, /analytics?tab=articles, sits under Articles while Search Console stays the page's default).
+ * 2026: Article scorecard, /analytics?tab=articles, sits under Articles while Search Console stays the page's default;
+ * it comes with the SEO & Blog change).
  * `switch` hides an item while the server lists that name in `pagesOff` (/api/auth/me): a page still behind a setting
  * (owner, 7 Dec 2026: In production stays out of the sidebar until SHIPPING_PRODUCTION_PAGE is on).
  */
@@ -70,7 +71,7 @@ export const NAV = [
     ] },
     // Meta and Google Ads in one module (owner decision 2026-11-24); a tab for one platform only shows that platform.
     // Today leads (owner, 11 Dec 2026, docs/plans/ads-today.md): it replaced Actions, Tests, Search terms, Funnel (now a
-    // box on Home) and the media buyer's numbered plan pages, which were deleted. Overview stays the page's default tab,
+    // box on Home, in the Home change) and the media buyer's numbered plan pages, which were deleted. Overview stays the page's default tab,
     // so /ads opens as before.
     { id: 'ads', kind: 'module', label: 'Ads', to: '/ads', icon: 'trend', blurb: 'Meta and Google Ads', items: [
         { to: '/ads', tab: 'today', label: 'Today', icon: 'tasks' },
