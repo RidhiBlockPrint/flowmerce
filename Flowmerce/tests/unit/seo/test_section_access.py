@@ -1,0 +1,210 @@
+"""Hidden / View only / Full per section (owner, 11 Dec 2026): seo/section_access.py,
+without a server or network."""
+
+from __future__ import annotations
+
+import pytest
+
+from flowmerce.modules.seo import section_access as sa
+
+ADS_TEAM = {
+    "workspace_id": "w",
+    "role": "viewer",
+    "sections": ["home"],
+    "section_levels": {"ads": "full", "shipping": "view"},
+}
+
+
+def access_for(levels: dict[str, str], role: str = "viewer") -> dict:
+    return {"role": role, "levels": {s: levels.get(s, sa.HIDDEN) for s in sa.SECTIONS}}
+
+
+# ---------------- every API address belongs to a section ----------------
+
+
+def all_api_paths() -> list[str]:
+    from flowmerce.modules.ads.api import ads
+    from flowmerce.modules.creative.api import creative
+    from flowmerce.modules.cro.api import cro
+    from flowmerce.modules.seo.api import api
+    from flowmerce.modules.seo.bundles import bundles
+    from flowmerce.modules.shipping.api import shipping
+
+    return sorted(
+        {r.path for router in (api, bundles, shipping, cro, ads, creative) for r in router.routes}
+    )
+
+
+def test_every_api_address_belongs_to_a_section() -> None:
+    # A new address (or module) must be added to ADDRESS_SECTIONS, or only owners and admins
+    # can use it.
+    missing = [p for p in all_api_paths() if sa.section_of(p) is None]
+    assert missing == []
+
+
+@pytest.mark.parametrize(
+    ("path", "section"),
+    [
+        ("/api/shipping/overview", "shipping"),
+        ("/api/cro", "cro"),
+        ("/api/ads/rules", "ads"),
+        ("/api/creative/to-tag", "creative"),
+        ("/api/home/page", "home"),
+        ("/api/home", "home"),
+        ("/api/articles/7", "seo"),
+        ("/api/tasks", "seo"),
+        ("/api/data/export/articles", "seo"),
+        ("/api/data/export/audit", sa.SETTINGS),
+        ("/api/users/3", sa.SETTINGS),
+        ("/api/audit", sa.SETTINGS),
+        ("/api/integrations/test", sa.SETTINGS),
+        ("/api/auth/me", sa.OPEN),
+        ("/api/batch", sa.OPEN),
+        ("/api/brands/ridhi/products", sa.OPEN),
+    ],
+)
+def test_addresses_map_to_their_section(path: str, section: str) -> None:
+    assert sa.section_of(path) == section
+
+
+def test_a_prefix_only_matches_whole_address_parts() -> None:
+    assert sa.section_of("/api/adsx") is None and sa.section_of("/api/homepage") is None
+
+
+# ---------------- levels from the database ----------------
+
+
+def test_levels_come_from_the_named_role_and_left_out_sections_are_hidden() -> None:
+    assert sa.levels_from_access_row(ADS_TEAM, "viewer") == {
+        "home": "hidden",
+        "seo": "hidden",
+        "shipping": "view",
+        "cro": "hidden",
+        "ads": "full",
+        "creative": "hidden",
+    }
+
+
+def test_owners_and_admins_have_every_section_in_full_whatever_the_row_says() -> None:
+    for role in ("owner", "admin"):
+        assert set(
+            sa.levels_from_access_row({**ADS_TEAM, "section_levels": {}}, role).values()
+        ) == {"full"}
+
+
+def test_a_level_this_version_does_not_know_counts_as_hidden() -> None:
+    row = {
+        "section_levels": {
+            "ads": "edit",
+            "cro": "FULL",
+            "shipping": None,
+            "settings": "full",
+            "seo": "view",
+        }
+    }
+    levels = sa.levels_from_access_row(row, "editor")
+    assert levels == {
+        "home": "hidden",
+        "seo": "view",
+        "shipping": "hidden",
+        "cro": "hidden",
+        "ads": "hidden",
+        "creative": "hidden",
+    }
+
+
+def test_before_the_sql_was_run_the_sections_list_gives_full_and_creative_follows_ads() -> None:
+    row = {"sections": ["home", "ads", "junk"]}  # no section_levels column at all
+    assert sa.levels_from_access_row(row, "editor") == {
+        "home": "full",
+        "seo": "hidden",
+        "shipping": "hidden",
+        "cro": "hidden",
+        "ads": "full",
+        "creative": "full",
+    }
+    assert set(sa.levels_from_access_row(row, "viewer").values()) == {"view", "hidden"}
+
+
+def test_the_flowmerce_role_follows_the_seo_level_for_everyone_but_admins() -> None:
+    assert (
+        sa.flowmerce_role("owner", {}) == "admin"
+        and sa.flowmerce_role("admin", {"seo": "view"}) == "admin"
+    )
+    assert (
+        sa.flowmerce_role("viewer", {"seo": "full"}) == "seo_manager"
+    )  # choice A: database role says nothing
+    assert sa.flowmerce_role("editor", {"seo": "view"}) == "viewer"
+    assert sa.flowmerce_role("editor", {"shipping": "full"}) == "viewer"
+
+
+def test_open_sections_keep_menu_order() -> None:
+    assert sa.open_sections(
+        {"ads": "full", "home": "view", "shipping": "hidden", "cro": "view"}
+    ) == ["home", "cro", "ads"]
+
+
+# ---------------- the lock ----------------
+
+
+def test_hidden_refuses_reading_view_reads_only_full_changes() -> None:
+    a = access_for({"ads": "full", "shipping": "view"})
+    assert "have not been given the CRO section" in (
+        sa.refusal(a, "GET", "/api/cro/overview") or ""
+    )
+    assert sa.refusal(a, "GET", "/api/shipping/overview") is None
+    assert (
+        sa.refusal(a, "HEAD", "/api/shipping/overview") is None
+        and sa.refusal(a, "OPTIONS", "/api/shipping") is None
+    )
+    for method in ("POST", "PATCH", "PUT", "DELETE", "post"):
+        assert (sa.refusal(a, method, "/api/shipping/refresh") or "").startswith(
+            "You can look at Shipping"
+        ), method
+    assert sa.refusal(a, "PATCH", "/api/ads/rules") is None
+
+
+def test_settings_and_unlisted_addresses_are_for_owners_and_admins_only() -> None:
+    member, admin = access_for({s: "full" for s in sa.SECTIONS}), access_for({}, role="admin")
+    assert sa.refusal(member, "GET", "/api/users") == "Only owners and admins can open Settings."
+    assert "not been given a section yet" in (
+        sa.refusal(member, "GET", "/api/brand-new-module") or ""
+    )
+    assert (
+        sa.refusal(admin, "POST", "/api/users") is None
+        and sa.refusal(admin, "GET", "/api/brand-new-module") is None
+    )
+
+
+def test_the_audit_log_export_is_for_owners_and_admins_like_the_audit_log() -> None:
+    """A person with SEO & Blog at full has "audit:view" through their Flowmerce role, and the
+    other exports are SEO & Blog's, so only this row keeps the audit workbook with Settings."""
+    seo_team, admin = access_for({"seo": "full"}), access_for({}, role="admin")
+    refused = "Only owners and admins can open Settings."
+    assert sa.refusal(seo_team, "GET", "/api/data/export/audit") == refused
+    assert sa.refusal(seo_team, "GET", "/api/data/export/articles") is None
+    assert sa.refusal(admin, "GET", "/api/data/export/audit") is None
+
+
+def test_open_addresses_need_no_section() -> None:
+    nobody = access_for({})
+    for method, path in (
+        ("GET", "/api/auth/me"),
+        ("POST", "/api/auth/logout"),
+        ("GET", "/api/brands"),
+        ("GET", "/api/batch"),
+    ):
+        assert sa.refusal(nobody, method, path) is None, path
+
+
+def test_no_supabase_access_is_never_refused() -> None:
+    # The owner's own computer and the earlier local accounts carry no access.
+    assert sa.refusal(None, "DELETE", "/api/users/1") is None and sa.can_open(None, "cro")
+
+
+def test_a_session_saved_before_levels_existed_opens_nothing_until_it_is_read_again() -> None:
+    old = {
+        "role": "viewer",
+        "sections": ["ads"],
+    }  # no "levels": read again from Supabase within a minute
+    assert not sa.can_open(old, "ads") and sa.refusal(old, "GET", "/api/ads/overview") is not None

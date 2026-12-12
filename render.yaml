@@ -18,13 +18,21 @@ services:
         - Flowmerce/docs/**
         - Flowmerce/tests/**
     envVars:
-      # Sign-in. Render generates the password; find it under the service's Environment tab.
+      # The owner key. Each person signs in with their own account (Settings → Team); this username and password
+      # sign in as the first administrator and are the way back in. Render generates the password; find it under
+      # the service's Environment tab. Changing it signs everyone out once.
       - key: FLOWMERCE_LOGIN_USER
         value: admin
       - key: FLOWMERCE_LOGIN_PASSWORD
         generateValue: true
       - key: APP_ENV
         value: production
+      # Optional: sign-in through Supabase Auth (the ERP project, schema flowmerce). With both set, people and their
+      # access come from Supabase and the owner key above signs nobody in. The key is the publishable one.
+      - key: FLOWMERCE_SUPABASE_URL
+        sync: false
+      - key: FLOWMERCE_SUPABASE_KEY
+        sync: false
       # SEO database backup in Supabase Storage (S3). Entered by you in the Render dashboard.
       - key: LITESTREAM_BUCKET
         sync: false

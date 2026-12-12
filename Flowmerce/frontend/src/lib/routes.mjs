@@ -145,7 +145,11 @@ export const SETTINGS = {
     items: [
         { to: '/settings/integrations', label: 'Integrations', icon: 'plug' },
         { to: '/settings/brands', label: 'Brands', icon: 'store' },
-        { to: '/settings/data', label: 'Data management', icon: 'sheet' },
+        // `module`: the page reads that module's addresses (here /api/data, SEO & Blog), so people who sign in through
+        // Supabase see it when they may open that module. Every other Settings page is for owners and admins there.
+        { to: '/settings/data', label: 'Data management', icon: 'sheet', module: 'seo' },
+        // `hosted`: shown only in the online workspace, where people sign in. Not on your own computer or in the demo.
+        { to: '/settings/team', label: 'Team', icon: 'users', perm: 'users:manage', hosted: true },
         { to: '/settings/audit', label: 'Audit log', icon: 'audit', perm: 'audit:view' },
     ],
 };
@@ -172,6 +176,53 @@ export function moduleOf(pathname) {
             return e.id;
     }
     return null;
+}
+/**
+ * Whether a person may open a module. `sections` is the list of sections they may open (view or full) in the online
+ * workspace (/api/auth/me `access.sections`); without one (your own computer, the demo) everything is open. Each
+ * module is its own section, Home included (owner, 11 Dec 2026); Settings is not one (see settingsItems). The server is the lock (backend seo/section_access.py); this only shapes the menu.
+ */
+const SECTION_OF = { home: 'home', seo: 'seo', shipping: 'shipping', cro: 'cro', ads: 'ads', creative: 'creative' };
+export const SECTION_MODULES = Object.keys(SECTION_OF);
+export function moduleAllowed(moduleId, sections) {
+    return !Array.isArray(sections) || !SECTION_OF[moduleId] || sections.includes(SECTION_OF[moduleId]);
+}
+/** Whether a person may change things in a module: its level is "full", or there are no levels (own computer, demo). */
+export function moduleChangeable(moduleId, levels) {
+    return !levels || !SECTION_OF[moduleId] || levels[SECTION_OF[moduleId]] === 'full';
+}
+/**
+ * The Settings pages a person sees, in menu order; the Settings link opens the first. `signIn`: the online workspace,
+ * where people sign in (Team exists only there). `access`: their Supabase access from /api/auth/me, or null (your own
+ * computer, local sign-in, the demo). With it, Settings pages are for owners and admins, as the server rules
+ * (backend seo/section_access.py); a page with a `module` follows that module instead. Before this, everyone saw
+ * every Settings page and the server refused them (owner, 11 Dec 2026).
+ */
+export function settingsItems(can, { signIn, access }) {
+    return SETTINGS.items.filter((i) => navItemShown(i, can) && (!i.hosted || signIn) && settingsItemOpen(i, access));
+}
+const SETTINGS_ROLES = ['owner', 'admin'];
+function settingsItemOpen(item, access) {
+    if (!access || SETTINGS_ROLES.includes(access.role))
+        return true;   // owners and admins open everything, as on the server
+    return Boolean(item.module) && moduleAllowed(item.module, access.sections);
+}
+/**
+ * Whether the page at `pathname` opens, or the frame shows its "not given" note instead. A module page opens when its
+ * section is the person's. With Supabase sign-in (`access`) a Settings page opens only when it is one of
+ * `settingsPages` (settingsItems), because the server refuses the others' addresses; without it, Settings pages keep
+ * their own permission checks.
+ */
+export function pageAllowed(pathname, { access, settingsPages }) {
+    const settingsPage = SETTINGS.items.find((i) => pathMatches(pathname, i.to));   // none: a mistyped address, "not found"
+    if (access && settingsPage)
+        return settingsPages.includes(settingsPage);
+    return moduleAllowed(moduleOf(pathname), access?.sections);
+}
+/** Where a person lands when they may not open Home: the first module of the menu they may open, or null. */
+export function firstAllowedPath(sections) {
+    const entry = NAV.find((e) => e.id !== 'home' && moduleAllowed(e.id, sections));
+    return entry ? entry.to : null;
 }
 export const usesRange = (pathname) => RANGE_PATHS.some((p) => (p.endsWith('/') ? pathname.startsWith(p) : pathMatches(pathname, p)));
 export const showsSearch = (pathname) => !NO_SEARCH_PATHS.some((p) => pathMatches(pathname, p));

@@ -86,6 +86,26 @@ class Config:
     cookie_secure = flag("COOKIE_SECURE", env("APP_ENV", env("NODE_ENV")) == "production")
     session_hours = int(env("SESSION_HOURS", "12"))
 
+    # Hosted mode (the cloud copy, started by scripts/run_hosted.py): each person signs in with their own
+    # account and every /api call needs their session (docs/decisions/0011-hosted-team-sign-in.md).
+    # Off on your own computer, where the app stays in local operator mode with no sign-in.
+    hosted = flag("FLOWMERCE_HOSTED", False)
+    # Shared only between the hosted frontend and this API, generated at every start by run_hosted.py.
+    internal_secret = env("FLOWMERCE_INTERNAL_SECRET")
+    # The owner key: this username and password sign in as the first administrator (hosted mode only).
+    login_user = env("FLOWMERCE_LOGIN_USER", "admin")
+    login_password = env("FLOWMERCE_LOGIN_PASSWORD")
+    # Sign-in through Supabase Auth (the ERP project, schema `flowmerce`; docs/decisions/0012-supabase-sign-in.md).
+    # When both are set on the hosted copy, people and their access come from Supabase and the owner key no
+    # longer signs anyone in. The key is the *publishable* one: on its own it can read nothing.
+    identity_url = env("FLOWMERCE_SUPABASE_URL").rstrip("/")
+    identity_key = env("FLOWMERCE_SUPABASE_KEY")
+    identity_schema = env("FLOWMERCE_SUPABASE_SCHEMA", "flowmerce")
+    # The project's *secret* key (owner, 11 Dec 2026): used only by Settings → Team to create a person's sign-in and
+    # to reset a password (team_supabase.py). Without it the Team page still edits roles and access, but cannot add
+    # people or reset passwords. Only in the host's settings: never in the browser, the code or a log.
+    identity_secret_key = env("FLOWMERCE_SUPABASE_SECRET_KEY")
+
     # Safety switch. Until an admin sets this, the server refuses every request that would make an
     # article visible on a storefront, whoever asks. Hidden Shopify drafts are still allowed.
     allow_live_publish = flag("ALLOW_LIVE_PUBLISH", False)

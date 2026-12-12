@@ -6,9 +6,10 @@ import { useNavigate } from '../lib/nav';
 import { Icon } from './Icon';
 import { Logo } from './Logo';
 import { Button, Menu, BrandTag } from './ui';
-import { Dialog, Drawer } from './overlays';
+import { Dialog, Drawer, useToast } from './overlays';
+import { passwordProblem } from '../lib/passwords.mjs';
 import { api, qs, useApi, useBatch } from '../lib/api';
-import { useApp, presetRange } from '../lib/app';
+import { useApp, useSettingsPages, presetRange } from '../lib/app';
 import { fmtDate, timeAgo } from '../lib/format';
 import { DemoBanner } from './DemoBanner';
 import { AmbientBackground } from './AmbientBackground';
@@ -19,7 +20,10 @@ import { createPageChanger } from './pageTransition';
 import { LoadGate, PagePlaceholder } from './LoadGate';
 import { Notice, NoticeProvider, useNotices } from './notices';
 import { IS_DEMO } from '../demo';
-import { NAV, SETTINGS, hrefOf, itemActive, moduleLists, moduleOf, navItemShown, parentOf, pathMatches, showsSearch, usesRange } from '../lib/routes.mjs';
+import {
+  NAV, SETTINGS, firstAllowedPath, hrefOf, itemActive, moduleAllowed, moduleChangeable, moduleLists, moduleOf, parentOf,
+  pageAllowed, pathMatches, showsSearch, usesRange,
+} from '../lib/routes.mjs';
 export function Shell({ children }) {
     const { me, can, brand } = useApp();
     const [navOpen, setNavOpen] = useState(false);
@@ -47,12 +51,23 @@ export function Shell({ children }) {
     // SEO & Blog pages, Claude's budget for the warning banner (it used to be asked for twice on each Blog page).
     const pubQs = qs({ brand: brand === 'all' ? undefined : brand });
     const inBlog = moduleOf(loc.pathname) === 'seo' && !IS_DEMO;
-    const frame = useBatch({ tasks: '/tasks', publishing: `/publishing${pubQs}`, budget: inBlog ? '/ai/budget' : null });
+    // Hosted sign-in through Supabase: only the modules this person may open (everything when sections is unset), and
+    // nothing asked for on their behalf from a section they cannot open or change (the server would refuse it).
+    const sections = me.access?.sections;
+    const seoOpen = moduleAllowed('seo', sections);
+    const frame = useBatch({ tasks: seoOpen ? '/tasks' : null, publishing: seoOpen ? `/publishing${pubQs}` : null, budget: inBlog ? '/ai/budget' : null });
+    const allowedModules = NAV.filter((e) => e.kind === 'module' && moduleAllowed(e.id, sections));
+    const homePath = loc.pathname === '/' && !moduleAllowed('home', sections) ? firstAllowedPath(sections) : null;
+    const settingsPages = useSettingsPages();
+    // No Home: their first section. Replace, not push, so the Back button does not land on / and bounce again.
+    useEffect(() => { if (homePath) router.replace(homePath); }, [homePath, router]);
     const { publishing: counts, tasks } = frame;
     // What is left to tag in Creative Strategist, for the menu's number, the Tasks list and the daily reminder. Its own
     // request, so the rest of the frame never waits for the ads database; asked again on moving to another module and
     // after tags change (the Creative pages say so).
-    const toTag = useApi(IS_DEMO ? null : '/creative/to-tag');
+    // Only for people who may tag (Creative at "full"): a to-do list is no use to someone who can only look.
+    const tagger = !IS_DEMO && moduleAllowed('creative', sections) && moduleChangeable('creative', me.access?.levels);
+    const toTag = useApi(tagger ? '/creative/to-tag' : null);
     const { reload: reloadToTag, setData: setToTag } = toTag;
     const module = moduleOf(loc.pathname);
     const lastModule = useRef(module);
@@ -60,10 +75,10 @@ export function Shell({ children }) {
         if (lastModule.current !== module)
             reloadToTag();
         lastModule.current = module;
-        const recount = () => { api.get('/creative/to-tag?fresh=1').then(setToTag).catch(() => { /* the next module move asks again */ }); };
+        const recount = () => { if (tagger) api.get('/creative/to-tag?fresh=1').then(setToTag).catch(() => { /* the next module move asks again */ }); };
         window.addEventListener('flowmerce:tags', recount);
         return () => window.removeEventListener('flowmerce:tags', recount);
-    }, [module, reloadToTag, setToTag]);
+    }, [module, reloadToTag, setToTag, tagger]);
     const allTasks = [...(tasks.data ?? []), ...planTasks(toTag.data), ...tagTasks(toTag.data)];
     const lastPath = useRef(loc.pathname);
     const lastBlog = useRef(inBlog);
@@ -92,16 +107,16 @@ export function Shell({ children }) {
             <Logo size={20} tagline />
           </Link>
           <button type="button" className="btn ghost icon-only sidebar-close" aria-label="Close navigation" onClick={() => setNavOpen(false)}><Icon name="close"/></button>
-          {inSettings ? (<SettingsNav can={can}/>) : (<nav aria-label="Modules">
+          {inSettings ? (<SettingsNav items={settingsPages}/>) : (<nav aria-label="Modules">
             <Suspense fallback={null}>
-              {NAV.filter((e) => e.kind !== 'module').map((e) => <HomeNav key={e.id} entry={e}/>)}
-              <div className="nav-label nav-modules">Modules</div>
-              {NAV.filter((e) => e.kind === 'module').map((e) => <ModuleNav key={e.id} entry={e} can={can} pagesOff={me?.pagesOff} counts={badges} alert={failedPublish} strip={strip} openNav={() => setNavOpen(true)}/>)}
+              {NAV.filter((e) => e.kind !== 'module' && moduleAllowed(e.id, sections)).map((e) => <HomeNav key={e.id} entry={e}/>)}
+              {allowedModules.length ? <div className="nav-label nav-modules">Modules</div> : null}
+              {allowedModules.map((e) => <ModuleNav key={e.id} entry={e} can={can} pagesOff={me?.pagesOff} counts={badges} alert={failedPublish} strip={strip} openNav={() => setNavOpen(true)}/>)}
             </Suspense>
           </nav>)}
           {/* The account menu has no room in the strip (it would be cut off, hiding Sign out): there the chip opens the full sidebar. */}
           <div className="sidebar-foot" onClickCapture={strip ? (e) => { if (e.target.closest('.user-chip')) { e.stopPropagation(); setNavOpen(true); } } : undefined}>
-            {inSettings ? null : <NavItem to={SETTINGS.to} icon={SETTINGS.icon} module="settings" active={false}>{SETTINGS.label}</NavItem>}
+            {inSettings || !settingsPages.length ? null : <NavItem to={settingsPages[0].to} icon={SETTINGS.icon} module="settings" active={false}>{SETTINGS.label}</NavItem>}
             {IS_DEMO ? <DemoUserChip /> : <LocalOperatorBadge />}
           </div>
         </aside>
@@ -109,7 +124,7 @@ export function Shell({ children }) {
           <header className="topbar">
             <Button className="menu-btn" variant="ghost" iconOnly icon="menu" aria-label="Open navigation" aria-controls="sidebar" aria-expanded={navOpen} onClick={() => setNavOpen(true)}/>
             <BrandSwitch />
-            {showsSearch(loc.pathname) ? <GlobalSearch /> : null}
+            {showsSearch(loc.pathname) && seoOpen ? <GlobalSearch /> : null}
             <div className="row" style={{ marginLeft: 'auto' }}>
               {usesRange(loc.pathname) ? <RangePicker /> : null}
               <UpdatesButton path={loc.pathname}/>
@@ -123,7 +138,11 @@ export function Shell({ children }) {
             {loc.pathname !== '/' ? <div className="page-back"><BackButton /></div> : null}
             {inBlog ? <ClaudeBudgetBanner b={frame.budget}/> : null}
             {/* Each page (and each ?tab=) appears all at once, when its data has answered: components/LoadGate.jsx */}
-            <Suspense fallback={<PagePlaceholder/>}><PageArrival changer={pageChanger}/><LoadGate>{children}</LoadGate></Suspense>
+            {pageAllowed(loc.pathname, { access: me.access, settingsPages })
+              ? <Suspense fallback={<PagePlaceholder/>}><PageArrival changer={pageChanger}/><LoadGate>{children}</LoadGate></Suspense>
+              : (<div className="callout info" role="note"><Icon name="lock"/>
+                  <div><b>{inSettings ? 'This Settings page is not part of your access.' : 'You have not been given this section.'}</b> Ask the owner to add it to your access if you need it.</div>
+                </div>)}
           </main>
         </div>
       </div>
@@ -264,13 +283,13 @@ function useTabletWidth() {
     return tablet;
 }
 /** Settings replaces the module list with its own pages and a way back. */
-function SettingsNav({ can }) {
+function SettingsNav({ items }) {
     const onNavClick = useContext(PageChange);
     return (<nav aria-label="Settings">
       <Link href="/" className="nav-item nav-back" onClick={(e) => onNavClick(e, '/')}><Icon name="chevronLeft"/>Back to Flowmerce</Link>
       <div className="nav-label nav-settings-label"><Icon name={SETTINGS.icon} size="sm"/>{SETTINGS.label}</div>
       <ul className="nav-sub flat">
-        {SETTINGS.items.filter((i) => navItemShown(i, can)).map((i) => (<li key={i.to}><NavItem to={i.to} icon={i.icon}>{i.label}</NavItem></li>))}
+        {items.map((i) => (<li key={i.to}><NavItem to={i.to} icon={i.icon}>{i.label}</NavItem></li>))}
       </ul>
     </nav>);
 }
@@ -406,32 +425,34 @@ function GlobalSearch() {
     </div>);
 }
 /**
- * Local operator mode: there is no account menu, password change or sign-out. This only states the mode and who
+ * The account area at the bottom of the sidebar.
+ * Online workspace (each person signs in): who is signed in and their role, with Change password and Sign out.
+ * Local operator mode: there is no account menu, password change or sign-out. It only states the mode and who
  * actions are recorded as; it is not a control.
  */
-/** Hosted copy: the signed-in username from the readable fm_hosted cookie the sign-in sets (null on your own computer). */
-function useHostedUser() {
-    const [user, setUser] = useState(null);
-    useEffect(() => {
-        const m = document.cookie.match(/(?:^|;\s*)fm_hosted=([^;]*)/);
-        setUser(m ? decodeURIComponent(m[1]) : null);
-    }, []);
-    return user;
-}
+const initials = (name) => (name.trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2) || '?').toUpperCase();
 function LocalOperatorBadge() {
     const { me } = useApp();
-    const hostedUser = useHostedUser();
-    if (hostedUser) {
-        return (<Menu up align="left" trigger={(toggle) => (<button type="button" className="user-chip" onClick={toggle} aria-label={`Signed in as ${hostedUser}. Account menu`}>
-          <span className="avatar">{hostedUser.slice(0, 2).toUpperCase()}</span>
-          <span style={{ minWidth: 0, flex: 1 }}>
-            <span className="strong small" style={{ display: 'block' }}>Signed in as {hostedUser}</span>
-            <span className="muted xs" style={{ display: 'block' }}>Online workspace</span>
-          </span>
-          <Icon name="chevronDown" size="sm"/>
-        </button>)}>
-          {() => (<a className="menu-item" href="/auth/logout"><Icon name="logout"/>Sign out</a>)}
-        </Menu>);
+    const [changing, setChanging] = useState(false);
+    if (!me.localOperator) {
+        const { name, roleLabel } = me.user;
+        return (<>
+          <Menu up align="left" trigger={(toggle) => (<button type="button" className="user-chip" onClick={toggle} aria-label={`Signed in as ${name}, ${roleLabel}. Account menu`}>
+            <span className="avatar">{initials(name)}</span>
+            <span style={{ minWidth: 0, flex: 1 }}>
+              <span className="strong small ellipsis" style={{ display: 'block' }}>{name}</span>
+              <span className="muted xs" style={{ display: 'block' }}>{roleLabel} · online workspace</span>
+            </span>
+            <Icon name="chevronDown" size="sm"/>
+          </button>)}>
+            {(close) => (<>
+              <div className="muted xs ellipsis" style={{ padding: '6px 10px', maxWidth: 240 }}>{me.user.email}</div>
+              <button type="button" className="menu-item" onClick={() => { close(); setChanging(true); }}><Icon name="key"/>Change password</button>
+              <a className="menu-item" href="/auth/logout"><Icon name="logout"/>Sign out</a>
+            </>)}
+          </Menu>
+          {changing ? <ChangePassword onClose={() => setChanging(false)}/> : null}
+        </>);
     }
     return (<div className="user-chip" role="status" style={{ cursor: 'default', background: 'none' }} title={`Local operator mode: no sign-in, this computer only. Actions are recorded as ${me.user.name} (${me.user.email}).`}>
       <span className="avatar"><Icon name="shield" size="sm"/></span>
@@ -440,6 +461,55 @@ function LocalOperatorBadge() {
         <span className="muted xs" style={{ display: 'block' }}>This computer only · no sign-in</span>
       </span>
     </div>);
+}
+/** A signed-in person chooses their own password. Their other devices are signed out; this one stays signed in. */
+function ChangePassword({ onClose }) {
+    const toast = useToast();
+    const { me } = useApp();
+    const viaSupabase = me.identity === 'supabase';   // the password lives in Supabase: the current one is always needed
+    const [f, setF] = useState({ current: '', next: '', again: '' });
+    const [show, setShow] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const set = (k) => (e) => { setError(''); setF((v) => ({ ...v, [k]: e.target.value })); };
+    const problem = f.next ? passwordProblem(f.next) || (f.again && f.again !== f.next ? 'The two new passwords are not the same.' : '') : '';
+    const ready = f.next && f.again && !problem && (!viaSupabase || f.current);
+    const save = async (e) => {
+        e?.preventDefault();
+        if (!ready || busy)
+            return;
+        setBusy(true);
+        try {
+            await api.post('/auth/password', { current: f.current, next: f.next });
+            toast.ok('Password changed. Your other devices were signed out.');
+            onClose();
+        }
+        catch (err) {
+            setError(err.message);
+        }
+        finally {
+            setBusy(false);
+        }
+    };
+    const type = show ? 'text' : 'password';
+    return (<Dialog title="Change password" sub="Use at least 12 characters. A few unrelated words work well." onClose={onClose} footer={<>
+        <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button variant="primary" onClick={save} disabled={!ready} loading={busy}>Change password</Button>
+      </>}>
+      <form className="col gap-12" onSubmit={save}>
+        {error ? <div className="callout crit" role="alert"><Icon name="alert"/>{error}</div> : null}
+        <div className="field"><label htmlFor="cp-current">Current password</label>
+          <input id="cp-current" data-autofocus className="input" type={type} value={f.current} onChange={set('current')} autoComplete="current-password" maxLength={200}/>
+          {viaSupabase ? null : <div className="hint">Signed in with the owner key and never set a password? Leave this empty.</div>}</div>
+        <div className="field"><label htmlFor="cp-next">New password</label>
+          <input id="cp-next" className="input" type={type} value={f.next} onChange={set('next')} autoComplete="new-password" maxLength={200}/></div>
+        <div className="field"><label htmlFor="cp-again">New password again</label>
+          <input id="cp-again" className="input" type={type} value={f.again} onChange={set('again')} autoComplete="new-password" maxLength={200}/>
+          {problem ? <div className="hint" style={{ color: 'var(--crit)' }}>{problem}</div> : null}</div>
+        <label className="row small" style={{ gap: 8, cursor: 'pointer' }}><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)}/>Show passwords</label>
+        <button type="submit" hidden/>
+      </form>
+    </Dialog>);
 }
 /** Demo only: act as a different role to see who can approve what. Changes permissions in this browser, nothing else. */
 const DEMO_ROLES = [['admin', 'Admin', 'Everything, including settings'], ['seo_manager', 'SEO Manager', 'Writes, runs automation, requests publishing'], ['reviewer', 'Reviewer / Approver', 'Reviews content and authorizes publishing']];

@@ -1,6 +1,6 @@
 /**
- * The visitor's address, used only by the hosted sign-in lockout (5 wrong passwords lock that address for 15
- * minutes, see middleware.js).
+ * The visitor's address, used only by the hosted sign-in lockout: middleware.js passes it to the Python API,
+ * which pauses an address after repeated wrong passwords (modules/seo/auth.py).
  *
  * Each host passes the real address in its own header:
  *   - Render: the first entry of X-Forwarded-For (the default here).
