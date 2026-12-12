@@ -2,7 +2,29 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
-## 2026-12-12 (CRO Homepage ideas: "They do it, we don't"; uncommitted)
+## 2026-12-12 (CRO Homepage ideas: "Where our homepage visitors go")
+
+### Added
+- CRO › Homepage ideas › **Where our homepage visitors go** (owner's "Haan, phase 1 banao", 12 Dec 2026;
+  `docs/plans/cro-homepage-ideas.md` section 15): GA4's 8 most-opened pages after our homepage, each with the parts of
+  our homepage that link to it, the parts whose links lead to none of them, Clarity's average scroll in words, and
+  the links to Clarity's own heatmap. Phones and computers apart; large plain text. New `cro/homepage_attention.py`.
+- Tests: `tests/unit/cro/test_homepage_attention.py`, more in `test_homepage_read.py`, `test_homepage_ideas.py` and
+  `frontend/tests/cro-homepage.test.mjs`; 23 deliberately broken copies of the code each made a test fail.
+- Reviewer fixes before commit: GA4 paths are folded like the links (a product opened from a collection, a market's
+  language folder), our myshopify.com address counts as ours, an odd `%` in a page path no longer breaks the page,
+  an empty device's figures no longer raise, and the wording says only what the figures show.
+
+### Changed
+- The weekly homepage read keeps up to 20 link targets per part of the page, for our own homepage only (watched
+  brands are stored without them); the page's side-by-side view does not receive them.
+
+### Known limits
+- Fills in after the next weekly read of our homepage (older reads have no links). Only the 8 most-opened next pages
+  are known. A page linked from several parts is shown under each: GA4 says which page was opened, not which link was
+  pressed. The weekly reader was refused (403) by both our stores from the local computer on 12 Dec 2026.
+
+## 2026-12-12 (CRO Homepage ideas: "They do it, we don't")
 
 ### Added
 - CRO › Homepage ideas › **They do it, we don't** (owner's "Haan, phase A banao", 12 Dec 2026;

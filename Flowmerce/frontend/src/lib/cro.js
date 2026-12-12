@@ -766,6 +766,53 @@ export function gapsText(g) {
     return `${read}. They do ${g.gaps} thing${g.gaps === 1 ? '' : 's'} that we don't.`;
 }
 
+/**
+ * "Where our homepage visitors go" (owner, 12 Dec 2026; cro/homepage_attention.py): a page path in words,
+ * '/collections/rectangle-tablecloths' -> 'Rectangle tablecloths', '/search' -> 'Search'.
+ */
+export function pageName(path) {
+    const parts = String(path || '').split('/').filter(Boolean);
+    if (!parts.length)
+        return 'Homepage';
+    if (parts.length === 1)
+        return parts[0] === 'collections' ? 'All collections' : words(parts[0]);
+    const name = words(parts[parts.length - 1]);
+    return parts[0] === 'blogs' && parts.length > 2 ? `Blog: ${name}` : name;
+}
+
+function words(slug) {
+    let raw = slug;
+    try {
+        raw = decodeURIComponent(slug);
+    }
+    catch {
+        // a malformed '%' (for example '/collections/50%-off') is shown as it is
+    }
+    const s = raw.replace(/[-_]+/g, ' ').trim();
+    const out = s.charAt(0).toUpperCase() + s.slice(1);
+    return out.length > 70 ? `${out.slice(0, 69)}\u2026` : out;
+}
+
+/** The parts of our homepage that link to a page, in words; null when none does. */
+export function linkedFrom(parts) {
+    if (!parts || !parts.length)
+        return null;
+    return parts.map((p) => `${p.name} (${signalWhere(p)})`).join(', ');
+}
+
+/** Why "Where our homepage visitors go" has nothing to show yet, or null when it has. */
+export function attentionEmpty(a) {
+    if (!a)
+        return 'Not read yet.';
+    if (a.state === 'no_read')
+        return 'Our homepage has not been read yet. It is read once a week.';
+    if (a.state === 'no_links')
+        return 'This fills in after the next weekly read of our homepage (or press Sync now).';
+    if (a.state === 'no_ga4')
+        return 'GA4\u2019s figures for the pages opened after the homepage are not in yet.';
+    return null;
+}
+
 /** One row's count, for example "4 of 10 brands". */
 export function gapCount(row, read) {
     return `${row.brands.length} of ${read} brand${read === 1 ? '' : 's'} do${row.brands.length === 1 && read === 1 ? 'es' : ''} this`;

@@ -230,3 +230,42 @@ work" (phase 3 above) come later, each with its own approval.
   weeks), each with its sections, where it read up to 56 before. No Claude, no new table, no new switch: it shows whatever `CRO_HOMEPAGE_READ` has read.
 - **Undo:** revert the change; nothing is stored, so nothing needs cleaning up. A saved brand list keeps working (a
   list of more than 6 would be cut to the first 6 by the old code).
+
+## 15. "Where our homepage visitors go" (owner's "Haan, phase 1 banao", 12 Dec 2026)
+
+Why: the owner asked for a competitor heatmap. A competitor's clicks cannot be seen by anyone outside that company, and
+Clarity's export API has no click positions for our own site either (only the average scroll and click problems), so
+a true heatmap cannot be built here. This card comes as close as real figures allow.
+
+- **What it shows** (CRO › Homepage ideas, after "What other brands do that we don't", phones and computers apart):
+  GA4's 8 most-opened pages after our homepage (the figures the weekly round already saves), each with the parts of
+  our homepage that link to it ("Linked from: Main photo (near the top of the page), Shop by Categories ..."), or
+  "Not linked from the homepage itself" for pages reached through the menu, search or the footer; then "Parts that
+  send nobody to these pages": parts with links that lead to none of those pages; Clarity's average scroll in words;
+  and the existing "Open heatmap / Watch recordings" links to Clarity's own screens for the real clicks.
+- **How:** the weekly read keeps up to 20 link targets per part of the page (`homepage_read.parse`, `links`; 20 fits
+  a product grid, Ridhi's best sellers had 13), for our own homepage only: watched brands are stored without them.
+  `homepage_attention.onward` matches them to GA4's paths, folding both sides the same way (`same_page`: a product
+  reached inside a collection, `/collections/x/products/y`, is the same page as `/products/y`; a market's language
+  folder such as `/en-us/` is dropped; links to our myshopify.com address count as ours, other sites are left out). The links stay
+  on the server: the side-by-side view does not receive them.
+- **Shown per page, not per part:** on 12 Dec 2026 Ridhi's quilts page was linked from four parts of the homepage
+  (main photo, categories, crafted, rooms) and GA4 cannot say which link was pressed, so a share per part would count
+  the same visits four times.
+- **First figures:** reads stored before 12 Dec 2026 have no links, so the card says it fills in after the next weekly
+  read (or Sync now). A trial on 12 Dec 2026 with our live homepage's links (taken in a browser) and the stored GA4
+  figures: on phones rectangle tablecloths 21.2% and quilts 17.3% of onward page views, both linked from the main
+  photo and Shop by Categories; Best Picks, New Arrivals, Bring Color to the Table, Customer Reviews and From Our
+  Journal led to none of the 8 most-opened pages (rechecked after the reviewer's fixes: GA4 reported those products
+  at `/products/...`).
+- **Wording (reviewer, 12 Dec 2026):** "Parts whose links lead to none of these pages" (not "send nobody": they may
+  send a few visitors to other pages), and "No part of our homepage (as last read) links here" for pages reached
+  another way. The Clarity sentence shows only when the store has a Clarity project id.
+- **Limits:** only the 8 most-opened next pages are known (53% of onward page views on phones in the trial). The
+  weekly reader was refused (403) by both our stores from the local computer on 12 Dec 2026; whether the server's
+  weekly read gets through is not checked yet. The scroll figure is an average, not "how many reached each part"
+  (that needs each part's height on screen: a headless browser or a monthly figure typed in from Clarity, not
+  approved).
+- **Cost:** no new request when the page opens (it comes in the existing answer); the matching took 0.25 ms on
+  Ridhi's 17 parts; the card's part of the answer was about 6.5 KB; our read stores about 9 KB more per week.
+- **Undo:** revert the change. Stored links are ignored by the old code.

@@ -176,6 +176,37 @@ def test_a_section_keeps_its_headings_buttons_prices_and_pictures() -> None:
     assert got["announcement-bar"]["prices"] == ["$100"]
 
 
+def test_a_section_keeps_where_its_links_lead() -> None:
+    links = (
+        "<a href='/collections/quilts?page=2#top'>Quilts</a>"
+        "<a href='/collections/quilts'>Quilts again</a>"  # the same page once
+        "<a href='https://www.ridhiblockprint.com/pages/our-story'>Story</a>"
+        "<a href='//cdn.example/x.pdf'>Guide</a>"
+        "<a href='#reviews'>Reviews</a><a href='mailto:a@b.c'>Mail</a><a href='tel:1'>Call</a>"
+        "<a href='JavaScript:void(0)'>Menu</a><a href='page.html'>Odd</a><a>No link</a>"
+        "<a href='/" + "x" * 250 + "'>Too long</a>"
+        "<noscript><a href='/hidden'>Hidden</a></noscript>"
+    )
+    page = section("template--2__hero", links) + section("template--2__b", "<p>B</p>")
+    got = {s["kind"]: s for s in hr.parse(page + section("template--2__c", "<p>C</p>"))}
+    assert got["hero"]["links"] == [
+        "/collections/quilts",
+        "https://www.ridhiblockprint.com/pages/our-story",
+        "https://cdn.example/x.pdf",
+    ]
+    assert got["b"]["links"] == []
+    many = "".join(f"<a href='/products/p{i}'>P</a>" for i in range(25))
+    grid = hr.parse(section("template--2__grid", many))[0]
+    assert grid["links"] == [f"/products/p{i}" for i in range(hr.LINKS)]
+    assert hr.LINKS == 20  # covers a product grid (Ridhi's best sellers had 13)
+
+
+def test_a_watched_brand_is_stored_without_its_links() -> None:
+    sections = [{"id": "a", "links": ["/x"], "headings": []}, {"id": "b", "headings": []}]
+    assert hr.without_links(sections) == [{"id": "a", "headings": []}, {"id": "b", "headings": []}]
+    assert sections[0]["links"] == ["/x"]  # the read itself is untouched
+
+
 def test_a_section_inside_a_section_belongs_to_the_outer_one() -> None:
     carousel = {s["kind"]: s for s in hr.parse(PAGE)}["product_carousel"]
     assert carousel["headings"] == ["New Favorites", "Inside"]

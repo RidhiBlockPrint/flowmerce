@@ -295,7 +295,7 @@ class Sites:
             st,
             f"https://{site}/",
             "" if st == "read" else "why",
-            [s("hero")] if st == "read" else [],
+            [{**s("hero"), "links": ["/collections/quilts"]}] if st == "read" else [],
         )
 
 
@@ -331,6 +331,9 @@ def test_the_week_reads_our_homepage_first_then_each_brand(figures: list[str]) -
         ("b.example", False, "refused", "2026-12-07"),
     ]
     assert saved[0]["store_id"] == STORE["id"]
+    # only our own homepage keeps its links ("Where our homepage visitors go")
+    assert saved[0]["sections"][0]["links"] == ["/collections/quilts"]
+    assert "links" not in saved[1]["sections"][0]
     assert figures == ["RBP"]
     assert [w[3][0]["week_start"] for w in db.posted(hi.IDEA_TABLE)] == ["2026-12-07"]
     assert got["complete"] is True
@@ -437,6 +440,33 @@ def test_the_page_lists_ours_first_then_the_watched_brands_in_order(
     assert reads == []  # the page writes nothing
 
 
+def test_the_page_says_where_our_homepage_visitors_go(
+    monkeypatch: pytest.MonkeyPatch, figures: list[str]
+) -> None:
+    hr.set_sites("ridhi", ["a.example"], frozenset(), "x")
+    hero = {**s("hero", "Hand block printed"), "links": ["/collections/quilts"]}
+    db = FakeDb()
+    db.tables[hi.READ_TABLE] = [
+        {**stored_read("2026-12-07", "read", {**s("hero"), "links": ["/x"]}), "site": "a.example"},
+        {**stored_read("2026-12-07", "failed"), "site": OURS},  # newest, failed
+        {**stored_read("2026-11-30", "read", hero), "site": OURS},  # newest good read
+    ]
+    nxt = {"mobile": {"views": 10, "pages": [{"path": "/collections/quilts", "share": 0.4}]}}
+    db.tables[hi.IDEA_TABLE] = [
+        {"week_start": "2026-12-07", "figures": {"ga4": {"next": nxt}, "clarity": None}}
+    ]
+    monkeypatch.setattr(hi, "cro_client", lambda: SupabaseClient(CFG, httpx.MockTransport(db)))
+    monkeypatch.setattr(hi.attention, "project_links", lambda brand: {"heatmaps": "h"})
+    got = hi.for_tab("ridhi")
+    a = got["attention"]
+    assert a["state"] == "ok" and a["clarity"] == {"heatmaps": "h"} and a["home"]
+    page = a["devices"]["mobile"]["pages"][0]
+    assert page["path"] == "/collections/quilts"
+    assert page["parts"] == [{"at": 1, "top_bar": False, "name": "Hand block printed"}]
+    # the links stay on the server: no column of the side-by-side view carries them
+    assert all("links" not in sec for site in got["sites"] for sec in site["sections"])
+
+
 def test_the_page_counts_what_they_show_and_we_dont(
     monkeypatch: pytest.MonkeyPatch, figures: list[str]
 ) -> None:
@@ -484,6 +514,7 @@ def test_the_page_explains_missing_tables(monkeypatch: pytest.MonkeyPatch) -> No
     got = hi.for_tab("ridhi")
     assert got["sites"] == []
     assert got["gaps"] is None
+    assert got["attention"] is None
     assert "could not be read" in got["notes"]["switch"]
 
 

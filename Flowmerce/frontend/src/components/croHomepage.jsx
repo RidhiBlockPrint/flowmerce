@@ -11,7 +11,8 @@
 import { useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
 import { fmtDate, fmtDay, fmtInt } from '../lib/format';
-import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, gapCount, gapsText, homepageFigures, offerLines, offersCompareText, offerTags, sectionName, shareText, signalWhere } from '../lib/cro';
+import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, attentionEmpty, gapCount, gapsText, homepageFigures, linkedFrom, offerLines, offersCompareText, offerTags, pageName, sectionName, shareText, signalWhere } from '../lib/cro';
+import { ClarityLinks } from './croAttention';
 import { CroEmpty, CroGate, Seg } from './cro';
 import { Notice } from './notices';
 import { useToast } from './overlays';
@@ -28,6 +29,7 @@ export function HomepageIdeas({ brand }) {
       {(d) => (<>
         {Object.entries(d.notes ?? {}).map(([k, msg]) => <Notice key={k} tone="info" title={NOTE_TITLE[k] ?? 'Not shown.'}>{msg}</Notice>)}
         <TheyDoWeDont gaps={d.gaps}/>
+        <VisitorsGo attention={d.attention} figures={d.figures}/>
         <OurNumbers figures={d.figures}/>
         {d.sites.length ? <SideBySide sites={d.sites}/> : null}
         <OffersCalendar brand={brand}/>
@@ -66,6 +68,56 @@ function TheyDoWeDont({ gaps }) {
         </li>))}</ul>
       </>) : null}
       {nobody.length ? <p style={{ ...BIG.note, margin: '18px 0 0' }}>No brand shows these yet: {nobody.map((r) => r.label).join(', ')}.</p> : null}
+    </Card>);
+}
+
+/**
+ * Where our homepage visitors go (owner, 12 Dec 2026; cro/homepage_attention.py): GA4's most-opened next pages, each
+ * with the parts of our homepage that link to it, and the parts whose links lead to none of them. Comes in the page's
+ * one answer.
+ */
+function VisitorsGo({ attention, figures }) {
+    const [device, setDevice] = useState('mobile');
+    const empty = attentionEmpty(attention);
+    const got = attention?.devices?.[device];
+    const scroll = homepageFigures(figures, device).scroll;
+    const label = device === 'mobile' ? 'phones' : 'computers';
+    return (<Card>
+      <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+        <div style={{ flex: '1 1 320px' }}>
+          <h2 style={BIG.h2}>Where our homepage visitors go</h2>
+          <p style={BIG.lead}>The pages people open most after our homepage, and the parts of our homepage that link to them.</p>
+        </div>
+        {!empty ? <Seg label="Device" options={HOMEPAGE_DEVICES} value={device} onChange={setDevice}/> : null}
+      </div>
+      {empty ? <p style={{ ...BIG.body, margin: '14px 0 0', color: 'var(--ink-2)' }}>{empty}</p> : null}
+      {!empty && scroll !== null ? <p style={{ ...BIG.body, margin: '12px 0 0', padding: '10px 14px', background: 'var(--info-soft)', borderRadius: 8 }}>
+        On {label} the average visitor sees about <b>{Math.round(scroll)}%</b> of our homepage before leaving or moving on (Clarity).
+      </p> : null}
+      {!empty && !got ? <p style={{ ...BIG.body, margin: '14px 0 0', color: 'var(--ink-2)' }}>GA4 has no pages opened after the homepage on {label}.</p> : null}
+      {got ? (<>
+        <h3 style={BIG.h3}>Pages opened next</h3>
+        <ol style={LIST}>{got.pages.map((p) => (<li key={p.path} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '12px 16px' }}>
+          <div className="row" style={{ gap: 12, alignItems: 'baseline', justifyContent: 'space-between' }}>
+            <b style={{ fontSize: 17, minWidth: 0 }}>{pageName(p.path)}</b>
+            <b style={{ fontSize: 20 }}>{shareText(p.share)}</b>
+          </div>
+          <div style={{ ...BIG.note, overflowWrap: 'anywhere' }}>{p.path}</div>
+          <p style={{ ...BIG.body, margin: '6px 0 0', color: 'var(--ink-2)' }}>
+            {linkedFrom(p.parts) ? <>Linked from: {linkedFrom(p.parts)}</> : 'No part of our homepage (as last read) links here: probably reached through the menu, search or the footer.'}
+          </p>
+        </li>))}</ol>
+        <p style={{ ...BIG.note, margin: '10px 0 0' }}>These pages take {shareText(got.covered)} of the {fmtInt(got.views)} pages opened after the homepage.</p>
+        {got.quiet.length ? (<>
+          <h3 style={BIG.h3}>Parts whose links lead to none of these pages ({got.quiet.length})</h3>
+          <p style={{ ...BIG.body, margin: '0 0 10px', color: 'var(--ink-2)' }}>They may still send a few visitors to other pages, but not to the ones people open most. A stronger reason to click, or a place higher up the page, may help.</p>
+          <ul style={{ ...LIST, gap: 8 }}>{got.quiet.map((q) => (<li key={q.at} style={{ ...BIG.body, background: 'var(--warn-soft)', borderRadius: 10, padding: '10px 14px' }}>
+            <b>{q.name}</b> <span style={{ color: 'var(--ink-2)' }}>&middot; {signalWhere(q)}</span>
+          </li>))}</ul>
+        </>) : null}
+        <p style={{ ...BIG.note, margin: '16px 0 8px' }}>GA4 counts the page opened next, not the link pressed, so a page linked from two parts is shown under both.{attention.clarity ? ' Clarity\u2019s heatmap shows the real clicks:' : ''}</p>
+        {attention.clarity ? <ClarityLinks links={attention.clarity} home={attention.home} path="/"/> : null}
+      </>) : null}
     </Card>);
 }
 

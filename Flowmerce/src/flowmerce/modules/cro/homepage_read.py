@@ -85,6 +85,10 @@ RETRY_WAIT = 5.0  # seconds, times the attempt number
 MAX_BYTES = 4_000_000  # a larger homepage is not read
 MIN_SECTIONS = 3  # fewer Shopify sections: the page is built in the browser
 HEADINGS, BUTTONS, PRICES, TEXT = 4, 6, 6, 240  # kept per section
+# Link targets kept per section (owner, 12 Dec 2026: "Where our homepage visitors go" matches GA4's
+# next pages to the parts that link to them). Only our own homepage keeps them when saved; 20 covers
+# a product grid (Ridhi's best sellers had 13 on 12 Dec 2026).
+LINKS, LINK_CHARS = 20, 200
 HOST = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)*\.([a-z]{2,63}|xn--[a-z0-9-]{1,59})$")
 PRIVATE_NAME = re.compile(r"(^|\.)(localhost|localdomain|local|internal|intranet|lan|home|corp)$")
 PRICE = re.compile(r"[$£€]\s?\d{1,3}(?:,\d{3})*(?:\.\d{2})?(?![\d,])|[$£€]\s?\d+(?:\.\d{2})?")
@@ -254,6 +258,10 @@ class _Sections(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if self.current is not None and tag == "img" and not self.hidden:
             self.current["images"] += 1
+        if self.current is not None and tag == "a" and not self.hidden:
+            href = next((v or "" for k, v in attrs if k == "href"), "")
+            if href:
+                self.current["links"].append(href)
         if tag in VOID:
             return
         sid = next((v or "" for k, v in attrs if k == "id"), "")
@@ -265,6 +273,7 @@ class _Sections(HTMLParser):
                 "text": [],
                 "headings": [],
                 "buttons": [],
+                "links": [],
                 "images": 0,
             }
         elif self.current is not None and tag in CAPTURED:
@@ -320,11 +329,31 @@ def _unique(values: list[str], n: int) -> list[str]:
     return out[:n]
 
 
+def _link(href: str) -> str:
+    """A link's target without its query or fragment: '/collections/x?page=2' -> '/collections/x';
+    '' for what is no page (an anchor, mail, phone or script link) or too long (pure)."""
+    s = href.strip()
+    if s.startswith("//"):
+        s = "https:" + s
+    # only a path or a web address is a page: '#reviews', 'mailto:', 'tel:', 'javascript:' and a
+    # relative 'page.html' (not used by Shopify themes) are not
+    if not (s.startswith("/") or s.lower().startswith(("http://", "https://"))):
+        return ""
+    s = s.split("#", 1)[0].split("?", 1)[0]
+    return s if 0 < len(s) <= LINK_CHARS else ""
+
+
+def without_links(sections: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The sections with their link targets left out (pure): a watched brand's links are not used,
+    so they are not stored."""
+    return [{k: v for k, v in s.items() if k != "links"} for s in sections]
+
+
 def parse(html: str) -> list[dict[str, Any]]:
     """A homepage's sections top to bottom (pure): each with its id, kind, role ('top_bar' for the
-    first announcement bar, else 'section'), headings, buttons, prices, image count and the start of
-    its text. A theme's chrome (header, footer, cart, menus, pop-ups) and empty sections are left
-    out."""
+    first announcement bar, else 'section'), headings, buttons, link targets, prices, image count
+    and the start of its text. A theme's chrome (header, footer, cart, menus, pop-ups) and empty
+    sections are left out."""
     reader = _Sections()
     reader.feed(html)
     out: list[dict[str, Any]] = []
@@ -349,6 +378,7 @@ def parse(html: str) -> list[dict[str, Any]]:
                 "role": role,
                 "headings": heads,
                 "buttons": _unique([b for b in s["buttons"] if b not in heads], BUTTONS),
+                "links": _unique([t for t in map(_link, s["links"]) if t], LINKS),
                 "prices": _unique(PRICE.findall(text), PRICES),
                 "images": s["images"],
                 "text": text[:TEXT],

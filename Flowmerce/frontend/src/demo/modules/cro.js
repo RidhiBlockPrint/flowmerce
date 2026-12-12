@@ -774,11 +774,30 @@ function demoHomepage(brand, to) {
                      desktop: { home_visits: 1554, home_orders: 123, home_rate: 0.0792, store_visits: 7399, store_orders: 361, store_rate: 0.0488 } } },
     clarity: { from: shiftDate(to, -4), to, days: 5, devices: { all: demoAttention(brand, to).pages[2].devices.all, mobile: { ...demoAttention(brand, to).pages[2].devices.mobile, scroll: 17.8 },
       desktop: demoAttention(brand, to).pages[2].devices.desktop, tablet: demoAttention(brand, to).pages[2].devices.tablet } } };
-  return { brand, switched_on: true, watch, sites, figures, figures_week: week, gaps: demoGaps(watch.sites, week),
+  return { brand, switched_on: true, watch, sites, figures, figures_week: week, gaps: demoGaps(watch.sites, week), attention: demoVisitorsGo(),
     notes: { clarity: "Clarity's homepage figures cover 5 days so far; scroll figures are steady after about 28 days." } };
 }
 // "They do it, we don't" (cro/homepage_signals.py) for the demo homepages above, in the server's order: what they show
 // and we don't first. Only the watched brands count.
+// "Where our homepage visitors go" (cro/homepage_attention.py) for the demo homepage: made-up shares.
+function demoVisitorsGo() {
+  const part = (at, name, topBar = false) => ({ at, name, top_bar: topBar });
+  const hero = part(2, 'Main photo'), shop = part(4, 'Shop by category'), sellers = part(5, 'Best sellers');
+  const device = (views, pages, quiet) => ({ views, covered: Math.round(pages.reduce((t, p) => t + p.share, 0) * 1e4) / 1e4, pages, quiet });
+  return { state: 'ok', parts: 12, clarity: null, home: 'demo-store.example', devices: {
+    mobile: device(4200, [
+      { path: '/collections/tablecloths', share: 0.24, parts: [hero, shop] },
+      { path: '/collections/quilts', share: 0.17, parts: [shop] },
+      { path: '/search', share: 0.05, parts: [] },
+      { path: '/products/blue-stripe-tablecloth', share: 0.03, parts: [sellers] },
+    ], [part(7, 'Shop by colour'), part(9, 'Customer stories'), part(11, 'From our journal')]),
+    desktop: device(1500, [
+      { path: '/collections/quilts', share: 0.21, parts: [shop] },
+      { path: '/collections/tablecloths', share: 0.19, parts: [hero, shop] },
+      { path: '/search', share: 0.08, parts: [] },
+    ], [part(5, 'Best sellers'), part(7, 'Shop by colour')]),
+  } };
+}
 const DEMO_TODO = {
   order_by: "Add a line to the top bar: “Order by [date] for Christmas delivery”.",
   gift_card: "Show the gift card on the homepage, and in the top bar after the last shipping day.",

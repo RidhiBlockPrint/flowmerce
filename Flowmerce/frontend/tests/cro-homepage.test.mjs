@@ -3,7 +3,7 @@
 // view uses (lib/cro.js) and the demo answers in the same shape as /api/cro/homepage-ideas and /api/cro/homepage-sites.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, TABS, gapCount, gapsText, homepageFigures, offerLines, offersCompareText, offerTags, sectionName, signalWhere } from '../src/lib/cro.js';
+import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, TABS, attentionEmpty, gapCount, gapsText, homepageFigures, linkedFrom, offerLines, offerTags, offersCompareText, pageName, sectionName, signalWhere } from '../src/lib/cro.js';
 import { NAV, tabLabel } from '../src/lib/routes.mjs';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
@@ -167,4 +167,32 @@ test('the watch list can take brands from the competitor list (demo), and holds 
     const saved = await demoRequest('PUT', '/cro/homepage-sites?brand=ridhi', { sites: many });
     assert.equal(saved.max, 12);
     assert.equal(saved.sites.length, 12);
+});
+
+test('a next page reads in words, with the parts of our homepage that link to it', () => {
+    assert.equal(pageName('/collections/rectangle-tablecloths'), 'Rectangle tablecloths');
+    assert.equal(pageName('/products/dark-salmon-pink-quilt'), 'Dark salmon pink quilt');
+    assert.equal(pageName('/search'), 'Search');
+    assert.equal(pageName('/collections'), 'All collections');
+    assert.equal(pageName('/blogs/news/how-to-wash-linens'), 'Blog: How to wash linens');
+    assert.equal(pageName('/'), 'Homepage');
+    assert.equal(pageName('/collections/50%-off'), '50% off'); // a malformed % does not break the page
+    assert.equal(pageName('/products/' + 'x'.repeat(90)).length, 70);
+    assert.equal(linkedFrom([]), null);
+    assert.equal(linkedFrom([{ at: 2, top_bar: false, name: 'Main photo' }, { at: 1, top_bar: true, name: 'Top bar' }, { at: 9, top_bar: false, name: 'Journal' }]),
+        'Main photo (near the top of the page), Top bar (in the top bar), Journal (further down the page)');
+});
+
+test('the visitors card says why it is empty, and the demo fills it', async () => {
+    assert.match(attentionEmpty(null), /Not read yet/);
+    assert.match(attentionEmpty({ state: 'no_read' }), /has not been read yet/);
+    assert.match(attentionEmpty({ state: 'no_links' }), /next weekly read/);
+    assert.match(attentionEmpty({ state: 'no_ga4' }), /GA4/);
+    assert.equal(attentionEmpty({ state: 'ok' }), null);
+    resetDemo();
+    const d = await get('/cro/homepage-ideas?brand=ridhi');
+    assert.equal(attentionEmpty(d.attention), null);
+    const phone = d.attention.devices.mobile;
+    assert.ok(phone.pages.length > 0 && phone.pages.some((p) => !p.parts.length)); // one page from the menu
+    assert.ok(phone.quiet.every((q) => q.name && q.at > 0));
 });
