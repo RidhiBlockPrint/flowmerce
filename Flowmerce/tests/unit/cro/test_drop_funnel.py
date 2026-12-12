@@ -519,6 +519,11 @@ def test_ga4_reads_past_1000_rows_page_by_page() -> None:
     ask = drop_funnel.Ga4Ask("store-1", ["/p/a"], WEEK, "all")
     assert len(drop_funnel.read_ga4(table, ask)) == 2000  # type: ignore[arg-type]
     assert [offset for _p, offset in table.asks] == [0, 1000, 2000]
+    # Paged reads need a unique order: by day alone, rows of one day could repeat or go missing
+    # between pages. Day, page address and device are the table's key once source and channel
+    # are fixed, oldest first.
+    orders = [v for p, _o in table.asks for k, v in p if k == "order"]
+    assert orders == ["window_start.asc,page_url.asc,device.asc"] * 3
 
 
 def test_ga4_with_only_quoted_paths_asks_nothing() -> None:

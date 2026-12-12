@@ -12,7 +12,7 @@ import { ExplainedError, Seg } from './cro';
 import { Skeleton } from './ui';
 import { BarList, LineChart } from './charts';
 import { fmtDay, fmtInt } from '../lib/format';
-import { RATING, VITALS, bestHours, eventLabelRows, conversionBand, conversionScale, fmtHour, groupStrip, fmtVital, heatLevel, money, niceAxis, pct, rangeDays, readable, stripReady, salesWindow, seriesOf, toCsv } from '../lib/cro';
+import { RATING, VITALS, plainVital, bestHours, eventLabelRows, conversionBand, conversionScale, fmtHour, groupStrip, heatLevel, money, niceAxis, pct, rangeDays, readable, stripReady, salesWindow, seriesOf, toCsv } from '../lib/cro';
 
 /* Chart event labels (star + name, 12px text) are placed before they are drawn, so their width is estimated. A chart
  * narrower than EVENT_NAMES_MIN_PX (a phone) shows the star only; screen readers still read the name and the Table
@@ -359,8 +359,8 @@ export function SalesTile({ q, onOpen }) {
     </section>);
 }
 
-/** Mobile page speed (LCP, INP, CLS at the 75th percentile, each with its share of good page loads as a ring) and
- * site search, for the latest days Shopify has published: it publishes them 1-2 days late, so this tile always reads
+/** Mobile page speed (LCP, INP, CLS at the 75th percentile, each with its share of good page loads as a ring, named in
+ * plain words: owner, 11 Dec 2026) and site search, for the latest days Shopify has published: it publishes them 1-2 days late, so this tile always reads
  * the 7 days ending two days ago, whatever range the page shows. */
 export function HealthTile({ q, onOpen }) {
     const d = q.data;
@@ -372,12 +372,12 @@ export function HealthTile({ q, onOpen }) {
     const R = 2 * Math.PI * 26;
     const sr = d?.search;
     return (<section className="card ov-card ov-tile" aria-labelledby="ov-health-tile">
-      <div className="ov-card-head"><h2 id="ov-health-tile" className="serif ov-serif">Site health <InfoMark text="Page speed at the 75th percentile: LCP (main content shows), INP (reacts to a tap), CLS (layout stays put). Each ring is the share of page loads Google rates good; its colour is the rating. Shopify publishes these 1-2 days late, so the tile shows the 7 days ending two days ago."/></h2>
+      <div className="ov-card-head"><h2 id="ov-health-tile" className="serif ov-serif">Site health <InfoMark text="How fast the store is on phones for most visits (3 in 4 are at least this fast). Page shows: until the main photo or headline is on screen. Reacts to a tap: how long a tap takes to answer. Page jumps: how much the page moves while loading. Each ring is the share of visits Google rates good; its colour is the rating. Shopify publishes these 1-2 days late, so the tile shows the 7 days ending two days ago. (Google's names: LCP, INP, CLS.)"/></h2>
         {worst ? <span className={`lane-chip ${RATING[worst].lane}`}>{worst === 'good' ? 'All good' : RATING[worst].label}</span> : null}</div>
       {q.error ? <ExplainedError error={q.error} onRetry={q.reload}/> : !d ? null : !dev || !d.speed_available ? (
         <div className="muted small">{d.late_note || 'Shopify has no page speed figures for these days yet.'}</div>
       ) : (<>
-        <div className="muted xs">{name} page speed · {fmtDay(d.from)} – {fmtDay(d.to)}</div>
+        <div className="muted xs">{name === 'Mobile' ? 'Speed on phones' : `${name} page speed`} · {fmtDay(d.from)} – {fmtDay(d.to)}</div>
         <div className="ov-vitals">
           {VITALS.map((v) => {
               const m = dev[v.key] ?? {};
@@ -385,19 +385,19 @@ export function HealthTile({ q, onOpen }) {
               const r = RATING[m.rating];
               const tone = m.rating === 'good' ? 'var(--z-high)' : m.rating === 'poor' ? 'var(--z-low)' : 'var(--z-mid)';
               return (<div key={v.key} title={v.help}>
-                <svg viewBox="0 0 64 64" role="img" aria-label={`${v.label}: ${fmtVital(v.key, m.p75)}, ${pct(share, 0)} of page loads good`}>
+                <svg viewBox="0 0 64 64" role="img" aria-label={`${v.label}: ${plainVital(v.key, m.p75, m.rating)}, ${pct(share, 0)} of visits good`}>
                   <circle cx="32" cy="32" r="26" fill="none" stroke="var(--line-2)" strokeWidth="7"/>
                   <circle className="ring-arc" cx="32" cy="32" r="26" fill="none" stroke={tone} strokeWidth="7" strokeLinecap="round"
                     strokeDasharray={`${(R * share) / 100} ${R}`} transform="rotate(-90 32 32)"/>
                   <text x="32" y="36" textAnchor="middle" className="ov-vital-pct">{pct(share, 0)}</text>
                 </svg>
-                <span className="k">{v.key.toUpperCase()} <span className="v num">{fmtVital(v.key, m.p75)}</span></span>
+                <span className="k">{v.short}<span className="v num">{plainVital(v.key, m.p75, m.rating)}</span></span>
                 {r ? <span className="sr-only">{r.label}</span> : null}
               </div>);
           })}
         </div>
         {sr && sr.share_of_sessions ? (<div className="ov-search" title={`${pct(sr.share_of_sessions, 1)} of visits used site search`}>
-          Searchers {sr.searcher_conversion_rate !== null ? <>convert <b className="num">{pct(sr.searcher_conversion_rate)}</b> vs {pct(sr.non_searcher_conversion_rate)}</> : 'made no order yet'}</div>) : null}
+          {sr.searcher_conversion_rate !== null ? <>Shoppers who searched: <b className="num">{pct(sr.searcher_conversion_rate)}</b> bought · others {pct(sr.non_searcher_conversion_rate)}</> : 'Shoppers who searched made no order yet'}</div>) : null}
       </>)}
       <button type="button" className="link-btn ov-tile-link" onClick={onOpen}>Site health →</button>
     </section>);

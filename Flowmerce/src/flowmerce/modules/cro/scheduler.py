@@ -18,6 +18,10 @@ Home or the CRO page does not wait for them; the first round, 30 s later, warms 
   thread, "cro-lab-tests": one test can take 3 minutes, which would hold up the order sync. It
   checks every LAB_CHECK_MINUTES whether a store's tests are due (once per store's day). The switch
   is read when the job starts, so switching it on needs a restart.
+* The weekly homepage read (homepage_ideas.py, only with CRO_HOMEPAGE_READ=true) runs in a third
+  daemon thread, "cro-homepage", for the same reason: it reads other websites one after the other.
+  It checks every homepage_ideas.CHECK_MINUTES whether a store's week is due; the switch is read
+  when the job starts.
 """
 
 from __future__ import annotations
@@ -29,13 +33,25 @@ from typing import Any
 
 from ..shipping.config import shipping_config
 from ..shipping.supabase import SupabaseError
-from . import alarms, behaviour, brief_mail, data, journey, search_pages, service, speed_tests, sync
+from . import (
+    alarms,
+    behaviour,
+    brief_mail,
+    data,
+    homepage_ideas,
+    journey,
+    search_pages,
+    service,
+    speed_tests,
+    sync,
+)
 from .config import STORE_BRAND, cro_config
 
 log = logging.getLogger(__name__)
 _stop = threading.Event()
 _thread: threading.Thread | None = None
 _lab_thread: threading.Thread | None = None
+_homepage_thread: threading.Thread | None = None
 LAB_FIRST_WAIT = 120  # seconds after start before the first lab check: let the server settle
 LAB_CHECK_MINUTES = 30
 last_run: dict[str, Any] = {"state": "not_run_yet"}
@@ -143,6 +159,29 @@ def _start_lab_tests() -> bool:
     return True
 
 
+def _homepage_loop() -> None:
+    if _stop.wait(homepage_ideas.FIRST_WAIT):
+        return
+    while not _stop.is_set():
+        try:
+            res = homepage_ideas.weekly_round()
+            log.info("CRO homepage read: %s", {s: r.get("state") for s, r in res.items()})
+        except Exception:  # noqa: BLE001 - never let the thread die; the next check tries again
+            log.exception("CRO homepage read crashed")
+        if _stop.wait(homepage_ideas.CHECK_MINUTES * 60):
+            return
+
+
+def _start_homepage_read() -> bool:
+    """Start the weekly homepage thread when CRO_HOMEPAGE_READ is on and it is not running."""
+    global _homepage_thread
+    if not homepage_ideas.switched_on() or (_homepage_thread and _homepage_thread.is_alive()):
+        return False
+    _homepage_thread = threading.Thread(target=_homepage_loop, name="cro-homepage", daemon=True)
+    _homepage_thread.start()
+    return True
+
+
 def _warm_catalog(store: str) -> str:
     """Refresh the store's product list (read from the database) when it is getting old. Never
     raises."""
@@ -196,6 +235,7 @@ def start() -> bool:
     _thread = threading.Thread(target=_loop, args=(minutes,), name="cro-sync", daemon=True)
     _thread.start()
     _start_lab_tests()
+    _start_homepage_read()
     return True
 
 

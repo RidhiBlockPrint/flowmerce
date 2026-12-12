@@ -2,9 +2,38 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-12 (Team sign-in comes to main; live on the Droplet)
+
+Owner, 12 Dec 2026: per-person sign-in with Hidden / View only / Full per section (built on the team-logins branch,
+24-25 Nov and 11 Dec 2026) comes to main through a pull request, with GitHub main (ceb1e7d8) brought into the branch first. The same
+work reached the Droplet copy through ravikumar7357/ridhi-apps PR #309 (deployed 12 Dec 2026), and the owner switched
+it on there the same day by adding `FLOWMERCE_SUPABASE_URL`, `FLOWMERCE_SUPABASE_KEY` and
+`FLOWMERCE_SUPABASE_SECRET_KEY` to the Droplet's `.env`. The local app is unchanged: on this computer it still opens
+without signing in.
+
+### Fixed
+- `tests/fixtures/seo.py` also blanks `FLOWMERCE_SUPABASE_URL`, `FLOWMERCE_SUPABASE_KEY` and
+  `FLOWMERCE_SUPABASE_SECRET_KEY`: with them in a developer's `.env`, 29 hosted sign-in tests went to the live ERP
+  project and the network guard turned the run red.
+
+### Changed
+- `tests/conftest.py`: main's network guard kept, plus the Supabase test fixtures (`tests.fixtures.supabase`).
+- Status lines now say the sign-in is live on the Droplet: `docs/FILE_REGISTRY.md`, ADR 0012
+  (`docs/decisions/0012-supabase-sign-in.md`), `docs/operations/hosting-digitalocean.md`, and the 11 Dec entries below.
+
+### Way back
+- On the Droplet: remove the three settings and restart; the one shared sign-in works again. Full undo: revert the pull
+  request's merge commit on main (and PR #309 in ravikumar7357/ridhi-apps).
+
+### Not done yet
+- Ads, CRO and Creative Strategist still show change buttons to a person with View only; the server refuses the change.
+- ADR numbers 0011 and 0012 are each used twice; `teamAccess.jsx` and `lib/team.mjs` read `NEXT_PUBLIC_BASE_PATH`
+  directly; no test yet for Home skipping the CRO and Ads reads; `cryptography` is not listed in
+  `docs/development/setup.md`; the hosting doc and `lib/clientIp.mjs` still describe the old wrong-password pause.
+
 ## 2026-12-11 (Team sign-in: hide what a person cannot use)
 
-Owner, 11 Dec 2026: step 6. Only on the branch, nothing committed. Apart from the audit export below, the server
+Owner, 11 Dec 2026: step 6. Built on the team-logins branch. Apart from the audit export below, the server
 already refused all of this, so the change is what people see, not what they may do.
 
 - **Fixed** (security) The audit log could be downloaded by a team member with SEO & Blog at Full: Data management's
@@ -67,7 +96,7 @@ no roles. Flowmerce's audit log keeps the history lines of the test changes.
 
 ## 2026-12-11 (Team sign-in: Settings → Team)
 
-Owner, 11 Dec 2026: step 4 of per-person sign-in. On the team-logins branch only, not live; nothing was written to
+Owner, 11 Dec 2026: step 4 of per-person sign-in. Built on the team-logins branch; nothing was written to
 the ERP project by this step.
 
 - **Added** Settings → Team for the online workspace with Supabase sign-in (`modules/seo/team.py`, its Supabase calls
@@ -105,7 +134,7 @@ the ERP project by this step.
 ## 2026-12-11 (Team sign-in: the server lock per section)
 
 Owner, 11 Dec 2026: step 3 of per-person sign-in, with choice A (team members are "viewer" in the database; Flowmerce
-checks the levels). On the team-logins branch only, not live.
+checks the levels). Built on the team-logins branch.
 
 - **Added** `modules/seo/section_access.py`: every `/api` address belongs to one section (Home, SEO & Blog, Shipping,
   CRO, Ads, Creative Strategist), Settings or "open". Hidden refuses reading, View only refuses every change, Full
@@ -155,13 +184,166 @@ Owner, 11 Dec 2026: step 2 of per-person sign-in, Hidden / View only / Full per 
 ## 2026-12-11 (Team sign-in branch brought up to date with main, again)
 
 Owner request 2026-12-11: step 1 of per-person sign-in with Hidden / View only / Full per section. Main (5c79e76b, which
-includes the CRO Drop points, Site health and Visitor journey work) merged into the team-logins branch, on the branch
-only (not live). Checks are listed in the completion report of that day.
+includes the CRO Drop points, Site health and Visitor journey work) merged into the team-logins branch.
+Checks are listed in the completion report of that day.
 
 - **Changed** The sidebar keeps main's switched-off pages (`pagesOff`) and menu badges, and still shows only the
   modules a person was given. Settings items follow main's `navItemShown` and the branch's hosted-only rule.
 - **Changed** `/api/auth/me` returns main's `pagesOff` beside the person's access.
 - **Changed** `docs/operations/hosting-digitalocean.md` lists the two Supabase sign-in settings as "leave out for now".
+
+## 2026-12-11 (Shipping: Invalid tracking says which parcel needs the check)
+
+The owner saw numbers that scan under "Invalid tracking". An order is listed in its worst parcel's section with all its
+parcels, so a parcel moving fine appeared there beside its sister parcel that has no carrier word.
+
+### Changed
+- **Shipments list:** a parcel listed only because of its order shows its own state ("On track 0-3 days") and "Listed with
+  its order: another parcel is in Invalid tracking" (the same for Tracking missing, Needs checks and the late lists). In
+  an order of several parcels, the one in a hand-check section says "This parcel needs the check". `parcelStatus` in
+  `frontend/src/lib/shipping.js`; tests in `frontend/tests/shipping-parcel-status.test.mjs`.
+
+### Fixed
+- **"· 2 parcels" counts one brand's order only.** Ridhi and Cotton Print Club share order numbers; the parcel count (list
+  and order panel) now keys on brand and order number (`_packages`, `_order_key` in `shipping/board.py`), so an order is
+  never given the other brand's parcels. No count changed on 11 Dec (no active number shared by both brands).
+- **An order number both brands use is never opened as one order.** On both brands together, the order panel and its
+  notes and marks refuse such a number with "Order … exists in both Ridhi Block Print and Cotton Print Club. Pick one brand at the
+  top, then open the order again." (409), instead of listing both brands' parcels together and saving a note to the
+  first one's store. The screen already opens every order with its own brand (5 Dec), so this guards links and calls
+  made without one (`_find` in `shipping/board.py`).
+- Undo: revert `parcelStatus` and its use in `ShipmentsTable` (`frontend/src/components/shipping.jsx`), delete the test
+  file, and revert `_packages` / `_order_key` / `public_row` / the order panel's `counts` / `_find` in
+  `shipping/board.py` with the three tests in `test_board.py`.
+
+## 2026-12-11 (CRO Homepage ideas, phase 1; committed 11 Dec 2026, not pushed)
+
+### Added
+- CRO › **Homepage ideas**, its own sidebar page after Page attention (owner, 11 Dec 2026;
+  `docs/plans/cro-homepage-ideas.md`). Nobody can see another brand's clicks, so the page shows what each watched brand
+  puts on its homepage, top to bottom (sections, headings, buttons, prices, marked New or Changed since the week before,
+  and what is gone), next to our own homepage's figures per device: how often visits that start on the homepage order
+  against the whole store, where visitors go next (GA4, US visitors, 28 days), and scroll, quick-backs and script errors
+  (stored Clarity rows). One request when the page opens. On phones one brand is shown at a time, picked from a list.
+- Watched brands per store (`app_settings` `cro_homepage_sites:{brand}`), at most 6, edited on the page
+  (`PUT /api/cro/homepage-sites`, audited). Ridhi starts from a suggested list; CPC from none.
+- Weekly read behind `CRO_HOMEPAGE_READ` (off by default), on its own background thread (`cro-homepage`): plain web
+  requests named `FlowmerceHomepageCheck/1.0` that obey `robots.txt` and stop at a refusal; no browser, no sign-in, no
+  Shopify write. Only public websites: a saved address must be a website name (no IP address, localhost or .local
+  name), and every host reached, redirects included, must resolve to public addresses. The read waits until Tuesday
+  noon store time so Sunday's GA4 and Clarity figures are in; the figures cover the four whole weeks before. Stored in `flowmerce.cro_homepage_read` and `flowmerce.cro_homepage_idea` (kept 400 days); needs
+  `new-database-sql/cro_homepage.sql` (undo: `cro_homepage_rollback.sql`). No Claude in phase 1.
+- Tests: `tests/unit/cro/test_homepage_read.py`, `tests/unit/cro/test_homepage_ideas.py`,
+  `frontend/tests/cro-homepage.test.mjs`.
+- `cro_homepage.sql` run in Supabase and switched on locally 11 Dec 2026; the first read saved all 8 homepages and both stores' figures (switch off on the Droplet).
+
+### Known limits
+- Sections a homepage fills in with JavaScript after it loads (for example Brooklinen's product rows) are not in the
+  read. Sites that are not built on Shopify sections show "could not be read".
+
+## 2026-12-11 (CRO screens easier to read on phones; pushed 11 Dec 2026)
+
+### Changed
+- Phones (640 px and narrower, the whole app): text a size bigger with more room (body 15 px, small text 14 px, the
+  smallest 13 px, tables 14 px, wider letter, word and line spacing; owner, 11 Dec 2026). The phone body text was 13.5 px.
+  Computers keep their sizes.
+- CRO Site health on phones: Google's names (LCP, "lab only"), the long shopper explanations and the typical-visit line
+  are left out; Google's lab test rows show the page, its phone score and the biggest fix, with the computer score in
+  the opened page; the speed tables leave out page loads. Shorter card notes on every width.
+- CRO Overview's Site health tile and the speed tables say "Page shows", "Reacts to a tap" and "Page jumps" instead of
+  LCP, INP and CLS (Google's names stay in the hover text); a tap's time is in seconds and a page's jumps are a word
+  (Hardly, A bit, A lot) from Google's rating (`lib/speed.js` `plainVital`). The search line reads "Shoppers who
+  searched: x% bought · others y%".
+- CRO Landing pages › Ads × landing pages on phones: one card per page with ad spend, conversion, what is left per ad
+  visit and the verdict; the full table stays on computers.
+- Visitor journey and Page attention are their own pages in the sidebar, right after Drop points; Landing pages keeps
+  views 1-6.
+- CRO Sales: Discount codes first, then the sales breakdown and order health.
+
+## 2026-12-11 (CRO pages and Home no longer freeze when many people open them at once)
+
+### Fixed
+- **Every CRO page and Home's figures could hang for good when many people opened them at the same moment.** CRO
+  reads through one shared set of 24 background workers (`cro/service.py` `_together`). Three requests hand a step
+  to a worker that then waits on more reads from the same 24: Home's period tiles (`GET /api/cro/home-period`,
+  each store's read, so 2 workers per visitor on All and 1 for one brand), and Drop points' grid and one page's
+  Why (the stored GA4 and Clarity read, 1 worker each). Once about 24 of these ran at once, every worker waited on
+  reads none of them could start and nothing answered again until the app restarted. Shown with the test's fake
+  reads, 4 runs each: Home on All froze with 16 people every time (12 people: once), Home for one brand and the
+  Why with 24, the Drop points grid with 32 (24 people: twice). Ads Diagnosis reads CRO's site health on this pool
+  too, so it would have stopped with it. Found while checking CRO for the Ads freeze fixed today; the same fix.
+  - Now a read that no worker has started yet is run by the thread that is waiting for it, so nobody ever waits
+    on a read stuck in the queue. With free workers the reads still run at the same time, so pages are not
+    slower. The note above the pool, which said its jobs never use it, is corrected.
+  - Tests: `tests/unit/cro/test_read_pool.py` (17 tests, about 3 s: answer order, reads still side by side, one
+    worker, the first error, each of the 4 requests on a one-worker pool, and the crowds above). Today's code
+    failed 10 of them; with the fix all pass.
+  - Undo: revert this change. By hand: in `src/flowmerce/modules/cro/service.py`, `_together`, put back
+    `return [f.result() for f in futures]` and its old one-line docstring, put back the old comment above
+    `_pool`, and delete `tests/unit/cro/test_read_pool.py`.
+
+## 2026-12-11 (Ads pages no longer freeze when a few people open them at once)
+
+### Fixed
+- **Every Ads page could hang for good when a few people opened Ads pages at the same moment.** The Ads pages
+  read the database through one shared set of 8 background workers (`service._together`). Some pages hand a step
+  to a worker that then waits on more reads from the same 8: Company (Home and Ads Overview on All) and Actions
+  (also loaded by Ads Overview for one brand) tie up 2 workers per visitor, Campaigns 1-2, Creatives and CRO's
+  "Ads x landing pages" 1. With four people opening Company at once, all 8 workers waited on reads none of them
+  could start, and every Ads page stopped answering (shown with the test's fake data, 4 runs out of 4; found by
+  the Ads > Today review, 11 Dec 2026).
+  - Now a read that no worker has started yet is run by the thread that is waiting for it, so nobody ever waits
+    on a read stuck in the queue. With free workers the reads still run at the same time, so pages are not
+    slower. This also covers pages added later that nest the same way.
+  - Tests: `tests/unit/ads/test_read_pool.py` (8 tests: answer order, reads still side by side, one worker,
+    the first error, and 4 to 8 people opening Company, Actions and Campaigns at once).
+  - Undo: revert this change. By hand: in `src/flowmerce/modules/ads/service.py`, `_together`, put back
+    `return [f.result() for f in futures]` and its old two-line docstring, and delete
+    `tests/unit/ads/test_read_pool.py`.
+
+## 2026-12-11 (Tests stay off the network)
+
+### Fixed
+- **Tests no longer read the live database on a developer's computer** (owner, 11 Dec 2026). The app loads the local
+  `.env` when it is imported, so every test got the live Supabase address and key and the Google service account.
+  26 tests (24 CRO, 1 Ads, 1 SEO Home, some of them from background read pools) made 285 reads of the live database
+  on every local run; with the uncommitted work of that day it was 43 tests and one Google sign-in. Nothing was
+  written. GitHub's test run has no `.env` and was never affected.
+  - `tests/fixtures/seo.py` now blanks `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `GOOGLE_SERVICE_ACCOUNT_FILE`
+    for every test, next to the picture and Dropbox keys it already blanked. Tests see no database and no Google
+    service account set up, as on GitHub. Other keys in `.env` (Google Ads, Meta, Shopify) still reach the test
+    process; no test used them, and the guard below refuses any call they would make.
+  - New guard in `tests/conftest.py`: every real HTTP request and every connection or name lookup for another
+    computer is refused with `NetworkInTestError`. Refusals made before the summary, including reads a test left
+    queued on a background pool (finished before the list is printed), are listed under "network calls refused"
+    and turn the run red even when every test passed. The last line can still read "N passed": the red section
+    and the exit code are the signal.
+  - Timed with the network blocked: the full suite took 151 s before and 85 s after (the old run waited on retries
+    of refused reads). A normal local run before the fix was not timed.
+  - Only test files and these notes changed; no app code.
+  - Undo: take the three names out of the list in `tests/fixtures/seo.py` and restore `tests/conftest.py` to its
+    previous version (a docstring and the `pytest_plugins` line), for example with
+    `git checkout df2a3e91 -- tests/conftest.py` from `Flowmerce/` (unchanged since the first commit).
+
+## 2026-12-11 (CRO Drop points: GA4 page figures count US visitors only; pushed 11 Dec 2026)
+
+### Changed
+- The daily GA4 page report behind Drop points' GA4 votes (`cro/behaviour.py`, `GA4_COUNTRY`) asks for visitors in
+  the United States only (owner, 11 Dec 2026), as the Visitor journey already does: GA4 kept bot visits from abroad
+  that Shopify leaves out. GA4 rows stored before the change still count every country; removing and reading them
+  again waits for the live server to run this code (`docs/plans/cro-drop-points.md` section 7).
+
+### Fixed
+- Drop points read stored GA4 and Clarity rows 1,000 at a time ordered by day alone, so past 1,000 rows a row could
+  repeat or go missing between pages. The order is now unique (day, page address, device; `drop_funnel.STORED_ORDER`).
+
+## 2026-12-11 (CRO Visitor journey: GA4 counts US visitors only; pushed 11 Dec 2026)
+
+### Changed
+- The Visitor journey's "viewed a product" step (GA4) counts visitors in the United States only (owner, 11 Dec 2026;
+  `cro/journey.py` `GA4_COUNTRY`). CPC's GA4 counted about 20,000 bot visits from Singapore, Brazil and other countries
+  that Shopify leaves out, so it showed 27,678 computer visitors against Shopify's 7,894; with the filter it is 8,558
+  against 7,686. The screen says "US people". Findings in `docs/plans/cro-journey.md` section 5.
 
 ## 2026-12-11 (Creative Strategist in US dollars)
 

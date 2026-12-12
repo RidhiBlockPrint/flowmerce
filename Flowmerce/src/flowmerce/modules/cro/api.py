@@ -20,7 +20,7 @@ from ..seo.audit import audit
 from ..seo.auth import require_perm
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import ai_advice, alarms, company, data, goals, scheduler, service, sync
+from . import ai_advice, alarms, company, data, goals, homepage_ideas, scheduler, service, sync
 from .benchmarks import BENCHMARKS
 from .config import NEW_DB_SCHEMA, cro_schema, store_for
 from .shopify import AnalyticsError
@@ -220,6 +220,34 @@ def visitor_journey(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """The stored visitor journey: GA4's product step and Shopify's cart to order, with times."""
     require_perm(request, "view")
     return _call(lambda: service.visitor_journey(brand))
+
+
+@cro.get("/homepage-ideas")
+def homepage_view(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Our homepage and the watched brands' homepages as last read (once a week), with what changed
+    and our homepage's GA4 and Clarity figures; stored answers only."""
+    require_perm(request, "view")
+    _known(brand)
+    return homepage_ideas.for_tab(brand)
+
+
+@cro.put("/homepage-sites")
+def set_homepage_sites(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Save the brands watched for a store (websites, at most 6; an empty list watches none)."""
+    user = require_perm(request, "view")
+    _known(brand)
+    result = homepage_ideas.save_sites(brand, (body or {}).get("sites"), _who(user))
+    audit(
+        user,
+        "cro.homepage_sites",
+        "cro_store",
+        None,
+        brand,
+        f"CRO: brands watched on Homepage ideas set to {', '.join(result['sites']) or 'none'}",
+    )
+    return result
 
 
 @cro.get("/landing-page")

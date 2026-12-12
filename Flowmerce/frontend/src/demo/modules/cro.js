@@ -665,6 +665,39 @@ function demoAttention(brand, to) {
   return { brand, days: 7, min_visits: 30, from: shiftDate(to, -6), to, more: 0, too_few: 212, home: brand === 'cpc' ? 'cpc.example' : 'ridhi.example', clarity: DEMO_CLARITY, notes: {},
     pages: [page('/collections/sale', 164, 0.42, 0.02, 0.05), page('/collections/quilts', 388, 0.31, 0.01, 0.03), page('/', 512, 0.24, 0, 0.02), page('/products/demo-indigo-quilt', 97, 0.12, 0.03, 0)] };
 }
+// CRO Homepage ideas (cro/homepage_ideas.py): made-up brands on example addresses, never real ones.
+const DEMO_WATCH = {};
+function demoHomepage(brand, to) {
+  const watch = DEMO_WATCH[brand] ?? { sites: ['rival-one.example', 'rival-two.example', 'big-brand.example'], saved: false, updated_at: null, updated_by: null, max: 6 };
+  const week = shiftDate(to, -((new Date(`${to}T00:00:00Z`).getUTCDay() + 6) % 7));
+  const sec = (id, kind, headings = [], buttons = [], prices = [], images = 2, mark = null, role = 'section', text = '') => ({ id, kind, role, headings, buttons, prices, images, text, mark });
+  const ours = brand === 'cpc' ? 'cpc.example' : 'ridhi.example';
+  const site = (name, isOurs, sections, removed = []) => ({ site: name, is_ours: isOurs, status: 'read', message: '', url: `https://${name}/`, week_start: week, read_at: `${week}T09:00:00Z`, sections, removed, compared_with: shiftDate(week, -7) });
+  const sites = [
+    site(ours, true, [sec('bar', 'announcement-bar', [], [], ['$100'], 0, null, 'top_bar', 'Winter sale · Free US shipping over $100'), sec('t__hero', 'hero', [], [], [], 4),
+      sec('t__trust', 'trust', [], [], [], 0, null, 'section', '100% cotton · 4.9/5 from 2,265 reviews · 90-day returns'), sec('t__categories', 'categories', ['Shop by Categories'], ['Quilts', 'Tablecloths', 'Napkins']),
+      sec('t__best', 'best_sellers', ['Best Sellers'], ['View All'], ['$36.99', '$97.99'], 12), sec('t__picks', 'best_picks', ['Best Picks For You'], ['View All'], ['$97.99'], 8),
+      sec('t__reviews', 'reviews', ['Customer Reviews'], [], [], 5), sec('t__story', 'about', ["A Mother's Idea. A Family's Craft."], ['Read our story'], [], 1)]),
+    site('rival-one.example', false, [sec('bar', 'announcement-bar', [], [], ['$250'], 0, null, 'top_bar', 'Free ground shipping over $250'), sec('t__hero', 'hero', [], [], [], 2, 'changed'),
+      sec('t__row', 'product_carousel', ['New Favorites'], ['Quick shop'], ['$48.00', '$215.00'], 20), sec('t__gift', 'window_features', ['Gifting made easy'], ['Shop now'], ['$50'], 2, 'new'),
+      sec('t__look', 'mixed', ['Shop This Look'], [], [], 9), sec('t__journal', 'featured_blog', ['From the Journal'], ['View all entries'], [], 3)], [{ kind: 'shoppable_banners', headings: ['Summer brights'] }]),
+    site('rival-two.example', false, [sec('t__slide', 'slideshow', ['A fresh take on white'], ['Explore now'], [], 2), sec('t__fav', 'featured_products', ['Favorites for a reason'], ['Explore all'], ['$85.00', '$295.00'], 12),
+      sec('t__cats', 'collection_list', ['Shop by Category'], ['Duvets', 'Quilts', 'Pillows'], [], 10), sec('t__pillows', 'featured_collection', ['Block Printed Pillows'], ['Add to cart'], ['$135.00'], 3)]),
+    site('big-brand.example', false, [sec('bar', 'nanobar', [], ['Gift guide'], ['$100'], 0, null, 'top_bar', '25% off sitewide · Order by 12/18 for delivery by 12/24'),
+      sec('t__hero', 'static_primary_hero', ['Ends soon: 25% off'], ['Shop now'], [], 2), sec('t__bundles', 'promo_banner', ['50% total savings on select bundles'], ['Shop now'], [], 0, 'new'),
+      sec('t__cat', 'visual_category', ['Shop by Category'], ['All Sheets', 'Bundle Savings'], [], 7), sec('t__reviews', 'review-cards', ["175k+ 5-star reviews don't lie"], ['Read our reviews'], [], 0)]),
+  ].filter((s) => s.is_ours || watch.sites.includes(s.site));
+  const next = (rows) => ({ views: 6000, pages: rows.map(([path, share]) => ({ path, views: Math.round(6000 * share), share })) });
+  const figures = { period: { from: shiftDate(to, -27), to }, ga4_state: 'ok',
+    ga4: { next: { mobile: next([['/collections/rectangle-tablecloths', 0.2169], ['/collections/quilts', 0.1578], ['/collections/napkins', 0.0278], ['/search', 0.024]]),
+                   desktop: next([['/collections/rectangle-tablecloths', 0.21], ['/collections/quilts', 0.19], ['/search', 0.061]]) },
+           visits: { mobile: { home_visits: 3251, home_orders: 181, home_rate: 0.0557, store_visits: 51027, store_orders: 1505, store_rate: 0.0295 },
+                     desktop: { home_visits: 1554, home_orders: 123, home_rate: 0.0792, store_visits: 7399, store_orders: 361, store_rate: 0.0488 } } },
+    clarity: { from: shiftDate(to, -4), to, days: 5, devices: { all: demoAttention(brand, to).pages[2].devices.all, mobile: { ...demoAttention(brand, to).pages[2].devices.mobile, scroll: 17.8 },
+      desktop: demoAttention(brand, to).pages[2].devices.desktop, tablet: demoAttention(brand, to).pages[2].devices.tablet } } };
+  return { brand, switched_on: true, watch, sites, figures, figures_week: week,
+    notes: { clarity: "Clarity's homepage figures cover 5 days so far; scroll figures are steady after about 28 days." } };
+}
 function demoJourney(brand, to) {
   const from = shiftDate(to, -27);
   const row = (name, people, product, visits, cart, checkout, ordered, toCheckout, inCheckout) => ({ name, people, product_rate: people ? Math.round((product / people) * 10000) / 10000 : null,
@@ -854,6 +887,13 @@ export const routes = [
   }],
   ['GET', '/cro/page-attention', ({ query, db }) => demoAttention(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
   ['GET', '/cro/journey', ({ query, db }) => demoJourney(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
+  ['GET', '/cro/homepage-ideas', ({ query, db }) => demoHomepage(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
+  ['PUT', '/cro/homepage-sites', ({ query, body }) => {
+    const { brand } = storeOf(query);
+    const sites = (body?.sites ?? []).map((s) => String(s).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0]).filter(Boolean);
+    DEMO_WATCH[brand] = { sites: [...new Set(sites)].slice(0, 6), saved: true, updated_at: new Date().toISOString(), updated_by: 'demo@flowmerce.app', max: 6 };
+    return DEMO_WATCH[brand];
+  }],
   ['GET', '/cro/site-health', ({ query, db }) => {
     const { brand } = storeOf(query);
     const p = plan(db, brand, query, 28, false);

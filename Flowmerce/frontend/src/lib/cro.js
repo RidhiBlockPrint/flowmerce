@@ -16,6 +16,12 @@ export const TABS = [
     { key: 'experiments', label: 'Experiments' },
     // Where visitors drop between being seen and buying (owner, 7-8 Dec 2026; docs/plans/cro-drop-points.md).
     { key: 'drop-points', label: 'Drop points' },
+    // Their own pages (owner, 11 Dec 2026); they were views 7 and 8 of Landing pages. Each reads its stored figures
+    // in one request when opened and has its own fixed days, so no date picker.
+    { key: 'journey', label: 'Visitor journey' },
+    { key: 'attention', label: 'Page attention' },
+    // Our homepage against the brands we watch, read once a week (owner, 11 Dec 2026; docs/plans/cro-homepage-ideas.md).
+    { key: 'homepage', label: 'Homepage ideas' },
     { key: 'conversion', label: 'Conversion' },
     { key: 'landing', label: 'Landing pages' },
     { key: 'checkout', label: 'Cart & checkout' },
@@ -412,7 +418,7 @@ export function toCsv(rows) {
 
 /* ------------------------------------------------------------------ landing pages, site health, payments */
 /* Page speed words live in lib/speed.js (one place, owner 10 Dec 2026); kept importable from here. */
-export { RATING, VITALS, fmtVital } from './speed.js';
+export { RATING, VITALS, fmtVital, plainVital } from './speed.js';
 
 /** Shopify's machine labels made readable: 'credit_card' -> 'Credit card', 'shopify_pay' -> 'Shop Pay'. */
 const LABELS = { shopify_pay: 'Shop Pay', apple_pay: 'Apple Pay', google_pay: 'Google Pay', paypal: 'PayPal', cardserver_token: 'Saved card', meta_pay: 'Meta Pay' };
@@ -634,4 +640,56 @@ export function attentionRows(pages, device, minVisits) {
 /** The page's full address on the store's web address, for Clarity's URL box. */
 export function pageAddress(home, path) {
     return home ? `https://${home}${path}` : path;
+}
+
+/* ------------------------------------------------------------------ homepage ideas */
+/* Owner, 11 Dec 2026 (docs/plans/cro-homepage-ideas.md): our homepage against the brands we watch. The figures come
+ * from /api/cro/homepage-ideas (cro/homepage_ideas.py and cro/homepage_read.py); these are only their words. */
+
+/** The devices the homepage figures are shown for (GA4's names). */
+export const HOMEPAGE_DEVICES = [{ key: 'mobile', label: 'Phones' }, { key: 'desktop', label: 'Computers' }];
+
+/** Plain names for the section kinds themes use most; any other kind reads as its own words. */
+const SECTION_NAMES = {
+    hero: 'Hero', slideshow: 'Hero slider', static_primary_hero: 'Hero', trust: 'Trust badges', categories: 'Categories',
+    collection_list: 'Categories', visual_category: 'Categories', best_sellers: 'Best sellers', featured_products: 'Featured products',
+    featured_collection: 'Featured collection', product_carousel: 'Product row', reviews: 'Reviews', review_cards: 'Reviews',
+    newsletter: 'Newsletter sign-up', instafeed: 'Instagram', featured_blog: 'Journal', journal: 'Journal', about: 'Our story',
+    promo_banner: 'Offer banner', banners: 'Banners', shoppable_banners: 'Banners', image_with_text: 'Picture and text',
+    rich_text: 'Text', richtext: 'Text', multi_column: 'Columns', countdown_timer: 'Countdown', recent: 'Recently viewed',
+};
+
+/** A section's name: "Top bar", the theme's kind in plain words, or "App block" for an app's numbered block. */
+export function sectionName(s) {
+    if (s.role === 'top_bar') return 'Top bar';
+    const kind = String(s.kind || '').replace(/-/g, '_').toLowerCase();
+    if (SECTION_NAMES[kind]) return SECTION_NAMES[kind];
+    if (!kind || /^[0-9a-f_]{12,}$/.test(kind) || /\d{6,}/.test(kind)) return 'App block';
+    const words = kind.replace(/_/g, ' ').trim();
+    return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** What a site's newest read says, in words. */
+export const HOMEPAGE_STATUS = {
+    read: null,
+    refused: 'The site does not allow reading.',
+    not_readable: 'This homepage cannot be read without a browser.',
+    failed: 'The last read failed; it is tried again during the week.',
+    not_read_yet: 'Not read yet: homepages are read once a week.',
+};
+
+/**
+ * The figures line for one device: homepage visits' order rate against the store's, and Clarity's scroll, quick backs
+ * and script errors on the homepage. Missing parts are null.
+ */
+export function homepageFigures(figures, device) {
+    const v = figures?.ga4?.visits?.[device] ?? null;
+    const c = figures?.clarity?.devices?.[device] ?? null;
+    return {
+        homeRate: v?.home_rate ?? null, storeRate: v?.store_rate ?? null, homeVisits: v?.home_visits ?? null,
+        scroll: c && c.visits ? c.scroll : null, clarityVisits: c?.visits ?? null,
+        quickBacks: c && c.visits ? c.problems?.quick_backs?.rate ?? null : null,
+        scriptErrors: c && c.visits ? c.problems?.script_errors?.rate ?? null : null,
+        next: figures?.ga4?.next?.[device]?.pages ?? [],
+    };
 }

@@ -23,6 +23,9 @@
   oldest day all three reads have within the last GA4_HISTORY_DAYS is under 29 days back), the read
   also goes back GA4_HISTORY_DAYS in week-long pieces, so Drop points' votes have each page's usual
   28 days (owner, 8 Dec 2026).
+  Visitors in the United States only (GA4_COUNTRY, owner 11 Dec 2026): GA4 keeps bot visits that
+  Shopify leaves out (Cotton Print Club, 19 Nov-9 Dec 2026: about 20,000 computer visits of 2-4
+  seconds from Singapore, Brazil and other countries), and both stores sell to the US.
   Switch CRO_GA4_PAGE_READ (off by default).
 
 Error strategy: nothing here is shown to the team as a failure; the CRO round reports the state. A
@@ -273,6 +276,7 @@ def remove_old_rows(store_id: str, source: str, now: datetime, c: SupabaseClient
 
 # ------------------------------------------------------------------ GA4 page report (phase 2)
 GA4_SOURCE = "ga4"
+GA4_COUNTRY = "United States"  # the only visitors GA4's page report counts (see the top)
 GA4_RECENT_DAYS = 3  # read again every day: GA4 settles a day within about 48 hours
 GA4_DAYS = {"startDate": f"{GA4_RECENT_DAYS}daysAgo", "endDate": "yesterday"}  # GA4's own calendar
 # While the store has less than this many days stored, the read also goes back this far, so Drop
@@ -493,8 +497,8 @@ def ga4_page_report(
     days: dict[str, str] = GA4_DAYS,
 ) -> tuple[list[dict[str, Any]], str]:
     """GA4's rows for `days` (a GA4 date range; the last 3 days unless given) per page (and device
-    or channel), all pages of them, and the property's time zone. Raises GoogleApiError, also when
-    GA4 names no time zone (days can't be placed without one)."""
+    or channel), visitors in GA4_COUNTRY only, all pages of them, and the property's time zone.
+    Raises GoogleApiError, also when GA4 names no time zone (days can't be placed without one)."""
     dims = [{"name": "date"}, {"name": "pagePath"}] + ([{"name": split[1]}] if split else [])
     rows: list[dict[str, Any]] = []
     zone = ""
@@ -504,6 +508,9 @@ def ga4_page_report(
             {
                 "dateRanges": [days],
                 "dimensions": dims,
+                "dimensionFilter": {
+                    "filter": {"fieldName": "country", "stringFilter": {"value": GA4_COUNTRY}}
+                },
                 "metrics": [{"name": m} for m in GA4_METRICS],
                 "limit": GA4_PAGE_ROWS,
                 "offset": len(rows),

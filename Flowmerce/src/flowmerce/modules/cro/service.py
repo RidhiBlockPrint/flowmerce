@@ -65,9 +65,10 @@ from .periods import (
 from .shopify import AnalyticsError
 
 log = logging.getLogger(__name__)
-# Reads one answer needs are made at the same time. Tasks here may use data's own pools, never
-# this one, so nothing waits on a task queued behind itself. A page asks ~17 answers at once, so the
-# pool is large enough that one answer's reads never queue behind another's.
+# Reads one answer needs are made at the same time. Some tasks here wait on more reads from this
+# same pool (Home's per-store read, Drop points' stored behaviour); _together keeps that from
+# freezing it. A page asks ~17 answers at once, so the pool is large enough that one answer's reads
+# rarely queue behind another's.
 _pool = ThreadPoolExecutor(max_workers=24, thread_name_prefix="cro-read")
 # Shopify reads started early so a later call finds them cached or in flight (conversion.run shares
 # one read between callers). Tasks here never use _pool.
@@ -87,9 +88,15 @@ def _prefetch(fn: Callable[[], Any]) -> None:
 
 
 def _together(*calls: Callable[[], Any]) -> list[Any]:
-    """Run the calls at the same time; results in order (the first error is raised)."""
+    """Run the calls at the same time; results in order (the first error is raised).
+
+    A call no worker has started yet is taken back and run by the thread that waits for it, so a
+    call on the pool that waits on other calls (Home's per-store read, Drop points' stored
+    behaviour) never waits on one queued behind it. Waiting with `f.result()` alone could freeze
+    every CRO page and Home: with 16 people opening Home on All at once, all 24 workers waited on
+    reads none of them could start (shown with the tests' fake reads, 11 Dec 2026)."""
     futures = [_pool.submit(f) for f in calls]
-    return [f.result() for f in futures]
+    return [f() if fut.cancel() else fut.result() for fut, f in zip(futures, calls, strict=True)]
 
 
 # Page reads, kept for data.READ_CACHE_SECONDS and forgotten on every write (see data.recent).

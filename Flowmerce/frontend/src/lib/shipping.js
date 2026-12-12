@@ -14,6 +14,23 @@ export const CAT = {
     resolved: { label: 'Resolved', tone: 'neutral' },
 };
 
+/* The active sections; a parcel listed with the rest of its order may itself be in a calmer one. */
+const SECTIONS = ['tracking_missing', 'invalid', 'checks', 'red', 'orange', 'yellow', 'on_track'];
+const HAND_CHECKS = ['tracking_missing', 'invalid', 'checks'];
+
+/**
+ * What one row of the Shipments list says about its own parcel. An order is listed in its worst parcel's section,
+ * with every parcel, so a parcel that is moving fine shows its own state and why it is listed; in an order of several
+ * parcels, the one that needs a hand check says so (owner, 11 Dec 2026: "Invalid tracking" showed numbers that scan).
+ */
+export function parcelStatus({ cat, ownCat, packages }) {
+    if (ownCat && ownCat !== cat && SECTIONS.includes(cat))
+        return { cat: ownCat, note: `Listed with its order: another parcel is in ${CAT[cat]?.label ?? cat}` };
+    if (packages > 1 && HAND_CHECKS.includes(cat))
+        return { cat, note: 'This parcel needs the check' };
+    return { cat, note: '' };
+}
+
 /** Outcomes the team can record for an order Shopify does not know about. */
 export const OUTCOMES = [['delivered', 'Delivered'], ['lost', 'Lost'], ['returned', 'Returned'], ['refunded', 'Refunded'],
     ['reshipped', 'Reshipped'], ['claim_filed', 'Claim filed']];

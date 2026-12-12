@@ -114,12 +114,24 @@ export const SCORE_WORDS = {
     poor: 'Slow',
 };
 
-/** The Core Web Vitals of the Overview's speed tile and the busiest-pages tables. */
+/** The Core Web Vitals of the Overview's speed tile and the busiest-pages tables. `short` is what the screen shows
+ * (owner, 11 Dec 2026: no LCP / INP / CLS on screen); Google's name is only in `help`, the hover text. */
 export const VITALS = [
-    { key: 'lcp', label: 'Main content shows (LCP)', help: 'Largest Contentful Paint: how long until the biggest image or text block is on screen. Good: 2.5 s or less.' },
-    { key: 'inp', label: 'Reacts to a tap (INP)', help: 'Interaction to Next Paint: how long the page takes to respond to a tap or click. Good: 200 ms or less.' },
-    { key: 'cls', label: 'Layout stays put (CLS)', help: 'Cumulative Layout Shift: how much the page jumps while loading. Good: 0.1 or less.' },
+    { key: 'lcp', short: 'Page shows', label: 'Main content shows', help: 'How long until the main photo or headline is on screen. Good: 2.5 s or less. (Google: Largest Contentful Paint, LCP.)' },
+    { key: 'inp', short: 'Reacts to a tap', label: 'Reacts to a tap', help: 'How long the page takes to answer a tap or click. Good: 0.2 s or less. (Google: Interaction to Next Paint, INP.)' },
+    { key: 'cls', short: 'Page jumps', label: 'Page jumps while loading', help: 'How much the page moves while it loads. Good: 0.1 or less. (Google: Cumulative Layout Shift, CLS.)' },
 ];
+
+/** How much a page jumps, in words, by Google's rating of it (CLS has no unit a shopper knows). */
+export const JUMP_WORDS = { good: 'Hardly', needs_improvement: 'A bit', poor: 'A lot' };
+
+/** A vital in plain words for the Overview tile: times in seconds ("1.48 s", a tap's 152 ms as "0.16 s"), a page's
+ * jumps as a word from its rating ("Hardly"); a figure without a rating keeps its number. */
+export function plainVital(key, v, rating) {
+    if (v === null || v === undefined || Number.isNaN(v)) return '—';
+    if (key === 'cls') return JUMP_WORDS[rating] ?? fmtShift(v);
+    return fmtSeconds(v);
+}
 
 /** A vital's p75 for the compact tables: LCP in seconds and CLS as a plain number, both rounded up like every figure
  * here, INP in whole milliseconds (the server already gives whole ms, rounded half up). */

@@ -115,3 +115,22 @@ test('the demo Site health answer has what the tab reads: five measures, lab tes
     assert.equal(d.speed.field.desktop.status, 'no_data');
     assert.deepEqual(d.speed_notes, {});
 });
+
+test('the speed tile and tables speak plain words: no LCP, INP or CLS on screen (owner, 11 Dec 2026)', async () => {
+    const { plainVital } = await import('../src/lib/speed.js');
+    for (const v of VITALS) {
+        assert.ok(v.short && !/\b(LCP|INP|CLS)\b/.test(v.short), `${v.key} has a plain short label`);
+        assert.ok(!/\b(LCP|INP|CLS)\b/.test(v.label), `${v.key} label has no abbreviation`);
+        assert.ok(v.help.includes(v.key.toUpperCase()), `Google's name stays in the hover text for ${v.key}`);
+    }
+    // Times in seconds, rounded up like every speed figure; a tap's milliseconds become seconds too.
+    assert.equal(plainVital('lcp', 1466), '1.47 s');
+    assert.equal(plainVital('inp', 152), '0.16 s');
+    assert.equal(plainVital('inp', 200), '0.20 s');   // exactly Google's limit stays on the good side
+    // A page's jumps as a word from its rating; the number only when there is no rating.
+    assert.equal(plainVital('cls', 0, 'good'), 'Hardly');
+    assert.equal(plainVital('cls', 0.15, 'needs_improvement'), 'A bit');
+    assert.equal(plainVital('cls', 0.3, 'poor'), 'A lot');
+    assert.equal(plainVital('cls', 0.123, undefined), '0.13');
+    assert.equal(plainVital('lcp', null, 'good'), '—');
+});
