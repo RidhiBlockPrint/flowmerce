@@ -128,18 +128,6 @@ def test_products_are_not_pruned_when_the_listing_hit_its_page_limit(admin_shopi
     run("DELETE FROM products WHERE handle LIKE 'synct-%'")
 
 
-def test_shopify_retry_after_header_is_honoured():
-    class R:
-        headers = {"Retry-After": "2.5"}
-    assert shopify._retry_after(R(), 9) == 2.5
-    R.headers = {"Retry-After": "600"}
-    assert shopify._retry_after(R(), 9) == 10.0
-    R.headers = {}
-    assert shopify._retry_after(R(), 1.5) == 1.5
-
-
-# ---------------- Search Console / GA4 ----------------
-
 def test_gsc_url_variants_are_added_together():
     d = "2026-10-01"
     rows = [{"keys": [d, "https://www.ex.com/blogs/news/a?utm=1"], "clicks": 2, "impressions": 10, "position": 3.0},

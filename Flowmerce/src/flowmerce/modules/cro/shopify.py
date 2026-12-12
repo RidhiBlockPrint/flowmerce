@@ -6,6 +6,9 @@ Uses the brand's existing Admin API client (`seo.integrations.shopify`), so the 
 Flowmerce's .env and every module talks to Shopify through one app per store. Nothing about the
 customer is requested.
 
+Live discount codes (promo code health, 10 Dec 2026): read with the same app, which already has
+read_discounts (checked 10 Dec 2026 on both stores), at most once an hour per store.
+
 Reports (ShopifyQL): Shopify allows each store 1,000 report points a clock minute (a Drop points
 query costs about 34, measured 8 Dec 2026). Report reads ask once (report_gql_for): when the
 allowance is used up the page is told at once when to try again, instead of waiting up to 20 s in
@@ -17,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from typing import Any
@@ -303,3 +307,96 @@ def shopifyql(gql: Gql, query: str) -> list[dict[str, Any]]:
             "query_error", f"Shopify rejected the analytics query: {data['parseErrors']}"
         )
     return _rows(data.get("tableData") or {})
+
+
+# ------------------------------------------------------------------------------------------
+# Live discount codes
+# The same fields on each kind of code discount (Shopify has no shared interface for them).
+LIVE_CODE_FIELDS = (
+    "title startsAt usageLimit asyncUsageCount codesCount { count } "
+    "codes(first: 1) { nodes { code } }"
+)
+_CODE_KINDS = (
+    "DiscountCodeBasic",
+    "DiscountCodeBxgy",
+    "DiscountCodeFreeShipping",
+    "DiscountCodeApp",
+)
+LIVE_CODES_QUERY = (
+    "query CroLiveCodes($after: String) { codeDiscountNodes(first: 250, after: $after, "
+    'query: "status:active") { pageInfo { hasNextPage endCursor } nodes { codeDiscount { '
+    + " ".join(f"... on {kind} {{ {LIVE_CODE_FIELDS} }}" for kind in _CODE_KINDS)
+    + " } } } }"
+)
+LIVE_CODES_PAGES = 12  # 3,000 active discounts at most (Ridhi had about 1,100 on 10 Dec 2026)
+LIVE_CODES_SECONDS = 3600.0  # codes change rarely; one read an hour per store
+LIVE_RETRY_SECONDS = 600.0  # after a failed read, try again at most every 10 minutes
+# Memory: at most 3,000 small records per store kept for an hour (under 1 MB for both stores).
+
+_live: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_live_failed: dict[str, tuple[float, str]] = {}
+_live_lock = threading.Lock()
+
+
+def live_discount(node: dict[str, Any]) -> dict[str, Any]:
+    """One active code discount as plain values: its first code, title, start, one-use limit,
+    lifetime uses and how many codes it holds."""
+    d = node.get("codeDiscount") or {}
+    codes = (d.get("codes") or {}).get("nodes") or []
+    return {
+        "code": codes[0].get("code") if codes else None,
+        "title": d.get("title"),
+        "starts_at": d.get("startsAt"),
+        "usage_limit": d.get("usageLimit"),
+        "uses": d.get("asyncUsageCount") or 0,
+        "codes_count": (d.get("codesCount") or {}).get("count"),
+    }
+
+
+def live_discounts(store: str, gql: Gql | None = None) -> list[dict[str, Any]]:
+    """The store's active code discounts (kept LIVE_CODES_SECONDS). Raises what the Admin API
+    raises; the caller decides the fallback. A failed read is remembered for LIVE_RETRY_SECONDS,
+    so an outage does not make every card open wait for Shopify again."""
+    with _live_lock:
+        hit = _live.get(store)
+        if hit and hit[0] > time.monotonic():
+            return hit[1]
+        failed = _live_failed.get(store)
+        if failed and failed[0] > time.monotonic():
+            raise RuntimeError(f"{failed[1]} (tried again at most every 10 minutes)")
+    try:
+        out = _read_live_discounts(gql or gql_for(store), store)
+    except Exception as e:
+        with _live_lock:
+            _live_failed[store] = (time.monotonic() + LIVE_RETRY_SECONDS, str(e)[:200])
+        raise
+    with _live_lock:
+        _live[store] = (time.monotonic() + LIVE_CODES_SECONDS, out)
+        _live_failed.pop(store, None)
+    return out
+
+
+def _read_live_discounts(call: Gql, store: str) -> list[dict[str, Any]]:
+    """Every page of the store's active code discounts (at most LIVE_CODES_PAGES)."""
+    out: list[dict[str, Any]] = []
+    after = None
+    for _ in range(LIVE_CODES_PAGES):
+        page = call(LIVE_CODES_QUERY, {"after": after})["codeDiscountNodes"]
+        out += [live_discount(n) for n in page.get("nodes") or []]
+        if not (page.get("pageInfo") or {}).get("hasNextPage"):
+            break
+        after = page["pageInfo"]["endCursor"]
+    else:
+        log.info(
+            "CRO: %s has more than %d pages of live discounts; the rest are left out",
+            store,
+            LIVE_CODES_PAGES,
+        )
+    return out
+
+
+def forget_live_discounts() -> None:
+    """Drop the kept lists (tests)."""
+    with _live_lock:
+        _live.clear()
+        _live_failed.clear()

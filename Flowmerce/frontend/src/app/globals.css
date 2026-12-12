@@ -629,12 +629,10 @@ a.list-row:hover { background: var(--surface-2); text-decoration: none; }
 @media (max-width: 640px) {
   .topbar { gap: 8px; height: 56px; --topbar-h: 56px; }
   .content { padding-top: 16px; }
-  .page-title { font-size: 22px; }
   .page-actions { margin-left: 0; width: 100%; }
   .grid.cols-4 { grid-template-columns: minmax(0, 1fr); }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .kpi { padding: 12px; }
-  .kpi-value { font-size: 21px; }
   .stat-row { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); }
   .form-grid { grid-template-columns: minmax(0, 1fr); }
   .hide-sm { display: none !important; }
@@ -691,18 +689,22 @@ a.list-row:hover { background: var(--surface-2); text-decoration: none; }
 
 /* ---------- motion: gentle entrances and feedback (switched off for anyone who asks for less motion) ---------- */
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+/* Glass inside or on these needs fill "backwards", not "both" (8 Dec 2026): a finished animation kept in effect stops
+   the browser from blurring what is behind any glass in it. Only the page wrapper and the glass parts themselves use
+   it; cards keep "both", which also keeps their hover lift switched off as before. */
+.content > .load-gate { animation-fill-mode: backwards; }
 @keyframes pop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
-.content > * { animation: rise 0.18s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-.grid > .card, .kpis > .kpi, .stat-row > .stat { animation: rise 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-.dialog { animation: pop 0.18s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.content > * { animation: rise var(--dur-quick) var(--ease-arrive) both; }
+.grid > .card, .kpis > .kpi, .stat-row > .stat { animation: rise var(--dur-quick) var(--ease-arrive) both; }
+.dialog { animation: pop var(--dur-quick) var(--ease-arrive); }
 .card, .kpi { transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease; }
 .kpi:hover, .card.clickable:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
 .btn { transition: background 0.12s, border-color 0.12s, box-shadow 0.12s, transform 0.08s ease; }
 .btn:active:not(:disabled) { transform: translateY(1px) scale(0.985); }
 .nav-item { transition: background 0.14s ease, color 0.14s ease; }
-.nav-sub { animation: rise 0.2s ease both; }
-.callout { animation: rise 0.25s ease both; }
-.toast { animation: rise 0.2s ease both; }
+.nav-sub { animation: rise var(--dur-quick) var(--ease-arrive) both; }
+.callout { animation: rise var(--dur-quick) var(--ease-arrive) both; }
+.toast { animation: rise var(--dur-quick) var(--ease-arrive) backwards; }
 /* "Show more" sections */
 .more { border-top: 1px dashed var(--line); margin-top: 18px; padding-top: 10px; }
 .more > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted);
@@ -711,7 +713,7 @@ a.list-row:hover { background: var(--surface-2); text-decoration: none; }
 .more > summary:hover { background: var(--surface-3); color: var(--ink); }
 .more > summary .icon { transition: transform 0.18s ease; }
 .more[open] > summary .icon { transform: rotate(90deg); }
-.more[open] > .more-body { animation: rise 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.more[open] > .more-body { animation: rise var(--dur-quick) var(--ease-arrive) backwards; }
 .more-body { display: flex; flex-direction: column; gap: 16px; margin-top: 12px; }
 /* ---------- motion, second pass (2026-11-20): charts draw themselves, figures count up (components/motion.jsx),
    cards arrive one after another, the active tab's underline slides in. CSS only, under a second, nothing waits on it. */
@@ -721,11 +723,11 @@ a.list-row:hover { background: var(--surface-2); text-decoration: none; }
 @keyframes line-draw { from { clip-path: inset(-4px 100% -4px -4px); } to { clip-path: inset(-4px -4px -4px -4px); } }
 @keyframes soft-in { from { opacity: 0; } }
 @keyframes dot-pulse { 50% { transform: scale(1.6); opacity: 0.55; } }
-.ring-arc { animation: ring-draw 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-.line-draw { animation: line-draw 1s cubic-bezier(0.35, 0.6, 0.2, 1); }
+.ring-arc { animation: ring-draw var(--dur-draw) var(--ease-arrive) both; }
+.line-draw { animation: line-draw var(--dur-draw) var(--ease-arrive); }
 .line-fade { animation: soft-in 0.8s ease 0.3s both; }
-.age-bar > span, .bar-fill, .viz-meter > .fill, .grow-x { transform-origin: left center; animation: grow-x 0.75s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-.viz-bars > span > i, .grow-y { transform-origin: center bottom; animation: grow-y 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.age-bar > span, .bar-fill, .viz-meter > .fill, .grow-x { transform-origin: left center; animation: grow-x var(--dur-draw) var(--ease-arrive) both; }
+.viz-bars > span > i, .grow-y { transform-origin: center bottom; animation: grow-y var(--dur-draw) var(--ease-arrive) both; }
 .viz-bars > span:nth-child(2) > i { animation-delay: 60ms; } .viz-bars > span:nth-child(3) > i { animation-delay: 120ms; }
 .viz-bars > span:nth-child(4) > i { animation-delay: 180ms; } .viz-bars > span:nth-child(5) > i { animation-delay: 240ms; }
 .viz-bars > span:nth-child(n+6) > i { animation-delay: 300ms; }
@@ -733,18 +735,18 @@ a.list-row:hover { background: var(--surface-2); text-decoration: none; }
 .grid > .card:nth-child(3), .kpis > .kpi:nth-child(3), .ov-minis > :nth-child(3), .journey-step:nth-child(3) { animation-delay: 90ms; }
 .grid > .card:nth-child(4), .kpis > .kpi:nth-child(4), .ov-minis > :nth-child(4), .journey-step:nth-child(4) { animation-delay: 135ms; }
 .grid > .card:nth-child(n+5), .kpis > .kpi:nth-child(n+5), .ov-minis > :nth-child(n+5), .journey-step:nth-child(n+5) { animation-delay: 180ms; }
-.ov-minis > *, .journey-step, .ov-hero > .card, .anim-in { animation: rise 0.24s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-.stagger > * { animation: rise 0.24s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.ov-minis > *, .journey-step, .ov-hero > .card, .anim-in { animation: rise var(--dur-quick) var(--ease-arrive) both; }
+.stagger > * { animation: rise var(--dur-quick) var(--ease-arrive) both; }
 .stagger > :nth-child(2) { animation-delay: 40ms; } .stagger > :nth-child(3) { animation-delay: 80ms; } .stagger > :nth-child(4) { animation-delay: 120ms; }
 .stagger > :nth-child(5) { animation-delay: 160ms; } .stagger > :nth-child(n+6) { animation-delay: 200ms; }
 .tab { position: relative; transition: color 0.15s ease; }
 .tab::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent);
-  transform: scaleX(0); transition: transform 0.22s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  transform: scaleX(0); transition: transform var(--dur-quick) var(--ease-standard); }
 .tab[aria-selected='true'] { border-bottom-color: transparent; }
 .tab[aria-selected='true']::after { transform: scaleX(1); }
 .tab-toggle { margin-left: auto; color: var(--faint); font-weight: 600; }
 .tab-toggle:hover, .tab-toggle.open { color: var(--ink-2); }
-.tab-adv { animation: rise 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.tab-adv { animation: rise var(--dur-quick) var(--ease-arrive) both; }
 .kpi:hover .kpi-value, .mini:hover .mini-value { color: var(--accent-ink); transition: color 0.15s ease; }
 .nav-item .icon { transition: transform 0.18s ease, color 0.14s ease; }
 .nav-item:hover .icon { transform: translateX(1px) scale(1.06); }
@@ -901,6 +903,22 @@ button.journey-flag:hover { filter: brightness(.96); text-decoration: underline;
 .load-gate-placeholder { display: flex; flex-direction: column; gap: 14px; position: relative; z-index: 1; }
 .load-gate-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; }
 @media (prefers-reduced-motion: reduce) { .load-gate.shown > .load-gate-page { animation: none; } }
+/* Loading outlines in the shape of the page (lib/placeholders.js, 8 Dec 2026), and the outline fading out over the page
+ * as it fades in. The fading outline ends invisible and lets clicks through, so it never blocks the page. */
+.load-gate-placeholder.leaving { position: absolute; top: 0; left: 0; right: 0; pointer-events: none;
+  animation: outline-out var(--dur-quick) var(--ease-standard) forwards; }
+@keyframes outline-out { to { opacity: 0; } }
+.ph-bento { display: grid; grid-template-columns: 2fr 1fr 1fr; grid-template-rows: repeat(2, auto); gap: 14px; }
+.ph-bento > :first-child { grid-row: span 2; }
+.ph-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+.ph-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.ph-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.ph-table { display: flex; flex-direction: column; gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+@media (max-width: 640px) {
+  .ph-bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ph-bento > :first-child { grid-row: auto; grid-column: 1 / -1; height: 150px !important; }   /* !important: the size is set inline by Skeleton */
+  .ph-two, .ph-three { grid-template-columns: 1fr; }
+}
 .shell { position: relative; z-index: 1; }
 
 /* Order drawer parcel panel (components/shipping.jsx ParcelPanel). */
@@ -1081,6 +1099,13 @@ button.journey-flag:hover { filter: brightness(.96); text-decoration: underline;
   .dp-cal { grid-template-columns: minmax(0, 1fr); }
   .dp-sep, .dp-cal > .dp-month:first-of-type { display: none; }   /* one month on a phone: the later one, with the end */
 }
+/* Tablets (8 Dec 2026): the panel is narrowed to fit beside the sidebar strip (useFit in croDates.jsx), so the presets
+   column gives up a little room and the two months keep their weekday names apart. */
+@media (min-width: 761px) and (max-width: 1024px) {
+  .dp-panel { grid-template-columns: 200px minmax(0, 1fr); }
+  .dp-main { padding: 14px 12px; }
+  .dp-cal { gap: 10px; }
+}
 /* Landing pages week / month compare and one page's deep dive (components/croLanding.jsx). Owner 2026-11-24: the deep
    dive covers the whole window (other drawers stay on the right), its cards in a readable centred column. */
 .drawer:has(.lp-dive) { inset: 0; width: 100%; max-width: none; animation: dive-in 0.16s ease-out; }
@@ -1142,7 +1167,7 @@ button.journey-flag:hover { filter: brightness(.96); text-decoration: underline;
 .blogcal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-bottom: 22px; }
 .blogcal-head { font-size: 11.5px; font-weight: 700; color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; padding: 0 6px 2px; }
 .blogcal-day { min-height: 92px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 6px; display: flex; flex-direction: column; gap: 4px;
-  min-width: 0; animation: rise 0.24s cubic-bezier(0.2, 0.7, 0.2, 1) both; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+  min-width: 0; animation: rise var(--dur-quick) var(--ease-arrive) both; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
 .blogcal-day:hover { border-color: #d8d0c6; box-shadow: var(--shadow-1); }
 .blogcal-day.past { background: transparent; opacity: 0.6; }
 .blogcal-day.today { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
@@ -1351,7 +1376,7 @@ a.blogcal-slot:hover { transform: translateY(-1px); box-shadow: var(--shadow-1);
 
 /* CRO pages (views/Cro.jsx): gauges, goal and action list. The Overview's own pieces (components/croOverview.jsx) follow below. */
 @keyframes gauge-draw { from { stroke-dasharray: 0 157.08; } }
-.gauge-arc { animation: gauge-draw 1.2s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.gauge-arc { animation: gauge-draw var(--dur-draw) var(--ease-arrive) both; }
 .gauge-num { font-size: 18px; font-weight: 700; fill: var(--ink); font-family: var(--sans); }
 .gauge-sub { font-size: 8.5px; fill: var(--muted); font-family: var(--sans); }
 .link-btn { background: none; border: 0; padding: 0; color: var(--info); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
@@ -1367,10 +1392,15 @@ a.blogcal-slot:hover { transform: translateY(-1px); box-shadow: var(--shadow-1);
 .todo-cheer { padding: 10px 14px; border-radius: 12px; background: var(--ok-soft); color: var(--ok); font-weight: 700; font-size: 13px; animation: rise 0.3s both; }
 .goal-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 22px; }
 .goal-bar { position: relative; height: 12px; border-radius: 6px; background: var(--surface-3); }
-.goal-fill { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: var(--info); transform-origin: left; animation: grow-x 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s both; }
+.goal-fill { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: var(--info); transform-origin: left; animation: grow-x var(--dur-draw) var(--ease-arrive) 0.2s both; }
 .goal-pace { position: absolute; top: -5px; bottom: -5px; width: 2px; background: var(--ink); }
 .goal-pace span { position: absolute; top: -19px; left: 50%; transform: translateX(-50%); font-size: 10.5px; color: var(--ink-2); white-space: nowrap; }
 .goal-meta { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 8px; }
+/* Weekly and monthly goal pace (CRO_GOAL_PACE, 10 Dec 2026): two tiles under the bar, one column on a phone. */
+.goal-pace-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.goal-tile { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
+.goal-method { grid-column: 1 / -1; }
+@media (max-width: 800px) { .goal-pace-rows { grid-template-columns: 1fr; } }
 /* CRO Overview, design A2 (components/croOverview.jsx). Cards stay neutral; colour comes only from the content
  * calendar lanes (.lane-*): blue this period, saffron usual or an event, green strong, red below usual or lost.
  * The three --z-* tones are the lane colours lightened so arcs and bars read as one scale. */
@@ -1428,7 +1458,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ov-zone.butt { stroke-linecap: butt; }
 .ov-zone.z-low { stroke: var(--z-low); } .ov-zone.z-mid { stroke: var(--z-mid); } .ov-zone.z-high { stroke: var(--z-high); } .ov-zone.z-none { stroke: var(--surface-3); }
 .ov-track { fill: none; stroke: var(--surface-3); stroke-width: 7; stroke-linecap: round; }
-.ov-prog { fill: none; stroke: var(--info); stroke-width: 7; stroke-linecap: round; stroke-dasharray: 400; animation: ov-arc-in 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.ov-prog { fill: none; stroke: var(--info); stroke-width: 7; stroke-linecap: round; stroke-dasharray: 400; animation: ov-arc-in var(--dur-draw) var(--ease-arrive) both; }
 @keyframes ov-arc-in { from { stroke-dashoffset: 400; } to { stroke-dashoffset: 0; } }
 .ov-avg-tick { stroke: var(--ink); stroke-width: 2; }
 .ov-knob { fill: var(--surface); stroke: var(--info); stroke-width: 3; }
@@ -1442,7 +1472,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ov-well .lbl { font-size: 12px; color: var(--muted); font-weight: 550; }
 .ov-well b { font-size: 22px; font-weight: 650; letter-spacing: -0.02em; }
 .ov-vbars { position: relative; display: flex; align-items: flex-end; gap: 4px; height: 160px; padding-top: 8px; border-bottom: 1px solid var(--line-2); margin-top: 6px; }
-.ov-vbar { flex: 1; min-width: 0; border-radius: 5px 5px 2px 2px; transition: opacity 0.15s ease; transform-origin: bottom; animation: ov-grow-y 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.ov-vbar { flex: 1; min-width: 0; border-radius: 5px 5px 2px 2px; transition: opacity 0.15s ease; transform-origin: bottom; animation: ov-grow-y var(--dur-draw) var(--ease-arrive) both; }
 @keyframes ov-grow-y { from { transform: scaleY(0); } }
 .ov-vbars:hover .ov-vbar { opacity: 0.55; } .ov-vbars:hover .ov-vbar.on { opacity: 1; }
 .ov-vbar.on { box-shadow: 0 0 0 2px var(--ink); }
@@ -1493,7 +1523,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ov-step b { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .ov-step .lane-chip { max-width: 100%; white-space: normal; }
 .ov-step-bar { display: block; width: 100%; height: 6px; border-radius: 6px; background: var(--surface-3); overflow: hidden; }
-.ov-step-bar span { display: block; height: 100%; border-radius: 6px; transform-origin: left; animation: grow-x 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.ov-step-bar span { display: block; height: 100%; border-radius: 6px; transform-origin: left; animation: grow-x var(--dur-draw) var(--ease-arrive) both; }
 .health { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center; }
 @media (max-width: 640px) { .health { grid-template-columns: minmax(0, 1fr); } }
 .health-checks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
@@ -1554,7 +1584,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .dayside-title { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 20px; }
 .dtimeline { position: relative; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
 .dtimeline::before { content: ""; position: absolute; left: 6px; top: 6px; bottom: 6px; width: 2px; background: var(--line); }
-.dtl-item { position: relative; animation: rise 0.3s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.dtl-item { position: relative; animation: rise var(--dur-quick) var(--ease-arrive) both; }
 .dtl-item::before { content: ""; position: absolute; left: -19px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--lane); box-shadow: 0 0 0 3px var(--surface-2); }
 .dtl-time { display: block; font-size: 11px; font-weight: 700; color: var(--muted); margin-bottom: 3px; }
 .chainbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-top: 8px; }
@@ -1662,66 +1692,6 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 /* The "vs comparison" cell's lines, one under another. A name of its own (8 Dec 2026): it shared .cro-stack with the
    share bar further down, which squashed these lines into a 14px bar (.cro-vs is the discount panels' grid). */
 .cro-vs-lines { display: flex; flex-direction: column; gap: 1px; font-size: 11.5px; text-align: right; }
-/* Tablets (8 Dec 2026): the panel is narrowed to fit beside the sidebar strip (useFit in croDates.jsx), so the presets
-   column gives up a little room and the two months keep their weekday names apart. */
-@media (min-width: 761px) and (max-width: 1024px) {
-  .dp-panel { grid-template-columns: 200px minmax(0, 1fr); }
-  .dp-main { padding: 14px 12px; }
-  .dp-cal { gap: 10px; }
-}
-/* CRO Drop points (8 Dec 2026): six step cards level in one row, the biggest drop outlined; page grid cells tinted. */
-.drop-steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
-.drop-steps.seen-wide { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.drop-step .v { font-size: 26px; }
-.drop-step.drop-worst { border: 2px solid var(--crit); }
-.seen-wide .drop-seen { grid-column: span 2; }
-.drop-seen-lines { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
-.drop-seen-line { display: flex; flex-direction: column; gap: 3px; }
-.drop-seen-rate { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
-.drop-grid td.drop-poor { background: var(--crit-soft); }
-.drop-grid td.drop-good { background: var(--ok-soft); }
-.drop-grid tr.drop-picked td { box-shadow: inset 0 2px 0 var(--line), inset 0 -2px 0 var(--line); background-color: var(--surface-2); }
-.drop-grid tr.drop-picked td.drop-poor { background: var(--crit-soft); }
-.drop-grid tr.drop-picked td.drop-good { background: var(--ok-soft); }
-@media (max-width: 1200px) {
-  .drop-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .drop-steps.seen-wide { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .seen-wide .drop-seen { grid-column: 1 / -1; }
-}
-/* Narrow screens and phones (owner, 8 Dec 2026: the CEO reads on a phone): two cards a row, Seen and Bought across the
-   full width so no half row is left empty. */
-@media (max-width: 760px) {
-  .drop-steps, .drop-steps.seen-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .drop-steps > .drop-seen, .drop-steps > :last-child { grid-column: 1 / -1; }
-  .drop-step { padding: 12px; }
-  .drop-step .v, .drop-seen-rate { font-size: 22px; }
-}
-.drop-grid td.drop-page { max-width: 280px; }
-/* CRO Drop points, phase 4 (9 Dec 2026): vote marks in the page list and the Why card of the picked page. */
-.vote-marks { display: inline-flex; gap: 4px; align-items: center; flex: none; }
-.vote-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface); box-sizing: border-box; }
-.vote-dot.worse { background: var(--crit); border-color: var(--crit); }
-.vote-dot.better { background: var(--ok); border-color: var(--ok); }
-.vote-dot.usual { background: var(--faint); border-color: var(--faint); }
-.drop-why-cell { min-width: 240px; }
-.drop-why-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.drop-why { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
-.drop-why-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.drop-why-votes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.drop-witness { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
-.drop-witness .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.drop-measure { display: flex; flex-direction: column; gap: 1px; }
-.vote-chip { font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 7px; background: var(--surface-2); color: var(--ink-2); }
-.vote-chip.worse { background: var(--crit-soft); color: var(--crit); }
-.vote-chip.better { background: var(--ok-soft); color: var(--ok); }
-.drop-cause { display: flex; flex-direction: column; gap: 2px; }
-.lane-chip.poor { background: var(--crit-soft); color: var(--crit); }
-.lane-chip.good { background: var(--ok-soft); color: var(--ok); }
-.lane-chip.warn { background: var(--warn-soft); color: var(--warn); }
-@media (max-width: 760px) {
-  .drop-why-votes { grid-template-columns: minmax(0, 1fr); }
-  .drop-why { padding: 12px; }
-}
 .th-sort { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; padding: 0; }
 .t tr.fade td { opacity: .55; }
 .t tr.flag td { background: #fdf6f5; }
@@ -1753,6 +1723,34 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .cro-vital .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 650; }
 .cro-vital .v { font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
 .cro-vital .s { font-size: 12px; color: var(--ink-2); }
+/* CRO Drop points (8 Dec 2026): six step cards level in one row, the biggest drop outlined; page grid cells tinted. */
+.drop-steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+.drop-steps.seen-wide { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.drop-step .v { font-size: 26px; }
+.drop-step.drop-worst { border: 2px solid var(--crit); }
+.seen-wide .drop-seen { grid-column: span 2; }
+.drop-seen-lines { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
+.drop-seen-line { display: flex; flex-direction: column; gap: 3px; }
+.drop-seen-rate { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+.drop-grid td.drop-poor { background: var(--crit-soft); }
+.drop-grid td.drop-good { background: var(--ok-soft); }
+.drop-grid tr.drop-picked td { box-shadow: inset 0 2px 0 var(--line), inset 0 -2px 0 var(--line); background-color: var(--surface-2); }
+.drop-grid tr.drop-picked td.drop-poor { background: var(--crit-soft); }
+.drop-grid tr.drop-picked td.drop-good { background: var(--ok-soft); }
+@media (max-width: 1200px) {
+  .drop-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .drop-steps.seen-wide { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .seen-wide .drop-seen { grid-column: 1 / -1; }
+}
+/* Narrow screens and phones (owner, 8 Dec 2026: the CEO reads on a phone): two cards a row, Seen and Bought across the
+   full width so no half row is left empty. */
+@media (max-width: 760px) {
+  .drop-steps, .drop-steps.seen-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .drop-steps > .drop-seen, .drop-steps > :last-child { grid-column: 1 / -1; }
+  .drop-step { padding: 12px; }
+  .drop-step .v, .drop-seen-rate { font-size: 22px; }
+}
+.drop-grid td.drop-page { max-width: 280px; }
 .cro-vd { display: inline-flex; align-items: center; gap: 5px; font-weight: 650; }
 .cro-vd i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: currentColor; }
 /* CRO Site health in plain words (owner, 10 Dec 2026): one row per measurement (words, then phones, then computers);
@@ -1957,7 +1955,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .creative-page .card-sub { font-size: 12.5px; margin-top: 2px; }
 .creative-page .card { border-radius: 14px; box-shadow: 0 1px 2px rgba(30, 26, 23, 0.04), 0 4px 16px -8px rgba(30, 26, 23, 0.08); }
 /* The daily tagging reminder (Shell.jsx TagReminder): a corner card that never blocks the page. */
-.tag-reminder { position: fixed; right: 18px; bottom: 18px; z-index: 20; width: min(340px, calc(100vw - 24px)); padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-2); animation: rise 0.2s ease both; }
+.tag-reminder { position: fixed; right: 18px; bottom: 18px; z-index: 20; width: min(340px, calc(100vw - 24px)); padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-2); animation: rise 0.2s ease backwards; }
 .tag-reminder ul { list-style: none; margin: 8px 0 10px; padding: 0; max-height: 40vh; overflow-y: auto; }
 .tag-reminder li button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 6px; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-radius: 8px; cursor: pointer; }
 .tag-reminder li button:hover { background: var(--surface-3); }
@@ -2241,8 +2239,11 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ads-plan-todo { display: flex; flex-direction: column; gap: 10px; padding: 20px 22px; background: var(--surface-2); border-left: 1px solid var(--line-2); min-width: 0; }
 .ads-plan-todo > .btn { margin-top: auto; align-self: flex-start; }
 .ads-verdict { display: flex; align-items: flex-start; gap: 14px; }
-.ads-verdict-dot { width: 14px; height: 14px; border-radius: 50%; flex: none; margin-top: 9px; animation: ads-pulse 2.2s ease-out infinite; }
-@keyframes ads-pulse { 0% { box-shadow: 0 0 0 0 rgba(0, 0, 0, 0.18); } 70% { box-shadow: 0 0 0 10px rgba(0, 0, 0, 0); } 100% { box-shadow: 0 0 0 0 rgba(0, 0, 0, 0); } }
+.ads-verdict-dot { position: relative; width: 14px; height: 14px; border-radius: 50%; flex: none; margin-top: 9px; }
+/* The pulse is a copy of the dot that grows and fades. Scale and fade are done by the graphics chip alone; the old
+   growing shadow repainted the dot on every frame, forever (8 Dec 2026). */
+.ads-verdict-dot::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: inherit; opacity: 0; animation: ads-pulse 2.2s ease-out infinite; }
+@keyframes ads-pulse { 0% { transform: scale(1); opacity: 0.35; } 70%, 100% { transform: scale(2.4); opacity: 0; } }
 .ads-verdict-title { font-size: 24px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; }
 .ads-verdict-line { font-size: 14.5px; color: var(--ink-2); margin-top: 4px; max-width: 62ch; }
 .ads-budget { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
@@ -2269,13 +2270,13 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ads-meter-key.tg { width: 3px; height: 13px; border-radius: 1px; background: var(--ink-2); }
 .ads-meter-bar { position: relative; height: 20px; display: flex; align-items: center; }
 .ads-meter-track { position: relative; flex: 1; height: 12px; border-radius: 6px; overflow: hidden; background: var(--surface-3); }
-.ads-meter-track .z { position: absolute; top: 0; bottom: 0; animation: ads-grow 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; transform-origin: left; }
+.ads-meter-track .z { position: absolute; top: 0; bottom: 0; animation: ads-grow var(--dur-draw) var(--ease-arrive) both; transform-origin: left; }
 .ads-meter-track .z-red { left: 0; background: var(--theme-low); }
 .ads-meter-track .z-amber { background: var(--theme-usual); animation-delay: 80ms; }
 .ads-meter-track .z-green { background: var(--theme-good); animation-delay: 160ms; }
 .ads-meter-target { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; border-radius: 1px; background: var(--ink-2); }
 .ads-meter-dot { position: absolute; top: 50%; width: 18px; height: 18px; border-radius: 50%; transform: translate(-50%, -50%);
-  box-shadow: 0 0 0 2px var(--surface); animation: ads-slide 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  box-shadow: 0 0 0 2px var(--surface); animation: ads-slide var(--dur-draw) var(--ease-arrive) both; }
 .ads-meter-dot.d3 { background: var(--ink); }
 .ads-meter-dot.d7 { width: 22px; height: 22px; border: 3px solid var(--ink); background: transparent; box-shadow: none; }
 @keyframes ads-slide { from { left: 0; opacity: 0; } }
@@ -2294,7 +2295,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ads-goal-edit { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ads-goal-edit .input { width: 130px; }
 .ads-goal-bar { position: relative; height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
-.ads-goal-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: 4px; transform-origin: left; animation: ads-grow 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.ads-goal-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: 4px; transform-origin: left; animation: ads-grow var(--dur-draw) var(--ease-arrive) both; }
 .ads-goal-bar > span::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
   animation: ads-shine 2.6s ease-in-out 1s infinite; }
 @keyframes ads-shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
@@ -2312,7 +2313,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ads-goal-col { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
 .ads-goal-col .v { font-size: 11.5px; font-weight: 650; color: var(--ink-2); margin-bottom: 3px; white-space: nowrap; }
 .ads-goal-col .b { width: 100%; max-width: 44px; border-radius: 4px 4px 0 0; background: var(--theme-usual);
-  transform-origin: bottom; animation: ads-rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  transform-origin: bottom; animation: ads-rise var(--dur-draw) var(--ease-arrive) both; }
 .ads-goal-col .b.hit { background: var(--theme-good); }
 @keyframes ads-rise { from { transform: scaleY(0); } }
 .ads-goal-line { position: absolute; left: 0; right: 0; height: 0; border-top: 1.5px dashed var(--ink-2); z-index: 1; pointer-events: none; }
@@ -2340,7 +2341,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .ads-kpi-value, .ads-goal-now { font-size: 28px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ads-verdict-dot, .ads-meter-track .z, .ads-meter-dot, .ads-goal-col .b, .ads-goal-bar > span, .ads-goal-bar > span::after { animation: none; }
+  .ads-verdict-dot::after, .ads-meter-track .z, .ads-meter-dot, .ads-goal-col .b, .ads-goal-bar > span, .ads-goal-bar > span::after { animation: none; }
 }
 
 /* Month navigation shared by the Content calendar and the SEO & Blog overview (components/calendar.jsx): the month name
@@ -2352,7 +2353,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .monthpicker-btn:hover, .monthpicker-btn[aria-expanded='true'] { background: var(--surface-3); }
 .monthpicker-btn .icon { color: var(--muted); }
 .monthpicker-pop { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; width: 272px; padding: 10px; background: var(--surface);
-  border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-2); animation: rise 0.15s ease both; }
+  border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-2); animation: rise 0.15s ease backwards; }
 .monthpicker-year { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 8px; font-size: 15px; }
 .monthpicker-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .monthpicker-grid button { height: 36px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--surface-2); color: var(--ink-2);
@@ -2423,12 +2424,12 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .hb-tile-viz { margin-top: auto; padding-top: 12px; }
 .hb-spark { display: block; width: 100%; overflow: visible; }
 .hb-cols { display: flex; align-items: flex-end; gap: 5px; border-bottom: 1px solid var(--line-2); }
-.hb-cols > span { flex: 1; min-width: 0; border-radius: 5px 5px 2px 2px; transform-origin: bottom; animation: ov-grow-y 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.hb-cols > span { flex: 1; min-width: 0; border-radius: 5px 5px 2px 2px; transform-origin: bottom; animation: ov-grow-y var(--dur-draw) var(--ease-arrive) both; }
 .hb-cols.dense { gap: 2px; } .hb-cols.dense > span { border-radius: 2px 2px 1px 1px; }
 .hb-cols-l { display: flex; gap: 5px; margin-top: 5px; } .hb-cols-l span { flex: 1; text-align: center; font-size: 10.5px; color: var(--faint); }
 .hb-bullet { position: relative; height: 12px; border-radius: 999px; overflow: hidden; background: var(--line-2); margin-top: 10px; }
 .hb-bullet .z { position: absolute; top: 0; bottom: 0; opacity: 0.55; }
-.hb-bullet .v { position: absolute; left: 0; top: 3px; bottom: 3px; border-radius: 999px; background: var(--theme-primary); transition: width 0.6s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.hb-bullet .v { position: absolute; left: 0; top: 3px; bottom: 3px; border-radius: 999px; background: var(--theme-primary); transition: width var(--dur-draw) var(--ease-standard); }
 .hb-bullet .t { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ink); }
 .hb-bullet-s { display: flex; justify-content: space-between; margin-top: 4px; font-size: 10.5px; color: var(--faint); }
 .hb-ads-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-top: 10px; align-items: stretch; flex: 1; }
@@ -2457,7 +2458,6 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 @media (max-width: 700px) {
   .hb-grid, .hb-ops { grid-template-columns: minmax(0, 1fr); }
   .hb-ads-grid { grid-template-columns: minmax(0, 1fr); }
-  .hb-huge { font-size: 44px; }
 }
 
 /* SEO & Blog Overview (views/BlogHome.jsx, owner 7 Dec 2026): what the blogs bring first (revenue, conversion rate,
@@ -2473,7 +2473,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .bo-cmp { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--muted); }
 .bo-cmp b { color: var(--ink-2); font-weight: 650; min-width: 40px; text-align: right; }
 .bo-cmp-bar { height: 8px; border-radius: 999px; background: var(--line-2); overflow: hidden; }
-.bo-cmp-bar i { display: block; height: 100%; border-radius: inherit; background: var(--theme-primary); transition: width 0.6s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.bo-cmp-bar i { display: block; height: 100%; border-radius: inherit; background: var(--theme-primary); transition: width var(--dur-draw) var(--ease-standard); }
 .bo-cmp.before .bo-cmp-bar i { background: var(--theme-primary-soft); }
 .bo-row { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 14px; align-items: stretch; margin-bottom: 14px; }
 .bo-row > .card { margin: 0; height: 100%; }
@@ -2725,11 +2725,82 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .learn-add .select { flex: none; width: 170px; }
 .learn-aside summary { cursor: pointer; }
 
+/* Side room for the notch when a phone is held sideways (wider than the phone block below). The page is drawn edge to
+   edge (viewportFit 'cover' in app/layout.jsx); elsewhere the insets are 0, so this is the usual gutter. */
+.topbar { padding-left: max(var(--gutter), env(safe-area-inset-left)); padding-right: max(var(--gutter), env(safe-area-inset-right)); }
+.content { padding-left: max(var(--gutter), env(safe-area-inset-left)); padding-right: max(var(--gutter), env(safe-area-inset-right)); }
+
 /* The Shipments Filters button exists only on a phone; on a wider screen the filters show in the toolbar as before. */
 .ship-filters-btn { display: none; }
 .ship-more { display: contents; }
-/* Shipping on a phone (owner, 8 Dec 2026: the CEO reads Flowmerce mostly on a phone). */
+
+/* ---------- phone (owner, 8 Dec 2026: the CEO reads Flowmerce mostly on a phone) ----------
+   Everything here applies only below 640px wide, so the desktop layout is unchanged. Last in the file so it wins over the
+   page rules above. Thumb-sized controls (at least 40px tall), text no smaller than 12px, room for the iPhone notch and
+   home bar, figures before advice, and wide tables that keep their first column in view while the rest slides. */
 @media (max-width: 640px) {
+  /* Room for the notch and the home bar upright (the side room, for a phone held sideways, is above this block). */
+  .topbar { padding-top: env(safe-area-inset-top); height: calc(var(--topbar-h) + env(safe-area-inset-top)); }
+  .content { padding-bottom: calc(48px + env(safe-area-inset-bottom)); }
+  .toasts { bottom: calc(12px + env(safe-area-inset-bottom)); }
+
+  /* Page heading: the menu is the way back, so no Back link; a single button (Refresh now, Sync now) stays beside the
+     title instead of taking a line of its own. */
+  .page-back { display: none; }
+  .page-head { margin-bottom: 12px; gap: 10px; }
+  .page-head:has(> .page-actions > .btn:only-child) { flex-wrap: nowrap; align-items: center; }
+  .page-head:has(> .page-actions > .btn:only-child) > .page-actions { width: auto; margin-left: auto; flex: none; }
+  .page-sub { font-size: 12.5px; }
+
+  /* Thumb-sized controls. */
+  .btn, .btn.sm { min-height: 40px; }
+  .btn.xs { min-height: 36px; }
+  .chip, button.lane-chip { min-height: 36px; }
+  .seg button, .seg.sm button { height: 36px; }
+  .input, .select, .textarea, .input.sm, .select.sm { font-size: 16px; }   /* 16px: iPhone does not zoom into the field */
+  input.input, select.input, .select, input.input.sm, select.input.sm, .select.sm { height: 40px; }
+
+  /* Button groups and chip rows stay on one line and slide sideways instead of stacking into several lines. */
+  .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap !important; }   /* !important: cro.jsx Seg sets wrap inline */
+  .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: calc(-1 * var(--gutter)); padding-right: var(--gutter); }
+  .chips > .chip { flex: none; }
+  .toolbar > .spacer { display: none; }   /* a toolbar wraps on a phone: the spacer would only push the next line right */
+
+  /* Readable small text. */
+  .xs, .hb-cols-l span, .hb-bullet-s, .lane-chip { font-size: 12px; }
+  .ov-strip { grid-template-columns: repeat(14, minmax(76px, 1fr)); }
+  .ov-day .w, .ov-day .o, .ov-day .c { font-size: 12px; }
+  /* No text under 12px on a phone (owner, 8 Dec 2026): table headings, pills, labels, chart axes and the small figures
+     under CRO's table cells and funnel steps. */
+  .t th, .pill, .act-label, .cro-cap, .chart .axis-text, .cro-vs-lines, .cro-fstep .prev em, .cro-bounce em,
+  .age-body.compact .age-pct, .cro-side .k, .cro-side .facts span, .cro-band.hd, .cro-band .bar em,
+  .cro-stat .s, .cro-hist-l, .cro-ibars div,
+  .ov-vtip, .ov-vdays span, .ov-bdays span, .ov-gends, .ov-gchip, .ov-peak, .ov-vitals .k, .hm-d, .hm-h { font-size: 12px; }
+
+  /* Wide tables marked `sticky-first` (Ads campaigns, CBO health, ads): the name column stays in view while the rest
+     slides; its shadow shows there is more to the right. Opt-in, because the white cell would hide the row tints other
+     tables use (flagged, picked, usual rows); full-width detail rows (colspan) are left alone. */
+  .table-wrap > .t.sticky-first th:first-child, .table-wrap > .t.sticky-first td:first-child:not([colspan]) { position: sticky; left: 0; z-index: 1;
+    background: var(--surface); box-shadow: 1px 0 0 var(--line-2), 6px 0 8px -6px rgba(30, 26, 23, 0.18); }
+  .table-wrap > .t.sticky-first thead th:first-child { z-index: 2; background: var(--surface-2); }
+  .table-wrap > .t.sticky-first tr[style] > td:first-child { background: inherit; }   /* rows tinted inline (opened campaign's ad sets) keep the tint */
+  .table-wrap > .t.drop-grid tr.drop-picked > td:first-child { background: var(--surface-2); }   /* the picked page keeps its tint */
+  /* CRO's pinned name column (owner, 8 Dec 2026) leaves room for the figures: long pages, products and ad names wrap or
+     end in "…". !important: some name cells set a wider max-width inline for desktop. */
+  .cro-root .table-wrap > .t.sticky-first td:first-child:not([colspan]) { max-width: 160px !important; overflow-wrap: break-word; }
+  .drop-grid td.drop-page { max-width: 150px; }   /* the pinned page name leaves room for the steps */
+
+  /* Home: the headline figures two to a row, so the day reads at a glance. */
+  .hb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .hb-grid > .hb-tile:not(.hb-small) { grid-column: 1 / -1; }
+  .hb-small { padding: 12px; }
+  .hb-small .hb-was { font-size: 12px; }
+  .hb-hero-chart { min-height: 150px; }
+  .hb-ops { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .hb-ops > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .hb-op { padding: 12px 14px; }
+  .hb-op-n { font-size: 24px; }
+
   /* Shipments: the five filters fold behind one Filters button; each order is a card (order and days on top, status
      below) instead of a table row. */
   .ship-filters-btn { display: inline-flex; }
@@ -2752,6 +2823,303 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .table-wrap > .t.check-list td:nth-child(2) .pill { white-space: normal; text-align: right; }
   .table-wrap > .t.check-list td:nth-child(4) { grid-column: 1 / -1; }
   .table-wrap > .t.check-list td:first-child > .btn { margin-left: -8px; }   /* order number lines up with the text below */
+
+  /* Small text links and link-style buttons get a touch area at least 32px tall without moving anything (8 Dec 2026):
+     padding above and below, cancelled by an equal negative margin (on an inline link the padding alone never moves
+     the line). Found by checking every page at 390px: article and topic titles, CRO page paths and sort headers,
+     Shipping's order numbers, Settings' store links. Coloured pills keep their look: their touch area is a clear
+     layer around them instead. Shipping's legend keys wrap onto rows only 2px apart, so they get real 32px rows. */
+  .main :is(a:is(.strong, .small, .ttl), a:not([class]), .link-btn, .th-sort, .triage-num, button.age-total) {
+    padding-block: 8px; margin-block: -8px; }
+  .main button.journey-flag { position: relative; }
+  .main button.journey-flag::after { content: ''; position: absolute; inset: -3px -2px; }   /* flags wrap 4px apart */
+  .segbar-legend { row-gap: 0; }
+  .segbar-key { min-height: 32px; }
+
+  /* CRO Overview (owner, 8 Dec 2026): the Store conversion gauge comes first. (Its holidays show as stars only on a
+     narrow chart: .ov-evlab.icon-only, set by croOverview.jsx.) */
+  .ov-trio > .ov-halo { order: -1; }
+
+  /* Ads overview: the figures come before Today's plan. */
+  .cro-page > .ads-strip { order: -2; }
+  .cro-page > .ads-kpi-row, .cro-page > .ads-minis { order: -1; }
+
+  /* A drop-down sized by its longest option never pushes past its card (Hand checks "All types" made the page slide
+   * sideways, found 8 Dec 2026). */
+  .select, select.input { max-width: 100%; }
+  .card-head > .row { min-width: 0; max-width: 100%; }
+  /* Ads Diagnosis "What moved ROAS": the fixed columns were wider than a phone; the name column takes what is left. */
+  .dx-why { grid-template-columns: minmax(0, 1fr) minmax(0, 92px) 36px 48px; gap: 6px 8px; font-size: 12px; }
+}
+
+/* ==========================================================================================================================
+   Liquid glass and screen sizes (owner, 8 Dec 2026: "minimal, as Apple does"; "responsive like Apple and ColorOS").
+   Last in the file so it wins over the page rules above.
+
+   Glass is only for what floats above the page: the top bar, the sliding sidebar, the selected button of a switch,
+   drawers, dialogs, menus, pop-ups and messages. Cards, figure tiles, tables and charts stay solid so figures stay easy
+   to read. Every glass layer is at least 72% opaque. Where a browser cannot blur, or the viewer turns on "Reduce
+   transparency", the same parts are solid as before.
+
+   The four screen sizes used by the shared layout (CSS cannot name them, so they are written out each time):
+     phone   up to 640px     (the phone block above)
+     tablet  641px - 1024px  (the sidebar is a strip of module tiles; ☰ opens it in full)
+     laptop  1025px - 1439px
+     wide    1440px and up
+   Older page rules still use their own widths; they move to these four module by module.
+   ========================================================================================================================== */
+:root {
+  --glass: rgba(251, 250, 248, 0.72);           /* bars and strips: the page shows through softly */
+  --glass-strong: rgba(255, 255, 255, 0.84);    /* panels with text on them: drawers, dialogs, menus */
+  --glass-dark: rgba(30, 26, 23, 0.82);         /* messages */
+  --glass-blur: saturate(1.8) blur(22px);
+  /* Lit edges (owner chose "option 3" on 8 Dec 2026 from five side-by-side samples): light catches the top-left
+     edge, a faint shade sits on the bottom-right, so the glass reads as thick and rounded. Drawn once, never per frame. */
+  --glass-lit: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.85), inset -1px -1px 0 rgba(30, 26, 23, 0.06);
+  --glass-line: rgba(30, 26, 23, 0.08);
+  --ease-settle: cubic-bezier(0.32, 0.72, 0, 1);   /* Apple's sheet curve: quick start, soft settle */
+  /* Motion settings (owner approved the Apple motion set on 8 Dec 2026): every entrance, draw and slide uses one of
+     these, so the whole app moves with one rhythm. Curves and timings measured on apple.com. */
+  --ease-standard: cubic-bezier(0.4, 0, 0.6, 1);   /* things that change where they are */
+  --ease-arrive: cubic-bezier(0, 0, 0.2, 1);       /* things coming into view */
+  --ease-move: cubic-bezier(0.28, 0.11, 0.32, 1);  /* larger moves across the screen */
+  --dur-quick: 0.24s;   /* entrances, underlines */
+  --dur-step: 0.32s;    /* sheets, the sidebar, the top bar */
+  --dur-move: 0.4s;     /* larger moves */
+  --dur-draw: 0.5s;     /* charts and bars drawing themselves */
+  --rail-w: 76px;
+}
+
+/* The selected button of a switch (All / Ridhi / CPC, Day / Week / Month, periods): a raised pill (solid where the
+   browser cannot blur; the glass below replaces it where it can). */
+.seg button { transition: background 0.2s var(--ease-settle), box-shadow 0.2s var(--ease-settle), color 0.15s ease; }
+.seg button[aria-pressed='true'] { background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 2px rgba(30, 26, 23, 0.08), 0 4px 12px -6px rgba(30, 26, 23, 0.22), inset 0 0 0 0.5px rgba(255, 255, 255, 0.9); }
+
+/* Where the glass's light sits (moved by components/glassShine.js). Registered as not passed down, so moving it over
+   a big drawer re-styles only the drawer, not every table inside it. */
+@property --shine-x { syntax: '<length-percentage>'; inherits: false; initial-value: 24%; }
+@property --shine-y { syntax: '<length-percentage>'; inherits: false; initial-value: 0%; }
+@property --shine-a { syntax: '<number>'; inherits: false; initial-value: 0.45; }
+
+/* ---------- glass (only where the browser can blur) ----------
+   Small floating parts (the top bar, menus, pop-ups, messages, the selected pill) are made of two layers: a frosted
+   centre (::before) and a clearer, brighter rim (::after) that lets the colours behind show at the edge, like the edge
+   of a lens. The part itself carries no blur: a blur inside a blur only sees its parent. The rim costs a second blur,
+   so the large panels (drawers, dialogs, the sliding sidebar, search results) keep one frosted layer with lit edges;
+   search results also scroll their own list, which the layers could not follow. The shine is a soft light painted
+   into the glass; on a computer it follows the mouse (components/glassShine.js sets --shine-x / --shine-y). */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .drawer, .dialog, .sidebar.open, .search-results {
+    background: radial-gradient(260px circle at var(--shine-x, 24%) var(--shine-y, 0%), rgba(255, 255, 255, var(--shine-a, 0.45)), transparent 70%),
+      linear-gradient(var(--glass-strong), var(--glass-strong));
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    border-color: var(--glass-line); box-shadow: var(--shadow-2), var(--glass-lit); }
+  .drawer { border-left: 0.5px solid var(--glass-line); }
+  .sidebar.open { border-right-color: var(--glass-line); }
+
+  .topbar, .menu, .dp-panel, .monthpicker-pop, .tag-reminder, .toast:not(.crit), .seg button[aria-pressed='true'] {
+    --g-fill: var(--glass-strong); --g-rim: 10px; --g-rim-tint: rgba(255, 255, 255, 0.2); --g-lit: var(--glass-lit);
+    isolation: isolate; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .topbar { --g-fill: var(--glass); --g-rim: 6px; border-bottom-color: var(--glass-line); }   /* full width: a thinner rim, so page text never reads through it */
+  .menu, .dp-panel, .monthpicker-pop, .tag-reminder { border-color: var(--glass-line); }
+  .toast:not(.crit) { --g-fill: var(--glass-dark); --g-rim-tint: rgba(255, 255, 255, 0.06); --shine-a: 0.1;
+    --g-lit: inset 1px 1px 0 rgba(255, 255, 255, 0.22), inset -1px -1px 0 rgba(0, 0, 0, 0.2); position: relative; }
+  .seg button[aria-pressed='true'] { --g-fill: rgba(255, 255, 255, 0.86); --g-rim: 6px; position: relative;
+    box-shadow: 0 1px 2px rgba(30, 26, 23, 0.08), 0 4px 12px -6px rgba(30, 26, 23, 0.22); }
+  :is(.topbar, .menu, .dp-panel, .monthpicker-pop, .tag-reminder, .toast:not(.crit), .seg button[aria-pressed='true'])::before,
+  :is(.topbar, .menu, .dp-panel, .monthpicker-pop, .tag-reminder, .toast:not(.crit), .seg button[aria-pressed='true'])::after {
+    content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+    --shine-x: inherit; --shine-y: inherit; --shine-a: inherit; }
+  /* The frosted centre fades out across the rim while the rim fades in, so the two meet without a seam. */
+  :is(.topbar, .menu, .dp-panel, .monthpicker-pop, .tag-reminder, .toast:not(.crit), .seg button[aria-pressed='true'])::before {
+    background: radial-gradient(160px circle at var(--shine-x, 24%) var(--shine-y, 0%), rgba(255, 255, 255, var(--shine-a, 0.45)), transparent 70%),
+      linear-gradient(var(--g-fill), var(--g-fill));
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    -webkit-mask: linear-gradient(to right, transparent, #000 var(--g-rim), #000 calc(100% - var(--g-rim)), transparent),
+      linear-gradient(to bottom, transparent, #000 var(--g-rim), #000 calc(100% - var(--g-rim)), transparent);
+    -webkit-mask-composite: source-in;
+    mask: linear-gradient(to right, transparent, #000 var(--g-rim), #000 calc(100% - var(--g-rim)), transparent),
+      linear-gradient(to bottom, transparent, #000 var(--g-rim), #000 calc(100% - var(--g-rim)), transparent);
+    mask-composite: intersect; }
+  :is(.topbar, .menu, .dp-panel, .monthpicker-pop, .tag-reminder, .toast:not(.crit), .seg button[aria-pressed='true'])::after {
+    background: var(--g-rim-tint); box-shadow: var(--g-lit);
+    -webkit-backdrop-filter: blur(8px) saturate(2.4) brightness(1.12); backdrop-filter: blur(8px) saturate(2.4) brightness(1.12);
+    -webkit-mask: linear-gradient(to right, #000, transparent var(--g-rim), transparent calc(100% - var(--g-rim)), #000),
+      linear-gradient(to bottom, #000, transparent var(--g-rim), transparent calc(100% - var(--g-rim)), #000);
+    mask: linear-gradient(to right, #000, transparent var(--g-rim), transparent calc(100% - var(--g-rim)), #000),
+      linear-gradient(to bottom, #000, transparent var(--g-rim), transparent calc(100% - var(--g-rim)), #000); }
+  /* The selected pill sits on the switch's solid track, where a blur would only repeat the grey: it keeps the lit
+     edges, rim and light without blurring (no cost per pill). Its glass fades in as the choice moves. */
+  .seg button[aria-pressed='true']::before, .seg button[aria-pressed='true']::after {
+    -webkit-backdrop-filter: none; backdrop-filter: none; animation: fade 0.2s var(--ease-settle); }
+  /* A lighter dimming behind sheets, so the glass has something to show. */
+  .overlay, .drawer-overlay, .sidebar-scrim { background: rgba(30, 26, 23, 0.24); }
+}
+/* The top bar lifts with a soft shadow once the page scrolls under it (browsers that can tie a style to scrolling). */
+@supports (animation-timeline: scroll()) {
+  @keyframes topbar-lift { to { box-shadow: 0 6px 20px -12px rgba(30, 26, 23, 0.28); } }
+  .topbar { animation: topbar-lift linear both; animation-timeline: scroll(root); animation-range: 0 48px; }
+}
+/* "Reduce transparency" on the phone or computer: solid panels, as before the glass. */
+@media (prefers-reduced-transparency: reduce) {
+  .topbar { background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .drawer, .dialog, .menu, .search-results, .dp-panel, .monthpicker-pop, .tag-reminder, .sidebar.open {
+    background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .toast:not(.crit) { background: var(--ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .seg button[aria-pressed='true'] { background: var(--surface); }
+  :is(.topbar, .menu, .dp-panel, .monthpicker-pop, .tag-reminder, .toast:not(.crit), .seg button[aria-pressed='true'])::before,
+  :is(.topbar, .menu, .dp-panel, .monthpicker-pop, .tag-reminder, .toast:not(.crit), .seg button[aria-pressed='true'])::after { display: none; }
+  .overlay, .drawer-overlay, .sidebar-scrim { background: rgba(30, 26, 23, 0.38); }
+}
+
+/* ---------- motion: sheets and the sidebar settle like Apple's ---------- */
+.drawer { animation: slide var(--dur-step) var(--ease-settle); }
+.dialog { animation: pop var(--dur-quick) var(--ease-settle); }
+.sidebar { transition: transform var(--dur-step) var(--ease-settle); }
+@media (prefers-reduced-motion: reduce) { .drawer, .dialog, .seg button::before, .seg button::after { animation: none; } .sidebar, .seg button { transition: none; } }
+
+/* ---------- text that scales with the screen ---------- */
+/* Each size is the phone size at 640px and below and today's computer size from 1025px up (so computers are
+ * unchanged), growing smoothly across tablets in between: slope = (computer - phone) / 385px. */
+.page-title { font-size: clamp(22px, 1.04vw + 15.35px, 26px); }
+.kpi-value { font-size: clamp(21px, 1.3vw + 12.69px, 26px); }
+.ads-kpi-value { font-size: clamp(28px, 1.56vw + 18.03px, 34px); }
+.hb-huge { font-size: clamp(44px, 3.64vw + 20.73px, 58px); }
+.hb-num { font-size: clamp(32px, 2.08vw + 18.7px, 40px); }
+/* On phones and tablets Home's small tiles fit the number to the room the tile actually has. Computers keep today's
+ * 40px figures (their tiles are narrow too, but the figures fit there). */
+.hb-small { container-type: inline-size; }
+@media (max-width: 1024px) {
+  @container (max-width: 200px) { .hb-small .hb-num { font-size: 26px; } .hb-small .hb-fig { gap: 4px 6px; } }
+}
+
+/* ---------- tablet (641px - 1024px): the sidebar as a strip of module tiles ---------- */
+@media (min-width: 641px) and (max-width: 1024px) {
+  .shell { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
+  .shell > .main { grid-column: 2; }   /* stays beside the strip while the open sidebar floats above it */
+  .btn.menu-btn { display: inline-flex; }
+  .sidebar-scrim { position: fixed; inset: 0; z-index: 89; background: rgba(30, 26, 23, 0.24); }
+  .sidebar-close { display: inline-flex; }
+  .sidebar.open { position: fixed; left: 0; top: 0; bottom: 0; width: 280px; z-index: 90; transform: none; }
+  .sidebar:not(.open) { position: sticky; top: 0; height: 100vh; width: auto; transform: none; box-shadow: none; padding: 12px 8px; overflow-x: hidden; }
+  /* In the strip: tiles only. Names stay readable to screen readers (sr-only, or font-size 0 for plain link text). */
+  .sidebar:not(.open) :is(.nav-text, .flow-logo-text) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .sidebar:not(.open) :is(.nav-label, .nav-sub, .nav-chevron, .sidebar-close) { display: none; }
+  .sidebar:not(.open) .logo { justify-content: center; padding: 4px 0 12px; }
+  .sidebar:not(.open) .nav-item.nav-parent { justify-content: center; padding: 6px 0; min-height: 50px; }
+  .sidebar:not(.open) .nav-module.here { padding-bottom: 0; }
+  .sidebar:not(.open) .nav-item:not(.nav-parent) { justify-content: center; padding: 0; font-size: 0; height: 40px; }
+  .sidebar:not(.open) .nav-item:not(.nav-parent) > .count { display: none; }
+  .sidebar:not(.open) .nav-item:not(.nav-parent) .icon { width: 18px; height: 18px; }
+  .sidebar:not(.open) .user-chip { justify-content: center; padding: 6px 0; }
+  .sidebar:not(.open) .user-chip > :not(.avatar) { display: none; }
+  .sidebar:not(.open) .sidebar-foot { padding-top: 8px; }
+}
+
+/* ---------- tablet: two cards to a row instead of one long column ---------- */
+/* An odd last card takes the full row, so no empty half is left beside it (owner rule: no empty space). */
+@media (min-width: 641px) and (max-width: 1024px) {
+  .ov-trio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ov-trio > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (min-width: 641px) and (max-width: 1000px) {
+  .ov-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid.cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid.cols-3 > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (min-width: 641px) and (max-width: 960px) {
+  .grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ==========================================================================================================================
+   Apple motion (owner approved parts A-F on 8 Dec 2026, after studying apple.com's MacBook page and Liquid Glass article).
+   Only fades and movement are animated, never size or layout, so nothing here makes the browser lay the page out again.
+   Everything is off for anyone who asks for less motion; browsers that cannot do a part show the page as before.
+   ========================================================================================================================== */
+
+/* B. Cards rise into place as they scroll into view (the browser ties it to scrolling: no script runs). Cards already on
+   the screen when the page opens are simply there; the page itself still rises in. A card is never hidden where the
+   browser cannot do this. Only inside the page area: drawers and dialogs keep their own entrance.
+   The rise is over once the card's top is 96px onto the screen, so a tall table card is never read half faded and the
+   last card on a page always finishes. Cards that already rose on open keep fill "both" (their hover lift stays off as
+   before); every other card uses "backwards", which leaves no finished animation behind to stop glass menus in it
+   from blurring. */
+/* An explicit end (not the card's own style) so a held card never picks up the hover lift. */
+@keyframes reveal { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .main :is(.card, .kpi):not(:is(.card, .kpi) *) {
+      animation: reveal linear backwards; animation-timeline: view(); animation-range: entry 0% entry 96px; animation-delay: 0s; }
+    .main :is(.grid > .card, .kpis > .kpi, .stat-row > .stat, .ov-minis > *, .ov-hero > .card, .journey-step) {
+      animation: reveal linear both; animation-timeline: view(); animation-range: entry 0% entry 96px; animation-delay: 0s; }
+  }
+}
+
+/* C. The top bar is clear while the page is at the top and turns to glass as the page scrolls under it, like Apple's. */
+@supports (animation-timeline: scroll()) and ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @keyframes topbar-clear { from { opacity: 0; } }
+  @keyframes topbar-line { from { border-bottom-color: transparent; } }
+  .topbar::before, .topbar::after { animation: topbar-clear linear both; animation-timeline: scroll(root); animation-range: 0 48px; }
+  .topbar { animation: topbar-lift linear both, topbar-line linear both; animation-timeline: scroll(root), scroll(root); animation-range: 0 48px; }
+}
+/* C. Behind a drawer the page is softly blurred as well as dimmed, on computers only (a full-screen blur is too heavy
+   for phones). Not behind dialogs: a dialog sits inside its dimming layer, and a blur there would stop the dialog's
+   own glass from reaching the page. */
+@media (hover: hover) and (pointer: fine) {
+  .drawer-overlay { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .drawer-overlay { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .topbar, .topbar::before, .topbar::after { animation: none; }
+}
+/* Less motion: the top bar is simply glass all the time, rather than fading with the scroll. */
+@media (prefers-reduced-motion: reduce) { .topbar::before, .topbar::after { animation: none; } }
+
+/* D. On a phone the top bar slides away while reading down and comes back the moment the person scrolls up
+   (components/topbarTuck.js sets .tucked). It stays while anything in it has focus, such as an open brand menu. */
+@media (max-width: 640px) {
+  .topbar { transition: transform var(--dur-step) var(--ease-move); }
+  .topbar.tucked:not(:focus-within) { transform: translateY(-100%); }
+}
+
+/* E. Sideways rows on a phone stop neatly on a card or chip instead of wherever the swipe ends. */
+@media (max-width: 640px) {
+  .ov-strip, .pipeline-summary { scroll-snap-type: x mandatory; }
+  .chips, .seg { scroll-snap-type: x proximity; }
+  :is(.ov-strip, .pipeline-summary, .chips, .seg) > * { scroll-snap-align: start; }
+}
+/* E. Nested corners: an inner corner is the outer corner minus the gap between them (padding + border), so the
+   selected pill and menu rows sit evenly inside their frame. */
+.seg { border-radius: 12px; }           /* 3px padding + 1px border: pills 8px */
+.seg button { border-radius: 8px; }
+.menu { border-radius: 14px; }          /* 6px padding + 1px border: rows 7px */
+.menu-item { border-radius: 7px; }
+
+/* F. Finishing touches: arrows nudge toward where they lead, and big figures sit a little tighter. */
+.icon-arrowRight { transition: transform var(--dur-quick) var(--ease-standard); }
+:is(a, button):hover > .icon-arrowRight { transform: translateX(2px); }
+.hb-huge, .hb-num, .cc-kpi-value, .ads-mini-value { letter-spacing: -0.02em; }
+
+/* F. Charts wait to draw until their card scrolls into view (components/chartsInView.js marks a card [data-seen] and
+   sets .charts-wait on the page only once it is running, so without it every chart draws on open as before). */
+.charts-wait :is(.card, .kpi):not([data-seen]) :is(.ring-arc, .line-draw, .line-fade, .age-bar > span, .bar-fill,
+  .viz-meter > .fill, .grow-x, .viz-bars > span > i, .grow-y, .gauge-arc, .goal-fill, .ov-prog, .ov-vbar, .ov-step-bar span,
+  .ads-meter-track .z, .ads-meter-dot, .ads-goal-bar > span, .ads-goal-col .b, .hb-cols > span) { animation-play-state: paused; }
+
+/* ---------- page changes fade (components/pageTransition.js, 8 Dec 2026) ----------
+   Choosing a page in the sidebar fades the old page out and the new one in, a little lifted, while the top bar and the
+   closed sidebar stay still. Their names exist only during the change: a name left on would stop the top bar's glass
+   from blurring the page behind it. */
+.page-changing .topbar { view-transition-name: topbar; }
+.page-changing .sidebar:not(.open) { view-transition-name: sidebar; }
+::view-transition-group(topbar), ::view-transition-group(sidebar) { animation: none; }
+::view-transition-old(root) { animation: page-out var(--dur-quick) var(--ease-standard) both; }
+::view-transition-new(root) { animation: page-in var(--dur-step) var(--ease-arrive) both; }
+@keyframes page-out { to { opacity: 0; } }
+@keyframes page-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 }
 
 /* ---------- layout grid (owner approved 9 Dec 2026) ----------
@@ -2765,6 +3133,32 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .layout-grid > .span-12 { grid-column: span 12; }
 @media (max-width: 1280px) { .layout-grid > .span-3 { grid-column: span 6; } }
 @media (max-width: 640px) { .layout-grid > .span-6 { grid-column: span 12; } .layout-grid { gap: 12px; } }
+/* CRO Drop points, phase 4 (9 Dec 2026): vote marks in the page list and the Why card of the picked page. */
+.vote-marks { display: inline-flex; gap: 4px; align-items: center; flex: none; }
+.vote-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface); box-sizing: border-box; }
+.vote-dot.worse { background: var(--crit); border-color: var(--crit); }
+.vote-dot.better { background: var(--ok); border-color: var(--ok); }
+.vote-dot.usual { background: var(--faint); border-color: var(--faint); }
+.drop-why-cell { min-width: 240px; }
+.drop-why-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.drop-why { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
+.drop-why-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.drop-why-votes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.drop-witness { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.drop-witness .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.drop-measure { display: flex; flex-direction: column; gap: 1px; }
+.vote-chip { font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 7px; background: var(--surface-2); color: var(--ink-2); }
+.vote-chip.worse { background: var(--crit-soft); color: var(--crit); }
+.vote-chip.better { background: var(--ok-soft); color: var(--ok); }
+.drop-cause { display: flex; flex-direction: column; gap: 2px; }
+.lane-chip.poor { background: var(--crit-soft); color: var(--crit); }
+.lane-chip.good { background: var(--ok-soft); color: var(--ok); }
+.lane-chip.warn { background: var(--warn-soft); color: var(--warn); }
+@media (max-width: 760px) {
+  .drop-why-votes { grid-template-columns: minmax(0, 1fr); }
+  .drop-why { padding: 12px; }
+}
+
 /* Shipping on the layout grid (owner approved 9 Dec 2026). The Overview's ring and four figures are two exact halves
    (one class on the hero, because Home shares .ov-hero); the Analytics figures are two large boxes (Active shipments,
    Critical) and four small ones. The page keeps its tighter 12 px gap. Half boxes stack below 1000 px, the old
@@ -2824,17 +3218,55 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 }
 @media (max-width: 700px) { .ship-page .triage-row { padding: 6px 12px; gap: 4px 10px; } }
 
-/* CRO on a phone (owner, 8 Dec 2026: the CEO reads Flowmerce mostly on a phone). Only the CRO parts of the branch's
-   phone rules (cro-drop-points, 10 Dec 2026); the app-wide phone, tablet, glass and motion changes are not in here. */
+/* CRO team tasks (managers, 10 Dec 2026; docs/plans/cro-team-tasks.md), only while CRO_TEAM_TASKS is on.
+   Action plan: the figures on the 12-column grid, and each card's folded line on it too: problem with one line of
+   evidence (6 columns), who, due date and status (3), money at stake and Assign (3). On a phone each part is a full row. */
+.rec-tiles > .cro-tile { min-height: 100%; }
+.rec3-head { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px 16px; }
+.rec3-problem { grid-column: span 6; display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.rec3-evidence { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rec3-who { grid-column: span 3; }
+.rec3-act { grid-column: span 3; display: flex; gap: 10px; align-items: center; justify-content: flex-end; }
+@media (max-width: 1100px) { .rec3-problem { grid-column: span 12; } .rec3-who { grid-column: span 6; } .rec3-act { grid-column: span 6; } }
 @media (max-width: 640px) {
-  .ov-strip { grid-template-columns: repeat(14, minmax(76px, 1fr)); }
-  .ov-day .w, .ov-day .o, .ov-day .c { font-size: 12px; }
-  .ov-trio > .ov-halo { order: -1; }   /* the Store conversion gauge comes first */
-  /* Wide tables marked `sticky-first` (only CRO's Drop points grid uses it): the page column stays in view while the
-     rest slides; its shadow shows there is more to the right. */
-  .table-wrap > .t.sticky-first th:first-child, .table-wrap > .t.sticky-first td:first-child:not([colspan]) { position: sticky; left: 0; z-index: 1;
-    background: var(--surface); box-shadow: 1px 0 0 var(--line-2), 6px 0 8px -6px rgba(30, 26, 23, 0.18); }
-  .table-wrap > .t.sticky-first thead th:first-child { z-index: 2; background: var(--surface-2); }
-  .table-wrap > .t.drop-grid tr.drop-picked > td:first-child { background: var(--surface-2); }   /* the picked page keeps its tint */
-  .drop-grid td.drop-page { max-width: 150px; }   /* the pinned page name leaves room for the steps */
+  .rec3-head { grid-template-columns: minmax(0, 1fr); }
+  .rec3-problem, .rec3-who, .rec3-act { grid-column: 1; }
+  .rec3-act { justify-content: space-between; }
+  .rec3-act .act2-money { align-items: flex-start; text-align: left; margin-right: auto; }
+}
+/* Team tasks page: filters, the week calendar (a row per person, a column per day) and the list. */
+.tt-filters { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+.tt-filter { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.tt-count { margin-left: auto; }
+.tt-week { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.tt-week-row { display: grid; grid-template-columns: minmax(110px, 1.2fr) repeat(7, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.tt-week-row:first-child { border-top: 0; }
+.tt-week-head { background: var(--surface-2); font-size: 12px; font-weight: 650; color: var(--muted); }
+.tt-week-row > * { padding: 8px; min-width: 0; border-left: 1px solid var(--line); }
+.tt-week-row > :first-child { border-left: 0; }
+.tt-person { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-cell { display: flex; flex-direction: column; gap: 4px; min-height: 44px; }
+.tt-today { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.tt-day-label { display: none; font-size: 11.5px; font-weight: 650; color: var(--muted); }
+.tt-chip { display: block; font-size: 12px; padding: 3px 7px; border-radius: 7px; background: var(--surface-2); border-left: 3px solid var(--line-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-chip.doing { border-left-color: var(--info); }
+.tt-chip.done { border-left-color: var(--ok); color: var(--muted); text-decoration: line-through; }
+.tt-chip.late { border-left-color: var(--crit); color: var(--crit); font-weight: 600; }
+.tt-row-head { grid-template-columns: minmax(0, 1fr) auto auto; }
+.tt-team { display: flex; gap: 8px; flex-wrap: wrap; }
+.tt-team-row { display: grid; grid-template-columns: minmax(140px, 220px) minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+@media (max-width: 640px) {
+  .tt-count { margin-left: 0; }
+  .tt-filter { flex: 1 1 140px; }
+  .tt-week-head { display: none; }
+  .tt-week-row { grid-template-columns: minmax(0, 1fr); }
+  .tt-week-row > * { border-left: 0; }
+  .tt-cell.tt-empty { display: none; }
+  .tt-day-label { display: block; }
+  .tt-row-head { grid-template-columns: minmax(0, 1fr); }
+  .tt-row-head > * { grid-column: 1; grid-row: auto; }   /* the shared phone rule puts money in column 2 */
+  .tt-row-head > .act2-money { flex-direction: row; gap: 6px; align-items: baseline; }
+  .tt-team-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .tt-team-row > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
 }

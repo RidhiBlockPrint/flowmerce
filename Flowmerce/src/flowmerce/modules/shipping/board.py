@@ -3350,7 +3350,9 @@ def _amazon_parcel(r: dict[str, Any]) -> bool:
     return r.get("kind") == "mcf" or "amazon" in carrier.lower() or unconfirmed_carrier(carrier)
 
 
-def public_row(ds: Dataset, r: dict[str, Any], packages: dict[str, int]) -> dict[str, Any]:
+def public_row(
+    ds: Dataset, r: dict[str, Any], packages: dict[tuple[str, str], int]
+) -> dict[str, Any]:
     """What the browser receives for one parcel. No note text, no customer data beyond city and state."""
     amazon = _amazon_parcel(r)
     cat = (
@@ -3397,7 +3399,7 @@ def public_row(ds: Dataset, r: dict[str, Any], packages: dict[str, int]) -> dict
         "trackUrl": r.get("track_url") or "",
         "shopifyUrl": shopify_url(r),
         "manual": r["manual"],
-        "packages": packages.get(r["order_number"], 1),
+        "packages": packages.get(_order_key(r), 1),
         "missingTracking": r["missingTracking"],
         "invalid": r["invalid"],
         "checkedUntil": iso(r.get("checkedUntil")),
@@ -3429,12 +3431,15 @@ def public_row(ds: Dataset, r: dict[str, Any], packages: dict[str, int]) -> dict
     }
 
 
-def _packages(ds: Dataset) -> dict[str, int]:
-    p: dict[str, int] = {}
-    for r in ds.rows:
-        if r["row_kind"] != "order":
-            p[r["order_number"]] = p.get(r["order_number"], 0) + 1
-    return p
+def _packages(rows: list[dict[str, Any]]) -> dict[tuple[str, str], int]:
+    """How many parcels each order has, by brand and order number: the two brands share order numbers (owner, 5 Dec
+    2026), so a number alone would add one brand's parcels to the other's order (reviewer, 11 Dec 2026)."""
+    return dict(Counter(_order_key(r) for r in rows if r["row_kind"] != "order"))
+
+
+def _order_key(r: dict[str, Any]) -> tuple[str, str]:
+    """One order across both brands: its brand and its order number."""
+    return (r.get("brand") or "", r["order_number"])
 
 
 def list_rows(ds: Dataset, page: int = 0, size: int = 25, **filters: Any) -> dict[str, Any]:
@@ -3442,7 +3447,7 @@ def list_rows(ds: Dataset, page: int = 0, size: int = 25, **filters: Any) -> dic
     size = max(1, min(size, 200))
     pages = max(1, -(-len(out) // size))
     page = max(0, min(page, pages - 1))
-    pk = _packages(ds)
+    pk = _packages(ds.rows)
     return {
         "total": len(out),
         "page": page,
@@ -3467,7 +3472,23 @@ def list_rows(ds: Dataset, page: int = 0, size: int = 25, **filters: Any) -> dic
 
 # ------------------------------------------------------------------------------------------------ order detail
 def _find(ds: Dataset, order: str) -> list[dict[str, Any]]:
-    return [r for r in ds.everything if r["order_number"] == order]
+    """The rows of one order. Ridhi and Cotton Print Club share order numbers, so on both brands together a number that
+    both use is refused with what to do, never shown or noted as one order (reviewer, 11 Dec 2026): the screen opens an
+    order with its own brand, so this only guards a link or call made without one."""
+    rows = [r for r in ds.everything if r["order_number"] == order]
+    found = {r.get("brand") or "" for r in rows}
+    if len(found) > 1:
+        from ..seo.config import config  # the brands' display names, kept in one place
+
+        # Ridhi first, then any other name as it came
+        brands = [b for b in BRAND_STORE if b in found] + sorted(found - set(BRAND_STORE))
+        names = " and ".join(b.name if (b := config.brands.get(k)) else k for k in brands)
+        raise HttpError(
+            409,
+            f"Order {order} exists in both {names}. Pick one brand at the top, then open the order again.",
+            "two_brands",
+        )
+    return rows
 
 
 def _events(tracking_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
@@ -3611,7 +3632,8 @@ def order_detail(ds: Dataset, order: str) -> dict[str, Any] | None:
         and not p.get("amazon_events")
     ]
     sh_ev = _shopify_events(first["store"], first.get("order_id")) if need else {}
-    counts = {order: len(parcels)}
+    # every row of the order, as before (_find keeps one brand's order only)
+    counts = dict(Counter(_order_key(r) for r in parcels))
 
     def action(r: dict[str, Any]) -> str:
         if r["cat"] == "delivered":

@@ -182,7 +182,7 @@ export function SalesHero({ h, scope }) {
 
 /** A smaller tile: label, the figure, its change, what it was, and a small chart at the bottom. */
 function Tile({ label, help, block, format, good = 'up', foot, children }) {
-    return (<section className="card hb-tile" title={help}>
+    return (<section className="card hb-tile hb-small" title={help}>
       <div className="hb-label">{label}</div>
       <div className="hb-fig"><span className="hb-num num">{has(block?.value) ? <CountUp value={format(block.value)}/> : '—'}</span><Chip v={change(block)} good={good}/></div>
       {foot ?? <Was block={block} format={format}/>}

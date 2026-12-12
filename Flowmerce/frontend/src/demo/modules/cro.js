@@ -11,6 +11,7 @@
  *   alerts:   [{ id, rule_id, store, period_date, message, triggered_at, resolved_at }]
  *   changes:  [{ id, store, entry_date, change, area, owner, created_by, created_at }]
  *   enabled:  { RBP: true, CPC: true }
+ *   tasks:    { RBP|CPC: { card key: team task } } and team: [{ name, roles, active }] (team tasks, 10 Dec 2026)
  * Product insights and discount codes (batch 4) are worked out from `products` and `days`. Like the real stores, Ridhi
  * has GA4 product views for the whole range and CPC only for its last 2 days (its groups are "collecting").
  */
@@ -80,6 +81,9 @@ export function seed(db) {
       { id: 2, store: 'CPC', entry_date: dayAgo(5), change: 'Demo: 10% off tablecloths promotion started', area: 'promo', owner: 'Demo marketer', created_by: 'demo', created_at: hoursAgo(5 * 24) },
     ],
     recStatus: { RBP: {}, CPC: {} },
+    tasks: { RBP: {}, CPC: {} },
+    team: [{ name: 'Demo Asha', roles: ['developer'], active: true }, { name: 'Demo Ravi', roles: ['graphic_designer', 'listing'], active: true },
+      { name: 'Demo Meera', roles: ['pricing'], active: true }],
     freeShipping: { RBP: 100, CPC: null },
     experiments: [
       { id: 1, store: 'RBP', name: 'Demo: sticky add-to-cart on mobile', hypothesis: 'Keeping the button on screen while shoppers scroll should lift conversion.',
@@ -505,6 +509,74 @@ function discountSummary(set, codeShare) {
     without_code: block(orders - withN, og, od, (og - od) / Math.max(1, orders - withN)), codes, code_count: codes.length + 9 };
 }
 
+/** Sample goal pace (modules/cro/goal_pace.py, CRO_GOAL_PACE) from the demo's daily revenue: the same rules, kept short.
+ * Each day's share of its month follows the same weekday 52 weeks back, else the last 12 weeks' weekday pattern. */
+function goalPaceDemo(db, brand) {
+  const goal = db.cro.goals?.[brand] ?? 0;
+  const all = rows(db, brand);
+  const today = all[all.length - 1].date;
+  if (!goal) return { on: true, brand, today, goal };
+  const sales = new Map(all.slice(0, -1).map((d) => [d.date, Math.round(d.revenue * 100)]));
+  const monthDays = (iso) => { const n = new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7), 0)).getUTCDate();
+    return Array.from({ length: n }, (_, i) => `${iso.slice(0, 7)}-${String(i + 1).padStart(2, '0')}`); };
+  const dow = (iso) => (new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7;
+  const monday = shiftDate(today, -dow(today));
+  const week = Array.from({ length: 7 }, (_, i) => shiftDate(monday, i));
+  const months = [...new Set([...week, today].map((d) => d.slice(0, 7)))].map((m) => `${m}-01`);
+  const lastYear = (m) => { const back = monthDays(m).map((d) => shiftDate(d, -364));
+    if (!back.every((d) => sales.has(d)) || back.filter((d) => sales.get(d) > 0).length < 0.8 * back.length) return null;
+    const t = back.reduce((a, d) => a + sales.get(d), 0); return new Map(monthDays(m).map((d) => [d, sales.get(shiftDate(d, -364)) / t])); };
+  const usual = Array.from({ length: 7 }, (_, i) => { let v = 0; for (let w = 1; w <= 12; w += 1) v += sales.get(shiftDate(monday, -7 * w + i)) ?? 0; return v / 12; });
+  const byWeekday = (m) => { const t = monthDays(m).reduce((a, d) => a + usual[dow(d)], 0); return new Map(monthDays(m).map((d) => [d, usual[dow(d)] / t])); };
+  const ly = months.map(lastYear);
+  const method = ly.every(Boolean) ? 'last_year' : 'weekdays';
+  const shares = new Map((method === 'last_year' ? ly : months.map(byWeekday)).flatMap((m) => [...m]));
+  const period = (days) => { const done = days.filter((d) => d < today);
+    const target = days.reduce((a, d) => a + goal * 100 * shares.get(d), 0), soFar = done.reduce((a, d) => a + goal * 100 * shares.get(d), 0);
+    const sold = done.reduce((a, d) => a + (sales.get(d) ?? 0), 0), gap = sold - soFar;
+    return { from: days[0], to: days[days.length - 1], complete_days: done.length, days: days.length, target: Math.round(target) / 100,
+      target_so_far: Math.round(soFar) / 100, sales_so_far: Math.round(sold) / 100, state: !done.length ? 'not_started' : Math.round(gap) >= 0 ? 'on_pace' : 'behind', gap: Math.round(Math.abs(gap)) / 100 }; };
+  const month = period(monthDays(today));
+  const passed = monthDays(today).filter((d) => d < today).reduce((a, d) => a + shares.get(d), 0);
+  return { on: true, brand, today, goal, method, compared_through: shiftDate(today, -1), week: period(week), month,
+    projected_month_end: passed < 0.2 ? null : round(month.sales_so_far / passed), min_share_for_projection: 20 };
+}
+
+/** Sample basket analysis (modules/cro/baskets.py, CRO_BUNDLES): the demo's bought-together pairs with support,
+ * confidence both ways, lift and revenue, plus two product-type pairs. Ideas are pairs in 5+ orders above chance. */
+function basketsDemo(bt) {
+  const n = bt.orders;
+  const total = n * 92;
+  const pair = (a, b, together, aOrders, bOrders, each) => ({ key: `${a}|${b}`, a, b, orders_together: together, a_orders: aOrders, b_orders: bOrders,
+    support: rate(together, n, 2), confidence_a_b: rate(together, aOrders, 1), confidence_b_a: rate(together, bOrders, 1),
+    lift: round((together * n) / (aOrders * bOrders), 2), revenue: round(together * each), revenue_share: rate(together * each, total, 1) });
+  const pairs = bt.rows.map((r, i) => pair(r.a, r.b, r.orders_together, r.a_orders, r.b_orders, 140 - i * 20));
+  const ideas = pairs.filter((x) => x.orders_together >= 5 && x.lift > 1);
+  const families = [pair('Quilts', 'Pillow covers', Math.round(n * 0.06), Math.round(n * 0.3), Math.round(n * 0.12), 210),
+    pair('Tablecloths', 'Napkins', Math.round(n * 0.05), Math.round(n * 0.2), Math.round(n * 0.09), 120)].filter((x) => x.orders_together >= 2);
+  return { orders: n, multi_product_orders: bt.multi_product_orders, total_revenue: total, min_bundle_orders: 5, min_pair_orders: 2,
+    ideas_by_lift: [...ideas].sort((x, y) => y.lift - x.lift).slice(0, 8), ideas_by_revenue: [...ideas].sort((x, y) => y.revenue - x.revenue).slice(0, 8),
+    idea_count: ideas.length, pairs, pair_count: pairs.length, families };
+}
+
+/** Sample promo code health (modules/cro/promo_codes.py, CRO_CODE_HEALTH): revenue and trend per code, and the codes
+ * to check. SPRING15 is new; two sample codes stopped and two live codes had no orders. */
+function codeHealth(now, before) {
+  const total = round(now.with_code.net_sales + now.without_code.net_sales);
+  const prev = new Map((before?.codes ?? []).map((c) => [c.code, c]));
+  const codes = Object.fromEntries(now.codes.map((c) => {
+    const b = c.code === 'SPRING15' ? null : prev.get(c.code);
+    return [c.code, { revenue: c.net_sales, revenue_share: rate(c.net_sales, total, 1), previous_orders: before ? (b?.orders ?? 0) : null,
+      orders_change_pct: b?.orders ? round(((c.orders - b.orders) / b.orders) * 100, 1) : null,
+      revenue_change_pct: b?.net_sales ? round(((c.net_sales - b.net_sales) / b.net_sales) * 100, 1) : null, is_new: !!before && !b }];
+  }));
+  const stopped = before ? [{ code: 'AUTUMN20', previous_orders: 9, previous_revenue: 1240 }, { code: 'NEWSLETTER', previous_orders: 3, previous_revenue: 310 }] : [];
+  const unused = [{ code: 'TABLE25', title: 'Tablecloth launch', live_since: '2026-10-14', lifetime_uses: 37 },
+    { code: 'QUILTLOVE', title: 'Quilt lovers', live_since: '2026-11-02', lifetime_uses: 0 }];
+  return { codes, total_net_sales: total, has_comparison: !!before, comparison_failed: false, stopped, stopped_count: stopped.length, min_stopped_orders: 2,
+    unused_live: unused, unused_live_count: unused.length, one_use_left_out: 1081, live_check: { state: 'ready' } };
+}
+
 /* ------------------------------------------------------------------ batch 5: customers (modules/cro/customers.py) */
 function customersDemo(db, brand, p, cur, base) {
   const nr = (set, newShare, newAov, retAov, rr) => {
@@ -577,6 +649,13 @@ function demoPlaybook(aov, cvr) {
 
 /** Owners and due dates per recommendation (cro.recommendation_status.owner / due_date, db/central/122). Made on first use,
  * so browsers with an older demo snapshot get them too; the quilts page starts assigned and two days late. */
+const TASK_ROLES = { developer: 'Developer', graphic_designer: 'Graphic designer', listing: 'Listing', pricing: 'Pricing', other: 'Other' };
+
+/** A demo task as the API shows it: its brand, whether it is late and the role's name. */
+function taskView(t, brand) {
+  return { ...t, brand, role_label: TASK_ROLES[t.role] ?? 'Other', overdue: !!t.due_date && t.status !== 'done' && t.due_date < dayAgo(0) };
+}
+
 function ownersOf(db, store) {
   db.cro.recOwner ??= { RBP: { 'landing_fix:/collections/quilts': { owner: 'Design team', due_date: dayAgo(2) } }, CPC: {} };
   return (db.cro.recOwner[store] ??= {});
@@ -993,7 +1072,8 @@ export const routes = [
     const { brand } = storeOf(query);
     const p = plan(db, brand, query, 28, false);
     const { cur, base } = sessionDays(p);
-    return { brand, ...info(p), window: windowOf(cur, base), ...productInsights(db, brand, p), order_data: orderData };
+    const ins = productInsights(db, brand, p);
+    return { brand, ...info(p), window: windowOf(cur, base), ...ins, baskets: basketsDemo(ins.bought_together), order_data: orderData };
   }],
   ['GET', '/cro/discount-codes', ({ query, db }) => {
     const { brand } = storeOf(query);
@@ -1001,7 +1081,7 @@ export const routes = [
     const { cur, base } = sessionDays(p);
     const now = discountSummary(cur, brand === 'ridhi' ? 0.35 : 0.32);
     const before = base.length ? discountSummary(base, brand === 'ridhi' ? 0.36 : 0.4) : null;
-    return { brand, ...info(p), window: windowOf(cur, base), ...now,
+    return { brand, ...info(p), window: windowOf(cur, base), ...now, health: codeHealth(now, before),
       previous: before && { total_orders: before.total_orders, with_code: before.with_code, without_code: before.without_code }, skipped: [] };
   }],
   ['GET', '/cro/customers', ({ query, db }) => {
@@ -1149,12 +1229,70 @@ export const routes = [
     const out = recs.map((r, i) => {
       const st = status[r.key] ?? 'open';
       const o = owners[r.key] ?? {};
+      const task = db.cro.tasks[store]?.[r.key];
       return { ...r, rank: i + 1, status: st, status_updated_at: null, owner: o.owner ?? null, due_date: o.due_date ?? null,
-        overdue: !!o.due_date && ['open', 'in_progress'].includes(st) && o.due_date <= yesterday };
+        overdue: !!o.due_date && ['open', 'in_progress'].includes(st) && o.due_date <= yesterday, task: task ? taskView(task, brand) : null };
     });
     const open = out.filter((r) => !['done', 'ignored'].includes(r.status));
     return { brand, window: { from: c[0]?.date, to: c.at(-1)?.date, base_from: null, base_to: null }, store_conversion_rate: cvr, sessions, aov, orders: sum(c, 'orders'),
-      total_open_impact: round(open.reduce((a, r) => a + (r.impact ?? 0), 0)), recommendations: out, statuses_available: true, status_error: null, owners_available: true, skipped: [], order_data: orderData };
+      total_open_impact: round(open.reduce((a, r) => a + (r.impact ?? 0), 0)), recommendations: out, statuses_available: true, status_error: null, owners_available: true, skipped: [], order_data: orderData,
+      tasks_available: true, tasks_error: null, people: db.cro.team };
+  }],
+  // Team tasks (cro/service.py team_board / assign_task / set_task_status / set_team): same shapes, kept in db.cro.tasks.
+  ['GET', '/cro/tasks', ({ query, db }) => {
+    const brands = query.brand === 'all' ? ['ridhi', 'cpc'] : [storeOf(query).brand];
+    const tasks = brands.flatMap((b) => Object.values(db.cro.tasks[STORE[b]] ?? {}).map((t) => taskView(t, b)));
+    const open = tasks.filter((t) => t.status !== 'done').sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'));
+    const done = tasks.filter((t) => t.status === 'done').sort((a, b) => b.done_on.localeCompare(a.done_on));
+    return { brand: query.brand, tasks: [...open, ...done], people: db.cro.team, roles: Object.entries(TASK_ROLES).map(([key, label]) => ({ key, label })),
+      statuses: [{ key: 'todo', label: 'To do' }, { key: 'doing', label: 'Doing' }, { key: 'done', label: 'Done' }],
+      today: Object.fromEntries(brands.map((b) => [b, dayAgo(0)])), available: true, error: null };
+  }],
+  ['POST', '/cro/tasks', ({ query, body, db }) => {
+    const { brand, store } = storeOf(query);
+    if (!TASK_ROLES[body.role]) throw new DemoError(400, `Choose a role: ${Object.values(TASK_ROLES).join(', ')}.`, 'bad_request');
+    const card = routes.find((r) => r[1] === '/cro/recommendations')[2]({ query, db }).recommendations.find((r) => r.key === body.key);
+    const mine = db.cro.tasks[store];
+    const created = !mine[body.key];
+    if (created && !card) throw new DemoError(400, `'${body.key}' is no longer on the Action plan.`, 'bad_request');
+    if (created) mine[body.key] = { source_key: body.key, title: card.title, page_path: card.page_path || (card.key.startsWith('landing_') ? card.key.split(':').slice(1).join(':') : null),
+      evidence: card.evidence ?? null, suggested_fix: (card.steps ?? [card.suggested_action]).filter(Boolean).join('\n') || null,
+      money_at_stake_cents: card.impact === null ? null : Math.round(card.impact * 100), status: 'todo', done_on: null, change_log_id: null, experiment_id: null };
+    Object.assign(mine[body.key], { role: body.role, person: body.person || null, due_date: body.due_date || null });
+    return { ...taskView(mine[body.key], brand), created };
+  }],
+  ['POST', '/cro/tasks/status', ({ query, body, db }) => {
+    const { brand, store } = storeOf(query);
+    const t = db.cro.tasks[store][body.key];
+    if (!t) throw new DemoError(400, `No team task for '${body.key}': assign the card first.`, 'bad_request');
+    if (!['todo', 'doing', 'done'].includes(body.status)) throw new DemoError(400, 'The status must be one of: To do, Doing, Done.', 'bad_request');
+    const cardStatus = { todo: 'open', doing: 'in_progress', done: 'done' }[body.status];
+    if (body.status !== 'done') {
+      Object.assign(t, { status: body.status, done_on: null });
+      db.cro.recStatus[store] = { ...(db.cro.recStatus[store] ?? {}), [body.key]: cardStatus };
+      return { ...taskView(t, brand), warnings: [] };
+    }
+    if (t.status !== 'done') {
+      Object.assign(t, { status: 'done', done_on: dayAgo(0) });
+      const res = routes.find((r) => r[1] === '/cro/recommendations/status' && r[0] === 'POST')[2]({ query, db,
+        body: { key: body.key, status: 'done', track: { metric: 'conversion_rate', page_path: t.page_path, title: t.title, hypothesis: t.evidence, days: 14 } } });
+      t.experiment_id = t.experiment_id ?? res.tracking?.experiment_id ?? null;
+    }
+    if (!t.change_log_id) {
+      const id = nextId() + 3000;
+      db.cro.changes.unshift({ id, store, entry_date: t.done_on, change: `Fixed: ${t.title} (${TASK_ROLES[t.role]}${t.person ? `, ${t.person}` : ''})`.slice(0, 1000),
+        area: { developer: 'theme', graphic_designer: 'theme', pricing: 'price' }[t.role] ?? 'other', owner: t.person ?? TASK_ROLES[t.role], created_by: 'demo', created_at: new Date().toISOString() });
+      t.change_log_id = String(id);
+    }
+    return { ...taskView(t, brand), warnings: [] };
+  }],
+  ['PUT', '/cro/team', ({ body, db }) => {
+    const people = Array.isArray(body.people) ? body.people : [];
+    const names = people.map((p) => String(p.name || '').trim());
+    if (names.some((n) => !n || n.length > 100)) throw new DemoError(400, 'Each person needs a name of 1 to 100 characters.', 'bad_request');
+    db.cro.team = [...people.map((p) => ({ name: p.name.trim(), roles: p.roles ?? [], active: true })),
+      ...db.cro.team.filter((p) => !names.includes(p.name)).map((p) => ({ ...p, active: false }))];
+    return { people: db.cro.team };
   }],
   ['POST', '/cro/recommendations/status', ({ query, body, db }) => {
     const { store } = storeOf(query);
@@ -1163,7 +1301,8 @@ export const routes = [
     // Marking one done follows its result as an experiment that starts today (service._track_done).
     let tracking = null;
     if (body.status === 'done' && body.track && typeof body.track === 'object') {
-      if (db.cro.experiments.some((e) => e.store === store && e.rec_key === body.key)) tracking = { state: 'already_tracked' };
+      const known = db.cro.experiments.find((e) => e.store === store && e.rec_key === body.key);
+      if (known) tracking = { state: 'already_tracked', experiment_id: known.id };
       else {
         const t = body.track;
         const days = Math.max(7, Math.min(60, Number(t.days) || 14));
@@ -1258,6 +1397,7 @@ export const routes = [
   }],
   // The monthly revenue goal (modules/cro/goals.py).
   ['GET', '/cro/goal', ({ query, db }) => ({ brand: storeOf(query).brand, monthly_revenue: db.cro.goals?.[storeOf(query).brand] ?? 0, updated_at: null })],
+  ['GET', '/cro/goal-pace', ({ query, db }) => goalPaceDemo(db, storeOf(query).brand)],
   ['PUT', '/cro/goal', ({ query, body, db }) => {
     const { brand } = storeOf(query);
     const v = Number(body.monthly_revenue);

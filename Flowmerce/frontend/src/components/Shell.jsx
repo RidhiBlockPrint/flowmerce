@@ -1,27 +1,45 @@
 'use client';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams as useQuery } from 'next/navigation';
 import { useNavigate } from '../lib/nav';
 import { Icon } from './Icon';
 import { Logo } from './Logo';
 import { Button, Menu, BrandTag } from './ui';
-import { Dialog, Drawer } from './overlays';
+import { Dialog, Drawer, useToast } from './overlays';
+import { passwordProblem } from '../lib/passwords.mjs';
 import { api, qs, useApi, useBatch } from '../lib/api';
-import { useApp, presetRange } from '../lib/app';
+import { useApp, useSettingsPages, presetRange } from '../lib/app';
 import { fmtDate, timeAgo } from '../lib/format';
 import { DemoBanner } from './DemoBanner';
 import { AmbientBackground } from './AmbientBackground';
+import { startGlassShine } from './glassShine';
+import { startTopbarTuck } from './topbarTuck';
+import { startChartsInView } from './chartsInView';
+import { createPageChanger } from './pageTransition';
 import { LoadGate, PagePlaceholder } from './LoadGate';
 import { Notice, NoticeProvider, useNotices } from './notices';
 import { IS_DEMO } from '../demo';
-import { NAV, SETTINGS, hrefOf, itemActive, moduleOf, navItemShown, parentOf, pathMatches, showsSearch, usesRange } from '../lib/routes.mjs';
+import {
+  NAV, SETTINGS, firstAllowedPath, hrefOf, itemActive, moduleAllowed, moduleChangeable, moduleLists, moduleOf, parentOf,
+  pageAllowed, pathMatches, showsSearch, usesRange,
+} from '../lib/routes.mjs';
 export function Shell({ children }) {
     const { me, can, brand } = useApp();
     const [navOpen, setNavOpen] = useState(false);
+    const strip = useTabletWidth() && !navOpen;
     const [tasksOpen, setTasksOpen] = useState(false);
     const loc = { pathname: usePathname() ?? '/' };
     useEffect(() => { setNavOpen(false); setTasksOpen(false); }, [loc.pathname]);
+    useEffect(() => startGlassShine(window), []);   // the glass's light follows the mouse on computers
+    useEffect(() => startTopbarTuck(window), []);   // on phones the top bar slides away while reading down
+    useEffect(() => startChartsInView(window), []);   // charts draw when their card scrolls into view
+    // Sidebar links fade the old page into the new one (components/pageTransition.js); made once the page runs in a browser.
+    const router = useRouter();
+    // Made in the first render, so it hears the first page arrive; on the server it has no window and never fades.
+    const pageChanger = useRef(null);
+    pageChanger.current ??= createPageChanger(typeof window === 'undefined' ? undefined : window, (href) => router.push(href));
+    const onNavClick = useCallback((event, href) => pageChanger.current?.onLinkClick(event, href), []);
     useEffect(() => {
         if (!navOpen)
             return undefined;
@@ -33,12 +51,23 @@ export function Shell({ children }) {
     // SEO & Blog pages, Claude's budget for the warning banner (it used to be asked for twice on each Blog page).
     const pubQs = qs({ brand: brand === 'all' ? undefined : brand });
     const inBlog = moduleOf(loc.pathname) === 'seo' && !IS_DEMO;
-    const frame = useBatch({ tasks: '/tasks', publishing: `/publishing${pubQs}`, budget: inBlog ? '/ai/budget' : null });
+    // Hosted sign-in through Supabase: only the modules this person may open (everything when sections is unset), and
+    // nothing asked for on their behalf from a section they cannot open or change (the server would refuse it).
+    const sections = me.access?.sections;
+    const seoOpen = moduleAllowed('seo', sections);
+    const frame = useBatch({ tasks: seoOpen ? '/tasks' : null, publishing: seoOpen ? `/publishing${pubQs}` : null, budget: inBlog ? '/ai/budget' : null });
+    const allowedModules = NAV.filter((e) => e.kind === 'module' && moduleAllowed(e.id, sections));
+    const homePath = loc.pathname === '/' && !moduleAllowed('home', sections) ? firstAllowedPath(sections) : null;
+    const settingsPages = useSettingsPages();
+    // No Home: their first section. Replace, not push, so the Back button does not land on / and bounce again.
+    useEffect(() => { if (homePath) router.replace(homePath); }, [homePath, router]);
     const { publishing: counts, tasks } = frame;
     // What is left to tag in Creative Strategist, for the menu's number, the Tasks list and the daily reminder. Its own
     // request, so the rest of the frame never waits for the ads database; asked again on moving to another module and
     // after tags change (the Creative pages say so).
-    const toTag = useApi(IS_DEMO ? null : '/creative/to-tag');
+    // Only for people who may tag (Creative at "full"): a to-do list is no use to someone who can only look.
+    const tagger = !IS_DEMO && moduleAllowed('creative', sections) && moduleChangeable('creative', me.access?.levels);
+    const toTag = useApi(tagger ? '/creative/to-tag' : null);
     const { reload: reloadToTag, setData: setToTag } = toTag;
     const module = moduleOf(loc.pathname);
     const lastModule = useRef(module);
@@ -46,10 +75,10 @@ export function Shell({ children }) {
         if (lastModule.current !== module)
             reloadToTag();
         lastModule.current = module;
-        const recount = () => { api.get('/creative/to-tag?fresh=1').then(setToTag).catch(() => { /* the next module move asks again */ }); };
+        const recount = () => { if (tagger) api.get('/creative/to-tag?fresh=1').then(setToTag).catch(() => { /* the next module move asks again */ }); };
         window.addEventListener('flowmerce:tags', recount);
         return () => window.removeEventListener('flowmerce:tags', recount);
-    }, [module, reloadToTag, setToTag]);
+    }, [module, reloadToTag, setToTag, tagger]);
     const allTasks = [...(tasks.data ?? []), ...planTasks(toTag.data), ...tagTasks(toTag.data)];
     const lastPath = useRef(loc.pathname);
     const lastBlog = useRef(inBlog);
@@ -67,26 +96,27 @@ export function Shell({ children }) {
     const pendingPublish = counts.data?.requests.filter((r) => r.status === 'pending' || r.status === 'failed').length ?? 0;
     const badges = { publishing: pendingPublish, newAds: (toTag.data ?? []).reduce((n, b) => n + (brand === 'all' || brand === b.brand ? b.ads : 0), 0) };
     const failedPublish = counts.data?.requests.some((r) => r.status === 'failed') ?? false;
-    return (<NoticeProvider>
+    return (<NoticeProvider><PageChange.Provider value={onNavClick}>
       <a className="skip-link" href="#main">Skip to content</a>
       {IS_DEMO ? <DemoBanner /> : null}
       <AmbientBackground />
       <div className="shell">
         {navOpen ? <div className="sidebar-scrim" onClick={() => setNavOpen(false)}/> : null}
         <aside id="sidebar" className={`sidebar ${navOpen ? 'open' : ''}`} aria-label="Main navigation" {...(navOpen ? { role: 'dialog', 'aria-modal': true } : {})}>
-          <Link href="/" className="logo">
+          <Link href="/" className="logo" onClick={(e) => onNavClick(e, '/')}>
             <Logo size={20} tagline />
           </Link>
           <button type="button" className="btn ghost icon-only sidebar-close" aria-label="Close navigation" onClick={() => setNavOpen(false)}><Icon name="close"/></button>
-          {inSettings ? (<SettingsNav can={can}/>) : (<nav aria-label="Modules">
+          {inSettings ? (<SettingsNav items={settingsPages}/>) : (<nav aria-label="Modules">
             <Suspense fallback={null}>
-              {NAV.filter((e) => e.kind !== 'module').map((e) => <HomeNav key={e.id} entry={e}/>)}
-              <div className="nav-label nav-modules">Modules</div>
-              {NAV.filter((e) => e.kind === 'module').map((e) => <ModuleNav key={e.id} entry={e} can={can} pagesOff={me?.pagesOff} counts={badges} alert={failedPublish}/>)}
+              {NAV.filter((e) => e.kind !== 'module' && moduleAllowed(e.id, sections)).map((e) => <HomeNav key={e.id} entry={e}/>)}
+              {allowedModules.length ? <div className="nav-label nav-modules">Modules</div> : null}
+              {allowedModules.map((e) => <ModuleNav key={e.id} entry={e} can={can} pagesOff={me?.pagesOff} counts={badges} alert={failedPublish} strip={strip} openNav={() => setNavOpen(true)}/>)}
             </Suspense>
           </nav>)}
-          <div className="sidebar-foot">
-            {inSettings ? null : <NavItem to={SETTINGS.to} icon={SETTINGS.icon} module="settings" active={false}>{SETTINGS.label}</NavItem>}
+          {/* The account menu has no room in the strip (it would be cut off, hiding Sign out): there the chip opens the full sidebar. */}
+          <div className="sidebar-foot" onClickCapture={strip ? (e) => { if (e.target.closest('.user-chip')) { e.stopPropagation(); setNavOpen(true); } } : undefined}>
+            {inSettings || !settingsPages.length ? null : <NavItem to={settingsPages[0].to} icon={SETTINGS.icon} module="settings" active={false}>{SETTINGS.label}</NavItem>}
             {IS_DEMO ? <DemoUserChip /> : <LocalOperatorBadge />}
           </div>
         </aside>
@@ -94,7 +124,7 @@ export function Shell({ children }) {
           <header className="topbar">
             <Button className="menu-btn" variant="ghost" iconOnly icon="menu" aria-label="Open navigation" aria-controls="sidebar" aria-expanded={navOpen} onClick={() => setNavOpen(true)}/>
             <BrandSwitch />
-            {showsSearch(loc.pathname) ? <GlobalSearch /> : null}
+            {showsSearch(loc.pathname) && seoOpen ? <GlobalSearch /> : null}
             <div className="row" style={{ marginLeft: 'auto' }}>
               {usesRange(loc.pathname) ? <RangePicker /> : null}
               <UpdatesButton path={loc.pathname}/>
@@ -108,13 +138,27 @@ export function Shell({ children }) {
             {loc.pathname !== '/' ? <div className="page-back"><BackButton /></div> : null}
             {inBlog ? <ClaudeBudgetBanner b={frame.budget}/> : null}
             {/* Each page (and each ?tab=) appears all at once, when its data has answered: components/LoadGate.jsx */}
-            <Suspense fallback={<PagePlaceholder/>}><LoadGate>{children}</LoadGate></Suspense>
+            {pageAllowed(loc.pathname, { access: me.access, settingsPages })
+              ? <Suspense fallback={<PagePlaceholder/>}><PageArrival changer={pageChanger}/><LoadGate>{children}</LoadGate></Suspense>
+              : (<div className="callout info" role="note"><Icon name="lock"/>
+                  <div><b>{inSettings ? 'This Settings page is not part of your access.' : 'You have not been given this section.'}</b> Ask the owner to add it to your access if you need it.</div>
+                </div>)}
           </main>
         </div>
       </div>
       <TagReminder rows={toTag.data}/>
       {tasksOpen ? <TasksDrawer tasks={allTasks} loading={tasks.loading} onClose={() => setTasksOpen(false)}/> : null}
-    </NoticeProvider>);
+    </PageChange.Provider></NoticeProvider>);
+}
+/** The sidebar links' click handler for the page-change fade (no-op on the server and until the page runs). */
+const PageChange = createContext(() => {});
+/** Tells the page-change fade which page (or tab) is on screen: runs right after it is laid out, before it is drawn.
+ *  The app's own address, so the demo build's base path never makes the open page look like another one. */
+function PageArrival({ changer }) {
+    const pathname = usePathname() ?? '/';
+    const query = useQuery()?.toString() ?? '';
+    useLayoutEffect(() => { changer.current?.arrived(pathname, query); }, [changer, pathname, query]);
+    return null;
 }
 /**
  * Updates: the open page's status and issue notices (components/notices.jsx), most serious first, instead of boxes at
@@ -173,7 +217,8 @@ function ModuleHead({ entry }) {
 function HomeNav({ entry }) {
     const pathname = usePathname() ?? '/';
     const active = pathMatches(pathname, entry.to, entry.end);
-    return (<Link href={entry.to} className={`nav-item nav-parent nav-home ${active ? 'active' : ''}`} data-mod={entry.id} aria-current={active ? 'page' : undefined}>
+    const onNavClick = useContext(PageChange);
+    return (<Link href={entry.to} onClick={(e) => onNavClick(e, entry.to)} className={`nav-item nav-parent nav-home ${active ? 'active' : ''}`} data-mod={entry.id} aria-current={active ? 'page' : undefined} title={entry.label}>
       <ModuleHead entry={entry}/>
     </Link>);
 }
@@ -183,15 +228,13 @@ function HomeNav({ entry }) {
  * modules. A module that is one page with tabs (Shipping, CRO, Ads) opens that page from its own entry too. Each module
  * has its own colour (globals.css, .nav-module[data-mod]); the open module is a tinted panel holding its pages.
  */
-function ModuleNav({ entry, can, pagesOff, counts, alert: failed }) {
+function ModuleNav({ entry, can, pagesOff, counts, alert: failed, strip, openNav }) {
     const pathname = usePathname() ?? '/';
     const tab = useQuery()?.get('tab') ?? '';
     const here = moduleOf(pathname) === entry.id;
     const [open, setOpen] = useState(here);
     useEffect(() => { setOpen(here); }, [here]);
-    const allowed = (list) => (list ?? []).filter((i) => navItemShown(i, can, pagesOff));
-    const items = allowed(entry.items);
-    const advanced = allowed(entry.advanced);
+    const { items, advanced } = moduleLists(entry, can, pagesOff);
     const advancedHere = advanced.some((i) => itemActive(i, pathname, tab));
     const [advOpen, setAdvOpen] = useState(advancedHere);
     useEffect(() => { if (advancedHere) setAdvOpen(true); }, [advancedHere]);
@@ -200,6 +243,7 @@ function ModuleNav({ entry, can, pagesOff, counts, alert: failed }) {
     const alert = failed && entry.id === 'seo'; // only publishing can fail
     const advancedCount = advanced.reduce((n, i) => n + badgeCount(i), 0);
     const listId = `nav-${entry.id}`;
+    const onNavClick = useContext(PageChange);
     const item = (i) => (<li key={hrefOf(i)}><NavItem to={hrefOf(i)} icon={i.icon} count={badgeCount(i)} alert={alert} active={itemActive(i, pathname, tab)}>{i.label}</NavItem></li>);
     const head = (<>
       <ModuleHead entry={entry}/>
@@ -207,8 +251,9 @@ function ModuleNav({ entry, can, pagesOff, counts, alert: failed }) {
       <Icon name={open ? 'chevronDown' : 'chevronRight'} size="sm" className="nav-chevron"/>
     </>);
     return (<div className={`nav-module${here ? ' here' : ''}${open ? ' open' : ''}`} data-mod={entry.id}>
-      {entry.to && !here ? <Link href={entry.to} className="nav-item nav-parent" aria-controls={listId}>{head}</Link>
-          : (<button type="button" className={`nav-item nav-parent ${here ? 'parent-active' : ''}`} aria-expanded={open} aria-controls={listId} onClick={() => setOpen((o) => !o)}>{head}</button>)}
+      {entry.to && !here ? <Link href={entry.to} onClick={(e) => onNavClick(e, entry.to)} className="nav-item nav-parent" aria-controls={listId} title={entry.label}>{head}</Link>
+          : (<button type="button" className={`nav-item nav-parent ${here ? 'parent-active' : ''}`} aria-expanded={strip ? false : open} aria-controls={listId} title={entry.label}
+              onClick={strip ? openNav : () => setOpen((o) => !o)}>{head}</button>)}
       {open ? (<ul id={listId} className="nav-sub">
           {items.map(item)}
           {advanced.length ? (<li className="nav-adv">
@@ -223,20 +268,36 @@ function ModuleNav({ entry, can, pagesOff, counts, alert: failed }) {
         </ul>) : null}
     </div>);
 }
+/* On a tablet (641-1024px, the same widths as in globals.css) the closed sidebar is a strip of module tiles with no room
+ * for a module's pages: tapping the open module's tile there opens the full sidebar instead (owner, 8 Dec 2026). */
+const TABLET_QUERY = '(min-width: 641px) and (max-width: 1024px)';
+function useTabletWidth() {
+    const [tablet, setTablet] = useState(false);
+    useEffect(() => {
+        const query = matchMedia(TABLET_QUERY);
+        const update = () => setTablet(query.matches);
+        update();
+        query.addEventListener('change', update);
+        return () => query.removeEventListener('change', update);
+    }, []);
+    return tablet;
+}
 /** Settings replaces the module list with its own pages and a way back. */
-function SettingsNav({ can }) {
+function SettingsNav({ items }) {
+    const onNavClick = useContext(PageChange);
     return (<nav aria-label="Settings">
-      <Link href="/" className="nav-item nav-back"><Icon name="chevronLeft"/>Back to Flowmerce</Link>
+      <Link href="/" className="nav-item nav-back" onClick={(e) => onNavClick(e, '/')}><Icon name="chevronLeft"/>Back to Flowmerce</Link>
       <div className="nav-label nav-settings-label"><Icon name={SETTINGS.icon} size="sm"/>{SETTINGS.label}</div>
       <ul className="nav-sub flat">
-        {SETTINGS.items.filter((i) => navItemShown(i, can)).map((i) => (<li key={i.to}><NavItem to={i.to} icon={i.icon}>{i.label}</NavItem></li>))}
+        {items.map((i) => (<li key={i.to}><NavItem to={i.to} icon={i.icon}>{i.label}</NavItem></li>))}
       </ul>
     </nav>);
 }
 function NavItem({ to, icon, children, count, alert, end, active: forced }) {
     const pathname = usePathname() ?? '/';
     const active = forced ?? pathMatches(pathname, to, end);
-    return (<Link href={to} className={`nav-item ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined}>
+    const onNavClick = useContext(PageChange);
+    return (<Link href={to} onClick={(e) => onNavClick(e, to)} className={`nav-item ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined}>
       {icon ? <Icon name={icon}/> : null}
       {children}
       {count ? <span className={`count ${alert ? 'alert' : ''}`}>{count}</span> : null}
@@ -364,32 +425,34 @@ function GlobalSearch() {
     </div>);
 }
 /**
- * Local operator mode: there is no account menu, password change or sign-out. This only states the mode and who
+ * The account area at the bottom of the sidebar.
+ * Online workspace (each person signs in): who is signed in and their role, with Change password and Sign out.
+ * Local operator mode: there is no account menu, password change or sign-out. It only states the mode and who
  * actions are recorded as; it is not a control.
  */
-/** Hosted copy: the signed-in username from the readable fm_hosted cookie the sign-in sets (null on your own computer). */
-function useHostedUser() {
-    const [user, setUser] = useState(null);
-    useEffect(() => {
-        const m = document.cookie.match(/(?:^|;\s*)fm_hosted=([^;]*)/);
-        setUser(m ? decodeURIComponent(m[1]) : null);
-    }, []);
-    return user;
-}
+const initials = (name) => (name.trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2) || '?').toUpperCase();
 function LocalOperatorBadge() {
     const { me } = useApp();
-    const hostedUser = useHostedUser();
-    if (hostedUser) {
-        return (<Menu up align="left" trigger={(toggle) => (<button type="button" className="user-chip" onClick={toggle} aria-label={`Signed in as ${hostedUser}. Account menu`}>
-          <span className="avatar">{hostedUser.slice(0, 2).toUpperCase()}</span>
-          <span style={{ minWidth: 0, flex: 1 }}>
-            <span className="strong small" style={{ display: 'block' }}>Signed in as {hostedUser}</span>
-            <span className="muted xs" style={{ display: 'block' }}>Online workspace</span>
-          </span>
-          <Icon name="chevronDown" size="sm"/>
-        </button>)}>
-          {() => (<a className="menu-item" href="/auth/logout"><Icon name="logout"/>Sign out</a>)}
-        </Menu>);
+    const [changing, setChanging] = useState(false);
+    if (!me.localOperator) {
+        const { name, roleLabel } = me.user;
+        return (<>
+          <Menu up align="left" trigger={(toggle) => (<button type="button" className="user-chip" onClick={toggle} aria-label={`Signed in as ${name}, ${roleLabel}. Account menu`}>
+            <span className="avatar">{initials(name)}</span>
+            <span style={{ minWidth: 0, flex: 1 }}>
+              <span className="strong small ellipsis" style={{ display: 'block' }}>{name}</span>
+              <span className="muted xs" style={{ display: 'block' }}>{roleLabel} · online workspace</span>
+            </span>
+            <Icon name="chevronDown" size="sm"/>
+          </button>)}>
+            {(close) => (<>
+              <div className="muted xs ellipsis" style={{ padding: '6px 10px', maxWidth: 240 }}>{me.user.email}</div>
+              <button type="button" className="menu-item" onClick={() => { close(); setChanging(true); }}><Icon name="key"/>Change password</button>
+              <a className="menu-item" href="/auth/logout"><Icon name="logout"/>Sign out</a>
+            </>)}
+          </Menu>
+          {changing ? <ChangePassword onClose={() => setChanging(false)}/> : null}
+        </>);
     }
     return (<div className="user-chip" role="status" style={{ cursor: 'default', background: 'none' }} title={`Local operator mode: no sign-in, this computer only. Actions are recorded as ${me.user.name} (${me.user.email}).`}>
       <span className="avatar"><Icon name="shield" size="sm"/></span>
@@ -398,6 +461,55 @@ function LocalOperatorBadge() {
         <span className="muted xs" style={{ display: 'block' }}>This computer only · no sign-in</span>
       </span>
     </div>);
+}
+/** A signed-in person chooses their own password. Their other devices are signed out; this one stays signed in. */
+function ChangePassword({ onClose }) {
+    const toast = useToast();
+    const { me } = useApp();
+    const viaSupabase = me.identity === 'supabase';   // the password lives in Supabase: the current one is always needed
+    const [f, setF] = useState({ current: '', next: '', again: '' });
+    const [show, setShow] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const set = (k) => (e) => { setError(''); setF((v) => ({ ...v, [k]: e.target.value })); };
+    const problem = f.next ? passwordProblem(f.next) || (f.again && f.again !== f.next ? 'The two new passwords are not the same.' : '') : '';
+    const ready = f.next && f.again && !problem && (!viaSupabase || f.current);
+    const save = async (e) => {
+        e?.preventDefault();
+        if (!ready || busy)
+            return;
+        setBusy(true);
+        try {
+            await api.post('/auth/password', { current: f.current, next: f.next });
+            toast.ok('Password changed. Your other devices were signed out.');
+            onClose();
+        }
+        catch (err) {
+            setError(err.message);
+        }
+        finally {
+            setBusy(false);
+        }
+    };
+    const type = show ? 'text' : 'password';
+    return (<Dialog title="Change password" sub="Use at least 12 characters. A few unrelated words work well." onClose={onClose} footer={<>
+        <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button variant="primary" onClick={save} disabled={!ready} loading={busy}>Change password</Button>
+      </>}>
+      <form className="col gap-12" onSubmit={save}>
+        {error ? <div className="callout crit" role="alert"><Icon name="alert"/>{error}</div> : null}
+        <div className="field"><label htmlFor="cp-current">Current password</label>
+          <input id="cp-current" data-autofocus className="input" type={type} value={f.current} onChange={set('current')} autoComplete="current-password" maxLength={200}/>
+          {viaSupabase ? null : <div className="hint">Signed in with the owner key and never set a password? Leave this empty.</div>}</div>
+        <div className="field"><label htmlFor="cp-next">New password</label>
+          <input id="cp-next" className="input" type={type} value={f.next} onChange={set('next')} autoComplete="new-password" maxLength={200}/></div>
+        <div className="field"><label htmlFor="cp-again">New password again</label>
+          <input id="cp-again" className="input" type={type} value={f.again} onChange={set('again')} autoComplete="new-password" maxLength={200}/>
+          {problem ? <div className="hint" style={{ color: 'var(--crit)' }}>{problem}</div> : null}</div>
+        <label className="row small" style={{ gap: 8, cursor: 'pointer' }}><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)}/>Show passwords</label>
+        <button type="submit" hidden/>
+      </form>
+    </Dialog>);
 }
 /** Demo only: act as a different role to see who can approve what. Changes permissions in this browser, nothing else. */
 const DEMO_ROLES = [['admin', 'Admin', 'Everything, including settings'], ['seo_manager', 'SEO Manager', 'Writes, runs automation, requests publishing'], ['reviewer', 'Reviewer / Approver', 'Reviews content and authorizes publishing']];

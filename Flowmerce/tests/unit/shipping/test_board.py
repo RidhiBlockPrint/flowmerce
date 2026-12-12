@@ -299,7 +299,7 @@ class BoardTest(unittest.TestCase):
         mine = [r for r in d.rows if r["order_number"] == "#RBP9564"]
         self.assertEqual(sorted(r["row_id"] for r in mine), ["fx", "m1"])          # the copy with the latest scan stays
         self.assertEqual({r["cat"] for r in mine}, {"on_track"})                   # not sent to Needs checks
-        self.assertEqual(board.public_row(d, mine[0], board._packages(d))["packages"], 2)
+        self.assertEqual(board.public_row(d, mine[0], board._packages(d.rows))["packages"], 2)
         types = {(x["order"], x["type"]) for x in board.exception_rows(d)}
         self.assertEqual(types, {("#10", "duplicate_tracking"), ("#11", "duplicate_tracking")})
 
@@ -1283,6 +1283,38 @@ class BoardTest(unittest.TestCase):
         self.assertNotIn("note_done", pub)
         self.assertEqual((pub["city"], pub["state"]), ("Austin", "TX"))
         self.assertFalse({"ship_address1", "email", "phone", "note"} & set(pub))
+
+    @staticmethod
+    def shared_number():
+        """One order number used by both brands: one Ridhi parcel, two Cotton Print Club parcels."""
+        return [
+            row(row_id="r1", tracking_number="R1", store="RBP", order_id=1, order_name="#9100"),
+            row(row_id="c1", tracking_number="C1", store="CPC", order_id=2, order_name="#9100"),
+            row(row_id="c2", tracking_number="C2", store="CPC", order_id=2, order_name="#9100"),
+        ]
+
+    def test_the_two_brands_orders_with_one_number_count_their_own_parcels(self):
+        # Ridhi and Cotton Print Club share order numbers: each order counts only its own brand's parcels (11 Dec 2026)
+        rows = self.shared_number()
+        d = self.ds(rows)
+        pk = board._packages(d.rows)
+        by = {r["row_id"]: board.public_row(d, r, pk)["packages"] for r in d.rows}
+        self.assertEqual(by, {"r1": 1, "c1": 2, "c2": 2})
+        panel = {p["tracking"]: p["packages"] for p in board.order_detail(self.ds(rows, brand="cpc"), "#9100")["packages"]}
+        self.assertEqual(panel, {"C1": 2, "C2": 2})  # the order panel counts its own brand's parcels
+
+    def test_an_order_number_both_brands_use_is_never_opened_as_one_order(self):
+        d = self.ds(self.shared_number())
+        for open_it in (lambda: board.order_detail(d, "#9100"), lambda: board.annotate(d, "#9100", "note", "x", "team")):
+            with self.subTest(open_it=open_it), self.assertRaises(HttpError) as e:
+                open_it()
+            self.assertEqual(e.exception.status, 409)
+            self.assertIn("Order #9100 exists in both Ridhi Block Print and Cotton Print Club", e.exception.message)
+        self.assertEqual({p["brand"] for p in board.order_detail(self.ds(self.shared_number(), brand="ridhi"), "#9100")["packages"]}, {"ridhi"})
+
+    def test_an_order_not_in_the_count_is_one_parcel(self):
+        d = self.ds([row(row_id="r1", tracking_number="R1", order_id=1, order_name="#9101")])
+        self.assertEqual(board.public_row(d, d.rows[0], {})["packages"], 1)
 
 
 if __name__ == "__main__":

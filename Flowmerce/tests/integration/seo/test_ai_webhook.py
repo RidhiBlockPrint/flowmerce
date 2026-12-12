@@ -13,7 +13,7 @@ from flowmerce.modules.seo import api as api_module
 from flowmerce.modules.seo.app import create_app
 from flowmerce.modules.seo.db import all_rows, get, run
 from flowmerce.modules.seo.services import ai_jobs
-from flowmerce.modules.seo.util import HttpError
+from flowmerce.modules.seo.util import HttpError, read_limited
 from tests.fixtures.seo import DRAFT_RESULT, TOPIC_RESULT, local_client, make_topic, remote_client
 
 SECRET = "hook-secret-for-tests"
@@ -113,7 +113,7 @@ def test_the_limit_applies_to_real_bytes_not_to_a_lying_header():
                 yield b"x" * 1024                                                              # sends 80 KB
 
     with pytest.raises(HttpError) as e:
-        asyncio.run(api_module._read_limited(FakeRequest(), 64 * 1024))
+        asyncio.run(read_limited(FakeRequest(), 64 * 1024))
     assert e.value.status == 413
 
 
@@ -124,7 +124,7 @@ def test_a_body_just_under_the_limit_is_read():
         async def stream(self):
             yield b"x" * (64 * 1024)
 
-    assert len(asyncio.run(api_module._read_limited(Small(), 64 * 1024))) == 64 * 1024
+    assert len(asyncio.run(read_limited(Small(), 64 * 1024))) == 64 * 1024
 
 
 @pytest.mark.parametrize("raw", [b"", b"not json", b"[1, 2]", b'"text"', b"null", b'{"job_id": NaN}', b'{"a":', b"\xff\xfe"])

@@ -13,6 +13,8 @@ export const TABS = [
     // What to do and whether it worked come right after the Overview (2026-11-30): this is what
     // Shopify's own reports do not give. They were under Advanced from 2026-11-21.
     { key: 'recommendations', label: 'Action plan' },
+    // Who does which fix, by when (managers, 10 Dec 2026; docs/plans/cro-team-tasks.md); hidden while CRO_TEAM_TASKS is off.
+    { key: 'tasks', label: 'Team tasks' },
     { key: 'experiments', label: 'Experiments' },
     // Where visitors drop between being seen and buying (owner, 7-8 Dec 2026; docs/plans/cro-drop-points.md).
     { key: 'drop-points', label: 'Drop points' },
@@ -27,6 +29,8 @@ export const TABS = [
     { key: 'checkout', label: 'Cart & checkout' },
     { key: 'products', label: 'Products' },
     { key: 'sales', label: 'Sales' },
+    // Our speed beside named competitors' (owner, 10 Dec 2026; docs/plans/competitors.md); hidden while CRO_COMPETITORS is off.
+    { key: 'competitors', label: 'Competitors' },
     // Opened now and then: kept in the sidebar's Advanced group.
     { key: 'alarms', label: 'Alarms', advanced: true },
     { key: 'changes', label: 'Change log', advanced: true },

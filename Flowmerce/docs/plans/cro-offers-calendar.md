@@ -1,6 +1,6 @@
 # Plan: CRO Offers calendar and "did our change work?"
 
-Status: **phase 1 built, not committed** (owner's "Yes, build phase 1", 12 Dec 2026). Phases 2 and 3 are not
+Status: **phase 1 built and committed; column added in Supabase 12 Dec 2026** (owner's "Yes, build phase 1", 12 Dec 2026). Phases 2 and 3 are not
 approved. Phase 1 adds only the `offers` column (section 6's `source` column and day table come with phases 2 and 3).
 Written 12 Dec 2026 after the owner chose "Offers calendar + results". The checks in section 3 were read-only: nothing in the project, the database or the stores was changed.
 

@@ -19,12 +19,13 @@ import * as cro from './modules/cro.js';
 import * as ads from './modules/ads.js';
 import * as blog from './modules/blog.js';
 import * as learning from './modules/learning.js';
+import * as competitors from './modules/competitors.js';
 
 // Flowmerce Main runs on real data. Synthetic demo data only when NEXT_PUBLIC_FLOWMERCE_DATA_SOURCE=demo is set on purpose.
 export const DATA_SOURCE = process.env.NEXT_PUBLIC_FLOWMERCE_DATA_SOURCE === 'demo' ? 'demo' : 'live';
 export const IS_DEMO = DATA_SOURCE === 'demo';
 
-const MODULES = [core, content, automation, settings, shipping, cro, ads, blog, learning];
+const MODULES = [core, content, automation, settings, shipping, cro, ads, blog, learning, competitors];
 const STORAGE_KEY = 'flowmerce.demo.v1';
 /** Bump when seed data shapes change, so an old browser snapshot is discarded instead of breaking pages. */
 const SNAPSHOT_VERSION = 7;   // 2: CRO demo data added; 3: automatic blog slots (db.blog); 4: shipping sections (23 Nov); 5: Ads (db.ads); 6: CRO sample goals for Home (27 Nov); 7: Learning lessons (db.learning, 5 Dec)

@@ -13,7 +13,7 @@ from urllib.parse import unquote
 from fastapi import APIRouter, Body, Request, Response
 from starlette.concurrency import run_in_threadpool
 
-from . import auth
+from . import auth, identity, section_access
 from .audit import audit
 from .config import BRAND_IDS, config, is_brand
 from .db import all_rows, get, now, run
@@ -26,7 +26,7 @@ from .services import ai_budget, ai_images, ai_jobs, analytics, articles, auto_b
 from .services.brands import all_brands, brand, brand_public, brand_settings, update_brand_settings
 from .services.demo import clear_demo, demo_loaded, load_demo
 from .services.sync import products_for, sync_ga4, sync_gsc, sync_shopify
-from .util import HttpError, add_days, days_between, norm_keyword, s, safe_json, today
+from .util import HttpError, add_days, days_between, norm_keyword, read_limited, s, safe_json, today
 
 api = APIRouter(prefix="/api")
 JSONBody = Body(default_factory=dict)
@@ -85,40 +85,210 @@ def ip(request: Request) -> str | None:
 
 # ---------------- auth ----------------
 
+def _client_address(body: dict) -> str:
+    """The browser's address as reported by the hosted frontend (for throttling and the audit log only)."""
+    return s(body.get("address"), 60).strip() or "unknown"
+
+
 @api.post("/auth/login")
 def login(body: dict = JSONBody):
-    """Obsolete in local operator mode: nothing is verified, no session is created, no user record is read."""
-    raise HttpError(410, "Sign-in is turned off: Flowmerce runs in local operator mode on this computer.", "login_disabled")
+    """Hosted mode only: check one person's email and password and start their session.
+
+    Called by the frontend gate, never by a browser (app.py's guard requires the internal secret). Returns
+    the session token for the frontend to keep in its cookie. The username FLOWMERCE_LOGIN_USER with
+    FLOWMERCE_LOGIN_PASSWORD is the owner key and signs in as the first administrator.
+    In local operator mode nothing is verified, no session is created and no user record is read."""
+    if not config.hosted:
+        raise HttpError(410, "Sign-in is turned off: Flowmerce runs in local operator mode on this computer.", "login_disabled")
+    username = s(body.get("username"), 200).strip().lower()
+    password = body.get("password") if isinstance(body.get("password"), str) else ""
+    address = _client_address(body)
+    if identity.enabled():
+        return _supabase_login(username, password, address, bool(body.get("remember")))
+    owner = username == config.login_user.lower()
+    # The owner key is a long generated secret, so it is not paused per name: nobody can lock the owner out.
+    keys = [(f"{username}|{address}", 8), (address, 40)] + ([] if owner else [(username, 20)])
+    for key, limit in keys:
+        auth.login_throttle(key, limit)
+
+    user = None
+    if username and password and len(password) <= 200:
+        if owner:
+            user = auth.local_operator() if auth.is_owner_key(username, password) else None
+        else:
+            user = auth.check_credentials(username, password)
+    if not user:
+        for key, _limit in keys:
+            auth.login_failed(key)
+        # Only a real account's failures are logged: what was typed for an unknown name is never stored (it may be
+        # a password in the wrong box), and a flood of made-up names cannot fill the audit log.
+        known = owner or get("SELECT 1 FROM users WHERE email = ?", username)
+        if known:
+            audit(None, "auth.login_failed", "user", summary=f"{'owner key' if owner else username}: wrong password", ip=address)
+        raise HttpError(401, "That email and password do not match.", "invalid")
+
+    auth.login_succeeded(keys[0][0])
+    seconds = auth.LONG_SESSION_SECONDS if body.get("remember") else config.session_hours * 3600
+    token = auth.issue_session(user["id"], seconds)
+    run("UPDATE users SET last_login_at = ? WHERE id = ?", now(), user["id"])
+    audit(user, "auth.login", "user", user["id"], summary="Signed in with the owner key" if owner else "Signed in", ip=address)
+    return {"token": token, "seconds": seconds, "user": _public_user(user)}
+
+
+def _public_user(u: dict) -> dict:
+    """What a response may say about a person. Never their tokens; their access is reported separately."""
+    return {"id": u["id"], "email": u["email"], "name": u["name"], "role": u["role"],
+            "roleLabel": u.get("role_label") or ROLE_LABELS.get(u["role"], u["role"])}
+
+
+def _supabase_login(email: str, password: str, address: str, remember: bool) -> dict:
+    """Sign-in when people come from Supabase (identity.py): Supabase Auth checks the password, the database
+    says what the person may open, and the tokens stay here, encrypted. The owner key signs nobody in."""
+    keys = [(f"{email}|{address}", 8), (address, 40), (email, 20)]
+    for key, limit in keys:
+        auth.login_throttle(key, limit)
+    tokens = None
+    try:
+        if email and password and len(password) <= 200:
+            tokens = identity.sign_in(email, password)
+        access = identity.read_access(tokens.access) if tokens else None
+    except identity.IdentityError as e:
+        if e.code == "throttled":
+            raise HttpError(429, "Too many sign-in attempts. Try again in a few minutes.", "throttled")
+        if e.code != "invalid":
+            raise HttpError(503, "Sign-in is not answering right now. Try again in a minute.", "unavailable")
+        tokens = access = None
+    if not tokens:
+        for key, _limit in keys:
+            auth.login_failed(key)
+        if get("SELECT 1 FROM users WHERE email = ?", email):       # only someone who has signed in before is logged
+            audit(None, "auth.login_failed", "user", summary=f"{email}: wrong password", ip=address)
+        raise HttpError(401, "That email and password do not match.", "invalid")
+    if not access:
+        identity.sign_out(tokens.access)
+        audit(None, "auth.login_refused", "user", summary=f"{tokens.email}: signed in, but has no access to Flowmerce", ip=address)
+        raise HttpError(403, "This account has no access to Flowmerce. Ask the owner to add you.", "no_access")
+
+    auth.login_succeeded(keys[0][0])
+    name = identity.read_display_name(tokens.access, tokens.user_id, tokens.email)
+    user = identity.mirror_user(tokens.email, name, access)
+    seconds = auth.LONG_SESSION_SECONDS if remember else config.session_hours * 3600
+    token = auth.issue_session(user["id"], seconds)
+    identity.save_session(auth.sha256(token), tokens, access)
+    person = {**user, "role": access["role"], "role_label": identity.ROLE_LABELS[access["supabase_role"]]}
+    audit(person, "auth.login", "user", user["id"], summary=f"Signed in ({access['supabase_role']})", ip=address)
+    return {"token": token, "seconds": seconds, "user": _public_user(person)}
 
 
 @api.post("/auth/logout")
-def logout(response: Response):
-    """Harmless: there is no session to end. It only clears a leftover cookie from before local operator
-    mode; no session record is deleted and nothing is written to the audit log."""
+def logout(request: Request, response: Response):
+    """Hosted mode: end this session. Local operator mode: harmless, there is no session to end; it only
+    clears a leftover cookie from before local operator mode, deletes no session record and writes nothing
+    to the audit log."""
+    if config.hosted:
+        u = auth.require_user(request)
+        token = auth.session_token(request)
+        if identity.enabled() and token:
+            tokens = identity.tokens_for(auth.sha256(token))
+            if tokens:
+                identity.sign_out(tokens.access)          # end the Supabase session too
+        if auth.end_session(request):
+            audit(u, "auth.logout", "user", u["id"], summary="Signed out")
+        return {"ok": True}
     response.delete_cookie(auth.COOKIE, path="/", httponly=True, samesite="strict", secure=config.cookie_secure)
     return {"ok": True}
 
 
 @api.get("/auth/me")
 def me(request: Request):
-    """The local operator: the administrator record every local request acts as, with its permissions."""
+    """Who this request acts as, with their permissions: the signed-in person (hosted mode) or the local
+    operator, the administrator record every local request acts as."""
     u = auth.require_user(request)
-    return {"user": {**u, "roleLabel": ROLE_LABELS[u["role"]]}, "permissions": perms_for(u["role"]), "brands": all_brands(),
-            "livePublishing": config.allow_live_publish, "demoLoaded": demo_loaded(), "demoMode": config.demo_mode, "localOperator": True,
-            "pagesOff": pages_off()}
+    brands = all_brands()
+    access = u.get("access")
+    if access:
+        # Only the stores this person was given. (The menu and brand switch follow this; data the database serves
+        # is limited by the database itself.)
+        allowed = {identity.STORE_BRANDS.get(code) for code in access["stores"]}
+        brands = [b for b in brands if b["id"] in allowed]
+    return {"user": _public_user(u), "permissions": perms_for(u["role"]), "brands": brands,
+            "livePublishing": config.allow_live_publish, "demoLoaded": demo_loaded(), "demoMode": config.demo_mode,
+            "localOperator": not config.hosted, "pagesOff": pages_off(),
+            "identity": "supabase" if access else "local",
+            "access": {"role": access["supabase_role"], "sections": access["sections"], "stores": access["stores"],
+                       "levels": access.get("levels", {}), "accessRole": access.get("access_role"),
+                       "canSeeCosts": access["can_see_costs"], "workspace": access["workspace"]} if access else None}
 
 
 def pages_off() -> list[str]:
     """Pages a setting has switched off, so the sidebar leaves them out (owner, 7 Dec 2026). Each name matches a
     sidebar item's `switch` in frontend/src/lib/routes.mjs. An empty list means every page is on."""
-    from ..shipping.config import production_page_on  # Shipping's own switch reader; it only reads the environment
-    return [] if production_page_on() else ["shippingProduction"]
+    from ..cro.config import competitors_on, team_tasks_on
+    from ..shipping.config import production_page_on
+    off = [] if production_page_on() else ["shippingProduction"]
+    off = off if competitors_on() else [*off, "croCompetitors"]
+    return off if team_tasks_on() else [*off, "croTeamTasks"]
 
 
 @api.post("/auth/password")
-def change_password(body: dict = JSONBody):
-    """Obsolete in local operator mode: passwords no longer protect anything, so none is verified or changed."""
-    raise HttpError(410, "Password changes are turned off: Flowmerce runs in local operator mode on this computer.", "password_disabled")
+def change_password(request: Request, body: dict = JSONBody):
+    """Hosted mode only: a signed-in person changes their own password. Their other sessions are ended.
+
+    The current password is required, except for the first administrator record while it still has no
+    password at all (it can then only have been reached with the owner key).
+    In local operator mode passwords protect nothing, so none is verified or changed."""
+    if not config.hosted:
+        raise HttpError(410, "Password changes are turned off: Flowmerce runs in local operator mode on this computer.", "password_disabled")
+    u = auth.require_user(request)
+    key = f"password|{u['id']}"
+    auth.login_throttle(key)
+    if identity.enabled():
+        return _supabase_change_password(request, u, body, key)
+    stored = get("SELECT password_hash FROM users WHERE id = ?", u["id"])["password_hash"]
+    current = body.get("current") if isinstance(body.get("current"), str) else ""
+    if stored != auth.LOCAL_OPERATOR_PASSWORD_HASH and not auth.verify_password(current[:200], stored):
+        auth.login_failed(key)
+        raise HttpError(400, "The current password is not right.", "wrong_password")
+    err = auth.validate_password(body.get("next"))
+    if err:
+        raise HttpError(400, err)
+    auth.login_succeeded(key)
+    run("UPDATE users SET password_hash = ? WHERE id = ?", auth.hash_password(body["next"]), u["id"])
+    token = auth.session_token(request)
+    run("DELETE FROM sessions WHERE user_id = ? AND id != ?", u["id"], auth.sha256(token) if token else "")
+    audit(u, "auth.password_change", "user", u["id"], summary="Changed their own password")
+    return {"ok": True}
+
+
+def _supabase_change_password(request: Request, u: dict, body: dict, key: str) -> dict:
+    """The password lives in Supabase Auth. The current one is checked by signing in with it (a fresh sign-in is
+    also what Supabase wants before a password change); the new one is set with that sign-in and it is then ended."""
+    current = body.get("current") if isinstance(body.get("current"), str) else ""
+    err = auth.validate_password(body.get("next"))
+    if err:
+        raise HttpError(400, err)
+    try:
+        fresh = identity.sign_in(u["email"], current[:200])
+    except identity.IdentityError as e:
+        if e.code == "invalid":
+            auth.login_failed(key)
+            raise HttpError(400, "The current password is not right.", "wrong_password")
+        raise HttpError(503, "Supabase is not answering right now. Try again in a minute.", "unavailable")
+    try:
+        identity.set_password(fresh.access, body["next"])
+    except identity.IdentityError as e:
+        messages = {"weak_password": "Supabase did not accept that password: choose a stronger one.",
+                    "same_password": "The new password is the same as the current one."}
+        if e.code in messages:
+            raise HttpError(400, messages[e.code], e.code)
+        raise HttpError(503, "The password could not be changed right now. Try again in a minute.", "unavailable")
+    finally:
+        identity.sign_out(fresh.access)
+    auth.login_succeeded(key)
+    token = auth.session_token(request)
+    run("DELETE FROM sessions WHERE user_id = ? AND id != ?", u["id"], auth.sha256(token) if token else "")
+    audit(u, "auth.password_change", "user", u["id"], summary="Changed their own password")
+    return {"ok": True}
 
 
 # ---------------- brands ----------------
@@ -253,8 +423,12 @@ def home_data(request: Request):
     """Read-only summary for the Home page: real SEO & Blog records only, never synthetic figures (see services/home.py)."""
     u = auth.require_perm(request, "view")
     bl = brands_for(request)
+    access = u.get("access")
     from ..shipping import service as shipping_service  # optional module: Home still works if Shipping is down
-    return home.build_home(bl, _alerts(bl), _tasks_for(u), shipping_service.home_snapshot(bl))
+    shipping = shipping_service.home_snapshot(bl) if section_access.can_open(access, "shipping") else None
+    if not section_access.can_open(access, "seo"):
+        return home.build_home([], [], [], shipping)  # SEO & Blog hidden: none of its figures, alerts or tasks
+    return home.build_home(bl, _alerts(bl), _tasks_for(u), shipping)
 
 
 # ---------------- articles ----------------
@@ -858,7 +1032,7 @@ async def image_upload(request: Request):
     """A featured image from the person's computer: the raw file is the request body (?brand=&filename=&alt=). It is
     stored in the brand's Shopify Files and its URL is returned for the article's image field."""
     u = auth.require_perm(request, "article:write")
-    data = await _read_limited(request, images.MAX_BYTES)
+    data = await read_limited(request, images.MAX_BYTES)
     return await run_in_threadpool(images.upload, u, str(q(request, "brand") or ""), data, s(q(request, "filename"), 200), s(q(request, "alt"), 500))
 
 
@@ -1013,21 +1187,6 @@ def image_prompts_style(request: Request, body: dict = JSONBody):
     return image_prompts.refresh_style(u, brand_param(body.get("brand")))
 
 
-async def _read_limited(request: Request, limit: int) -> bytes:
-    """The request body, read in chunks and refused as soon as it passes `limit` bytes. Content-Length is not trusted:
-    a missing, wrong or chunked-encoding length cannot get more than `limit` bytes into memory."""
-    declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > limit:
-        raise HttpError(413, f"The request body is larger than {limit // 1024} KB.", "payload_too_large")
-    chunks, total = [], 0
-    async for chunk in request.stream():
-        total += len(chunk)
-        if total > limit:
-            raise HttpError(413, f"The request body is larger than {limit // 1024} KB.", "payload_too_large")
-        chunks.append(chunk)
-    return b"".join(chunks)
-
-
 def _reject_constant(name: str) -> None:
     raise ValueError(f"{name} is not valid JSON")
 
@@ -1049,7 +1208,7 @@ async def hook(request: Request):
     given = request.headers.get("X-Workflow-Secret", "")
     if not hmac.compare_digest(hashlib.sha256(secret.encode()).digest(), hashlib.sha256(given.encode()).digest()):
         raise HttpError(401, "Bad secret.")
-    raw = await _read_limited(request, ai_jobs.WEBHOOK_MAX_BYTES)
+    raw = await read_limited(request, ai_jobs.WEBHOOK_MAX_BYTES)
     try:
         body = json.loads(raw.decode("utf-8"), parse_constant=_reject_constant)
     except (ValueError, UnicodeDecodeError, RecursionError) as e:
@@ -1295,15 +1454,29 @@ def audit_log(request: Request):
 def users(request: Request):
     u = auth.require_user(request)
     full = "users:manage" in perms_for(u["role"])
-    rows = all_rows("SELECT id, email, name, role, active, created_at, last_login_at FROM users ORDER BY active DESC, name")
+    rows = all_rows("SELECT id, email, name, role, active, created_at, last_login_at, password_hash FROM users ORDER BY active DESC, name")
+    extra: dict[str, Any] = {}
+    if identity.enabled():
+        # People are kept in Supabase and managed on Settings → Team (team.py, GET /api/users/team). `users` stays
+        # the local records work is assigned to: only people who have signed in.
+        rows = [x for x in rows if x["password_hash"] == identity.MIRROR_PASSWORD_HASH]
+        extra = {"managedBy": "supabase"}
+    rows = [{k: v for k, v in x.items() if k != "password_hash"} for x in rows]
     return {"users": rows if full else [{k: x[k] for k in ("id", "name", "role", "active")} for x in rows],
             "roles": [{"key": k, "label": v, "permissions": perms_for(k)} for k, v in ROLE_LABELS.items()],
-            "permissions": PERMISSIONS}
+            "permissions": PERMISSIONS, **extra}
+
+
+def _people_are_managed_here() -> None:
+    if identity.enabled():
+        raise HttpError(409, "People are added and changed on Settings → Team, with their own Supabase sign-in.",
+                        "managed_elsewhere")
 
 
 @api.post("/users")
 def create_user(request: Request, body: dict = JSONBody):
     u = auth.require_perm(request, "users:manage")
+    _people_are_managed_here()
     email = s(body.get("email"), 200).strip().lower()
     name = s(body.get("name"), 120).strip()
     role = body.get("role")
@@ -1326,6 +1499,7 @@ def create_user(request: Request, body: dict = JSONBody):
 @api.patch("/users/{uid}")
 def patch_user(uid: str, request: Request, body: dict = JSONBody):
     u = auth.require_perm(request, "users:manage")
+    _people_are_managed_here()
     target = get("SELECT * FROM users WHERE id = ?", to_int(uid))
     if not target:
         raise HttpError(404, "User not found.")
@@ -1344,14 +1518,26 @@ def patch_user(uid: str, request: Request, body: dict = JSONBody):
     name = (s(body["name"], 120).strip() or target["name"]) if "name" in body else target["name"]
     if name != target["name"]:
         changes.append("name")
-    run("UPDATE users SET role = ?, active = ?, name = ? WHERE id = ?", role, active, name, target["id"])
+    email = s(body["email"], 200).strip().lower() if "email" in body else target["email"].lower()
+    if email != target["email"].lower():
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+            raise HttpError(400, "Enter a valid email.")
+        if get("SELECT 1 FROM users WHERE email = ? AND id != ?", email, target["id"]):
+            raise HttpError(409, "A user with this email exists.")
+        changes.append(f"email {target['email']}→{email}")
+    else:
+        email = target["email"]
     if body.get("password"):
         err = auth.validate_password(body["password"])
         if err:
             raise HttpError(400, err)
+    run("UPDATE users SET role = ?, active = ?, name = ?, email = ? WHERE id = ?", role, active, name, email, target["id"])
+    if body.get("password"):
         run("UPDATE users SET password_hash = ? WHERE id = ?", auth.hash_password(body["password"]), target["id"])
         changes.append("password reset")
-    if not active or role != target["role"] or body.get("password"):
-        run("DELETE FROM sessions WHERE user_id = ?", target["id"])
+    if not active or role != target["role"] or body.get("password") or email != target["email"]:
+        # Sign that person out everywhere. An administrator editing their own record keeps the session in use.
+        own = auth.session_token(request) if target["id"] == u["id"] and active and role == target["role"] else None
+        run("DELETE FROM sessions WHERE user_id = ? AND id != ?", target["id"], auth.sha256(own) if own else "")
     audit(u, "user.update", "user", target["id"], summary=f"{target['email']}: {', '.join(changes) or 'no change'}")
     return {"ok": True}
