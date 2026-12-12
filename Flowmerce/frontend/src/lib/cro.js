@@ -744,6 +744,33 @@ const shipTheirs = (c) => {
     return lo[1] === 0 ? `${n}, on every order` : `${n}, minimum ${range(lo, (v) => `$${v}`)}`;
 };
 
+/* "They do it, we don't" (owner, 12 Dec 2026; cro/homepage_signals.py): ten things a homepage can do to sell, ours
+ * against the watched brands read this week. The server finds them and orders the rows; these are only the words. */
+
+/** Where on the page a signal was seen: the top bar or the section's number, as the side-by-side view numbers them. */
+export function signalWhere(found) {
+    if (found.top_bar)
+        return 'in the top bar';
+    return found.at <= 3 ? 'near the top of the page' : 'further down the page';
+}
+
+/** The card's answer-first line, or null when no watched brand was read. */
+export function gapsText(g) {
+    if (!g || !g.read)
+        return null;
+    const read = `We checked ${g.read} competitor homepage${g.read === 1 ? '' : 's'}`;
+    if (!g.ours_read)
+        return `${read}, but our own homepage could not be checked this week, so there is nothing to compare yet.`;
+    if (!g.gaps)
+        return `${read}. They do nothing on this list that we don't.`;
+    return `${read}. They do ${g.gaps} thing${g.gaps === 1 ? '' : 's'} that we don't.`;
+}
+
+/** One row's count, for example "4 of 10 brands". */
+export function gapCount(row, read) {
+    return `${row.brands.length} of ${read} brand${read === 1 ? '' : 's'} do${row.brands.length === 1 && read === 1 ? 'es' : ''} this`;
+}
+
 /** The comparison line above the calendar: our biggest discount and free shipping against the watched brands'. */
 export function offersCompareText(c) {
     if (!c || !c.theirs_read)

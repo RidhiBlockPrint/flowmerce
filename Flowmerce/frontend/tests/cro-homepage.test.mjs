@@ -3,7 +3,7 @@
 // view uses (lib/cro.js) and the demo answers in the same shape as /api/cro/homepage-ideas and /api/cro/homepage-sites.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, TABS, homepageFigures, offerLines, offersCompareText, offerTags, sectionName } from '../src/lib/cro.js';
+import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, TABS, gapCount, gapsText, homepageFigures, offerLines, offersCompareText, offerTags, sectionName, signalWhere } from '../src/lib/cro.js';
 import { NAV, tabLabel } from '../src/lib/routes.mjs';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
@@ -119,4 +119,52 @@ test('the demo calendar answers 12 weeks for ours and the watched brands', async
     assert.ok(d.sites.every((s) => d.weeks.every((w) => s.cells[w])));
     assert.equal(d.compare.week, d.weeks.at(-1));
     assert.ok(d.sites.some((s) => Object.values(s.cells).some((c) => c.status === 'failed' && c.offers === null)));
+});
+
+// ----------------------------------------------------------------------------- They do it, we don't (owner, 12 Dec 2026)
+test('where a signal was seen: the top bar or the section number', () => {
+    assert.equal(signalWhere({ words: 'Order by Dec 14', at: 1, top_bar: true }), 'in the top bar');
+    assert.equal(signalWhere({ words: 'Big sale', at: 3, top_bar: false }), 'near the top of the page');
+    assert.equal(signalWhere({ words: 'Shop the look', at: 4, top_bar: false }), 'further down the page');
+});
+
+test('the gap card says how many brands were read and how many things we do not show', () => {
+    assert.equal(gapsText(null), null);
+    assert.equal(gapsText({ read: 0, ours_read: true, gaps: 0 }), null); // nothing read: no card
+    assert.equal(gapsText({ read: 6, ours_read: true, gaps: 7 }), "We checked 6 competitor homepages. They do 7 things that we don't.");
+    assert.equal(gapsText({ read: 1, ours_read: true, gaps: 1 }), "We checked 1 competitor homepage. They do 1 thing that we don't.");
+    assert.equal(gapsText({ read: 3, ours_read: true, gaps: 0 }), "We checked 3 competitor homepages. They do nothing on this list that we don't.");
+    assert.match(gapsText({ read: 3, ours_read: false, gaps: 0 }), /our own homepage could not be checked/);
+    assert.equal(gapCount({ brands: [{}, {}, {}, {}] }, 10), '4 of 10 brands do this');
+    assert.equal(gapCount({ brands: [{}] }, 1), '1 of 1 brand does this');
+    assert.equal(gapCount({ brands: [] }, 1), '0 of 1 brand do this');
+});
+
+test('the demo page carries the gap count in the same answer, gaps first, only watched brands', async () => {
+    resetDemo(); // the demo keeps a saved watch list, so set the three demo brands first
+    await demoRequest('PUT', '/cro/homepage-sites?brand=ridhi', { sites: ['rival-one.example', 'rival-two.example', 'big-brand.example'] });
+    const d = await get('/cro/homepage-ideas?brand=ridhi');
+    const g = d.gaps;
+    assert.equal(g.read, 3);
+    assert.equal(g.gaps, g.rows.filter((r) => r.gap).length);
+    assert.ok(g.gaps > 0);
+    assert.ok(g.rows.slice(0, g.gaps).every((r) => r.gap)); // what they show and we don't comes first
+    assert.ok(g.rows.every((r) => r.brands.every((b) => d.watch.sites.includes(b.site) && b.words && b.at)));
+    await demoRequest('PUT', '/cro/homepage-sites?brand=ridhi', { sites: ['rival-two.example'] });
+    const one = (await get('/cro/homepage-ideas?brand=ridhi')).gaps;
+    assert.equal(one.read, 1);
+    assert.ok(one.rows.every((r) => r.brands.every((b) => b.site === 'rival-two.example')));
+    assert.equal(one.rows.find((r) => r.key === 'order_by').gap, false); // only big-brand showed it
+});
+
+test('the watch list can take brands from the competitor list (demo), and holds up to 12', async () => {
+    resetDemo();
+    const s = await get('/cro/homepage-sites/suggest?brand=ridhi');
+    assert.ok(s.brands.length > 0 && s.brands.every((b) => b.name && /\.example$/.test(b.site)));
+    assert.equal(typeof s.no_website, 'number');
+    assert.equal(s.off, null);
+    const many = Array.from({ length: 14 }, (_, i) => `rival-${i}.example`);
+    const saved = await demoRequest('PUT', '/cro/homepage-sites?brand=ridhi', { sites: many });
+    assert.equal(saved.max, 12);
+    assert.equal(saved.sites.length, 12);
 });

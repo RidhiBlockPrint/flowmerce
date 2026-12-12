@@ -2,6 +2,42 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-12 (CRO Homepage ideas: "They do it, we don't"; uncommitted)
+
+### Added
+- CRO › Homepage ideas › **They do it, we don't** (owner's "Haan, phase A banao", 12 Dec 2026;
+  `docs/plans/cro-homepage-ideas.md` section 14), from the competitor research of the same day: ten things a homepage
+  can do to sell (order-by date for delivery, gift card, gift guide, shop the look, heading on the first screen, craft
+  near the top, store rating, loyalty, free gift over an amount, press), ours against the watched brands read this
+  week, what they show and we don't first. Each tick keeps the words it came from ("See the words"). Same answer as
+  the page, so still one request on open.
+- `cro/homepage_signals.py` (pure) and `GET /api/cro/homepage-sites/suggest`: "From the competitor list" in Brands we
+  watch offers the store's active direct competitors that have a website in CRO › Competitors' list, asked only when
+  pressed.
+- Tests: `tests/unit/cro/test_homepage_signals.py`, more in `test_homepage_ideas.py`, `test_homepage_read.py` and
+  `frontend/tests/cro-homepage.test.mjs`; 22 deliberately broken copies of the new code each made a test fail, and 16
+  more after the reviewer fixes.
+- Card made plain and readable (owner, 12 Dec 2026): "What other brands do that we don't", with "Ideas to try" (each with why it helps,
+  "What we can do" and the brands' own words), "We already do this" and one line for what nobody shows; text 14-21 px
+  instead of 11.5-12.5 px; each signal in `homepage_signals.py` now carries a plain `todo` line.
+- Reviewer fixes before commit: free shipping, delivery, gift wrapping or monogramming "with every order" is no free
+  gift; loyalty needs a programme word; "featured in our ..." is no press; a rating needs its number (and "175k+
+  reviews" counts); more order-by forms; "From the competitor list" reads nothing while `CRO_COMPETITORS` is off; the
+  page reads only the listed sites' rows; Updates says when no watched brand was read.
+
+### Changed
+- Brands we watch: at most 12 per store (was 6). Ridhi's suggested list is now the playbook's direct competitors this
+  reader can read (John Robshaw, Heather Taylor Home, Pomegranate, August Table, Juliska, Kim Seybert, Furbish Studio,
+  Maison d'Hermine, Amanda Lindroth, Block Shop) instead of the list with Brooklinen and Parachute. A saved list is
+  not changed.
+
+### Known limits
+- Only the headings, buttons and first 240 characters of each section's text are kept by the read, so words further
+  down are missed; "near the top" is by section order. Non-Shopify pages and pages built in the browser are not read.
+- On 12 Dec 2026 Cloudflare refused the reader on 11 of 15 sites from this computer; not yet checked from the Droplet.
+- None of the 16 direct competitors has a website in the competitor list yet, so "From the competitor list" offers
+  none until the team adds them (CRO › Competitors, Edit list; that page is behind `CRO_COMPETITORS`).
+
 ## 2026-12-12 (CRO Offers calendar, phase 1; committed 12 Dec 2026)
 
 ### Added

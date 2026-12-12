@@ -254,11 +254,20 @@ def homepage_offers_view(request: Request, brand: str = "ridhi") -> dict[str, An
     return homepage_offers.calendar(brand)
 
 
+@cro.get("/homepage-sites/suggest")
+def homepage_sites_suggest(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """The direct competitors with a website, from CRO > Competitors' list, for the "Brands we
+    watch" editor. Asked for only when the team presses "From the competitor list"."""
+    require_perm(request, "view")
+    _known(brand)
+    return _call(lambda: homepage_ideas.suggested_sites(brand))
+
+
 @cro.put("/homepage-sites")
 def set_homepage_sites(
     request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
 ) -> dict[str, Any]:
-    """Save the brands watched for a store (websites, at most 6; an empty list watches none)."""
+    """Save the brands watched for a store (websites, at most 12; an empty list watches none)."""
     user = require_perm(request, "view")
     _known(brand)
     result = homepage_ideas.save_sites(brand, (body or {}).get("sites"), _who(user))

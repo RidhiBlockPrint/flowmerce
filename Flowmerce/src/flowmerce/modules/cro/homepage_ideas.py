@@ -42,8 +42,17 @@ from ..seo.config import config
 from ..seo.integrations import google
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseClient, SupabaseError
-from . import attention, behaviour, clarity, data, homepage_offers, homepage_read
-from .config import STORE_BRAND, cro_client, is_new_db, store_for
+from . import (
+    attention,
+    behaviour,
+    clarity,
+    competitors,
+    data,
+    homepage_offers,
+    homepage_read,
+    homepage_signals,
+)
+from .config import STORE_BRAND, competitors_on, cro_client, is_new_db, store_for
 from .drop_cards import CLARITY_DEVICE
 from .landing import norm_path
 
@@ -251,6 +260,7 @@ def site_view(site: str, is_ours: bool, rows: list[dict[str, Any]]) -> dict[str,
             "sections": [],
             "removed": [],
             "compared_with": None,
+            "signals": {},
         }
     newest = rows[0]
     # Only a good read is compared: a failed one has no sections, and would show all as gone.
@@ -272,6 +282,8 @@ def site_view(site: str, is_ours: bool, rows: list[dict[str, Any]]) -> dict[str,
         "sections": [{**s, "mark": diff["marks"].get(s["id"])} for s in sections],
         "removed": diff["removed"],
         "compared_with": str(earlier["week_start"]) if earlier else None,
+        # "They do it, we don't" (homepage_signals.py): only a good read has words to look at.
+        "signals": homepage_signals.signals(sections) if newest.get("status") == "read" else {},
     }
 
 
@@ -515,9 +527,44 @@ def save_sites(brand: str, raw: Any, by: str) -> dict[str, Any]:
     return homepage_read.set_sites(brand, raw, own_hosts(brand), by)
 
 
+def suggest(rows: list[dict[str, Any]], brand: str, own: frozenset[str]) -> dict[str, Any]:
+    """The brands the watch list can take from the competitor list (pure): active direct
+    competitors of this store with a website (never our own), and how many direct competitors
+    still have no website."""
+    listed = competitors.for_brand(rows, brand)
+    direct = [r for r in listed if r.get("active") and r.get("kind") == "direct"]
+    ours = {h.removeprefix("www.") for h in own}
+    out: list[dict[str, str]] = []
+    for r in direct:
+        site = homepage_read.clean_host(r.get("website"))
+        if site and site not in ours and all(o["site"] != site for o in out):
+            out.append({"name": str(r.get("name") or site), "site": site})
+    return {"brands": out, "no_website": sum(1 for r in direct if not r.get("website"))}
+
+
+def suggested_sites(brand: str) -> dict[str, Any]:
+    """The watch list's "From the competitor list" choices, read when the team asks for them.
+    While CRO_COMPETITORS is off, or on the old database, nothing is read and `off` says why
+    (the competitor list belongs to that page). Raises HttpError 400 for an unknown brand and
+    SupabaseError when the list cannot be read."""
+    if brand not in STORE_BRAND.values():
+        raise HttpError(400, f"Unknown brand {brand!r}.", "bad_request")
+    if not competitors_on():
+        return {
+            "brands": [],
+            "no_website": 0,
+            "off": "The competitor list is switched off (CRO_COMPETITORS); add websites by hand.",
+        }
+    c = cro_client()
+    if not is_new_db(c):
+        return {"brands": [], "no_website": 0, "off": "The competitor list needs the new database."}
+    return {**suggest(competitors.competitor_list(c), brand, own_hosts(brand)), "off": None}
+
+
 def for_tab(brand: str) -> dict[str, Any]:
-    """The Homepage ideas view: each site's newest sections with what changed, our homepage's
-    figures, the watched list and `notes` for the Updates drawer. Never raises."""
+    """The Homepage ideas view: each site's newest sections with what changed and its signals,
+    the "They do it, we don't" count (`gaps`), our homepage's figures, the watched list and
+    `notes` for the Updates drawer. Never raises."""
     watch = homepage_read.sites(brand)
     out: dict[str, Any] = {
         "brand": brand,
@@ -526,6 +573,7 @@ def for_tab(brand: str) -> dict[str, Any]:
         "sites": [],
         "figures": None,
         "figures_week": None,
+        "gaps": None,
         "notes": {},
     }
     b = config.brands.get(brand)
@@ -543,6 +591,8 @@ def for_tab(brand: str) -> dict[str, Any]:
             [
                 ("select", "site,is_ours,week_start,url,status,message,sections,read_at"),
                 ("store_id", f"eq.{store_id}"),
+                # only the sites on the page: brands watched earlier would use up the limit
+                ("site", "in.(" + ",".join(f'"{s}"' for s in listed or [ours]) + ")"),
                 ("order", "week_start.desc,site.asc"),
             ],
             limit=(homepage_read.SITES_MAX + 1) * 8,
@@ -570,8 +620,14 @@ def for_tab(brand: str) -> dict[str, Any]:
     for r in rows:
         by_site.setdefault(str(r["site"]), []).append(r)
     out["sites"] = [site_view(s, s == ours, by_site.get(s, [])) for s in listed]
+    out["gaps"] = homepage_signals.gaps(out["sites"])
     if idea:
         out["figures"] = idea[0].get("figures") or None
         out["figures_week"] = str(idea[0]["week_start"])
     out["notes"] = notes(out["switched_on"], bool(rows), out["figures"], len(watch["sites"]))
+    if watch["sites"] and rows and not out["gaps"]["read"]:
+        out["notes"]["gaps"] = (
+            "No watched brand's homepage has been read yet (not read, refused or failed), so "
+            "\u201cThey do it, we don't\u201d has nothing to compare."
+        )
     return out

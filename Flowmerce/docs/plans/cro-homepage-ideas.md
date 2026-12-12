@@ -110,7 +110,7 @@ At 390 px the side-by-side part becomes one brand at a time, picked from a list.
 
 ## 7. The brand lists
 
-Edited on the page ("Brands we watch", at most 6 per store), kept in the app's settings table like CRO's team notes.
+Edited on the page ("Brands we watch", at most 12 per store since 12 Dec 2026, was 6), kept in the app's settings table like CRO's team notes. Since 12 Dec 2026 the editor can also add brands from the competitor list (section 14).
 Suggested start (from the owner's playbook of 8 Dec 2026, `cro-drop-points.md` section 12, plus two large home-textile
 D2C brands):
 - **Ridhi:** John Robshaw, Heather Taylor Home, Pomegranate, Block Shop, Brooklinen, Parachute.
@@ -186,3 +186,47 @@ into `ridhi-apps/flowmerce-main` with the owner's yes.
 
 Switch `CRO_HOMEPAGE_READ` off (nothing is read or spent), remove the sidebar item, and run
 `cro_homepage_rollback.sql` to drop the two tables.
+
+## 14. "They do it, we don't" (phase A of the competitor learning plan, owner's "Haan, phase A banao" 12 Dec 2026)
+
+Why: the competitor research of 12 Dec 2026 (13 homepages of the playbook's direct competitors and Pottery Barn, read
+in a browser) showed what is worth learning: what they show on their homepage that we don't, with the words as proof.
+This makes that count every week from the reads Flowmerce already stores. Claude's ideas (phase 2 above) and "did it
+work" (phase 3 above) come later, each with its own approval.
+
+- **The signals** (`cro/homepage_signals.py`, pure, no new web reads): an order-by date for delivery, a gift card, a
+  gift guide or gift shop, shop the look, a heading on the first screen, the craft named near the top (top bar and the
+  first 3 sections), a store rating or review count (product grids left out), loyalty or rewards, a free gift over an
+  amount (free shipping and returns are no gift) and press mentions. Each tick keeps the words it came from and the
+  section's number.
+- **The count** (`gaps`): per signal, which watched brands read successfully show it and whether we do. What they show
+  and we don't comes first, most brands first. Brands not read (refused, failed, not yet) do not count; if our own
+  homepage was not read, nothing is called a gap.
+- **The page:** a "They do it, we don't" card at the top of CRO › Homepage ideas, from the same answer (still one
+  request on open). Each row: the signal, "We don't" when it is a gap, how many brands show it, ours, and "See the
+  words". One column of rows, so it reads the same at 390 px.
+- **The brand list:** at most 12 per store (was 6). Ridhi's suggested list is now the direct competitors this reader
+  can read (John Robshaw, Heather Taylor Home, Pomegranate, August Table, Juliska, Kim Seybert, Furbish Studio, Maison
+  d'Hermine, Amanda Lindroth, Block Shop). Brooklinen and Parachute, on the old list, are no longer read unless the team
+  adds them back; their stored reads stay. "From the competitor list" (`GET /api/cro/homepage-sites/suggest`, asked
+  only when pressed) offers the active direct competitors of that store with a website from CRO › Competitors' list;
+  on 12 Dec 2026 none of the 16 had a website yet. While `CRO_COMPETITORS` is off it reads nothing and says so.
+- **Plain card (owner, 12 Dec 2026):** the card is titled "What other brands do that we don't" and lists "Ideas to try"
+  (why it helps, "What we can do", and "See what they wrote"), then "We already do this"; places read "in the top bar",
+  "near the top of the page" (first 3 parts) or "further down the page"; text is 14 px or larger.
+- **Reviewer fixes (12 Dec 2026):** a service before "with" is no free gift ("free express shipping with your
+  order", gift wrapping, monogramming); loyalty needs a programme word (not "reward yourself" or "the perks of
+  linen"); press skips "featured in our ..."; a rating needs its number ("175k+ reviews", "rated 4.9"; five stars on a
+  testimonial are one person's); more order-by forms ("Order by: 12/14", "cut-off: Dec 15", "last day to order"); the
+  page reads only the listed sites' rows; when no watched brand was read, Updates says so instead of the card simply
+  being absent.
+- **Limits:** the read keeps headings, buttons and the first 240 characters of each section's text, so words further
+  down a long section are missed; "near the top" is by section order, not screen position; pages built in the
+  visitor's browser (Les Indiennes) and pages that are not Shopify (Saffron Marigold, D'Ascoli, Pottery Barn) are not
+  read. Cloudflare refused our reader on 11 of 15 sites from this computer on 12 Dec 2026; whether it does from the
+  Droplet is to be checked before relying on the weekly read there (no work-around).
+- **Cost:** about 2.6 ms of work per page open and 3.4 KB more in the answer; the page answer took 0.11-0.13 s on live
+  Ridhi data (local app) with 5 of 11 sites read. With 12 brands read every week the page reads up to 104 rows (8
+  weeks), each with its sections, where it read up to 56 before. No Claude, no new table, no new switch: it shows whatever `CRO_HOMEPAGE_READ` has read.
+- **Undo:** revert the change; nothing is stored, so nothing needs cleaning up. A saved brand list keeps working (a
+  list of more than 6 would be cut to the first 6 by the old code).

@@ -747,7 +747,7 @@ function demoAttention(brand, to) {
 // CRO Homepage ideas (cro/homepage_ideas.py): made-up brands on example addresses, never real ones.
 const DEMO_WATCH = {};
 function demoHomepage(brand, to) {
-  const watch = DEMO_WATCH[brand] ?? { sites: ['rival-one.example', 'rival-two.example', 'big-brand.example'], saved: false, updated_at: null, updated_by: null, max: 6 };
+  const watch = DEMO_WATCH[brand] ?? { sites: ['rival-one.example', 'rival-two.example', 'big-brand.example'], saved: false, updated_at: null, updated_by: null, max: 12 };
   const week = shiftDate(to, -((new Date(`${to}T00:00:00Z`).getUTCDay() + 6) % 7));
   const sec = (id, kind, headings = [], buttons = [], prices = [], images = 2, mark = null, role = 'section', text = '') => ({ id, kind, role, headings, buttons, prices, images, text, mark });
   const ours = brand === 'cpc' ? 'cpc.example' : 'ridhi.example';
@@ -774,8 +774,47 @@ function demoHomepage(brand, to) {
                      desktop: { home_visits: 1554, home_orders: 123, home_rate: 0.0792, store_visits: 7399, store_orders: 361, store_rate: 0.0488 } } },
     clarity: { from: shiftDate(to, -4), to, days: 5, devices: { all: demoAttention(brand, to).pages[2].devices.all, mobile: { ...demoAttention(brand, to).pages[2].devices.mobile, scroll: 17.8 },
       desktop: demoAttention(brand, to).pages[2].devices.desktop, tablet: demoAttention(brand, to).pages[2].devices.tablet } } };
-  return { brand, switched_on: true, watch, sites, figures, figures_week: week,
+  return { brand, switched_on: true, watch, sites, figures, figures_week: week, gaps: demoGaps(watch.sites, week),
     notes: { clarity: "Clarity's homepage figures cover 5 days so far; scroll figures are steady after about 28 days." } };
+}
+// "They do it, we don't" (cro/homepage_signals.py) for the demo homepages above, in the server's order: what they show
+// and we don't first. Only the watched brands count.
+const DEMO_TODO = {
+  order_by: "Add a line to the top bar: “Order by [date] for Christmas delivery”.",
+  gift_card: "Show the gift card on the homepage, and in the top bar after the last shipping day.",
+  gift_guide: "Add a “Gifts” section with picks by price, for example under $50 and under $100.",
+  shop_look: "Link each styled photo to the products in it.",
+  hero_heading: "Put one short line on the main photo that says what we sell.",
+  craft_top: "Say \"hand block printed\" or \"handmade\" in the top bar or near the top.",
+  rating: "Show our review score and number of reviews near the top of the page.",
+  loyalty: "Think about a rewards programme. This is a bigger job: it needs a Shopify app.",
+  free_gift: "Try a free gift (for example a napkin set) over an order amount.",
+  press: "If we have been in a magazine, show its name or logo on the homepage.",
+};
+function demoGaps(watched, week) {
+  const at = (words, n, topBar = false) => ({ words, at: n, top_bar: topBar });
+  const rows = [
+    ['hero_heading', "Words on the first screen", "Visitors know at once what the brand sells, before they scroll.", null,
+      [['rival-two.example', at('A fresh take on white', 1)], ['big-brand.example', at('Ends soon: 25% off', 2)]]],
+    ['gift_guide', "Gift guide", "Helps buyers find a gift quickly, by person, price or occasion.", null,
+      [['rival-one.example', at('Gifting made easy Shop now', 4)], ['big-brand.example', at('Gift guide', 1, true)]]],
+    ['order_by', "Christmas order-by date", "Shoppers buy sooner when they see the last day to order for delivery in time.", null,
+      [['big-brand.example', at('25% off sitewide · Order by 12/18 for delivery by 12/24', 1, true)]]],
+    ['shop_look', "Shop the look", "Shoppers see a styled table or room and can buy every piece in it.", null, [['rival-one.example', at('Shop This Look', 5)]]],
+    ['rating', "Store rating", "A star rating and review count makes new visitors trust the store.",
+      at('100% cotton · 4.9/5 from 2,265 reviews · 90-day returns', 3), [['big-brand.example', at("175k+ 5-star reviews don't lie", 6)]]],
+    ['craft_top', "Handmade story at the top", "How the products are made is what sets us apart; saying it early builds interest.", null, []],
+    ['gift_card', "Gift card", "Late shoppers, and buyers who can't choose, can still give a gift.", null, []],
+    ['loyalty', "Rewards programme", "Points or perks bring buyers back for a second order.", null, []],
+    ['free_gift', "Free gift with an order", "A small free gift can make orders bigger without a bigger discount.", null, []],
+    ['press', "Press mentions", "Magazine and newspaper names make the brand look trusted.", null, []],
+  ].map(([key, label, hint, ours, brands]) => {
+    const todo = DEMO_TODO[key];
+    const seen = brands.filter(([site]) => watched.includes(site)).map(([site, f]) => ({ site, ...f }));
+    return { key, label, hint, todo, ours, brands: seen, gap: !ours && seen.length > 0 };
+  });
+  const read = watched.filter((s) => /^(rival-one|rival-two|big-brand)\.example$/.test(s)).length;
+  return { rows, read, ours_read: true, gaps: rows.filter((r) => r.gap).length, weeks: read ? [week] : [] };
 }
 // CRO Offers calendar (cro/homepage_offers.py): 12 weeks of made-up offers for the demo brands.
 function demoOffers(brand, to) {
@@ -998,9 +1037,11 @@ export const routes = [
   ['PUT', '/cro/homepage-sites', ({ query, body }) => {
     const { brand } = storeOf(query);
     const sites = (body?.sites ?? []).map((s) => String(s).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0]).filter(Boolean);
-    DEMO_WATCH[brand] = { sites: [...new Set(sites)].slice(0, 6), saved: true, updated_at: new Date().toISOString(), updated_by: 'demo@flowmerce.app', max: 6 };
+    DEMO_WATCH[brand] = { sites: [...new Set(sites)].slice(0, 12), saved: true, updated_at: new Date().toISOString(), updated_by: 'demo@flowmerce.app', max: 12 };
     return DEMO_WATCH[brand];
   }],
+  // The watch list's "From the competitor list" (homepage_ideas.suggested_sites): made-up direct competitors.
+  ['GET', '/cro/homepage-sites/suggest', () => ({ brands: [{ name: 'Rival One', site: 'rival-one.example' }, { name: 'Rival Three', site: 'rival-three.example' }], no_website: 3, off: null })],
   ['GET', '/cro/site-health', ({ query, db }) => {
     const { brand } = storeOf(query);
     const p = plan(db, brand, query, 28, false);
