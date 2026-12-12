@@ -8,7 +8,7 @@ address. A refusal in the test's own thread fails that test. Refusals made befor
 including work still queued on thread pools, are also listed at the end of the run and turn the run
 red, because a read on a background thread fails where no test sees it. The block is never lifted:
 background reads may still be finishing when the process exits.
-Undo: restore this file's previous version, which held only the `pytest_plugins` line.
+Undo: keep only the `pytest_plugins` line.
 """
 
 from __future__ import annotations

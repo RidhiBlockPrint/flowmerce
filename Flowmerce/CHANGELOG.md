@@ -22,8 +22,9 @@ without signing in.
   (`docs/decisions/0012-supabase-sign-in.md`), `docs/operations/hosting-digitalocean.md`, and the 11 Dec entries below.
 
 ### Way back
-- On the Droplet: remove the three settings and restart; the one shared sign-in works again. Full undo: revert the pull
-  request's merge commit on main (and PR #309 in ravikumar7357/ridhi-apps).
+- On the Droplet: restore `/opt/flowmerce/.env.before-team-sign-in` and recreate the container on the image it already
+  runs (a plain restart keeps the old settings; see `docs/operations/hosting-digitalocean.md`); the one shared sign-in
+  works again. Full undo: revert the pull request's merge commit on main (and PR #309 in ravikumar7357/ridhi-apps).
 
 ### Not done yet
 - Ads, CRO and Creative Strategist still show change buttons to a person with View only; the server refuses the change.
