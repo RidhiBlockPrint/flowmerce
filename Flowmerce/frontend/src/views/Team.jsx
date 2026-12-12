@@ -8,6 +8,7 @@ import { Button, Card, ErrorState, LoadingBlock, PageHead, Pill } from '../compo
 import { ConfirmDialog, Dialog, useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
 import { Handover, SupabaseTeam } from '../components/teamAccess';
+import { isOnlineTeam } from '../lib/team.mjs';
 
 /**
  * Settings → Team (online workspace only): who can sign in, and what each person's role allows.
@@ -33,7 +34,7 @@ export default function Team() {
         </>);
     if (!can('users:manage'))
         return <ErrorState error={new Error('Only administrators can manage the team.')}/>;
-    return me.identity === 'supabase' ? <SupabaseTeam /> : <TeamList />;
+    return isOnlineTeam(me) ? <SupabaseTeam /> : <TeamList />;
 }
 
 function TeamList() {

@@ -69,6 +69,7 @@ Per the planning documents:
 |---|---|---|---|
 | D1 | Shared database design (schemas such as `core`, `integration`, `raw`, `ops`; master data for products, pages, orders, taxonomy, brand rules) | **Planned**, depends on B1 | `docs/03-data-model.md` and `db/schema.sql`. |
 | D2 | Approval engine ("ops engine": signal to recommendation to approved action to measured result) | **Planned**, depends on D1 | `docs/01-architecture.md` section 6. |
+| D10 | Flowmerce's own sign-in table, apart from the other apps' shared one (owner, 2026-12-12; ADR 0014) | **In progress**: step 1 (table, run 12 Dec), step 2 (sign-in behind `FLOWMERCE_SIGN_IN`, off) and step 3 (Settings → Team on the new table) built, uncommitted; steps 4-7 not started | Step 4 move the owner and admin, 5 checks, 6 switch on, 7 remove the Supabase sign-in code. |
 
 ## E. Business modules
 

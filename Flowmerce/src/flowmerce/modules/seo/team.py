@@ -1,4 +1,4 @@
-"""Settings → Team for the online workspace with Supabase sign-in (owner, 11 Dec 2026): named
+"""Settings → Team for the online workspace (owner, 11 Dec 2026): named
 roles with a level per section (Hidden / View only / Full), the workspace's people with their role,
 stores and on/off switch, and each person's own sign-in with a generated password shown once.
 
@@ -7,14 +7,17 @@ Only owners and admins get here (users:manage, and Settings in section_access.py
     choice is Admin; the owner's own row is changed in Supabase only;
   * nobody changes their own access or switches themself off, and one active owner or admin remains;
   * a role still given to someone cannot be deleted.
-The Supabase calls are in team_supabase.py.
+The calls are in team_supabase.py with Supabase sign-in, and in team_accounts.py with Flowmerce's
+own sign-in (owner, 12 Dec 2026; ADR 0014): same functions, chosen once in `backend()`. With the
+own sign-in a person and their sign-in are one row, added in one step, and every sign-in is
+Flowmerce's own, so any of them may be reset here.
 
 Errors: every save fails loudly with a sentence naming the person or role and what to do next.
 Adding a person who cannot be fully saved removes their store rows, workspace row and the sign-in
 just made; whatever cannot be removed goes to the log (user id only) for the owner to remove in
 Supabase. The ERP project's sign-ins are shared with other apps, so only sign-ins Flowmerce made are
 ever reset here. A change applies to that
-person at their next request (identity.recheck_soon); a password reset signs them out of Flowmerce.
+person at their next request (recheck_soon); a password reset signs them out of Flowmerce.
 """
 
 from __future__ import annotations
@@ -25,12 +28,12 @@ from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Request
 
-from . import auth, identity
-from . import team_supabase as supabase
+from . import accounts, auth, identity, team_accounts, team_supabase
 from .api import JSONBody
 from .audit import audit
 from .section_access import HIDDEN, LEVELS, SECTION_LABELS, SECTIONS, open_sections
@@ -76,12 +79,24 @@ ERRORS = {
 
 @dataclass(frozen=True)
 class Admin:
-    """The owner or admin making the change, with their own Supabase token."""
+    """The owner or admin making the change. `credential` is what the backend acts with: their own
+    Supabase token, or with Flowmerce's own sign-in their sign-in id (sent as the actor)."""
 
     user: dict[str, Any]
-    token: str
+    credential: str
     user_id: str
     workspace_id: str
+
+
+OWNER_CHANGED_WHERE = {
+    team_accounts: "not changed on this page",
+    team_supabase: "changed in Supabase only",
+}
+
+
+def backend() -> Any:
+    """Where the team is kept: Flowmerce's own sign-in table, or Supabase."""
+    return team_accounts if accounts.enabled() else team_supabase
 
 
 # ---------------- the page ----------------
@@ -92,10 +107,10 @@ def team_page(request: Request) -> dict[str, Any]:
     """Everything Settings → Team shows, in one request."""
     a = signed_in_admin(request)
     with supabase_errors("read the team"):
-        people = supabase.list_people(a.token, a.workspace_id)
-        roles = supabase.list_roles(a.token, a.workspace_id)
-        stores = supabase.list_stores(a.token, a.workspace_id)
-        store_access = supabase.list_store_access(a.token, a.workspace_id)
+        people = backend().list_people(a.credential, a.workspace_id)
+        roles = backend().list_roles(a.credential, a.workspace_id)
+        stores = backend().list_stores(a.credential, a.workspace_id)
+        store_access = backend().list_store_access(a.credential, a.workspace_id)
     return team_view(people, roles, stores, store_access, you=a.user_id)
 
 
@@ -130,7 +145,8 @@ def team_view(
         "people": [
             person_view(p, role_names, stores_of.get(str(p["user_id"]), []), you) for p in people
         ],
-        "canAddPeople": supabase.can_manage_sign_ins(),
+        "canAddPeople": backend().can_manage_sign_ins(),
+        "signIn": "flowmerce" if accounts.enabled() else "supabase",
     }
 
 
@@ -172,8 +188,8 @@ def add_role(request: Request, body: dict = JSONBody) -> dict[str, Any]:
         f"save the role {name}",
         conflict=f"There is already a role called {name}. Choose another name.",
     ):
-        row = supabase.add_role(
-            a.token, {"workspace_id": a.workspace_id, "name": name, "section_levels": levels}
+        row = backend().add_role(
+            a.credential, {"workspace_id": a.workspace_id, "name": name, "section_levels": levels}
         )
     audit(
         a.user,
@@ -200,12 +216,12 @@ def change_role(role_id: str, request: Request, body: dict = JSONBody) -> dict[s
         f"save the role {label}",
         conflict=f"There is already a role called {label}. Choose another name.",
     ):
-        row = supabase.change_role(a.token, role_id, changes)
-        holders = supabase.set_sections_of_role_holders(
-            a.token, role_id, open_sections(role_levels(row))
+        row = backend().change_role(a.credential, a.workspace_id, role_id, changes)
+        holders = backend().set_sections_of_role_holders(
+            a.credential, a.workspace_id, role_id, open_sections(role_levels(row))
         )
     for person in holders:
-        identity.recheck_soon(str(person["user_id"]))
+        recheck_soon(str(person["user_id"]))
     audit(
         a.user,
         "team.role.change",
@@ -222,7 +238,7 @@ def remove_role(role_id: str, request: Request) -> dict[str, Any]:
     with supabase_errors("read the team"):
         held = [
             p
-            for p in supabase.list_people(a.token, a.workspace_id)
+            for p in backend().list_people(a.credential, a.workspace_id)
             if str(p.get("access_role_id")) == role_id
         ]
     if held:
@@ -231,7 +247,7 @@ def remove_role(role_id: str, request: Request) -> dict[str, Any]:
     with supabase_errors(
         "delete this role", conflict="Someone was given this role just now. Reload the page."
     ):
-        supabase.remove_role(a.token, role_id)
+        backend().remove_role(a.credential, a.workspace_id, role_id)
     audit(a.user, "team.role.remove", "access_role", role_id)
     return {"ok": True}
 
@@ -249,39 +265,22 @@ def add_person(request: Request, body: dict = JSONBody) -> dict[str, Any]:
     )
     with supabase_errors("read the team"):
         roles, stores = (
-            supabase.list_roles(a.token, a.workspace_id),
-            supabase.list_stores(a.token, a.workspace_id),
+            backend().list_roles(a.credential, a.workspace_id),
+            backend().list_stores(a.credential, a.workspace_id),
         )
     access, store_ids = (
         access_columns(body.get("access"), roles),
         chosen_stores(body.get("stores", ALL_STORES), stores),
     )
-    exists = (
-        f"{email} already has a sign-in on the shared Supabase project, perhaps for another app. "
-        "Adding an existing sign-in is not built yet: ask the owner."
-    )
-    unsure = (
-        f"Supabase did not answer while making {name}'s sign-in, so it may or may not exist. "
-        f"Reload the page: if {name} is not listed, ask the owner to look for {email} in "
-        "Supabase → Authentication before adding them again."
-    )
-    with supabase_errors(f"create a sign-in for {name}", conflict=exists, unavailable=unsure):
-        user_id = supabase.create_sign_in(email, password)
     row = {
         "workspace_id": a.workspace_id,
-        "user_id": user_id,
         "display_name": name,
         "is_active": True,
         "all_stores": store_ids is None,
         **access,
     }
-    try:
-        supabase.add_person(a.token, row)
-        if store_ids is not None:
-            supabase.set_person_stores(a.token, a.workspace_id, user_id, store_ids)
-    except identity.IdentityError as e:
-        undo_half_made_person(a, user_id)
-        raise http_error(e, f"add {name} to the workspace") from e
+    new = NewPerson(name=name, email=email, password=password, row=row, store_ids=store_ids)
+    user_id = add_own_person(a, new) if accounts.enabled() else add_supabase_person(a, new)
     audit(
         a.user,
         "team.person.add",
@@ -292,14 +291,70 @@ def add_person(request: Request, body: dict = JSONBody) -> dict[str, Any]:
     return {"id": user_id, "email": email}
 
 
+@dataclass(frozen=True)
+class NewPerson:
+    """Who "Add person" adds: the checked form, `row` in team_supabase.py's member shape."""
+
+    name: str
+    email: str
+    password: str
+    row: dict[str, Any]
+    store_ids: list[str] | None
+
+
+def add_supabase_person(a: Admin, new: NewPerson) -> str:
+    """A Supabase sign-in first, then the workspace rows; undone when the second part fails."""
+    exists = (
+        f"{new.email} already has a sign-in on the shared Supabase project, perhaps for another "
+        "app. Adding an existing sign-in is not built yet: ask the owner."
+    )
+    unsure = (
+        f"Supabase did not answer while making {new.name}'s sign-in, so it may or may not exist. "
+        f"Reload the page: if {new.name} is not listed, ask the owner to look for {new.email} in "
+        "Supabase → Authentication before adding them again."
+    )
+    with supabase_errors(f"create a sign-in for {new.name}", conflict=exists, unavailable=unsure):
+        user_id = team_supabase.create_sign_in(new.email, new.password)
+    try:
+        team_supabase.add_person(a.credential, {**new.row, "user_id": user_id})
+        if new.store_ids is not None:
+            team_supabase.set_person_stores(a.credential, a.workspace_id, user_id, new.store_ids)
+    except identity.IdentityError as e:
+        undo_half_made_person(a, user_id)
+        raise http_error(e, f"add {new.name} to the workspace") from e
+    return user_id
+
+
+def add_own_person(a: Admin, new: NewPerson) -> str:
+    """One row in Flowmerce's own sign-in table (team_accounts.py); then the picked stores. When
+    the stores cannot be saved the person exists and sees no store: the message says so."""
+    unsure = (
+        f"Supabase did not answer while adding {new.name}, so they may or may not be saved. "
+        "Reload the page and look for them before adding them again."
+    )
+    with supabase_errors(
+        f"add {new.name}",
+        conflict=f"{new.email} is already on the team. Look for them in the list.",
+        unavailable=unsure,
+    ):
+        added = team_accounts.add_person(
+            a.credential, new.row, new.email, auth.hash_password(new.password)
+        )
+    user_id = str(added["user_id"])
+    if new.store_ids is not None:
+        with supabase_errors(f"save {new.name}'s stores (they were added, with no store yet)"):
+            team_accounts.set_person_stores(a.credential, a.workspace_id, user_id, new.store_ids)
+    return user_id
+
+
 @team.patch("/people/{user_id}")
 def change_person(user_id: str, request: Request, body: dict = JSONBody) -> dict[str, Any]:
     a = signed_in_admin(request)
     with supabase_errors("read the team"):
         people, roles, stores = (
-            supabase.list_people(a.token, a.workspace_id),
-            supabase.list_roles(a.token, a.workspace_id),
-            supabase.list_stores(a.token, a.workspace_id),
+            backend().list_people(a.credential, a.workspace_id),
+            backend().list_roles(a.credential, a.workspace_id),
+            backend().list_stores(a.credential, a.workspace_id),
         )
     target = person_in(people, user_id)
     changes = person_changes(target, body, roles=roles, people=people, you=a.user_id)
@@ -310,10 +365,12 @@ def change_person(user_id: str, request: Request, body: dict = JSONBody) -> dict
         raise HttpError(400, "Nothing to change.")
     who = str(target.get("display_name") or "this person")
     with supabase_errors(f"save {who}"):
-        supabase.change_person(a.token, a.workspace_id, user_id, changes)
-        if "stores" in body:
-            supabase.set_person_stores(a.token, a.workspace_id, user_id, store_ids or [])
-    identity.recheck_soon(user_id)
+        backend().change_person(a.credential, a.workspace_id, user_id, changes)
+    if "stores" in body:
+        # Old stores are cleared first (set_person_stores), so a failure here leaves no store.
+        with supabase_errors(f"save {who}'s stores ({who} sees no store until they are saved)"):
+            backend().set_person_stores(a.credential, a.workspace_id, user_id, store_ids or [])
+    recheck_soon(user_id)
     audit(
         a.user,
         "team.person.change",
@@ -329,7 +386,7 @@ def reset_password(user_id: str, request: Request, body: dict = JSONBody) -> dic
     a = signed_in_admin(request)
     password = password_of(body.get("password"))
     with supabase_errors("read the team"):
-        target = person_in(supabase.list_people(a.token, a.workspace_id), user_id)
+        target = person_in(backend().list_people(a.credential, a.workspace_id), user_id)
     who = str(target.get("display_name") or "this person")
     if user_id == a.user_id or target.get("role") == "owner":
         raise HttpError(
@@ -337,23 +394,14 @@ def reset_password(user_id: str, request: Request, body: dict = JSONBody) -> dic
             f"{who} changes their own password from the account menu (bottom left).",
             "own_password",
         )
-    if target.get("role") == ADMIN and a.user["access"].get("supabase_role") != "owner":
+    if target.get("role") == ADMIN and not is_owner(a):
         raise HttpError(
             409, f"{who} is an admin: only the owner resets an admin's password.", "admin_password"
         )
-    with supabase_errors(f"reset {who}'s password"):
-        sign_in = supabase.read_sign_in(user_id)  # before changing anything
-    if not sign_in["made_here"]:
-        # The ERP project is shared: a sign-in Flowmerce did not make may open other apps too.
-        raise HttpError(
-            409,
-            f"{who}'s sign-in was not made in Flowmerce and may also open other apps on the ERP "
-            "project, so its password is changed in Supabase only.",
-            "not_made_here",
-        )
-    with supabase_errors(f"reset {who}'s password"):
-        supabase.set_sign_in_password(user_id, password)
-    identity.end_all_for(user_id)
+    if accounts.enabled():
+        email = reset_own_password(a, user_id, who, password)
+    else:
+        email = reset_supabase_password(user_id, who, password)
     audit(
         a.user,
         "team.person.password",
@@ -361,7 +409,37 @@ def reset_password(user_id: str, request: Request, body: dict = JSONBody) -> dic
         user_id,
         summary=f"{who}: password reset, signed out",
     )
-    return {"email": sign_in["email"]}
+    return {"email": email}
+
+
+def reset_supabase_password(user_id: str, who: str, password: str) -> str:
+    """Only a sign-in Flowmerce made: the ERP project is shared, and one it did not make may open
+    other apps too. Their email; they are signed out of Flowmerce."""
+    with supabase_errors(f"reset {who}'s password"):
+        sign_in = team_supabase.read_sign_in(user_id)  # before changing anything
+    if not sign_in["made_here"]:
+        raise HttpError(
+            409,
+            f"{who}'s sign-in was not made in Flowmerce and may also open other apps on the ERP "
+            "project, so its password is changed in Supabase only.",
+            "not_made_here",
+        )
+    with supabase_errors(f"reset {who}'s password"):
+        team_supabase.set_sign_in_password(user_id, password)
+    identity.end_all_for(user_id)
+    return str(sign_in["email"])
+
+
+def reset_own_password(a: Admin, user_id: str, who: str, password: str) -> str:
+    """Every sign-in in Flowmerce's own table is Flowmerce's: the new password is given, the person
+    must choose their own at the next sign-in, and is signed out everywhere now. Their email."""
+    at = accounts.stamp(datetime.now(UTC))
+    with supabase_errors(f"reset {who}'s password"):
+        email = team_accounts.reset_password(
+            a.credential, user_id, auth.hash_password(password), at
+        )
+    accounts.end_all_for(user_id)
+    return email
 
 
 # ---------------- rules ----------------
@@ -381,7 +459,7 @@ def person_changes(
     is_you = str(target["user_id"]) == you
     if target.get("role") == "owner" and {"access", "active", "stores"} & body.keys():
         raise HttpError(
-            409, f"{who} is the owner: their access is changed in Supabase only.", "owner"
+            409, f"{who} is the owner: their access is {OWNER_CHANGED_WHERE[backend()]}.", "owner"
         )
     changes: dict[str, Any] = {}
     if "name" in body:
@@ -497,15 +575,36 @@ def access_label(access: dict[str, Any], roles: list[dict[str, Any]]) -> str:
 # ---------------- sign-in and Supabase errors ----------------
 
 
+def recheck_soon(user_id: str) -> None:
+    """The person's access is read again at their next click."""
+    if accounts.enabled():
+        accounts.recheck_soon(user_id)
+    else:
+        identity.recheck_soon(user_id)
+
+
+def is_owner(a: Admin) -> bool:
+    access = a.user.get("access") or {}
+    return (access.get("db_role") or access.get("supabase_role")) == "owner"
+
+
 def signed_in_admin(request: Request) -> Admin:
-    """The owner or admin calling, with their own Supabase token. Only with Supabase sign-in."""
+    """The owner or admin calling: with Flowmerce's own sign-in their sign-in id, with Supabase
+    sign-in their own Supabase token. Only in the online workspace with one of the two."""
     user = auth.require_perm(request, "users:manage")
     access = user.get("access")
-    if not identity.enabled() or not access:
+    if not (accounts.enabled() or identity.enabled()) or not access:
         raise HttpError(
             409,
-            "The team is managed here only in the online workspace with Supabase sign-in.",
+            "The team is managed here only in the online workspace, where each person signs in.",
             "not_supabase",
+        )
+    if accounts.enabled():
+        auth_id = str(access.get("auth_id") or "")
+        if not auth_id:  # a session started before sessions carried the sign-in id
+            raise HttpError(401, "Your sign-in has run out. Sign in again.")
+        return Admin(
+            user=user, credential=auth_id, user_id=auth_id, workspace_id=str(access["workspace_id"])
         )
     session = auth.session_token(request)
     tokens = identity.tokens_for(auth.sha256(session)) if session else None
@@ -513,7 +612,7 @@ def signed_in_admin(request: Request) -> Admin:
         raise HttpError(401, "Your sign-in has run out. Sign in again.")
     return Admin(
         user=user,
-        token=tokens.access,
+        credential=tokens.access,
         user_id=tokens.user_id,
         workspace_id=str(access["workspace_id"]),
     )
@@ -548,7 +647,7 @@ def undo_half_made_person(a: Admin, user_id: str) -> None:
     sign-in. Each failure is logged with what to remove by hand; the person sees the original
     error."""
     try:
-        supabase.remove_person(a.token, a.workspace_id, user_id)
+        backend().remove_person(a.credential, a.workspace_id, user_id)
     except identity.IdentityError as e:
         log.error(
             "Team: person %s was half added and their workspace rows could not be removed (%s). "
@@ -557,7 +656,7 @@ def undo_half_made_person(a: Admin, user_id: str) -> None:
             e.code,
         )
     try:
-        supabase.remove_sign_in(user_id)
+        backend().remove_sign_in(user_id)
     except identity.IdentityError as e:
         log.error(
             "Team: sign-in %s was made but not added to the workspace, "

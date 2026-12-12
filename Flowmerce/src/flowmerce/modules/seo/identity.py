@@ -29,7 +29,7 @@ import httpx
 from cryptography.fernet import Fernet, InvalidToken
 
 from . import section_access
-from .config import config
+from .config import config, own_sign_in_on
 from .db import all_rows, get, now, run
 
 # Supabase role -> the Flowmerce role whose permissions apply (permissions.py). Supabase's own label is shown.
@@ -66,7 +66,8 @@ class Tokens:
 
 
 def enabled() -> bool:
-    return bool(config.hosted and config.identity_url and config.identity_key)
+    """Off while Flowmerce's own sign-in is on (accounts.py): only one of the two ever signs people in."""
+    return bool(config.hosted and config.identity_url and config.identity_key) and not own_sign_in_on()
 
 
 # ---------------- HTTP ----------------

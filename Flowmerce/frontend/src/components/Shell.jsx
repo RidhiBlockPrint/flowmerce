@@ -7,7 +7,7 @@ import { Icon } from './Icon';
 import { Logo } from './Logo';
 import { Button, Menu, BrandTag } from './ui';
 import { Dialog, Drawer, useToast } from './overlays';
-import { passwordProblem } from '../lib/passwords.mjs';
+import { currentPasswordNeeded, passwordProblem } from '../lib/passwords.mjs';
 import { api, qs, useApi, useBatch } from '../lib/api';
 import { useApp, useSettingsPages, presetRange } from '../lib/app';
 import { fmtDate, timeAgo } from '../lib/format';
@@ -451,7 +451,7 @@ function LocalOperatorBadge() {
               <a className="menu-item" href="/auth/logout"><Icon name="logout"/>Sign out</a>
             </>)}
           </Menu>
-          {changing ? <ChangePassword onClose={() => setChanging(false)}/> : null}
+          {changing || me.access?.mustChangePassword ? <ChangePassword onClose={() => setChanging(false)}/> : null}
         </>);
     }
     return (<div className="user-chip" role="status" style={{ cursor: 'default', background: 'none' }} title={`Local operator mode: no sign-in, this computer only. Actions are recorded as ${me.user.name} (${me.user.email}).`}>
@@ -462,18 +462,24 @@ function LocalOperatorBadge() {
       </span>
     </div>);
 }
-/** A signed-in person chooses their own password. Their other devices are signed out; this one stays signed in. */
+/**
+ * A signed-in person chooses their own password. Their other devices are signed out; this one stays signed in.
+ * With Flowmerce's own sign-in a new person, or one whose password was reset, must choose one first: the box then
+ * opens by itself and cannot be closed, because the server refuses everything else until it is done.
+ */
 function ChangePassword({ onClose }) {
     const toast = useToast();
-    const { me } = useApp();
-    const viaSupabase = me.identity === 'supabase';   // the password lives in Supabase: the current one is always needed
+    const { me, refreshMe } = useApp();
+    const required = Boolean(me.access?.mustChangePassword);
+    const needsCurrent = currentPasswordNeeded(me);
+    const close = required ? () => {} : onClose;
     const [f, setF] = useState({ current: '', next: '', again: '' });
     const [show, setShow] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const set = (k) => (e) => { setError(''); setF((v) => ({ ...v, [k]: e.target.value })); };
     const problem = f.next ? passwordProblem(f.next) || (f.again && f.again !== f.next ? 'The two new passwords are not the same.' : '') : '';
-    const ready = f.next && f.again && !problem && (!viaSupabase || f.current);
+    const ready = f.next && f.again && !problem && (!needsCurrent || f.current);
     const save = async (e) => {
         e?.preventDefault();
         if (!ready || busy)
@@ -482,6 +488,8 @@ function ChangePassword({ onClose }) {
         try {
             await api.post('/auth/password', { current: f.current, next: f.next });
             toast.ok('Password changed. Your other devices were signed out.');
+            if (required)
+                await refreshMe();
             onClose();
         }
         catch (err) {
@@ -492,15 +500,15 @@ function ChangePassword({ onClose }) {
         }
     };
     const type = show ? 'text' : 'password';
-    return (<Dialog title="Change password" sub="Use at least 12 characters. A few unrelated words work well." onClose={onClose} footer={<>
-        <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+    return (<Dialog title={required ? 'Choose your own password' : 'Change password'} sub={required ? 'Flowmerce opens once you have chosen one. Use at least 12 characters. A few unrelated words work well.' : 'Use at least 12 characters. A few unrelated words work well.'} onClose={close} footer={<>
+        {required ? <a className="btn ghost" href="/auth/logout">Sign out</a> : <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>}
         <Button variant="primary" onClick={save} disabled={!ready} loading={busy}>Change password</Button>
       </>}>
       <form className="col gap-12" onSubmit={save}>
         {error ? <div className="callout crit" role="alert"><Icon name="alert"/>{error}</div> : null}
         <div className="field"><label htmlFor="cp-current">Current password</label>
           <input id="cp-current" data-autofocus className="input" type={type} value={f.current} onChange={set('current')} autoComplete="current-password" maxLength={200}/>
-          {viaSupabase ? null : <div className="hint">Signed in with the owner key and never set a password? Leave this empty.</div>}</div>
+          {needsCurrent ? null : <div className="hint">Signed in with the owner key and never set a password? Leave this empty.</div>}</div>
         <div className="field"><label htmlFor="cp-next">New password</label>
           <input id="cp-next" className="input" type={type} value={f.next} onChange={set('next')} autoComplete="new-password" maxLength={200}/></div>
         <div className="field"><label htmlFor="cp-again">New password again</label>

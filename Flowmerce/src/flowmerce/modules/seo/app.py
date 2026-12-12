@@ -18,7 +18,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import identity, section_access
+from . import accounts, identity, section_access
 from .api import api
 from .audit import audit
 from .auth import (
@@ -42,9 +42,11 @@ from .util import HttpError
 CSP = "default-src 'none'; frame-ancestors 'none'"
 
 def access_refusal(user: dict, method: str, path: str) -> str | None:
-    """Why this person's access (Supabase, identity.py) rules the call out, or None. Checked before any handler, on
-    top of the per-route permission checks: Hidden / View only / Full per section (section_access.py)."""
-    return section_access.refusal(user.get("access"), method, path)
+    """Why this person's access (Supabase, identity.py, or Flowmerce's own sign-in, accounts.py) rules the call out,
+    or None. Checked before any handler, on top of the per-route permission checks: first a new password that must
+    be chosen, then Hidden / View only / Full per section (section_access.py)."""
+    return (accounts.refusal_before_new_password(user, path)
+            or section_access.refusal(user.get("access"), method, path))
 
 
 def create_app() -> FastAPI:
@@ -233,6 +235,13 @@ def bootstrap_admin() -> None:
 def startup(with_scheduler: bool = True) -> FastAPI:
     open_db()
     bootstrap_admin()
+    if accounts.enabled():
+        accounts.ensure_tables()
+        print("Sign-in: Flowmerce's own sign-in table (flowmerce.auth, schema "
+              f"{config.identity_schema}). The owner key signs in only until an owner has a password.")
+    elif config.hosted and config.own_sign_in:
+        print("Sign-in: FLOWMERCE_SIGN_IN=flowmerce needs FLOWMERCE_SUPABASE_URL and FLOWMERCE_SUPABASE_SECRET_KEY; "
+              "keeping the sign-in used before it.")
     if identity.enabled():
         identity.ensure_tables()
         print("Sign-in: people and their access come from Supabase (schema "

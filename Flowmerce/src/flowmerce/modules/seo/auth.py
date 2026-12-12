@@ -29,7 +29,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import Request, Response
 
-from . import identity
+from . import accounts, identity
 from .config import config
 from .db import get, now, run
 from .permissions import can
@@ -104,6 +104,9 @@ def load_user(request: Request) -> dict | None:
     token = session_token(request)
     if not token:
         return None
+    if accounts.enabled():
+        # Flowmerce's own sign-in (accounts.py): the person is read again from flowmerce.auth once a minute.
+        return accounts.load_person(sha256(token))
     if identity.enabled():
         # People come from Supabase: only a session that began with a Supabase sign-in counts, and the person's
         # access is the one the database gives them now (identity.py).

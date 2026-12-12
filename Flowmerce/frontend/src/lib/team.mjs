@@ -33,3 +33,33 @@ export function levelsSummary(levels, sections) {
 export function signInAddress(origin, basePath) {
     return `${origin}${basePath ?? ''}/login`;
 }
+
+/**
+ * Whether Settings → Team is the online page (roles per section, people with their own sign-in): with Supabase
+ * sign-in, and with Flowmerce's own sign-in (owner, 12 Dec 2026; ADR 0014). Otherwise it is the local list.
+ */
+export function isOnlineTeam(me) {
+    return me?.identity === 'supabase' || me?.identity === 'flowmerce';
+}
+
+/**
+ * The Team page's sentences that depend on where sign-ins are kept: `signIn` is the page's own answer
+ * ("flowmerce" or "supabase"). With Flowmerce's own sign-in nothing is shared with other apps, and a new or reset
+ * person must choose their own password when they next sign in.
+ */
+export function teamWording(signIn) {
+    if (signIn === 'flowmerce') {
+        return {
+            peopleSub: 'Each person has their own sign-in. The owner is not changed on this page.',
+            ownerCell: 'Owner',
+            resetNote: 'Their current password stops working and they are signed out of Flowmerce everywhere. They choose their own password when they next sign in.',
+            handoverNote: 'They choose their own password when they first sign in with this one.',
+        };
+    }
+    return {
+        peopleSub: 'Each person has their own sign-in. The owner is changed in Supabase only.',
+        ownerCell: 'In Supabase',
+        resetNote: 'Their current password stops working and they are signed out of Flowmerce. The sign-in is shared by every app on the ERP project, so the new password applies there too.',
+        handoverNote: 'They can choose their own password after signing in: account menu (bottom left) → Change password.',
+    };
+}

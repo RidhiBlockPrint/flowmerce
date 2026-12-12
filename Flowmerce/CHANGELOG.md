@@ -2,6 +2,64 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-12 (Flowmerce's own sign-in, steps 1-4: behind a switch, off)
+
+### Architecture
+- ADR 0014 (owner, 12 Dec 2026): Flowmerce's logins move out of Supabase's shared sign-in store into its own locked
+  table `flowmerce.auth` (`new-database-sql/flowmerce_auth.sql`, run 12 Dec 2026 on the ERP project).
+
+### Added
+- `seo/accounts.py` and `seo/accounts_store.py`: with `FLOWMERCE_SIGN_IN=flowmerce` (plus the Supabase URL and secret
+  key) on the hosted copy, Flowmerce checks passwords against that table. Eight wrong passwords in a row pause the
+  account for 15 minutes, kept in the table. A new or reset person must choose their own password before anything
+  else opens (the server refuses other calls; the Change password box opens by itself and cannot be closed). The
+  owner key signs in only until an owner has a password. Each session reads its person again once a minute.
+- `/api/auth/me` says `identity: "flowmerce"` and adds `mustChangePassword` and `hasPassword` to `access`.
+- Tests: `tests/unit/seo/test_accounts.py`, `tests/integration/seo/test_accounts_sign_in.py`, the stand-in table
+  `tests/fixtures/accounts.py`, and the current-password rule in `frontend/tests/session.test.mjs`.
+- Step 3, `seo/team_accounts.py`: with the own sign-in on, Settings → Team keeps people, their stores and the named
+  roles in the new tables. A person and their sign-in are one row, added in one step (no half-made person to undo);
+  a new or reset person must choose their own password at their next sign-in, and a reset signs them out everywhere
+  at once and clears any pause. Any person may be reset (every sign-in in the table is Flowmerce's own). A role or
+  access change applies at the person's next click. Every change names the owner or admin in the table's history.
+  The page still makes one request when it opens (four table reads behind it). The screen's wording follows the
+  sign-in (`teamWording`, `isOnlineTeam` in `frontend/src/lib/team.mjs`); with Supabase sign-in it is unchanged.
+  Tests: `tests/integration/seo/test_team_accounts.py`, `frontend/tests/team.test.mjs`.
+
+### Changed
+- `identity.enabled()` is off while the own sign-in is on, so only one of the two ever signs people in
+  (`config.own_sign_in_on`). The local people list cannot be changed under either online sign-in.
+
+- Step 4, `new-database-sql/flowmerce_auth_move_people.sql`: copies the active owners and admins from today's
+  Supabase people list into `flowmerce.auth` (same workspace, role and brands, no password, `moved_from_user_id`
+  kept). Dry run on 12 Dec 2026: 2 people (1 owner, 1 admin), no picked brands, nothing to refuse, no other members
+  on Supabase. Moved on 12 Dec 2026 at the owner's yes; the check showed 2 people (1 owner, 1 admin), none with a
+  password, 2 "added" history lines, and the Supabase people list unchanged.
+
+### Known limits
+- Off everywhere until step 4 (move the owner and admin across). With the switch on today only the owner key would
+  get in, until the owner adds people on Settings → Team.
+- A sign-in's own saves (time, wrong-password count, new password) are sent once, not retried, so a wrong password
+  is never counted twice; a brief Supabase error during a correct sign-in asks the person to try again.
+- Role changes and deletions name the admin's workspace as well as the role (the secret key passes the database's
+  row rules), so a role of another workspace cannot be changed from here (reviewer, 12 Dec).
+- If the stores picked for a new person cannot be saved, the person is added with no store and the message says so
+  (the Supabase path removes the half-made person instead; here the person and sign-in are one row already saved).
+- Not checked against the real table: the combined read of a person with their workspace, stores and access role
+  (`accounts_store.PERSON`, each link named by its constraint, checked in the database on 12 Dec). The tests use a
+  stand-in; the first real read is at step 4.
+- A wrong password for a real account also saves its count (one more database write), so close timing could tell
+  that an account exists; the pauses limit how often anyone can try.
+- Reviewer fixes before commit: a Supabase outage is tried once a minute with one 5-second try (it could have held
+  every page up); a person with no password yet costs the same check as a wrong password; a wrong password whose
+  count cannot be saved is still "wrong password" and still counted by the in-memory pauses; the Team and people-list
+  wording no longer says Supabase under the own sign-in.
+- No browser check yet: the forced Change password box and Settings → Team under the own sign-in need the hosted
+  frontend with a test table.
+
+### Way back
+- Leave `FLOWMERCE_SIGN_IN` unset (the default). Once set on the Droplet: remove it and recreate the container.
+
 ## 2026-12-12 (CRO Offers calendar, phase 1; committed 12 Dec 2026)
 
 ### Added

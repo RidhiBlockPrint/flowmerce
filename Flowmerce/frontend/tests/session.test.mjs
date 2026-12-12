@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { LONG_SESSION_SECONDS, SESSION_COOKIE, SHORT_SESSION_SECONDS, createToken, same, verifyToken } from '../src/lib/session.mjs';
-import { generatePassword, passwordProblem } from '../src/lib/passwords.mjs';
+import { currentPasswordNeeded, generatePassword, passwordProblem } from '../src/lib/passwords.mjs';
 
 const USER = 'admin';
 const KEY = 'owner-key-for-tests-0123456789';
@@ -81,4 +81,13 @@ test('a typed password needs 12 to 200 characters', () => {
     assert.match(passwordProblem(undefined), /at least 12/);
     assert.equal(passwordProblem('twelve chars'), '');
     assert.match(passwordProblem('x'.repeat(201)), /200 characters or fewer/);
+});
+
+test('changing your own password asks for the current one only where you have one', () => {
+  assert.equal(currentPasswordNeeded({ identity: 'supabase', access: { hasPassword: false } }), true);
+  assert.equal(currentPasswordNeeded({ identity: 'flowmerce', access: { hasPassword: true } }), true);
+  assert.equal(currentPasswordNeeded({ identity: 'flowmerce', access: { hasPassword: false } }), false);   // the owner key's first sign-in
+  assert.equal(currentPasswordNeeded({ identity: 'flowmerce', access: null }), false);
+  assert.equal(currentPasswordNeeded({ identity: 'local', access: null }), false);
+  assert.equal(currentPasswordNeeded(undefined), false);
 });

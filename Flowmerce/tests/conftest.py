@@ -22,7 +22,7 @@ from typing import Any, NoReturn
 import httpx
 import pytest
 
-pytest_plugins = ["tests.fixtures.seo", "tests.fixtures.supabase"]
+pytest_plugins = ["tests.fixtures.seo", "tests.fixtures.supabase", "tests.fixtures.accounts"]
 
 THIS_COMPUTER = ("localhost", "127.0.0.1", "::1", "")
 _refused: list[str] = []

@@ -1,0 +1,247 @@
+"""Settings → Team with Flowmerce's own sign-in (owner, 12 Dec 2026; ADR 0014, step 3): roles,
+people, their stores, switching off and password resets in `flowmerce.auth`, through the real HTTP
+stack against the FakeAuthTable stand-in. The rules shared with Supabase sign-in (one admin always
+remains, nobody changes their own access, a role in use is kept) are tested in
+test_team_supabase.py; here each is checked once to prove the own sign-in goes through them."""
+
+import pytest
+from tests.fixtures.accounts import H, login, signed_in
+
+from flowmerce.modules.seo import auth, team_accounts
+from flowmerce.modules.seo.app import create_app
+from flowmerce.modules.seo.identity import IdentityError
+
+ADS_TEAM = {"ads": "full", "shipping": "view"}
+SHIPPING_TEAM = {"shipping": "full"}
+NEW_PASSWORD = "a generated password 1234"
+
+
+@pytest.fixture(scope="module")
+def app():
+    return create_app()
+
+
+@pytest.fixture
+def team(own_sign_in):
+    """The workspace: Asha the owner, and Meta with the Ads team role."""
+    own_sign_in.ads = own_sign_in.role("Ads team", ADS_TEAM)
+    own_sign_in.asha = own_sign_in.person("asha@ridhi.test", "owner")
+    own_sign_in.meta = own_sign_in.person("meta@ridhi.test", access_role=own_sign_in.ads)
+    return own_sign_in
+
+
+@pytest.fixture
+def owner(app, team):
+    return signed_in(app, "asha@ridhi.test")
+
+
+def add(client, email="kiran@ridhi.test", **extra):
+    body = {"name": "Kiran", "email": email, "password": NEW_PASSWORD, "access": "admin", **extra}
+    return client.post("/api/users/team/people", json=body, headers=H)
+
+
+def change(client, person_id, **body):
+    return client.patch(f"/api/users/team/people/{person_id}", json=body, headers=H)
+
+
+def reset(client, person_id):
+    return client.post(
+        f"/api/users/team/people/{person_id}/password", json={"password": NEW_PASSWORD}, headers=H
+    )
+
+
+def writes(table_fake, since=0):
+    return [c for c in table_fake.calls[since:] if c[0] != "GET"]
+
+
+# ---------------- the page ----------------
+
+
+def test_the_team_page_reads_the_own_table_and_says_so(owner, team):
+    page = owner.get("/api/users/team").json()
+    assert page["signIn"] == "flowmerce" and page["canAddPeople"] is True
+    by_name = {p["name"]: p for p in page["people"]}
+    assert by_name["Asha"]["access"] == "owner" and by_name["Asha"]["you"] is True
+    assert by_name["Meta"]["accessLabel"] == "Ads team" and by_name["Meta"]["you"] is False
+    assert [r["name"] for r in page["roles"]] == ["Ads team"]
+    assert page["roles"][0]["people"] == 1
+    assert {s["code"] for s in page["stores"]} == {"RBP", "CPC"}
+
+
+def test_only_owners_and_admins_open_the_team_page(app, team):
+    assert signed_in(app, "meta@ridhi.test").get("/api/users/team").status_code == 403
+
+
+def test_a_table_outage_says_so_and_changes_nothing(owner, team):
+    team.down = True
+    r = owner.get("/api/users/team")
+    assert r.status_code == 503 and "could not read the team" in r.json()["error"]
+
+
+# ---------------- people ----------------
+
+
+def test_a_new_person_is_one_row_that_must_choose_their_own_password(app, owner, team):
+    before = len(team.calls)
+    r = add(owner)
+    assert r.status_code == 200 and r.json()["email"] == "kiran@ridhi.test"
+    row = team.by_email("kiran@ridhi.test")
+    assert row["role"] == "admin" and row["must_change_password"] is True
+    assert row["password_hash"] != NEW_PASSWORD and auth.verify_password(
+        NEW_PASSWORD, row["password_hash"]
+    )
+    made = writes(team, before)
+    assert [(c[0], c[3]) for c in made] == [("POST", "auth")]
+    assert made[0][2] == team.asha["id"]  # the history names Asha as the one who added Kiran
+    kiran = signed_in(app, "kiran@ridhi.test", NEW_PASSWORD).get("/api/auth/me").json()
+    assert kiran["access"]["mustChangePassword"] is True
+
+
+def test_a_person_with_a_named_role_gets_its_sections_and_is_stored_as_member(app, owner, team):
+    assert add(owner, access=team.ads).status_code == 200
+    row = team.by_email("kiran@ridhi.test")
+    assert row["role"] == "member" and row["access_role_id"] == team.ads
+    assert "sections" not in row  # a person's sections come from their role, never a copy
+    me = signed_in(app, "kiran@ridhi.test", NEW_PASSWORD).get("/api/auth/me").json()
+    assert set(me["access"]["sections"]) == {"shipping", "ads"}
+
+
+def test_a_new_person_can_be_given_one_store_only(app, owner, team):
+    assert add(owner, stores=["store-cpc"]).status_code == 200
+    row = team.by_email("kiran@ridhi.test")
+    assert row["all_stores"] is False and row["stores"] == ["CPC"]
+    page = owner.get("/api/users/team").json()
+    kiran = next(p for p in page["people"] if p["name"] == "Kiran")
+    assert kiran["storeIds"] == ["store-cpc"]
+
+
+def test_an_email_already_on_the_team_is_turned_down(owner, team):
+    r = add(owner, email="meta@ridhi.test")
+    assert r.status_code == 409 and r.json()["error"] == (
+        "meta@ridhi.test is already on the team. Look for them in the list."
+    )
+
+
+def test_a_short_password_is_turned_down_before_anything_is_saved(owner, team):
+    before = len(team.calls)
+    r = owner.post(
+        "/api/users/team/people",
+        json={"name": "Kiran", "email": "kiran@ridhi.test", "password": "short", "access": "admin"},
+        headers=H,
+    )
+    assert r.status_code == 400 and not writes(team, before)
+
+
+def test_stores_that_cannot_be_saved_say_the_person_was_added_without_one(owner, team, monkeypatch):
+    def no_answer(*_args):
+        raise IdentityError("unavailable", "no answer")
+
+    monkeypatch.setattr(team_accounts, "set_person_stores", no_answer)
+    r = add(owner, stores=["store-cpc"])
+    assert r.status_code == 503 and "they were added, with no store yet" in r.json()["error"]
+    assert team.by_email("kiran@ridhi.test")["stores"] == []  # sees no store, never more
+
+
+def test_switching_someone_off_signs_them_out_at_their_next_click(app, owner, team):
+    meta = signed_in(app, "meta@ridhi.test")
+    assert meta.get("/api/auth/me").status_code == 200
+    assert change(owner, team.meta["id"], active=False).status_code == 200
+    assert team.meta["is_active"] is False  # kept, never deleted
+    assert meta.get("/api/auth/me").status_code == 401
+
+
+def test_a_role_change_applies_at_the_next_click_not_a_minute_later(app, owner, team):
+    meta = signed_in(app, "meta@ridhi.test")
+    assert "ads" in meta.get("/api/auth/me").json()["access"]["sections"]
+    r = owner.patch(f"/api/users/team/roles/{team.ads}", json={"levels": SHIPPING_TEAM}, headers=H)
+    assert r.status_code == 200
+    assert meta.get("/api/auth/me").json()["access"]["sections"] == ["shipping"]
+
+
+def test_making_someone_an_admin_clears_their_named_role(owner, team):
+    assert change(owner, team.meta["id"], access="admin").status_code == 200
+    assert team.meta["role"] == "admin" and team.meta["access_role_id"] is None
+
+
+def test_the_owner_row_is_not_changed_on_this_page(owner, team):
+    r = change(owner, team.asha["id"], active=False)
+    assert r.status_code == 409
+    assert r.json()["error"] == "Asha is the owner: their access is not changed on this page."
+
+
+def test_an_admin_cannot_switch_themself_off(app, owner, team):
+    admin = team.person("ravi@ridhi.test", "admin")
+    r = change(signed_in(app, "ravi@ridhi.test"), admin["id"], active=False)
+    assert r.status_code == 409 and r.json()["error"] == "You cannot switch yourself off."
+
+
+# ---------------- passwords ----------------
+
+
+def test_a_reset_password_works_the_old_one_does_not_and_they_are_signed_out(app, owner, team):
+    meta = signed_in(app, "meta@ridhi.test")
+    team.meta.update(failed_sign_ins=5)
+    r = reset(owner, team.meta["id"])
+    assert r.status_code == 200 and r.json() == {"email": "meta@ridhi.test"}
+    assert meta.get("/api/auth/me").status_code == 401
+    assert team.meta["must_change_password"] is True and team.meta["failed_sign_ins"] == 0
+    assert team.meta["password_changed_at"] != "2026-12-01T00:00:00+00:00"  # ends other sessions
+    after = signed_in(app, "meta@ridhi.test", NEW_PASSWORD).get("/api/auth/me").json()
+    assert after["access"]["mustChangePassword"] is True
+    assert login(app, "meta@ridhi.test").status_code == 401  # the old password
+
+
+def test_the_owner_and_you_change_your_own_password_yourselves(owner, team):
+    r = reset(owner, team.asha["id"])
+    assert r.status_code == 409 and "from the account menu" in r.json()["error"]
+
+
+def test_only_the_owner_resets_an_admins_password(app, owner, team):
+    team.person("ravi@ridhi.test", "admin")
+    other = team.person("nina@ridhi.test", "admin")
+    r = reset(signed_in(app, "ravi@ridhi.test"), other["id"])
+    assert r.status_code == 409 and "only the owner resets" in r.json()["error"]
+    assert reset(owner, other["id"]).status_code == 200
+
+
+# ---------------- roles ----------------
+
+
+def test_a_new_role_is_saved_with_a_level_for_every_section(owner, team):
+    r = owner.post(
+        "/api/users/team/roles", json={"name": "Shipping", "levels": SHIPPING_TEAM}, headers=H
+    )
+    assert r.status_code == 200
+    saved = team.roles[r.json()["id"]]["section_levels"]
+    assert saved["shipping"] == "full" and saved["ads"] == "hidden"
+
+
+def test_two_roles_cannot_share_a_name(owner, team):
+    r = owner.post("/api/users/team/roles", json={"name": "Ads team", "levels": {}}, headers=H)
+    assert r.status_code == 409 and "already a role called Ads team" in r.json()["error"]
+
+
+def test_a_role_still_given_to_someone_is_kept_and_an_unused_one_goes(owner, team):
+    r = owner.delete(f"/api/users/team/roles/{team.ads}", headers=H)
+    assert r.status_code == 409 and team.ads in team.roles
+    unused = team.role("Old role", SHIPPING_TEAM)
+    assert owner.delete(f"/api/users/team/roles/{unused}", headers=H).status_code == 200
+    assert unused not in team.roles
+
+
+def test_every_change_names_who_made_it(owner, team):
+    before = len(team.calls)
+    change(owner, team.meta["id"], name="Meta Ads")
+    reset(owner, team.meta["id"])
+    made = writes(team, before)
+    assert made and all(c[2] == team.asha["id"] for c in made)
+
+
+def test_a_role_from_another_workspace_cannot_be_changed_or_deleted(owner, team):
+    theirs = team.role("Their team", ADS_TEAM, workspace="ws-2")
+    changed = owner.patch(
+        f"/api/users/team/roles/{theirs}", json={"levels": SHIPPING_TEAM}, headers=H
+    )
+    removed = owner.delete(f"/api/users/team/roles/{theirs}", headers=H)
+    assert changed.status_code == 404 and removed.status_code == 404
+    assert team.roles[theirs]["section_levels"] == ADS_TEAM  # left as it was

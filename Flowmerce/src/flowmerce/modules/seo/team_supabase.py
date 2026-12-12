@@ -63,16 +63,20 @@ def add_role(token: str, row: dict[str, Any]) -> dict[str, Any]:
     return _one(_write("POST", "access_role", token, json=row))
 
 
-def change_role(token: str, role_id: str, changes: dict[str, Any]) -> dict[str, Any]:
-    return _one(_write("PATCH", "access_role", token, params={"id": f"eq.{role_id}"}, json=changes))
+def change_role(
+    token: str, workspace_id: str, role_id: str, changes: dict[str, Any]
+) -> dict[str, Any]:
+    params = {"id": f"eq.{role_id}", **_in(workspace_id)}
+    return _one(_write("PATCH", "access_role", token, params=params, json=changes))
 
 
-def remove_role(token: str, role_id: str) -> None:
-    _one(_write("DELETE", "access_role", token, params={"id": f"eq.{role_id}"}))
+def remove_role(token: str, workspace_id: str, role_id: str) -> None:
+    params = {"id": f"eq.{role_id}", **_in(workspace_id)}
+    _one(_write("DELETE", "access_role", token, params=params))
 
 
 def set_sections_of_role_holders(
-    token: str, role_id: str, sections: list[str]
+    token: str, workspace_id: str, role_id: str, sections: list[str]
 ) -> list[dict[str, Any]]:
     """Keep `member.sections` of everyone with this role in step with it (ADR 0012, addition,
     point 3).
@@ -81,7 +85,7 @@ def set_sections_of_role_holders(
         "PATCH",
         "member",
         token,
-        params={"access_role_id": f"eq.{role_id}"},
+        params={"access_role_id": f"eq.{role_id}", **_in(workspace_id)},
         json={"sections": sections},
     )
 

@@ -105,6 +105,10 @@ class Config:
     # to reset a password (team_supabase.py). Without it the Team page still edits roles and access, but cannot add
     # people or reset passwords. Only in the host's settings: never in the browser, the code or a log.
     identity_secret_key = env("FLOWMERCE_SUPABASE_SECRET_KEY")
+    # Flowmerce's own sign-in (owner, 12 Dec 2026; accounts.py): "flowmerce" checks passwords against the locked
+    # table flowmerce.auth instead of Supabase's shared sign-in store. Needs the URL and the secret key above;
+    # without them today's sign-in stays (app.py says so at start). Empty, the default: today's sign-in.
+    own_sign_in = env("FLOWMERCE_SIGN_IN").lower() == "flowmerce"
 
     # Safety switch. Until an admin sets this, the server refuses every request that would make an
     # article visible on a storefront, whoever asks. Hidden Shopify drafts are still allowed.
@@ -173,6 +177,12 @@ class Config:
 
 
 config = Config()
+
+def own_sign_in_on() -> bool:
+    """True when the hosted copy signs people in against Flowmerce's own table (accounts.py). The one place that
+    decides it, so Supabase sign-in (identity.enabled) can never be on at the same time."""
+    return bool(config.hosted and config.own_sign_in and config.identity_url and config.identity_secret_key)
+
 
 
 def is_brand(v: object) -> bool:
