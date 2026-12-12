@@ -17,7 +17,9 @@
 import { DemoError, hoursAgo } from '../util.js';
 
 const DAY = 864e5;
-const HISTORY_DAYS = 90;
+// About 13 months of sample days (7 Dec 2026), as the CRO demo: the Overview's Month strip shows 12 months and the first
+// needs the month before it. With 90 days it showed only 3 months.
+const HISTORY_DAYS = 400;
 const BASE_FX = 88;
 const PLATFORMS = ['all', 'meta', 'google'];
 
@@ -28,13 +30,25 @@ const ACCOUNTS = {
 
 export const DEFAULT_RULES = {
   fx_rate: BASE_FX, goal_daily_sales: 20000, bulk_order_min: 1500,
-  target_roas: 2.2, target_mer: 2.5, mer_floor: 2.2,
+  target_roas: 2.2, target_mer: 2.5, mer_floor: 2.2, break_even_mer: 3.0, // break-even: owner, 11 Dec 2026
   gate_green_3d: 2.2, gate_green_7d: 2.0, gate_red: 1.8,
   budget_up_7d: 2.2, budget_up_3d: 1.8, budget_down_7d: 1.6, budget_down_3d: 1.4, budget_step_pct: 20,
   test_spend: 110, proven_spend: 220, stop_roas: 1.5, scale_roas: 2.2, scale_3d_roas: 1.8, scale_min_purchases: 5,
-  graduate_min_purchases: 3, cbo_min_ads: 4, cbo_max_ads: 8,
+  graduate_min_purchases: 3, cbo_min_ads: 4, cbo_max_ads: 8, max_offer_pct: 70,
+  // The media buyer's sheet (owner, 9 Dec 2026): judging a test, copy tests and audience tests (cards on Today).
+  win_roas: 2.2, extend_roas: 1.8, extend_days: 2,
+  copy_winner_purchases: 20, copy_test_days: 3, copy_min_purchases: 5,
+  audience_min_purchases: 30, audience_min_roas: 2.2, audience_daily_budget: 50, audience_test_days: 5, audience_win_pct: 15,
+  audience_test_purchases: 10, audience_max_running: 2,
 };
-const RULE_LIMITS = { fx_rate: [1, 500], goal_daily_sales: [100, 1e7], bulk_order_min: [50, 1e6], budget_step_pct: [1, 50], cbo_min_ads: [1, 50], cbo_max_ads: [1, 50] };
+const RULE_LIMITS = { fx_rate: [1, 500], goal_daily_sales: [100, 1e7], bulk_order_min: [50, 1e6], budget_step_pct: [1, 50], cbo_min_ads: [1, 50], cbo_max_ads: [1, 50], max_offer_pct: [0, 100],
+  extend_days: [1, 14], copy_winner_purchases: [1, 1000], copy_test_days: [1, 30], copy_min_purchases: [1, 100], audience_min_purchases: [1, 1000],
+  audience_daily_budget: [1, 10000], audience_test_days: [1, 30], audience_win_pct: [1, 200], audience_test_purchases: [1, 100], audience_max_running: [1, 10] };
+// "Needs a fair test" (metrics.is_starved, owner 9 Dec 2026). The sample ads have no ad text, so the
+// "Old sale text" cards only appear on real data.
+const STARVED_DAYS = 3;
+const FAIR_TEST_DAYS = 3;
+const MOST_FAIR_TEST_CARDS = 10;
 
 const LINES = { quilt: 'Quilt', rectangle: 'Rectangle tablecloth', round: 'Round tablecloth', stripe: 'Stripe tablecloth', skirt: 'Tree skirt', all: 'All products' };
 const HOOKS = {
@@ -121,7 +135,7 @@ function account(brand) {
     const testing = c.type === 'abo';
     const launchedAgo = over.launchedAgo ?? (testing ? 2 + Math.floor(u(2) * 44) : 18 + Math.floor(u(2) * 66));
     const roll = u(3);
-    const status = c.type === 'catalog' ? 'ACTIVE' : roll < 0.66 ? 'ACTIVE' : roll < 0.84 ? 'PAUSED' : 'ADSET_PAUSED';
+    const status = over.status ?? (c.type === 'catalog' ? 'ACTIVE' : roll < 0.66 ? 'ACTIVE' : roll < 0.84 ? 'PAUSED' : 'ADSET_PAUSED');
     const dud = testing && u(4) < 0.18;
     const strength = dud ? 0 : 0.66 + u(5) * 1.1;
     const hook3 = 0.13 + u(10) * 0.38;
@@ -134,7 +148,7 @@ function account(brand) {
       q: c.quality * strength * (over.lift ?? 1), fatigue: launchedAgo > 45 && u(8) < 0.5 ? 0.72 : 1,
       ctr: 0.021 + u(9) * 0.036, cpm: 42 + u(11) * 46, lpvRate: 0.9 + u(12) * 0.07, atcRate: 0.06 + u(13) * 0.15, icRate: 0.27 + u(14) * 0.1,
       aov: 92 + u(15) * 34, hook3, p25: hook3 * (0.35 + u(16) * 0.4), r50: 0.42 + u(17) * 0.2, r75: 0.5 + u(18) * 0.17, r95: 0.55 + u(19) * 0.18,
-      watch: 4 + Math.round(u(20) * 5), length: 15 + Math.round(u(21) * 15),
+      watch: 4 + Math.round(u(20) * 5), length: 15 + Math.round(u(21) * 15), dailySpend: over.dailySpend,
       adset: c.type === 'cbo' ? `${c.name.split('|').pop().trim()}-${1 + (k % 2)}` : c.type === 'abo' ? `V${60 + idx} | ${hook}` : `${TYPE_LABEL[c.type]} ad set`,
     });
   };
@@ -153,6 +167,10 @@ function account(brand) {
     const total = mine.reduce((s, a) => s + a.weight, 0);
     for (const a of mine) a.dailySpend = c.type === 'abo' ? c.budget / mine.length * (0.6 + fixed(seed, a.idx, 30) * 0.8) : c.budget * a.weight / total;
   }
+  // One test ad left running for a month on $2 a day, after the budgets above are shared out, so Ads > Today shows a
+  // Stalled tests card (owner, 11 Dec 2026).
+  const test = campaigns.find((x) => x.platform === 'meta' && x.type === 'abo' && x.status === 'ACTIVE');
+  if (test) addAd(test, test.nAds, { launchedAgo: 30, status: 'ACTIVE', dailySpend: 2 });
   built[brand] = { brand, seed, campaigns, ads, cache: new Map() };
   return built[brand];
 }
@@ -243,7 +261,7 @@ function ctx(query, db) {
   if (to - from > 366) throw new DemoError(400, 'Pick at most 366 days.', 'bad_request');
   const days = to - from + 1;
   // The same comparisons as the Python module: previous period (default), previous year (same dates or same
-  // weekdays), custom (?cfrom= first day, same length) or none. The demo keeps 90 days, so a year back is empty.
+  // weekdays), custom (?cfrom= first day, same length) or none. The demo keeps about 13 months of days.
   let compare = COMPARES.includes(query.compare) ? query.compare : 'previous';
   if (compare === 'custom' && !ok(query.cfrom)) compare = 'previous';
   if (compare === 'custom' && dayNum(query.cfrom) >= from) throw new DemoError(400, 'The comparison must start before the chosen days.', 'bad_request');
@@ -429,7 +447,13 @@ function actionList(c, db) {
   for (const a of ads.filter((x) => x.verdict === 'iterate' && x.status === 'ACTIVE' && !['none', 'early'].includes(x.weakest.key)).sort((x, y) => y.spend_7d - x.spend_7d).slice(0, 3))
     push({ id: `iterate:${a.id}`, group: 'iterate', title: a.name, where: `${a.campaign} › ${a.ad_set}`, current: `7-day ROAS ${a.roas_7d?.toFixed(2) ?? 'n/a'}`, proposed: `New version that fixes the ${a.weakest.label.toLowerCase()}`,
       evidence: `${a.reason} Weakest step: ${a.weakest.label}.` });
-  const order = { stop: 0, refresh: 1, budget: 2, iterate: 3 };
+  const test = c.rules.test_spend;
+  const starved = ads.filter((x) => x.campaign_type === 'abo' && x.status === 'ACTIVE' && x.days_live >= STARVED_DAYS && x.lifetime.spend < test);
+  for (const a of starved.sort((x, y) => x.days_live - y.days_live).slice(0, MOST_FAIR_TEST_CARDS))
+    push({ id: `test:${a.id}`, group: 'test', title: a.name, where: `${a.campaign} › ${a.ad_set}`, current: `$${Math.round(a.lifetime.spend)} of $${Math.round(test)} after ${a.days_live} days`,
+      proposed: `New ad set: $${Math.round(test)} over ${FAIR_TEST_DAYS} days`, evidence: 'A new version is judged only after its test spend; it has not had it.',
+      daily_impact: Math.round(test / FAIR_TEST_DAYS) });
+  const order = { offer: 0, stop: 1, test: 2, refresh: 3, budget: 4, iterate: 5 };
   return out.sort((a, b) => order[a.group] - order[b.group]).map((a, i) => ({ n: i + 1, ...a }));
 }
 
@@ -473,7 +497,9 @@ export function seed(db) {
   db.ads = {
     rules: { ridhi: { ...DEFAULT_RULES, fx_from: from }, cpc: { ...DEFAULT_RULES, fx_from: from, goal_daily_sales: 8000 } },
     status: { ridhi: {}, cpc: {} },
+    offer: { ridhi: { live_offer: null, updated_by: null, updated_at: null }, cpc: { live_offer: null, updated_by: null, updated_at: null } },
     history: [],
+    today: { ridhi: {}, cpc: {} }, // Ads > Today's marks: { card id: { status, reason, look_again, on } }
   };
 }
 
@@ -540,6 +566,38 @@ export const routes = [
       notes: ['Platform sales are what Meta and Google each claim. They are never added together: the total is the store\'s own sales.',
         c.brand === 'ridhi' ? `Meta is billed in rupees and shown in dollars at Rs ${c.rules.fx_rate} = $1 (Rules tab).` : null].filter(Boolean) };
   }],
+  // The Overview strip by week or month: one row a day from `from` to `to`, as in the overview's trend (sample data starts
+  // HISTORY_DAYS ago, so older days are left out).
+  ['GET', '/ads/days', ({ query, db }) => {
+    const c = ctx({ ...query, compare: 'none' }, db);
+    const trend = [];
+    for (let d = Math.max(c.from, todayNum() - HISTORY_DAYS); d <= c.to; d++) {
+      const meta = platformTotals(c.acc, 'meta', d, d, c.fx), google = platformTotals(c.acc, 'google', d, d, 1), store = storeDay(c.acc, d, c.rules);
+      const mer = div(store.sales_ex_bulk, meta.spend + google.spend);
+      trend.push({ date: isoOf(d), meta_spend: round2(meta.spend), google_spend: round2(google.spend), spend: round2(meta.spend + google.spend), sales: round2(store.sales), sales_ex_bulk: round2(store.sales_ex_bulk),
+        mer: ratio(store.sales, meta.spend + google.spend), mer_ex_bulk: mer === null ? null : round2(mer), orders: store.orders, colour: dayColour(mer, c.rules), in_range: true });
+    }
+    return { ...info(c), trend, gate_lines: { green: c.rules.gate_green_3d, red: c.rules.gate_red } };
+  }],
+  // Both brands' days added up (ads/service.py company_days).
+  ['GET', '/ads/company-days', ({ query, db }) => {
+    const daysOf = routes.find((r) => r[1] === '/ads/days')[2];
+    const added = new Map();
+    let one = null;
+    for (const brand of ['ridhi', 'cpc']) {
+      one = daysOf({ query: { ...query, brand, platform: 'all' }, db });
+      for (const r of one.trend) {
+        const t = added.get(r.date) ?? { date: r.date, spend: 0, sales_ex_bulk: 0, orders: 0 };
+        t.spend += r.spend; t.sales_ex_bulk += r.sales_ex_bulk; t.orders += r.orders;
+        added.set(r.date, t);
+      }
+    }
+    const trend = [...added.values()].sort((a, b) => (a.date < b.date ? -1 : 1)).map((t) => {
+      const m = div(t.sales_ex_bulk, t.spend);
+      return { ...t, spend: round2(t.spend), sales_ex_bulk: round2(t.sales_ex_bulk), mer_ex_bulk: m === null ? null : round2(m) };
+    });
+    return { from: one.from, to: one.to, trend };
+  }],
   ['GET', '/ads/campaigns', ({ query, db }) => {
     const c = ctx(query, db);
     return { ...info(c), targets: { roas: c.rules.target_roas }, campaigns: campaignRows(c) };
@@ -601,10 +659,6 @@ export const routes = [
     db.ads.history.unshift({ id: db.ads.history.length + 1, brand: d.brand, action_id: f.id, title: `${f.title}: ${f.entity.name}`, group: 'diagnosis', status: body.status, by: 'Demo user', at: new Date().toISOString() });
     return { ...f, status: body.status };
   }],
-  ['GET', '/ads/search-terms', ({ query, db }) => {
-    const c = ctx({ ...query, platform: 'google' }, db);
-    return { ...info(c), ...googleDetail(c) };
-  }],
   ['GET', '/ads/gap', ({ query, db }) => {
     const c = ctx({ ...query, platform: 'meta', from: undefined, to: undefined }, db);
     const pairs = gapPairs(c);
@@ -612,28 +666,29 @@ export const routes = [
       rule: { roas: c.rules.scale_roas, purchases: c.rules.graduate_min_purchases, spend: c.rules.proven_spend },
       note: 'Ads are matched by their post, not by their code, because a code can be reused for a different product.' };
   }],
-  ['GET', '/ads/actions', ({ query, db }) => {
+  // Ads > Today (owner, 11 Dec 2026; docs/plans/ads-today.md): the same rules' cards in one ranked list, with Done,
+  // Dismiss (with a reason) and Look again (with a day). The demo has no Diagnosis or Google cards.
+  ['GET', '/ads/today', ({ query, db }) => todayAnswer(ctx({ ...query, from: undefined, to: undefined }, db), db)],
+  ['POST', '/ads/today/mark', ({ query, body, db }) => {
     const c = ctx({ ...query, from: undefined, to: undefined }, db);
-    const actions = c.platform === 'google' ? [] : actionList(c, db);
-    return { brand: c.brand, platform: c.platform, as_of: isoOf(c.to), actions, open: actions.filter((a) => a.status === 'open').length,
-      daily_impact: actions.filter((a) => a.status === 'open').reduce((s, a) => s + a.daily_impact, 0),
-      history: db.ads.history.filter((h) => h.brand === c.brand).slice(0, 30),
-      google_note: 'No Google rules are agreed yet, so there are no automatic Google suggestions.',
-      read_only: 'Flowmerce does not change anything in Meta or Google. Make the change in the ad account, then mark it done here.' };
-  }],
-  ['PATCH', '/ads/actions/:id', ({ params, query, body, db }) => {
-    const c = ctx({ ...query, from: undefined, to: undefined }, db);
-    if (!['open', 'done', 'skipped'].includes(body.status)) throw new DemoError(400, "status must be 'open', 'done' or 'skipped'.", 'bad_request');
-    const action = actionList(c, db).find((a) => a.id === params.id);
-    if (!action) throw new DemoError(404, 'That suggestion no longer applies.', 'not_found');
-    if (body.status === 'open') delete db.ads.status[c.brand][action.id];
-    else db.ads.status[c.brand][action.id] = body.status;
-    db.ads.history.unshift({ id: db.ads.history.length + 1, brand: c.brand, action_id: action.id, title: action.title, group: action.group, status: body.status, by: 'Demo user', at: new Date().toISOString() });
-    return { ...action, status: body.status };
+    const t = todayAnswer(c, db);
+    if (!TODAY_MARKS.includes(body.status)) throw new DemoError(400, "status must be 'done', 'dismissed', 'later' or 'open'.", 'bad_request');
+    const card = [...t.cards, ...t.later, ...t.marked].find((x) => x.id === body.id);
+    if (!card) throw new DemoError(404, 'That card is no longer on Today: reload the page.', 'not_found');
+    const reason = String(body.reason ?? '').replace(/\s+/g, ' ').trim();
+    if (body.status === 'dismissed' && (reason.length < 3 || reason.length > 300)) throw new DemoError(400, 'Say why in 3 to 300 characters, so the team knows why it was dismissed.', 'bad_request');
+    const ahead = /^\d{4}-\d{2}-\d{2}$/.test(body.look_again ?? '') ? dayNum(body.look_again) - todayNum() : NaN;
+    if (body.status === 'later' && !(ahead >= 1 && ahead <= 60)) throw new DemoError(400, 'Pick a day to look again from tomorrow to 60 days ahead.', 'bad_request');
+    const extras = body.status === 'dismissed' ? { reason } : body.status === 'later' ? { look_again: body.look_again } : {};
+    todayMarks(db, c.brand)[card.id] = body.status === 'open' ? undefined : { status: body.status, on: isoOf(todayNum()), ...extras };
+    db.ads.history.unshift({ id: db.ads.history.length + 1, brand: c.brand, action_id: card.id, title: card.title, group: card.group,
+      status: body.status === 'done' || body.status === 'open' ? body.status : 'skipped', by: 'Demo user', at: new Date().toISOString(), ...extras });
+    return { ...card, state: body.status, ...extras };
   }],
   ['GET', '/ads/rules', ({ query, db }) => {
     const c = ctx(query, db);
-    return { brand: c.brand, rules: c.rules, defaults: DEFAULT_RULES, meta_currency: ACCOUNTS[c.brand].meta.currency, glossary: GLOSSARY.map(([term, meaning]) => ({ term, meaning })) };
+    return { brand: c.brand, rules: c.rules, defaults: DEFAULT_RULES, meta_currency: ACCOUNTS[c.brand].meta.currency, glossary: GLOSSARY.map(([term, meaning]) => ({ term, meaning })),
+      offer: db.ads.offer?.[c.brand] ?? { live_offer: null, updated_by: null, updated_at: null } }; // a demo saved before 11 Dec 2026 has no offer
   }],
   ['PATCH', '/ads/rules', ({ query, body, db }) => {
     const c = ctx(query, db);
@@ -645,9 +700,22 @@ export const routes = [
       next[k] = v;
     }
     if (next.cbo_min_ads > next.cbo_max_ads) throw new DemoError(400, 'The smallest number of ads in a CBO cannot be above the largest.', 'bad_request');
+    if (next.extend_roas > next.win_roas) throw new DemoError(400, "'More days: ROAS at least' cannot be above 'Win: ROAS at least'.", 'bad_request');
+    const extended = next.test_spend + next.test_spend * next.extend_days / 3;
+    if (extended >= next.proven_spend) throw new DemoError(400, `The test spend plus ${next.extend_days} more days ($${Math.round(extended).toLocaleString('en-US')}) must stay under the proven spend ($${next.proven_spend}): give fewer days or raise the proven spend.`, 'bad_request');
     if (next.fx_rate !== c.rules.fx_rate) next.fx_from = isoOf(todayNum());
     db.ads.rules[c.brand] = next;
     return { brand: c.brand, rules: next };
+  }],
+  // The live offer, which Creative's version briefs write into new versions (on Rules since 11 Dec 2026).
+  ['PATCH', '/ads/rules/offer', ({ query, body, db }) => {
+    const c = ctx(query, db);
+    if (!body || typeof body !== 'object' || Object.keys(body).join() !== 'live_offer') throw new DemoError(400, 'Send the live offer as {live_offer: text}.', 'bad_request');
+    const text = String(body.live_offer ?? '').trim();
+    if (text.length > 200) throw new DemoError(400, 'The live offer is longer than 200 characters.', 'bad_request');
+    db.ads.offer ??= {};
+    db.ads.offer[c.brand] = { live_offer: text || null, updated_by: 'Demo user', updated_at: new Date().toISOString() };
+    return db.ads.offer[c.brand];
   }],
   // Both brands together (the company view on the Overview when the top bar says All): the same shape as the Python
   // module's GET /api/ads/company, built from each brand's own overview answer.
@@ -750,4 +818,92 @@ function dxAnswer(query, db) {
       'The window ends 3 days before today, so Meta has had time to attribute the purchases.'],
     read_only: 'Flowmerce does not change anything in Meta or Google. Make the change in the ad account, then mark it done here.',
   };
+}
+
+/* ------------------------------------------------------------------ Ads > Today */
+const TODAY_MARKS = ['done', 'dismissed', 'later', 'open'];
+const TODAY_GROUPS = { stop: 'Stop', budget: 'Budget', idle: 'Not spending', offer: 'Old sale text', result: 'Test result', refresh: 'Scale a winner',
+  test: 'Fair test', stalled: 'Stalled tests', iterate: 'New version', grow: 'Next test', diagnosis: 'Diagnosis', google: 'Google' };
+// A test ad still under its test spend after this many full days is stalled (owner, 11 Dec 2026; as ads/today.py).
+const STALLED_DAYS = 14;
+// Retargeting and bottom-of-funnel ad sets spend little by nature and are never stalled (owner, 11 Dec 2026).
+const RETARGETING_NAME = /retarget|remarket|\bbofu?\b/i;
+const isStalled = (a) => a.status === 'ACTIVE' && a.campaign_type !== 'catalog' && a.verdict === 'testing' && a.days_live >= STALLED_DAYS
+  && !RETARGETING_NAME.test(`${a.campaign} ${a.ad_set}`);
+/** One Stalled tests card per ad set: the ABO ads with a purchase at the winner's ROAS get a fair test, the rest are turned off. */
+function stalledCards(ads, r) {
+  const sets = new Map();
+  for (const a of ads.filter(isStalled)) sets.set(a.ad_set, [...(sets.get(a.ad_set) ?? []), a]);
+  return [...sets.values()].map((list) => stalledCard(list, r));
+}
+function stalledCard(list, r) {
+  const ads = [...list].sort((x, y) => y.lifetime.spend - x.lifetime.spend);
+  const worth = (a) => a.campaign_type === 'abo' && a.lifetime.purchases >= 1 && (a.lifetime.roas ?? 0) >= r.win_roas;
+  const retest = ads.filter(worth), off = ads.filter((a) => !worth(a));
+  const test = Math.round(r.test_spend), days = ads.map((a) => a.days_live).sort((x, y) => x - y);
+  const count = (n, thing) => `${n} ${thing}${n === 1 ? '' : 's'}`;
+  const line = (a) => `${a.name} ($${Math.round(a.lifetime.spend)}, ${a.lifetime.purchases ? `${count(a.lifetime.purchases, 'purchase')}, ROAS ${(a.lifetime.roas ?? 0).toFixed(2)}` : 'no purchase'})`;
+  const plan = [off.length ? `turn off ${off.length}` : '', retest.length ? `re-test ${retest.length}` : ''].filter(Boolean).join(', ');
+  const money = Math.round(ads.reduce((sum, a) => sum + (a.spend_7d || 0), 0) / 7);
+  const why = ads[0].campaign_type === 'cbo' ? `In a CBO Meta chooses which ads get the money; after ${STALLED_DAYS}+ full days it has not given these their $${test} test spend.`
+    : `After ${STALLED_DAYS}+ full days none has had its $${test} test spend.`;
+  return { id: `stalled:${ads[0].ad_set}`, group: 'stalled', title: ads[0].ad_set, where: ads[0].campaign,
+    current: `${count(ads.length, 'test ad')} under $${test} after ${days[0] === days.at(-1) ? days[0] : `${days[0]} to ${days.at(-1)}`} full days`,
+    proposed: plan[0].toUpperCase() + plan.slice(1),
+    evidence: [why, retest.length ? `Re-test in a new ad set, $${test} over ${FAIR_TEST_DAYS} days: ${retest.map(line).join('; ')}.` : '',
+      off.length ? `Turn off: ${off.map(line).join('; ')}.` : ''].filter(Boolean).join(' '),
+    confidence: 'High', money_per_day: money, money_label: money ? `$${money}/day spent on them` : '', platform: 'meta' };
+}
+const TODAY_ORDER = Object.keys(TODAY_GROUPS);
+const MARK_HOLDS_DAYS = 7;
+const todayMarks = (db, brand) => ((db.ads.today ??= { ridhi: {}, cpc: {} })[brand] ??= {});
+/** A card's state from its mark: a Done or Dismiss holds 7 days, a Look again until its day (as ads/today.py). */
+function markState(mark, today) {
+  if (!mark) return 'open';
+  if (mark.status === 'later') return mark.look_again && dayNum(mark.look_again) > today ? 'later' : 'open';
+  return today - dayNum(mark.on) < MARK_HOLDS_DAYS ? mark.status : 'open';
+}
+/** An Actions suggestion as a Today card, with the money per day it is about. */
+function todayCard(a) {
+  const money = Math.abs(Math.round(a.daily_impact || 0));
+  const label = a.group === 'stop' ? (money ? `$${money}/day spent on it` : '') : a.group === 'budget' ? `${a.daily_impact > 0 ? '+' : '−'}$${money}/day`
+    : a.group === 'test' ? `$${money}/day for the test` : '';
+  return { id: a.id, group: a.group, title: a.title, where: a.where, current: a.current, proposed: a.proposed, evidence: a.evidence,
+    confidence: a.confidence, money_per_day: a.group === 'test' ? 0 : money, money_label: label, platform: 'meta' };
+}
+function todayAnswer(c, db) {
+  const today = todayNum();
+  const marks = todayMarks(db, c.brand);
+  const recent = { ...c, from: c.to - 6, prevFrom: c.to - 13, prevTo: c.to - 7, days: 7, platform: 'meta' };
+  const ads = metaAds(recent);
+  // A card about a stalled ad is left to its ad set's Stalled tests card: no ad shows twice (as ads/today.py).
+  const stalled = new Set(ads.filter(isStalled).map((a) => a.id));
+  const aboutStalled = (a) => ['stop', 'iterate', 'test'].includes(a.group) && stalled.has(a.id.split(':')[1]);
+  const found = [...actionList(c, db).filter((a) => !aboutStalled(a)).map(todayCard), ...stalledCards(ads, c.rules)];
+  const cards = found.map((x) => {
+    const m = marks[x.id];
+    const state = markState(m, today);
+    return state === 'open' ? { ...x, state } : { ...x, state, reason: m.reason ?? null, look_again: m.look_again ?? null };
+  });
+  const rank = (x, y) => y.money_per_day - x.money_per_day || TODAY_ORDER.indexOf(x.group) - TODAY_ORDER.indexOf(y.group);
+  const waiting = ads.filter((a) => a.verdict === 'testing' && a.status === 'ACTIVE' && !isStalled(a)).sort((x, y) => y.lifetime.spend - x.lifetime.spend)
+    .map((a) => ({ id: a.id, title: a.name, where: `${a.campaign} › ${a.ad_set}`, days_live: a.days_live, spent: a.lifetime.spend,
+      why: `In its test: $${Math.round(a.lifetime.spend)} of $${Math.round(c.rules.test_spend)} spent.`,
+      look_again: a.days_live < 3 ? isoOf(c.to + 3 - a.days_live + 1) : null }));
+  const overview = routes.find((r) => r[1] === '/ads/overview')[2]({ query: { brand: c.brand, platform: 'all' }, db });
+  const m = overview.metrics;
+  const claimed = overview.platforms.filter((p) => p.value !== null && p.value !== undefined);
+  const mer = m.mer_ex_bulk.value, breakEven = c.rules.break_even_mer;
+  const state = mer === null ? null : Math.round(mer * 100) === Math.round(breakEven * 100) ? 'at' : mer > breakEven ? 'above' : 'below';
+  return { brand: c.brand, as_of: isoOf(c.to), today: isoOf(today),
+    store: { from: overview.from, to: overview.to, mer, break_even: breakEven, state, sales: m.sales_ex_bulk.value,
+      spend: m.total_spend.value, platforms: claimed.map((p) => ({ platform: p.platform, roas: p.roas, value: p.value })) },
+    cards: cards.filter((x) => x.state === 'open').sort(rank),
+    later: cards.filter((x) => x.state === 'later').sort((x, y) => x.look_again.localeCompare(y.look_again)),
+    marked: cards.filter((x) => x.state === 'done' || x.state === 'dismissed'),
+    waiting: waiting.slice(0, 15), waiting_count: waiting.length,
+    history: db.ads.history.filter((h) => h.brand === c.brand).slice(0, 30).map((h) => ({ reason: null, look_again: null, ...h })),
+    groups: TODAY_GROUPS, notes: [],
+    rule: { min_full_days: 3, mark_holds_days: MARK_HOLDS_DAYS, look_again_max_days: 60, google_days: 30 },
+    read_only: 'Flowmerce does not change anything in Meta or Google. Make the change in Ads Manager, then mark it here.' };
 }

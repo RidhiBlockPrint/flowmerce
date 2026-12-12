@@ -224,8 +224,9 @@ def pages_off() -> list[str]:
     """Pages a setting has switched off, so the sidebar leaves them out (owner, 7 Dec 2026). Each name matches a
     sidebar item's `switch` in frontend/src/lib/routes.mjs. An empty list means every page is on."""
     from ..cro.config import competitors_on, team_tasks_on
-    from ..shipping.config import production_page_on
+    from ..shipping.config import order_journey_on, production_page_on
     off = [] if production_page_on() else ["shippingProduction"]
+    off = off if order_journey_on() else [*off, "shippingJourney"]
     off = off if competitors_on() else [*off, "croCompetitors"]
     return off if team_tasks_on() else [*off, "croTeamTasks"]
 

@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
-import { DEFAULT_RANGE, filterAds, filterCampaigns, platformFor, ratioTone, sortRows, tabsFor } from '../src/lib/ads.js';
-import { presetRange } from '../src/lib/cro.js';
+import { DEFAULT_RANGE, filterAds, filterCampaigns, platformFor, ratioTone, sortRows, tabsFor, writeEach } from '../src/lib/ads.js';
+import { groupStrip, presetRange, stripFrom } from '../src/lib/cro.js';
 
 const get = (p) => demoRequest('GET', p);
 const close = (a, b, tol = 0.02) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
@@ -13,9 +13,9 @@ const close = (a, b, tol = 0.02) => Math.abs(a - b) <= tol * Math.max(1, Math.ab
 test('every Ads endpoint answers for both brands and every platform', async () => {
     resetDemo();
     for (const brand of ['ridhi', 'cpc']) {
-        for (const p of ['/ads/settings', '/ads/gap', '/ads/rules', '/ads/creatives', '/ads/search-terms']) assert.ok(await get(`${p}?brand=${brand}`), `${p} ${brand}`);
+        for (const p of ['/ads/settings', '/ads/gap', '/ads/rules', '/ads/creatives', '/ads/today']) assert.ok(await get(`${p}?brand=${brand}`), `${p} ${brand}`);
         for (const platform of ['all', 'meta', 'google'])
-            for (const p of ['/ads/overview', '/ads/campaigns', '/ads/funnel', '/ads/actions']) assert.ok(await get(`${p}?brand=${brand}&platform=${platform}`), `${p} ${brand} ${platform}`);
+            for (const p of ['/ads/overview', '/ads/campaigns', '/ads/funnel']) assert.ok(await get(`${p}?brand=${brand}&platform=${platform}`), `${p} ${brand} ${platform}`);
     }
 });
 
@@ -134,34 +134,31 @@ test('gap: an ad marked "add" passes the proven rule and is not already in the s
     assert.ok(g.pairs.some((p) => p.rows.some((r) => r.verdict === 'already')));
 });
 
-test('actions can be marked done, skipped and reopened, and each change is in the history', async () => {
-    resetDemo();
-    const d = await get('/ads/actions?brand=cpc');
-    assert.ok(d.actions.length > 0 && d.actions.every((a) => a.status === 'open'));
-    const a = d.actions[0];
-    await demoRequest('PATCH', `/ads/actions/${encodeURIComponent(a.id)}?brand=cpc`, { status: 'done' });
-    let now = await get('/ads/actions?brand=cpc');
-    assert.equal(now.actions.find((x) => x.id === a.id).status, 'done');
-    assert.equal(now.open, d.open - 1);
-    assert.equal(now.history[0].status, 'done');
-    await demoRequest('PATCH', `/ads/actions/${encodeURIComponent(a.id)}?brand=cpc`, { status: 'open' });
-    now = await get('/ads/actions?brand=cpc');
-    assert.equal(now.actions.find((x) => x.id === a.id).status, 'open');
-    assert.equal(now.history.length, 2);
-    await assert.rejects(demoRequest('PATCH', `/ads/actions/${encodeURIComponent(a.id)}?brand=cpc`, { status: 'maybe' }), (e) => e.status === 400);
-    await assert.rejects(demoRequest('PATCH', '/ads/actions/nope?brand=cpc', { status: 'done' }), (e) => e.status === 404);
-    assert.equal((await get('/ads/actions?brand=cpc&platform=google')).actions.length, 0, 'no Google rules are agreed yet');
-    resetDemo();
-});
-
-test('funnel and search terms: Google has the short funnel, brand searches are marked', async () => {
+test('the funnel Home shows: Google has the short funnel', async () => {
     const f = await get('/ads/funnel?brand=ridhi&platform=all');
     assert.equal(f.meta.steps.length, 6);
     assert.deepEqual(f.google.steps.map((s) => s.key), ['impressions', 'clicks', 'purchases']);
     assert.equal((await get('/ads/funnel?brand=ridhi&platform=google')).meta, null);
-    const s = await get('/ads/search-terms?brand=ridhi');
-    assert.ok(s.keywords.some((k) => k.is_brand) && s.terms.some((t) => !t.is_brand) && s.products.length);
-    assert.ok(s.brand_share.value <= s.brand_share.total_value);
+});
+
+test('the live offer is set and cleared on Rules, and refused when too long (owner, 11 Dec 2026)', async () => {
+    resetDemo();
+    assert.equal((await get('/ads/rules?brand=ridhi')).offer.live_offer, null, 'empty until someone saves it');
+    await demoRequest('PATCH', '/ads/rules/offer?brand=ridhi', { live_offer: '  30% off sitewide ' });
+    const { offer } = await get('/ads/rules?brand=ridhi');
+    assert.equal(offer.live_offer, '30% off sitewide');
+    assert.ok(offer.updated_by && offer.updated_at);
+    assert.equal((await get('/ads/rules?brand=cpc')).offer.live_offer, null, 'each brand has its own offer');
+    await demoRequest('PATCH', '/ads/rules/offer?brand=ridhi', { live_offer: ' ' });
+    assert.equal((await get('/ads/rules?brand=ridhi')).offer.live_offer, null, 'an empty offer clears it');
+    await assert.rejects(demoRequest('PATCH', '/ads/rules/offer?brand=ridhi', { live_offer: 'x'.repeat(201) }), (e) => e.status === 400);
+    await assert.rejects(demoRequest('PATCH', '/ads/rules/offer?brand=ridhi', { old_codes: 'BLACK20' }), (e) => e.status === 400);
+    resetDemo();
+});
+
+test('the pages Today replaced have no demo answer (owner, 11 Dec 2026)', async () => {
+    for (const p of ['/ads/actions', '/ads/search-terms', '/ads/tests', '/ads/plan', '/ads/plan/tests'])
+        await assert.rejects(get(`${p}?brand=ridhi`), (e) => e.status === 404, p);
 });
 
 test('the same day always shows the same figures', async () => {
@@ -175,9 +172,9 @@ test('the same day always shows the same figures', async () => {
 /* ------------------------------------------------------------------ page helpers */
 test('a one-platform tab is hidden while the other platform is chosen, and forces its own platform', () => {
     const keys = (p) => tabsFor(p).map((t) => t.key);
-    assert.ok(keys('all').includes('creatives') && keys('all').includes('search'));
+    assert.ok(keys('all').includes('creatives') && keys('all').includes('gap'));
     assert.ok(!keys('google').includes('creatives') && !keys('google').includes('gap'));
-    assert.ok(!keys('meta').includes('search'));
+    assert.ok(keys('google').includes('campaigns'), 'a tab for both platforms stays');
     assert.equal(platformFor('creatives', 'google'), 'meta');
     assert.equal(platformFor('creatives', 'all'), 'all');
     assert.equal(platformFor('overview', 'nonsense'), 'all');
@@ -262,10 +259,52 @@ test('diagnosis answers with the journey, what moved ROAS and leaks that can be 
     const now = await get('/ads/diagnosis?brand=ridhi');
     assert.equal(now.findings.find((x) => x.id === f.id).status, 'done');
     assert.equal(now.counts.act, d.counts.act - 1);
-    assert.equal((await get('/ads/actions?brand=ridhi')).history[0].group, 'diagnosis');
+    assert.equal((await get('/ads/today?brand=ridhi')).history[0].group, 'diagnosis', 'Today shows the mark in its history');
     const st = await get('/ads/diagnosis/store?brand=ridhi');
     assert.equal(st.to, d.to);
     assert.ok(st.fits.F1.actions[0].includes('free shipping'));
     assert.ok(st.sale.code_share > st.sale.code_share_before);
     await assert.rejects(demoRequest('PATCH', '/ads/diagnosis/dx:Z9:nope?brand=ridhi', { status: 'done' }), (e) => e.status === 404);
+});
+
+test('the Month strip has 12 months of sample days, for one brand and for both', async () => {
+    resetDemo();
+    const settings = await get('/ads/settings?brand=ridhi');
+    const today = settings.today;
+    const from = stripFrom('month', today);
+    for (const path of [`/ads/days?brand=ridhi&platform=all&from=${from}&to=${today}`, `/ads/company-days?from=${from}&to=${today}`]) {
+        const { trend } = await get(path);
+        assert.equal(trend[0].date, from, path);
+        assert.equal(groupStrip(trend, 'month', today, 12, { field: 'sales_ex_bulk', sums: ['spend'] }).length, 12, path);
+    }
+});
+
+// "Write all empty texts" on the media buyer's plan (owner, 10 Dec 2026).
+test('write all writes the rows one at a time, in order, and reports progress', async () => {
+    const order = [];
+    const steps = [];
+    let running = 0;
+    const n = await writeEach(['a', 'b', 'c'], async (id) => {
+        running += 1;
+        assert.equal(running, 1, 'never two Claude calls at once');
+        await Promise.resolve();
+        order.push(id);
+        running -= 1;
+    }, (done, total) => steps.push(`${done}/${total}`));
+    assert.equal(n, 3);
+    assert.deepEqual(order, ['a', 'b', 'c']);
+    assert.deepEqual(steps, ['0/3', '1/3', '2/3', '3/3']);
+});
+
+test('write all stops at the first failure and keeps the rows written before it', async () => {
+    const written = [];
+    await assert.rejects(writeEach(['a', 'b', 'c'], async (id) => {
+        if (id === 'b') throw new Error("This week's Claude allowance is used up");
+        written.push(id);
+    }), /allowance/);
+    assert.deepEqual(written, ['a']);
+});
+
+test('write all with nothing empty writes nothing', async () => {
+    assert.equal(await writeEach([], async () => assert.fail('no call')), 0);
 });

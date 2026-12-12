@@ -290,6 +290,34 @@ def test_structure_comes_back_with_meta_ids() -> None:
     assert ads_q["store_id"] == f"eq.{STORE_ID}" and ads_q["platform"] == "eq.meta"
 
 
+def test_the_ad_s_words_come_from_its_creative() -> None:
+    """Ads > Today checks these words for old sale text (owner, 9 Dec 2026)."""
+    creative = {"format": "image", "primary_text": "Up to 75% off", "headline": "Black Friday"}
+    fake = FakeDb(
+        {
+            "ads_campaign": [{"external_id": "c1", "name": "CBO | Quilt", "status": "ACTIVE"}],
+            "ads_group": [
+                {"external_id": "s1", "name": "Broad", "ads_campaign": {"external_id": "c1"}}
+            ],
+            "ads_ad": [
+                {
+                    "external_id": "a1",
+                    "name": "CR1",
+                    "status": "ACTIVE",
+                    "ads_group": {"external_id": "s1", "ads_campaign": {"external_id": "c1"}},
+                    "ads_creative": creative,
+                },
+                {"external_id": "a2", "name": "CR2", "status": "ACTIVE", "ads_creative": None},
+            ],
+        }
+    )
+    ads = data.structure("meta:ridhi", fake.client(), fresh=True)["ads"]
+    assert (ads[0]["primary_text"], ads[0]["headline"]) == ("Up to 75% off", "Black Friday")
+    assert (ads[1]["primary_text"], ads[1]["headline"]) == ("", "")
+    ads_q = dict(fake.sent("GET", "ads_ad")[0][0])
+    assert "primary_text" in ads_q["select"] and "headline" in ads_q["select"]
+
+
 def test_ad_links_come_from_the_ad_s_creative() -> None:
     """CRO's Ads x landing pages: the new database keeps the link on ads_creative (2 Dec 2026)."""
     fake = FakeDb(
@@ -495,3 +523,5 @@ def test_the_old_database_has_no_snapshot() -> None:
     )
     assert data.snapshots("meta:ridhi", [date(2026, 11, 29)], c) == []
     assert fake.calls == []
+
+# --------------------------------------------------------------------- Ads > Tests (9 Dec 2026)

@@ -135,8 +135,9 @@ PAGES: dict[str, tuple[int, Callable[[], Any]]] = {
     # page: (people opening it at once, the page's answer). Before the fix each froze the pool:
     # Company with 4 people every time. Creatives ties up one worker per visitor and did not freeze
     # with 8, so it is covered by the one-worker test instead.
+    # The Actions page was deleted on 11 Dec 2026; Ads > Today, which replaced it, runs its sources
+    # on its own pool (today_service._SOURCES) so it never waits on this one.
     "company (Home and Ads Overview on All)": (4, lambda: service.company(None, None, None)),
-    "actions (Ads Overview, one brand)": (8, lambda: service.actions("ridhi", "all")),
     "campaigns": (8, lambda: service.campaigns("ridhi", "all", None, None)),
 }
 
