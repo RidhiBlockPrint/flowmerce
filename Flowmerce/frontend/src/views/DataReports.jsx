@@ -2,7 +2,7 @@
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { api, useApi, qs, download } from '../lib/api';
-import { useApp, useBrandParam } from '../lib/app';
+import { useApp, useBrandParam, useSettingsPages } from '../lib/app';
 import { fmtDateTime, fmtInt, timeAgo } from '../lib/format';
 import { Button, Card, ErrorState, Field, LoadingBlock, PageHead, Pill } from '../components/ui';
 import { ConfirmDialog, useToast } from '../components/overlays';
@@ -225,7 +225,10 @@ function Importer({ kinds, onImported }) {
 }
 function Exporter({ kinds }) {
     const brand = useBrandParam();
-    const { range, can } = useApp();
+    const { range } = useApp();
+    // The audit workbook goes with the Audit log page: whoever does not see that page does not get it (the server
+    // refuses it too, section_access.py). Before 11 Dec 2026 an SEO & Blog manager could download it here.
+    const auditOpen = useSettingsPages().some((p) => p.to === '/settings/audit');
     const [kind, setKind] = useState('articles');
     const b = brand ?? '';   // the top bar's brand (All exports both): no second brand switch here
     const [useRange, setUseRange] = useState(true);
@@ -247,7 +250,7 @@ function Exporter({ kinds }) {
     };
     return (<Card title="Export a report" sub="Exports use the same layout as the templates, so they can be edited and re-imported.">
       <div className="form-grid">
-        <Field label="Report"><select className="select" value={kind} onChange={(e) => { setKind(e.target.value); setStatus(''); }}>{kinds.filter((k) => k.key !== 'audit' || can('audit:view')).map((k) => <option key={k.key} value={k.key}>{k.title}</option>)}</select></Field>
+        <Field label="Report"><select className="select" value={kind} onChange={(e) => { setKind(e.target.value); setStatus(''); }}>{kinds.filter((k) => k.key !== 'audit' || auditOpen).map((k) => <option key={k.key} value={k.key}>{k.title}</option>)}</select></Field>
         {kind === 'articles' ? (<Field label="Status"><select className="select" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">All statuses</option><option value="idea,draft,changes_requested">Drafts</option><option value="in_review">In review</option><option value="approved">Approved</option><option value="published">Published</option><option value="failed">Failed</option>
           </select></Field>) : null}

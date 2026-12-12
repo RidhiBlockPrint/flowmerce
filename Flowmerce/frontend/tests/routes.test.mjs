@@ -5,7 +5,10 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { REDIRECTS } from '../redirects.mjs';
-import { NAV, NAV_ITEMS, SETTINGS, hrefOf, itemActive, moduleOf, navItemShown, parentOf, pathMatches, showsSearch, tabLabel, usesRange } from '../src/lib/routes.mjs';
+import {
+  NAV, NAV_ITEMS, SECTION_MODULES, SETTINGS, firstAllowedPath, hrefOf, itemActive, moduleAllowed, moduleChangeable, moduleOf,
+  navItemShown, pageAllowed, parentOf, pathMatches, settingsItems, showsSearch, tabLabel, usesRange,
+} from '../src/lib/routes.mjs';
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'app');
 const pageExists = (path) => existsSync(join(APP, path.replace(/^\//, '').replace(/:id/g, '[id]').replace(/:brand/g, '[brand]'), 'page.jsx'));
@@ -21,7 +24,89 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['Ads', ['Overview', 'Campaigns', 'Creatives', 'Funnel', 'Diagnosis', 'Actions'], ['Search terms', 'ABO to CBO gap', 'Rules']],
         ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Product context'], []],
     ]);
-    assert.deepEqual(SETTINGS.items.map((i) => i.label), ['Integrations', 'Brands', 'Data management', 'Audit log']);
+    assert.deepEqual(SETTINGS.items.map((i) => i.label), ['Integrations', 'Brands', 'Data management', 'Team', 'Audit log']);
+});
+
+test('Team is for administrators and only where people sign in (the online workspace)', () => {
+    const team = SETTINGS.items.find((i) => i.label === 'Team');
+    assert.equal(team.to, '/settings/team');
+    assert.equal(team.perm, 'users:manage');
+    assert.equal(team.hosted, true);
+    assert.deepEqual(SETTINGS.items.filter((i) => i.hosted).map((i) => i.label), ['Team']);
+});
+
+test('with Supabase sign-in, Settings is for owners and admins; Data management follows SEO & Blog', () => {
+    const anything = () => true;   // permissions that allow every page, so only the sign-in rule can hide one
+    const pages = (access, can = anything, signIn = true) => settingsItems(can, { signIn, access }).map((i) => i.label);
+    const all = ['Integrations', 'Brands', 'Data management', 'Team', 'Audit log'];
+    assert.deepEqual(pages({ role: 'owner', sections: [] }), all);
+    assert.deepEqual(pages({ role: 'admin', sections: ['home'] }), all);
+    assert.deepEqual(pages({ role: 'viewer', sections: ['shipping'] }), []);           // the Shipping team: no Settings link
+    assert.deepEqual(pages({ role: 'viewer', sections: ['ads', 'shipping'] }), []);    // the Meta ads team
+    assert.deepEqual(pages({ role: 'viewer', sections: ['seo'] }), ['Data management']);
+    assert.deepEqual(pages({ role: 'manager', sections: ['seo', 'ads'] }), ['Data management']);   // not an admin either
+    // The Settings link opens the first page the person sees.
+    assert.equal(settingsItems(anything, { signIn: true, access: { role: 'viewer', sections: ['seo'] } })[0].to, '/settings/data');
+});
+
+test('with Supabase sign-in a typed Settings address opens only when the menu offers that page', () => {
+    const opens = (path, access) => pageAllowed(path, { access, settingsPages: settingsItems(() => true, { signIn: true, access }) });
+    const shippingTeam = { role: 'viewer', sections: ['shipping'] };
+    const seoTeam = { role: 'viewer', sections: ['seo'] };
+    assert.equal(opens('/settings/integrations', shippingTeam), false);
+    assert.equal(opens('/settings/brands', shippingTeam), false);   // its data is open to all, the page is still not theirs
+    assert.equal(opens('/settings/audit', seoTeam), false);
+    assert.equal(opens('/settings/data', seoTeam), true);
+    assert.equal(opens('/settings/data', shippingTeam), false);
+    assert.equal(opens('/settings/team', { role: 'admin', sections: [] }), true);
+    assert.equal(opens('/shipping', shippingTeam), true);
+    assert.equal(opens('/ads', shippingTeam), false);
+    // A mistyped Settings address is left to the "page not found" page, for owners and everyone else alike.
+    assert.equal(opens('/settings/xyz', { role: 'owner', sections: [] }), true);
+    assert.equal(opens('/settings/xyz', shippingTeam), true);
+});
+
+test('without Supabase sign-in every page opens and Settings pages keep their own permission checks', () => {
+    for (const path of ['/settings/audit', '/settings/team', '/ads', '/'])
+        assert.equal(pageAllowed(path, { access: null, settingsPages: [] }), true, path);
+});
+
+test('without Supabase sign-in (own computer, local sign-in, demo) the role and the place decide, as before', () => {
+    const pages = (can, signIn) => settingsItems(can, { signIn, access: null }).map((i) => i.label);
+    assert.deepEqual(pages(() => true, true), ['Integrations', 'Brands', 'Data management', 'Team', 'Audit log']);
+    assert.deepEqual(pages(() => true, false), ['Integrations', 'Brands', 'Data management', 'Audit log']);   // no Team
+    assert.deepEqual(pages((p) => p === 'view', true), ['Integrations', 'Brands', 'Data management']);
+});
+
+test('a person only gets the modules of the sections they may open; Home is one of them, Settings is not', () => {
+    const open = (sections) => ['home', 'seo', 'shipping', 'cro', 'settings', null].filter((m) => moduleAllowed(m, sections));
+    assert.deepEqual(open(undefined), ['home', 'seo', 'shipping', 'cro', 'settings', null]);   // your own computer, the demo
+    assert.deepEqual(open(null), ['home', 'seo', 'shipping', 'cro', 'settings', null]);
+    assert.deepEqual(open(['home', 'shipping']), ['home', 'shipping', 'settings', null]);
+    assert.deepEqual(open([]), ['settings', null]);
+    assert.deepEqual(open(['shipping']), ['shipping', 'settings', null]);   // the Shipping team: no Home
+    assert.ok(moduleAllowed('creative', ['creative']) && !moduleAllowed('creative', ['ads']));   // Creative is its own section
+    assert.ok(!moduleAllowed('ads', ['home', 'cro']));
+    // Every module is a section, and so is Home (owner, 11 Dec 2026).
+    assert.deepEqual(SECTION_MODULES, ['home', ...NAV.filter((e) => e.kind === 'module').map((e) => e.id)]);
+});
+
+test('only a "full" level lets a person change things in a module; no levels means your own computer', () => {
+    const adsTeam = { ads: 'full', shipping: 'view', home: 'hidden' };
+    assert.ok(moduleChangeable('ads', adsTeam));
+    assert.ok(!moduleChangeable('shipping', adsTeam));
+    assert.ok(!moduleChangeable('cro', adsTeam));       // left out = hidden
+    assert.ok(!moduleChangeable('creative', adsTeam));  // Creative does not follow Ads any more
+    assert.ok(moduleChangeable('ads', undefined) && moduleChangeable('ads', null));
+    assert.ok(moduleChangeable('settings', adsTeam));   // not a section: its own permissions decide
+});
+
+test('a person without Home lands on the first module of the menu they may open', () => {
+    assert.equal(firstAllowedPath(['shipping']), NAV.find((e) => e.id === 'shipping').to);
+    assert.equal(firstAllowedPath(['shipping', 'ads']), NAV.find((e) => e.id === 'shipping').to);   // menu order
+    assert.equal(firstAllowedPath(['ads', 'creative']), NAV.find((e) => e.id === 'ads').to);
+    assert.equal(firstAllowedPath(['home']), null);   // only Home: nowhere else to go
+    assert.equal(firstAllowedPath([]), null);
 });
 
 test('Automation lives inside SEO & Blog (Advanced), and Shipping and CRO open their own page', () => {

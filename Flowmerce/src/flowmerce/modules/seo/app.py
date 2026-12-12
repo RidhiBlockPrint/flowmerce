@@ -2,8 +2,12 @@
 guard and the /api router. This is the backend API only; the Next.js frontend (frontend/) renders the pages
 and forwards /api/* here.
 
-Local operator mode: every request is refused with 403 unless it comes from a loopback address. The single exception is POST /api/hooks/workflow, which has its
-own X-Workflow-Secret check. Requests that pass act as the local administrator record; there is no sign-in."""
+Every request is refused with 403 unless it comes from a loopback address. The single exception is POST /api/hooks/workflow, which has its
+own X-Workflow-Secret check.
+
+Local operator mode (your own computer): requests that pass act as the local administrator record; there is no sign-in.
+Hosted mode (config.hosted): the loopback caller is the Next.js frontend, and each /api call acts as the person whose
+session cookie it carries (401 without one). Only the frontend's own sign-in call, POST /api/auth/login, runs without a session."""
 from __future__ import annotations
 
 import secrets
@@ -12,11 +16,20 @@ import traceback
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
+from . import identity, section_access
 from .api import api
 from .audit import audit
+from .auth import (
+    LOCAL_OPERATOR_PASSWORD_HASH,
+    is_internal_call,
+    is_loopback_client,
+    load_user,
+    local_operator,
+)
 from .bundles import bundles
-from .auth import LOCAL_OPERATOR_PASSWORD_HASH, is_loopback_client, local_operator
+from .team import team
 from .config import config
 from .db import get, now, open_db, run
 from .integrations.status import sweep_stuck_syncs
@@ -27,6 +40,11 @@ from .util import HttpError
 
 # The backend only returns JSON (and the /api/docs page, which is exempt below), so nothing may load or embed.
 CSP = "default-src 'none'; frame-ancestors 'none'"
+
+def access_refusal(user: dict, method: str, path: str) -> str | None:
+    """Why this person's access (Supabase, identity.py) rules the call out, or None. Checked before any handler, on
+    top of the per-route permission checks: Hidden / View only / Full per section (section_access.py)."""
+    return section_access.refusal(user.get("access"), method, path)
 
 
 def create_app() -> FastAPI:
@@ -42,8 +60,28 @@ def create_app() -> FastAPI:
             resp = JSONResponse({"error": "Flowmerce is in local operator mode and only answers requests from this computer.",
                                  "code": "local_only"}, status_code=403)
         elif path.startswith("/api"):
-            request.state.user = None if is_webhook else local_operator()
-            if request.method not in ("GET", "HEAD", "OPTIONS") and not path.startswith("/api/hooks/") \
+            denied = None
+            if is_webhook:
+                request.state.user = None
+            elif not config.hosted:
+                request.state.user = local_operator()
+            elif request.method == "POST" and path == "/api/auth/login":
+                # Hosted sign-in: only the frontend gate may call it, and it proves that with the internal secret.
+                request.state.user = None
+                if not is_internal_call(request):
+                    denied = JSONResponse({"error": "Not allowed.", "code": "forbidden"}, status_code=403)
+            else:
+                # Hosted mode: every other call acts as the person whose session it carries, with their role.
+                request.state.user = await run_in_threadpool(load_user, request)
+                if request.state.user is None:
+                    denied = JSONResponse({"error": "Sign in to continue.", "code": "signed_out"}, status_code=401)
+                else:
+                    refusal = access_refusal(request.state.user, request.method, path)
+                    if refusal:
+                        denied = JSONResponse({"error": refusal, "code": "forbidden"}, status_code=403)
+            if denied is not None:
+                resp = denied
+            elif request.method not in ("GET", "HEAD", "OPTIONS") and not path.startswith("/api/hooks/") \
                     and request.headers.get("X-Requested-With") != "blog-ops":
                 resp = JSONResponse({"error": "Missing request header.", "code": "csrf"}, status_code=403)
             else:
@@ -74,6 +112,7 @@ def create_app() -> FastAPI:
         print(f"[{ref}] {request.method} {request.url.path}\n{traceback.format_exc()}")
         return JSONResponse({"error": f"Something went wrong on the server (ref {ref}). {str(e)[:300]}".strip(), "code": "server_error"}, status_code=500)
 
+    app.include_router(team)  # Settings → Team with Supabase sign-in; before api's /users/{uid}
     app.include_router(api)
     app.include_router(bundles)  # combined reads (/api/batch, /api/home/page)
     _include_shipping(app)   # must come before the /api catch-all below
@@ -194,6 +233,13 @@ def bootstrap_admin() -> None:
 def startup(with_scheduler: bool = True) -> FastAPI:
     open_db()
     bootstrap_admin()
+    if identity.enabled():
+        identity.ensure_tables()
+        print("Sign-in: people and their access come from Supabase (schema "
+              f"{config.identity_schema}). The owner key does not sign anyone in.")
+    elif config.hosted and (config.identity_url or config.identity_key):
+        print("Sign-in: FLOWMERCE_SUPABASE_URL and FLOWMERCE_SUPABASE_KEY must both be set to use Supabase; "
+              "using Flowmerce's own accounts.")
     swept = sweep_interrupted_runs()
     if swept:
         print(f"Marked {swept} interrupted workflow run(s) as failed.")
