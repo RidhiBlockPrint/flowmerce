@@ -10,7 +10,7 @@
  *   - GET /api/home: approvals, alerts, automation runs, articles, blog search clicks, the shipping problems.
  */
 import { useMemo } from 'react';
-import { partOf, qs, useApi } from './api';
+import { partOf, qs, useApi, useBatch } from './api';
 const EMPTY = { kind: 'none', brief: [], metrics: [], articles: [], approvals: [], approvalsTotal: 0, alerts: [], reports: [], jobs: [], syncs: [], trend: [], shipping: null };
 /**
  * Home's SEO & Blog summary (GET /api/home), the article counts (GET /api/articles/counts) and the shipping summary
@@ -37,11 +37,18 @@ export const HOME_PERIODS = [
 ];
 
 /**
- * Sales and the store figures for a period, one brand or both added together. `open: false` (a person without the CRO
- * section) asks for nothing: the server would refuse it.
+ * Sales and the store figures for a period, one brand or both added together (`h`), and the top strip's days by day,
+ * week or month ending today (`strip`, GET /api/cro/home-strip), in one request (GET /api/batch, the "Light pages" rule).
+ * `picked` ({ from, to }): a day, week or month clicked on the strip; every tile below then shows those days.
+ * `open: false` (a person without the CRO section) asks for nothing: the server would refuse it.
  */
-export function useHomePeriod(brand, period, { open = true } = {}) {
-    return useApi(open ? `/cro/home-period${qs({ brand: brand === 'all' ? undefined : brand, period })}` : null);
+export function useHomePeriod(brand, period, { unit = 'day', picked = null, open = true } = {}) {
+    const b = brand === 'all' ? undefined : brand;
+    const when = picked ? { period: 'custom', from: picked.from, to: picked.to } : { period };
+    return useBatch({
+        h: open ? `/cro/home-period${qs({ brand: b, ...when })}` : null,
+        strip: open ? `/cro/home-strip${qs({ brand: b, unit })}` : null,
+    });
 }
 
 /**

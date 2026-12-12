@@ -11,7 +11,7 @@ import { fmtCompact, fmtInt, timeAgo } from '../lib/format';
 import { BrandTag, Card, Empty, ErrorState, LoadingBlock, PageHead, Paged, Pill } from '../components/ui';
 import { BRAND_COLOR } from '../components/metrics';
 import { LineChart } from '../components/charts';
-import { AdsTile, GoalTile, ListCard, ListRow, MixTile, OpsRow, SalesHero, StoreTiles, brandLabel } from '../components/home';
+import { AdFunnelTile, AdsTile, GoalTile, HomeStrip, ListCard, ListRow, MixTile, OpsRow, SalesHero, StoreTiles, brandLabel } from '../components/home';
 import { ExplainedError, Seg } from '../components/cro';
 import { MiniGrid, MiniStat, RingCard, SectionHead, TodoRow } from '../components/dash';
 
@@ -61,7 +61,14 @@ export default function Home() {
     // figures without Ads (owner, 11 Dec 2026). On your own computer everything is open.
     const croOpen = moduleAllowed('cro', me.access?.sections);
     const adsOpen = moduleAllowed('ads', me.access?.sections);
-    const q = useHomePeriod(brand, period, { open: croOpen });
+    // The strip's own Day / Week / Month switch (owner, 7 Dec 2026), as on the CRO and Ads Overviews.
+    const [unit, setUnit] = useState('day');
+    // A tile clicked on the strip ({ from, to }): its days replace the period until a period button is pressed, or the
+    // same tile is clicked again (owner, 7 Dec 2026).
+    const [picked, setPicked] = useState(null);
+    const { h: q, strip } = useHomePeriod(brand, period, { unit, picked, open: croOpen });
+    const pickPeriod = (p) => { setPicked(null); setPeriod(p); };
+    const pickTile = (from, to) => setPicked((cur) => (cur && cur.from === from && cur.to === to ? null : { from, to }));
     const h = q.data;
     const ads = useHomeAds(brand, { from: h?.from, to: h?.to, open: adsOpen });
     // One request for the SEO & Blog summary, the article counts and the shipping summary. The shipping summary is
@@ -74,14 +81,15 @@ export default function Home() {
     const sub = h ? `${brandLabel(brand, brands)} · ${h.period_label}${h.baseline_label ? `, ${h.baseline_label}` : ''}` : brandLabel(brand, brands);
 
     return (<>
-      <PageHead title="Home" sub={sub} actions={<Seg label="Period" options={HOME_PERIODS} value={period} onChange={setPeriod}/>}/>
+      <PageHead title="Home" sub={sub} actions={<Seg label="Period" options={HOME_PERIODS} value={picked ? null : period} onChange={pickPeriod}/>}/>
 
       {!croOpen ? null : q.error && !h ? <ExplainedError error={q.error} onRetry={q.reload}/> : !h ? <LoadingBlock rows={8}/> : (<>
+        <HomeStrip q={strip} unit={unit} onUnit={setUnit} scope={scope} picked={picked} onPick={pickTile}/>
         <div className="hb-grid">
           <SalesHero h={h} scope={scope}/>
           <StoreTiles h={h} scale={scale}/>
-          {adsOpen ? <AdsTile ads={ads.data} error={ads.error} scope={scope} today={h.period === 'today'}/> : null}
-          <MixTile h={h} ads={ads.data} brands={brands} oneBrand={oneBrand} today={h.period === 'today'}/>
+          {adsOpen ? <AdsTile ads={ads.data} error={ads.error} scope={scope} h={h} today={h.period === 'today' || (h.from === h.to && h.to === h.today)}/> : null}
+          <MixTile h={h} ads={ads.data} brands={brands} oneBrand={oneBrand} today={h.period === 'today' || (h.from === h.to && h.to === h.today)}/>
           <GoalTile goal={h.goal} oneBrand={oneBrand}/>
         </div>
         {h.cvr_error ? <div className="hb-note"><ExplainedError error={{ code: h.cvr_error.state, message: h.cvr_error.message }}/></div> : null}
@@ -89,6 +97,11 @@ export default function Home() {
 
       <OpsRow shipProblems={data.shipping?.all?.problems} shipSummary={shipSummary.data} waiting={loading ? null : data.approvalsTotal} blogRevenue={loading ? null : data.blogRevenue}
         ordersSyncedAt={h?.orders_synced_at} adsBrands={ads.data?.brands}/>
+
+      {/* The ad funnel moved here from Ads when Ads > Today replaced its page (owner, 11 Dec 2026). */}
+      {/* Without the Ads section the funnel is left out: the server would refuse /api/ads/funnel (team sign-in, 11 Dec 2026). */}
+      {h && adsOpen ? (<div className="mt-16"><AdFunnelTile brand={brand} brands={brands} from={h.from} to={h.to}
+        sub={`${brandLabel(brand, brands)} · ${h.period_label} · Meta and Google, from impression to purchase`}/></div>) : null}
 
       {loading || error ? (<More id="home" label="Show the to-do list, content pipeline and brand report">
           {error ? <ErrorState error={error} onRetry={reload}/> : <LoadingBlock rows={6}/>}
