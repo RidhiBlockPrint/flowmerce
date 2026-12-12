@@ -282,7 +282,8 @@ that were not in either copy. This branch, `cro-drop-points-dev`, starts from `m
 - **Weekly speed read** in the CRO job (`cro/competitor_speed.py`, `seo/integrations/google.py` `crux_history`): free,
   needs `GOOGLE_SPEED_API_KEY` (the key Site health uses; called `CRUX_API_KEY` before the 11 Dec sync with GitHub); asks each website and device once a week after Google's Monday update; the first read brings
   about six months of weekly figures. A refused key waits until the next day, Google's quota an hour.
-- **Creative Strategist > Competitor ads**, behind `CREATIVE_COMPETITOR_ADS` (off): the team logs a competitor's ad by
+- **Creative Strategist > Competitor ads** (not in this change yet: it comes with the Creative work), behind
+  `CREATIVE_COMPETITOR_ADS` (off): the team logs a competitor's ad by
   hand (no reading of their sites): link, screenshot (pasted or chosen, shrunk in the browser, kept in a private
   bucket), 3-second hook (type and words), angle, proof, offer, CTA, format, product type, landing page, first day
   seen running (30+ days is marked). Ours-vs-theirs shares by hook type and product type come first.
