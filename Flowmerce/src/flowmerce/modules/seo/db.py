@@ -644,6 +644,12 @@ EXTRA_COLUMNS: list[tuple[str, str, str]] = [
     # shipping_order_marks.outcome_ref: the new tracking number of a "Reshipped" order, or the carrier's claim number
     # of a "Claim filed" one (shipping audit, 2026-12-04).
     ("shipping_order_marks", "outcome_ref", "TEXT"),
+    # shipping_order_marks.production_*: what the team recorded for an order not dispatched yet (Cancelled, Refunded,
+    # Moved to another process, On hold), with when, who and the reason or where it went (owner, 12 Dec 2026).
+    ("shipping_order_marks", "production_outcome", "TEXT"),
+    ("shipping_order_marks", "production_outcome_at", "TEXT"),
+    ("shipping_order_marks", "production_outcome_by", "TEXT"),
+    ("shipping_order_marks", "production_outcome_ref", "TEXT"),
 ]
 
 

@@ -697,3 +697,85 @@ export function homepageFigures(figures, device) {
         next: figures?.ga4?.next?.[device]?.pages ?? [],
     };
 }
+
+/**
+ * Offers calendar (owner, 12 Dec 2026; docs/plans/cro-offers-calendar.md): one week's offers in short lines for a
+ * calendar cell, the main discount first, then free shipping. Empty when the homepage showed no offer.
+ */
+export function offerLines(o) {
+    if (!o)
+        return [];
+    const lines = [];
+    if (o.pct)
+        lines.push(o.pct_up_to ? `Up to ${o.pct}% off` : `${o.pct}% off`);
+    else if (o.dollars_off)
+        lines.push(`$${o.dollars_off} off`);
+    else if (o.product_pct)
+        lines.push(`Some products ${o.product_pct}% off`);
+    else if (o.sale)
+        lines.push('Sale');
+    if (o.free_ship_over === 0)
+        lines.push('Free shipping, all orders');
+    else if (o.free_ship_over)
+        lines.push(`Free shipping over $${o.free_ship_over}`);
+    else if (o.free_ship)
+        lines.push('Free shipping');
+    return lines;
+}
+
+/** The small tags under a calendar cell: events, a deadline and codes. */
+export function offerTags(o) {
+    if (!o)
+        return [];
+    return [...(o.events ?? []), ...(o.deadline ? [o.deadline] : []), ...(o.codes ?? []).map((c) => `Code ${c}`)];
+}
+
+const range = ([a, b], f) => (a === b ? f(a) : `${f(a)}–${f(b)}`);
+const shipOurs = (c) => (!c.ours_free_ship ? 'ours none shown'
+    : c.ours_free_ship_over === 0 ? 'ours on every order'
+        : c.ours_free_ship_over ? `ours over $${c.ours_free_ship_over}` : 'ours yes, no minimum shown');
+const shipTheirs = (c) => {
+    if (!c.theirs_with_free_ship)
+        return 'theirs none shown';
+    const n = `theirs ${c.theirs_with_free_ship} of ${c.theirs_read} brands`;
+    const lo = c.theirs_free_ship_over;
+    if (!lo)
+        return n;
+    return lo[1] === 0 ? `${n}, on every order` : `${n}, minimum ${range(lo, (v) => `$${v}`)}`;
+};
+
+/* "They do it, we don't" (owner, 12 Dec 2026; cro/homepage_signals.py): ten things a homepage can do to sell, ours
+ * against the watched brands read this week. The server finds them and orders the rows; these are only the words. */
+
+/** Where on the page a signal was seen: the top bar or the section's number, as the side-by-side view numbers them. */
+export function signalWhere(found) {
+    if (found.top_bar)
+        return 'in the top bar';
+    return found.at <= 3 ? 'near the top of the page' : 'further down the page';
+}
+
+/** The card's answer-first line, or null when no watched brand was read. */
+export function gapsText(g) {
+    if (!g || !g.read)
+        return null;
+    const read = `We checked ${g.read} competitor homepage${g.read === 1 ? '' : 's'}`;
+    if (!g.ours_read)
+        return `${read}, but our own homepage could not be checked this week, so there is nothing to compare yet.`;
+    if (!g.gaps)
+        return `${read}. They do nothing on this list that we don't.`;
+    return `${read}. They do ${g.gaps} thing${g.gaps === 1 ? '' : 's'} that we don't.`;
+}
+
+/** One row's count, for example "4 of 10 brands". */
+export function gapCount(row, read) {
+    return `${row.brands.length} of ${read} brand${read === 1 ? '' : 's'} do${row.brands.length === 1 && read === 1 ? 'es' : ''} this`;
+}
+
+/** The comparison line above the calendar: our biggest discount and free shipping against the watched brands'. */
+export function offersCompareText(c) {
+    if (!c || !c.theirs_read)
+        return null;
+    const ours = c.ours_pct ? `ours ${c.ours_pct}%` : 'ours none shown';
+    const theirs = c.theirs_pct ? `theirs ${range(c.theirs_pct, (v) => `${v}%`)} (${c.theirs_with_pct} of ${c.theirs_read} brands)` : 'theirs none shown';
+    return `Biggest discount: ${ours}, ${theirs}. Free shipping: ${shipOurs(c)}; ${shipTheirs(c)}.`;
+}

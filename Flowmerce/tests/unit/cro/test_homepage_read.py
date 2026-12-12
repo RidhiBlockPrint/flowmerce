@@ -93,7 +93,11 @@ def test_ridhi_starts_from_the_playbook_list_and_cpc_from_none() -> None:
     ridhi = hr.sites("ridhi")
     assert ridhi["saved"] is False
     assert ridhi["sites"] == list(hr.DEFAULT_SITES["ridhi"])
-    assert len(ridhi["sites"]) == hr.SITES_MAX
+    assert 0 < len(ridhi["sites"]) <= hr.SITES_MAX == ridhi["max"] == 12
+    # the playbook's direct competitors (12 Dec 2026), not the large bedding brands
+    assert {"augusttable.com", "juliska.com", "kimseybert.com"} <= set(ridhi["sites"])
+    assert "brooklinen.com" not in ridhi["sites"]
+    assert all(hr.clean_host(x) == x for x in ridhi["sites"])
     assert hr.sites("cpc")["sites"] == []
 
 

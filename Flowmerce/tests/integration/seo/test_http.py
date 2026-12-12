@@ -54,7 +54,16 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("SHIPPING_PRODUCTION_PAGE", setting)
     monkeypatch.setenv("CRO_TEAM_TASKS", "on")
     monkeypatch.setenv("CRO_COMPETITORS", "on")
+    monkeypatch.setenv("SHIPPING_ORDER_JOURNEY", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
+
+
+@pytest.mark.parametrize(("setting", "journey_off"), [("", True), ("off", True), ("on", False)])
+def test_the_screen_is_told_whether_the_order_desk_is_on(app, monkeypatch, setting, journey_off):
+    # Owner, 12 Dec 2026: the order panel for unsent orders, Delivered and the order search wait for SHIPPING_ORDER_JOURNEY.
+    monkeypatch.setenv("SHIPPING_ORDER_JOURNEY", setting)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("shippingJourney" in pages_off) is journey_off
 
 
 @pytest.mark.parametrize("setting", ["", "on", "off"])

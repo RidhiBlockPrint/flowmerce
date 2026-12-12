@@ -18,8 +18,8 @@ from fastapi import APIRouter, Body, Request, Response
 from ..seo.audit import audit
 from ..seo.auth import require_perm
 from ..seo.util import HttpError
-from . import board, dhl, fedex, mcf_sync, production, service
-from .config import production_page_on
+from . import board, dhl, fedex, mcf_sync, order_stock, production, service
+from .config import order_journey_on, production_page_on
 from .supabase import SupabaseError, client
 
 _BODY: Any = Body(default={})
@@ -130,11 +130,93 @@ def shipment(request: Request, order: str, brand: str = "all") -> dict[str, Any]
     try:
         ds = _dataset(brand)
         d = board.order_detail(ds, order[:60])
+        # not dispatched yet: the same panel (owner, 12 Dec 2026)
+        if d is None and order_journey_on():
+            d = board.unsent_detail(ds, order[:60])
     except SupabaseError as e:
         raise _fail(e) from None
     if d is None:
         raise HttpError(404, "No shipment found for that order.", "not_found")
-    return board.envelope(ds, **d)
+    return board.envelope(ds, **_with_story(ds, d))
+
+
+def _with_story(ds: board.Dataset, d: dict[str, Any]) -> dict[str, Any]:
+    """The order panel with the order's whole journey while the order desk is on (owner, 12 Dec 2026), and its items'
+    stock only while the order is accepted but not in production yet (production.not_started) and the team has not
+    closed it. Both the panel's read and its saves answer with them, so a save never drops them from the screen."""
+    if not order_journey_on():
+        return d
+    steps = _production_steps()
+    story = production.with_parcels(_order_story(ds, d, steps), d.get("packages") or [])
+    if not _wants_stock(story, d):
+        return {**d, "journey": story}
+    if steps is None:  # every waiting order would look not started
+        logging.getLogger(__name__).warning(
+            "shipping: no Stock card for order %s: the ERP production steps could not be read",
+            d["order"],
+        )
+        return {**d, "journey": story}
+    store = board.BRAND_STORE.get(d.get("brand") or "", "")
+    return {**d, "journey": story, "stock": _read_order_stock(store, d["order"])}
+
+
+def _wants_stock(story: dict[str, Any] | None, d: dict[str, Any]) -> bool:
+    """Whether the order panel shows the Stock card: a waiting order not started in production, not closed by the team
+    (Cancelled, Refunded, Moved). Other orders send no stock read. Without the ERP's steps (_with_story) every order
+    would look not started, so then no order shows it."""
+    closed = ((d.get("annotation") or {}).get("production") or {}).get("closes")
+    return story is not None and production.not_started(story) and not closed
+
+
+def _order_story(
+    ds: board.Dataset, d: dict[str, Any], steps: dict[tuple[str, str], dict[str, Any]] | None
+) -> dict[str, Any] | None:
+    """The order's whole journey for its panel, from the order's own brand's rows and the ERP's `steps`."""
+    stores = board.brand_stores(d.get("brand") or ds.brand)
+    parts = [
+        r
+        for r in production.board_rows(ds.snap, stores)
+        if (r.get("order_name") or str(r.get("order_id") or "")) == d["order"]
+    ]
+    sent = production.sent_by_board(ds.snap.stock_orders)
+    return production.order_story(parts, ds.now, sent, steps)
+
+
+ORDER_STOCK_MAX_LINES = 200  # more items than any real order has; the read stays one small page
+
+
+def _read_order_stock(store: str, order: str) -> dict[str, Any] | None:
+    """The stock card of one order (order_stock.stock_card) from the view flowmerce.order_stock, one request. A quiet
+    fallback: None when the view cannot be read (not created yet, or Supabase down), and the reason goes to the log."""
+    if not store:
+        return None
+    params = [
+        ("select", order_stock.COLUMNS),
+        ("store", f"eq.{store}"),
+        ("order_name", f"eq.{order}"),
+    ]
+    try:
+        rows = client().select("order_stock", params, limit=ORDER_STOCK_MAX_LINES).rows
+    except SupabaseError as e:
+        logging.getLogger(__name__).warning(
+            "shipping: stock of order %s %s not read (%s): %s", store, order, e.state, e.message
+        )
+        return None
+    return order_stock.stock_card(rows)
+
+
+@shipping.get("/find")
+def find(request: Request, q: str = "", brand: str = "all") -> dict[str, Any]:
+    """The Overview's order search (owner, 12 Dec 2026): orders whose number or tracking number holds the text, with
+    where each is now. Off with SHIPPING_ORDER_JOURNEY."""
+    require_perm(request, "view")
+    if not order_journey_on():
+        return {"brand": brand, "scope": brand, "enabled": False, "orders": []}
+    try:
+        ds = _dataset(brand)
+    except SupabaseError as e:
+        return {**_unavailable(brand, e), "enabled": True, "orders": None}
+    return board.envelope(ds, enabled=True, orders=board.find_orders(ds, q[:60]))
 
 
 @shipping.post("/shipments/{order}/note")
@@ -149,6 +231,7 @@ def order_note(
     except SupabaseError as e:
         raise _fail(e) from None
     ref = body["ref"] if isinstance(body.get("ref"), str) else ""
+    _refuse_while_desk_off(ds, order[:60], action)
     d = board.annotate(
         ds, order[:60], action, text, str(user.get("name") or user.get("email") or "team"), ref
     )
@@ -161,7 +244,18 @@ def order_note(
         summary=f"Shipping: {action}{' ' + text.strip().lower()[:12] if action == 'outcome' else ''} on order {order[:60]}",
         details={"has_text": bool(text.strip())},
     )
-    return board.envelope(ds, **d)
+    return board.envelope(ds, **_with_story(ds, d))
+
+
+def _refuse_while_desk_off(ds: board.Dataset, order: str, action: str) -> None:
+    """With SHIPPING_ORDER_JOURNEY off the save route answers as before 12 Dec 2026: no production actions, and only
+    orders the board tracks can be noted."""
+    if order_journey_on():
+        return
+    if board.order_detail(ds, order) is None:
+        raise HttpError(404, "No shipment found for that order.", "not_found")
+    if action in ("production", "clear_production"):
+        raise HttpError(400, "Unknown action.", "bad_request")
 
 
 @shipping.get("/analytics")
@@ -221,9 +315,9 @@ def production_orders(request: Request, brand: str = "all") -> dict[str, Any]:
     rows = production.board_rows(ds.snap, board.brand_stores(brand))
     sent = production.sent_by_board(ds.snap.stock_orders)
     steps = _production_steps()
-    return board.envelope(
-        ds, enabled=True, **production.production_board(rows, ds.now, sent, steps)
-    )
+    desk = order_journey_on()  # the team's actions and stage filters (owner, 12 Dec 2026)
+    listed = production.production_board(rows, ds.now, sent, steps, ds.marks if desk else None)
+    return board.envelope(ds, enabled=True, desk=desk, **listed)
 
 
 # The ERP's production steps are kept for a few minutes (owner, 7 Dec 2026): the view is worked out by the database on

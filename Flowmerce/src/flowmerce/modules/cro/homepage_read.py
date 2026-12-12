@@ -52,17 +52,24 @@ from ..seo.util import HttpError
 
 log = logging.getLogger(__name__)
 
-SITES_MAX = 6
-# The owner's playbook of 8 Dec 2026 (docs/plans/cro-drop-points.md section 12) plus two large
-# home-textile D2C brands (plan section 7). Cotton Print Club's list is the owner's to choose.
+SITES_MAX = 12  # was 6; 12 since 12 Dec 2026 so all the direct competitors read fit (owner)
+# The direct competitors of the owner's "Competitor creative playbook V2" (block print & table
+# linen) whose homepages are Shopify pages this reader can read (checked in a browser on 12 Dec
+# 2026), plus Block Shop. Saffron Marigold, D'Ascoli and Pottery Barn are not Shopify pages, Les
+# Indiennes is built in the browser and Julia Amory now sells mostly clothing, so they are left
+# out. Cotton Print Club's list is the owner's to choose.
 DEFAULT_SITES: dict[str, tuple[str, ...]] = {
     "ridhi": (
         "johnrobshaw.com",
         "heathertaylorhome.com",
         "pomegranateinc.com",
+        "augusttable.com",
+        "juliska.com",
+        "kimseybert.com",
+        "furbishstudio.com",
+        "maisondhermine.com",
+        "amandalindroth.com",
         "blockshoptextiles.com",
-        "brooklinen.com",
-        "parachutehome.com",
     ),
     "cpc": (),
 }
