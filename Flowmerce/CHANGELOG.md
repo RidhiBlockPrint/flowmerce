@@ -268,6 +268,158 @@ that were not in either copy. This branch, `cro-drop-points-dev`, starts from `m
 - "Do these first" and "What moved orders" from the CRO Overview, as the branch has it (owner, 10 Dec 2026), and their
   styles.
 
+## 2026-12-10 (Competitors: speed comparison and competitor ads log)
+
+### Added
+- **CRO > Competitors** (owner, 10 Dec 2026; plan `docs/plans/competitors.md`), behind `CRO_COMPETITORS` (off): our
+  store(s) beside the competitors ticked "compare speed", with phone and desktop loading time (LCP), response (INP)
+  and layout shift (CLS) from Google's Chrome UX Report, measured the same way for everyone, and the phone loading time
+  by week. The answer comes first ("On phones, Ridhi loads in 2.3 s; 1 of 3 competitors with figures is faster").
+  On All, both stores show, each compared with its own competitors. A site without figures says why.
+- **The competitor list**: the playbook's 90 brands in its 5 groups (direct block print brands, the rest inspiration),
+  edited in the Edit list drawer (website, group, which brand it competes with, compare speed, stop tracking), with a
+  Meta Ad Library search link for each. Nothing is deleted; "stop tracking" keeps the name on logged ads.
+- **Weekly speed read** in the CRO job (`cro/competitor_speed.py`, `seo/integrations/google.py` `crux_history`): free,
+  needs `GOOGLE_SPEED_API_KEY` (the key Site health uses; called `CRUX_API_KEY` before the 11 Dec sync with GitHub); asks each website and device once a week after Google's Monday update; the first read brings
+  about six months of weekly figures. A refused key waits until the next day, Google's quota an hour.
+- **Creative Strategist > Competitor ads**, behind `CREATIVE_COMPETITOR_ADS` (off): the team logs a competitor's ad by
+  hand (no reading of their sites): link, screenshot (pasted or chosen, shrunk in the browser, kept in a private
+  bucket), 3-second hook (type and words), angle, proof, offer, CTA, format, product type, landing page, first day
+  seen running (30+ days is marked). Ours-vs-theirs shares by hook type and product type come first.
+- **Three hook types** from the playbook for our ads and theirs: price and value, table hosting, mix and match.
+- Database: `new-database-sql/competitors.sql`, run on the new database (Ridhi Apps, schema `flowmerce`) on 10 Dec 2026
+  at the owner's request: 90 brands, empty speed tables and ads log, private bucket, one hook-type check. Undo
+  `competitors_rollback.sql`.
+### Changed
+- The Google helper signs in with an API key when one is given, and a 404 answer is now `not_found` instead of
+  `error` (no existing caller depended on it).
+- Undo (order matters, `docs/plans/competitors.md`): switch both settings off; revert the files listed in
+  `docs/FILE_REGISTRY.md` under "Competitors" (the three hook types first: no switch hides them) and restart; then run
+  `competitors_rollback.sql` if the SQL was run, and empty and delete the `competitor-ads` bucket by hand. Nothing is
+  committed.
+
+## 2026-12-10 (CRO: team tasks)
+
+### Added
+- **Team tasks** (managers, 10 Dec 2026; plan `docs/plans/cro-team-tasks.md`), behind `CRO_TEAM_TASKS` (off):
+  - **Assign** on each Action plan card: role (Developer, Graphic designer, Listing, Pricing, Other), person, due date.
+    The task keeps the card's page, evidence, suggested fix and money at stake. Assigning again changes only the
+    assignment.
+  - **CRO > Team tasks**: a week calendar (a row per person, a column per day), the list, filters for role, person and
+    status, and the team list (names and roles, both brands share it). On All both brands' tasks show, each tagged.
+  - **Done** (anyone may press it; their name is in the task's history) writes one line to the Change log
+    ("Fixed: … (Role, person)") dated the store's own day, and starts the before/after check from that day. Pressing
+    Done twice (or on two devices at once) writes nothing more. A Change log line or check that failed is tried
+    again by pressing Done again, still dated the first Done day; a press that stopped half-way is taken over after
+    5 minutes, and a line already written is found again, never written twice.
+  - New tables `flowmerce.team_task`, `team_task_history`, `team_person` (`new-database-sql/team_tasks.sql`, run 10 Dec 2026).
+### Changed
+- While the switch is on, the Action plan's four figures sit on the 12-column grid, and each card's folded line shows
+  the problem with one line of evidence, who does it with the due date and status, the money at stake and Assign.
+  Old free-text owners stay as they are.
+- Undo: set `CRO_TEAM_TASKS=false` and restart. To remove the code: delete `cro/tasks.py`, `cro/task_data.py`,
+  `components/croTasks.jsx`, `lib/croTasks.js` and their tests, and revert the team-task lines in `cro/service.py`,
+  `cro/api.py`, `cro/config.py`, `seo/api.py`, `views/Cro.jsx`, `lib/cro.js`, `routes.mjs`, `globals.css` (`.tt-*`,
+  `.rec3-*`) and the demo. Tables: `team_tasks_rollback.sql`.
+
+## 2026-12-10 (CRO: weekly and monthly goal pace)
+
+### Added
+- **The monthly goal split by week** (managers' request, 10 Dec 2026; behind `CRO_GOAL_PACE`, off by default). With
+  it on, the Monthly goal card on the CRO Overview compares this month's sales through yesterday with where the store
+  usually is by now, instead of a straight line, and adds two tiles:
+  - **This week** (Monday to Sunday, store time): target, sales by yesterday, "On pace" or "Behind by $X". A week
+    across two months takes each day's target from its own month.
+  - **Projected month end:** sales so far divided by the share of the month that usually sells by now; "Too early to
+    tell" until 20% of the usual month has passed.
+- How the days are weighted, said on the card: the same month a year ago, day matched to the same weekday 52 weeks
+  back, when that month had sales on 80% of its days; else each weekday's usual sales over the last 12 weeks (8 with
+  sales needed); else evenly, with the card saying there is too little history. On 10 Dec Cotton Print Club used last
+  year and Ridhi the weekday pattern (2 days of sales in Dec 2025).
+- Only complete days are compared, so the pace does not jump at midnight; today's sales so far show on their own
+  line (the Overview's own today figure, never added to the pace). One Shopify daily-sales read of about a
+  year per store, kept 6 hours (measured 10 Dec: 1.5 s, then instant); it rides in the Overview's existing batch, so
+  no new page request. If Shopify cannot be read, the card says so and keeps the plain bar.
+- Undo: set `CRO_GOAL_PACE=false` (or remove it) and restart; the straight-line bar comes back unchanged.
+
+## 2026-12-10 (CRO: bundles)
+
+### Added
+- **What people buy together, and bundle ideas** (managers' request, 10 Dec 2026; behind `CRO_BUNDLES`, off by
+  default). With it on, CRO > Products shows a Bundles card in place of Bought together:
+  - **Bundle ideas:** pairs bought together in at least 5 orders, more often than chance, ranked by the strongest link
+    (lift) or by revenue, top 8 each. On 10 Dec the strongest links were matching sets, such as a quilt with its own
+    pillow cover; the biggest earners were different pairs, which is why both rankings are there.
+  - **Bought together:** every pair in 2+ orders, for products or for product types. Each pair shows its share of all
+    orders (support), the chance the second is in the basket when the first is (both ways), how many times more often
+    than chance (lift), and revenue ($ and % of all product revenue, price x units before discounts).
+- Worked out from the orders the tab already reads (`cro/baskets.py`): no new request, read or cache. Measured on
+  10 Dec: 24 ms for Ridhi's 3,900 orders over 60 days. Nothing mentions stock: every print is made to order.
+- Undo: set `CRO_BUNDLES=false` (or remove it) and restart; the old Bought together card comes back unchanged.
+
+## 2026-12-10 (CRO: promo code health)
+
+### Added
+- **Is each promo code working and being used?** (managers' request, 10 Dec 2026; behind `CRO_CODE_HEALTH`, off by
+  default). On CRO > Sales, the Discount codes card now shows per code:
+  - revenue (net sales) in $ and as a share of all net sales;
+  - orders and revenue against the comparison period, or "new" for a code not used then.
+- **"Codes to check"** under the table:
+  - live campaign codes in Shopify with no orders in the chosen days, among codes live for at least one whole day
+    before the last chosen day in the store's time zone (live since, uses ever);
+  - codes that stopped: 2 or more orders in the comparison period, none now.
+- The live-code list comes from one read-only Shopify call per store per hour (`cro/shopify.py` `live_discounts`).
+  One-use codes made for a single shopper (about 1,100 at Ridhi and 630 at Cotton Print Club on 10 Dec) are left out
+  and counted in a note. If the call fails, the card says so and still shows every other figure, and the call is
+  tried again at most every 10 minutes. The first open in an hour takes 3-6 s longer (measured 10 Dec: Ridhi 5.7 s,
+  Cotton Print Club 3.1 s; later opens 0.6-0.7 s). Memory: under 1 MB for both stores' kept lists.
+- Plan only, not built: counting codes the checkout refused (`docs/plans/cro-failed-discount-codes.md`); needs the
+  owner's and Ravi's approval and a development store test.
+- Undo: set `CRO_CODE_HEALTH=false` (or remove it) and restart; the card is exactly as before.
+
+
+### Added
+- **The Ads plan is one work list in the sheet's order** (owner approved part A of `docs/plans/ads-work-lists.md`,
+  10 Dec 2026, with the proposed answers to its decisions). Behind `ADS_BUYER_PLAN`, as before:
+  - Start here lists all six steps with what waits and when, the live offer questions answered on the page, and the
+    sheet's six golden rules.
+  - Steps 3, 4 and 5 are the parts of Ads > Tests as their own pages (`/api/ads/plan/tests`): where to launch, copy
+    tests, audience tests.
+  - Step 4 shows each copy test's Text A (the offer), B (the benefits) and C (a story). Claude writes all three in one
+    call on a press, once per winner (`buyer_service.draft_copy_texts`), stored in the row's `new_text`; each text gets
+    the same claims check as an old-text fix.
+  - "Write all empty texts" on steps 1 and 4: one row at a time with progress shown, texts already there are kept,
+    and texts written before the allowance runs out stay (`writeEach` in `frontend/src/lib/ads.js`).
+  - Step 6 shows each losing ad's Ad ID.
+  - With All chosen in the top bar, each plan page shows Ridhi, then Cotton Print Club, one under the other (one
+    request per brand; form fields are named per brand so both fit on one page). The other Ads pages still ask for one
+    brand.
+
+### Changed
+- While `ADS_BUYER_PLAN` is on, the Ads menu shows Start here and steps 1 to 6 first and moves Overview to Tests to the
+  top of Advanced (`moduleLists` in `routes.mjs`; `/api/auth/me` lists `adsBuyerPlan` as off when it is off). Live
+  offer facts moved from Advanced onto Start here. The demo lists the plan as switched off.
+- Re-tests count a version as unspent only after 7 days live (`buyer_plan.RETEST_DAYS`, plan decision 4), not 3: on
+  10 Dec Ridhi's list went from 43 to 33 versions. Ads > Actions keeps 3 days (`metrics.STARVED_DAYS`).
+- The Tests answer carries today's date, the highest live discount and each copy candidate's headline, primary text
+  and last 7 days.
+- After review (10 Dec 2026):
+  - A copy test's three texts are kept only when Claude wrote all three. They are stored with curly quotes and dashes
+    as they are, and each text is cut at a word to fit the 2,000-character row. A cut text ends in " …" and its check
+    says so.
+  - Start here counts steps 4 and 5 from the ad figures it already read, instead of reading them a second time.
+  - "Write all empty texts" waits while a single Draft is still running, so no row is paid for twice.
+  - The status fields, the empty-list line and "Write all" live once in `components/ads.jsx`.
+  - The briefs and the plan share one Claude call helper (`creative.versions.draft_words`, renamed from `_call`).
+  - The allowance message says ad texts can be typed straight into Ads Manager.
+- Text C of a copy test is a scene in the brand's voice, never an invented "I"/"my sister" story (owner, 10 Dec
+  2026). A copy text that speaks as "I", "my" or "me" shows a problem on step 4
+  (`version_words.first_person_problems`).
+- "Write again" on step 4 (owner, 10 Dec 2026): a copy text with a warning can be written again by Claude, told what
+  was wrong (about $0.02); the other two texts stay. A text without a warning is never rewritten, and the swap happens
+  only while the saved texts are still the ones read (`buyer_service.redraft_copy_text`, `data.replace_draft_text`,
+  `POST /api/ads/plan/items/{item_id}/texts/{key}/redraft`).
+
 ## 2026-12-10 (CRO: the product list and the store time zone come from the database)
 
 ### Changed
@@ -417,6 +569,13 @@ Owner approved 9 Dec 2026 ("Yes, build it"), after the Creative Insights and Ads
 
 ### Not done (phase 5, not approved yet)
 - Claude's wording of the action plan and the "Start experiment" link.
+
+### Slip to know about
+- While tidying the new files I ran `ruff format src` on the whole folder. It rewrote layout (not meaning) in files
+  outside CRO. Ten that had no owner changes were put back with git. Eleven Shipping files that carry the owner's
+  uncommitted work (`amazon_mcf`, `api`, `board`, `config`, `fedex`, `mcf_sheet`, `mcf_sync`, `rules`, `service`,
+  `shopify_source`, `supabase`) and the untracked `shipping/production.py` stay re-laid-out; the full Python tests
+  pass (the one failure is the Ads test that failed before).
 
 ### To undo
 - Delete `cro/drop_cards.py` and `tests/unit/cro/test_drop_cards.py`; in `cro/service.py` put `drop_points` and

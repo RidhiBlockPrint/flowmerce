@@ -25,11 +25,15 @@ import { DateRangePicker } from '../components/croDates';
 import { LabTests, RealVisits, VisitorReport } from '../components/croSiteHealth';
 import { ClarityLinks, PageAttention } from '../components/croAttention';
 import { VisitorJourney } from '../components/croJourney';
+import { BundlesCard } from '../components/croBundles';
+import { PaceRows, monthPaceText } from '../components/croGoalPace';
 import { HomepageIdeas } from '../components/croHomepage';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/overlays';
 import { Button, Card, Field, LoadingBlock, OneBrandOnly, PageHead, Paged, Pill, Skeleton } from '../components/ui';
 import { Notice } from '../components/notices';
+import { AssignDialog, TaskChips, TaskStatusSeg, TeamTasksPage, useTaskStatus } from '../components/croTasks';
+import { CompetitorsPage } from '../components/croCompetitors';
 
 const RANGE_TABS = ['overview', 'conversion', 'landing', 'checkout', 'products', 'sales', 'site'];
 
@@ -38,6 +42,12 @@ export default function Cro() {
     const brand = useBrandParam();
     if (brand) return <CroPage brand={brand}/>;
     const tab = TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : 'overview';
+    // Team tasks are not figures: on All both brands' tasks show together, each tagged (managers, 10 Dec 2026).
+    if (tab === 'tasks') return (<><PageHead title={tabLabel('/cro', tab)} crumbs="Conversion (CRO)" sub="Who does which fix, by when."/>
+      <div className="mt-16 cro-root"><TeamTasksPage brand="all"/></div></>);
+    // Competitors compare websites, not figures that cannot be added: on All both stores show (owner, 10 Dec 2026).
+    if (tab === 'competitors') return (<><PageHead title={tabLabel('/cro', tab)} crumbs="Conversion (CRO)" sub="How fast our stores are beside the competitors we follow."/>
+      <div className="mt-16 cro-root"><CompetitorsPage brand="all"/></div></>);
     return <OneBrandOnly title={tab === 'overview' ? 'Conversion (CRO)' : tabLabel('/cro', tab)} crumbs={tab === 'overview' ? null : 'Conversion (CRO)'} what="Conversion (CRO)"/>;
 }
 
@@ -115,6 +125,8 @@ function CroPage({ brand }) {
                 : tab === 'checkout' ? <CheckoutTab rq={rq}/>
                     : tab === 'products' ? <ProductsTab rq={rq}/>
                         : tab === 'sales' ? <SalesTab rq={rq}/>
+                            : tab === 'tasks' ? <TeamTasksPage brand={brand}/>
+                            : tab === 'competitors' ? <CompetitorsPage key={brand} brand={brand}/>
                             : tab === 'recommendations' ? <RecommendationsTab brand={brand} onTab={(t) => update({ tab: t })} onExperiment={(d) => { setDraft(d); update({ tab: 'experiments' }); }}/>
                             : tab === 'experiments' ? (today ? <ExperimentsTab brand={brand} today={today} draft={draft} onDraftUsed={() => setDraft(null)}/> : <LoadingBlock rows={3}/>)
                                 : tab === 'alarms' ? <AlarmsTab brand={brand}/>
@@ -156,7 +168,7 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
     // Every read in ONE request (GET /api/batch; the "Light pages" rule): 15 separate requests used to queue behind each
     // other on the hosted server. Each part is still its own route's answer and fails on its own. The page is drawn
     // from the last complete set (useSettled).
-    const [{ q, conv, conv28, trend, cal, changes, stripSales, stripConv, mtd, goal, heat, trends, breakdown, health }, rq, updating] = useSettled(useBatch({
+    const [{ q, conv, conv28, trend, cal, changes, stripSales, stripConv, mtd, goal, pace, heat, trends, breakdown, health }, rq, updating] = useSettled(useBatch({
         q: `/cro/overview${qs(wanted)}`,
         conv: `/cro/conversion${qs(wanted)}`,
         conv28: `/cro/conversion${qs({ brand: wanted.brand, from: wFromT, to: wanted.to, compare: 'previous' })}`,
@@ -168,6 +180,8 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
         stripConv: `/cro/conversion${qs(wStrip)}`,
         mtd: `/cro/overview${qs({ brand: wanted.brand, from: wMonth.from, to: wMonth.to, compare: 'previous' })}`,
         goal: `/cro/goal${qs({ brand: wanted.brand })}`,
+        // The goal split by week (CRO_GOAL_PACE; answers { on: false } when switched off).
+        pace: `/cro/goal-pace${qs({ brand: wanted.brand })}`,
         heat: `/cro/buy-heatmap${qs({ brand: wanted.brand, days: 28 })}`,
         // Average order by day: the chosen days when there are two or more, else the 28 days ending on the one day.
         trends: `/cro/overview-trends${qs({ brand: wanted.brand, from: chosenDays >= 2 ? wanted.from : wFrom28, to: wanted.to, compare: 'previous' })}`,
@@ -182,7 +196,7 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
     const days = (trend.data?.current ?? []).map((r) => ({ date: r.date, orders: r.orders, cvr: cvrByDate.get(r.date) ?? null }));
     // Calendar events (built-in ones apply to every store) shade the sales chart. No events is fine: the chart just has no bands.
     const events = (cal.data?.events ?? []).filter((e) => !e.brand_id || e.brand_id === rq.brand).map((e) => ({ date: e.date, name: e.name }));
-    const all = [q, conv, conv28, trend, cal, changes, stripSales, stripConv, mtd, goal, heat, trends, breakdown, health];
+    const all = [q, conv, conv28, trend, cal, changes, stripSales, stripConv, mtd, goal, pace, heat, trends, breakdown, health];
     if (!all.every((x) => x.data !== null || x.error || !x.loading))
         return <OverviewLoading/>;
     return (<div className={`col cro-page${updating ? ' cro-stale' : ''}`} style={{ gap: 18 }} aria-busy={updating || undefined}>
@@ -210,7 +224,8 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
         <HeatmapCard q={heat}/>
         <TrendsRow q={trends}/>
       </div>
-      <Card title="Monthly goal" sub="This month's revenue against the goal you set, with today's pace."><GoalBar brand={rq.brand} today={today} mtd={mtd} g={goal}/></Card>
+      <Card title="Monthly goal" sub={pace.data?.month ? 'This month and this week against the goal, by how sales usually fall.' : "This month's revenue against the goal you set, with today's pace."}>
+        <GoalBar brand={rq.brand} today={today} mtd={mtd} g={goal} weekly={pace} todaySales={(stripSales.data?.current ?? []).find((r) => r.date === today)?.revenue ?? null}/></Card>
     </div>);
 }
 
@@ -248,14 +263,17 @@ function OverviewLoading() {
 /**
  * This month's revenue against the store's monthly goal, with a mark where today's pace puts it. Set or change the
  * goal here. `mtd` (this month's overview) and `g` (the goal) are loaded by the Overview so the card arrives with it.
+ * With the weekly pace on (`weekly.data.month`, CRO_GOAL_PACE) the bar and its mark compare complete days against the usual
+ * pattern instead of a straight line, and this week and the projected month end show under it.
  */
-function GoalBar({ brand, today, mtd, g }) {
+function GoalBar({ brand, today, mtd, g, weekly: w, todaySales }) {
+    const weekly = w.data;
     const toast = useToast();
     const [editing, setEditing] = useState(false);
     const [v, setV] = useState('');
     const goal = g.data?.monthly_revenue ?? 0;
     const save = async () => {
-        try { await api.put(`/cro/goal${qs({ brand })}`, { monthly_revenue: Number(v) }); setEditing(false); toast.ok('Monthly goal saved.'); g.reload(); }
+        try { await api.put(`/cro/goal${qs({ brand })}`, { monthly_revenue: Number(v) }); setEditing(false); toast.ok('Monthly goal saved.'); g.reload(); w.reload(); }
         catch (e) { toast.error(e); }
     };
     const day = Number(today.slice(8));
@@ -277,13 +295,17 @@ function GoalBar({ brand, today, mtd, g }) {
         </div>);
     }
     const ahead = share !== null ? Math.round((share - pace) * 100) : null;
+    const m = weekly?.month && weekly.goal === goal ? weekly.month : null;
+    const fill = m ? m.sales_so_far / goal : share ?? 0;
+    const mark = m ? m.target_so_far / goal : pace;
     return (<div className="goal">
       <div className="goal-head"><span className="small">Goal for {monthName}: <b>{money(goal, 'USD', 0)}</b></span>
         <button type="button" className="link-btn xs" onClick={() => { setV(String(goal)); setEditing(true); }}>Change</button></div>
-      <div className="goal-bar"><span className="goal-fill" style={{ width: `${Math.min(100, (share ?? 0) * 100)}%` }}/>
-        <span className="goal-pace" style={{ left: `${pace * 100}%` }}><span>Today&rsquo;s pace</span></span></div>
-      <div className="goal-meta"><span>{share === null ? 'Reading this month…' : `${Math.round(share * 100)}% reached (${money(got, 'USD', 0)}), ${ahead >= 0 ? `${ahead} pts ahead of` : `${-ahead} pts behind`} pace`}</span>
+      <div className="goal-bar"><span className="goal-fill" style={{ width: `${Math.min(100, fill * 100)}%` }}/>
+        <span className="goal-pace" style={{ left: `${Math.min(100, mark * 100)}%` }}><span>{m ? 'Usual pace' : 'Today\u2019s pace'}</span></span></div>
+      <div className="goal-meta"><span>{m ? monthPaceText(m) : share === null ? 'Reading this month…' : `${Math.round(share * 100)}% reached (${money(got, 'USD', 0)}), ${ahead >= 0 ? `${ahead} pts ahead of` : `${-ahead} pts behind`} pace`}</span>
         <span>{days - day} day{days - day === 1 ? '' : 's'} left</span></div>
+      {m ? <PaceRows p={weekly} todaySales={todaySales}/> : weekly?.error ? <div className="muted xs mt-8">{weekly.error}</div> : null}
     </div>);
 }
 
@@ -1215,7 +1237,7 @@ function ProductsTab({ rq }) {
           <RefundsCard r={d.refunds} error={d.sales_error}/>
           <PriceBandsCard bands={d.price_bands} withViews={!!d.groups}/>
         </div>
-        <BoughtTogetherCard b={d.bought_together}/>
+        {d.baskets ? <BundlesCard b={d.baskets}/> : <BoughtTogetherCard b={d.bought_together}/>}
         <ProductTable d={d} group={group} onGroup={setGroup} resetKey={`${rq.from}-${rq.to}`}/>
       </>) : <CroEmpty title="No products sold or viewed in these days"/>)}
     </CroGate>);
@@ -1410,7 +1432,9 @@ function SalesTab({ rq }) {
 }
 
 /** Discount codes (approved design 2026-11-21, batch 4): orders with vs without a code, against the comparison, and
- * the top codes. From Shopify's sales report; an order with two codes is under both codes. */
+ * the top codes. From Shopify's sales report; an order with two codes is under both codes. With promo code health on
+ * (managers, 10 Dec 2026; CRO_CODE_HEALTH, modules/cro/promo_codes.py) each code also shows its revenue and its trend
+ * against the comparison, and "Codes to check" lists live codes nobody used and codes that stopped. */
 const CODE_SORT = [{ key: 'orders', label: 'Most orders' }, { key: 'aov', label: 'Highest average order' }];
 function DiscountCodesCard({ rq, q: given }) {
     const q = useApiOr(given, `/cro/discount-codes${qs(rq)}`);
@@ -1422,6 +1446,7 @@ function DiscountCodesCard({ rq, q: given }) {
             const w = d.with_code;
             const wo = d.without_code;
             const p = d.previous;
+            const h = d.health;
             const codes = sort === 'orders' ? d.codes : [...d.codes].sort((a, b) => (b.aov ?? 0) - (a.aov ?? 0));
             const maxShare = Math.max(...d.codes.map((c) => c.share_of_orders ?? 0), 1);
             const side = (k, x, prev, cls) => (<div className={`cro-side${cls ? ` ${cls}` : ''}`}>
@@ -1447,20 +1472,65 @@ function DiscountCodesCard({ rq, q: given }) {
                   <Seg label="Sort codes" options={CODE_SORT} value={sort} onChange={setSort}/>
                 </div>
                 <div className="table-wrap"><table className="t compact sticky-first">
-                  <thead><tr><th>Code</th><th className="r">Orders</th><th className="r">Share of orders</th><th className="r">Average order vs no code</th><th className="r hide-sm">Discount given</th><th className="r hide-sm">Discount</th></tr></thead>
+                  <thead><tr><th>Code</th><th className="r">Orders{h?.has_comparison ? ' vs before' : ''}</th><th className="r">Share of orders</th>{h ? <th className="r">Revenue · share{h.has_comparison ? ' vs before' : ''}</th> : null}<th className="r">Average order vs no code</th><th className="r hide-sm">Discount given</th><th className="r hide-sm">Discount</th></tr></thead>
                   <tbody>{codes.map((c) => (<tr key={c.code}>
-                    <td><span className="cro-code">{c.code}</span></td><td className="r"><b>{fmtInt(c.orders)}</b></td>
+                    <td><span className="cro-code">{c.code}</span></td><td className="r num"><b>{fmtInt(c.orders)}</b> {h ? <CodeTrend x={h.codes[c.code]} k="orders_change_pct"/> : null}</td>
                     <td className="r"><span className="cro-share warm"><i style={{ width: `${((c.share_of_orders ?? 0) / maxShare) * 60}px` }}/><span className="num">{pct(c.share_of_orders, 1)}</span></span></td>
+                    {h ? <CodeRevenue x={h.codes[c.code]}/> : null}
                     <td className="r num">{c.aov === null ? '—' : money(c.aov)} <ChangeChip v={pctChange(c.aov, wo.aov)} unit="%"/></td>
                     <td className="r hide-sm">{money(c.discount_given, 'USD', 0)}</td><td className="r hide-sm">{pct(c.discount_pct, 1)}</td>
                   </tr>))}</tbody>
                 </table></div>
               </>) : <div className="muted small mt-8">No discount codes were used in these days.</div>}
+              {h ? <CodesToCheck h={h}/> : null}
               <div className="muted xs mt-8">An order that used two codes is counted under both codes, so &ldquo;with a code&rdquo; is all orders minus the orders without one. &ldquo;Without a code&rdquo; can still have automatic discounts.</div>
             </>);
         }}
       </CroGate>
     </Card>);
+}
+
+/** A code's change against the comparison period, or "new" when it had no orders then. */
+function CodeTrend({ x, k }) {
+    if (!x) return null;
+    if (x.is_new) return <span className="lane-chip lane-research">new</span>;
+    return <ChangeChip v={x[k]} unit="%"/>;
+}
+
+/** A code's revenue (net sales), its share of all net sales and its change against the comparison period. */
+function CodeRevenue({ x }) {
+    if (!x) return <td className="r muted">—</td>;
+    return (<td className="r num">{money(x.revenue, 'USD', 0)} <span className="muted xs">· {pct(x.revenue_share, 1)}</span> {x.is_new ? null : <ChangeChip v={x.revenue_change_pct} unit="%"/>}</td>);
+}
+
+/** Promo code health: live campaign codes with no orders in the days, and codes used before that stopped. */
+function CodesToCheck({ h }) {
+    const unused = h.unused_live;
+    const more = (shown, all) => (all > shown.length ? <div className="muted xs">Showing {fmtInt(shown.length)} of {fmtInt(all)}.</div> : null);
+    return (<div className="cro-vs mt-8">
+      <div>
+        <b>Live in Shopify, no orders</b> <span className="muted xs">· live a whole day or more before the last day</span>
+        {h.live_check.state === 'error' ? <div className="muted small">{h.live_check.message} Every other figure on this card is complete.</div>
+          : unused.length ? (<div className="table-wrap"><table className="t compact">
+            <thead><tr><th>Code</th><th className="r">Live since</th><th className="r">Used ever</th></tr></thead>
+            <tbody>{unused.map((u) => (<tr key={u.code}><td><span className="cro-code">{u.code}</span>{u.title && u.title.toUpperCase() !== u.code ? <div className="muted xs">{u.title}</div> : null}</td>
+              <td className="r num">{u.live_since ? fmtDate(u.live_since) : '—'}</td><td className="r num">{fmtInt(u.lifetime_uses)}</td></tr>))}</tbody>
+          </table></div>) : <div className="muted small">Every live campaign code had orders in these days.</div>}
+        {more(unused, h.unused_live_count)}
+        {h.one_use_left_out ? <div className="muted xs">{fmtInt(h.one_use_left_out)} one-use codes made for a single shopper (welcome emails and the like) are left out.</div> : null}
+      </div>
+      <div>
+        <b>Stopped</b> <span className="muted xs">· {fmtInt(h.min_stopped_orders)}+ orders in the comparison, none now</span>
+        {h.comparison_failed ? <div className="muted small">Shopify did not answer for the comparison period, so stopped codes cannot be shown. Try again shortly.</div>
+          : !h.has_comparison ? <div className="muted small">Choose a comparison period to see codes that stopped.</div>
+          : h.stopped.length ? (<div className="table-wrap"><table className="t compact">
+            <thead><tr><th>Code</th><th className="r">Orders before</th><th className="r">Revenue before</th></tr></thead>
+            <tbody>{h.stopped.map((x) => (<tr key={x.code}><td><span className="cro-code">{x.code}</span></td>
+              <td className="r num">{fmtInt(x.previous_orders)}</td><td className="r num">{money(x.previous_revenue, 'USD', 0)}</td></tr>))}</tbody>
+          </table></div>) : <div className="muted small">No code stopped.</div>}
+        {more(h.stopped, h.stopped_count)}
+      </div>
+    </div>);
 }
 
 /** New vs returning customers (approved design 2026-11-21, batch 5). Shopify decides who is new or returning; no
@@ -1738,6 +1808,11 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
     const toast = useToast();
     const [filter, setFilter] = useState('open');
     const [saving, setSaving] = useState(null);
+    const [assigning, setAssigning] = useState(null);   // the card whose Assign box is open (CRO_TEAM_TASKS)
+    // A task's status moves its card too (To do = Open, Doing = In progress, Done = Done); Done also starts measuring.
+    const keepTask = (task, moveCard) => q.setData((d) => ({ ...d, recommendations: d.recommendations.map((x) => (x.key === task.source_key
+        ? { ...x, task, status: moveCard ? { todo: 'open', doing: 'in_progress', done: 'done' }[task.status] : x.status } : x)) }));
+    const taskStatus = useTaskStatus(brand, (task) => { keepTask(task, true); if (task.status === 'done') exps.reload(); });
     const setStatus = async (r, status) => {
         setSaving(r.key);
         const prev = r.status;
@@ -1779,16 +1854,18 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
               : filter === 'mine' ? isOpen(r) && !r.owner : filter === 'playbook' ? isOpen(r) && r.kind === 'playbook' : isOpen(r) && r.action === filter));
           const best = open.filter((r) => r.impact !== null)[0];
           const total = open.reduce((a, r) => a + (r.impact ?? 0), 0);
+          const tasksOn = d.tasks_available !== undefined;   // the server sends tasks only while CRO_TEAM_TASKS is on
           return (<>
             <div className="muted small">Based on <b>{fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b> · ranked by estimated impact</div>
-            <div className="cro-tiles">
-              <div className="cro-tile lane-due"><span className="lbl">Open items</span><span className="v num">{open.length}</span><span className="s">{count('fix')} fix · {count('promote')} promote · {count('test')} test</span></div>
-              <div className="cro-tile lane-live"><span className="lbl">Biggest opportunity</span><span className="v num">{best ? money(best.impact, 'USD', 0) : '—'}</span><span className="s ellipsis">{best ? best.segment : 'nothing estimated'}</span></div>
-              <div className="cro-tile lane-research"><span className="lbl">Store conversion</span><span className="v num">{pct(d.store_conversion_rate)}</span><span className="s">{fmtInt(d.sessions)} visits</span></div>
-              <div className="cro-tile lane-event"><span className="lbl">Average order</span><span className="v num">{d.aov ? money(d.aov, 'USD', 0) : '—'}</span><span className="s">{fmtInt(d.orders)} orders</span></div>
+            <div className="layout-grid rec-tiles">
+              <div className="cro-tile span-3 lane-due"><span className="lbl">Open items</span><span className="v num">{open.length}</span><span className="s">{count('fix')} fix · {count('promote')} promote · {count('test')} test</span></div>
+              <div className="cro-tile span-3 lane-live"><span className="lbl">Biggest opportunity</span><span className="v num">{best ? money(best.impact, 'USD', 0) : '—'}</span><span className="s ellipsis">{best ? best.segment : 'nothing estimated'}</span></div>
+              <div className="cro-tile span-3 lane-research"><span className="lbl">Store conversion</span><span className="v num">{pct(d.store_conversion_rate)}</span><span className="s">{fmtInt(d.sessions)} visits</span></div>
+              <div className="cro-tile span-3 lane-event"><span className="lbl">Average order</span><span className="v num">{d.aov ? money(d.aov, 'USD', 0) : '—'}</span><span className="s">{fmtInt(d.orders)} orders</span></div>
             </div>
             {!d.statuses_available ? <Notice tone="warn">{d.status_error?.message || 'Statuses cannot be saved right now.'}</Notice> : null}
-            {d.statuses_available && d.owners_available === false ? <Notice tone="info">To give each action an owner and a due date, run <b>db/central/122_cro_action_owner.sql</b> in Supabase once.</Notice> : null}
+            {tasksOn && !d.tasks_available ? <Notice tone="info" title="Assign is not ready">{d.tasks_error}</Notice> : null}
+            {d.statuses_available && d.owners_available === false && !tasksOn ? <Notice tone="info">To give each action an owner and a due date, run <b>db/central/122_cro_action_owner.sql</b> in Supabase once.</Notice> : null}
             {late.length ? <Notice tone="warn" title={`${late.length} overdue:`}>{late.slice(0, 3).map((r) => `${r.title.slice(0, 60)} (${r.owner || 'no owner'})`).join('; ')}</Notice> : null}
             {d.skipped.length ? <Notice tone="info">Some data could not be read: {d.skipped.join('; ')}.</Notice> : null}
             <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
@@ -1801,9 +1878,11 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
             {filter === 'playbook' ? <div className="callout"><Icon name="sparkle"/><div><b>D2C playbook.</b> Ideas from leading D2C home brands (Boll &amp; Branch, Blueland, The Oodie), compared with ridhiblockprint.com on 30 Nov 2026. Give each an owner, make the change on the store, then mark it <b>Done</b>: Flowmerce measures the result for 21 days.</div></div> : null}
             {shown.length ? (<Paged rows={shown} size={10} resetKey={filter}>
               {(rows) => <div className="col" style={{ gap: 10 }}>{rows.map((r, i) => <RecCard key={r.key} r={r} open={i === 0 && filter === 'open'} saving={saving === r.key} canSave={d.statuses_available}
-                canAssign={d.statuses_available && d.owners_available !== false} onAssign={(o, due) => setOwner(r, o, due)}
+                canAssign={d.statuses_available && d.owners_available !== false && !tasksOn} onAssign={(o, due) => setOwner(r, o, due)}
+                tasksOn={tasksOn} canTask={!!d.tasks_available} onOpenAssign={() => setAssigning(r)} taskSaving={taskStatus.saving === r.key} onTaskStatus={(s) => taskStatus.set(r.task, s)}
                 onStatus={(s) => setStatus(r, s)} onExperiment={() => onExperiment(experimentFromRec(r))}/>)}</div>}
             </Paged>) : <CroEmpty icon="checkCircle" title={filter === 'closed' ? 'Nothing marked done or ignored yet' : 'Nothing flagged for these days'}>Recommendations only appear when the store&rsquo;s own figures support them.</CroEmpty>}
+            {assigning ? <AssignDialog brand={brand} card={assigning} people={d.people} onClose={() => setAssigning(null)} onSaved={(task) => { keepTask(task); setAssigning(null); }}/> : null}
             <div className="muted xs">Impacts are estimates to rank the list (visits × conversion gap × average order over the 28 days), not promises. Checks without an estimate rank after them by priority.</div>
           </>);
       }}
@@ -1834,15 +1913,41 @@ const REC_STATUS_TONE = { in_progress: 'info', done: 'ok', ignored: 'neutral' };
  * One ranked check, folded to its heading line like the actions of Claude's plan: rank, the check, its target, kind of
  * action, effort and estimated money. Opened: problem, what to do, how to measure with "Start experiment", the team's
  * status, and the numbers behind it. Checks from before the deep checks (no `diagnosis`) show their evidence instead.
+ * While team tasks are on (managers, 10 Dec 2026) the folded line is laid on the 12-column grid instead: the problem
+ * and one line of evidence, who does it with the due date and status, the money at stake and "Assign".
  */
-function RecCard({ r, open, saving, canSave, canAssign, onAssign, onStatus, onExperiment }) {
+function RecCard({ r, open, saving, canSave, canAssign, onAssign, onStatus, onExperiment, tasksOn, canTask, onOpenAssign, taskSaving, onTaskStatus }) {
     const a = ACTION_META[r.action] ?? ACTION_META.fix;
     const closed = r.status === 'done' || r.status === 'ignored';
     const m = r.measure;
     const steps = r.steps?.length ? r.steps : r.suggested_action ? [r.suggested_action] : [];
     const status = REC_STATUS.find((s) => s.key === r.status);
+    const moneyCell = (<span className="act2-money">
+          <b className="num">{r.impact === null ? '—' : `≈ ${money(r.impact, 'USD', 0)}`}</b>
+          <span>{r.impact === null ? 'not estimated' : 'est. / 28 days'}</span>
+        </span>);
     return (<details className={`act2 rec2${closed ? ' dim' : ''}`} open={open}>
-      <summary className="act2-head">
+      {tasksOn ? (<summary className="act2-head rec3-head">
+        <span className="rec3-problem">
+          <span className="act-n rec-n">{r.rank}</span>
+          <span className="act2-titles">
+            <span className={`act2-title${r.status === 'done' ? ' done' : ''}`}>{r.title}</span>
+            {r.evidence ? <span className="rec3-evidence" title={r.evidence}>{r.evidence}</span> : null}
+          </span>
+        </span>
+        <span className="act2-meta rec3-who">
+          {r.task ? <TaskChips task={r.task}/> : <>
+            <span className={`lane-chip ${a.lane}`}><Icon name={a.icon} size="sm"/>{a.label}</span>
+            {r.status && r.status !== 'open' ? <Pill tone={REC_STATUS_TONE[r.status]}>{status?.label ?? r.status}</Pill> : <span className="muted xs">Not assigned</span>}
+          </>}
+        </span>
+        <span className="rec3-act">
+          {moneyCell}
+          <Button size="sm" icon="users" disabled={!canTask} title={canTask ? undefined : 'Team tasks cannot be saved yet: see Updates'}
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); onOpenAssign(); }}>{r.task ? 'Reassign' : 'Assign'}</Button>
+          <Icon name="chevronDown" size="sm" className="act2-chev"/>
+        </span>
+      </summary>) : (<summary className="act2-head">
         <span className="act-n rec-n">{r.rank}</span>
         <span className="act2-titles">
           <span className={`act2-title${r.status === 'done' ? ' done' : ''}`}>{r.title}</span>
@@ -1855,13 +1960,15 @@ function RecCard({ r, open, saving, canSave, canAssign, onAssign, onStatus, onEx
             {r.due_date ? <span className={`lane-chip ${r.overdue ? 'lane-due' : 'plain'}`} title="Due date">{r.overdue ? 'Overdue · ' : 'Due '}{fmtDay(r.due_date)}</span> : null}
           </span>
         </span>
-        <span className="act2-money">
-          <b className="num">{r.impact === null ? '—' : `≈ ${money(r.impact, 'USD', 0)}`}</b>
-          <span>{r.impact === null ? 'not estimated' : 'est. / 28 days'}</span>
-        </span>
+        {moneyCell}
         <Icon name="chevronDown" size="sm" className="act2-chev"/>
-      </summary>
+      </summary>)}
       <div className="act2-body">
+        {tasksOn ? (<div className="act2-meta" style={{ marginBottom: 8 }}>
+          {r.segment ? <span className="lane-chip lane-research act2-target" title={r.segment}>{r.segment}</span> : null}
+          <span className={`lane-chip ${EFFORT_LANE[r.effort] ?? 'plain'}`}>{r.effort} effort</span>
+          {r.task ? <span className={`lane-chip ${a.lane}`}><Icon name={a.icon} size="sm"/>{a.label}</span> : null}
+        </div>) : null}
         {r.diagnosis ? <p className="act2-problem"><b>{r.kind === 'playbook' ? 'Why.' : 'Problem.'}</b> {r.diagnosis}</p> : null}
         {r.where ? <p className="small" style={{ margin: '4px 0 8px' }}><b>Where to change it:</b> {r.where} <span className="muted">· the team makes the change; Flowmerce only lists and measures it</span></p> : null}
         {steps.length ? (<div>
@@ -1873,9 +1980,9 @@ function RecCard({ r, open, saving, canSave, canAssign, onAssign, onStatus, onEx
               : <span className="muted">Mark its status so the whole team sees it.</span>}</span>
           <span className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <Button size="sm" icon="flag" onClick={onExperiment}>Start experiment</Button>
-            <span className={`seg sm${saving ? ' busy' : ''}`} role="group" aria-label="Status">
+            {r.task ? <TaskStatusSeg task={r.task} saving={taskSaving} onStatus={onTaskStatus}/> : (<span className={`seg sm${saving ? ' busy' : ''}`} role="group" aria-label="Status">
               {REC_STATUS.map((s) => <button key={s.key} type="button" aria-pressed={r.status === s.key} disabled={saving || !canSave} onClick={() => onStatus(s.key)}>{s.label}</button>)}
-            </span>
+            </span>)}
           </span>
         </div>
         {canAssign ? <OwnerRow r={r} saving={saving} onSave={onAssign}/> : null}

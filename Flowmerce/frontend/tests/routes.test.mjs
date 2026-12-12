@@ -17,11 +17,20 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['Home', null, null],
         ['SEO & Blog', ['Overview', 'Blog pipeline', 'Content calendar', 'Publishing', 'Articles'], ['Topics', 'Keywords', 'Search Console', 'GA4 traffic', 'Traffic by article', 'Automation', 'Learning']],
         ['Shipping', ['Overview', 'In production', 'Shipments', 'Hand checks'], ['Analytics']],
-        ['Conversion (CRO)', ['Overview', 'Site health', 'Action plan', 'Experiments', 'Drop points', 'Visitor journey', 'Page attention', 'Homepage ideas', 'Conversion', 'Landing pages', 'Cart & checkout', 'Products', 'Sales'], ['Alarms', 'Change log']],
+        ['Conversion (CRO)', ['Overview', 'Site health', 'Action plan', 'Team tasks', 'Experiments', 'Drop points', 'Visitor journey', 'Page attention', 'Homepage ideas', 'Conversion', 'Landing pages', 'Cart & checkout', 'Products', 'Sales', 'Competitors'], ['Alarms', 'Change log']],
         ['Ads', ['Overview', 'Campaigns', 'Creatives', 'Funnel', 'Diagnosis', 'Actions'], ['Search terms', 'ABO to CBO gap', 'Rules']],
         ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Product context'], []],
     ]);
     assert.deepEqual(SETTINGS.items.map((i) => i.label), ['Integrations', 'Brands', 'Data management', 'Audit log']);
+});
+
+const croMenu = (pagesOff) => moduleLists(NAV.find((e) => e.id === 'cro'), () => true, pagesOff).items.map((i) => i.label);
+
+test('Team tasks shows under the Action plan only while CRO_TEAM_TASKS is on', () => {
+    // Managers, 10 Dec 2026: the server lists croTeamTasks in pagesOff while the switch is off.
+    assert.equal(croMenu(['croTeamTasks']).includes('Team tasks'), false);
+    const on = croMenu([]);
+    assert.equal(on[on.indexOf('Action plan') + 1], 'Team tasks');
 });
 
 test('Automation lives inside SEO & Blog (Advanced), and Shipping and CRO open their own page', () => {

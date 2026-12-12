@@ -12,9 +12,10 @@ const get = (p) => demoRequest('GET', p);
 test('Site health comes right after the Overview (owner, 10 Dec 2026), then the Action plan and Experiments', () => {
     const adv = TABS.filter((t) => t.advanced).map((t) => t.key);
     assert.ok(!adv.includes('site') && !adv.includes('landing') && !adv.includes('overview') && !adv.includes('recommendations') && !adv.includes('experiments'));
-    assert.deepEqual(TABS.slice(0, 4).map((t) => t.key), ['overview', 'site', 'recommendations', 'experiments']);
+    // Team tasks sit right under the Action plan (managers, 10 Dec 2026; hidden while CRO_TEAM_TASKS is off).
+    assert.deepEqual(TABS.slice(0, 5).map((t) => t.key), ['overview', 'site', 'recommendations', 'tasks', 'experiments']);
     const cro = NAV.find((e) => e.id === 'cro');
-    assert.deepEqual(cro.items.slice(0, 4).map((i) => i.tab), ['overview', 'site', 'recommendations', 'experiments']);
+    assert.deepEqual(cro.items.slice(0, 5).map((i) => i.tab), ['overview', 'site', 'recommendations', 'tasks', 'experiments']);
     assert.equal(cro.items[1].label, 'Site health');
     assert.equal(cro.items[2].label, 'Action plan');
     assert.ok(!cro.advanced.some((i) => i.tab === 'site'));
