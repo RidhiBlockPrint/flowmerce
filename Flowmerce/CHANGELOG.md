@@ -2,6 +2,16 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-14 (the public GitHub Pages demo removed)
+
+### Removed
+- The public demo website at ridhiblockprint.github.io/flowmerce (owner, 14 Dec 2026: "delete the demo thing",
+  website only). The CI jobs `Build demo for GitHub Pages` and `Deploy demo to GitHub Pages` are gone, with what only
+  that build used: the static-export branch of `frontend/next.config.mjs` and the pre-built article pages in
+  `app/articles/[id]/page.jsx`. GitHub Pages is switched off for the repository. The demo figures stay: the local
+  `frontend-demo` preview and the screen tests use them. Way back: revert this change and switch Pages on again
+  (Settings → Pages → Source: GitHub Actions).
+
 ## 2026-12-14 (the `cryptography` dependency removed)
 
 ### Removed
