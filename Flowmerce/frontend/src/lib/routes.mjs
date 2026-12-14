@@ -78,12 +78,17 @@ export const NAV = [
     // so /ads opens as before.
     { id: 'ads', kind: 'module', label: 'Ads', to: '/ads', icon: 'trend', blurb: 'Meta and Google Ads', items: [
         { to: '/ads', tab: 'today', label: 'Today', icon: 'tasks' },
+        // Set-up mistakes: wrong page, offer or code, a new ad set's budget (team feedback, 12 Dec 2026).
+        { to: '/ads', tab: 'checks', label: 'Checks', icon: 'alert' },
         { to: '/ads', tab: 'overview', label: 'Overview', icon: 'overview', defaultTab: true },
         { to: '/ads', tab: 'campaigns', label: 'Campaigns', icon: 'list' },
         { to: '/ads', tab: 'creatives', label: 'Creatives', icon: 'image' },
+        // Out of Advanced (team feedback, 12 Dec 2026): winners to move, with the changes to make.
+        { to: '/ads', tab: 'gap', label: 'ABO → CBO', icon: 'link' },
+        // Who buys each product and where (team feedback, 12 Dec 2026).
+        { to: '/ads', tab: 'audiences', label: 'Audiences', icon: 'users' },
     ], advanced: [
         { to: '/ads', tab: 'diagnosis', label: 'Diagnosis', icon: 'target' },
-        { to: '/ads', tab: 'gap', label: 'ABO to CBO gap', icon: 'link' },
         { to: '/ads', tab: 'rules', label: 'Rules', icon: 'settings' },
     ] },
     { id: 'creative', kind: 'module', label: 'Creative Strategist', to: '/creative', icon: 'sparkle', blurb: 'AI creative, from the ad figures', items: [

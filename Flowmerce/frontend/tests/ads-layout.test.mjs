@@ -21,16 +21,23 @@ test('the Overview sits in the shared grid', () => {
     assert.doesNotMatch(tab, /ads-pair/, 'the goal and platforms no longer share a pair');
 });
 
-test('the cells run strip, plan, MER, Store sales, Ad spend, Meta ROAS, supporting figures, Goal, platforms, charts', () => {
+test('the cells run strip, plan, ROAS, Store sales, Ad spend, Meta ROAS, supporting figures, Goal, platforms, charts', () => {
     assert.deepEqual(cells.map((c) => c[1] === 'KpiTile' ? `KpiTile:${c[2]}` : c[1]), [
-        'Store sales by day, week or month', 'TodayPlan', 'KpiTile:MER', 'KpiTile:Store sales', 'KpiTile:Ad spend', 'KpiTile:Meta ROAS',
-        'MiniStats', 'GoalCard', 'ads-platforms', 'Store sales, ad spend and MER by day',
+        'Store sales by day, week or month', 'TodayPlan', 'KpiTile:ROAS', 'KpiTile:Store sales', 'KpiTile:Ad spend', 'KpiTile:Meta ROAS',
+        'MiniStats', 'GoalCard', 'ads-platforms', 'Store sales, ad spend and ROAS by day',
     ]);
 });
 
-test('MER and Store sales are the large boxes, Ad spend and ROAS small, the figures, goal and platforms half width, the rest wide', () => {
+test('ROAS and Store sales are the large boxes, Ad spend and ROAS small, the figures, goal and platforms half width, the rest wide', () => {
     const size = (name) => cells.find((c) => c[1] === 'KpiTile' && c[2] === name)[0];
-    assert.equal(size('MER'), 'span-6 is-large');
+    // The team reads store sales ÷ all ad spend as ROAS (feedback, 12 Dec 2026).
+    assert.equal(size('ROAS'), 'span-6 is-large');
+    assert.ok(!cells.some((c) => c[1] === 'KpiTile' && c[2] === 'MER'), 'no tile is called MER any more');
+    // The Company view (top bar on All) too: its tile, chart and brand cards (owner, 12 Dec 2026).
+    const view = read('../src/views/Ads.jsx');
+    assert.match(view, /<KpiTile label="Company ROAS"/);
+    assert.doesNotMatch(view, /label="Company MER"|MER a day|MER by day/);
+    assert.match(read('../src/components/adsOverview.jsx'), /<span>ROAS<\/span><b className=\{merTone/);
     assert.equal(size('Store sales'), 'span-6 is-large');
     assert.equal(size('Ad spend'), 'span-3');
     assert.equal(size('Meta ROAS'), 'span-3');
@@ -56,7 +63,7 @@ test('no figure was dropped: the four supporting numbers and the platform cards 
     assert.match(grid, /PLATFORM_LABEL\[d\.platform\]\} purchases|Meta purchases/);
     assert.match(grid, /d\.platforms\.map/);
     assert.match(grid, /<LineChart ariaLabel="Store sales and ad spend by day"/);
-    assert.match(grid, /<LineChart ariaLabel="MER by day"/);
+    assert.match(grid, /<LineChart ariaLabel="ROAS by day"/);
 });
 
 test('the cells make their cards fill the row, large figures are bigger, and half-width boxes take the row up to 1280 px', () => {
@@ -71,4 +78,11 @@ test('the cells make their cards fill the row, large figures are bigger, and hal
 test('the CRO page keeps its own four-across figure row: the Ads rule it shares is untouched', () => {
     assert.match(css, /\.ads-kpi-row \{ display: grid; grid-template-columns: repeat\(4, minmax\(0, 1fr\)\); gap: 14px; align-items: stretch; \}/);
     assert.match(css, /\.cro-page > \.ads-kpi-row, \.cro-page > \.ads-minis \{ order: -1; \}/);
+});
+
+test('the sales strip calls store sales ÷ all ad spend ROAS, as the big tile does (team feedback, 12 Dec 2026)', () => {
+    const strip = readFileSync(new URL('../src/components/adsOverview.jsx', import.meta.url), 'utf8');
+    assert.match(strip, /<span className="o">ROAS \{x2\(d\.mer_ex_bulk\)\}<\/span>/);
+    assert.match(strip, /`ROAS \$\{x2\(mer\(p\)\)\}`/);
+    assert.doesNotMatch(strip, />MER |`MER \$\{|, MER \$\{/);
 });

@@ -21,7 +21,7 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['SEO & Blog', ['Overview', 'Blog pipeline', 'Content calendar', 'Publishing', 'Articles', 'Article scorecard'], ['Topics', 'Keywords', 'Search Console', 'GA4 traffic', 'Automation', 'Learning']],
         ['Shipping', ['Overview', 'In production', 'Shipments', 'Hand checks'], ['Analytics']],
         ['Conversion (CRO)', ['Overview', 'Site health', 'Action plan', 'Team tasks', 'Experiments', 'Drop points', 'Visitor journey', 'Page attention', 'Homepage ideas', 'Conversion', 'Landing pages', 'Cart & checkout', 'Products', 'Sales', 'Competitors'], ['Alarms', 'Change log']],
-        ['Ads', ['Today', 'Overview', 'Campaigns', 'Creatives'], ['Diagnosis', 'ABO to CBO gap', 'Rules']],
+        ['Ads', ['Today', 'Checks', 'Overview', 'Campaigns', 'Creatives', 'ABO → CBO', 'Audiences'], ['Diagnosis', 'Rules']],
         ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Product context', 'Video briefs', 'Static briefs'], []],
     ]);
     assert.deepEqual(SETTINGS.items.map((i) => i.label), ['Integrations', 'Brands', 'Data management', 'Team', 'Audit log']);
@@ -115,7 +115,7 @@ const adsMenu = (pagesOff) => {
 };
 
 test('Today leads the Ads menu and Diagnosis sits under Advanced, whatever the switches (owner, 11 Dec 2026)', () => {
-    const menu = [['Today', 'Overview', 'Campaigns', 'Creatives'], ['Diagnosis', 'ABO to CBO gap', 'Rules']];
+    const menu = [['Today', 'Checks', 'Overview', 'Campaigns', 'Creatives', 'ABO → CBO', 'Audiences'], ['Diagnosis', 'Rules']];
     assert.deepEqual(adsMenu([]), menu);
     assert.deepEqual(adsMenu(undefined), menu, 'before the frame has loaded');
     assert.deepEqual(adsMenu(['adsToday', 'adsBuyerPlan', 'adsBeforeToday']), menu, 'the retired switches change nothing');

@@ -13,7 +13,7 @@ import pytest
 from tests.fixtures.seo import local_client
 from tests.unit.ads.test_sync_service import RATE, FakeData, Y, iso
 
-from flowmerce.modules.ads import data, google_sync, service
+from flowmerce.modules.ads import data, google_sync, metrics, service
 from flowmerce.modules.ads.config import GoogleAccount, google_account
 from flowmerce.modules.ads.google_ads import GoogleAdsClient, GoogleAdsError, counts_as_purchase
 
@@ -352,6 +352,24 @@ def test_google_not_saved_to_the_end_means_no_spend_call(
     o = service.overview("ridhi", "all", None, None, None)
     assert o["gate"]["state"] == "unknown"
     assert o["notes"][0].startswith("Google figures are saved up to")
+
+
+def test_google_rows_have_delivery_figures_and_no_funnel_steps(gfake: FakeData) -> None:
+    # Team feedback, 12 Dec 2026: the Campaigns table's Delivery and Funnel columns. Google gives no
+    # landing-page views, add to cart or checkouts, so those show as "—", never as 0.
+    pmax = service.campaigns("ridhi", "google", None, None, None)["campaigns"][0]
+    assert pmax["impressions"] > 0
+    assert pmax["ctr"] == metrics.pct(pmax["clicks"], pmax["impressions"])
+    assert pmax["cpc"] == metrics.ratio(pmax["spend"], pmax["clicks"])
+    assert all(pmax[k] is None for k in metrics.FUNNEL_FIGURES)
+    group = pmax["groups"][0]
+    assert group["clicks"] == pmax["clicks"] and group["atc"] is None
+    # The comparison days too (a None compare means "previous"), as for Meta's ad sets.
+    assert group["prev"] is not None and pmax["prev"] is not None
+    # The fake gives the same figures every day, so equal spend proves the right group was read.
+    assert group["prev"]["spend"] == group["spend"] > 0
+    none = service.campaigns("ridhi", "google", None, None, "none")["campaigns"][0]
+    assert none["prev"] is None and none["groups"][0]["prev"] is None
 
 
 def test_google_campaigns_with_their_groups(gfake: FakeData) -> None:

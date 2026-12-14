@@ -213,6 +213,20 @@ def gap(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     return _call(lambda: service.gap(brand))
 
 
+@ads.get("/audiences")
+def audiences(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Ads > Audiences: who buys each product line, where they live, winners to remake."""
+    require_perm(request, "view")
+    return _call(lambda: service.audiences(brand))
+
+
+@ads.get("/checks")
+def checks(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Ads > Checks: live ads and new ad sets with a set-up mistake (team feedback, 12 Dec 2026)."""
+    require_perm(request, "view")
+    return _call(lambda: service.checks(brand))
+
+
 @ads.get("/today")
 def today(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """Ads > Today: the media buyer's ranked list for the brand (owner, 11 Dec 2026)."""
