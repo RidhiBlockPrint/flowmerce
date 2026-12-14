@@ -57,6 +57,7 @@ Set these two in Render → Environment and people sign in with their Supabase a
 
 - `FLOWMERCE_SUPABASE_URL` = the project address
 - `FLOWMERCE_SUPABASE_KEY` = the `flowmerce` publishable key (`sb_publishable_…`). Never the service role key.
+  (Render is retired; since 14 Dec 2026 this setting is no longer read: see ADR 0014.)
 
 Then:
 

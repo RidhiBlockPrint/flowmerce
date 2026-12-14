@@ -1,7 +1,7 @@
 // Settings → Team screen rules (owner, 11 Dec 2026). Run with: node --test tests/   (from the frontend folder)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { levelsSummary, personChanges, signInAddress, startingAccess } from '../src/lib/team.mjs';
+import { isOnlineTeam, levelsSummary, personChanges, signInAddress, startingAccess, TEAM_WORDING } from '../src/lib/team.mjs';
 
 const form = (person, extra = {}) => ({ name: person.name, access: startingAccess(person), allStores: true, storeIds: [], ...extra });
 const NO_ROLE = { id: 'u1', name: 'Kiran', access: '', you: false };
@@ -36,4 +36,19 @@ test('the sign-in address keeps the app folder on the shared domain', () => {
     assert.equal(signInAddress('https://erp.example.test', '/flowmerce'), 'https://erp.example.test/flowmerce/login');
     assert.equal(signInAddress('http://127.0.0.1:3014', undefined), 'http://127.0.0.1:3014/login');
     assert.equal(signInAddress('http://127.0.0.1:3014', ''), 'http://127.0.0.1:3014/login');
+});
+
+test('the online Team page opens with Flowmerce\'s own sign-in, and the local list otherwise', () => {
+  assert.equal(isOnlineTeam({ identity: 'flowmerce' }), true);
+  assert.equal(isOnlineTeam({ identity: 'supabase' }), false);   // the Supabase sign-in was removed on 14 Dec 2026
+  assert.equal(isOnlineTeam({ identity: 'local' }), false);
+  assert.equal(isOnlineTeam(null), false);
+});
+
+test('the Team page never sends people to Supabase', () => {
+  const own = TEAM_WORDING;
+  for (const sentence of Object.values(own)) assert.doesNotMatch(sentence, /Supabase|ERP project/);
+  assert.match(own.resetNote, /works straight away/);
+  assert.match(own.handoverNote, /straight away/);
+  assert.doesNotMatch(own.resetNote + own.handoverNote, /must|first sign in/);
 });

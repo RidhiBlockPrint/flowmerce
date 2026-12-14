@@ -17,7 +17,8 @@ os.environ["ALLOW_LIVE_PUBLISH"] = "false"   # beats a developer's .env (config 
 for _key in ("GEMINI_API_KEY", "IMAGE_MODEL",
              "DROPBOX_APP_KEY", "DROPBOX_APP_SECRET", "DROPBOX_REFRESH_TOKEN", "DROPBOX_PICKER_ROOT",
              "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "GOOGLE_SERVICE_ACCOUNT_FILE",
-             "FLOWMERCE_SUPABASE_URL", "FLOWMERCE_SUPABASE_KEY", "FLOWMERCE_SUPABASE_SECRET_KEY"):
+             "FLOWMERCE_SUPABASE_URL", "FLOWMERCE_SUPABASE_KEY", "FLOWMERCE_SUPABASE_SECRET_KEY",
+             "FLOWMERCE_SIGN_IN"):
     os.environ[_key] = ""
 
 from flowmerce.modules.seo.auth import hash_password  # noqa: E402

@@ -1,6 +1,9 @@
 # ADR 0012: People sign in through Supabase Auth; access comes from the `flowmerce` schema
 
-- Status: accepted (owner, 2026-11-25: "start sign-in")
+- Status: superseded by ADR 0014 (Flowmerce's own sign-in table). The Supabase Auth sign-in described here was
+  removed on 2026-12-14 at the owner's request ("remove the old supabase sign-in code now"); its files
+  (`identity.py`, `team_supabase.py` and their tests) are gone. Sections, levels, the gate, the session cookie and the
+  account menu described here stay. Accepted earlier (owner, 2026-11-25: "start sign-in").
 - Date: 2026-11-25
 - Replaces, when configured: the local accounts and owner-key sign-in of ADR 0011. ADR 0011's gate, session cookie,
   account menu and guard stay.

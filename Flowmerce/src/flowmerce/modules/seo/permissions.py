@@ -26,7 +26,7 @@ ROLE_PERMS: dict[str, list[str]] = {
         "publish:request", "workflow:run", "analytics:sync", "data:import", "audit:view",
     ],
     "reviewer": ["view", "article:review", "publish:authorize", "analytics:sync", "audit:view"],
-    # Only reachable through Supabase sign-in (identity.py): looks at everything, changes nothing.
+    # Only reachable through Flowmerce's own sign-in (section_access.flowmerce_role): looks at everything, changes nothing.
     "viewer": ["view"],
 }
 
