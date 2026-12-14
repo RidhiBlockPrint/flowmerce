@@ -6,7 +6,7 @@
  * the same view. Read-only: nothing here changes an ad account. */
 import { Fragment, useEffect, useState } from 'react';
 import { api, qs, useApi, useBatch } from '../lib/api';
-import { useApp, useBrandParam } from '../lib/app';
+import { useApp, useBrandParam, useChangeable } from '../lib/app';
 import { useSearchParams } from '../lib/nav';
 import { tabLabel } from '../lib/routes.mjs';
 import { fmtDate, fmtDay, fmtInt } from '../lib/format';
@@ -202,6 +202,7 @@ function OverviewTab({ rq, onPickDay, onTab, today, unit, onUnit }) {
     const { q, todo, strip } = useBatch({ q: `/ads/overview${qs(rq)}`, todo: `/ads/today${qs({ brand: rq.brand })}`,
         strip: unit === 'day' ? null : `/ads/days${qs({ brand: rq.brand, platform: rq.platform, from: stripFrom(unit, today), to: today })}` });
     const toast = useToast();
+    const canChange = useChangeable('ads');   // View-only people (team sign-in) see no change buttons; the server refuses them anyway
     const saveGoal = async (n) => {
         try {
             await api.patch(`/ads/rules${qs({ brand: rq.brand })}`, { goal_daily_sales: n });
@@ -259,7 +260,7 @@ function OverviewTab({ rq, onPickDay, onTab, today, unit, onUnit }) {
                 one ? { label: `${PLATFORM_LABEL[d.platform]} purchases`, block: m.purchases, format: fmtInt, help: 'Purchases the platform claims.' }
                     : { label: 'Meta purchases', block: { value: meta?.purchases ?? null }, format: fmtInt, help: 'Purchases Meta claims.' },
             ]}/></div>
-            <div className="span-6 ads-half"><GoalCard goal={d.goal} days={d.trend.filter((r) => r.date <= d.to).slice(-7)} onSave={saveGoal}/></div>
+            <div className="span-6 ads-half"><GoalCard goal={d.goal} days={d.trend.filter((r) => r.date <= d.to).slice(-7)} onSave={canChange ? saveGoal : null}/></div>
             <div className="span-6 ads-half ads-plat-box">
               <section className="card ov-card" aria-labelledby="ads-platforms">
                 <div className="ov-card-head"><h2 id="ads-platforms" className="serif ov-serif">Meta and Google</h2>
@@ -591,6 +592,7 @@ function DiagnosisTab({ brand, days, onDays }) {
     const [open, setOpen] = useState(() => new Set());
     const toggle = (id) => setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
     const [busy, setBusy] = useState(null);
+    const canChange = useChangeable('ads');
     const toast = useToast();
     const mark = async (f, status) => {
         setBusy(f.id);
@@ -681,11 +683,11 @@ function DiagnosisTab({ brand, days, onDays }) {
                         <span className="dx-leak-owner">{f.owner}</span>
                         <Icon name="chevronDown" className="dx-leak-chev"/>
                       </button>
-                      <span className="dx-leak-act">{f.status === 'open' ? (<>
+                      <span className="dx-leak-act">{f.status === 'open' ? (!canChange ? null : <>
                         <Button size="sm" icon="check" loading={busy === f.id} onClick={() => mark(f, 'done')}>Done</Button>
                         <Button size="sm" variant="ghost" disabled={busy === f.id} onClick={() => mark(f, 'skipped')}>Skip</Button></>)
                         : (<><Pill tone={f.status === 'done' ? 'ok' : 'neutral'}>{f.status === 'done' ? 'Done' : 'Skipped'}</Pill>
-                          <Button size="sm" variant="ghost" disabled={busy === f.id} onClick={() => mark(f, 'open')}>Reopen</Button></>)}</span>
+                          {canChange ? <Button size="sm" variant="ghost" disabled={busy === f.id} onClick={() => mark(f, 'open')}>Reopen</Button> : null}</>)}</span>
                       {isOpen ? (<div className="dx-leak-body">
                         <div><div className="dx-h">Why</div><ul>{f.evidence.map((e) => <li key={e}>{e}</li>)}</ul></div>
                         {fit.facts.length ? <div><div className="dx-h">From your store</div><ul>{fit.facts.map((x) => <li key={x}>{x}</li>)}</ul></div> : null}
@@ -705,6 +707,7 @@ function RulesTab({ brand, onSaved }) {
     const q = useApi(`/ads/rules${qs({ brand })}`, { remember: false });
     const [draft, setDraft] = useState(null);
     const [saving, setSaving] = useState(false);
+    const canChange = useChangeable('ads');
     const toast = useToast();
     useEffect(() => { setDraft(null); }, [brand]);
     return (<AdsGate query={q}>
@@ -729,7 +732,7 @@ function RulesTab({ brand, onSaved }) {
           return (<div className="grid main-side">
             <div className="col" style={{ gap: 16 }}>
               <Card title="Rules" sub="Every threshold the page uses for this brand. Changing one changes the verdicts, the scaling gate and the suggestions."
-                actions={<><Button size="sm" variant="ghost" disabled={!draft || saving} onClick={() => setDraft(null)}>Undo changes</Button>
+                actions={!canChange ? null : <><Button size="sm" variant="ghost" disabled={!draft || saving} onClick={() => setDraft(null)}>Undo changes</Button>
                   <Button size="sm" variant="primary" icon="check" loading={saving} disabled={!Object.keys(changed).length || bad} onClick={save}>Save {Object.keys(changed).length || ''}</Button></>}>
                 <div className="col" style={{ gap: 18 }}>
                   {RULE_GROUPS.map((g) => {
@@ -737,7 +740,7 @@ function RulesTab({ brand, onSaved }) {
                       return (<div key={g.title}><div style={{ fontWeight: 650 }} className="mb-8">{g.title}</div>
                         <div className="grid cols-3" style={{ gap: 12 }}>
                           {fields.map((fl) => (<div key={fl.key} className="field"><label htmlFor={`rule-${fl.key}`}>{fl.label}{fl.unit ? <span className="muted"> ({fl.unit})</span> : null}</label>
-                            <input id={`rule-${fl.key}`} className="input" type="number" step="any" min="0" value={values[fl.key] ?? ''} onChange={(e) => setDraft({ ...values, [fl.key]: e.target.value })}
+                            <input id={`rule-${fl.key}`} className="input" type="number" step="any" min="0" value={values[fl.key] ?? ''} disabled={!canChange} onChange={(e) => setDraft({ ...values, [fl.key]: e.target.value })}
                               style={Number(values[fl.key]) !== d.rules[fl.key] ? { borderColor: 'var(--accent)' } : undefined}/>
                             <div className="hint">{fl.hint ?? ''}{Number(d.rules[fl.key]) !== d.defaults[fl.key] ? `${fl.hint ? ' ' : ''}Started as ${d.defaults[fl.key]}.` : ''}</div></div>))}
                         </div></div>);
@@ -766,6 +769,7 @@ function RulesTab({ brand, onSaved }) {
 function LiveOfferCard({ brand, offer, onSaved }) {
     const [text, setText] = useState(null);   // null: not edited
     const [saving, setSaving] = useState(false);
+    const canChange = useChangeable('ads');
     const toast = useToast();
     useEffect(() => { setText(null); }, [brand]);
     if (!offer) return <Card title="Live offer"><Note>The live offer could not be read just now: reload the page in a minute.</Note></Card>;
@@ -785,12 +789,12 @@ function LiveOfferCard({ brand, offer, onSaved }) {
         }
     };
     return (<Card title="Live offer" sub="Creative's version briefs write it into every new version. While it is empty, no offer is written."
-      actions={<Button size="sm" variant="primary" icon="check" loading={saving} disabled={!changed} onClick={save}>Save offer</Button>}
+      actions={canChange ? <Button size="sm" variant="primary" icon="check" loading={saving} disabled={!changed} onClick={save}>Save offer</Button> : null}
       foot={offer.updated_at ? <span className="muted small">Last changed {fmtDate(offer.updated_at)} by {offer.updated_by ?? 'the team'}.</span> : null}>
       <div className="field">
         <label htmlFor={`live-offer-${brand}`}>The live offer, in the words to use</label>
         <input id={`live-offer-${brand}`} className="input" maxLength={200} placeholder="30% off sitewide" value={value}
-          disabled={saving} onChange={(e) => setText(e.target.value)}/>
+          disabled={saving || !canChange} onChange={(e) => setText(e.target.value)}/>
       </div>
     </Card>);
 }

@@ -10,6 +10,40 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   sign-in the same day; no Flowmerce code imports it any more. It stays installed because `google-auth` needs it,
   so the image and memory use do not change. Way back: add the line again.
 
+## 2026-12-14 (Five small fixes found while switching on the Droplet's CRO and Creative pages)
+
+### Fixed
+- **Every CRO switch takes "on"** (owner's "Yes, start the fixes", 14 Dec 2026). `CRO_CODE_HEALTH`, `CRO_BUNDLES`,
+  `CRO_GOAL_PACE`, the six CRO read switches in `cro_config()`, `CRO_HOMEPAGE_READ` and `CRO_HOMEPAGE_IDEAS` took only `true`/`1`/`yes`, so
+  `CRO_BUNDLES=on` on the Droplet left bundles off. One reader in `cro/config.py` (`switch_on`, words in
+  `SWITCH_ON_WORDS`: on, 1, true, yes; any case) now serves every CRO switch.
+- **Video and Static briefs leave the sidebar while `CREATIVE_VERSION_BRIEFS` is off** (they showed, then opened a
+  "switched off" note). The server's `pagesOff` list is now one table of sidebar names and switch readers.
+- **A blog that publishes itself never updates an existing Shopify article.** If the article is already linked to a
+  Shopify article, or Shopify already has one at its address (handle), Flowmerce sends nothing: the request waits under
+  Publishing for a person, the calendar slot says why, and the audit log has `publish.auto_refused`. If Shopify cannot
+  be asked, the blog also waits for a person and the slot says so. Shopify's article list is read once per automatic
+  send. A person's own publish still adopts an existing article as before (the retry-after-a-lost-answer case).
+- **An idle Meta ad account is asked for its audience once a day, not every hourly run.** With no spend in the 30 days
+  Meta returns no rows, nothing was saved, and the two requests repeated each run. The app now remembers the empty
+  window per account until the next day (a restart costs at most one more read; a failed read is still retried).
+- **View-only people see no change buttons on CRO and Ads** (team sign-in, the same rule as Shipping). They still see
+  the figures, statuses, owners, notes and marks; Sync now, goals, notes, experiments, alarms, the change log, the
+  Action plan's statuses, Assign and Start experiment, team tasks, homepage marks, watched brands, the competitor list,
+  the Ads goal, diagnosis marks, rules, the live offer and Today's marks are left out. A View-only person never asks
+  Claude for a new CRO plan, not even the automatic first ask. No CRO text tells them to press a button they do not
+  have. The server already refused all of these.
+
+### Tests
+- `tests/unit/cro/test_switch_words.py` (new), and new tests in `tests/integration/seo/test_http.py`,
+  `tests/unit/seo/test_auto_publish.py`, `tests/unit/ads/test_audiences.py`, `frontend/tests/routes.test.mjs` and
+  `frontend/tests/access-on-screen.test.mjs`. A broken copy of each fix made its tests fail. The reviewer's first read sent it back (a Shopify failure during the new check
+  crashed the blog step, `CRO_HOMEPAGE_READ`, button hints, a second Shopify read); all four fixed and tested.
+
+### Not checked
+- No browser check of a View-only sign-in: on this computer everyone is "full". Checked by reading the source (tests)
+  and the build only.
+
 ## 2026-12-14 (Ads > Checks and CRO promo codes: no wait for Shopify's code list)
 
 ### Fixed

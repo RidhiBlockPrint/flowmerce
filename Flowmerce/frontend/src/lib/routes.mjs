@@ -102,8 +102,8 @@ export const NAV = [
         { to: '/creative', tab: 'competitor-ads', label: 'Competitor ads', icon: 'eye', switch: 'creativeCompetitorAds' },
         { to: '/creative', tab: 'products', label: 'Product context', icon: 'sheet' },
         // The media buyer's sheets, Phase 2 (owner, 9 Dec 2026): one row per new file to make.
-        { to: '/creative', tab: 'vbriefs', label: 'Video briefs', icon: 'video' },
-        { to: '/creative', tab: 'sbriefs', label: 'Static briefs', icon: 'image' },
+        { to: '/creative', tab: 'vbriefs', label: 'Video briefs', icon: 'video', switch: 'creativeBriefs' },
+        { to: '/creative', tab: 'sbriefs', label: 'Static briefs', icon: 'image', switch: 'creativeBriefs' },
     ] },
 ];
 

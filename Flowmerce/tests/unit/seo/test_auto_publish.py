@@ -156,3 +156,58 @@ def test_the_rule_reads_the_final_check_saved_on_the_slot(store):
     assert auto_blog.publishes_itself(aid) is True
     run("UPDATE auto_blogs SET checks_json = '{}' WHERE id = ?", sid)            # never checked: not sent
     assert auto_blog.publishes_itself(aid) is False
+
+
+# Owner rule (9 Dec 2026, guard added 14 Dec): a blog that publishes itself only ever creates a new Shopify article.
+def _refused(store, aid, sid):
+    assert store.calls == [], "nothing may be sent to Shopify"
+    assert _request(aid)["status"] == "pending", "the request waits under Publishing for a person"
+    assert get("SELECT 1 FROM audit_log WHERE action = 'publish.auto_refused' AND entity_id = ?", str(aid)) is not None
+    msg = get("SELECT message FROM auto_blogs WHERE id = ?", sid)["message"]
+    assert "only publishes new blogs" in msg and "waits under Publishing" in msg
+    return msg
+
+
+def test_a_self_publishing_blog_whose_handle_is_already_on_shopify_is_not_sent(store, monkeypatch):
+    store.listed = [{"id": "gid://shopify/Article/old-1", "handle": "autopub-taken", "isPublished": True, "publishedAt": None}]
+    aid, sid = _finish_with(monkeypatch, PASSED, "autopub-taken")
+
+    assert "/autopub-taken" in _refused(store, aid, sid)
+    assert get("SELECT shopify_article_id FROM articles WHERE id = ?", aid)["shopify_article_id"] is None
+
+
+def test_a_self_publishing_blog_already_linked_to_a_shopify_article_is_not_sent(store, monkeypatch):
+    monkeypatch.setattr(config, "seo_auto_publish", False)                     # finish without sending ...
+    aid, sid = _finish_with(monkeypatch, PASSED, "autopub-linked")
+    run("UPDATE articles SET shopify_article_id = 'gid://shopify/Article/old-2' WHERE id = ?", aid)
+    monkeypatch.setattr(config, "seo_auto_publish", True)                      # ... then its day comes
+    run("DELETE FROM content_schedule WHERE article_id = ?", aid)
+
+    calendar_plan.run_publish_entry(_entry_for_yesterday(aid))
+    assert "already linked to a Shopify article" in _refused(store, aid, sid)
+
+
+def test_another_article_on_shopify_does_not_stop_a_new_blog(store, monkeypatch):
+    store.listed = [{"id": "gid://shopify/Article/old-3", "handle": "autopub-other", "isPublished": True, "publishedAt": None}]
+    aid, _ = _finish_with(monkeypatch, PASSED, "autopub-new")
+
+    assert _request(aid)["status"] == "executed" and store.calls, "a different handle is sent as before"
+
+
+def test_when_shopify_cannot_be_asked_the_blog_waits_for_a_person_and_the_slot_says_why(store, monkeypatch):
+    def down(b, blog_id):
+        raise RuntimeError("Shopify kept rate-limiting the request; try again shortly.")
+    monkeypatch.setattr(shopify, "list_articles", down)
+    aid, sid = _finish_with(monkeypatch, PASSED, "autopub-down")
+
+    assert store.calls == [] and _request(aid)["status"] == "pending"
+    msg = get("SELECT message FROM auto_blogs WHERE id = ?", sid)["message"]
+    assert "Shopify could not be asked" in msg and "rate-limiting" in msg and "waits under Publishing" in msg
+
+
+def test_an_automatic_send_reads_shopify_s_article_list_once(store, monkeypatch):
+    reads = []
+    monkeypatch.setattr(shopify, "list_articles", lambda b, blog_id: reads.append(blog_id) or shopify.Listing([]))
+    aid, _ = _finish_with(monkeypatch, PASSED, "autopub-once")
+
+    assert _request(aid)["status"] == "executed" and len(reads) == 1
