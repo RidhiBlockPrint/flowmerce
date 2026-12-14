@@ -5,7 +5,7 @@
  * are kept in the address and apply to every tab that shows figures for a period. */
 import { useEffect, useRef, useState } from 'react';
 import { api, qs, useApi, useApiOr, useBatch } from '../lib/api';
-import { useBrandParam } from '../lib/app';
+import { useBrandParam, useChangeable } from '../lib/app';
 import { useSearchParams } from '../lib/nav';
 import { tabLabel } from '../lib/routes.mjs';
 import { fmtDate, fmtDateTime, fmtDay, fmtInt, isoDay, timeAgo } from '../lib/format';
@@ -56,6 +56,7 @@ function CroPage({ brand }) {
     const tab = TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : 'overview';
     const [rev, setRev] = useState(0);
     const [syncing, setSyncing] = useState(false);
+    const canChange = useChangeable('cro');   // View-only people (team sign-in) see no change buttons; the server refuses them anyway
     const [draft, setDraft] = useState(null);   // an experiment started from a recommendation
     const toast = useToast();
     // The store's own "today" (Shopify's timezone for the store) decides what "Yesterday" or "This month" means. The
@@ -105,7 +106,7 @@ function CroPage({ brand }) {
     return (<>
       <PageHead title={tab === 'overview' ? 'Conversion (CRO)' : tabLabel('/cro', tab)} crumbs={tab === 'overview' ? null : 'Conversion (CRO)'} sub="How visitors become orders, and what to do next."
         actions={<>
-          <Button icon="refresh" loading={syncing} onClick={syncNow} title="Read the latest orders for this store from Shopify now (it also runs every 15 minutes)">Sync now</Button>
+          {canChange ? <Button icon="refresh" loading={syncing} onClick={syncNow} title="Read the latest orders for this store from Shopify now (it also runs every 15 minutes)">Sync now</Button> : null}
         </>}/>
       <div className="mt-16 col cro-root" style={{ gap: 16 }} key={`${brand}-${rev}`}>
         {RANGE_TABS.includes(tab) ? (settings.error ? <ExplainedError error={settings.error} onRetry={settings.reload}/>
@@ -271,6 +272,7 @@ function GoalBar({ brand, today, mtd, g, weekly: w, todaySales }) {
     const toast = useToast();
     const [editing, setEditing] = useState(false);
     const [v, setV] = useState('');
+    const canChange = useChangeable('cro');
     const goal = g.data?.monthly_revenue ?? 0;
     const save = async () => {
         try { await api.put(`/cro/goal${qs({ brand })}`, { monthly_revenue: Number(v) }); setEditing(false); toast.ok('Monthly goal saved.'); g.reload(); w.reload(); }
@@ -282,8 +284,8 @@ function GoalBar({ brand, today, mtd, g, weekly: w, todaySales }) {
     const got = mtd.data?.metrics?.revenue?.value ?? null;
     const share = goal && got !== null ? got / goal : null;
     const monthName = new Date(`${today}T12:00:00`).toLocaleDateString('en-GB', { month: 'long' });
-    if (!g.data)
-        return null;
+    if (!g.data || (!goal && !canChange))
+        return null;   // View-only: no goal to show, and they cannot set one
     if (!goal || editing) {
         return (<div className="goal">
           <div className="small strong">{goal ? `Change the goal for ${monthName}` : `Set a revenue goal for ${monthName}`}</div>
@@ -300,7 +302,7 @@ function GoalBar({ brand, today, mtd, g, weekly: w, todaySales }) {
     const mark = m ? m.target_so_far / goal : pace;
     return (<div className="goal">
       <div className="goal-head"><span className="small">Goal for {monthName}: <b>{money(goal, 'USD', 0)}</b></span>
-        <button type="button" className="link-btn xs" onClick={() => { setV(String(goal)); setEditing(true); }}>Change</button></div>
+        {canChange ? <button type="button" className="link-btn xs" onClick={() => { setV(String(goal)); setEditing(true); }}>Change</button> : null}</div>
       <div className="goal-bar"><span className="goal-fill" style={{ width: `${Math.min(100, fill * 100)}%` }}/>
         <span className="goal-pace" style={{ left: `${Math.min(100, mark * 100)}%` }}><span>{m ? 'Usual pace' : 'Today\u2019s pace'}</span></span></div>
       <div className="goal-meta"><span>{m ? monthPaceText(m) : share === null ? 'Reading this month…' : `${Math.round(share * 100)}% reached (${money(got, 'USD', 0)}), ${ahead >= 0 ? `${ahead} pts ahead of` : `${-ahead} pts behind`} pace`}</span>
@@ -1158,6 +1160,7 @@ function OrderValuesCard({ v, prev, brand, onSaved }) {
     const [amount, setAmount] = useState(v.threshold ? String(v.threshold) : '');
     const [saving, setSaving] = useState(false);
     const [hover, setHover] = useState(null);
+    const canChange = useChangeable('cro');
     const save = async () => {
         setSaving(true);
         try { await api.patch(`/cro/settings${qs({ brand })}`, { free_shipping_threshold: amount === '' ? null : Number(amount) }); toast.ok(amount ? 'Free-shipping amount saved for this store.' : 'Free-shipping amount cleared.'); onSaved(); }
@@ -1169,7 +1172,7 @@ function OrderValuesCard({ v, prev, brand, onSaved }) {
     const lineAt = v.threshold ? Math.min(1, v.threshold / (step * v.bars.length)) : null;
     const h = hover !== null ? v.bars[hover] : null;
     return (<Card title="Order values and free shipping" sub="Order value = subtotal after discounts, before shipping and tax"
-      actions={<label className="row small" style={{ gap: 6 }}>Free shipping from<input className="input sm" inputMode="decimal" style={{ width: 90 }} placeholder="e.g. 100" value={amount}
+      actions={!canChange ? (v.threshold ? <span className="small">Free shipping from <b>{money(v.threshold, 'USD', 0)}</b></span> : null) : <label className="row small" style={{ gap: 6 }}>Free shipping from<input className="input sm" inputMode="decimal" style={{ width: 90 }} placeholder="e.g. 100" value={amount}
         onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} aria-label="Free shipping from (store currency)"/><Button size="sm" loading={saving} onClick={save}>Save</Button></label>}>
       <div className="cro-stats">
         <Stat k="Average / median order" s={`${fmtInt(v.orders)} orders`} v={v.average === null ? '—' : `${money(v.average, 'USD', 0)} / ${money(v.median, 'USD', 0)}`} chip={<ChangeChip v={pctChange(v.average, prev?.average)} unit="%"/>}/>
@@ -1685,6 +1688,7 @@ function AiAdvice({ brand, onExperiment, q: given }) {
     const toast = useToast();
     const [asking, setAsking] = useState(false);
     const asked = useRef('');
+    const canChange = useChangeable('cro');
     const { data, reload } = q;
     const ask = async (auto) => {
         setAsking(true);
@@ -1693,7 +1697,7 @@ function AiAdvice({ brand, onExperiment, q: given }) {
         finally { setAsking(false); reload(); }
     };
     useEffect(() => {
-        if (data && data.configured && !data.fresh && data.status !== 'running' && asked.current !== brand) {
+        if (canChange && data && data.configured && !data.fresh && data.status !== 'running' && asked.current !== brand) {
             asked.current = brand;
             ask(true);
         }
@@ -1715,7 +1719,7 @@ function AiAdvice({ brand, onExperiment, q: given }) {
     const sub = plan ? `${plan.actions.length} actions from the last 30 days · ${timeAgo(data.generated_at)}${total ? ` · about ${money(total, 'USD', 0)} at stake over 30 days` : ''}`
         : 'Claude reads the last 30 days of every report on this page, with your store notes, and says what to change.';
     return (<Card className="advice-plan" title={<span className="row" style={{ gap: 8 }}><Icon name="sparkle"/>Claude&rsquo;s action plan</span>} sub={sub}
-      actions={data.configured ? <Button size="sm" icon="refresh" loading={running} onClick={() => ask(false)} title={`Ask Claude again (about $${Number(data.estimate_usd ?? 0.3).toFixed(2)} of this week's Claude limit)`}>{running ? 'Claude is reading…' : 'Refresh'}</Button> : null}>
+      actions={data.configured && canChange ? <Button size="sm" icon="refresh" loading={running} onClick={() => ask(false)} title={`Ask Claude again (about $${Number(data.estimate_usd ?? 0.3).toFixed(2)} of this week's Claude limit)`}>{running ? 'Claude is reading…' : 'Refresh'}</Button> : null}>
       {!data.configured ? <Notice tone="info">Set <b>ANTHROPIC_API_KEY</b> on the server (the same key SEO &amp; Blog uses) to get Claude&rsquo;s plan here.</Notice> : null}
       {data.error ? <Notice tone="warn" title="Claude's plan:">the last request did not finish: {data.error}</Notice> : null}
       {running && !plan ? (<div className="advice-wait"><Icon name="loader" className="spin"/><span>Claude is reading the store&rsquo;s figures. This takes about a minute.</span></div>) : null}
@@ -1749,8 +1753,9 @@ function StoreNotes({ brand, q: given }) {
     const toast = useToast();
     const [text, setText] = useState(null);   // null = not editing
     const [saving, setSaving] = useState(false);
+    const canChange = useChangeable('cro');
     const saved = q.data?.text ?? '';
-    const editing = text !== null || (q.data && !saved);
+    const editing = canChange && (text !== null || (q.data && !saved));
     const value = text ?? saved;
     const save = async () => {
         setSaving(true);
@@ -1761,7 +1766,7 @@ function StoreNotes({ brand, q: given }) {
     if (q.error?.code === 'demo_not_found')
         return null;   // the demo has no store notes yet
     return (<Card title="Store notes for Claude" sub="What the figures cannot show. Claude reads these with the figures, so it does not suggest what you already have."
-      actions={!editing ? <Button size="sm" variant="ghost" icon="edit" onClick={() => setText(saved)}>Edit</Button> : null}>
+      actions={!editing && canChange ? <Button size="sm" variant="ghost" icon="edit" onClick={() => setText(saved)}>Edit</Button> : null}>
       {q.error ? <ExplainedError error={q.error} onRetry={q.reload}/> : !q.data ? <LoadingBlock rows={2}/> : editing ? (<>
         <textarea className="input" rows={6} style={{ width: '100%' }} value={value} maxLength={q.data.max_length} placeholder={NOTES_HINT}
           onChange={(e) => setText(e.target.value)} aria-label="Store notes for Claude"/>
@@ -1773,7 +1778,7 @@ function StoreNotes({ brand, q: given }) {
           </div>
         </div>
       </>) : (<>
-        <p className="act-notes">{saved}</p>
+        <p className="act-notes">{saved || <span className="muted">No store notes yet.</span>}</p>
         <div className="muted xs">Saved {q.data.updated_at ? timeAgo(q.data.updated_at) : ''}{q.data.updated_by ? ` by ${q.data.updated_by}` : ''}.</div>
       </>)}
     </Card>);
@@ -1809,6 +1814,8 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
     const [filter, setFilter] = useState('open');
     const [saving, setSaving] = useState(null);
     const [assigning, setAssigning] = useState(null);   // the card whose Assign box is open (CRO_TEAM_TASKS)
+    const canChange = useChangeable('cro');   // View-only people see statuses and owners but cannot change them
+    const startExperiment = canChange ? onExperiment : null;
     // A task's status moves its card too (To do = Open, Doing = In progress, Done = Done); Done also starts measuring.
     const keepTask = (task, moveCard) => q.setData((d) => ({ ...d, recommendations: d.recommendations.map((x) => (x.key === task.source_key
         ? { ...x, task, status: moveCard ? { todo: 'open', doing: 'in_progress', done: 'done' }[task.status] : x.status } : x)) }));
@@ -1842,7 +1849,7 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
     {/* Meeting order (2026-11-30): results of fixes when there are any, Claude's plan, every action ranked by money,
         then the morning brief and the store notes. */}
     <FixResults brand={brand} onTab={onTab} q={exps}/>
-    <AiAdvice brand={brand} onExperiment={(a) => onExperiment(experimentFrom(a))} q={advice}/>
+    <AiAdvice brand={brand} onExperiment={startExperiment ? (a) => startExperiment(experimentFrom(a)) : null} q={advice}/>
     <div className="cro-sec">All actions, ranked by money</div>
     <CroGate query={q}>
       {(d) => {
@@ -1877,10 +1884,10 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
             </div>
             {filter === 'playbook' ? <div className="callout"><Icon name="sparkle"/><div><b>D2C playbook.</b> Ideas from leading D2C home brands (Boll &amp; Branch, Blueland, The Oodie), compared with ridhiblockprint.com on 30 Nov 2026. Give each an owner, make the change on the store, then mark it <b>Done</b>: Flowmerce measures the result for 21 days.</div></div> : null}
             {shown.length ? (<Paged rows={shown} size={10} resetKey={filter}>
-              {(rows) => <div className="col" style={{ gap: 10 }}>{rows.map((r, i) => <RecCard key={r.key} r={r} open={i === 0 && filter === 'open'} saving={saving === r.key} canSave={d.statuses_available}
-                canAssign={d.statuses_available && d.owners_available !== false && !tasksOn} onAssign={(o, due) => setOwner(r, o, due)}
-                tasksOn={tasksOn} canTask={!!d.tasks_available} onOpenAssign={() => setAssigning(r)} taskSaving={taskStatus.saving === r.key} onTaskStatus={(s) => taskStatus.set(r.task, s)}
-                onStatus={(s) => setStatus(r, s)} onExperiment={() => onExperiment(experimentFromRec(r))}/>)}</div>}
+              {(rows) => <div className="col" style={{ gap: 10 }}>{rows.map((r, i) => <RecCard key={r.key} r={r} open={i === 0 && filter === 'open'} saving={saving === r.key} canSave={d.statuses_available && canChange}
+                canAssign={canChange && d.statuses_available && d.owners_available !== false && !tasksOn} onAssign={(o, due) => setOwner(r, o, due)}
+                tasksOn={tasksOn} canTask={!!d.tasks_available} onOpenAssign={canChange ? () => setAssigning(r) : null} taskSaving={taskStatus.saving === r.key} onTaskStatus={canChange ? (s) => taskStatus.set(r.task, s) : null}
+                onStatus={(s) => setStatus(r, s)} onExperiment={startExperiment ? () => startExperiment(experimentFromRec(r)) : null}/>)}</div>}
             </Paged>) : <CroEmpty icon="checkCircle" title={filter === 'closed' ? 'Nothing marked done or ignored yet' : 'Nothing flagged for these days'}>Recommendations only appear when the store&rsquo;s own figures support them.</CroEmpty>}
             {assigning ? <AssignDialog brand={brand} card={assigning} people={d.people} onClose={() => setAssigning(null)} onSaved={(task) => { keepTask(task); setAssigning(null); }}/> : null}
             <div className="muted xs">Impacts are estimates to rank the list (visits × conversion gap × average order over the 28 days), not promises. Checks without an estimate rank after them by priority.</div>
@@ -1943,8 +1950,8 @@ function RecCard({ r, open, saving, canSave, canAssign, onAssign, onStatus, onEx
         </span>
         <span className="rec3-act">
           {moneyCell}
-          <Button size="sm" icon="users" disabled={!canTask} title={canTask ? undefined : 'Team tasks cannot be saved yet: see Updates'}
-            onClick={(e) => { e.preventDefault(); e.stopPropagation(); onOpenAssign(); }}>{r.task ? 'Reassign' : 'Assign'}</Button>
+          {onOpenAssign ? <Button size="sm" icon="users" disabled={!canTask} title={canTask ? undefined : 'Team tasks cannot be saved yet: see Updates'}
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); onOpenAssign(); }}>{r.task ? 'Reassign' : 'Assign'}</Button> : null}
           <Icon name="chevronDown" size="sm" className="act2-chev"/>
         </span>
       </summary>) : (<summary className="act2-head">
@@ -1977,9 +1984,9 @@ function RecCard({ r, open, saving, canSave, canAssign, onAssign, onStatus, onEx
         </div>) : null}
         <div className="act2-measure">
           <span>{m?.metric ? <><b>Measure:</b> {m.metric} · now <b>{m.baseline}</b> → goal <b>{m.goal}</b> · check after {m.check_after_days ?? 14} days</>
-              : <span className="muted">Mark its status so the whole team sees it.</span>}</span>
+              : canSave ? <span className="muted">Mark its status so the whole team sees it.</span> : null}</span>
           <span className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <Button size="sm" icon="flag" onClick={onExperiment}>Start experiment</Button>
+            {onExperiment ? <Button size="sm" icon="flag" onClick={onExperiment}>Start experiment</Button> : null}
             {r.task ? <TaskStatusSeg task={r.task} saving={taskSaving} onStatus={onTaskStatus}/> : (<span className={`seg sm${saving ? ' busy' : ''}`} role="group" aria-label="Status">
               {REC_STATUS.map((s) => <button key={s.key} type="button" aria-pressed={r.status === s.key} disabled={saving || !canSave} onClick={() => onStatus(s.key)}>{s.label}</button>)}
             </span>)}
@@ -2063,6 +2070,7 @@ function ExperimentsTab({ brand, today, draft, onDraftUsed }) {
     const q = useApi(`/cro/experiments${qs({ brand })}`);
     const toast = useToast();
     const [form, setForm] = useState(null);   // null = closed; otherwise the fields (with `id` when editing)
+    const canChange = useChangeable('cro');
     useEffect(() => {
         if (draft) { setForm({ ...EXP_BLANK, start_date: today, ...draft }); onDraftUsed(); }
     }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2074,7 +2082,7 @@ function ExperimentsTab({ brand, today, draft, onDraftUsed }) {
     return (<div className="col" style={{ gap: 16 }}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <div className="muted small">Each test is compared with the same number of days just before it started, from Shopify.</div>
-        {form ? null : <Button variant="primary" icon="plus" onClick={() => setForm({ ...EXP_BLANK, start_date: today })}>New experiment</Button>}
+        {form || !canChange ? null : <Button variant="primary" icon="plus" onClick={() => setForm({ ...EXP_BLANK, start_date: today })}>New experiment</Button>}
       </div>
       <CroGate query={q}>
         {(d) => (<>
@@ -2085,8 +2093,8 @@ function ExperimentsTab({ brand, today, draft, onDraftUsed }) {
             <div className="cro-tile lane-event"><span className="lbl">Win rate</span><span className="v num">{d.summary.win_rate === null ? '—' : `${d.summary.win_rate}%`}</span><span className="s">of finished tests</span></div>
           </div>
           {form ? <ExperimentForm brand={brand} metrics={d.metrics} value={form} onCancel={() => setForm(null)} onSaved={() => { setForm(null); q.reload(); }}/> : null}
-          {d.experiments.length ? d.experiments.map((e) => <ExperimentCard key={e.id} e={e} log={d.change_log} onEdit={() => setForm({ ...EXP_BLANK, ...e, end_date: e.end_date ?? '', page_path: e.page_path ?? '', owner: e.owner ?? '' })} onDelete={() => remove(e)}/>)
-              : form ? null : <CroEmpty icon="flag" title="No experiments yet">Start one here, or from a &ldquo;Test&rdquo; item on the Action plan tab.</CroEmpty>}
+          {d.experiments.length ? d.experiments.map((e) => <ExperimentCard key={e.id} e={e} log={d.change_log} onEdit={() => setForm({ ...EXP_BLANK, ...e, end_date: e.end_date ?? '', page_path: e.page_path ?? '', owner: e.owner ?? '' })} onDelete={() => remove(e)} canChange={canChange}/>)
+              : form ? null : <CroEmpty icon="flag" title="No experiments yet">{canChange ? <>Start one here, or from a &ldquo;Test&rdquo; item on the Action plan tab.</> : 'Experiments the team starts show here.'}</CroEmpty>}
         </>)}
       </CroGate>
     </div>);
@@ -2124,7 +2132,7 @@ function ExperimentForm({ brand, metrics, value, onCancel, onSaved }) {
     </Card>);
 }
 
-function ExperimentCard({ e, log, onEdit, onDelete }) {
+function ExperimentCard({ e, log, canChange, onEdit, onDelete }) {
     const r = e.result ?? {};
     const v = VERDICT[r.verdict] ?? VERDICT.no_data;
     const fmtVal = (x) => (x === null || x === undefined ? '—' : e.metric === 'aov' ? money(x) : pct(x));
@@ -2139,7 +2147,7 @@ function ExperimentCard({ e, log, onEdit, onDelete }) {
           <div className="small" style={{ color: 'var(--ink-2)' }}>{e.hypothesis}</div>
           <div className="muted small mt-4">{fmtDate(e.start_date)} → {e.end_date ? fmtDate(e.end_date) : r.state === 'planned' ? 'no end date yet' : 'running'}{e.owner ? ` · ${e.owner}` : ''}</div>
         </div>
-        <div className="row" style={{ gap: 2, flex: 'none' }}><Button size="sm" variant="ghost" icon="edit" iconOnly aria-label={`Edit ${e.name}`} onClick={onEdit}/><Button size="sm" variant="ghost" icon="x" iconOnly aria-label={`Delete ${e.name}`} onClick={onDelete}/></div>
+        {canChange ? <div className="row" style={{ gap: 2, flex: 'none' }}><Button size="sm" variant="ghost" icon="edit" iconOnly aria-label={`Edit ${e.name}`} onClick={onEdit}/><Button size="sm" variant="ghost" icon="x" iconOnly aria-label={`Delete ${e.name}`} onClick={onDelete}/></div> : null}
       </div>
       {r.state === 'planned' ? <div className="muted small">{r.summary}</div> : r.state === 'error' ? <div className="down small">{r.error}</div> : (<>
         <div className="cro-four">
@@ -2159,6 +2167,7 @@ function AlarmsTab({ brand }) {
     const rules = useApi(`/cro/alarms${qs({ brand })}`);
     const alerts = useApi(`/cro/alerts${qs({ brand, limit: 100 })}`);
     const toast = useToast();
+    const canChange = useChangeable('cro');
     const act = async (fn, done) => {
         try { await fn(); toast.ok(done); rules.reload(); } catch (e) { toast.error(e); }
     };
@@ -2168,9 +2177,9 @@ function AlarmsTab({ brand }) {
           <div className="row gap-12" style={{ alignItems: 'center' }}>
             <span className="small">Alarms for this store are <b>{d.alarms_enabled ? 'on' : 'off'}</b>. They are checked every 15 minutes and shown here; no email is sent.</span>
             <span className="spacer"/>
-            <Button size="sm" onClick={() => act(() => api.patch(`/cro/settings${qs({ brand })}`, { alarms_enabled: !d.alarms_enabled }), `Alarms switched ${d.alarms_enabled ? 'off' : 'on'}.`)}>
+            {canChange ? <Button size="sm" onClick={() => act(() => api.patch(`/cro/settings${qs({ brand })}`, { alarms_enabled: !d.alarms_enabled }), `Alarms switched ${d.alarms_enabled ? 'off' : 'on'}.`)}>
               {d.alarms_enabled ? 'Switch all off' : 'Switch all on'}
-            </Button>
+            </Button> : null}
           </div>
           <Card title="Rules" flush>
             <div className="table-wrap"><table className="t compact sticky-first">
@@ -2201,6 +2210,7 @@ function RuleRow({ r, brand, act }) {
     const [threshold, setThreshold] = useState(String(Number(r.threshold)));
     const [keyword, setKeyword] = useState(r.product_keyword ?? '');
     const [title, setTitle] = useState(r.title);
+    const canChange = useChangeable('cro');
     const save = () => act(async () => {
         const body = { threshold: Number(threshold), title };
         if (r.kind === 'no_product_orders') body.product_keyword = keyword;
@@ -2217,7 +2227,7 @@ function RuleRow({ r, brand, act }) {
       <td className="hide-sm muted small">{r.last_checked_at ? timeAgo(r.last_checked_at) : 'not yet'}</td>
       <td>{!r.is_active ? <Pill>Off</Pill> : r.open_alert ? <Pill tone="crit" dot>Alarm</Pill> : <Pill tone="ok">Normal</Pill>}</td>
       <td className="r nowrap">
-        {editing ? <><Button size="sm" variant="primary" onClick={save}>Save</Button> <Button size="sm" onClick={() => setEditing(false)}>Cancel</Button></>
+        {!canChange ? null : editing ? <><Button size="sm" variant="primary" onClick={save}>Save</Button> <Button size="sm" onClick={() => setEditing(false)}>Cancel</Button></>
             : <><Button size="sm" variant="ghost" icon="edit" onClick={() => setEditing(true)}>Edit</Button>{' '}
               <Button size="sm" onClick={() => act(() => api.patch(`/cro/alarms/${r.id}${qs({ brand })}`, { is_active: !r.is_active }), r.is_active ? 'Rule switched off.' : 'Rule switched on.')}>{r.is_active ? 'Switch off' : 'Switch on'}</Button></>}
       </td>
@@ -2225,12 +2235,15 @@ function RuleRow({ r, brand, act }) {
 }
 
 function NewRuleCard({ brand, act }) {
+    const canChange = useChangeable('cro');
     const [f, setF] = useState({ title: '', keyword: '', hours: '12' });
     const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
     const add = () => act(async () => {
         await api.post(`/cro/alarms${qs({ brand })}`, { kind: 'no_product_orders', title: f.title || `No ${f.keyword} orders for ${f.hours} hours`, threshold: Number(f.hours), product_keyword: f.keyword });
         setF({ title: '', keyword: '', hours: '12' });
     }, 'Rule added.');
+    if (!canChange)
+        return null;
     return (<Card title="Add a product alarm" sub={RULE_KIND.no_product_orders.help}>
       <div className="row gap-12" style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <Field label="Product keyword"><input className="input" value={f.keyword} onChange={(e) => set('keyword', e.target.value)} placeholder="e.g. tablecloth"/></Field>
@@ -2246,6 +2259,7 @@ function ChangeLogTab({ brand }) {
     const q = useApi(`/cro/change-log${qs({ brand, days: 365 })}`);
     const toast = useToast();
     const [f, setF] = useState({ entry_date: isoDay(new Date()), area: 'theme', change: '', owner: '' });
+    const canChange = useChangeable('cro');
     const [saving, setSaving] = useState(false);
     const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
     const add = async () => {
@@ -2261,7 +2275,7 @@ function ChangeLogTab({ brand }) {
         try { await api.del(`/cro/change-log/${id}${qs({ brand })}`); toast.ok('Entry removed.'); q.reload(); } catch (e) { toast.error(e); }
     };
     return (<div className="col" style={{ gap: 16 }}>
-      <Card title="Log a store change" sub="Theme edits, new apps, price changes, promotions and ads: anything that could move conversion. It helps explain jumps in the charts.">
+      {canChange ? <Card title="Log a store change" sub="Theme edits, new apps, price changes, promotions and ads: anything that could move conversion. It helps explain jumps in the charts.">
         <div className="row gap-12" style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <Field label="Date"><input className="input" type="date" value={f.entry_date} onChange={(e) => set('entry_date', e.target.value)}/></Field>
           <Field label="Area"><select className="select" value={f.area} onChange={(e) => set('area', e.target.value)}>{AREAS.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}</select></Field>
@@ -2271,7 +2285,7 @@ function ChangeLogTab({ brand }) {
           <Field label="Who made it"><input className="input" value={f.owner} maxLength={200} onChange={(e) => set('owner', e.target.value)}/></Field>
           <Button variant="primary" icon="plus" loading={saving} disabled={!f.change.trim()} onClick={add}>Add</Button>
         </div>
-      </Card>
+      </Card> : null}
       <Card title="Changes in the last 12 months" flush>
         <CroGate query={q} rows={3}>
           {(d) => (d.entries.length ? (<Paged rows={d.entries}>
@@ -2279,7 +2293,7 @@ function ChangeLogTab({ brand }) {
               <thead><tr><th>Date</th><th>Area</th><th>Change</th><th className="hide-sm">Who</th><th/></tr></thead>
               <tbody>{rows.map((e) => (<tr key={e.id}><td className="nowrap">{fmtDate(e.entry_date)}</td><td><Pill>{areaLabel(e.area)}</Pill></td><td>{e.change}</td>
                 <td className="hide-sm muted">{e.owner || e.created_by || '—'}</td>
-                <td className="r"><Button size="sm" variant="ghost" iconOnly icon="x" title="Remove this entry" aria-label="Remove this entry" onClick={() => remove(e.id)}/></td></tr>))}</tbody>
+                <td className="r">{canChange ? <Button size="sm" variant="ghost" iconOnly icon="x" title="Remove this entry" aria-label="Remove this entry" onClick={() => remove(e.id)}/> : null}</td></tr>))}</tbody>
             </table></div>)}
           </Paged>) : <div className="muted small" style={{ padding: 16 }}>Nothing logged yet.</div>)}
         </CroGate>

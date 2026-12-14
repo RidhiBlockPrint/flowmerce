@@ -8,6 +8,7 @@
  * cannot be saved shows the server's reason (for example, which database file to run) and the card stays as it was. */
 import { useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
+import { useChangeable } from '../lib/app';
 import { TODAY_HISTORY, TODAY_PAGE, TODAY_TONES, breakEvenWord, lookAgainDefault, todayDoneLabel, usd, waitingLine, x2 } from '../lib/ads';
 import { addDays, fmtDate, fmtDateTime, fmtDay } from '../lib/format';
 import { Seg } from './cro';
@@ -24,6 +25,7 @@ export function AdsTodayTab({ brand, onTab }) {
     const q = useApi(`/ads/today${qs({ brand })}`);
     const [busy, setBusy] = useState(null);
     const toast = useToast();
+    const canChange = useChangeable('ads');   // View-only people read the cards but cannot mark them
     const mark = async (card, change) => {
         setBusy(card.id);
         try {
@@ -46,10 +48,10 @@ export function AdsTodayTab({ brand, onTab }) {
           <Card flush className="span-12" title={d.cards.length ? `Do today · ${d.cards.length}` : 'Nothing to change today'}
             sub={`From the last 7 full days up to ${fmtDate(d.as_of)}, the most money per day first.`}>
             {d.cards.length ? (<Paged rows={d.cards} size={TODAY_PAGE} resetKey={brand}>{(page) => page.map((c) => <TodayCard key={c.id} card={c}
-              groups={d.groups} today={d.today} busy={busy === c.id} onMark={(change) => mark(c, change)} onTab={onTab}/>)}</Paged>)
+              groups={d.groups} today={d.today} busy={busy === c.id} onMark={canChange ? (change) => mark(c, change) : null} onTab={onTab}/>)}</Paged>)
                 : <Line>No rule calls for a change. Ads still in their test wait below.</Line>}
           </Card>
-          <NotToday d={d} busy={busy} onMark={mark} className="span-12"/>
+          <NotToday d={d} busy={busy} onMark={canChange ? mark : null} className="span-12"/>
         </div>
       </>)}
     </AdsGate>);
@@ -107,9 +109,11 @@ function TodayCard({ card: c, groups, today, busy, onMark, onTab }) {
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsk(null)}>Cancel</Button>
         </div>)
         : (<div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-          <Button size="sm" icon="check" loading={busy} onClick={() => save({ status: 'done' })}>{todayDoneLabel(c)}</Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsk('dismiss')}>Dismiss</Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsk('later')}>Look again later</Button>
+          {onMark ? <>
+            <Button size="sm" icon="check" loading={busy} onClick={() => save({ status: 'done' })}>{todayDoneLabel(c)}</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsk('dismiss')}>Dismiss</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsk('later')}>Look again later</Button>
+          </> : null}
           {c.tab ? <Button size="sm" variant="ghost" icon="arrowRight" onClick={() => onTab(c.tab)}>Open {groups[c.group] ?? c.tab}</Button> : null}
         </div>)}
     </div>);
@@ -161,7 +165,7 @@ function Marked({ cards, groups, busy, onMark, empty, what }) {
       <Pill tone={TODAY_TONES[c.group] ?? 'neutral'}>{groups[c.group] ?? c.group}</Pill>
       <span style={{ flex: '1 1 200px', overflowWrap: 'anywhere' }}>{c.title}</span>
       <span className="small muted">{what(c)}</span>
-      <Button size="sm" variant="ghost" loading={busy === c.id} onClick={() => onMark(c, { status: 'open' })}>Undo</Button>
+      {onMark ? <Button size="sm" variant="ghost" loading={busy === c.id} onClick={() => onMark(c, { status: 'open' })}>Undo</Button> : null}
     </div>))}</Paged>);
 }
 

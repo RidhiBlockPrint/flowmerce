@@ -83,6 +83,16 @@ class CroConfig:
     goal_pace: bool  # weekly and monthly goal pace on the Overview (goal_pace.py); CRO_GOAL_PACE
 
 
+# The words that switch a CRO setting on. Owner, 14 Dec 2026: three switches took only "true" while
+# the rest took "on" too, so CRO_BUNDLES=on left bundles off on the Droplet. One list for all.
+SWITCH_ON_WORDS = ("on", "1", "true", "yes")
+
+
+def switch_on(name: str) -> bool:
+    """True when the setting `name` is one of SWITCH_ON_WORDS (any case, spaces ignored)."""
+    return (os.environ.get(name) or "").strip().lower() in SWITCH_ON_WORDS
+
+
 def cro_config() -> CroConfig:
     """Read the CRO settings from the environment."""
     return CroConfig(
@@ -99,33 +109,26 @@ def cro_config() -> CroConfig:
         # and threads down (see the Dockerfile).
         read_workers=_int_env("CRO_READ_WORKERS", 8, 1, 16),
         # Owner, 7 Dec 2026 (docs/plans/cro-drop-points.md): off until switched on, Render first.
-        clarity_read=(os.environ.get("CRO_CLARITY_READ") or "").strip().lower()
-        in ("true", "1", "yes"),
+        clarity_read=switch_on("CRO_CLARITY_READ"),
         # Owner, 8 Dec 2026 (phase 2 of the same plan): off until switched on.
-        ga4_page_read=(os.environ.get("CRO_GA4_PAGE_READ") or "").strip().lower()
-        in ("true", "1", "yes"),
+        ga4_page_read=switch_on("CRO_GA4_PAGE_READ"),
         # Owner, 8 Dec 2026: Search Console for every page, off until switched on (local first).
-        gsc_page_read=(os.environ.get("CRO_GSC_PAGE_READ") or "").strip().lower()
-        in ("true", "1", "yes"),
+        gsc_page_read=switch_on("CRO_GSC_PAGE_READ"),
         # Owner, 10 Dec 2026 (docs/plans/cro-site-health.md): Google's lab tests and visitor
         # report, each off until switched on (local first, then the Droplet). Both need
         # GOOGLE_SPEED_API_KEY.
-        lab_test_read=(os.environ.get("CRO_LAB_TEST_READ") or "").strip().lower()
-        in ("true", "1", "yes"),
-        crux_read=(os.environ.get("CRO_CRUX_READ") or "").strip().lower() in ("true", "1", "yes"),
+        lab_test_read=switch_on("CRO_LAB_TEST_READ"),
+        crux_read=switch_on("CRO_CRUX_READ"),
         lab_pages=_int_env("CRO_LAB_TEST_PAGES", 10, 1, 25),
         # Owner, 11 Dec 2026 (docs/plans/cro-journey.md): GA4's product step and Shopify's
         # journey once a day, off until switched on (local first, then the Droplet).
-        journey_read=(os.environ.get("CRO_JOURNEY_READ") or "").strip().lower()
-        in ("true", "1", "yes"),
+        journey_read=switch_on("CRO_JOURNEY_READ"),
         # Managers, 10 Dec 2026: revenue, trend and unused codes per promo code; off until on.
-        code_health=(os.environ.get("CRO_CODE_HEALTH") or "").strip().lower()
-        in ("true", "1", "yes"),
+        code_health=switch_on("CRO_CODE_HEALTH"),
         # Managers, 10 Dec 2026: support, confidence, lift and bundle ideas; off until on.
-        bundles=(os.environ.get("CRO_BUNDLES") or "").strip().lower() in ("true", "1", "yes"),
+        bundles=switch_on("CRO_BUNDLES"),
         # Managers, 10 Dec 2026: the monthly goal split by week with a usual-sales pattern.
-        goal_pace=(os.environ.get("CRO_GOAL_PACE") or "").strip().lower()
-        in ("true", "1", "yes"),
+        goal_pace=switch_on("CRO_GOAL_PACE"),
     )
 
 
@@ -152,7 +155,7 @@ def team_tasks_on() -> bool:
     Change log. Off until CRO_TEAM_TASKS=on, switched on locally first, then on the live server.
     To undo, remove the setting: the Action plan works as before and tasks already saved stay in
     the database."""
-    return (os.environ.get("CRO_TEAM_TASKS") or "").strip().lower() in ("on", "1", "true", "yes")
+    return switch_on("CRO_TEAM_TASKS")
 
 
 def competitors_on() -> bool:
@@ -160,7 +163,7 @@ def competitors_on() -> bool:
     docs/plans/competitors.md). Off until CRO_COMPETITORS=on: switch it on locally first, then on
     the Droplet, after new-database-sql/competitors.sql has run. To undo, remove the setting: the
     tab leaves the sidebar, the weekly read stops, stored figures stay."""
-    return (os.environ.get("CRO_COMPETITORS") or "").strip().lower() in ("on", "1", "true", "yes")
+    return switch_on("CRO_COMPETITORS")
 
 
 def store_for(brand: str) -> str:
