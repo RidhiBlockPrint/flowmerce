@@ -304,6 +304,51 @@ def test_the_sync_reads_the_30_settled_days_once_a_day(monkeypatch: pytest.Monke
     assert len(m.calls) == 1
 
 
+@pytest.fixture(autouse=True)
+def no_remembered_empty_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sync, "_EMPTY_AUDIENCE", {})
+
+
+class IdleMeta(FakeMeta):
+    """An account with no spend in the window: Meta answers with no rows."""
+
+    def audience(self, since: date, until: date) -> list[dict[str, Any]]:
+        self.calls.append((since, until))
+        return []
+
+
+def test_an_idle_account_is_asked_once_a_day_not_every_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 14 Dec 2026: with nothing saved, the database never says "read", so every run asked again.
+    monkeypatch.setattr(data, "audience_saved", lambda key, end, c=None: False)
+    monkeypatch.setattr(data, "save_audience", lambda key, a, b, rows, c=None: len(rows))
+    idle = IdleMeta()
+    today = date(2026, 12, 12)
+    for _run in range(3):
+        assert sync.audiences("meta:cpc", idle, today, None) == 0  # type: ignore[arg-type]
+    assert len(idle.calls) == 1
+    assert sync.audiences("meta:cpc", idle, today + timedelta(days=1), None) == 0  # type: ignore[arg-type]
+    assert len(idle.calls) == 2, "the next day's window is asked for again"
+
+
+def test_one_idle_account_does_not_stop_another_being_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(data, "audience_saved", lambda key, end, c=None: False)
+    monkeypatch.setattr(data, "save_audience", lambda key, a, b, rows, c=None: len(rows))
+    today = date(2026, 12, 12)
+    sync.audiences("meta:cpc", IdleMeta(), today, None)  # type: ignore[arg-type]
+    busy = FakeMeta()
+    assert sync.audiences("meta:ridhi", busy, today, None) == 1  # type: ignore[arg-type]
+    assert len(busy.calls) == 1
+
+
+def test_a_failed_read_is_tried_again_next_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(data, "audience_saved", lambda key, end, c=None: False)
+    limited = FakeMeta(MetaError("rate_limited", "Meta's request limit"))
+    today = date(2026, 12, 12)
+    sync.audiences("meta:ridhi", limited, today, None)  # type: ignore[arg-type]
+    sync.audiences("meta:ridhi", limited, today, None)  # type: ignore[arg-type]
+    assert len(limited.calls) == 2, "a failure is not remembered as an empty read"
+
+
 def test_an_audience_problem_never_fails_the_sync(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(data, "audience_saved", lambda key, end, c=None: False)
     limited = FakeMeta(MetaError("rate_limited", "Meta's request limit"))

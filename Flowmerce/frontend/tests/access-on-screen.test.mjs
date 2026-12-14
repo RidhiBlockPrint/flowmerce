@@ -14,6 +14,12 @@ const shell = read('../src/components/Shell.jsx');
 const data = read('../src/views/DataReports.jsx');
 const page = read('../src/views/Shipping.jsx');
 const parts = read('../src/components/shipping.jsx');
+const cro = read('../src/views/Cro.jsx');
+const croTasks = read('../src/components/croTasks.jsx');
+const croHome = read('../src/components/croHomepage.jsx');
+const croRivals = read('../src/components/croCompetitors.jsx');
+const ads = read('../src/views/Ads.jsx');
+const adsToday = read('../src/components/adsToday.jsx');
 
 /** The source of one component, from its `function Name(` to the next top-level function. */
 function component(src, name) {
@@ -92,4 +98,103 @@ test('the order drawer shows what the team recorded, without buttons, and no tea
         ['the notes', /<TeamNotes notes=\{a\.notes\}\/>/],
     ])
         assert.match(record, pattern, `the read-only card still shows ${fact}`);
+});
+
+// ---------------- CRO and Ads at "view" (owner, 14 Dec 2026) ----------------
+// The same rule as Shipping: a person at "view" sees the figures, statuses and owners, without the buttons that change
+// them. Pieces that only open from a hidden button (the experiment form, the Assign box, "We did this", the competitor
+// dialog) need no check of their own.
+
+test('the CRO and Ads pieces that send changes are the ones listed here (a new one must decide about "view" too)', () => {
+    assert.deepEqual(senders(cro), ['CroPage', 'GoalBar', 'OrderValuesCard', 'AiAdvice', 'StoreNotes', 'RecommendationsTab', 'ExperimentsTab',
+        'ExperimentForm', 'AlarmsTab', 'RuleRow', 'NewRuleCard', 'ChangeLogTab']);
+    assert.deepEqual(senders(croTasks), ['AssignDialog', 'useTaskStatus', 'TeamCard']);
+    assert.deepEqual(senders(croHome), ['MakeIdeas', 'MarkButton', 'DidThis', 'WatchList']);
+    assert.deepEqual(senders(croRivals), ['CompetitorDialog']);
+    assert.deepEqual(senders(ads), ['OverviewTab', 'DiagnosisTab', 'RulesTab', 'LiveOfferCard']);
+    assert.deepEqual(senders(adsToday), ['AdsTodayTab']);
+});
+
+test('every CRO piece asks about CRO and every Ads piece about Ads', () => {
+    for (const [src, module, expected] of [
+        [cro, 'cro', ['CroPage', 'GoalBar', 'OrderValuesCard', 'AiAdvice', 'StoreNotes', 'RecommendationsTab', 'ExperimentsTab', 'AlarmsTab', 'RuleRow', 'NewRuleCard', 'ChangeLogTab']],
+        [croTasks, 'cro', ['TeamTasksPage']], [croHome, 'cro', ['ClaudeIdeas', 'ClaudeIdeaRow', 'IdeaRow', 'MarkButton', 'WatchList']], [croRivals, 'cro', ['CompetitorsPage']],
+        [ads, 'ads', ['OverviewTab', 'DiagnosisTab', 'RulesTab', 'LiveOfferCard']], [adsToday, 'ads', ['AdsTodayTab']],
+    ]) {
+        const askers = names(src).filter((n) => /useChangeable\(/.test(component(src, n)));
+        assert.deepEqual(askers, expected);
+        for (const n of askers)
+            assert.match(component(src, n), new RegExp(`const canChange = useChangeable\\('${module}'\\);`), `${n} asks about ${module}`);
+    }
+});
+
+test('CRO leaves out Sync now, Claude\'s refresh, the goal, notes, experiments, alarms and change log buttons for "view"', () => {
+    assert.match(component(cro, 'CroPage'), /\{canChange \? <Button icon="refresh" [^\n]*>Sync now<\/Button> : null\}/);
+    assert.match(component(cro, 'GoalBar'), /if \(!g\.data \|\| \(!goal && !canChange\)\)\n {8}return null;/, 'no goal editor for "view"');
+    assert.match(component(cro, 'GoalBar'), /\{canChange \? <button [^\n]*>Change<\/button> : null\}/);
+    assert.match(component(cro, 'OrderValuesCard'), /actions=\{!canChange \? /);
+    assert.match(component(cro, 'StoreNotes'), /const editing = canChange && \(/, 'empty notes do not open the editor for "view"');
+    assert.match(component(cro, 'ExperimentsTab'), /\{form \|\| !canChange \? null : <Button [^\n]*>New experiment<\/Button>\}/);
+    assert.match(component(cro, 'ExperimentCard'), /\{canChange \? <div className="row"[^\n]*aria-label=\{`Edit /);
+    assert.match(component(cro, 'AlarmsTab'), /\{canChange \? <Button size="sm" onClick=\{\(\) => act\(/);
+    assert.match(component(cro, 'RuleRow'), /\{!canChange \? null : editing \?/);
+    assert.match(component(cro, 'NewRuleCard'), /if \(!canChange\)\n {8}return null;/);
+    assert.match(component(cro, 'ChangeLogTab'), /\{canChange \? <Card title="Log a store change"/);
+    assert.match(component(cro, 'ChangeLogTab'), /\{canChange \? <Button [^\n]*title="Remove this entry"/);
+});
+
+test('a "view" person never asks Claude for a new plan, even the automatic first ask (it spends the Claude budget)', () => {
+    const advice = component(cro, 'AiAdvice');
+    assert.match(advice, /if \(canChange && data && data\.configured && !data\.fresh/);
+    assert.match(advice, /actions=\{data\.configured && canChange \? <Button /);
+});
+
+test('the Action plan keeps statuses and owners readable but not changeable for "view"', () => {
+    const tab = component(cro, 'RecommendationsTab');
+    assert.match(tab, /canSave=\{d\.statuses_available && canChange\}/);
+    assert.match(tab, /canAssign=\{canChange && /);
+    assert.match(tab, /onOpenAssign=\{canChange \? /);
+    assert.match(tab, /onTaskStatus=\{canChange \? /);
+    assert.match(tab, /const startExperiment = canChange \? onExperiment : null;/);
+    const card = component(cro, 'RecCard');
+    assert.match(card, /\{onOpenAssign \? <Button [^\n]*icon="users"/);
+    assert.match(card, /\{onExperiment \? <Button [^\n]*>Start experiment<\/Button> : null\}/);
+    assert.match(component(croTasks, 'TaskStatusSeg'), /disabled=\{saving \|\| !onStatus\}/, 'a status bar with nothing to call is read-only');
+});
+
+test('team tasks, homepage marks, watched brands and competitors hide their changes for "view"', () => {
+    assert.match(component(croTasks, 'TeamTasksPage'), /onStatus=\{canChange \? \(s\) => change\.set\(t, s\) : null\}/);
+    assert.match(component(croTasks, 'TeamCard'), /: canChange \? <Button [^\n]*>Edit team<\/Button> : null\}/);
+    assert.match(component(croHome, 'MarkButton'), /return canChange \? <Button /, 'one place hides every mark');
+    assert.match(component(croHome, 'IdeaRow'), /\{!canChange \? null : open \? <DidThis /);
+    assert.match(component(croHome, 'ClaudeIdeaRow'), /\{!canChange \? null : open \? <DidThis /);
+    assert.match(component(croHome, 'ClaudeIdeas'), /\{ideas\.switched_on && canChange \? <MakeIdeas /, 'Make new ideas spends the Claude budget');
+    assert.match(component(croHome, 'WatchList'), /\{canChange \? <div className="row mt-16"/);
+    assert.match(component(croRivals, 'CompetitorsPage'), /actions=\{canChange \? <Button [^\n]*>Edit list<\/Button> : null\}/);
+});
+
+test('Ads leaves out the goal pencil, diagnosis marks, rule and offer saving, and Today\'s marks for "view"', () => {
+    assert.match(component(ads, 'OverviewTab'), /onSave=\{canChange \? saveGoal : null\}/);
+    assert.match(read('../src/components/adsOverview.jsx'), /\{editing \|\| !onSave \? null : <Button /);
+    assert.match(component(ads, 'DiagnosisTab'), /f\.status === 'open' \? \(!canChange \? null : <>/);
+    assert.match(component(ads, 'DiagnosisTab'), /\{canChange \? <Button [^\n]*>Reopen<\/Button> : null\}/);
+    assert.match(component(ads, 'RulesTab'), /actions=\{!canChange \? null : /);
+    assert.match(component(ads, 'RulesTab'), /disabled=\{!canChange\}/);
+    assert.match(component(ads, 'LiveOfferCard'), /actions=\{canChange \? <Button /);
+    const today = component(adsToday, 'AdsTodayTab');
+    assert.match(today, /onMark=\{canChange \? \(change\) => mark\(c, change\) : null\}/);
+    assert.match(today, /onMark=\{canChange \? mark : null\}/);
+    assert.match(component(adsToday, 'TodayCard'), /\{onMark \? <>/);
+    assert.match(component(adsToday, 'Marked'), /\{onMark \? <Button [^\n]*>Undo<\/Button> : null\}/);
+});
+
+test('no CRO text tells a "view" person to press a button they do not have', () => {
+    const hints = [[croRivals, 'Edit list'], [croTasks, 'Edit team'], [croTasks, 'Assign&rdquo; on an Action plan card'],
+        [cro, 'Start one here'], [cro, 'Mark its status'], [croHome, 'press &ldquo;Make new ideas']];
+    for (const [src, words] of hints) {
+        const lines = src.split('\n').filter((l) => l.includes(words) && !/<Button|aria-label|^\s*(\/?\*|\/\/)/.test(l));
+        assert.ok(lines.length, `the text naming ${words} is in the source`);
+        for (const line of lines)
+            assert.match(line, /(canChange|canSave) \? /, line.trim().slice(0, 90));
+    }
 });

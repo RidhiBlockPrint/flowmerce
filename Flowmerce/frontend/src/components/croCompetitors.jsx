@@ -17,6 +17,7 @@ import { useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
 import { VITALS, RATING, fmtVital } from '../lib/cro';
 import { COMPETES, DEVICES, KINDS, adLibraryLink, comparedFor, filterList, missingText, speedAnswer } from '../lib/competitors';
+import { useChangeable } from '../lib/app';
 import { fmtDateTime } from '../lib/format';
 import { LineChart } from './charts';
 import { ExplainedError } from './cro';
@@ -30,6 +31,7 @@ const COLORS = ['var(--series-ridhi)', 'var(--series-cpc)', 'var(--info)', 'var(
 export function CompetitorsPage({ brand }) {
     const q = useApi(`/cro/competitors${qs({ brand })}`);
     const [editing, setEditing] = useState(false);
+    const canChange = useChangeable('cro');
     if (q.error) return <ExplainedError error={q.error} onRetry={q.reload}/>;
     if (!q.data) return <LoadingBlock rows={5}/>;
     const d = q.data;
@@ -39,9 +41,9 @@ export function CompetitorsPage({ brand }) {
       {!d.key_set ? <Notice tone="warn" title="Speed figures are not being read">GOOGLE_SPEED_API_KEY is not set, so Google is not asked. The owner creates a free Google Cloud key for PageSpeed Insights and the Chrome UX Report (the same key Site health uses).</Notice> : null}
       <Card className="span-12" title={answer ?? 'No speed figures yet'}
         sub={`Google's Chrome UX Report: what 3 in 4 real Chrome visits experienced over 28 days, read once a week${d.last_checked ? ` (last asked ${fmtDateTime(d.last_checked)})` : ''}.`}
-        actions={<Button size="sm" icon="edit" onClick={() => setEditing(true)}>Edit list</Button>}>
+        actions={canChange ? <Button size="sm" icon="edit" onClick={() => setEditing(true)}>Edit list</Button> : null}>
         {competitors.length ? <SpeedTable sites={d.sites}/>
-            : <div className="muted small">No competitor is ticked &ldquo;compare speed&rdquo; for this brand yet. {d.listed} brands are on the list: press &ldquo;Edit list&rdquo;, add their websites and tick 3-5.</div>}
+            : <div className="muted small">No competitor is ticked &ldquo;compare speed&rdquo; for this brand yet. {d.listed} brands are on the list{canChange ? <>: press &ldquo;Edit list&rdquo;, add their websites and tick 3-5</> : null}.</div>}
         <p className="muted xs" style={{ margin: '10px 0 0' }}>Every brand, ours included, is measured the same way, so Site health (Shopify, every browser) can differ. A competitor&rsquo;s own visitor heatmaps cannot be seen by anyone outside that company.</p>
       </Card>
       <TrendCard sites={d.sites}/>
