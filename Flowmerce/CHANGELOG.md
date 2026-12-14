@@ -68,6 +68,22 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   the Phones / Computers switch stays when only one device has pages. Browser check on the
   demo at 1280 and 390 px. No server change; the page still makes one request when it opens.
 
+## 2026-12-14 (CRO Bundles: a trust check on every pair, switched off on the Droplet)
+
+### Added
+- **Trust check on CRO > Products > Bundles** (owner, 14 Dec 2026; phase 1 of `docs/plans/cro-basket-analysis.md`;
+  behind `CRO_BASKET_RULES`, off by default, on in the local `.env` only). Every pair bought together now carries a
+  label: Real link (5+ orders together and under 5% chance of luck after allowing for how many pairs are checked at
+  once), Looks linked, could be luck, Could be chance, or Too few orders (under 5); and "extra orders" (orders
+  together beyond what chance gives). Bundle ideas need a real link instead of lift above 1. One-sided Fisher's exact
+  test with the Benjamini-Hochberg correction over every pair seen together at least once, in the new
+  `cro/basket_stats.py` (Python's `math` only, no new library). No new request or read.
+- Measured on real orders 14 Dec: the basket figures take 48 ms instead of 28 ms for Ridhi's last 60 days and 115 ms
+  instead of 67 ms for the whole copy (10,138 orders). Ridhi keeps 84 of 92 ideas (60 days); CPC over the whole copy
+  keeps 56 of 81.
+- Undo: set `CRO_BASKET_RULES=false` (or remove it) and restart; the Bundles card is exactly as before, with
+  `CRO_BUNDLES` still on.
+
 ## 2026-12-14 (Sync: Shopify products, stock, refunds and returns move from Firebase, switched off)
 
 ### Added
