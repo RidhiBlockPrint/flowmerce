@@ -1,0 +1,54 @@
+// Run with: node --test tests/cro-landing-bounce.test.mjs   (from the frontend folder; no packages needed)
+// CRO Overview › "Where visitors leave at once" (owner, 14 Dec 2026): the Overview asks for the card in its one
+// combined request, draws it after the shopper journey, and the demo answers in the shape of /api/cro/landing-bounce.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { demoRequest, resetDemo } from '../src/demo/index.js';
+
+const get = (p) => demoRequest('GET', p);
+const cro = readFileSync(new URL('../src/views/Cro.jsx', import.meta.url), 'utf8');
+const overview = readFileSync(new URL('../src/components/croOverview.jsx', import.meta.url), 'utf8');
+
+test('the Overview reads the card in its one combined request, for the chosen days', () => {
+    assert.match(cro, /bounce: `\/cro\/landing-bounce\$\{qs\(wanted\)\}`/);
+    // the card waits with the rest, so the page changes at once
+    assert.match(cro, /const all = \[[^\]]*\bbounce\]/);
+    // drawn after the shopper journey, opening the Landing pages tab
+    assert.match(cro, /<JourneyCard[^\n]*\n\s*<LandingBounceCard q=\{bounce\} onOpen=\{\(\) => onTab\('landing'\)\}\/>/);
+});
+
+test('the card text is 14 px or more', () => {
+    const start = overview.indexOf('export function LandingBounceCard');
+    const end = overview.indexOf('/* ------------------------------------------------------------------ best hours */');
+    const card = overview.slice(start, end);
+    assert.ok(start > 0 && end > start);
+    for (const m of card.matchAll(/fontSize: (\d+)/g)) assert.ok(Number(m[1]) >= 14, `fontSize ${m[1]}`);
+    assert.doesNotMatch(card, /className="[^"]*\b(xs|small)\b/);
+});
+
+test('the card says when the days before could not be read, and shows its dates', () => {
+    const start = overview.indexOf('export function LandingBounceCard');
+    const card = overview.slice(start, start + 6000);
+    assert.match(card, /d\.errors\?\.pages_prev \? <p[^>]*>Shopify did not send the days before just now/);
+    assert.match(card, /daysText\(d\.window\.from, d\.window\.to\)/);
+    assert.match(overview, /const daysText = \(from, to\) => \(from === to \? fmtDay\(from\)/);
+});
+
+test('the demo answers in the shape of /api/cro/landing-bounce, from the Landing pages answer', async () => {
+    resetDemo();
+    const d = await get('/cro/landing-bounce?brand=ridhi');
+    const full = await get('/cro/landing-pages?brand=ridhi');
+    assert.equal(d.top.length, 5);
+    assert.deepEqual(d.top.map((p) => p.path), full.pages.slice(0, 5).map((p) => p.path));
+    for (const p of d.top) assert.deepEqual(Object.keys(p).sort(), ['bounce_change_pts', 'bounce_flag', 'bounce_rate', 'page_type', 'path', 'previous_bounce_rate', 'sessions']);
+    assert.ok(d.rose.every((p) => p.bounce_flag));
+    assert.equal(d.rose_count, full.pages.filter((p) => p.bounce_flag).length);
+    assert.ok(d.rose_count >= 1, 'one page rose, so the demo shows the warning line');
+    const visits = full.pages.reduce((a, p) => a + p.sessions, 0);
+    assert.equal(d.all.sessions, visits);
+    assert.ok(Math.abs(d.all.bounce_rate - full.pages.reduce((a, p) => a + p.sessions * p.bounce_rate, 0) / visits) < 0.01);
+    assert.equal(d.bounce_flag_pts, 5);
+    assert.deepEqual(d.window, full.window);
+    assert.deepEqual(d.errors, {});
+});

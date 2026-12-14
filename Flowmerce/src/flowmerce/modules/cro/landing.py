@@ -9,16 +9,26 @@ query string) are merged, their rates weighted by sessions.
   flag when its bounce rate is 5+ points above the comparison period. Also page types, and bounce by
   traffic source and by device.
 * grids: conversion of the top pages by traffic source, and of page types by device.
+* bounce_summary: the CRO Overview's card (owner, 14 Dec 2026: "bounce back rate at landing pages
+  on the overview"): the busiest landing pages' bounce against the comparison, from the same two
+  queries landing_pages starts with, so either one reuses the other's cached answer.
+
+Error strategy: the pages query failing raises (`required`) and the route says why; a comparison
+query failing leaves the changes out, is named in `errors` (the screens say so) and is logged.
+Nothing here writes anything.
 """
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 from urllib.parse import urlparse
 
 from . import shopify
 from .conversion import HUMAN
 from .traffic import Window, num, rate, required, run_many, since
+
+log = logging.getLogger(__name__)
 
 SESSION_METRICS = "sessions, bounce_rate, added_to_cart_rate, conversion_rate"
 BOUNCE_FLAG_PTS = 5.0  # a page's bounce rate this many points above its comparison is flagged
@@ -98,14 +108,110 @@ def compare(
     return out
 
 
+def _pages_query(cur: Window) -> str:
+    return (
+        f"FROM sessions SHOW {SESSION_METRICS} {HUMAN}"
+        f"GROUP BY landing_page_path, landing_page_type {since(cur)} "
+        "ORDER BY sessions DESC LIMIT 200"
+    )
+
+
+def _pages_prev_query(base: Window) -> str:
+    return (
+        f"FROM sessions SHOW {SESSION_METRICS} {HUMAN}"
+        f"GROUP BY landing_page_path {since(base)} ORDER BY sessions DESC LIMIT 1000"
+    )
+
+
+BOUNCE_TOP = 5  # pages on the Overview card
+BOUNCE_ROSE_SHOWN = 3  # pages named under "bounce rose"
+
+
+def bounce_summary(
+    store: str, cur: Window, base: Window | None, gql: shopify.Gql | None = None
+) -> dict[str, Any]:
+    """The busiest landing pages' bounce for `cur` against `base`: the BOUNCE_TOP busiest, the
+    pages whose bounce rose BOUNCE_FLAG_PTS points or more (busiest first), and the bounce of the
+    200 busiest landing pages together. With a comparison, "together" counts only the pages seen in
+    both periods (now and before), so a page new this time cannot make the store look changed."""
+    queries = {"pages": _pages_query(cur)}
+    if base:
+        queries["pages_prev"] = _pages_prev_query(base)
+    rows, errors = run_many(store, queries, gql)
+    page_rows = required(rows, errors, "pages")
+    if "pages_prev" in errors:
+        log.warning("CRO landing bounce for %s: the comparison was not read: %s", store, errors)
+    least = min_sessions((cur[1] - cur[0]).days + 1)
+    now = rate_rows(page_rows, "landing_page_path")
+    before = rate_rows(rows.get("pages_prev"), "landing_page_path")
+    page_type: dict[str, str] = {}
+    for r in page_rows:
+        if r.get("landing_page_path") is not None:
+            page_type.setdefault(
+                norm_path(r["landing_page_path"]),
+                str(r.get("landing_page_type") or "").strip() or "Other",
+            )
+    pages = []
+    for row in compare(now, before, least):
+        path = row["label"]
+        pages.append(
+            {
+                "path": path,
+                "page_type": page_type.get(path, "Other"),
+                "sessions": row["sessions"],
+                "bounce_rate": row["bounce_rate"],
+                "previous_bounce_rate": row["previous_bounce_rate"],
+                "bounce_change_pts": row["bounce_change_pts"],
+                "bounce_flag": (
+                    row["bounce_change_pts"] is not None
+                    and row["bounce_change_pts"] >= BOUNCE_FLAG_PTS
+                ),
+            }
+        )
+    rose = [p for p in pages if p["bounce_flag"]]
+
+    def together(rates: dict[str, dict[str, Any]], keys: list[str]) -> tuple[int, float | None]:
+        s = sum(rates[k]["sessions"] for k in keys)
+        b = sum(
+            rates[k]["bounce_rate"] * rates[k]["sessions"]
+            for k in keys
+            if rates[k]["bounce_rate"] is not None
+        )
+        return s, (round(b / s, 2) if s else None)
+
+    # the same pages both times: the 200 busiest now that were also seen before
+    keys = [k for k in now if k in before] if before else list(now)
+    s_now, b_now = together(now, keys)
+    s_before, b_before = together(before, keys) if before else (0, None)
+    enough = s_now >= least and s_before >= least
+    return {
+        "errors": errors,
+        "bounce_definition": BOUNCE_DEFINITION,
+        "bounce_flag_pts": BOUNCE_FLAG_PTS,
+        "min_sessions": least,
+        "all": {
+            "sessions": s_now,
+            "bounce_rate": b_now,
+            "previous_bounce_rate": b_before,
+            "bounce_change_pts": (
+                round(b_now - b_before, 2)
+                if enough and b_now is not None and b_before is not None
+                else None
+            ),
+        },
+        "top": pages[:BOUNCE_TOP],
+        "rose": rose[:BOUNCE_ROSE_SHOWN],
+        "rose_count": len(rose),
+    }
+
+
 def landing_pages(
     store: str, cur: Window, base: Window | None, gql: shopify.Gql | None = None
 ) -> dict[str, Any]:
     """The landing page report for `cur`, compared with `base` when given."""
     c = since(cur)
     queries = {
-        "pages": f"FROM sessions SHOW {SESSION_METRICS} {HUMAN}"
-        f"GROUP BY landing_page_path, landing_page_type {c} ORDER BY sessions DESC LIMIT 200",
+        "pages": _pages_query(cur),
         "page_sources": f"FROM sessions SHOW sessions {HUMAN}"
         f"GROUP BY landing_page_path, referrer_source {c} ORDER BY sessions DESC LIMIT 1000",
         "page_sales": "FROM sales SHOW total_sales, orders GROUP BY order_landing_page_path "
@@ -120,8 +226,7 @@ def landing_pages(
     if base:
         b = since(base)
         queries |= {
-            "pages_prev": f"FROM sessions SHOW {SESSION_METRICS} {HUMAN}"
-            f"GROUP BY landing_page_path {b} ORDER BY sessions DESC LIMIT 1000",
+            "pages_prev": _pages_prev_query(base),
             "types_prev": f"FROM sessions SHOW {SESSION_METRICS} {HUMAN}"
             f"GROUP BY landing_page_type {b} ORDER BY sessions DESC",
             "sources_prev": f"FROM sessions SHOW {SESSION_METRICS} {HUMAN}"

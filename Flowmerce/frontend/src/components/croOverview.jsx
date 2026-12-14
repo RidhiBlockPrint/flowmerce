@@ -606,6 +606,57 @@ export function JourneyCard({ t }) {
     </section>);
 }
 
+/* ------------------------------------------------------------------ landing page bounce */
+/** A change in points, signed and with one decimal ("+7.7 points"); '' when there is none to give. */
+const pointsText = (v) => (v === null || v === undefined || Number.isNaN(v) ? '' : `${v > 0 ? '+' : ''}${Number(v).toFixed(1)} points`);
+const BOUNCE_TEXT = { fontSize: 15 };
+/** "13 Dec" for one day, "16 Nov – 13 Dec" for more. */
+const daysText = (from, to) => (from === to ? fmtDay(from) : `${fmtDay(from)} – ${fmtDay(to)}`);
+
+/** Where visitors leave at once (owner, 14 Dec 2026): the busiest landing pages' bounce for the chosen days against
+ * the comparison, and the pages whose bounce rose 5 points or more. From /api/cro/landing-bounce (two of the Landing
+ * pages tab's Shopify reads, shared with it). */
+export function LandingBounceCard({ q, onOpen }) {
+    if (q.error) return <ExplainedError error={q.error} onRetry={q.reload}/>;
+    const d = q.data;
+    if (!d || !d.top?.length) return null;
+    const a = d.all ?? {};
+    const change = pointsText(a.bounce_change_pts);
+    return (<section className="card ov-card" aria-labelledby="ov-bounce">
+      <div className="ov-card-head"><h2 id="ov-bounce">Where visitors leave at once <InfoMark text={d.bounce_definition}/></h2></div>
+      {d.window ? <p className="muted" style={{ ...BOUNCE_TEXT, margin: '0 0 8px' }}>{daysText(d.window.from, d.window.to)}{d.window.base_from ? `, against ${daysText(d.window.base_from, d.window.base_to)}` : ''} · complete days only</p> : null}
+      {d.errors?.pages_prev ? <p style={{ ...BOUNCE_TEXT, margin: '0 0 8px' }}>Shopify did not send the days before just now, so no changes are shown. Try again in a minute.</p> : null}
+      <p style={{ ...BOUNCE_TEXT, margin: '0 0 10px' }}>
+        <b style={{ fontSize: 22 }}>{pct(a.bounce_rate, 1)}</b> of visits to the busiest landing pages saw only one page
+        {a.previous_bounce_rate !== null && a.previous_bounce_rate !== undefined ? <span className="muted"> (before: {pct(a.previous_bounce_rate, 1)}{change ? `, ${change}` : ''})</span> : null}.
+      </p>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr>
+            <th style={{ ...BOUNCE_TEXT, textAlign: 'left', padding: '6px 8px' }}>Landing page</th>
+            <th style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '6px 8px' }}>Visits</th>
+            <th style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '6px 8px' }}>Bounce</th>
+            <th style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '6px 8px' }}>Change</th>
+          </tr></thead>
+          <tbody>{d.top.map((p) => (<tr key={p.path} style={{ borderTop: '1px solid var(--line)' }}>
+            <td style={{ ...BOUNCE_TEXT, padding: '8px', overflowWrap: 'anywhere' }}>{p.path}</td>
+            <td className="num" style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '8px' }}>{fmtInt(p.sessions)}</td>
+            <td className="num" style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '8px' }}>{pct(p.bounce_rate, 1)}</td>
+            <td style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '8px' }}>{p.bounce_flag
+                ? <span className="lane-chip lane-due" style={{ fontSize: 14 }}>{pointsText(p.bounce_change_pts)}</span>
+                : <span className="muted">{pointsText(p.bounce_change_pts) || '—'}</span>}</td>
+          </tr>))}</tbody>
+        </table>
+      </div>
+      {d.rose_count ? (<p style={{ ...BOUNCE_TEXT, margin: '12px 0 0' }}>
+        <b>Bounce rose {d.bounce_flag_pts} points or more on {d.rose_count} {d.rose_count === 1 ? 'page' : 'pages'}:</b>{' '}
+        {d.rose.map((p) => `${p.path} (${pointsText(p.bounce_change_pts)})`).join(', ')}{d.rose_count > d.rose.length ? ' and more' : ''}.
+        {' '}Check what changed there: the photos, the first lines, the offer or where the ads send people.
+      </p>) : null}
+      <button type="button" className="link-btn ov-tile-link" style={{ fontSize: 15 }} onClick={onOpen}>All landing pages · Landing pages tab →</button>
+    </section>);
+}
+
 /* ------------------------------------------------------------------ best hours */
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 

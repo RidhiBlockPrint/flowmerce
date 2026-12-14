@@ -1129,6 +1129,21 @@ export const routes = [
       by_source: rows([['social', 0.4, 58, 1.4, 1.1], ['direct', 0.3, 35, 3.1, -0.4], ['search', 0.2, 41, 2.4, 0.2], ['email', 0.06, 47, 4.2, -1.0]]),
       by_device: rows([['mobile', 0.72, 51, 1.9, 0.7], ['desktop', 0.2, 39, 3.6, -0.5], ['tablet', 0.08, 46, 2.2, 0.1]]), errors: {} };
   }],
+  // The Overview's bounce card: the Landing pages answer above, cut down as /api/cro/landing-bounce gives it.
+  ['GET', '/cro/landing-bounce', (ctx) => {
+    const full = routes.find(([m, path]) => m === 'GET' && path === '/cro/landing-pages')[2](ctx);
+    const pick = ({ path, page_type, sessions, bounce_rate, previous_bounce_rate, bounce_change_pts, bounce_flag }) =>
+      ({ path, page_type, sessions, bounce_rate, previous_bounce_rate, bounce_change_pts, bounce_flag });
+    const pages = full.pages.map(pick);
+    const visits = pages.reduce((a, x) => a + x.sessions, 0);
+    const visitsBefore = full.pages.reduce((a, x) => a + x.previous_sessions, 0);
+    const before = full.pages.reduce((a, x) => a + x.previous_sessions * x.previous_bounce_rate, 0) / visitsBefore;
+    const now = pages.reduce((a, x) => a + x.sessions * x.bounce_rate, 0) / visits;
+    const rose = pages.filter((x) => x.bounce_flag);
+    return { brand: full.brand, from: full.from, to: full.to, window: full.window, errors: {}, bounce_definition: full.bounce_definition, bounce_flag_pts: 5, min_sessions: 100,
+      all: { sessions: visits, bounce_rate: round(now), previous_bounce_rate: round(before), bounce_change_pts: round(now - before) },
+      top: pages.slice(0, 5), rose: rose.slice(0, 3), rose_count: rose.length };
+  }],
   ['GET', '/cro/landing-grids', ({ query, db }) => {
     const { brand } = storeOf(query);
     const p = plan(db, brand, query, 28, false);
