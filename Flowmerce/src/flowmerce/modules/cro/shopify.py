@@ -7,7 +7,12 @@ Flowmerce's .env and every module talks to Shopify through one app per store. No
 customer is requested.
 
 Live discount codes (promo code health, 10 Dec 2026): read with the same app, which already has
-read_discounts (checked 10 Dec 2026 on both stores), at most once an hour per store.
+read_discounts (checked 10 Dec 2026 on both stores), at most once an hour per store. Reading them
+takes 3-4 s (Ridhi had 872 active discounts in 4 pages on 14 Dec 2026), so once the hour is up the
+last list is still answered while a fresh one is read in the background (owner, 14 Dec 2026: Ads >
+Checks waited 4.3 s on the first open each hour). Errors: a failed first read raises (the caller
+says codes were not checked); a failed background read only goes to the log and the last list is
+kept, for at most LIVE_KEEP_OLD_SECONDS after it was read.
 
 Reports (ShopifyQL): Shopify allows each store 1,000 report points a clock minute (a Drop points
 query costs about 34, measured 8 Dec 2026). Report reads ask once (report_gql_for): when the
@@ -331,11 +336,20 @@ LIVE_CODES_QUERY = (
 LIVE_CODES_PAGES = 12  # 3,000 active discounts at most (Ridhi had about 1,100 on 10 Dec 2026)
 LIVE_CODES_SECONDS = 3600.0  # codes change rarely; one read an hour per store
 LIVE_RETRY_SECONDS = 600.0  # after a failed read, try again at most every 10 minutes
-# Memory: at most 3,000 small records per store kept for an hour (under 1 MB for both stores).
+LIVE_KEEP_OLD_SECONDS = 3 * 3600.0  # the oldest list answered while a fresh one is read
+# Memory: at most 3,000 small records per store kept for 3 hours at most (under 1 MB for both
+# stores); one short background read per store an hour, only when a page asks for the codes.
 
-_live: dict[str, tuple[float, list[dict[str, Any]]]] = {}
-_live_failed: dict[str, tuple[float, str]] = {}
+_live: dict[str, tuple[float, list[dict[str, Any]]]] = {}  # store -> (read at, list)
+_live_failed: dict[str, tuple[float, str]] = {}  # store -> (try again after, why)
+_live_refreshing: set[str] = set()
 _live_lock = threading.Lock()
+_clock: Callable[[], float] = time.monotonic  # tests pass in the time
+
+
+def _run_behind(store: str, read: Callable[[], None]) -> None:
+    """Run a background read of the store's codes (tests run it at once)."""
+    threading.Thread(target=read, name=f"cro-live-codes-{store}", daemon=True).start()
 
 
 def live_discount(node: dict[str, Any]) -> dict[str, Any]:
@@ -354,26 +368,78 @@ def live_discount(node: dict[str, Any]) -> dict[str, Any]:
 
 
 def live_discounts(store: str, gql: Gql | None = None) -> list[dict[str, Any]]:
-    """The store's active code discounts (kept LIVE_CODES_SECONDS). Raises what the Admin API
+    """The store's active code discounts. A list younger than LIVE_CODES_SECONDS is answered as it
+    is; an older one (up to LIVE_KEEP_OLD_SECONDS) is answered while a fresh one is read in the
+    background. With no usable list the read waits for Shopify and raises what the Admin API
     raises; the caller decides the fallback. A failed read is remembered for LIVE_RETRY_SECONDS,
     so an outage does not make every card open wait for Shopify again."""
     with _live_lock:
-        hit = _live.get(store)
-        if hit and hit[0] > time.monotonic():
-            return hit[1]
+        kept = _kept_live(store)
+        if kept is not None:
+            if _due_for_refresh(store):
+                _start_refresh(store, gql)
+            return kept
         failed = _live_failed.get(store)
-        if failed and failed[0] > time.monotonic():
+        if failed and failed[0] > _clock():
             raise RuntimeError(f"{failed[1]} (tried again at most every 10 minutes)")
     try:
         out = _read_live_discounts(gql or gql_for(store), store)
     except Exception as e:
-        with _live_lock:
-            _live_failed[store] = (time.monotonic() + LIVE_RETRY_SECONDS, str(e)[:200])
+        _remember_failure(store, e)
         raise
-    with _live_lock:
-        _live[store] = (time.monotonic() + LIVE_CODES_SECONDS, out)
-        _live_failed.pop(store, None)
+    _remember_live(store, out)
     return out
+
+
+def _kept_live(store: str) -> list[dict[str, Any]] | None:
+    """The kept list if it is young enough to answer (call with _live_lock held)."""
+    hit = _live.get(store)
+    if hit and _clock() - hit[0] < LIVE_KEEP_OLD_SECONDS:
+        return hit[1]
+    return None
+
+
+def _due_for_refresh(store: str) -> bool:
+    """Whether the kept list is past its hour, no read is running and none failed lately (call
+    with _live_lock held)."""
+    if store in _live_refreshing or _clock() - _live[store][0] < LIVE_CODES_SECONDS:
+        return False
+    failed = _live_failed.get(store)
+    return not (failed and failed[0] > _clock())
+
+
+def _start_refresh(store: str, gql: Gql | None) -> None:
+    """Start the background read; if the thread cannot start, log it and leave the store free to
+    try again on a later open (call with _live_lock held)."""
+    _live_refreshing.add(store)
+    try:
+        _run_behind(store, lambda: _refresh_live(store, gql or gql_for(store)))
+    except RuntimeError as e:  # "can't start new thread": the kept list still answers
+        _live_refreshing.discard(store)
+        log.warning("CRO: %s live discounts not refreshed, no thread to read them: %s", store, e)
+
+
+def _refresh_live(store: str, call: Gql) -> None:
+    """Background read: keep the fresh list, or log why not and keep the last one."""
+    try:
+        _remember_live(store, _read_live_discounts(call, store))
+    except Exception as e:  # noqa: BLE001 - a background thread: the last list stays, the log says why
+        log.warning("CRO: %s live discounts not refreshed, the last list is kept: %s", store, e)
+        _remember_failure(store, e)
+    finally:
+        with _live_lock:
+            _live_refreshing.discard(store)
+
+
+def _remember_live(store: str, found: list[dict[str, Any]]) -> None:
+    with _live_lock:
+        _live[store] = (_clock(), found)
+        _live_failed.pop(store, None)
+
+
+def _remember_failure(store: str, e: Exception) -> None:
+    with _live_lock:
+        _live_failed[store] = (_clock() + LIVE_RETRY_SECONDS, str(e)[:200])
 
 
 def _read_live_discounts(call: Gql, store: str) -> list[dict[str, Any]]:
@@ -400,3 +466,4 @@ def forget_live_discounts() -> None:
     with _live_lock:
         _live.clear()
         _live_failed.clear()
+        _live_refreshing.clear()

@@ -2,6 +2,17 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-14 (Ads > Checks and CRO promo codes: no wait for Shopify's code list)
+
+### Fixed
+- **Ads > Checks took 4.3 s on the first open each hour** (owner asked, 14 Dec 2026). Shopify's list of live discount
+  codes (872 for Ridhi, 652 for CPC) takes 3-4 s to read and was kept an hour, so the first person each hour waited.
+  Now, once the hour is up, the last list is answered at once while a fresh one is read in the background; a list
+  older than 3 hours is not used, and the page waits for Shopify as before. A failed background read keeps the last
+  list, goes to the log and is tried again after 10 minutes. CRO's Discount codes card uses the same reader. Measured
+  locally: 4.26 s before, 0.00 s after the hour. `cro/shopify.py`, tests in `tests/unit/cro/test_promo_codes.py`.
+  Undo: revert this change; no setting or stored data is involved.
+
 ## 2026-12-14 (CRO Homepage ideas: Claude's "Ideas for this week", phase B; uncommitted)
 
 ### Added
