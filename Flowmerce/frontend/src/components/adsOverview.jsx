@@ -162,7 +162,8 @@ export function TodayPlan({ gate, lines, targets, today, onToday, warning }) {
 /* ------------------------------------------------------------------ the daily sales goal */
 /**
  * Progress toward the daily store-sales goal as an animated ring, the average a day, and what the gap means in ad
- * spend. The goal is edited in place (pencil, type, Save). `onSave(n)` stores it and resolves when done.
+ * spend. The goal is edited in place (pencil, type, Save). `onSave(n)` stores it and resolves when done; without one
+ * (View-only people) there is no pencil.
  */
 export function GoalCard({ goal, days, onSave }) {
     const [editing, setEditing] = useState(false);
@@ -178,7 +179,7 @@ export function GoalCard({ goal, days, onSave }) {
     };
     return (<section className="card ov-card ads-goal" aria-labelledby="ads-goal-title">
       <div className="ov-card-head"><h2 id="ads-goal-title" className="serif ov-serif">Daily sales goal</h2>
-        {editing ? null : <Button size="sm" variant="ghost" icon="edit" onClick={() => { setDraft(String(goal.daily_sales_goal)); setEditing(true); }}>Change goal</Button>}</div>
+        {editing || !onSave ? null : <Button size="sm" variant="ghost" icon="edit" onClick={() => { setDraft(String(goal.daily_sales_goal)); setEditing(true); }}>Change goal</Button>}</div>
       <div className="ads-goal-body">
         <div className="ads-goal-ring">
           <ProgressRing value={Math.min(pct, 100)} color={color} size={120} stroke={3.6} label={`${pct}%`} sub="of goal" title={`${pct}% of the daily goal`}/>
