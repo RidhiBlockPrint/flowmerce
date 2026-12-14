@@ -1,0 +1,113 @@
+# Plan: move the Flowmerce-Sync backend (Firebase) into the Flowmerce backend on the Droplet
+
+Status: **plan and step 1 approved by the owner on 14 Dec 2026.** Step 1 (Shopify orders) built locally,
+switched off. Steps 2-5 not started.
+
+## 1. What the owner asked for
+
+> "this backend is now going to be closed soon … set up new code in the flowmerce main backend folder so that our
+> daily sync of orders won't affect" (owner, 14 Dec 2026)
+
+The Firebase project `price-research-48ff3` (codebase `flowmerce-sync`, folder `Flowmerce-Sync/` in
+ravikumar7357/ridhi-apps) fills the shared database for Flowmerce. It will be closed. Its work must run on the
+Droplet, inside the Flowmerce backend, before that happens.
+
+## 2. What Firebase does today (read 14 Dec 2026)
+
+Four Cloud Run functions, seven jobs. All were writing on 14 Dec (last run 05:49 UTC).
+
+| Function | Job (`flowmerce.sync_job` stream) | Fills | Last 24 h |
+|---|---|---|---|
+| `flowmerceShopifyOrders`, every 15 min | `shopify.orders` incremental | orders, lines, parcels, tracking numbers, parcel scans | 96 runs, 1,845 orders |
+| `flowmerceShopifyBackfill`, every 5 min | `shopify.orders` backfill | all older orders | finished 24 Nov; only skips now |
+| (same 5-min timer) | `shopify.catalog` | shop, locations, collections, products, variants, stock per location; links order lines to products; attribution | ~7,000 rows |
+| (same) | `shopify.refunds` | refunds and their lines, returns, return tracking | ~210 rows |
+| (same) | `shopify.analytics` | the 11 `sq_*` ShopifyQL tables | ~26,000 rows |
+| (same) | `amazon.mcf` | MCF orders, items, parcels, parcel tracking | ~2,750 rows |
+| (same) | `amazon.fba` | FBA stock per SKU | **Ridhi: never finishes, ~768,000 rows a day** (CPC ~13,000) |
+| `flowmerceShopifySetup`, every 30 min | — | keeps the app's 12 Shopify webhooks pointed at Firebase | — |
+| `flowmerceShopifyWebhook` | — | re-reads an order the moment Shopify says it changed | ~2,350 messages a day |
+
+Every write goes through a **database function** (`job_start`, `ingest_shopify_orders`, `job_finish`, `cat_ingest`,
+`sq_ingest`, `mcf_*`, `webhook_*`). The functions keep the table logic, so moving the jobs needs **no SQL and no table
+change**. They are granted to `service_role` only; Flowmerce's `SUPABASE_SERVICE_ROLE_KEY` is a secret key on the same
+project, so it may call them.
+
+`job_start` also takes a lock: while one copy of a job runs, a second copy is refused. So the Droplet and Firebase can
+both run for a while without saving anything twice; they share one cursor in `flowmerce.sync_job`.
+
+## 3. Approach
+
+- New module `src/flowmerce/modules/sync/`, one file per job, Python (the TypeScript is rewritten, not copied).
+- Shopify is read through the existing helper (`seo/integrations/shopify.py` `ask_once`), logged in with the
+  **sync app** of each store (`FLOWMERCE_RBP_CLIENT_ID` / `_SECRET`, `FLOWMERCE_CPC_CLIENT_ID` / `_SECRET`, the same
+  names as in Firebase). That app has `read_all_orders`, `read_reports` and stock access; the blog app does not.
+  The store address is the existing `RIDHI_SHOPIFY_SHOP` / `CPC_SHOPIFY_SHOP`.
+- The database through the existing client (`shipping/supabase.py` `client().rpc`).
+- Each job is switched on by adding its stream name to the existing setting `NEW_DB_FLOWMERCE_FILLS`
+  (today `ads,dhl,fedex`). Off by default.
+- Each job runs in its own background thread, started with the other background jobs (`seo/app.py`
+  startup). Only the Droplet lists the streams in `NEW_DB_FLOWMERCE_FILLS`, so only the Droplet runs them.
+
+## 4. Steps
+
+1. **Shopify orders, every 15 minutes** (`sync/orders.py`, `sync/order_map.py`, `sync/shopify_orders.py`). Built 14 Dec.
+   The old-order backfill is not moved: it finished on 24 Nov.
+2. **Refunds and returns; catalog with stock** (`shopify.refunds`, `shopify.catalog`; `sync/catalog.py`,
+   `sync/shopify_catalog.py`, `sync/catalog_map.py`). Built 14 Dec, off until switched on.
+3. Amazon MCF and FBA stock (`amazon.mcf`, `amazon.fba`), fixing the Ridhi FBA job that never finishes.
+4. Shopify analytics (`shopify.analytics`, the `sq_*` tables).
+5. Instant updates (webhooks): owner to decide (section 6).
+
+Rollout for each step: switch on locally for one run, then on the Droplet beside Firebase, compare `flowmerce.sync_run`
+counts for a day, then Ravi turns that Firebase job off.
+
+## 5. Step 1 in detail
+
+- Every 15 minutes (`SYNC_ORDERS_MINUTES`), for Ridhi then Cotton Print Club: `job_start` → read orders changed since
+  the cursor (10-minute overlap, 25 a page, oldest change first) → `ingest_shopify_orders` once per page → move the
+  cursor only after the page is saved → `job_finish` with counts. A round stops after 4 minutes a store and carries on
+  next time.
+- Privacy: no customer name, email, phone, street address or note text is passed on. The note gives only two facts
+  (reship, "DONE"). Only city, state and country of the address are asked for.
+- Shopify's limits: page size halves when a query is too expensive; waits when Shopify says slow down; keeps half the
+  request allowance free for everything else.
+- **Errors:** nothing here is shown to a person. A failed page is recorded as a failed or partial run in
+  `flowmerce.sync_run` and logged; the next round starts from the last saved page. Missing sync-app keys: the job does
+  not start and the log says which keys are missing.
+- **Way back:** remove `shopify.orders` from `NEW_DB_FLOWMERCE_FILLS` and restart. Firebase keeps working meanwhile.
+
+## 5b. Step 2 in detail (built 14 Dec 2026)
+
+- Step 1 went live on the Droplet on 14 Dec at 07:16 UTC. Firebase stopped **all** its jobs at about 05:49 UTC the
+  same day, so the catalog, refunds, analytics, MCF and FBA tables are stale until steps 2-4 are switched on.
+- One background round every `SYNC_CATALOG_MINUTES` (5); each job decides itself whether it is due, exactly as in
+  Firebase's catalog.ts: catalog after 55 minutes, a full pass after 24 hours (carried on next round when out of
+  time, then products not seen are marked removed), refunds after 25 minutes. Both continue from Firebase's cursor.
+- Shared with the orders job: `job_runs.py` (run log, lock, thread) and `shopify_store.py` (login, waits, retries).
+- One change from Firebase: the refunds cursor moves after each saved page, so a failure part-way does not read the
+  saved pages again (Firebase only moved it at the end).
+- **Errors:** as step 1. In the catalog job each part (shop, locations, collections, products, links) fails on its
+  own; the reasons are joined in the run's error.
+- **Read-only check, 14 Dec** (blog app as a stand-in, nothing saved): 26 of 26 refunds identical to Firebase's rows;
+  24 products identical in every field except three gaps Firebase had, all fixed (owner: "fix these gaps", 14 Dec):
+  1. **Collections:** Firebase asked Shopify with API version 2025-07, which leaves out 12 Ridhi and 2 CPC
+     collections (for example "Shop All", "Scallop & Ruffle Tablecloths"); Flowmerce asks with 2026-10, which lists
+     all 95 and 61. Fixed by the move itself.
+  2. **Stock held at Amazon:** Shopify lists its **Amazon Fulfillment** location (both stores) only when asked with
+     `includeLegacy: true`, which Firebase never did, so that stock was dropped (for example 19 Coral Pink ruffle
+     pillow covers). The job now asks for it and saves it with kind `amazon_fba`.
+  3. **Shared pictures:** pictures used by two listings (the "-1" tablecloth copies) were kept under one product,
+     because `product_image` was unique per media id. `new-database-sql/sync_catalog_pictures_locations.sql`
+     makes it unique per product and lets `cat_ingest` keep the location kind; run it before switching the
+     catalog job on (undo: the `_rollback.sql` beside it).
+- **Way back:** remove `shopify.catalog` / `shopify.refunds` from `NEW_DB_FLOWMERCE_FILLS` and restart.
+
+## 6. Open questions for the owner
+
+1. Ravi copies the sync-app logins (`FLOWMERCE_*_CLIENT_ID` / `_SECRET`) and, for step 3, the Amazon logins
+   (`SP_*`, `CPC_*`) from Firebase Secret Manager into the Droplet's `.env`.
+2. Instant updates: without the webhook, orders arrive within 15 minutes instead of seconds. Recommended: no webhook
+   at first. Keeping it means pointing the Shopify webhooks at the Droplet, which changes the stores' settings and
+   needs its own OK.
+3. The date Firebase closes.
