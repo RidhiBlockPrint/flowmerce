@@ -10,18 +10,20 @@
  * pressed. "Did it work?" (14 Dec 2026): "We did this" / "Not for us" on each idea post to /api/cro/homepage-ideas/mark
  * when pressed; the marks and "Changes we made" come in the page's one answer. Claude's "Ideas for this week" (phase B,
  * 14 Dec 2026; cro/homepage_claude.py) come in the same answer; "Make new ideas" posts /api/cro/homepage-ideas/make and
- * then asks the same address every 5 seconds only while Claude is writing. */
+ * then asks the same address every 5 seconds only while Claude is writing. "Quick fixes for our homepage" and the
+ * plainer page (owner, 14 Dec 2026: "user friendly karo"): what to do first, figures with what they mean, the parts of
+ * each homepage folded away and named in plain words; the checks are lib/cro.js homepageChecks, from the same answer. */
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
 import { useChangeable } from '../lib/app';
 import { fmtDate, fmtDay, fmtInt, fmtZoned } from '../lib/format';
-import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, IDEA_CONFIDENCE, attentionEmpty, checkText, claudeIdeasByMark, gapCount, gapsText, homepageFigures, ideaFigureText, ideaMeasureText, ideasByMark, ideasMadeText, linkedFrom, offerLines, offersCompareText, offerTags, pageName, sectionName, shareText, signalWhere, storeTimezone, todayIn, weeklyText } from '../lib/cro';
+import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, IDEA_CONFIDENCE, attentionEmpty, checkText, claudeIdeasByMark, gapCount, gapsText, homepageChecks, homepageFigures, ideaFigureText, ideaMeasureText, ideasByMark, ideasMadeText, linkedFrom, offerLines, offersCompareText, offerTags, orderRateVerdict, pageName, pricesText, sectionName, shareText, signalWhere, storeTimezone, todayIn, topStripText, weeklyText } from '../lib/cro';
 import { ClarityLinks } from './croAttention';
-import { CroEmpty, CroGate, Seg } from './cro';
+import { CroEmpty, CroGate } from './cro';
 import { Notice } from './notices';
 import { useToast } from './overlays';
-import { Button, Card, Pill } from './ui';
+import { Button, Card } from './ui';
 
 const NOTE_TITLE = { switch: 'Homepage read.', brands: 'No brands watched.', ga4: 'GA4 figures missing.', clarity: 'Clarity figures still few.', gaps: 'Nothing to compare yet.', ideas: 'Claude’s ideas not made.' };
 const MARK = { new: { tone: 'accent', label: 'New' }, changed: { tone: 'info', label: 'Changed' } };
@@ -33,6 +35,7 @@ export function HomepageIdeas({ brand }) {
     return (<CroGate query={q}>
       {(d) => (<>
         {Object.entries(d.notes ?? {}).map(([k, msg]) => <Notice key={k} tone="info" title={NOTE_TITLE[k] ?? 'Not shown.'}>{msg}</Notice>)}
+        <QuickFixes sites={d.sites} brand={brand}/>
         <ClaudeIdeas ideas={d.ideas} marks={d.marks} brand={brand} onSaved={q.reload}/>
         <ChangesMade changes={d.changes} brand={brand} onSaved={q.reload}/>
         <TheyDoWeDont gaps={d.gaps} marks={d.marks} brand={brand} onSaved={q.reload}/>
@@ -45,6 +48,24 @@ export function HomepageIdeas({ brand }) {
     </CroGate>);
 }
 
+/** "Quick fixes for our homepage" (owner, 14 Dec 2026): Flowmerce's own three checks on our newest read, first on the
+ * page because each one is a small change the team can make today. Nothing shows until our homepage is read. */
+function QuickFixes({ sites, brand }) {
+    const ours = sites.find((s) => s.is_ours);
+    const fixes = homepageChecks(ours, todayIn(storeTimezone(brand)));
+    if (!fixes) return null;
+    return (<Card>
+      <h2 style={BIG.h2}>Quick fixes for our homepage</h2>
+      <p style={BIG.lead}>{fixes.length ? `${fixes.length} thing${fixes.length === 1 ? '' : 's'} to fix, found on our homepage as read in the week of ${fmtDate(ours.week_start)}.` : `Nothing to fix from these checks (our homepage as read in the week of ${fmtDate(ours.week_start)}).`}</p>
+      {fixes.length ? <ol style={{ ...LIST, marginTop: 16 }}>{fixes.map((x) => (<li key={x.key} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '14px 16px', background: 'var(--warn-soft)' }}>
+        <b style={{ fontSize: 18 }}>{x.title}</b>
+        <p style={{ ...BIG.body, margin: '6px 0 0', color: 'var(--ink-2)' }}>What we saw: {x.saw}</p>
+        <p style={{ ...BIG.body, margin: '10px 0 0', padding: '10px 14px', background: 'var(--surface)', borderRadius: 8 }}><b>What to do:</b> {x.todo}</p>
+      </li>))}</ol> : null}
+      <p style={{ ...BIG.note, margin: '14px 0 0' }}>Flowmerce checks three things every week, at no cost: words and a button on the main photo, one offer instead of several, and no words from a season that is over. &ldquo;Each homepage, part by part&rdquo; below shows where each part is.</p>
+    </Card>);
+}
+
 /** "They do it, we don't" (owner, 12 Dec 2026): ten things a homepage can do to sell, ours against the brands read this
  * week, what they show and we don't first. Every tick keeps the words it came from, under "See the words". */
 // Large, plain type on purpose (owner, 12 Dec 2026: the small 11-12 px text was too hard to read).
@@ -53,6 +74,19 @@ const BIG = { h2: { fontSize: 21, fontWeight: 650, margin: 0 }, h3: { fontSize: 
     note: { fontSize: 14, lineHeight: 1.5, color: 'var(--muted)' } };
 const BTN = { fontSize: 15, height: 38, padding: '0 16px' }; // the marks' buttons, as large as the card's text
 const LIST = { listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 12 };
+const CHIP = { fontSize: 15, height: 34, padding: '0 14px' };
+
+/** Phones / Computers, as the shared Seg but at the page's readable size (the shared one is 12 px). */
+function DeviceSwitch({ value, onChange }) {
+    return (<div className="seg" role="group" aria-label="Device" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
+      {HOMEPAGE_DEVICES.map((o) => (<button key={o.key} type="button" aria-pressed={o.key === value} onClick={() => onChange(o.key)} style={{ fontSize: 15, height: 34, padding: '0 14px' }}>{o.label}</button>))}
+    </div>);
+}
+
+/** The shared Pill's look at a readable size (the shared one is 11.5 px). */
+function Tag({ tone = 'neutral', children }) {
+    return <span className={`pill ${tone}`} style={{ fontSize: 14, height: 26, padding: '0 11px' }}>{children}</span>;
+}
 
 /** What the watched brands' homepages do that ours doesn't, as ideas to try, then what we already do. */
 function TheyDoWeDont({ gaps, marks, brand, onSaved }) {
@@ -95,17 +129,28 @@ function VisitorsGo({ attention, figures }) {
     const [device, setDevice] = useState('mobile');
     const empty = attentionEmpty(attention);
     const got = attention?.devices?.[device];
-    const scroll = homepageFigures(figures, device).scroll;
+    const { scroll, next } = homepageFigures(figures, device);
     const label = device === 'mobile' ? 'phones' : 'computers';
+    // Until the parts are linked (the next weekly read), GA4's next pages alone still answer "where do they go".
+    const plain = empty && next.length ? next : null;
+    const anyNext = HOMEPAGE_DEVICES.some((o) => homepageFigures(figures, o.key).next.length);
     return (<Card>
       <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <div style={{ flex: '1 1 320px' }}>
           <h2 style={BIG.h2}>Where our homepage visitors go</h2>
           <p style={BIG.lead}>The pages people open most after our homepage, and the parts of our homepage that link to them.</p>
         </div>
-        {!empty ? <Seg label="Device" options={HOMEPAGE_DEVICES} value={device} onChange={setDevice}/> : null}
+        {!empty || (empty && anyNext) ? <DeviceSwitch value={device} onChange={setDevice}/> : null}
       </div>
-      {empty ? <p style={{ ...BIG.body, margin: '14px 0 0', color: 'var(--ink-2)' }}>{empty}</p> : null}
+      {empty && !anyNext ? <p style={{ ...BIG.body, margin: '14px 0 0', color: 'var(--ink-2)' }}>{empty}</p> : null}
+      {empty && anyNext && !plain ? <p style={{ ...BIG.body, margin: '14px 0 0', color: 'var(--ink-2)' }}>GA4 has no pages opened after the homepage on {label}.</p> : null}
+      {plain ? (<>
+        <h3 style={BIG.h3}>Pages opened next on {label}</h3>
+        <ol style={{ ...LIST, gap: 8 }}>{plain.map((p) => (<li key={p.path} className="row" style={{ ...BIG.body, gap: 12, justifyContent: 'space-between', border: '1px solid var(--line)', borderRadius: 10, padding: '10px 14px' }}>
+          <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{pageName(p.path)}</span><b>{shareText(p.share)}</b>
+        </li>))}</ol>
+        <p style={{ ...BIG.note, margin: '10px 0 0' }}>Which parts of our homepage link to each page fills in after the next weekly read.</p>
+      </>) : null}
       {!empty && scroll !== null ? <p style={{ ...BIG.body, margin: '12px 0 0', padding: '10px 14px', background: 'var(--info-soft)', borderRadius: 8 }}>
         On {label} the average visitor sees about <b>{Math.round(scroll)}%</b> of our homepage before leaving or moving on (Clarity).
       </p> : null}
@@ -145,8 +190,8 @@ function ClaudeIdeas({ ideas, marks, brand, onSaved }) {
     const made = ideasMadeText(ideas, ideas.made_at ? fmtZoned(ideas.made_at, storeTimezone(brand)) : '');
     return (<Card>
       <h2 style={BIG.h2}>Ideas for this week</h2>
-      <p style={BIG.lead}>Claude&rsquo;s ideas for our homepage. Each one quotes what other brands really show and one of our own figures; ideas that could not be checked are left out.</p>
-      {!ideas.made_at ? <p style={{ ...BIG.body, margin: '14px 0 0', color: 'var(--ink-2)' }}>No ideas yet. They are made each week once the homepages are read{canChange ? <>, or press &ldquo;Make new ideas&rdquo;</> : null}.</p> : null}
+      {ideas.made_at ? <p style={BIG.lead}>Claude&rsquo;s ideas for our homepage. Each one quotes what other brands really show and one of our own figures; ideas that could not be checked are left out.</p> : null}
+      {!ideas.made_at ? <p style={BIG.lead}>No ideas from Claude yet. They come each week after the homepages are read{canChange ? <>, or press &ldquo;Make new ideas&rdquo;</> : null}.</p> : null}
       {ideas.made_at && !ideas.items.length ? <p style={{ ...BIG.body, margin: '14px 0 0', color: 'var(--ink-2)' }}>No idea passed the check this time.</p> : null}
       {ideas.made_at && ideas.items.length && !toTry.length && !notForUs.length ? <p style={{ ...BIG.body, margin: '14px 0 0', color: 'var(--ink-2)' }}>Every idea is marked. The ones we did are under &ldquo;Changes we made&rdquo;.</p> : null}
       {toTry.length ? <ol style={{ ...LIST, marginTop: 16 }}>{toTry.map((x) => <ClaudeIdeaRow key={x.key} x={x} brand={brand} onSaved={onSaved}/>)}</ol> : null}
@@ -329,7 +374,7 @@ function ChangesMade({ changes, brand, onSaved }) {
     return (<Card>
       <h2 style={BIG.h2}>Changes we made</h2>
       <p style={BIG.lead}>Did our homepage changes work? Each one is checked for 14 days against the 14 days before it.</p>
-      <div style={{ marginTop: 14 }}><Seg value={device} onChange={setDevice} options={HOMEPAGE_DEVICES}/></div>
+      <div style={{ marginTop: 14 }}><DeviceSwitch value={device} onChange={setDevice}/></div>
       <ul style={{ ...LIST, marginTop: 14 }}>{changes.map((c) => {
         const weekly = weeklyText(c.weekly, device, fmtDate(c.weekly?.after_from));
         return (<li key={c.key} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '14px 16px', background: 'var(--surface)' }}>
@@ -349,52 +394,59 @@ function ChangesMade({ changes, brand, onSaved }) {
     </Card>);
 }
 
-/** Our homepage's own figures for one device at a time. */
+/** Our homepage's own figures for one device at a time, each with what it means. The pages opened next are in "Where
+ * our homepage visitors go" above, so they are not repeated here. */
 function OurNumbers({ figures }) {
     const [device, setDevice] = useState('mobile');
     if (!figures) return <CroEmpty icon="inbox" title="No homepage figures yet">They are read once a week with the homepages. The reason is under Updates.</CroEmpty>;
     const f = homepageFigures(figures, device);
     const c = figures.clarity;
-    const sub = `GA4, US visitors, ${fmtDate(figures.period.from)} – ${fmtDate(figures.period.to)}${c ? `. Clarity, ${fmtDate(c.from)} – ${fmtDate(c.to)} (${c.days} day${c.days === 1 ? '' : 's'})` : ''}.`;
-    return (<Card title="Our homepage in numbers" sub={sub} actions={<Seg label="Device" options={HOMEPAGE_DEVICES} value={device} onChange={setDevice}/>}>
-      <div className="vj-steps" role="list">
-        <div className="vj-step" role="listitem" title="Of the visits that started on the homepage, the share that ordered (GA4 transactions per visit)">
-          <span className="muted xs">Visits starting here that order</span><b className="num">{shareText(f.homeRate, 1)}</b>
-          <span className="muted xs">whole store {shareText(f.storeRate, 1)}{f.homeVisits !== null ? ` · ${fmtInt(f.homeVisits)} visits` : ''}</span></div>
-        <div className="vj-step" role="listitem" title="How far down the homepage visitors scrolled, on average (Clarity)">
-          <span className="muted xs">Scrolled, on average</span><b className="num">{f.scroll === null ? '—' : `${Math.round(f.scroll)}%`}</b>
-          <span className="muted xs">of the page{f.clarityVisits ? ` · ${fmtInt(f.clarityVisits)} Clarity visits` : ''}</span></div>
-        <div className="vj-step" role="listitem" title="Visits that left the homepage and came straight back (Clarity)">
-          <span className="muted xs">Came straight back</span><b className="num">{shareText(f.quickBacks)}</b></div>
-        <div className="vj-step" role="listitem" title="Visits where a script on the homepage failed, often an app or a tracking tag (Clarity)">
-          <span className="muted xs">Script error</span><b className="num">{shareText(f.scriptErrors)}</b></div>
+    const tiles = [
+        { key: 'order', label: 'Visits that end in an order', value: shareText(f.homeRate, 1),
+            meaning: f.homeRate === null ? 'Not known yet.' : `Of the visits that start on our homepage${f.homeVisits !== null ? ` (${fmtInt(f.homeVisits)})` : ''}.${f.storeRate ? ` The whole store: ${shareText(f.storeRate, 1)}. ${orderRateVerdict(f.homeRate, f.storeRate)}` : ''}` },
+        { key: 'scroll', label: 'How much of the page people see', value: f.scroll === null ? '—' : `${Math.round(f.scroll)}%`,
+            meaning: f.scroll === null ? 'Not known yet.' : f.scroll < 50 ? `The average visitor sees only the top ${Math.round(f.scroll)}% of the page, so put what matters most near the top.` : `The average visitor sees the top ${Math.round(f.scroll)}% of the page.` },
+        { key: 'back', label: 'Came straight back', value: shareText(f.quickBacks),
+            meaning: f.quickBacks === null ? 'Not known yet.' : 'Visits that opened a page from the homepage and came straight back: the page was not what they expected.' },
+        { key: 'errors', label: 'Visits with a broken script', value: shareText(f.scriptErrors),
+            meaning: f.scriptErrors === null ? 'Not known yet.' : 'A script (usually an app or a tracking code) failed on the homepage. If this is high, ask the developer to check the apps on the homepage.' },
+    ];
+    return (<Card>
+      <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+        <div style={{ flex: '1 1 320px' }}>
+          <h2 style={BIG.h2}>Our homepage in numbers</h2>
+          <p style={BIG.lead}>How visitors who land on our homepage behave, on {device === 'mobile' ? 'phones' : 'computers'}.</p>
+        </div>
+        <DeviceSwitch value={device} onChange={setDevice}/>
       </div>
-      <h3 className="mt-16" style={{ fontSize: 15, margin: '16px 0 6px' }}>Where visitors go next</h3>
-      {f.next.length ? (<div className="table-wrap"><table className="t compact">
-        <thead><tr><th>Page opened after the homepage</th><th className="r">Share</th><th className="r hide-sm">Page views</th></tr></thead>
-        <tbody>{f.next.map((p) => (<tr key={p.path}>
-          <td style={{ maxWidth: 360 }}><div className="ellipsis" title={p.path}>{p.path}</div></td>
-          <td className="r num">{shareText(p.share)}</td>
-          <td className="r num hide-sm">{fmtInt(p.views)}</td>
-        </tr>))}</tbody>
-      </table></div>) : <div className="muted small">GA4 has no next pages for this device.</div>}
-      <div className="muted xs mt-8">GA4 shows which page visitors opened next, not which homepage link they pressed; Clarity&rsquo;s heatmap (Page attention) shows that.</div>
+      <ul style={{ ...LIST, marginTop: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>{tiles.map((t) => (<li key={t.key} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '14px 16px' }}>
+        <div style={{ ...BIG.body, color: 'var(--ink-2)' }}>{t.label}</div>
+        <div style={{ fontSize: 28, fontWeight: 700, margin: '4px 0 6px' }}>{t.value}</div>
+        <div style={BIG.body}>{t.meaning}</div>
+      </li>))}</ul>
+      <p style={{ ...BIG.note, margin: '14px 0 0' }}>From GA4 (US visitors, {fmtDate(figures.period.from)} to {fmtDate(figures.period.to)}){c ? ` and Clarity (${fmtDate(c.from)} to ${fmtDate(c.to)}, ${c.days} day${c.days === 1 ? '' : 's'}${f.clarityVisits ? `, ${fmtInt(f.clarityVisits)} visits` : ''})` : ''}.</p>
     </Card>);
 }
 
-/** Every site's sections top to bottom: side by side on a computer, one at a time on a phone. */
+/** Every site's parts top to bottom, folded until opened (it is the detail behind the cards above): side by side on a
+ * computer, one at a time on a phone. The data is already in the page's one answer, so opening asks nothing. */
 function SideBySide({ sites }) {
+    const [open, setOpen] = useState(false);
     const [pick, setPick] = useState(sites[0].site);
     const picked = sites.find((s) => s.site === pick) ?? sites[0];
-    return (<Card title="Homepages, top to bottom"
-      sub="Read once a week from each public homepage. New and Changed compare with the read before. A section that stays week after week is probably working for that brand.">
-      <div className="hide-sm" style={COLUMNS}>{sites.map((s) => <SiteColumn key={s.site} s={s}/>)}</div>
-      <div className="only-sm">
-        <select className="select" aria-label="Brand" value={picked.site} onChange={(e) => setPick(e.target.value)} style={{ width: '100%', marginBottom: 12 }}>
-          {sites.map((s) => <option key={s.site} value={s.site}>{s.is_ours ? `${s.site} (ours)` : s.site}</option>)}
-        </select>
-        <SiteColumn s={picked}/>
-      </div>
+    return (<Card>
+      <h2 style={BIG.h2}>Each homepage, part by part</h2>
+      <p style={BIG.lead}>Our homepage and the brands we watch, from top to bottom, as read this week. &ldquo;New&rdquo; and &ldquo;Changed&rdquo; compare with the week before; a part a brand keeps week after week is probably working for them.</p>
+      {!open ? <div style={{ marginTop: 14 }}><Button icon="eye" onClick={() => setOpen(true)} style={BTN}>Show the homepages</Button></div> : (<>
+        <div className="hide-sm" style={{ ...COLUMNS, marginTop: 14 }}>{sites.map((s) => <SiteColumn key={s.site} s={s}/>)}</div>
+        <div className="only-sm" style={{ marginTop: 14 }}>
+          <select className="select" aria-label="Brand" value={picked.site} onChange={(e) => setPick(e.target.value)} style={{ width: '100%', marginBottom: 12, fontSize: 15 }}>
+            {sites.map((s) => <option key={s.site} value={s.site}>{s.is_ours ? `${s.site} (ours)` : s.site}</option>)}
+          </select>
+          <SiteColumn s={picked}/>
+        </div>
+        <div style={{ marginTop: 10 }}><Button onClick={() => setOpen(false)} style={BTN}>Hide the homepages</Button></div>
+      </>)}
     </Card>);
 }
 
@@ -402,32 +454,35 @@ function SiteColumn({ s }) {
     const status = HOMEPAGE_STATUS[s.status];
     return (<div style={{ minWidth: 0 }}>
       <div className="row" style={{ gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
-        <a className="strong" href={s.url} target="_blank" rel="noopener noreferrer">{s.site}</a>
-        {s.is_ours ? <Pill tone="ok">Ours</Pill> : null}
+        <a href={s.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 17, fontWeight: 650 }}>{s.site}</a>
+        {s.is_ours ? <Tag tone="ok">Ours</Tag> : null}
       </div>
-      <div className="muted xs">{s.week_start ? `Week of ${fmtDate(s.week_start)}` : 'Not read yet'}</div>
-      {status ? <div className="muted small mt-8">{status}{s.message ? ` ${s.message}` : ''}</div> : null}
+      <div style={BIG.note}>{s.week_start ? `Week of ${fmtDate(s.week_start)}` : 'Not read yet'}</div>
+      {status ? <div style={{ ...BIG.body, marginTop: 8, color: 'var(--ink-2)' }}>{status}{s.message ? ` ${s.message}` : ''}</div> : null}
       <ol style={{ listStyle: 'none', padding: 0, margin: '10px 0 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
         {s.sections.map((x, i) => <SectionItem key={x.id} x={x} n={i + 1}/>)}
       </ol>
-      {s.removed.length ? <div className="muted xs mt-8">Gone since {fmtDate(s.compared_with)}: {s.removed.map((r) => r.headings[0] ?? sectionName(r)).join(', ')}</div> : null}
+      {s.removed.length ? <div style={{ ...BIG.note, marginTop: 8 }}>Taken off since {fmtDate(s.compared_with)}: {s.removed.map((r) => r.headings[0] ?? sectionName(r)).join(', ')}</div> : null}
     </div>);
 }
 
+/** One part: its number, plain name and marks, then what it says (the strip at the top as one line, repeats dropped). */
 function SectionItem({ x, n }) {
     const name = sectionName(x);
+    const strip = x.role === 'top_bar';
     const heads = x.headings.filter((h) => h !== name).slice(0, 2);
     const mark = MARK[x.mark];
-    return (<li style={{ border: '1px solid var(--line-2)', borderRadius: 10, padding: '8px 10px', background: x.role === 'top_bar' ? 'var(--surface-2)' : undefined }}>
-      <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-        <span className="muted xs num">{x.role === 'top_bar' ? '' : n}</span><b className="small">{name}</b>
-        {mark ? <Pill tone={mark.tone}>{mark.label}</Pill> : null}
+    const prices = strip ? null : pricesText(x.prices);
+    return (<li style={{ border: '1px solid var(--line-2)', borderRadius: 10, padding: '10px 12px', background: strip ? 'var(--surface-2)' : undefined }}>
+      <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span style={{ ...BIG.note, fontVariantNumeric: 'tabular-nums' }}>{n}</span><b style={{ fontSize: 15 }}>{name}</b>
+        {mark ? <Tag tone={mark.tone}>{mark.label}</Tag> : null}
       </div>
-      {x.role === 'top_bar' ? <div className="small">{x.text}</div> : null}
-      {heads.length ? <div className="small">{heads.join(' · ')}</div> : null}
-      {x.buttons.length ? <div className="muted xs">{x.buttons.slice(0, 3).join(' · ')}</div> : null}
-      {x.prices.length ? <div className="muted xs num">{x.prices.slice(0, 4).join(' · ')}</div> : null}
-      {!heads.length && !x.buttons.length && x.role !== 'top_bar' ? <div className="muted xs">{x.images ? `${x.images} picture${x.images === 1 ? '' : 's'}, no words` : x.text.slice(0, 90)}</div> : null}
+      {strip ? <div style={{ ...BIG.body, marginTop: 4 }}>{topStripText(x.text)}</div> : null}
+      {heads.length ? <div style={{ ...BIG.body, marginTop: 4 }}>{heads.join(' · ')}</div> : null}
+      {!strip && x.buttons.length ? <div style={{ ...BIG.note, marginTop: 2 }}>Buttons: {x.buttons.slice(0, 3).join(' · ')}</div> : null}
+      {prices ? <div style={{ ...BIG.note, marginTop: 2 }}>{prices}</div> : null}
+      {!heads.length && !x.buttons.length && !strip ? <div style={{ ...BIG.note, marginTop: 2 }}>{x.images ? `${x.images} picture${x.images === 1 ? '' : 's'}, no words` : x.text.slice(0, 90)}</div> : null}
     </li>);
 }
 
@@ -436,18 +491,21 @@ function SectionItem({ x, n }) {
 function OffersCalendar({ brand }) {
     const [open, setOpen] = useState(false);
     const q = useApi(open ? `/cro/homepage-offers${qs({ brand })}` : null);
-    const sub = 'What each homepage offered, week by week, from the weekly read. Only what the homepage shows: offers in the cart, emails or pop-ups are not seen.';
+    const head = (<>
+      <h2 style={BIG.h2}>Offers calendar</h2>
+      <p style={BIG.lead}>What each homepage offered, week by week. Only what the homepage shows: offers in the cart, emails or pop-ups are not seen.</p>
+    </>);
     if (!open)
-        return (<Card title="Offers calendar" sub={sub}><Button icon="calendar" onClick={() => setOpen(true)}>Show offers calendar</Button></Card>);
-    return (<Card title="Offers calendar" sub={sub}>
+        return (<Card>{head}<div style={{ marginTop: 14 }}><Button icon="calendar" onClick={() => setOpen(true)} style={BTN}>Show offers calendar</Button></div></Card>);
+    return (<Card>{head}<div style={{ marginTop: 14 }}>
       <CroGate query={q}>
         {(d) => (<>
           {Object.entries(d.notes ?? {}).map(([k, msg]) => <Notice key={k} tone="info" title="Offers calendar.">{msg}</Notice>)}
-          {offersCompareText(d.compare) ? <div className="small" style={{ marginBottom: 12 }}><b>Week of {fmtDate(d.compare.week)}:</b> {offersCompareText(d.compare)}</div> : null}
+          {offersCompareText(d.compare) ? <div style={{ ...BIG.body, marginBottom: 12 }}><b>Week of {fmtDate(d.compare.week)}:</b> {offersCompareText(d.compare)}</div> : null}
           {d.sites.length ? <OffersTable d={d}/> : <CroEmpty icon="calendar" title="No offers yet">The calendar fills week by week.</CroEmpty>}
         </>)}
       </CroGate>
-    </Card>);
+    </div></Card>);
 }
 
 function OffersTable({ d }) {
@@ -458,9 +516,9 @@ function OffersTable({ d }) {
         return <CroEmpty icon="calendar" title="No weeks read yet">The calendar fills week by week.</CroEmpty>;
     return (<>
       <div className="hide-sm table-wrap"><table className="t compact">
-        <thead><tr><th>Brand</th>{shown.map((w) => <th key={w}>{fmtDay(w)}</th>)}</tr></thead>
+        <thead><tr><th style={{ fontSize: 14 }}>Brand</th>{shown.map((w) => <th key={w} style={{ fontSize: 14 }}>{fmtDay(w)}</th>)}</tr></thead>
         <tbody>{d.sites.map((s) => (<tr key={s.site}>
-          <td className="strong" style={{ whiteSpace: 'nowrap' }}>{s.site}{s.is_ours ? <> <Pill tone="ok">Ours</Pill></> : null}</td>
+          <td className="strong" style={{ whiteSpace: 'nowrap', fontSize: 15 }}>{s.site}{s.is_ours ? <> <Tag tone="ok">Ours</Tag></> : null}</td>
           {shown.map((w) => <td key={w} style={{ minWidth: 150, verticalAlign: 'top' }}><OfferCell cell={s.cells[w]}/></td>)}
         </tr>))}</tbody>
       </table></div>
@@ -470,7 +528,7 @@ function OffersTable({ d }) {
         </select>
         <ol style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
           {shown.map((w) => (<li key={w} style={{ border: '1px solid var(--line-2)', borderRadius: 10, padding: '8px 10px' }}>
-            <div className="muted xs">Week of {fmtDate(w)}</div><OfferCell cell={picked.cells[w]}/>
+            <div style={BIG.note}>Week of {fmtDate(w)}</div><OfferCell cell={picked.cells[w]}/>
           </li>))}
         </ol>
       </div>
@@ -479,31 +537,31 @@ function OffersTable({ d }) {
 
 function OfferCell({ cell }) {
     if (!cell)
-        return <span className="muted xs">Not read</span>;
+        return <span style={BIG.note}>Not read</span>;
     if (cell.status !== 'read')
-        return <span className="muted xs">{cell.status === 'refused' ? 'Refused' : 'Could not be read'}</span>;
+        return <span style={BIG.note}>{cell.status === 'refused' ? 'Refused' : 'Could not be read'}</span>;
     if (!cell.offers)
-        return <span className="muted xs">Offers not read yet</span>;
+        return <span style={BIG.note}>Offers not read yet</span>;
     const lines = offerLines(cell.offers);
     const tags = offerTags(cell.offers);
     if (!lines.length && !tags.length)
-        return <span className="muted xs">No offer shown</span>;
+        return <span style={BIG.note}>No offer shown</span>;
     return (<div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-      {lines.map((l, i) => <div key={l} className={i ? 'muted xs' : 'small strong'}>{l}</div>)}
-      {tags.length ? <div className="row" style={{ gap: 4, flexWrap: 'wrap', marginTop: 2 }}>{tags.map((t) => <Pill key={t} tone="neutral">{t}</Pill>)}</div> : null}
+      {lines.map((l, i) => <div key={l} style={i ? BIG.note : { fontSize: 15, fontWeight: 650 }}>{l}</div>)}
+      {tags.length ? <div className="row" style={{ gap: 4, flexWrap: 'wrap', marginTop: 2 }}>{tags.map((t) => <Tag key={t}>{t}</Tag>)}</div> : null}
     </div>);
 }
 
 /** "From the competitor list": the store's direct competitors with a website, to add with one press. */
 function Suggestions({ suggest, shown, full, onAdd }) {
-    if (suggest.off) return <div className="muted small mt-16">{suggest.off}</div>;
+    if (suggest.off) return <div style={{ ...BIG.body, marginTop: 16, color: 'var(--ink-2)' }}>{suggest.off}</div>;
     const left = suggest.brands.filter((b) => !shown.includes(b.site));
     const empty = !suggest.brands.length ? 'No direct competitor has a website yet.' : !left.length ? 'All of them are already watched.' : null;
     return (<div className="mt-16">
-      <div className="muted xs">Direct competitors with a website{suggest.no_website ? `; ${suggest.no_website} still have none (add it in CRO › Competitors, Edit list)` : ''}:</div>
+      <div style={BIG.note}>Direct competitors with a website{suggest.no_website ? `; ${suggest.no_website} still have none (add it in CRO › Competitors, Edit list)` : ''}:</div>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
-        {left.map((b) => (<button key={b.site} type="button" className="chip" disabled={full} title={`Watch ${b.site}`} onClick={() => onAdd(b.site)}>+ {b.name}</button>))}
-        {empty ? <span className="muted small">{empty}</span> : null}
+        {left.map((b) => (<button key={b.site} type="button" className="chip" style={CHIP} disabled={full} title={`Watch ${b.site}`} onClick={() => onAdd(b.site)}>+ {b.name}</button>))}
+        {empty ? <span style={BIG.note}>{empty}</span> : null}
       </div>
     </div>);
 }
@@ -549,18 +607,20 @@ function WatchList({ brand, watch, onSaved }) {
         }
     };
     const who = watch.saved ? `Saved${watch.updated_by ? ` by ${watch.updated_by}` : ''}${watch.updated_at ? ` on ${fmtDate(String(watch.updated_at).slice(0, 10))}` : ''}.` : 'A suggested list until the team saves one.';
-    return (<Card title="Brands we watch" sub={`At most ${watch.max}, as websites (for example brooklinen.com). ${who}`}>
-      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        {shown.map((s) => (canChange ? <button key={s} type="button" className="chip" title={`Stop watching ${s}`} onClick={() => setList(shown.filter((x) => x !== s))}>{s} ✕</button>
-            : <span key={s} className="chip">{s}</span>))}
-        {!shown.length ? <span className="muted small">No brands watched.</span> : null}
+    return (<Card>
+      <h2 style={BIG.h2}>Brands we watch</h2>
+      <p style={BIG.lead}>The brands whose homepages we compare with ours: at most {watch.max}, as websites (for example brooklinen.com).{canChange ? ' Press a brand to take it off, then Save.' : ''} {who}</p>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
+        {shown.map((s) => (canChange ? <button key={s} type="button" className="chip" style={CHIP} title={`Stop watching ${s}`} onClick={() => setList(shown.filter((x) => x !== s))}>{s} ✕</button>
+            : <span key={s} className="chip" style={CHIP}>{s}</span>))}
+        {!shown.length ? <span style={{ ...BIG.body, color: 'var(--ink-2)' }}>No brands watched yet{canChange ? ': add their websites below' : ''}.</span> : null}
       </div>
       {canChange ? <div className="row mt-16" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <input className="input" style={{ flex: '1 1 200px' }} placeholder="Add a website" value={typed} aria-label="Add a website"
+        <input className="input" style={{ flex: '1 1 200px', fontSize: 15, height: 38 }} placeholder="Add a website" value={typed} aria-label="Add a website"
           onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} disabled={shown.length >= watch.max}/>
-        <Button icon="plus" onClick={add} disabled={!typed.trim() || shown.length >= watch.max}>Add</Button>
-        <Button icon="users" loading={asking} onClick={fromList}>From the competitor list</Button>
-        <Button variant="primary" loading={saving} onClick={save} disabled={list === null}>Save</Button>
+        <Button icon="plus" onClick={add} disabled={!typed.trim() || shown.length >= watch.max} style={BTN}>Add</Button>
+        <Button icon="users" loading={asking} onClick={fromList} style={BTN}>From the competitor list</Button>
+        <Button variant="primary" loading={saving} onClick={save} disabled={list === null} style={BTN}>Save</Button>
       </div> : null}
       {suggest ? <Suggestions suggest={suggest} shown={shown} full={full} onAdd={(site) => setList([...shown, site])}/> : null}
     </Card>);

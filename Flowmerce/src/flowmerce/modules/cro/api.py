@@ -32,6 +32,7 @@ from . import (
     homepage_claude,
     homepage_ideas,
     homepage_offers,
+    interest,
     scheduler,
     service,
     sync,
@@ -200,6 +201,13 @@ def landing_pages(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     return _call(lambda: service.landing_pages(brand, _rq(request, 28, today=False)))
 
 
+@cro.get("/landing-bounce")
+def landing_bounce(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """The Overview's landing page bounce card (default: last 28 complete days)."""
+    require_perm(request, "view")
+    return _call(lambda: service.landing_bounce(brand, _rq(request, 28, today=False)))
+
+
 @cro.get("/landing-compare")
 def landing_compare(request: Request, brand: str = "ridhi", mode: str = "week") -> dict[str, Any]:
     """Every landing page week on week (mode=week) or month on month (mode=month)."""
@@ -244,6 +252,16 @@ def homepage_view(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     require_perm(request, "view")
     _known(brand)
     return homepage_ideas.for_tab(brand)
+
+
+@cro.get("/interest")
+def interest_view(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Customer interest: what shoppers look at, want, buy and search for, by category, tablecloth
+    shape, edge, colour and print, the last four whole weeks against the four before (read once a
+    week; stored answers only)."""
+    require_perm(request, "view")
+    _known(brand)
+    return interest.for_tab(brand)
 
 
 @cro.post("/homepage-ideas/mark")

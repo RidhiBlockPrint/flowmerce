@@ -17,6 +17,93 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   `tests/unit/ads/test_kept_reads.py` (one per save that must clear them). Undo: revert this change; no setting or
   stored data.
 
+## 2026-12-14 (CRO Overview: where visitors leave at once)
+
+### Added
+- CRO › Overview › **Where visitors leave at once**, after the shopper journey (owner, 14 Dec 2026: "bounce back
+  rate at landing pages on the overview"). For the chosen complete days (shown on the card): the bounce of the 200
+  busiest landing pages together, against the comparison over the pages seen in both periods (so a page new this
+  time cannot make the store look changed); the five busiest landing pages with their visits, bounce and change in
+  points; the pages whose bounce rose 5 points or more marked red and named, with what to check; a link to the
+  Landing pages tab. Bounce is Shopify's (a visit that saw only one page; bots left out).
+- `GET /api/cro/landing-bounce` (`cro/landing.py` `bounce_summary`): two Shopify reads, the same two the Landing
+  pages tab starts with (same text, so either reuses the other's cached answer). The Overview still makes one
+  request (its combined request has one more part).
+- Checks: pytest (12 new tests), ruff, mypy; node tests (4 new); a break-check of 17 deliberate breaks, all caught.
+  Reviewer's points fixed: the change "together" uses only pages seen in both periods; when Shopify does not send
+  the days before, the card says so and the log names it; the card shows its dates.
+  On live data (Ridhi): the card's part takes about 0.9-1.3 s the first time for a new range and 0.02 s after; the
+  Overview's combined request took about 1.1 s for a new day with or without it. Opening many new ranges within a
+  minute can hit Shopify's report allowance (1,000 points a minute per store); the card then shows why and the rest
+  of the page is unaffected. After a restart (nothing cached) the Overview's combined request took about 3-3.6 s
+  with the card. Browser check at 1600 and 390 px.
+
+## 2026-12-14 (CRO Customer interest: what our shoppers want, and what to push)
+
+### Added
+- CRO › **Customer interest**, its own sidebar page after Homepage ideas (owner, 14 Dec 2026: "pata lage customer ka
+  interest kisme hai"; `docs/plans/cro-customer-interest.md`). What shoppers look at (GA4 product views, US
+  visitors), want (add-to-carts), buy (our orders) and search for (our search box and Google), grouped by category,
+  tablecloth shape, edge, colour and print, the last four whole weeks against the four before. Groups are compared
+  by their share of views and of pieces sold, so a store-wide rise such as Black Friday does not make everything look
+  like it is rising. Four cards, each line with its proof and one "What to do": **Push these**, **Few see them, but
+  they sell**, **Looked at, not bought** and **Searched for, we don't sell** (searches whose words are in none of our
+  product names, such as "duvet cover"). Then all the figures, one way of looking at a time.
+- `modules/cro/interest.py` and `interest_words.py`: a weekly read per store (from Thursday noon, store time) from the
+  CRO round, behind `CRO_INTEREST_READ` (off by default): one row per store and week in the new table
+  `flowmerce.cro_interest_week` (`new-database-sql/cro_interest.sql`, undo `cro_interest_rollback.sql`; not yet
+  run). The first read goes eight weeks back; a part that failed is read again 6 hours later. `GET /api/cro/interest`
+  reads the stored weeks only: the page makes one request when it opens.
+- Checks: pytest (96 new tests), ruff, mypy; node tests (9 new); a break-check of 52 deliberate breaks, all caught; a
+  dry-run read of 8 Ridhi weeks against live GA4, Search Console and the order copy (nothing saved; about 2 s and
+  70-90 KB per week); browser check of the demo at 390 and 1280 px. Reviewer's points fixed: a retry reads only the
+  part that failed and keeps the rest; a round stops at the first week Google fails; a part saved as "not set up"
+  is read once Google is set up; "Few see them" is measured within its own way of looking (shape counts only
+  tablecloths); the store's time zone is never guessed as UTC; a group gone to nothing still shows; other words
+  for the same thing ("xmas") work after the words are made singular; sales are named "before discounts", and
+  the page says orders are from every country while views are US only.
+- Switched on locally 14 Dec 2026 (`cro_interest.sql` run by the owner, `CRO_INTEREST_READ=on`): the first read
+  saved 8 weeks for each store in 32 s. Found in that check and fixed: Cotton Print Club's GA4 has no product views
+  before 16 Nov 2026 (and Search Console nothing before 9 Nov), so a week GA4 has no views for is now left out of
+  the figures (its sales too) and the cards wait until eight weeks have views; the page says how many have them. The four cards
+  now sit one under the other, full width, their lines up to three a row (owner: no empty space beside them).
+
+## 2026-12-14 (CRO Homepage ideas: a plainer page and "Quick fixes for our homepage")
+
+### Added
+- CRO › Homepage ideas › **Quick fixes for our homepage**, first on the page (owner's "Haan, box ke saath", 14 Dec
+  2026; `docs/plans/cro-homepage-ideas.md` section 18). Flowmerce checks our own newest read three ways, with no Claude
+  and no cost:
+  - the main photo (the first part below the strip at the top) has words or a button;
+  - one offer, not several (each "N% off" in the strip and the headings once; "$N off" amounts count as one ladder);
+  - no words from a season that is over (Thanksgiving, Black Friday, Cyber Monday, Halloween, Fall, Christmas,
+    Valentine's Day), on the store's own day.
+  Each fix says what was seen, where, and what to do. On Cotton Print Club's read of 14 Dec 2026 it finds all three: a
+  main photo with no words, 3 offers (70% off, 45% off, $105 / $135 off) and "Thanksgiving" and "Fall" in part 10.
+
+### Changed
+- CRO › Homepage ideas is easier to read (owner, 14 Dec 2026: "page optimize karo jisse samaj aye... user friendly
+  karo"):
+  - **Order:** what to do first (Quick fixes, Ideas for this week, Changes we made, What other brands do), then the
+    figures, then the detail.
+  - **Parts of a homepage in plain words:** "Strip at the very top", "Main photo", "Offer banner", "Trust badges",
+    "Instagram", "Our story" and so on, named from the part's own words when the theme's name says nothing ("Cpc bf
+    deals", "Custom content"); "Block from an app" instead of "App block". The strip at the top drops the copy themes
+    repeat; prices read as "Prices shown: $22.99 to $67.99".
+  - **"Each homepage, part by part"** (was "Homepages, top to bottom") is folded until "Show the homepages" is pressed.
+  - **"Our homepage in numbers"**: each figure has one line on what it means and what to do; "Script error" is now
+    "Visits with a broken script". Its pages-opened-next table is gone: "Where our homepage visitors go" shows them,
+    and until the parts are linked it shows GA4's pages by name instead of an empty card.
+  - **Text size:** the page's text is 14 px or more (body 15, headings 17-21), including the Phones / Computers
+    switch, tags, the Offers calendar and Brands we watch. Left as it was: the shared Clarity links part's small
+    "Address copied" note.
+- "They do it, we don't" says "in the strip at the very top" instead of "in the top bar".
+- Checks: node tests (the homepage file 29 tests, 7 of them new); break-check of the helpers, every deliberate break
+  caught. Reviewer's points fixed: product parts no longer read as offers or reviews, "100% off" and "$105.00 off"
+  are read right, messages the theme separates are compared whole, prices keep their own money sign and commas, and
+  the Phones / Computers switch stays when only one device has pages. Browser check on the
+  demo at 1280 and 390 px. No server change; the page still makes one request when it opens.
+
 ## 2026-12-14 (the public GitHub Pages demo removed)
 
 ### Removed
@@ -80,7 +167,7 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   locally: 4.26 s before, 0.00 s after the hour. `cro/shopify.py`, tests in `tests/unit/cro/test_promo_codes.py`.
   Undo: revert this change; no setting or stored data is involved.
 
-## 2026-12-14 (CRO Homepage ideas: Claude's "Ideas for this week", phase B; uncommitted)
+## 2026-12-14 (CRO Homepage ideas: Claude's "Ideas for this week", phase B)
 
 ### Added
 - CRO › Homepage ideas › **Ideas for this week**: at most 5 ideas a week for our homepage from Claude (owner's "Haan,
