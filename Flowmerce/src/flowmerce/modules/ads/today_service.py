@@ -6,7 +6,10 @@ Sources, all read at the same time, each once: the ad rows of the last 7 full da
 shared by the suggestion rules, the losing ads, the copy and audience tests, the waiting list and
 the not-spending check), the team's marks, Diagnosis (its own answer, kept 5 minutes), Google's
 search terms of the last 30 full days, the store's sales against all ad spend (Overview's answer)
-and the marks' history. The rules themselves are in today.py.
+the marks' history and what Ads > Checks compares ads with (links, the store's products and
+collections, the live offer; never Shopify's codes, so Today does not wait for Shopify) and Meta's
+saved whole-account audience figures (Ads > Audiences, team feedback point 6, 12 Dec 2026). The
+rules themselves are in today.py.
 
 Error strategy:
 - loudly to the person: a mark that cannot be saved (a missing column names
@@ -14,8 +17,10 @@ Error strategy:
   reason, a Look again day outside the next 60 days; Meta not read yet (the page explains it, as
   every Ads page does); the ad rows not read within SOURCE_WAIT_S ("reload Today in a minute");
 - quietly, with a log line: a source that cannot be read, or not within SOURCE_WAIT_S (Diagnosis,
-  Google, the store line, the marks, the history): the page says "Couldn't check ..." for it and
-  every other card still shows; with no marks, every card shows as open;
+  Google, the store line, the marks, the history, the set-up checks, Meta's audience figures): the
+  page says "Couldn't check ..." for it and every other card still shows; with no marks, every card
+  shows as open; before ads_audience.sql is run or its first daily read, there are simply no
+  audience cards and no note (logged at info);
 - the log only: nothing else.
 Nothing is ever written to Meta or Google: Done only records that the buyer made the change there.
 """
@@ -52,11 +57,12 @@ WAITING_SHOWN = 15
 HISTORY_SHOWN = 30
 # The file that adds a mark's reason and look-again day.
 SQL_FILE = "new-database-sql/ads_today.sql"
-# Today's six sources each wait on the shared read pool (service._READS), so they run on their own
-# small pool: a worker never waits on its own pool. Sharing it, three Today answers at once left
-# every read worker waiting and froze every Ads page (reviewer, 11 Dec 2026). One answer's six
-# sources run together; a second answer at the same moment waits its turn.
-_SOURCES = ThreadPoolExecutor(max_workers=6, thread_name_prefix="ads-today")
+# Today's sources (the ad rows and seven quiet ones) each wait on the shared read pool
+# (service._READS), so they run on their own small pool: a worker never waits on its own pool.
+# Sharing it, three Today answers at once left every read worker waiting and froze every Ads page
+# (reviewer, 11 Dec 2026). One answer's eight jobs run together (one worker each: idle threads cost
+# well under 1 MB of memory each); a second answer at the same moment waits its turn.
+_SOURCES = ThreadPoolExecutor(max_workers=8, thread_name_prefix="ads-today")
 # The longest Today waits for its sources, all together (a first read takes about 1 s locally).
 SOURCE_WAIT_S = 60
 # Errors a source can raise that leave the rest of the list worth showing.
@@ -72,16 +78,27 @@ def _today(brand: str) -> dict[str, Any]:
     c = service._recent(brand)
     until = time.monotonic() + SOURCE_WAIT_S
     ads = _SOURCES.submit(service._ads, c)
-    marks, dx, google, store, history = _all_quietly(
+    marks, dx, google, store, history, setup, aud = _all_quietly(
         until,
         ("the team's marks", {}, lambda: _marks(c)),
         ("Diagnosis", [], lambda: _diagnosis(brand)),
         ("Google search terms", [], lambda: _google(c)),
         ("store sales against ad spend", None, lambda: _store(c)),
         ("the history of marks", [], lambda: data.action_history(brand)),
+        ("the ad set-up checks", None, lambda: service.setup_inputs(c)),
+        (
+            "Meta's audience figures",
+            {"flags": [], "window": None},
+            lambda: service.audience_cards_input(c),
+        ),
     )
-    rows, _st, _w = _ad_rows(ads, until)
+    rows, st, _w = _ad_rows(ads, until)
     found, young, runs = _ad_cards(c, rows)
+    if setup[0] is not None:  # Shopify's codes are judged on Ads > Checks only
+        inputs = service.with_planned(c, rows, st, {**setup[0], "codes": None})
+        problems = service.setup_problems(c, rows, st, inputs)
+        found += rules.setup_cards(problems)
+    found += rules.audience_cards(aud[0])
     act, too_young = rules.too_early([*found, *dx[0], *google[0]], _by_id(rows), c.to)
     marked = rules.with_marks(act, marks[0], c.today)
     waiting = _unique([*too_young, *young, *runs])
@@ -99,7 +116,9 @@ def _today(brand: str) -> dict[str, Any]:
         "waiting_count": len(waiting),
         "history": [_history_line(h) for h in history[0][:HISTORY_SHOWN]],
         "groups": rules.GROUPS,
-        "notes": [n for n in (marks[1], dx[1], google[1], store[1], history[1]) if n],
+        "notes": [
+            n for n in (marks[1], dx[1], google[1], store[1], history[1], setup[1], aud[1]) if n
+        ],
         "rule": {
             "min_full_days": rules.MIN_FULL_DAYS,
             "mark_holds_days": rules.MARK_HOLDS_DAYS,

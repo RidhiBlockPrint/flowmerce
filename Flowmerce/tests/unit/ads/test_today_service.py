@@ -27,6 +27,13 @@ from flowmerce.modules.shipping.supabase import SupabaseError
 REAL_DIAGNOSIS = service.diagnosis
 
 
+@pytest.fixture(autouse=True)
+def no_audience_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Meta's audience figures not read yet (ads_audience.sql run, no daily read): no cards, no
+    note. Tests about those cards replace data.audience_rows themselves."""
+    monkeypatch.setattr(data, "audience_rows", lambda key, c=None: [])
+
+
 @pytest.fixture
 def on(fake: FakeData, monkeypatch: pytest.MonkeyPatch) -> FakeData:
     """Today's set-up: Diagnosis with nothing to say, and the marks kept with their reason and day
@@ -489,3 +496,59 @@ def test_the_old_database_keeps_actions_marks_but_refuses_todays(db: None) -> No
         "ridhi", {"id": "stop:a1", "title": "CR1", "group": "stop"}, "done", "x", old.client()
     )
     assert ("POST", "action_status") in old.writes()
+
+
+def test_a_weak_tablet_across_the_account_is_on_today(
+    on: FakeData, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window = {"window_from": "2026-11-10", "window_to": "2026-12-09"}
+    rows = [
+        ("CBO | Quilt", "facebook|feed|iphone", 9000.0, 30, 27000.0),
+        ("ABO | Rect", "facebook|feed|ipad", 1000.0, 2, 600.0),
+    ]
+    saved = [
+        {
+            **window,
+            "campaign_id": name,
+            "campaign_name": name,
+            "split": "placement",
+            "segment": seg,
+            "spend": spend,
+            "impressions": 1000,
+            "link_clicks": 10,
+            "purchases": buys,
+            "purchase_value": value,
+        }
+        for name, seg, spend, buys, value in rows
+    ]
+    monkeypatch.setattr(data, "audience_rows", lambda key, c=None: saved)
+    answer = today_service.today("ridhi")
+    assert "audience:device:tablet" in ids(answer) and answer["notes"] == []
+
+
+def test_audience_figures_that_cannot_be_read_leave_a_note_and_the_rest_of_the_list(
+    on: FakeData, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    card_id = a_starved_test_ad(on)
+
+    def broken(key: str, c: Any = None) -> list[dict[str, Any]]:
+        raise SupabaseError("connection_failed", "Supabase did not answer")
+
+    monkeypatch.setattr(data, "audience_rows", broken)
+    answer = today_service.today("ridhi")
+    assert card_id in ids(answer)
+    assert [n for n in answer["notes"] if "Meta's audience figures" in n] == [
+        "Couldn't check Meta's audience figures just now (Supabase did not answer); "
+        "the rest of the list is complete."
+    ]
+
+
+def test_before_the_audience_table_exists_today_has_no_audience_cards_and_no_note(
+    on: FakeData, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing(key: str, c: Any = None) -> list[dict[str, Any]]:
+        raise SupabaseError("schema_missing", "no ads_audience")
+
+    monkeypatch.setattr(data, "audience_rows", missing)
+    answer = today_service.today("ridhi")
+    assert not [c for c in answer["cards"] if c["group"] == "audience"] and answer["notes"] == []

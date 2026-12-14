@@ -22,7 +22,7 @@ from .integrations.google import check_access, ga4_configured, gsc_configured, s
 from .integrations.shopify_public import fetch_public_articles
 from .integrations.status import all_statuses, mark_error, mark_success, record_check, status_of
 from .permissions import PERMISSIONS, ROLE_LABELS, is_role, perms_for
-from .services import ai_budget, ai_images, ai_jobs, analytics, articles, auto_blog, autopilot, blog_scenes, calendar_plan, dropbox_picker, excel, home, image_prompts, images, keyword_file, learning, picture_studio, publishing, workflow
+from .services import ai_budget, ai_images, ai_jobs, analytics, articles, auto_blog, autopilot, blog_scenes, calendar_plan, dropbox_picker, excel, home, image_prompts, images, keyword_file, learning, picture_studio, publishing, scorecard, workflow
 from .services.brands import all_brands, brand, brand_public, brand_settings, update_brand_settings
 from .services.demo import clear_demo, demo_loaded, load_demo
 from .services.sync import products_for, sync_ga4, sync_gsc, sync_shopify
@@ -223,11 +223,13 @@ def me(request: Request):
 def pages_off() -> list[str]:
     """Pages a setting has switched off, so the sidebar leaves them out (owner, 7 Dec 2026). Each name matches a
     sidebar item's `switch` in frontend/src/lib/routes.mjs. An empty list means every page is on."""
+    from ..creative.config import competitor_ads_on  # each module's own switch reader; they only read the environment
     from ..cro.config import competitors_on, team_tasks_on
     from ..shipping.config import order_journey_on, production_page_on
     off = [] if production_page_on() else ["shippingProduction"]
     off = off if order_journey_on() else [*off, "shippingJourney"]
     off = off if competitors_on() else [*off, "croCompetitors"]
+    off = off if competitor_ads_on() else [*off, "creativeCompetitorAds"]
     return off if team_tasks_on() else [*off, "croTeamTasks"]
 
 
@@ -742,6 +744,22 @@ def analytics_articles(request: Request):
     auth.require_perm(request, "view")
     frm, to = date_range(request)
     return {"range": {"from": frm, "to": to}, "brands": [analytics.article_performance(b, frm, to) for b in brands_for(request)]}
+
+
+@api.get("/analytics/scorecards")
+def analytics_scorecards(request: Request):
+    """The article scorecard list (owner, 10 Dec 2026): traffic and sales per published article, with what it is made of."""
+    auth.require_perm(request, "view")
+    frm, to = date_range(request)
+    return {"range": {"from": frm, "to": to}, "brands": [scorecard.scorecard_list(b, frm, to) for b in brands_for(request)]}
+
+
+@api.get("/articles/{aid}/scorecard")
+def article_scorecard(aid: str, request: Request):
+    """One published article's scorecard in full, for the drawer; asked for only when the drawer opens."""
+    auth.require_perm(request, "view")
+    frm, to = date_range(request)
+    return scorecard.article_scorecard(to_int(aid), frm, to)
 
 
 @api.post("/analytics/sync")

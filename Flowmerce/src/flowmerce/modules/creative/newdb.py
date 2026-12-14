@@ -30,6 +30,8 @@ TABLES: dict[str, str] = {
     "collection": "creative_collection",
     "brief": "creative_brief",
     "concept": "creative_concept",
+    "version": "creative_version",
+    "version_history": "creative_version_history",
 }
 # creative_brief has no store of its own (it hangs off creative_concept); concept rows are written
 # by service.save_concept with their ids already set.

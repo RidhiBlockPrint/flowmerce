@@ -107,6 +107,7 @@ only, and no value is shown in chat. Then:
 | `LITESTREAM_PATH` | `rehearsal/blog-ops` | Rehearsal only (the 2 Dec rehearsal app actually used `flowmerce/seo-live`). Switch day sets `flowmerce/seo-main`, a folder nothing has written to. The app restores any backup it finds before it looks at the seed, so never reuse a used folder: `flowmerce/blog-ops` holds Render's (unused) SEO copy since 1 Dec, `flowmerce/seo-live` the rehearsal's |
 | `SCHEDULER` | `false` | Rehearsal: no jobs. The SEO job writes drafts into the live Shopify stores |
 | `ALLOW_LIVE_PUBLISH` | `false` | Rehearsal: nothing is published |
+| `SEO_AUTO_PUBLISH` | `false` | When `true` (with `ALLOW_LIVE_PUBLISH=true` and `SCHEDULER=true`), checked calendar blogs go to Shopify with no person authorizing them (owner, 9 Dec 2026). Switch on here only after it has run locally |
 | `FEDEX_CHECK_MINUTES` | `0` | Rehearsal |
 | `CRO_COMPETITORS`, `CREATIVE_COMPETITOR_ADS` | `false` | Competitors pages (owner, 10 Dec 2026; `docs/plans/competitors.md`). `new-database-sql/competitors.sql` was run in Supabase on 10 Dec 2026; switch each on locally first, then here. `CREATIVE_COMPETITOR_ADS` does nothing until the Creative work is in |
 | `GOOGLE_SPEED_API_KEY` | The free Google Cloud key, restricted to PageSpeed Insights and the Chrome UX Report API (Encrypt) | CRO Site health's lab tests and visitor report, and the weekly speed read for CRO > Competitors; without it nothing is read and the pages say so |

@@ -30,12 +30,12 @@ export const NAV = [
         { to: '/calendar', label: 'Content calendar', icon: 'calendar' },
         { to: '/publishing', label: 'Publishing', icon: 'publish', badge: 'publishing' },
         { to: '/articles', label: 'Articles', icon: 'blogs' },
+        { to: '/analytics', tab: 'articles', label: 'Article scorecard', icon: 'trend' },
     ], advanced: [
         { to: '/topics', tab: 'topics', label: 'Topics', icon: 'topics' },
         { to: '/topics', tab: 'keywords', label: 'Keywords', icon: 'target' },
-        { to: '/analytics', tab: 'gsc', label: 'Search Console', icon: 'google' },
+        { to: '/analytics', tab: 'gsc', label: 'Search Console', icon: 'google', defaultTab: true },
         { to: '/analytics', tab: 'ga4', label: 'GA4 traffic', icon: 'analytics' },
-        { to: '/analytics', tab: 'articles', label: 'Traffic by article', icon: 'trend' },
         { to: '/automation', label: 'Automation', icon: 'automation' },
         { to: '/learning', label: 'Learning', icon: 'sparkle' },
     ] },
@@ -78,12 +78,17 @@ export const NAV = [
     // so /ads opens as before.
     { id: 'ads', kind: 'module', label: 'Ads', to: '/ads', icon: 'trend', blurb: 'Meta and Google Ads', items: [
         { to: '/ads', tab: 'today', label: 'Today', icon: 'tasks' },
+        // Set-up mistakes: wrong page, offer or code, a new ad set's budget (team feedback, 12 Dec 2026).
+        { to: '/ads', tab: 'checks', label: 'Checks', icon: 'alert' },
         { to: '/ads', tab: 'overview', label: 'Overview', icon: 'overview', defaultTab: true },
         { to: '/ads', tab: 'campaigns', label: 'Campaigns', icon: 'list' },
         { to: '/ads', tab: 'creatives', label: 'Creatives', icon: 'image' },
+        // Out of Advanced (team feedback, 12 Dec 2026): winners to move, with the changes to make.
+        { to: '/ads', tab: 'gap', label: 'ABO → CBO', icon: 'link' },
+        // Who buys each product and where (team feedback, 12 Dec 2026).
+        { to: '/ads', tab: 'audiences', label: 'Audiences', icon: 'users' },
     ], advanced: [
         { to: '/ads', tab: 'diagnosis', label: 'Diagnosis', icon: 'target' },
-        { to: '/ads', tab: 'gap', label: 'ABO to CBO gap', icon: 'link' },
         { to: '/ads', tab: 'rules', label: 'Rules', icon: 'settings' },
     ] },
     { id: 'creative', kind: 'module', label: 'Creative Strategist', to: '/creative', icon: 'sparkle', blurb: 'AI creative, from the ad figures', items: [
@@ -93,7 +98,12 @@ export const NAV = [
         { to: '/creative', tab: 'video', label: 'Video hooks', icon: 'video' },
         { to: '/creative', tab: 'pack', label: 'AI pack', icon: 'sparkle' },
         { to: '/creative', tab: 'tags', label: 'Ad tags', icon: 'image', badge: 'newAds' },
+        // Competitors' ads logged by hand beside our own tags (owner, 10 Dec 2026); hidden while CREATIVE_COMPETITOR_ADS is off.
+        { to: '/creative', tab: 'competitor-ads', label: 'Competitor ads', icon: 'eye', switch: 'creativeCompetitorAds' },
         { to: '/creative', tab: 'products', label: 'Product context', icon: 'sheet' },
+        // The media buyer's sheets, Phase 2 (owner, 9 Dec 2026): one row per new file to make.
+        { to: '/creative', tab: 'vbriefs', label: 'Video briefs', icon: 'video' },
+        { to: '/creative', tab: 'sbriefs', label: 'Static briefs', icon: 'image' },
     ] },
 ];
 

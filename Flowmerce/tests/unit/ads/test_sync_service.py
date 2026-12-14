@@ -687,6 +687,7 @@ class SyncData:
         )
         mp.setattr(data, "forget", lambda key=None: None)
         mp.setattr(data, "snapshot_saved", lambda key, end, c=None: True)  # read already today
+        mp.setattr(data, "audience_saved", lambda key, end, c=None: True)  # read already today
         mp.setattr(data, "account", lambda key, c=None: {"key": key})
         mp.setattr(
             data, "mark_loaded_from", lambda key, day, c=None: self.log.append(("loaded_from", day))

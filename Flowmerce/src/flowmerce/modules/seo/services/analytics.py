@@ -148,9 +148,10 @@ def article_performance(brand_id: str, frm: str, to: str) -> dict:
     return article_rows(brand_id, frm, to, blog_orders.by_article(brand_id, frm, to))
 
 
-def article_rows(brand_id: str, frm: str, to: str, sold: dict[str, dict] | None) -> dict:
+def article_rows(brand_id: str, frm: str, to: str, sold: dict[str, dict] | None, articles: list[Row] | None = None) -> dict:
     """One row per article; `sold` is orders and cents per blog path (None before blog orders were first read). Columns from a source with no data stay None ("—"), never 0. A 0 is shown only when the
-    source has data for the range and the article was live but received no clicks or sessions."""
+    source has data for the range and the article was live but received no clicks or sessions. `articles` are the brand's
+    live articles when the caller has already read them (the scorecard, services/scorecard.py), so they are read once."""
     g = _pick_source("gsc_page_daily", brand_id, frm, to)
     a = _pick_source("ga4_page_daily", brand_id, frm, to)
     gsc = {r["page"]: r for r in all_rows("""SELECT page, SUM(clicks) clicks, SUM(impressions) impressions, SUM(position*impressions)/NULLIF(SUM(impressions),0) position
@@ -160,7 +161,9 @@ def article_rows(brand_id: str, frm: str, to: str, sold: dict[str, dict] | None)
                                                  FROM ga4_page_daily WHERE brand_id = ? AND source = ? AND date BETWEEN ? AND ? GROUP BY page_path""",
                                               brand_id, a["kind"], frm, to)} if a["kind"] else {}
     rows = []
-    for r in all_rows("SELECT id, title, status, live_url, published_at, shopify_published FROM articles WHERE brand_id = ? AND live_url IS NOT NULL ORDER BY published_at DESC", brand_id):
+    if articles is None:
+        articles = all_rows("SELECT id, title, status, live_url, published_at, shopify_published FROM articles WHERE brand_id = ? AND live_url IS NOT NULL ORDER BY published_at DESC", brand_id)
+    for r in articles:
         p = page_path(r["live_url"])
         sc, an = gsc.get(p), ga.get(p)
         so = sold.get(p, {"orders": 0, "cents": 0}) if sold is not None else None

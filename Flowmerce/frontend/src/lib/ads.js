@@ -14,14 +14,27 @@ export const TABS = [
     // The media buyer's one ranked list a day (owner, 11 Dec 2026; docs/plans/ads-today.md): the last 7 full days, no
     // range bar, Meta and Google cards together.
     { key: 'today', label: 'Today', platforms: false },
+    // Set-up mistakes on live Meta ads and new ABO ad sets (team feedback, 12 Dec 2026): no range bar, Meta only.
+    { key: 'checks', label: 'Checks', only: 'meta' },
     { key: 'campaigns', label: 'Campaigns', range: true },
     { key: 'creatives', label: 'Creatives', only: 'meta', range: true },
+    // Live test ads ready for their product's scaling campaign, with the changes to make (team feedback, 12 Dec 2026:
+    // out of Advanced, 8 purchases and ROAS above 1.9).
+    { key: 'gap', label: 'ABO → CBO', only: 'meta' },
+    // Who buys each product, where they live, winners to remake for a related product (team feedback, 12 Dec 2026):
+    // its own 30 settled days, no range bar, Meta only.
+    { key: 'audiences', label: 'Audiences', only: 'meta' },
     // Opened now and then: under the sidebar's Advanced group.
     // Why the Meta ads lose money (docs/plans/ads-root-cause.md): its own 7/14/28 settled-day window, not the range bar.
     { key: 'diagnosis', label: 'Diagnosis', only: 'meta', advanced: true },
-    { key: 'gap', label: 'ABO to CBO gap', only: 'meta', advanced: true },
     { key: 'rules', label: 'Rules', advanced: true },
 ];
+/** Ads > Checks: each check's name on its pill, coloured by how sure it is (fix: clearly wrong; look: a person checks once). */
+export const CHECK_KIND = { page: 'Landing page', offer: 'Offer or code', budget: 'Budget', vertical: 'Vertical version',
+    mix: 'Video and still', few_ads: 'Ads in ad set', fresh: 'Fresh creative', page_load: 'Page loads' };
+// The word before where an ad set's problem sits (Ads > Checks); a campaign's or product line's "where" names itself.
+export const CHECK_LEVEL = { ad_set: 'Ad set · ', campaign: '', line: '' };
+export const CHECK_TONE = { fix: 'crit', look: 'warn' };
 export const tabsFor = (platform) => TABS.filter((t) => !t.only || platform === 'all' || t.only === platform);
 
 /** One brand at a time: two brands' ad accounts are never added together. `tz` is the Meta account's time zone. */
@@ -86,7 +99,7 @@ export const GAP_VERDICTS = {
 /* Ads > Today (owner, 11 Dec 2026; docs/plans/ads-today.md). The kinds' names come from the server (/api/ads/today
  * `groups`); only their colour is chosen here. */
 export const TODAY_TONES = {
-    stop: 'crit', offer: 'crit', budget: 'warn', idle: 'warn', stalled: 'warn', diagnosis: 'warn', result: 'ok', refresh: 'ok', test: 'info',
+    stop: 'crit', offer: 'crit', setup: 'crit', budget: 'warn', idle: 'warn', stalled: 'warn', diagnosis: 'warn', result: 'ok', refresh: 'ok', test: 'info',
     grow: 'info', google: 'info', iterate: 'accent',
 };
 /** Today's cards shown at a time (owner, 2 Dec 2026: lists show 15 rows). */
@@ -165,16 +178,30 @@ export const RULE_GROUPS = [
         { key: 'budget_down_3d', label: 'Lower: 3-day ROAS below' },
         { key: 'budget_step_pct', label: 'Budget step', unit: '%' },
         { key: 'cbo_min_ads', label: 'Fewest delivering ads in a CBO' },
-        { key: 'cbo_max_ads', label: 'Most delivering ads in a CBO' },
+        { key: 'cbo_max_ads', label: 'Most delivering ads in a CBO', hint: 'ABO → CBO names the weakest ads to pause above this.' },
+    ] },
+    { title: 'ABO → CBO', fields: [
+        { key: 'move_cbo_purchases', label: 'Move: lifetime purchases at least', hint: 'Only ads still running in testing.' },
+        { key: 'move_cbo_roas', label: 'Move: lifetime ROAS above' },
+    ] },
+    { title: 'Set-up checks', fields: [
+        { key: 'scale_set_min_ads', label: 'Fewest live ads in a scaling ad set', hint: 'The team\'s rule; Meta sets none.' },
+        { key: 'fresh_ad_days', label: 'New ad for each product line at least every', unit: 'days' },
+        { key: 'page_load_min_clicks', label: 'Page loads: judge an ad from this many clicks', hint: 'In 7 days.' },
+        { key: 'page_load_min_pct', label: 'Page loads: look at an ad under this % reaching the page', unit: '%', hint: 'A rule of thumb, not Meta\'s.' },
+    ] },
+    { title: 'Audiences', fields: [
+        { key: 'segment_spend_x', label: 'Judge a segment from this × cost per purchase', hint: 'Of its product line, over 30 days.' },
+        { key: 'segment_weak_pct', label: 'Flag ROAS under this % of the line', unit: '%' },
     ] },
     { title: 'Creative tests and proven ads', fields: [
         { key: 'test_spend', label: 'Test spend', unit: '$', hint: 'No purchase at this spend: stop.' },
         { key: 'proven_spend', label: 'Proven at lifetime spend', unit: '$' },
         { key: 'stop_roas', label: 'Stop: ROAS below' },
-        { key: 'scale_roas', label: 'Scale or graduate: ROAS at least' },
+        { key: 'scale_roas', label: 'Scale or proven: ROAS at least' },
         { key: 'scale_3d_roas', label: 'Scale: 3-day ROAS at least' },
         { key: 'scale_min_purchases', label: 'Scale: 7-day purchases at least' },
-        { key: 'graduate_min_purchases', label: 'Graduate: lifetime purchases at least' },
+        { key: 'graduate_min_purchases', label: 'Proven test ad: lifetime purchases at least', hint: 'For Creatives and test results; ABO → CBO has its own.' },
     ] },
     { title: "Judging a test: the media buyer's rule", fields: [
         { key: 'win_roas', label: 'Win: ROAS at least', hint: "Used while the media buyer's rule is switched on (ADS_SHEET_TEST_RULE)." },
@@ -212,6 +239,39 @@ export function ratioTone(value, target) {
     if (value === null || value === undefined || !target) return '';
     return value >= target ? 'ok' : value >= target * 0.7 ? 'warn' : 'crit';
 }
+/**
+ * The Campaigns table's column sets (team feedback, 12 Dec 2026: more figures per campaign and ad set to judge its
+ * health). Campaign, Spend and ROAS always show; each set adds its columns. `good: 'down'` marks a cost, where a
+ * rise is bad; `hide` hides a column on a phone.
+ */
+export const CAMPAIGN_COLUMN_SETS = [{ key: 'money', label: 'Money' }, { key: 'delivery', label: 'Delivery' }, { key: 'funnel', label: 'Funnel' }];
+export const CAMPAIGN_COLUMNS = {
+    money: [
+        { key: 'value', label: 'Sales', format: 'usd', title: 'Purchase value Meta or Google reports' },
+        { key: 'purchases', label: 'Purch.', format: 'int' },
+        { key: 'cpa', label: 'Cost/purch.', format: 'usd2', good: 'down', title: 'Spend ÷ purchases' },
+        { key: 'aov', label: 'Avg order', format: 'usd', title: 'Sales ÷ purchases', hide: true },
+        { key: 'roas_3d', label: '3-day ROAS', format: 'x2', title: 'ROAS of the last 3 days', hide: true, noChange: true },
+    ],
+    delivery: [
+        { key: 'impressions', label: 'Impr.', format: 'int', title: 'Impressions' },
+        { key: 'cpm', label: 'CPM', format: 'usd2', good: 'down', title: 'Cost per 1,000 impressions' },
+        { key: 'clicks', label: 'Clicks', format: 'int', title: 'Outbound clicks: people who left Meta for the site (Google: clicks)' },
+        { key: 'ctr', label: 'CTR', format: 'pct', title: 'Clicks ÷ impressions' },
+        { key: 'cpc', label: 'CPC', format: 'usd2', good: 'down', title: 'Spend ÷ clicks' },
+        { key: 'hook_rate', label: 'Hook', format: 'pct', title: 'Video ads only: 3-second views ÷ impressions', hide: true },
+    ],
+    funnel: [
+        { key: 'lpv', label: 'Page views', format: 'int', title: 'Landing page views (Meta only)' },
+        { key: 'atc', label: 'Add to cart', format: 'int' },
+        { key: 'atc_rate', label: 'Page → cart', format: 'pct', title: 'Add to cart ÷ page views' },
+        { key: 'ic', label: 'Checkout', format: 'int', title: 'Checkouts started', hide: true },
+        { key: 'ic_rate', label: 'Cart → checkout', format: 'pct', title: 'Checkouts ÷ add to cart', hide: true },
+        { key: 'checkout_buy_rate', label: 'Checkout → buy', format: 'pct', title: 'Purchases ÷ checkouts', hide: true },
+        { key: 'cost_per_atc', label: 'Cost/cart', format: 'usd2', good: 'down', title: 'Spend ÷ add to cart' },
+    ],
+};
+
 /** A change in percent between two values, or null when it cannot be worked out. */
 export const changeOf = (cur, prev) => (cur === null || cur === undefined || !prev ? null : Math.round((cur / prev - 1) * 1000) / 10);
 
