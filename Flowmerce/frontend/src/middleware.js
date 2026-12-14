@@ -15,7 +15,7 @@
  * so it decides who the person is and what their role allows (src/lib/session.mjs).
  * Exceptions: /healthz (the host's uptime probe; returns "ok" only) and POST /api/hooks/workflow, which
  * carries its own secret (X-Workflow-Secret) checked by the API. The Python API listens only inside the
- * container, so this gate is the one way in. Ignored by the static GitHub Pages demo build.
+ * container, so this gate is the one way in.
  */
 import { NextResponse } from 'next/server';
 import { LEGACY_NAME_COOKIE, SESSION_COOKIE, createToken, verifyToken } from './lib/session.mjs';

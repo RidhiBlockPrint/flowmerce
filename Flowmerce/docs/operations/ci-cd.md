@@ -1,6 +1,6 @@
 # CI/CD
 
-Status (2026-11-18): CI runs on GitHub from the repository root (`.github/workflows/ci.yml` in *Flowmerce Main*; the jobs work inside `Flowmerce/`). After every check passes on `main`, a **demo-only** deploy publishes the frontend to GitHub Pages: https://ridhiblockprint.github.io/flowmerce/ The real app (backend, keys, data) is never deployed; see "Demo deploy" and "Not included".
+Status (2026-11-18): CI runs on GitHub from the repository root (`.github/workflows/ci.yml` in *Flowmerce Main*; the jobs work inside `Flowmerce/`). Nothing is deployed from this repository: the public GitHub Pages demo was removed on 2026-12-14 at the owner's request (the demo data stays, for local previews and tests). The live app deploys from ravikumar7357/ridhi-apps.
 
 Decision record: [ADR 0004](../decisions/0004-ci-cd-github-actions.md).
 
@@ -49,16 +49,6 @@ Without step 3, CI reports problems but does not stop a merge.
 - **`npm ci` fails:** `frontend/package.json` and `frontend/package-lock.json` disagree.
 - **`Smoke test` fails to start the app:** the log prints the last server output. Reproduce it with the local command above.
 - Re-run a job from the run page ("Re-run jobs") if you suspect a temporary GitHub problem.
-
-## Demo deploy (CD)
-
-Jobs `Build demo for GitHub Pages` and `Deploy demo to GitHub Pages` run only on `main`, only after `Frontend` and `Smoke test` pass. The build is a static export (`FLOWMERCE_STATIC_EXPORT=1`, base path `/flowmerce`, `NEXT_PUBLIC_FLOWMERCE_DATA_SOURCE=demo`) in `frontend/out`. The result is public at **https://ridhiblockprint.github.io/flowmerce/** and shows **synthetic data only**: no backend, no Shopify, Google or Supabase keys, nothing connected. Changes a visitor makes stay in their own browser.
-
-- The static export leaves out what needs a server: the `/api` forwarding, the old-address redirects (`/blogs`, `/seo`, ...) and the security headers. Your normal build (`npm run build`) is unchanged.
-- Article pages `/articles/1` to `/articles/500` are pre-built; a demo article with a higher number opens only by navigating inside the app.
-- GitHub Pages needs a public repository on the free plan; this repository was made public on 2026-11-18. Settings → Pages must stay on *Source: GitHub Actions*.
-
-Build the same thing locally (PowerShell, in `frontend`): `$env:FLOWMERCE_STATIC_EXPORT='1'; $env:NEXT_PUBLIC_BASE_PATH='/flowmerce'; $env:NEXT_PUBLIC_FLOWMERCE_DATA_SOURCE='demo'; npm run build`, then serve `out` under `/flowmerce/`.
 
 ## Not included (deliberately)
 
