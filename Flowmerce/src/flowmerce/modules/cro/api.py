@@ -29,6 +29,7 @@ from . import (
     competitors,
     data,
     goals,
+    homepage_claude,
     homepage_ideas,
     homepage_offers,
     scheduler,
@@ -268,6 +269,36 @@ def homepage_idea_mark(
         f"CRO: homepage idea '{got['key']}' marked {what.get(str(body.get('state')), '?')}",
     )
     return got
+
+
+@cro.post("/homepage-ideas/make")
+def homepage_ideas_make(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """"Make new ideas": Claude's homepage ideas made now, in the background (at most once a day
+    per store; refused before anything is spent when it cannot run)."""
+    user = require_perm(request, "view")
+    _known(brand)
+    try:
+        got = _call(lambda: homepage_claude.start(brand, _who(user), datetime.now(UTC)))
+    except homepage_claude.IdeasError as e:
+        raise HttpError(400, str(e), "bad_request") from None
+    audit(
+        user,
+        "cro.homepage_ideas_make",
+        "cro_homepage_idea",
+        None,
+        brand,
+        "CRO: asked Claude for new homepage ideas",
+    )
+    return got
+
+
+@cro.get("/homepage-ideas/make")
+def homepage_ideas_making(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Whether new homepage ideas are still being made (asked every few seconds after the button,
+    only while they are)."""
+    require_perm(request, "view")
+    _known(brand)
+    return {"running": homepage_claude.running(brand)}
 
 
 @cro.get("/homepage-offers")

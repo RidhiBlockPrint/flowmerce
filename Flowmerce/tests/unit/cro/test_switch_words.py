@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from flowmerce.modules.cro.config import competitors_on, cro_config, team_tasks_on
+from flowmerce.modules.cro.homepage_claude import switched_on as homepage_ideas_on
 from flowmerce.modules.cro.homepage_ideas import switched_on as homepage_read_on
 
 # The CroConfig fields read from a plain on/off setting, with the setting's name.
@@ -24,7 +25,7 @@ CONFIG_SWITCHES = {
 
 @pytest.fixture
 def all_unset(monkeypatch: pytest.MonkeyPatch) -> None:
-    others = ["CRO_TEAM_TASKS", "CRO_COMPETITORS", "CRO_HOMEPAGE_READ"]
+    others = ["CRO_TEAM_TASKS", "CRO_COMPETITORS", "CRO_HOMEPAGE_READ", "CRO_HOMEPAGE_IDEAS"]
     for name in [*CONFIG_SWITCHES.values(), *others]:
         monkeypatch.delenv(name, raising=False)
 
@@ -50,7 +51,8 @@ def test_anything_else_leaves_the_switch_off(
 def test_unset_switches_are_off(all_unset: None) -> None:
     config = cro_config()
     assert not any(getattr(config, field) for field in CONFIG_SWITCHES)
-    assert not team_tasks_on() and not competitors_on() and not homepage_read_on()
+    assert not team_tasks_on() and not competitors_on()
+    assert not homepage_read_on() and not homepage_ideas_on()
 
 
 @pytest.mark.parametrize("word", ["on", "true", "1", "yes"])
@@ -60,7 +62,8 @@ def test_team_tasks_competitors_and_the_homepage_read_take_the_same_words(
     monkeypatch.setenv("CRO_TEAM_TASKS", word)
     monkeypatch.setenv("CRO_COMPETITORS", word)
     monkeypatch.setenv("CRO_HOMEPAGE_READ", word)
-    assert team_tasks_on() and competitors_on() and homepage_read_on()
+    monkeypatch.setenv("CRO_HOMEPAGE_IDEAS", word)
+    assert team_tasks_on() and competitors_on() and homepage_read_on() and homepage_ideas_on()
 
 
 def test_the_hosted_warm_up_stays_on_unless_switched_off(

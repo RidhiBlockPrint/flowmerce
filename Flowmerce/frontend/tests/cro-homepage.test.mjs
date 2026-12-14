@@ -3,7 +3,7 @@
 // view uses (lib/cro.js) and the demo answers in the same shape as /api/cro/homepage-ideas and /api/cro/homepage-sites.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, TABS, attentionEmpty, checkText, gapCount, gapsText, homepageFigures, ideasByMark, linkedFrom, offerLines, offerTags, offersCompareText, pageName, sectionName, signalWhere, weeklyText } from '../src/lib/cro.js';
+import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, IDEA_CONFIDENCE, TABS, attentionEmpty, checkText, claudeIdeasByMark, gapCount, gapsText, homepageFigures, ideaFigureText, ideaMeasureText, ideasByMark, ideasMadeText, linkedFrom, offerLines, offerTags, offersCompareText, pageName, sectionName, signalWhere, weeklyText } from '../src/lib/cro.js';
 import { NAV, tabLabel } from '../src/lib/routes.mjs';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
@@ -241,4 +241,54 @@ test('marked ideas leave the list: done goes to Changes we made, not for us to i
     const back = await get('/cro/homepage-ideas?brand=ridhi');
     assert.equal(back.changes.length, 1);
     assert.ok(ideasByMark(back.gaps.rows, back.marks).toTry.some((r) => r.key === 'gift_guide'));
+});
+
+test("Claude's idea reads our figures and its measure in plain words", () => {
+    assert.equal(ideaFigureText('phone.home_order_rate_pct', 5.6), 'Phones: 5.6% of visits that start on the homepage order');
+    assert.equal(ideaFigureText('computer.store_order_rate_pct', 4.9), 'Computers: 4.9% of all visits order');
+    assert.equal(ideaFigureText('phone.home_visits', 3251), 'Phones: 3,251 visits started on the homepage in 4 weeks');
+    assert.equal(ideaFigureText('phone.next_share_pct:/collections/rectangle-tablecloths', 21.7),
+        'Phones: 21.7% of the pages opened after the homepage are Rectangle tablecloths');
+    assert.equal(ideaFigureText('phone.scroll_pct', 18), 'Phones: visitors see about 18% of the homepage');
+    assert.equal(ideaFigureText('phone.quick_backs_pct', 18), 'Phones: 18% of homepage visitors come straight back');
+    assert.equal(ideaFigureText('phone.script_errors_pct', 68), 'Phones: a script error in 68% of homepage visits');
+    assert.match(ideaMeasureText({ kind: 'home_order_rate', page: '' }), /^More visitors who start on the homepage order/);
+    assert.match(ideaMeasureText({ kind: 'next_page_share', page: '/collections/quilts' }), /open Quilts next/);
+    assert.match(ideaMeasureText({ kind: 'scroll', page: '' }), /scroll further/);
+    assert.deepEqual(Object.keys(IDEA_CONFIDENCE), ['high', 'medium', 'low']);
+});
+
+test("Claude's ideas say when they were made, the cost and what the check left out", () => {
+    const base = { made_at: '2026-12-15T19:00:00Z', brands: ['a', 'b'], cost_usd: 0.1234, dropped: 0 };
+    assert.equal(ideasMadeText(base, '15 Dec'), "Made 15 Dec from 2 brands' homepages · Claude cost $0.12 that week.");
+    assert.match(ideasMadeText({ ...base, brands: ['a'], dropped: 1, cost_usd: null }, 'x'),
+        /^Made x from 1 brand' homepages · 1 idea left out \(words or figures/);
+    assert.match(ideasMadeText({ ...base, dropped: 3 }, 'x'), /3 ideas left out/);
+    assert.equal(ideasMadeText({ made_at: null }, 'x'), null);
+    const items = [{ key: 'a' }, { key: 'b' }, { key: 'c' }];
+    const got = claudeIdeasByMark(items, { b: { state: 'done' }, c: { state: 'not_for_us' } });
+    assert.deepEqual(got.toTry.map((x) => x.key), ['a']);
+    assert.deepEqual(got.notForUs.map((x) => x.key), ['c']);
+    assert.deepEqual(claudeIdeasByMark(undefined, undefined), { toTry: [], notForUs: [] });
+});
+
+test("the demo shows Claude's ideas; marking one of its own moves it, and the button makes new ones", async () => {
+    resetDemo();
+    await demoRequest('PUT', '/cro/homepage-sites?brand=ridhi', { sites: ['rival-one.example', 'rival-two.example', 'big-brand.example'] });
+    const d = await get('/cro/homepage-ideas?brand=ridhi');
+    assert.equal(d.ideas.items.length, 2);
+    const own = d.ideas.items.find((x) => x.signal === 'other');
+    // each demo quote is really on that demo brand's page, as the server's check demands
+    for (const x of d.ideas.items)
+        for (const e of x.evidence)
+            assert.ok(JSON.stringify(d.sites.find((s) => s.site === e.site).sections).includes(e.words), e.words);
+    const saved = await demoRequest('POST', '/cro/homepage-ideas/mark?brand=ridhi', { key: own.key, state: 'not_for_us' });
+    assert.equal(saved.mark.label, own.title);
+    const after = await get('/cro/homepage-ideas?brand=ridhi');
+    assert.deepEqual(claudeIdeasByMark(after.ideas.items, after.marks).notForUs.map((x) => x.key), [own.key]);
+    await demoRequest('POST', '/cro/homepage-ideas/mark?brand=ridhi', { key: own.key, state: 'undone' });
+    assert.deepEqual(await demoRequest('POST', '/cro/homepage-ideas/make?brand=ridhi'), { running: true });
+    assert.deepEqual(await get('/cro/homepage-ideas/make?brand=ridhi'), { running: false });
+    const made = await get('/cro/homepage-ideas?brand=ridhi');
+    assert.ok(made.ideas.made_at > d.ideas.made_at);
 });

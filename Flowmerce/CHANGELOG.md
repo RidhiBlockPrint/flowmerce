@@ -6,7 +6,7 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
 ### Fixed
 - **Every CRO switch takes "on"** (owner's "Yes, start the fixes", 14 Dec 2026). `CRO_CODE_HEALTH`, `CRO_BUNDLES`,
-  `CRO_GOAL_PACE`, the six CRO read switches in `cro_config()` and `CRO_HOMEPAGE_READ` took only `true`/`1`/`yes`, so
+  `CRO_GOAL_PACE`, the six CRO read switches in `cro_config()`, `CRO_HOMEPAGE_READ` and `CRO_HOMEPAGE_IDEAS` took only `true`/`1`/`yes`, so
   `CRO_BUNDLES=on` on the Droplet left bundles off. One reader in `cro/config.py` (`switch_on`, words in
   `SWITCH_ON_WORDS`: on, 1, true, yes; any case) now serves every CRO switch.
 - **Video and Static briefs leave the sidebar while `CREATIVE_VERSION_BRIEFS` is off** (they showed, then opened a
@@ -35,6 +35,52 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 ### Not checked
 - No browser check of a View-only sign-in: on this computer everyone is "full". Checked by reading the source (tests)
   and the build only.
+
+## 2026-12-14 (Ads > Checks and CRO promo codes: no wait for Shopify's code list)
+
+### Fixed
+- **Ads > Checks took 4.3 s on the first open each hour** (owner asked, 14 Dec 2026). Shopify's list of live discount
+  codes (872 for Ridhi, 652 for CPC) takes 3-4 s to read and was kept an hour, so the first person each hour waited.
+  Now, once the hour is up, the last list is answered at once while a fresh one is read in the background; a list
+  older than 3 hours is not used, and the page waits for Shopify as before. A failed background read keeps the last
+  list, goes to the log and is tried again after 10 minutes. CRO's Discount codes card uses the same reader. Measured
+  locally: 4.26 s before, 0.00 s after the hour. `cro/shopify.py`, tests in `tests/unit/cro/test_promo_codes.py`.
+  Undo: revert this change; no setting or stored data is involved.
+
+## 2026-12-14 (CRO Homepage ideas: Claude's "Ideas for this week", phase B; uncommitted)
+
+### Added
+- CRO › Homepage ideas › **Ideas for this week**: at most 5 ideas a week for our homepage from Claude (owner's "Haan,
+  (a) banao", 14 Dec 2026; `docs/plans/cro-homepage-ideas.md` section 17). Each idea shows:
+  - what to change and where;
+  - why, with our figures;
+  - the brands' own words;
+  - how we will know;
+  - how sure it is;
+  - "We did this" / "Not for us".
+- **Code checks every idea** (`cro/homepage_claude.py`): every quote must be in that brand's stored homepage words and
+  every figure must match ours, or the idea is left out and counted.
+- **When it runs:** weekly, once a store's homepage read is complete, and with "Make new ideas" at most once a day.
+- **Routes:** `POST` / `GET /api/cro/homepage-ideas/make`.
+- **Switch:** `CRO_HOMEPAGE_IDEAS` (off by default). **Budget kind:** `cro_homepage`, estimate $0.20.
+- **Tests:** `tests/unit/cro/test_homepage_claude.py` (new) and `frontend/tests/cro-homepage.test.mjs`; 45
+  deliberately broken copies of the code each made a test fail.
+- **Reviewer fixes before commit:**
+  - other ideas get keys that are new each time ideas are made, so a mark never moves to a different idea;
+  - an idea made again since can still be undone;
+  - a failed try counts as the day's one press;
+  - the weekly call waits while the button's call runs;
+  - a refused budget books no cost;
+  - quotes match whole words only, ignoring invisible marks;
+  - the button also needs `CRO_HOMEPAGE_READ`.
+
+### Changed
+- `homepage_ideas.mark` also accepts one of Claude's own ideas (`idea-<week>-<n>`).
+- The page answer carries `ideas`, and the weekly read asks for ideas once it is complete.
+
+### Known limits
+- Ideas need at least 2 watched brands read; Cotton Print Club has none yet.
+- The cost of a live call is not yet measured.
 
 ## 2026-12-14 (CRO Homepage ideas: "Did it work?")
 

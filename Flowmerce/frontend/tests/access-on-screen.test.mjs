@@ -109,7 +109,7 @@ test('the CRO and Ads pieces that send changes are the ones listed here (a new o
     assert.deepEqual(senders(cro), ['CroPage', 'GoalBar', 'OrderValuesCard', 'AiAdvice', 'StoreNotes', 'RecommendationsTab', 'ExperimentsTab',
         'ExperimentForm', 'AlarmsTab', 'RuleRow', 'NewRuleCard', 'ChangeLogTab']);
     assert.deepEqual(senders(croTasks), ['AssignDialog', 'useTaskStatus', 'TeamCard']);
-    assert.deepEqual(senders(croHome), ['MarkButton', 'DidThis', 'WatchList']);
+    assert.deepEqual(senders(croHome), ['MakeIdeas', 'MarkButton', 'DidThis', 'WatchList']);
     assert.deepEqual(senders(croRivals), ['CompetitorDialog']);
     assert.deepEqual(senders(ads), ['OverviewTab', 'DiagnosisTab', 'RulesTab', 'LiveOfferCard']);
     assert.deepEqual(senders(adsToday), ['AdsTodayTab']);
@@ -118,7 +118,7 @@ test('the CRO and Ads pieces that send changes are the ones listed here (a new o
 test('every CRO piece asks about CRO and every Ads piece about Ads', () => {
     for (const [src, module, expected] of [
         [cro, 'cro', ['CroPage', 'GoalBar', 'OrderValuesCard', 'AiAdvice', 'StoreNotes', 'RecommendationsTab', 'ExperimentsTab', 'AlarmsTab', 'RuleRow', 'NewRuleCard', 'ChangeLogTab']],
-        [croTasks, 'cro', ['TeamTasksPage']], [croHome, 'cro', ['IdeaRow', 'MarkButton', 'WatchList']], [croRivals, 'cro', ['CompetitorsPage']],
+        [croTasks, 'cro', ['TeamTasksPage']], [croHome, 'cro', ['ClaudeIdeas', 'ClaudeIdeaRow', 'IdeaRow', 'MarkButton', 'WatchList']], [croRivals, 'cro', ['CompetitorsPage']],
         [ads, 'ads', ['OverviewTab', 'DiagnosisTab', 'RulesTab', 'LiveOfferCard']], [adsToday, 'ads', ['AdsTodayTab']],
     ]) {
         const askers = names(src).filter((n) => /useChangeable\(/.test(component(src, n)));
@@ -167,6 +167,8 @@ test('team tasks, homepage marks, watched brands and competitors hide their chan
     assert.match(component(croTasks, 'TeamCard'), /: canChange \? <Button [^\n]*>Edit team<\/Button> : null\}/);
     assert.match(component(croHome, 'MarkButton'), /return canChange \? <Button /, 'one place hides every mark');
     assert.match(component(croHome, 'IdeaRow'), /\{!canChange \? null : open \? <DidThis /);
+    assert.match(component(croHome, 'ClaudeIdeaRow'), /\{!canChange \? null : open \? <DidThis /);
+    assert.match(component(croHome, 'ClaudeIdeas'), /\{ideas\.switched_on && canChange \? <MakeIdeas /, 'Make new ideas spends the Claude budget');
     assert.match(component(croHome, 'WatchList'), /\{canChange \? <div className="row mt-16"/);
     assert.match(component(croRivals, 'CompetitorsPage'), /actions=\{canChange \? <Button [^\n]*>Edit list<\/Button> : null\}/);
 });
@@ -188,7 +190,7 @@ test('Ads leaves out the goal pencil, diagnosis marks, rule and offer saving, an
 
 test('no CRO text tells a "view" person to press a button they do not have', () => {
     const hints = [[croRivals, 'Edit list'], [croTasks, 'Edit team'], [croTasks, 'Assign&rdquo; on an Action plan card'],
-        [cro, 'Start one here'], [cro, 'Mark its status']];
+        [cro, 'Start one here'], [cro, 'Mark its status'], [croHome, 'press &ldquo;Make new ideas']];
     for (const [src, words] of hints) {
         const lines = src.split('\n').filter((l) => l.includes(words) && !/<Button|aria-label|^\s*(\/?\*|\/\/)/.test(l));
         assert.ok(lines.length, `the text naming ${words} is in the source`);

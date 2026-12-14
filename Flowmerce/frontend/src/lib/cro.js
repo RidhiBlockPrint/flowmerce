@@ -863,3 +863,56 @@ export function ideasByMark(rows, marks) {
         notForUs: gaps.filter((r) => m[r.key]?.state === 'not_for_us'),
     };
 }
+
+/** Claude's homepage ideas (phase B, 14 Dec 2026): the ideas still to decide on and those marked "Not for us". An idea
+ * marked "We did this" moves to "Changes we made". */
+export function claudeIdeasByMark(items, marks) {
+    const m = marks ?? {};
+    return {
+        toTry: (items ?? []).filter((x) => !m[x.key]),
+        notForUs: (items ?? []).filter((x) => m[x.key]?.state === 'not_for_us'),
+    };
+}
+
+const FIGURE_DEVICE = { phone: 'Phones', computer: 'Computers' };
+
+/** One of our figures an idea quotes, in words: "Phones: 5.6% of visits that start on the homepage order". */
+export function ideaFigureText(name, value) {
+    const [device, rest = ''] = String(name).split(/\.(.*)/s);
+    const who = FIGURE_DEVICE[device] ?? device;
+    const v = Number(value);
+    if (rest.startsWith('next_share_pct:'))
+        return `${who}: ${v}% of the pages opened after the homepage are ${pageName(rest.slice('next_share_pct:'.length))}`;
+    const words = {
+        home_order_rate_pct: `${v}% of visits that start on the homepage order`,
+        store_order_rate_pct: `${v}% of all visits order`,
+        home_visits: `${Math.round(v).toLocaleString('en-US')} visits started on the homepage in 4 weeks`,
+        scroll_pct: `visitors see about ${v}% of the homepage`,
+        quick_backs_pct: `${v}% of homepage visitors come straight back`,
+        script_errors_pct: `a script error in ${v}% of homepage visits`,
+    }[rest];
+    return `${who}: ${words ?? `${rest} ${v}`}`;
+}
+
+/** How an idea's result will be seen. */
+export function ideaMeasureText(measure) {
+    if (measure?.kind === 'next_page_share')
+        return `More homepage visitors open ${pageName(measure.page)} next (Where our homepage visitors go, weekly).`;
+    if (measure?.kind === 'scroll')
+        return 'Visitors scroll further down our homepage (Clarity).';
+    return 'More visitors who start on the homepage order (a 14-day check in Experiments once marked "We did this").';
+}
+
+export const IDEA_CONFIDENCE = { high: { tone: 'ok', label: 'Likely to help' }, medium: { tone: 'info', label: 'May help' }, low: { tone: 'neutral', label: 'Worth a try' } };
+
+/** The line under Claude's ideas: when they were made, from how many brands, the cost and what the check dropped. */
+export function ideasMadeText(ideas, when) {
+    if (!ideas?.made_at)
+        return null;
+    const parts = [`Made ${when} from ${ideas.brands.length} brand${ideas.brands.length === 1 ? '' : 's'}' homepages`];
+    if (ideas.cost_usd !== null && ideas.cost_usd !== undefined)
+        parts.push(`Claude cost $${Number(ideas.cost_usd).toFixed(2)} that week`);
+    if (ideas.dropped)
+        parts.push(`${ideas.dropped} idea${ideas.dropped === 1 ? '' : 's'} left out (words or figures that did not match, repeats, or ideas already marked)`);
+    return `${parts.join(' · ')}.`;
+}
