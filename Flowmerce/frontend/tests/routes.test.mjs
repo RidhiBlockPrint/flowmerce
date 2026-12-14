@@ -18,11 +18,11 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
     const labels = (list) => (list ?? []).map((i) => i.label);
     assert.deepEqual(NAV.map((e) => [e.label, e.kind === 'module' ? labels(e.items) : null, e.kind === 'module' ? labels(e.advanced) : null]), [
         ['Home', null, null],
-        ['SEO & Blog', ['Overview', 'Blog pipeline', 'Content calendar', 'Publishing', 'Articles'], ['Topics', 'Keywords', 'Search Console', 'GA4 traffic', 'Traffic by article', 'Automation', 'Learning']],
+        ['SEO & Blog', ['Overview', 'Blog pipeline', 'Content calendar', 'Publishing', 'Articles', 'Article scorecard'], ['Topics', 'Keywords', 'Search Console', 'GA4 traffic', 'Automation', 'Learning']],
         ['Shipping', ['Overview', 'In production', 'Shipments', 'Hand checks'], ['Analytics']],
         ['Conversion (CRO)', ['Overview', 'Site health', 'Action plan', 'Team tasks', 'Experiments', 'Drop points', 'Visitor journey', 'Page attention', 'Homepage ideas', 'Conversion', 'Landing pages', 'Cart & checkout', 'Products', 'Sales', 'Competitors'], ['Alarms', 'Change log']],
         ['Ads', ['Today', 'Overview', 'Campaigns', 'Creatives'], ['Diagnosis', 'ABO to CBO gap', 'Rules']],
-        ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Product context'], []],
+        ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Product context', 'Video briefs', 'Static briefs'], []],
     ]);
     assert.deepEqual(SETTINGS.items.map((i) => i.label), ['Integrations', 'Brands', 'Data management', 'Team', 'Audit log']);
 });
@@ -141,6 +141,15 @@ test('Team tasks shows under the Action plan only while CRO_TEAM_TASKS is on', (
     assert.equal(on[on.indexOf('Action plan') + 1], 'Team tasks');
 });
 
+test('Competitors and Competitor ads show only while their own switches are on', () => {
+    // Owner, 10 Dec 2026: the server lists croCompetitors / creativeCompetitorAds in pagesOff while each switch is off.
+    assert.equal(croMenu(['croCompetitors']).includes('Competitors'), false);
+    assert.equal(croMenu(['creativeCompetitorAds']).includes('Competitors'), true, 'the other switch leaves CRO alone');
+    const creativeMenu = (off) => moduleLists(NAV.find((e) => e.id === 'creative'), () => true, off).items.map((i) => i.label);
+    assert.equal(creativeMenu(['creativeCompetitorAds']).includes('Competitor ads'), false);
+    assert.equal(creativeMenu(['croCompetitors']).includes('Competitor ads'), true);
+});
+
 test('Automation lives inside SEO & Blog (Advanced), and Shipping and CRO open their own page', () => {
     assert.ok(!NAV.some((e) => e.label === 'Automation'));
     assert.equal(NAV.find((e) => e.id === 'seo').advanced.find((i) => i.label === 'Automation').to, '/automation');
@@ -157,6 +166,15 @@ test('a tab in the menu links to that tab and is highlighted only while it is op
     assert.ok(itemActive(overview, '/shipping', '') && !itemActive(checks, '/shipping', ''));
     assert.ok(itemActive(checks, '/shipping', 'checks') && !itemActive(overview, '/shipping', 'checks'));
     assert.ok(itemActive(NAV.find((e) => e.id === 'seo').items.find((i) => i.to === '/articles'), '/articles/4', ''));
+});
+
+test('the Article scorecard sits under Articles while Search Console stays the analytics page default (owner, 10 Dec 2026)', () => {
+    const scorecard = NAV.find((e) => e.id === 'seo').items.find((i) => i.label === 'Article scorecard');
+    assert.equal(hrefOf(scorecard), '/analytics?tab=articles');
+    assert.equal(defaultTab('/analytics'), 'gsc');
+    assert.ok(itemActive(scorecard, '/analytics', 'articles') && !itemActive(scorecard, '/analytics', ''));
+    assert.equal(tabLabel('/analytics', ''), 'Search Console');
+    assert.equal(tabLabel('/analytics', 'articles'), 'Article scorecard');
 });
 
 test('a page with tabs opens on its first listed tab, and the menu names the tab on screen (no tab strips on pages)', () => {

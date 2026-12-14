@@ -20,6 +20,11 @@ HOOK_TYPES: Final[tuple[str, ...]] = (
     "before_after",  # a room or table transformed
     "product_feature",  # fabric, size, softness, care
     "aesthetic_mood",  # a look or feeling ("cottagecore bedroom")
+    # The competitor playbook's directions that had no word yet (owner, 10 Dec 2026). The database
+    # accepts them once new-database-sql/competitors.sql has run.
+    "price_and_value",  # "why pay designer prices": real price, construction, comparison
+    "table_hosting",  # a table set for guests: plain table -> linens -> dining reveal
+    "mix_and_match",  # one reversible quilt, two looks
     "other",
 )
 
@@ -84,6 +89,18 @@ CATEGORIES: Final[tuple[str, ...]] = (
     "other",
 )
 
+# The offer a competitor's ad makes (Competitor ads, owner 10 Dec 2026). Our own ads have no offer
+# tag: "offer_discount" is one of their hook types.
+OFFERS: Final[tuple[str, ...]] = (
+    "percent_off",
+    "money_off",
+    "free_shipping",
+    "gift_or_bundle",
+    "buy_one_get_one",
+    "no_offer",
+    "other",
+)
+
 SEASONS: Final[tuple[str, ...]] = ("winter", "spring", "summer", "fall", "holiday")
 SEASON_FITS: Final[tuple[str, ...]] = (*SEASONS, "all_season")
 
@@ -101,6 +118,14 @@ AD_TAG_FIELDS: Final[dict[str, tuple[str, ...]]] = {
     "format": FORMATS,
     "print": PRINTS,
     "color": COLORS,
+}
+
+# A competitor ad's tags: the same words as our own ads, plus the offer.
+COMPETITOR_AD_FIELDS: Final[dict[str, tuple[str, ...]]] = {
+    "hook_type": HOOK_TYPES,
+    "offer": OFFERS,
+    "format": FORMATS,
+    "category": CATEGORIES,
 }
 
 
@@ -125,6 +150,7 @@ def as_dict() -> dict[str, list[str]]:
         "hook_type": list(HOOK_TYPES),
         "visual_style": list(VISUAL_STYLES),
         "format": list(FORMATS),
+        "offer": list(OFFERS),
         "print": list(PRINTS),
         "color": list(COLORS),
         "category": list(CATEGORIES),

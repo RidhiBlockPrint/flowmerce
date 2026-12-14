@@ -15,6 +15,7 @@ acting on. A group below that is still returned, marked, rather than hidden.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -112,6 +113,12 @@ def hook_of(text: str | None, fallback: str = "") -> tuple[str, str]:
     key = re.sub(r"[^a-z0-9 ]+", "", label.lower()).strip()
     key = re.sub(r"\s+", " ", key)
     return key, label
+
+
+def hooks_tested(openings: Iterable[str]) -> int:
+    """How many different hooks a group of ads has tried: different opening words (hook_of keys)
+    count once each, an ad with no copy not at all (owner, 10 Dec 2026)."""
+    return len({k for k in openings if k})
 
 
 def _add(group: Group, row: dict[str, Any]) -> None:

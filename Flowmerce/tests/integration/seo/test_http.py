@@ -55,6 +55,7 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("CRO_TEAM_TASKS", "on")
     monkeypatch.setenv("CRO_COMPETITORS", "on")
     monkeypatch.setenv("SHIPPING_ORDER_JOURNEY", "on")
+    monkeypatch.setenv("CREATIVE_COMPETITOR_ADS", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
 
 
@@ -289,3 +290,20 @@ def test_bootstrap_does_not_touch_an_existing_record_that_holds_the_default_emai
             run("DELETE FROM users WHERE id = ?", created["id"])
         run("DELETE FROM users WHERE id = ?", taken)
         run("UPDATE users SET active = 1 WHERE id = ?", users["admin"]["id"])
+
+
+# ---------------- article scorecard (owner, 10 Dec 2026) ----------------
+
+def test_the_scorecard_routes_answer_locally_and_refuse_other_computers(app, users):
+    c = local_client(app)
+    listing = c.get("/api/analytics/scorecards?brand=ridhi&from=2026-11-01&to=2026-11-30")
+    assert listing.status_code == 200
+    assert [b["brand"] for b in listing.json()["brands"]] == ["ridhi"] and "salesOn" in listing.json()["brands"][0]
+    draft = c.post("/api/articles", json={"brand_id": "ridhi", "title": "Scorecard route draft"}, headers=H).json()
+    try:
+        r = c.get(f"/api/articles/{draft['id']}/scorecard")
+        assert r.status_code == 404 and "not published" in r.json()["error"]
+    finally:
+        run("DELETE FROM article_revisions WHERE article_id = ?", draft["id"])
+        run("DELETE FROM articles WHERE id = ?", draft["id"])
+    assert remote_client(app).get("/api/analytics/scorecards").status_code == 403

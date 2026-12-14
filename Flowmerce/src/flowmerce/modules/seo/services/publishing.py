@@ -6,7 +6,13 @@ Sending an article to Shopify, live now or hidden with a future publish date (a 
   2. a pending publish request for that same hash;
   3. a different person with publish:authorize approving it (admins may approve their own);
   4. the typed confirmation phrase PUBLISH;
-  5. ALLOW_LIVE_PUBLISH=true in the server environment — off by default."""
+  5. ALLOW_LIVE_PUBLISH=true in the server environment — off by default.
+Blogs that publish themselves (owner, 9 Dec 2026, switch SEO_AUTO_PUBLISH): a calendar blog the automatic pipeline wrote,
+pictured and checked is authorized by Flowmerce itself (send_automatically). Only 3 and 4, the person's click and typed
+PUBLISH, are skipped; 1, 2 and 5 still hold.
+
+Errors: a send Shopify refuses fails loudly (the request and the article are marked failed with Shopify's message, and a
+reviewer can retry it); every send, refusal and automatic authorization goes to the audit log."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -93,6 +99,12 @@ def _preflight(user: dict, req: Row, confirm: object) -> Row:
         raise HttpError(400, f"Type {CONFIRM_PHRASE} to confirm.", "confirmation_required")
     if req["requested_by"] == user["id"] and user["role"] != "admin":
         raise HttpError(403, "Someone other than the requester must authorize publishing.", "separation_of_duties")
+    return _ready_to_send(req)
+
+
+def _ready_to_send(req: Row) -> Row:
+    """The checks every send passes, whoever authorizes it: unchanged approved content, the server switch, a Shopify
+    connection and a schedule still in the future. Returns the article."""
     a = get_article(req["article_id"])
     if a["content_hash"] != req["content_hash"] or a["approved_hash"] != req["content_hash"]:
         run("UPDATE publish_requests SET status='cancelled', decision_note='Content changed after the request', decided_at=? WHERE id=?", now(), req["id"])
@@ -106,7 +118,7 @@ def _preflight(user: dict, req: Row, confirm: object) -> Row:
     return a
 
 
-def _execute(user: dict, req: Row, a: Row) -> dict:
+def _execute(user: dict | None, req: Row, a: Row) -> dict:
     b = brand(a["brand_id"])
     run("UPDATE publish_requests SET attempts = attempts + 1 WHERE id = ?", req["id"])
     try:
@@ -142,6 +154,21 @@ def authorize_request(user: dict, rid: int, confirm: object, note: str) -> dict:
     run("UPDATE publish_requests SET status='approved', decided_by=?, decided_at=?, decision_note=? WHERE id=?", user["id"], now(), s(note, 2000), rid)
     audit(user, "publish.authorize", "publish_request", rid, a["brand_id"], a["title"])
     return _execute(user, {**req, "status": "approved"}, a)
+
+
+AUTO_NOTE = "Sent by Flowmerce (auto): the automatic blog pipeline wrote and checked it, and SEO_AUTO_PUBLISH is on."
+
+
+def send_automatically(rid: int) -> dict:
+    """Authorize and send one pending publish request with no person: only for a blog that publishes itself
+    (services/auto_blog.publishes_itself decides; this does not)."""
+    req = _load_request(rid)
+    if req["status"] != "pending":
+        raise HttpError(409, f"This request is already {req['status']}.")
+    a = _ready_to_send(req)
+    run("UPDATE publish_requests SET status='approved', decided_by=NULL, decided_at=?, decision_note=? WHERE id=?", now(), AUTO_NOTE, rid)
+    audit(None, "publish.authorize_auto", "publish_request", rid, a["brand_id"], a["title"])
+    return _execute(None, {**req, "status": "approved"}, a)
 
 
 def retry_request(user: dict, rid: int, confirm: object) -> dict:

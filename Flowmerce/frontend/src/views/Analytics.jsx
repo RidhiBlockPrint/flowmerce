@@ -6,13 +6,14 @@ import { useNavigate, useSearchParams } from '../lib/nav';
 import { api, useApi, qs, download } from '../lib/api';
 import { useApp, useBrandParam } from '../lib/app';
 import { fmtCompact, fmtDate, fmtInt, fmtPct, fmtPos, fmtSeconds, pctChange } from '../lib/format';
-import { money } from '../lib/cro';
 import { Button, Card, Delta, ErrorState, LoadingBlock, PageHead, SourceBadge, BrandTag, Paged } from '../components/ui';
 import { useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
 import { LineChart, BarList } from '../components/charts';
 import { GscKpis, Ga4Kpis, seriesFrom } from '../components/metrics';
 import { tabLabel } from '../lib/routes.mjs';
+import { PICTURE_HELP, pictureSummary, salesNote, salesText } from '../lib/scorecard';
+import { ArticleScorecard } from '../components/articleScorecard';
 export default function Analytics() {
     const [sp] = useSearchParams();
     // Any other value (such as the retired ?tab=compare) falls back to Search Console.
@@ -168,37 +169,46 @@ function Ga4Tab() {
         </>) : null}
     </div>);
 }
+/** The article scorecard list (owner, 10 Dec 2026): each published article's make-up beside its traffic and sales; a row
+ * opens that article's scorecard drawer, which loads only when opened. */
 function ArticlesTab() {
-    const r = useReport('articles');
-    const nav = useNavigate();
-    const { me } = useApp();
+    const brand = useBrandParam();
+    const { me, range } = useApp();
+    const r = useApi(`/analytics/scorecards${qs({ brand, from: range.from, to: range.to })}`);
     const [sort, setSort] = useState({ k: 'clicks', d: -1 });
+    const [open, setOpen] = useState(null);
     if (r.error)
         return <ErrorState error={r.error} onRetry={r.reload}/>;
     if (!r.data)
         return <LoadingBlock rows={6}/>;
     const brands = r.data.brands;
-    const rows = brands.flatMap((b) => b.rows.map((x) => ({ ...x, brand: b.brand }))).sort((a, b) => ((a[sort.k] ?? -1) > (b[sort.k] ?? -1) ? 1 : -1) * sort.d);
-    const Th = ({ k, children, cls = '' }) => <th className={`r sortable ${cls}`} onClick={() => setSort({ k, d: sort.k === k ? -sort.d : -1 })}>{children}{sort.k === k ? <Icon name={sort.d === 1 ? 'arrowUp' : 'arrowDown'} size="sm"/> : null}</th>;
-    return (<Card flush title="Published articles" sub="Blog articles only. — means no data from that source (not zero); 0 means the source has data and the article got none. Hidden or not-yet-published articles are not measured." actions={<span className="row-wrap">{brands.map((b) => <span key={b.brand} className="row xs"><span className={`brand-dot ${b.brand}`}/>GSC <SourceBadge source={b.sources.gsc}/> GA4 <SourceBadge source={b.sources.ga4}/></span>)}</span>}>
+    const salesOn = brands.some((b) => b.salesOn);
+    const note = salesNote(salesOn, brands.some((b) => b.ordersMeasured));
+    const rows = brands.flatMap((b) => b.rows.map((x) => ({ ...x, ...x.madeOf, brand: b.brand }))).sort((a, b) => ((a[sort.k] ?? -1) > (b[sort.k] ?? -1) ? 1 : -1) * sort.d);
+    const Th = ({ k, children, cls = '', title }) => <th className={`r sortable ${cls}`} title={title} onClick={() => setSort({ k, d: sort.k === k ? -sort.d : -1 })}>{children}{sort.k === k ? <Icon name={sort.d === 1 ? 'arrowUp' : 'arrowDown'} size="sm"/> : null}</th>;
+    return (<Card flush title="Published articles" sub={<>What each article is made of and what it earns. — means no data from that source (not zero). {PICTURE_HELP}{note ? ` ${note}` : ''}</>} actions={<span className="row-wrap">{brands.map((b) => <span key={b.brand} className="row xs"><span className={`brand-dot ${b.brand}`}/>GSC <SourceBadge source={b.sources.gsc}/> GA4 <SourceBadge source={b.sources.ga4}/></span>)}</span>}>
       <Paged rows={rows} resetKey={`${sort.k}|${sort.d}`}>{(pageRows) => (<>
 <div className="table-wrap">
-        <table className="t compact">
+        <table className="t compact sticky-first sc-table">
           <thead>
-            <tr className="group-head"><th /><th colSpan={4} style={{ color: 'var(--info)' }}>Search Console</th><th colSpan={3} className="hide-sm" style={{ color: 'var(--ok)' }}>GA4</th><th colSpan={2} title="Orders from shoppers who read this article before buying (Shopify)">Shopify orders</th></tr>
-            <tr><th>Article</th><Th k="clicks">Clicks</Th><Th k="impressions">Impr.</Th><Th k="ctr" cls="hide-sm">CTR</Th><Th k="position">Pos.</Th><Th k="sessions" cls="hide-sm">Sessions</Th><Th k="engagementRate" cls="hide-sm">Engaged</Th><Th k="keyEvents" cls="hide-sm">Key ev.</Th><Th k="orders">Orders</Th><Th k="revenueCents">Revenue</Th></tr>
+            <tr className="group-head"><th /><th colSpan={5} className="hide-sm">Made of</th><th colSpan={4}>Earns</th></tr>
+            <tr><th>Article</th><th className="hide-sm">Picture</th><Th k="products" cls="hide-sm">Products</Th><Th k="linksOut" cls="hide-sm" title="Links to other articles and to products">Links out</Th><Th k="linksIn" cls="hide-sm" title="Other live articles of the brand that link here">Links in</Th><Th k="words" cls="hide-sm">Words</Th>
+              <Th k="sessions" cls="hide-sm">GA4 visits</Th><Th k="clicks">Search clicks</Th><Th k="position" cls="hide-sm">Position</Th>
+              <Th k="revenueCents" title="Orders from shoppers who read this article before buying (Shopify); refunded orders do not count">Sales</Th></tr>
           </thead>
           <tbody>
-            {pageRows.map((a) => (<tr key={a.id} className="clickable" onClick={() => nav(`/articles/${a.id}?tab=performance`)}>
+            {pageRows.map((a) => (<tr key={a.id} className="clickable" tabIndex={0} onClick={() => setOpen(a)} onKeyDown={(e) => { if (e.key === 'Enter')
+            setOpen(a); }}>
                 <td className="title-cell"><span className="ttl">{a.title}</span><span className="sub row"><BrandTag id={a.brand} brands={me.brands}/> {fmtDate(a.published_at)}</span></td>
-                <td className="r">{fmtInt(a.clicks)}</td><td className="r">{fmtCompact(a.impressions)}</td><td className="r hide-sm">{fmtPct(a.ctr)}</td><td className="r">{fmtPos(a.position)}</td>
-                <td className="r hide-sm">{fmtInt(a.sessions)}</td><td className="r hide-sm">{fmtPct(a.engagementRate)}</td><td className="r hide-sm">{fmtInt(a.keyEvents)}</td>
-                <td className="r">{fmtInt(a.orders)}</td><td className="r">{a.revenueCents === null || a.revenueCents === undefined ? '—' : money(a.revenueCents / 100, 'USD', 0)}</td>
+                <td className="hide-sm small nowrap">{pictureSummary(a.madeOf)}</td><td className="r hide-sm">{fmtInt(a.products)}</td><td className="r hide-sm">{fmtInt(a.linksOut)}</td><td className="r hide-sm">{fmtInt(a.linksIn)}</td><td className="r hide-sm">{fmtInt(a.words)}</td>
+                <td className="r hide-sm">{fmtInt(a.sessions)}</td><td className="r">{fmtInt(a.clicks)}</td><td className="r hide-sm">{fmtPos(a.position)}</td>
+                <td className="r nowrap">{salesText(a, salesOn)}</td>
               </tr>))}
             {!rows.length ? <tr><td colSpan={10} className="muted small" style={{ padding: 16 }}>No published articles with a URL have been synced yet, so there is nothing to measure.</td></tr> : null}
           </tbody>
         </table>
       </div>
 </>)}</Paged>
+      {open ? <ArticleScorecard key={open.id} id={open.id} title={open.title} onClose={() => setOpen(null)}/> : null}
     </Card>);
 }

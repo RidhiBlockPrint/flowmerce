@@ -161,6 +161,10 @@ class Config:
     # Read Shopify orders every 6 hours to count revenue from blog readers (services/blog_orders.py). Owner, 7 Dec 2026:
     # off by default, switched on locally first, then on Render.
     seo_blog_orders = flag("SEO_BLOG_ORDERS", False)
+    # Calendar blogs publish themselves (owner, 9 Dec 2026): a blog the automatic pipeline wrote, pictured and checked is
+    # sent to Shopify with no person authorizing it (services/auto_blog.publishes_itself). ALLOW_LIVE_PUBLISH must be on
+    # too. Off by default, switched on locally first, then on the Droplet. Off again = blogs wait for a reviewer.
+    seo_auto_publish = flag("SEO_AUTO_PUBLISH", False)
     admin_email = env("ADMIN_EMAIL")
     admin_password = env("ADMIN_PASSWORD")
 
