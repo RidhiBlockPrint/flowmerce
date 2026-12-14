@@ -6,7 +6,8 @@ CRO_CLARITY_READ=true / CRO_GA4_PAGE_READ=true), Search Console's figures for ev
 (search_pages.py, only with CRO_GSC_PAGE_READ=true), Google's visitor report per website
 (speed_tests.py, only with CRO_CRUX_READ=true) and the visitor journey (journey.py, only with
 CRO_JOURNEY_READ=true); once a week, Google's Chrome UX Report speed of our stores and the
-competitors (competitor_speed.py, only with CRO_COMPETITORS=on and GOOGLE_SPEED_API_KEY);
+competitors (competitor_speed.py, only with CRO_COMPETITORS=on and GOOGLE_SPEED_API_KEY) and
+each store's Customer interest week (interest.py, only with CRO_INTEREST_READ=on);
 then read the CRO pages' default views (service.warm_views) so a visit answers from the cache. At
 start-up it first loads both stores' snapshots, timezones and product lists, so the first visit to
 Home or the CRO page does not wait for them; the first round, 30 s later, warms the views.
@@ -41,6 +42,7 @@ from . import (
     competitor_speed,
     data,
     homepage_ideas,
+    interest,
     journey,
     search_pages,
     service,
@@ -87,6 +89,8 @@ def run_once() -> dict[str, Any]:
         out["stores"][store].update(_behaviour_reads(store))
     # Weekly CrUX speed of our stores and the competitors (CRO_COMPETITORS; never raises).
     out["competitor_speed"] = competitor_speed.read_if_due(datetime.now(UTC))
+    # Weekly Customer interest per store (CRO_INTEREST_READ; never raises).
+    out["interest"] = interest.round_if_due(datetime.now(UTC))
     if not cro_config().warm_views:  # CRO_WARM_VIEWS=false (the hosted copy): pages read on demand
         for store in STORE_BRAND:
             out["stores"][store]["warm"] = "off"

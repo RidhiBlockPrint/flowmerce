@@ -917,6 +917,47 @@ function demoJourney(brand, to) {
       row('/products/demo-indigo-quilt', 769, 762, 1011, 140, 82, 61, 3.2, 1.9), row('/blogs/news/care-guide', 1126, 26, 1490, 9, 4, 2, 6.8, null)] } };
 }
 
+/** CRO > Customer interest (owner, 14 Dec 2026): made-up groups in the /api/cro/interest shape
+ * (modules/cro/interest.py summary), the four weeks to the last whole week before `to` against the four before. */
+function demoInterest(brand, to) {
+  const k = brand === 'cpc' ? 0.45 : 1;
+  const day = new Date(`${to}T00:00:00Z`);
+  const monday = new Date(day); monday.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7) - 7);
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const add = (d, n) => { const x = new Date(d); x.setUTCDate(x.getUTCDate() + n); return x; };
+  const recentFrom = add(monday, -21);
+  const totals = { views: Math.round(76000 * k), views_before: Math.round(80600 * k), carts: Math.round(8400 * k), units: Math.round(3800 * k), units_before: Math.round(2750 * k), net_cents: Math.round(24300000 * k) };
+  totals.per_1000 = Math.round(10000 * totals.units / totals.views) / 10;
+  // [name, views, views before, units, units before, average price in dollars, tag]
+  const groups = {
+    category: [['Tablecloth', 38400, 28200, 1950, 1040, 62, 'push'], ['Quilt', 23200, 39700, 440, 815, 140, 'fix'], ['Napkin', 3550, 2850, 470, 250, 45, 'push'],
+      ['Pillow cover', 2890, 5140, 325, 435, 46, 'easy'], ['Placemat', 1800, 1400, 120, 64, 56, null], ['Table runner', 1710, 1500, 118, 77, 36, null],
+      ['Tissue box cover', 1080, 560, 190, 60, 23, 'push'], ['Tree skirt', 890, 400, 40, 9, 47, null], ['Curtain', 465, 560, 9, 4, 120, 'fix'], ['Lampshade', 226, 180, 0, 0, 60, 'fix']],
+    shape: [['Square & rectangle', 23050, 19300, 905, 540, 62, null], ['Round', 8070, 5720, 415, 210, 70, 'push']],
+    edge: [['Scallop edge', 10490, 7540, 795, 410, 60, 'push'], ['Ruffle', 3440, 2980, 175, 107, 47, null], ['Embroidered', 2520, 2090, 300, 226, 45, 'push'], ['Piping', 1930, 2750, 127, 158, 44, 'easy']],
+    colour: [['Blue', 22900, 28500, 990, 790, 64, null], ['Green', 18000, 16900, 995, 670, 62, null], ['Red', 11700, 5550, 605, 188, 62, 'push'],
+      ['Brown / neutral', 10800, 11500, 410, 500, 64, null], ['Pink', 10250, 12300, 530, 420, 65, 'fading'], ['Yellow / gold', 6310, 7500, 215, 260, 63, 'fading'], ['White / ivory', 580, 480, 56, 36, 48, 'push']],
+    print: [['Stripe', 12060, 9200, 1000, 545, 56, 'push'], ['Floral', 2800, 3620, 78, 58, 75, 'fix'], ['Mughal / buta', 2290, 4500, 60, 101, 97, 'fix'], ['Vine / leaf', 1480, 1370, 38, 50, 85, null], ['Ikat', 1030, 730, 47, 14, 64, null]],
+  };
+  const labels = { category: 'Category', shape: 'Tablecloth shape', edge: 'Edge', colour: 'Colour', print: 'Print' };
+  const row = ([name, v, vb, u, ub, price, tag]) => {
+    const views = Math.round(v * k), viewsBefore = Math.round(vb * k), units = Math.round(u * k), unitsBefore = Math.round(ub * k);
+    return { name, views, views_before: viewsBefore, share: views / totals.views, share_before: viewsBefore / totals.views_before,
+      carts: Math.round(views * 0.11), units, units_before: unitsBefore, unit_share: units / totals.units, unit_share_before: unitsBefore / totals.units_before,
+      net_cents: units * price * 100, per_1000: views ? Math.round(10000 * units / views) / 10 : null, tag: views >= 200 ? tag : null }; // as the server: no verdict under 200 views
+  };
+  const dimensions = Object.entries(groups).map(([key, list]) => ({ key, label: labels[key], rows: list.map(row) }));
+  const cards = { push: [], easy: [], fix: [], gaps: [] };
+  for (const d of dimensions) for (const r of d.rows) if (cards[r.tag]) cards[r.tag].push({ ...r, dimension: d.label });
+  cards.push = cards.push.sort((a, b) => b.net_cents - a.net_cents).slice(0, 6);
+  cards.fix = cards.fix.sort((a, b) => (b.views * totals.per_1000 / 1000 - b.units) - (a.views * totals.per_1000 / 1000 - a.units)).slice(0, 6);
+  cards.gaps = [{ words: 'duvet cover', site: Math.round(33 * k), google: 1, example: 'duvet cover' }, { words: 'comforter', site: Math.round(15 * k), google: Math.round(87 * k), example: 'block print comforter' },
+    { words: 'oval', site: Math.round(22 * k), google: 0, example: 'oval tablecloth' }, { words: 'bedspread', site: 6, google: Math.round(52 * k), example: 'block print bedspread' }];
+  return { brand, switched_on: true, weeks_stored: 8, weeks_needed: 8, complete: true,
+    recent: { from: iso(recentFrom), to: iso(add(monday, 6)), weeks: 4 }, before: { from: iso(add(recentFrom, -28)), to: iso(add(recentFrom, -1)), weeks: 4 },
+    totals, dimensions, cards, print_known: 0.29, currency: 'USD', states: { ga4: 'ok', gsc: 'ok' }, notes: {} };
+}
+
 export const routes = [
   ['GET', '/cro/overview', ({ query, db }) => {
     const { brand } = storeOf(query);
@@ -1095,6 +1136,7 @@ export const routes = [
   ['GET', '/cro/page-attention', ({ query, db }) => demoAttention(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
   ['GET', '/cro/journey', ({ query, db }) => demoJourney(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
   ['GET', '/cro/homepage-ideas', ({ query, db }) => demoHomepage(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
+  ['GET', '/cro/interest', ({ query, db }) => demoInterest(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
   ['GET', '/cro/homepage-offers', ({ query, db }) => demoOffers(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
   ['PUT', '/cro/homepage-sites', ({ query, body }) => {
     const { brand } = storeOf(query);

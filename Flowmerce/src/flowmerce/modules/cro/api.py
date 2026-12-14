@@ -32,6 +32,7 @@ from . import (
     homepage_claude,
     homepage_ideas,
     homepage_offers,
+    interest,
     scheduler,
     service,
     sync,
@@ -244,6 +245,16 @@ def homepage_view(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     require_perm(request, "view")
     _known(brand)
     return homepage_ideas.for_tab(brand)
+
+
+@cro.get("/interest")
+def interest_view(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Customer interest: what shoppers look at, want, buy and search for, by category, tablecloth
+    shape, edge, colour and print, the last four whole weeks against the four before (read once a
+    week; stored answers only)."""
+    require_perm(request, "view")
+    _known(brand)
+    return interest.for_tab(brand)
 
 
 @cro.post("/homepage-ideas/mark")

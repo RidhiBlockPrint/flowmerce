@@ -2,6 +2,36 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-14 (CRO Customer interest: what our shoppers want, and what to push)
+
+### Added
+- CRO › **Customer interest**, its own sidebar page after Homepage ideas (owner, 14 Dec 2026: "pata lage customer ka
+  interest kisme hai"; `docs/plans/cro-customer-interest.md`). What shoppers look at (GA4 product views, US
+  visitors), want (add-to-carts), buy (our orders) and search for (our search box and Google), grouped by category,
+  tablecloth shape, edge, colour and print, the last four whole weeks against the four before. Groups are compared
+  by their share of views and of pieces sold, so a store-wide rise such as Black Friday does not make everything look
+  like it is rising. Four cards, each line with its proof and one "What to do": **Push these**, **Few see them, but
+  they sell**, **Looked at, not bought** and **Searched for, we don't sell** (searches whose words are in none of our
+  product names, such as "duvet cover"). Then all the figures, one way of looking at a time.
+- `modules/cro/interest.py` and `interest_words.py`: a weekly read per store (from Thursday noon, store time) from the
+  CRO round, behind `CRO_INTEREST_READ` (off by default): one row per store and week in the new table
+  `flowmerce.cro_interest_week` (`new-database-sql/cro_interest.sql`, undo `cro_interest_rollback.sql`; not yet
+  run). The first read goes eight weeks back; a part that failed is read again 6 hours later. `GET /api/cro/interest`
+  reads the stored weeks only: the page makes one request when it opens.
+- Checks: pytest (96 new tests), ruff, mypy; node tests (9 new); a break-check of 52 deliberate breaks, all caught; a
+  dry-run read of 8 Ridhi weeks against live GA4, Search Console and the order copy (nothing saved; about 2 s and
+  70-90 KB per week); browser check of the demo at 390 and 1280 px. Reviewer's points fixed: a retry reads only the
+  part that failed and keeps the rest; a round stops at the first week Google fails; a part saved as "not set up"
+  is read once Google is set up; "Few see them" is measured within its own way of looking (shape counts only
+  tablecloths); the store's time zone is never guessed as UTC; a group gone to nothing still shows; other words
+  for the same thing ("xmas") work after the words are made singular; sales are named "before discounts", and
+  the page says orders are from every country while views are US only.
+- Switched on locally 14 Dec 2026 (`cro_interest.sql` run by the owner, `CRO_INTEREST_READ=on`): the first read
+  saved 8 weeks for each store in 32 s. Found in that check and fixed: Cotton Print Club's GA4 has no product views
+  before 16 Nov 2026 (and Search Console nothing before 9 Nov), so a week GA4 has no views for is now left out of
+  the figures (its sales too) and the cards wait until eight weeks have views; the page says how many have them. The four cards
+  now sit one under the other, full width, their lines up to three a row (owner: no empty space beside them).
+
 ## 2026-12-14 (CRO Homepage ideas: a plainer page and "Quick fixes for our homepage")
 
 ### Added

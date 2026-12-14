@@ -24,6 +24,9 @@ export const TABS = [
     { key: 'attention', label: 'Page attention' },
     // Our homepage against the brands we watch, read once a week (owner, 11 Dec 2026; docs/plans/cro-homepage-ideas.md).
     { key: 'homepage', label: 'Homepage ideas' },
+    // What shoppers look at, want, buy and search for, by category, shape, edge, colour and print (owner, 14 Dec 2026;
+    // docs/plans/cro-customer-interest.md).
+    { key: 'interest', label: 'Customer interest' },
     { key: 'conversion', label: 'Conversion' },
     { key: 'landing', label: 'Landing pages' },
     { key: 'checkout', label: 'Cart & checkout' },
