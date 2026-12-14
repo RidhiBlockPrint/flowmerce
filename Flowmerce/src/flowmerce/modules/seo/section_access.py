@@ -13,7 +13,7 @@ module stays closed until it is added there.
   * hidden: refused, reading included;
   * view:   reading only, every change refused;
   * full:   allowed, and the route's own permission check still applies (permissions.py).
-Settings addresses are for owners and admins only. People without Supabase access (the
+Settings addresses are for owners and admins only. People without per-person access (the
 owner's own computer, the earlier local accounts) are not affected.
 
 Errors: a refusal is returned as a sentence for the person (app.py answers 403 with it).

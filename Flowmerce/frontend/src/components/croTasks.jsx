@@ -13,7 +13,7 @@
  */
 import { useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
-import { useApp } from '../lib/app';
+import { useApp, useChangeable } from '../lib/app';
 import { fmtDay } from '../lib/format';
 import { NOBODY, ROLES, TASK_STATUS, TASK_TONE, canPress, doneUnfinished, filterTasks, isFinished, mondayOf, moneyAtStake, peopleFor, roleLabel, statusLabel, weekDays, weekRows } from '../lib/croTasks';
 import { CroEmpty, ExplainedError } from './cro';
@@ -79,7 +79,7 @@ export function useTaskStatus(brand, onSaved) {
 
 export function TaskStatusSeg({ task, saving, onStatus }) {
     return (<span className={`seg sm${saving ? ' busy' : ''}`} role="group" aria-label={`Status of ${task.title}`}>
-      {TASK_STATUS.map((s) => <button key={s.key} type="button" aria-pressed={task.status === s.key} disabled={saving}
+      {TASK_STATUS.map((s) => <button key={s.key} type="button" aria-pressed={task.status === s.key} disabled={saving || !onStatus}
         title={s.key === 'done' && doneUnfinished(task) ? 'Press Done again to finish its Change log line and check' : undefined}
         onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (canPress(task, s.key)) onStatus(s.key); }}>{s.label}</button>)}
     </span>);
@@ -104,6 +104,7 @@ export function TeamTasksPage({ brand }) {
     const [status, setStatus] = useState('');
     const [weeks, setWeeks] = useState(0);
     const change = useTaskStatus(brand, () => q.reload());
+    const canChange = useChangeable('cro');
     if (q.error) return <ExplainedError error={q.error} onRetry={q.reload}/>;
     if (!q.data) return <LoadingBlock rows={5}/>;
     const d = q.data;
@@ -133,10 +134,10 @@ export function TeamTasksPage({ brand }) {
       <Card className="span-12" title="All tasks" sub="Open ones by due date, then Done. Click one for the page, the evidence and the fix.">
         {shown.length ? (<Paged rows={shown} size={15} resetKey={`${role}|${person}|${status}`}>
           {(page) => <div className="col" style={{ gap: 8 }}>{page.map((t) => <TaskRow key={`${t.brand}:${t.source_key}`} task={t} brands={brand === 'all' ? me.brands : null}
-            saving={change.saving === t.source_key} onStatus={(s) => change.set(t, s)}/>)}</div>}
-        </Paged>) : <CroEmpty icon="checkCircle" title={d.tasks.length ? 'No task matches these filters' : 'No tasks yet'}>Give a fix to someone with &ldquo;Assign&rdquo; on an Action plan card.</CroEmpty>}
+            saving={change.saving === t.source_key} onStatus={canChange ? (s) => change.set(t, s) : null}/>)}</div>}
+        </Paged>) : <CroEmpty icon="checkCircle" title={d.tasks.length ? 'No task matches these filters' : 'No tasks yet'}>{canChange ? <>Give a fix to someone with &ldquo;Assign&rdquo; on an Action plan card.</> : 'Fixes given to someone on the Action plan show here.'}</CroEmpty>}
       </Card>
-      <TeamCard brand={brand === 'all' ? 'ridhi' : brand} people={d.people} disabled={!d.available} onSaved={q.reload}/>
+      <TeamCard brand={brand === 'all' ? 'ridhi' : brand} people={d.people} disabled={!d.available} canChange={canChange} onSaved={q.reload}/>
     </div>);
 }
 
@@ -180,7 +181,7 @@ function TaskRow({ task, brands, saving, onStatus }) {
 }
 
 /** The team list the Assign box offers: first names and the roles each person does (no emails or phones). */
-function TeamCard({ brand, people, disabled, onSaved }) {
+function TeamCard({ brand, people, disabled, canChange, onSaved }) {
     const toast = useToast();
     const [edit, setEdit] = useState(null);   // null = reading; otherwise the rows being edited
     const [saving, setSaving] = useState(false);
@@ -200,9 +201,9 @@ function TeamCard({ brand, people, disabled, onSaved }) {
     };
     return (<Card className="span-12" title="Team" sub="Who can be given a task, and the roles each person does. First names only; both brands share this list."
       actions={edit ? <><Button size="sm" variant="ghost" onClick={() => setEdit(null)}>Cancel</Button><Button size="sm" variant="primary" loading={saving} disabled={saving} onClick={save}>Save team</Button></>
-          : <Button size="sm" icon="edit" disabled={disabled} onClick={start}>Edit team</Button>}>
+          : canChange ? <Button size="sm" icon="edit" disabled={disabled} onClick={start}>Edit team</Button> : null}>
       {!edit ? (active.length ? <div className="tt-team">{active.map((p) => <span key={p.name} className="lane-chip plain"><Icon name="users" size="sm"/><b>{p.name}</b>&nbsp;· {p.roles?.length ? p.roles.map(roleLabel).join(', ') : 'no role yet'}</span>)}</div>
-          : <div className="muted small">Nobody on the list yet. Press &ldquo;Edit team&rdquo; to add the people who make the fixes.</div>)
+          : <div className="muted small">Nobody on the list yet.{canChange ? <> Press &ldquo;Edit team&rdquo; to add the people who make the fixes.</> : null}</div>)
           : (<div className="col" style={{ gap: 10 }}>
             {edit.map((p, i) => (<div key={i} className="tt-team-row">
               <input className="input sm" value={p.name} maxLength={100} placeholder="First name" aria-label={`Name of person ${i + 1}`} onChange={(e) => change(i, { name: e.target.value })}/>

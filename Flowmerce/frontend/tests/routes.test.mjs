@@ -150,6 +150,16 @@ test('Competitors and Competitor ads show only while their own switches are on',
     assert.equal(creativeMenu(['croCompetitors']).includes('Competitor ads'), true);
 });
 
+test('Video and Static briefs show only while CREATIVE_VERSION_BRIEFS is on', () => {
+    // Owner, 14 Dec 2026: the server lists creativeBriefs in pagesOff while the switch is off; one name hides both.
+    const creativeMenu = (off) => moduleLists(NAV.find((e) => e.id === 'creative'), () => true, off).items.map((i) => i.label);
+    const off = creativeMenu(['creativeBriefs']);
+    assert.equal(off.includes('Video briefs') || off.includes('Static briefs'), false);
+    const on = creativeMenu([]);
+    assert.ok(on.includes('Video briefs') && on.includes('Static briefs'));
+    assert.ok(creativeMenu(['creativeCompetitorAds']).includes('Video briefs'), 'the other Creative switch leaves briefs alone');
+});
+
 test('Automation lives inside SEO & Blog (Advanced), and Shipping and CRO open their own page', () => {
     assert.ok(!NAV.some((e) => e.label === 'Automation'));
     assert.equal(NAV.find((e) => e.id === 'seo').advanced.find((i) => i.label === 'Automation').to, '/automation');

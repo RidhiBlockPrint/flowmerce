@@ -16,6 +16,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
+import { useChangeable } from '../lib/app';
 import { fmtDate, fmtDay, fmtInt, fmtZoned } from '../lib/format';
 import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, IDEA_CONFIDENCE, attentionEmpty, checkText, claudeIdeasByMark, gapCount, gapsText, homepageChecks, homepageFigures, ideaFigureText, ideaMeasureText, ideasByMark, ideasMadeText, linkedFrom, offerLines, offersCompareText, offerTags, orderRateVerdict, pageName, pricesText, sectionName, shareText, signalWhere, storeTimezone, todayIn, topStripText, weeklyText } from '../lib/cro';
 import { ClarityLinks } from './croAttention';
@@ -183,13 +184,14 @@ function VisitorsGo({ attention, figures }) {
 /** "Ideas for this week" (phase B, owner 14 Dec 2026): Claude's ideas for our homepage, each kept only when the brands'
  * quoted words and our figures match what is stored (cro/homepage_claude.py). Marks work as on "They do it, we don't". */
 function ClaudeIdeas({ ideas, marks, brand, onSaved }) {
+    const canChange = useChangeable('cro');   // "Make new ideas" spends the Claude budget: never for View-only people
     if (!ideas || (!ideas.switched_on && !ideas.items?.length)) return null;
     const { toTry, notForUs } = claudeIdeasByMark(ideas.items, marks);
     const made = ideasMadeText(ideas, ideas.made_at ? fmtZoned(ideas.made_at, storeTimezone(brand)) : '');
     return (<Card>
       <h2 style={BIG.h2}>Ideas for this week</h2>
       {ideas.made_at ? <p style={BIG.lead}>Claude&rsquo;s ideas for our homepage. Each one quotes what other brands really show and one of our own figures; ideas that could not be checked are left out.</p> : null}
-      {!ideas.made_at ? <p style={BIG.lead}>No ideas from Claude yet. They come each week after the homepages are read, or press &ldquo;Make new ideas&rdquo;.</p> : null}
+      {!ideas.made_at ? <p style={BIG.lead}>No ideas from Claude yet. They come each week after the homepages are read{canChange ? <>, or press &ldquo;Make new ideas&rdquo;</> : null}.</p> : null}
       {ideas.made_at && !ideas.items.length ? <p style={{ ...BIG.body, margin: '14px 0 0', color: 'var(--ink-2)' }}>No idea passed the check this time.</p> : null}
       {ideas.made_at && ideas.items.length && !toTry.length && !notForUs.length ? <p style={{ ...BIG.body, margin: '14px 0 0', color: 'var(--ink-2)' }}>Every idea is marked. The ones we did are under &ldquo;Changes we made&rdquo;.</p> : null}
       {toTry.length ? <ol style={{ ...LIST, marginTop: 16 }}>{toTry.map((x) => <ClaudeIdeaRow key={x.key} x={x} brand={brand} onSaved={onSaved}/>)}</ol> : null}
@@ -201,7 +203,7 @@ function ClaudeIdeas({ ideas, marks, brand, onSaved }) {
         </li>))}</ul>
       </details>) : null}
       {made ? <p style={{ ...BIG.note, margin: '16px 0 0' }}>{made} A brand showing something is a sign it may work for them, not proof.</p> : null}
-      {ideas.switched_on ? <MakeIdeas brand={brand} running={ideas.running} onDone={onSaved}/> : null}
+      {ideas.switched_on && canChange ? <MakeIdeas brand={brand} running={ideas.running} onDone={onSaved}/> : null}
     </Card>);
 }
 
@@ -209,6 +211,7 @@ function ClaudeIdeas({ ideas, marks, brand, onSaved }) {
 function ClaudeIdeaRow({ x, brand, onSaved }) {
     const [open, setOpen] = useState(false);
     const sure = IDEA_CONFIDENCE[x.confidence] ?? IDEA_CONFIDENCE.low;
+    const canChange = useChangeable('cro');
     return (<li style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '14px 16px', background: 'var(--surface)' }}>
       <div className="row" style={{ gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <b style={{ fontSize: 18 }}>{x.title}</b>
@@ -227,7 +230,7 @@ function ClaudeIdeaRow({ x, brand, onSaved }) {
           <div style={{ color: 'var(--ink-2)' }}>&ldquo;{e.words}&rdquo;</div>
         </li>))}</ul>
       </details>
-      {open ? <DidThis r={x} brand={brand} onSaved={onSaved} onCancel={() => setOpen(false)}/> : (<div className="row" style={{ gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
+      {!canChange ? null : open ? <DidThis r={x} brand={brand} onSaved={onSaved} onCancel={() => setOpen(false)}/> : (<div className="row" style={{ gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
         <Button variant="primary" icon="check" onClick={() => setOpen(true)} style={BTN}>We did this</Button>
         <MarkButton brand={brand} body={{ key: x.key, state: 'not_for_us' }} done="Moved to Not for us." onSaved={onSaved}>Not for us</MarkButton>
       </div>)}
@@ -284,6 +287,7 @@ function MakeIdeas({ brand, running, onDone }) {
 /** One idea: what it is, why it helps, what we can do, and the brands' own words. */
 function IdeaRow({ r, read, brand, onSaved }) {
     const [open, setOpen] = useState(false);
+    const canChange = useChangeable('cro');
     return (<li style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '14px 16px', background: 'var(--surface)' }}>
       <div className="row" style={{ gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <b style={{ fontSize: 18 }}>{r.label}</b>
@@ -300,7 +304,7 @@ function IdeaRow({ r, read, brand, onSaved }) {
           </li>))}
         </ul>
       </details>
-      {open ? <DidThis r={r} brand={brand} onSaved={onSaved} onCancel={() => setOpen(false)}/> : (<div className="row" style={{ gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
+      {!canChange ? null : open ? <DidThis r={r} brand={brand} onSaved={onSaved} onCancel={() => setOpen(false)}/> : (<div className="row" style={{ gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
         <Button variant="primary" icon="check" onClick={() => setOpen(true)} style={BTN}>We did this</Button>
         <MarkButton brand={brand} body={{ key: r.key, state: 'not_for_us' }} done="Moved to Not for us." onSaved={onSaved}>Not for us</MarkButton>
       </div>)}
@@ -311,6 +315,7 @@ function IdeaRow({ r, read, brand, onSaved }) {
 function MarkButton({ brand, body, done, onSaved, children }) {
     const toast = useToast();
     const [saving, setSaving] = useState(false);
+    const canChange = useChangeable('cro');
     const send = async () => {
         setSaving(true);
         try {
@@ -323,7 +328,7 @@ function MarkButton({ brand, body, done, onSaved, children }) {
             setSaving(false);
         }
     };
-    return <Button loading={saving} onClick={send} style={BTN}>{children}</Button>;
+    return canChange ? <Button loading={saving} onClick={send} style={BTN}>{children}</Button> : null;
 }
 
 /** "We did this": the day the change went live on the store (today unless changed) and a short note. */
@@ -569,6 +574,7 @@ function WatchList({ brand, watch, onSaved }) {
     const [saving, setSaving] = useState(false);
     const [suggest, setSuggest] = useState(null);
     const [asking, setAsking] = useState(false);
+    const canChange = useChangeable('cro');
     const shown = list ?? watch.sites;
     const full = shown.length >= watch.max;
     const fromList = async () => {
@@ -603,18 +609,19 @@ function WatchList({ brand, watch, onSaved }) {
     const who = watch.saved ? `Saved${watch.updated_by ? ` by ${watch.updated_by}` : ''}${watch.updated_at ? ` on ${fmtDate(String(watch.updated_at).slice(0, 10))}` : ''}.` : 'A suggested list until the team saves one.';
     return (<Card>
       <h2 style={BIG.h2}>Brands we watch</h2>
-      <p style={BIG.lead}>The brands whose homepages we compare with ours: at most {watch.max}, as websites (for example brooklinen.com). Press a brand to take it off, then Save. {who}</p>
+      <p style={BIG.lead}>The brands whose homepages we compare with ours: at most {watch.max}, as websites (for example brooklinen.com).{canChange ? ' Press a brand to take it off, then Save.' : ''} {who}</p>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
-        {shown.map((s) => (<button key={s} type="button" className="chip" style={CHIP} title={`Stop watching ${s}`} onClick={() => setList(shown.filter((x) => x !== s))}>{s} ✕</button>))}
-        {!shown.length ? <span style={{ ...BIG.body, color: 'var(--ink-2)' }}>No brands watched yet: add their websites below.</span> : null}
+        {shown.map((s) => (canChange ? <button key={s} type="button" className="chip" style={CHIP} title={`Stop watching ${s}`} onClick={() => setList(shown.filter((x) => x !== s))}>{s} ✕</button>
+            : <span key={s} className="chip" style={CHIP}>{s}</span>))}
+        {!shown.length ? <span style={{ ...BIG.body, color: 'var(--ink-2)' }}>No brands watched yet{canChange ? ': add their websites below' : ''}.</span> : null}
       </div>
-      <div className="row mt-16" style={{ gap: 8, flexWrap: 'wrap' }}>
+      {canChange ? <div className="row mt-16" style={{ gap: 8, flexWrap: 'wrap' }}>
         <input className="input" style={{ flex: '1 1 200px', fontSize: 15, height: 38 }} placeholder="Add a website" value={typed} aria-label="Add a website"
           onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} disabled={shown.length >= watch.max}/>
         <Button icon="plus" onClick={add} disabled={!typed.trim() || shown.length >= watch.max} style={BTN}>Add</Button>
         <Button icon="users" loading={asking} onClick={fromList} style={BTN}>From the competitor list</Button>
         <Button variant="primary" loading={saving} onClick={save} disabled={list === null} style={BTN}>Save</Button>
-      </div>
+      </div> : null}
       {suggest ? <Suggestions suggest={suggest} shown={shown} full={full} onAdd={(site) => setList([...shown, site])}/> : null}
     </Card>);
 }

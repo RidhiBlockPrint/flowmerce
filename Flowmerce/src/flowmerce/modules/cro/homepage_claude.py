@@ -46,7 +46,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 import threading
 from collections import Counter
@@ -59,7 +58,7 @@ from ..seo.services import ai_budget
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseClient, SupabaseError
 from . import clarity, data, homepage_ideas, homepage_read, homepage_signals
-from .config import STORE_BRAND, cro_client, store_for
+from .config import STORE_BRAND, cro_client, store_for, switch_on
 
 log = logging.getLogger(__name__)
 
@@ -87,9 +86,9 @@ class IdeasError(ValueError):
 
 
 def switched_on() -> bool:
-    """CRO_HOMEPAGE_IDEAS=true: Claude's homepage ideas are made (off by default, as it spends
-    money)."""
-    return (os.environ.get("CRO_HOMEPAGE_IDEAS") or "").strip().lower() in ("true", "1", "yes")
+    """CRO_HOMEPAGE_IDEAS=on (or true, 1, yes): Claude's homepage ideas are made (off by default,
+    as it spends money)."""
+    return switch_on("CRO_HOMEPAGE_IDEAS")
 
 
 # ----------------------------------------------------------------------------- pure

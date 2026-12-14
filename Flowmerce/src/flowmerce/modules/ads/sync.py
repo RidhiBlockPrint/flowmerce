@@ -280,16 +280,27 @@ def snapshot(key: str, meta: MetaClient, today: date, c: SupabaseClient | None) 
     return 0
 
 
+# The window each account's audience read came back empty for (no spend in those days). Nothing is
+# saved then, so the database cannot say it was read; this keeps Meta's two requests to once a day
+# instead of every run (14 Dec 2026). One date per ad account; a restart costs one more read.
+_EMPTY_AUDIENCE: dict[str, date] = {}
+
+
 def audiences(key: str, meta: MetaClient, today: date, c: SupabaseClient | None) -> int:
     """Read and save the 30 days ending SETTLE_DAYS ago by age and gender, and by placement, once a
     day (Ads > Audiences). Returns the rows saved (0 when already saved, on the old database, or
     when it failed: problems are only logged, so the run itself still counts)."""
     until = today - timedelta(days=SETTLE_DAYS)
     since = until - timedelta(days=AUDIENCE_DAYS - 1)
+    if _EMPTY_AUDIENCE.get(key) == until:
+        return 0
     try:
         if data.audience_saved(key, until, c):
             return 0
-        return data.save_audience(key, since, until, meta.audience(since, until), c)
+        saved = data.save_audience(key, since, until, meta.audience(since, until), c)
+        if not saved:
+            _EMPTY_AUDIENCE[key] = until
+        return saved
     except MetaError as e:
         log.warning("Ads: the audience read of %s was not done: %s", key, e.message)
     except SupabaseError as e:

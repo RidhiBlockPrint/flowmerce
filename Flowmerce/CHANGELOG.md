@@ -38,6 +38,69 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   the Phones / Computers switch stays when only one device has pages. Browser check on the
   demo at 1280 and 390 px. No server change; the page still makes one request when it opens.
 
+## 2026-12-14 (the public GitHub Pages demo removed)
+
+### Removed
+- The public demo website at ridhiblockprint.github.io/flowmerce (owner, 14 Dec 2026: "delete the demo thing",
+  website only). The CI jobs `Build demo for GitHub Pages` and `Deploy demo to GitHub Pages` are gone, with what only
+  that build used: the static-export branch of `frontend/next.config.mjs` and the pre-built article pages in
+  `app/articles/[id]/page.jsx`. GitHub Pages is switched off for the repository. The demo figures stay: the local
+  `frontend-demo` preview and the screen tests use them. Way back: revert this change and switch Pages on again
+  (Settings → Pages → Source: GitHub Actions).
+
+## 2026-12-14 (the `cryptography` dependency removed)
+
+### Removed
+- `cryptography` from the `seo` extra in `pyproject.toml` (owner, 14 Dec 2026: "remove the unused cryptography
+  package too"). It sealed each person's Supabase tokens in `identity.py`, which was removed with the old Supabase
+  sign-in the same day; no Flowmerce code imports it any more. It stays installed because `google-auth` needs it,
+  so the image and memory use do not change. Way back: add the line again.
+
+## 2026-12-14 (Five small fixes found while switching on the Droplet's CRO and Creative pages)
+
+### Fixed
+- **Every CRO switch takes "on"** (owner's "Yes, start the fixes", 14 Dec 2026). `CRO_CODE_HEALTH`, `CRO_BUNDLES`,
+  `CRO_GOAL_PACE`, the six CRO read switches in `cro_config()`, `CRO_HOMEPAGE_READ` and `CRO_HOMEPAGE_IDEAS` took only `true`/`1`/`yes`, so
+  `CRO_BUNDLES=on` on the Droplet left bundles off. One reader in `cro/config.py` (`switch_on`, words in
+  `SWITCH_ON_WORDS`: on, 1, true, yes; any case) now serves every CRO switch.
+- **Video and Static briefs leave the sidebar while `CREATIVE_VERSION_BRIEFS` is off** (they showed, then opened a
+  "switched off" note). The server's `pagesOff` list is now one table of sidebar names and switch readers.
+- **A blog that publishes itself never updates an existing Shopify article.** If the article is already linked to a
+  Shopify article, or Shopify already has one at its address (handle), Flowmerce sends nothing: the request waits under
+  Publishing for a person, the calendar slot says why, and the audit log has `publish.auto_refused`. If Shopify cannot
+  be asked, the blog also waits for a person and the slot says so. Shopify's article list is read once per automatic
+  send. A person's own publish still adopts an existing article as before (the retry-after-a-lost-answer case).
+- **An idle Meta ad account is asked for its audience once a day, not every hourly run.** With no spend in the 30 days
+  Meta returns no rows, nothing was saved, and the two requests repeated each run. The app now remembers the empty
+  window per account until the next day (a restart costs at most one more read; a failed read is still retried).
+- **View-only people see no change buttons on CRO and Ads** (team sign-in, the same rule as Shipping). They still see
+  the figures, statuses, owners, notes and marks; Sync now, goals, notes, experiments, alarms, the change log, the
+  Action plan's statuses, Assign and Start experiment, team tasks, homepage marks, watched brands, the competitor list,
+  the Ads goal, diagnosis marks, rules, the live offer and Today's marks are left out. A View-only person never asks
+  Claude for a new CRO plan, not even the automatic first ask. No CRO text tells them to press a button they do not
+  have. The server already refused all of these.
+
+### Tests
+- `tests/unit/cro/test_switch_words.py` (new), and new tests in `tests/integration/seo/test_http.py`,
+  `tests/unit/seo/test_auto_publish.py`, `tests/unit/ads/test_audiences.py`, `frontend/tests/routes.test.mjs` and
+  `frontend/tests/access-on-screen.test.mjs`. A broken copy of each fix made its tests fail. The reviewer's first read sent it back (a Shopify failure during the new check
+  crashed the blog step, `CRO_HOMEPAGE_READ`, button hints, a second Shopify read); all four fixed and tested.
+
+### Not checked
+- No browser check of a View-only sign-in: on this computer everyone is "full". Checked by reading the source (tests)
+  and the build only.
+
+## 2026-12-14 (Ads > Checks and CRO promo codes: no wait for Shopify's code list)
+
+### Fixed
+- **Ads > Checks took 4.3 s on the first open each hour** (owner asked, 14 Dec 2026). Shopify's list of live discount
+  codes (872 for Ridhi, 652 for CPC) takes 3-4 s to read and was kept an hour, so the first person each hour waited.
+  Now, once the hour is up, the last list is answered at once while a fresh one is read in the background; a list
+  older than 3 hours is not used, and the page waits for Shopify as before. A failed background read keeps the last
+  list, goes to the log and is tried again after 10 minutes. CRO's Discount codes card uses the same reader. Measured
+  locally: 4.26 s before, 0.00 s after the hour. `cro/shopify.py`, tests in `tests/unit/cro/test_promo_codes.py`.
+  Undo: revert this change; no setting or stored data is involved.
+
 ## 2026-12-14 (CRO Homepage ideas: Claude's "Ideas for this week", phase B)
 
 ### Added
@@ -93,6 +156,41 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 ### Known limits
 - A before and after is not a fair test, least of all over Christmas; Shopify's check covers all devices together; the
   weekly "after" figure comes about 4 weeks after the change.
+
+## 2026-12-14 (Flowmerce's own sign-in, step 7: the Supabase sign-in code removed)
+
+### Removed
+- Owner, 14 Dec 2026 ("remove the old supabase sign-in code now"), after two days of the team on the own sign-in:
+  the Supabase Auth sign-in (ADR 0012's password check) is gone. Deleted `modules/seo/identity.py`,
+  `modules/seo/team_supabase.py`, `tests/integration/seo/test_supabase_identity.py`,
+  `tests/integration/seo/test_team_supabase.py` and `tests/fixtures/supabase.py`. The settings `FLOWMERCE_SIGN_IN`
+  and `FLOWMERCE_SUPABASE_KEY` are no longer read; the Droplet's two lines are harmless until the owner deletes them.
+- Settings → Team no longer sends `signIn` or `canAddPeople`; the screen's "needs the Supabase secret key" notes and
+  its Supabase wording are gone (`teamAccess.jsx`, `lib/team.mjs`, `lib/passwords.mjs`).
+
+### Changed
+- Flowmerce's own sign-in is on whenever the hosted copy has `FLOWMERCE_SUPABASE_URL` and
+  `FLOWMERCE_SUPABASE_SECRET_KEY` (`config.own_sign_in_on`). Without them the owner key and the server's local
+  accounts sign in, as before ADR 0012, and the server says so at start. So a lost key line re-opens the owner key
+  as a full admin even after an owner has a password (before, it fell back to the Supabase sign-in, where the owner
+  key signed nobody in).
+- What the own sign-in borrowed from `identity.py` moved into its own files: the HTTP client (with `set_transport` for
+  tests) into `accounts_store.py`; the local record each person mirrors, the store-to-brand map and the record's
+  password marker into `accounts.py`. The marker keeps its old value, `disabled$supabase`, because records hold it.
+- `team.py` calls `team_accounts.py` directly (no `backend()` choice); its errors are `team_accounts.TeamError`.
+- The tests of what each section allows moved to `tests/integration/seo/test_accounts_access.py`, and the Team rules
+  that were only tested against the Supabase stand-in were added to `test_team_accounts.py`.
+- ADR 0012 is marked superseded by ADR 0014; the hosting guide, setup guide, `.env.example`, roadmap (D10) and file
+  registry follow.
+
+### Not done
+- The owner's and admin's old logins in Supabase's shared `auth.users` are untouched (they no longer open Flowmerce);
+  deleting them is a live data change for its own yes. The local `identity_sessions` table is no longer used or
+  made; existing copies are left as they are. `cryptography` in `pyproject.toml` was only for `identity.py`; it is
+  left for a separate clean-up.
+
+### Way back
+- Revert this change and deploy again. There is no settings switch back any more.
 
 ## 2026-12-12 (Ads: Checks covers planned ads, vertical versions, scaling ad sets, fresh creative and page loads)
 
@@ -421,6 +519,88 @@ change; the four `production_*` columns can stay, nothing else reads them.
 - On 12 Dec 2026 Cloudflare refused the reader on 11 of 15 sites from this computer; not yet checked from the Droplet.
 - None of the 16 direct competitors has a website in the competitor list yet, so "From the competitor list" offers
   none until the team adds them (CRO › Competitors, Edit list; that page is behind `CRO_COMPETITORS`).
+
+## 2026-12-12 (Flowmerce's own sign-in: nobody is made to change their password)
+
+### Changed
+- Owner, 12 Dec 2026, after the first sign-in on the Droplet: the password an owner or admin gives on Settings → Team
+  works straight away and stays until the person changes it themselves (account menu → Change password). The forced
+  "Choose your own password" box, and the server's hold on every other call until a password was chosen, are removed
+  (`accounts.py`, `app.py`, `api.py` no longer sends `mustChangePassword`, `Shell.jsx`). New people and resets save
+  `must_change_password = false`; the two people moved across on 12 Dec still carry `true`, which nothing reads now.
+  A reset is recorded in the table's history as "password_set", with the owner or admin who gave it as the actor.
+- The owner key still signs in as the owner only until an owner has a password; the owner sets one from the account
+  menu when they want.
+
+### Fixed
+- Typing in the forced password box pulled the cursor back to the first field on every key (the box was rebuilt with
+  a new close action each time, and the dialog re-focused on every rebuild). The box is gone, and `Dialog`
+  (`overlays.jsx`) now focuses once when it opens, whatever the screen around it passes.
+
+### Not checked
+- No browser check: the Change password box only shows in the hosted app with a real sign-in (the demo has no account
+  menu). To check after the deploy: open account menu → Change password and type in each box.
+
+### Way back
+- Revert this change; or, as before, unset `FLOWMERCE_SIGN_IN` on the Droplet and restart.
+
+## 2026-12-12 (Flowmerce's own sign-in, steps 1-4: behind a switch, off)
+
+### Architecture
+- ADR 0014 (owner, 12 Dec 2026): Flowmerce's logins move out of Supabase's shared sign-in store into its own locked
+  table `flowmerce.auth` (`new-database-sql/flowmerce_auth.sql`, run 12 Dec 2026 on the ERP project).
+
+### Added
+- `seo/accounts.py` and `seo/accounts_store.py`: with `FLOWMERCE_SIGN_IN=flowmerce` (plus the Supabase URL and secret
+  key) on the hosted copy, Flowmerce checks passwords against that table. Eight wrong passwords in a row pause the
+  account for 15 minutes, kept in the table. A new or reset person must choose their own password before anything
+  else opens (the server refuses other calls; the Change password box opens by itself and cannot be closed). The
+  owner key signs in only until an owner has a password. Each session reads its person again once a minute.
+- `/api/auth/me` says `identity: "flowmerce"` and adds `mustChangePassword` and `hasPassword` to `access`.
+- Tests: `tests/unit/seo/test_accounts.py`, `tests/integration/seo/test_accounts_sign_in.py`, the stand-in table
+  `tests/fixtures/accounts.py`, and the current-password rule in `frontend/tests/session.test.mjs`.
+- Step 3, `seo/team_accounts.py`: with the own sign-in on, Settings → Team keeps people, their stores and the named
+  roles in the new tables. A person and their sign-in are one row, added in one step (no half-made person to undo);
+  a new or reset person must choose their own password at their next sign-in, and a reset signs them out everywhere
+  at once and clears any pause. Any person may be reset (every sign-in in the table is Flowmerce's own). A role or
+  access change applies at the person's next click. Every change names the owner or admin in the table's history.
+  The page still makes one request when it opens (four table reads behind it). The screen's wording follows the
+  sign-in (`teamWording`, `isOnlineTeam` in `frontend/src/lib/team.mjs`); with Supabase sign-in it is unchanged.
+  Tests: `tests/integration/seo/test_team_accounts.py`, `frontend/tests/team.test.mjs`.
+
+### Changed
+- `identity.enabled()` is off while the own sign-in is on, so only one of the two ever signs people in
+  (`config.own_sign_in_on`). The local people list cannot be changed under either online sign-in.
+
+- Step 4, `new-database-sql/flowmerce_auth_move_people.sql`: copies the active owners and admins from today's
+  Supabase people list into `flowmerce.auth` (same workspace, role and brands, no password, `moved_from_user_id`
+  kept). Dry run on 12 Dec 2026: 2 people (1 owner, 1 admin), no picked brands, nothing to refuse, no other members
+  on Supabase. Moved on 12 Dec 2026 at the owner's yes; the check showed 2 people (1 owner, 1 admin), none with a
+  password, 2 "added" history lines, and the Supabase people list unchanged.
+
+### Known limits
+- Off everywhere until step 4 (move the owner and admin across). With the switch on today only the owner key would
+  get in, until the owner adds people on Settings → Team.
+- A sign-in's own saves (time, wrong-password count, new password) are sent once, not retried, so a wrong password
+  is never counted twice; a brief Supabase error during a correct sign-in asks the person to try again.
+- Role changes and deletions name the admin's workspace as well as the role (the secret key passes the database's
+  row rules), so a role of another workspace cannot be changed from here (reviewer, 12 Dec).
+- If the stores picked for a new person cannot be saved, the person is added with no store and the message says so
+  (the Supabase path removes the half-made person instead; here the person and sign-in are one row already saved).
+- Not checked against the real table: the combined read of a person with their workspace, stores and access role
+  (`accounts_store.PERSON`, each link named by its constraint, checked in the database on 12 Dec). The tests use a
+  stand-in; the first real read is at step 4.
+- A wrong password for a real account also saves its count (one more database write), so close timing could tell
+  that an account exists; the pauses limit how often anyone can try.
+- Reviewer fixes before commit: a Supabase outage is tried once a minute with one 5-second try (it could have held
+  every page up); a person with no password yet costs the same check as a wrong password; a wrong password whose
+  count cannot be saved is still "wrong password" and still counted by the in-memory pauses; the Team and people-list
+  wording no longer says Supabase under the own sign-in.
+- No browser check yet: the forced Change password box and Settings → Team under the own sign-in need the hosted
+  frontend with a test table.
+
+### Way back
+- Leave `FLOWMERCE_SIGN_IN` unset (the default). Once set on the Droplet: remove it and recreate the container.
 
 ## 2026-12-12 (CRO Offers calendar, phase 1; committed 12 Dec 2026)
 

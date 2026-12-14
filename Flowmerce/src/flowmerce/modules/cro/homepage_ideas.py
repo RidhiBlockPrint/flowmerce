@@ -42,7 +42,6 @@ column says why), GA4 not read (the figures say so and are tried again), Clarity
 from __future__ import annotations
 
 import logging
-import os
 import threading
 from collections.abc import Callable
 from dataclasses import replace
@@ -66,7 +65,7 @@ from . import (
     homepage_read,
     homepage_signals,
 )
-from .config import STORE_BRAND, competitors_on, cro_client, is_new_db, store_for
+from .config import STORE_BRAND, competitors_on, cro_client, is_new_db, store_for, switch_on
 from .drop_cards import CLARITY_DEVICE
 from .landing import norm_path
 
@@ -97,8 +96,8 @@ _lock = threading.Lock()
 
 
 def switched_on() -> bool:
-    """CRO_HOMEPAGE_READ=true: the weekly read runs (off by default; switched on locally first)."""
-    return (os.environ.get("CRO_HOMEPAGE_READ") or "").strip().lower() in ("true", "1", "yes")
+    """CRO_HOMEPAGE_READ=on (or true, 1, yes): the weekly read runs. Off by default."""
+    return switch_on("CRO_HOMEPAGE_READ")
 
 
 # ----------------------------------------------------------------------------- pure

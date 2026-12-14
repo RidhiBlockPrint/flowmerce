@@ -56,7 +56,17 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("CRO_COMPETITORS", "on")
     monkeypatch.setenv("SHIPPING_ORDER_JOURNEY", "on")
     monkeypatch.setenv("CREATIVE_COMPETITOR_ADS", "on")
+    monkeypatch.setenv("CREATIVE_VERSION_BRIEFS", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
+
+
+@pytest.mark.parametrize(("setting", "briefs_off"), [("", True), ("off", True), ("on", False)])
+def test_video_and_static_briefs_leave_the_sidebar_while_switched_off(app, monkeypatch, setting, briefs_off):
+    # Owner, 14 Dec 2026: Video and Static briefs showed in the sidebar with CREATIVE_VERSION_BRIEFS off, then
+    # opened a "switched off" note. Now the sidebar leaves both out until the switch is on.
+    monkeypatch.setenv("CREATIVE_VERSION_BRIEFS", setting)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("creativeBriefs" in pages_off) is briefs_off
 
 
 @pytest.mark.parametrize(("setting", "journey_off"), [("", True), ("off", True), ("on", False)])

@@ -236,6 +236,149 @@ def test_a_failed_live_read_is_not_tried_again_on_every_open() -> None:
     assert len(calls) == 1
 
 
+class CodeShop:
+    """Shopify's code list as the reader sees it: each read answers the next list, or fails."""
+
+    def __init__(self, *lists: list[str] | Exception) -> None:
+        self.lists = list(lists)
+        self.reads = 0
+
+    def gql(self, query: str, variables: dict[str, Any] | None) -> dict[str, Any]:
+        self.reads += 1
+        answer = self.lists.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return page([node(c) for c in answer], False, "")
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
+    """The reader's time in seconds; background reads are queued and run by `run_behind`."""
+    now = {"t": 1_000.0}
+    monkeypatch.setattr(shopify, "_clock", lambda: now["t"])
+    return now
+
+
+@pytest.fixture
+def behind(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    queued: list[Any] = []
+    monkeypatch.setattr(shopify, "_run_behind", lambda store, read: queued.append(read))
+    return queued
+
+
+def run_behind(queued: list[Any]) -> None:
+    while queued:
+        queued.pop(0)()
+
+
+def codes(store: str, shop: CodeShop) -> list[str]:
+    return [d["code"] for d in shopify.live_discounts(store, shop.gql)]
+
+
+HOUR = shopify.LIVE_CODES_SECONDS
+
+
+def test_within_the_hour_the_kept_list_is_answered_and_nothing_is_read(
+    clock: dict[str, float], behind: list[Any]
+) -> None:
+    shop = CodeShop(["A"])
+    codes("RBP", shop)
+    clock["t"] += HOUR - 1
+    assert codes("RBP", shop) == ["A"]
+    assert shop.reads == 1 and behind == []
+
+
+def test_after_the_hour_the_old_list_answers_at_once_and_a_fresh_one_is_read_behind(
+    clock: dict[str, float], behind: list[Any]
+) -> None:
+    shop = CodeShop(["A"], ["A", "NEW10"])
+    codes("RBP", shop)
+    clock["t"] += HOUR  # exactly the hour: due
+    assert codes("RBP", shop) == ["A"]  # the page does not wait for Shopify
+    assert shop.reads == 1 and len(behind) == 1
+    run_behind(behind)
+    assert codes("RBP", shop) == ["A", "NEW10"]
+    assert shop.reads == 2 and behind == []
+
+
+def test_only_one_background_read_runs_per_store_at_a_time(
+    clock: dict[str, float], behind: list[Any]
+) -> None:
+    shop = CodeShop(["A"], ["B"], ["C"])
+    codes("RBP", shop)
+    codes("CPC", shop)
+    clock["t"] += HOUR + 5
+    for _ in range(3):
+        codes("RBP", shop)
+    codes("CPC", shop)
+    assert len(behind) == 2  # one for each store, not one per open
+
+
+def test_a_failed_background_read_keeps_the_old_list_and_waits_ten_minutes(
+    clock: dict[str, float], behind: list[Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    shop = CodeShop(["A"], RuntimeError("Shopify 503"), ["B"])
+    codes("CPC", shop)
+    clock["t"] += HOUR
+    codes("CPC", shop)
+    run_behind(behind)
+    assert "CPC live discounts not refreshed" in caplog.text
+    clock["t"] += shopify.LIVE_RETRY_SECONDS - 1
+    assert codes("CPC", shop) == ["A"] and behind == []  # no new try within 10 minutes
+    clock["t"] += 1
+    assert codes("CPC", shop) == ["A"] and len(behind) == 1
+    run_behind(behind)
+    assert codes("CPC", shop) == ["B"] and shop.reads == 3
+
+
+def test_a_background_read_that_cannot_start_leaves_the_store_free_to_try_again(
+    clock: dict[str, float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shop = CodeShop(["A"], ["B"])
+    codes("RBP", shop)
+    clock["t"] += HOUR
+
+    def no_thread(store: str, read: Any) -> None:
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(shopify, "_run_behind", no_thread)
+    assert codes("RBP", shop) == ["A"]  # the kept list still answers
+    queued: list[Any] = []
+    monkeypatch.setattr(shopify, "_run_behind", lambda store, read: queued.append(read))
+    codes("RBP", shop)
+    run_behind(queued)
+    assert codes("RBP", shop) == ["B"]
+
+
+def test_a_list_just_under_three_hours_old_is_still_answered(
+    clock: dict[str, float], behind: list[Any]
+) -> None:
+    shop = CodeShop(["A"], ["B"])
+    codes("RBP", shop)
+    clock["t"] += shopify.LIVE_KEEP_OLD_SECONDS - 1
+    assert codes("RBP", shop) == ["A"] and shop.reads == 1
+
+
+def test_a_list_three_hours_old_is_not_answered_the_page_waits_for_shopify(
+    clock: dict[str, float], behind: list[Any]
+) -> None:
+    shop = CodeShop(["A"], ["B"])
+    codes("RBP", shop)
+    clock["t"] += shopify.LIVE_KEEP_OLD_SECONDS  # exactly three hours: too old
+    assert codes("RBP", shop) == ["B"]
+    assert shop.reads == 2 and behind == []
+
+
+def test_a_too_old_list_with_shopify_down_raises_instead_of_answering_old_codes(
+    clock: dict[str, float], behind: list[Any]
+) -> None:
+    shop = CodeShop(["A"], RuntimeError("Shopify 503"))
+    codes("RBP", shop)
+    clock["t"] += shopify.LIVE_KEEP_OLD_SECONDS
+    with pytest.raises(RuntimeError, match="Shopify 503"):
+        codes("RBP", shop)
+
+
 def test_live_discounts_ask_for_active_codes_only() -> None:
     assert 'query: "status:active"' in shopify.LIVE_CODES_QUERY
     for kind in ("DiscountCodeBasic", "DiscountCodeBxgy", "DiscountCodeFreeShipping"):

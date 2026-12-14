@@ -1,7 +1,7 @@
 /**
  * Demo module: Ads (Meta Ads + Google Ads). Everything here is synthetic: invented campaigns, ads, search terms and
  * daily figures, sized like a real account so the screens can be judged. No real ad account, name or number is in
- * this file, because the demo data ships inside the web app's public files (and the GitHub Pages demo).
+ * this file, because the demo data ships inside the web app's public files.
  * It answers the /api/ads/... calls the Python module will answer later (docs/plans/ads-module.md), with the same
  * response shapes. Only used when NEXT_PUBLIC_FLOWMERCE_DATA_SOURCE=demo.
  *

@@ -6,6 +6,10 @@ import { Button } from './ui';
 /* ---------- Dialog ---------- */
 export function Dialog({ title, sub, children, footer, onClose, wide, labelledBy }) {
     const ref = useRef(null);
+    // The latest onClose, read when Escape is pressed. Focus is set once when the dialog opens: a parent that passes a
+    // new onClose on every render must not pull the cursor back to the first field while someone types (12 Dec 2026).
+    const closeRef = useRef(onClose);
+    closeRef.current = onClose;
     useEffect(() => {
         const prev = document.activeElement;
         const el = ref.current;
@@ -17,7 +21,7 @@ export function Dialog({ title, sub, children, footer, onClose, wide, labelledBy
                 return;   // a dialog opened from this one is on top: the keys are its own
             if (e.key === 'Escape') {
                 e.stopPropagation();
-                onClose();
+                closeRef.current();
             }
             if (e.key === 'Tab' && el) {
                 const f = [...focusable()].filter((x) => !x.hasAttribute('disabled'));
@@ -37,7 +41,7 @@ export function Dialog({ title, sub, children, footer, onClose, wide, labelledBy
         const overflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
         return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; prev?.focus?.(); };
-    }, [onClose]);
+    }, []);
     const id = labelledBy ?? 'dlg-title';
     return createPortal(<div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget)
         onClose(); }}>

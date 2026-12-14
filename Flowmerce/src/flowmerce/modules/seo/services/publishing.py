@@ -9,12 +9,14 @@ Sending an article to Shopify, live now or hidden with a future publish date (a 
   5. ALLOW_LIVE_PUBLISH=true in the server environment — off by default.
 Blogs that publish themselves (owner, 9 Dec 2026, switch SEO_AUTO_PUBLISH): a calendar blog the automatic pipeline wrote,
 pictured and checked is authorized by Flowmerce itself (send_automatically). Only 3 and 4, the person's click and typed
-PUBLISH, are skipped; 1, 2 and 5 still hold.
+PUBLISH, are skipped; 1, 2 and 5 still hold. It only ever creates a new Shopify article: if the article is linked to one
+already, or its handle is taken on Shopify, it is refused and waits for a person (14 Dec 2026).
 
 Errors: a send Shopify refuses fails loudly (the request and the article are marked failed with Shopify's message, and a
 reviewer can retry it); every send, refusal and automatic authorization goes to the audit log."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
 from ..audit import audit
@@ -118,12 +120,14 @@ def _ready_to_send(req: Row) -> Row:
     return a
 
 
-def _execute(user: dict | None, req: Row, a: Row) -> dict:
+def _execute(user: dict | None, req: Row, a: Row,
+             find_existing: Callable[[Row, str], str | None] = _adopt_existing) -> dict:
+    """Send the article to Shopify. `find_existing` gives the Shopify article to update, or None to create one."""
     b = brand(a["brand_id"])
     run("UPDATE publish_requests SET attempts = attempts + 1 WHERE id = ?", req["id"])
     try:
         blog_id = _blog_id_for(a)
-        existing = _adopt_existing(a, blog_id)
+        existing = find_existing(a, blog_id)
         scheduled = req["mode"] == "schedule"
         res = shopify.publish_article(b, blog_id, existing, _to_write(a), req["publish_at"] if scheduled else None)
         t = now()
@@ -166,9 +170,43 @@ def send_automatically(rid: int) -> dict:
     if req["status"] != "pending":
         raise HttpError(409, f"This request is already {req['status']}.")
     a = _ready_to_send(req)
+    _refuse_if_already_on_shopify(a)
     run("UPDATE publish_requests SET status='approved', decided_by=NULL, decided_at=?, decision_note=? WHERE id=?", now(), AUTO_NOTE, rid)
     audit(None, "publish.authorize_auto", "publish_request", rid, a["brand_id"], a["title"])
-    return _execute(None, {**req, "status": "approved"}, a)
+    return _execute(None, {**req, "status": "approved"}, a, find_existing=_always_new)
+
+
+def _refuse_if_already_on_shopify(a: Row) -> None:
+    """A blog that publishes itself only ever creates a new Shopify article (owner rule, 9 Dec 2026; guard added 14 Dec):
+    if the article is already linked to one, or Shopify already has an article with its handle, nothing is sent and the
+    request waits under Publishing for a person, who may update it on purpose."""
+    linked = a.get("shopify_article_id")
+    taken = linked or a["handle"] in _shopify_handles(a)
+    if not taken:
+        return
+    why = "it is already linked to a Shopify article" if linked else f"Shopify already has an article at /{a['handle']}"
+    audit(None, "publish.auto_refused", "article", a["id"], a["brand_id"], f"{a['title']}: {why}")
+    raise HttpError(409, f"Flowmerce only publishes new blogs by itself, and {why}. A person must check it and publish it by hand.",
+                    "already_on_shopify")
+
+
+def _shopify_handles(a: Row) -> set[str]:
+    """The handles already on the brand's Shopify blog. A failed read is an HttpError naming the article, so the blog
+    waits under Publishing for a person and its calendar slot says why, instead of the pipeline step failing."""
+    try:
+        return {x["handle"] for x in shopify.list_articles(brand(a["brand_id"]), _blog_id_for(a))}
+    except HttpError:
+        raise
+    except Exception as e:  # noqa: BLE001 — any Shopify failure becomes the message the slot shows
+        msg = getattr(e, "message", None) or str(e)
+        raise HttpError(502, f"Shopify could not be asked whether \"{a['title']}\" is already there ({msg}).",
+                        "shopify_unreachable") from e
+
+
+def _always_new(a: Row, blog_id: str) -> None:
+    """A blog that publishes itself always creates a new Shopify article: _refuse_if_already_on_shopify has just
+    checked that none exists, so Shopify's article list is not read a second time."""
+    return None
 
 
 def retry_request(user: dict, rid: int, confirm: object) -> dict:
