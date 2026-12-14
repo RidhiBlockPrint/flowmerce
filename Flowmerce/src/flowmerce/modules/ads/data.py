@@ -391,6 +391,137 @@ def snapshots(key: str, ends: list[date], c: SupabaseClient | None = None) -> li
     )
 
 
+# ------------------------------------------------------------------ audiences (Ads > Audiences,
+# new-database-sql/ads_audience.sql). New database only, like the snapshot: on the old one nothing
+# is read from Meta and the page says its figures are waiting.
+AUDIENCE_KEEP_DAYS = 14
+
+
+def audience_saved(key: str, window_to: date, c: SupabaseClient | None = None) -> bool:
+    """Whether the account's audience read for the window ending `window_to` is saved (True on the
+    old database, so nothing is read for it)."""
+    cl = _c(c)
+    if not is_new_db(cl):
+        return True
+    rows = cl.select(
+        "ads_audience",
+        [
+            ("select", "split"),
+            ("ad_account_id", f"eq.{_account_id(key, cl)}"),
+            ("window_to", f"eq.{window_to.isoformat()}"),
+        ],
+        limit=1,
+    ).rows
+    return bool(rows)
+
+
+def save_audience(
+    key: str,
+    window_from: date,
+    window_to: date,
+    rows: list[dict[str, Any]],
+    c: SupabaseClient | None = None,
+) -> int:
+    """Store one audience read (replacing the same window's rows) and drop reads older than
+    AUDIENCE_KEEP_DAYS. Returns the rows stored."""
+    cl = _c(c)
+    if not is_new_db(cl) or not rows:
+        return 0
+    _platform, brand = _split(key)
+    store = _brand_store(brand, cl)
+    acc = _account_id(key, cl)
+    ids = {
+        "workspace_id": str(store["workspace_id"]),
+        "store_id": str(store["id"]),
+        "ad_account_id": acc,
+    }
+    span = {"window_from": window_from.isoformat(), "window_to": window_to.isoformat()}
+    kept = [{**r, **ids, **span} for r in rows if r.get("campaign_id")]
+    for i in range(0, len(kept), 500):
+        cl.upsert(
+            "ads_audience",
+            kept[i : i + 500],
+            on_conflict="ad_account_id,window_to,campaign_id,split,segment",
+        )
+    old = (window_to - timedelta(days=AUDIENCE_KEEP_DAYS)).isoformat()
+    cl.delete_returning(
+        "ads_audience", [("ad_account_id", f"eq.{acc}"), ("window_to", f"lt.{old}")]
+    )
+    return len(kept)
+
+
+def audience_rows(key: str, c: SupabaseClient | None = None) -> list[dict[str, Any]]:
+    """The account's newest audience read (empty on the old database or before the first read)."""
+    cl = _c(c)
+    if not is_new_db(cl):
+        return []
+    acc = _account_id(key, cl)
+    newest = cl.select(
+        "ads_audience",
+        [("select", "window_to"), ("ad_account_id", f"eq.{acc}"), ("order", "window_to.desc")],
+        limit=1,
+    ).rows
+    if not newest:
+        return []
+    return _all(
+        cl,
+        "ads_audience",
+        [
+            (
+                "select",
+                "window_from,window_to,campaign_id,campaign_name,split,segment,spend,impressions,"
+                "link_clicks,purchases,purchase_value",
+            ),
+            ("ad_account_id", f"eq.{acc}"),
+            ("window_to", f"eq.{newest[0]['window_to']}"),
+        ],
+    )
+
+
+def keeps_ad_media(c: SupabaseClient | None = None) -> bool:
+    """Whether this database keeps the ads' pictures (the new one; the old one has no table)."""
+    return is_new_db(_c(c))
+
+
+def ad_media(key: str, c: SupabaseClient | None = None) -> dict[str, list[dict[str, Any]]]:
+    """Ads > Checks (point 7, 12 Dec 2026): {ad id: [{kind, media_key, width, height}]} for every ad
+    whose pictures are read (kind "none": shown from an existing post). Empty on the old database;
+    raises SupabaseError("schema_missing") until ads_media.sql is run."""
+    cl = _c(c)
+    if not is_new_db(cl):
+        return {}
+    out: dict[str, list[dict[str, Any]]] = {}
+    for r in _all(
+        cl,
+        "ads_ad_media",
+        [
+            ("select", "ad_id,media_key,kind,width,height"),
+            ("ad_account_id", f"eq.{_account_id(key, cl)}"),
+        ],
+    ):
+        out.setdefault(str(r["ad_id"]), []).append(r)
+    return out
+
+
+def save_ad_media(key: str, rows: list[dict[str, Any]], c: SupabaseClient | None = None) -> int:
+    """Store the pictures of the ads just read (ad_id, media_key, kind, width, height); the same ad
+    and picture read again replaces its row. Returns the rows stored."""
+    cl = _c(c)
+    if not is_new_db(cl) or not rows:
+        return 0
+    _platform, brand = _split(key)
+    store = _brand_store(brand, cl)
+    ids = {
+        "workspace_id": str(store["workspace_id"]),
+        "store_id": str(store["id"]),
+        "ad_account_id": _account_id(key, cl),
+    }
+    kept = [{**r, **ids} for r in rows if r.get("ad_id")]
+    for i in range(0, len(kept), 500):
+        cl.upsert("ads_ad_media", kept[i : i + 500], on_conflict="ad_account_id,ad_id,media_key")
+    return len(kept)
+
+
 def replace_daily(
     key: str, since: date, until: date, rows: list[dict[str, Any]], c: SupabaseClient | None = None
 ) -> int:

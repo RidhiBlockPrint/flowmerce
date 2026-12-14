@@ -1,7 +1,8 @@
 """Ads > Today (owner, 11 Dec 2026; docs/plans/ads-today.md): the media buyer's one list a day, as
 pure rules: no database, no network, no clock (the account's last full day and today are passed
 in). today_service.py gathers the cards the existing rules already make (Actions, the losing ads,
-the copy and audience tests, Diagnosis, Google's search terms); this file adds the new checks, puts
+the copy and audience tests, Diagnosis, Google's search terms, the whole account's device, placement
+and age rows from Ads > Audiences); this file adds the new checks, puts
 every card in one shape, applies the team's marks and ranks the list.
 
 Full days only: `to` is the ad account's last full day (yesterday). Today's part-day is never
@@ -68,6 +69,7 @@ GROUPS: dict[str, str] = {
     "budget": "Budget",
     "idle": "Not spending",
     "offer": "Old sale text",
+    "setup": "Set-up check",
     "result": "Test result",
     "refresh": "Scale a winner",
     "test": "Fair test",
@@ -75,6 +77,7 @@ GROUPS: dict[str, str] = {
     "iterate": "New version",
     "grow": "Next test",
     "diagnosis": "Diagnosis",
+    "audience": "Placement or audience",
     "google": "Google",
 }
 CONFIDENCE_ORDER = {"High": 0, "Medium": 1, "Low": 2}
@@ -142,6 +145,7 @@ def _from_action(
         "money_label": label,
         "platform": "meta",
         "ad_id": ad_id,
+        **({"tab": a["tab"]} if a.get("tab") else {}),
     }
 
 
@@ -260,6 +264,40 @@ def _grow_card(a: Mapping[str, Any], kind: str, proposed: str, rule: str) -> dic
         "money_label": "",
         "platform": "meta",
         "ad_id": a["id"],
+    }
+
+
+def audience_cards(found: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The whole account's flagged devices, placements and age groups (team feedback point 6, 12
+    Dec 2026), worked on Ads > Audiences. Money at stake per day over the read's days: all of a
+    no-sale row's spend; for a weak row, the part of its spend that did not earn the account's
+    ROAS. Medium confidence: the split is Meta's own estimate."""
+    window = found.get("window")
+    if not window:
+        return []
+    days = (date.fromisoformat(window["to"]) - date.fromisoformat(window["from"])).days + 1
+    return [_audience_card(s, window, days) for s in found["flags"]]
+
+
+def _audience_card(s: Mapping[str, Any], window: Mapping[str, str], days: int) -> dict[str, Any]:
+    spend = float(s["spend"])
+    if s["flag"]["kind"] == "weak" and s["account_roas"]:
+        spend *= max(0.0, 1 - float(s["roas"]) / float(s["account_roas"]))
+    money = round(spend / days)
+    return {
+        "id": f"audience:{s['split']}:{s['segment']}",
+        "group": "audience",
+        "title": s["label"],
+        "where": f"Whole account · {s['split_label']}",
+        "current": s["flag"]["why"],
+        "proposed": s["flag"]["do"],
+        "evidence": f"Meta's own estimate for {window['from']} to {window['to']}; "
+        "see Ads › Audiences, Whole account.",
+        "confidence": "Medium",
+        "money_per_day": money,
+        "money_label": f"about ${money:,}/day at stake" if money else "",
+        "platform": "meta",
+        "tab": "audiences",
     }
 
 
@@ -390,6 +428,47 @@ def idle_cards(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
                 "money_per_day": 0,
                 "money_label": "",
                 "platform": "meta",
+            }
+        )
+    return out
+
+
+# Which of Ads > Checks' problems become Today cards, by check and severity (team feedback, 12 Dec
+# 2026; point 7 approved by the owner the same day). Offer problems are Actions' offer cards; the
+# vertical-version and video-and-still checks stay on Checks, as nearly every square picture would
+# otherwise fill Today.
+TODAY_CHECKS: dict[str, frozenset[str]] = {
+    "page": frozenset({"fix"}),
+    "budget": frozenset({"fix"}),
+    "few_ads": frozenset({"fix"}),
+    "fresh": frozenset({"fix"}),
+    "page_load": frozenset({"look"}),
+}
+
+
+def setup_cards(problems: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Ads > Checks' problems that TODAY_CHECKS sends to Today, worked on Ads > Checks; a planned
+    ad's says it is not live yet."""
+    out = []
+    for p in problems:
+        if p["severity"] not in TODAY_CHECKS.get(p["check"], frozenset()):
+            continue
+        money = round(float(p["spend_7d"]) / 7)
+        out.append(
+            {
+                "id": f"setup:{p['id']}",
+                "group": "setup",
+                "title": p["name"],
+                "where": f"Not live yet · {p['where']}" if p.get("planned") else p["where"],
+                "current": p["problem"],
+                "proposed": p["fix"],
+                "evidence": "Found by Ads › Checks; the card goes once it is fixed.",
+                "confidence": "High" if p["severity"] == "fix" else "Medium",
+                "money_per_day": money,
+                "money_label": f"${money:,}/day spent on it" if money else "",
+                "platform": "meta",
+                "tab": "checks",
+                **({"ad_id": p["ad_id"]} if p.get("ad_id") else {}),
             }
         )
     return out

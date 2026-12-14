@@ -2,6 +2,38 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-12 (Ads: Checks covers planned ads, vertical versions, scaling ad sets, fresh creative and page loads)
+
+### Added
+- **Ads > Checks, point 7 of the team's feedback** ("every running and planned campaign has the right landing page and
+  the creatives it needs"; owner chose each part, no switch):
+  - **Planned ads:** ads built in Meta and never spent (paused, or in review), made in the last 30 days, get the same
+    checks as live ads (landing page, offer and codes, a vertical version, a new ABO ad set's budget), marked
+    "Not live yet". An ad with any saved spend is never planned, even before its lifetime total is refreshed.
+  - **Vertical version:** an ad whose images and videos have no 9:16 one (Meta crops it for Stories and Reels). Ads
+    shown from an existing post and carousels are not judged.
+  - **Video and still mix:** a CBO scaling campaign whose live ads are all videos or all stills.
+  - **Ads per scaling ad set:** a live CBO ad set with fewer than 3 live ads (ABO test ad sets are left alone).
+  - **Fresh creative:** a product line still spending with no new ad made in 30 days.
+  - **Page loads:** an ad with 30+ clicks to the site in 7 days where under 70% reach the page (to look at; a rule of
+    thumb, Meta sets none). From figures already saved.
+  - The four numbers are on Ads > Rules ("Set-up checks").
+- **Ads > Today:** page, budget, ads-per-ad-set, fresh-creative and page-load problems become "Set-up check" cards
+  (page loads at Medium confidence); a planned ad's card says "Not live yet". The vertical and mix checks stay on
+  Checks, as nearly every square picture would otherwise fill Today.
+- **The Ads sync's picture step** (once per ad): which images and videos each live or planned ad uses and their size,
+  read from Meta's image library and the ad account's video library (Meta refuses a single video's details to this
+  app), at most 100 ads a run, into the new table `flowmerce.ads_ad_media` (`new-database-sql/ads_media.sql`, not run
+  yet). Until it is run the vertical check waits and the page says so, as it does for ads whose pictures are not
+  read yet or that Meta gave no size for. A problem is logged and never fails the sync.
+
+### Undo
+- Restore the code saved in `backups/ads-campaign-checks-2026-12-12/` (`meta.py`, `data.py`, `sync.py`,
+  `setup_checks.py`, `service.py`, `metrics.py`, `today.py`, `adsChecks.jsx`, `lib/ads.js`, the demo, the four test
+  files there), delete `tests/unit/ads/test_ad_media.py`, and run `new-database-sql/ads_media_rollback.sql` if
+  `ads_media.sql` was run. For the docs, delete this entry and the point-7 words in `docs/FILE_REGISTRY.md` and
+  `docs/plans/ads-module.md`.
+
 ## 2026-12-12 (CRO Homepage ideas: "Where our homepage visitors go")
 
 ### Added
@@ -36,6 +68,132 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   stopped before the delivery). Only with `SHIPPING_ORDER_JOURNEY` on. Tests: `JourneyFromPanelParcelsTest` in `tests/unit/shipping/test_order_desk.py`.
   Undo: revert this change (`api._with_story` back to `_order_story` alone).
 
+## 2026-12-12 (Ads: whole-account device, placement and age suggestions, on Audiences and Today)
+
+### Added
+- **Ads > Audiences, "Whole account"** (team feedback, 12 Dec 2026, point 6: change suggestions strictly from data;
+  owner approved, no switch). The first choice of the product picker judges every campaign together, in four lists:
+  device (tablets = iPad and Android tablets together), platform and placement, the full combination, and age and
+  gender. Same rule as the product lines, against the whole account: spent 1.5× the account's cost per purchase and
+  sold nothing, or ROAS under 50% of the account's (both on Ads > Rules). From Meta's saved 30-day read: no new Meta
+  calls, no Claude.
+- **Ads > Today, "Placement or audience" cards** for the flagged device, placement and age rows (not the full
+  combinations, which overlap them and are thin). Money at stake per day: all of a no-sale row's spend; for a low-ROAS
+  row, the part that missed the account's ROAS. Medium confidence (Meta's estimates). Done / Later / Dismiss as usual.
+  Today reads the saved figures once more (one small database read); until `ads_audience.sql` is run there are none.
+
+### Changed
+- A row Meta could not name (unknown placement or gender, devices other than phones, tablets and desktop) is shown but
+  never flagged, on product lines too: nobody can exclude "unknown" (live read, 12 Dec 2026: most of Ridhi's no-sale
+  rows were of this kind).
+
+### Undo
+- Restore the code saved in `backups/ads-account-audiences-2026-12-12/` (`audiences.py`, `service.py`, `today.py`,
+  `today_service.py`, `adsAudiences.jsx`, the demo, `test_audiences.py`, `demo-ads.test.mjs`), and remove the additions
+  at the end of `tests/unit/ads/test_today.py` and `test_today_service.py` (and the `no_audience_read` fixture there).
+  For the docs, delete this entry and the point-6 words in `docs/FILE_REGISTRY.md` and `docs/plans/ads-module.md`
+  instead of restoring their copies: other work has changed those files since. No SQL to undo.
+
+## 2026-12-12 (Ads: Audiences, who buys each product, where, and what to remake)
+
+### Added
+- **Ads > Audiences** (team feedback, 12 Dec 2026, point 5; owner approved, no switch). One product line at a time:
+  - **Who buys:** Meta's 30-day spend, purchases and ROAS by age and gender, and by platform, placement and device
+    (Meta's own estimates). Read once a day by the Ads sync, two Meta requests per brand, into the new table
+    `flowmerce.ads_audience` (`new-database-sql/ads_audience.sql`, not yet run; undo `ads_audience_rollback.sql`).
+    Until it is run the page says so and shows the rest.
+  - **To look at:** a segment that spent at least 1.5× the line's cost per purchase and sold nothing, or sold at under
+    50% of the line's ROAS, with what to do (a value rule, or excluding the placement). Both numbers are on Ads > Rules,
+    "Audiences". Suggestions only.
+  - **Where buyers live:** US states by items sold of that product, from Shopify's sales report for the same days
+    (counts and sales only, no customer detail; Meta gives no purchases by state or city), counted in the store's own
+    days. One report a day per brand; if it ever reaches its 5,000-row limit the page says counts may be low. A store
+    product joins a line by what it is (Shopify's product type, else whole words of its title: tablecloth, runner,
+    quilt, pillow or cushion, tree skirt), then a tablecloth by its shape, so napkins, placemats and a stripe table
+    runner never count as tablecloths (checked on both stores' real titles, 12 Dec 2026).
+  - Spend in campaigns whose name names no product is stated in the page's opening line, since it is in no line.
+  - **Remake for this product:** up to 3 proven ads (Creatives' proven rule) of a related line not yet shown in this
+    line's campaigns, and the line's best running ad to test them against. Related lines (owner): rectangle, round
+    and stripe tablecloths and table runners; quilts and pillow covers; tree skirts stand alone.
+- Read-only towards Meta and Shopify.
+
+### Undo
+- Delete `ads/audiences.py`, `frontend/src/components/adsAudiences.jsx` and `tests/unit/ads/test_audiences.py`; restore
+  the files saved in `backups/ads-audiences-2026-12-12/` (`meta.py`, `data.py`, `sync.py`, `service.py`, `api.py`,
+  `metrics.py`, `Ads.jsx`, `lib/ads.js`, `routes.mjs`, the demo, the two screen tests and the three docs) and remove
+  the `audience_saved` line from `tests/unit/ads/test_sync_service.py`. If the SQL was run, run
+  `ads_audience_rollback.sql`.
+
+## 2026-12-12 (Ads: ABO → CBO, winners to move with the changes to make)
+
+### Changed
+- **Ads > ABO → CBO** (was "ABO to CBO gap" under Advanced; team feedback, 12 Dec 2026, point 4; owner approved, no
+  switch). Now in the main Ads menu.
+  - **The rule:** a test ad still running in testing with at least 8 purchases and a ROAS above 1.9 since it started
+    (two new settings on Ads > Rules, "ABO → CBO"). Paused test ads are no longer listed. The old rule (ROAS 2.2,
+    3 purchases, $220) stays for Creatives' proven ads and Today's test results (owner).
+  - **Changes to make**, per scaling campaign, in order: pause its weakest delivering ads (lowest 7-day ROAS, the
+    biggest spender first among equals) when the winners would take it past its most delivering ads (Rules, 8); add
+    each winner as a new ad from its existing post so likes and comments come with it; keep the test ad running; raise
+    the daily budget by at most one budget step (20%). A scaling campaign already past its most ads is named even with
+    nothing to add. Delivering means running now and spent in the last 3 days. A test campaign whose name names no
+    product says there is nowhere to move its winners.
+  - **Today:** the "Scale a winner" cards name the post, what to pause first and the budget step, and open ABO → CBO.
+  - Read-only: Flowmerce changes nothing in Meta.
+
+### Undo
+- Delete `tests/unit/ads/test_graduation.py`; restore the files saved in `backups/ads-graduation-2026-12-12/`
+  (`metrics.py`, `service.py`, `today.py`, `Ads.jsx`, `lib/ads.js`, `routes.mjs`, the demo, `demo-ads.test.mjs`,
+  `routes.test.mjs` and the three docs), or remove by hand: `move_cbo_*` settings, `ready_for_cbo`, `cbo_move`,
+  `_gap_row`, `_cbo_moves`, `_move_steps`, `CboMove`. Saved `move_cbo_*` values on Ads > Rules are ignored once the
+  settings are gone. No database change.
+
+## 2026-12-12 (Ads: Checks, set-up mistakes on live ads)
+
+### Added
+- **Ads > Checks** (team feedback, 12 Dec 2026, point 3; owner approved, no switch): every live Meta ad (catalogue ads
+  left out) and every new ABO ad set, both brands, checked for set-up mistakes. Its own sidebar page under Today.
+  - **Landing page:** the product the ad set's name (else the campaign's) names, against the page the ad's link opens,
+    read from the store's saved products and collections. A quilt ad opening a tablecloth, a square tablecloth ad
+    opening a rectangle one, or a page no longer on sale is *to fix*; the home page, another page or a product
+    Flowmerce has not read is *to look at*. Ads with no saved link (made from an existing post) are counted in a note,
+    not judged.
+  - **Offer and code:** the ad's words against the live offer (Ads > Rules) and the store's live discount codes
+    (Shopify, read only, kept 1 hour): an ended sale, a bigger discount than the live one, or a code the store does not
+    have ("code", "promo code", "coupon code" or "discount code" followed by a code in capitals). Offers inside a
+    picture or video cannot be read. Shopify's reader keeps only the first code of each discount, so the second code
+    of a multi-code discount would be called not live.
+  - **Budget:** a new ABO ad set (oldest ad under 7 days old) above $20 a day.
+  - Wrong ones first, then by money spent in 7 days; a fixed ad moves to *Clear* on the next read. Nothing is saved.
+  - A name's "Round 2" is a test round, not a round tablecloth. A store reader that fails on the database is named
+    in a note and that check is skipped; any other error fails the page loudly.
+- **Today: "Set-up check" cards** for the clear landing-page and budget mistakes, linking to Checks. Today never waits
+  for Shopify's codes.
+
+### Changed
+- Today's *Old sale text* cards now compare the ad with the live offer: a discount the live offer gives is no longer
+  flagged, and with no live offer the 70% cap applies as before.
+
+### Undo
+- Delete `src/flowmerce/modules/ads/setup_checks.py`, `frontend/src/components/adsChecks.jsx`,
+  `tests/unit/ads/test_setup_checks.py` and `test_checks_service.py`; remove the Checks parts of `ads/service.py`
+  (`checks`, `setup_inputs`, `setup_problems` and helpers, `_old_offer_cards`' live offer), `ads/api.py` (`/checks`),
+  `ads/today.py` (`setup_cards`, the `setup` group), `ads/today_service.py` (the set-up source), `metrics.discounts_in`,
+  and the frontend lines in `lib/ads.js`, `lib/routes.mjs`, `views/Ads.jsx`, the demo and their tests. No database
+  change.
+
+## 2026-12-12 (Ads: the Overview's MER tile is called ROAS)
+
+### Changed
+- **Ads > Overview: the big "MER" tile and its daily chart are called "ROAS"** (team feedback, 12 Dec 2026; owner
+  chose plain "ROAS"). The figure is unchanged: store sales for every $1 of all ad spend, bulk orders left out; the
+  tile's help says it is also called MER. The daily and weekly sales strip, and the Company view (top bar on All:
+  "Company ROAS" tile, its chart, the brand cards and its note) say "ROAS" too. The smaller "Meta ROAS" tile (sales
+  Meta claims) stays. The Rules settings and Today's wording still say MER.
+  Undo: once committed, revert the commit; before that, copy `views/Ads.jsx`, `components/adsOverview.jsx`,
+  `demo/modules/ads.js`, `ads/service.py` and `tests/ads-layout.test.mjs` back
+  from `backups/ads-mer-to-roas-2026-12-12/` and remove this entry.
+
 ## 2026-12-12 (Shipping: Amazon-shipped website orders follow Amazon's tracking)
 
 ### Changed
@@ -47,6 +205,33 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   May-June with no Amazon status keep the 2 Dec fallback), so nothing reopens today; new ones show in transit,
   delayed or "Waiting for Amazon tracking". `board.link_aftn`, `_in_order_window`, `_package_to_follow`; tests in
   `tests/unit/shipping/test_board.py`. Undo: drop the order-number branch in `link_aftn` and its six tests.
+
+## 2026-12-12 (Ads: more figures per campaign and ad set)
+
+### Added
+- **Ads > Campaigns: column sets Money, Delivery and Funnel** (team feedback, 12 Dec 2026: more data per campaign
+  and ad set to judge a campaign's health). Campaign, Spend and ROAS always show. Money: sales, purchases, cost per
+  purchase, average order, 3-day ROAS. Delivery: impressions, CPM, clicks, CTR, CPC, hook rate. Funnel: page views,
+  add to cart, checkouts, each step's rate and cost per add to cart. Every figure shows its change against the
+  comparison days. Ad set rows (and Google's ad groups) carry the same figures as their campaign. Figures come from
+  the rows Flowmerce already saves: no new Meta or Google call, still one request (`/api/ads/campaigns`, 1.07 s on a
+  first read of Ridhi's live data). Reach and frequency are left out (they would need their own Meta read), and
+  so is a click-to-page rate: Meta counts more page views than outbound clicks (108% on live data). Meta's "Clicks"
+  are outbound clicks (people who left Meta for the site); Google's are all clicks. "Checkout → buy" is purchases
+  of checkouts (`checkout_buy_rate`); an ad's own `purchase_rate` stays purchases of add to cart.
+  `metrics.row_figures`, `metrics.figures_without_funnel`, `metrics.add_up`; tests
+  `tests/unit/ads/test_campaign_figures.py`.
+  Undo: once committed, revert the Ads commit. Before that, copy back only the code and test files from
+  `backups/ads-columns-2026-12-12/` (metrics.py, service.py, lib/ads.js, views/Ads.jsx, demo/modules/ads.js,
+  test_google.py, demo-ads.test.mjs), delete `tests/unit/ads/test_campaign_figures.py`, remove these Ads lines
+  from the docs by hand and restart the app. No database change.
+
+### Removed
+- The campaign rows' `prev_spend` and `prev_roas` (and `service.camp_prev`): nothing read them once the comparison
+  figures moved under `prev`. An ad's own `prev_spend` and `prev_roas` stay (Creative's briefs read them).
+
+### Fixed
+- Meta campaigns' CTR showed "—" although the clicks were saved.
 
 ## 2026-12-12 (Shipping: the order desk, behind SHIPPING_ORDER_JOURNEY)
 

@@ -552,3 +552,97 @@ def test_each_platforms_claim_is_shown_on_its_own_never_added_together() -> None
 def test_a_google_account_not_connected_claims_nothing() -> None:
     line = today.store_line(overview(350.0, 100.0, 3.5, google=False), 3.0)
     assert [p["platform"] for p in line["platforms"]] == ["meta"]
+
+
+# --- whole-account devices, placements and age groups (team feedback point 6) --------------------
+def audience_flag(
+    kind: str, spend: float, roas: float, account_roas: float = 3.0
+) -> dict[str, Any]:
+    return {
+        "split": "device",
+        "split_label": "Device",
+        "segment": "tablet",
+        "label": "Tablets",
+        "spend": spend,
+        "roas": roas,
+        "account_roas": account_roas,
+        "flag": {"kind": kind, "why": "why", "do": "Exclude this device for the account."},
+    }
+
+
+AUDIENCE_WINDOW = {"from": "2026-11-10", "to": "2026-12-09"}  # 30 days
+
+
+def test_a_no_sale_device_puts_all_its_spend_at_stake() -> None:
+    flags = [audience_flag("no_sale", 300, 0)]
+    (card,) = today.audience_cards({"flags": flags, "window": AUDIENCE_WINDOW})
+    assert card["money_per_day"] == 10 and card["money_label"] == "about $10/day at stake"
+    assert card["id"] == "audience:device:tablet" and card["group"] == "audience"
+    assert card["tab"] == "audiences" and card["confidence"] == "Medium"
+    assert card["where"] == "Whole account · Device" and card["proposed"].startswith("Exclude")
+
+
+def test_a_weak_device_puts_only_the_spend_that_missed_the_accounts_roas_at_stake() -> None:
+    # $600 at ROAS 1 against 3 for the account: two thirds missed, $400 over 30 days.
+    flags = [audience_flag("weak", 600, 1.0, account_roas=3.0)]
+    (card,) = today.audience_cards({"flags": flags, "window": AUDIENCE_WINDOW})
+    assert card["money_per_day"] == 13
+
+
+def test_no_audience_cards_before_the_first_read() -> None:
+    assert today.audience_cards({"flags": [], "window": None}) == []
+
+
+def test_audience_cards_have_their_own_group_on_today() -> None:
+    assert today.GROUPS["audience"] == "Placement or audience"
+
+
+# ------------------------------------------------------------------ Ads > Checks' cards (point 7)
+def check(kind: str, severity: str, **over: Any) -> dict[str, Any]:
+    """One problem as Ads > Checks lists it."""
+    return {
+        "id": f"{kind}:x1:0",
+        "check": kind,
+        "severity": severity,
+        "name": "CR1 | hook",
+        "where": "Quilts › Set 1",
+        "spend_7d": 70.0,
+        "problem": "What is wrong.",
+        "fix": "What to do.",
+        **over,
+    }
+
+
+@pytest.mark.parametrize(
+    ("kind", "severity"),
+    [
+        ("page", "fix"),
+        ("budget", "fix"),
+        ("few_ads", "fix"),
+        ("fresh", "fix"),
+        ("page_load", "look"),
+    ],
+)
+def test_these_checks_become_today_cards(kind: str, severity: str) -> None:
+    (card,) = today.setup_cards([check(kind, severity)])
+    assert (card["id"], card["group"], card["money_per_day"]) == (f"setup:{kind}:x1:0", "setup", 10)
+
+
+@pytest.mark.parametrize(
+    ("kind", "severity"),
+    [("vertical", "fix"), ("mix", "fix"), ("offer", "fix"), ("page", "look"), ("fresh", "look")],
+)
+def test_these_checks_stay_on_the_checks_page(kind: str, severity: str) -> None:
+    assert today.setup_cards([check(kind, severity)]) == []
+
+
+def test_a_rule_of_thumb_card_is_medium_confidence() -> None:
+    (look,) = today.setup_cards([check("page_load", "look")])
+    (fix,) = today.setup_cards([check("page", "fix")])
+    assert (look["confidence"], fix["confidence"]) == ("Medium", "High")
+
+
+def test_a_planned_ads_card_says_it_is_not_live_yet() -> None:
+    (card,) = today.setup_cards([check("page", "fix", planned=True, spend_7d=0.0)])
+    assert card["where"] == "Not live yet · Quilts › Set 1"
+    assert (card["money_per_day"], card["money_label"]) == (0, "")
