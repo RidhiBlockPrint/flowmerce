@@ -746,6 +746,27 @@ function demoAttention(brand, to) {
 }
 // CRO Homepage ideas (cro/homepage_ideas.py): made-up brands on example addresses, never real ones.
 const DEMO_WATCH = {};
+// "Did it work?" (cro/homepage_ideas.py mark): the demo's marks per brand, kept while the page is open. One change made
+// 5 days before the demo's last day and one idea set aside.
+const DEMO_MARKS = {};
+function demoMarks(brand, to) {
+  DEMO_MARKS[brand] ??= {
+    order_by: { state: 'done', at: `${shiftDate(to, -5)}T10:00:00Z`, by: 'demo@flowmerce.app', label: 'Christmas order-by date', live: shiftDate(to, -5), note: 'Top bar: Order by Dec 15 for Christmas delivery' },
+    shop_look: { state: 'not_for_us', at: `${shiftDate(to, -2)}T10:00:00Z`, by: 'demo@flowmerce.app', label: 'Shop the look' },
+  };
+  return DEMO_MARKS[brand];
+}
+// The same 14-day check and weekly before / after as homepage_ideas.changes_made, for the demo's marks.
+function demoChanges(marks, to) {
+  const today = shiftDate(to, 1);
+  return Object.entries(marks).filter(([, m]) => m.state === 'done').map(([key, m]) => {
+    const days = Math.round((Date.parse(today) - Date.parse(m.live)) / 86400000);
+    const ends = shiftDate(m.live, 13);
+    return { key, ...m, check: { day: Math.max(0, Math.min(days, 14)), days: 14, ends, ready: today > ends },
+      weekly: { before: { from: shiftDate(m.live, -28), to: shiftDate(m.live, -1), devices: { mobile: { rate: 0.0557, visits: 3251 }, desktop: { rate: 0.0792, visits: 1554 } } },
+        after: null, after_from: shiftDate(m.live, 29) } };
+  });
+}
 function demoHomepage(brand, to) {
   const watch = DEMO_WATCH[brand] ?? { sites: ['rival-one.example', 'rival-two.example', 'big-brand.example'], saved: false, updated_at: null, updated_by: null, max: 12 };
   const week = shiftDate(to, -((new Date(`${to}T00:00:00Z`).getUTCDay() + 6) % 7));
@@ -775,6 +796,7 @@ function demoHomepage(brand, to) {
     clarity: { from: shiftDate(to, -4), to, days: 5, devices: { all: demoAttention(brand, to).pages[2].devices.all, mobile: { ...demoAttention(brand, to).pages[2].devices.mobile, scroll: 17.8 },
       desktop: demoAttention(brand, to).pages[2].devices.desktop, tablet: demoAttention(brand, to).pages[2].devices.tablet } } };
   return { brand, switched_on: true, watch, sites, figures, figures_week: week, gaps: demoGaps(watch.sites, week), attention: demoVisitorsGo(),
+    marks: demoMarks(brand, to), changes: demoChanges(demoMarks(brand, to), to),
     notes: { clarity: "Clarity's homepage figures cover 5 days so far; scroll figures are steady after about 28 days." } };
 }
 // "They do it, we don't" (cro/homepage_signals.py) for the demo homepages above, in the server's order: what they show
@@ -1058,6 +1080,18 @@ export const routes = [
     const sites = (body?.sites ?? []).map((s) => String(s).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0]).filter(Boolean);
     DEMO_WATCH[brand] = { sites: [...new Set(sites)].slice(0, 12), saved: true, updated_at: new Date().toISOString(), updated_by: 'demo@flowmerce.app', max: 12 };
     return DEMO_WATCH[brand];
+  }],
+  ['POST', '/cro/homepage-ideas/mark', ({ query, body, db }) => {
+    const { brand } = storeOf(query);
+    const to = complete(db, brand).at(-1).date;
+    const marks = demoMarks(brand, to);
+    const key = String(body?.key ?? '');
+    const label = demoHomepage(brand, to).gaps.rows.find((r) => r.key === key)?.label ?? key;
+    if (body?.state === 'undone')
+      delete marks[key];
+    else if (!marks[key] || marks[key].state !== 'done')
+      marks[key] = { state: body?.state, at: new Date().toISOString(), by: 'demo@flowmerce.app', label, ...(body?.state === 'done' ? { live: body?.live, note: body?.note ?? '' } : {}) };
+    return { key, mark: marks[key] ?? null, created: body?.state === 'done' };
   }],
   // The watch list's "From the competitor list" (homepage_ideas.suggested_sites): made-up direct competitors.
   ['GET', '/cro/homepage-sites/suggest', () => ({ brands: [{ name: 'Rival One', site: 'rival-one.example' }, { name: 'Rival Three', site: 'rival-three.example' }], no_website: 3, off: null })],

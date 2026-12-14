@@ -826,3 +826,40 @@ export function offersCompareText(c) {
     const theirs = c.theirs_pct ? `theirs ${range(c.theirs_pct, (v) => `${v}%`)} (${c.theirs_with_pct} of ${c.theirs_read} brands)` : 'theirs none shown';
     return `Biggest discount: ${ours}, ${theirs}. Free shipping: ${shipOurs(c)}; ${shipTheirs(c)}.`;
 }
+
+/** "Did it work?" (owner, 14 Dec 2026): where a homepage change's 14-day check stands, in plain words. */
+export function checkText(check) {
+    if (!check)
+        return null;
+    if (check.ready)
+        return 'The check is finished. See the result in Experiments.';
+    if (!check.day)
+        return `The check starts tomorrow and runs ${check.days} days.`;
+    return `Checking: day ${check.day} of ${check.days}.`;
+}
+
+/** The share of homepage visits that ordered, before and after a change, for one device (GA4's weekly figures), or null
+ * when there is no "before" figure. `when` is the date words of the read that brings the "after" figure. */
+export function weeklyText(weekly, device, when) {
+    const rate = (side) => side?.devices?.[device]?.rate ?? null;
+    const pctOf = (v) => `${(v * 100).toFixed(1)}%`;
+    const b = rate(weekly?.before);
+    const a = rate(weekly?.after);
+    if (b === null)
+        return null;
+    const before = `Before: ${pctOf(b)} of homepage visits ordered.`;
+    if (a === null)
+        return `${before} After: comes with the weekly read of ${when}.`;
+    const diff = (a - b) * 100;
+    return `${before} After: ${pctOf(a)} (${diff >= 0 ? '+' : ''}${diff.toFixed(1)} points).`;
+}
+
+/** The ideas still to try, and those marked "Not for us", from "They do it, we don't" and the team's marks. */
+export function ideasByMark(rows, marks) {
+    const m = marks ?? {};
+    const gaps = (rows ?? []).filter((r) => r.gap);
+    return {
+        toTry: gaps.filter((r) => !m[r.key]),
+        notForUs: gaps.filter((r) => m[r.key]?.state === 'not_for_us'),
+    };
+}

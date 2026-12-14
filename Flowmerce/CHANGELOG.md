@@ -2,6 +2,27 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-14 (CRO Homepage ideas: "Did it work?")
+
+### Added
+- CRO › Homepage ideas › **"We did this" / "Not for us"** on each idea of "What other brands do that we don't", and a
+  **"Changes we made"** card (owner's "Haan, banao", 14 Dec 2026; `docs/plans/cro-homepage-ideas.md` section 16).
+  "We did this" asks the day the change went live, writes one CRO change-log line and starts one 14-day check of the
+  homepage's order rate in CRO › Experiments; the card shows how far the check is ("Checking: day 5 of 14"), links to
+  the result, and GA4's weekly homepage order rate before and after. `POST /api/cro/homepage-ideas/mark`.
+- Tests in `tests/unit/cro/test_homepage_ideas.py` and `frontend/tests/cro-homepage.test.mjs`; 30 deliberately broken
+  copies of the code each made a test fail (35 after the reviewer's fixes).
+- Reviewer fixes before commit: the day box uses the store's own day (it refused saves made in India before 10:30
+  in the morning), each new week's row starts with the current marks so they never age out, a retry with the note
+  changed reuses the change-log line, and a store row without a usable time zone counts days in UTC instead of failing.
+
+### Changed
+- The Homepage ideas answer reads up to 14 stored weeks of our figures (was 1), for the marks and before / after.
+
+### Known limits
+- A before and after is not a fair test, least of all over Christmas; Shopify's check covers all devices together; the
+  weekly "after" figure comes about 4 weeks after the change.
+
 ## 2026-12-12 (CRO Homepage ideas: "Where our homepage visitors go")
 
 ### Added

@@ -22,7 +22,16 @@ row; nothing here calls Claude.
 The page (GET /api/cro/homepage-ideas) reads the two tables once each and the brand list from the
 app's settings: no outside call when it opens.
 
-Error strategy: nothing fails loudly; no save, money or stock depends on it. Falls back quietly
+"Did it work?" (owner, 14 Dec 2026; docs/plans/cro-homepage-ideas.md section 16): the team marks an
+idea of "They do it, we don't" "We did this" or "Not for us" (POST /api/cro/homepage-ideas/mark).
+A mark is saved in the `marks` of our newest stored week (cro_homepage_idea) and the newest mark of
+an idea wins across the weeks the page reads; each new week's row starts with the current marks.
+"We did this" also writes one CRO change-log line and starts one 14-day before / after check on the
+homepage in CRO > Experiments; pressing it again, or retrying after a half-saved try, finds those
+and makes no second one.
+
+Error strategy: a mark that cannot be saved fails loudly (MarkError, a 400 that says what to do;
+a database failure as SupabaseError). Nothing else fails loudly. Falls back quietly
 (logged): the switch off or the tables missing (the page says so in Updates), a site not read (its
 column says why), GA4 not read (the figures say so and are tried again), Clarity rows not read
 (left out with a note). Saving a brand list that is not valid is refused with a 400.
@@ -37,6 +46,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..seo.config import config
 from ..seo.integrations import google
@@ -48,6 +58,7 @@ from . import (
     clarity,
     competitors,
     data,
+    experiments,
     homepage_attention,
     homepage_offers,
     homepage_read,
@@ -73,6 +84,11 @@ RETRY_AFTER = timedelta(hours=6)
 READ_FROM = timedelta(days=1, hours=12)  # after the week's start: Tuesday noon, store time
 CHECK_MINUTES = 60  # how often the thread asks whether a store's week is due
 FIRST_WAIT = 180  # seconds after start before the first check
+CHECK_DAYS = 14  # a homepage change is measured for two weeks (CRO > Experiments, homepage visits)
+MARK_WEEKS = 14  # stored weeks the page reads for marks and before / after figures (about 3 months)
+MARK_STATES = ("done", "not_for_us", "undone")
+NOTE_CHARS = 300
+BACK_DAYS = 60  # a change may be dated at most this many days back
 _state: dict[str, dict[str, Any]] = {}  # store -> {"done": week_start} or {"wait_until": time}
 _lock = threading.Lock()
 
@@ -435,18 +451,17 @@ def read_week(
     figures = (figures_row[0].get("figures") or {}) if figures_row else {}
     if not figures_row or figures.get("ga4_state") not in ("ok", "not_configured"):
         figures = read_figures(store, local_now, c, google.Hooks(conn.google_transport, conn.sleep))
-        c.upsert(
-            IDEA_TABLE,
-            [
-                {
-                    **owner,
-                    "week_start": week.isoformat(),
-                    "figures": figures,
-                    "made_at": datetime.now(UTC).isoformat(),
-                }
-            ],
-            "store_id,week_start",
-        )
+        new_row = {
+            **owner,
+            "week_start": week.isoformat(),
+            "figures": figures,
+            "made_at": datetime.now(UTC).isoformat(),
+        }
+        if not figures_row:
+            # a new week starts with the team's current marks, so they never age out of the page
+            # (only on the row's first save: a retry must not overwrite a mark made since)
+            new_row["marks"] = carried_marks(c, owner["store_id"])
+        c.upsert(IDEA_TABLE, [new_row], "store_id,week_start")
     out["figures"] = figures.get("ga4_state")
     out["offers_filled"] = homepage_offers.fill_missing(c, owner["store_id"]) if with_offers else 0
     old = (week - timedelta(days=KEEP_DAYS)).isoformat()
@@ -518,6 +533,246 @@ def weekly_round() -> dict[str, Any]:
     return out
 
 
+# ----------------------------------------------------------------------------- did it work
+class MarkError(ValueError):
+    """A mark that cannot be saved; the message says what to do."""
+
+
+def merged_marks(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Each idea's newest mark across the stored weeks, by its `at` time; an idea whose newest mark
+    is 'undone' has none (pure)."""
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        for key, m in (r.get("marks") or {}).items():
+            if not isinstance(m, dict) or m.get("state") not in MARK_STATES:
+                continue
+            if str(m.get("at") or "") > str(out.get(key, {}).get("at") or ""):
+                out[key] = m
+    return {k: m for k, m in out.items() if m["state"] != "undone"}
+
+
+def store_today(row: dict[str, Any], now: datetime) -> date:
+    """The store's own day at `now`, from its store row; UTC when the row's time zone is missing or
+    unknown, as data._store_tz does (pure)."""
+    try:
+        zone = ZoneInfo(str(row.get("timezone") or "UTC"))
+    except ZoneInfoNotFoundError, ValueError:
+        zone = ZoneInfo("UTC")
+    return now.astimezone(zone).date()
+
+
+def carried_marks(c: SupabaseClient, store_id: str) -> dict[str, dict[str, Any]]:
+    """The team's current marks from the stored weeks, for a new week's row. Raises
+    SupabaseError."""
+    rows = c.select(
+        IDEA_TABLE,
+        [
+            ("select", "week_start,marks"),
+            ("store_id", f"eq.{store_id}"),
+            ("order", "week_start.desc"),
+        ],
+        limit=MARK_WEEKS,
+    ).rows
+    return merged_marks(rows)
+
+
+def check_state(live: date, today: date) -> dict[str, Any]:
+    """Where the 14-day check of a change that went live on `live` stands on the store's `today`
+    (pure): `day` complete days measured so far (0 on the day itself, as Experiments counts up to
+    yesterday), `ends` its last day, `ready` once that day is over."""
+    ends = live + timedelta(days=CHECK_DAYS - 1)
+    return {
+        "day": max(0, min((today - live).days, CHECK_DAYS)),
+        "days": CHECK_DAYS,
+        "ends": ends.isoformat(),
+        "ready": today > ends,
+    }
+
+
+def _period(r: dict[str, Any]) -> tuple[str, str]:
+    p = (r.get("figures") or {}).get("period") or {}
+    return str(p.get("from") or ""), str(p.get("to") or "")
+
+
+def _side(r: dict[str, Any] | None) -> dict[str, Any] | None:
+    if r is None:
+        return None
+    got = ((r.get("figures") or {}).get("ga4") or {}).get("visits") or {}
+    first, last = _period(r)
+    return {
+        "from": first,
+        "to": last,
+        "devices": {
+            d: {"rate": v.get("home_rate"), "visits": v.get("home_visits")}
+            for d, v in got.items()
+            if d in ("mobile", "desktop") and isinstance(v, dict)
+        },
+    }
+
+
+def weekly_before_after(rows: list[dict[str, Any]], live: date) -> dict[str, Any]:
+    """GA4's homepage order rate (phones and computers) from the stored weekly figures (pure): the
+    newest 28 days that end before the change went live, and the first 28 days that start on or
+    after it. Those come with the weekly read of the first Monday WINDOW_DAYS or more after the
+    change (`after_from`, the Tuesday it is read)."""
+    day = live.isoformat()
+    good = [r for r in rows if _period(r)[0] and ((r.get("figures") or {}).get("ga4") or {})]
+    before = max((r for r in good if _period(r)[1] < day), key=_period, default=None)
+    after = min((r for r in good if _period(r)[0] >= day), key=_period, default=None)
+    first = live + timedelta(days=WINDOW_DAYS)
+    monday = first + timedelta(days=(7 - first.weekday()) % 7)
+    return {
+        "before": _side(before),
+        "after": _side(after),
+        "after_from": (monday + timedelta(days=1)).isoformat(),
+    }
+
+
+def changes_made(
+    marks: dict[str, dict[str, Any]], rows: list[dict[str, Any]], today: date
+) -> list[dict[str, Any]]:
+    """The ideas marked 'We did this', newest change first, each with its check and its weekly
+    before / after (pure)."""
+    out = []
+    for key, m in marks.items():
+        if m.get("state") != "done" or not m.get("live"):
+            continue
+        live = date.fromisoformat(str(m["live"])[:10])
+        out.append(
+            {
+                "key": key,
+                **m,
+                "check": check_state(live, today),
+                "weekly": weekly_before_after(rows, live),
+            }
+        )
+    return sorted(out, key=lambda x: (str(x["live"]), str(x["at"])), reverse=True)
+
+
+def _live_day(raw: Any, today: date) -> date:
+    if not raw:
+        return today
+    try:
+        day = date.fromisoformat(str(raw)[:10])
+    except ValueError:
+        raise MarkError("Give the day it went live like 2026-12-14.") from None
+    if day > today:
+        raise MarkError("The day it went live cannot be after today.")
+    if day < today - timedelta(days=BACK_DAYS):
+        raise MarkError(f"The day it went live must be within the last {BACK_DAYS} days.")
+    return day
+
+
+def mark(
+    brand: str, body: dict[str, Any], who: str, now: datetime, c: SupabaseClient | None = None
+) -> dict[str, Any]:
+    """Save the team's mark on one idea of "They do it, we don't": 'done' (We did this, with the
+    day it went live, today by default, and a short note), 'not_for_us' or 'undone'. 'done' also
+    writes one change-log line and starts one CHECK_DAYS check on the homepage in Experiments; an
+    idea already done keeps its first mark, and a retry reuses the line and check already saved.
+    Raises MarkError (what to do) or SupabaseError."""
+    key = str(body.get("key") or "")
+    signal = next((x for x in homepage_signals.SIGNALS if x.key == key), None)
+    if signal is None:
+        raise MarkError("Choose one of the ideas on the page.")
+    state = str(body.get("state") or "")
+    if state not in MARK_STATES:
+        raise MarkError("A mark is 'done', 'not_for_us' or 'undone'.")
+    store = store_for(brand)
+    c = c or cro_client()
+    row = data.store_row(store, c)
+    today = store_today(row, now)
+    rows = c.select(
+        IDEA_TABLE,
+        [
+            ("select", "week_start,marks"),
+            ("store_id", f"eq.{row['id']}"),
+            ("order", "week_start.desc"),
+        ],
+        limit=MARK_WEEKS,
+    ).rows
+    if not rows:
+        raise MarkError("Marks can be saved after the first weekly read of our homepage.")
+    current = merged_marks(rows).get(key)
+    if state == "done" and current and current.get("state") == "done":
+        return {"key": key, "mark": current, "created": False}
+    entry: dict[str, Any] = {
+        "state": state,
+        "at": now.astimezone(UTC).isoformat(),
+        "by": who[:200],
+        "label": signal.label,
+    }
+    if state == "done":
+        live = _live_day(body.get("live"), today)
+        note = str(body.get("note") or "").strip()[:NOTE_CHARS]
+        entry |= {
+            "live": live.isoformat(),
+            "note": note,
+            **_measure(store, signal, live, note, who, c),
+        }
+    newest = rows[0]
+    c.update(
+        IDEA_TABLE,
+        [("store_id", f"eq.{row['id']}"), ("week_start", f"eq.{newest['week_start']}")],
+        {"marks": {**(newest.get("marks") or {}), key: entry}},
+    )
+    return {"key": key, "mark": None if state == "undone" else entry, "created": state == "done"}
+
+
+def _measure(
+    store: str, signal: homepage_signals.Signal, live: date, note: str, who: str, c: SupabaseClient
+) -> dict[str, Any]:
+    """The change-log line and the Experiments check of a homepage change: the ones already saved
+    for this idea and day (a retry, even with the note changed), else new ones."""
+    text = f"Homepage: {signal.label}" + (f" ({note})" if note else "")
+    line = next(
+        (
+            e
+            for e in data.change_log(store, live.isoformat(), c)
+            if e.get("entry_date") == live.isoformat()
+            and str(e.get("change") or "").startswith(f"Homepage: {signal.label}")
+        ),
+        None,
+    ) or data.add_change(
+        {
+            "store": store,
+            "entry_date": live.isoformat(),
+            "change": text,
+            "area": "theme",
+            "owner": None,
+            "created_by": who[:200],
+        },
+        c,
+    )
+    rec_key = f"homepage:{signal.key}"
+    check = next(
+        (
+            e
+            for e in data.experiments(store, c)
+            if e.get("rec_key") == rec_key and e.get("start_date") == live.isoformat()
+        ),
+        None,
+    ) or data.add_experiment(
+        {
+            **experiments.clean(
+                {
+                    "name": f"Homepage: {signal.label}",
+                    "hypothesis": f"{signal.todo} More visitors who start on the homepage buy.",
+                    "metric": "conversion_rate",
+                    "page_path": "/",
+                    "start_date": live.isoformat(),
+                    "end_date": (live + timedelta(days=CHECK_DAYS - 1)).isoformat(),
+                    "rec_key": rec_key,
+                }
+            ),
+            "store": store,
+            "created_by": who[:200],
+        },
+        c,
+    )
+    return {"change_id": line.get("id"), "experiment_id": check.get("id")}
+
+
 # ----------------------------------------------------------------------------- the page
 def own_hosts(brand: str) -> frozenset[str]:
     """The store's own hosts (never a watched brand)."""
@@ -566,11 +821,12 @@ def suggested_sites(brand: str) -> dict[str, Any]:
     return {**suggest(competitors.competitor_list(c), brand, own_hosts(brand)), "off": None}
 
 
-def for_tab(brand: str) -> dict[str, Any]:
+def for_tab(brand: str, now: datetime | None = None) -> dict[str, Any]:
     """The Homepage ideas view: each site's newest sections with what changed and its signals,
     the "They do it, we don't" count (`gaps`), our homepage's figures, which of our homepage's
-    parts send visitors onwards (`attention`), the watched list and `notes` for the Updates
-    drawer. Never raises."""
+    parts send visitors onwards (`attention`), the team's `marks` on the ideas and the `changes`
+    marked done with their checks, the watched list and `notes` for the Updates drawer. Never
+    raises."""
     watch = homepage_read.sites(brand)
     out: dict[str, Any] = {
         "brand": brand,
@@ -581,6 +837,8 @@ def for_tab(brand: str) -> dict[str, Any]:
         "figures_week": None,
         "gaps": None,
         "attention": None,
+        "marks": {},
+        "changes": [],
         "notes": {},
     }
     b = config.brands.get(brand)
@@ -592,7 +850,8 @@ def for_tab(brand: str) -> dict[str, Any]:
         if not is_new_db(c):
             out["notes"]["switch"] = "Homepage ideas needs the new database."
             return out
-        store_id = data.store_row(store, c)["id"]
+        store_row = data.store_row(store, c)
+        store_id = store_row["id"]
         rows = c.select(
             READ_TABLE,
             [
@@ -607,11 +866,11 @@ def for_tab(brand: str) -> dict[str, Any]:
         idea = c.select(
             IDEA_TABLE,
             [
-                ("select", "week_start,figures"),
+                ("select", "week_start,figures,marks"),
                 ("store_id", f"eq.{store_id}"),
                 ("order", "week_start.desc"),
             ],
-            limit=1,
+            limit=MARK_WEEKS,
         ).rows
     except (SupabaseError, ValueError) as e:
         message = getattr(e, "message", str(e))
@@ -631,6 +890,9 @@ def for_tab(brand: str) -> dict[str, Any]:
     if idea:
         out["figures"] = idea[0].get("figures") or None
         out["figures_week"] = str(idea[0]["week_start"])
+    today = store_today(store_row, now or datetime.now(UTC))
+    out["marks"] = merged_marks(idea)
+    out["changes"] = changes_made(out["marks"], idea, today)
     # "Where our homepage visitors go": our newest good read's links against GA4's next pages
     good = next((r for r in by_site.get(ours, []) if r.get("status") == "read"), None)
     ga4 = (out["figures"] or {}).get("ga4") or {}

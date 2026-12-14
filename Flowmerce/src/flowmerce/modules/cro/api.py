@@ -245,6 +245,31 @@ def homepage_view(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     return homepage_ideas.for_tab(brand)
 
 
+@cro.post("/homepage-ideas/mark")
+def homepage_idea_mark(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """The team's mark on one homepage idea: "We did this" (with the day it went live; also a
+    change-log line and a 14-day check in Experiments), "Not for us", or undo."""
+    user = require_perm(request, "view")
+    _known(brand)
+    body = body or {}
+    try:
+        got = _call(lambda: homepage_ideas.mark(brand, body, _who(user), datetime.now(UTC)))
+    except homepage_ideas.MarkError as e:
+        raise HttpError(400, str(e), "bad_request") from None
+    what = {"done": "we did this", "not_for_us": "not for us", "undone": "mark undone"}
+    audit(
+        user,
+        "cro.homepage_idea_mark",
+        "cro_homepage_idea",
+        None,
+        brand,
+        f"CRO: homepage idea '{got['key']}' marked {what.get(str(body.get('state')), '?')}",
+    )
+    return got
+
+
 @cro.get("/homepage-offers")
 def homepage_offers_view(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """The offers calendar: what each homepage offered in the last 12 weeks, from stored reads

@@ -7,7 +7,7 @@ network: Supabase is a MockTransport, the sites and GA4 are faked.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -343,6 +343,45 @@ def test_the_week_reads_our_homepage_first_then_each_brand(figures: list[str]) -
     assert len(sites.asked) == 3
 
 
+class WeekDb(FakeDb):
+    """FakeDb that answers a read of one week (`week_start=eq.`) with that week's rows only."""
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        week = request.url.params.get("week_start", "")
+        if request.method == "GET" and week.startswith("eq."):
+            table = request.url.path.rsplit("/", 1)[-1]
+            rows = [r for r in self.tables.get(table, []) if r.get("week_start") == week[3:]]
+            return httpx.Response(200, json=rows, headers={"content-range": f"*/{len(rows)}"})
+        return super().__call__(request)
+
+
+def test_a_new_week_starts_with_the_teams_current_marks(figures: list[str]) -> None:
+    hr.set_sites("ridhi", [], frozenset(), "x")
+    db = WeekDb()
+    done = {"state": "done", "at": "2026-11-20T10:00:00+00:00", "by": "x", "live": "2026-11-20"}
+    db.tables[hi.IDEA_TABLE] = [
+        {"week_start": "2026-11-30", "marks": {"press": {"state": "undone", "at": "2026-12-01"}}},
+        {
+            "week_start": "2026-11-16",
+            "marks": {"gift_card": done, "press": {"state": "not_for_us", "at": "2026-11-17"}},
+        },
+    ]
+    week_run(db, Sites({}))
+    [row] = [w[3][0] for w in db.posted(hi.IDEA_TABLE)]
+    assert row["week_start"] == "2026-12-07" and row["marks"] == {"gift_card": done}
+
+
+def test_a_retried_week_keeps_marks_made_since(figures: list[str]) -> None:
+    hr.set_sites("ridhi", [], frozenset(), "x")
+    db = WeekDb()
+    db.tables[hi.IDEA_TABLE] = [
+        {"week_start": "2026-12-07", "figures": {"ga4_state": "error"}, "marks": {"press": {}}},
+    ]
+    week_run(db, Sites({}))
+    [row] = [w[3][0] for w in db.posted(hi.IDEA_TABLE)]
+    assert "marks" not in row  # the figures are read again; the row's marks are left alone
+
+
 def test_a_new_week_is_read_from_tuesday_noon(figures: list[str]) -> None:
     hr.set_sites("ridhi", [], frozenset(), "x")
     db, sites = FakeDb(), Sites()
@@ -606,3 +645,332 @@ def test_the_figures_cover_the_four_whole_weeks_before_this_one(
     got = hi.read_figures("RBP", thursday, None, None)  # type: ignore[arg-type]
     assert got["period"] == {"from": "2026-11-09", "to": "2026-12-06"}  # Monday to Sunday
     assert (got["ga4_state"], got["clarity"]) == ("not_configured", None)
+
+
+# ----------------------------------------------------------------------------- did it work
+DONE_AT = datetime(2026, 12, 15, 3, 0, tzinfo=UTC)  # 22:00 on Monday 14 Dec in New York
+
+
+def m(state: str, at: str, **more: Any) -> dict[str, Any]:
+    return {"state": state, "at": at, "by": "x", "label": "L", **more}
+
+
+def test_the_newest_mark_of_an_idea_wins_across_the_weeks() -> None:
+    rows = [
+        {
+            "week_start": "2026-12-14",
+            "marks": {"gift_guide": m("undone", "2026-12-14T09:00:00+00:00")},
+        },
+        {
+            "week_start": "2026-12-07",
+            "marks": {
+                "gift_guide": m("done", "2026-12-08T09:00:00+00:00", live="2026-12-08"),
+                "press": m("not_for_us", "2026-12-08T10:00:00+00:00"),
+                "rating": "junk",
+                "loyalty": m("maybe", "2026-12-09T10:00:00+00:00"),
+            },
+        },
+        {"week_start": "2026-11-30", "marks": {"press": m("done", "2026-12-01T09:00:00+00:00")}},
+        {"week_start": "2026-11-23", "marks": None},
+    ]
+    got = hi.merged_marks(rows)
+    assert set(got) == {"press"}  # gift_guide was undone later; junk and unknown states left out
+    assert got["press"]["state"] == "not_for_us"  # newer than the done of 1 Dec
+
+
+@pytest.mark.parametrize(
+    ("live", "today", "day", "ready", "ends"),
+    [
+        (date(2026, 12, 14), date(2026, 12, 14), 0, False, "2026-12-27"),  # the day itself
+        (date(2026, 12, 14), date(2026, 12, 19), 5, False, "2026-12-27"),
+        (date(2026, 12, 14), date(2026, 12, 27), 13, False, "2026-12-27"),  # last day not over
+        (date(2026, 12, 14), date(2026, 12, 28), 14, True, "2026-12-27"),
+        (date(2026, 12, 14), date(2027, 2, 1), 14, True, "2026-12-27"),  # never past 14
+        (date(2026, 12, 25), date(2027, 1, 2), 8, False, "2027-01-07"),  # across the year end
+        (date(2027, 2, 20), date(2027, 3, 1), 9, False, "2027-03-05"),  # across February's end
+    ],
+)
+def test_a_check_counts_the_complete_days_up_to_yesterday(
+    live: date, today: date, day: int, ready: bool, ends: str
+) -> None:
+    assert hi.check_state(live, today) == {"day": day, "days": 14, "ends": ends, "ready": ready}
+
+
+def fig_row(
+    week: str, first: str, last: str, mobile: float | None, ga4: bool = True
+) -> dict[str, Any]:
+    visits = {
+        "mobile": {"home_rate": mobile, "home_visits": 3000},
+        "desktop": {"home_rate": 0.08, "home_visits": 1500},
+        "tablet": {"home_rate": 0.5, "home_visits": 9},
+    }
+    return {
+        "week_start": week,
+        "figures": {
+            "period": {"from": first, "to": last},
+            "ga4": {"visits": visits} if ga4 else None,
+        },
+    }
+
+
+def test_before_and_after_use_only_weeks_wholly_before_or_after_the_change() -> None:
+    rows = [
+        fig_row("2027-01-18", "2026-12-21", "2027-01-17", 0.07),  # starts after: not the first
+        fig_row("2027-01-11", "2026-12-14", "2027-01-10", 0.065),  # first wholly after
+        fig_row("2027-01-04", "2026-12-07", "2027-01-03", 0.9),  # half and half: never used
+        fig_row("2026-12-15", "2026-11-17", "2026-12-14", 0.3),  # ends on the day: not before
+        fig_row("2026-12-14", "2026-11-16", "2026-12-13", 0.0557),  # newest wholly before
+        fig_row("2026-12-07", "2026-11-09", "2026-12-06", 0.05),
+        fig_row("2026-11-30", "2026-11-02", "2026-11-29", 0.04, ga4=False),
+    ]
+    got = hi.weekly_before_after(rows, date(2026, 12, 14))
+    assert got["before"] is not None and got["after"] is not None
+    assert got["before"]["devices"]["mobile"] == {"rate": 0.0557, "visits": 3000}
+    assert got["after"]["devices"]["mobile"]["rate"] == 0.065
+    assert set(got["before"]["devices"]) == {"mobile", "desktop"}  # tablets are too few to show
+    assert got["after_from"] == "2027-01-12"  # Monday 11 Jan is 28 days on; read the Tuesday
+
+
+def test_only_changes_marked_done_are_listed_newest_first() -> None:
+    marks = {
+        "press": m("not_for_us", "2026-12-09T08:00:00+00:00", live="2026-12-09"),
+        "gift_guide": m("done", "2026-12-08T08:00:00+00:00", live="2026-12-08"),
+        "gift_card": m("done", "2026-12-10T08:00:00+00:00", live="2026-12-10"),
+        "rating": m("done", "2026-12-10T08:00:00+00:00"),  # no day: left out
+    }
+    got = hi.changes_made(marks, [], date(2026, 12, 14))
+    assert [c["key"] for c in got] == ["gift_card", "gift_guide"]
+    assert [c["check"]["day"] for c in got] == [4, 6]
+
+
+def test_without_weeks_after_the_page_says_when_they_come() -> None:
+    rows = [fig_row("2026-12-14", "2026-11-16", "2026-12-13", 0.0557)]
+    tuesday = hi.weekly_before_after(rows, date(2026, 12, 15))  # a Tuesday change
+    assert tuesday["after"] is None and tuesday["after_from"] == "2027-01-19"
+    assert hi.weekly_before_after([], date(2026, 12, 15))["before"] is None
+
+
+class Store:
+    """The change log and Experiments as data.py sees them, in memory."""
+
+    def __init__(self) -> None:
+        self.lines: list[dict[str, Any]] = []
+        self.checks: list[dict[str, Any]] = []
+
+    def change_log(self, store: str, since: str, c: Any = None) -> list[dict[str, Any]]:
+        return [x for x in self.lines if x["entry_date"] >= since]
+
+    def add_change(self, row: dict[str, Any], c: Any = None) -> dict[str, Any]:
+        self.lines.append({**row, "id": f"line-{len(self.lines) + 1}"})
+        return self.lines[-1]
+
+    def experiments(self, store: str, c: Any = None) -> list[dict[str, Any]]:
+        return list(self.checks)
+
+    def add_experiment(self, row: dict[str, Any], c: Any = None) -> dict[str, Any]:
+        self.checks.append({**row, "id": f"check-{len(self.checks) + 1}"})
+        return self.checks[-1]
+
+
+@pytest.fixture
+def store(monkeypatch: pytest.MonkeyPatch) -> Store:
+    got = Store()
+    monkeypatch.setattr(hi.data, "store_row", lambda store, c=None: STORE)
+    for name in ("change_log", "add_change", "experiments", "add_experiment"):
+        monkeypatch.setattr(hi.data, name, getattr(got, name))
+    return got
+
+
+def marked(db: FakeDb, body: dict[str, Any], now: datetime = DONE_AT) -> dict[str, Any]:
+    return hi.mark(
+        "ridhi", body, "maya@ridhi.example", now, SupabaseClient(CFG, httpx.MockTransport(db))
+    )
+
+
+def idea_db(*rows: dict[str, Any]) -> FakeDb:
+    db = FakeDb()
+    db.tables[hi.IDEA_TABLE] = list(rows)
+    return db
+
+
+def test_we_did_this_logs_the_change_and_starts_one_14_day_check(store: Store) -> None:
+    old = {"press": m("not_for_us", "2026-12-08T10:00:00+00:00")}
+    db = idea_db(
+        {"week_start": "2026-12-14", "marks": old}, {"week_start": "2026-12-07", "marks": {}}
+    )
+    got = marked(db, {"key": "gift_guide", "state": "done", "note": "  Gifts under $50  "})
+    # no day given: today in the store's own time (still 14 Dec in New York, 15 Dec in UTC)
+    assert got["created"] is True and got["mark"]["live"] == "2026-12-14"
+    assert store.lines == [
+        {
+            "store": "RBP",
+            "entry_date": "2026-12-14",
+            "change": "Homepage: Gift guide (Gifts under $50)",
+            "area": "theme",
+            "owner": None,
+            "created_by": "maya@ridhi.example",
+            "id": "line-1",
+        }
+    ]
+    [check] = store.checks
+    assert (check["page_path"], check["metric"], check["start_date"], check["end_date"]) == (
+        "/",
+        "conversion_rate",
+        "2026-12-14",
+        "2026-12-27",
+    )
+    assert check["rec_key"] == "homepage:gift_guide" and check["name"] == "Homepage: Gift guide"
+    [(method, table, params, body)] = [w for w in db.writes if w[0] != "GET"]
+    assert (method, table) == ("PATCH", hi.IDEA_TABLE)
+    assert params["week_start"] == "eq.2026-12-14"  # the newest stored week
+    assert body["marks"]["press"] == old["press"]  # other marks kept
+    saved = body["marks"]["gift_guide"]
+    assert (
+        saved["state"],
+        saved["by"],
+        saved["note"],
+        saved["change_id"],
+        saved["experiment_id"],
+    ) == (
+        "done",
+        "maya@ridhi.example",
+        "Gifts under $50",
+        "line-1",
+        "check-1",
+    )
+    assert saved["at"] == "2026-12-15T03:00:00+00:00"
+
+
+def test_we_did_this_twice_keeps_the_first_mark_and_one_check(store: Store) -> None:
+    first = m("done", "2026-12-10T10:00:00+00:00", live="2026-12-10")
+    db = idea_db({"week_start": "2026-12-14", "marks": {"gift_guide": first}})
+    got = marked(db, {"key": "gift_guide", "state": "done", "live": "2026-12-12"})
+    assert got == {"key": "gift_guide", "mark": first, "created": False}
+    assert store.lines == [] and store.checks == []
+    assert [w for w in db.writes if w[0] != "GET"] == []
+
+
+def test_a_retry_after_a_half_saved_try_reuses_the_line_and_the_check(store: Store) -> None:
+    # another change the same day, and this idea's check from an earlier try at another day
+    store.lines.append({"entry_date": "2026-12-12", "change": "New theme", "id": "line-8"})
+    store.lines.append(
+        {"entry_date": "2026-12-12", "change": "Homepage: Gift card", "id": "line-9"}
+    )
+    store.checks.append({"rec_key": "homepage:gift_card", "start_date": "2026-12-01", "id": "old"})
+    store.checks.append(
+        {"rec_key": "homepage:gift_card", "start_date": "2026-12-12", "id": "check-9"}
+    )
+    db = idea_db({"week_start": "2026-12-14", "marks": {}})
+    got = marked(db, {"key": "gift_card", "state": "done", "live": "2026-12-12"})
+    assert (got["mark"]["change_id"], got["mark"]["experiment_id"]) == ("line-9", "check-9")
+    assert len(store.lines) == 2 and len(store.checks) == 2
+
+
+def test_a_retry_with_the_note_changed_still_reuses_the_line(store: Store) -> None:
+    store.lines.append(
+        {"entry_date": "2026-12-12", "change": "Homepage: Gift card (old)", "id": "l"}
+    )
+    db = idea_db({"week_start": "2026-12-14", "marks": {}})
+    got = marked(db, {"key": "gift_card", "state": "done", "live": "2026-12-12", "note": "new"})
+    assert got["mark"]["change_id"] == "l" and len(store.lines) == 1
+
+
+@pytest.mark.parametrize("zone", [None, "", "Mars/Olympus", "../etc/zone"])
+def test_a_store_without_a_usable_time_zone_counts_days_in_utc(zone: str | None) -> None:
+    assert hi.store_today({"timezone": zone}, DONE_AT) == date(2026, 12, 15)
+    assert hi.store_today({"timezone": "America/New_York"}, DONE_AT) == date(2026, 12, 14)
+
+
+def test_not_for_us_and_undo_only_save_the_mark(store: Store) -> None:
+    db = idea_db({"week_start": "2026-12-14", "marks": {}})
+    got = marked(db, {"key": "press", "state": "not_for_us"})
+    assert got["mark"]["state"] == "not_for_us" and got["created"] is False
+    undone = marked(db, {"key": "press", "state": "undone"})
+    assert undone["mark"] is None
+    assert store.lines == [] and store.checks == []
+    states = [w[3]["marks"]["press"]["state"] for w in db.writes if w[0] == "PATCH"]
+    assert states == ["not_for_us", "undone"]
+
+
+@pytest.mark.parametrize(
+    ("body", "words"),
+    [
+        ({"key": "nope", "state": "done"}, "Choose one of the ideas"),
+        ({"key": "press", "state": "maybe"}, "'done', 'not_for_us' or 'undone'"),
+        ({"key": "press", "state": "done", "live": "15/12/2026"}, "like 2026-12-14"),
+        ({"key": "press", "state": "done", "live": "2026-12-15"}, "cannot be after today"),
+        ({"key": "press", "state": "done", "live": "2026-10-14"}, "within the last 60 days"),
+    ],
+)
+def test_a_mark_that_cannot_be_saved_says_what_to_do(
+    store: Store, body: dict[str, Any], words: str
+) -> None:
+    db = idea_db({"week_start": "2026-12-14", "marks": {}})
+    with pytest.raises(hi.MarkError, match=words):
+        marked(db, body)
+    assert store.lines == [] and store.checks == []
+    assert [w for w in db.writes if w[0] != "GET"] == []
+
+
+def test_the_oldest_day_allowed_is_60_days_back(store: Store) -> None:
+    db = idea_db({"week_start": "2026-12-14", "marks": {}})
+    got = marked(db, {"key": "press", "state": "done", "live": "2026-10-15"})
+    assert got["mark"]["live"] == "2026-10-15"
+
+
+def test_no_mark_before_the_first_weekly_read(store: Store) -> None:
+    with pytest.raises(hi.MarkError, match="first weekly read"):
+        marked(idea_db(), {"key": "press", "state": "not_for_us"})
+
+
+def test_the_page_carries_the_marks_and_the_changes_made(
+    monkeypatch: pytest.MonkeyPatch, figures: list[str]
+) -> None:
+    hr.set_sites("ridhi", ["a.example"], frozenset(), "x")
+    db = FakeDb()
+    db.tables[hi.READ_TABLE] = [{**stored_read("2026-12-14", "read", s("hero")), "site": OURS}]
+    done = m("done", "2026-12-08T10:00:00+00:00", live="2026-12-08")
+    db.tables[hi.IDEA_TABLE] = [
+        {
+            **fig_row("2026-12-14", "2026-11-16", "2026-12-13", 0.06),
+            "marks": {"press": m("undone", "2026-12-14T08:00:00+00:00")},
+        },
+        {
+            **fig_row("2026-12-07", "2026-11-09", "2026-12-06", 0.05),
+            "marks": {"gift_guide": done, "press": m("not_for_us", "2026-12-07T08:00:00+00:00")},
+        },
+    ]
+    monkeypatch.setattr(hi, "cro_client", lambda: SupabaseClient(CFG, httpx.MockTransport(db)))
+    got = hi.for_tab("ridhi", DONE_AT)
+    assert set(got["marks"]) == {"gift_guide"}
+    [change] = got["changes"]
+    assert change["key"] == "gift_guide" and change["check"]["day"] == 6  # 8 to 13 Dec measured
+    assert change["weekly"]["before"]["devices"]["mobile"]["rate"] == 0.05  # ends 6 Dec
+    assert got["figures_week"] == "2026-12-14"  # the figures still come from the newest week
+    assert [w for w in db.writes if w[0] != "GET"] == []  # the page writes nothing
+
+
+def test_the_mark_route_needs_the_csrf_header_and_a_known_idea(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.fixtures.seo import local_client
+
+    from flowmerce.modules.cro.config import set_cro_client
+    from flowmerce.modules.seo.app import create_app
+    from flowmerce.modules.shipping.config import ShippingConfig
+
+    set_cro_client(SupabaseClient(ShippingConfig("", "", "cro", 5, 0)))
+    try:
+        c = local_client(create_app())
+        url = "/api/cro/homepage-ideas/mark?brand=ridhi"
+        assert c.post(url, json={"key": "press", "state": "done"}).status_code == 403
+        r = c.post(
+            url, json={"key": "nope", "state": "done"}, headers={"X-Requested-With": "blog-ops"}
+        )
+        assert r.status_code == 400 and "Choose one of the ideas" in r.json()["error"]
+        bad = c.post(
+            url.replace("ridhi", "nope"), json={}, headers={"X-Requested-With": "blog-ops"}
+        )
+        assert bad.status_code == 400
+    finally:
+        set_cro_client(None)

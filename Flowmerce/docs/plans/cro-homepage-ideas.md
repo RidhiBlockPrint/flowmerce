@@ -269,3 +269,41 @@ a true heatmap cannot be built here. This card comes as close as real figures al
 - **Cost:** no new request when the page opens (it comes in the existing answer); the matching took 0.25 ms on
   Ridhi's 17 parts; the card's part of the answer was about 6.5 KB; our read stores about 9 KB more per week.
 - **Undo:** revert the change. Stored links are ignored by the old code.
+
+## 16. "Did it work?" (owner's "Haan, banao", 14 Dec 2026; phase C of the competitor learning plan)
+
+Why: the team is changing the homepage for Christmas (order-by date in the top bar, a gifts section, the gift card), and
+the owner wants to know two weeks later whether more homepage visitors bought.
+
+- **What the team does:** each idea of "What other brands do that we don't" has two buttons. **"We did this"** asks
+  the day it went live on the store (today unless changed, at most 60 days back, not after today) and an optional
+  short note. **"Not for us"** folds the idea into "Not for us (n)", with "Bring back".
+- **What "We did this" saves:** the mark, one line in the CRO change log ("Homepage: Gift guide (note)", area theme),
+  and one check in CRO › Experiments: the order rate of visits that start on the homepage (`/`), 14 days from the day it
+  went live against the 14 days before, from Shopify (`experiments.py`: at least 200 visits a side, 95% sure). Pressing
+  it again keeps the first mark; a retry after a half-saved try finds the line and check already saved (same day and
+  idea, even with the note changed) and makes no second one. The day box defaults to the store's own day (New York
+  for Ridhi, as the server checks it), not the viewer's day in India.
+- **"Changes we made" card:** each change with "Checking: day 5 of 14" (complete days, as Experiments counts them, up to
+  yesterday in the store's own time), then "The check is finished. See the result in Experiments", a link to
+  Experiments, and GA4's weekly homepage order rate before and after (phones and computers): the newest stored 28 days
+  that end before the day it went live, and the first 28 days that start on or after it, which come with the weekly
+  read about 4 weeks later (the card gives the date). "Undo" removes the mark; the change-log line and the check stay
+  until deleted on their own tabs.
+- **Where marks live:** in `cro_homepage_idea.marks` of our newest stored week (the column made on 7 Dec for this). The
+  newest mark of an idea wins across the 14 weeks the page reads, and each new week's row starts with the team's
+  current marks (only on its first save, so a retry of that week's figures does not overwrite a mark made since);
+  marks therefore do not age out. No new table, no new SQL. Two marks saved in the same second can overwrite each
+  other (the second save writes the whole set); pressing again fixes it, and a lost "We did this" finds its line and
+  check again.
+- **Limits:** a before and after is not a fair test (the card says so): Christmas, sales and ads change sales too, and
+  the change log shows what else changed. Shopify's check is for all devices together. Ridhi has about 1,600 visits
+  starting on the homepage in 14 days (3,178 in the 4 weeks 9 Nov to 6 Dec), above the 200 needed; Cotton Print Club
+  is not checked. Marks can be saved only after the first weekly read has stored a week.
+- **Cost:** the page still makes one request when it opens; that request reads up to 14 stored weeks of our figures
+  instead of 1 (0.11-0.13 s on live Ridhi data, local app, 36 KB answer). Pressing "We did this" reads the change log
+  and Experiments once and writes up to 3 rows. No Claude, no Shopify call on this page.
+- **Also shown elsewhere:** the checks carry `rec_key` `homepage:<idea>`, so they also appear where CRO lists its
+  fixes' results (Recommendations' "Did our fixes work?" and the morning brief).
+- **Undo:** revert the change. Stored marks are ignored by the old code; change-log lines and checks stay and can be
+  deleted on their own tabs.

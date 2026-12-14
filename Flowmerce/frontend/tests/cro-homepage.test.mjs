@@ -3,7 +3,7 @@
 // view uses (lib/cro.js) and the demo answers in the same shape as /api/cro/homepage-ideas and /api/cro/homepage-sites.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, TABS, attentionEmpty, gapCount, gapsText, homepageFigures, linkedFrom, offerLines, offerTags, offersCompareText, pageName, sectionName, signalWhere } from '../src/lib/cro.js';
+import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, TABS, attentionEmpty, checkText, gapCount, gapsText, homepageFigures, ideasByMark, linkedFrom, offerLines, offerTags, offersCompareText, pageName, sectionName, signalWhere, weeklyText } from '../src/lib/cro.js';
 import { NAV, tabLabel } from '../src/lib/routes.mjs';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
@@ -195,4 +195,50 @@ test('the visitors card says why it is empty, and the demo fills it', async () =
     const phone = d.attention.devices.mobile;
     assert.ok(phone.pages.length > 0 && phone.pages.some((p) => !p.parts.length)); // one page from the menu
     assert.ok(phone.quiet.every((q) => q.name && q.at > 0));
+});
+
+test('a homepage change reads where its 14-day check stands', () => {
+    assert.equal(checkText(null), null);
+    assert.match(checkText({ day: 0, days: 14, ready: false }), /starts tomorrow and runs 14 days/);
+    assert.equal(checkText({ day: 5, days: 14, ready: false }), 'Checking: day 5 of 14.');
+    assert.match(checkText({ day: 14, days: 14, ready: true }), /finished\. See the result in Experiments/);
+});
+
+test('the weekly order rate reads before and after, or when the after figure comes', () => {
+    const side = (rate) => ({ devices: { mobile: { rate, visits: 3000 } } });
+    assert.equal(weeklyText({ before: null, after: null }, 'mobile', '12 Jan'), null);
+    assert.equal(weeklyText({ before: side(0.0557), after: null }, 'mobile', '12 Jan 2027'),
+        'Before: 5.6% of homepage visits ordered. After: comes with the weekly read of 12 Jan 2027.');
+    assert.equal(weeklyText({ before: side(0.0557), after: side(0.0612) }, 'mobile', 'x'),
+        'Before: 5.6% of homepage visits ordered. After: 6.1% (+0.5 points).');
+    assert.match(weeklyText({ before: side(0.06), after: side(0.05) }, 'mobile', 'x'), /\(-1\.0 points\)/);
+    assert.match(weeklyText({ before: side(0), after: side(0) }, 'mobile', 'x'), /Before: 0\.0%.*\(\+0\.0 points\)/);
+    assert.equal(weeklyText({ before: side(0.05), after: null }, 'desktop', 'x'), null); // no computer figure
+});
+
+test('marked ideas leave the list: done goes to Changes we made, not for us to its own fold', async () => {
+    const rows = [{ key: 'a', gap: true }, { key: 'b', gap: true }, { key: 'c', gap: true }, { key: 'd', gap: false }];
+    const got = ideasByMark(rows, { b: { state: 'done' }, c: { state: 'not_for_us' }, d: { state: 'not_for_us' } });
+    assert.deepEqual(got.toTry.map((r) => r.key), ['a']);
+    assert.deepEqual(got.notForUs.map((r) => r.key), ['c']); // d is not an idea: we already do it
+    assert.deepEqual(ideasByMark(rows, undefined).toTry.map((r) => r.key), ['a', 'b', 'c']);
+    resetDemo();
+    // an earlier test saves 12 made-up brands; watch the demo's three again so its ideas show
+    await demoRequest('PUT', '/cro/homepage-sites?brand=ridhi', { sites: ['rival-one.example', 'rival-two.example', 'big-brand.example'] });
+    const d = await get('/cro/homepage-ideas?brand=ridhi');
+    assert.ok(ideasByMark(d.gaps.rows, d.marks).toTry.some((r) => r.key === 'gift_guide'));
+    assert.equal(d.changes.length, 1);
+    assert.equal(d.changes[0].check.days, 14);
+    assert.match(checkText(d.changes[0].check), /Checking: day \d+ of 14/);
+    assert.ok(weeklyText(d.changes[0].weekly, 'mobile', 'x'));
+    const saved = await demoRequest('POST', '/cro/homepage-ideas/mark?brand=ridhi', { key: 'gift_guide', state: 'done', live: d.changes[0].live, note: '' });
+    assert.equal(saved.created, true);
+    assert.equal(saved.mark.label, 'Gift guide');
+    const after = await get('/cro/homepage-ideas?brand=ridhi');
+    assert.equal(after.changes.length, 2);
+    assert.equal(ideasByMark(after.gaps.rows, after.marks).toTry.some((r) => r.key === 'gift_guide'), false);
+    await demoRequest('POST', '/cro/homepage-ideas/mark?brand=ridhi', { key: 'gift_guide', state: 'undone' });
+    const back = await get('/cro/homepage-ideas?brand=ridhi');
+    assert.equal(back.changes.length, 1);
+    assert.ok(ideasByMark(back.gaps.rows, back.marks).toTry.some((r) => r.key === 'gift_guide'));
 });

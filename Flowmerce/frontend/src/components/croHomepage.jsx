@@ -7,11 +7,13 @@
  * lib/cro.js. Phone layout: one brand at a time, picked from a list (the computer layout shows them side by side).
  * The Offers calendar card (12 Dec 2026) asks for /api/cro/homepage-offers only when opened. "They do it, we don't"
  * (12 Dec 2026) comes in the same answer; "From the competitor list" asks /api/cro/homepage-sites/suggest only when
- * pressed. */
+ * pressed. "Did it work?" (14 Dec 2026): "We did this" / "Not for us" on each idea post to /api/cro/homepage-ideas/mark
+ * when pressed; the marks and "Changes we made" come in the page's one answer. */
+import Link from 'next/link';
 import { useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
-import { fmtDate, fmtDay, fmtInt } from '../lib/format';
-import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, attentionEmpty, gapCount, gapsText, homepageFigures, linkedFrom, offerLines, offersCompareText, offerTags, pageName, sectionName, shareText, signalWhere } from '../lib/cro';
+import { fmtDate, fmtDay, fmtInt, fmtZoned } from '../lib/format';
+import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, attentionEmpty, checkText, gapCount, gapsText, homepageFigures, ideasByMark, linkedFrom, offerLines, offersCompareText, offerTags, pageName, sectionName, shareText, signalWhere, storeTimezone, todayIn, weeklyText } from '../lib/cro';
 import { ClarityLinks } from './croAttention';
 import { CroEmpty, CroGate, Seg } from './cro';
 import { Notice } from './notices';
@@ -28,7 +30,8 @@ export function HomepageIdeas({ brand }) {
     return (<CroGate query={q}>
       {(d) => (<>
         {Object.entries(d.notes ?? {}).map(([k, msg]) => <Notice key={k} tone="info" title={NOTE_TITLE[k] ?? 'Not shown.'}>{msg}</Notice>)}
-        <TheyDoWeDont gaps={d.gaps}/>
+        <ChangesMade changes={d.changes} brand={brand} onSaved={q.reload}/>
+        <TheyDoWeDont gaps={d.gaps} marks={d.marks} brand={brand} onSaved={q.reload}/>
         <VisitorsGo attention={d.attention} figures={d.figures}/>
         <OurNumbers figures={d.figures}/>
         {d.sites.length ? <SideBySide sites={d.sites}/> : null}
@@ -44,12 +47,13 @@ export function HomepageIdeas({ brand }) {
 const BIG = { h2: { fontSize: 21, fontWeight: 650, margin: 0 }, h3: { fontSize: 17, fontWeight: 650, margin: '22px 0 10px' },
     lead: { fontSize: 16, lineHeight: 1.5, margin: '6px 0 0', color: 'var(--ink-2)' }, body: { fontSize: 15, lineHeight: 1.55 },
     note: { fontSize: 14, lineHeight: 1.5, color: 'var(--muted)' } };
+const BTN = { fontSize: 15, height: 38, padding: '0 16px' }; // the marks' buttons, as large as the card's text
 const LIST = { listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 12 };
 
 /** What the watched brands' homepages do that ours doesn't, as ideas to try, then what we already do. */
-function TheyDoWeDont({ gaps }) {
+function TheyDoWeDont({ gaps, marks, brand, onSaved }) {
     if (!gaps || !gaps.read) return null;
-    const ideas = gaps.rows.filter((r) => r.gap);
+    const { toTry: ideas, notForUs } = ideasByMark(gaps.rows, marks);
     const done = gaps.ours_read ? gaps.rows.filter((r) => r.ours) : [];
     const nobody = gaps.ours_read ? gaps.rows.filter((r) => !r.ours && !r.brands.length) : [];
     return (<Card>
@@ -58,8 +62,15 @@ function TheyDoWeDont({ gaps }) {
       <p style={{ ...BIG.note, margin: '4px 0 0' }}>Checked every week from each brand&rsquo;s homepage. Open &ldquo;See what they wrote&rdquo; for the proof.</p>
       {ideas.length ? (<>
         <h3 style={BIG.h3}>Ideas to try ({ideas.length})</h3>
-        <ol style={LIST}>{ideas.map((r) => <IdeaRow key={r.key} r={r} read={gaps.read}/>)}</ol>
+        <ol style={LIST}>{ideas.map((r) => <IdeaRow key={r.key} r={r} read={gaps.read} brand={brand} onSaved={onSaved}/>)}</ol>
       </>) : null}
+      {notForUs.length ? (<details style={{ marginTop: 18 }}>
+        <summary style={{ fontSize: 15, cursor: 'pointer', color: 'var(--ink-2)' }}>Not for us ({notForUs.length})</summary>
+        <ul style={{ ...LIST, marginTop: 10 }}>{notForUs.map((r) => (<li key={r.key} className="row" style={{ ...BIG.body, gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span>{r.label}</span>
+          <MarkButton brand={brand} body={{ key: r.key, state: 'undone' }} done="Brought back to the ideas." onSaved={onSaved}>Bring back</MarkButton>
+        </li>))}</ul>
+      </details>) : null}
       {done.length ? (<>
         <h3 style={BIG.h3}>We already do this ({done.length})</h3>
         <ul style={LIST}>{done.map((r) => (<li key={r.key} style={{ ...BIG.body, background: 'var(--ok-soft)', borderRadius: 10, padding: '12px 14px' }}>
@@ -122,7 +133,8 @@ function VisitorsGo({ attention, figures }) {
 }
 
 /** One idea: what it is, why it helps, what we can do, and the brands' own words. */
-function IdeaRow({ r, read }) {
+function IdeaRow({ r, read, brand, onSaved }) {
+    const [open, setOpen] = useState(false);
     return (<li style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '14px 16px', background: 'var(--surface)' }}>
       <div className="row" style={{ gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <b style={{ fontSize: 18 }}>{r.label}</b>
@@ -139,7 +151,93 @@ function IdeaRow({ r, read }) {
           </li>))}
         </ul>
       </details>
+      {open ? <DidThis r={r} brand={brand} onSaved={onSaved} onCancel={() => setOpen(false)}/> : (<div className="row" style={{ gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
+        <Button variant="primary" icon="check" onClick={() => setOpen(true)} style={BTN}>We did this</Button>
+        <MarkButton brand={brand} body={{ key: r.key, state: 'not_for_us' }} done="Moved to Not for us." onSaved={onSaved}>Not for us</MarkButton>
+      </div>)}
     </li>);
+}
+
+/** One mark sent when pressed (Not for us, Bring back, Undo). */
+function MarkButton({ brand, body, done, onSaved, children }) {
+    const toast = useToast();
+    const [saving, setSaving] = useState(false);
+    const send = async () => {
+        setSaving(true);
+        try {
+            await api.post(`/cro/homepage-ideas/mark${qs({ brand })}`, body);
+            toast.ok(done);
+            onSaved();
+        } catch (e) {
+            toast.error(e);
+        } finally {
+            setSaving(false);
+        }
+    };
+    return <Button loading={saving} onClick={send} style={BTN}>{children}</Button>;
+}
+
+/** "We did this": the day the change went live on the store (today unless changed) and a short note. */
+function DidThis({ r, brand, onSaved, onCancel }) {
+    const toast = useToast();
+    // the store's own day (New York for Ridhi), as the server checks it, not the viewer's day in India
+    const today = todayIn(storeTimezone(brand));
+    const [live, setLive] = useState(today);
+    const [note, setNote] = useState('');
+    const [saving, setSaving] = useState(false);
+    const save = async () => {
+        setSaving(true);
+        try {
+            await api.post(`/cro/homepage-ideas/mark${qs({ brand })}`, { key: r.key, state: 'done', live, note });
+            toast.ok('Saved. A 14-day check has started in Experiments.');
+            onSaved();
+        } catch (e) {
+            toast.error(e);
+            setSaving(false);
+        }
+    };
+    const field = { ...BIG.body, display: 'flex', flexDirection: 'column', gap: 6 };
+    return (<div style={{ marginTop: 12, padding: '14px 16px', background: 'var(--surface-3)', borderRadius: 10, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <label style={field}><b>When did it go live on the store?</b>
+        <input className="input" type="date" value={live} max={today} onChange={(e) => setLive(e.target.value)} style={{ fontSize: 15, maxWidth: 220 }}/>
+      </label>
+      <label style={field}><b>What did we change? <span style={{ fontWeight: 400, color: 'var(--muted)' }}>(optional)</span></b>
+        <input className="input" value={note} maxLength={300} placeholder="For example: Gifts under $50 below the main photo" onChange={(e) => setNote(e.target.value)} style={{ fontSize: 15 }}/>
+      </label>
+      <p style={{ ...BIG.note, margin: 0 }}>Saving adds a line to the CRO change log and starts a 14-day check of how many homepage visitors buy.</p>
+      <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+        <Button variant="primary" loading={saving} disabled={!live} onClick={save} style={BTN}>Save</Button>
+        <Button onClick={onCancel} disabled={saving} style={BTN}>Cancel</Button>
+      </div>
+    </div>);
+}
+
+/** "Changes we made" (owner, 14 Dec 2026): each idea marked "We did this", with its 14-day check (the result is on the
+ * Experiments tab, which reads Shopify) and GA4's weekly homepage order rate before and after. */
+function ChangesMade({ changes, brand, onSaved }) {
+    const [device, setDevice] = useState('mobile');
+    if (!changes?.length) return null;
+    return (<Card>
+      <h2 style={BIG.h2}>Changes we made</h2>
+      <p style={BIG.lead}>Did our homepage changes work? Each one is checked for 14 days against the 14 days before it.</p>
+      <div style={{ marginTop: 14 }}><Seg value={device} onChange={setDevice} options={HOMEPAGE_DEVICES}/></div>
+      <ul style={{ ...LIST, marginTop: 14 }}>{changes.map((c) => {
+        const weekly = weeklyText(c.weekly, device, fmtDate(c.weekly?.after_from));
+        return (<li key={c.key} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '14px 16px', background: 'var(--surface)' }}>
+          <b style={{ fontSize: 18 }}>{c.label}</b>
+          <p style={{ ...BIG.body, margin: '4px 0 0', color: 'var(--ink-2)' }}>Live since {fmtDate(c.live)}{c.note ? `: ${c.note}` : ''}.</p>
+          <p style={{ ...BIG.body, margin: '10px 0 0', padding: '10px 14px', background: c.check.ready ? 'var(--ok-soft)' : 'var(--info-soft)', borderRadius: 8 }}>
+            <b>{checkText(c.check)}</b>{' '}<Link href={`/cro?tab=experiments&brand=${brand}`}>Open Experiments</Link>
+          </p>
+          {weekly ? <p style={{ ...BIG.body, margin: '10px 0 0' }}>{weekly}</p> : null}
+          <div className="row" style={{ gap: 10, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span style={BIG.note}>Marked by {c.by} on {fmtZoned(c.at, storeTimezone(brand))}.</span>
+            <MarkButton brand={brand} body={{ key: c.key, state: 'undone' }} done="Mark removed. The check in Experiments stays until you delete it there." onSaved={onSaved}>Undo</MarkButton>
+          </div>
+        </li>);
+      })}</ul>
+      <p style={{ ...BIG.note, margin: '14px 0 0' }}>A before and after is not a fair test: the Christmas weeks, sales and ads change sales too. The CRO change log shows what else changed. Changes made in a normal month give a clearer answer.</p>
+    </Card>);
 }
 
 /** Our homepage's own figures for one device at a time. */
