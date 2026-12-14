@@ -12,6 +12,7 @@ import pytest
 from flowmerce.modules.ads import metrics, service
 from flowmerce.modules.ads.meta import INSIGHT_FIELDS, daily_row
 from flowmerce.modules.ads.metrics import Totals
+from flowmerce.modules.creative.insights import hooks_tested
 
 
 # ------------------------------------------------------------------ hook and hold rate
@@ -193,6 +194,12 @@ def test_thruplays_come_with_the_same_daily_read() -> None:
     )
     assert row["thruplays"] == 42
     assert daily_row({"ad_id": "1", "date_start": "2026-12-09"})["thruplays"] == 0
+
+
+# ------------------------------------------------------------------ hooks tested
+def test_hooks_tested_counts_different_openings_once() -> None:
+    assert hooks_tested(["soft as", "soft as", "made in jaipur", "", "gift"]) == 3
+    assert hooks_tested([]) == 0
 
 
 def _row(code: str, opening: str, spent: float = 50.0) -> dict[str, Any]:
