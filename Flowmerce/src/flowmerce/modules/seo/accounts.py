@@ -1,8 +1,9 @@
 """Sign-in against Flowmerce's own table, `flowmerce.auth` (owner, 12 Dec 2026; ADR 0014).
 
-On when the hosted copy has FLOWMERCE_SIGN_IN=flowmerce together with FLOWMERCE_SUPABASE_URL and
-the project's secret key (config.own_sign_in_on). Off, the sign-in before it (Supabase's shared
-store, identity.py) is unchanged.
+On whenever the hosted copy has FLOWMERCE_SUPABASE_URL and the project's secret key
+(config.own_sign_in_on). It is the only per-person sign-in: the Supabase Auth sign-in it replaced
+(ADR 0012) was removed on 14 Dec 2026 at the owner's request. Without the URL and key the hosted
+copy falls back to the owner key and the server's local accounts (ADR 0011, auth.py).
 
   * Flowmerce's server checks the password against the scrambled one in the table. An unknown
     email, or a person with no password yet, costs the same scrambling work as a wrong password.
@@ -24,9 +25,11 @@ store, identity.py) is unchanged.
 Error strategy:
   * Loud, to the person: a wrong password (401), a paused account (429), no access (403), and
     Supabase not answering at sign-in or at a password change (503, "try again in a minute").
-  * Quiet fallback, logged: FLOWMERCE_SIGN_IN set without the URL or secret key keeps today's
-    sign-in (app.py says so at start). A session whose once-a-minute read cannot reach Supabase
-    keeps its last known access for 15 minutes, then ends.
+  * Quiet fallback: the hosted copy without the URL or secret key does not use this table at all;
+    the owner key and the server's local accounts sign in (ADR 0011), and app.py prints so at
+    start. That means a lost or mistyped key line re-opens the owner key (FLOWMERCE_LOGIN_PASSWORD)
+    as a full admin, even after an owner has set a password. A session whose once-a-minute read
+    cannot reach Supabase keeps its last known access for 15 minutes, then ends (logged).
   * Log only: a wrong password whose count could not be saved; the answer is still "wrong
     password" and auth.py's pauses still count it.
 Logs name a person by their sign-in id, never their email.
@@ -42,7 +45,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from . import accounts_store, auth, identity, section_access
+from . import accounts_store, auth, section_access
 from .accounts_store import SignInTableError
 from .config import own_sign_in_on
 from .db import all_rows, get, now, run
@@ -54,6 +57,15 @@ PAUSE = timedelta(minutes=15)
 RECHECK_SECONDS = 60  # how often a session reads its person again
 OUTAGE_GRACE_SECONDS = 15 * 60  # Supabase unreachable: keep the last known access this long
 ROLE_LABELS = {"owner": "Owner", "admin": "Admin", "member": "Member"}
+# Store codes in the table -> the brand ids the rest of Flowmerce uses.
+STORE_BRANDS = {"RBP": "ridhi", "CPC": "cpc"}
+# users.password_hash of a local record that mirrors a person of the table: no password behind it,
+# nothing can match it. The value dates from the Supabase sign-in (ADR 0012) and is kept because
+# records already hold it.
+MIRROR_PASSWORD_HASH = "disabled$supabase"
+# The Flowmerce role -> the role stored in users.role, which allows only the three local roles.
+# Permissions never come from that column for a person of the table.
+_LOCAL_ROLE = {"admin": "admin", "seo_manager": "seo_manager", "viewer": "reviewer"}
 
 
 class SignInRefusedError(Exception):
@@ -70,8 +82,7 @@ def enabled() -> bool:
 
 def ensure_tables() -> None:
     """One row per Flowmerce session that began with this sign-in. Made here, outside the numbered
-    migrations (as identity.py does), so it cannot clash with other branches' migration numbers;
-    safe at every start."""
+    migrations, so it cannot clash with other branches' migration numbers; safe at every start."""
     run("""CREATE TABLE IF NOT EXISTS account_sessions (
              session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
              auth_id TEXT NOT NULL,
@@ -330,9 +341,34 @@ def change_password(session_id: str, current: str, new: str, at: datetime) -> No
 
 
 def mirror(person: dict[str, Any], access: dict[str, Any]) -> dict[str, Any]:
-    """The local record articles, tasks and the audit log point at for this person."""
-    name = str(person.get("name") or person["email"].split("@")[0])
-    return identity.mirror_user(person["email"], name, access)
+    """The local record articles, tasks and the audit log point at for this person, written at
+    sign-in. It holds no password, and its role column is never used for permissions."""
+    email = str(person["email"])
+    name = str(person.get("name") or email.split("@")[0])
+    local_role = _LOCAL_ROLE[access["role"]]
+    row = get("SELECT id FROM users WHERE email = ?", email)
+    if row:
+        run(
+            "UPDATE users SET name = ?, role = ?, active = 1, password_hash = ?, last_login_at = ?"
+            " WHERE id = ?",
+            name,
+            local_role,
+            MIRROR_PASSWORD_HASH,
+            now(),
+            row["id"],
+        )
+        return {"id": row["id"], "email": email, "name": name}
+    uid = run(
+        "INSERT INTO users (email, name, role, password_hash, created_at, last_login_at)"
+        " VALUES (?,?,?,?,?,?)",
+        email,
+        name,
+        local_role,
+        MIRROR_PASSWORD_HASH,
+        now(),
+        now(),
+    ).last_id
+    return {"id": uid, "email": email, "name": name}
 
 
 def recheck_soon(auth_id: str) -> None:

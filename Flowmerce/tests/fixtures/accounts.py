@@ -17,7 +17,7 @@ import httpx
 import pytest
 from tests.fixtures.seo import PASSWORD, local_client
 
-from flowmerce.modules.seo import accounts, auth, identity
+from flowmerce.modules.seo import accounts, accounts_store, auth
 from flowmerce.modules.seo.config import config
 from flowmerce.modules.seo.db import all_rows, get, run
 
@@ -238,17 +238,15 @@ def own_sign_in(monkeypatch, users):
     monkeypatch.setattr(config, "login_user", OWNER_KEY[0])
     monkeypatch.setattr(config, "login_password", OWNER_KEY[1])
     monkeypatch.setattr(config, "identity_url", "https://project.supabase.test")
-    monkeypatch.setattr(config, "identity_key", "sb_publishable_test_key")
     monkeypatch.setattr(config, "identity_secret_key", SECRET)
-    monkeypatch.setattr(config, "own_sign_in", True)
     monkeypatch.setattr("flowmerce.modules.seo.accounts_store.RETRY_WAITS", (0, 0))
-    identity.set_transport(fake)
+    accounts_store.set_transport(fake)
     accounts.ensure_tables()
     auth._failures.clear()
     before = {r["id"]: r for r in all_rows("SELECT * FROM users")}
     audit_from = get("SELECT COALESCE(MAX(id), 0) n FROM audit_log")["n"]
     yield fake
-    identity.set_transport(None)
+    accounts_store.set_transport(None)
     auth._failures.clear()
     run("DELETE FROM sessions")
     run("DELETE FROM audit_log WHERE id > ?", audit_from)

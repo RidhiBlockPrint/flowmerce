@@ -1,6 +1,5 @@
-"""Hosted mode with Flowmerce's own sign-in (accounts.py, FLOWMERCE_SIGN_IN=flowmerce): signing in,
-the pause, the owner key's first sign-in, choosing a password, re-reads and the switch, through
-the real HTTP stack.
+"""Hosted mode with Flowmerce's own sign-in (accounts.py): signing in, the pause, the owner key's
+first sign-in, choosing a password, re-reads and what turns it on, through the real HTTP stack.
 
 The table is played by `FakeAuthTable` (tests/fixtures/accounts.py). No test reaches the network.
 """
@@ -11,7 +10,7 @@ import pytest
 from tests.fixtures.accounts import FRONTEND, OWNER_KEY, age_checks, login, signed_in
 from tests.fixtures.seo import PASSWORD, local_client
 
-from flowmerce.modules.seo import accounts, auth, identity
+from flowmerce.modules.seo import accounts, auth
 from flowmerce.modules.seo.app import create_app
 from flowmerce.modules.seo.config import config, own_sign_in_on
 from flowmerce.modules.seo.db import get
@@ -28,18 +27,27 @@ def shipping_desk(table):
     return table.role("Shipping desk", {"shipping": "full", "home": "view"})
 
 
-# ---------------- the switch ----------------
+# ---------------- what turns it on ----------------
 
 
-def test_the_switch_needs_the_url_and_the_secret_key(own_sign_in, monkeypatch):
-    assert own_sign_in_on() and not identity.enabled()
+def test_it_is_on_with_the_url_and_the_secret_key_on_the_hosted_copy_only(own_sign_in, monkeypatch):
+    assert own_sign_in_on() and accounts.enabled()
     monkeypatch.setattr(config, "identity_secret_key", "")
-    assert not own_sign_in_on() and identity.enabled()  # today's Supabase sign-in stays
+    assert not own_sign_in_on()  # both are needed
+    monkeypatch.setattr(config, "identity_secret_key", "sb_secret_test_key")
+    monkeypatch.setattr(config, "identity_url", "")
+    assert not own_sign_in_on()
+    monkeypatch.setattr(config, "identity_url", "https://project.supabase.test")
+    monkeypatch.setattr(config, "hosted", False)
+    assert not own_sign_in_on()  # never on your own computer
 
 
-def test_off_by_default_keeps_supabase_sign_in(own_sign_in, monkeypatch):
-    monkeypatch.setattr(config, "own_sign_in", False)
-    assert not accounts.enabled() and identity.enabled()
+def test_without_the_table_settings_the_owner_key_signs_in_as_before(app, own_sign_in, monkeypatch):
+    monkeypatch.setattr(config, "identity_secret_key", "")
+    before = len(own_sign_in.calls)
+    me = signed_in(app, *OWNER_KEY).get("/api/auth/me").json()
+    assert me["identity"] == "local" and me["access"] is None
+    assert len(own_sign_in.calls) == before  # the table is not asked
 
 
 # ---------------- signing in ----------------
@@ -287,6 +295,19 @@ def test_local_people_cannot_be_added_while_the_table_holds_them(app, own_sign_i
         json={"email": "x@ridhi.test", "name": "X", "role": "viewer"},
     )
     assert r.status_code == 409
+
+
+def test_a_local_records_password_does_not_sign_in_while_the_table_is_used(app, own_sign_in):
+    # tests/fixtures/seo.py's admin has a real local password; the own table does not know them.
+    local = get(
+        "SELECT email, password_hash FROM users WHERE password_hash NOT IN (?, ?) AND active = 1"
+        " LIMIT 1",
+        "",
+        accounts.MIRROR_PASSWORD_HASH,
+    )
+    assert auth.verify_password(PASSWORD, local["password_hash"])  # a real local password
+    r = login(app, local["email"])
+    assert r.status_code == 401 and r.json()["code"] == "invalid"
 
 
 def test_a_session_of_the_local_records_is_not_accepted(app, own_sign_in, users):

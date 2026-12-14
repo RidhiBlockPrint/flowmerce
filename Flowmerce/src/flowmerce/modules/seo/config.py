@@ -95,20 +95,15 @@ class Config:
     # The owner key: this username and password sign in as the first administrator (hosted mode only).
     login_user = env("FLOWMERCE_LOGIN_USER", "admin")
     login_password = env("FLOWMERCE_LOGIN_PASSWORD")
-    # Sign-in through Supabase Auth (the ERP project, schema `flowmerce`; docs/decisions/0012-supabase-sign-in.md).
-    # When both are set on the hosted copy, people and their access come from Supabase and the owner key no
-    # longer signs anyone in. The key is the *publishable* one: on its own it can read nothing.
+    # Flowmerce's own sign-in (owner, 12 Dec 2026; ADR 0014; accounts.py): people and their passwords are in the
+    # locked table flowmerce.auth on the ERP's Supabase project, read only by this server with the project's
+    # *secret* key. With both set on the hosted copy each person signs in from that table; without them the owner
+    # key and the server's local accounts sign in (ADR 0011). The key lives only in the host's settings: never in
+    # the browser, the code or a log.
+    # (FLOWMERCE_SIGN_IN chose between this and the Supabase Auth sign-in until 14 Dec 2026; it is no longer read.)
     identity_url = env("FLOWMERCE_SUPABASE_URL").rstrip("/")
-    identity_key = env("FLOWMERCE_SUPABASE_KEY")
     identity_schema = env("FLOWMERCE_SUPABASE_SCHEMA", "flowmerce")
-    # The project's *secret* key (owner, 11 Dec 2026): used only by Settings → Team to create a person's sign-in and
-    # to reset a password (team_supabase.py). Without it the Team page still edits roles and access, but cannot add
-    # people or reset passwords. Only in the host's settings: never in the browser, the code or a log.
     identity_secret_key = env("FLOWMERCE_SUPABASE_SECRET_KEY")
-    # Flowmerce's own sign-in (owner, 12 Dec 2026; accounts.py): "flowmerce" checks passwords against the locked
-    # table flowmerce.auth instead of Supabase's shared sign-in store. Needs the URL and the secret key above;
-    # without them today's sign-in stays (app.py says so at start). Empty, the default: today's sign-in.
-    own_sign_in = env("FLOWMERCE_SIGN_IN").lower() == "flowmerce"
 
     # Safety switch. Until an admin sets this, the server refuses every request that would make an
     # article visible on a storefront, whoever asks. Hidden Shopify drafts are still allowed.
@@ -180,8 +175,8 @@ config = Config()
 
 def own_sign_in_on() -> bool:
     """True when the hosted copy signs people in against Flowmerce's own table (accounts.py). The one place that
-    decides it, so Supabase sign-in (identity.enabled) can never be on at the same time."""
-    return bool(config.hosted and config.own_sign_in and config.identity_url and config.identity_secret_key)
+    decides it."""
+    return bool(config.hosted and config.identity_url and config.identity_secret_key)
 
 
 

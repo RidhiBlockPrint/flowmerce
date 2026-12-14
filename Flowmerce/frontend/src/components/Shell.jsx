@@ -51,7 +51,7 @@ export function Shell({ children }) {
     // SEO & Blog pages, Claude's budget for the warning banner (it used to be asked for twice on each Blog page).
     const pubQs = qs({ brand: brand === 'all' ? undefined : brand });
     const inBlog = moduleOf(loc.pathname) === 'seo' && !IS_DEMO;
-    // Hosted sign-in through Supabase: only the modules this person may open (everything when sections is unset), and
+    // Hosted per-person sign-in: only the modules this person may open (everything when sections is unset), and
     // nothing asked for on their behalf from a section they cannot open or change (the server would refuse it).
     const sections = me.access?.sections;
     const seoOpen = moduleAllowed('seo', sections);

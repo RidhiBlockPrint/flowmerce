@@ -7,8 +7,8 @@ sign-in store. Only Flowmerce's server may read or change that table, with the p
 full-access key (FLOWMERCE_SUPABASE_SECRET_KEY), so every call here carries that key and never a
 person's token.
 
-Each call has a 15-second limit (the shared client in identity.py, which tests replace with a
-stand-in). A read that cannot connect, times out, or gets a 429 or 5xx answer is tried again
+Each call has a 15-second limit (one shared client, below, which tests replace with a stand-in
+through `set_transport`). A read that cannot connect, times out, or gets a 429 or 5xx answer is tried again
 twice, after 0.5 s and 1 s. A change is sent once, because a repeat could add a person twice or
 count a wrong password twice. The once-a-minute check behind every page (`person_for_recheck`) is
 tried once, with a 5-second limit, so a Supabase outage cannot hold pages up. Anything else raises
@@ -21,12 +21,12 @@ The person making a change is sent as X-Flowmerce-Actor, so the database's own h
 
 from __future__ import annotations
 
+import threading
 import time
 from typing import Any
 
 import httpx
 
-from . import identity
 from .config import config
 
 # One read gives everything sign-in needs: the person, their workspace's stores, their named
@@ -153,6 +153,26 @@ def change_rows(
 
 # ---------------- HTTP ----------------
 
+_http: httpx.Client | None = None
+_http_lock = threading.Lock()
+
+
+def set_transport(transport: httpx.BaseTransport | None) -> None:
+    """Tests: answer the table calls from a stand-in. None goes back to the real network."""
+    global _http
+    with _http_lock:
+        if _http is not None:
+            _http.close()
+        _http = httpx.Client(timeout=15, transport=transport) if transport is not None else None
+
+
+def _client() -> httpx.Client:
+    global _http
+    with _http_lock:
+        if _http is None:
+            _http = httpx.Client(timeout=15)
+        return _http
+
 
 def _headers(extra: dict[str, str] | None = None) -> dict[str, str]:
     key = config.identity_secret_key
@@ -172,7 +192,7 @@ def _try_once(method: str, table: str, headers: dict[str, str], **kw: Any) -> ht
     """One call; None when it could not connect or ran out of time."""
     try:
         url = f"{config.identity_url}/rest/v1/{table}"
-        return identity._client().request(method, url, headers=headers, **kw)
+        return _client().request(method, url, headers=headers, **kw)
     except httpx.HTTPError:
         return None
 

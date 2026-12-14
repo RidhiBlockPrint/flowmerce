@@ -1,9 +1,9 @@
 # ADR 0014: Flowmerce keeps its own sign-in table, apart from the other apps
 
-- Status: approved (owner, 2026-12-12: "Yes, build step 2"); built behind `FLOWMERCE_SIGN_IN`, off until people are
-  moved across (step 4)
+- Status: accepted and in use (owner, 2026-12-12: "Yes, build step 2"; switched on 12 Dec 2026). Step 7 done
+  2026-12-14: the Supabase Auth sign-in was removed, so this is the only per-person sign-in.
 - Date: 2026-12-12
-- Replaces, when switched on: ADR 0012's password check through Supabase Auth. ADR 0012's sections, levels, gate,
+- Replaces: ADR 0012's password check through Supabase Auth. ADR 0012's sections, levels, gate,
   session cookie and account menu stay.
 
 ## Decision
@@ -16,7 +16,7 @@ Flowmerce's own server checks passwords and keeps people and roles. The owner's 
 2. A forgotten password is reset by an owner or admin on Settings → Team; no emails.
 3. The owner and the admin are moved across, then each sets a new password once.
 
-With `FLOWMERCE_SIGN_IN=flowmerce`, `FLOWMERCE_SUPABASE_URL` and `FLOWMERCE_SUPABASE_SECRET_KEY` on the hosted copy
+With `FLOWMERCE_SUPABASE_URL` and `FLOWMERCE_SUPABASE_SECRET_KEY` on the hosted copy
 (`accounts.py`, `accounts_store.py`):
 
 - The table is read and written only with the project's full-access key, from the server. Row rules are on and the
@@ -57,14 +57,20 @@ every app. Flowmerce's own table keeps its people apart, and Flowmerce can set i
 ## Consequences and dependencies
 
 - Step 3 (built 12 Dec 2026, switch off): Settings → Team keeps people, stores and roles in the new table
-  (`team_accounts.py`, chosen in `team.backend()`). A person and their sign-in are one row, added in one step; a new
+  (`team_accounts.py`). A person and their sign-in are one row, added in one step; a new
   or reset person's password works straight away; every change names the owner or admin in the table's history.
 - Step 4: `new-database-sql/flowmerce_auth_move_people.sql` (dry run, move, check). Its rows are not undone one by
   one (the table never deletes a person); before the switch is on they are harmless, and the full undo is
   `flowmerce_auth_rollback.sql` then `flowmerce_auth.sql` again.
-- Steps still to do (each with the owner's approval): move the owner and admin across (4); switch on, on the Droplet
-  (6); later, remove Flowmerce's people from `auth.users`, `team_supabase.py` and the Supabase sign-in code (7).
-- `accounts.py` repeats the session handling of `identity.py` (the per-session lock, the once-a-minute read). That
-  copy is meant to go at step 7, when the Supabase sign-in code is removed; it must not outlive it.
-- While the switch is off nothing changes. Way back after switching on: remove `FLOWMERCE_SIGN_IN` from the
-  Droplet's settings and recreate the container; Supabase sign-in comes back as it was.
+- Steps 4 (move, 12 Dec) and 6 (switched on, 12 Dec) are done.
+- Step 7 (14 Dec 2026, owner: "remove the old supabase sign-in code now"): `identity.py`, `team_supabase.py`, their
+  tests and the `FLOWMERCE_SIGN_IN` / `FLOWMERCE_SUPABASE_KEY` settings are removed; the pieces the own sign-in
+  borrowed (the HTTP client, the local record each person mirrors) moved into `accounts_store.py` and
+  `accounts.py`, so no session handling is duplicated any more. The tests of what each section allows moved to
+  `tests/integration/seo/test_accounts_access.py`, the Team rules to `test_team_accounts.py`.
+- Not done, each needs its own yes: deleting the owner's and admin's old logins from Supabase's shared `auth.users`
+  (they no longer open Flowmerce), and the two unused lines in the Droplet's `.env`.
+- Way back since step 7: revert that change and deploy again (no settings switch any more).
+- Without the URL or the secret key the hosted copy falls back to ADR 0011's sign-in: the owner key
+  (`FLOWMERCE_LOGIN_PASSWORD`) signs in again as a full admin, even after an owner has a password. Losing the key
+  line on the Droplet therefore re-opens the owner key; the server only prints a line at start.

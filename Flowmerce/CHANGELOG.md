@@ -2,6 +2,41 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-14 (Flowmerce's own sign-in, step 7: the Supabase sign-in code removed)
+
+### Removed
+- Owner, 14 Dec 2026 ("remove the old supabase sign-in code now"), after two days of the team on the own sign-in:
+  the Supabase Auth sign-in (ADR 0012's password check) is gone. Deleted `modules/seo/identity.py`,
+  `modules/seo/team_supabase.py`, `tests/integration/seo/test_supabase_identity.py`,
+  `tests/integration/seo/test_team_supabase.py` and `tests/fixtures/supabase.py`. The settings `FLOWMERCE_SIGN_IN`
+  and `FLOWMERCE_SUPABASE_KEY` are no longer read; the Droplet's two lines are harmless until the owner deletes them.
+- Settings → Team no longer sends `signIn` or `canAddPeople`; the screen's "needs the Supabase secret key" notes and
+  its Supabase wording are gone (`teamAccess.jsx`, `lib/team.mjs`, `lib/passwords.mjs`).
+
+### Changed
+- Flowmerce's own sign-in is on whenever the hosted copy has `FLOWMERCE_SUPABASE_URL` and
+  `FLOWMERCE_SUPABASE_SECRET_KEY` (`config.own_sign_in_on`). Without them the owner key and the server's local
+  accounts sign in, as before ADR 0012, and the server says so at start. So a lost key line re-opens the owner key
+  as a full admin even after an owner has a password (before, it fell back to the Supabase sign-in, where the owner
+  key signed nobody in).
+- What the own sign-in borrowed from `identity.py` moved into its own files: the HTTP client (with `set_transport` for
+  tests) into `accounts_store.py`; the local record each person mirrors, the store-to-brand map and the record's
+  password marker into `accounts.py`. The marker keeps its old value, `disabled$supabase`, because records hold it.
+- `team.py` calls `team_accounts.py` directly (no `backend()` choice); its errors are `team_accounts.TeamError`.
+- The tests of what each section allows moved to `tests/integration/seo/test_accounts_access.py`, and the Team rules
+  that were only tested against the Supabase stand-in were added to `test_team_accounts.py`.
+- ADR 0012 is marked superseded by ADR 0014; the hosting guide, setup guide, `.env.example`, roadmap (D10) and file
+  registry follow.
+
+### Not done
+- The owner's and admin's old logins in Supabase's shared `auth.users` are untouched (they no longer open Flowmerce);
+  deleting them is a live data change for its own yes. The local `identity_sessions` table is no longer used or
+  made; existing copies are left as they are. `cryptography` in `pyproject.toml` was only for `identity.py`; it is
+  left for a separate clean-up.
+
+### Way back
+- Revert this change and deploy again. There is no settings switch back any more.
+
 ## 2026-12-12 (Flowmerce's own sign-in: nobody is made to change their password)
 
 ### Changed

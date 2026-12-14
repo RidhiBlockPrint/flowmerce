@@ -1,15 +1,15 @@
-"""Settings → Team with Flowmerce's own sign-in (owner, 12 Dec 2026; ADR 0014, step 3): roles,
-people, their stores, switching off and password resets in `flowmerce.auth`, through the real HTTP
-stack against the FakeAuthTable stand-in. The rules shared with Supabase sign-in (one admin always
-remains, nobody changes their own access, a role in use is kept) are tested in
-test_team_supabase.py; here each is checked once to prove the own sign-in goes through them."""
+"""Settings → Team (owner, 12 Dec 2026; ADR 0014): roles, people, their stores, switching off and
+password resets in `flowmerce.auth`, through the real HTTP stack against the FakeAuthTable
+stand-in. The rules themselves are also tested as plain functions in tests/unit/seo/test_team_rules.py."""
+
+import logging
 
 import pytest
-from tests.fixtures.accounts import H, login, signed_in
+from tests.fixtures.accounts import SECRET, H, login, signed_in
 
 from flowmerce.modules.seo import auth, team_accounts
 from flowmerce.modules.seo.app import create_app
-from flowmerce.modules.seo.identity import IdentityError
+from flowmerce.modules.seo.db import run
 
 ADS_TEAM = {"ads": "full", "shipping": "view"}
 SHIPPING_TEAM = {"shipping": "full"}
@@ -59,7 +59,6 @@ def writes(table_fake, since=0):
 
 def test_the_team_page_reads_the_own_table_and_says_so(owner, team):
     page = owner.get("/api/users/team").json()
-    assert page["signIn"] == "flowmerce" and page["canAddPeople"] is True
     by_name = {p["name"]: p for p in page["people"]}
     assert by_name["Asha"]["access"] == "owner" and by_name["Asha"]["you"] is True
     assert by_name["Meta"]["accessLabel"] == "Ads team" and by_name["Meta"]["you"] is False
@@ -133,7 +132,7 @@ def test_a_short_password_is_turned_down_before_anything_is_saved(owner, team):
 
 def test_stores_that_cannot_be_saved_say_the_person_was_added_without_one(owner, team, monkeypatch):
     def no_answer(*_args):
-        raise IdentityError("unavailable", "no answer")
+        raise team_accounts.TeamError("unavailable", "no answer")
 
     monkeypatch.setattr(team_accounts, "set_person_stores", no_answer)
     r = add(owner, stores=["store-cpc"])
@@ -168,10 +167,64 @@ def test_the_owner_row_is_not_changed_on_this_page(owner, team):
     assert r.json()["error"] == "Asha is the owner: their access is not changed on this page."
 
 
-def test_an_admin_cannot_switch_themself_off(app, owner, team):
+def test_an_admin_cannot_switch_themself_off_or_change_their_own_access(app, owner, team):
     admin = team.person("ravi@ridhi.test", "admin")
-    r = change(signed_in(app, "ravi@ridhi.test"), admin["id"], active=False)
+    ravi = signed_in(app, "ravi@ridhi.test")
+    r = change(ravi, admin["id"], active=False)
     assert r.status_code == 409 and r.json()["error"] == "You cannot switch yourself off."
+    r = change(ravi, admin["id"], access=team.ads)
+    assert r.json()["error"] == "You cannot change your own access. Ask another owner or admin."
+    assert team.by_email("ravi@ridhi.test")["role"] == "admin"
+    assert change(ravi, admin["id"], name="Ravi K").status_code == 200  # their own name is fine
+
+
+def test_an_admin_may_switch_off_another_admin_while_they_themself_remain(app, owner, team):
+    team.person("ravi@ridhi.test", "admin")
+    deputy = team.person("deputy@ridhi.test", "admin")
+    team.asha["is_active"] = False  # the owner is away
+    assert change(signed_in(app, "ravi@ridhi.test"), deputy["id"], active=False).status_code == 200
+    assert team.by_email("deputy@ridhi.test")["is_active"] is False
+
+
+def test_a_name_change_needs_a_name(owner, team):
+    r = change(owner, team.meta["id"], name="  ")
+    assert r.status_code == 400 and r.json()["error"] == "Enter a name."
+
+
+@pytest.mark.parametrize("stores", [[], ["store-nowhere"], "RBP"])
+def test_a_store_choice_must_be_all_or_known_stores(owner, team, stores):
+    r = add(owner, stores=stores)
+    assert r.status_code == 400 and r.json()["error"] == "Choose at least one store, or All stores."
+    assert all(row["email"] != "kiran@ridhi.test" for row in team.rows.values())
+
+
+def test_a_change_the_table_refuses_is_reported_and_nothing_moves(owner, team):
+    team.refuse_writes = True
+    r = change(owner, team.meta["id"], name="Someone")
+    assert r.status_code == 503 and "could not save Meta" in r.json()["error"]
+    assert team.meta["name"] == "Meta"
+
+
+def test_a_session_without_its_sign_in_id_is_told_to_sign_in_again(owner, team):
+    run("UPDATE account_sessions SET access_json = json_remove(access_json, '$.auth_id')")
+    r = owner.get("/api/users/team")
+    assert r.status_code == 401 and r.json()["error"].startswith("Your sign-in has run out.")
+
+
+def test_every_read_asks_for_this_workspace_only(owner, team):
+    before = len(team.calls)
+    owner.get("/api/users/team")
+    reads = [c for c in team.calls[before:] if c[0] == "GET" and c[3] != "auth_store"]
+    assert {c[3] for c in reads} == {"auth", "access_role", "store"}
+    assert all(c[1].get("workspace_id") == "eq.ws-1" for c in reads)
+
+
+def test_the_secret_key_never_reaches_the_page_or_the_log(owner, team, caplog):
+    caplog.set_level(logging.DEBUG)
+    page = owner.get("/api/users/team").text
+    team.down = True
+    failed = add(owner).text
+    assert SECRET not in page and SECRET not in failed and SECRET not in caplog.text
 
 
 # ---------------- passwords ----------------
@@ -212,6 +265,14 @@ def test_a_new_role_is_saved_with_a_level_for_every_section(owner, team):
     assert r.status_code == 200
     saved = team.roles[r.json()["id"]]["section_levels"]
     assert saved["shipping"] == "full" and saved["ads"] == "hidden"
+
+
+@pytest.mark.parametrize("levels", [{"settings": "full"}, {"ads": "edit"}, ["ads"], None])
+def test_a_role_only_takes_known_sections_and_levels(owner, team, levels):
+    r = owner.post("/api/users/team/roles", json={"name": "Odd", "levels": levels}, headers=H)
+    assert r.status_code == 400
+    assert r.json()["error"] == "Give each section Hidden, View only or Full."
+    assert [r["name"] for r in team.roles.values()] == ["Ads team"]
 
 
 def test_two_roles_cannot_share_a_name(owner, team):

@@ -18,7 +18,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import accounts, identity, section_access
+from . import accounts, section_access
 from .api import api
 from .audit import audit
 from .auth import (
@@ -42,7 +42,7 @@ from .util import HttpError
 CSP = "default-src 'none'; frame-ancestors 'none'"
 
 def access_refusal(user: dict, method: str, path: str) -> str | None:
-    """Why this person's access (Supabase, identity.py, or Flowmerce's own sign-in, accounts.py) rules the call out,
+    """Why this person's access (Flowmerce's own sign-in, accounts.py) rules the call out,
     or None. Checked before any handler, on top of the per-route permission checks: Hidden / View only / Full per
     section (section_access.py)."""
     return section_access.refusal(user.get("access"), method, path)
@@ -238,16 +238,9 @@ def startup(with_scheduler: bool = True) -> FastAPI:
         accounts.ensure_tables()
         print("Sign-in: Flowmerce's own sign-in table (flowmerce.auth, schema "
               f"{config.identity_schema}). The owner key signs in only until an owner has a password.")
-    elif config.hosted and config.own_sign_in:
-        print("Sign-in: FLOWMERCE_SIGN_IN=flowmerce needs FLOWMERCE_SUPABASE_URL and FLOWMERCE_SUPABASE_SECRET_KEY; "
-              "keeping the sign-in used before it.")
-    if identity.enabled():
-        identity.ensure_tables()
-        print("Sign-in: people and their access come from Supabase (schema "
-              f"{config.identity_schema}). The owner key does not sign anyone in.")
-    elif config.hosted and (config.identity_url or config.identity_key):
-        print("Sign-in: FLOWMERCE_SUPABASE_URL and FLOWMERCE_SUPABASE_KEY must both be set to use Supabase; "
-              "using Flowmerce's own accounts.")
+    elif config.hosted:
+        print("Sign-in: FLOWMERCE_SUPABASE_URL and FLOWMERCE_SUPABASE_SECRET_KEY are not both set, so Flowmerce's "
+              "own sign-in table is not used; the owner key and this server's local accounts sign in (ADR 0011).")
     swept = sweep_interrupted_runs()
     if swept:
         print(f"Marked {swept} interrupted workflow run(s) as failed.")

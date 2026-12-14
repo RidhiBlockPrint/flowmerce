@@ -84,7 +84,6 @@ test('a typed password needs 12 to 200 characters', () => {
 });
 
 test('changing your own password asks for the current one only where you have one', () => {
-  assert.equal(currentPasswordNeeded({ identity: 'supabase', access: { hasPassword: false } }), true);
   assert.equal(currentPasswordNeeded({ identity: 'flowmerce', access: { hasPassword: true } }), true);
   assert.equal(currentPasswordNeeded({ identity: 'flowmerce', access: { hasPassword: false } }), false);   // the owner key's first sign-in
   assert.equal(currentPasswordNeeded({ identity: 'flowmerce', access: null }), false);

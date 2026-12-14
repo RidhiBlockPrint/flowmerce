@@ -7,12 +7,12 @@ import { generatePassword } from '../lib/passwords.mjs';
 import { Button, Card, ErrorState, LoadingBlock, PageHead, Pill } from '../components/ui';
 import { ConfirmDialog, Dialog, useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
-import { Handover, SupabaseTeam } from '../components/teamAccess';
+import { Handover, OnlineTeam } from '../components/teamAccess';
 import { isOnlineTeam } from '../lib/team.mjs';
 
 /**
  * Settings → Team (online workspace only): who can sign in, and what each person's role allows.
- * With Supabase sign-in the page is components/teamAccess.jsx (roles with a level per section). Otherwise, with the
+ * With Flowmerce's own sign-in the page is components/teamAccess.jsx (roles with a level per section). Otherwise, with the
  * earlier local accounts: an administrator adds a person, gets a generated password to pass on, and can change their
  * role, reset their password or deactivate them. The API enforces all of it (users:manage); this page only asks.
  */
@@ -34,7 +34,7 @@ export default function Team() {
         </>);
     if (!can('users:manage'))
         return <ErrorState error={new Error('Only administrators can manage the team.')}/>;
-    return isOnlineTeam(me) ? <SupabaseTeam /> : <TeamList />;
+    return isOnlineTeam(me) ? <OnlineTeam /> : <TeamList />;
 }
 
 function TeamList() {

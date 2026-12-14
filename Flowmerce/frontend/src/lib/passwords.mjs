@@ -22,11 +22,9 @@ export function passwordProblem(value) {
   return '';
 }
 /**
- * Whether changing your own password asks for the current one: always with Supabase sign-in; with Flowmerce's own
- * sign-in only when you have one (the owner key's first sign-in has none); never on the local records' first admin.
- * `me` is /api/auth/me.
+ * Whether changing your own password asks for the current one: with Flowmerce's own sign-in only when you have one
+ * (the owner key's first sign-in has none); never on the local records' first admin. `me` is /api/auth/me.
  */
 export function currentPasswordNeeded(me) {
-  if (me?.identity === 'supabase') return true;
   return me?.identity === 'flowmerce' ? Boolean(me.access?.hasPassword) : false;
 }
