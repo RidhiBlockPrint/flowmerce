@@ -104,6 +104,59 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   the Phones / Computers switch stays when only one device has pages. Browser check on the
   demo at 1280 and 390 px. No server change; the page still makes one request when it opens.
 
+## 2026-12-14 (CRO Bundles: a trust check on every pair, switched off on the Droplet)
+
+### Added
+- **Trust check on CRO > Products > Bundles** (owner, 14 Dec 2026; phase 1 of `docs/plans/cro-basket-analysis.md`;
+  behind `CRO_BASKET_RULES`, off by default, on in the local `.env` only). Every pair bought together now carries a
+  label: Real link (5+ orders together, and so unlikely to be luck that we are 95% sure not even one listed real link
+  is luck), Looks linked, could be luck (passes on its own, not after that strict allowance), Could be chance, or Too
+  few orders (under 5); and "extra orders" (orders together beyond what chance gives). Bundle ideas need a real link
+  instead of lift above 1. One-sided Fisher's exact test with the Bonferroni correction (each chance times the
+  number of pairs bought together at least once; the owner chose "few but highly accurate ideas" over the gentler
+  Benjamini-Hochberg first built), in the new `cro/basket_stats.py` (Python's `math` only, no new library). No new
+  request or read.
+- Measured on real orders 14 Dec: the basket figures take 42 ms instead of 24 ms for Ridhi's last 60 days and 116 ms
+  instead of 66 ms for the whole copy (10,138 orders). Ridhi keeps 68 of 92 ideas (60 days) and 152 of 206 (whole
+  copy); CPC keeps 19 of 21 (60 days) and 49 of 81 (whole copy).
+- Undo: set `CRO_BASKET_RULES=false` (or remove it) and restart; the Bundles card is exactly as before, with
+  `CRO_BUNDLES` still on.
+
+## 2026-12-14 (Sync: Shopify products, stock, refunds and returns move from Firebase, switched off)
+
+### Added
+- **The Shopify catalog and refunds jobs now exist in the Flowmerce backend** (owner, 14 Dec 2026; Firebase stopped
+  all its jobs at about 05:49 UTC that day). `modules/sync/catalog.py`: about hourly the shop, locations, collections
+  and changed products with variants, stock per location, pictures and collections, plus a full pass once a day that
+  marks products no longer in Shopify as removed; then order lines are linked to their product and Meta/Google orders
+  get their attribution. About every 25 minutes, refunds (with lines) and returns. Same rules and cursor as Firebase;
+  no refund notes or customer details. **Off** until `NEW_DB_FLOWMERCE_FILLS` lists `shopify.catalog` and/or
+  `shopify.refunds`. Checked read only on real data: 26 of 26 refunds and the product rows match Firebase's.
+
+### Fixed
+- **Three gaps the Firebase job had** (owner asked, 14 Dec 2026): 12 Ridhi and 2 CPC collections were never saved
+  (Firebase's older Shopify API version hides them; Flowmerce's sees them); stock held at Shopify's **Amazon
+  Fulfillment** location was dropped (now read, saved as an `amazon_fba` location); pictures shared by two listings
+  stayed with one of them. The last two need `new-database-sql/sync_catalog_pictures_locations.sql` (undo file
+  beside it) run before the catalog job is switched on.
+
+### Changed
+- The orders job's run log, thread, Shopify login and retries moved into `sync/job_runs.py` and
+  `sync/shopify_store.py` so every sync job shares them. The orders job works as before (its 47 tests unchanged).
+
+## 2026-12-14 (Sync: the Shopify orders job moves from Firebase into Flowmerce, switched off)
+
+### Added
+- **The Shopify orders copy now exists in the Flowmerce backend** (owner, 14 Dec 2026: the Firebase backend that fills
+  the shared database will close). New module `modules/sync/`: every 15 minutes, for Ridhi then Cotton Print Club, the
+  orders changed since the last run (10-minute overlap) are read from Shopify with the store's own sync app and saved
+  through the database's own functions, one page at a time, exactly as Firebase does. No note text, names, emails,
+  phones or street addresses are passed on. **Off** until `NEW_DB_FLOWMERCE_FILLS` lists `shopify.orders`; needs
+  `FLOWMERCE_RBP_CLIENT_ID` / `_SECRET` and `FLOWMERCE_CPC_CLIENT_ID` / `_SECRET` on the Droplet. Checked on 50 real
+  orders (read only, nothing saved): the rows match what Firebase saved, field for field.
+- Plan for the whole move: `docs/plans/sync-backend-move.md` (steps 2-5: refunds, catalog, Amazon MCF and FBA,
+  analytics, instant updates).
+
 ## 2026-12-14 (the public GitHub Pages demo removed)
 
 ### Removed

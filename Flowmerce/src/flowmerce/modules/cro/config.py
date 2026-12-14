@@ -80,6 +80,7 @@ class CroConfig:
     journey_read: bool  # daily visitor journey (journey.py); off unless CRO_JOURNEY_READ=true
     code_health: bool  # promo code health on Discount codes (promo_codes.py); CRO_CODE_HEALTH
     bundles: bool  # basket analysis and bundle ideas on Products (baskets.py); CRO_BUNDLES
+    basket_rules: bool  # trust check on Bundles (baskets.trusted_analysis); CRO_BASKET_RULES
     goal_pace: bool  # weekly and monthly goal pace on the Overview (goal_pace.py); CRO_GOAL_PACE
 
 
@@ -127,6 +128,9 @@ def cro_config() -> CroConfig:
         code_health=switch_on("CRO_CODE_HEALTH"),
         # Managers, 10 Dec 2026: support, confidence, lift and bundle ideas; off until on.
         bundles=switch_on("CRO_BUNDLES"),
+        # Owner, 14 Dec 2026 (docs/plans/cro-basket-analysis.md): the Bundles card is live, so its
+        # trust check stays off until switched on (local first, then the Droplet).
+        basket_rules=switch_on("CRO_BASKET_RULES"),
         # Managers, 10 Dec 2026: the monthly goal split by week with a usual-sales pattern.
         goal_pace=switch_on("CRO_GOAL_PACE"),
     )

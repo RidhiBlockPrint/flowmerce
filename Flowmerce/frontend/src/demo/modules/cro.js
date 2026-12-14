@@ -543,20 +543,33 @@ function goalPaceDemo(db, brand) {
 }
 
 /** Sample basket analysis (modules/cro/baskets.py, CRO_BUNDLES): the demo's bought-together pairs with support,
- * confidence both ways, lift and revenue, plus two product-type pairs. Ideas are pairs in 5+ orders above chance. */
+ * confidence both ways, lift and revenue, plus two product-type pairs. Shown as with CRO_BASKET_RULES on: each pair
+ * has a trust label and extra orders, and ideas need a real link. The demo labels pairs by lift (no chance test). */
 function basketsDemo(bt) {
   const n = bt.orders;
   const total = n * 92;
   const pair = (a, b, together, aOrders, bOrders, each) => ({ key: `${a}|${b}`, a, b, orders_together: together, a_orders: aOrders, b_orders: bOrders,
     support: rate(together, n, 2), confidence_a_b: rate(together, aOrders, 1), confidence_b_a: rate(together, bOrders, 1),
-    lift: round((together * n) / (aOrders * bOrders), 2), revenue: round(together * each), revenue_share: rate(together * each, total, 1) });
+    lift: round((together * n) / (aOrders * bOrders), 2), revenue: round(together * each), revenue_share: rate(together * each, total, 1),
+    trust: demoTrust(together, (together * n) / (aOrders * bOrders)), extra_orders: round(together - (aOrders * bOrders) / n, 1) });
   const pairs = bt.rows.map((r, i) => pair(r.a, r.b, r.orders_together, r.a_orders, r.b_orders, 140 - i * 20));
-  const ideas = pairs.filter((x) => x.orders_together >= 5 && x.lift > 1);
+  const ideas = pairs.filter((x) => x.trust === 'real');
   const families = [pair('Quilts', 'Pillow covers', Math.round(n * 0.06), Math.round(n * 0.3), Math.round(n * 0.12), 210),
     pair('Tablecloths', 'Napkins', Math.round(n * 0.05), Math.round(n * 0.2), Math.round(n * 0.09), 120)].filter((x) => x.orders_together >= 2);
   return { orders: n, multi_product_orders: bt.multi_product_orders, total_revenue: total, min_bundle_orders: 5, min_pair_orders: 2,
     ideas_by_lift: [...ideas].sort((x, y) => y.lift - x.lift).slice(0, 8), ideas_by_revenue: [...ideas].sort((x, y) => y.revenue - x.revenue).slice(0, 8),
-    idea_count: ideas.length, pairs, pair_count: pairs.length, families };
+    idea_count: ideas.length, pairs, pair_count: pairs.length, families,
+    trust: { min_orders: 5, chance_limit: 0.05 }, trust_counts: countBy(pairs, (x) => x.trust, ['real', 'maybe', 'chance', 'few']) };
+}
+
+/** The demo's stand-in for the chance test: 5+ orders, then by how much above chance. */
+function demoTrust(together, lift) {
+  if (together < 5) return 'few';
+  return lift >= 1.5 ? 'real' : lift > 1.2 ? 'maybe' : 'chance';
+}
+
+function countBy(rows, keyOf, keys) {
+  return Object.fromEntries(keys.map((k) => [k, rows.filter((r) => keyOf(r) === k).length]));
 }
 
 /** Sample promo code health (modules/cro/promo_codes.py, CRO_CODE_HEALTH): revenue and trend per code, and the codes
