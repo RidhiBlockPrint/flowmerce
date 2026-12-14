@@ -216,6 +216,7 @@ def _start_shipping_refresher() -> None:
 SYNC_JOBS = (
     ("orders", "copying changed Shopify orders"),
     ("catalog", "copying Shopify products, stock, refunds and returns"),
+    ("amazon", "copying Amazon MCF orders and FBA stock"),
 )
 
 

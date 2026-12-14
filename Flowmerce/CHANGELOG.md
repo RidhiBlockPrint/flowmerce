@@ -2,6 +2,25 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-14 (Sync step 3: Amazon MCF orders and FBA stock move from Firebase into Flowmerce)
+
+### Added
+- `modules/sync/amazon.py`, `amazon_sp.py`, `amazon_map.py`: the Amazon jobs of the closing Firebase backend
+  (`docs/plans/sync-backend-move.md` section 5c). `amazon.mcf` every round (orders, items, parcels, tracking) and
+  `amazon.fba` every 6 hours (stock per SKU), through the same database functions, carrying on from Firebase's
+  cursors. Off until `NEW_DB_FLOWMERCE_FILLS` lists them and the store's new `AMAZON_RBP_*` / `AMAZON_CPC_*` keys
+  are set; round length `SYNC_AMAZON_MINUTES` (default 5). No SQL to run.
+
+### Fixed
+- FBA stock: Firebase asked Amazon for the stock counts on the first page only, so later pages were saved as 0 units
+  (Ridhi showed 2 units at Amazon, Shopify's Amazon location about 28,200), and Ridhi's run never finished in its
+  40 seconds, reading ~1.55 million rows in 2 days. Every page now asks for the counts; the job has 180 seconds.
+
+### Checks
+- pytest passed (51 new sync tests), ruff and mypy clean; 18 deliberate breaks, all caught; reviewer PASS, its points
+  fixed (one connection pool per round, Retry-After of 0 waits, an MCF order refusal never logs Amazon's text). Not yet run against
+  Amazon: no Amazon keys on this computer or the Droplet.
+
 ## 2026-12-14 (CRO Customer interest: what our shoppers want, and what to push)
 
 ### Added

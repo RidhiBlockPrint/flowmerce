@@ -55,7 +55,8 @@ both run for a while without saving anything twice; they share one cursor in `fl
    The old-order backfill is not moved: it finished on 24 Nov.
 2. **Refunds and returns; catalog with stock** (`shopify.refunds`, `shopify.catalog`; `sync/catalog.py`,
    `sync/shopify_catalog.py`, `sync/catalog_map.py`). Built 14 Dec, off until switched on.
-3. Amazon MCF and FBA stock (`amazon.mcf`, `amazon.fba`), fixing the Ridhi FBA job that never finishes.
+3. **Amazon MCF orders and FBA stock** (`amazon.mcf`, `amazon.fba`; `sync/amazon.py`, `sync/amazon_sp.py`,
+   `sync/amazon_map.py`). Built 14 Dec, off until switched on; needs the Amazon keys on the Droplet (section 5c).
 4. Shopify analytics (`shopify.analytics`, the `sq_*` tables).
 5. Instant updates (webhooks): owner to decide (section 6).
 
@@ -103,10 +104,31 @@ counts for a day, then Ravi turns that Firebase job off.
      catalog job on (undo: the `_rollback.sql` beside it).
 - **Way back:** remove `shopify.catalog` / `shopify.refunds` from `NEW_DB_FLOWMERCE_FILLS` and restart.
 
+## 5c. Step 3 in detail (built 14 Dec 2026)
+
+- **One background thread** (`sync-amazon`), every `SYNC_AMAZON_MINUTES` (default 5): for Ridhi then CPC, the MCF
+  job (60 s a store), then the FBA job when due (every 6 hours, up to 180 s). Same database functions as Firebase
+  (`mcf_ingest`, `mcf_need_detail`, `mcf_mark_detail`, `mcf_need_tracking`, `mcf_package_update`, `cat_ingest`
+  kind `fba`): **no SQL to run**. Both carry on from Firebase's cursors.
+- **Amazon keys:** `AMAZON_RBP_CLIENT_ID` / `_CLIENT_SECRET` / `_REFRESH_TOKEN` and `AMAZON_CPC_...`. In Firebase's
+  Secret Manager they are `SP_CLIENT_ID` / `SP_CLIENT_SECRET` / `SP_REFRESH_TOKEN` (Ridhi) and `CPC_CLIENT_ID` /
+  `CPC_CLIENT_SECRET` / `CPC_REFRESH_TOKEN` (CPC). Renamed so `CPC_CLIENT_ID` is not mistaken for the Shopify
+  `CPC_SHOPIFY_CLIENT_ID`. Neither the Droplet nor this computer has them yet (checked 14 Dec).
+- **Found and fixed, FBA stock (14 Dec):** in Firebase's last 2 days Ridhi's FBA job ran 568 times, never finished,
+  and saved 1.55 million rows; `fba_stock` held **2 units** for Ridhi and 1,926 for CPC, while Shopify's Amazon
+  Fulfillment location holds about 28,200 and 26,500. Two causes, read in `fba.ts`: (1) only the first page asked
+  Amazon for the stock details, so every later page was saved as 0 units (likely cause of the 0s; confirm on the first
+  run); (2) a 40-second limit for Ridhi's ~60 pages (about 2,960 SKUs), so the run never reached the end and started
+  again every 5 minutes. Now every page asks for the details and the job has 180 seconds.
+- **Not changed:** MCF reads, its to-do lists, and what is kept (no names or addresses; a scan place is city and
+  state) are as in `mcf.ts`. MCF ran fine in Firebase (every run ok).
+- **Way back:** remove `amazon.mcf` / `amazon.fba` from `NEW_DB_FLOWMERCE_FILLS` and restart.
+
 ## 6. Open questions for the owner
 
 1. Ravi copies the sync-app logins (`FLOWMERCE_*_CLIENT_ID` / `_SECRET`) and, for step 3, the Amazon logins
-   (`SP_*`, `CPC_*`) from Firebase Secret Manager into the Droplet's `.env`.
+   (`SP_*`, `CPC_*`) from Firebase Secret Manager into the Droplet's `.env`, as `AMAZON_RBP_*` / `AMAZON_CPC_*`
+   (section 5c).
 2. Instant updates: without the webhook, orders arrive within 15 minutes instead of seconds. Recommended: no webhook
    at first. Keeping it means pointing the Shopify webhooks at the Droplet, which changes the stores' settings and
    needs its own OK.
