@@ -117,8 +117,9 @@ counts for a day, then Ravi turns that Firebase job off.
 - **Found and fixed, FBA stock (14 Dec):** in Firebase's last 2 days Ridhi's FBA job ran 568 times, never finished,
   and saved 1.55 million rows; `fba_stock` held **2 units** for Ridhi and 1,926 for CPC, while Shopify's Amazon
   Fulfillment location holds about 28,200 and 26,500. Two causes, read in `fba.ts`: (1) only the first page asked
-  Amazon for the stock details, so every later page was saved as 0 units (likely cause of the 0s; confirm on the first
-  run); (2) a 40-second limit for Ridhi's ~60 pages (about 2,960 SKUs), so the run never reached the end and started
+  Amazon for the stock details, so every later page was saved as 0 units (confirmed 14 Dec by an 8-call read-only test
+  approved by the owner: Ridhi page 1 = 2 units, exactly what `fba_stock` held; page 2 alone = 3,006; CPC page 1 =
+  1,923 of its 1,926); (2) a 40-second limit for Ridhi's ~60 pages (about 2,960 SKUs), so the run never reached the end and started
   again every 5 minutes. Now every page asks for the details and the job has 180 seconds.
 - **Not changed:** MCF reads, its to-do lists, and what is kept (no names or addresses; a scan place is city and
   state) are as in `mcf.ts`. MCF ran fine in Firebase (every run ok).
