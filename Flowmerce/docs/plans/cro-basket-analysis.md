@@ -1,15 +1,22 @@
 # CRO > Products basket analysis, deeper: plan (written 14 Dec 2026; phase 1 built, phases 2-3 wait)
 
 **Status (14 Dec 2026):** phase 1 (trust check) approved by the owner with 5 orders and 5%, and built
-behind `CRO_BASKET_RULES` (on in the local `.env` only, off on the Droplet), uncommitted. Phases 2 and 3
+behind `CRO_BASKET_RULES` (on in the local `.env` only, off on the Droplet), committed to `next` (not released), with the stricter rule below. Phases 2 and 3
 are not approved yet. The owner asked for "market basket analysis (support, confidence, lift) for both
 stores"; each phase is built only after the owner approves it.
 
 Phase 1 as built: `cro/basket_stats.py` (test and correction), `baskets.trusted_analysis`, the switch in
 `cro/config.py`, chosen in `cro/service.product_insights`; Trust and Extra orders columns and a count line on
-`components/croBundles.jsx`. Measured on real orders 14 Dec: 115 ms instead of 67 ms for Ridhi's whole copy
-(10,138 orders), 48 ms instead of 28 ms for 60 days. With the check, Ridhi's 60 days keep 84 of 92 ideas;
-CPC's whole copy keeps 56 of 81.
+`components/croBundles.jsx`. Measured on real orders 14 Dec: 116 ms instead of 66 ms for Ridhi's whole copy
+(10,138 orders). With the check, Ridhi's 60 days keep 68 of 92 ideas and CPC's whole copy 49 of 81.
+
+**Changed 14 Dec 2026 (owner: "few but highly accurate ideas"):** the correction is Bonferroni (each chance
+times the number of pairs bought together at least once: 95% sure not even one listed real link is luck),
+not Benjamini-Hochberg (about 5 in 100 might be luck). Measured that day, Ridhi 60 days / whole copy, CPC
+60 days / whole copy: today's card 92 / 206 / 21 / 81 ideas; Benjamini-Hochberg 84 / 202 / 20 / 56;
+Benjamini-Hochberg over pairs in 5+ orders only 86 / 203 / 21 / 61 (gentler, not stricter: most small pairs
+sit at chance, so leaving them out shrinks the allowance); Benjamini-Hochberg at 1% 77 / 183 / 20 / 54;
+**Bonferroni 68 / 152 / 19 / 49 (built)**. Sections 3-5 below describe the plan as first approved.
 
 ## 1. What is already there
 

@@ -22,15 +22,15 @@ Nothing here looks at stock: every print is made to order (owner, 9 Dec 2026).
 Trust check (owner, 14 Dec 2026; docs/plans/cro-basket-analysis.md phase 1; `trusted_analysis`,
 used only with CRO_BASKET_RULES on): every pair bought together at least once gets the one-sided
 chance of being together that often if buyers picked independently (basket_stats; a pair together
-no more often than chance is not tested and gets chance 1). The correction (Benjamini-Hochberg)
-runs over the pairs bought together in MIN_LINK_ORDERS or more orders, before any list is cut; the
-owner chose "few but highly accurate ideas" on 14 Dec 2026, so the thousands of one-off pairs, whose
-tiny chances made the correction gentler, are left out of it. Products and families are corrected
-each on their own. Labels: Too few orders (under MIN_LINK_ORDERS together; wins over the rest, no
-corrected chance), Real link (corrected chance under CHANCE_LIMIT), Looks linked, could be luck
-(only the uncorrected chance under it), Could be chance. Extra orders = orders together minus what
-chance gives (leverage counted in orders). Bundle ideas then need a Real link instead of lift
-above 1.
+no more often than chance is not tested and gets chance 1). The correction (Bonferroni: each chance
+times the number of pairs) runs over every pair bought together at least once, before any list is
+cut, so a Real link means we are 95% sure not even one listed link is luck (owner, 14 Dec 2026: "few
+but highly accurate ideas"; measured that day it kept 68 of Ridhi's 92 sixty-day ideas). Products
+and families are corrected each on their own. Labels: Too few orders (under MIN_LINK_ORDERS
+together; wins over the rest), Real link (corrected chance under CHANCE_LIMIT), Looks linked, could
+be luck (only the uncorrected chance under it), Could be chance. Extra orders = orders together
+minus what chance gives (leverage counted in orders). Bundle ideas then need a Real link instead of
+lift above 1.
 
 Errors: pure figures from data already read, so nothing new can fail (the trust check raises only on
 impossible counts, which the tally cannot produce); with no orders every list is empty and the
@@ -106,13 +106,13 @@ def pair_rows(baskets: list[Basket], orders: int, total_cents: int) -> list[dict
 
 
 def trusted_pair_rows(baskets: list[Basket], orders: int, total_cents: int) -> list[dict[str, Any]]:
-    """pair_rows plus trust and extra orders. The correction runs over every pair in
-    MIN_LINK_ORDERS or more orders, including those cut from the list later (pure)."""
+    """pair_rows plus trust and extra orders. The correction runs over every pair bought together
+    at least once, so pairs left out of the list still count (pure)."""
     t = _tally(baskets, orders, total_cents)
-    chance = {k: _chance(t, *k) for k, n in t.together.items() if n >= MIN_PAIR_ORDERS}
-    tested = [k for k in chance if t.together[k] >= MIN_LINK_ORDERS]
-    fixed = dict(zip(tested, corrected([chance[k] for k in tested]), strict=True))
-    return [{**_pair(t, *k), **_trust(t, *k, chance[k], fixed.get(k))} for k in chance]
+    chance = {k: _chance(t, *k) for k in t.together}
+    fixed = dict(zip(chance, corrected(list(chance.values())), strict=True))
+    listed = [k for k, n in t.together.items() if n >= MIN_PAIR_ORDERS]
+    return [{**_pair(t, *k), **_trust(t, *k, chance[k], fixed[k])} for k in listed]
 
 
 # ------------------------------------------------------------------------------------ helpers
@@ -166,9 +166,8 @@ def _chance(t: _Tally, x: str, y: str) -> float:
     return more_than_chance(both, a, b, t.orders)
 
 
-def _trust(t: _Tally, x: str, y: str, chance: float, fixed: float | None) -> dict[str, Any]:
-    """A pair's trust label and its orders together beyond chance; `fixed` is None for a pair in
-    too few orders to be corrected."""
+def _trust(t: _Tally, x: str, y: str, chance: float, fixed: float) -> dict[str, Any]:
+    """A pair's trust label and its orders together beyond chance."""
     both = t.together[(x, y)]
     expected = t.single[x] * t.single[y] / t.orders
     return {
@@ -179,9 +178,9 @@ def _trust(t: _Tally, x: str, y: str, chance: float, fixed: float | None) -> dic
     }
 
 
-def _label(both: int, chance: float, fixed: float | None) -> str:
+def _label(both: int, chance: float, fixed: float) -> str:
     """Too few orders wins; then real (corrected), maybe (uncorrected only), else chance."""
-    if both < MIN_LINK_ORDERS or fixed is None:
+    if both < MIN_LINK_ORDERS:
         return "few"
     if fixed < CHANCE_LIMIT:
         return "real"

@@ -272,23 +272,18 @@ def test_a_three_order_pair_at_or_below_chance_is_too_few_orders() -> None:
     assert out["pairs"][0]["chance"] == 1.0 and out["pairs"][0]["trust"] == "few"
 
 
-def test_pairs_in_under_five_orders_are_left_out_of_the_correction() -> None:
+def test_the_correction_counts_pairs_seen_once_and_not_listed() -> None:
     # owner, 14 Dec 2026: few but highly accurate ideas. The same 60 orders, once with plain towel
-    # orders and once with a different mat in each: 31 more pairs, each in 1 order
+    # orders and once with a different mat in each: 31 more pairs, each in 1 order, not listed
     pair = baskets_of((QUILT, RUNNER), 11) + baskets_of((QUILT,), 9) + baskets_of((RUNNER,), 9)
     plain = pair_named(trusted(shop(*pair, *baskets_of(TOWEL, 31))), "Mughal Buta Quilt")
     with_mats = [(TOWEL[0], (300 + i, f"Print {i} Mat")) for i in range(31)]
     mats_out = trusted(shop(*pair, *with_mats))
     mats = pair_named(mats_out, "Mughal Buta Quilt")
     assert all(p["orders_together"] >= 2 for p in mats_out["pairs"])  # one-off pairs not listed
-    assert mats["chance"] == plain["chance"]
-    assert mats["corrected_chance"] == plain["corrected_chance"] == plain["chance"]  # tested alone
-
-
-def test_pairs_in_too_few_orders_have_no_corrected_chance() -> None:
-    out = trusted(shop(*baskets_of((QUILT, RUNNER), 4), *baskets_of(TOWEL, 40)))
-    p = out["pairs"][0]
-    assert p["trust"] == "few" and p["corrected_chance"] is None and p["chance"] < 0.05
+    assert mats["chance"] == plain["chance"] == plain["corrected_chance"]  # alone: 1 pair checked
+    assert mats["corrected_chance"] == pytest.approx(min(1.0, plain["chance"] * 32))
+    assert plain["trust"] == "real" and mats["trust"] == "maybe"
 
 
 def test_a_pair_unlikely_alone_but_not_among_many_pairs_only_looks_linked() -> None:
@@ -305,9 +300,14 @@ def test_a_pair_unlikely_alone_but_not_among_many_pairs_only_looks_linked() -> N
 
 
 def test_families_are_checked_and_corrected_on_their_own() -> None:
-    snap = shop(*baskets_of((QUILT, RUNNER), 6), *baskets_of(TOWEL, 30))
-    fam = trusted(snap)["families"][0]
-    assert {fam["a"], fam["b"]} == {"Quilts", "Table runners"} and fam["trust"] == "real"
+    # 31 one-off product pairs (towel + a different mat) weigh on the product list only
+    pair = baskets_of((QUILT, RUNNER), 11) + baskets_of((QUILT,), 9) + baskets_of((RUNNER,), 9)
+    with_mats = [(TOWEL[0], (300 + i, f"Print {i} Mat")) for i in range(31)]
+    out = trusted(shop(*pair, *with_mats))
+    product = pair_named(out, "Mughal Buta Quilt")
+    fam = next(f for f in out["families"] if {f["a"], f["b"]} == {"Quilts", "Table runners"})
+    assert fam["chance"] == product["chance"]  # one quilt, one runner: the same counts
+    assert product["trust"] == "maybe" and fam["trust"] == "real"
 
 
 def test_the_trust_check_shows_fifteen_rows_but_counts_every_listed_pair() -> None:

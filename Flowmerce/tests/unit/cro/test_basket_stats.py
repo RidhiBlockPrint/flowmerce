@@ -70,10 +70,10 @@ def test_impossible_counts_are_refused(both: int, a: int, b: int, orders: int) -
         more_than_chance(both, a, b, orders)
 
 
-# ------------------------------------------------------------------------- Benjamini-Hochberg
-def test_the_correction_matches_a_worked_example_in_the_order_given() -> None:
-    # sorted 0.005, 0.01, 0.03, 0.04 of 4 -> 0.02, 0.02, 0.04, 0.04
-    assert corrected([0.01, 0.04, 0.03, 0.005]) == pytest.approx([0.02, 0.04, 0.04, 0.02])
+# --------------------------------------------------------------------------------- Bonferroni
+def test_each_chance_is_multiplied_by_how_many_pairs_were_checked() -> None:
+    # Benjamini-Hochberg would give 0.02, 0.04, 0.04, 0.02: the owner chose the stricter rule
+    assert corrected([0.01, 0.04, 0.03, 0.005]) == pytest.approx([0.04, 0.16, 0.12, 0.02])
 
 
 def test_the_order_of_the_pairs_does_not_change_the_answer() -> None:
@@ -84,10 +84,8 @@ def test_the_order_of_the_pairs_does_not_change_the_answer() -> None:
 
 
 def test_more_pairs_checked_raises_each_chance() -> None:
-    alone = corrected([0.01])[0]
-    among_many = corrected([0.01] + [0.9] * 99)[0]
-    # 0.01 x 100 = 1, but never above a larger chance (0.9)
-    assert alone == pytest.approx(0.01) and among_many == pytest.approx(0.9)
+    assert corrected([0.001])[0] == pytest.approx(0.001)
+    assert corrected([0.001] + [0.9] * 99)[0] == pytest.approx(0.1)  # 100 pairs checked
 
 
 def test_no_chance_goes_above_one_and_an_empty_list_is_empty() -> None:

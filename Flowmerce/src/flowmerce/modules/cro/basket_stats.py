@@ -4,9 +4,10 @@ docs/plans/cro-basket-analysis.md, phase 1).
 Two plain functions, no reads:
     more_than_chance  Fisher's exact test, one-sided: if shoppers picked two products independently,
                       how likely is it to see them in at least this many orders together?
-    corrected         Benjamini-Hochberg: when hundreds of pairs are checked at once, some look
-                      linked by luck; this raises each chance so that at most about 5 in 100 of
-                      the pairs under 5% are luck.
+    corrected         Bonferroni: when thousands of pairs are checked at once, some look linked by
+                      luck; each chance is multiplied by the number of pairs checked, so that with
+                      every corrected chance under 5% we are 95% sure not even one is luck (owner,
+                      14 Dec 2026: "few but highly accurate ideas").
 
 Errors: pure arithmetic on whole counts; impossible counts raise ValueError naming them.
 """
@@ -35,16 +36,10 @@ def more_than_chance(both: int, a: int, b: int, orders: int) -> float:
 
 
 def corrected(chances: Sequence[float]) -> list[float]:
-    """Benjamini-Hochberg corrected chances, in the order given."""
+    """Bonferroni corrected chances, in the order given: each times how many were checked,
+    at most 1."""
     m = len(chances)
-    order = sorted(range(m), key=lambda i: chances[i])
-    out = [1.0] * m
-    running = 1.0
-    for rank in range(m, 0, -1):  # from the largest chance down, never rising
-        i = order[rank - 1]
-        running = min(running, chances[i] * m / rank)
-        out[i] = min(running, 1.0)
-    return out
+    return [min(c * m, 1.0) for c in chances]
 
 
 # ------------------------------------------------------------------------------------ helpers

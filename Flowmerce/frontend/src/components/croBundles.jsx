@@ -70,8 +70,8 @@ export function BundlesCard({ b }) {
         &ldquo;vs chance&rdquo;: how many times more often the two are bought together than if buyers picked them independently (×1 = chance).
         Revenue: what the two brought in those orders, price × units before discounts; its share is of all product revenue in these days.
         {t ? <> &ldquo;Trust&rdquo;: how likely it is that the two are together this often by luck, allowing for how many pairs are checked at once.
-          A real link needs {fmtInt(t.min_orders)}+ orders together and under {pct(t.chance_limit * 100, 0)} chance of luck after that allowance;
-          &ldquo;looks linked&rdquo; is under {pct(t.chance_limit * 100, 0)} only before it. &ldquo;Extra orders&rdquo;: orders together beyond what chance would give.</> : null}
+          A real link needs {fmtInt(t.min_orders)}+ orders together and a check so strict that we are {pct(100 - t.chance_limit * 100, 0)} sure not even one real link on this list is luck;
+          &ldquo;looks linked&rdquo;: under {pct(t.chance_limit * 100, 0)} chance of luck on its own, but not after that strict allowance. &ldquo;Extra orders&rdquo;: orders together beyond what chance would give.</> : null}
       </div>
     </Card>);
 }

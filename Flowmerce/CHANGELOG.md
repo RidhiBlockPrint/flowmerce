@@ -73,14 +73,16 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 ### Added
 - **Trust check on CRO > Products > Bundles** (owner, 14 Dec 2026; phase 1 of `docs/plans/cro-basket-analysis.md`;
   behind `CRO_BASKET_RULES`, off by default, on in the local `.env` only). Every pair bought together now carries a
-  label: Real link (5+ orders together and under 5% chance of luck after allowing for how many pairs are checked at
-  once), Looks linked, could be luck, Could be chance, or Too few orders (under 5); and "extra orders" (orders
-  together beyond what chance gives). Bundle ideas need a real link instead of lift above 1. One-sided Fisher's exact
-  test with the Benjamini-Hochberg correction over every pair seen together at least once, in the new
-  `cro/basket_stats.py` (Python's `math` only, no new library). No new request or read.
-- Measured on real orders 14 Dec: the basket figures take 48 ms instead of 28 ms for Ridhi's last 60 days and 115 ms
-  instead of 67 ms for the whole copy (10,138 orders). Ridhi keeps 84 of 92 ideas (60 days); CPC over the whole copy
-  keeps 56 of 81.
+  label: Real link (5+ orders together, and so unlikely to be luck that we are 95% sure not even one listed real link
+  is luck), Looks linked, could be luck (passes on its own, not after that strict allowance), Could be chance, or Too
+  few orders (under 5); and "extra orders" (orders together beyond what chance gives). Bundle ideas need a real link
+  instead of lift above 1. One-sided Fisher's exact test with the Bonferroni correction (each chance times the
+  number of pairs bought together at least once; the owner chose "few but highly accurate ideas" over the gentler
+  Benjamini-Hochberg first built), in the new `cro/basket_stats.py` (Python's `math` only, no new library). No new
+  request or read.
+- Measured on real orders 14 Dec: the basket figures take 42 ms instead of 24 ms for Ridhi's last 60 days and 116 ms
+  instead of 66 ms for the whole copy (10,138 orders). Ridhi keeps 68 of 92 ideas (60 days) and 152 of 206 (whole
+  copy); CPC keeps 19 of 21 (60 days) and 49 of 81 (whole copy).
 - Undo: set `CRO_BASKET_RULES=false` (or remove it) and restart; the Bundles card is exactly as before, with
   `CRO_BUNDLES` still on.
 
