@@ -2,6 +2,27 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-14 (CRO Overview: where visitors leave at once)
+
+### Added
+- CRO › Overview › **Where visitors leave at once**, after the shopper journey (owner, 14 Dec 2026: "bounce back
+  rate at landing pages on the overview"). For the chosen complete days (shown on the card): the bounce of the 200
+  busiest landing pages together, against the comparison over the pages seen in both periods (so a page new this
+  time cannot make the store look changed); the five busiest landing pages with their visits, bounce and change in
+  points; the pages whose bounce rose 5 points or more marked red and named, with what to check; a link to the
+  Landing pages tab. Bounce is Shopify's (a visit that saw only one page; bots left out).
+- `GET /api/cro/landing-bounce` (`cro/landing.py` `bounce_summary`): two Shopify reads, the same two the Landing
+  pages tab starts with (same text, so either reuses the other's cached answer). The Overview still makes one
+  request (its combined request has one more part).
+- Checks: pytest (12 new tests), ruff, mypy; node tests (4 new); a break-check of 17 deliberate breaks, all caught.
+  Reviewer's points fixed: the change "together" uses only pages seen in both periods; when Shopify does not send
+  the days before, the card says so and the log names it; the card shows its dates.
+  On live data (Ridhi): the card's part takes about 0.9-1.3 s the first time for a new range and 0.02 s after; the
+  Overview's combined request took about 1.1 s for a new day with or without it. Opening many new ranges within a
+  minute can hit Shopify's report allowance (1,000 points a minute per store); the card then shows why and the rest
+  of the page is unaffected. After a restart (nothing cached) the Overview's combined request took about 3-3.6 s
+  with the card. Browser check at 1600 and 390 px.
+
 ## 2026-12-14 (CRO Customer interest: what our shoppers want, and what to push)
 
 ### Added

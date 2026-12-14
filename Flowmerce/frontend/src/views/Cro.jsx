@@ -18,7 +18,7 @@ import { LineChart } from '../components/charts';
 import { CroEmpty, CroGate, ExplainedError, KpiTile, RangeBar, Seg } from '../components/cro';
 import { RingBody } from '../components/dash';
 import { Gauge } from '../components/motion';
-import { DayStrip, GaugeCard, HealthTile, HeatmapCard, JourneyCard, OrdersCard, SalesChart, SalesTile, TrendsRow, VisitsCard } from '../components/croOverview';
+import { DayStrip, GaugeCard, HealthTile, HeatmapCard, JourneyCard, LandingBounceCard, OrdersCard, SalesChart, SalesTile, TrendsRow, VisitsCard } from '../components/croOverview';
 import { FunnelByPage, LandingCompare, PageDive, PagesDaily } from '../components/croLanding';
 import { PageGrid, StepCards, WhyCard } from '../components/croDropPoints';
 import { DateRangePicker } from '../components/croDates';
@@ -171,7 +171,7 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
     // Every read in ONE request (GET /api/batch; the "Light pages" rule): 15 separate requests used to queue behind each
     // other on the hosted server. Each part is still its own route's answer and fails on its own. The page is drawn
     // from the last complete set (useSettled).
-    const [{ q, conv, conv28, trend, cal, changes, stripSales, stripConv, mtd, goal, pace, heat, trends, breakdown, health }, rq, updating] = useSettled(useBatch({
+    const [{ q, conv, conv28, trend, cal, changes, stripSales, stripConv, mtd, goal, pace, heat, trends, breakdown, health, bounce }, rq, updating] = useSettled(useBatch({
         q: `/cro/overview${qs(wanted)}`,
         conv: `/cro/conversion${qs(wanted)}`,
         conv28: `/cro/conversion${qs({ brand: wanted.brand, from: wFromT, to: wanted.to, compare: 'previous' })}`,
@@ -191,6 +191,9 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
         // The side tiles: the range's sales breakdown, and page speed for the latest 7 days Shopify has published (2 days late).
         breakdown: `/cro/sales-breakdown${qs(wanted)}`,
         health: `/cro/site-health${qs({ brand: wanted.brand, from: shiftDay(today, -8), to: shiftDay(today, -2), compare: 'previous' })}`,
+        // Where visitors leave at once: the busiest landing pages' bounce for the chosen days (two Shopify reads the
+        // Landing pages tab shares).
+        bounce: `/cro/landing-bounce${qs(wanted)}`,
     }), wanted);
     const history = conv28.data?.trend ?? [];
     const cvrByDate = new Map([...(stripConv.data?.trend ?? []), ...history].map((r) => [r.date, r.conversion_rate]));
@@ -199,7 +202,7 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
     const days = (trend.data?.current ?? []).map((r) => ({ date: r.date, orders: r.orders, cvr: cvrByDate.get(r.date) ?? null }));
     // Calendar events (built-in ones apply to every store) shade the sales chart. No events is fine: the chart just has no bands.
     const events = (cal.data?.events ?? []).filter((e) => !e.brand_id || e.brand_id === rq.brand).map((e) => ({ date: e.date, name: e.name }));
-    const all = [q, conv, conv28, trend, cal, changes, stripSales, stripConv, mtd, goal, pace, heat, trends, breakdown, health];
+    const all = [q, conv, conv28, trend, cal, changes, stripSales, stripConv, mtd, goal, pace, heat, trends, breakdown, health, bounce];
     if (!all.every((x) => x.data !== null || x.error || !x.loading))
         return <OverviewLoading/>;
     return (<div className={`col cro-page${updating ? ' cro-stale' : ''}`} style={{ gap: 18 }} aria-busy={updating || undefined}>
@@ -223,6 +226,7 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
         {(x) => <SalesChart key={`${rq.from}-${rq.to}`} current={x.current} previous={x.previous} events={events} changes={changes.data?.entries ?? []} lastDay={rq.to} chosen={rangeDays(rq.from, rq.to)}/>}
       </CroGate>
       <JourneyCard t={conv.data?.total}/>
+      <LandingBounceCard q={bounce} onOpen={() => onTab('landing')}/>
       <div className="ov-two">
         <HeatmapCard q={heat}/>
         <TrendsRow q={trends}/>

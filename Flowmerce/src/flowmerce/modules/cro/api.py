@@ -201,6 +201,13 @@ def landing_pages(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     return _call(lambda: service.landing_pages(brand, _rq(request, 28, today=False)))
 
 
+@cro.get("/landing-bounce")
+def landing_bounce(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """The Overview's landing page bounce card (default: last 28 complete days)."""
+    require_perm(request, "view")
+    return _call(lambda: service.landing_bounce(brand, _rq(request, 28, today=False)))
+
+
 @cro.get("/landing-compare")
 def landing_compare(request: Request, brand: str = "ridhi", mode: str = "week") -> dict[str, Any]:
     """Every landing page week on week (mode=week) or month on month (mode=month)."""
