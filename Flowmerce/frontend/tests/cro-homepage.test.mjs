@@ -3,7 +3,7 @@
 // view uses (lib/cro.js) and the demo answers in the same shape as /api/cro/homepage-ideas and /api/cro/homepage-sites.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, IDEA_CONFIDENCE, TABS, attentionEmpty, checkText, claudeIdeasByMark, gapCount, gapsText, homepageFigures, ideaFigureText, ideaMeasureText, ideasByMark, ideasMadeText, linkedFrom, offerLines, offerTags, offersCompareText, pageName, sectionName, signalWhere, weeklyText } from '../src/lib/cro.js';
+import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, IDEA_CONFIDENCE, TABS, attentionEmpty, checkText, claudeIdeasByMark, gapCount, gapsText, homepageChecks, homepageFigures, ideaFigureText, ideaMeasureText, ideasByMark, ideasMadeText, linkedFrom, offerLines, offerTags, offersCompareText, offersSeen, orderRateVerdict, pageName, pricesText, sectionName, signalWhere, staleWords, topStripText, weeklyText } from '../src/lib/cro.js';
 import { NAV, tabLabel } from '../src/lib/routes.mjs';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
@@ -16,16 +16,160 @@ test('Homepage ideas is its own CRO page, right after Page attention', () => {
     assert.ok(TABS.some((t) => t.key === 'homepage')); // the link does not fall back to the Overview
 });
 
-test('a section reads in plain words: the top bar, known kinds, an app block, or its own words', () => {
-    assert.equal(sectionName({ role: 'top_bar', kind: 'announcement-bar' }), 'Top bar');
+test('a part reads in plain words: the strip at the top, known kinds, its own words, an app block or its kind', () => {
+    assert.equal(sectionName({ role: 'top_bar', kind: 'announcement-bar', text: '20% off' }), 'Strip at the very top');
     assert.equal(sectionName({ role: 'section', kind: 'best_sellers' }), 'Best sellers');
     assert.equal(sectionName({ role: 'section', kind: 'review-cards' }), 'Reviews');
-    assert.equal(sectionName({ role: 'section', kind: 'static_primary_hero' }), 'Hero');
-    assert.equal(sectionName({ role: 'section', kind: '1773663127dc24ddf4' }), 'App block');
-    assert.equal(sectionName({ role: 'section', kind: 'b8df6134-366e-4a80-bd20-5be906a434f1' }), 'App block');
+    assert.equal(sectionName({ role: 'section', kind: 'static_primary_hero' }), 'Main photo');
+    assert.equal(sectionName({ role: 'section', kind: 'hero_slideshow' }), 'Main photo (slides)');
+    assert.equal(sectionName({ role: 'section', kind: 'index-best-seller' }), 'Best sellers'); // the theme's "index-" is dropped
+    assert.equal(sectionName({ role: 'section', kind: 'logo_list', headings: ['Recommended By'] }), 'Logos');
+    // a kind that says what it is wins over the words in it
+    assert.equal(sectionName({ role: 'section', kind: 'hero', headings: ['Up to 70% off'] }), 'Main photo');
+    // a theme's own name or a generic kind is named from its words (owner, 14 Dec 2026: "Cpc bf deals", "Custom content")
+    assert.equal(sectionName({ role: 'section', kind: 'cpc_bf_deals', headings: ['Pre-Christmas Sale up to 70% OFF'] }), 'Offer banner');
+    assert.equal(sectionName({ role: 'section', kind: 'custom_content', headings: ['Enjoy 45% Off Site Wide'] }), 'Offer banner');
+    assert.equal(sectionName({ role: 'section', kind: 'custom_content', headings: ['Cotton Print Club:'], buttons: ['Our Story'] }), 'Our story');
+    assert.equal(sectionName({ role: 'section', kind: 'gallery_socical', headings: ['Follow @cottonprintclub on Instagram'] }), 'Instagram');
+    assert.equal(sectionName({ role: 'section', kind: '176284630479a61e95', text: "1000's of Orders Shipped Secure & Safe Checkout Free USA Shipping Easy Returns" }), 'Trust badges');
+    assert.equal(sectionName({ role: 'section', kind: 'custom_content', text: 'Save $20 off your first order, free shipping' }), 'Offer banner'); // an offer before trust
+    assert.equal(sectionName({ role: 'section', kind: 'custom_content', headings: ['Ready made bundles'] }), 'Content block');
+    assert.equal(sectionName({ role: 'section', kind: 'multicolumn', headings: ['Wholesale Inquiry'] }), 'Columns'); // "Wholesale" is no sale
+    assert.equal(sectionName({ role: 'section', kind: '1773663127dc24ddf4' }), 'Block from an app');
+    assert.equal(sectionName({ role: 'section', kind: 'b8df6134-366e-4a80-bd20-5be906a434f1' }), 'Block from an app');
     assert.equal(sectionName({ role: 'section', kind: 'shop_the_look' }), 'Shop the look');
-    assert.equal(sectionName({ kind: '' }), 'App block');
-    assert.equal(sectionName({ headings: ['Old'] }), 'App block'); // a gone section with no kind
+    // a product part's "Sale price" and review count do not make it an offer or reviews part; Dawn's photo is the photo
+    assert.equal(sectionName({ role: 'section', kind: 'product_grid', text: 'Sale price $15 4.8 (120 reviews)' }), 'Product row');
+    assert.equal(sectionName({ role: 'section', kind: 'bestsellers_products', text: '(32 reviews)' }), 'Product row');
+    assert.equal(sectionName({ role: 'section', kind: 'image_banner', headings: ['Free shipping on all orders'] }), 'Main photo');
+    assert.equal(sectionName({ role: 'section', kind: 'promo_x', text: 'Sale price $15' }), 'Promo x');
+    assert.equal(sectionName({ kind: '' }), 'Block from an app');
+    assert.equal(sectionName({ headings: ['Old'] }), 'Block from an app'); // a gone part with no kind
+});
+
+test('the strip at the top drops the copy themes repeat, and prices read as a range', () => {
+    // CPC's strip as read on 14 Dec 2026 (the phone and computer copies run together)
+    const cpc = 'PRE-CHRISTMAS SALE UP TO 70% OFF + 90 Days Money-Back Guarantee Up to 70% OFF Sitewide Spend $700, Get $105 Off. Spend $900, Get $135 Off With Code XMAS15 Spend $900, Get $135 Off Free Shipping on All Orders';
+    assert.equal(topStripText(cpc), 'PRE-CHRISTMAS SALE UP TO 70% OFF + 90 Days Money-Back Guarantee Sitewide Spend $700, Get $105 Off. Spend $900, Get $135 Off With Code XMAS15 Free Shipping on All Orders');
+    assert.equal(topStripText('a b c d x a b c d e y'), 'a b c d x e y'); // the whole repeat goes, the new word stays
+    assert.equal(topStripText('Free shipping. Free shipping.'), 'Free shipping. Free shipping.'); // under 4 words is kept
+    assert.equal(topStripText('one two three'), 'one two three');
+    // messages the theme separates are compared whole: two that share their first words both stay
+    assert.equal(topStripText('Free shipping on orders over $50 | Free shipping on orders over $100'), 'Free shipping on orders over $50 · Free shipping on orders over $100');
+    assert.equal(topStripText('Sale · sale · Free shipping'), 'Sale · Free shipping');
+    assert.equal(topStripText(''), '');
+    assert.equal(topStripText(null), '');
+    assert.equal(pricesText(['$34.99', '$67.99', '$22.99']), 'Prices shown: $22.99 to $67.99');
+    assert.equal(pricesText(['$40', '$40.00']), 'Price shown: $40');
+    assert.equal(pricesText(['$1,250']), 'Price shown: $1,250');
+    assert.equal(pricesText(['£45.00', '£60']), 'Prices shown: £45 to £60'); // a watched brand's own money sign
+    assert.equal(pricesText([]), null);
+    assert.equal(pricesText(['$0', 'free']), null);
+    assert.equal(pricesText(undefined), null);
+});
+
+// ----------------------------------------------------------------------------- Quick fixes (owner, 14 Dec 2026)
+const sec = (o) => ({ role: 'section', kind: 'x', headings: [], buttons: [], prices: [], images: 0, text: '', ...o });
+const CPC_READ = { is_ours: true, status: 'read', week_start: '2026-12-07', sections: [
+    sec({ role: 'top_bar', text: 'PRE-CHRISTMAS SALE UP TO 70% OFF Spend $700, Get $105 Off. Spend $900, Get $135 Off', buttons: ['Quilts 61% off'] }),
+    sec({ kind: 'hero_slideshow', images: 2 }),
+    sec({ text: 'Free USA Shipping Easy Returns' }),
+    sec({ headings: ['Pre-Christmas Sale up to 70% OFF'], buttons: ['Tablecloth Up to 57% OFF'] }),
+    sec({ headings: ['Enjoy 45% Off Site Wide'] }),
+    sec({ headings: ['Collections for Your Fall and Thanksgiving Celebration'] }),
+] };
+
+test('quick fixes find CPC\'s three problems of 14 Dec 2026, with where they are', () => {
+    const f = homepageChecks(CPC_READ, '2026-12-14');
+    assert.deepEqual(f.map((x) => x.key), ['photo', 'offers', 'season']);
+    assert.equal(f[0].saw, 'Part 2: 2 pictures, no heading, no button.');
+    assert.equal(f[1].title, '3 different offers on one page');
+    assert.equal(f[1].saw, '70% off, 45% off, $105 off / $135 off'); // the buttons' 57% and 61% are one sale's detail
+    assert.equal(f[2].saw, '"Thanksgiving" in part 6, "Fall" in part 6');
+    assert.equal(f[2].title, 'Words from 2 seasons that are over');
+});
+
+test('quick fixes: a good homepage passes, and nothing shows before ours is read', () => {
+    const good = { is_ours: true, status: 'read', sections: [sec({ role: 'top_bar', text: '20% off sitewide' }), sec({ images: 1, headings: ['Hand block printed tablecloths'] }), sec({ headings: ['20% off everything'] })] };
+    assert.deepEqual(homepageChecks(good, '2026-12-14'), []);
+    // a photo with only a button passes; a part with no pictures is not a photo
+    assert.deepEqual(homepageChecks({ ...good, sections: [sec({ images: 3, buttons: ['Shop now'] })] }, '2026-12-14'), []);
+    assert.deepEqual(homepageChecks({ ...good, sections: [sec({ images: 0 })] }, '2026-12-14'), []);
+    // the main photo is the first part below the strip, wherever the strip is read
+    assert.equal(homepageChecks({ ...good, sections: [sec({ images: 2 })] }, '2026-12-14')[0].saw, 'Part 1: 2 pictures, no heading, no button.');
+    assert.equal(homepageChecks({ ...good, sections: [sec({ role: 'top_bar', text: 'Hi' }), sec({ images: 1 })] }, '2026-12-14')[0].saw, 'Part 2: 1 picture, no heading, no button.');
+    assert.equal(homepageChecks(null, '2026-12-14'), null);
+    assert.equal(homepageChecks({ ...CPC_READ, is_ours: false }, '2026-12-14'), null); // a watched brand gets no fixes
+    assert.equal(homepageChecks({ ...CPC_READ, status: 'refused' }, '2026-12-14'), null);
+    assert.equal(homepageChecks({ ...CPC_READ, sections: [] }, '2026-12-14'), null);
+});
+
+test('one offer said twice is one offer; a percent and a dollar offer are two', () => {
+    assert.deepEqual(offersSeen([sec({ role: 'top_bar', text: '20% OFF sitewide' }), sec({ headings: ['20% off everything'] })]), ['20% off']);
+    assert.deepEqual(offersSeen([sec({ role: 'top_bar', text: '20% off' }), sec({ headings: ['Save $15 off $100'] })]), ['20% off', '$15 off']);
+    assert.deepEqual(offersSeen([sec({ text: '45% off in an app block' })]), []); // only the strip's words and headings count
+    assert.deepEqual(offersSeen([sec({ role: 'top_bar', text: 'Free shipping over $100' })]), []); // free shipping is not a discount
+    assert.deepEqual(offersSeen([]), []);
+    assert.deepEqual(offersSeen([sec({ role: 'top_bar', text: '100% cotton, 100% off returns' })]), ['100% off']); // not "00% off"
+    assert.deepEqual(offersSeen([sec({ headings: ['Get $105.00 off', 'Get $105 off'] })]), ['$105 off']); // cents read the same
+    // two different offers are already one too many
+    const two = { is_ours: true, status: 'read', sections: [sec({ role: 'top_bar', text: '20% off' }), sec({ images: 1, headings: ['30% off quilts'] })] };
+    assert.deepEqual(homepageChecks(two, '2026-12-14').map((x) => x.title), ['2 different offers on one page']);
+    assert.deepEqual(offersSeen(undefined), []);
+});
+
+test('season words are over only after their season, on the store\'s own day', () => {
+    const at = (word) => [sec({ headings: [word] })];
+    const over = (word, day) => staleWords(at(word), day).length === 1;
+    // Thanksgiving: fine through November, over from 1 December
+    assert.equal(over('Thanksgiving table', '2026-11-30'), false);
+    assert.equal(over('Thanksgiving table', '2026-12-01'), true);
+    assert.equal(over('Thanksgiving table', '2027-10-31'), true);
+    assert.equal(over('Thanksgiving table', '2027-11-01'), false);
+    // Black Friday and Cyber Monday run into the first week of December
+    assert.equal(over('Black Friday deals', '2026-12-07'), false);
+    assert.equal(over('Black Friday deals', '2026-12-08'), true);
+    assert.equal(over('Cyber Week', '2026-12-08'), true);
+    assert.equal(over('BFCM', '2026-12-31'), true);
+    // Halloween: from 8 November to the end of August
+    assert.equal(over('Halloween', '2026-11-07'), false);
+    assert.equal(over('Halloween', '2026-11-08'), true);
+    assert.equal(over('Halloween', '2027-09-01'), false);
+    // Fall only as a season ("Fall collection"), never "fall in love"; over from December to August
+    assert.equal(over('The Fall Collection', '2026-12-01'), true);
+    assert.equal(over('Shop for fall', '2027-08-31'), true);
+    assert.equal(over('Fall collection', '2027-09-01'), false);
+    assert.equal(over('Fall in love with linen', '2026-12-14'), false);
+    // Christmas: fine until 27 December, over from the 28th (the store's day, passed in), back from October
+    assert.equal(over('Christmas gifts', '2026-12-27'), false);
+    assert.equal(over('Christmas gifts', '2026-12-28'), true);
+    assert.equal(over('Christmas gifts', '2027-09-30'), true);
+    assert.equal(over('Christmas gifts', '2027-10-01'), false);
+    assert.equal(over('Code XMAS15', '2027-01-05'), false); // a code is not the word "Xmas"
+    // Valentine's Day: over from 16 February to the end of November
+    assert.equal(over('Valentine gifts', '2027-02-15'), false);
+    assert.equal(over('Valentine gifts', '2027-02-16'), true);
+    assert.equal(over('Valentine gifts', '2027-12-01'), false);
+    // the strip, buttons and plain text are read too, and the first place is named
+    assert.deepEqual(staleWords([sec({ role: 'top_bar', text: 'Thanksgiving sale' }), sec({ buttons: ['Shop Thanksgiving'] })], '2026-12-14'), [{ word: 'Thanksgiving', where: 'the strip at the very top' }]);
+    assert.deepEqual(staleWords([sec({ text: 'x' }), sec({ buttons: ['Shop Thanksgiving'] })], '2026-12-14'), [{ word: 'Thanksgiving', where: 'part 2' }]);
+    assert.deepEqual(staleWords(at('Thanksgiving'), ''), []); // no day, no check
+    assert.deepEqual(staleWords(at('Thanksgiving'), '2026-12'), []); // a month without its day is no day either
+    assert.deepEqual(staleWords(undefined, '2026-12-14'), []);
+});
+
+test('the order rate sentence says lower, higher or about the same (within a tenth)', () => {
+    assert.match(orderRateVerdict(0.019, 0.022), /less often/); // CPC on phones, 14 Dec 2026
+    assert.match(orderRateVerdict(0.0557, 0.0295), /more often/);
+    assert.match(orderRateVerdict(0.02, 0.02), /about as often/);
+    assert.match(orderRateVerdict(0.0181, 0.02), /about as often/); // 9.5% below
+    assert.match(orderRateVerdict(0.0179, 0.02), /less often/); // 10.5% below
+    assert.match(orderRateVerdict(0.0219, 0.02), /about as often/); // 9.5% above
+    assert.match(orderRateVerdict(0.0223, 0.02), /more often/);
+    assert.match(orderRateVerdict(0, 0.02), /less often/); // no orders at all is lower, not unknown
+    assert.equal(orderRateVerdict(null, 0.02), null);
+    assert.equal(orderRateVerdict(0.02, 0), null);
+    assert.equal(orderRateVerdict(0.02, null), null);
 });
 
 test('every status but a good read says something', () => {
@@ -122,8 +266,8 @@ test('the demo calendar answers 12 weeks for ours and the watched brands', async
 });
 
 // ----------------------------------------------------------------------------- They do it, we don't (owner, 12 Dec 2026)
-test('where a signal was seen: the top bar or the section number', () => {
-    assert.equal(signalWhere({ words: 'Order by Dec 14', at: 1, top_bar: true }), 'in the top bar');
+test('where a signal was seen: the strip at the top or the section number', () => {
+    assert.equal(signalWhere({ words: 'Order by Dec 14', at: 1, top_bar: true }), 'in the strip at the very top');
     assert.equal(signalWhere({ words: 'Big sale', at: 3, top_bar: false }), 'near the top of the page');
     assert.equal(signalWhere({ words: 'Shop the look', at: 4, top_bar: false }), 'further down the page');
 });
@@ -180,7 +324,7 @@ test('a next page reads in words, with the parts of our homepage that link to it
     assert.equal(pageName('/products/' + 'x'.repeat(90)).length, 70);
     assert.equal(linkedFrom([]), null);
     assert.equal(linkedFrom([{ at: 2, top_bar: false, name: 'Main photo' }, { at: 1, top_bar: true, name: 'Top bar' }, { at: 9, top_bar: false, name: 'Journal' }]),
-        'Main photo (near the top of the page), Top bar (in the top bar), Journal (further down the page)');
+        'Main photo (near the top of the page), Top bar (in the strip at the very top), Journal (further down the page)');
 });
 
 test('the visitors card says why it is empty, and the demo fills it', async () => {

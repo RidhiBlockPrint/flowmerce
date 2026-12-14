@@ -356,3 +356,35 @@ the owner wants to know two weeks later whether more homepage visitors bought.
   - Christmas traffic colours any check of December changes.
 - **Undo:** switch `CRO_HOMEPAGE_IDEAS` off (nothing is asked or spent and the card goes), or revert the change. Stored
   ideas stay in the column and the old code ignores them.
+
+## 18. A plainer page and "Quick fixes for our homepage" (owner's "Haan, box ke saath", 14 Dec 2026)
+
+Why: the owner found the page hard to follow ("kuch samaj ni aa raha"): theme names such as "Cpc bf deals" and "App
+block", the strip at the top shown twice, figures in 11.5 px with no meaning, a duplicate pages table and long detail
+before the things to do. Frontend only (`croHomepage.jsx`, `lib/cro.js`); no server change, still one request on open.
+
+- **Order:** Quick fixes, Ideas for this week, Changes we made, What other brands do that we don't, Where our homepage
+  visitors go, Our homepage in numbers, Each homepage part by part (folded), Offers calendar (opened on demand),
+  Brands we watch.
+- **Quick fixes** (`homepageChecks(site, today)`, pure; `today` is the store's own day, passed in):
+  - **Main photo:** the first part below the strip, when it has pictures and no heading or button (a first part
+    with no pictures is not checked).
+  - **Offers:** the strip's words and every heading; each "N% off" counts once, all "$N off" amounts count as one
+    (a spend-more ladder). Buttons are left out ("Quilts up to 61% off" is one sale's detail). Two or more is a fix.
+  - **Season words over:** Thanksgiving from 1 Dec to 31 Oct; Black Friday and Cyber Monday from 8 Dec to 31 Oct;
+    Halloween from 8 Nov to 31 Aug; Fall as a season ("Fall collection", "for fall", never "fall in love") from 1 Dec
+    to 31 Aug; Christmas from 28 Dec to 30 Sep; Valentine's Day from 16 Feb to 30 Nov. The first place each is seen
+    is named.
+  - Only our own store, and only once its homepage is read; a watched brand gets no fixes.
+- **Plain names** (`sectionName`): a kind that says what the part is wins ("hero" is "Main photo"); otherwise the
+  part's words name it (an offer before trust badges, then reviews, sign-up, our story, Instagram); then generic kinds
+  ("custom_content" is "Content block"); any kind with "product" in it is "Product row" before its words are read
+  ("Sale price" and "(120 reviews)" are no offer); a numbered app block is "Block from an app". `topStripText`
+  compares messages the theme separates (| · •) whole and, inside one message, drops any run of 4 or more words
+  already said (shorter repeats stay); `pricesText` gives the range with the price's own money sign.
+- **Figures:** each with one line of meaning; `orderRateVerdict` calls homepage visits lower or higher than the store
+  when they differ by more than a tenth.
+- **Limits:** the season dates are fixed rules, not a calendar of each year's sales; a theme that writes an offer in a
+  button only, or as a picture, is not counted; the checks read the newest weekly read, so a fix made today shows as
+  fixed after the next read.
+- **Undo:** revert the change (one page and its helpers).

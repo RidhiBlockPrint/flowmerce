@@ -653,24 +653,92 @@ export function pageAddress(home, path) {
 /** The devices the homepage figures are shown for (GA4's names). */
 export const HOMEPAGE_DEVICES = [{ key: 'mobile', label: 'Phones' }, { key: 'desktop', label: 'Computers' }];
 
-/** Plain names for the section kinds themes use most; any other kind reads as its own words. */
+/* Plain names for a homepage's parts (owner, 14 Dec 2026: "user friendly karo"; theme words such as "Cpc bf deals",
+ * "Custom content" or "App block" meant nothing to the team). A kind that says what the part is wins; a generic kind
+ * ("custom_content", a numbered app block, a theme's own name) is named from its words when they show what it is. */
 const SECTION_NAMES = {
-    hero: 'Hero', slideshow: 'Hero slider', static_primary_hero: 'Hero', trust: 'Trust badges', categories: 'Categories',
-    collection_list: 'Categories', visual_category: 'Categories', best_sellers: 'Best sellers', featured_products: 'Featured products',
-    featured_collection: 'Featured collection', product_carousel: 'Product row', reviews: 'Reviews', review_cards: 'Reviews',
-    newsletter: 'Newsletter sign-up', instafeed: 'Instagram', featured_blog: 'Journal', journal: 'Journal', about: 'Our story',
-    promo_banner: 'Offer banner', banners: 'Banners', shoppable_banners: 'Banners', image_with_text: 'Picture and text',
-    rich_text: 'Text', richtext: 'Text', multi_column: 'Columns', countdown_timer: 'Countdown', recent: 'Recently viewed',
+    hero: 'Main photo', static_primary_hero: 'Main photo', hero_banner: 'Main photo', full_hero: 'Main photo', split_hero: 'Main photo',
+    main_banner: 'Main photo', slideshow: 'Main photo (slides)', hero_slideshow: 'Main photo (slides)', hero_slider: 'Main photo (slides)',
+    trust: 'Trust badges', categories: 'Categories', collection_list: 'Categories', visual_category: 'Categories', featured_collections: 'Categories',
+    shop_by_category: 'Categories', collection_links: 'Categories', best_sellers: 'Best sellers', best_seller: 'Best sellers',
+    featured_products: 'Featured products', featured_collection: 'Product row', product_carousel: 'Product row', products_carousel: 'Product row',
+    collection_tabs: 'Product tabs', reviews: 'Reviews', review_cards: 'Reviews', testimonials: 'Reviews', newsletter: 'Newsletter sign-up',
+    instafeed: 'Instagram', featured_blog: 'Journal', journal: 'Journal', about: 'Our story', promo_banner: 'Offer banner', countdown_timer: 'Countdown',
+    recent: 'Recently viewed', logo_list: 'Logos', press: 'Press logos', video: 'Video', image_banner: 'Main photo',
+    featured_product: 'Featured product', main_product: 'Featured product', product_grid: 'Product row',
 };
+const GENERIC_NAMES = {
+    banners: 'Banners', shoppable_banners: 'Banners', image_with_text: 'Picture and text', text_with_media: 'Picture and text',
+    rich_text: 'Text', richtext: 'Text', text: 'Text', multi_column: 'Columns', multicolumn: 'Columns', collage: 'Picture collage',
+    gallery: 'Pictures', custom_content: 'Content block', mixed: 'Mixed block',
+};
+// What a part's own words show it is, first match wins (an offer before trust badges: "45% off, free shipping" is an offer).
+const NAME_FROM_WORDS = [
+    ['Instagram', /instagram/i],
+    ['Offer banner', /(?<!\d)\d{1,3}\s?%\s*off|\$\s?\d[\d,.]*\s*off|\bsale\b(?!\s*price)|\bdeals?\b/i],
+    ['Trust badges', /free (us |usa )?shipping|easy returns|secure (& |and )?(safe )?checkout|money.back|guarantee/i],
+    ['Reviews', /\breviews?\b|testimonials?/i],
+    ['Newsletter sign-up', /newsletter|subscribe/i],
+    ['Our story', /our story|about us/i],
+];
 
-/** A section's name: "Top bar", the theme's kind in plain words, or "App block" for an app's numbered block. */
+/** A part of a homepage in plain words: "Strip at the very top", what its kind or its words show it is, "Block from an
+ * app" for an app's numbered block, else the theme's kind in words. */
 export function sectionName(s) {
-    if (s.role === 'top_bar') return 'Top bar';
-    const kind = String(s.kind || '').replace(/-/g, '_').toLowerCase();
+    if (s.role === 'top_bar') return 'Strip at the very top';
+    const kind = String(s.kind || '').replace(/-/g, '_').toLowerCase().replace(/^(index|home|lf|ss)_/, '');
     if (SECTION_NAMES[kind]) return SECTION_NAMES[kind];
-    if (!kind || /^[0-9a-f_]{12,}$/.test(kind) || /\d{6,}/.test(kind)) return 'App block';
+    if (/product/.test(kind)) return 'Product row'; // its "Sale price" and "(120 reviews)" make it no offer or reviews part
+    const said = [s.text, ...(s.headings ?? []), ...(s.buttons ?? [])].filter(Boolean).join(' · ');
+    const guess = NAME_FROM_WORDS.find(([, re]) => re.test(said));
+    if (guess) return guess[0];
+    if (GENERIC_NAMES[kind]) return GENERIC_NAMES[kind];
+    if (!kind || /^[0-9a-f_]{12,}$/.test(kind) || /\d{6,}/.test(kind)) return 'Block from an app';
     const words = kind.replace(/_/g, ' ').trim();
     return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** The strip at the top in one line, with repeats dropped: themes put a phone and a computer copy of each message in
+ * the page, so any run of 4 words already said is left out ("Up to 70% off ... Up to 70% off sitewide" keeps one). */
+export function topStripText(text) {
+    // Messages the theme already separates (| · •) are compared whole, so two that share their first words
+    // ("Free shipping over $50 | Free shipping over $100") both stay; repeats inside one message are dropped by words.
+    const seenMessages = new Set();
+    return String(text || '').split(/\s*[|·•]\s*/).map(dropRepeats).filter((m) => {
+        const k = m.toLowerCase();
+        if (!m || seenMessages.has(k)) return false;
+        seenMessages.add(k);
+        return true;
+    }).join(' · ');
+}
+
+function dropRepeats(message) {
+    const words = message.split(/\s+/).filter(Boolean);
+    const key = (i) => words.slice(i, i + 4).map((w) => w.toLowerCase().replace(/[^a-z0-9%$]/g, '')).join(' ');
+    const seen = new Set();
+    const kept = [];
+    for (let i = 0; i < words.length;) {
+        if (i + 4 <= words.length && seen.has(key(i))) {
+            i += 4;
+            while (i < words.length && seen.has(key(i - 3))) i += 1; // the rest of the same repeat
+            continue;
+        }
+        if (i + 4 <= words.length) seen.add(key(i));
+        kept.push(words[i]);
+        i += 1;
+    }
+    return kept.join(' ');
+}
+
+/** The prices a part shows, as a range: "Prices shown: $22.99 to $67.99"; null when none can be read. */
+export function pricesText(prices) {
+    const n = (prices ?? []).map((p) => Number(String(p).replace(/[^0-9.]/g, ''))).filter((v) => Number.isFinite(v) && v > 0);
+    if (!n.length) return null;
+    const lo = Math.min(...n);
+    const hi = Math.max(...n);
+    const sign = String(prices.find((p) => /[^\d\s.,]/.test(String(p))) ?? '$').match(/[^\d\s.,]+/)?.[0] ?? '$';
+    const f = (v) => `${sign}${v.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })}`;
+    return lo === hi ? `Price shown: ${f(lo)}` : `Prices shown: ${f(lo)} to ${f(hi)}`;
 }
 
 /** What a site's newest read says, in words. */
@@ -696,6 +764,84 @@ export function homepageFigures(figures, device) {
         scriptErrors: c && c.visits ? c.problems?.script_errors?.rate ?? null : null,
         next: figures?.ga4?.next?.[device]?.pages ?? [],
     };
+}
+
+/* "Quick fixes for our homepage" (owner, 14 Dec 2026): three checks Flowmerce makes on our own homepage from the weekly
+ * read, with no Claude and no cost: the main photo has words and a button, the page shows one offer and not several,
+ * and no words from a season that is over. `today` is the store's own day (YYYY-MM-DD), passed in so tests can set it. */
+
+// When each season's words are out of date: month and day of the store's today. Sales often run a few days past the
+// day itself (Black Friday into Cyber Week), so each ends a little after it.
+const SEASONS = [
+    { word: 'Thanksgiving', re: /thanksgiving/i, over: (m) => m === 12 || m <= 10 },
+    { word: 'Black Friday', re: /black\s*friday|\bbfcm\b/i, over: (m, d) => (m === 12 && d >= 8) || m <= 10 },
+    { word: 'Cyber Monday', re: /cyber\s*(monday|week)/i, over: (m, d) => (m === 12 && d >= 8) || m <= 10 },
+    { word: 'Halloween', re: /hallowe.?en/i, over: (m, d) => (m === 11 && d >= 8) || m === 12 || m <= 8 },
+    { word: 'Fall', re: /\b(fall|autumn)\s+(collection|decor|table|favou?rites|edit|sale|and|celebration)|\b(for|this|your)\s+(fall|autumn)\b/i, over: (m) => m === 12 || m <= 8 },
+    { word: 'Christmas', re: /christmas|\bxmas\b/i, over: (m, d) => (m === 12 && d >= 28) || m <= 9 },
+    { word: "Valentine's Day", re: /valentine/i, over: (m, d) => (m === 2 && d >= 16) || (m >= 3 && m <= 11) },
+];
+
+/** Where a part sits, as the part-by-part list numbers it. */
+function partWhere(s, i) {
+    return s.role === 'top_bar' ? 'the strip at the very top' : `part ${i + 1}`;
+}
+
+/** The different offers the strip at the top and the headings show: each "N% off" once, and "$N off" amounts together
+ * (a "spend more, save more" ladder is one offer). Buttons are left out: "Quilts up to 61% off" is one sale's detail. */
+export function offersSeen(sections) {
+    const pcts = [];
+    const dollars = [];
+    for (const s of sections ?? []) {
+        const said = [s.role === 'top_bar' ? s.text : '', ...(s.headings ?? [])].join(' · ');
+        for (const m of said.matchAll(/(?<!\d)(\d{1,3})\s?%\s*off/gi)) if (!pcts.includes(`${m[1]}% off`)) pcts.push(`${m[1]}% off`);
+        for (const m of said.matchAll(/\$\s?(\d[\d,]*)(?:\.\d\d)?\s*off/gi)) if (!dollars.includes(`$${m[1]} off`)) dollars.push(`$${m[1]} off`);
+    }
+    return dollars.length ? [...pcts, dollars.join(' / ')] : pcts;
+}
+
+/** Season words that are over on `today`, each with the first place it was seen. */
+export function staleWords(sections, today) {
+    const [, m, d] = String(today || '').split('-').map(Number);
+    if (!m || !d) return [];
+    const out = [];
+    for (const season of SEASONS) {
+        if (!season.over(m, d)) continue;
+        const i = (sections ?? []).findIndex((s) => season.re.test([s.text, ...(s.headings ?? []), ...(s.buttons ?? [])].join(' · ')));
+        if (i >= 0) out.push({ word: season.word, where: partWhere(sections[i], i) });
+    }
+    return out;
+}
+
+/** The three checks on our newest read, or null when our homepage has not been read. */
+export function homepageChecks(site, today) {
+    if (!site || !site.is_ours || site.status !== 'read' || !site.sections?.length) return null;
+    const out = [];
+    const i = site.sections.findIndex((s) => s.role !== 'top_bar');
+    const first = site.sections[i];
+    if (first && first.images > 0 && !first.headings?.length && !first.buttons?.length)
+        out.push({ key: 'photo', title: 'The main photo at the top has no words and no button',
+            saw: `${partWhere(first, i).replace(/^p/, 'P')}: ${first.images} picture${first.images === 1 ? '' : 's'}, no heading, no button.`,
+            todo: 'Put one short line on the photo that says what we sell, and a "Shop now" button. It is the first thing every visitor sees.' });
+    const offers = offersSeen(site.sections);
+    if (offers.length >= 2)
+        out.push({ key: 'offers', title: `${offers.length} different offers on one page`, saw: offers.join(', '),
+            todo: 'Choose one main offer for the week and use the same words in the strip at the top and in the first offer banner.' });
+    const stale = staleWords(site.sections, today);
+    if (stale.length)
+        out.push({ key: 'season', title: stale.length === 1 ? 'Words from a season that is over' : `Words from ${stale.length} seasons that are over`,
+            saw: stale.map((w) => `"${w.word}" in ${w.where}`).join(', '),
+            todo: 'Change them to the season we are in now, or remove them.' });
+    return out;
+}
+
+/** How homepage visits buy against the whole store, in one plain sentence; null without both figures. Within a tenth
+ * either way counts as about the same. */
+export function orderRateVerdict(home, store) {
+    if (home === null || home === undefined || !store) return null;
+    if (home < store * 0.9) return 'Visitors who start on the homepage buy less often than the store as a whole, so the homepage has room to do better.';
+    if (home > store * 1.1) return 'Visitors who start on the homepage buy more often than the store as a whole.';
+    return 'Visitors who start on the homepage buy about as often as the store as a whole.';
 }
 
 /**
@@ -747,10 +893,10 @@ const shipTheirs = (c) => {
 /* "They do it, we don't" (owner, 12 Dec 2026; cro/homepage_signals.py): ten things a homepage can do to sell, ours
  * against the watched brands read this week. The server finds them and orders the rows; these are only the words. */
 
-/** Where on the page a signal was seen: the top bar or the section's number, as the side-by-side view numbers them. */
+/** Where on the page a signal was seen: the strip at the very top or the section's number, as the side-by-side view numbers them. */
 export function signalWhere(found) {
     if (found.top_bar)
-        return 'in the top bar';
+        return 'in the strip at the very top';
     return found.at <= 3 ? 'near the top of the page' : 'further down the page';
 }
 

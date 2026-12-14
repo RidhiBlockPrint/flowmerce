@@ -2,7 +2,43 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
-## 2026-12-14 (CRO Homepage ideas: Claude's "Ideas for this week", phase B; uncommitted)
+## 2026-12-14 (CRO Homepage ideas: a plainer page and "Quick fixes for our homepage")
+
+### Added
+- CRO › Homepage ideas › **Quick fixes for our homepage**, first on the page (owner's "Haan, box ke saath", 14 Dec
+  2026; `docs/plans/cro-homepage-ideas.md` section 18). Flowmerce checks our own newest read three ways, with no Claude
+  and no cost:
+  - the main photo (the first part below the strip at the top) has words or a button;
+  - one offer, not several (each "N% off" in the strip and the headings once; "$N off" amounts count as one ladder);
+  - no words from a season that is over (Thanksgiving, Black Friday, Cyber Monday, Halloween, Fall, Christmas,
+    Valentine's Day), on the store's own day.
+  Each fix says what was seen, where, and what to do. On Cotton Print Club's read of 14 Dec 2026 it finds all three: a
+  main photo with no words, 3 offers (70% off, 45% off, $105 / $135 off) and "Thanksgiving" and "Fall" in part 10.
+
+### Changed
+- CRO › Homepage ideas is easier to read (owner, 14 Dec 2026: "page optimize karo jisse samaj aye... user friendly
+  karo"):
+  - **Order:** what to do first (Quick fixes, Ideas for this week, Changes we made, What other brands do), then the
+    figures, then the detail.
+  - **Parts of a homepage in plain words:** "Strip at the very top", "Main photo", "Offer banner", "Trust badges",
+    "Instagram", "Our story" and so on, named from the part's own words when the theme's name says nothing ("Cpc bf
+    deals", "Custom content"); "Block from an app" instead of "App block". The strip at the top drops the copy themes
+    repeat; prices read as "Prices shown: $22.99 to $67.99".
+  - **"Each homepage, part by part"** (was "Homepages, top to bottom") is folded until "Show the homepages" is pressed.
+  - **"Our homepage in numbers"**: each figure has one line on what it means and what to do; "Script error" is now
+    "Visits with a broken script". Its pages-opened-next table is gone: "Where our homepage visitors go" shows them,
+    and until the parts are linked it shows GA4's pages by name instead of an empty card.
+  - **Text size:** the page's text is 14 px or more (body 15, headings 17-21), including the Phones / Computers
+    switch, tags, the Offers calendar and Brands we watch. Left as it was: the shared Clarity links part's small
+    "Address copied" note.
+- "They do it, we don't" says "in the strip at the very top" instead of "in the top bar".
+- Checks: node tests (the homepage file 29 tests, 7 of them new); break-check of the helpers, every deliberate break
+  caught. Reviewer's points fixed: product parts no longer read as offers or reviews, "100% off" and "$105.00 off"
+  are read right, messages the theme separates are compared whole, prices keep their own money sign and commas, and
+  the Phones / Computers switch stays when only one device has pages. Browser check on the
+  demo at 1280 and 390 px. No server change; the page still makes one request when it opens.
+
+## 2026-12-14 (CRO Homepage ideas: Claude's "Ideas for this week", phase B)
 
 ### Added
 - CRO › Homepage ideas › **Ideas for this week**: at most 5 ideas a week for our homepage from Claude (owner's "Haan,
