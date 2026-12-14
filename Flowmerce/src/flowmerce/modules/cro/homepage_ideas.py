@@ -16,14 +16,16 @@ and Clarity figures are in), behind CRO_HOMEPAGE_READ (off by default), its own 
   heatmap screen shows that.
 A site that could not be read for a passing reason, or GA4 failing, is tried again RETRY_AFTER
 later in the same week; a site that refused is not asked again that week. Saving the same week
-twice overwrites it, so a repeat after a restart is safe. Phase 2 adds Claude's ideas to the same
-row; nothing here calls Claude.
+twice overwrites it, so a repeat after a restart is safe. Once the week's read is complete,
+Claude's ideas are asked for (homepage_claude.py, behind CRO_HOMEPAGE_IDEAS) and saved in the same
+row.
 
 The page (GET /api/cro/homepage-ideas) reads the two tables once each and the brand list from the
 app's settings: no outside call when it opens.
 
 "Did it work?" (owner, 14 Dec 2026; docs/plans/cro-homepage-ideas.md section 16): the team marks an
-idea of "They do it, we don't" "We did this" or "Not for us" (POST /api/cro/homepage-ideas/mark).
+idea of "They do it, we don't", or one of Claude's ideas, "We did this" or "Not for us" (POST
+/api/cro/homepage-ideas/mark).
 A mark is saved in the `marks` of our newest stored week (cro_homepage_idea) and the newest mark of
 an idea wins across the weeks the page reads; each new week's row starts with the current marks.
 "We did this" also writes one CRO change-log line and starts one 14-day before / after check on the
@@ -89,6 +91,7 @@ MARK_WEEKS = 14  # stored weeks the page reads for marks and before / after figu
 MARK_STATES = ("done", "not_for_us", "undone")
 NOTE_CHARS = 300
 BACK_DAYS = 60  # a change may be dated at most this many days back
+IDEA_PREFIX = "idea-"  # the key of one of Claude's ideas that is about none of the ten signals
 _state: dict[str, dict[str, Any]] = {}  # store -> {"done": week_start} or {"wait_until": time}
 _lock = threading.Lock()
 
@@ -477,6 +480,11 @@ def read_week(
     out["complete"] = not any(stored.get(s) == "failed" for s in listed) and figures.get(
         "ga4_state"
     ) in ("ok", "not_configured")
+    if out["complete"]:
+        # imported here: homepage_claude builds on this module
+        from . import homepage_claude
+
+        out["ideas"] = homepage_claude.weekly(store, c, local_now)
     return out
 
 
@@ -551,14 +559,18 @@ def merged_marks(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return {k: m for k, m in out.items() if m["state"] != "undone"}
 
 
-def store_today(row: dict[str, Any], now: datetime) -> date:
-    """The store's own day at `now`, from its store row; UTC when the row's time zone is missing or
-    unknown, as data._store_tz does (pure)."""
+def zone_of(row: dict[str, Any]) -> ZoneInfo:
+    """The store's time zone from its store row; UTC when it is missing or unknown, as
+    data._store_tz does (pure)."""
     try:
-        zone = ZoneInfo(str(row.get("timezone") or "UTC"))
+        return ZoneInfo(str(row.get("timezone") or "UTC"))
     except ZoneInfoNotFoundError, ValueError:
-        zone = ZoneInfo("UTC")
-    return now.astimezone(zone).date()
+        return ZoneInfo("UTC")
+
+
+def store_today(row: dict[str, Any], now: datetime) -> date:
+    """The store's own day at `now`, from its store row (pure)."""
+    return now.astimezone(zone_of(row)).date()
 
 
 def carried_marks(c: SupabaseClient, store_id: str) -> dict[str, dict[str, Any]]:
@@ -673,7 +685,7 @@ def mark(
     Raises MarkError (what to do) or SupabaseError."""
     key = str(body.get("key") or "")
     signal = next((x for x in homepage_signals.SIGNALS if x.key == key), None)
-    if signal is None:
+    if signal is None and not key.startswith(IDEA_PREFIX):
         raise MarkError("Choose one of the ideas on the page.")
     state = str(body.get("state") or "")
     if state not in MARK_STATES:
@@ -685,7 +697,7 @@ def mark(
     rows = c.select(
         IDEA_TABLE,
         [
-            ("select", "week_start,marks"),
+            ("select", "week_start,marks,ideas"),
             ("store_id", f"eq.{row['id']}"),
             ("order", "week_start.desc"),
         ],
@@ -694,13 +706,24 @@ def mark(
     if not rows:
         raise MarkError("Marks can be saved after the first weekly read of our homepage.")
     current = merged_marks(rows).get(key)
+    if signal is not None:
+        label, todo = signal.label, signal.todo
+    else:
+        idea = next((x for x in stored_ideas(rows) if x.get("key") == key), None)
+        if idea is not None:
+            label, todo = str(idea.get("title") or key), str(idea.get("change") or "")
+        elif current is not None or state == "undone":
+            # an idea no longer stored (ideas made again since) can still be undone or re-marked
+            label, todo = str((current or {}).get("label") or key), ""
+        else:
+            raise MarkError("Choose one of the ideas on the page.")
     if state == "done" and current and current.get("state") == "done":
         return {"key": key, "mark": current, "created": False}
     entry: dict[str, Any] = {
         "state": state,
         "at": now.astimezone(UTC).isoformat(),
         "by": who[:200],
-        "label": signal.label,
+        "label": label,
     }
     if state == "done":
         live = _live_day(body.get("live"), today)
@@ -708,7 +731,7 @@ def mark(
         entry |= {
             "live": live.isoformat(),
             "note": note,
-            **_measure(store, signal, live, note, who, c),
+            **_measure(store, key, label, todo, live, note, who, c),
         }
     newest = rows[0]
     c.update(
@@ -719,18 +742,35 @@ def mark(
     return {"key": key, "mark": None if state == "undone" else entry, "created": state == "done"}
 
 
+def stored_ideas(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Claude's ideas kept in the stored weeks, newest week first (pure)."""
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        got = r.get("ideas")
+        if isinstance(got, dict):
+            out += [x for x in got.get("items") or [] if isinstance(x, dict)]
+    return out
+
+
 def _measure(
-    store: str, signal: homepage_signals.Signal, live: date, note: str, who: str, c: SupabaseClient
+    store: str,
+    key: str,
+    label: str,
+    todo: str,
+    live: date,
+    note: str,
+    who: str,
+    c: SupabaseClient,
 ) -> dict[str, Any]:
     """The change-log line and the Experiments check of a homepage change: the ones already saved
     for this idea and day (a retry, even with the note changed), else new ones."""
-    text = f"Homepage: {signal.label}" + (f" ({note})" if note else "")
+    text = f"Homepage: {label}" + (f" ({note})" if note else "")
     line = next(
         (
             e
             for e in data.change_log(store, live.isoformat(), c)
             if e.get("entry_date") == live.isoformat()
-            and str(e.get("change") or "").startswith(f"Homepage: {signal.label}")
+            and str(e.get("change") or "").startswith(f"Homepage: {label}")
         ),
         None,
     ) or data.add_change(
@@ -744,7 +784,7 @@ def _measure(
         },
         c,
     )
-    rec_key = f"homepage:{signal.key}"
+    rec_key = f"homepage:{key}"
     check = next(
         (
             e
@@ -756,8 +796,8 @@ def _measure(
         {
             **experiments.clean(
                 {
-                    "name": f"Homepage: {signal.label}",
-                    "hypothesis": f"{signal.todo} More visitors who start on the homepage buy.",
+                    "name": f"Homepage: {label}"[:200],
+                    "hypothesis": f"{todo} More visitors who start on the homepage buy.".strip(),
                     "metric": "conversion_rate",
                     "page_path": "/",
                     "start_date": live.isoformat(),
@@ -825,8 +865,8 @@ def for_tab(brand: str, now: datetime | None = None) -> dict[str, Any]:
     """The Homepage ideas view: each site's newest sections with what changed and its signals,
     the "They do it, we don't" count (`gaps`), our homepage's figures, which of our homepage's
     parts send visitors onwards (`attention`), the team's `marks` on the ideas and the `changes`
-    marked done with their checks, the watched list and `notes` for the Updates drawer. Never
-    raises."""
+    marked done with their checks, Claude's newest `ideas` (homepage_claude.view), the watched list
+    and `notes` for the Updates drawer. Never raises."""
     watch = homepage_read.sites(brand)
     out: dict[str, Any] = {
         "brand": brand,
@@ -839,6 +879,7 @@ def for_tab(brand: str, now: datetime | None = None) -> dict[str, Any]:
         "attention": None,
         "marks": {},
         "changes": [],
+        "ideas": None,
         "notes": {},
     }
     b = config.brands.get(brand)
@@ -866,7 +907,7 @@ def for_tab(brand: str, now: datetime | None = None) -> dict[str, Any]:
         idea = c.select(
             IDEA_TABLE,
             [
-                ("select", "week_start,figures,marks"),
+                ("select", "week_start,figures,marks,ideas,cost_usd"),
                 ("store_id", f"eq.{store_id}"),
                 ("order", "week_start.desc"),
             ],
@@ -893,6 +934,10 @@ def for_tab(brand: str, now: datetime | None = None) -> dict[str, Any]:
     today = store_today(store_row, now or datetime.now(UTC))
     out["marks"] = merged_marks(idea)
     out["changes"] = changes_made(out["marks"], idea, today)
+    # imported here: homepage_claude builds on this module
+    from . import homepage_claude
+
+    out["ideas"] = homepage_claude.view(idea, homepage_claude.running(brand))
     # "Where our homepage visitors go": our newest good read's links against GA4's next pages
     good = next((r for r in by_site.get(ours, []) if r.get("status") == "read"), None)
     ga4 = (out["figures"] or {}).get("ga4") or {}
@@ -902,6 +947,11 @@ def for_tab(brand: str, now: datetime | None = None) -> dict[str, Any]:
         "home": clarity.web_address(b) if b else "",
     }
     out["notes"] = notes(out["switched_on"], bool(rows), out["figures"], len(watch["sites"]))
+    if out["ideas"]["error"]:
+        out["notes"]["ideas"] = (
+            f"Claude's newest homepage ideas were not made: {out['ideas']['error']}"
+            + (" The last ideas made are shown." if out["ideas"]["made_at"] else "")
+        )
     if watch["sites"] and rows and not out["gaps"]["read"]:
         out["notes"]["gaps"] = (
             "No watched brand's homepage has been read yet (not read, refused or failed), so "

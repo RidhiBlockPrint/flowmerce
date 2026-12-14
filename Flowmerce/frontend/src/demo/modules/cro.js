@@ -767,6 +767,27 @@ function demoChanges(marks, to) {
         after: null, after_from: shiftDate(m.live, 29) } };
   });
 }
+// Claude's "Ideas for this week" (cro/homepage_claude.py) for the demo homepages: two made-up ideas whose quotes are
+// the demo brands' own words. "Make new ideas" only moves the made time (no Claude in the demo).
+const DEMO_IDEAS_MADE = {};
+function demoIdeas(brand, week) {
+  const items = [
+    { key: 'gift_guide', signal: 'gift_guide', title: 'A gift guide by price near the top', where: 'Section 2, under the main photo',
+      change: 'Add a "Gifts" row with three tiles: under $50, under $100 and table sets. Link each to a collection.',
+      why: 'Phone visitors who start on the homepage order twice as often as the store as a whole, so a clear gift path there is worth the most.',
+      figures: [{ name: 'phone.home_order_rate_pct', value: 5.6 }, { name: 'phone.store_order_rate_pct', value: 3 }],
+      evidence: [{ site: 'rival-one.example', words: 'Gifting made easy' }, { site: 'big-brand.example', words: 'Gift guide' }],
+      measure: { kind: 'home_order_rate', page: '' }, confidence: 'medium', confidence_why: 'Two of three brands show it in December.' },
+    { key: `idea-${week}-2`, signal: 'other', title: 'Tablecloths first in the category row', where: 'Section 3, Shop by Categories',
+      change: 'Put Tablecloths first and Quilts second, with a photo of a laid table.',
+      why: 'Tablecloths are the page opened most after the homepage on phones.',
+      figures: [{ name: 'phone.next_share_pct:/collections/rectangle-tablecloths', value: 21.7 }],
+      evidence: [{ site: 'rival-two.example', words: 'Shop by Category' }],
+      measure: { kind: 'next_page_share', page: '/collections/rectangle-tablecloths' }, confidence: 'low', confidence_why: 'Only one brand shows a category row this high.' },
+  ];
+  return { switched_on: true, running: false, week, made_at: DEMO_IDEAS_MADE[brand] ?? `${week}T19:00:00Z`, by: 'weekly',
+    brands: ['rival-one.example', 'rival-two.example', 'big-brand.example'], items, dropped: 1, cost_usd: 0.12, error: null };
+}
 function demoHomepage(brand, to) {
   const watch = DEMO_WATCH[brand] ?? { sites: ['rival-one.example', 'rival-two.example', 'big-brand.example'], saved: false, updated_at: null, updated_by: null, max: 12 };
   const week = shiftDate(to, -((new Date(`${to}T00:00:00Z`).getUTCDay() + 6) % 7));
@@ -796,7 +817,7 @@ function demoHomepage(brand, to) {
     clarity: { from: shiftDate(to, -4), to, days: 5, devices: { all: demoAttention(brand, to).pages[2].devices.all, mobile: { ...demoAttention(brand, to).pages[2].devices.mobile, scroll: 17.8 },
       desktop: demoAttention(brand, to).pages[2].devices.desktop, tablet: demoAttention(brand, to).pages[2].devices.tablet } } };
   return { brand, switched_on: true, watch, sites, figures, figures_week: week, gaps: demoGaps(watch.sites, week), attention: demoVisitorsGo(),
-    marks: demoMarks(brand, to), changes: demoChanges(demoMarks(brand, to), to),
+    marks: demoMarks(brand, to), changes: demoChanges(demoMarks(brand, to), to), ideas: demoIdeas(brand, week),
     notes: { clarity: "Clarity's homepage figures cover 5 days so far; scroll figures are steady after about 28 days." } };
 }
 // "They do it, we don't" (cro/homepage_signals.py) for the demo homepages above, in the server's order: what they show
@@ -1086,13 +1107,19 @@ export const routes = [
     const to = complete(db, brand).at(-1).date;
     const marks = demoMarks(brand, to);
     const key = String(body?.key ?? '');
-    const label = demoHomepage(brand, to).gaps.rows.find((r) => r.key === key)?.label ?? key;
+    const page = demoHomepage(brand, to);
+    const label = page.gaps.rows.find((r) => r.key === key)?.label ?? page.ideas.items.find((x) => x.key === key)?.title ?? key;
     if (body?.state === 'undone')
       delete marks[key];
     else if (!marks[key] || marks[key].state !== 'done')
       marks[key] = { state: body?.state, at: new Date().toISOString(), by: 'demo@flowmerce.app', label, ...(body?.state === 'done' ? { live: body?.live, note: body?.note ?? '' } : {}) };
     return { key, mark: marks[key] ?? null, created: body?.state === 'done' };
   }],
+  ['POST', '/cro/homepage-ideas/make', ({ query }) => {
+    DEMO_IDEAS_MADE[storeOf(query).brand] = new Date().toISOString();
+    return { running: true };
+  }],
+  ['GET', '/cro/homepage-ideas/make', () => ({ running: false })],
   // The watch list's "From the competitor list" (homepage_ideas.suggested_sites): made-up direct competitors.
   ['GET', '/cro/homepage-sites/suggest', () => ({ brands: [{ name: 'Rival One', site: 'rival-one.example' }, { name: 'Rival Three', site: 'rival-three.example' }], no_website: 3, off: null })],
   ['GET', '/cro/site-health', ({ query, db }) => {

@@ -61,7 +61,10 @@ ESTIMATE_USD = {"learning": 0.40, "content_generation": 0.80, "content_revision"
                 "creative_designer_brief": 0.25,
                 # The weekly Creative agent (2026-12-03): one plan per brand a week, the briefs of approved work,
                 # and its own tagging. Its own limits are in creative/agent_budget.py.
-                "creative_agent_plan": 0.30, "creative_agent_brief": 0.20, "creative_agent_tagging": 0.005}
+                "creative_agent_plan": 0.30, "creative_agent_brief": 0.20, "creative_agent_tagging": 0.005,
+                # CRO Homepage ideas (2026-12-14, cro/homepage_claude.py): one call per store a week (about 12k
+                # tokens in, medium effort, up to 16k out), about $0.10-0.15; 0.20 keeps it from overshooting.
+                "cro_homepage": 0.20}
 
 
 def _local_now() -> datetime:

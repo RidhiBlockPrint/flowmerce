@@ -307,3 +307,52 @@ the owner wants to know two weeks later whether more homepage visitors bought.
   fixes' results (Recommendations' "Did our fixes work?" and the morning brief).
 - **Undo:** revert the change. Stored marks are ignored by the old code; change-log lines and checks stay and can be
   deleted on their own tabs.
+
+## 17. "Ideas for this week": Claude's ideas, held to evidence (owner's "Haan, (a) banao", 14 Dec 2026; phase B)
+
+- **What it is:** a card at the top of CRO › Homepage ideas with at most 5 ideas for our homepage, written by Claude.
+  Each idea says what to change and where, why (one or more of our figures), which brands do it (their exact words),
+  how we will know, and how sure it is. "We did this" / "Not for us" work as in section 16: an idea about one of the ten
+  signals shares that signal's mark; another idea's key is `idea-<made, UTC YYYYMMDDHHMMSS>-<n>`, new each time ideas
+  are made, so a mark never moves to a different idea. An idea made again since can still be undone.
+- **The evidence check, in code** (`cro/homepage_claude.py`, `check`): an idea is kept only if
+  - it quotes at least one watched brand that was read in the last 4 weeks (not us), and every quote is in that brand's
+    stored words, as whole words. Spaces, capitals, double quote marks, dashes and invisible marks are ignored; a quote
+    is at least 2 words and 8 characters. A quote with "…" in the middle is dropped;
+  - it names at least one of our figures, every one matching the stored figure to 0.1;
+  - its measure is one Flowmerce reads: the homepage order rate, the next-page share of a page in our figures, or
+    Clarity scroll;
+  - it is not about a signal already marked done or not for us.
+
+  Dropped ideas are counted by reason in the log and as "N ideas left out" under the card.
+- **What Claude gets:** each homepage's sections (headings, buttons, prices, start of the text), the signal table, our
+  named figures (for example `phone.home_order_rate_pct = 5.6`) and the team's marks. No customer data and no names of
+  who marked.
+- **When:**
+  - **Weekly:** once a store's weekly read is complete (no site left to retry, GA4 read), one call. A week that already
+    has ideas or an error is not asked again, so a failure never spends twice. It waits while the button's call runs.
+    A week not ready then (too few brands, no figures) gets no ideas by itself; the button can ask once it is ready.
+  - **On request:** "Make new ideas" asks again, at most once a day per store (the store's own day; a failed try counts,
+    as it was paid for). It is refused before anything is spent when either switch is off, Claude is not set up, fewer
+    than 2 brands were read, the figures are missing, or the week's budget is used up. Pressed while ideas are being
+    made, it answers that they are. While Claude writes, the page asks
+    `GET /api/cro/homepage-ideas/make` every 5 seconds, and only then.
+- **Storage:** `cro_homepage_idea.ideas` of the newest stored week (an object: `made_at`, `by`, `model`, `brands`,
+  `items`, `dropped`, and `error` / `error_at` when the newest try failed) and `cost_usd` (added up per week). No new
+  SQL.
+- **Switch and cost:** `CRO_HOMEPAGE_IDEAS` (off by default; needs `CRO_HOMEPAGE_READ`). Budget kind `cro_homepage`,
+  estimate $0.20 a call. Expected about $0.10-0.15 a call: about 37,000 characters of reads, medium effort, up to 16k
+  tokens out. Not yet measured on a live call.
+- **Error strategy:**
+  - **Loud:** the button's refusals.
+  - **Quiet and logged:** the weekly call not ready, over budget or failing. The error is kept with the week and shown in
+    Updates, and the last ideas made stay on the page.
+- **Limits:**
+  - Ideas need at least 2 watched brands read. On 14 Dec 2026 one week was stored (7 Dec, 6 brands read for Ridhi).
+    Whether the Droplet's reads are refused by Cloudflare is still to be checked, and Cotton Print Club has no watched
+    brands, so it gets no ideas.
+  - The check stops made-up quotes and figures, not a weak idea; "Not for us" is the last filter.
+  - A week with a site that keeps failing gets its ideas only once the read is complete.
+  - Christmas traffic colours any check of December changes.
+- **Undo:** switch `CRO_HOMEPAGE_IDEAS` off (nothing is asked or spent and the card goes), or revert the change. Stored
+  ideas stay in the column and the old code ignores them.

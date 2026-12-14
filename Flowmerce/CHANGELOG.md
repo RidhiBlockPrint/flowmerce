@@ -2,6 +2,41 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-14 (CRO Homepage ideas: Claude's "Ideas for this week", phase B; uncommitted)
+
+### Added
+- CRO › Homepage ideas › **Ideas for this week**: at most 5 ideas a week for our homepage from Claude (owner's "Haan,
+  (a) banao", 14 Dec 2026; `docs/plans/cro-homepage-ideas.md` section 17). Each idea shows:
+  - what to change and where;
+  - why, with our figures;
+  - the brands' own words;
+  - how we will know;
+  - how sure it is;
+  - "We did this" / "Not for us".
+- **Code checks every idea** (`cro/homepage_claude.py`): every quote must be in that brand's stored homepage words and
+  every figure must match ours, or the idea is left out and counted.
+- **When it runs:** weekly, once a store's homepage read is complete, and with "Make new ideas" at most once a day.
+- **Routes:** `POST` / `GET /api/cro/homepage-ideas/make`.
+- **Switch:** `CRO_HOMEPAGE_IDEAS` (off by default). **Budget kind:** `cro_homepage`, estimate $0.20.
+- **Tests:** `tests/unit/cro/test_homepage_claude.py` (new) and `frontend/tests/cro-homepage.test.mjs`; 45
+  deliberately broken copies of the code each made a test fail.
+- **Reviewer fixes before commit:**
+  - other ideas get keys that are new each time ideas are made, so a mark never moves to a different idea;
+  - an idea made again since can still be undone;
+  - a failed try counts as the day's one press;
+  - the weekly call waits while the button's call runs;
+  - a refused budget books no cost;
+  - quotes match whole words only, ignoring invisible marks;
+  - the button also needs `CRO_HOMEPAGE_READ`.
+
+### Changed
+- `homepage_ideas.mark` also accepts one of Claude's own ideas (`idea-<week>-<n>`).
+- The page answer carries `ideas`, and the weekly read asks for ideas once it is complete.
+
+### Known limits
+- Ideas need at least 2 watched brands read; Cotton Print Club has none yet.
+- The cost of a live call is not yet measured.
+
 ## 2026-12-14 (CRO Homepage ideas: "Did it work?")
 
 ### Added

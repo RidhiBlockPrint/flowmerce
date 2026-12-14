@@ -8,19 +8,21 @@
  * The Offers calendar card (12 Dec 2026) asks for /api/cro/homepage-offers only when opened. "They do it, we don't"
  * (12 Dec 2026) comes in the same answer; "From the competitor list" asks /api/cro/homepage-sites/suggest only when
  * pressed. "Did it work?" (14 Dec 2026): "We did this" / "Not for us" on each idea post to /api/cro/homepage-ideas/mark
- * when pressed; the marks and "Changes we made" come in the page's one answer. */
+ * when pressed; the marks and "Changes we made" come in the page's one answer. Claude's "Ideas for this week" (phase B,
+ * 14 Dec 2026; cro/homepage_claude.py) come in the same answer; "Make new ideas" posts /api/cro/homepage-ideas/make and
+ * then asks the same address every 5 seconds only while Claude is writing. */
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
 import { fmtDate, fmtDay, fmtInt, fmtZoned } from '../lib/format';
-import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, attentionEmpty, checkText, gapCount, gapsText, homepageFigures, ideasByMark, linkedFrom, offerLines, offersCompareText, offerTags, pageName, sectionName, shareText, signalWhere, storeTimezone, todayIn, weeklyText } from '../lib/cro';
+import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, IDEA_CONFIDENCE, attentionEmpty, checkText, claudeIdeasByMark, gapCount, gapsText, homepageFigures, ideaFigureText, ideaMeasureText, ideasByMark, ideasMadeText, linkedFrom, offerLines, offersCompareText, offerTags, pageName, sectionName, shareText, signalWhere, storeTimezone, todayIn, weeklyText } from '../lib/cro';
 import { ClarityLinks } from './croAttention';
 import { CroEmpty, CroGate, Seg } from './cro';
 import { Notice } from './notices';
 import { useToast } from './overlays';
 import { Button, Card, Pill } from './ui';
 
-const NOTE_TITLE = { switch: 'Homepage read.', brands: 'No brands watched.', ga4: 'GA4 figures missing.', clarity: 'Clarity figures still few.', gaps: 'Nothing to compare yet.' };
+const NOTE_TITLE = { switch: 'Homepage read.', brands: 'No brands watched.', ga4: 'GA4 figures missing.', clarity: 'Clarity figures still few.', gaps: 'Nothing to compare yet.', ideas: 'Claude’s ideas not made.' };
 const MARK = { new: { tone: 'accent', label: 'New' }, changed: { tone: 'info', label: 'Changed' } };
 const COLUMNS = { display: 'grid', gridAutoFlow: 'column', gridAutoColumns: 'minmax(230px, 1fr)', gap: 14, overflowX: 'auto', padding: '4px 2px 8px' };
 
@@ -30,6 +32,7 @@ export function HomepageIdeas({ brand }) {
     return (<CroGate query={q}>
       {(d) => (<>
         {Object.entries(d.notes ?? {}).map(([k, msg]) => <Notice key={k} tone="info" title={NOTE_TITLE[k] ?? 'Not shown.'}>{msg}</Notice>)}
+        <ClaudeIdeas ideas={d.ideas} marks={d.marks} brand={brand} onSaved={q.reload}/>
         <ChangesMade changes={d.changes} brand={brand} onSaved={q.reload}/>
         <TheyDoWeDont gaps={d.gaps} marks={d.marks} brand={brand} onSaved={q.reload}/>
         <VisitorsGo attention={d.attention} figures={d.figures}/>
@@ -130,6 +133,107 @@ function VisitorsGo({ attention, figures }) {
         {attention.clarity ? <ClarityLinks links={attention.clarity} home={attention.home} path="/"/> : null}
       </>) : null}
     </Card>);
+}
+
+/** "Ideas for this week" (phase B, owner 14 Dec 2026): Claude's ideas for our homepage, each kept only when the brands'
+ * quoted words and our figures match what is stored (cro/homepage_claude.py). Marks work as on "They do it, we don't". */
+function ClaudeIdeas({ ideas, marks, brand, onSaved }) {
+    if (!ideas || (!ideas.switched_on && !ideas.items?.length)) return null;
+    const { toTry, notForUs } = claudeIdeasByMark(ideas.items, marks);
+    const made = ideasMadeText(ideas, ideas.made_at ? fmtZoned(ideas.made_at, storeTimezone(brand)) : '');
+    return (<Card>
+      <h2 style={BIG.h2}>Ideas for this week</h2>
+      <p style={BIG.lead}>Claude&rsquo;s ideas for our homepage. Each one quotes what other brands really show and one of our own figures; ideas that could not be checked are left out.</p>
+      {!ideas.made_at ? <p style={{ ...BIG.body, margin: '14px 0 0', color: 'var(--ink-2)' }}>No ideas yet. They are made each week once the homepages are read, or press &ldquo;Make new ideas&rdquo;.</p> : null}
+      {ideas.made_at && !ideas.items.length ? <p style={{ ...BIG.body, margin: '14px 0 0', color: 'var(--ink-2)' }}>No idea passed the check this time.</p> : null}
+      {ideas.made_at && ideas.items.length && !toTry.length && !notForUs.length ? <p style={{ ...BIG.body, margin: '14px 0 0', color: 'var(--ink-2)' }}>Every idea is marked. The ones we did are under &ldquo;Changes we made&rdquo;.</p> : null}
+      {toTry.length ? <ol style={{ ...LIST, marginTop: 16 }}>{toTry.map((x) => <ClaudeIdeaRow key={x.key} x={x} brand={brand} onSaved={onSaved}/>)}</ol> : null}
+      {notForUs.length ? (<details style={{ marginTop: 18 }}>
+        <summary style={{ fontSize: 15, cursor: 'pointer', color: 'var(--ink-2)' }}>Not for us ({notForUs.length})</summary>
+        <ul style={{ ...LIST, marginTop: 10 }}>{notForUs.map((x) => (<li key={x.key} className="row" style={{ ...BIG.body, gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span>{x.title}</span>
+          <MarkButton brand={brand} body={{ key: x.key, state: 'undone' }} done="Brought back to the ideas." onSaved={onSaved}>Bring back</MarkButton>
+        </li>))}</ul>
+      </details>) : null}
+      {made ? <p style={{ ...BIG.note, margin: '16px 0 0' }}>{made} A brand showing something is a sign it may work for them, not proof.</p> : null}
+      {ideas.switched_on ? <MakeIdeas brand={brand} running={ideas.running} onDone={onSaved}/> : null}
+    </Card>);
+}
+
+/** One of Claude's ideas: what to change and where, why (our figures), the brands' words, how we will know. */
+function ClaudeIdeaRow({ x, brand, onSaved }) {
+    const [open, setOpen] = useState(false);
+    const sure = IDEA_CONFIDENCE[x.confidence] ?? IDEA_CONFIDENCE.low;
+    return (<li style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '14px 16px', background: 'var(--surface)' }}>
+      <div className="row" style={{ gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <b style={{ fontSize: 18 }}>{x.title}</b>
+        <span style={{ fontSize: 14, fontWeight: 600, color: `var(--${sure.tone === 'neutral' ? 'ink-2' : sure.tone})`, background: `var(--${sure.tone === 'neutral' ? 'surface-3' : `${sure.tone}-soft`})`, borderRadius: 999, padding: '3px 12px' }}>{sure.label}</span>
+      </div>
+      {x.where ? <p style={{ ...BIG.body, margin: '6px 0 0', color: 'var(--ink-2)' }}>Where: {x.where}</p> : null}
+      <p style={{ ...BIG.body, margin: '10px 0 0', padding: '10px 14px', background: 'var(--surface-3)', borderRadius: 8 }}><b>What to change:</b> {x.change}</p>
+      <p style={{ ...BIG.body, margin: '10px 0 0' }}><b>Why:</b> {x.why}</p>
+      <ul style={{ ...LIST, gap: 4, marginTop: 6 }}>{x.figures.map((f) => <li key={f.name} style={{ ...BIG.body, color: 'var(--ink-2)' }}>&bull; {ideaFigureText(f.name, f.value)}</li>)}</ul>
+      <p style={{ ...BIG.body, margin: '10px 0 0' }}><b>How we&rsquo;ll know:</b> {ideaMeasureText(x.measure)}</p>
+      {x.confidence_why ? <p style={{ ...BIG.note, margin: '6px 0 0' }}>{sure.label}: {x.confidence_why}</p> : null}
+      <details style={{ marginTop: 10 }}>
+        <summary style={{ fontSize: 15, cursor: 'pointer', color: 'var(--ink-2)' }}>See what they wrote ({x.evidence.length})</summary>
+        <ul style={{ ...LIST, gap: 8, marginTop: 10 }}>{x.evidence.map((e, n) => (<li key={`${e.site}-${n}`} style={{ ...BIG.body, borderLeft: '3px solid var(--line)', paddingLeft: 12 }}>
+          <b>{e.site}</b>
+          <div style={{ color: 'var(--ink-2)' }}>&ldquo;{e.words}&rdquo;</div>
+        </li>))}</ul>
+      </details>
+      {open ? <DidThis r={x} brand={brand} onSaved={onSaved} onCancel={() => setOpen(false)}/> : (<div className="row" style={{ gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
+        <Button variant="primary" icon="check" onClick={() => setOpen(true)} style={BTN}>We did this</Button>
+        <MarkButton brand={brand} body={{ key: x.key, state: 'not_for_us' }} done="Moved to Not for us." onSaved={onSaved}>Not for us</MarkButton>
+      </div>)}
+    </li>);
+}
+
+/** "Make new ideas": asks Claude now (at most once a day per store), then asks every 5 seconds only while it writes. */
+function MakeIdeas({ brand, running, onDone }) {
+    const toast = useToast();
+    const [busy, setBusy] = useState(Boolean(running));
+    useEffect(() => {
+        if (!busy) return undefined;
+        let stop = false;
+        let timer;
+        const ask = async () => {
+            try {
+                const r = await api.get(`/cro/homepage-ideas/make${qs({ brand })}`);
+                if (stop) return;
+                if (r?.running) {
+                    timer = setTimeout(ask, 5000);
+                    return;
+                }
+                setBusy(false);
+                onDone();
+            } catch (e) {
+                if (!stop) {
+                    setBusy(false);
+                    toast.error(e);
+                }
+            }
+        };
+        timer = setTimeout(ask, 5000);
+        return () => {
+            stop = true;
+            clearTimeout(timer);
+        };
+    }, [busy, brand]); // eslint-disable-line react-hooks/exhaustive-deps
+    const press = async () => {
+        setBusy(true);
+        try {
+            await api.post(`/cro/homepage-ideas/make${qs({ brand })}`);
+            toast.ok('Claude is writing new ideas. This takes about a minute.');
+        } catch (e) {
+            setBusy(false);
+            toast.error(e);
+        }
+    };
+    return (<div className="row" style={{ gap: 12, marginTop: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+      <Button onClick={press} loading={busy} disabled={busy} style={BTN}>{busy ? 'Claude is writing…' : 'Make new ideas'}</Button>
+      <span style={BIG.note}>Uses Claude (about $0.15). At most once a day.</span>
+    </div>);
 }
 
 /** One idea: what it is, why it helps, what we can do, and the brands' own words. */
