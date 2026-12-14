@@ -31,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from ..shipping.config import flowmerce_fills
 from ..shipping.supabase import SupabaseClient, SupabaseError
 from .config import BRAND_STORE, ads_client, is_new_db
 
@@ -47,6 +48,15 @@ STRUCTURE_SECONDS = (
 # 2026-11-24: an Overview is 6 KB, Campaigns 30 KB, Creatives up to 300 KB as JSON, so 24 answers
 # stay a few MB in normal use and about 30 MB at most.
 SMALL_SECONDS = 300
+# When Flowmerce itself fills Ads (NEW_DB_FLOWMERCE_FILLS lists "ads"), the account row and the
+# team's rules change only when this app saves them (a sync's start and end, a rules save), and each
+# save clears them, so they are kept up to an hour instead (owner, 14 Dec 2026): every Ads page read
+# them first, which cost about 0.25 s of Checks' 0.7 s. The hour caps how long a change saved
+# elsewhere (the local app shares the database; scripts/ads back-fill) takes to show. When the
+# database team fills Ads, nothing here clears them, so they stay at SMALL_SECONDS. Saving rules
+# reads the saved ones fresh (rules_as_saved), so a save never writes back an older copy.
+KEPT_UNTIL_SAVED_SECONDS = 3600
+KEEP_SECONDS = {"account": KEPT_UNTIL_SAVED_SECONDS, "rules": KEPT_UNTIL_SAVED_SECONDS}
 ANSWER_SECONDS = 300
 ANSWER_MAX = 24
 
@@ -58,21 +68,33 @@ def _c(c: SupabaseClient | None) -> SupabaseClient:
 _small: dict[Hashable, tuple[float, Any]] = {}
 _answers: OrderedDict[Hashable, tuple[float, Any]] = OrderedDict()
 _kept_lock = threading.Lock()
+_clock: Callable[[], float] = time.monotonic  # tests pass in the time
+_saves = 0  # counts _changed(): a read that a save overtook is not kept
 
 
 def _small_read[T](key: Hashable, c: SupabaseClient | None, read: Callable[[], T]) -> T:
-    """`read()`, kept SMALL_SECONDS. A test's own client (c) is never served from or stored in
-    memory."""
+    """`read()`, kept KEEP_SECONDS for its kind (the key's first part), else SMALL_SECONDS. A
+    test's own client (c) is never served from or stored in memory."""
     if c is not None:
         return read()
     with _kept_lock:
         hit = _small.get(key)
-        if hit and time.monotonic() - hit[0] < SMALL_SECONDS:
+        if hit and _clock() - hit[0] < _keep_seconds(key):
             return hit[1]  # type: ignore[no-any-return]
+        saves_before = _saves
     out = read()
     with _kept_lock:
-        _small[key] = (time.monotonic(), out)
+        if _saves == saves_before:  # a save while reading: this row may be older than the save
+            _small[key] = (_clock(), out)
     return out
+
+
+def _keep_seconds(key: Hashable) -> float:
+    """How long a kept row of this kind (the key's first part) is answered."""
+    kind = key[0] if isinstance(key, tuple) and key else key
+    if not isinstance(kind, str) or not flowmerce_fills("ads"):
+        return SMALL_SECONDS
+    return KEEP_SECONDS.get(kind, SMALL_SECONDS)
 
 
 def answer[T](key: Hashable, make: Callable[[], T]) -> T:
@@ -96,7 +118,9 @@ def answer[T](key: Hashable, make: Callable[[], T]) -> T:
 
 def _changed() -> None:
     """Something was written: drop the kept rows and answers (both brands; refilling is cheap)."""
+    global _saves
     with _kept_lock:
+        _saves += 1
         _small.clear()
         _answers.clear()
 
@@ -761,26 +785,27 @@ def set_fx_rate(
 
 # ------------------------------------------------------------------ rules and actions
 def rules(brand: str, c: SupabaseClient | None = None) -> dict[str, Any]:
-    """The values the team changed for the brand ({} when none)."""
+    """The values the team changed for the brand ({} when none), kept (KEEP_SECONDS)."""
+    return dict(_small_read(("rules", brand), c, lambda: rules_as_saved(brand, c)))
 
-    def read() -> dict[str, Any]:
-        cl = _c(c)
-        if is_new_db(cl):
-            rows = cl.select(
-                "setting",
-                [
-                    ("select", "value"),
-                    ("store_id", f"eq.{_brand_store(brand, cl)['id']}"),
-                    ("key", f"eq.{RULES_KEY}"),
-                ],
-                limit=1,
-            ).rows
-            value = rows[0].get("value") if rows else None
-            return dict(value) if isinstance(value, dict) else {}
-        rows = cl.select("rules", [("select", "rules"), ("brand", f"eq.{brand}")], limit=1).rows
-        return dict(rows[0]["rules"]) if rows else {}
 
-    return dict(_small_read(("rules", brand), c, read))
+def rules_as_saved(brand: str, c: SupabaseClient | None = None) -> dict[str, Any]:
+    """The brand's changed values read from the database now (a save builds on these)."""
+    cl = _c(c)
+    if is_new_db(cl):
+        rows = cl.select(
+            "setting",
+            [
+                ("select", "value"),
+                ("store_id", f"eq.{_brand_store(brand, cl)['id']}"),
+                ("key", f"eq.{RULES_KEY}"),
+            ],
+            limit=1,
+        ).rows
+        value = rows[0].get("value") if rows else None
+        return dict(value) if isinstance(value, dict) else {}
+    rows = cl.select("rules", [("select", "rules"), ("brand", f"eq.{brand}")], limit=1).rows
+    return dict(rows[0]["rules"]) if rows else {}
 
 
 def save_rules(

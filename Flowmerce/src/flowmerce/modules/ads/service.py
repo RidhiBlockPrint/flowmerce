@@ -1970,7 +1970,7 @@ def save_rules(brand: str, changes: Any, by: str) -> dict[str, Any]:
             )
         data.set_fx_rate(currency, c.today, fx, by)
     if ok:
-        data.save_rules(brand, {**data.rules(brand), **ok}, by)
+        data.save_rules(brand, {**data.rules_as_saved(brand), **ok}, by)
     data.forget(c.key)
     return rules(brand)
 
