@@ -158,8 +158,8 @@ export const SETTINGS = {
     items: [
         { to: '/settings/integrations', label: 'Integrations', icon: 'plug' },
         { to: '/settings/brands', label: 'Brands', icon: 'store' },
-        // `module`: the page reads that module's addresses (here /api/data, SEO & Blog), so people who sign in through
-        // Supabase see it when they may open that module. Every other Settings page is for owners and admins there.
+        // `module`: the page reads that module's addresses (here /api/data, SEO & Blog), so people who sign in with
+        // their own account see it when they may open that module. Every other Settings page is for owners and admins there.
         { to: '/settings/data', label: 'Data management', icon: 'sheet', module: 'seo' },
         // `hosted`: shown only in the online workspace, where people sign in. Not on your own computer or in the demo.
         { to: '/settings/team', label: 'Team', icon: 'users', perm: 'users:manage', hosted: true },
@@ -206,7 +206,7 @@ export function moduleChangeable(moduleId, levels) {
 }
 /**
  * The Settings pages a person sees, in menu order; the Settings link opens the first. `signIn`: the online workspace,
- * where people sign in (Team exists only there). `access`: their Supabase access from /api/auth/me, or null (your own
+ * where people sign in (Team exists only there). `access`: their access from /api/auth/me, or null (your own
  * computer, local sign-in, the demo). With it, Settings pages are for owners and admins, as the server rules
  * (backend seo/section_access.py); a page with a `module` follows that module instead. Before this, everyone saw
  * every Settings page and the server refused them (owner, 11 Dec 2026).
@@ -222,7 +222,7 @@ function settingsItemOpen(item, access) {
 }
 /**
  * Whether the page at `pathname` opens, or the frame shows its "not given" note instead. A module page opens when its
- * section is the person's. With Supabase sign-in (`access`) a Settings page opens only when it is one of
+ * section is the person's. With per-person sign-in (`access`) a Settings page opens only when it is one of
  * `settingsPages` (settingsItems), because the server refuses the others' addresses; without it, Settings pages keep
  * their own permission checks.
  */
