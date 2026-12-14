@@ -33,3 +33,22 @@ export function levelsSummary(levels, sections) {
 export function signInAddress(origin, basePath) {
     return `${origin}${basePath ?? ''}/login`;
 }
+
+/**
+ * Whether Settings → Team is the online page (roles per section, people with their own sign-in in Flowmerce's own
+ * table; owner, 12 Dec 2026; ADR 0014). Otherwise it is the local list.
+ */
+export function isOnlineTeam(me) {
+    return me?.identity === 'flowmerce';
+}
+
+/**
+ * The Team page's sentences about sign-ins. Nothing is shared with other apps, and the password given here works
+ * straight away until the person changes it themselves (owner, 12 Dec 2026).
+ */
+export const TEAM_WORDING = {
+    peopleSub: 'Each person has their own sign-in. The owner is not changed on this page.',
+    ownerCell: 'Owner',
+    resetNote: 'Their current password stops working and they are signed out of Flowmerce everywhere. The new one works straight away.',
+    handoverNote: 'They sign in with this straight away. If they want, they change it later: account menu (bottom left) → Change password.',
+};

@@ -7,7 +7,7 @@ import { Icon } from './Icon';
 import { Logo } from './Logo';
 import { Button, Menu, BrandTag } from './ui';
 import { Dialog, Drawer, useToast } from './overlays';
-import { passwordProblem } from '../lib/passwords.mjs';
+import { currentPasswordNeeded, passwordProblem } from '../lib/passwords.mjs';
 import { api, qs, useApi, useBatch } from '../lib/api';
 import { useApp, useSettingsPages, presetRange } from '../lib/app';
 import { fmtDate, timeAgo } from '../lib/format';
@@ -51,7 +51,7 @@ export function Shell({ children }) {
     // SEO & Blog pages, Claude's budget for the warning banner (it used to be asked for twice on each Blog page).
     const pubQs = qs({ brand: brand === 'all' ? undefined : brand });
     const inBlog = moduleOf(loc.pathname) === 'seo' && !IS_DEMO;
-    // Hosted sign-in through Supabase: only the modules this person may open (everything when sections is unset), and
+    // Hosted per-person sign-in: only the modules this person may open (everything when sections is unset), and
     // nothing asked for on their behalf from a section they cannot open or change (the server would refuse it).
     const sections = me.access?.sections;
     const seoOpen = moduleAllowed('seo', sections);
@@ -462,18 +462,21 @@ function LocalOperatorBadge() {
       </span>
     </div>);
 }
-/** A signed-in person chooses their own password. Their other devices are signed out; this one stays signed in. */
+/**
+ * A signed-in person chooses their own password, when they want to (owner, 12 Dec 2026: nobody is made to). Their
+ * other devices are signed out; this one stays signed in.
+ */
 function ChangePassword({ onClose }) {
     const toast = useToast();
-    const { me } = useApp();
-    const viaSupabase = me.identity === 'supabase';   // the password lives in Supabase: the current one is always needed
+    const { me, refreshMe } = useApp();
+    const needsCurrent = currentPasswordNeeded(me);
     const [f, setF] = useState({ current: '', next: '', again: '' });
     const [show, setShow] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const set = (k) => (e) => { setError(''); setF((v) => ({ ...v, [k]: e.target.value })); };
     const problem = f.next ? passwordProblem(f.next) || (f.again && f.again !== f.next ? 'The two new passwords are not the same.' : '') : '';
-    const ready = f.next && f.again && !problem && (!viaSupabase || f.current);
+    const ready = f.next && f.again && !problem && (!needsCurrent || f.current);
     const save = async (e) => {
         e?.preventDefault();
         if (!ready || busy)
@@ -482,6 +485,7 @@ function ChangePassword({ onClose }) {
         try {
             await api.post('/auth/password', { current: f.current, next: f.next });
             toast.ok('Password changed. Your other devices were signed out.');
+            await refreshMe();   // the owner key's first password: from now on the current one is asked for
             onClose();
         }
         catch (err) {
@@ -500,7 +504,7 @@ function ChangePassword({ onClose }) {
         {error ? <div className="callout crit" role="alert"><Icon name="alert"/>{error}</div> : null}
         <div className="field"><label htmlFor="cp-current">Current password</label>
           <input id="cp-current" data-autofocus className="input" type={type} value={f.current} onChange={set('current')} autoComplete="current-password" maxLength={200}/>
-          {viaSupabase ? null : <div className="hint">Signed in with the owner key and never set a password? Leave this empty.</div>}</div>
+          {needsCurrent ? null : <div className="hint">Signed in with the owner key and never set a password? Leave this empty.</div>}</div>
         <div className="field"><label htmlFor="cp-next">New password</label>
           <input id="cp-next" className="input" type={type} value={f.next} onChange={set('next')} autoComplete="new-password" maxLength={200}/></div>
         <div className="field"><label htmlFor="cp-again">New password again</label>
