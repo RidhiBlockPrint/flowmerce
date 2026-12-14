@@ -2,6 +2,21 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-14 (Ads pages: the account and rules kept until a save)
+
+### Changed
+- **Ads > Checks opened in about 0.7 s after 5 quiet minutes** (owner asked, 14 Dec 2026). Every Ads page first read
+  the ad account (3 reads one after another) and the team's rules, kept only 5 minutes. When Flowmerce fills Ads
+  itself (`NEW_DB_FLOWMERCE_FILLS` lists `ads`), both change only when this app saves them (a sync's start and end,
+  a rules save), and every save clears them, so they are now kept until a save, at most an hour (`ads/data.py`
+  `KEEP_SECONDS`). The hour caps how long a change saved elsewhere (the local app shares the database; the Ads
+  back-fill script) takes to show. When the database team fills Ads, they stay 5 minutes. A read that a save
+  overtakes is not kept, and saving rules reads the saved rules fresh (`rules_as_saved`), so a save never writes an
+  older copy back. Measured locally against the database, Checks after 6 quiet minutes: Ridhi 0.60 s to 0.42 s,
+  CPC 0.40 s to 0.23 s. Other small rows (newest saved day, exchange rate, Google campaigns) stay 5 minutes. Tests:
+  `tests/unit/ads/test_kept_reads.py` (one per save that must clear them). Undo: revert this change; no setting or
+  stored data.
+
 ## 2026-12-14 (CRO Overview: where visitors leave at once)
 
 ### Added
