@@ -1,7 +1,7 @@
 # Plan: move the Flowmerce-Sync backend (Firebase) into the Flowmerce backend on the Droplet
 
-Status: **plan and step 1 approved by the owner on 14 Dec 2026.** Step 1 (Shopify orders) built locally,
-switched off. Steps 2-5 not started.
+Status: **plan and step 1 approved by the owner on 14 Dec 2026; steps 2-4 asked for on 15 Dec.** Steps 1-4 are
+built (see each step for what is switched on where). Step 5 (instant updates) waits for the owner.
 
 ## 1. What the owner asked for
 
@@ -57,7 +57,8 @@ both run for a while without saving anything twice; they share one cursor in `fl
    `sync/shopify_catalog.py`, `sync/catalog_map.py`). Built 14 Dec, off until switched on.
 3. **Amazon MCF orders and FBA stock** (`amazon.mcf`, `amazon.fba`; `sync/amazon.py`, `sync/amazon_sp.py`,
    `sync/amazon_map.py`). Built 14 Dec, off until switched on; needs the Amazon keys on the Droplet (section 5c).
-4. Shopify analytics (`shopify.analytics`, the `sq_*` tables).
+4. **Shopify analytics** (`shopify.analytics`, the `sq_*` tables; `sync/analytics.py`, `sync/analytics_map.py`).
+   Built 15 Dec, off until switched on (section 5d).
 5. Instant updates (webhooks): owner to decide (section 6).
 
 Rollout for each step: switch on locally for one run, then on the Droplet beside Firebase, compare `flowmerce.sync_run`
@@ -124,6 +125,34 @@ counts for a day, then Ravi turns that Firebase job off.
 - **Not changed:** MCF reads, its to-do lists, and what is kept (no names or addresses; a scan place is city and
   state) are as in `mcf.ts`. MCF ran fine in Firebase (every run ok).
 - **Way back:** remove `amazon.mcf` / `amazon.fba` from `NEW_DB_FLOWMERCE_FILLS` and restart.
+
+## 5d. Step 4 in detail (built 15 Dec 2026)
+
+- **One background thread** (`sync-shopify-analytics`), every `SYNC_ANALYTICS_MINUTES` (default 5): Ridhi then CPC,
+  up to 120 s each (Firebase gave each store a share of what was left of its 5-minute run). Same questions, row shapes and database function (`sq_ingest`) as
+  `analytics.ts`: **no SQL to run**. It needs the sync-app keys of step 1, which also need Shopify's `read_reports`.
+- **Carries on from Firebase's cursor:** both stores had all 10 tables done to 10 Dec 2026 and refreshed on 14 Dec,
+  so the first run reads 11 Dec as final and 12 Dec to today as the days still changing.
+- **Per table:** 13 months of history in chunks, oldest first, up to 4 days ago (final, never read again); then the
+  last 3 days and today again every 5.5 hours. A table fails on its own; it waits 24 hours before it is asked again
+  (20 minutes when Shopify only said slow down). A failing required table (sales, sessions, hourly sessions,
+  landing pages, product sales) makes the run partial; optional ones only keep their reason in the cursor.
+- **Row limit (10,000 a question):** as in Firebase, a history chunk or a landing-page sales answer that reaches it
+  fails the table; the refresh of the last 4 days is not checked (Ridhi's landing pages: 989 rows for 2 days).
+- **Two small differences, on purpose:** a slow-down is recognised by "slow down" as well as "throttled" (the
+  Python helper's wording); a cursor entry that is not an object starts that table again instead of stopping the run.
+- **Reused:** the ShopifyQL reader is CRO's `shopifyql()`, through the sync app's shared waits and retries.
+- **Days are UTC,** as in Firebase (the day boundary used to pick the spans, not the days Shopify reports).
+- **Checked 15 Dec (read only, nothing saved):** 8-9 Dec asked again with the new code through the blog app, for
+  sales, sessions, landing pages (with their sales), product sales and discount codes, both stores (12 Shopify
+  calls). Rows, money totals and counts were identical to what Firebase saved, all 10 comparisons. Then hourly
+  sessions, customer type, payments and web vitals: identical too (8 comparisons, 10 calls).
+- **Found, not changed (Firebase behaves the same):** Shopify's site-search report fills in for several days.
+  Firebase marks a day final after 4 days and never reads it again, so `sq_site_search_daily` holds about 5-10% fewer
+  searches than Shopify now shows (4-5 Dec: Ridhi 550 saved, 611 now; CPC 126 and 133), and 6-10 Dec were still
+  empty when read, so they have no rows at all. Fixing it (re-reading search days for longer) is a change of
+  behaviour for the owner to decide.
+- **Way back:** remove `shopify.analytics` from `NEW_DB_FLOWMERCE_FILLS` and restart.
 
 ## 6. Open questions for the owner
 

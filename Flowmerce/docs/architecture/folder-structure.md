@@ -16,6 +16,7 @@ Flowmerce/
 │       ├── sync/             jobs that fill the shared database from Shopify, moved from the Firebase backend:
 │       │                     orders + shopify_orders + order_map; catalog + shopify_catalog + catalog_map
 │       │                     (products, stock, refunds); amazon + amazon_sp + amazon_map (MCF, FBA stock);
+│       │                     analytics + analytics_map (Shopify's reports into the sq_* tables);
 │       │                     job_runs + shopify_store (shared by every job)
 │       └── seo/              SEO & Blog module (migrated from blog-ops)
 │           ├── api.py app.py main.py cli.py config.py db.py auth.py permissions.py audit.py util.py

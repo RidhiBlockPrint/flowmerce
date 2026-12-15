@@ -2,6 +2,20 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-15 (Sync step 4: Shopify's reports move from Firebase into Flowmerce, switched off)
+
+### Added
+- `modules/sync/analytics.py`, `analytics_map.py`: the Shopify reports job of the closing Firebase backend
+  (`docs/plans/sync-backend-move.md` section 5d). Shopify's own reports (ShopifyQL) into the 10 `sq_*` tables, with
+  the same questions, row shapes and database function (`sq_ingest`) as Firebase, carrying on from its cursor (all
+  tables done to 10 Dec 2026). Off until `NEW_DB_FLOWMERCE_FILLS` lists `shopify.analytics` and the sync-app keys
+  are set; round length `SYNC_ANALYTICS_MINUTES` (default 5). No SQL to run.
+
+### Checks
+- pytest passed (sync tests 235), ruff and mypy clean on `modules/sync`; 8-9 Dec read again from Shopify with the new
+  code (read only): rows and totals identical to Firebase's for 9 of the 10 reports, both stores. Site search
+  differs because Shopify fills it in for days after Firebase marked them final (plan 5d); not changed.
+
 ## 2026-12-14 (Sync step 3: Amazon MCF orders and FBA stock move from Firebase into Flowmerce)
 
 ### Added
