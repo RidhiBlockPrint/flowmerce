@@ -29,6 +29,7 @@ import { BundlesCard } from '../components/croBundles';
 import { PaceRows, monthPaceText } from '../components/croGoalPace';
 import { HomepageIdeas } from '../components/croHomepage';
 import { CustomerInterest } from '../components/croInterest';
+import { PageClicks } from '../components/croPageClicks';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/overlays';
 import { Button, Card, Field, LoadingBlock, OneBrandOnly, PageHead, Paged, Pill, Skeleton } from '../components/ui';
@@ -123,6 +124,7 @@ function CroPage({ brand }) {
               : tab === 'attention' ? <PageAttention brand={brand}/>
               : tab === 'homepage' ? <HomepageIdeas brand={brand}/>
               : tab === 'interest' ? <CustomerInterest brand={brand}/>
+              : tab === 'clicks' ? <PageClicks brand={brand}/>
               : tab === 'landing' ? <LandingTab rq={rq}/>
               : tab === 'site' ? <SiteHealthTab rq={rq}/>
                 : tab === 'checkout' ? <CheckoutTab rq={rq}/>

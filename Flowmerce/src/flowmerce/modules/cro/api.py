@@ -33,6 +33,7 @@ from . import (
     homepage_ideas,
     homepage_offers,
     interest,
+    page_clicks,
     scheduler,
     service,
     sync,
@@ -262,6 +263,16 @@ def interest_view(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     require_perm(request, "view")
     _known(brand)
     return interest.for_tab(brand)
+
+
+@cro.get("/page-clicks")
+def page_clicks_view(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Page clicks: product pages' add-to-carts per view against their category, and listing
+    pages' product pages opened per 100 views, the last 28 days GA4 has finished (read about once
+    a day per store, then kept in memory)."""
+    require_perm(request, "view")
+    _known(brand)
+    return page_clicks.for_tab(brand)
 
 
 @cro.post("/homepage-ideas/mark")

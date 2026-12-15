@@ -2,6 +2,23 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-15 (CRO Page clicks, phase 1)
+
+### Added
+- CRO › **Page clicks**, its own sidebar page after Customer interest (owner, 14 Dec 2026: "each page tracking click rate
+  product page landing page … more reliable and scalable"; `docs/plans/cro-page-clicks.md`). For the last 28 days GA4 has
+  finished (US visitors): each product page's Add to cart clicks per 100 views against products of its own kind (a quilt
+  against quilts), each collection's product pages opened per 100 views against all collections, the homepage and search,
+  phone against computer per kind, and about what the weak product pages cost (Shopify orders per add-to-cart x price).
+  A page is judged only with 100 views and when its whole 95% range is on one side, against the other pages of its kind
+  (itself left out). The money is a rough figure, likely high (GA4 counts clicks, Shopify counts visits).
+- `GET /api/cro/page-clicks` (`cro/page_clicks.py`): four GA4 reads, one Shopify read and the product list at once, kept
+  in memory per store for its days. One request when the page opens; measured cold 3.0 s (Ridhi), 1.5 s (CPC), then a
+  few ms. Nothing is stored and nothing is written anywhere.
+- First read (15 Nov - 12 Dec 2026), Ridhi: 6.7 Add to cart clicks per 100 product page views (tablecloths 7.8, quilts
+  4.5); the phone clearly lower than the computer for tablecloths, quilts and napkins; about $7,112 missed on 24 weak
+  product pages; `/collections/all` leads to 17 product pages per 100 views against 43.7 for collections.
+
 ## 2026-12-14 (CRO Overview: where visitors leave at once)
 
 ### Added
