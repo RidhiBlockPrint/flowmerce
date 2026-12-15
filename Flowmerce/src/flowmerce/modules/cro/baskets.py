@@ -19,8 +19,23 @@ same ideas: by lift (the strongest link; on 10 Dec 2026 these were matching sets
 and its pillow cover) and by revenue (the pairs that bring in the most), each top IDEA_LIMIT.
 Nothing here looks at stock: every print is made to order (owner, 9 Dec 2026).
 
-Errors: pure figures from data already read, so nothing new can fail; with no orders every list is
-empty and the screen says so.
+Trust check (owner, 14 Dec 2026; docs/plans/cro-basket-analysis.md phase 1; `trusted_analysis`,
+used only with CRO_BASKET_RULES on): every pair bought together at least once gets the one-sided
+chance of being together that often if buyers picked independently (basket_stats; a pair together
+no more often than chance is not tested and gets chance 1). The correction (Bonferroni: each chance
+times the number of pairs) runs over every pair bought together at least once, before any list is
+cut, so a Real link means we are 95% sure not even one listed link is luck (owner, 14 Dec 2026: "few
+but highly accurate ideas"; measured that day it kept 68 of Ridhi's 92 sixty-day ideas). Products
+and families are corrected each on their own. Labels: Too few orders (under MIN_LINK_ORDERS
+together; wins over the rest), Real link (corrected chance under CHANCE_LIMIT), Looks linked, could
+be luck (only the uncorrected chance under it), Could be chance. Extra orders = orders together
+minus what chance gives (leverage counted in orders). Bundle ideas then need a Real link instead of
+lift above 1.
+
+Errors: pure figures from data already read, so nothing new can fail (the trust check raises only on
+impossible counts, which the tally cannot produce); with no orders every list is empty and the
+screen says so. Each pair also carries its chance before and after the correction: the label is
+worked out from them, and they let anyone check a label by hand (two numbers, at most 15 rows).
 """
 
 from __future__ import annotations
@@ -31,6 +46,7 @@ from dataclasses import dataclass
 from itertools import combinations
 from typing import Any
 
+from .basket_stats import corrected, more_than_chance
 from .data import Line, Snapshot
 from .metrics import live
 from .periods import Window
@@ -40,6 +56,10 @@ MIN_BUNDLE_ORDERS = 5  # a pair needs this many orders together before it is sug
 MIN_PAIR_ORDERS = 2  # a pair bought together only once is chance (Bundles and Bought together)
 LIST_LIMIT = 15  # rows per table (owner rule: long lists 15 rows)
 IDEA_LIMIT = 8
+MIN_LINK_ORDERS = MIN_BUNDLE_ORDERS  # a link the team acts on needs repeat orders (owner, 14 Dec)
+CHANCE_LIMIT = 0.05  # a pair under this chance of being luck counts as linked (owner, 14 Dec)
+# Real link, Looks linked, Could be chance, Too few orders
+TRUST_LABELS = ("real", "maybe", "chance", "few")
 
 Family = Callable[[str, str], str]  # (title, product type) -> family name
 
@@ -64,25 +84,17 @@ def product_key(line: Line) -> str:
 def analysis(snap: Snapshot, w: Window, family: Family) -> dict[str, Any]:
     """Pairs of products and of product families bought together in the window, and bundle
     ideas (pure)."""
-    keep = {o.id for o in live(snap.orders, w)}
-    by_product, by_family = _baskets(snap, keep, family)
-    total_cents = sum(i.cents for b in by_product for i in b.values())
-    pairs = pair_rows(by_product, len(keep), total_cents)
-    ideas = [p for p in pairs if _bundle_worthy(p)]
-    by_lift = sorted(ideas, key=lambda p: (-p["lift"], -p["revenue"], p["a"], p["b"]))
-    by_revenue = sorted(ideas, key=lambda p: (-p["revenue"], -p["lift"], p["a"], p["b"]))
+    return _report(snap, w, family, pair_rows, _bundle_worthy)[0]
+
+
+def trusted_analysis(snap: Snapshot, w: Window, family: Family) -> dict[str, Any]:
+    """The same report with the trust check: every pair gets a trust label and extra orders, and
+    bundle ideas need a real link (pure; CRO_BASKET_RULES)."""
+    out, pairs = _report(snap, w, family, trusted_pair_rows, _real_link)
     return {
-        "orders": len(keep),
-        "multi_product_orders": sum(1 for b in by_product if len(b) > 1),
-        "total_revenue": total_cents / 100,
-        "min_bundle_orders": MIN_BUNDLE_ORDERS,
-        "min_pair_orders": MIN_PAIR_ORDERS,
-        "ideas_by_lift": by_lift[:IDEA_LIMIT],
-        "ideas_by_revenue": by_revenue[:IDEA_LIMIT],
-        "idea_count": len(ideas),
-        "pairs": _top(pairs),
-        "pair_count": len(pairs),
-        "families": _top(pair_rows(by_family, len(keep), total_cents)),
+        **out,
+        "trust": {"min_orders": MIN_LINK_ORDERS, "chance_limit": CHANCE_LIMIT},
+        "trust_counts": _trust_counts(pairs),
     }
 
 
@@ -93,10 +105,94 @@ def pair_rows(baskets: list[Basket], orders: int, total_cents: int) -> list[dict
     return [_pair(t, x, y) for (x, y), n in t.together.items() if n >= MIN_PAIR_ORDERS]
 
 
+def trusted_pair_rows(baskets: list[Basket], orders: int, total_cents: int) -> list[dict[str, Any]]:
+    """pair_rows plus trust and extra orders. The correction runs over every pair bought together
+    at least once, so pairs left out of the list still count (pure)."""
+    t = _tally(baskets, orders, total_cents)
+    chance = {k: _chance(t, *k) for k in t.together}
+    fixed = dict(zip(chance, corrected(list(chance.values())), strict=True))
+    listed = [k for k, n in t.together.items() if n >= MIN_PAIR_ORDERS]
+    return [{**_pair(t, *k), **_trust(t, *k, chance[k], fixed[k])} for k in listed]
+
+
 # ------------------------------------------------------------------------------------ helpers
+Rows = Callable[[list[Basket], int, int], list[dict[str, Any]]]
+
+
+def _report(
+    snap: Snapshot, w: Window, family: Family, rows: Rows, worthy: Callable[[dict[str, Any]], bool]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The Bundles answer, with pairs from `rows` and ideas chosen by `worthy`; and every product
+    pair listed (2+ orders), before the 15-row cut."""
+    keep = {o.id for o in live(snap.orders, w)}
+    by_product, by_family = _baskets(snap, keep, family)
+    total_cents = sum(i.cents for b in by_product for i in b.values())
+    pairs = rows(by_product, len(keep), total_cents)
+    ideas = [p for p in pairs if worthy(p)]
+    by_lift = sorted(ideas, key=lambda p: (-p["lift"], -p["revenue"], p["a"], p["b"]))
+    by_revenue = sorted(ideas, key=lambda p: (-p["revenue"], -p["lift"], p["a"], p["b"]))
+    out = {
+        "orders": len(keep),
+        "multi_product_orders": sum(1 for b in by_product if len(b) > 1),
+        "total_revenue": total_cents / 100,
+        "min_bundle_orders": MIN_BUNDLE_ORDERS,
+        "min_pair_orders": MIN_PAIR_ORDERS,
+        "ideas_by_lift": by_lift[:IDEA_LIMIT],
+        "ideas_by_revenue": by_revenue[:IDEA_LIMIT],
+        "idea_count": len(ideas),
+        "pairs": _top(pairs),
+        "pair_count": len(pairs),
+        "families": _top(rows(by_family, len(keep), total_cents)),
+    }
+    return out, pairs
+
+
 def _bundle_worthy(p: dict[str, Any]) -> bool:
     """Bought together often enough to trust, and more often than chance."""
     return bool(p["orders_together"] >= MIN_BUNDLE_ORDERS and p["lift"] > 1)
+
+
+def _real_link(p: dict[str, Any]) -> bool:
+    """A real link: enough orders together, and unlikely to be luck after the correction."""
+    return bool(p["trust"] == "real")
+
+
+def _chance(t: _Tally, x: str, y: str) -> float:
+    """The chance a pair is together this often by luck; 1 when it is together no more often
+    than chance gives (not tested)."""
+    both, a, b = t.together[(x, y)], t.single[x], t.single[y]
+    if both * t.orders <= a * b:
+        return 1.0
+    return more_than_chance(both, a, b, t.orders)
+
+
+def _trust(t: _Tally, x: str, y: str, chance: float, fixed: float) -> dict[str, Any]:
+    """A pair's trust label and its orders together beyond chance."""
+    both = t.together[(x, y)]
+    expected = t.single[x] * t.single[y] / t.orders
+    return {
+        "trust": _label(both, chance, fixed),
+        "chance": chance,
+        "corrected_chance": fixed,
+        "extra_orders": round(both - expected, 1),
+    }
+
+
+def _label(both: int, chance: float, fixed: float) -> str:
+    """Too few orders wins; then real (corrected), maybe (uncorrected only), else chance."""
+    if both < MIN_LINK_ORDERS:
+        return "few"
+    if fixed < CHANCE_LIMIT:
+        return "real"
+    if chance < CHANCE_LIMIT:
+        return "maybe"
+    return "chance"
+
+
+def _trust_counts(pairs: list[dict[str, Any]]) -> dict[str, int]:
+    """How many listed pairs (2+ orders) carry each trust label."""
+    counts = Counter(p["trust"] for p in pairs)
+    return {k: counts[k] for k in TRUST_LABELS}
 
 
 def _baskets(snap: Snapshot, keep: set[int], family: Family) -> tuple[list[Basket], list[Basket]]:

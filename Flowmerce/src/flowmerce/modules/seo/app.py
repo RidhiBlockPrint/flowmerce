@@ -212,6 +212,24 @@ def _start_shipping_refresher() -> None:
         print(f"Amazon MCF sheet sync not started:\n{traceback.format_exc()}")
 
 
+# The sync jobs moved from the Firebase backend (modules/sync/); each starts only when switched on.
+SYNC_JOBS = (
+    ("orders", "copying changed Shopify orders"),
+    ("catalog", "copying Shopify products, stock, refunds and returns"),
+)
+
+
+def _start_sync_jobs() -> None:
+    import importlib
+
+    for name, what in SYNC_JOBS:
+        try:
+            if importlib.import_module(f"..sync.{name}", __package__).start():
+                print(f"Sync: {what} into the database in the background.")
+        except Exception:  # noqa: BLE001 - one job failing to start never stops the others
+            print(f"Sync job {name} not started:\n{traceback.format_exc()}")
+
+
 def bootstrap_admin() -> None:
     """Make sure an active administrator record exists, because every local request acts as one.
 
@@ -257,4 +275,5 @@ def startup(with_scheduler: bool = True) -> FastAPI:
         _start_cro_scheduler()
         _start_ads_scheduler()
         _start_creative_agent()
+        _start_sync_jobs()
     return app

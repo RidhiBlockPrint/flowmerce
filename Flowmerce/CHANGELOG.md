@@ -13,11 +13,26 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   A page is judged only with 100 views and when its whole 95% range is on one side, against the other pages of its kind
   (itself left out). The money is a rough figure, likely high (GA4 counts clicks, Shopify counts visits).
 - `GET /api/cro/page-clicks` (`cro/page_clicks.py`): four GA4 reads, one Shopify read and the product list at once, kept
-  in memory per store for its days. One request when the page opens; measured cold 3.0 s (Ridhi), 1.5 s (CPC), then a
+  in memory per store for its days. One request when the page opens; measured cold 3.0 s (Ridhi), 1.5-2.7 s (CPC), then a
   few ms. Nothing is stored and nothing is written anywhere.
 - First read (15 Nov - 12 Dec 2026), Ridhi: 6.7 Add to cart clicks per 100 product page views (tablecloths 7.8, quilts
   4.5); the phone clearly lower than the computer for tablecloths, quilts and napkins; about $7,112 missed on 24 weak
   product pages; `/collections/all` leads to 17 product pages per 100 views against 43.7 for collections.
+
+## 2026-12-14 (Ads pages: the account and rules kept until a save)
+
+### Changed
+- **Ads > Checks opened in about 0.7 s after 5 quiet minutes** (owner asked, 14 Dec 2026). Every Ads page first read
+  the ad account (3 reads one after another) and the team's rules, kept only 5 minutes. When Flowmerce fills Ads
+  itself (`NEW_DB_FLOWMERCE_FILLS` lists `ads`), both change only when this app saves them (a sync's start and end,
+  a rules save), and every save clears them, so they are now kept until a save, at most an hour (`ads/data.py`
+  `KEEP_SECONDS`). The hour caps how long a change saved elsewhere (the local app shares the database; the Ads
+  back-fill script) takes to show. When the database team fills Ads, they stay 5 minutes. A read that a save
+  overtakes is not kept, and saving rules reads the saved rules fresh (`rules_as_saved`), so a save never writes an
+  older copy back. Measured locally against the database, Checks after 6 quiet minutes: Ridhi 0.60 s to 0.42 s,
+  CPC 0.40 s to 0.23 s. Other small rows (newest saved day, exchange rate, Google campaigns) stay 5 minutes. Tests:
+  `tests/unit/ads/test_kept_reads.py` (one per save that must clear them). Undo: revert this change; no setting or
+  stored data.
 
 ## 2026-12-14 (CRO Overview: where visitors leave at once)
 
@@ -105,6 +120,59 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   are read right, messages the theme separates are compared whole, prices keep their own money sign and commas, and
   the Phones / Computers switch stays when only one device has pages. Browser check on the
   demo at 1280 and 390 px. No server change; the page still makes one request when it opens.
+
+## 2026-12-14 (CRO Bundles: a trust check on every pair, switched off on the Droplet)
+
+### Added
+- **Trust check on CRO > Products > Bundles** (owner, 14 Dec 2026; phase 1 of `docs/plans/cro-basket-analysis.md`;
+  behind `CRO_BASKET_RULES`, off by default, on in the local `.env` only). Every pair bought together now carries a
+  label: Real link (5+ orders together, and so unlikely to be luck that we are 95% sure not even one listed real link
+  is luck), Looks linked, could be luck (passes on its own, not after that strict allowance), Could be chance, or Too
+  few orders (under 5); and "extra orders" (orders together beyond what chance gives). Bundle ideas need a real link
+  instead of lift above 1. One-sided Fisher's exact test with the Bonferroni correction (each chance times the
+  number of pairs bought together at least once; the owner chose "few but highly accurate ideas" over the gentler
+  Benjamini-Hochberg first built), in the new `cro/basket_stats.py` (Python's `math` only, no new library). No new
+  request or read.
+- Measured on real orders 14 Dec: the basket figures take 42 ms instead of 24 ms for Ridhi's last 60 days and 116 ms
+  instead of 66 ms for the whole copy (10,138 orders). Ridhi keeps 68 of 92 ideas (60 days) and 152 of 206 (whole
+  copy); CPC keeps 19 of 21 (60 days) and 49 of 81 (whole copy).
+- Undo: set `CRO_BASKET_RULES=false` (or remove it) and restart; the Bundles card is exactly as before, with
+  `CRO_BUNDLES` still on.
+
+## 2026-12-14 (Sync: Shopify products, stock, refunds and returns move from Firebase, switched off)
+
+### Added
+- **The Shopify catalog and refunds jobs now exist in the Flowmerce backend** (owner, 14 Dec 2026; Firebase stopped
+  all its jobs at about 05:49 UTC that day). `modules/sync/catalog.py`: about hourly the shop, locations, collections
+  and changed products with variants, stock per location, pictures and collections, plus a full pass once a day that
+  marks products no longer in Shopify as removed; then order lines are linked to their product and Meta/Google orders
+  get their attribution. About every 25 minutes, refunds (with lines) and returns. Same rules and cursor as Firebase;
+  no refund notes or customer details. **Off** until `NEW_DB_FLOWMERCE_FILLS` lists `shopify.catalog` and/or
+  `shopify.refunds`. Checked read only on real data: 26 of 26 refunds and the product rows match Firebase's.
+
+### Fixed
+- **Three gaps the Firebase job had** (owner asked, 14 Dec 2026): 12 Ridhi and 2 CPC collections were never saved
+  (Firebase's older Shopify API version hides them; Flowmerce's sees them); stock held at Shopify's **Amazon
+  Fulfillment** location was dropped (now read, saved as an `amazon_fba` location); pictures shared by two listings
+  stayed with one of them. The last two need `new-database-sql/sync_catalog_pictures_locations.sql` (undo file
+  beside it) run before the catalog job is switched on.
+
+### Changed
+- The orders job's run log, thread, Shopify login and retries moved into `sync/job_runs.py` and
+  `sync/shopify_store.py` so every sync job shares them. The orders job works as before (its 47 tests unchanged).
+
+## 2026-12-14 (Sync: the Shopify orders job moves from Firebase into Flowmerce, switched off)
+
+### Added
+- **The Shopify orders copy now exists in the Flowmerce backend** (owner, 14 Dec 2026: the Firebase backend that fills
+  the shared database will close). New module `modules/sync/`: every 15 minutes, for Ridhi then Cotton Print Club, the
+  orders changed since the last run (10-minute overlap) are read from Shopify with the store's own sync app and saved
+  through the database's own functions, one page at a time, exactly as Firebase does. No note text, names, emails,
+  phones or street addresses are passed on. **Off** until `NEW_DB_FLOWMERCE_FILLS` lists `shopify.orders`; needs
+  `FLOWMERCE_RBP_CLIENT_ID` / `_SECRET` and `FLOWMERCE_CPC_CLIENT_ID` / `_SECRET` on the Droplet. Checked on 50 real
+  orders (read only, nothing saved): the rows match what Firebase saved, field for field.
+- Plan for the whole move: `docs/plans/sync-backend-move.md` (steps 2-5: refunds, catalog, Amazon MCF and FBA,
+  analytics, instant updates).
 
 ## 2026-12-14 (the public GitHub Pages demo removed)
 

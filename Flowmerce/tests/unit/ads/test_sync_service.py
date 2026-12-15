@@ -175,6 +175,9 @@ class FakeData:
     def rules(self, brand: str, c: Any = None) -> dict[str, Any]:
         return dict(self.saved_rules)
 
+    def rules_as_saved(self, brand: str, c: Any = None) -> dict[str, Any]:
+        return dict(self.saved_rules)
+
     def fx_rate(self, currency: str, on: date, c: Any = None) -> float:
         return 1.0 if currency == "USD" else self.rates.get(currency, RATE)
 
@@ -357,6 +360,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeData:
     for name in (
         "account",
         "rules",
+        "rules_as_saved",
         "fx_rate",
         "fx_since",
         "structure",

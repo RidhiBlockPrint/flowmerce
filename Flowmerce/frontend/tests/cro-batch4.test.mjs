@@ -74,6 +74,20 @@ test('bundles (CRO_BUNDLES): pairs carry support, confidence, lift and revenue; 
     assert.deepEqual(lifts, [...lifts].sort((x, y) => y - x));
 });
 
+test('bundles trust check (CRO_BASKET_RULES): every pair has a trust label and extra orders; ideas are real links only', async () => {
+    resetDemo();
+    const b = (await get('/cro/product-insights?brand=ridhi')).baskets;
+    const labels = ['real', 'maybe', 'chance', 'few'];
+    for (const x of [...b.pairs, ...b.families]) {
+        assert.ok(labels.includes(x.trust), x.key);
+        assert.equal(typeof x.extra_orders, 'number');
+        if (x.orders_together < b.trust.min_orders) assert.equal(x.trust, 'few');
+    }
+    for (const x of [...b.ideas_by_lift, ...b.ideas_by_revenue]) assert.equal(x.trust, 'real');
+    assert.deepEqual(Object.keys(b.trust_counts), labels);
+    assert.equal(Object.values(b.trust_counts).reduce((a, n) => a + n, 0), b.pair_count);
+});
+
 test('promo code health (CRO_CODE_HEALTH): every listed code has revenue and a trend, and the codes to check', async () => {
     resetDemo();
     const d = await get('/cro/discount-codes?brand=ridhi');
