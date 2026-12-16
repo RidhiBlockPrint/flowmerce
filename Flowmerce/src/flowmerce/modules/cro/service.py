@@ -25,7 +25,6 @@ from . import (
     brief,
     conversion,
     data,
-    designs,
     drop_cards,
     drop_funnel,
     experiments,
@@ -558,8 +557,7 @@ def product_insights(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """The Products tab: Shopify's sales and refunds per product, GA4 product views and the product
     groups, price bands and products bought together, for the range's complete days; with
     CRO_BUNDLES on, also the basket analysis and bundle ideas, from the same orders (with
-    CRO_BASKET_RULES on, with the trust check; with CRO_BASKET_DESIGNS on, also the orders with
-    two products in one design)."""
+    CRO_BASKET_RULES on, with the trust check)."""
     store, tz, now, p = _plan(brand, rq)
     cur, base = _windows(p, _today(tz, now))
     snap = _orders_for(store, p)
@@ -575,8 +573,6 @@ def product_insights(brand: str, rq: RangeQuery) -> dict[str, Any]:
         window = days_window(cur[0], cur[1], tz)
         report = baskets.trusted_analysis if cfg.basket_rules else baskets.analysis
         out["baskets"] = report(snap, window, products_mod.category)
-        if cfg.basket_designs:
-            out["baskets"]["designs"] = designs.matching(snap, window, products_mod.category)
     return out
 
 

@@ -81,11 +81,6 @@ def product_key(line: Line) -> str:
     return f"id:{line.product_id}" if line.product_id is not None else f"title:{line.title.lower()}"
 
 
-def line_cents(line: Line) -> int:
-    """What a line brought in: units x price before discounts, in cents, rounded once."""
-    return round(line.quantity * line.unit_price * 100)
-
-
 def analysis(snap: Snapshot, w: Window, family: Family) -> dict[str, Any]:
     """Pairs of products and of product families bought together in the window, and bundle
     ideas (pure)."""
@@ -207,7 +202,7 @@ def _baskets(snap: Snapshot, keep: set[int], family: Family) -> tuple[list[Baske
     for ln in snap.lines:
         if ln.order_id not in keep:
             continue
-        cents = line_cents(ln)
+        cents = round(ln.quantity * ln.unit_price * 100)
         _add(products.setdefault(ln.order_id, {}), product_key(ln), ln.title, cents)
         fam = family(ln.title, ln.product_type)
         _add(families.setdefault(ln.order_id, {}), fam, fam, cents)
