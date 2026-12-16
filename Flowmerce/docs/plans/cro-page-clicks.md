@@ -51,6 +51,38 @@ give important insights for our business". Phase 1 was approved the same day ("Y
 - Demo answer in `demo/modules/cro.js`.
 - Tests: `tests/unit/cro/test_page_clicks.py` and `frontend/tests/cro-page-clicks.test.mjs`.
 
+## Phase 2: "Did the fix work?" (owner's "Yes, build it", 16 Dec 2026)
+
+Why: the team changes a weak page (the first one: "Shop all", 16 Dec 2026), and we need to know whether it helped.
+
+- **No new table.** GA4 keeps the old weeks and can read them again at any time (trial 16 Dec 2026: 13 weeks of one page
+  in 0.6-1.7 s), so nothing has to be saved in advance.
+- **"We changed this page"** under each weak product page and collection: the day it went live and what changed. It is
+  saved as one line of the CRO change log that starts with the page, "[/collections/all] Sorted by best selling". The
+  owner chose this on 16 Dec 2026 over a new column: no SQL to run. Nothing is written to Shopify.
+- **"Did our changes work?"** card: each page marked in the last 120 days (the newest 10). The 28 days before the change
+  are set against the days since; the change day itself is left out.
+- **Allowing for the season.** The page is compared with how the whole shop moved in the same days: all product pages
+  for a product page, all collections for the others. "Better" needs the page's 95% range after the change to sit
+  above its range before, moved by the shop's change; "Worse" is the mirror. Anything else is "Not clear yet". Under a
+  full week or 100 views since the change it is "Too early"; under 100 views in the 28 days before, "Too few views".
+- **"Week by week"** under any weak page or change: its last 13 weeks (Monday to Sunday) against the whole shop. It is
+  read only when opened (`GET /api/cro/page-clicks/weeks`).
+- **Load:**
+  - The page still makes one request when it opens. The changes come in the same answer and are read alongside the rest.
+  - Measured 16 Dec 2026, cold: 3 to 6 s (GA4's speed varies). Then a few ms.
+  - A new or removed mark reads all followed pages again, about 2-6 s. Only one such read runs per store at a time,
+    with at most 2 GA4 requests at once, so that together with the rest of Page clicks it stays under GA4's limit of 10.
+  - Week by week takes 0.6-1.7 s.
+  - No background job.
+- **Code:**
+  - `cro/page_changes.py`;
+  - `frontend/src/components/croPageChanges.jsx`;
+  - the `page` of `POST /api/cro/change-log` in `cro/service.py`;
+  - tests `tests/unit/cro/test_page_changes.py` and `frontend/tests/cro-page-clicks.test.mjs`.
+- **Limits:** a before and after is not a fair test. An ad, a sale or a new product in the same days also moves a page,
+  and the Christmas weeks are odd. The shop's own change takes out the season, not everything else.
+
 ## What the 14 Dec 2026 read showed
 
 These are the days 15 Nov – 12 Dec, add-to-cart clicks per 100 product page views.
@@ -80,13 +112,11 @@ These are the days 15 Nov – 12 Dec, add-to-cart clicks per 100 product page vi
   all collections together, not each one.
 - The first read after the day changes takes about 3 s (Ridhi).
 
-## Not in phase 1 (planned, needs its own approval)
+## Not built yet (planned, needs its own approval)
 
-- **Phase 2:**
-  - a daily stored "next page" read, so changes can be seen week on week;
-  - Clarity's dead clicks and rage clicks shown on the product pages;
-  - visitors from Meta ads against visitors from Google;
-  - one line a week in Updates: "the 3 pages that changed most".
+- Clarity's dead clicks and rage clicks shown on the product pages.
+- Visitors from Meta ads against visitors from Google.
+- One line a week in Updates: "the 3 pages that changed most".
 - **Which button or photo is clicked:** not in GA4's data.
   - Clarity's heatmap shows it, but has to be looked at by hand.
   - A Shopify custom pixel would be a change to the store. The stores are read-only, so this is the owner's decision, with

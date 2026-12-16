@@ -380,17 +380,6 @@ export function compareRange(cmp, from, to, cfrom) {
  * already sent; they never invent one. */
 
 /**
- * The days the sales chart draws, with the days it is compared against. `current` and `previous` are the API's
- * 28-day sales trend and the 28 days before it, oldest first. For 28 days the chart uses both lists as they are;
- * for a shorter window (7 or 14 days) it takes the last `n` days of `current` and the `n` days just before them.
- */
-export function salesWindow(current, previous, n) {
-    const cur = current || [];
-    if (n >= cur.length) return { current: cur, previous: previous || [] };
-    return { current: cur.slice(cur.length - n), previous: cur.slice(Math.max(0, cur.length - 2 * n), cur.length - n) };
-}
-
-/**
  * The conversion gauge's scale from the last few weeks of daily rates (percent units). The "usual" band is within
  * 13% of the average either side, so a day is "strong" or "below usual" only when it clearly differs.
  * `beats` counts the days in the history the given value is higher than. Returns null without history.
@@ -407,15 +396,6 @@ export function conversionScale(history, value = null) {
 
 /** Which band a conversion rate falls in on a scale from conversionScale: 'high', 'mid' or 'low' (null without a rate). */
 export const conversionBand = (rate, scale) => (rate === null || rate === undefined || !scale ? null : rate >= scale.high ? 'high' : rate < scale.low ? 'low' : 'mid');
-
-/** A rounded top for a chart axis and its step, so the axis reads 0, 5k, 10k, 15k rather than odd numbers. */
-export function niceAxis(max, ticks = 3) {
-    if (!(max > 0)) return { top: ticks, step: 1 };
-    const raw = max / ticks;
-    const p = 10 ** Math.floor(Math.log10(raw));
-    const step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw);
-    return { top: step * Math.ceil(max / step), step };
-}
 
 /** CSV text from rows of plain values; the first row is the header. Cells with commas or quotes are quoted. */
 export function toCsv(rows) {
@@ -569,20 +549,6 @@ export const fmtHour = (h) => `${String(h).padStart(2, '0')}:00`;
 export function tileDays(rows, h, latest) {
     if (h.period === 'custom' && h.from < h.to) return rows.filter((d) => d.date >= h.from && d.date <= h.to);
     return rows.slice(-latest);
-}
-
-/** Which row each chart event label sits on, so labels never overlap (Thanksgiving and Black Friday are two days apart
- *  and drew over each other, found 8 Dec 2026). `labels` are `{ x, width }` in drawing order, x being the label's
- *  centre; each label takes the lowest row whose last label ends at least `gap` px before it starts. Row 0 is lowest. */
-export function eventLabelRows(labels, gap = 4) {
-    const rowEnds = [];
-    return labels.map(({ x, width }) => {
-        const start = x - width / 2;
-        const free = rowEnds.findIndex((end) => end + gap <= start);
-        const row = free === -1 ? rowEnds.length : free;
-        rowEnds[row] = x + width / 2;
-        return row;
-    });
 }
 
 /**
@@ -1096,4 +1062,41 @@ export function phoneText(devices, unit) {
     const pc = devices.desktop.rate, ph = devices.mobile.rate;
     if (devices.phone === 'same') return `Phone and computer about the same (${ph.toFixed(1)} and ${pc.toFixed(1)} ${unit}).`;
     return `Phone ${devices.phone === 'lower' ? 'clearly lower' : 'clearly higher'}: ${ph.toFixed(1)} against ${pc.toFixed(1)} on a computer ${unit}.`;
+}
+
+/* ------------------------------------------------------------- Page clicks phase 2 (components/croPageChanges.jsx) */
+/** "Did the fix work?" verdicts (modules/cro/page_changes.py judge). */
+export const CHANGE_VERDICT = {
+    better: { label: 'Better', color: 'var(--good, #067647)' },
+    worse: { label: 'Worse', color: 'var(--bad, #b42318)' },
+    not_sure: { label: 'Not clear yet', color: 'var(--ink-2)' },
+    too_early: { label: 'Too early', color: 'var(--muted)' },
+    too_few: { label: 'Too few views', color: 'var(--muted)' },
+};
+
+/** What a changed page's rate measures, in words. */
+export function changeUnit(kind) {
+    return kind === 'product' ? 'of 100 views add to cart' : 'product pages opened per 100 views';
+}
+
+/** "Before: 17.1, since: 17.4 product pages opened per 100 views."; null without figures. */
+export function changeLine(c) {
+    const f = c.figures;
+    if (!f) return null;
+    const r = (x) => (x === null || x === undefined ? '—' : x.toFixed(1));
+    return `Before: ${r(f.before.rate)}, since: ${r(f.after.rate)} ${changeUnit(c.kind)}.`;
+}
+
+/** What the verdict means, in plain words. */
+export function changeMeaning(c, minViews) {
+    const f = c.figures;
+    if (!f) return 'GA4 did not answer for this page just now; it is tried again on the next opening.';
+    const shop = `${f.shop_change > 0 ? '+' : ''}${f.shop_change.toFixed(1)}%`;
+    if (f.verdict === 'too_few')
+        return `Only ${f.before.views.toLocaleString('en-US')} views in the 28 days before the change: too few to compare with. Week by week still shows how it goes.`;
+    if (f.verdict === 'too_early')
+        return `${f.days_after} days and ${f.after.views.toLocaleString('en-US')} views since the change. A verdict needs a full week and ${minViews} views.`;
+    if (f.verdict === 'better') return `Clearly better than before, even allowing for the whole shop (${shop} in the same days). Keep it.`;
+    if (f.verdict === 'worse') return `Clearly worse than before, even allowing for the whole shop (${shop} in the same days). Think about undoing it.`;
+    return `Not clearly different yet. The whole shop moved ${shop}, so about ${f.expected?.toFixed(1) ?? '—'} was expected. It gets clearer as days pass.`;
 }

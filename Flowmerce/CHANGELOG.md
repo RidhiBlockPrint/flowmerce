@@ -40,6 +40,158 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   test now adds and removes its own row. Test-only: the Home page itself was right. Checks: full pytest 4,395 pass;
   with the clean-up removed the two Home tests fail again.
 
+## 2026-12-16 (CRO Overview: percentages and an Impressions step on the Shopper journey)
+
+### Added
+- **Percentages in the Shopper journey's blocks** (owner, 16 Dec 2026: "isme percentage bhi do"): next to each count, its
+  share of the step before as the bar shows it: Added to cart "7.9% of visits", Reached checkout "60.1% of carts",
+  Bought "69.3% of checkouts" (Ridhi, last 7 days, local app). Bought keeps its "% of visits" line.
+- **An Impressions step before Visited** (same day: "ek 5th card bhi add karo impressions ka"), behind the new switch
+  `CRO_JOURNEY_SEEN` (off until switched on, local first, then the Droplet): Google search and Meta ad showings on the
+  chosen days, the share that came to the store (search clicks and ad landing page views), each source's own count,
+  and up to which day Google's figures have come in (they arrive 2-3 days late, so on "Yesterday" Google says "not in
+  yet" instead of 0, and when no source has a figure the count is "—", not 0). Checked with real figures (switch on
+  for a test API only): Ridhi's last 30 days 37,944 showings, 2.2% came to the store; CPC 23,574, 1.7%; Google is
+  stored up to 9 Dec locally, because the local app runs no background jobs. It is not the step before
+  Visited, because visits also come from email, direct and other links, so its bar is full like Visited's. A source
+  that cannot be read shows "not read" (Meta has no ad account in the local `.env`); the other still counts.
+- `GET /api/cro/journey-seen` (`service.journey_seen`, pure `service.seen_totals`), one more part of the Overview's
+  combined request: still one request on open. Switched off it answers `{"on": false}` without reading (30 ms locally);
+  switched on it read Ridhi's 30 days in about 0.3 s and one day in 0.75 s (Google search only, read-only).
+- Tests: `tests/unit/cro/test_journey_seen.py` (the sums and share, landing page views not clicks, a source not read
+  or with no showings, the switch reading nothing, the days asked for, Google late by one day, one day with only Meta while Google is late; 11 of 12 deliberate
+  breaks caught at first, the 12th after one more test), `frontend/tests/cro-overview.test.mjs` (the percentages, the step order, the demo answer) and
+  `frontend/tests/cro-landing-bounce.test.mjs` (the Overview's part list now ends with `seen`). Checked in the
+  browser: the demo at 1440 px (five blocks in a row) and 390 px (two columns, nothing wider than the page), and the
+  local app with Ridhi's real figures.
+- Read by the reviewer agent: no crash or wrong figure; fixed its points on a late Google ("not in yet", no date line
+  when Google was not read), the wording ("came to the store", since Meta counts landing page views) and the bar's
+  tooltip matching the figure. Not changed: a range ending today counts today's visits but not today's showings.
+- Way back: `CRO_JOURNEY_SEEN` off removes the Impressions step; `git revert` this commit removes the percentages too.
+
+## 2026-12-16 (CRO Products: sets of three, behind CRO_BASKET_RULES)
+
+### Added
+- **Sets of three on CRO › Products › Bundles** (owner, 16 Dec 2026; phase 3 of `docs/plans/cro-basket-analysis.md`),
+  below the pairs: three products bought together in 5+ orders, each set as one rule "orders with the first two that
+  also had the third" (the one of its three rules with the highest confidence), with orders together, that share, how
+  many times chance and the trust label, corrected (Bonferroni) over every set counted. Counted the Apriori way (only
+  sets whose three pairs are each in 5+ orders); orders with more than 12 products are left out of every figure of the
+  table, and the card says how many. Listed only when the days hold 300+ orders with 3+ products; otherwise one line
+  says there are too few. `baskets.sets_of_three`, called by `trusted_analysis` only, so only with `CRO_BUNDLES` and
+  `CRO_BASKET_RULES` on. No new request, read, database change or library.
+- Its own pass over the baskets, not inside `_tally` as the plan said: the 12-product cap changes N and the single
+  counts for this table only, so the pairs keep their own base.
+- Real figures (read-only, 16 Dec): Ridhi, last 60 days, 409 orders with 3+ products and 16 sets, all real links,
+  mostly a quilt with its bed pillow cover and piping pillow cover in one design (Mughal Buta Blue: 34 orders over the
+  whole copy, every one with both covers also had the quilt). CPC: 92 orders with 3+ products in 60 days (too few);
+  over the whole copy 446 and 6 sets (tablecloth, napkins and tissue box cover or lampshade).
+- Time: the Bundles figures take 55 ms for Ridhi's 60 days (about 50 before) and 142 ms for the whole copy (about 125).
+- Tests: `tests/unit/cro/test_baskets.py` (the 300 limit at 299/300, the figures of a set, 4 vs 5 orders, the Apriori
+  rule and the correction count, the 12/13-product cap on every figure, an order with no lines in N as for pairs, the
+  tie-breaks, 15 rows most orders first, one product twice, the switch; 22 of 23 deliberate breaks caught, the 23rd
+  changing nothing), `frontend/tests/cro-batch4.test.mjs` (demo answer and card). Read by the reviewer agent: no
+  serious bugs; its small points (the same N as pairs, tie-break tests, a sharper one-product-twice test) were fixed.
+- Way back: `CRO_BASKET_RULES` off hides it; `git revert` this commit removes it.
+
+## 2026-12-16 (CRO Products: matching designs, behind CRO_BASKET_RULES)
+
+### Added
+- **Matching designs on CRO › Products › Bundles** (owner, 16 Dec 2026; phase 2 of `docs/plans/cro-basket-analysis.md`):
+  of the orders with 2+ products, the share holding two or more products of one design (one print or colour), and the
+  15 designs bought that way most, each with its orders, usual combination of product types (for example Pillow covers
+  + Quilts) and revenue. The design is read from product titles (`cro/designs.py`): mixed sets, plain pillow inserts and
+  custom or personalised orders have none (any title with "custom", "personalised", "for" or "listing": a misspelt
+  "COSTOM LISTING FOR ..." with a shopper's name was in Ridhi's copy). Shown only with `CRO_BUNDLES` and
+  `CRO_BASKET_RULES` both on (the second is off on the Droplet); no new request, read, database change or library. `service.product_insights` adds it (one line), because
+  `products.py` already imports `baskets.py`, so `baskets.py` could not import the new file.
+- Gate checked first (read-only, whole order copies, 16 Dec): 97.5% of Ridhi's and 99.2% of CPC's sold lines get a
+  design (the plan asked for 8 in 10). That counts names given; the list of names was also read through by hand and
+  holds no shopper's name. Real figures, last 60 days: Ridhi 58% of 2+-product orders had a matching design (mostly a
+  quilt with its pillow covers), CPC 62% (mostly a tablecloth with its napkins).
+- Time: the designs add 28 ms to Ridhi's last 60 days and 72 ms to the whole copy (the basket figures themselves take
+  about 50 and 125 ms); each title is read once per request.
+- Tests: `tests/unit/cro/test_designs.py` (real titles of both stores, custom orders never giving a name in any
+  wording, sizes, the figures and their edges; 18 of 19 deliberate breaks caught, the 19th removed as unneeded code),
+  `tests/unit/cro/test_baskets.py` (the switch), `frontend/tests/cro-batch4.test.mjs` (demo answer and card).
+- Way back: `CRO_BASKET_RULES` off hides it (with the trust check); `git revert` this commit removes it.
+
+## 2026-12-16 (CRO Overview: the "Net sales by day" chart removed)
+
+### Removed
+- The "Net sales by day" chart on CRO › Overview (owner, 16 Dec 2026: "pls remove this"), with what only it used: the
+  `SalesChart` component and its event-label sizing and `useWidth` (`components/croOverview.jsx`), `salesWindow`,
+  `niceAxis` and `eventLabelRows` (`lib/cro.js`) and their tests, and its styles (`.ov-chart`, `.ov-brush`, `.ov-tip`,
+  `.ov-evlab`, `.ov-peak` and the rest, `globals.css`). Orders by day still show in the 14-day strip and the Orders
+  blocks, and Home keeps its own sales chart.
+- The Overview's combined request no longer reads the calendar's events or the change log, and its sales-by-day read no
+  longer reads the 28 days before (only the chart drew them); the Orders blocks still read their days (`views/Cro.jsx`).
+  Still one request on open, with 14 parts instead of 16. Test in `frontend/tests/cro-overview.test.mjs`.
+- Way back: `git revert` this commit.
+
+## 2026-12-16 (CRO Overview: a compact top row)
+
+### Changed
+- The five cards at the top of CRO › Overview (Sales, Orders, Store conversion, Site health, Visits by day) are smaller
+  (owner, 16 Dec 2026: "compact, still clear at a glance"). Less padding and gap; big numbers 40/34/30 px → 32/28/26 px
+  and the conversion figure 46 → 38 px; gauge 340 → 270 px wide; visit bars 160 → 90 px; order blocks 150 → 100 px (ten
+  7 px blocks still fit); donut 112 → 90 px; speed rings 54 → 42 px; Revenue and Average order 22 → 19 px. Labels,
+  chips, legends and tips keep their size. The row went from 589 to 479 px at 1440 px wide (demo, measured).
+- Only `.ov-trio` rules in `globals.css` and three number sizes in `components/croOverview.jsx`; the shared `.ov-card`
+  and `.ov-big` rules used by other pages are unchanged. Test in `frontend/tests/cro-landing-bounce.test.mjs`.
+- The cards sit right under their date line ("… last order 24 min ago"): 8 px instead of 18 (owner: "a little higher";
+  `views/Cro.jsx`).
+
+## 2026-12-16 (CRO sidebar: compact, every tool kept)
+
+### Changed
+- The CRO sidebar listed 19 pages in a row. On top now: Overview, Action plan, Experiments, Site health (and Team tasks
+  while `CRO_TEAM_TASKS` is on). The rest sit in three folded groups that open on a click, and by themselves while one
+  of their pages is open (owner, 16 Dec 2026): **Where they drop** (Drop points, Visitor journey, Page attention, Page
+  clicks, Landing pages, Cart & checkout), **Sales & products** (Conversion, Sales, Products, Customer interest) and
+  **Ideas** (Homepage ideas, Competitors). Advanced is unchanged. No page was removed and every address stays the same.
+- `lib/routes.mjs`: a module may have `groups` (`moduleLists` drops a group left with no page; `moduleItems`, the
+  default tab and the page names include them). `components/Shell.jsx`: one `NavGroup` draws the groups and Advanced.
+  `globals.css`: a group reads like a page (13 px, darker than Advanced). Tests: `routes.test.mjs` and the CRO
+  placement tests.
+- Team tasks: the owner chose to switch it off rather than delete it. It is already off on this computer
+  (`CRO_TEAM_TASKS` not set); on the live server it is turned off by whoever keeps the server settings.
+
+## 2026-12-16 (Creative agent: work ids never clash)
+
+### Fixed
+- The weekly Creative agent gave each piece of work the id "moment-number". When a new plan was made in the same
+  millisecond as the last one, new work could take the id of approved work carried over, and "done" then found the
+  new, open piece ("This is already open"). It failed the check on GitHub on 16 Dec 2026, a fast machine. An id
+  already in use is now skipped (`creative/agent.py`); test
+  `test_two_plans_in_one_millisecond_never_share_an_id` in `tests/unit/creative/test_agent.py`. In real use plans are
+  a week apart, so no saved plan was affected.
+
+## 2026-12-16 (CRO Page clicks, phase 2: "Did the fix work?")
+
+### Added
+- CRO › Page clicks › **"We changed this page"** under each weak product page and collection, and a **"Did our changes
+  work?"** card (owner's "Yes, build it", 16 Dec 2026; `docs/plans/cro-page-clicks.md`, phase 2). A mark is one CRO
+  change-log line that starts with the page ("[/collections/all] Sorted by best selling"; the owner chose this over a
+  new column, so no SQL). Each page marked in the last 120 days (newest 10) shows the 28 days before the change against
+  the days since. GA4 is read day by day, US visitors, and the change day is left out. The result allows for the whole
+  shop's own change in the same days. "Better" or "Worse" only when the two 95% ranges do not touch; "Too early" under
+  a week or 100 views since the change; "Too few views" under 100 views in the 28 days before.
+- **"Week by week"** under each weak page and change: the page's last 13 weeks against the whole shop,
+  `GET /api/cro/page-clicks/weeks`, read only when opened (0.6-1.7 s).
+- `cro/page_changes.py`, `components/croPageChanges.jsx`; tests `tests/unit/cro/test_page_changes.py` and more in
+  `frontend/tests/cro-page-clicks.test.mjs`; 45 deliberately broken copies of the code each made a test fail.
+- Reviewer fixes before commit: "Too few views" for a page quiet before the change (it said "Too early" for ever), one
+  read per store at a time with at most 2 GA4 requests at once, the 1000-character limit checked with the page, and
+  the docs' read times corrected.
+
+### Changed
+- `POST /api/cro/change-log` takes an optional `page` (a product, collection, search or own page of the shop; anything
+  else is a 400). `GET /api/cro/page-clicks` now includes `changes`, read alongside the rest. It is still one request;
+  cold 3 to 6 s, measured 16 Dec 2026 (GA4's speed varies), then a few ms. `page_clicks.site_pattern` is shared by both.
+- The weeks table shows the week's Monday ("7 Dec"), so it fits a phone without scrolling sideways.
+
+
 ## 2026-12-16 (Team access: the old Supabase-era fallback removed)
 
 ### Removed

@@ -9,9 +9,9 @@ import { demoRequest, resetDemo } from '../src/demo/index.js';
 
 const get = (p) => demoRequest('GET', p);
 
-test('Homepage ideas is its own CRO page, right after Page attention', () => {
-    const items = NAV.find((e) => e.id === 'cro').items.map((i) => i.tab);
-    assert.equal(items[items.indexOf('attention') + 1], 'homepage');
+test('Homepage ideas is its own CRO page, first under Ideas (owner, 16 Dec 2026)', () => {
+    const ideas = NAV.find((e) => e.id === 'cro').groups.find((g) => g.id === 'ideas').items.map((i) => i.tab);
+    assert.equal(ideas[0], 'homepage');
     assert.equal(tabLabel('/cro', 'homepage'), 'Homepage ideas');
     assert.ok(TABS.some((t) => t.key === 'homepage')); // the link does not fall back to the Overview
 });

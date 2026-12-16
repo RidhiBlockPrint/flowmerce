@@ -1,4 +1,4 @@
-# CRO > Products basket analysis, deeper: plan (written 14 Dec 2026; phase 1 built, phases 2-3 wait)
+# CRO > Products basket analysis, deeper: plan (written 14 Dec 2026; all three phases built)
 
 **Status (14 Dec 2026):** phase 1 (trust check) approved by the owner with 5 orders and 5%, and built
 behind `CRO_BASKET_RULES` (on in the local `.env` only, off on the Droplet), committed to `next` (not released), with the stricter rule below. Phases 2 and 3
@@ -104,6 +104,17 @@ extra orders); a lift confidence range (the trust label says it more simply).
 
 ### Phase 2: matching designs (sets in one print)
 
+**Built 16 Dec 2026** (owner: "Haan, banao"), behind the same `CRO_BASKET_RULES` switch, committed to `next`. The gate
+was checked first on the whole order copies (read-only): 97.5% of Ridhi's and 99.2% of CPC's sold lines get a design
+(names given; the list was also read through by hand).
+As built (`cro/designs.py`): the first part after a dash that still names something, else the title up to " With ";
+"Striped" counts as "Stripe"; plain napkins and tissue box covers match their colour; mixed sets, plain pillow inserts
+and custom or personalised orders have no design: any title with "custom", "personalised", "for" or "listing", because
+such titles carry a shopper's name in any spelling ("COSTOM LISTING FOR ..." was in Ridhi's copy). Sizes ("60x90") are
+never a design, and "Floral" stays in the name. The figures
+are added in `service.product_insights` (not `baskets.py`, which `products.py` imports, so it cannot import
+`products.FAMILIES` back). Real figures, last 60 days: Ridhi 58% of 2+-product orders had a matching design, CPC 62%. Needs `CRO_BUNDLES` on too.
+
 A small reader takes the design name from a product title: the text after " - " or " – " when there
 is one, otherwise the title without its product words. The product words come from the existing
 family list (`FAMILIES` in `cro/products.py`: quilt, tablecloth, napkin, pillow cover...) plus a short
@@ -143,6 +154,13 @@ added). Only that rule is tested, so each set counts once in the correction. Rul
   orders.
 
 The set counts are added to the same pass over the orders as `_tally`.
+
+**Built 16 Dec 2026** (owner: "Haan, banao"), behind `CRO_BASKET_RULES`, committed to `next`, as written above with
+one change: the sets are counted in their own pass (`baskets.sets_of_three`), not inside `_tally`, because the
+12-product cap changes N and the single counts for this table only. Real figures that day (read-only): Ridhi, last 60
+days, 409 orders with 3+ products and 16 sets, all real links, mostly a quilt with its two pillow covers in one design;
+CPC 92 in 60 days (too few), 446 and 6 sets over the whole copy. The Bundles figures then take 55 ms for Ridhi's 60
+days and 142 ms for the whole copy.
 
 ## 4. Files (each phase lists its own again before it is built)
 
@@ -206,7 +224,7 @@ Ridhi on 60 days and on the whole copy; target under 0.5 s.
    number of pairs. Stricter limits (say 1%) mean fewer, surer bundle ideas; looser ones more ideas
    and more luck among them. Keep 5 orders and 5%?
 2. May the design name be read from product titles (phase 2), with the 8-in-10 gate?
-3. Is 300 orders with 3+ products the right minimum for showing sets of three?
+3. Is 300 orders with 3+ products the right minimum for showing sets of three? (Kept at 300, owner, 16 Dec 2026.)
 4. Build one phase at a time (recommended), each checked and reported before the next?
 
 ## 9. Way back

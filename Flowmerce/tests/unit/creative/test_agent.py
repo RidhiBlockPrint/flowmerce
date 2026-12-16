@@ -399,6 +399,23 @@ def test_next_weeks_plan_keeps_unfinished_work_and_remembers_the_rest(
     assert agent.waiting("ridhi")["todo"] == 0
 
 
+def test_two_plans_in_one_millisecond_never_share_an_id(
+    world: Asked, planned: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # CI, 16 Dec 2026: the next plan came in the same millisecond, so new work took the id of the
+    # approved work carried over, and "done" found the new, open piece instead.
+    first = ids()
+    stamp = first[0].rsplit("-", 1)[0]
+    monkeypatch.setattr(agent, "now", lambda: stamp)
+    agent.decide("ridhi", first[0], "approve", "", "me")
+    agent._work("ridhi", "me")
+    now_ids = ids()
+    assert len(now_ids) == len(set(now_ids)) == 3
+    assert now_ids[-1] == first[0]  # the approved work keeps its id, below the new work
+    agent.decide("ridhi", first[0], "done", "", "me")
+    assert agent.waiting("ridhi")["todo"] == 0
+
+
 def test_a_skip_can_be_taken_back_and_wrong_steps_are_refused(
     planned: list[dict[str, Any]],
 ) -> None:

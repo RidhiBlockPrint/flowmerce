@@ -1,6 +1,6 @@
 'use client';
 /* CRO > Page clicks (owner, 14 Dec 2026: "each page tracking click rate product page landing page"; docs/plans/cro-page-clicks.md,
- * phase 1): which product pages turn views into add-to-carts and which collections lead visitors on to a product, each against
+ * phase 1; phase 2 "Did the fix work?" in croPageChanges.jsx): which product pages turn views into add-to-carts and which collections lead visitors on to a product, each against
  * pages of its own kind, with a 95% range, phone against computer and what a weak product page costs. One request when the
  * page opens: /api/cro/page-clicks (modules/cro/page_clicks.py; GA4 read about once a day per store, then kept in memory).
  * The words come from lib/cro.js (ofHundred, rangeText, aboutMoney, othersText, phoneText, fmtSpan; tested in tests/cro-page-clicks.test.mjs). Large, plain type (owner: 15 px
@@ -9,10 +9,11 @@ import { qs, useApi } from '../lib/api';
 import { aboutMoney, fmtSpan, ofHundred, othersText, phoneText, rangeText } from '../lib/cro';
 import { fmtInt } from '../lib/format';
 import { CroGate } from './cro';
+import { ChangesMade, PageActions } from './croPageChanges';
 import { Notice } from './notices';
 import { Card } from './ui';
 
-const NOTE_TITLE = { ga4: 'GA4 not read.', shopify: 'Shopify not read.', catalog: 'Product list not read.' };
+const NOTE_TITLE = { ga4: 'GA4 not read.', shopify: 'Shopify not read.', catalog: 'Product list not read.', changes: 'Changes not read.' };
 const BIG = { h2: { fontSize: 21, fontWeight: 650, margin: 0 }, lead: { fontSize: 16, lineHeight: 1.5, margin: '6px 0 0', color: 'var(--ink-2)' },
     body: { fontSize: 15, lineHeight: 1.55 }, note: { fontSize: 15, lineHeight: 1.5, color: 'var(--muted)' } };
 const LIST = { listStyle: 'none', margin: '14px 0 0', padding: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(max(min(100%, 300px), calc(33.3% - 7px)), 1fr))', gap: 10 };
@@ -28,9 +29,10 @@ export function PageClicks({ brand }) {
       {(d) => (<>
         {Object.entries(d.notes ?? {}).map(([k, msg]) => <Notice key={k} tone="info" title={NOTE_TITLE[k] ?? 'Not shown.'}>{msg}</Notice>)}
         <Summary d={d}/>
-        {d.products ? <ProductFixes p={d.products}/> : null}
+        <ChangesMade changes={d.changes} brand={brand} minViews={d.min_views}/>
+        {d.products ? <ProductFixes p={d.products} brand={brand} onSaved={q.reload}/> : null}
         {d.products ? <ProductBest p={d.products}/> : null}
-        {d.listings ? <Collections l={d.listings}/> : null}
+        {d.listings ? <Collections l={d.listings} brand={brand} onSaved={q.reload}/> : null}
         {d.products || d.listings ? <Kinds p={d.products} l={d.listings}/> : null}
         <p style={BIG.note}>
           A page gets a verdict only with {fmtInt(d.min_views)} views or more in the {d.days} days, and only when its whole 95% range
@@ -64,7 +66,7 @@ function Summary({ d }) {
 }
 
 /** Product pages that add to cart clearly less than their kind, most money first. */
-function ProductFixes({ p }) {
+function ProductFixes({ p, brand, onSaved }) {
     return (<Card>
       <h2 style={BIG.h2}>Fix these product pages first</h2>
       <p style={BIG.lead}>Visitors look, but add to cart clearly less than on other products of the same kind. {fmtInt(p.below_count)} pages in all; the most money first.</p>
@@ -75,6 +77,7 @@ function ProductFixes({ p }) {
           {fmtInt(x.views)} views, {fmtInt(x.missed_carts)} add-to-carts fewer than usual{aboutMoney(x.lost_cents) ? `, ${aboutMoney(x.lost_cents)} in sales` : ''}.
           {phoneText(x.devices, 'of 100') ? ` ${phoneText(x.devices, 'of 100')}` : ''}
         </p>
+        {x.handle ? <PageActions brand={brand} page={`/products/${String(x.handle).toLowerCase()}`} onSaved={onSaved}/> : null}
       </li>))}</ol>) : <p style={{ ...BIG.body, margin: '14px 0 0' }}>No product page is clearly below its kind.</p>}
       {p.fix.length ? <p style={TODO}><b>What to do:</b> open each page on a phone and look at what a shopper sees first: the photos, the price against similar products, the size and delivery details, and the reviews. Where the phone is clearly lower, start with the phone.</p> : null}
     </Card>);
@@ -96,7 +99,7 @@ function ProductBest({ p }) {
 }
 
 /** Collections that lead visitors on to a product clearly less (and more) than collections usually do. */
-function Collections({ l }) {
+function Collections({ l, brand, onSaved }) {
     const line = (x) => `${x.per_100.toFixed(1)} product pages opened per 100 views (${rangeText(x.lo, x.hi)}), ${fmtInt(x.views)} views.`;
     return (<Card>
       <h2 style={BIG.h2}>Collections that do not lead on</h2>
@@ -105,6 +108,7 @@ function Collections({ l }) {
         <b style={{ fontSize: 17, overflowWrap: 'anywhere' }}>{x.page}</b>
         <p style={{ ...BIG.body, margin: '4px 0 0' }}>{line(x)}</p>
         <p style={{ ...BIG.body, margin: '4px 0 0', color: 'var(--ink-2)' }}>{fmtInt(x.missed_opens)} product pages fewer than a usual collection.</p>
+        <PageActions brand={brand} page={x.page} onSaved={onSaved}/>
       </li>))}</ol>) : <p style={{ ...BIG.body, margin: '14px 0 0' }}>No collection is clearly below the others.</p>}
       {l.fix.length ? <p style={TODO}><b>What to do:</b> look at the first screen of each on a phone: the first row of products, the sort order, the filters and any banner pushing the products down. &ldquo;All products&rdquo; pages often show too much at once: link to a smaller collection instead.</p> : null}
       {l.best.length ? (<p style={{ ...BIG.body, margin: '14px 0 0' }}><b>Leading on best:</b> {l.best.slice(0, 5).map((x) => `${x.page} (${x.per_100.toFixed(1)})`).join(', ')}. Copy what they do.</p>) : null}

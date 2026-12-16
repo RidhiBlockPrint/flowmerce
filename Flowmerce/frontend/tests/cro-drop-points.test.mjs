@@ -138,7 +138,7 @@ test('lost visits read the right way round', () => {
 
 test('Drop points has its own sidebar entry under CRO', () => {
     const cro = NAV.find((e) => e.id === 'cro');
-    assert.ok(cro.items.some((i) => i.tab === 'drop-points'));
+    assert.equal(cro.groups.find((g) => g.id === 'drop').items[0].tab, 'drop-points');  // first of "Where they drop"
     assert.equal(tabLabel('/cro', 'drop-points'), 'Drop points');
 });
 

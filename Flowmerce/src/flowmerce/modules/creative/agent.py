@@ -16,6 +16,7 @@ sleeps when nobody visits, so a missed Monday morning is made up on the next vis
 
 from __future__ import annotations
 
+import itertools
 import logging
 import threading
 from datetime import UTC, date, datetime, timedelta
@@ -332,10 +333,10 @@ def _keep(brand: str, by: str, notes: list[str], plan: dict[str, Any]) -> None:
         gone = {i["id"] for i in carried}
         history = _decided({"items": [i for i in prev.get("items") or [] if i["id"] not in gone]})
         week, stamp = _week(), now()
-        items = [
-            {**i, "id": f"{stamp}-{n}", "week": week, "status": "open"}
-            for n, i in enumerate(plan["items"], 1)
-        ]
+        # The id is the moment plus a number. Two plans in one millisecond (a fast test machine)
+        # would give new work the id of work carried over, so an id already in use is skipped.
+        free = (f"{stamp}-{n}" for n in itertools.count(1) if f"{stamp}-{n}" not in gone)
+        items = [{**i, "id": next(free), "week": week, "status": "open"} for i in plan["items"]]
         generate._write(
             _key(brand),
             {

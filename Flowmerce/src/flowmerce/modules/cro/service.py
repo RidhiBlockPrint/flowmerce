@@ -25,6 +25,7 @@ from . import (
     brief,
     conversion,
     data,
+    designs,
     drop_cards,
     drop_funnel,
     experiments,
@@ -34,6 +35,7 @@ from . import (
     landing,
     landing_detail,
     metrics,
+    page_changes,
     payments,
     playbook,
     promo_codes,
@@ -557,7 +559,7 @@ def product_insights(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """The Products tab: Shopify's sales and refunds per product, GA4 product views and the product
     groups, price bands and products bought together, for the range's complete days; with
     CRO_BUNDLES on, also the basket analysis and bundle ideas, from the same orders (with
-    CRO_BASKET_RULES on, with the trust check)."""
+    CRO_BASKET_RULES on, with the trust check and the matching designs, designs.py)."""
     store, tz, now, p = _plan(brand, rq)
     cur, base = _windows(p, _today(tz, now))
     snap = _orders_for(store, p)
@@ -573,6 +575,8 @@ def product_insights(brand: str, rq: RangeQuery) -> dict[str, Any]:
         window = days_window(cur[0], cur[1], tz)
         report = baskets.trusted_analysis if cfg.basket_rules else baskets.analysis
         out["baskets"] = report(snap, window, products_mod.category)
+        if cfg.basket_rules:
+            out["baskets"]["designs"] = designs.matching(snap, window, products_mod.category)
     return out
 
 
@@ -639,6 +643,74 @@ def landing_bounce(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """The Overview's landing page bounce card for the range (two of the Landing pages tab's
     queries, shared through the ShopifyQL cache)."""
     return _session_report(brand, rq, landing.bounce_summary)
+
+
+def journey_seen(brand: str, rq: RangeQuery) -> dict[str, Any]:
+    """The Overview journey's Impressions step (owner, 16 Dec 2026; CRO_JOURNEY_SEEN): how often
+    the store was shown in Google search and in Meta ads on the chosen days, and how many of those
+    showings were clicked (search clicks, ad landing page views); the same reads as Drop points'
+    Seen card, for the chosen days only. Not a step before Visited: visits also come from email,
+    direct and other links. Quiet fallback: switched off answers {"on": false}; a source that cannot
+    be read is shown as not read (logged) and the other still counts; when Google's figures stop
+    before the range ends, `search_to` gives their last day."""
+    if not cro_config().journey_seen:
+        return {"on": False}
+    store, tz, now, p = _plan(brand, rq)
+    today = _today(tz, now)
+    cur, _ = _windows(p, today)
+    search, ads, reach = _together(
+        lambda: _seen_now(brand, cur, _search_impressions),
+        lambda: _seen_now(brand, cur, _ad_impressions),
+        lambda: _search_reaches(store, today),
+    )
+    return {
+        "on": True,
+        "brand": brand,
+        **_window_info(cur, None),
+        **seen_totals(search, ads),
+        "search_pages": "all" if cro_config().gsc_page_read else "blogs",
+        "search_to": reach.day.isoformat() if cur[1] > reach.day else None,
+    }
+
+
+def _seen_now(
+    brand: str, cur: Days, read: Callable[[str, Days], dict[str, dict[str, Any]]]
+) -> dict[str, dict[str, Any]] | None:
+    """One impressions source per page for the days; None when it cannot be read (logged)."""
+    try:
+        return read(brand, cur)
+    except Exception as e:  # noqa: BLE001 - another module's read only hides this source
+        log.info("CRO journey: %s for %s not read: %s", read.__name__, brand, e)
+        return None
+
+
+def seen_totals(
+    search: dict[str, dict[str, Any]] | None, ads: dict[str, dict[str, Any]] | None
+) -> dict[str, Any]:
+    """The Impressions step from each source's per-page figures (None: not read): every showing
+    added up, the clicks that reached the store (Google search clicks, Meta landing page views) and
+    their share of the showings, and each source's own figures (pure)."""
+    lines = [
+        {"key": "search", **_seen_source(drop_funnel.add_up(search, ("impressions", "clicks")))},
+        {"key": "ads", **_seen_source(drop_funnel.add_up(ads, ("impressions", "lpv")))},
+    ]
+    read = [x for x in lines if x["read"]]
+    shown = sum(x["impressions"] for x in read)
+    clicked = sum(x["clicks"] for x in read)
+    return {
+        "impressions": shown if read else None,
+        "clicks": clicked if read else None,
+        "click_rate": traffic.rate(clicked, shown),
+        "sources": lines,
+    }
+
+
+def _seen_source(totals: dict[str, int] | None) -> dict[str, Any]:
+    """One source's line: its showings and the clicks that reached the store (its second figure)."""
+    if totals is None:
+        return {"read": False, "impressions": 0, "clicks": 0}
+    shown, went = totals.values()
+    return {"read": True, "impressions": shown, "clicks": went}
 
 
 def landing_compare(brand: str, mode: str) -> dict[str, Any]:
@@ -2288,7 +2360,8 @@ def change_log(brand: str, days: int) -> dict[str, Any]:
 
 
 def add_change(brand: str, body: dict[str, Any], by: str) -> dict[str, Any]:
-    """Record a store change."""
+    """Record a store change. With a `page` (CRO > Page clicks, "We changed this page") the line
+    starts with that page in square brackets (page_changes.tagged), and Page clicks follows it."""
     store, tz, now = _ctx(brand)
     try:
         day = date.fromisoformat(str(body.get("entry_date") or _today(tz, now).isoformat()))
@@ -2297,6 +2370,13 @@ def add_change(brand: str, body: dict[str, Any], by: str) -> dict[str, Any]:
     change = str(body.get("change") or "").strip()
     if not 1 <= len(change) <= 1000:
         raise InputError("Describe the change in 1 to 1000 characters.")
+    if body.get("page"):  # a change to one page (Page clicks): the page leads the line
+        try:
+            change = page_changes.tagged(str(body["page"]), change)
+        except ValueError as e:
+            raise InputError(str(e)) from None
+        if len(change) > 1000:  # the database allows 1000 with the page
+            raise InputError("Describe the change more briefly: 1000 characters with the page.")
     area = body.get("area") if body.get("area") in AREAS else "other"
     owner = str(body.get("owner") or "").strip()[:200] or None
     return data.add_change(

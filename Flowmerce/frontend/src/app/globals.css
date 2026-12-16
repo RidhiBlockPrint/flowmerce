@@ -1434,8 +1434,6 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ov-card-head h2.ov-serif { font-family: var(--serif); font-weight: 400; font-size: 19px; }
 .ov-info { color: var(--muted); display: inline-flex; cursor: help; }
 .ov-big { font-family: var(--serif); font-size: 40px; line-height: 1.05; letter-spacing: -0.01em; }
-.ov-ibtn { border: 0; background: transparent; width: 34px; height: 34px; border-radius: 8px; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
-.ov-ibtn:hover { background: var(--surface-3); color: var(--ink); }
 /* 14-day strip, as on the calendar */
 .ov-strip-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
 .ov-strip { display: grid; grid-template-columns: repeat(14, minmax(58px, 1fr)); gap: 6px; overflow-x: auto; padding: 2px 2px 4px; }
@@ -1461,6 +1459,26 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 @media (max-width: 1100px) { .ov-trio { grid-template-columns: minmax(0, 1fr); } }
 .ov-halo { padding: 6px; border-radius: 22px; background: var(--surface-2); border: 1px solid var(--line); box-shadow: 0 14px 34px rgba(30, 26, 23, 0.08); }
 .ov-halo > .card { border-radius: 17px; box-shadow: none; }
+/* Compact top row (owner, 16 Dec 2026: "smaller, still clear at a glance"): the big numbers, charts and padding are
+   about a quarter smaller; labels, chips, legends and tips keep their size. Only the five cards of the Overview's top row. */
+.ov-trio { gap: 14px; }
+.ov-trio .ov-side { gap: 14px; }
+.ov-trio .ov-card { padding: 14px 16px; }
+.ov-trio .ov-card-head { margin-bottom: 8px; }
+.ov-trio .ov-big { font-size: 32px; }
+.ov-trio .ov-gauge { max-width: 270px; }
+.ov-trio .ov-wells { gap: 8px; margin-top: 10px; }
+.ov-trio .ov-well { padding: 8px 10px; }
+.ov-trio .ov-well b { font-size: 19px; }
+.ov-trio .ov-vbars { height: 90px; }
+.ov-trio .ov-key { margin-top: 10px; }
+.ov-trio .ov-blocks { height: 100px; gap: 4px; }
+.ov-trio .ov-bcol { gap: 3px; width: 16px; }
+.ov-trio .ov-blk { width: 16px; height: 7px; border-radius: 3px; }
+.ov-trio .ov-money { grid-template-columns: 90px minmax(0, 1fr); margin-top: 8px; }
+.ov-trio .ov-money svg { width: 90px; height: 90px; }
+.ov-trio .ov-vitals { margin-top: 4px; }
+.ov-trio .ov-vitals svg { width: 42px; height: 42px; }
 .ov-orders { display: flex; justify-content: space-between; gap: 14px; align-items: flex-end; }
 .ov-key { margin-top: 16px; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .ov-key i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
@@ -1500,44 +1518,15 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ov-vtip b { display: block; }
 .ov-vdays { display: flex; gap: 4px; margin-top: 6px; }
 .ov-vdays span { flex: 1; text-align: center; font-size: 10.5px; color: var(--muted); }
-/* sales chart (after the reference recording: event bands, peak label, average line, hover tooltip, 8-week strip) */
-.ov-swatch { display: inline-block; width: 14px; height: 0; border-top: 2.5px solid var(--info); vertical-align: middle; }
-.ov-swatch.dash { border-top: 2px dashed var(--faint); }
-.ov-chart { position: relative; touch-action: pan-y; }
-.ov-chart svg { display: block; max-width: 100%; height: auto; cursor: crosshair; }
-.ov-band { fill: var(--saffron-soft); }
-.ov-grid { stroke: var(--line-2); stroke-width: 1; }
-.ov-ylab { font-size: 11px; fill: var(--muted); text-anchor: end; font-family: var(--sans); }
-.ov-xlab { font-size: 11px; fill: var(--muted); text-anchor: middle; font-family: var(--sans); }
-.ov-area { fill: var(--info); fill-opacity: 0.1; }
-.ov-line { fill: none; stroke: var(--info); stroke-width: 2.6; stroke-linejoin: round; }
-.ov-pline { fill: none; stroke: var(--faint); stroke-width: 2; stroke-dasharray: 6 5; }
-.ov-cbar { fill: var(--info); } .ov-cbar.on { fill: #1f4468; }
-.ov-pbar { fill: none; stroke: var(--faint); stroke-width: 1.4; stroke-dasharray: 3 3; }
-.ov-avg { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 4; }
-.ov-avg-lab { font-size: 11px; fill: var(--ink-2); text-anchor: start; font-family: var(--sans); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
-.ov-cross { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 3; }
-.ov-dot { fill: var(--info); stroke: var(--surface); stroke-width: 2; }
-.ov-peak { position: absolute; transform: translate(-50%, -150%); background: var(--info); color: #fff; font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 7px; white-space: nowrap; pointer-events: none; }
-.ov-evlab { position: absolute; transform: translateX(-50%); pointer-events: none; }
-/* On a narrow chart (a phone) an event shows its star only; croOverview.jsx decides, so its spacing matches. */
-.ov-chart .ov-evlab.icon-only { font-size: 0; gap: 0; padding: 3px 5px; }
-.ov-tip { position: absolute; top: 30%; min-width: 210px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 28px rgba(30, 26, 23, 0.14);
-  padding: 10px 12px; font-size: 12px; pointer-events: none; z-index: 2; }
-.ov-tip .d { font-weight: 700; font-size: 12.5px; margin-bottom: 6px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.ov-tip .r { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 6px; align-items: center; margin: 2px 0; }
-.ov-brush { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); position: relative; height: 40px; overflow: hidden; }
-.ov-brush svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.ov-brush path { fill: var(--info); fill-opacity: 0.12; stroke: var(--info); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
-/* Full width, slid sideways by `transform` (the strip clips the rest): sliding no longer re-lays out the page on every
-   frame, as moving `left` did (8 Dec 2026). */
-.ov-win { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; background: rgba(47, 93, 138, 0.1); border-left: 2px solid var(--info); transition: transform 0.3s ease; }
-.ov-table-wrap { overflow: auto; max-height: 360px; border: 1px solid var(--line-2); border-radius: 10px; }
 /* journey and actions */
 .ov-two { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; align-items: start; }
 @media (max-width: 1000px) { .ov-two { grid-template-columns: minmax(0, 1fr); } }
 .ov-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 @media (max-width: 640px) { .ov-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 641px) { .ov-steps.five { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.ov-step-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.ov-step-pct { font-size: 15px; color: var(--muted); }
+.ov-step-pct b { font-size: 15px; font-weight: 700; color: var(--ink); letter-spacing: 0; }
 .ov-step { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 5px; align-items: flex-start; min-width: 0; }
 .ov-step b { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .ov-step .lane-chip { max-width: 100%; white-space: normal; }
@@ -2208,6 +2197,10 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .nav-module .nav-adv-toggle { height: 30px; font-size: 12px; color: var(--muted); }
 .nav-module .nav-adv-toggle:hover, .nav-module .nav-adv-toggle.open { color: var(--ink-2); background: transparent; }
 .nav-module .nav-sub.nav-sub-adv { margin: 0 0 2px 10px; border-left-style: dashed; }
+/* A named group of pages (CRO, owner 16 Dec 2026) reads like a page, not like the quieter Advanced. */
+.nav-module .nav-fold .nav-adv-toggle { font-size: 13px; color: var(--ink-2); font-weight: 600; }
+.nav-module .nav-fold .nav-adv-toggle:hover { background: color-mix(in srgb, var(--mod) 9%, var(--surface)); }
+.nav-module .nav-fold + .nav-fold, .nav-module .nav-fold + .nav-adv { margin-top: 0; }
 .nav-module .nav-sub.nav-sub-adv .nav-item.active::before { left: -14px; }
 
 .sidebar-foot { border-top-color: var(--line); }
@@ -2786,7 +2779,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .t th, .pill, .act-label, .cro-cap, .chart .axis-text, .cro-vs-lines, .cro-fstep .prev em, .cro-bounce em,
   .age-body.compact .age-pct, .cro-side .k, .cro-side .facts span, .cro-band.hd, .cro-band .bar em,
   .cro-stat .s, .cro-hist-l, .cro-ibars div,
-  .ov-vtip, .ov-vdays span, .ov-bdays span, .ov-gends, .ov-gchip, .ov-peak, .ov-vitals .k, .hm-d, .hm-h { font-size: 12px; }
+  .ov-vtip, .ov-vdays span, .ov-bdays span, .ov-gends, .ov-gchip, .ov-vitals .k, .hm-d, .hm-h { font-size: 12px; }
 
   /* Wide tables marked `sticky-first` (Ads campaigns, CBO health, ads): the name column stays in view while the rest
      slides; its shadow shows there is more to the right. Opt-in, because the white cell would hide the row tints other
@@ -2847,8 +2840,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .segbar-legend { row-gap: 0; }
   .segbar-key { min-height: 32px; }
 
-  /* CRO Overview (owner, 8 Dec 2026): the Store conversion gauge comes first. (Its holidays show as stars only on a
-     narrow chart: .ov-evlab.icon-only, set by croOverview.jsx.) */
+  /* CRO Overview (owner, 8 Dec 2026): the Store conversion gauge comes first. */
   .ov-trio > .ov-halo { order: -1; }
 
   /* Ads overview: the figures come before Today's plan. */
