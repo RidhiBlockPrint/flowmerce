@@ -634,6 +634,12 @@ def landing_pages(brand: str, rq: RangeQuery) -> dict[str, Any]:
     return _session_report(brand, rq, landing.landing_pages)
 
 
+def landing_bounce(brand: str, rq: RangeQuery) -> dict[str, Any]:
+    """The Overview's landing page bounce card for the range (two of the Landing pages tab's
+    queries, shared through the ShopifyQL cache)."""
+    return _session_report(brand, rq, landing.bounce_summary)
+
+
 def landing_compare(brand: str, mode: str) -> dict[str, Any]:
     """Every landing page week on week ('week') or month on month ('month'), complete days."""
     store, tz, now = _ctx(brand)

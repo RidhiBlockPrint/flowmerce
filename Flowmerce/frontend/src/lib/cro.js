@@ -27,6 +27,9 @@ export const TABS = [
     // What shoppers look at, want, buy and search for, by category, shape, edge, colour and print (owner, 14 Dec 2026;
     // docs/plans/cro-customer-interest.md).
     { key: 'interest', label: 'Customer interest' },
+    // Which product pages turn views into add-to-carts and which listing pages lead on to a product (owner, 14 Dec 2026;
+    // docs/plans/cro-page-clicks.md).
+    { key: 'clicks', label: 'Page clicks' },
     { key: 'conversion', label: 'Conversion' },
     { key: 'landing', label: 'Landing pages' },
     { key: 'checkout', label: 'Cart & checkout' },
@@ -1064,4 +1067,33 @@ export function ideasMadeText(ideas, when) {
     if (ideas.dropped)
         parts.push(`${ideas.dropped} idea${ideas.dropped === 1 ? '' : 's'} left out (words or figures that did not match, repeats, or ideas already marked)`);
     return `${parts.join(' · ')}.`;
+}
+
+/* ------------------------------------------------------------------ Page clicks (components/croPageClicks.jsx) */
+/** "11.6 of 100" for a rate in %. */
+export function ofHundred(rate) {
+    return rate === null || rate === undefined ? '—' : `${rate.toFixed(1)} of 100`;
+}
+
+/** "between 6.5 and 9.1" for a 95% range. */
+export function rangeText(lo, hi) {
+    return `between ${lo.toFixed(1)} and ${hi.toFixed(1)}`;
+}
+
+/** "about $1,213" for whole cents; null when there is no amount. */
+export function aboutMoney(cents) {
+    return cents ? `about ${money(cents / 100, 'USD', 0)}` : null; // money() rounds to whole dollars
+}
+
+/** What a product page is compared with, itself left out: "Other tablecloths", "Other products". */
+export function othersText(comparedWith) {
+    return comparedWith === 'all products' ? 'Other products' : `Other ${comparedWith.toLowerCase()}`;
+}
+
+/** What the phone / computer comparison says, in words; null when there are too few views to tell. */
+export function phoneText(devices, unit) {
+    if (!devices || devices.phone === 'too_few') return null;
+    const pc = devices.desktop.rate, ph = devices.mobile.rate;
+    if (devices.phone === 'same') return `Phone and computer about the same (${ph.toFixed(1)} and ${pc.toFixed(1)} ${unit}).`;
+    return `Phone ${devices.phone === 'lower' ? 'clearly lower' : 'clearly higher'}: ${ph.toFixed(1)} against ${pc.toFixed(1)} on a computer ${unit}.`;
 }

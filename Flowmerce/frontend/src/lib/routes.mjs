@@ -63,6 +63,8 @@ export const NAV = [
         { to: '/cro', tab: 'homepage', label: 'Homepage ideas', icon: 'home' },
         // What shoppers look at, want, buy and search for (owner, 14 Dec 2026; docs/plans/cro-customer-interest.md).
         { to: '/cro', tab: 'interest', label: 'Customer interest', icon: 'star' },
+        // Click rates of product and listing pages, each against pages of its own kind (owner, 14 Dec 2026; docs/plans/cro-page-clicks.md).
+        { to: '/cro', tab: 'clicks', label: 'Page clicks', icon: 'analytics' },
         { to: '/cro', tab: 'conversion', label: 'Conversion', icon: 'target' },
         { to: '/cro', tab: 'landing', label: 'Landing pages', icon: 'link' },
         { to: '/cro', tab: 'checkout', label: 'Cart & checkout', icon: 'store' },

@@ -1,0 +1,92 @@
+// Run with: node --test tests/cro-page-clicks.test.mjs   (from the frontend folder; no packages needed)
+// CRO > Page clicks (owner, 14 Dec 2026; docs/plans/cro-page-clicks.md): the words the screen uses, its place in the sidebar,
+// its one request, its type size, and the demo answering in the shape of /api/cro/page-clicks.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { demoRequest, resetDemo } from '../src/demo/index.js';
+import { TABS, aboutMoney, ofHundred, othersText, phoneText, rangeText } from '../src/lib/cro.js';
+import { NAV, tabLabel } from '../src/lib/routes.mjs';
+
+const get = (p) => demoRequest('GET', p);
+const screen = readFileSync(new URL('../src/components/croPageClicks.jsx', import.meta.url), 'utf8');
+const cro = readFileSync(new URL('../src/views/Cro.jsx', import.meta.url), 'utf8');
+
+test('the words: rates, ranges and money', () => {
+    assert.equal(ofHundred(6.7), '6.7 of 100');
+    assert.equal(ofHundred(0), '0.0 of 100');
+    assert.equal(ofHundred(null), '—');
+    assert.equal(ofHundred(undefined), '—');
+    assert.equal(rangeText(4.7, 8.8), 'between 4.7 and 8.8');
+    assert.equal(rangeText(0, 3.7), 'between 0.0 and 3.7');
+    assert.equal(aboutMoney(123486), 'about $1,235');
+    assert.equal(aboutMoney(49), 'about $0');
+    assert.equal(aboutMoney(0), null);
+    assert.equal(aboutMoney(null), null);
+});
+
+test('what a product page is compared with', () => {
+    assert.equal(othersText('Tablecloths'), 'Other tablecloths');
+    assert.equal(othersText('Pillow covers'), 'Other pillow covers');
+    assert.equal(othersText('all products'), 'Other products');
+});
+
+test('the Phone and computer card stays when only the collections came back', () => {
+    assert.match(screen, /\{d\.products \|\| d\.listings \? <Kinds p=\{d\.products\} l=\{d\.listings\}\/> : null\}/);
+    assert.match(screen, /\(p\?\.kinds \?\? \[\]\)/);
+});
+
+test('phone against computer, in words', () => {
+    const side = (rate) => ({ views: 1000, rate, lo: rate - 1, hi: rate + 1 });
+    assert.equal(phoneText({ desktop: side(8.6), mobile: side(7.7), phone: 'lower' }, 'of 100'),
+        'Phone clearly lower: 7.7 against 8.6 on a computer of 100.');
+    assert.equal(phoneText({ desktop: side(2.0), mobile: side(6.5), phone: 'higher' }, 'of 100'),
+        'Phone clearly higher: 6.5 against 2.0 on a computer of 100.');
+    assert.equal(phoneText({ desktop: side(3.0), mobile: side(3.2), phone: 'same' }, 'of 100'),
+        'Phone and computer about the same (3.2 and 3.0 of 100).');
+    assert.equal(phoneText({ desktop: side(3.0), mobile: side(3.2), phone: 'too_few' }, 'of 100'), null);
+    assert.equal(phoneText(undefined, 'of 100'), null);
+});
+
+test('Page clicks sits after Customer interest in the sidebar and opens its own screen', () => {
+    const keys = TABS.map((t) => t.key);
+    assert.equal(keys.indexOf('clicks'), keys.indexOf('interest') + 1);
+    assert.equal(tabLabel('/cro', 'clicks'), 'Page clicks');
+    const item = NAV.find((e) => e.id === 'cro').items.find((i) => i.tab === 'clicks');
+    assert.equal(item.label, 'Page clicks');
+    assert.match(cro, /tab === 'clicks' \? <PageClicks brand=\{brand\}\/>/);
+});
+
+test('the screen makes one request and keeps its type 15 px or more', () => {
+    assert.equal(screen.match(/useApi\(/g).length, 1);
+    assert.match(screen, /useApi\(`\/cro\/page-clicks\$\{qs\(\{ brand \}\)\}`\)/);
+    for (const m of screen.matchAll(/fontSize: (\d+)/g)) assert.ok(Number(m[1]) >= 15, `fontSize ${m[1]}`);
+    assert.doesNotMatch(screen, /className="[^"]*\b(xs|small)\b/);
+    // notes go to Updates through Notice, never a box of their own
+    assert.match(screen, /<Notice key=\{k\} tone="info"/);
+});
+
+test('the demo answers in the shape of /api/cro/page-clicks', async () => {
+    resetDemo();
+    for (const brand of ['ridhi', 'cpc']) {
+        const d = await get(`/cro/page-clicks?brand=${brand}`);
+        assert.equal(d.days, 28);
+        assert.equal(d.min_views, 100);
+        assert.match(d.from, /^\d{4}-\d\d-\d\d$/);
+        assert.ok(d.from < d.to);
+        assert.deepEqual(d.notes, {});
+        const p = d.products;
+        for (const x of p.fix) {
+            assert.equal(x.verdict, 'below');
+            assert.ok(x.hi < x.yardstick, `${x.title}: the whole range is below its kind`);
+            assert.ok(x.lost_cents > 0 && Number.isInteger(x.lost_cents));
+            for (const k of ['desktop', 'mobile']) assert.ok('rate' in x.devices[k] && 'lo' in x.devices[k]);
+        }
+        for (const x of p.best) assert.ok(x.lo > x.yardstick && x.verdict === 'above');
+        assert.ok(p.kinds.every((k) => ['lower', 'higher', 'same', 'too_few'].includes(k.devices.phone)));
+        const l = d.listings;
+        for (const x of l.fix) assert.ok(x.hi < l.collection_per_100 && x.missed_opens > 0);
+        assert.equal(l.home.kind, 'home');
+        assert.equal(l.search.kind, 'search');
+    }
+});

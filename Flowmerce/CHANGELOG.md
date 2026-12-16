@@ -83,6 +83,23 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   code (read only): rows and totals identical to Firebase's for 9 of the 10 reports, both stores. Site search
   differs because Shopify fills it in for days after Firebase marked them final (plan 5d); not changed.
 
+## 2026-12-15 (CRO Page clicks, phase 1)
+
+### Added
+- CRO › **Page clicks**, its own sidebar page after Customer interest (owner, 14 Dec 2026: "each page tracking click rate
+  product page landing page … more reliable and scalable"; `docs/plans/cro-page-clicks.md`). For the last 28 days GA4 has
+  finished (US visitors): each product page's Add to cart clicks per 100 views against products of its own kind (a quilt
+  against quilts), each collection's product pages opened per 100 views against all collections, the homepage and search,
+  phone against computer per kind, and about what the weak product pages cost (Shopify orders per add-to-cart x price).
+  A page is judged only with 100 views and when its whole 95% range is on one side, against the other pages of its kind
+  (itself left out). The money is a rough figure, likely high (GA4 counts clicks, Shopify counts visits).
+- `GET /api/cro/page-clicks` (`cro/page_clicks.py`): four GA4 reads, one Shopify read and the product list at once, kept
+  in memory per store for its days. One request when the page opens; measured cold 3.0 s (Ridhi), 1.5-2.7 s (CPC), then a
+  few ms. Nothing is stored and nothing is written anywhere.
+- First read (15 Nov - 12 Dec 2026), Ridhi: 6.7 Add to cart clicks per 100 product page views (tablecloths 7.8, quilts
+  4.5); the phone clearly lower than the computer for tablecloths, quilts and napkins; about $7,112 missed on 24 weak
+  product pages; `/collections/all` leads to 17 product pages per 100 views against 43.7 for collections.
+
 ## 2026-12-14 (Sync step 3: Amazon MCF orders and FBA stock move from Firebase into Flowmerce)
 
 ### Added
@@ -101,6 +118,43 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 - pytest passed (51 new sync tests), ruff and mypy clean; 18 deliberate breaks, all caught; reviewer PASS, its points
   fixed (one connection pool per round, Retry-After of 0 waits, an MCF order refusal never logs Amazon's text). Not yet run against
   Amazon: no Amazon keys on this computer or the Droplet.
+
+## 2026-12-14 (Ads pages: the account and rules kept until a save)
+
+### Changed
+- **Ads > Checks opened in about 0.7 s after 5 quiet minutes** (owner asked, 14 Dec 2026). Every Ads page first read
+  the ad account (3 reads one after another) and the team's rules, kept only 5 minutes. When Flowmerce fills Ads
+  itself (`NEW_DB_FLOWMERCE_FILLS` lists `ads`), both change only when this app saves them (a sync's start and end,
+  a rules save), and every save clears them, so they are now kept until a save, at most an hour (`ads/data.py`
+  `KEEP_SECONDS`). The hour caps how long a change saved elsewhere (the local app shares the database; the Ads
+  back-fill script) takes to show. When the database team fills Ads, they stay 5 minutes. A read that a save
+  overtakes is not kept, and saving rules reads the saved rules fresh (`rules_as_saved`), so a save never writes an
+  older copy back. Measured locally against the database, Checks after 6 quiet minutes: Ridhi 0.60 s to 0.42 s,
+  CPC 0.40 s to 0.23 s. Other small rows (newest saved day, exchange rate, Google campaigns) stay 5 minutes. Tests:
+  `tests/unit/ads/test_kept_reads.py` (one per save that must clear them). Undo: revert this change; no setting or
+  stored data.
+
+## 2026-12-14 (CRO Overview: where visitors leave at once)
+
+### Added
+- CRO › Overview › **Where visitors leave at once**, after the shopper journey (owner, 14 Dec 2026: "bounce back
+  rate at landing pages on the overview"). For the chosen complete days (shown on the card): the bounce of the 200
+  busiest landing pages together, against the comparison over the pages seen in both periods (so a page new this
+  time cannot make the store look changed); the five busiest landing pages with their visits, bounce and change in
+  points; the pages whose bounce rose 5 points or more marked red and named, with what to check; a link to the
+  Landing pages tab. Bounce is Shopify's (a visit that saw only one page; bots left out).
+- `GET /api/cro/landing-bounce` (`cro/landing.py` `bounce_summary`): two Shopify reads, the same two the Landing
+  pages tab starts with (same text, so either reuses the other's cached answer). The Overview still makes one
+  request (its combined request has one more part).
+- Checks: pytest (12 new tests), ruff, mypy; node tests (4 new); a break-check of 17 deliberate breaks, all caught.
+  Reviewer's points fixed: the change "together" uses only pages seen in both periods; when Shopify does not send
+  the days before, the card says so and the log names it; the card shows its dates.
+  On live data (Ridhi): the card's part takes about 0.9-1.3 s the first time for a new range and 0.02 s after; the
+  Overview's combined request took about 1.1 s for a new day with or without it. Opening many new ranges within a
+  minute can hit Shopify's report allowance (1,000 points a minute per store); the card then shows why and the rest
+  of the page is unaffected. After a restart (nothing cached) the Overview's combined request took about 3-3.6 s
+  with the card. Browser check at 1600 and 390 px.
+
 
 ## 2026-12-14 (CRO Customer interest: what our shoppers want, and what to push)
 

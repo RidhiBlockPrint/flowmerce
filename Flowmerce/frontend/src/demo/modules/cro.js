@@ -930,6 +930,54 @@ function demoJourney(brand, to) {
       row('/products/demo-indigo-quilt', 769, 762, 1011, 140, 82, 61, 3.2, 1.9), row('/blogs/news/care-guide', 1126, 26, 1490, 9, 4, 2, 6.8, null)] } };
 }
 
+/** CRO > Page clicks (owner, 14 Dec 2026): made-up pages in the /api/cro/page-clicks shape (modules/cro/page_clicks.py for_tab),
+ * the 28 days ending two days before `to`. */
+function demoPageClicks(brand, to) {
+  const k = brand === 'cpc' ? 0.4 : 1;
+  const last = shiftDate(to, -1);
+  const dev = (pcViews, pcHits, phViews, phHits, share) => {
+    const side = (n, h) => {
+      const r = n ? h / n : 0, half = share ? 1.96 * Math.sqrt(r * (1 - r) / Math.max(n, 1)) : 1.96 * Math.sqrt(Math.max(h, 1)) / Math.max(n, 1);
+      return { views: n, rate: n ? round(r * 100, 1) : null, lo: round(Math.max(0, r - half) * 100, 1), hi: round((r + half) * 100, 1) };
+    };
+    const desktop = side(Math.round(pcViews * k), Math.round(pcHits * k)), mobile = side(Math.round(phViews * k), Math.round(phHits * k));
+    const phone = desktop.views < 300 || mobile.views < 300 ? 'too_few' : mobile.hi < desktop.lo ? 'lower' : mobile.lo > desktop.hi ? 'higher' : 'same';
+    return { desktop, mobile, phone };
+  };
+  // [id, title, kind, views, add-to-carts, price]
+  const fix = [[901, 'Demo Rust Square Tablecloth', 'Tablecloths', 2138, 109, 62], [902, 'Demo Mixed Embroidered Napkins', 'Napkins', 915, 28, 38],
+    [903, 'Demo Prune Round Tablecloth', 'Tablecloths', 277, 9, 70], [904, 'Demo Indigo Floral Quilt', 'Quilts', 958, 25, 140]];
+  const best = [[911, 'Demo Ruby Stripe Tablecloth', 'Tablecloths', 1710, 205, 62], [912, 'Demo Sage Scallop Tablecloth', 'Tablecloths', 1420, 160, 64],
+    [913, 'Demo Ruby Stripe Napkins', 'Napkins', 402, 61, 36]];
+  const kinds = { Tablecloths: 7.8, Quilts: 4.5, Napkins: 8.1 };
+  const page = ([id, title, kind, v, c, price], below) => {
+    const views = Math.round(v * k), carts = Math.round(c * k), r = carts / views, half = 1.96 * Math.sqrt(r * (1 - r) / views), yard = kinds[kind] / 100;
+    const missed = below ? Math.round(views * (yard - r)) : 0;
+    return { product_id: id, title, handle: null, category: kind, compared_with: kind, views, carts, rate: round(r * 100, 1), lo: round((r - half) * 100, 1), hi: round((r + half) * 100, 1),
+      yardstick: kinds[kind], verdict: below ? 'below' : 'above', missed_carts: missed, lost_cents: below ? Math.round(missed * 0.385 * price * 100) : null,
+      gain_carts: below ? 0 : Math.round(views * (r - yard)), devices: dev(views * 0.2, carts * 0.24, views * 0.75, carts * 0.72, true) };
+  };
+  const products = { views: Math.round(105948 * k), carts: Math.round(7143 * k), rate: 6.7, orders_per_cart: 38.5, judged: Math.round(202 * k), judged_views_share: 85.7,
+    too_few: Math.round(520 * k), unknown_views: 0, below_count: Math.round(23 * k), above_count: Math.round(25 * k),
+    kinds: [{ category: 'Tablecloths', products: 220, judged: 110, own_yardstick: true, views: Math.round(52517 * k), carts: Math.round(4096 * k), rate: 7.8, devices: dev(9900, 851, 40800, 3142, true) },
+      { category: 'Quilts', products: 90, judged: 45, own_yardstick: true, views: Math.round(24089 * k), carts: Math.round(1084 * k), rate: 4.5, devices: dev(4600, 290, 18700, 804, true) },
+      { category: 'Napkins', products: 40, judged: 12, own_yardstick: true, views: Math.round(7896 * k), carts: Math.round(640 * k), rate: 8.1, devices: dev(1500, 168, 6100, 470, true) },
+      { category: 'Pillow covers', products: 30, judged: 8, own_yardstick: true, views: Math.round(5078 * k), carts: Math.round(208 * k), rate: 4.1, devices: dev(1000, 30, 3900, 172, true) }],
+    fix: fix.map((x) => page(x, true)), best: best.map((x) => page(x, false)) };
+  products.lost_cents = Math.round(products.fix.reduce((a, x) => a + x.lost_cents, 0) * 2.6);
+  const col = (pg, v, o, below, yard = 0.437) => {
+    const views = Math.round(v * k), opens = Math.round(o * k), half = 1.96 * Math.sqrt(Math.max(opens, 1));
+    return { page: pg, kind: pg === '/' ? 'home' : pg === '/search' ? 'search' : 'collection', views, opens, per_100: round(opens / views * 100, 1),
+      lo: round((opens - half) / views * 100, 1), hi: round((opens + half) / views * 100, 1), verdict: below === null ? 'usual' : below ? 'below' : 'above', missed_opens: below ? Math.round(views * yard - opens) : 0 };
+  };
+  const colFix = [col('/collections/all', 2008, 341, true), col('/collections/all-pillow-covers', 2261, 631, true), col('/collections/fall-tablecloth', 4338, 1583, true)];
+  const colBest = [col('/collections/kitchen-towels', 179, 140, false), col('/collections/scallop-curtains', 323, 210, false), col('/collections/piping-scallop-stripe-tablecloth', 9054, 4980, false)];
+  const listings = { collection_views: Math.round(90287 * k), collection_opens: Math.round(39442 * k), collection_per_100: 43.7, collections_judged: Math.round(39 * k), collections_too_few: Math.round(54 * k),
+    collection_devices: dev(14433, 5398, 66403, 30944, false), below_count: Math.round(18 * k), fix: colFix, best: colBest,
+    home: col('/', 8125, 4420, null), search: col('/search', 8315, 3742, null), collections: [...colBest.slice(2), ...colFix], own_pages: [] };
+  return { brand, days: 28, min_views: 100, min_device_views: 300, from: shiftDate(last, -27), to: last, products, listings, notes: {}, cut_off: [] };
+}
+
 /** CRO > Customer interest (owner, 14 Dec 2026): made-up groups in the /api/cro/interest shape
  * (modules/cro/interest.py summary), the four weeks to the last whole week before `to` against the four before. */
 function demoInterest(brand, to) {
@@ -1129,6 +1177,21 @@ export const routes = [
       by_source: rows([['social', 0.4, 58, 1.4, 1.1], ['direct', 0.3, 35, 3.1, -0.4], ['search', 0.2, 41, 2.4, 0.2], ['email', 0.06, 47, 4.2, -1.0]]),
       by_device: rows([['mobile', 0.72, 51, 1.9, 0.7], ['desktop', 0.2, 39, 3.6, -0.5], ['tablet', 0.08, 46, 2.2, 0.1]]), errors: {} };
   }],
+  // The Overview's bounce card: the Landing pages answer above, cut down as /api/cro/landing-bounce gives it.
+  ['GET', '/cro/landing-bounce', (ctx) => {
+    const full = routes.find(([m, path]) => m === 'GET' && path === '/cro/landing-pages')[2](ctx);
+    const pick = ({ path, page_type, sessions, bounce_rate, previous_bounce_rate, bounce_change_pts, bounce_flag }) =>
+      ({ path, page_type, sessions, bounce_rate, previous_bounce_rate, bounce_change_pts, bounce_flag });
+    const pages = full.pages.map(pick);
+    const visits = pages.reduce((a, x) => a + x.sessions, 0);
+    const visitsBefore = full.pages.reduce((a, x) => a + x.previous_sessions, 0);
+    const before = full.pages.reduce((a, x) => a + x.previous_sessions * x.previous_bounce_rate, 0) / visitsBefore;
+    const now = pages.reduce((a, x) => a + x.sessions * x.bounce_rate, 0) / visits;
+    const rose = pages.filter((x) => x.bounce_flag);
+    return { brand: full.brand, from: full.from, to: full.to, window: full.window, errors: {}, bounce_definition: full.bounce_definition, bounce_flag_pts: 5, min_sessions: 100,
+      all: { sessions: visits, bounce_rate: round(now), previous_bounce_rate: round(before), bounce_change_pts: round(now - before) },
+      top: pages.slice(0, 5), rose: rose.slice(0, 3), rose_count: rose.length };
+  }],
   ['GET', '/cro/landing-grids', ({ query, db }) => {
     const { brand } = storeOf(query);
     const p = plan(db, brand, query, 28, false);
@@ -1150,6 +1213,7 @@ export const routes = [
   ['GET', '/cro/journey', ({ query, db }) => demoJourney(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
   ['GET', '/cro/homepage-ideas', ({ query, db }) => demoHomepage(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
   ['GET', '/cro/interest', ({ query, db }) => demoInterest(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
+  ['GET', '/cro/page-clicks', ({ query, db }) => demoPageClicks(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
   ['GET', '/cro/homepage-offers', ({ query, db }) => demoOffers(storeOf(query).brand, complete(db, storeOf(query).brand).at(-1).date)],
   ['PUT', '/cro/homepage-sites', ({ query, body }) => {
     const { brand } = storeOf(query);
