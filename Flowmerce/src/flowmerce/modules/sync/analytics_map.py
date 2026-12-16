@@ -17,6 +17,10 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 ROW_LIMIT = 10_000  # one ShopifyQL answer holds at most this many rows
+FINAL_AFTER_DAYS = 4  # a day older than this is final (Firebase's rule for every report)
+# Shopify fills its search report in about 3 days late, some days later still: Firebase saved 3 Dec
+# 2026 empty and 2 and 5 Dec part-filled (checked 15 Dec). Search days stay open for 14 days.
+SEARCH_FINAL_AFTER_DAYS = 14
 
 Row = dict[str, Any]
 
@@ -43,6 +47,7 @@ class Report:
     key: tuple[str, ...]
     humans_only: bool = False  # the question leaves bots out, so it needs Ctx.human
     landing_sales: bool = False  # orders and sales per page come from a second question
+    final_after_days: int = FINAL_AFTER_DAYS  # read again until a day is this old
 
 
 # ---------------------------------------------------------------------------- small readers
@@ -470,6 +475,7 @@ REPORTS: tuple[Report, ...] = (
         ),
         _search,
         ("day", "search_term"),
+        final_after_days=SEARCH_FINAL_AFTER_DAYS,
     ),
     Report(
         "sq_web_vitals_daily",

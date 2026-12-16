@@ -2,8 +2,9 @@
 guard and the /api router. This is the backend API only; the Next.js frontend (frontend/) renders the pages
 and forwards /api/* here.
 
-Every request is refused with 403 unless it comes from a loopback address. The single exception is POST /api/hooks/workflow, which has its
-own X-Workflow-Secret check.
+Every request is refused with 403 unless it comes from a loopback address. The two exceptions (HOOK_PATHS, exact
+method and path) are POST /api/hooks/workflow, which has its own X-Workflow-Secret check, and POST /api/hooks/shopify,
+which checks Shopify's signature (modules/sync/webhooks.py) and answers 404 while switched off.
 
 Local operator mode (your own computer): requests that pass act as the local administrator record; there is no sign-in.
 Hosted mode (config.hosted): the loopback caller is the Next.js frontend, and each /api call acts as the person whose
@@ -40,6 +41,8 @@ from .util import HttpError
 
 # The backend only returns JSON (and the /api/docs page, which is exempt below), so nothing may load or embed.
 CSP = "default-src 'none'; frame-ancestors 'none'"
+# Reachable without signing in (POST only, exact paths); each checks its own secret or signature.
+HOOK_PATHS = ("/api/hooks/workflow", "/api/hooks/shopify")
 
 def access_refusal(user: dict, method: str, path: str) -> str | None:
     """Why this person's access (Flowmerce's own sign-in, accounts.py) rules the call out,
@@ -54,9 +57,9 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def guard(request: Request, call_next):
         path = request.url.path
-        # The workflow webhook is the only thing reachable from other computers: it checks its own secret.
-        # The match is exact (method and path); no other path is exempt.
-        is_webhook = request.method == "POST" and path == "/api/hooks/workflow"
+        # The workflow webhook and Shopify's webhook are the only things reachable from other computers:
+        # each checks its own secret or signature. The match is exact (method and path); no other path is exempt.
+        is_webhook = request.method == "POST" and path in HOOK_PATHS
         if not is_webhook and not is_loopback_client(request):
             resp = JSONResponse({"error": "Flowmerce is in local operator mode and only answers requests from this computer.",
                                  "code": "local_only"}, status_code=403)
@@ -120,6 +123,7 @@ def create_app() -> FastAPI:
     _include_cro(app)        # likewise
     _include_ads(app)        # likewise
     _include_creative(app)   # likewise
+    _include_sync_hooks(app)  # likewise
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PATCH", "PUT", "DELETE"])
     def api_not_found(rest: str):
@@ -170,6 +174,16 @@ def _include_creative(app: FastAPI) -> None:
     app.include_router(creative)
 
 
+def _include_sync_hooks(app: FastAPI) -> None:
+    """Mount POST /api/hooks/shopify (Shopify's instant messages, modules/sync). Kept independent."""
+    try:
+        from ..sync.api import router as sync_hooks
+    except Exception:  # noqa: BLE001 - a broken optional module must never stop SEO
+        print(f"Shopify webhook receiver not loaded:\n{traceback.format_exc()}")
+        return
+    app.include_router(sync_hooks)
+
+
 def _start_ads_scheduler() -> None:
     try:
         from ..ads import scheduler as ads_scheduler
@@ -218,6 +232,7 @@ SYNC_JOBS = (
     ("catalog", "copying Shopify products, stock, refunds and returns"),
     ("amazon", "copying Amazon MCF orders and FBA stock"),
     ("analytics", "copying Shopify's own reports (sq_* tables)"),
+    ("webhook_setup", "pointing Shopify's instant messages (webhooks) at Flowmerce"),
 )
 
 

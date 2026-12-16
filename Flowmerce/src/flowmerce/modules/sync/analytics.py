@@ -10,6 +10,7 @@ in the order of `REPORTS`, until the store's ANALYTICS_SECONDS are used:
    on next round. It carries on from the cursor the Firebase backend left (all tables were done
    up to 10 Dec 2026).
 2. Refresh: the last 3 days and today are read again once the last refresh is 5.5 hours old.
+   Site search keeps its last 14 days open, as Shopify fills that report in late (15 Dec 2026).
 
 Errors: nothing here is shown to a person. Each table fails on its own and Shopify's reason is kept
 in the cursor; a failed table is tried again after 24 hours (20 minutes when Shopify only said slow
@@ -23,6 +24,7 @@ READS ONLY from Shopify; every write goes through the database's `sq_ingest`. No
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import os
 import re
@@ -36,6 +38,7 @@ from ..cro.shopify import shopifyql
 from ..shipping.config import flowmerce_fills, is_new_db, shipping_config
 from ..shipping.supabase import client
 from .analytics_map import (
+    FINAL_AFTER_DAYS,
     REPORTS,
     ROW_LIMIT,
     Ctx,
@@ -65,7 +68,6 @@ log = logging.getLogger(__name__)
 STREAM = "shopify.analytics"
 MODE = "incremental"
 HISTORY_DAYS = 396  # about 13 months
-FINAL_AFTER_DAYS = 4  # a day older than this is final
 REFRESH_EVERY = 5.5 * 3600
 RETRY_FAILED = 24 * 3600
 RETRY_SLOWED = 20 * 60  # Shopify only said slow down: not a broken question, try again soon
@@ -235,7 +237,7 @@ def _learn_human_spelling(run: _Run, cursor: dict[str, Any]) -> None:
 
 def _history(run: _Run, report: Report, state: dict[str, Any]) -> bool:
     """Final days, oldest first, in chunks; False when time ran out before the end."""
-    last_final = add_days(run.today, -FINAL_AFTER_DAYS)
+    last_final = add_days(run.today, -report.final_after_days)
     since = add_days(state["done"], 1) if state.get("done") else add_days(run.today, -HISTORY_DAYS)
     while since <= last_final:
         if run.time_left() <= NEEDS_SECONDS:
@@ -254,11 +256,16 @@ def _refresh(run: _Run, report: Report, state: dict[str, Any]) -> bool:
         return True
     if run.time_left() <= NEEDS_SECONDS:
         return False
-    since = add_days(run.today, 1 - FINAL_AFTER_DAYS)
-    # Not checked against the row limit, as in Firebase: a few days stay far below it (Ridhi's
+    since = add_days(run.today, 1 - report.final_after_days)
+    # Firebase's 4 open days are not checked against the row limit: they stay far below it (Ridhi's
     # landing pages: 989 rows for 8-9 Dec 2026), and a failed table would stop refreshing for a day.
-    # Its landing-page sales answer is still checked, as there.
-    _save(run, report, _ask(run, report, since, run.today), since, run.today)
+    # Its landing-page sales answer is still checked, as there. A report kept open longer (site
+    # search, 14 days, about 4,700 rows at early-December's busiest) is checked, so a cut answer
+    # is never saved as whole.
+    found = _ask(run, report, since, run.today)
+    if report.final_after_days > FINAL_AFTER_DAYS:
+        found = _complete(found, since, run.today)
+    _save(run, report, found, since, run.today)
     state["refreshed_at"] = iso(run.clock())
     return True
 
@@ -269,7 +276,10 @@ def _ask(run: _Run, report: Report, since: str, until: str) -> list[Row]:
 
 def _save(run: _Run, report: Report, found: list[Row], since: str, until: str) -> None:
     """Shapes one span's answer, adds page sales where needed, and saves it with `sq_ingest`."""
-    rows = dedupe([r for r in (report.row(x, run.ctx) for x in found) if r], report.key)
+    ctx = dataclasses.replace(
+        run.ctx, final_before=add_days(run.today, 1 - report.final_after_days)
+    )
+    rows = dedupe([r for r in (report.row(x, ctx) for x in found) if r], report.key)
     if rows and report.landing_sales:
         sales = _complete(run.shop.rows(landing_sales_question(since, until)), since, until)
         rows = add_landing_sales(rows, sales)

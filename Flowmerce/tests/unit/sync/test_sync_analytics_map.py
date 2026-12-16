@@ -325,6 +325,7 @@ def test_each_report_asks_exactly_what_firebase_asked(table: str) -> None:
     assert r.question("2026-12-01", "2026-12-07", CTX) == question
     assert (r.key, r.chunk_days, r.required) == (key, chunk, required)
     assert r.landing_sales is (table == "sq_landing_page_daily")
+    assert r.final_after_days == (14 if table == "sq_site_search_daily" else 4)
 
 
 DAY = {"day": "2026-12-05"}

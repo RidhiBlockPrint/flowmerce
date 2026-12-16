@@ -422,6 +422,14 @@ def test_the_refresh_is_saved_even_at_the_row_limit_as_in_firebase() -> None:
     assert len(db.saved("sq_payments_daily")) == ROW_LIMIT
 
 
+def test_a_14_day_search_refresh_cut_at_the_row_limit_is_not_saved() -> None:
+    clock = [NOW]
+    db = FakeDatabase(firebase_cursor(done="2026-12-11"))
+    run(db, FakeShop(clock, full="search_queries_with_clicks"), clock)
+    assert db.saved("sq_site_search_daily") == []
+    assert len(db.saved("sq_payments_daily")) > 0  # the other reports still ran
+
+
 def test_a_landing_sales_answer_cut_at_the_row_limit_fails_the_table() -> None:
     clock = [NOW]
     db = FakeDatabase(firebase_cursor())
@@ -440,3 +448,33 @@ def test_a_damaged_cursor_entry_starts_that_table_again_and_the_run_still_closes
     run(db, shop, clock)
     assert spans(shop, "order_referrer_source")[0] == ("2025-11-14", "2025-12-14")
     assert db.finish()["p_cursor"]["tables"]["sq_sales_daily"]["done"]
+
+
+# -------------------------------------------------------- site search fills in late (15 Dec)
+def test_site_search_stays_open_for_14_days_and_refills_the_days_firebase_missed() -> None:
+    clock = [NOW]
+    db, shop = FakeDatabase(firebase_cursor()), FakeShop(clock)
+    run(db, shop, clock)
+    # Firebase marked search done to 10 Dec; 2-15 Dec are read again, nothing older
+    assert spans(shop, "search_queries_with_clicks") == [("2026-12-02", "2026-12-15")]
+    assert [(r["day"], r["is_final"]) for r in db.saved("sq_site_search_daily")] == [
+        ("2026-12-02", False)
+    ]
+
+
+def test_other_reports_keep_firebases_four_days() -> None:
+    clock = [NOW]
+    db, shop = FakeDatabase(firebase_cursor()), FakeShop(clock)
+    run(db, shop, clock)
+    assert spans(shop, "payment_attempts")[-1] == ("2026-12-12", "2026-12-15")
+
+
+def test_a_search_day_becomes_final_after_14_days() -> None:
+    clock = [NOW]
+    cursor = firebase_cursor(done="2026-11-01")
+    db, shop = FakeDatabase(cursor), FakeShop(clock)
+    run(db, shop, clock)
+    asked = spans(shop, "search_queries_with_clicks")
+    assert asked[-2][1] == "2026-12-01"  # the last history chunk ends 14 days back
+    days = {r["day"]: r["is_final"] for r in db.saved("sq_site_search_daily")}
+    assert days["2026-11-16"] is True and days["2026-12-02"] is False

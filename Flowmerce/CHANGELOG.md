@@ -2,6 +2,31 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-15 (Sync step 5: Shopify's instant messages move from Firebase into Flowmerce, switched off)
+
+### Added
+- `modules/sync/webhooks.py`, `webhook_setup.py`, `api.py`: Shopify's webhooks of the closing Firebase backend
+  (`docs/plans/sync-backend-move.md` section 5e). `POST /api/hooks/shopify` checks Shopify's signature, keeps each
+  message once and saves the changed order again within seconds, through the same database functions as Firebase.
+  The webhook job points the app's 12 webhooks at `SYNC_WEBHOOK_URL`. Off until `NEW_DB_FLOWMERCE_FILLS` lists
+  `shopify.webhooks`; the webhook job also needs `SYNC_WEBHOOK_URL`, which changes the live stores' settings (owner's
+  go first). No SQL to run.
+- `OrderReader.one` and `orders.save_one`: one order read again and saved the way the 15-minute job saves it.
+
+### Changed
+- The sign-in gates (`seo/app.py`, `frontend/src/middleware.js`) let exactly one more address through without
+  signing in: `POST /api/hooks/shopify`. Every other method and spelling still needs a session.
+- Unlike Firebase, only the topic and ids of a message are kept, never the customer's name, email or address.
+
+### Fixed
+- Shopify's site-search report: search days stay open for 14 days instead of 4, because Shopify fills that report in
+  late. Firebase's saved rows for 2 and 5 Dec were short and 3 Dec and 6-10 Dec were missing; the first refresh after
+  switch-on reads 2-15 Dec again.
+
+### Checks
+- pytest (sync tests 318), ruff and mypy clean; 12 deliberate breaks of the webhook code and 3 of the search fix were
+  each caught by a test. Not checked: a real Shopify message through the Droplet's front door (needs switch-on).
+
 ## 2026-12-15 (Sync step 4: Shopify's reports move from Firebase into Flowmerce, switched off)
 
 ### Added

@@ -13,13 +13,18 @@
  *   - /auth/logout ends the session and clears the cookie.
  * The cookie's signature is checked here on every request; the API then looks the session up on every call,
  * so it decides who the person is and what their role allows (src/lib/session.mjs).
- * Exceptions: /healthz (the host's uptime probe; returns "ok" only) and POST /api/hooks/workflow, which
- * carries its own secret (X-Workflow-Secret) checked by the API. The Python API listens only inside the
+ * Exceptions: /healthz (the host's uptime probe; returns "ok" only), POST /api/hooks/workflow, which
+ * carries its own secret (X-Workflow-Secret) checked by the API, and POST /api/hooks/shopify (Shopify's
+ * instant messages; the API checks Shopify's signature and answers 404 while it is switched off).
+ * The Python API listens only inside the
  * container, so this gate is the one way in.
  */
 import { NextResponse } from 'next/server';
 import { LEGACY_NAME_COOKIE, SESSION_COOKIE, createToken, verifyToken } from './lib/session.mjs';
 import { clientAddress } from './lib/clientIp.mjs';
+
+// The only addresses reachable without signing in; matched exactly.
+const HOOK_PATHS = ['/api/hooks/workflow', '/api/hooks/shopify'];
 
 export const config = {
   matcher: ['/((?!_next/static|_next/image|favicon.svg|brand/).*)'],
@@ -137,7 +142,7 @@ export async function middleware(request) {
   }
   // Only this server may mark a call as its own; a browser that tries is refused before anything is forwarded.
   if (request.headers.has(INTERNAL_HEADER)) return noStore(new NextResponse('Not allowed.', { status: 403 }));
-  if (pathname === '/api/hooks/workflow' && request.method === 'POST') return NextResponse.next();
+  if (HOOK_PATHS.includes(pathname) && request.method === 'POST') return NextResponse.next();
 
   const user = process.env.FLOWMERCE_LOGIN_USER || 'admin';
   if (pathname === '/auth/login' && request.method === 'POST') return handleLogin(request, user, password);
