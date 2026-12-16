@@ -214,7 +214,8 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
             const scale = conversionScale(history.map((r) => r.conversion_rate), value);
             return (<>
               <DayStrip days={stripDays} startsOn={stripSales.data?.from} from={rq.from} to={rq.to} scale={scale} onPick={onPickDay} unit={unit} today={today} onUnit={onUnit}/>
-              <div className="muted small">{d.period_label} · {d.timezone} time{d.health.last_order_at ? ` · last order ${timeAgo(d.health.last_order_at)}` : ''}</div>
+              {/* the cards sit right under their date line (owner, 16 Dec 2026: "a little higher") */}
+              <div className="muted small" style={{ marginBottom: -10 }}>{d.period_label} · {d.timezone} time{d.health.last_order_at ? ` · last order ${timeAgo(d.health.last_order_at)}` : ''}</div>
               <div className="ov-trio">
                 <div className="ov-side"><SalesTile q={breakdown} onOpen={() => onTab('sales')}/><OrdersCard block={d.metrics.orders} days={days}/></div>
                 <GaugeCard value={value} scale={scale} single={rq.from === rq.to} revenue={d.metrics.revenue} aov={d.metrics.aov} perVisit={d.metrics.revenue_per_session}/>

@@ -12,6 +12,8 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   chips, legends and tips keep their size. The row went from 589 to 479 px at 1440 px wide (demo, measured).
 - Only `.ov-trio` rules in `globals.css` and three number sizes in `components/croOverview.jsx`; the shared `.ov-card`
   and `.ov-big` rules used by other pages are unchanged. Test in `frontend/tests/cro-landing-bounce.test.mjs`.
+- The cards sit right under their date line ("… last order 24 min ago"): 8 px instead of 18 (owner: "a little higher";
+  `views/Cro.jsx`).
 
 ## 2026-12-16 (CRO sidebar: compact, every tool kept)
 

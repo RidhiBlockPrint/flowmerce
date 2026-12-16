@@ -75,6 +75,8 @@ test('the top row is compact: smaller numbers and charts, labels kept at their s
     // labels are not made smaller
     assert.equal(/\.ov-trio [^{]*(\.lbl|\.ov-key|-lg|\.k|\.ov-gchip|\.ov-vtip)[^{]*\{[^}]*font-size/.test(css), false);
     assert.match(overview, /<div className="ov-big num" style=\{\{ fontSize: 38 \}\}>/);
+    // the cards sit 8 px under their date line, not 18 (the page's gap less 10)
+    assert.match(cro, /<div className="muted small" style=\{\{ marginBottom: -10 \}\}>\{d\.period_label\}/);
     assert.match(overview, /<span className="ov-big num" style=\{\{ fontSize: 26 \}\}>/);
     assert.match(overview, /<span className="ov-big num" style=\{\{ fontSize: 28 \}\}>/);
 });
