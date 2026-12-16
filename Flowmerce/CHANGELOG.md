@@ -2,6 +2,33 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-16 (CRO Overview: percentages and an Impressions step on the Shopper journey)
+
+### Added
+- **Percentages in the Shopper journey's blocks** (owner, 16 Dec 2026: "isme percentage bhi do"): next to each count, its
+  share of the step before as the bar shows it: Added to cart "7.9% of visits", Reached checkout "60.1% of carts",
+  Bought "69.3% of checkouts" (Ridhi, last 7 days, local app). Bought keeps its "% of visits" line.
+- **An Impressions step before Visited** (same day: "ek 5th card bhi add karo impressions ka"), behind the new switch
+  `CRO_JOURNEY_SEEN` (off until switched on, local first, then the Droplet): Google search and Meta ad showings on the
+  chosen days, the share that came to the store (search clicks and ad landing page views), each source's own count,
+  and up to which day Google's figures have come in (they arrive 2-3 days late, so on "Yesterday" Google says "not in
+  yet" instead of 0). It is not the step before
+  Visited, because visits also come from email, direct and other links, so its bar is full like Visited's. A source
+  that cannot be read shows "not read" (Meta has no ad account in the local `.env`); the other still counts.
+- `GET /api/cro/journey-seen` (`service.journey_seen`, pure `service.seen_totals`), one more part of the Overview's
+  combined request: still one request on open. Switched off it answers `{"on": false}` without reading (30 ms locally);
+  switched on it read Ridhi's 30 days in about 0.3 s and one day in 0.75 s (Google search only, read-only).
+- Tests: `tests/unit/cro/test_journey_seen.py` (the sums and share, landing page views not clicks, a source not read
+  or with no showings, the switch reading nothing, the days asked for, Google late by one day, one day with only Meta while Google is late; 11 of 12 deliberate
+  breaks caught at first, the 12th after one more test), `frontend/tests/cro-overview.test.mjs` (the percentages, the step order, the demo answer) and
+  `frontend/tests/cro-landing-bounce.test.mjs` (the Overview's part list now ends with `seen`). Checked in the
+  browser: the demo at 1440 px (five blocks in a row) and 390 px (two columns, nothing wider than the page), and the
+  local app with Ridhi's real figures.
+- Read by the reviewer agent: no crash or wrong figure; fixed its points on a late Google ("not in yet", no date line
+  when Google was not read), the wording ("came to the store", since Meta counts landing page views) and the bar's
+  tooltip matching the figure. Not changed: a range ending today counts today's visits but not today's showings.
+- Way back: `CRO_JOURNEY_SEEN` off removes the Impressions step; `git revert` this commit removes the percentages too.
+
 ## 2026-12-16 (CRO Products: sets of three, behind CRO_BASKET_RULES)
 
 ### Added

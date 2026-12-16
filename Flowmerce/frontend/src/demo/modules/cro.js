@@ -509,6 +509,25 @@ function discountSummary(set, codeShare) {
     without_code: block(orders - withN, og, od, (og - od) / Math.max(1, orders - withN)), codes, code_count: codes.length + 9 };
 }
 
+/** Sample Impressions step (modules/cro/service.py journey_seen): Google search about 20 showings a visit with 2% clicked,
+ *  Meta ads about 9 a visit with 1.4% landing; Google's figures reach 3 days before the newest day. */
+function journeySeenDemo(db, brand, query) {
+  const all = complete(db, brand);
+  const last = all[all.length - 1].date;
+  const to = query.to && query.to < last ? query.to : last;
+  const from = query.from && query.from <= to ? query.from : to;
+  const searchTo = all[Math.max(0, all.length - 4)].date;
+  const days = all.filter((d) => d.date >= from && d.date <= to);
+  const visits = (list) => sum(list, 'sessions');
+  const search = { key: 'search', read: true, impressions: Math.round(visits(days.filter((d) => d.date <= searchTo)) * 20) };
+  search.clicks = Math.round(search.impressions * 0.02);
+  const ads = { key: 'ads', read: true, impressions: Math.round(visits(days) * 9) };
+  ads.clicks = Math.round(ads.impressions * 0.014);
+  const shown = search.impressions + ads.impressions, clicked = search.clicks + ads.clicks;
+  return { on: true, brand, window: { from, to, base_from: null, base_to: null }, impressions: shown, clicks: clicked, click_rate: rate(clicked, shown),
+    sources: [search, ads], search_pages: 'all', search_to: to > searchTo ? searchTo : null };
+}
+
 /** Sample goal pace (modules/cro/goal_pace.py, CRO_GOAL_PACE) from the demo's daily revenue: the same rules, kept short.
  * Each day's share of its month follows the same weekday 52 weeks back, else the last 12 weeks' weekday pattern. */
 function goalPaceDemo(db, brand) {
@@ -1698,6 +1717,8 @@ export const routes = [
   // The monthly revenue goal (modules/cro/goals.py).
   ['GET', '/cro/goal', ({ query, db }) => ({ brand: storeOf(query).brand, monthly_revenue: db.cro.goals?.[storeOf(query).brand] ?? 0, updated_at: null })],
   ['GET', '/cro/goal-pace', ({ query, db }) => goalPaceDemo(db, storeOf(query).brand)],
+  // The journey's Impressions step (CRO_JOURNEY_SEEN): shown as if switched on, with Google 3 days late.
+  ['GET', '/cro/journey-seen', ({ query, db }) => journeySeenDemo(db, storeOf(query).brand, query)],
   ['PUT', '/cro/goal', ({ query, body, db }) => {
     const { brand } = storeOf(query);
     const v = Number(body.monthly_revenue);

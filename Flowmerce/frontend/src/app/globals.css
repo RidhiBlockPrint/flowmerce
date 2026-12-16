@@ -1523,6 +1523,10 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 @media (max-width: 1000px) { .ov-two { grid-template-columns: minmax(0, 1fr); } }
 .ov-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 @media (max-width: 640px) { .ov-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 641px) { .ov-steps.five { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.ov-step-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.ov-step-pct { font-size: 15px; color: var(--muted); }
+.ov-step-pct b { font-size: 15px; font-weight: 700; color: var(--ink); letter-spacing: 0; }
 .ov-step { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 5px; align-items: flex-start; min-width: 0; }
 .ov-step b { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .ov-step .lane-chip { max-width: 100%; white-space: normal; }

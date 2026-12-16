@@ -209,6 +209,14 @@ def landing_bounce(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     return _call(lambda: service.landing_bounce(brand, _rq(request, 28, today=False)))
 
 
+@cro.get("/journey-seen")
+def journey_seen(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """The Overview journey's Impressions step (CRO_JOURNEY_SEEN; {"on": false} when off;
+    default: last 28 complete days)."""
+    require_perm(request, "view")
+    return _call(lambda: service.journey_seen(brand, _rq(request, 28, today=False)))
+
+
 @cro.get("/landing-compare")
 def landing_compare(request: Request, brand: str = "ridhi", mode: str = "week") -> dict[str, Any]:
     """Every landing page week on week (mode=week) or month on month (mode=month)."""

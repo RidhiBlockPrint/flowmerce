@@ -644,6 +644,74 @@ def landing_bounce(brand: str, rq: RangeQuery) -> dict[str, Any]:
     return _session_report(brand, rq, landing.bounce_summary)
 
 
+def journey_seen(brand: str, rq: RangeQuery) -> dict[str, Any]:
+    """The Overview journey's Impressions step (owner, 16 Dec 2026; CRO_JOURNEY_SEEN): how often
+    the store was shown in Google search and in Meta ads on the chosen days, and how many of those
+    showings were clicked (search clicks, ad landing page views); the same reads as Drop points'
+    Seen card, for the chosen days only. Not a step before Visited: visits also come from email,
+    direct and other links. Quiet fallback: switched off answers {"on": false}; a source that cannot
+    be read is shown as not read (logged) and the other still counts; when Google's figures stop
+    before the range ends, `search_to` gives their last day."""
+    if not cro_config().journey_seen:
+        return {"on": False}
+    store, tz, now, p = _plan(brand, rq)
+    today = _today(tz, now)
+    cur, _ = _windows(p, today)
+    search, ads, reach = _together(
+        lambda: _seen_now(brand, cur, _search_impressions),
+        lambda: _seen_now(brand, cur, _ad_impressions),
+        lambda: _search_reaches(store, today),
+    )
+    return {
+        "on": True,
+        "brand": brand,
+        **_window_info(cur, None),
+        **seen_totals(search, ads),
+        "search_pages": "all" if cro_config().gsc_page_read else "blogs",
+        "search_to": reach.day.isoformat() if cur[1] > reach.day else None,
+    }
+
+
+def _seen_now(
+    brand: str, cur: Days, read: Callable[[str, Days], dict[str, dict[str, Any]]]
+) -> dict[str, dict[str, Any]] | None:
+    """One impressions source per page for the days; None when it cannot be read (logged)."""
+    try:
+        return read(brand, cur)
+    except Exception as e:  # noqa: BLE001 - another module's read only hides this source
+        log.info("CRO journey: %s for %s not read: %s", read.__name__, brand, e)
+        return None
+
+
+def seen_totals(
+    search: dict[str, dict[str, Any]] | None, ads: dict[str, dict[str, Any]] | None
+) -> dict[str, Any]:
+    """The Impressions step from each source's per-page figures (None: not read): every showing
+    added up, the clicks that reached the store (Google search clicks, Meta landing page views) and
+    their share of the showings, and each source's own figures (pure)."""
+    lines = [
+        {"key": "search", **_seen_source(drop_funnel.add_up(search, ("impressions", "clicks")))},
+        {"key": "ads", **_seen_source(drop_funnel.add_up(ads, ("impressions", "lpv")))},
+    ]
+    read = [x for x in lines if x["read"]]
+    shown = sum(x["impressions"] for x in read)
+    clicked = sum(x["clicks"] for x in read)
+    return {
+        "impressions": shown if read else None,
+        "clicks": clicked if read else None,
+        "click_rate": traffic.rate(clicked, shown),
+        "sources": lines,
+    }
+
+
+def _seen_source(totals: dict[str, int] | None) -> dict[str, Any]:
+    """One source's line: its showings and the clicks that reached the store (its second figure)."""
+    if totals is None:
+        return {"read": False, "impressions": 0, "clicks": 0}
+    shown, went = totals.values()
+    return {"read": True, "impressions": shown, "clicks": went}
+
+
 def landing_compare(brand: str, mode: str) -> dict[str, Any]:
     """Every landing page week on week ('week') or month on month ('month'), complete days."""
     store, tz, now = _ctx(brand)

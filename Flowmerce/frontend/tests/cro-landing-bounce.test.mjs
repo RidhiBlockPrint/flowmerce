@@ -13,7 +13,7 @@ const overview = readFileSync(new URL('../src/components/croOverview.jsx', impor
 test('the Overview reads the card in its one combined request, for the chosen days', () => {
     assert.match(cro, /bounce: `\/cro\/landing-bounce\$\{qs\(wanted\)\}`/);
     // the card waits with the rest, so the page changes at once
-    assert.match(cro, /const all = \[[^\]]*\bbounce\]/);
+    assert.match(cro, /const all = \[[^\]]*\bbounce, seen\]/);
     // drawn after the shopper journey, opening the Landing pages tab
     assert.match(cro, /<JourneyCard[^\n]*\n\s*<LandingBounceCard q=\{bounce\} onOpen=\{\(\) => onTab\('landing'\)\}\/>/);
 });

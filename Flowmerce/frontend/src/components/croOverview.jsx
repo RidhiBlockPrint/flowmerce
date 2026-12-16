@@ -12,7 +12,7 @@ import { CountUp } from './motion';
 import { ExplainedError, Seg } from './cro';
 import { Skeleton } from './ui';
 import { BarList, LineChart } from './charts';
-import { fmtDay, fmtInt } from '../lib/format';
+import { fmtCompact, fmtDay, fmtInt } from '../lib/format';
 import { RATING, VITALS, plainVital, bestHours, conversionBand, conversionScale, fmtHour, groupStrip, heatLevel, money, pct, rangeDays, readable, stripReady, seriesOf } from '../lib/cro';
 
 /** Where the Visits note sits over a bar at `x`% across: from the left edge for bars in the left half, from the right
@@ -384,30 +384,59 @@ export function HealthTile({ q, onOpen }) {
 /* ------------------------------------------------------------------ journey */
 const STEPS = [
     { k: 'v', label: 'Visited', lane: 'lane-research', color: 'var(--info)', value: (t) => t.sessions, prev: () => null, left: (t) => t.sessions - t.added_to_cart, leftLabel: 'left without a cart' },
-    { k: 'c', label: 'Added to cart', lane: 'lane-draft', color: 'var(--cpc)', value: (t) => t.added_to_cart, prev: (t) => t.sessions, left: (t) => t.added_to_cart - t.reached_checkout, leftLabel: 'left the cart' },
-    { k: 'k', label: 'Reached checkout', lane: 'lane-event', color: 'var(--saffron)', value: (t) => t.reached_checkout, prev: (t) => t.added_to_cart, left: (t) => t.reached_checkout - t.completed_checkout, leftLabel: 'left at payment' },
-    { k: 'p', label: 'Bought', lane: 'lane-live', color: 'var(--ok)', value: (t) => t.completed_checkout, prev: (t) => t.reached_checkout, left: () => null },
+    { k: 'c', label: 'Added to cart', lane: 'lane-draft', color: 'var(--cpc)', value: (t) => t.added_to_cart, prev: (t) => t.sessions, of: 'of visits', left: (t) => t.added_to_cart - t.reached_checkout, leftLabel: 'left the cart' },
+    { k: 'k', label: 'Reached checkout', lane: 'lane-event', color: 'var(--saffron)', value: (t) => t.reached_checkout, prev: (t) => t.added_to_cart, of: 'of carts', left: (t) => t.reached_checkout - t.completed_checkout, leftLabel: 'left at payment' },
+    { k: 'p', label: 'Bought', lane: 'lane-live', color: 'var(--ok)', value: (t) => t.completed_checkout, prev: (t) => t.reached_checkout, of: 'of checkouts', left: () => null },
 ];
 
-/** The shopper journey as four steps; each bar is the share of the step before that got through. */
-export function JourneyCard({ t }) {
+/** The share of the step before as a percentage with one decimal ("7.5%"), as the bar shows it. */
+export const stepShare = (v, p) => (p ? pct(Math.max(0, Math.min(1, v / p)) * 100, 1) : null);
+
+/** The shopper journey as four steps, each with its share of the step before as a figure and a bar (owner, 16 Dec 2026:
+ * the percentages in the blocks); with `seen` switched on (CRO_JOURNEY_SEEN, /api/cro/journey-seen) an Impressions step
+ * comes first. */
+export function JourneyCard({ t, seen }) {
     if (!t || !t.sessions) return null;
     return (<section className="card ov-card" aria-labelledby="ov-journey">
       <div className="ov-card-head"><h2 id="ov-journey">Shopper journey</h2><span className="muted xs">Bar: share of the step before</span></div>
-      <div className="ov-steps" role="list">
+      <div className={`ov-steps${seen?.on ? ' five' : ''}`} role="list">
+        {seen?.on ? <SeenStep s={seen}/> : null}
         {STEPS.map((s) => {
             const v = s.value(t), p = s.prev(t);
             const share = p ? Math.max(0, Math.min(1, v / p)) : 1;
             const left = s.left(t);
             return (<div key={s.k} className="ov-step" role="listitem">
               <span className={`lane-chip ${s.lane}`}>{s.label}</span>
-              <b className="num"><CountUp value={fmtInt(v)}/></b>
-              <span className="ov-step-bar" title={p ? `${Math.round(share * 100)}% of the step before` : 'All visits'}><span style={{ width: `${share * 100}%`, background: s.color }}/></span>
+              <span className="ov-step-top"><b className="num"><CountUp value={fmtInt(v)}/></b>{p ? <span className="ov-step-pct"><b className="num">{stepShare(v, p)}</b> {s.of}</span> : null}</span>
+              <span className="ov-step-bar" title={p ? `${stepShare(v, p)} of the step before` : 'All visits'}><span style={{ width: `${share * 100}%`, background: s.color }}/></span>
               {left !== null ? <span className="lane-chip lane-due">{fmtInt(Math.max(0, left))} {s.leftLabel}</span> : <span className="muted xs">{pct(t.conversion_rate)} of visits</span>}
             </div>);
         })}
       </div>
     </section>);
+}
+
+/** The Impressions step: Google search and Meta ad showings on the chosen days, the share that came to the store
+ *  (search clicks, ad landing page views), each source's own count, and up to which day Google's figures have come in
+ *  (they come a few days late, so on "Yesterday" Google says "not in yet" instead of 0). Not a step before Visited
+ *  (visits also come from email and direct), so its bar is full like Visited's. */
+export const seenSourceText = (x, s) => {
+    const name = x.key === 'ads' ? 'Meta' : s.search_pages === 'all' ? 'Google' : 'Google (blog pages)';
+    if (!x.read) return `${name} not read`;
+    if (x.key === 'search' && s.search_to && !x.impressions) return `${name} not in yet`;
+    return `${name} ${fmtCompact(x.impressions)}`;
+};
+
+function SeenStep({ s }) {
+    const googleRead = s.sources.some((x) => x.key === 'search' && x.read);
+    return (<div className="ov-step" role="listitem">
+      <span className="lane-chip lane-research">Impressions</span>
+      <span className="ov-step-top"><b className="num"><CountUp value={fmtInt(s.impressions)}/></b>
+        {s.click_rate !== null ? <span className="ov-step-pct"><b className="num">{pct(s.click_rate, 1)}</b> came to the store</span> : null}</span>
+      <span className="ov-step-bar"><span style={{ width: '100%', background: 'var(--muted)' }}/></span>
+      <span className="muted xs">{s.sources.map((x) => seenSourceText(x, s)).join(' · ')}</span>
+      {s.search_to && googleRead ? <span className="muted xs">Google comes 2-3 days late: in up to {fmtDay(s.search_to)}</span> : null}
+    </div>);
 }
 
 /* ------------------------------------------------------------------ landing page bounce */

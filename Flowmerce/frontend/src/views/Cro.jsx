@@ -172,7 +172,7 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
     // Every read in ONE request (GET /api/batch; the "Light pages" rule): 15 separate requests used to queue behind each
     // other on the hosted server. Each part is still its own route's answer and fails on its own. The page is drawn
     // from the last complete set (useSettled).
-    const [{ q, conv, conv28, trend, stripSales, stripConv, mtd, goal, pace, heat, trends, breakdown, health, bounce }, rq, updating] = useSettled(useBatch({
+    const [{ q, conv, conv28, trend, stripSales, stripConv, mtd, goal, pace, heat, trends, breakdown, health, bounce, seen }, rq, updating] = useSettled(useBatch({
         q: `/cro/overview${qs(wanted)}`,
         conv: `/cro/conversion${qs(wanted)}`,
         conv28: `/cro/conversion${qs({ brand: wanted.brand, from: wFromT, to: wanted.to, compare: 'previous' })}`,
@@ -194,13 +194,15 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
         // Where visitors leave at once: the busiest landing pages' bounce for the chosen days (two Shopify reads the
         // Landing pages tab shares).
         bounce: `/cro/landing-bounce${qs(wanted)}`,
+        // The journey's Impressions step (CRO_JOURNEY_SEEN; answers { on: false } when switched off).
+        seen: `/cro/journey-seen${qs(wanted)}`,
     }), wanted);
     const history = conv28.data?.trend ?? [];
     const cvrByDate = new Map([...(stripConv.data?.trend ?? []), ...history].map((r) => [r.date, r.conversion_rate]));
     const visitsByDate = new Map((stripConv.data?.trend ?? []).map((r) => [r.date, r.sessions]));
     const stripDays = (stripSales.data?.current ?? []).map((r) => ({ date: r.date, orders: r.orders, cvr: cvrByDate.get(r.date) ?? null, sessions: visitsByDate.get(r.date) ?? 0 }));
     const days = (trend.data?.current ?? []).map((r) => ({ date: r.date, orders: r.orders, cvr: cvrByDate.get(r.date) ?? null }));
-    const all = [q, conv, conv28, trend, stripSales, stripConv, mtd, goal, pace, heat, trends, breakdown, health, bounce];
+    const all = [q, conv, conv28, trend, stripSales, stripConv, mtd, goal, pace, heat, trends, breakdown, health, bounce, seen];
     if (!all.every((x) => x.data !== null || x.error || !x.loading))
         return <OverviewLoading/>;
     return (<div className={`col cro-page${updating ? ' cro-stale' : ''}`} style={{ gap: 18 }} aria-busy={updating || undefined}>
@@ -221,7 +223,7 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
             </>);
         }}
       </CroGate>
-      <JourneyCard t={conv.data?.total}/>
+      <JourneyCard t={conv.data?.total} seen={seen.data}/>
       <LandingBounceCard q={bounce} onOpen={() => onTab('landing')}/>
       <div className="ov-two">
         <HeatmapCard q={heat}/>
