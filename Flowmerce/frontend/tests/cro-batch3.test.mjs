@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TABS } from '../src/lib/cro.js';
-import { NAV } from '../src/lib/routes.mjs';
+import { NAV, pagesOf } from '../src/lib/routes.mjs';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
 const get = (p) => demoRequest('GET', p);
@@ -16,7 +16,8 @@ test('Site health comes right after the Overview (owner, 10 Dec 2026), then the 
     assert.deepEqual(TABS.slice(0, 5).map((t) => t.key), ['overview', 'site', 'recommendations', 'tasks', 'experiments']);
     // The sidebar (owner, 16 Dec 2026): four everyday pages on top, Site health the fourth; Landing pages in a group.
     const cro = NAV.find((e) => e.id === 'cro');
-    assert.deepEqual(cro.items.map((i) => i.tab), ['overview', 'recommendations', 'tasks', 'experiments', 'site']);
+    // Team tasks fold under the Action plan (owner, 16 Dec 2026), so the order of the pages stays the same.
+    assert.deepEqual(pagesOf(cro.items).map((i) => i.tab), ['overview', 'recommendations', 'tasks', 'experiments', 'site']);
     assert.ok(!cro.advanced.some((i) => i.tab === 'site'));
     assert.ok(cro.groups.find((g) => g.id === 'drop').items.some((i) => i.tab === 'landing'));
 });

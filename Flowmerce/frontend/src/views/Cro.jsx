@@ -194,7 +194,7 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
         // Where visitors leave at once: the busiest landing pages' bounce for the chosen days (two Shopify reads the
         // Landing pages tab shares).
         bounce: `/cro/landing-bounce${qs(wanted)}`,
-        // The journey's Impressions step (CRO_JOURNEY_SEEN; answers { on: false } when switched off).
+        // The journey's Impressions step (always on since 16 Dec 2026; Google search and Meta ad showings).
         seen: `/cro/journey-seen${qs(wanted)}`,
     }), wanted);
     const history = conv28.data?.trend ?? [];

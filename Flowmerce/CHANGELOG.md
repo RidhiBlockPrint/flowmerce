@@ -2,6 +2,25 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-16 (CRO: the Impressions step always on; Team tasks in an Action plan dropdown)
+
+### Changed
+- CRO Overview: the Shopper journey's Impressions step no longer needs a switch (owner, 16 Dec 2026: "switch hata do").
+  `CRO_JOURNEY_SEEN` is removed from `cro/config.py`, `.env.example` and `setup.md`; a value left on a server is
+  ignored. `service.journey_seen` always reads Google and Meta for the days shown (about 0.3-0.6 s on real data, part of
+  the Overview's one combined request; no new request, no background work).
+- CRO sidebar: the Action plan is a dropdown right under the Overview with "Action plan" and "Team tasks" in it (owner,
+  16 Dec 2026: "team task ko action plan me dropdown me add karo"). While `CRO_TEAM_TASKS` is off, Team tasks is hidden
+  and the Action plan is a plain page in the same place. `lib/routes.mjs` lets a group sit among a module's everyday
+  pages (`moduleLists` opens a one-page group into that page, `pagesOf` lists a list's pages with groups opened up);
+  `Shell.jsx` draws it as the other folded groups (it opens on its own page, folds when another page opens).
+- Tests: `test_journey_seen.py` (always on, whatever the old switch says); `routes.test.mjs` (the dropdown, the plain
+  page with Team tasks off, an empty group gone, the names and addresses kept); `cro-batch3.test.mjs` (page order).
+  All 6 deliberate breaks of the dropdown code were caught. pytest 4526, ruff, mypy, node 520, build: all passed.
+- Checked in the browser on real data (test API with `CRO_TEAM_TASKS` on for the check only): the dropdown at 1440 px
+  and 390 px (opens and folds, no page overflow); the Overview's five journey blocks with no switch set.
+- Way back: `git revert` of this change (the switch comes back, off by default; Team tasks goes back to its own line).
+
 ## 2026-12-16 (CRO Overview: percentages and an Impressions step on the Shopper journey)
 
 ### Added

@@ -211,8 +211,7 @@ def landing_bounce(request: Request, brand: str = "ridhi") -> dict[str, Any]:
 
 @cro.get("/journey-seen")
 def journey_seen(request: Request, brand: str = "ridhi") -> dict[str, Any]:
-    """The Overview journey's Impressions step (CRO_JOURNEY_SEEN; {"on": false} when off;
-    default: last 28 complete days)."""
+    """The Overview journey's Impressions step (default: last 28 complete days)."""
     require_perm(request, "view")
     return _call(lambda: service.journey_seen(brand, _rq(request, 28, today=False)))
 

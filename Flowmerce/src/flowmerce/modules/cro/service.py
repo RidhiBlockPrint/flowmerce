@@ -645,15 +645,15 @@ def landing_bounce(brand: str, rq: RangeQuery) -> dict[str, Any]:
 
 
 def journey_seen(brand: str, rq: RangeQuery) -> dict[str, Any]:
-    """The Overview journey's Impressions step (owner, 16 Dec 2026; CRO_JOURNEY_SEEN): how often
+    """The Overview journey's Impressions step (owner, 16 Dec 2026; always on since the same day,
+    the CRO_JOURNEY_SEEN switch removed: "switch hata do"): how often
     the store was shown in Google search and in Meta ads on the chosen days, and how many of those
     showings were clicked (search clicks, ad landing page views); the same reads as Drop points'
     Seen card, for the chosen days only. Not a step before Visited: visits also come from email,
-    direct and other links. Quiet fallback: switched off answers {"on": false}; a source that cannot
-    be read is shown as not read (logged) and the other still counts; when Google's figures stop
-    before the range ends, `search_to` gives their last day."""
-    if not cro_config().journey_seen:
-        return {"on": False}
+    direct and other links. Quiet fallback: a source that cannot be read is shown as not read
+    (logged) and the other still counts; when Google's figures stop before the range ends,
+    `search_to` gives their last day. `on` is always true: the card draws the step only from an
+    answer that has it, so a failed part leaves the journey's four steps."""
     store, tz, now, p = _plan(brand, rq)
     today = _today(tz, now)
     cur, _ = _windows(p, today)

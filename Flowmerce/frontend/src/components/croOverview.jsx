@@ -393,7 +393,7 @@ const STEPS = [
 export const stepShare = (v, p) => (p ? pct(Math.max(0, Math.min(1, v / p)) * 100, 1) : null);
 
 /** The shopper journey as four steps, each with its share of the step before as a figure and a bar (owner, 16 Dec 2026:
- * the percentages in the blocks); with `seen` switched on (CRO_JOURNEY_SEEN, /api/cro/journey-seen) an Impressions step
+ * the percentages in the blocks); with `seen` (/api/cro/journey-seen, always on since the same day) an Impressions step
  * comes first. */
 export function JourneyCard({ t, seen }) {
     if (!t || !t.sessions) return null;
