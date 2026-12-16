@@ -4,7 +4,8 @@
  *   - every module entry expands to its everyday pages (`items`) and a collapsed "Advanced" group (`advanced`): pages and
  *     tabs that are set up once or opened now and then (owner decision 2026-11-20: declutter every module);
  *   - a module with many pages may also put them in named groups (`groups`: { id, label, icon, items }), each folded
- *     until opened or until one of its pages is on screen (owner, 16 Dec 2026: CRO had 19 pages in a row);
+ *     until opened or until one of its pages is on screen (owner, 16 Dec 2026: CRO had 19 pages in a row); a group can
+ *     also sit in `items` at its own place, and one left with a single page shows as that page (CRO's Action plan);
  *   - Shipping, Conversion (CRO), Ads and Creative Strategist are one page each with tabs: their entries point at a tab (`tab`), and the module
  *     entry itself (`to`) opens the page.
  * New business modules are added here as one top-level entry. Integrations are never top-level: they live in SETTINGS.
@@ -52,10 +53,13 @@ export const NAV = [
     { id: 'cro', kind: 'module', label: 'Conversion (CRO)', to: '/cro', icon: 'target', blurb: 'Visitors into orders', items: [
         // Four everyday pages on top, the rest in three folded groups (owner, 16 Dec 2026: "compact, keep every tool").
         { to: '/cro', tab: 'overview', label: 'Overview', icon: 'overview' },
-        // The action plan and its results first (2026-11-30): what Shopify's reports do not give.
-        { to: '/cro', tab: 'recommendations', label: 'Action plan', icon: 'sparkle' },
-        // Hidden while CRO_TEAM_TASKS is off (owner, 16 Dec 2026: switch it off).
-        { to: '/cro', tab: 'tasks', label: 'Team tasks', icon: 'users', switch: 'croTeamTasks' },
+        // The action plan and its results first (2026-11-30): what Shopify's reports do not give. Team tasks folds under it
+        // (owner, 16 Dec 2026: "team task ko action plan me dropdown me add karo"); with CRO_TEAM_TASKS off it is hidden and
+        // the Action plan shows as a plain page.
+        { id: 'plan', label: 'Action plan', icon: 'sparkle', items: [
+            { to: '/cro', tab: 'recommendations', label: 'Action plan', icon: 'sparkle' },
+            { to: '/cro', tab: 'tasks', label: 'Team tasks', icon: 'users', switch: 'croTeamTasks' },
+        ] },
         { to: '/cro', tab: 'experiments', label: 'Experiments', icon: 'flag' },
         // Page speed in plain words (owner, 10 Dec 2026); it was under Advanced.
         { to: '/cro', tab: 'site', label: 'Site health', icon: 'monitor' },
@@ -159,8 +163,16 @@ export function navItemShown(item, can, pagesOff = []) {
 export function moduleLists(entry, can, pagesOff, sections) {
     const shown = (list) => (list ?? []).filter((i) => navItemShown(i, can, pagesOff ?? []) && itemSectionOpen(entry.id, i, sections));
     const groups = (entry.groups ?? []).map((g) => ({ ...g, items: shown(g.items) })).filter((g) => g.items.length);
-    return { items: shown(entry.items), groups, advanced: shown(entry.advanced) };
+    // A group among the everyday pages keeps its place; left with one page it is that page, with none it is gone.
+    const items = (entry.items ?? []).flatMap((i) => {
+        if (!i.items) return shown([i]);
+        const pages = shown(i.items);
+        return pages.length > 1 ? [{ ...i, items: pages }] : pages;
+    });
+    return { items, groups, advanced: shown(entry.advanced) };
 }
+/** A list's pages with any group in it opened up into its own pages. */
+export const pagesOf = (list) => (list ?? []).flatMap((i) => i.items ?? [i]);
 function itemSectionOpen(moduleId, item, sections) {
     const section = item.section ?? SECTION_OF[moduleId];
     return !Array.isArray(sections) || !section || sections.includes(section);
@@ -178,7 +190,7 @@ export function tabLabel(to, tab) {
 
 /** A module's pages, everyday ones first, then its named groups, then its Advanced group. */
 export function moduleItems(e) {
-    return e.kind === 'module' ? [...e.items, ...(e.groups ?? []).flatMap((g) => g.items), ...(e.advanced ?? [])] : [e];
+    return e.kind === 'module' ? [...pagesOf(e.items), ...(e.groups ?? []).flatMap((g) => g.items), ...(e.advanced ?? [])] : [e];
 }
 
 /** Settings is a gear at the bottom of the sidebar and opens its own set of pages. */

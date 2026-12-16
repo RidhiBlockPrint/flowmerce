@@ -82,7 +82,6 @@ class CroConfig:
     bundles: bool  # basket analysis and bundle ideas on Products (baskets.py); CRO_BUNDLES
     basket_rules: bool  # trust check on Bundles (baskets.trusted_analysis); CRO_BASKET_RULES
     goal_pace: bool  # weekly and monthly goal pace on the Overview (goal_pace.py); CRO_GOAL_PACE
-    journey_seen: bool  # Impressions step on the Overview's Shopper journey; CRO_JOURNEY_SEEN
 
 
 # The words that switch a CRO setting on. Owner, 14 Dec 2026: three switches took only "true" while
@@ -134,9 +133,6 @@ def cro_config() -> CroConfig:
         basket_rules=switch_on("CRO_BASKET_RULES"),
         # Managers, 10 Dec 2026: the monthly goal split by week with a usual-sales pattern.
         goal_pace=switch_on("CRO_GOAL_PACE"),
-        # Owner, 16 Dec 2026: Google search and Meta ad impressions as the first step of the
-        # Overview's Shopper journey; off until switched on (local first, then the Droplet).
-        journey_seen=switch_on("CRO_JOURNEY_SEEN"),
     )
 
 
