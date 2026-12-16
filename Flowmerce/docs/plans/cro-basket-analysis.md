@@ -1,4 +1,4 @@
-# CRO > Products basket analysis, deeper: plan (written 14 Dec 2026; phases 1-2 built, phase 3 waits)
+# CRO > Products basket analysis, deeper: plan (written 14 Dec 2026; all three phases built)
 
 **Status (14 Dec 2026):** phase 1 (trust check) approved by the owner with 5 orders and 5%, and built
 behind `CRO_BASKET_RULES` (on in the local `.env` only, off on the Droplet), committed to `next` (not released), with the stricter rule below. Phases 2 and 3
@@ -155,6 +155,13 @@ added). Only that rule is tested, so each set counts once in the correction. Rul
 
 The set counts are added to the same pass over the orders as `_tally`.
 
+**Built 16 Dec 2026** (owner: "Haan, banao"), behind `CRO_BASKET_RULES`, committed to `next`, as written above with
+one change: the sets are counted in their own pass (`baskets.sets_of_three`), not inside `_tally`, because the
+12-product cap changes N and the single counts for this table only. Real figures that day (read-only): Ridhi, last 60
+days, 409 orders with 3+ products and 16 sets, all real links, mostly a quilt with its two pillow covers in one design;
+CPC 92 in 60 days (too few), 446 and 6 sets over the whole copy. The Bundles figures then take 55 ms for Ridhi's 60
+days and 142 ms for the whole copy.
+
 ## 4. Files (each phase lists its own again before it is built)
 
 | File | Change | Phase |
@@ -217,7 +224,7 @@ Ridhi on 60 days and on the whole copy; target under 0.5 s.
    number of pairs. Stricter limits (say 1%) mean fewer, surer bundle ideas; looser ones more ideas
    and more luck among them. Keep 5 orders and 5%?
 2. May the design name be read from product titles (phase 2), with the 8-in-10 gate?
-3. Is 300 orders with 3+ products the right minimum for showing sets of three?
+3. Is 300 orders with 3+ products the right minimum for showing sets of three? (Kept at 300, owner, 16 Dec 2026.)
 4. Build one phase at a time (recommended), each checked and reported before the next?
 
 ## 9. Way back

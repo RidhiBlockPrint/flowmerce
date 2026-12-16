@@ -103,6 +103,27 @@ test('matching designs (CRO_BASKET_RULES phase 2): the demo answer has the shape
     assert.deepEqual(orders, [...orders].sort((x, y) => y - x));
 });
 
+test('sets of three (CRO_BASKET_RULES phase 3): the demo answer has the shape of baskets.py, most orders first', async () => {
+    resetDemo();
+    const s = (await get('/cro/product-insights?brand=ridhi')).baskets.sets;
+    for (const k of ['max_products', 'left_out', 'orders_with_three', 'min_orders_with_three', 'enough', 'set_count', 'rows']) assert.ok(k in s, k);
+    assert.ok(s.rows.length <= 15 && s.rows.length <= s.set_count);
+    for (const x of s.rows) {
+        for (const k of ['key', 'a', 'b', 'then', 'orders_together', 'ab_orders', 'support', 'confidence', 'lift', 'trust']) assert.ok(k in x, k);
+        assert.ok(x.orders_together <= x.ab_orders && x.orders_together >= 5);
+    }
+    const orders = s.rows.map((x) => x.orders_together);
+    assert.deepEqual(orders, [...orders].sort((x, y) => y - x));
+});
+
+test('the Bundles card shows Sets of three with the trust check, and says when there are too few orders', () => {
+    const src = readFileSync(new URL('../src/components/croBundles.jsx', import.meta.url), 'utf8');
+    assert.match(src, /\{b\.sets && t \? <SetsOfThree s=\{b\.sets\} minOrders=\{t\.min_orders\}\/> : null\}/);
+    assert.match(src, /\{!s\.enough \? <div className="muted small"[^>]*>Sets of three need at least \{fmtInt\(s\.min_orders_with_three\)\} orders with 3\+ products/);
+    assert.match(src, /→ also \{x\.then\}/);
+    assert.match(src, /<td className="r num">\{pct\(x\.confidence, 1\)\}<\/td>/);
+});
+
 test('the Bundles card shows Matching designs only when the answer has them, with the share and the usual combination', () => {
     const src = readFileSync(new URL('../src/components/croBundles.jsx', import.meta.url), 'utf8');
     assert.match(src, /\{b\.designs \? <MatchingDesigns d=\{b\.designs\}\/> : null\}/);

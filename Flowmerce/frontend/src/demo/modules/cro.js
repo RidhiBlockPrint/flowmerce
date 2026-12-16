@@ -560,7 +560,18 @@ function basketsDemo(bt) {
     ideas_by_lift: [...ideas].sort((x, y) => y.lift - x.lift).slice(0, 8), ideas_by_revenue: [...ideas].sort((x, y) => y.revenue - x.revenue).slice(0, 8),
     idea_count: ideas.length, pairs, pair_count: pairs.length, families,
     trust: { min_orders: 5, chance_limit: 0.05 }, trust_counts: countBy(pairs, (x) => x.trust, ['real', 'maybe', 'chance', 'few']),
-    designs: designsDemo(n, bt.multi_product_orders) };
+    designs: designsDemo(n, bt.multi_product_orders), sets: setsDemo(n) };
+}
+
+/** Sample sets of three (modules/cro/baskets.py sets_of_three, CRO_BASKET_RULES phase 3): a quilt with its two pillow
+ *  covers, and a tablecloth with its napkins and runner; listed as if the days held enough 3+ product orders. */
+function setsDemo(n) {
+  const row = (key, a, b, then, together, ab) => ({ key, a, b, then, orders_together: together, ab_orders: ab, support: rate(together, n, 2),
+    confidence: rate(together, ab, 1), lift: round((together * n) / (ab * (together + 9)), 2), chance: 0, corrected_chance: 0, trust: 'real' });
+  const rows = [row('d1', 'Mughal Buta Blue Bed Pillow Cover', 'Mughal Buta Blue Piping Pillow Cover', 'Mughal Buta Blue Quilt', 34, 34),
+    row('d2', 'Asparagus Green Bed Pillow Cover', 'Asparagus Green Piping Pillow Cover', 'Asparagus Green Quilt', 27, 29),
+    row('d3', 'Agate Green Tablecloth', 'Agate Green Napkins', 'Agate Green Table Runner', 9, 14)];
+  return { max_products: 12, left_out: 2, orders_with_three: 412, min_orders_with_three: 300, enough: true, set_count: rows.length, rows };
 }
 
 /** Sample matching designs (modules/cro/designs.py, CRO_BASKET_RULES phase 2): a few designs bought as sets, most orders
