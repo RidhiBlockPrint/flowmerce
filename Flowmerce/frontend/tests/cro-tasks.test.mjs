@@ -88,3 +88,13 @@ test('Done can be pressed again only while its Change log line or check is missi
     assert.equal(doneUnfinished({ ...done, status: 'doing', change_log_id: null }), false);
     assert.equal(isFinished('writing:2026-12-01T06:30:00'), false);
 });
+
+test('a Done tap-speed task needs no check, so Done is not offered again for it', async () => {
+    const { canPress, doneUnfinished, judgedOnTapTrend } = await import('../src/lib/croTasks.js');
+    const tapDone = task('a', { source_key: 'tap_check:meta_pixel', status: 'done', change_log_id: '41', experiment_id: null });
+    assert.equal(judgedOnTapTrend(tapDone), true);
+    assert.equal(doneUnfinished(tapDone), false);
+    assert.equal(canPress(tapDone, 'done'), false);
+    assert.equal(doneUnfinished({ ...tapDone, change_log_id: null }), true, 'its Change log line is still needed');
+    assert.equal(judgedOnTapTrend(task('b', { source_key: 'landing_fix:/collections/quilts' })), false);
+});

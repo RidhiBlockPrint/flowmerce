@@ -3,7 +3,7 @@
 // a limit never rounded onto the wrong side, change and fix lines, and the demo answer the tab reads.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, changeText, fixText, fmtMeasure, fmtSeconds, fmtShift, limitText, sayMeasure } from '../src/lib/speed.js';
+import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, TAP_STATE, changeText, fixText, fmtMeasure, fmtSeconds, fmtShift, judgeFrom, limitText, sayMeasure, tapAnswer } from '../src/lib/speed.js';
 import { RATING as CRO_RATING, VITALS, fmtVital } from '../src/lib/cro.js';
 import { demoRequest } from '../src/demo/index.js';
 
@@ -134,3 +134,36 @@ test('the speed tile and tables speak plain words: no LCP, INP or CLS on screen 
     assert.equal(plainVital('cls', 0.123, undefined), '0.13');
     assert.equal(plainVital('lcp', null, 'good'), '—');
 });
+
+// "Why taps are slow on phones" (owner, 16 Dec 2026; docs/plans/cro-tap-checks.md)
+const tap = (inp, competitors = { with_figure: 0, faster: 0 }) => ({ inp, goal: 200, competitors });
+
+test('the tap answer says our figure against Google\'s 200 ms and how many competitors are faster', () => {
+    assert.match(tapAnswer(tap(225, { with_figure: 4, faster: 4 })), /^On phones, our pages react to a tap in 225 ms; good is 200 ms or less\. All 4 competitors we track with a figure are faster\./);
+    assert.match(tapAnswer(tap(225, { with_figure: 4, faster: 1 })), / 1 of the 4 competitors we track with a figure is faster\./);
+    assert.match(tapAnswer(tap(225, { with_figure: 4, faster: 0 })), / 0 of the 4 competitors .* are faster\./);
+    assert.match(tapAnswer(tap(200)), /in 200 ms; that is good\. \(Google/);   // exactly the limit is good
+    assert.doesNotMatch(tapAnswer(tap(225)), /competitors/);                       // none with a figure: not mentioned
+    assert.equal(tapAnswer(tap(null)), 'Google has no phone tap figure for the store yet.');
+});
+
+test('a fix marked Done is judged 28 days later, across a month and a year end', () => {
+    assert.equal(judgeFrom('2026-12-18'), '2027-01-15');
+    assert.equal(judgeFrom('2027-02-01'), '2027-03-01');
+    assert.equal(judgeFrom('2028-02-01'), '2028-02-29');   // a leap year
+});
+
+test('every checklist state has a word, never colour alone', () => {
+    assert.deepEqual(Object.keys(TAP_STATE), ['red', 'amber']);
+    for (const s of Object.values(TAP_STATE)) assert.ok(s.label && s.lane);
+});
+
+test('the demo Site health has the tap section: red items first, each reason with where and who', async () => {
+    const d = await demoRequest('GET', '/cro/site-health?brand=ridhi');
+    const t = d.tap;
+    assert.ok(t.inp > t.goal && t.trend.length > 1);
+    assert.equal(t.items[0].state, 'red');
+    assert.ok(t.items.every((i) => i.key.startsWith('tap_check:') && i.reasons.every((r) => r.fix && r.where && r.who)));
+    assert.ok(t.tools.some((x) => x.needed) && t.tools.some((x) => !x.needed));
+});
+

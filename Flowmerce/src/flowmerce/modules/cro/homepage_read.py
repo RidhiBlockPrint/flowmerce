@@ -420,12 +420,25 @@ def changes(previous: list[dict[str, Any]] | None, current: list[dict[str, Any]]
 @dataclass(frozen=True)
 class HomeRead:
     """One site's read: status ('read', 'refused', 'not_readable', 'failed'), the address read,
-    the reason when not read, and the sections."""
+    the reason when not read, the sections, and the page's text (kept only until the round moves
+    on: CRO tap checks look at our own homepage's scripts, tap_facts.home_found)."""
 
     status: str
     url: str
     message: str = ""
     sections: list[dict[str, Any]] = field(default_factory=list)
+    text: str = field(default="", repr=False)
+
+
+@dataclass(frozen=True)
+class FileRead:
+    """One public file's read (CRO tap checks: Meta's pixel settings file): status ('read',
+    'refused', 'not_readable', 'failed'), the address, the reason when not read, and the text."""
+
+    status: str
+    url: str
+    message: str = ""
+    text: str = field(default="", repr=False)
 
 
 def _get(
@@ -563,11 +576,51 @@ def read_home(
         return HomeRead("not_readable", url, "The homepage is not a web page.")
     if len(body) >= MAX_BYTES:
         return HomeRead("not_readable", url, "The homepage is too large to read.")
-    sections = parse(_decode(body, page.charset_encoding))
+    text = _decode(body, page.charset_encoding)
+    sections = parse(text)
     if sum(s["role"] == "section" for s in sections) < MIN_SECTIONS:
         return HomeRead(
             "not_readable",
             url,
             "No sections found in the page: it is probably built in the visitor's browser.",
         )
-    return HomeRead("read", url, "", sections)
+    return HomeRead("read", url, "", sections, text)
+
+
+def read_file(
+    url: str,
+    transport: httpx.BaseTransport | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> FileRead:
+    """Read one public text file (CRO tap checks, owner 16 Dec 2026: Meta's public settings file
+    of our own pixels) with the same care as a homepage: its host's robots.txt first, every host on
+    the way public, the time limit, ATTEMPTS tries for a network failure or a 5xx, at most
+    MAX_BYTES. Never raises: a failure is a FileRead with its status and reason."""
+    deadline = _clock() + TOTAL_LIMIT
+    try:
+        with httpx.Client(
+            transport=transport,
+            timeout=TIMEOUT,
+            follow_redirects=False,
+            headers={"User-Agent": USER_AGENT},
+        ) as client:
+            stop = _robots_stop(client, url, sleep, deadline)
+            if stop is not None:
+                return FileRead(stop.status, url, stop.message)
+            page, body = _follow(client, url, MAX_BYTES, sleep, deadline)
+    except NotPublicError as e:
+        log.warning("CRO file read: %s not read, not a public address: %s", url, e)
+        return FileRead("not_readable", url, "The address does not lead to a public website.")
+    except httpx.HTTPError as e:
+        log.warning("CRO file read: %s not read: %s", url, e)
+        return FileRead("failed", url, f"The site did not answer ({type(e).__name__}).")
+    except Exception as e:  # noqa: BLE001 - a background read must not stop its round
+        log.exception("CRO file read: %s crashed", url)
+        return FileRead("failed", url, f"The read failed ({type(e).__name__}).")
+    if page.status_code in (401, 403, 429):
+        return FileRead("refused", url, f"The site refused the read ({page.status_code}).")
+    if page.status_code != 200:
+        return FileRead("failed", url, f"The site answered {page.status_code}.")
+    if len(body) >= MAX_BYTES:
+        return FileRead("not_readable", url, "The file is too large to read.")
+    return FileRead("read", url, "", _decode(body, page.charset_encoding))

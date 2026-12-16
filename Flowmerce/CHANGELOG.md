@@ -2,6 +2,27 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-16 (CRO Site health: why taps are slow on phones, switched off)
+
+### Added
+- **"Why taps are slow on phones" on CRO > Site health** (owner, 16 Dec 2026: "can we have these changes into
+  flowmerce so that the team can see those there and fix them"; plan `docs/plans/cro-tap-checks.md`, approved "Yes, as
+  recommended"), behind the new switch `CRO_TAP_CHECKS` (off by default). Our phone tap figure against Google's 200 ms
+  and the competitors we track; what slows taps (heavy tools, two chats, two Meta pixels, two Tag Manager containers,
+  Meta automatic events, scripts run twice, two session recorders, two affiliate apps, too many page elements), each
+  with its fix, where it is made and who makes it; the tools on our phone pages with the ones we need marked; and the
+  8-week tap trend with the days fixes were marked Done. Tools we need (Clarity, Google tags, Meta pixel, Klaviyo,
+  Omnisend, Judge.me, Kaching) are never told to go, only to load later. Red items are also Action plan cards with
+  Assign; Done writes the Change log line and starts no conversion check (the fix is judged on the tap trend about 4
+  weeks later). Flowmerce only reads the stores. New files `cro/tap_facts.py`, `cro/tap_checks.py`; the facts come
+  from the daily lab test (`speed_tests.py`) and the weekly homepage read (`homepage_ideas.py`), plus one read a week of
+  Meta's public pixel settings file (`homepage_read.read_file`, robots.txt obeyed). New table
+  `flowmerce.cro_site_check` (`new-database-sql/cro_site_check.sql`, not yet run; undo `cro_site_check_rollback.sql`).
+  Site health stays one request.
+
+### Changed
+- Team tasks: a Done task from a tap-speed card is no longer offered "press Done again" for a check it never gets.
+
 ## 2026-12-16 (CRO Bundles: matching designs, switched off)
 
 ### Added
