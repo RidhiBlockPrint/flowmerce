@@ -3,9 +3,9 @@ whether a person may use it.
 
 Owner, 11 Dec 2026: access must be customisable per person, e.g. the Meta Ads team with Ads
 in full and Shipping view only, the Shipping team with Shipping in full and nothing else.
-The levels come from the database (`flowmerce.my_access.section_levels`,
-new-database-sql/access_roles.sql); this file only reads them. Design:
-docs/decisions/0012-supabase-sign-in.md, addition of 2026-12-11.
+The levels come from the database (each person's named role, `flowmerce.access_role.section_levels`,
+read by accounts.py); this file only reads them. Design: docs/decisions/0012-supabase-sign-in.md,
+addition of 2026-12-11, and docs/decisions/0014-flowmerce-own-sign-in.md.
 
 The server is the lock. Every /api address belongs to one entry in ADDRESS_SECTIONS; an
 address that is in none is refused to everyone but owners and admins (fail closed), so a new
@@ -27,7 +27,9 @@ from typing import Any
 
 # The sections, as flowmerce.access_sections() lists them in the database. A new section is
 # one entry here and one there.
-SECTIONS = ("home", "seo", "shipping", "cro", "ads", "creative")
+# "creators" is Creative > My creatives alone (owner, 14 Dec 2026): editors and designers get their
+# ads' figures without the rest of Creative, whose pages show money.
+SECTIONS = ("home", "seo", "shipping", "cro", "ads", "creative", "creators")
 SECTION_LABELS = {
     "home": "Home",
     "seo": "SEO & Blog",
@@ -35,7 +37,11 @@ SECTION_LABELS = {
     "cro": "CRO",
     "ads": "Ads",
     "creative": "Creative Strategist",
+    "creators": "Creative · My creatives",
 }
+# A section that a wider one also opens, at the wider one's level when that is higher: people with
+# Creative see My creatives too.
+ALSO_OPENED_BY = {"creators": "creative"}
 HIDDEN, VIEW, FULL = "hidden", "view", "full"
 LEVELS = (HIDDEN, VIEW, FULL)
 READ_METHODS = ("GET", "HEAD", "OPTIONS")
@@ -59,6 +65,8 @@ ADDRESS_SECTIONS: tuple[tuple[str, str], ...] = (
     ("/api/shipping", "shipping"),
     ("/api/cro", "cro"),
     ("/api/ads", "ads"),
+    # Before /api/creative: the first matching prefix wins.
+    ("/api/creative/creators", "creators"),
     ("/api/creative", "creative"),
     ("/api/admin", SETTINGS),
     ("/api/audit", SETTINGS),
@@ -101,21 +109,34 @@ def section_of(path: str) -> str | None:
 
 
 def levels_from_access_row(row: dict[str, Any], db_role: str) -> dict[str, str]:
-    """Every section's level from one my_access row. Owners and admins have every section in
-    full.
+    """Every section's level from a person's named role (`section_levels`). Owners and admins
+    have every section in full; a section the role leaves out, or a row without levels, is hidden.
 
-    `section_levels` is the database's answer (access_roles.sql). Before that file was run the
-    view had no such column: then each section in `sections` is full (view for a viewer),
-    Creative with Ads, as Flowmerce did before."""
+    The older fallback for rows without `section_levels` (each listed section full, from the
+    Supabase sign-in's view before access_roles.sql) was removed on 2026-12-16 (owner): the only
+    caller, accounts.access_of, always sends the levels."""
     if db_role in ("owner", "admin"):
         return dict.fromkeys(SECTIONS, FULL)
-    given = row.get("section_levels")
-    if not isinstance(given, dict):
-        listed = {str(s) for s in (row.get("sections") or [])}
-        if "ads" in listed:
-            listed.add("creative")
-        given = {s: (VIEW if db_role == "viewer" else FULL) for s in listed}
-    return {s: given[s] if given.get(s) in LEVELS else HIDDEN for s in SECTIONS}
+    given = row.get("section_levels") if isinstance(row.get("section_levels"), dict) else {}
+    return widened({s: given[s] if given.get(s) in LEVELS else HIDDEN for s in SECTIONS})
+
+
+def widened(levels: dict[str, str]) -> dict[str, str]:
+    """The levels with each ALSO_OPENED_BY section raised to its wider section's level."""
+    out = dict(levels)
+    for part, whole in ALSO_OPENED_BY.items():
+        if LEVELS.index(out.get(whole, HIDDEN)) > LEVELS.index(out.get(part, HIDDEN)):
+            out[part] = out[whole]
+    return out
+
+
+def team_sections() -> tuple[str, ...]:
+    """The sections Settings → Team lists and saves a level for: My creatives only while
+    CREATIVE_CREATORS is on, because the database refuses its level until
+    new-database-sql/access_creators_section.sql has run (run it before the switch)."""
+    from ..creative.config import creators_on
+
+    return SECTIONS if creators_on() else tuple(s for s in SECTIONS if s != "creators")
 
 
 def flowmerce_role(db_role: str, levels: dict[str, str]) -> str:

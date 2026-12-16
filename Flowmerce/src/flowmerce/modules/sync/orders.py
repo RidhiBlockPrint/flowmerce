@@ -122,6 +122,18 @@ def _save_page(
         res.cursor["updated_at"] = newest
 
 
+def save_one(db: Database, reader: OrderReader, store: str, order_id: str) -> int:
+    """Re-reads one order and saves it the same way as a run (no run log): used when Shopify says
+    an order changed. Returns the orders saved (0 when Shopify no longer has it)."""
+    found = reader.one(order_id)
+    if not found:
+        return 0
+    saved = db.rpc(
+        "ingest_shopify_orders", {"p_store": store, "p_orders": [map_order(found)], "p_run": None}
+    )
+    return int((saved or {}).get("orders") or 0)
+
+
 def changed_since(cursor: dict[str, Any], now_ts: float) -> str:
     """Where this run starts: the last saved change minus the overlap; FIRST_RUN_DAYS back the
     first time."""

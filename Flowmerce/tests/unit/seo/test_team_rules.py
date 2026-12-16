@@ -5,6 +5,13 @@ import pytest
 from flowmerce.modules.seo import team
 from flowmerce.modules.seo.util import HttpError
 
+
+@pytest.fixture(autouse=True)
+def _my_creatives_switched_off(monkeypatch):
+    """Team lists My creatives only while CREATIVE_CREATORS is on; these tests pin the list
+    without it, whatever the local .env says."""
+    monkeypatch.delenv("CREATIVE_CREATORS", raising=False)
+
 ROLES = [
     {
         "id": "r1",

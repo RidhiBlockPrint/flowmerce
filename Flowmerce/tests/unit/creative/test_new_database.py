@@ -145,6 +145,12 @@ def test_live_rows_come_from_the_new_ads_tables(fake: FakeDb) -> None:
             "video_p75": 400,
             "video_p95": 250,
             "video_thruplays": 400,
+            # For My creatives (14 Dec 2026); not in this row, so None.
+            "link_clicks": None,
+            "add_to_cart": None,
+            "video_watch_seconds": None,
+            "video_seconds": None,
+            "created_at": None,
         }
     ]
     q = fake.sent("GET", "ads_daily")[0][0]

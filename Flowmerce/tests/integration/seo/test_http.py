@@ -57,6 +57,7 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("SHIPPING_ORDER_JOURNEY", "on")
     monkeypatch.setenv("CREATIVE_COMPETITOR_ADS", "on")
     monkeypatch.setenv("CREATIVE_VERSION_BRIEFS", "on")
+    monkeypatch.setenv("CREATIVE_CREATORS", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
 
 
@@ -67,6 +68,14 @@ def test_video_and_static_briefs_leave_the_sidebar_while_switched_off(app, monke
     monkeypatch.setenv("CREATIVE_VERSION_BRIEFS", setting)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert ("creativeBriefs" in pages_off) is briefs_off
+
+
+@pytest.mark.parametrize(("setting", "creators_off"), [("", True), ("off", True), ("on", False)])
+def test_my_creatives_leaves_the_sidebar_while_off(app, monkeypatch, setting, creators_off):
+    # Owner, 14 Dec 2026: Creative > My creatives is behind CREATIVE_CREATORS, off by default.
+    monkeypatch.setenv("CREATIVE_CREATORS", setting)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("creativeCreators" in pages_off) is creators_off
 
 
 @pytest.mark.parametrize(("setting", "journey_off"), [("", True), ("off", True), ("on", False)])
