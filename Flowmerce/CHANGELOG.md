@@ -2,6 +2,22 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-16 (CRO Bundles: matching designs, switched off)
+
+### Added
+- **Matching designs on CRO > Products > Bundles** (owner, 16 Dec 2026: "start phase 2 matching designs"; phase 2 of
+  `docs/plans/cro-basket-analysis.md`), behind the new switch `CRO_BASKET_DESIGNS` (off by default). The trust check showed
+  shoppers match the print, not the product type; pairs need 5+ orders each, so most prints never showed. The card now shows
+  how many of the orders with 2+ products had two products in one print, and the 15 prints bought that way most, each with
+  its usual set (for example Pillow covers + Quilts) and what that print's products brought in. `cro/designs.py` reads the
+  print from the product name; mixed, assorted and custom products and pillow inserts have none, and the card says how many
+  sold lines had one. Plan gate (8 in 10 sold lines named) measured 16 Dec 2026 on 60 days: Ridhi 96.6%, CPC 99.8%.
+  On real orders that day: 56.8% of Ridhi's and 64.1% of CPC's 60-day orders with 2+ products were matching. Adds
+  35-80 ms (Ridhi, 60 days) to 115-160 ms (Ridhi, 400 days) to the Products request; no new request, no database change.
+- Own switch, not `CRO_BASKET_RULES`, because the trust check is already on for the team (owner, 14 Dec 2026).
+
+### Changed
+- `cro/baskets.py`: `line_cents` (units x price before discounts, in cents, rounded once) is shared with `designs.py`.
 ## 2026-12-16 (Ads: Checks' ad pictures are saved again)
 
 ### Fixed

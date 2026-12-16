@@ -544,7 +544,8 @@ function goalPaceDemo(db, brand) {
 
 /** Sample basket analysis (modules/cro/baskets.py, CRO_BUNDLES): the demo's bought-together pairs with support,
  * confidence both ways, lift and revenue, plus two product-type pairs. Shown as with CRO_BASKET_RULES on: each pair
- * has a trust label and extra orders, and ideas need a real link. The demo labels pairs by lift (no chance test). */
+ * has a trust label and extra orders, and ideas need a real link. The demo labels pairs by lift (no chance test).
+ * Also shown as with CRO_BASKET_DESIGNS on: the orders with two products in one print (sample prints). */
 function basketsDemo(bt) {
   const n = bt.orders;
   const total = n * 92;
@@ -559,7 +560,20 @@ function basketsDemo(bt) {
   return { orders: n, multi_product_orders: bt.multi_product_orders, total_revenue: total, min_bundle_orders: 5, min_pair_orders: 2,
     ideas_by_lift: [...ideas].sort((x, y) => y.lift - x.lift).slice(0, 8), ideas_by_revenue: [...ideas].sort((x, y) => y.revenue - x.revenue).slice(0, 8),
     idea_count: ideas.length, pairs, pair_count: pairs.length, families,
-    trust: { min_orders: 5, chance_limit: 0.05 }, trust_counts: countBy(pairs, (x) => x.trust, ['real', 'maybe', 'chance', 'few']) };
+    trust: { min_orders: 5, chance_limit: 0.05 }, trust_counts: countBy(pairs, (x) => x.trust, ['real', 'maybe', 'chance', 'few']),
+    designs: designsDemo(n, bt.multi_product_orders) };
+}
+
+/** Sample matching designs (modules/cro/designs.py): sample prints, most matching orders first. */
+function designsDemo(orders, multi) {
+  const prints = [['Demo Rose Vine', 'Pillow covers + Quilts', 0.12, 210], ['Demo Indigo Stripe', 'Napkins + Tablecloths', 0.09, 120],
+    ['Demo Sage Leaf', 'Napkins + Tablecloths', 0.06, 115], ['Demo Saffron Paisley', 'Table runners + Tablecloths', 0.03, 105]];
+  const designs = prints.map(([design, combination, share, each]) => {
+    const n = Math.round(multi * share);
+    return { key: design.toLowerCase(), design, orders: n, combination, combination_orders: Math.round(n * 0.7), revenue: round(n * each) };
+  }).filter((x) => x.orders > 0);
+  const matching = Math.min(multi, designs.reduce((a, x) => a + x.orders, 0));
+  return { orders, multi_product_orders: multi, matching_orders: matching, share: rate(matching, multi, 1), designs, design_count: designs.length, named_line_share: 97.1 };
 }
 
 /** The demo's stand-in for the chance test: 5+ orders, then by how much above chance. */
