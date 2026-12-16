@@ -32,6 +32,21 @@ be luck (only the uncorrected chance under it), Could be chance. Extra orders = 
 minus what chance gives (leverage counted in orders). Bundle ideas then need a Real link instead of
 lift above 1.
 
+Sets of three (owner, 16 Dec 2026; plan phase 3; `trusted_analysis` only): for a set A, B, C the
+rule "orders with A and B also had C" (A + B -> C):
+    support    = orders with all three / N
+    confidence = orders with all three / orders with A and B
+    lift       = orders with all three x N / (orders with A and B x orders with C)
+Each set shows the one rule of its three with the highest confidence (the item most likely to be
+added), tested like a pair on "A and B: yes/no" x "C: yes/no" and corrected (Bonferroni) over every
+set counted. Counted the standard Apriori way: only sets whose three pairs are each in
+MIN_LINK_ORDERS+ orders, which loses nothing (a set is never in more orders than its pairs). Orders
+with more than MAX_SET_PRODUCTS products are left out of the whole count, N and the single counts
+included, so every figure has the same base (how many is shown); this needs its own pass over the
+baskets. Sets need MIN_LINK_ORDERS+ orders, top LIST_LIMIT by orders; nothing is listed unless the
+days hold MIN_ORDERS_WITH_THREE orders with 3+ products (Ridhi has about 400 in 60 days, CPC under
+100), and the screen then says there are too few.
+
 Errors: pure figures from data already read, so nothing new can fail (the trust check raises only on
 impossible counts, which the tally cannot produce); with no orders every list is empty and the
 screen says so. Each pair also carries its chance before and after the correction: the label is
@@ -60,6 +75,8 @@ MIN_LINK_ORDERS = MIN_BUNDLE_ORDERS  # a link the team acts on needs repeat orde
 CHANCE_LIMIT = 0.05  # a pair under this chance of being luck counts as linked (owner, 14 Dec)
 # Real link, Looks linked, Could be chance, Too few orders
 TRUST_LABELS = ("real", "maybe", "chance", "few")
+MAX_SET_PRODUCTS = 12  # orders with more products are left out of sets of three (owner, 16 Dec)
+MIN_ORDERS_WITH_THREE = 300  # sets of three are listed only with this many 3+ product orders
 
 Family = Callable[[str, str], str]  # (title, product type) -> family name
 
@@ -90,11 +107,12 @@ def analysis(snap: Snapshot, w: Window, family: Family) -> dict[str, Any]:
 def trusted_analysis(snap: Snapshot, w: Window, family: Family) -> dict[str, Any]:
     """The same report with the trust check: every pair gets a trust label and extra orders, and
     bundle ideas need a real link (pure; CRO_BASKET_RULES)."""
-    out, pairs = _report(snap, w, family, trusted_pair_rows, _real_link)
+    out, pairs, by_product = _report(snap, w, family, trusted_pair_rows, _real_link)
     return {
         **out,
         "trust": {"min_orders": MIN_LINK_ORDERS, "chance_limit": CHANCE_LIMIT},
         "trust_counts": _trust_counts(pairs),
+        "sets": sets_of_three(by_product, out["orders"]),
     }
 
 
@@ -115,15 +133,52 @@ def trusted_pair_rows(baskets: list[Basket], orders: int, total_cents: int) -> l
     return [{**_pair(t, *k), **_trust(t, *k, chance[k], fixed[k])} for k in listed]
 
 
+def sets_of_three(baskets: list[Basket], orders: int) -> dict[str, Any]:
+    """Sets of three products bought together, each as its strongest rule A + B -> C with trust
+    (pure). `baskets` are the products of every kept order that has lines, and `orders` counts
+    every kept order, as for pairs; N is `orders` less those over MAX_SET_PRODUCTS products, which
+    also do not count towards MIN_ORDERS_WITH_THREE."""
+    kept = [b for b in baskets if len(b) <= MAX_SET_PRODUCTS]
+    with_three = sum(1 for b in kept if len(b) >= 3)
+    out: dict[str, Any] = {
+        "max_products": MAX_SET_PRODUCTS,
+        "left_out": len(baskets) - len(kept),
+        "orders_with_three": with_three,
+        "min_orders_with_three": MIN_ORDERS_WITH_THREE,
+        "enough": with_three >= MIN_ORDERS_WITH_THREE,
+        "set_count": 0,
+        "rows": [],
+    }
+    if not out["enough"]:
+        return out
+    t = _tally(kept, orders - (len(baskets) - len(kept)), 0)
+    frequent = {k for k, n in t.together.items() if n >= MIN_LINK_ORDERS}
+    sets: Counter[tuple[str, str, str]] = Counter()
+    for b in kept:
+        for trio in combinations(sorted(b), 3):
+            if all(p in frequent for p in combinations(trio, 2)):
+                sets[trio] += 1
+    rules = {trio: _best_rule(t, trio, n) for trio, n in sets.items()}
+    fixed = dict(zip(rules, corrected([r["chance"] for r in rules.values()]), strict=True))
+    rows = []
+    for trio, r in rules.items():
+        if r["orders_together"] < MIN_LINK_ORDERS:
+            continue
+        rows.append({**r, "corrected_chance": fixed[trio],
+                     "trust": _label(r["orders_together"], r["chance"], fixed[trio])})  # fmt: skip
+    rows.sort(key=lambda r: (-r["orders_together"], -r["lift"], r["key"]))
+    return {**out, "set_count": len(rows), "rows": rows[:LIST_LIMIT]}
+
+
 # ------------------------------------------------------------------------------------ helpers
 Rows = Callable[[list[Basket], int, int], list[dict[str, Any]]]
 
 
 def _report(
     snap: Snapshot, w: Window, family: Family, rows: Rows, worthy: Callable[[dict[str, Any]], bool]
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """The Bundles answer, with pairs from `rows` and ideas chosen by `worthy`; and every product
-    pair listed (2+ orders), before the 15-row cut."""
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[Basket]]:
+    """The Bundles answer, with pairs from `rows` and ideas chosen by `worthy`; every product
+    pair listed (2+ orders), before the 15-row cut; and the product baskets."""
     keep = {o.id for o in live(snap.orders, w)}
     by_product, by_family = _baskets(snap, keep, family)
     total_cents = sum(i.cents for b in by_product for i in b.values())
@@ -144,7 +199,34 @@ def _report(
         "pair_count": len(pairs),
         "families": _top(rows(by_family, len(keep), total_cents)),
     }
-    return out, pairs
+    return out, pairs, by_product
+
+
+def _best_rule(t: _Tally, trio: tuple[str, str, str], n: int) -> dict[str, Any]:
+    """The set's rule A + B -> C with the highest confidence, which is the one whose pair A, B is
+    in the fewest orders (ties: the third item's key first in order); with support, lift and its
+    chance of being luck. `trio` is sorted, so the pair left without C is sorted too."""
+
+    def pair_without(c: str) -> tuple[str, str]:
+        x, y = (k for k in trio if k != c)
+        return (x, y)
+
+    c = min(trio, key=lambda c: (t.together[pair_without(c)], c))
+    both, third = t.together[pair_without(c)], t.single[c]
+    a, b = sorted(pair_without(c), key=lambda k: (-t.single[k], k))  # A is in more orders
+    chance = 1.0 if n * t.orders <= both * third else more_than_chance(n, both, third, t.orders)
+    return {
+        "key": "|".join(trio),
+        "a": t.names[a],
+        "b": t.names[b],
+        "then": t.names[c],
+        "orders_together": n,
+        "ab_orders": both,
+        "support": rate(n, t.orders, 2),
+        "confidence": rate(n, both, 1),
+        "lift": round(n * t.orders / (both * third), 2),
+        "chance": chance,
+    }
 
 
 def _bundle_worthy(p: dict[str, Any]) -> bool:

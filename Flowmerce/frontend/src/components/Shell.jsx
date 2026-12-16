@@ -223,8 +223,27 @@ function HomeNav({ entry }) {
     </Link>);
 }
 /**
- * A module entry that expands to its everyday pages and, below them, a collapsed "Advanced" group (pages and tabs that
- * are set up once or opened now and then). It opens by itself when one of its pages is open and closes in other
+ * A folded group of a module's pages: named groups (CRO, owner 16 Dec 2026) and "Advanced". It opens by itself while
+ * one of its pages is on screen; closed, it shows the sum of its pages' counts. A named group also folds again when
+ * another page opens, so moving between groups keeps the sidebar short; Advanced stays as it was left.
+ */
+function NavGroup({ label, icon, list, item, active, countOf, alert, advanced }) {
+    const [open, setOpen] = useState(active);
+    useEffect(() => { if (active || !advanced) setOpen(active); }, [active, advanced]);
+    const count = list.reduce((n, i) => n + countOf(i), 0);
+    return (<li className={`nav-adv${advanced ? '' : ' nav-fold'}`}>
+      <button type="button" className={`nav-item nav-adv-toggle ${open ? 'open' : ''}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}
+        title={`${label}: ${list.map((i) => i.label).join(', ')}`}>
+        <Icon name={icon} size="sm"/>{label}
+        {!open && count ? <span className={`count ${alert ? 'alert' : ''}`}>{count}</span> : null}
+        <Icon name={open ? 'chevronDown' : 'chevronRight'} size="sm" className="nav-chevron"/>
+      </button>
+      {open ? <ul className="nav-sub nav-sub-adv">{list.map(item)}</ul> : null}
+    </li>);
+}
+/**
+ * A module entry that expands to its everyday pages, its named groups if it has any, and a collapsed "Advanced" group
+ * (pages and tabs that are set up once or opened now and then). It opens by itself when one of its pages is open and closes in other
  * modules. A module that is one page with tabs (Shipping, CRO, Ads) opens that page from its own entry too. Each module
  * has its own colour (globals.css, .nav-module[data-mod]); the open module is a tinted panel holding its pages.
  */
@@ -234,14 +253,11 @@ function ModuleNav({ entry, can, pagesOff, sections, counts, alert: failed, stri
     const here = moduleOf(pathname) === entry.id;
     const [open, setOpen] = useState(here);
     useEffect(() => { setOpen(here); }, [here]);
-    const { items, advanced } = moduleLists(entry, can, pagesOff, sections);
-    const advancedHere = advanced.some((i) => itemActive(i, pathname, tab));
-    const [advOpen, setAdvOpen] = useState(advancedHere);
-    useEffect(() => { if (advancedHere) setAdvOpen(true); }, [advancedHere]);
+    const { items, groups, advanced } = moduleLists(entry, can, pagesOff, sections);
+    const shownHere = (list) => list.some((i) => itemActive(i, pathname, tab));
     const badgeCount = (i) => counts[i.badge] ?? 0;
-    const count = [...items, ...advanced].reduce((n, i) => n + badgeCount(i), 0);
+    const count = [...items, ...groups.flatMap((g) => g.items), ...advanced].reduce((n, i) => n + badgeCount(i), 0);
     const alert = failed && entry.id === 'seo'; // only publishing can fail
-    const advancedCount = advanced.reduce((n, i) => n + badgeCount(i), 0);
     const listId = `nav-${entry.id}`;
     const onNavClick = useContext(PageChange);
     const item = (i) => (<li key={hrefOf(i)}><NavItem to={hrefOf(i)} icon={i.icon} count={badgeCount(i)} alert={alert} active={itemActive(i, pathname, tab)}>{i.label}</NavItem></li>);
@@ -256,15 +272,10 @@ function ModuleNav({ entry, can, pagesOff, sections, counts, alert: failed, stri
               onClick={strip ? openNav : () => setOpen((o) => !o)}>{head}</button>)}
       {open ? (<ul id={listId} className="nav-sub">
           {items.map(item)}
-          {advanced.length ? (<li className="nav-adv">
-              <button type="button" className={`nav-item nav-adv-toggle ${advOpen ? 'open' : ''}`} aria-expanded={advOpen} onClick={() => setAdvOpen((o) => !o)}
-                title={`Advanced: ${advanced.map((i) => i.label).join(', ')}`}>
-                <Icon name="settings" size="sm"/>Advanced
-                {!advOpen && advancedCount ? <span className={`count ${alert ? 'alert' : ''}`}>{advancedCount}</span> : null}
-                <Icon name={advOpen ? 'chevronDown' : 'chevronRight'} size="sm" className="nav-chevron"/>
-              </button>
-              {advOpen ? <ul className="nav-sub nav-sub-adv">{advanced.map(item)}</ul> : null}
-            </li>) : null}
+          {groups.map((g) => (<NavGroup key={g.id} label={g.label} icon={g.icon} list={g.items} item={item} active={shownHere(g.items)}
+              countOf={badgeCount} alert={alert}/>))}
+          {advanced.length ? (<NavGroup label="Advanced" icon="settings" list={advanced} item={item} active={shownHere(advanced)}
+              countOf={badgeCount} alert={alert} advanced/>) : null}
         </ul>) : null}
     </div>);
 }

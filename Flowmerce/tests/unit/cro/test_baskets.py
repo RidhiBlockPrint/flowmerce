@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from flowmerce.modules.cro import baskets, data, products, service
+from flowmerce.modules.cro.basket_stats import more_than_chance
 from flowmerce.modules.cro.data import Line, Order, Snapshot
 from flowmerce.modules.cro.periods import days_window
 
@@ -336,3 +337,147 @@ def test_the_products_tab_adds_the_trust_check_only_when_switched_on(
         data.forget_reads()
     assert ("trust" in got["baskets"]) is trust_shown
     assert ("trust" in got["baskets"]["pairs"][0]) is trust_shown
+    # the matching designs come with the trust check (phase 2, 16 Dec 2026); quilt and runner differ
+    assert ("designs" in got["baskets"]) is trust_shown
+    if trust_shown:
+        assert got["baskets"]["designs"]["multi_product_orders"] == 6
+        assert got["baskets"]["designs"]["matching_orders"] == 0
+
+
+# ------------------------------------------------------ sets of three (owner, 16 Dec 2026)
+PILLOW = (5, "Mughal Buta Bed Pillow Cover")
+PIPING = (6, "Mughal Buta Piping Pillow Cover")
+LONE = baskets.MIN_ORDERS_WITH_THREE  # 300
+
+
+def filler(n: int, start: int = 1000) -> list[tuple[tuple[int, str], ...]]:
+    """`n` orders of three products each, never bought again: no pair repeats, so no set."""
+    return [
+        tuple((start + 3 * i + j, f"Filler {start + 3 * i + j}") for j in range(3))
+        for i in range(n)
+    ]
+
+
+def sets(snap: Snapshot) -> dict[str, Any]:
+    return trusted(snap)["sets"]
+
+
+def test_sets_of_three_are_listed_only_from_300_orders_with_three_products() -> None:
+    few = sets(shop(*baskets_of((QUILT, PILLOW, PIPING), 6), *filler(LONE - 7)))
+    enough = sets(shop(*baskets_of((QUILT, PILLOW, PIPING), 6), *filler(LONE - 6)))
+    assert few["orders_with_three"] == 299 and few["enough"] is False and few["rows"] == []
+    assert few["set_count"] == 0 and few["min_orders_with_three"] == 300
+    assert enough["orders_with_three"] == 300 and enough["enough"] is True
+    assert enough["set_count"] == 1 and enough["rows"][0]["orders_together"] == 6
+
+
+def test_a_set_shows_its_rule_with_the_highest_confidence_and_its_figures() -> None:
+    # quilt+pillow in 10 orders, quilt+piping 8, pillow+piping 6; all three in 6 orders
+    shop_ = shop(*baskets_of((QUILT, PILLOW, PIPING), 6), *baskets_of((QUILT, PILLOW), 4),
+                 *baskets_of((QUILT, PIPING), 2), *filler(LONE - 6))  # fmt: skip
+    row = sets(shop_)["rows"][0]
+    n_orders = 6 + 4 + 2 + LONE - 6
+    # the pair in the fewest orders (pillow + piping, 6) gives the highest confidence: 6 / 6
+    assert (row["then"], row["ab_orders"], row["confidence"]) == (QUILT[1], 6, 100.0)
+    assert {row["a"], row["b"]} == {PILLOW[1], PIPING[1]}
+    assert row["a"] == PILLOW[1]  # in more orders (10) than the piping cover (8)
+    assert row["support"] == round(6 / n_orders * 100, 2)
+    assert row["lift"] == round(6 * n_orders / (6 * 12), 2)  # the quilt is in 12 orders
+    assert row["chance"] == more_than_chance(6, 6, 12, n_orders)
+    assert row["trust"] == "real" and row["corrected_chance"] == row["chance"]  # one set counted
+
+
+def test_a_set_in_four_orders_is_not_listed_and_five_is() -> None:
+    pairs = [*baskets_of((QUILT, PILLOW), 1), *baskets_of((QUILT, PIPING), 1),
+             *baskets_of((PILLOW, PIPING), 1)]  # fmt: skip
+    four = sets(shop(*baskets_of((QUILT, PILLOW, PIPING), 4), *pairs, *filler(LONE)))
+    five = sets(shop(*baskets_of((QUILT, PILLOW, PIPING), 5), *filler(LONE)))
+    assert four["rows"] == [] and four["set_count"] == 0
+    assert len(five["rows"]) == 1 and five["set_count"] == 1
+
+
+def test_a_set_whose_pair_is_in_under_five_orders_is_not_counted_even_for_the_correction() -> None:
+    """Apriori: three sets share the quilt; the one with a rare pair is never counted, so the
+    correction is over the two counted sets only (3-order sets count, as chance 1 or less)."""
+    runner = (7, "Indigo Table Runner")
+    base = [*baskets_of((QUILT, PILLOW, PIPING), 6), *baskets_of((QUILT, PILLOW, runner), 3),
+            *baskets_of((PIPING, runner), 2), *filler(LONE)]  # fmt: skip
+    out = sets(shop(*base))
+    # {quilt, pillow, runner} is not counted: its pairs with the runner are in 3 orders only
+    row = out["rows"][0]
+    assert out["set_count"] == 1 and row["corrected_chance"] == row["chance"]
+    # pillow + runner and quilt + runner now in 5 orders each: the 3-order set is counted too
+    more = sets(shop(*base, *baskets_of((PILLOW, runner), 2), *baskets_of((QUILT, runner), 2)))
+    row2 = more["rows"][0]
+    assert more["set_count"] == 1  # the 3-order set is counted but not listed
+    assert row2["corrected_chance"] == pytest.approx(min(1.0, row2["chance"] * 2))
+
+
+def test_an_order_with_more_than_twelve_products_is_left_out_of_every_set_figure() -> None:
+    big = tuple((2000 + i, f"Big {i}") for i in range(13))
+    twelve = tuple((3000 + i, f"Twelve {i}") for i in range(12))
+    base = [*baskets_of((QUILT, PILLOW, PIPING), 6), *filler(LONE)]
+    with_big = sets(shop(*base, big, (QUILT,)))
+    with_twelve = sets(shop(*base, twelve, (QUILT,)))
+    assert with_big["left_out"] == 1 and with_twelve["left_out"] == 0
+    n = 6 + LONE + 1  # the 13-product order is not in N
+    assert with_big["rows"][0]["support"] == round(6 / n * 100, 2)
+    # A + B -> quilt: the quilt is in 7 orders (6 sets, 1 alone); N leaves the big order out
+    assert with_big["rows"][0]["lift"] == round(6 * n / (6 * 7), 2)
+    assert with_twelve["rows"][0]["support"] == round(6 / (n + 1) * 100, 2)
+    # an order with no lines counts in N, as it does for pairs
+    with_empty = sets(shop(*base, big, (QUILT,), ()))
+    assert with_empty["rows"][0]["lift"] == round(6 * (n + 1) / (6 * 7), 2)  # support rounds alike
+    # the 13-product order is still in the pairs and the order count
+    assert trusted(shop(*base, big))["orders"] == 6 + LONE + 1
+
+
+def test_sets_are_most_orders_first_fifteen_rows_and_every_listed_set_counted() -> None:
+    groups = []
+    for i in range(17):
+        trio = tuple((4000 + 3 * i + j, f"Set{i:02d} item {j}") for j in range(3))
+        groups += baskets_of(trio, 5 + (i == 16))
+    out = sets(shop(*groups, *filler(LONE)))
+    assert out["set_count"] == 17 and len(out["rows"]) == baskets.LIST_LIMIT
+    assert out["rows"][0]["orders_together"] == 6 and out["rows"][0]["a"].startswith("Set16")
+
+
+def test_a_tie_in_confidence_goes_to_the_third_item_first_in_order() -> None:
+    """All three pairs in 6 orders: every rule has 100%, so C is the first key (id:1, the quilt),
+    and A is the one in more orders (the pillow cover, also bought alone), then by key."""
+    out = sets(shop(*baskets_of((QUILT, PILLOW, PIPING), 6), (PILLOW,), *filler(LONE)))
+    row = out["rows"][0]
+    assert (row["then"], row["a"], row["b"]) == (QUILT[1], PILLOW[1], PIPING[1])
+    level = sets(shop(*baskets_of((QUILT, PILLOW, PIPING), 6), *filler(LONE)))["rows"][0]
+    assert (level["a"], level["b"]) == (PILLOW[1], PIPING[1])  # same orders: key id:5 before id:6
+
+
+def test_sets_with_the_same_orders_go_by_lift_then_key() -> None:
+    first = tuple((4000 + j, f"First {j}") for j in range(3))
+    second = tuple((4100 + j, f"Second {j}") for j in range(3))
+    # the second set's third item is also bought alone, so its lift is lower
+    rows = sets(shop(*baskets_of(first, 5), *baskets_of(second, 5), *baskets_of(second[:1], 3),
+                     *filler(LONE)))["rows"]  # fmt: skip
+    assert [r["a"][:5] for r in rows] == ["First", "Secon"]
+    same = sets(shop(*baskets_of(second, 5), *baskets_of(first, 5), *filler(LONE)))["rows"]
+    assert [r["key"] for r in same] == sorted(r["key"] for r in same)
+
+
+def test_two_lines_of_one_product_do_not_make_a_set() -> None:
+    lines = []
+    orders_ = []
+    for oid in range(1, 7):
+        orders_.append(order(oid, at(10)))
+        lines += [Line(oid, at(10), 1, QUILT[1], "", "", 1, 50.0),
+                  Line(oid, at(10), 1, QUILT[1], "", "", 1, 50.0),
+                  Line(oid, at(10), 5, PILLOW[1], "", "", 1, 50.0)]  # fmt: skip
+    for i, trio in enumerate(filler(LONE)):
+        orders_.append(order(100 + i, at(10)))
+        lines += [Line(100 + i, at(10), pid, title, "", "", 1, 50.0) for pid, title in trio]
+    out = sets(snapshot(orders_, lines))
+    assert out["orders_with_three"] == LONE and out["enough"] is True and out["rows"] == []
+
+
+def test_switched_off_there_are_no_sets_of_three() -> None:
+    snap = shop(*baskets_of((QUILT, PILLOW, PIPING), 6), *filler(LONE))
+    assert "sets" not in run(snap) and "sets" in trusted(snap)

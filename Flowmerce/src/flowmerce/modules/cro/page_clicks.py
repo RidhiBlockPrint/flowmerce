@@ -227,17 +227,21 @@ def _match(field: str, how: str, value: str) -> dict[str, Any]:
     return {"filter": {"fieldName": field, "stringFilter": {"matchType": how, "value": value}}}
 
 
+def site_pattern(host: str) -> str:
+    """Our shop's address in a GA4 page referrer, RE2 (pure): with or without www, or the store's
+    myshopify.com address (as homepage_attention.page_of)."""
+    ours = host.lower().removeprefix("www.").replace(".", r"\.")
+    myshopify = r"[a-z0-9-]+\.myshopify\.com"
+    return rf"((www\.)?{ours}|{myshopify})" if ours else myshopify
+
+
 def bodies(w: Days, host: str) -> dict[str, dict[str, Any]]:
     """The four GA4 report bodies (without limit and offset) for the days `w` (pure)."""
     ranges = [{"startDate": w[0].isoformat(), "endDate": w[1].isoformat()}]
     device = {"name": "deviceCategory"}
     views = [{"name": "screenPageViews"}]
     to_product = _match("pagePath", "CONTAINS", "/products/")
-    ours = host.lower().removeprefix("www.").replace(".", r"\.")
-    # our address with or without www, or the store's myshopify.com address (as page_of)
-    site = (
-        rf"((www\.)?{ours}|[a-z0-9-]+\.myshopify\.com)" if ours else r"[a-z0-9-]+\.myshopify\.com"
-    )
+    site = site_pattern(host)
     out: dict[str, dict[str, Any]] = {
         "products": {
             "dateRanges": ranges,

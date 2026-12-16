@@ -1,30 +1,13 @@
 // Run with: node --test tests/cro-overview.test.mjs   (from the frontend folder; no packages needed)
-// The CRO Overview's drawing helpers (src/lib/cro.js): the sales chart window, the conversion gauge's scale,
-// the axis rounding and the CSV download.
+// The CRO Overview's drawing helpers (src/lib/cro.js): the conversion gauge's scale and the CSV download, and the
+// "Net sales by day" chart staying removed, and the Shopper journey's percentages and Impressions step (owner, 16 Dec 2026).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { conversionBand, conversionScale, eventLabelRows, niceAxis, salesWindow, toCsv } from '../src/lib/cro.js';
+import * as cro from '../src/lib/cro.js';
+import { demoRequest, resetDemo } from '../src/demo/index.js';
 
-const days = (n, start = 1) => Array.from({ length: n }, (_, i) => ({ date: `d${start + i}`, net: start + i }));
-
-test('28 days compares with the 28 days before; a shorter window with the days just before it', () => {
-    const cur = days(28, 29), prev = days(28, 1);
-    const w28 = salesWindow(cur, prev, 28);
-    assert.equal(w28.current, cur);
-    assert.equal(w28.previous, prev);
-    const w7 = salesWindow(cur, prev, 7);
-    assert.deepEqual(w7.current.map((r) => r.net), [50, 51, 52, 53, 54, 55, 56]);
-    assert.deepEqual(w7.previous.map((r) => r.net), [43, 44, 45, 46, 47, 48, 49]);
-    const w14 = salesWindow(cur, prev, 14);
-    assert.equal(w14.current.length, 14);
-    assert.equal(w14.previous[13].net + 1, w14.current[0].net);   // the two periods meet with no gap
-});
-
-test('a short history still gives a window, never undefined lists', () => {
-    assert.deepEqual(salesWindow(undefined, undefined, 14), { current: [], previous: [] });
-    const w = salesWindow(days(5), [], 7);
-    assert.equal(w.current.length, 5);
-});
+const { conversionBand, conversionScale, toCsv } = cro;
 
 test('conversion scale: average, usual band and the rank of a day', () => {
     // The real Ridhi history behind the approved design: 28 days ending Thu 19 Nov 2026.
@@ -48,34 +31,67 @@ test('conversion scale ignores missing days and needs some history', () => {
     assert.equal(s.beats, null);
 });
 
-test('axis tops are round numbers', () => {
-    assert.deepEqual(niceAxis(13992), { top: 15000, step: 5000 });
-    assert.deepEqual(niceAxis(9411), { top: 10000, step: 5000 });
-    assert.deepEqual(niceAxis(87), { top: 100, step: 50 });       // orders: 0, 50, 100
-    assert.equal(niceAxis(0).top > 0, true);
-});
-
 test('CSV quotes cells with commas and quotes, and leaves blanks for missing values', () => {
     assert.equal(toCsv([['Day', 'Note'], ['2026-11-19', 'a, "b"'], ['2026-11-18', null]]), 'Day,Note\n2026-11-19,"a, ""b"""\n2026-11-18,');
 });
 
-test('event labels far apart share the bottom row', () => {
-    assert.deepEqual(eventLabelRows([{ x: 50, width: 60 }, { x: 200, width: 60 }]), [0, 0]);
+test('the Overview has no "Net sales by day" chart, and no longer reads what only the chart used', () => {
+    const view = readFileSync(new URL('../src/views/Cro.jsx', import.meta.url), 'utf8');
+    const parts = readFileSync(new URL('../src/components/croOverview.jsx', import.meta.url), 'utf8');
+    const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
+    assert.doesNotMatch(view + parts, /SalesChart/);
+    // the calendar's events and the change log shaded and marked only the chart
+    const overview = view.slice(view.indexOf('function OverviewTab'), view.indexOf('function OverviewLoading'));
+    assert.ok(overview.length > 1000, 'OverviewTab found');
+    assert.doesNotMatch(overview, /\/calendar|\/cro\/change-log/);
+    // the orders blocks still read the days, without the days before that only the chart drew
+    assert.match(overview, /trend: `\/cro\/sales-trend\$\{qs\(\{ brand: wanted\.brand, from: wFromT, to: wanted\.to, compare: 'none' \}\)\}`/);
+    assert.match(overview, /<OrdersCard block=\{d\.metrics\.orders\} days=\{days\}\/>/);
+    // its helpers and styles went with it
+    for (const name of ['salesWindow', 'niceAxis', 'eventLabelRows']) assert.equal(cro[name], undefined, name);
+    assert.doesNotMatch(css, /^\.ov-(chart|brush|evlab|peak|tip|swatch|win|table-wrap)\b/m);
 });
 
-test('an event label that would overlap the one before moves up a row', () => {
-    assert.deepEqual(eventLabelRows([{ x: 100, width: 110 }, { x: 140, width: 100 }]), [0, 1]);
+const overviewSrc = () => readFileSync(new URL('../src/components/croOverview.jsx', import.meta.url), 'utf8');
+
+test('Shopper journey: every step after Visited shows its share of the step before as a figure', () => {
+    const src = overviewSrc();
+    assert.match(src, /label: 'Added to cart'[^\n]*prev: \(t\) => t\.sessions, of: 'of visits'/);
+    assert.match(src, /label: 'Reached checkout'[^\n]*prev: \(t\) => t\.added_to_cart, of: 'of carts'/);
+    assert.match(src, /label: 'Bought'[^\n]*prev: \(t\) => t\.reached_checkout, of: 'of checkouts'/);
+    assert.match(src, /label: 'Visited'[^\n]*prev: \(\) => null/);   // no step before it, so no share
+    assert.match(src, /export const stepShare = \(v, p\) => \(p \? pct\(Math\.max\(0, Math\.min\(1, v \/ p\)\) \* 100, 1\) : null\);/);
+    assert.match(src, /\{p \? <span className="ov-step-pct"><b className="num">\{stepShare\(v, p\)\}<\/b> \{s\.of\}<\/span> : null\}/);
 });
 
-test('a third label goes back down once the bottom row is clear again', () => {
-    assert.deepEqual(eventLabelRows([{ x: 100, width: 110 }, { x: 140, width: 100 }, { x: 260, width: 60 }]), [0, 1, 0]);
+test('Shopper journey: the Impressions step comes first, only when the answer is switched on', () => {
+    const src = overviewSrc();
+    assert.match(src, /<div className=\{`ov-steps\$\{seen\?\.on \? ' five' : ''\}`\} role="list">\r?\n\s*\{seen\?\.on \? <SeenStep s=\{seen\}\/> : null\}\r?\n\s*\{STEPS\.map/);
+    assert.match(src, /\{s\.click_rate !== null \? <span className="ov-step-pct"><b className="num">\{pct\(s\.click_rate, 1\)\}<\/b> came to the store<\/span> : null\}/);
+    // Google comes late: on "Yesterday" it says "not in yet", never a bare 0; no date line when Google was not read
+    assert.match(src, /const notInYet = \(x, s\) => x\.key === 'search' && x\.read && s\.search_to && !x\.impressions;/);
+    assert.match(src, /if \(!x\.read\) return `\$\{name\} not read`;\r?\n\s*if \(notInYet\(x, s\)\) return `\$\{name\} not in yet`;/);
+    assert.match(src, /\{s\.search_to && googleRead \? <span className="muted xs">Google comes 2-3 days late: in up to \{fmtDay\(s\.search_to\)\}<\/span> : null\}/);
+    assert.match(src, /title=\{p \? `\$\{stepShare\(v, p\)\} of the step before` : 'All visits'\}/);
+    // no figure from any source (Google not in yet, Meta not read): a dash, not a 0
+    assert.match(src, /export const seenCount = \(s\) => \(s\.sources\.some\(\(x\) => x\.read && !notInYet\(x, s\)\) \? fmtInt\(s\.impressions\) : '—'\);/);
+    assert.match(src, /<CountUp value=\{seenCount\(s\)\}\/>/);
+    const page = readFileSync(new URL('../src/views/Cro.jsx', import.meta.url), 'utf8');
+    assert.match(page, /seen: `\/cro\/journey-seen\$\{qs\(wanted\)\}`,/);
+    assert.match(page, /<JourneyCard t=\{conv\.data\?\.total\} seen=\{seen\.data\}\/>/);
+    assert.match(page, /const all = \[[^\]]*, bounce, seen\];/);
 });
 
-test('labels just touching need the gap; exactly the gap apart is fine', () => {
-    assert.deepEqual(eventLabelRows([{ x: 50, width: 100 }, { x: 152, width: 100 }]), [0, 1]);
-    assert.deepEqual(eventLabelRows([{ x: 50, width: 100 }, { x: 154, width: 100 }]), [0, 0]);
-});
-
-test('no events, no rows', () => {
-    assert.deepEqual(eventLabelRows([]), []);
+test('Impressions demo answer: the shape of service.journey_seen, Google late, clicks a share of showings', async () => {
+    resetDemo();
+    const r = await demoRequest('GET', '/cro/journey-seen?brand=ridhi&from=2026-01-01&to=2099-01-01');
+    assert.equal(r.on, true);
+    assert.deepEqual(r.sources.map((x) => x.key), ['search', 'ads']);
+    assert.equal(r.impressions, r.sources[0].impressions + r.sources[1].impressions);
+    assert.equal(r.clicks, r.sources[0].clicks + r.sources[1].clicks);
+    assert.ok(r.impressions > 0 && r.click_rate > 0 && r.click_rate < 100);
+    assert.ok(r.search_to && r.search_to < r.window.to);   // Google 3 days late in the demo
+    const day = await demoRequest('GET', `/cro/journey-seen?brand=ridhi&from=${r.window.to}&to=${r.window.to}`);
+    assert.equal(day.sources[0].impressions, 0);           // the last day: Google not in yet
+    assert.ok(day.sources[1].impressions > 0);
 });

@@ -14,12 +14,11 @@ test('Site health comes right after the Overview (owner, 10 Dec 2026), then the 
     assert.ok(!adv.includes('site') && !adv.includes('landing') && !adv.includes('overview') && !adv.includes('recommendations') && !adv.includes('experiments'));
     // Team tasks sit right under the Action plan (managers, 10 Dec 2026; hidden while CRO_TEAM_TASKS is off).
     assert.deepEqual(TABS.slice(0, 5).map((t) => t.key), ['overview', 'site', 'recommendations', 'tasks', 'experiments']);
+    // The sidebar (owner, 16 Dec 2026): four everyday pages on top, Site health the fourth; Landing pages in a group.
     const cro = NAV.find((e) => e.id === 'cro');
-    assert.deepEqual(cro.items.slice(0, 5).map((i) => i.tab), ['overview', 'site', 'recommendations', 'tasks', 'experiments']);
-    assert.equal(cro.items[1].label, 'Site health');
-    assert.equal(cro.items[2].label, 'Action plan');
+    assert.deepEqual(cro.items.map((i) => i.tab), ['overview', 'recommendations', 'tasks', 'experiments', 'site']);
     assert.ok(!cro.advanced.some((i) => i.tab === 'site'));
-    assert.ok(cro.items.some((i) => i.tab === 'landing'));
+    assert.ok(cro.groups.find((g) => g.id === 'drop').items.some((i) => i.tab === 'landing'));
 });
 
 test('recommendations are ranked by impact, and a status sticks', async () => {
