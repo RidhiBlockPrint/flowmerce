@@ -559,7 +559,21 @@ function basketsDemo(bt) {
   return { orders: n, multi_product_orders: bt.multi_product_orders, total_revenue: total, min_bundle_orders: 5, min_pair_orders: 2,
     ideas_by_lift: [...ideas].sort((x, y) => y.lift - x.lift).slice(0, 8), ideas_by_revenue: [...ideas].sort((x, y) => y.revenue - x.revenue).slice(0, 8),
     idea_count: ideas.length, pairs, pair_count: pairs.length, families,
-    trust: { min_orders: 5, chance_limit: 0.05 }, trust_counts: countBy(pairs, (x) => x.trust, ['real', 'maybe', 'chance', 'few']) };
+    trust: { min_orders: 5, chance_limit: 0.05 }, trust_counts: countBy(pairs, (x) => x.trust, ['real', 'maybe', 'chance', 'few']),
+    designs: designsDemo(n, bt.multi_product_orders) };
+}
+
+/** Sample matching designs (modules/cro/designs.py, CRO_BASKET_RULES phase 2): a few designs bought as sets, most orders
+ *  first, each with its usual combination of product types. */
+function designsDemo(n, multi) {
+  const rows = [['Asparagus Green', 'Pillow covers + Quilts', 0.07, 260], ['Agate Green', 'Napkins + Tablecloths', 0.05, 150],
+    ['Slate Blue Stripe', 'Napkins + Tablecloths', 0.035, 140], ['Dark Salmon Pink', 'Pillow covers + Quilts', 0.03, 250],
+    ['Oak Brown', 'Table runners + Tablecloths', 0.02, 120]]
+    .map(([design, combo, share, each]) => ({ design, orders: Math.round(multi * share), combo, combo_orders: Math.max(1, Math.round(multi * share * 0.7)),
+      revenue: round(Math.round(multi * share) * each) })).filter((x) => x.orders >= 1);
+  const matching = Math.round(multi * 0.22);
+  return { orders: n, multi_product_orders: multi, matching_orders: matching, matching_share: rate(matching, multi, 1), named_share: 97.6,
+    design_count: rows.length, rows };
 }
 
 /** The demo's stand-in for the chance test: 5+ orders, then by how much above chance. */

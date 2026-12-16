@@ -336,3 +336,8 @@ def test_the_products_tab_adds_the_trust_check_only_when_switched_on(
         data.forget_reads()
     assert ("trust" in got["baskets"]) is trust_shown
     assert ("trust" in got["baskets"]["pairs"][0]) is trust_shown
+    # the matching designs come with the trust check (phase 2, 16 Dec 2026); quilt and runner differ
+    assert ("designs" in got["baskets"]) is trust_shown
+    if trust_shown:
+        assert got["baskets"]["designs"]["multi_product_orders"] == 6
+        assert got["baskets"]["designs"]["matching_orders"] == 0

@@ -3,7 +3,8 @@
  * Every figure comes from the Products tab's own answer (`baskets`, modules/cro/baskets.py); this file only lays it
  * out. No stock wording: every print is made to order.
  * With CRO_BASKET_RULES on (owner, 14 Dec 2026; docs/plans/cro-basket-analysis.md phase 1) the answer also has `trust`:
- * each pair then shows its trust label and extra orders beyond chance, and ideas need a real link. */
+ * each pair then shows its trust label and extra orders beyond chance, and ideas need a real link; and `designs`
+ * (phase 2, owner 16 Dec 2026; modules/cro/designs.py): the orders with two products of one design, read from titles. */
 import { useState } from 'react';
 import { fmtInt } from '../lib/format';
 import { money, pct } from '../lib/cro';
@@ -46,6 +47,7 @@ export function BundlesCard({ b }) {
         </tr>))}</tbody>
       </table></div>) : null}
       {b.idea_count > ideas.length ? <div className="pad-x muted xs">Showing the top {fmtInt(ideas.length)} of {fmtInt(b.idea_count)} ideas.</div> : null}
+      {b.designs ? <MatchingDesigns d={b.designs}/> : null}
       <div className="pad-x">
         <div className="row" style={{ justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', margin: '14px 0 6px' }}>
           <div><b>Bought together</b> <span className="muted small">· pairs in {fmtInt(b.min_pair_orders)}+ orders, most orders first</span></div>
@@ -74,6 +76,32 @@ export function BundlesCard({ b }) {
           &ldquo;looks linked&rdquo;: under {pct(t.chance_limit * 100, 0)} chance of luck on its own, but not after that strict allowance. &ldquo;Extra orders&rdquo;: orders together beyond what chance would give.</> : null}
       </div>
     </Card>);
+}
+
+/** Orders with two or more products of one design (one print or colour), and the designs bought that way most. */
+function MatchingDesigns({ d }) {
+    return (<>
+      <div className="pad-x">
+        <div style={{ margin: '14px 0 6px' }}><b>Matching designs</b> <span className="muted small">· two or more products of one print or colour in the same order</span></div>
+        <div style={{ paddingBottom: 8 }}>
+          {d.multi_product_orders ? <><b>{pct(d.matching_share, 1)}</b> of orders with 2+ products had two of one design ({fmtInt(d.matching_orders)} of {fmtInt(d.multi_product_orders)}).</>
+            : 'No order had 2+ products in these days.'}
+        </div>
+      </div>
+      {d.rows.length ? (<div className="table-wrap"><table className="t compact sticky-first">
+        <thead><tr><th>Design</th><th className="r">Orders</th><th>Usual combination</th><th className="r">Revenue</th></tr></thead>
+        <tbody>{d.rows.map((x) => (<tr key={x.design}>
+          <td className="strong">{x.design}</td><td className="r num">{fmtInt(x.orders)}</td>
+          <td>{x.combo}{x.combo_orders < x.orders ? <span className="muted xs"> · {fmtInt(x.combo_orders)} of {fmtInt(x.orders)}</span> : null}</td>
+          <td className="r num">{money(x.revenue, 'USD', 0)}</td>
+        </tr>))}</tbody>
+      </table></div>) : (d.multi_product_orders ? <div className="pad-x muted small">No order had two products of one design in these days.</div> : null)}
+      <div className="pad-x muted xs" style={{ paddingTop: 6 }}>
+        {d.design_count > d.rows.length ? <>Showing the top {fmtInt(d.rows.length)} of {fmtInt(d.design_count)} designs. </> : null}
+        The design is read from product titles ({pct(d.named_share, 1)} of the items sold in these days have one; mixed sets have none), so it is a name:
+        check a surprising row in the store. Revenue: what the matching products brought in those orders, price × units before discounts.
+      </div>
+    </>);
 }
 
 /** How many listed pairs carry each trust label. */

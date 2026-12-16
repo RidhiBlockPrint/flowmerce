@@ -2,6 +2,7 @@
 // CRO batch 4: the demo answers for the Products tab (Shopify sales and refunds, GA4 views, product groups, price
 // bands, bought together) and the Sales tab's discount codes, in the same shapes as modules/cro/products.py.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
@@ -86,6 +87,29 @@ test('bundles trust check (CRO_BASKET_RULES): every pair has a trust label and e
     for (const x of [...b.ideas_by_lift, ...b.ideas_by_revenue]) assert.equal(x.trust, 'real');
     assert.deepEqual(Object.keys(b.trust_counts), labels);
     assert.equal(Object.values(b.trust_counts).reduce((a, n) => a + n, 0), b.pair_count);
+});
+
+test('matching designs (CRO_BASKET_RULES phase 2): the demo answer has the shape of designs.py, most orders first', async () => {
+    resetDemo();
+    const d = (await get('/cro/product-insights?brand=ridhi')).baskets.designs;
+    for (const k of ['orders', 'multi_product_orders', 'matching_orders', 'matching_share', 'named_share', 'design_count', 'rows']) assert.ok(k in d, k);
+    assert.ok(d.matching_orders <= d.multi_product_orders && d.multi_product_orders <= d.orders);
+    assert.ok(d.rows.length >= 1 && d.rows.length <= 15);
+    for (const x of d.rows) {
+        for (const k of ['design', 'orders', 'combo', 'combo_orders', 'revenue']) assert.ok(k in x, k);
+        assert.ok(x.combo_orders <= x.orders);
+    }
+    const orders = d.rows.map((x) => x.orders);
+    assert.deepEqual(orders, [...orders].sort((x, y) => y - x));
+});
+
+test('the Bundles card shows Matching designs only when the answer has them, with the share and the usual combination', () => {
+    const src = readFileSync(new URL('../src/components/croBundles.jsx', import.meta.url), 'utf8');
+    assert.match(src, /\{b\.designs \? <MatchingDesigns d=\{b\.designs\}\/> : null\}/);
+    assert.match(src, /<b>\{pct\(d\.matching_share, 1\)\}<\/b> of orders with 2\+ products had two of one design/);
+    assert.match(src, /<th>Design<\/th><th className="r">Orders<\/th><th>Usual combination<\/th><th className="r">Revenue<\/th>/);
+    // a design is a name read from titles: the card says so, with the share of items that have one
+    assert.match(src, /The design is read from product titles \(\{pct\(d\.named_share, 1\)\}/);
 });
 
 test('promo code health (CRO_CODE_HEALTH): every listed code has revenue and a trend, and the codes to check', async () => {

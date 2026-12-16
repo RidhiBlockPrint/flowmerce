@@ -2,6 +2,28 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-16 (CRO Products: matching designs, behind CRO_BASKET_RULES)
+
+### Added
+- **Matching designs on CRO › Products › Bundles** (owner, 16 Dec 2026; phase 2 of `docs/plans/cro-basket-analysis.md`):
+  of the orders with 2+ products, the share holding two or more products of one design (one print or colour), and the
+  15 designs bought that way most, each with its orders, usual combination of product types (for example Pillow covers
+  + Quilts) and revenue. The design is read from product titles (`cro/designs.py`): mixed sets, plain pillow inserts and
+  custom or personalised orders have none (any title with "custom", "personalised", "for" or "listing": a misspelt
+  "COSTOM LISTING FOR ..." with a shopper's name was in Ridhi's copy). Shown only with `CRO_BUNDLES` and
+  `CRO_BASKET_RULES` both on (the second is off on the Droplet); no new request, read, database change or library. `service.product_insights` adds it (one line), because
+  `products.py` already imports `baskets.py`, so `baskets.py` could not import the new file.
+- Gate checked first (read-only, whole order copies, 16 Dec): 97.5% of Ridhi's and 99.2% of CPC's sold lines get a
+  design (the plan asked for 8 in 10). That counts names given; the list of names was also read through by hand and
+  holds no shopper's name. Real figures, last 60 days: Ridhi 58% of 2+-product orders had a matching design (mostly a
+  quilt with its pillow covers), CPC 62% (mostly a tablecloth with its napkins).
+- Time: the designs add 28 ms to Ridhi's last 60 days and 72 ms to the whole copy (the basket figures themselves take
+  about 50 and 125 ms); each title is read once per request.
+- Tests: `tests/unit/cro/test_designs.py` (real titles of both stores, custom orders never giving a name in any
+  wording, sizes, the figures and their edges; 18 of 19 deliberate breaks caught, the 19th removed as unneeded code),
+  `tests/unit/cro/test_baskets.py` (the switch), `frontend/tests/cro-batch4.test.mjs` (demo answer and card).
+- Way back: `CRO_BASKET_RULES` off hides it (with the trust check); `git revert` this commit removes it.
+
 ## 2026-12-16 (CRO Overview: the "Net sales by day" chart removed)
 
 ### Removed

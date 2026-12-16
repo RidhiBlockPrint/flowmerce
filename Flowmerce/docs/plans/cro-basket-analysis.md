@@ -1,4 +1,4 @@
-# CRO > Products basket analysis, deeper: plan (written 14 Dec 2026; phase 1 built, phases 2-3 wait)
+# CRO > Products basket analysis, deeper: plan (written 14 Dec 2026; phases 1-2 built, phase 3 waits)
 
 **Status (14 Dec 2026):** phase 1 (trust check) approved by the owner with 5 orders and 5%, and built
 behind `CRO_BASKET_RULES` (on in the local `.env` only, off on the Droplet), committed to `next` (not released), with the stricter rule below. Phases 2 and 3
@@ -103,6 +103,17 @@ Not adopted, with reason: conviction and Zhang's metric (more columns, same answ
 extra orders); a lift confidence range (the trust label says it more simply).
 
 ### Phase 2: matching designs (sets in one print)
+
+**Built 16 Dec 2026** (owner: "Haan, banao"), behind the same `CRO_BASKET_RULES` switch, committed to `next`. The gate
+was checked first on the whole order copies (read-only): 97.5% of Ridhi's and 99.2% of CPC's sold lines get a design
+(names given; the list was also read through by hand).
+As built (`cro/designs.py`): the first part after a dash that still names something, else the title up to " With ";
+"Striped" counts as "Stripe"; plain napkins and tissue box covers match their colour; mixed sets, plain pillow inserts
+and custom or personalised orders have no design: any title with "custom", "personalised", "for" or "listing", because
+such titles carry a shopper's name in any spelling ("COSTOM LISTING FOR ..." was in Ridhi's copy). Sizes ("60x90") are
+never a design, and "Floral" stays in the name. The figures
+are added in `service.product_insights` (not `baskets.py`, which `products.py` imports, so it cannot import
+`products.FAMILIES` back). Real figures, last 60 days: Ridhi 58% of 2+-product orders had a matching design, CPC 62%. Needs `CRO_BUNDLES` on too.
 
 A small reader takes the design name from a product title: the text after " - " or " – " when there
 is one, otherwise the title without its product words. The product words come from the existing
