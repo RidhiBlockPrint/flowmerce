@@ -2,6 +2,14 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-16 (Tests: two Home tests no longer fail after the SEO tests)
+
+### Fixed
+- `tests/unit/seo/test_core.py` left an imported Cotton Print Club Search Console row (12 clicks) in the shared test
+  database, so Home's "no data means empty, not zero" tests failed whenever they ran after it. Each Search Console
+  test now adds and removes its own row. Test-only: the Home page itself was right. Checks: full pytest 4,395 pass;
+  with the clean-up removed the two Home tests fail again.
+
 ## 2026-12-16 (Team access: the old Supabase-era fallback removed)
 
 ### Removed
