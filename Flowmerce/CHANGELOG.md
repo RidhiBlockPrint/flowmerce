@@ -2,6 +2,16 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-16 (Creative agent: work ids never clash)
+
+### Fixed
+- The weekly Creative agent gave each piece of work the id "moment-number". When a new plan was made in the same
+  millisecond as the last one, new work could take the id of approved work carried over, and "done" then found the
+  new, open piece ("This is already open"). It failed the check on GitHub on 16 Dec 2026, a fast machine. An id
+  already in use is now skipped (`creative/agent.py`); test
+  `test_two_plans_in_one_millisecond_never_share_an_id` in `tests/unit/creative/test_agent.py`. In real use plans are
+  a week apart, so no saved plan was affected.
+
 ## 2026-12-16 (CRO Page clicks, phase 2: "Did the fix work?")
 
 ### Added
