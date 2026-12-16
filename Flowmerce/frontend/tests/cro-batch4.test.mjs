@@ -88,6 +88,17 @@ test('bundles trust check (CRO_BASKET_RULES): every pair has a trust label and e
     assert.equal(Object.values(b.trust_counts).reduce((a, n) => a + n, 0), b.pair_count);
 });
 
+test('matching designs (CRO_BASKET_DESIGNS): the share of 2+ product orders in one print, and prints most matching first', async () => {
+    resetDemo();
+    const d = (await get('/cro/product-insights?brand=ridhi')).baskets.designs;
+    assert.ok(d.matching_orders <= d.multi_product_orders && d.multi_product_orders <= d.orders);
+    assert.equal(d.share, Math.round((d.matching_orders / d.multi_product_orders) * 1000) / 10);
+    for (const x of d.designs) for (const k of ['key', 'design', 'orders', 'combination', 'combination_orders', 'revenue']) assert.ok(k in x, k);
+    const n = d.designs.map((x) => x.orders);
+    assert.deepEqual(n, [...n].sort((a, b) => b - a));
+    assert.ok(d.designs.every((x) => x.combination_orders <= x.orders));
+});
+
 test('promo code health (CRO_CODE_HEALTH): every listed code has revenue and a trend, and the codes to check', async () => {
     resetDemo();
     const d = await get('/cro/discount-codes?brand=ridhi');

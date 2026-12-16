@@ -1,4 +1,14 @@
-# CRO > Products basket analysis, deeper: plan (written 14 Dec 2026; phase 1 built, phases 2-3 wait)
+# CRO > Products basket analysis, deeper: plan (written 14 Dec 2026; phases 1-2 built, phase 3 waits)
+
+**Status (16 Dec 2026):** phase 1 is live for the team (`CRO_BASKET_RULES` on the Droplet since 14 Dec). Phase 2
+(matching designs) started at the owner's word on 16 Dec 2026 and built behind its own switch `CRO_BASKET_DESIGNS`
+(off by default; a separate switch because phase 1's is already on): `cro/designs.py`, a Matching designs section on
+`components/croBundles.jsx`. Gate measured 16 Dec 2026, 60 days: 96.6% of Ridhi's and 99.8% of CPC's sold lines got a
+design name (needed 8 in 10). Matching orders, 60 days: Ridhi 827 of 1,456 orders with 2+ products (56.8%), CPC 323
+of 504 (64.1%). Extra time on the Products request: Ridhi 35-80 ms (60 days) / 115-160 ms (400 days), CPC 22-23 / 74-97 ms, four runs
+(each title's design worked out once and remembered).
+Changed from the plan: plain napkins in a colour keep that colour as their design (they match its tablecloth); one design
+whatever the word order ("Citrine Yellow" quilt, "Yellow Citrine" tablecloth). Phase 3 is not approved yet.
 
 **Status (14 Dec 2026):** phase 1 (trust check) approved by the owner with 5 orders and 5%, and built
 behind `CRO_BASKET_RULES` (on in the local `.env` only, off on the Droplet), committed to `next` (not released), with the stricter rule below. Phases 2 and 3

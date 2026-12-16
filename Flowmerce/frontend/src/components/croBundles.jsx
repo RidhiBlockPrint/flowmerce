@@ -3,7 +3,9 @@
  * Every figure comes from the Products tab's own answer (`baskets`, modules/cro/baskets.py); this file only lays it
  * out. No stock wording: every print is made to order.
  * With CRO_BASKET_RULES on (owner, 14 Dec 2026; docs/plans/cro-basket-analysis.md phase 1) the answer also has `trust`:
- * each pair then shows its trust label and extra orders beyond chance, and ideas need a real link. */
+ * each pair then shows its trust label and extra orders beyond chance, and ideas need a real link.
+ * With CRO_BASKET_DESIGNS on (owner, 16 Dec 2026; plan phase 2) it also has `designs`: the orders with two products in
+ * one print (designs.py reads the print from the product name), shown under the bundle ideas. */
 import { useState } from 'react';
 import { fmtInt } from '../lib/format';
 import { money, pct } from '../lib/cro';
@@ -46,6 +48,7 @@ export function BundlesCard({ b }) {
         </tr>))}</tbody>
       </table></div>) : null}
       {b.idea_count > ideas.length ? <div className="pad-x muted xs">Showing the top {fmtInt(ideas.length)} of {fmtInt(b.idea_count)} ideas.</div> : null}
+      {b.designs ? <MatchingDesigns d={b.designs}/> : null}
       <div className="pad-x">
         <div className="row" style={{ justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', margin: '14px 0 6px' }}>
           <div><b>Bought together</b> <span className="muted small">· pairs in {fmtInt(b.min_pair_orders)}+ orders, most orders first</span></div>
@@ -72,8 +75,30 @@ export function BundlesCard({ b }) {
         {t ? <> &ldquo;Trust&rdquo;: how likely it is that the two are together this often by luck, allowing for how many pairs are checked at once.
           A real link needs {fmtInt(t.min_orders)}+ orders together and a check so strict that we are {pct(100 - t.chance_limit * 100, 0)} sure not even one real link on this list is luck;
           &ldquo;looks linked&rdquo;: under {pct(t.chance_limit * 100, 0)} chance of luck on its own, but not after that strict allowance. &ldquo;Extra orders&rdquo;: orders together beyond what chance would give.</> : null}
+        {b.designs ? <> &ldquo;Matching designs&rdquo;: the print is read from the product name ({pct(b.designs.named_line_share, 1)} of sold lines had one; mixed, assorted and custom products have none);
+          the usual set is the product types most often bought together in that print, and revenue is what that print&rsquo;s products brought in those orders.</> : null}
       </div>
     </Card>);
+}
+
+/** Orders with two products in one print: the share, then the prints bought that way most. */
+function MatchingDesigns({ d }) {
+    return (<>
+      <div className="pad-x">
+        <div style={{ margin: '14px 0 6px' }}><b>Matching designs</b> <span className="muted small">· orders with 2+ products in one print</span></div>
+        <div className="small" style={{ paddingBottom: 6 }}>{d.share === null ? <span className="muted">No order had 2 or more products in these days.</span>
+          : <><b className="num">{pct(d.share, 1)}</b> of the orders with 2+ products had two products in one print <span className="muted">({fmtInt(d.matching_orders)} of {fmtInt(d.multi_product_orders)})</span></>}</div>
+      </div>
+      {d.designs.length ? (<div className="table-wrap"><table className="t compact sticky-first">
+        <thead><tr><th>Print</th><th className="r">Matching orders</th><th>Usual set</th><th className="r">Revenue</th></tr></thead>
+        <tbody>{d.designs.map((x) => (<tr key={x.key}>
+          <td className="strong">{x.design}</td><td className="r num">{fmtInt(x.orders)}</td>
+          <td style={{ maxWidth: 260 }}><div className="ellipsis" title={x.combination}>{x.combination}</div><div className="muted xs">in {fmtInt(x.combination_orders)} of them</div></td>
+          <td className="r num">{money(x.revenue, 'USD', 0)}</td>
+        </tr>))}</tbody>
+      </table></div>) : null}
+      {d.design_count > d.designs.length ? <div className="pad-x muted xs">Showing the top {fmtInt(d.designs.length)} of {fmtInt(d.design_count)} prints.</div> : null}
+    </>);
 }
 
 /** How many listed pairs carry each trust label. */
