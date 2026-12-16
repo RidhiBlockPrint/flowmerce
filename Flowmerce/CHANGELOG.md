@@ -17,7 +17,7 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   weeks later). Flowmerce only reads the stores. New files `cro/tap_facts.py`, `cro/tap_checks.py`; the facts come
   from the daily lab test (`speed_tests.py`) and the weekly homepage read (`homepage_ideas.py`), plus one read a week of
   Meta's public pixel settings file (`homepage_read.read_file`, robots.txt obeyed). New table
-  `flowmerce.cro_site_check` (`new-database-sql/cro_site_check.sql`, not yet run; undo `cro_site_check_rollback.sql`).
+  `flowmerce.cro_site_check` (`new-database-sql/cro_site_check.sql`, run by the owner 16 Dec 2026; undo `cro_site_check_rollback.sql`).
   Site health stays one request.
 
 ### Changed

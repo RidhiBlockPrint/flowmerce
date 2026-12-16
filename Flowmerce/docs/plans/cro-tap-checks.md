@@ -4,8 +4,8 @@
 The owner asked for it on 16 Dec 2026: "can we have these changes into flowmerce so that the team can see those there
 and fix them ... dont build before approval", and approved this plan and all five recommended decisions the same day
 ("Yes, as recommended"). `CRO_LAB_TEST_READ=true` was added to the Droplet's settings on 16 Dec (backup
-`.env.before-lab-tests-2026-12-16`); it takes effect at the next restart. `new-database-sql/cro_site_check.sql` has
-**not** been run yet. Section 5 says where the build differs from what was approved.
+`.env.before-lab-tests-2026-12-16`); it takes effect at the next restart. `new-database-sql/cro_site_check.sql` was
+run by the owner on 16 Dec 2026 (its report showed the table with 7 columns). Section 5 says where the build differs from what was approved.
 
 **Hard rule:** Flowmerce and Claude only **read** the Shopify stores. Nothing here changes a store, a theme, an app,
 a pixel or a tag. Flowmerce shows the problem, where it is fixed and who fixes it; the team makes the change in
