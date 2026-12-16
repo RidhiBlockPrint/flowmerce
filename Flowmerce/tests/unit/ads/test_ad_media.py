@@ -91,7 +91,16 @@ def test_sizes_already_saved_for_another_ad_are_not_asked_again() -> None:
 def test_an_ad_shown_from_a_post_is_saved_once_as_none() -> None:
     meta = FakeMeta({"a1": {"effective_object_story_id": "123_456"}})
     rows = sync.media_rows(meta.ads(["a1"]), {}, meta)  # type: ignore[arg-type]
-    assert rows == [{"ad_id": "a1", "media_key": "", "kind": "none"}]
+    assert rows == [{"ad_id": "a1", "media_key": "", "kind": "none", "width": None, "height": None}]
+
+
+def test_every_row_of_a_mixed_read_has_the_same_fields() -> None:
+    # The database refuses a whole batch whose rows differ; on 16 Dec 2026 one ad shown from a post
+    # stopped every picture of the account from being saved.
+    meta = FakeMeta({"a1": IMAGE_AD, "a2": {"effective_object_story_id": "123_456"}})
+    rows = sync.media_rows(meta.ads(["a1", "a2"]), {}, meta)  # type: ignore[arg-type]
+    assert {r["kind"] for r in rows} == {"image", "none"}
+    assert len({frozenset(r) for r in rows}) == 1
 
 
 def test_a_picture_meta_gives_no_size_for_is_saved_without_one() -> None:

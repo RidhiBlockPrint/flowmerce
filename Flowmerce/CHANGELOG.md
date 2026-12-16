@@ -2,6 +2,15 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-16 (Ads: Checks' ad pictures are saved again)
+
+### Fixed
+- The Droplet never saved any ad pictures for Ads > Checks (the 9:16 check): the database refuses a batch whose rows
+  have different fields ("All object keys must match", in the Droplet's log on 16 Dec), and the row for an ad shown
+  from an existing post had no width and height. That row now carries empty ones (`ads/sync.py` `media_rows`), and a
+  test checks every row of a mixed read has the same fields. Checks: full pytest 4,396 pass; the new test fails on the
+  old code.
+
 ## 2026-12-16 (Tests: two Home tests no longer fail after the SEO tests)
 
 ### Fixed
