@@ -322,7 +322,16 @@ the owner wants to know two weeks later whether more homepage visitors bought.
   - it names at least one of our figures, every one matching the stored figure to 0.1;
   - its measure is one Flowmerce reads: the homepage order rate, the next-page share of a page in our figures, or
     Clarity scroll;
-  - it is not about a signal already marked done or not for us.
+  - it is not about a signal already marked done or not for us;
+  - it promises no delivery date (owner, 16 Dec 2026, applying the rule of 9 Dec: no order-by date or Christmas
+    delivery promise until a real date is set from the shipping times). Claude is told so, and an idea about the
+    order-by signal, or whose own words say "order by", "last day to order", a shipping cut-off or deadline, "Christmas
+    delivery", "before Christmas", any deadline, or "order/arrive/ship/deliver by" a date or holiday, is dropped as
+    `order_by_promise` (`DEADLINE_WORDS`; counted in the log, the page shows only how many ideas were left out).
+    "Arrive by phone", "in order by price" or "delivered by DHL" are kept. Brands' quotes may still say it: only our
+    idea's own words are checked. The "They do it, we don't" cards no longer suggest an order-by line or "the last
+    shipping day" (order-by date: "not for us yet"; gift card: on the homepage and in the top bar). Found on the first live run (15 Dec 2026): Ridhi's top idea was a
+    Christmas order-by date in the top bar.
 
   Dropped ideas are counted by reason in the log and as "N ideas left out" under the card.
 - **What Claude gets:** each homepage's sections (headings, buttons, prices, start of the text), the signal table, our
