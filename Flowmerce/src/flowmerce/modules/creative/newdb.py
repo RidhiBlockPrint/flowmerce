@@ -25,6 +25,7 @@ from .config import STORE_BRAND
 TABLES: dict[str, str] = {
     "product": "creative_product",
     "ad_tag": "creative_ad_tag",
+    "ad_maker": "creative_ad_maker",  # who made each ad (makers.py)
     "season": "creative_season",
     "rule": "creative_rule",
     "collection": "creative_collection",

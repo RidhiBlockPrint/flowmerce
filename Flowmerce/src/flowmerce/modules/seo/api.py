@@ -246,7 +246,11 @@ def _access_view(access: dict) -> dict:
 def pages_off() -> list[str]:
     """Pages a setting has switched off, so the sidebar leaves them out (owner, 7 Dec 2026). Each name matches a
     sidebar item's `switch` in frontend/src/lib/routes.mjs. An empty list means every page is on."""
-    from ..creative.config import competitor_ads_on, version_briefs_on  # each module's own switch reader
+    from ..creative.config import (  # each module's own switch reader
+        competitor_ads_on,
+        creators_on,
+        version_briefs_on,
+    )
     from ..cro.config import competitors_on, team_tasks_on
     from ..shipping.config import order_journey_on, production_page_on
     # One row per switch: the sidebar name and its reader, which only reads the environment. A new switched
@@ -257,6 +261,7 @@ def pages_off() -> list[str]:
         ("croCompetitors", competitors_on),
         ("creativeCompetitorAds", competitor_ads_on),
         ("creativeBriefs", version_briefs_on),  # Video and Static briefs (owner, 14 Dec 2026)
+        ("creativeCreators", creators_on),  # My creatives (owner, 14 Dec 2026)
         ("croTeamTasks", team_tasks_on),
     )
     return [name for name, is_on in switches if not is_on()]

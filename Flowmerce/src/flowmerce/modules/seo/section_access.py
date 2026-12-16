@@ -27,7 +27,9 @@ from typing import Any
 
 # The sections, as flowmerce.access_sections() lists them in the database. A new section is
 # one entry here and one there.
-SECTIONS = ("home", "seo", "shipping", "cro", "ads", "creative")
+# "creators" is Creative > My creatives alone (owner, 14 Dec 2026): editors and designers get their
+# ads' figures without the rest of Creative, whose pages show money.
+SECTIONS = ("home", "seo", "shipping", "cro", "ads", "creative", "creators")
 SECTION_LABELS = {
     "home": "Home",
     "seo": "SEO & Blog",
@@ -35,7 +37,11 @@ SECTION_LABELS = {
     "cro": "CRO",
     "ads": "Ads",
     "creative": "Creative Strategist",
+    "creators": "Creative · My creatives",
 }
+# A section that a wider one also opens, at the wider one's level when that is higher: people with
+# Creative see My creatives too.
+ALSO_OPENED_BY = {"creators": "creative"}
 HIDDEN, VIEW, FULL = "hidden", "view", "full"
 LEVELS = (HIDDEN, VIEW, FULL)
 READ_METHODS = ("GET", "HEAD", "OPTIONS")
@@ -59,6 +65,8 @@ ADDRESS_SECTIONS: tuple[tuple[str, str], ...] = (
     ("/api/shipping", "shipping"),
     ("/api/cro", "cro"),
     ("/api/ads", "ads"),
+    # Before /api/creative: the first matching prefix wins.
+    ("/api/creative/creators", "creators"),
     ("/api/creative", "creative"),
     ("/api/admin", SETTINGS),
     ("/api/audit", SETTINGS),
@@ -115,7 +123,25 @@ def levels_from_access_row(row: dict[str, Any], db_role: str) -> dict[str, str]:
         if "ads" in listed:
             listed.add("creative")
         given = {s: (VIEW if db_role == "viewer" else FULL) for s in listed}
-    return {s: given[s] if given.get(s) in LEVELS else HIDDEN for s in SECTIONS}
+    return widened({s: given[s] if given.get(s) in LEVELS else HIDDEN for s in SECTIONS})
+
+
+def widened(levels: dict[str, str]) -> dict[str, str]:
+    """The levels with each ALSO_OPENED_BY section raised to its wider section's level."""
+    out = dict(levels)
+    for part, whole in ALSO_OPENED_BY.items():
+        if LEVELS.index(out.get(whole, HIDDEN)) > LEVELS.index(out.get(part, HIDDEN)):
+            out[part] = out[whole]
+    return out
+
+
+def team_sections() -> tuple[str, ...]:
+    """The sections Settings → Team lists and saves a level for: My creatives only while
+    CREATIVE_CREATORS is on, because the database refuses its level until
+    new-database-sql/access_creators_section.sql has run (run it before the switch)."""
+    from ..creative.config import creators_on
+
+    return SECTIONS if creators_on() else tuple(s for s in SECTIONS if s != "creators")
 
 
 def flowmerce_role(db_role: str, levels: dict[str, str]) -> str:

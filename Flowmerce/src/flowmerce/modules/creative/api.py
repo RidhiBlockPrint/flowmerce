@@ -24,7 +24,9 @@ from . import (
     about_ad,
     agent,
     competitor_ads,
+    creators,
     generate,
+    makers,
     products,
     review,
     screenshots,
@@ -34,7 +36,14 @@ from . import (
     tracking,
     versions,
 )
-from .config import NEW_DB_SCHEMA, competitor_ads_on, creative_client, creative_schema, store_for
+from .config import (
+    NEW_DB_SCHEMA,
+    competitor_ads_on,
+    creative_client,
+    creative_schema,
+    creators_on,
+    store_for,
+)
 
 creative = APIRouter(prefix="/api/creative")
 # Product fields the Products and Tags tabs never show (GET /products leaves them out; the server
@@ -316,6 +325,83 @@ def get_ad_details(request: Request, ad: str, brand: str = "ridhi") -> dict[str,
     since = _date(request.query_params.get("from"))
     until = _date(request.query_params.get("to"))
     return _call(lambda: about_ad.details(brand, ad, since, until))
+
+
+# ------------------------------------------------------------------------------------------
+# My creatives and who made each ad (CREATIVE_CREATORS; creators.py, makers.py; owner 14 Dec 2026).
+# /creators* is its own section in Settings → Team (seo/section_access.py), so editors and
+# designers can be given it without the rest of Creative, whose pages show money.
+def _creators_on() -> None:
+    if not creators_on():
+        raise HttpError(404, "My creatives is switched off (CREATIVE_CREATORS).", "switched_off")
+
+
+def _who(user: dict[str, Any]) -> dict[str, str | None]:
+    """The person asking: their sign-in id and workspace, both None where nobody signs in."""
+    access = user.get("access") or {}
+    return {
+        "me": str(access.get("auth_id") or "") or None,
+        "workspace": str(access.get("workspace_id") or "") or None,
+    }
+
+
+@creative.get("/creators")
+def get_creators(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Creative > My creatives: a page of ads with their figures beside the team's, and who made
+    each. No money. Filters: format, hook (strong/usual/weak), status (running/stopped), maker
+    ("me", "none" or a person's id), q, sort, page; same period rule as `/insights`."""
+    user = require_perm(request, "view")
+    _creators_on()
+    q = request.query_params
+    ask = creators.Ask(
+        format=q.get("format") or "",
+        hook=q.get("hook") or "",
+        status=q.get("status") or "",
+        maker=q.get("maker") or "",
+        q=(q.get("q") or "")[:100],
+        sort=q.get("sort") or "newest",
+        page=_int(q.get("page"), 0, 0, 10_000),
+    )
+    since, until = _date(q.get("from")), _date(q.get("to"))
+    return _call(lambda: service.creators_page(brand, since, until, ask, _who(user)))
+
+
+@creative.get("/creators/ad")
+def get_creator_ad(request: Request, ad: str, brand: str = "ridhi") -> dict[str, Any]:
+    """One ad's first and last day shown over its whole life (read when its row is opened)."""
+    require_perm(request, "view")
+    _creators_on()
+    return _call(lambda: service.creator_ad_dates(brand, ad))
+
+
+@creative.get("/makers")
+def get_makers(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Who made each ad and the team to pick from, for Ad tags."""
+    user = require_perm(request, "view")
+    _creators_on()
+    people = makers.team(_who(user)["workspace"])
+    return _call(lambda: {"people": people, "madeBy": makers.by_ad(brand)})
+
+
+@creative.put("/makers")
+def put_makers(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Give ads one maker from Settings → Team, or none: {"adIds": [...], "madeBy": id or null}."""
+    user, who = _user(request)
+    _creators_on()
+    people = makers.team(_who(user)["workspace"])
+    out = _call(lambda: makers.save(brand, body.get("adIds"), body.get("madeBy"), people, who))
+    name = next((p["name"] for p in people if p["id"] == out["madeBy"]), "nobody")
+    audit(
+        user,
+        "creative.makers.edit",
+        "creative_store",
+        None,
+        brand,
+        f"Made by {name} on {len(out['adIds'])} ads",
+    )
+    return out
 
 
 @creative.get("/new-ads")

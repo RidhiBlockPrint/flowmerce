@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { REDIRECTS } from '../redirects.mjs';
 import {
   NAV, NAV_ITEMS, SECTION_MODULES, SETTINGS, defaultTab, firstAllowedPath, hrefOf, itemActive, moduleAllowed, moduleChangeable,
-  moduleLists, moduleOf, navItemShown, pageAllowed, parentOf, pathMatches, settingsItems, showsSearch, tabLabel, usesRange,
+  firstOpenTab, moduleLists, moduleOf, navItemShown, pageAllowed, parentOf, pathMatches, settingsItems, showsSearch, tabLabel, usesRange,
 } from '../src/lib/routes.mjs';
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'app');
@@ -22,7 +22,7 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['Shipping', ['Overview', 'In production', 'Shipments', 'Hand checks'], ['Analytics']],
         ['Conversion (CRO)', ['Overview', 'Site health', 'Action plan', 'Team tasks', 'Experiments', 'Drop points', 'Visitor journey', 'Page attention', 'Homepage ideas', 'Customer interest', 'Conversion', 'Landing pages', 'Cart & checkout', 'Products', 'Sales', 'Competitors'], ['Alarms', 'Change log']],
         ['Ads', ['Today', 'Checks', 'Overview', 'Campaigns', 'Creatives', 'ABO → CBO', 'Audiences'], ['Diagnosis', 'Rules']],
-        ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Product context', 'Video briefs', 'Static briefs'], []],
+        ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Product context', 'Video briefs', 'Static briefs', 'My creatives'], []],
     ]);
     assert.deepEqual(SETTINGS.items.map((i) => i.label), ['Integrations', 'Brands', 'Data management', 'Team', 'Audit log']);
 });
@@ -158,6 +158,32 @@ test('Video and Static briefs show only while CREATIVE_VERSION_BRIEFS is on', ()
     const on = creativeMenu([]);
     assert.ok(on.includes('Video briefs') && on.includes('Static briefs'));
     assert.ok(creativeMenu(['creativeCompetitorAds']).includes('Video briefs'), 'the other Creative switch leaves briefs alone');
+});
+
+test('My creatives shows only while CREATIVE_CREATORS is on', () => {
+    // Owner, 14 Dec 2026: the server lists creativeCreators in pagesOff while the switch is off.
+    const creativeMenu = (off) => moduleLists(NAV.find((e) => e.id === 'creative'), () => true, off).items.map((i) => i.label);
+    assert.equal(creativeMenu(['creativeCreators']).includes('My creatives'), false);
+    assert.ok(creativeMenu([]).includes('My creatives'));
+});
+
+test('a designer given only My creatives sees Creative with that one page, opening on it', () => {
+    // Owner, 14 Dec 2026: the rest of Creative shows money, so "creators" opens one page, not the module.
+    const creative = NAV.find((e) => e.id === 'creative');
+    const menu = (sections) => moduleLists(creative, () => true, [], sections).items.map((i) => i.label);
+    assert.ok(moduleAllowed('creative', ['creators']) && !moduleAllowed('ads', ['creators']));
+    assert.deepEqual(menu(['creators']), ['My creatives']);
+    assert.equal(firstOpenTab('/creative', ['creators']), 'creators');
+    assert.ok(pageAllowed('/creative', { access: { sections: ['creators'] }, settingsPages: [] }));
+    // The server gives "creators" to everyone with Creative, so they see every page and open on Insights.
+    assert.equal(menu(['creative', 'creators']).length, creative.items.length);
+    assert.equal(firstOpenTab('/creative', ['creative', 'creators']), 'overview');
+    // Creative without "creators" (a session saved before it existed): every page but My creatives.
+    assert.ok(!menu(['creative']).includes('My creatives') && menu(['creative']).includes('Insights'));
+    // Nobody signs in (this computer, the demo): everything, opening on the first tab.
+    assert.equal(menu(undefined).length, creative.items.length);
+    assert.equal(firstOpenTab('/creative', undefined), 'overview');
+    assert.equal(firstOpenTab('/shipping', ['creators']), defaultTab('/shipping'));
 });
 
 test('Automation lives inside SEO & Blog (Advanced), and Shipping and CRO open their own page', () => {

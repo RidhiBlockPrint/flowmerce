@@ -4,10 +4,13 @@
  * suggests tags and a person confirms or corrects them (a manual edit is never changed by Claude again). */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, qs, useApi, useApiOr, useBatch } from '../lib/api';
+import { useApp } from '../lib/app';
 import { addDays, fmtDay, fmtInt, timeAgo } from '../lib/format';
 import { fmtMoney } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, Field, LoadingBlock, Pill, Tabs } from './ui';
 import { Dialog, useToast } from './overlays';
+import { MadeByAll, MadeByCell, useSignedIn } from './creativeMakers';
+import { noTeamText } from '../lib/creators';
 
 export const DIMENSIONS = [
     { key: 'hook_type', label: 'Hook' },
@@ -290,13 +293,26 @@ const AD_STATES = [['', 'All'], ['new', 'New'], ['untagged', 'Not tagged'], ['re
 export function AdTagsTab({ brand, range, verdict, show, setFilter }) {
     // One request for the tab (GET /api/batch, the "Light pages" rule); "Tag all" keeps its own, as it is asked
     // again while tagging runs.
-    const { q, fresh, tax, productList } = useBatch({
+    // Made by (owner, 14 Dec 2026) rides in the same request while CREATIVE_CREATORS is on.
+    const { me } = useApp();
+    const makersOn = !(me.pagesOff ?? []).includes('creativeCreators');
+    const signedIn = useSignedIn();
+    const { q, fresh, tax, productList, makers } = useBatch({
         q: `/creative/patterns${qs({ brand, from: range.from, to: range.to })}`,
         fresh: `/creative/new-ads${qs({ brand })}`,
         tax: '/creative/taxonomy',
         productList: `/creative/products${qs({ brand })}`,
+        makers: makersOn ? `/creative/makers${qs({ brand })}` : null,
     });
     const [search, setSearch] = useState('');
+    const [maker, setMaker] = useState('');
+    const [savedMakers, setSavedMakers] = useState({});   // saves made here, shown without reading everything again
+    useEffect(() => { setSavedMakers({}); }, [brand, makers.data]);
+    const madeBy = useMemo(() => ({ ...(makers.data?.madeBy ?? {}), ...savedMakers }), [makers.data, savedMakers]);
+    const people = makers.data?.people ?? [];
+    const saveMakers = (patch) => setSavedMakers((m) => ({ ...m, ...patch }));
+    // The column and filter show once there is someone to pick (or a maker saved before someone left the team).
+    const showMakers = makersOn && (people.length > 0 || Object.values(madeBy).some(Boolean));
     const [editing, setEditing] = useState(null);
     const [varying, setVarying] = useState(null);
     const changed = () => { q.reload(); tagsChanged(); };
@@ -316,7 +332,8 @@ export function AdTagsTab({ brand, range, verdict, show, setFilter }) {
     }, [q.data, fresh.data]);
     const review = show === 'review';
     const rows = useMemo(() => (states[show] ?? all).filter((a) => (!verdict || a.verdict === verdict)
-        && (!search || `${a.name} ${a.headline ?? ''} ${a.primaryText ?? ''}`.toLowerCase().includes(search.toLowerCase()))), [all, states, show, verdict, search]);
+        && (!maker || (maker === 'none' ? !madeBy[a.adId] : madeBy[a.adId] === maker))
+        && (!search || `${a.name} ${a.headline ?? ''} ${a.primaryText ?? ''}`.toLowerCase().includes(search.toLowerCase()))), [all, states, show, verdict, search, maker, madeBy]);
     const pg = usePaged(rows);
     if (q.error) return <ErrorState error={q.error} onRetry={q.reload}/>;
     if (!q.data) return <LoadingBlock rows={8}/>;
@@ -340,8 +357,14 @@ export function AdTagsTab({ brand, range, verdict, show, setFilter }) {
           <option value="">All verdicts</option>
           {Object.entries(VERDICT).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
+        {showMakers ? (<select className="select sm" style={{ width: 'auto' }} value={maker} onChange={(e) => setMaker(e.target.value)} aria-label="Made by">
+          <option value="">Anyone made it</option>
+          <option value="none">Made by: not set</option>
+          {people.map((p) => <option key={p.id} value={p.id}>Made by {p.name}</option>)}
+        </select>) : null}
         <input className="input sm" style={{ width: 240 }} placeholder="Search name or copy" value={search} onChange={(e) => setSearch(e.target.value)}/>
         <span className="small muted" style={{ marginLeft: 'auto' }}>{rows.length} ads</span>
+        {makersOn && people.length && !demo ? <MadeByAll brand={brand} adIds={rows.map((a) => a.adId)} people={people} onSaved={saveMakers}/> : null}
         {review && rows.length && !demo ? <Button size="sm" icon="check" loading={busy === 'confirmAds'}
           onClick={() => { if (window.confirm(`Confirm Claude's tags on all ${rows.length} ads shown?`)) run('confirmAds', () => api.post(`/creative/tags/confirm${qs({ brand })}`, { adIds: rows.map((a) => a.adId) }), (r) => `Confirmed ${r.confirmed} ads.`); }}>Confirm all {fmtInt(rows.length)} shown</Button> : null}
         <Button size="sm" icon="sparkle" variant="primary" disabled={demo || !states.untagged.length} loading={busy === 'tag'}
@@ -353,11 +376,14 @@ export function AdTagsTab({ brand, range, verdict, show, setFilter }) {
             (r) => (r.tagged || r.failed.length ? `Claude re-tagged ${r.tagged} ads${r.failed.length ? `, ${r.failed.length} failed` : ''}; ${r.oldLeft} old ones left.` : 'No old tags left to redo in these ads.'))}>Re-tag 20</Button>
       </div>
       {demo ? <div className="callout info mb-12"><div>Sample ads: tags can be set once an ad account is connected.</div></div> : null}
+      {makers.error ? <div className="callout warn mb-12"><div>Made by could not be read: {makers.error.message}</div></div> : null}
+      {makersOn && makers.data && !people.length && !demo ? <p className="small muted mb-12">{noTeamText(signedIn)}</p> : null}
       <div className="card flush"><div className="table-wrap"><table className="t compact">
-        <thead><tr><th/><th>Ad</th><th>Hook</th><th>Visual</th><th>Format</th><th>Print / color</th><th>Category · product</th><th>Collection · season</th><th className="r">Spend</th><th className="r">ROAS</th><th className="r">CTR</th><th>Verdict</th><th>Tags</th><th/></tr></thead>
+        <thead><tr><th/><th>Ad</th>{showMakers ? <th>Made by</th> : null}<th>Hook</th><th>Visual</th><th>Format</th><th>Print / color</th><th>Category · product</th><th>Collection · season</th><th className="r">Spend</th><th className="r">ROAS</th><th className="r">CTR</th><th>Verdict</th><th>Tags</th><th/></tr></thead>
         <tbody>{pg.items.map((a) => (<tr key={a.adId} className={demo ? undefined : 'clickable'} onClick={demo ? undefined : () => setEditing(a)}>
             <td style={{ width: 52 }}><Thumb src={a.thumbnailUrl} alt={a.name}/></td>
             <td className="title-cell"><span className="ttl" title={a.name}>{made.has(a.adId) ? <Pill tone="accent" title={`Made in Meta on ${fmtDay(made.get(a.adId))}`}>New · {fmtDay(made.get(a.adId))}</Pill> : null} {a.name}</span><span className="sub" title={a.primaryText ?? ''}>{a.tags.hook_text ? `“${a.tags.hook_text}”` : (a.headline || a.primaryText || '')}</span></td>
+            {showMakers ? <td onClick={(e) => e.stopPropagation()}><MadeByCell brand={brand} adId={a.adId} people={people} madeBy={madeBy[a.adId]} onSaved={saveMakers} disabled={demo || !makers.data}/></td> : null}
             <td className="small nowrap">{tagLabel(a.tags.hook_type)}</td>
             <td className="small nowrap">{tagLabel(a.tags.visual_style)}</td>
             <td className="small nowrap">{tagLabel(a.tags.format)}</td>

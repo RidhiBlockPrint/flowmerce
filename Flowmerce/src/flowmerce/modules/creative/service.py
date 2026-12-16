@@ -25,6 +25,7 @@ import logging
 import math
 import re
 import time
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -328,7 +329,7 @@ def new_db_ads(
         )
 
     try:
-        return read(f"format,thumbnail_url,{AD_COPY_COLUMNS}")
+        return read(f"format,thumbnail_url,video_seconds,{AD_COPY_COLUMNS}")
     except SupabaseError as exc:
         if exc.state not in ("bad_request", "error"):
             raise
@@ -362,7 +363,9 @@ def _n_rows(
             (
                 "select",
                 "entity_id,day,platform,spend,impressions,clicks,purchases,purchase_value,"
-                "video_3s_views,video_plays,video_p25,video_p50,video_p75,video_p95",
+                "video_3s_views,video_plays,video_p25,video_p50,video_p75,video_p95,"
+                # For Creative > My creatives (creators.py, owner 14 Dec 2026).
+                "link_clicks,add_to_cart,video_watch_seconds",
             ),
             ("store_id", f"eq.{store_id}"),
             ("level", "eq.ad"),
@@ -399,6 +402,12 @@ def _n_rows(
                 "video_p75": row.get("video_p75"),
                 "video_p95": row.get("video_p95"),
                 "video_thruplays": row.get("video_p75"),  # the same stand-in as before (see _rows)
+                # My creatives (creators.py): no money, and only on the new database.
+                "link_clicks": row.get("link_clicks"),
+                "add_to_cart": row.get("add_to_cart"),
+                "video_watch_seconds": row.get("video_watch_seconds"),
+                "video_seconds": creative.get("video_seconds"),
+                "created_at": info.get("src_created_at"),
             }
         )
     return out, "live", currency
@@ -958,6 +967,88 @@ def watch_of(found: dict[str, Any]) -> dict[str, Any]:
         found["brand"], date.fromisoformat(found["from"]), date.fromisoformat(found["to"])
     )
     return watch.build(found, rows)
+
+
+def creators_page(
+    brand: str,
+    since: date | None,
+    until: date | None,
+    ask: Any,
+    who: Mapping[str, str | None],
+) -> dict[str, Any]:
+    """Creative > My creatives for the period (creators.py; same period rule as `findings`), with
+    who made each ad (makers.py). No money and no currency in the answer (owner, 14 Dec 2026).
+    `who` is the person asking: their sign-in id ("me") and workspace, both None on this computer.
+    """
+    from . import creators, makers, tagging
+
+    if since is not None and until is not None:
+        since, until = _explicit_range(since, until)
+    else:
+        since, until = _range(creative_config().insight_days)
+    rows, source, _currency = _rows(brand, since, until)
+    live = source != "demo"
+    people = makers.team(who.get("workspace")) if live else []
+    return {
+        "brand": brand,
+        "source": source,
+        "from": since.isoformat(),
+        "to": until.isoformat(),
+        "teamListed": bool(people),
+        **creators.build(
+            rows,
+            tagging.tags_by_ad(brand) if live else {},
+            makers.by_ad(brand) if live else {},
+            people,
+            who.get("me"),
+            ask,
+            creators.running_since(until, datetime.now(UTC).date()),
+        ),
+    }
+
+
+def creator_ad_dates(brand: str, ad_id: str) -> dict[str, Any]:
+    """The first and last day one ad was shown over its whole life (the My creatives drawer): one
+    read of that ad's days, two columns."""
+    from ..ads.config import ads_client
+    from ..ads.data import read_all, store_of
+    from . import creators, products
+
+    if not re.fullmatch(r"\d{1,30}", ad_id):
+        raise InputError(f"Unknown ad {ad_id!r}: use the ad's ID from Ads Manager.")
+    store_for(brand)
+    if creative_config().demo:
+        return {"adId": ad_id, "firstShown": None, "lastShown": None}
+    ads = ads_client()
+    if is_new_db(ads):
+        store_id = str(store_of(brand, ads)["id"])
+        found = ads.select(
+            "ads_ad",
+            [("select", "id"), ("store_id", f"eq.{store_id}"), ("external_id", f"eq.{ad_id}")],
+            limit=1,
+        ).rows
+        if not found:
+            raise products.NotFoundError(f"No ad {ad_id} for {brand}.")
+        days = read_all(
+            ads,
+            "ads_daily",
+            [
+                ("select", "day,impressions"),
+                ("store_id", f"eq.{store_id}"),
+                ("level", "eq.ad"),
+                ("entity_id", f"eq.{found[0]['id']}"),
+                ("impressions", "gt.0"),
+                ("order", "day.asc"),
+            ],
+        )
+    else:
+        days = select_all(
+            ads,
+            "daily",
+            [("select", "day,impressions"), ("ad_id", f"eq.{ad_id}"), ("impressions", "gt.0")],
+            "day.asc",
+        )
+    return {"adId": ad_id, **creators.lifetime_dates(days)}
 
 
 NEW_AD_DAYS = 7

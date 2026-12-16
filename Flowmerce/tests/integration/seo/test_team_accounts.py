@@ -267,6 +267,24 @@ def test_a_new_role_is_saved_with_a_level_for_every_section(owner, team):
     assert saved["shipping"] == "full" and saved["ads"] == "hidden"
 
 
+def test_my_creatives_is_listed_and_saved_only_while_its_switch_is_on(owner, team, monkeypatch):
+    """Before access_creators_section.sql has run the database refuses a level for "creators", so
+    with the switch off a role is saved without one (owner, 14 Dec 2026)."""
+    monkeypatch.delenv("CREATIVE_CREATORS", raising=False)
+    page = owner.get("/api/users/team", headers=H).json()
+    assert "creators" not in [x["key"] for x in page["sections"]]
+    r = owner.post("/api/users/team/roles", json={"name": "Off", "levels": {}}, headers=H)
+    assert "creators" not in team.roles[r.json()["id"]]["section_levels"]
+
+    monkeypatch.setenv("CREATIVE_CREATORS", "on")
+    page = owner.get("/api/users/team", headers=H).json()
+    assert {"key": "creators", "label": "Creative · My creatives"} in page["sections"]
+    levels = {"creators": "view"}
+    r = owner.post("/api/users/team/roles", json={"name": "Designers", "levels": levels}, headers=H)
+    saved = team.roles[r.json()["id"]]["section_levels"]
+    assert saved["creators"] == "view" and saved["creative"] == "hidden"
+
+
 @pytest.mark.parametrize("levels", [{"settings": "full"}, {"ads": "edit"}, ["ads"], None])
 def test_a_role_only_takes_known_sections_and_levels(owner, team, levels):
     r = owner.post("/api/users/team/roles", json={"name": "Odd", "levels": levels}, headers=H)

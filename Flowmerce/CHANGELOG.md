@@ -2,6 +2,40 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-16 (Creative > My creatives: editors and designers see their own ads, no money; switched off)
+
+### Added
+- Creative Strategist > My creatives (owner, 14 Dec 2026), behind `CREATIVE_CREATORS` (off): each ad's hook rate,
+  average watch, how many are still watching along the video (a graph against the team's middle), click, cart and
+  conversion rate, first and last day shown and a View the ad link, each beside the team's usual, with up to two
+  plain sentences on what to look at and the openings that stop the most and fewest people. No money anywhere: no
+  spend, sales, ROAS or cost is sent to the page (`creative/creators.py`, `components/creativeCreators.jsx`).
+  Filters: Made by (opens on "My ads" for someone who signs in), format, hook, running or stopped, search, sort;
+  15 ads a page. Opens with one request (about 1.2 s locally, like Video hooks at 1.5 s); an opened ad, one more.
+  Running means shown in the last 3 days before today; for dates that end earlier the page does not guess, and the
+  Running / Stopped filter leaves (a role saved in Settings → Team while the switch is off loses its My creatives level).
+- Made by on Ad tags: one maker per ad, picked from Settings → Team only, set per row or on all ads shown
+  (`creative/makers.py`, `components/creativeMakers.jsx`), kept in its own table `flowmerce.creative_ad_maker` so a
+  maker never marks Claude's tags as hand-checked. Rides in Ad tags' existing combined request.
+- The access section "Creative · My creatives" (`creators`), so a designer can be given this page without the rest of
+  Creative, which shows money. Everyone with Creative gets it at the same level (`seo/section_access.py`).
+- SQL to run before switching on: `new-database-sql/creative_makers.sql`, `access_creators_section.sql` (each with a
+  rollback).
+
+### Changed
+- The sidebar shows Creative to someone with only My creatives, with that one page, and Creative opens on it for them
+  (`lib/routes.mjs` `moduleLists`, `firstOpenTab`).
+- Settings → Team lists the new section only while the switch is on (`seo/team.py`, `team_sections`), because the
+  database refuses it until `access_creators_section.sql` has run.
+- The Creative ad read also carries link clicks, add to cart, watch seconds, video length and the day the ad was made.
+
+### Checks
+- pytest (creative, seo, integration/seo): all pass except 2 Home tests that fail the same way on the last commit
+  without this change; ruff and mypy clean on the new files; node tests 502 pass; `npm run build` passes. Deliberate
+  breaks of the hold graph and comparisons were caught by tests. Browser: My creatives and an opened ad on live Ridhi
+  figures at 1440 and 390 px. Not checked: the Made by pickers with real people (this computer has no team list), a
+  designer signing in with only My creatives (needs the SQL and the Droplet).
+
 ## 2026-12-15 (Sync step 5: Shopify's instant messages move from Firebase into Flowmerce, switched off)
 
 ### Added
