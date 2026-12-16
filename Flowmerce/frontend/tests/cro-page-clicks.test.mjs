@@ -49,11 +49,11 @@ test('phone against computer, in words', () => {
     assert.equal(phoneText(undefined, 'of 100'), null);
 });
 
-test('Page clicks sits after Customer interest in the sidebar and opens its own screen', () => {
+test('Page clicks sits under "Where they drop" in the sidebar and opens its own screen', () => {
     const keys = TABS.map((t) => t.key);
     assert.equal(keys.indexOf('clicks'), keys.indexOf('interest') + 1);
     assert.equal(tabLabel('/cro', 'clicks'), 'Page clicks');
-    const item = NAV.find((e) => e.id === 'cro').items.find((i) => i.tab === 'clicks');
+    const item = NAV.find((e) => e.id === 'cro').groups.find((g) => g.id === 'drop').items.find((i) => i.tab === 'clicks');
     assert.equal(item.label, 'Page clicks');
     assert.match(cro, /tab === 'clicks' \? <PageClicks brand=\{brand\}\/>/);
 });

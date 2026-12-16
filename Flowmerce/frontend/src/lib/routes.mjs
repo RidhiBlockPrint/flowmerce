@@ -3,6 +3,8 @@
  * Employees pick a business module first, then its functions. Each module owns its own pages:
  *   - every module entry expands to its everyday pages (`items`) and a collapsed "Advanced" group (`advanced`): pages and
  *     tabs that are set up once or opened now and then (owner decision 2026-11-20: declutter every module);
+ *   - a module with many pages may also put them in named groups (`groups`: { id, label, icon, items }), each folded
+ *     until opened or until one of its pages is on screen (owner, 16 Dec 2026: CRO had 19 pages in a row);
  *   - Shipping, Conversion (CRO), Ads and Creative Strategist are one page each with tabs: their entries point at a tab (`tab`), and the module
  *     entry itself (`to`) opens the page.
  * New business modules are added here as one top-level entry. Integrations are never top-level: they live in SETTINGS.
@@ -48,30 +50,39 @@ export const NAV = [
         { to: '/shipping', tab: 'analytics', label: 'Analytics', icon: 'analytics' },
     ] },
     { id: 'cro', kind: 'module', label: 'Conversion (CRO)', to: '/cro', icon: 'target', blurb: 'Visitors into orders', items: [
+        // Four everyday pages on top, the rest in three folded groups (owner, 16 Dec 2026: "compact, keep every tool").
         { to: '/cro', tab: 'overview', label: 'Overview', icon: 'overview' },
-        // Page speed in plain words, next to the Overview (owner, 10 Dec 2026); it was under Advanced.
-        { to: '/cro', tab: 'site', label: 'Site health', icon: 'monitor' },
         // The action plan and its results first (2026-11-30): what Shopify's reports do not give.
         { to: '/cro', tab: 'recommendations', label: 'Action plan', icon: 'sparkle' },
+        // Hidden while CRO_TEAM_TASKS is off (owner, 16 Dec 2026: switch it off).
         { to: '/cro', tab: 'tasks', label: 'Team tasks', icon: 'users', switch: 'croTeamTasks' },
         { to: '/cro', tab: 'experiments', label: 'Experiments', icon: 'flag' },
-        { to: '/cro', tab: 'drop-points', label: 'Drop points', icon: 'filter' },
-        // Their own pages, next to Drop points (owner, 11 Dec 2026); they were views 7 and 8 of Landing pages.
-        { to: '/cro', tab: 'journey', label: 'Visitor journey', icon: 'users' },
-        { to: '/cro', tab: 'attention', label: 'Page attention', icon: 'eye' },
-        // Our homepage against the brands we watch, read once a week (owner, 11 Dec 2026).
-        { to: '/cro', tab: 'homepage', label: 'Homepage ideas', icon: 'home' },
-        // What shoppers look at, want, buy and search for (owner, 14 Dec 2026; docs/plans/cro-customer-interest.md).
-        { to: '/cro', tab: 'interest', label: 'Customer interest', icon: 'star' },
-        // Click rates of product and listing pages, each against pages of its own kind (owner, 14 Dec 2026; docs/plans/cro-page-clicks.md).
-        { to: '/cro', tab: 'clicks', label: 'Page clicks', icon: 'analytics' },
-        { to: '/cro', tab: 'conversion', label: 'Conversion', icon: 'target' },
-        { to: '/cro', tab: 'landing', label: 'Landing pages', icon: 'link' },
-        { to: '/cro', tab: 'checkout', label: 'Cart & checkout', icon: 'store' },
-        { to: '/cro', tab: 'products', label: 'Products', icon: 'library' },
-        { to: '/cro', tab: 'sales', label: 'Sales', icon: 'trend' },
-        // Our speed beside named competitors' (owner, 10 Dec 2026; docs/plans/competitors.md); hidden while CRO_COMPETITORS is off.
-        { to: '/cro', tab: 'competitors', label: 'Competitors', icon: 'flag', switch: 'croCompetitors' },
+        // Page speed in plain words (owner, 10 Dec 2026); it was under Advanced.
+        { to: '/cro', tab: 'site', label: 'Site health', icon: 'monitor' },
+    ], groups: [
+        { id: 'drop', label: 'Where they drop', icon: 'filter', items: [
+            { to: '/cro', tab: 'drop-points', label: 'Drop points', icon: 'filter' },
+            // Their own pages, next to Drop points (owner, 11 Dec 2026); they were views 7 and 8 of Landing pages.
+            { to: '/cro', tab: 'journey', label: 'Visitor journey', icon: 'users' },
+            { to: '/cro', tab: 'attention', label: 'Page attention', icon: 'eye' },
+            // Click rates of product and listing pages, each against pages of its own kind (owner, 14 Dec 2026; docs/plans/cro-page-clicks.md).
+            { to: '/cro', tab: 'clicks', label: 'Page clicks', icon: 'analytics' },
+            { to: '/cro', tab: 'landing', label: 'Landing pages', icon: 'link' },
+            { to: '/cro', tab: 'checkout', label: 'Cart & checkout', icon: 'store' },
+        ] },
+        { id: 'sales', label: 'Sales & products', icon: 'trend', items: [
+            { to: '/cro', tab: 'conversion', label: 'Conversion', icon: 'target' },
+            { to: '/cro', tab: 'sales', label: 'Sales', icon: 'trend' },
+            { to: '/cro', tab: 'products', label: 'Products', icon: 'library' },
+            // What shoppers look at, want, buy and search for (owner, 14 Dec 2026; docs/plans/cro-customer-interest.md).
+            { to: '/cro', tab: 'interest', label: 'Customer interest', icon: 'star' },
+        ] },
+        { id: 'ideas', label: 'Ideas', icon: 'sparkle', items: [
+            // Our homepage against the brands we watch, read once a week (owner, 11 Dec 2026).
+            { to: '/cro', tab: 'homepage', label: 'Homepage ideas', icon: 'home' },
+            // Our speed beside named competitors' (owner, 10 Dec 2026; docs/plans/competitors.md); hidden while CRO_COMPETITORS is off.
+            { to: '/cro', tab: 'competitors', label: 'Competitors', icon: 'flag', switch: 'croCompetitors' },
+        ] },
     ], advanced: [
         { to: '/cro', tab: 'alarms', label: 'Alarms', icon: 'clock' },
         { to: '/cro', tab: 'changes', label: 'Change log', icon: 'history' },
@@ -113,7 +124,7 @@ export const NAV = [
 
 /** A page's default tab: the first of its tabs listed in the menu (shown when the address has no ?tab=). */
 export function defaultTab(to) {
-    const tabs = NAV.flatMap((e) => (e.kind === 'module' ? [...e.items, ...(e.advanced ?? [])] : [])).filter((i) => i.to === to && i.tab);
+    const tabs = NAV.flatMap((e) => (e.kind === 'module' ? moduleItems(e) : [])).filter((i) => i.to === to && i.tab);
     return (tabs.find((i) => i.defaultTab) ?? tabs[0])?.tab ?? 'overview';
 }
 
@@ -137,24 +148,30 @@ export function navItemShown(item, can, pagesOff = []) {
     return allowed && switchedOn;
 }
 
-/** A module's pages as the sidebar lists them: `items` and `advanced`, each only what navItemShown allows. */
+/**
+ * A module's pages as the sidebar lists them: `items`, `groups` and `advanced`, each only what navItemShown allows. A group
+ * left with no page is not listed.
+ */
 export function moduleLists(entry, can, pagesOff) {
     const shown = (list) => (list ?? []).filter((i) => navItemShown(i, can, pagesOff ?? []));
-    return { items: shown(entry.items), advanced: shown(entry.advanced) };
+    const groups = (entry.groups ?? []).map((g) => ({ ...g, items: shown(g.items) })).filter((g) => g.items.length);
+    return { items: shown(entry.items), groups, advanced: shown(entry.advanced) };
 }
 
 /** The menu's name for a page's tab, so a page can say where you are now that it has no tab strip of its own. */
 export function tabLabel(to, tab) {
     const want = tab || defaultTab(to);
     for (const e of NAV)
-        for (const i of e.kind === 'module' ? [...e.items, ...(e.advanced ?? [])] : [])
+        for (const i of e.kind === 'module' ? moduleItems(e) : [])
             if (i.to === to && i.tab === want)
                 return i.label;
     return '';
 }
 
-/** A module's pages, everyday ones first, then its Advanced group. */
-export const moduleItems = (e) => (e.kind === 'module' ? [...e.items, ...(e.advanced ?? [])] : [e]);
+/** A module's pages, everyday ones first, then its named groups, then its Advanced group. */
+export function moduleItems(e) {
+    return e.kind === 'module' ? [...e.items, ...(e.groups ?? []).flatMap((g) => g.items), ...(e.advanced ?? [])] : [e];
+}
 
 /** Settings is a gear at the bottom of the sidebar and opens its own set of pages. */
 export const SETTINGS = {

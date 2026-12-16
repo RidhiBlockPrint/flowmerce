@@ -2,6 +2,21 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-16 (CRO sidebar: compact, every tool kept)
+
+### Changed
+- The CRO sidebar listed 19 pages in a row. On top now: Overview, Action plan, Experiments, Site health (and Team tasks
+  while `CRO_TEAM_TASKS` is on). The rest sit in three folded groups that open on a click, and by themselves while one
+  of their pages is open (owner, 16 Dec 2026): **Where they drop** (Drop points, Visitor journey, Page attention, Page
+  clicks, Landing pages, Cart & checkout), **Sales & products** (Conversion, Sales, Products, Customer interest) and
+  **Ideas** (Homepage ideas, Competitors). Advanced is unchanged. No page was removed and every address stays the same.
+- `lib/routes.mjs`: a module may have `groups` (`moduleLists` drops a group left with no page; `moduleItems`, the
+  default tab and the page names include them). `components/Shell.jsx`: one `NavGroup` draws the groups and Advanced.
+  `globals.css`: a group reads like a page (13 px, darker than Advanced). Tests: `routes.test.mjs` and the CRO
+  placement tests.
+- Team tasks: the owner chose to switch it off rather than delete it. It is already off on this computer
+  (`CRO_TEAM_TASKS` not set); on the live server it is turned off by whoever keeps the server settings.
+
 ## 2026-12-16 (Creative agent: work ids never clash)
 
 ### Fixed

@@ -10,10 +10,9 @@ import { demoRequest, resetDemo } from '../src/demo/index.js';
 
 const get = (p) => demoRequest('GET', p);
 
-test('Customer interest is its own CRO page, right after Homepage ideas', () => {
+test('Customer interest is its own CRO page, under Sales & products (owner, 16 Dec 2026)', () => {
     const cro = NAV.find((m) => m.id === 'cro');
-    const tabs = cro.items.map((i) => i.tab);
-    assert.equal(tabs[tabs.indexOf('homepage') + 1], 'interest');
+    assert.ok(cro.groups.find((g) => g.id === 'sales').items.some((i) => i.tab === 'interest'));
     assert.equal(tabLabel('/cro', 'interest'), 'Customer interest');
     assert.ok(TABS.some((t) => t.key === 'interest' && t.label === 'Customer interest'));
 });

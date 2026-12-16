@@ -152,7 +152,7 @@ test('a page or tab without an entry, or an article under a list, gets the gener
 
 test('every outline named in the table exists, and every sidebar page gets one', () => {
     for (const e of PAGE_OUTLINES) assert.ok(OUTLINES.includes(e.outline), `${e.path} names a real outline`);
-    for (const m of NAV) for (const i of [m, ...(m.items ?? []), ...(m.advanced ?? [])]) {
+    for (const m of NAV) for (const i of [m, ...(m.items ?? []), ...(m.groups ?? []).flatMap((g) => g.items), ...(m.advanced ?? [])]) {
         if (!i.to) continue;
         assert.ok(OUTLINES.includes(outlineFor(i.to, i.tab ?? '')), `${i.to} ${i.tab ?? ''}`);
     }

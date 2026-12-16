@@ -20,11 +20,50 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['Home', null, null],
         ['SEO & Blog', ['Overview', 'Blog pipeline', 'Content calendar', 'Publishing', 'Articles', 'Article scorecard'], ['Topics', 'Keywords', 'Search Console', 'GA4 traffic', 'Automation', 'Learning']],
         ['Shipping', ['Overview', 'In production', 'Shipments', 'Hand checks'], ['Analytics']],
-        ['Conversion (CRO)', ['Overview', 'Site health', 'Action plan', 'Team tasks', 'Experiments', 'Drop points', 'Visitor journey', 'Page attention', 'Homepage ideas', 'Customer interest', 'Page clicks', 'Conversion', 'Landing pages', 'Cart & checkout', 'Products', 'Sales', 'Competitors'], ['Alarms', 'Change log']],
+        ['Conversion (CRO)', ['Overview', 'Action plan', 'Team tasks', 'Experiments', 'Site health'], ['Alarms', 'Change log']],
         ['Ads', ['Today', 'Checks', 'Overview', 'Campaigns', 'Creatives', 'ABO → CBO', 'Audiences'], ['Diagnosis', 'Rules']],
         ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Product context', 'Video briefs', 'Static briefs'], []],
     ]);
     assert.deepEqual(SETTINGS.items.map((i) => i.label), ['Integrations', 'Brands', 'Data management', 'Team', 'Audit log']);
+    // CRO's other pages sit in three folded groups (owner, 16 Dec 2026: "compact, keep every tool"); no other module has groups.
+    assert.deepEqual(NAV.find((e) => e.id === 'cro').groups.map((g) => [g.label, labels(g.items)]), [
+        ['Where they drop', ['Drop points', 'Visitor journey', 'Page attention', 'Page clicks', 'Landing pages', 'Cart & checkout']],
+        ['Sales & products', ['Conversion', 'Sales', 'Products', 'Customer interest']],
+        ['Ideas', ['Homepage ideas', 'Competitors']],
+    ]);
+    assert.deepEqual(NAV.filter((e) => e.groups).map((e) => e.id), ['cro']);
+});
+
+test('the sidebar draws the groups, each folded unless its page is open (owner, 16 Dec 2026)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const shell = readFileSync(new URL('../src/components/Shell.jsx', import.meta.url), 'utf8');
+    assert.match(shell, /const \{ items, groups, advanced \} = moduleLists\(entry, can, pagesOff\);/);
+    assert.match(shell, /\{groups\.map\(\(g\) => \(<NavGroup key=\{g\.id\} label=\{g\.label\} icon=\{g\.icon\} list=\{g\.items\} item=\{item\} active=\{shownHere\(g\.items\)\}/);
+    // a named group folds again when another page opens; Advanced only opens by itself
+    assert.match(shell, /useEffect\(\(\) => \{ if \(active \|\| !advanced\) setOpen\(active\); \}, \[active, advanced\]\);/);
+    assert.match(shell, /list=\{advanced\} item=\{item\} active=\{shownHere\(advanced\)\}[^>]*advanced\/>/);
+    const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
+    assert.match(css, /\.nav-module \.nav-fold \.nav-adv-toggle \{ font-size: 13px;/);
+});
+
+test('a page in a CRO group keeps its address, its name and its place in every list', async () => {
+    const { TABS } = await import('../src/lib/cro.js');
+    const cro = NAV.find((e) => e.id === 'cro');
+    const grouped = cro.groups.flatMap((g) => g.items);
+    // every CRO tab the page knows is in the sidebar once, on top, in a group or under Advanced
+    const listed = [...cro.items, ...grouped, ...cro.advanced].map((i) => i.tab);
+    assert.deepEqual([...listed].sort(), TABS.map((t) => t.key).sort());
+    assert.equal(new Set(listed).size, listed.length);
+    assert.equal(defaultTab('/cro'), 'overview');   // the Overview stays the page's default
+    assert.equal(hrefOf(grouped.find((i) => i.tab === 'clicks')), '/cro?tab=clicks');
+    assert.equal(tabLabel('/cro', 'checkout'), 'Cart & checkout');
+    assert.equal(moduleOf('/cro'), 'cro');
+    assert.ok(NAV_ITEMS.some((i) => i.tab === 'competitors'));
+    // a group left with no page is not listed; the others keep their pages
+    const lists = moduleLists({ ...cro, groups: [{ id: 'x', label: 'X', items: [{ to: '/cro', tab: 'competitors', switch: 'croCompetitors' }] }] },
+        () => true, ['croCompetitors']);
+    assert.deepEqual(lists.groups, []);
+    assert.deepEqual(moduleLists(cro, () => true, ['croCompetitors']).groups.map((g) => g.items.length), [6, 4, 1]);
 });
 
 test('Team is for administrators and only where people sign in (the online workspace)', () => {
@@ -132,7 +171,10 @@ test('Overview stays the Ads page\'s default tab, so /ads opens as before and To
     assert.equal(hrefOf(NAV.find((e) => e.id === 'ads').items.find((i) => i.tab === 'today')), '/ads?tab=today');
 });
 
-const croMenu = (pagesOff) => moduleLists(NAV.find((e) => e.id === 'cro'), () => true, pagesOff).items.map((i) => i.label);
+const croMenu = (pagesOff) => {
+    const lists = moduleLists(NAV.find((e) => e.id === 'cro'), () => true, pagesOff);
+    return [...lists.items, ...lists.groups.flatMap((g) => g.items)].map((i) => i.label);
+};
 
 test('Team tasks shows under the Action plan only while CRO_TEAM_TASKS is on', () => {
     // Managers, 10 Dec 2026: the server lists croTeamTasks in pagesOff while the switch is off.
@@ -304,9 +346,8 @@ test('Shipping has no date range or article search', () => {
 
 test('Visitor journey and Page attention are their own CRO pages, right after Drop points (owner, 11 Dec 2026)', async () => {
     const { TABS } = await import('../src/lib/cro.js');
-    const items = NAV.find((e) => e.id === 'cro').items.map((i) => i.tab);
-    const at = items.indexOf('drop-points');
-    assert.deepEqual(items.slice(at, at + 3), ['drop-points', 'journey', 'attention']);
+    const items = NAV.find((e) => e.id === 'cro').groups.find((g) => g.id === 'drop').items.map((i) => i.tab);
+    assert.deepEqual(items.slice(0, 3), ['drop-points', 'journey', 'attention']);
     assert.equal(tabLabel('/cro', 'journey'), 'Visitor journey');
     assert.equal(tabLabel('/cro', 'attention'), 'Page attention');
     // The CRO page knows both tabs, so the sidebar link does not fall back to the Overview.
