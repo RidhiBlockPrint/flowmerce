@@ -69,9 +69,13 @@ test('Shopper journey: the Impressions step comes first, only when the answer is
     assert.match(src, /<div className=\{`ov-steps\$\{seen\?\.on \? ' five' : ''\}`\} role="list">\r?\n\s*\{seen\?\.on \? <SeenStep s=\{seen\}\/> : null\}\r?\n\s*\{STEPS\.map/);
     assert.match(src, /\{s\.click_rate !== null \? <span className="ov-step-pct"><b className="num">\{pct\(s\.click_rate, 1\)\}<\/b> came to the store<\/span> : null\}/);
     // Google comes late: on "Yesterday" it says "not in yet", never a bare 0; no date line when Google was not read
-    assert.match(src, /if \(!x\.read\) return `\$\{name\} not read`;\r?\n\s*if \(x\.key === 'search' && s\.search_to && !x\.impressions\) return `\$\{name\} not in yet`;/);
+    assert.match(src, /const notInYet = \(x, s\) => x\.key === 'search' && x\.read && s\.search_to && !x\.impressions;/);
+    assert.match(src, /if \(!x\.read\) return `\$\{name\} not read`;\r?\n\s*if \(notInYet\(x, s\)\) return `\$\{name\} not in yet`;/);
     assert.match(src, /\{s\.search_to && googleRead \? <span className="muted xs">Google comes 2-3 days late: in up to \{fmtDay\(s\.search_to\)\}<\/span> : null\}/);
     assert.match(src, /title=\{p \? `\$\{stepShare\(v, p\)\} of the step before` : 'All visits'\}/);
+    // no figure from any source (Google not in yet, Meta not read): a dash, not a 0
+    assert.match(src, /export const seenCount = \(s\) => \(s\.sources\.some\(\(x\) => x\.read && !notInYet\(x, s\)\) \? fmtInt\(s\.impressions\) : '—'\);/);
+    assert.match(src, /<CountUp value=\{seenCount\(s\)\}\/>/);
     const page = readFileSync(new URL('../src/views/Cro.jsx', import.meta.url), 'utf8');
     assert.match(page, /seen: `\/cro\/journey-seen\$\{qs\(wanted\)\}`,/);
     assert.match(page, /<JourneyCard t=\{conv\.data\?\.total\} seen=\{seen\.data\}\/>/);

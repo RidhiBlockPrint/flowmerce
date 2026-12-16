@@ -12,7 +12,9 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   `CRO_JOURNEY_SEEN` (off until switched on, local first, then the Droplet): Google search and Meta ad showings on the
   chosen days, the share that came to the store (search clicks and ad landing page views), each source's own count,
   and up to which day Google's figures have come in (they arrive 2-3 days late, so on "Yesterday" Google says "not in
-  yet" instead of 0). It is not the step before
+  yet" instead of 0, and when no source has a figure the count is "—", not 0). Checked with real figures (switch on
+  for a test API only): Ridhi's last 30 days 37,944 showings, 2.2% came to the store; CPC 23,574, 1.7%; Google is
+  stored up to 9 Dec locally, because the local app runs no background jobs. It is not the step before
   Visited, because visits also come from email, direct and other links, so its bar is full like Visited's. A source
   that cannot be read shows "not read" (Meta has no ad account in the local `.env`); the other still counts.
 - `GET /api/cro/journey-seen` (`service.journey_seen`, pure `service.seen_totals`), one more part of the Overview's

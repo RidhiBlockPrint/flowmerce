@@ -420,18 +420,22 @@ export function JourneyCard({ t, seen }) {
  *  (search clicks, ad landing page views), each source's own count, and up to which day Google's figures have come in
  *  (they come a few days late, so on "Yesterday" Google says "not in yet" instead of 0). Not a step before Visited
  *  (visits also come from email and direct), so its bar is full like Visited's. */
+const notInYet = (x, s) => x.key === 'search' && x.read && s.search_to && !x.impressions;
 export const seenSourceText = (x, s) => {
     const name = x.key === 'ads' ? 'Meta' : s.search_pages === 'all' ? 'Google' : 'Google (blog pages)';
     if (!x.read) return `${name} not read`;
-    if (x.key === 'search' && s.search_to && !x.impressions) return `${name} not in yet`;
+    if (notInYet(x, s)) return `${name} not in yet`;
     return `${name} ${fmtCompact(x.impressions)}`;
 };
+/** The step's count: '—' when no source gave a figure (each not read, or Google not in yet), never a 0 that reads as
+ *  "the store was not shown anywhere". */
+export const seenCount = (s) => (s.sources.some((x) => x.read && !notInYet(x, s)) ? fmtInt(s.impressions) : '—');
 
 function SeenStep({ s }) {
     const googleRead = s.sources.some((x) => x.key === 'search' && x.read);
     return (<div className="ov-step" role="listitem">
       <span className="lane-chip lane-research">Impressions</span>
-      <span className="ov-step-top"><b className="num"><CountUp value={fmtInt(s.impressions)}/></b>
+      <span className="ov-step-top"><b className="num"><CountUp value={seenCount(s)}/></b>
         {s.click_rate !== null ? <span className="ov-step-pct"><b className="num">{pct(s.click_rate, 1)}</b> came to the store</span> : null}</span>
       <span className="ov-step-bar"><span style={{ width: '100%', background: 'var(--muted)' }}/></span>
       <span className="muted xs">{s.sources.map((x) => seenSourceText(x, s)).join(' · ')}</span>
