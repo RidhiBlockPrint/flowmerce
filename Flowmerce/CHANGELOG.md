@@ -2,6 +2,18 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-16 (Ridhi returns are 90 days; Competitors phase 2 dropped)
+
+### Fixed
+- **Ridhi's brand voice file says 90-day returns**, not 30 (owner, 16 Dec 2026: "make it 90 days"; the live policy is
+  90 days). `seo/knowledge/ridhi/02-brand-voice-bible.md`, the Store facts table that Claude reads before writing a
+  blog or brief. Cotton Print Club's files still say 30 days: that is CPC's own policy and was not changed.
+
+### Changed
+- **Competitors, phase 2: no paid system** (owner, 16 Dec 2026). The paid traffic tools compared on 10 Dec
+  (Similarweb, Semrush, SE Ranking, Ahrefs, Attention Insight) are not bought or trialled; the plan
+  `docs/plans/competitors.md` records the decision. No code changed.
+
 ## 2026-12-16 (CRO Homepage ideas: no order-by date or Christmas delivery promise)
 
 ### Changed
