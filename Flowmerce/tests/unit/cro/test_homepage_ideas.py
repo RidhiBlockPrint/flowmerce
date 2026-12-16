@@ -351,7 +351,10 @@ def test_with_tap_checks_on_our_homepage_tools_are_kept_once(
     assert rows[0]["home_day"] == "2026-12-13"
 
 
-def test_with_tap_checks_off_the_week_saves_no_tools(figures: list[str]) -> None:
+def test_with_tap_checks_off_the_week_saves_no_tools(
+    figures: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CRO_TAP_CHECKS", raising=False)  # whatever this computer's .env says
     db = FakeDb()
     week_run(db, SitesWithText(OUR_PAGE))
     assert db.posted("cro_site_check") == []

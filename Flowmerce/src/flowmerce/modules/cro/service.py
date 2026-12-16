@@ -793,7 +793,7 @@ def site_health(brand: str, rq: RangeQuery) -> dict[str, Any]:
     shopify_part, stored, tap = _together(
         lambda: _session_report(brand, rq, site_health_mod.site_health),
         lambda: speed_tests.for_tab(store, today),
-        lambda: tap_checks.for_tab(brand, store, now.astimezone(tz)),
+        lambda: tap_checks.for_tab(store, now.astimezone(tz), _together),
     )
     notes = {**stored.get("speed_notes", {}), **tap.get("tap_notes", {})}
     return {**shopify_part, **stored, "speed_notes": notes, "tap": tap.get("tap")}

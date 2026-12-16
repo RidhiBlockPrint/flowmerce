@@ -7,7 +7,7 @@ answers only; no network.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -596,7 +596,7 @@ def test_switched_off_the_tab_and_the_plan_read_nothing(monkeypatch: pytest.Monk
         raise AssertionError("read while switched off")
 
     monkeypatch.setattr(tap_checks, "cro_client", no_reads)
-    assert tap_checks.for_tab("ridhi", "RBP", LOCAL_NOON) == {}
+    assert tap_checks.for_tab("RBP", LOCAL_NOON) == {}
     assert tap_checks.plan_items("RBP", TODAY) == []
 
 
@@ -649,7 +649,7 @@ def stored_world(monkeypatch: pytest.MonkeyPatch, db: Reads) -> Reads:
 
 
 def test_the_tab_shows_the_answer_checklist_trend_and_done_days(world: Reads) -> None:
-    got = tap_checks.for_tab("ridhi", "RBP", LOCAL_NOON)
+    got = tap_checks.for_tab("RBP", LOCAL_NOON)
     assert got["tap_notes"] == {}
     tap = got["tap"]
     assert (tap["inp"], tap["inp_day"], tap["goal"]) == (227, "2026-12-15", 200)
@@ -672,7 +672,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[Reads]:
 
 
 def test_the_tap_trend_reads_8_weeks_of_googles_phone_figure_for_this_store(world: Reads) -> None:
-    tap_checks.for_tab("ridhi", "RBP", LOCAL_NOON)
+    tap_checks.for_tab("RBP", LOCAL_NOON)
     store = f"eq.{STORE['id']}"
     assert ("store_id", store) in world.filters("cro_site_check")
     trend = world.filters("cro_page_speed")
@@ -686,9 +686,20 @@ def test_the_tap_trend_reads_8_weeks_of_googles_phone_figure_for_this_store(worl
         assert wanted in trend, wanted
 
 
+def test_the_tabs_four_reads_go_through_the_pages_runner_together(world: Reads) -> None:
+    batches: list[int] = []
+
+    def together(*calls: Callable[[], Any]) -> list[Any]:
+        batches.append(len(calls))
+        return [call() for call in calls]
+
+    got = tap_checks.for_tab("RBP", LOCAL_NOON, together)
+    assert batches == [4] and got["tap"]["inp"] == 227
+
+
 def test_a_missing_table_says_which_sql_to_run(monkeypatch: pytest.MonkeyPatch) -> None:
     stored_world(monkeypatch, Reads(missing=("cro_site_check",)))
-    got = tap_checks.for_tab("ridhi", "RBP", LOCAL_NOON)
+    got = tap_checks.for_tab("RBP", LOCAL_NOON)
     tap_checks.data.forget_reads()
     assert got == {
         "tap_notes": {
@@ -723,7 +734,7 @@ def test_competitors_beating_our_figure_are_counted_from_one_small_read(
         return [179, 240, None]
 
     monkeypatch.setattr(tap_checks.competitor_speed, "phone_tap_figures", figures)
-    tap = tap_checks.for_tab("ridhi", "RBP", LOCAL_NOON)["tap"]
+    tap = tap_checks.for_tab("RBP", LOCAL_NOON)["tap"]
     assert tap["competitors"] == {"with_figure": 2, "faster": 1} and asked == ["ridhi"]
 
 
@@ -739,15 +750,16 @@ def test_site_health_keeps_the_speed_notes_and_adds_the_tap_notes(
         "for_tab",
         lambda store, today: {"speed": {}, "speed_notes": {"lab": "x"}},
     )
-    monkeypatch.setattr(
-        service.tap_checks,
-        "for_tab",
-        lambda b, s, now: {"tap": {"inp": 227}, "tap_notes": {"tap_home": "y"}},
-    )
+
+    def tab(store: str, now: datetime, together: object) -> dict[str, Any]:
+        assert together is service._together  # the reads run at the same time, not one by one
+        return {"tap": {"inp": 227}, "tap_notes": {"tap_home": "y"}}
+
+    monkeypatch.setattr(service.tap_checks, "for_tab", tab)
     service.data.forget_reads()  # page answers are kept 5 minutes (service._kept)
     got = service.site_health("ridhi", None)  # type: ignore[arg-type]
     assert got["speed_notes"] == {"lab": "x", "tap_home": "y"} and got["tap"] == {"inp": 227}
-    monkeypatch.setattr(service.tap_checks, "for_tab", lambda b, s, now: {})  # switched off
+    monkeypatch.setattr(service.tap_checks, "for_tab", lambda s, now, together: {})  # switched off
     service.data.forget_reads()
     got = service.site_health("ridhi", None)  # type: ignore[arg-type]
     service.data.forget_reads()

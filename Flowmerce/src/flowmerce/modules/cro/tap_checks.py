@@ -29,7 +29,14 @@ from typing import Any
 
 from ..shipping.supabase import SupabaseClient, SupabaseError
 from . import competitor_speed, data
-from .config import competitors_on, cro_client, is_new_db, switch_on, tap_checks_on
+from .config import (
+    STORE_BRAND,
+    competitors_on,
+    cro_client,
+    is_new_db,
+    switch_on,
+    tap_checks_on,
+)
 from .tap_facts import BY_NAME, PLATFORM, TABLE, tool_of
 
 log = logging.getLogger(__name__)
@@ -440,21 +447,35 @@ def faster_competitors(figures: list[int | None], ours_ms: int | None) -> dict[s
 
 
 # ----------------------------------------------------------------------------- the tab and the plan
-def for_tab(brand: str, store: str, local_now: datetime) -> dict[str, Any]:
+Together = Callable[..., list[Any]]
+
+
+def one_by_one(*calls: Callable[[], Any]) -> list[Any]:
+    """Run the reads one after another (the default; the page passes its own runner)."""
+    return [call() for call in calls]
+
+
+def for_tab(store: str, local_now: datetime, together: Together = one_by_one) -> dict[str, Any]:
     """Site health's "Why taps are slow on phones" from the stored rows (no outside call): `tap`
     (answer, tools, checklist, tap trend, Done days) and `tap_notes` for the Updates drawer.
-    `local_now` is now in the store's time zone. Nothing while CRO_TAP_CHECKS is off. Never
-    raises: a failed read is a note."""
+    `local_now` is now in the store's time zone; `together` runs the independent reads at the same
+    time (the page's own runner: one after another, three reads took 0.9 s from this computer, 16
+    Dec 2026). Nothing while CRO_TAP_CHECKS is off. Never raises: a failed read is a note."""
     if not tap_checks_on():
         return {}
     today = local_now.date()
+    brand = STORE_BRAND.get(store, store.lower())
     try:
         c = cro_client()
         if not is_new_db(c):
             return {"tap_notes": {"tap": "The tap checks need the new database."}}
         store_id = str(data.store_row(store, c)["id"])
-        row = stored_row(store_id, c)
-        trend = tap_trend(store_id, today, c)
+        row, trend, statuses, rivals = together(
+            lambda: stored_row(store_id, c),
+            lambda: tap_trend(store_id, today, c),
+            lambda: _statuses(store),
+            lambda: _rival_figures(brand, local_now),
+        )
     except SupabaseError as e:
         log.warning("CRO tap checks for %s not read: %s", store, e.message)
         return {"tap_notes": {"tap": _read_failed(e)}}
@@ -467,13 +488,13 @@ def for_tab(brand: str, store: str, local_now: datetime) -> dict[str, Any]:
         "inp": ours,
         "inp_day": trend[-1]["day"] if trend else None,
         "goal": TAP_GOAL_MS,
-        "competitors": _competitors(brand, local_now, ours),
+        "competitors": faster_competitors(rivals, ours),
         "tools": tools_table(facts),
         "pages": (facts["lab"] or {}).get("pages") or [],
         "lab_day": facts["lab_day"],
         "home_day": facts["home_day"],
         "trend": trend,
-        "done": done_marks(_statuses(store), titles, local_now.tzinfo or UTC),
+        "done": done_marks(statuses, titles, local_now.tzinfo or UTC),
     }
     return {"tap": tap, "tap_notes": missing_notes(facts)}
 
@@ -533,14 +554,13 @@ def _statuses(store: str) -> dict[str, dict[str, Any]]:
         return {}
 
 
-def _competitors(brand: str, now: datetime, ours: int | None) -> dict[str, int]:
-    """How many tracked competitors beat our phone tap response (CRO > Competitors' stored weekly
-    figures); none counted while Competitors is off or cannot be read (logged)."""
+def _rival_figures(brand: str, now: datetime) -> list[int | None]:
+    """The tracked competitors' newest phone tap figures (CRO > Competitors' stored weekly
+    figures); none while Competitors is off or cannot be read (logged)."""
     if not competitors_on():
-        return {"with_figure": 0, "faster": 0}
+        return []
     try:
-        figures = competitor_speed.phone_tap_figures(brand, now)
+        return competitor_speed.phone_tap_figures(brand, now)
     except SupabaseError as e:
         log.warning("CRO tap checks: competitor speed for %s not read: %s", brand, e.message)
-        return {"with_figure": 0, "faster": 0}
-    return faster_competitors(figures, ours)
+        return []

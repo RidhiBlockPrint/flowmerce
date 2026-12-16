@@ -21,6 +21,10 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   Site health stays one request.
 
 ### Changed
+- Site health's tap section reads its four stored parts at the same time (the page's own runner, `service._together`).
+  Measured on live data from this computer when the owner had it switched on locally (16 Dec 2026): one after another
+  they took Site health from 0.30 s to 0.89 s; together it is about 0.31 s with the switch on or off, for both brands.
+  The switch stays off on the Droplet.
 - Team tasks: a Done task from a tap-speed card is no longer offered "press Done again" for a check it never gets.
 
 ## 2026-12-16 (Ads: Checks' ad pictures are saved again)

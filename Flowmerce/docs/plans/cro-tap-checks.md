@@ -141,8 +141,11 @@ checked" (never green) and the plan comes back to the owner before any new reade
 - **Reads, as built:** with the switch on, Site health's one request gains, in its own worker, the stored row (1
   read), the 8-week tap trend (1 read) and the card statuses (the Action plan's shared short-kept read, usually
   already there); with CRO > Competitors on, also the competitor list and the newest phone tap figures (2 small
-  reads, `competitor_speed.phone_tap_figures`, not the whole Competitors screen). The Action plan gains 1 read. Its
-  timing on live data is measured when the switch is first turned on locally (the table must exist first).
+  reads, `competitor_speed.phone_tap_figures`, not the whole Competitors screen). The Action plan gains 1 read.
+  Measured on live data from this computer when the switch went on locally (16 Dec): run one after another, the
+  three reads took Site health from 0.30 s to 0.89 s (about 0.29 s a read), so they now run at the same time
+  through the page's own runner; Site health is then about 0.31 s with the switch on or off, for both brands. The
+  Action plan's extra read is about 0.29 s and runs beside its other reads.
 - **Light pages:** Site health stays one request (`GET /api/cro/site-health`); the section comes inside that answer,
   with the reads listed above, each one database read, never one per figure. The tap trend uses about 56 rows of
   Google's visitor report (`cro_page_speed`, source 'field'), as today's read covers only 10 days.
