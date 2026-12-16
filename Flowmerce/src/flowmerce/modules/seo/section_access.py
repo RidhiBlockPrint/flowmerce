@@ -3,9 +3,9 @@ whether a person may use it.
 
 Owner, 11 Dec 2026: access must be customisable per person, e.g. the Meta Ads team with Ads
 in full and Shipping view only, the Shipping team with Shipping in full and nothing else.
-The levels come from the database (`flowmerce.my_access.section_levels`,
-new-database-sql/access_roles.sql); this file only reads them. Design:
-docs/decisions/0012-supabase-sign-in.md, addition of 2026-12-11.
+The levels come from the database (each person's named role, `flowmerce.access_role.section_levels`,
+read by accounts.py); this file only reads them. Design: docs/decisions/0012-supabase-sign-in.md,
+addition of 2026-12-11, and docs/decisions/0014-flowmerce-own-sign-in.md.
 
 The server is the lock. Every /api address belongs to one entry in ADDRESS_SECTIONS; an
 address that is in none is refused to everyone but owners and admins (fail closed), so a new
@@ -109,20 +109,15 @@ def section_of(path: str) -> str | None:
 
 
 def levels_from_access_row(row: dict[str, Any], db_role: str) -> dict[str, str]:
-    """Every section's level from one my_access row. Owners and admins have every section in
-    full.
+    """Every section's level from a person's named role (`section_levels`). Owners and admins
+    have every section in full; a section the role leaves out, or a row without levels, is hidden.
 
-    `section_levels` is the database's answer (access_roles.sql). Before that file was run the
-    view had no such column: then each section in `sections` is full (view for a viewer),
-    Creative with Ads, as Flowmerce did before."""
+    The older fallback for rows without `section_levels` (each listed section full, from the
+    Supabase sign-in's view before access_roles.sql) was removed on 2026-12-16 (owner): the only
+    caller, accounts.access_of, always sends the levels."""
     if db_role in ("owner", "admin"):
         return dict.fromkeys(SECTIONS, FULL)
-    given = row.get("section_levels")
-    if not isinstance(given, dict):
-        listed = {str(s) for s in (row.get("sections") or [])}
-        if "ads" in listed:
-            listed.add("creative")
-        given = {s: (VIEW if db_role == "viewer" else FULL) for s in listed}
+    given = row.get("section_levels") if isinstance(row.get("section_levels"), dict) else {}
     return widened({s: given[s] if given.get(s) in LEVELS else HIDDEN for s in SECTIONS})
 
 

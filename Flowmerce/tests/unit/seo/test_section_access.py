@@ -115,18 +115,12 @@ def test_a_level_this_version_does_not_know_counts_as_hidden() -> None:
     }
 
 
-def test_before_the_sql_was_run_the_sections_list_gives_full_and_creative_follows_ads() -> None:
-    row = {"sections": ["home", "ads", "junk"]}  # no section_levels column at all
-    assert sa.levels_from_access_row(row, "editor") == {
-        "home": "full",
-        "seo": "hidden",
-        "shipping": "hidden",
-        "cro": "hidden",
-        "ads": "full",
-        "creative": "full",
-        "creators": "full",
-    }
-    assert set(sa.levels_from_access_row(row, "viewer").values()) == {"view", "hidden"}
+@pytest.mark.parametrize("role", ["member", "viewer", "editor"])
+def test_a_row_without_levels_opens_nothing_whatever_sections_it_lists(role: str) -> None:
+    # The old Supabase-era fallback (each listed section full) is gone: no levels, no access.
+    row = {"sections": ["home", "ads", "junk"]}
+    assert set(sa.levels_from_access_row(row, role).values()) == {"hidden"}
+    assert set(sa.levels_from_access_row({"section_levels": None}, role).values()) == {"hidden"}
 
 
 def test_the_flowmerce_role_follows_the_seo_level_for_everyone_but_admins() -> None:

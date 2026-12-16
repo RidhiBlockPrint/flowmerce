@@ -2,6 +2,14 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-16 (Team access: the old Supabase-era fallback removed)
+
+### Removed
+- `section_access.levels_from_access_row` no longer turns a row's `sections` list into full access when the row has
+  no `section_levels` (owner, 16 Dec 2026, after a cross-check). That fallback served the Supabase sign-in's view
+  before `access_roles.sql`; its only caller, `accounts.access_of`, always sends the levels, so it could not run. A
+  row without levels now opens nothing, tested in `tests/unit/seo/test_section_access.py`. Way back: revert this commit.
+
 ## 2026-12-16 (Creative > My creatives: editors and designers see their own ads, no money; switched off)
 
 ### Added
