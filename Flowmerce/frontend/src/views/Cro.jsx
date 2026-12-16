@@ -18,7 +18,7 @@ import { LineChart } from '../components/charts';
 import { CroEmpty, CroGate, ExplainedError, KpiTile, RangeBar, Seg } from '../components/cro';
 import { RingBody } from '../components/dash';
 import { Gauge } from '../components/motion';
-import { DayStrip, GaugeCard, HealthTile, HeatmapCard, JourneyCard, LandingBounceCard, OrdersCard, SalesChart, SalesTile, TrendsRow, VisitsCard } from '../components/croOverview';
+import { DayStrip, GaugeCard, HealthTile, HeatmapCard, JourneyCard, LandingBounceCard, OrdersCard, SalesTile, TrendsRow, VisitsCard } from '../components/croOverview';
 import { FunnelByPage, LandingCompare, PageDive, PagesDaily } from '../components/croLanding';
 import { PageGrid, StepCards, WhyCard } from '../components/croDropPoints';
 import { DateRangePicker } from '../components/croDates';
@@ -151,11 +151,10 @@ function trendRange(rq) {
 /* ------------------------------------------------------------------ Overview */
 /**
  * Overview (design A2): the last 14 days as calendar tiles, then orders, conversion and visits side by side, the
- * sales chart, the shopper journey and the monthly goal. "Do these first" and "What moved orders" were removed on
+ * shopper journey and the monthly goal. The "Net sales by day" chart was removed on 2026-12-16 at the owner's request. "Do these first" and "What moved orders" were removed on
  * 2026-12-08 at the owner's request (the longer "What to do next" card went on 2026-11-24); the actions live on the
  * Action plan tab. The strip always shows the store's latest
- * 14 days; the gauge's bands, the orders blocks and the chart read the 28 days ending on the last chosen day (and the
- * 28 before, for the chart's comparison).
+ * 14 days; the gauge's bands and the orders blocks read the 28 days ending on the last chosen day.
  *
  * The page appears all at once: one placeholder until every request has answered (or failed, which then shows in
  * its own card), rather than cards arriving one by one. A new range keeps the current page on screen (dimmed) until
@@ -173,13 +172,12 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
     // Every read in ONE request (GET /api/batch; the "Light pages" rule): 15 separate requests used to queue behind each
     // other on the hosted server. Each part is still its own route's answer and fails on its own. The page is drawn
     // from the last complete set (useSettled).
-    const [{ q, conv, conv28, trend, cal, changes, stripSales, stripConv, mtd, goal, pace, heat, trends, breakdown, health, bounce }, rq, updating] = useSettled(useBatch({
+    const [{ q, conv, conv28, trend, stripSales, stripConv, mtd, goal, pace, heat, trends, breakdown, health, bounce }, rq, updating] = useSettled(useBatch({
         q: `/cro/overview${qs(wanted)}`,
         conv: `/cro/conversion${qs(wanted)}`,
         conv28: `/cro/conversion${qs({ brand: wanted.brand, from: wFromT, to: wanted.to, compare: 'previous' })}`,
-        trend: `/cro/sales-trend${qs({ brand: wanted.brand, from: wFromT, to: wanted.to, compare: 'previous' })}`,
-        cal: `/calendar${qs({ brand: wanted.brand, from: shiftDay(wanted.to, -55), to: wanted.to })}`,
-        changes: `/cro/change-log${qs({ brand: wanted.brand, days: 63 })}`,
+        // The orders blocks' days (no comparison: only the chart, removed 16 Dec 2026, drew the days before).
+        trend: `/cro/sales-trend${qs({ brand: wanted.brand, from: wFromT, to: wanted.to, compare: 'none' })}`,
         // The strip always shows the store's latest 14 days (today included), so it stays put when a day is picked from it.
         stripSales: `/cro/sales-trend${qs(wStrip)}`,
         stripConv: `/cro/conversion${qs(wStrip)}`,
@@ -202,9 +200,7 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
     const visitsByDate = new Map((stripConv.data?.trend ?? []).map((r) => [r.date, r.sessions]));
     const stripDays = (stripSales.data?.current ?? []).map((r) => ({ date: r.date, orders: r.orders, cvr: cvrByDate.get(r.date) ?? null, sessions: visitsByDate.get(r.date) ?? 0 }));
     const days = (trend.data?.current ?? []).map((r) => ({ date: r.date, orders: r.orders, cvr: cvrByDate.get(r.date) ?? null }));
-    // Calendar events (built-in ones apply to every store) shade the sales chart. No events is fine: the chart just has no bands.
-    const events = (cal.data?.events ?? []).filter((e) => !e.brand_id || e.brand_id === rq.brand).map((e) => ({ date: e.date, name: e.name }));
-    const all = [q, conv, conv28, trend, cal, changes, stripSales, stripConv, mtd, goal, pace, heat, trends, breakdown, health, bounce];
+    const all = [q, conv, conv28, trend, stripSales, stripConv, mtd, goal, pace, heat, trends, breakdown, health, bounce];
     if (!all.every((x) => x.data !== null || x.error || !x.loading))
         return <OverviewLoading/>;
     return (<div className={`col cro-page${updating ? ' cro-stale' : ''}`} style={{ gap: 18 }} aria-busy={updating || undefined}>
@@ -224,9 +220,6 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
               {d.cvr_error ? <ExplainedError error={{ code: d.cvr_error.state, message: d.cvr_error.message }}/> : null}
             </>);
         }}
-      </CroGate>
-      <CroGate query={trend}>
-        {(x) => <SalesChart key={`${rq.from}-${rq.to}`} current={x.current} previous={x.previous} events={events} changes={changes.data?.entries ?? []} lastDay={rq.to} chosen={rangeDays(rq.from, rq.to)}/>}
       </CroGate>
       <JourneyCard t={conv.data?.total}/>
       <LandingBounceCard q={bounce} onOpen={() => onTab('landing')}/>

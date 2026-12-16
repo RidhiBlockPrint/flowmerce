@@ -2,6 +2,19 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-16 (CRO Overview: the "Net sales by day" chart removed)
+
+### Removed
+- The "Net sales by day" chart on CRO › Overview (owner, 16 Dec 2026: "pls remove this"), with what only it used: the
+  `SalesChart` component and its event-label sizing and `useWidth` (`components/croOverview.jsx`), `salesWindow`,
+  `niceAxis` and `eventLabelRows` (`lib/cro.js`) and their tests, and its styles (`.ov-chart`, `.ov-brush`, `.ov-tip`,
+  `.ov-evlab`, `.ov-peak` and the rest, `globals.css`). Orders by day still show in the 14-day strip and the Orders
+  blocks, and Home keeps its own sales chart.
+- The Overview's combined request no longer reads the calendar's events or the change log, and its sales-by-day read no
+  longer reads the 28 days before (only the chart drew them); the Orders blocks still read their days (`views/Cro.jsx`).
+  Still one request on open, with 14 parts instead of 16. Test in `frontend/tests/cro-overview.test.mjs`.
+- Way back: `git revert` this commit.
+
 ## 2026-12-16 (CRO Overview: a compact top row)
 
 ### Changed

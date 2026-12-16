@@ -380,17 +380,6 @@ export function compareRange(cmp, from, to, cfrom) {
  * already sent; they never invent one. */
 
 /**
- * The days the sales chart draws, with the days it is compared against. `current` and `previous` are the API's
- * 28-day sales trend and the 28 days before it, oldest first. For 28 days the chart uses both lists as they are;
- * for a shorter window (7 or 14 days) it takes the last `n` days of `current` and the `n` days just before them.
- */
-export function salesWindow(current, previous, n) {
-    const cur = current || [];
-    if (n >= cur.length) return { current: cur, previous: previous || [] };
-    return { current: cur.slice(cur.length - n), previous: cur.slice(Math.max(0, cur.length - 2 * n), cur.length - n) };
-}
-
-/**
  * The conversion gauge's scale from the last few weeks of daily rates (percent units). The "usual" band is within
  * 13% of the average either side, so a day is "strong" or "below usual" only when it clearly differs.
  * `beats` counts the days in the history the given value is higher than. Returns null without history.
@@ -407,15 +396,6 @@ export function conversionScale(history, value = null) {
 
 /** Which band a conversion rate falls in on a scale from conversionScale: 'high', 'mid' or 'low' (null without a rate). */
 export const conversionBand = (rate, scale) => (rate === null || rate === undefined || !scale ? null : rate >= scale.high ? 'high' : rate < scale.low ? 'low' : 'mid');
-
-/** A rounded top for a chart axis and its step, so the axis reads 0, 5k, 10k, 15k rather than odd numbers. */
-export function niceAxis(max, ticks = 3) {
-    if (!(max > 0)) return { top: ticks, step: 1 };
-    const raw = max / ticks;
-    const p = 10 ** Math.floor(Math.log10(raw));
-    const step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw);
-    return { top: step * Math.ceil(max / step), step };
-}
 
 /** CSV text from rows of plain values; the first row is the header. Cells with commas or quotes are quoted. */
 export function toCsv(rows) {
@@ -569,20 +549,6 @@ export const fmtHour = (h) => `${String(h).padStart(2, '0')}:00`;
 export function tileDays(rows, h, latest) {
     if (h.period === 'custom' && h.from < h.to) return rows.filter((d) => d.date >= h.from && d.date <= h.to);
     return rows.slice(-latest);
-}
-
-/** Which row each chart event label sits on, so labels never overlap (Thanksgiving and Black Friday are two days apart
- *  and drew over each other, found 8 Dec 2026). `labels` are `{ x, width }` in drawing order, x being the label's
- *  centre; each label takes the lowest row whose last label ends at least `gap` px before it starts. Row 0 is lowest. */
-export function eventLabelRows(labels, gap = 4) {
-    const rowEnds = [];
-    return labels.map(({ x, width }) => {
-        const start = x - width / 2;
-        const free = rowEnds.findIndex((end) => end + gap <= start);
-        const row = free === -1 ? rowEnds.length : free;
-        rowEnds[row] = x + width / 2;
-        return row;
-    });
 }
 
 /**

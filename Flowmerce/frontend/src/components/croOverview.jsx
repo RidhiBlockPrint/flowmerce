@@ -1,6 +1,7 @@
 'use client';
 /* The CRO Overview's pieces (views/Cro.jsx, Overview tab), design A2: the 14-day strip, the orders blocks, the
- * conversion gauge, visits by day, the sales chart and the shopper journey. Colours are the content calendar's
+ * conversion gauge, visits by day and the shopper journey (the "Net sales by day" chart was removed on
+ * 16 Dec 2026 at the owner's request). Colours are the content calendar's
  * lanes (.lane-* in globals.css), so a colour means the same here as on the calendar: green good, saffron usual or
  * an event, red a drop, blue this period. Every figure comes from /api/cro/...; these components only draw it.
  * Above Orders and Visits sit the Sales and Site health tiles (approved 2026-11-21), so the three columns end level
@@ -12,30 +13,7 @@ import { ExplainedError, Seg } from './cro';
 import { Skeleton } from './ui';
 import { BarList, LineChart } from './charts';
 import { fmtDay, fmtInt } from '../lib/format';
-import { RATING, VITALS, plainVital, bestHours, eventLabelRows, conversionBand, conversionScale, fmtHour, groupStrip, heatLevel, money, niceAxis, pct, rangeDays, readable, stripReady, salesWindow, seriesOf, toCsv } from '../lib/cro';
-
-/* Chart event labels (star + name, 12px text) are placed before they are drawn, so their width is estimated. A chart
- * narrower than EVENT_NAMES_MIN_PX (a phone) shows the star only; screen readers still read the name and the Table
- * view lists it. */
-const EVENT_ROW_PX = 24;
-const EVENT_NAMES_MIN_PX = 600;
-const EVENT_STAR_PX = 26;
-const EVENT_CHAR_PX = 6.6;
-const EVENT_CHROME_PX = 34;   // star icon, gap and padding
-const eventLabelWidth = (name, iconOnly) => (iconOnly ? EVENT_STAR_PX : EVENT_CHROME_PX + String(name ?? '').length * EVENT_CHAR_PX);
-
-/** Width of an element, kept current as the window resizes (charts draw at 1:1 so text keeps its size). */
-function useWidth(initial = 800) {
-    const ref = useRef(null);
-    const [w, setW] = useState(initial);
-    useLayoutEffect(() => {
-        if (!ref.current || typeof ResizeObserver === 'undefined') return undefined;
-        const ro = new ResizeObserver(([e]) => setW(Math.max(260, Math.floor(e.contentRect.width))));
-        ro.observe(ref.current);
-        return () => ro.disconnect();
-    }, []);
-    return [ref, w];
-}
+import { RATING, VITALS, plainVital, bestHours, conversionBand, conversionScale, fmtHour, groupStrip, heatLevel, money, pct, rangeDays, readable, stripReady, seriesOf } from '../lib/cro';
 
 /** Where the Visits note sits over a bar at `x`% across: from the left edge for bars in the left half, from the right
  *  edge for the rest, so on a narrow phone card its minimum width never pushes it past the card (owner, 8 Dec 2026). */
@@ -400,180 +378,6 @@ export function HealthTile({ q, onOpen }) {
           {sr.searcher_conversion_rate !== null ? <>Shoppers who searched: <b className="num">{pct(sr.searcher_conversion_rate)}</b> bought · others {pct(sr.non_searcher_conversion_rate)}</> : 'Shoppers who searched made no order yet'}</div>) : null}
       </>)}
       <button type="button" className="link-btn ov-tile-link" onClick={onOpen}>Site health →</button>
-    </section>);
-}
-
-/* ------------------------------------------------------------------ sales chart */
-const FIELDS = [{ key: 'net', label: 'Net sales' }, { key: 'revenue', label: 'Total sales' }, { key: 'orders', label: 'Orders' }];
-const MODES = [{ key: 'area', label: 'Area' }, { key: 'bars', label: 'Bars' }, { key: 'table', label: 'Table' }];
-const WINDOWS = [{ key: 7, label: '7D' }, { key: 14, label: '14D' }, { key: 28, label: '28D' }];
-
-function smooth(pts) {
-    const f = (n) => n.toFixed(1);
-    if (!pts.length) return '';
-    let d = `M${f(pts[0][0])},${f(pts[0][1])}`;
-    for (let i = 0; i < pts.length - 1; i++) {
-        const a = pts[i - 1] || pts[i], b = pts[i], c = pts[i + 1], e = pts[i + 2] || c;
-        d += ` C${f(b[0] + (c[0] - a[0]) / 6)},${f(b[1] + (c[1] - a[1]) / 6)} ${f(c[0] - (e[0] - b[0]) / 6)},${f(c[1] - (e[1] - b[1]) / 6)} ${f(c[0])},${f(c[1])}`;
-    }
-    return d;
-}
-
-/**
- * Sales by day for the last 7, 14 or 28 days of the chosen range, against the same number of days before.
- * Calendar events are shaded, the busiest day is labelled, the dotted line is the daily average, and pointing
- * at a day shows both periods. Area, bars or a table; the table downloads as CSV.
- * `current`/`previous`: the API's 28-day sales trend and the 28 days before. `events`: [{ date, name }].
- */
-export function SalesChart({ current, previous, events, changes, lastDay, chosen = 0 }) {
-    // `chosen`: how many days are picked. Two or more (a week or month tile, or dates from the picker) draw exactly
-    // those days against the same number before; 7D / 14D / 28D still work (owner, 7 Dec 2026).
-    const windows = chosen >= 2 && !WINDOWS.some((w) => w.key === chosen) ? [...WINDOWS, { key: chosen, label: `${chosen}D` }].sort((a, b) => a.key - b.key) : WINDOWS;
-    const [n, setN] = useState(chosen >= 2 ? chosen : 28);
-    const [mode, setMode] = useState('area');
-    const [field, setField] = useState('net');
-    const [showPrev, setShowPrev] = useState(true);
-    const [showEv, setShowEv] = useState(true);
-    const [hover, setHover] = useState(null);
-    const [ref, W] = useWidth();
-    const win = salesWindow(current, previous, n);
-    const cur = win.current, prev = win.previous;
-    const val = (r) => (r ? Number(r[field] ?? 0) : null);
-    const fmt = field === 'orders' ? fmtInt : (v) => money(v, 'USD', 0);
-    const axisFmt = field === 'orders' ? fmtInt : (v) => (v >= 1000 ? `$${Number((v / 1000).toFixed(1))}k` : `$${v}`);
-    const total = cur.reduce((a, r) => a + val(r), 0);
-    const ptotal = prev.length === cur.length ? prev.reduce((a, r) => a + val(r), 0) : null;
-    const tch = ptotal ? ((total - ptotal) / ptotal) * 100 : null;
-    const avg = cur.length ? total / cur.length : 0;
-    const H = 270, X0 = 52, X1 = W - 14, Y0 = 26, Y1 = H - 30;
-    const ax = niceAxis(Math.max(1, ...cur.map(val), ...(showPrev ? prev.map(val) : [])), 3);
-    const m = cur.length;
-    // Lines run edge to edge; bars sit in equal slots so the first and last bar are not cut in half.
-    const slots = mode === 'bars' || m <= 1;
-    const xs = slots ? (i) => X0 + ((i + 0.5) * (X1 - X0)) / Math.max(1, m) : (i) => X0 + (i * (X1 - X0)) / (m - 1);
-    const ys = (v) => Y1 - (v / ax.top) * (Y1 - Y0);
-    const line = smooth(cur.map((r, i) => [xs(i), ys(val(r))]));
-    const prevLine = prev.length === m ? smooth(prev.map((r, i) => [xs(i), ys(val(r))])) : '';
-    const stepW = slots ? (X1 - X0) / Math.max(1, m) : (X1 - X0) / (m - 1);
-    const bw = Math.min(26, stepW * 0.5);
-    let pk = 0;
-    cur.forEach((r, i) => { if (val(r) > val(cur[pk])) pk = i; });
-    const evByDate = new Map((events || []).map((e) => [e.date, e.name]));
-    const evIdx = cur.map((r, i) => (evByDate.has(r.date) ? i : -1)).filter((i) => i >= 0);
-    const evIconOnly = W < EVENT_NAMES_MIN_PX;
-    const evRows = eventLabelRows(evIdx.map((i) => ({ x: xs(i), width: eventLabelWidth(evByDate.get(cur[i].date), evIconOnly) })));
-    const every = Math.max(1, Math.ceil(m / Math.max(2, Math.floor((X1 - X0) / 64))));
-    const h = hover !== null && hover < m ? hover : null;
-    const pick = (e) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        const f = (e.clientX - r.left - X0) / (X1 - X0);
-        const i = slots ? Math.floor(f * m) : Math.round(f * (m - 1));
-        setHover(Math.max(0, Math.min(m - 1, i)));
-    };
-    const tableRows = cur.map((r, i) => {
-        const p = prev[i];
-        const c = p && val(p) ? ((val(r) - val(p)) / val(p)) * 100 : null;
-        return { date: r.date, v: val(r), p: p ? val(p) : null, c, orders: r.orders };
-    });
-    const download = () => {
-        const label = FIELDS.find((x) => x.key === field).label;
-        const csv = toCsv([['Day', label, `Previous ${label.toLowerCase()}`, 'Change %', 'Orders'],
-            ...tableRows.map((r) => [r.date, r.v, r.p, r.c === null ? '' : r.c.toFixed(1), r.orders])]);
-        const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `cro-${field}-${cur[0]?.date ?? ''}-to-${cur[m - 1]?.date ?? ''}.csv`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-    };
-    // All 56 days (the 28 before and the 28 drawn) for the strip under the chart.
-    const all = [...(previous || []), ...(current || [])];
-    const aMax = Math.max(1, ...all.map(val));
-    const strip = all.length > 1 ? `M0,40 ${all.map((r, i) => `L${((i / (all.length - 1)) * 1000).toFixed(1)},${(38 - (val(r) / aMax) * 32).toFixed(1)}`).join(' ')} L1000,40 Z` : '';
-    const winLeft = all.length > 1 ? ((all.length - m) / (all.length - 1)) * 100 : 0;
-    const inWindow = (changes || []).filter((c) => m && c.entry_date >= cur[0].date && c.entry_date <= cur[m - 1].date);
-
-    return (<section className="card ov-card ov-sales" aria-labelledby="ov-sales">
-      <div className="ov-card-head" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
-        <div>
-          <h2 id="ov-sales" style={{ fontSize: 15 }}>{FIELDS.find((x) => x.key === field).label} by day</h2>
-          <div className="muted small">The {m} days ending {lastDay ? fmtDay(lastDay) : 'on the last chosen day'}, against the {m} days before. Point at a day for its figures.</div>
-        </div>
-        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-          <span className="lane-chip lane-research"><span className="ov-swatch"/>This period</span>
-          <button type="button" className={`lane-chip ov-toggle plain${showPrev ? '' : ' off'}`} aria-pressed={showPrev} onClick={() => setShowPrev(!showPrev)}><span className="ov-swatch dash"/>Previous</button>
-          <button type="button" className={`lane-chip lane-event ov-toggle${showEv ? '' : ' off'}`} aria-pressed={showEv} onClick={() => setShowEv(!showEv)}><Icon name="star" size="sm"/>Events</button>
-          <Seg label="Chart type" options={MODES} value={mode} onChange={setMode}/>
-          <button type="button" className="ov-ibtn" onClick={download} aria-label="Download these days as CSV" title="Download these days as CSV"><Icon name="download" size="sm"/></button>
-        </div>
-      </div>
-      <div className="row" style={{ justifyContent: 'space-between', gap: 10, margin: '0 0 8px', flexWrap: 'wrap' }}>
-        <div className="row" style={{ gap: 10 }}>
-          <span className="ov-big num" style={{ fontSize: 28 }}>{fmt(total)}</span>
-          {tch !== null ? <span className={`lane-chip ${tch >= 0 ? 'lane-live' : 'lane-due'}`}>{arrow(tch)}</span> : null}
-          {ptotal !== null ? <span className="muted small">vs the {m} days before ({fmt(ptotal)})</span> : null}
-        </div>
-        <Seg label="Measure" options={FIELDS} value={field} onChange={setField}/>
-      </div>
-
-      {!m ? <div className="muted small">No sales in these days yet.</div> : mode === 'table' ? (
-        <div className="ov-table-wrap"><table className="t compact">
-          <thead><tr><th>Day</th><th className="r">{FIELDS.find((x) => x.key === field).label}</th><th className="r">Previous</th><th className="r">Change</th><th className="r">Orders</th></tr></thead>
-          <tbody>{[...tableRows].reverse().map((r) => (<tr key={r.date}><td>{weekday(r.date)} {fmtDay(r.date)}{evByDate.has(r.date) ? <> <span className="lane-chip lane-event">{evByDate.get(r.date)}</span></> : null}</td>
-            <td className="r num">{fmt(r.v)}</td><td className="r num">{r.p === null ? '—' : fmt(r.p)}</td>
-            <td className={`r num ${r.c === null ? '' : r.c >= 0 ? 'chg-up' : 'chg-down'}`}>{r.c === null ? '—' : arrow(r.c)}</td><td className="r num">{fmtInt(r.orders)}</td></tr>))}</tbody>
-        </table></div>
-      ) : (
-        <div className="ov-chart" ref={ref}>
-          <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" onPointerMove={pick} onPointerLeave={() => setHover(null)}
-            aria-label={`${FIELDS.find((x) => x.key === field).label} per day for ${m} days, average ${fmt(avg)} a day, highest ${fmt(val(cur[pk]))} on ${fmtDay(cur[pk].date)}`}>
-            {showEv ? evIdx.map((i) => <rect key={i} x={xs(i) - Math.max(stepW / 2, 9)} y={Y0} width={Math.max(stepW, 18)} height={Y1 - Y0} className="ov-band"/>) : null}
-            {[0, 1, 2, 3].map((k) => k * ax.step <= ax.top + 1e-9 ? (<g key={k}>
-              <line x1={X0} x2={X1} y1={ys(k * ax.step)} y2={ys(k * ax.step)} className="ov-grid"/>
-              <text x={X0 - 8} y={ys(k * ax.step) + 4} className="ov-ylab">{axisFmt(k * ax.step)}</text>
-            </g>) : null)}
-            {mode === 'bars' ? (<>
-              {showPrev && prev.length === m ? prev.map((r, i) => <rect key={`p${i}`} x={xs(i) - bw / 2 - 3} y={ys(val(r))} width={bw + 6} height={Y1 - ys(val(r))} className="ov-pbar"/>) : null}
-              {cur.map((r, i) => <rect key={`c${i}`} x={xs(i) - bw / 2} y={ys(val(r))} width={bw} height={Math.max(0, Y1 - ys(val(r)))} rx="3" className={`ov-cbar${h === i ? ' on' : ''}`}/>)}
-            </>) : (<>
-              <path d={`${line} L${xs(m - 1)},${Y1} L${xs(0)},${Y1} Z`} className="ov-area"/>
-              {showPrev && prevLine ? <path d={prevLine} className="ov-pline"/> : null}
-              <path d={line} className="ov-line"/>
-            </>)}
-            <line x1={X0} x2={X1} y1={ys(avg)} y2={ys(avg)} className="ov-avg"/>
-            <text x={X0 + 6} y={ys(avg) - 6} className="ov-avg-lab">Avg {fmt(avg)} a day</text>
-            {cur.map((r, i) => (i % every === (m - 1) % every ? <text key={r.date} x={xs(i)} y={H - 10} className="ov-xlab">{fmtDay(r.date)}</text> : null))}
-            {h !== null ? (<>
-              <line x1={xs(h)} x2={xs(h)} y1={Y0} y2={Y1} className="ov-cross"/>
-              <circle cx={xs(h)} cy={ys(val(cur[h]))} r="5" className="ov-dot"/>
-            </>) : <circle cx={xs(pk)} cy={ys(val(cur[pk]))} r="5" className="ov-dot"/>}
-          </svg>
-          <span className="ov-peak" style={{ left: xs(pk), top: ys(val(cur[pk])) }}>{fmt(val(cur[pk]))}</span>
-          {showEv ? evIdx.map((i, k) => <span key={i} className={`lane-chip lane-event ov-evlab${evIconOnly ? ' icon-only' : ''}`} style={{ left: xs(i), top: Y1 - 26 - evRows[k] * EVENT_ROW_PX }}><Icon name="star" size="sm"/>{evByDate.get(cur[i].date)}</span>) : null}
-          {h !== null ? (() => {
-              const p = prev[h];
-              const c = p && val(p) ? ((val(cur[h]) - val(p)) / val(p)) * 100 : null;
-              const right = xs(h) > W * 0.62;
-              return (<div className="ov-tip" style={{ left: xs(h), transform: right ? 'translateX(calc(-100% - 14px))' : 'translateX(14px)' }}>
-                <div className="d">{weekday(cur[h].date)}, {fmtDay(cur[h].date)}{evByDate.has(cur[h].date) ? <span className="lane-chip lane-event">{evByDate.get(cur[h].date)}</span> : null}</div>
-                <div className="r"><span className="ov-swatch"/><span>This period</span><b className="num">{fmt(val(cur[h]))}</b></div>
-                {p ? <div className="r muted"><span className="ov-swatch dash"/><span>Previous{p.date ? ` (${fmtDay(p.date)})` : ''}</span><span className="num">{fmt(val(p))}</span></div> : null}
-                {c !== null ? <div className={c >= 0 ? 'chg-up' : 'chg-down'} style={{ marginTop: 6 }}>{arrow(c)} vs previous</div> : null}
-              </div>);
-          })() : null}
-        </div>
-      )}
-
-      {strip ? (<div className="ov-brush" aria-hidden="true">
-        <svg viewBox="0 0 1000 40" preserveAspectRatio="none"><path d={strip}/></svg>
-        <span className="ov-win" style={{ transform: `translateX(${winLeft}%)` }}/>
-      </div>) : null}
-      <div className="row" style={{ justifyContent: 'space-between', marginTop: 8 }}>
-        <span className="muted xs">The strip shows {all.length} days; the highlighted part is drawn above.</span>
-        <Seg label="Days shown" options={windows} value={n} onChange={(v) => { setN(v); setHover(null); }}/>
-      </div>
-      {inWindow.length ? (<div className="small" style={{ marginTop: 10 }}><span className="muted">Store changes in these days:</span>
-        <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>{inWindow.slice(0, 6).map((e) => <li key={e.id}><b>{fmtDay(e.entry_date)}</b> · {e.change}</li>)}</ul></div>) : null}
     </section>);
 }
 
