@@ -2,6 +2,17 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-16 (CRO Overview: a compact top row)
+
+### Changed
+- The five cards at the top of CRO › Overview (Sales, Orders, Store conversion, Site health, Visits by day) are smaller
+  (owner, 16 Dec 2026: "compact, still clear at a glance"). Less padding and gap; big numbers 40/34/30 px → 32/28/26 px
+  and the conversion figure 46 → 38 px; gauge 340 → 270 px wide; visit bars 160 → 90 px; order blocks 150 → 100 px (ten
+  7 px blocks still fit); donut 112 → 90 px; speed rings 54 → 42 px; Revenue and Average order 22 → 19 px. Labels,
+  chips, legends and tips keep their size. The row went from 589 to 479 px at 1440 px wide (demo, measured).
+- Only `.ov-trio` rules in `globals.css` and three number sizes in `components/croOverview.jsx`; the shared `.ov-card`
+  and `.ov-big` rules used by other pages are unchanged. Test in `frontend/tests/cro-landing-bounce.test.mjs`.
+
 ## 2026-12-16 (CRO sidebar: compact, every tool kept)
 
 ### Changed

@@ -1461,6 +1461,26 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 @media (max-width: 1100px) { .ov-trio { grid-template-columns: minmax(0, 1fr); } }
 .ov-halo { padding: 6px; border-radius: 22px; background: var(--surface-2); border: 1px solid var(--line); box-shadow: 0 14px 34px rgba(30, 26, 23, 0.08); }
 .ov-halo > .card { border-radius: 17px; box-shadow: none; }
+/* Compact top row (owner, 16 Dec 2026: "smaller, still clear at a glance"): the big numbers, charts and padding are
+   about a quarter smaller; labels, chips, legends and tips keep their size. Only the five cards of the Overview's top row. */
+.ov-trio { gap: 14px; }
+.ov-trio .ov-side { gap: 14px; }
+.ov-trio .ov-card { padding: 14px 16px; }
+.ov-trio .ov-card-head { margin-bottom: 8px; }
+.ov-trio .ov-big { font-size: 32px; }
+.ov-trio .ov-gauge { max-width: 270px; }
+.ov-trio .ov-wells { gap: 8px; margin-top: 10px; }
+.ov-trio .ov-well { padding: 8px 10px; }
+.ov-trio .ov-well b { font-size: 19px; }
+.ov-trio .ov-vbars { height: 90px; }
+.ov-trio .ov-key { margin-top: 10px; }
+.ov-trio .ov-blocks { height: 100px; gap: 4px; }
+.ov-trio .ov-bcol { gap: 3px; width: 16px; }
+.ov-trio .ov-blk { width: 16px; height: 7px; border-radius: 3px; }
+.ov-trio .ov-money { grid-template-columns: 90px minmax(0, 1fr); margin-top: 8px; }
+.ov-trio .ov-money svg { width: 90px; height: 90px; }
+.ov-trio .ov-vitals { margin-top: 4px; }
+.ov-trio .ov-vitals svg { width: 42px; height: 42px; }
 .ov-orders { display: flex; justify-content: space-between; gap: 14px; align-items: flex-end; }
 .ov-key { margin-top: 16px; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .ov-key i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }

@@ -52,3 +52,29 @@ test('the demo answers in the shape of /api/cro/landing-bounce, from the Landing
     assert.deepEqual(d.window, full.window);
     assert.deepEqual(d.errors, {});
 });
+
+// ------------------------------------------------- compact top row (owner, 16 Dec 2026: "smaller, still clear")
+test('the top row is compact: smaller numbers and charts, labels kept at their size', () => {
+    const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    const rule = (sel) => css.match(new RegExp(`^${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`, 'm'))?.[1] ?? '';
+    assert.match(rule('.ov-trio .ov-card'), /padding: 14px 16px;/);
+    assert.match(rule('.ov-trio .ov-big'), /font-size: 32px;/);
+    assert.match(rule('.ov-trio .ov-gauge'), /max-width: 270px;/);
+    assert.match(rule('.ov-trio .ov-vbars'), /height: 90px;/);
+    assert.match(rule('.ov-trio .ov-blocks'), /height: 100px;/);
+    // ten blocks of 7 px with 3 px between them fit the 100 px column, so the busiest day is not cut off
+    assert.match(rule('.ov-trio .ov-blk'), /height: 7px;/);
+    assert.match(rule('.ov-trio .ov-bcol'), /gap: 3px;/);
+    assert.match(rule('.ov-trio .ov-money svg'), /width: 90px; height: 90px;/);
+    assert.match(rule('.ov-trio .ov-vitals svg'), /width: 42px; height: 42px;/);
+    assert.match(css, /^\.ov-trio \{ gap: 14px; \}$/m);
+    assert.match(css, /^\.ov-trio \.ov-side \{ gap: 14px; \}$/m);
+    // only the top row: the general rules, used by other pages too, are unchanged
+    assert.match(rule('.ov-big'), /font-size: 40px;/);
+    assert.match(rule('.ov-card'), /padding: 18px 20px;/);
+    // labels are not made smaller
+    assert.equal(/\.ov-trio [^{]*(\.lbl|\.ov-key|-lg|\.k|\.ov-gchip|\.ov-vtip)[^{]*\{[^}]*font-size/.test(css), false);
+    assert.match(overview, /<div className="ov-big num" style=\{\{ fontSize: 38 \}\}>/);
+    assert.match(overview, /<span className="ov-big num" style=\{\{ fontSize: 26 \}\}>/);
+    assert.match(overview, /<span className="ov-big num" style=\{\{ fontSize: 28 \}\}>/);
+});

@@ -253,7 +253,7 @@ export function GaugeCard({ value, scale, single, revenue, aov, perVisit }) {
           </svg>
           {k ? <span className="ov-gchip" style={{ left: `${(k[0] / 320) * 100}%`, top: `${(k[1] / 190) * 100}%` }}><span className="dot"/>{single ? 'This day' : 'Chosen days'}</span> : null}
           <div className="ov-gmid">
-            <div className="ov-big num" style={{ fontSize: 46 }}>{has ? <CountUp value={pct(value)}/> : '—'}</div>
+            <div className="ov-big num" style={{ fontSize: 38 }}>{has ? <CountUp value={pct(value)}/> : '—'}</div>
           </div>
         </div>
         {scale ? <div className="ov-gends"><span>{pct(scale.lo, 1)}</span><span>┃ average {pct(scale.avg)}</span><span>{pct(scale.hi, 1)}</span></div> : null}
@@ -295,7 +295,7 @@ export function VisitsCard({ trend, total, baseTotal, scale, from, to }) {
         <Seg label="Days shown" options={spans} value={span} onChange={(v) => { setSpan(v); setHover(null); }}/>
       </div>
       <div className="row" style={{ gap: 6, marginBottom: 4 }}>
-        <span className="ov-big num" style={{ fontSize: 30 }}>{total?.sessions !== undefined ? <CountUp value={fmtInt(total.sessions)}/> : '—'}</span>
+        <span className="ov-big num" style={{ fontSize: 26 }}>{total?.sessions !== undefined ? <CountUp value={fmtInt(total.sessions)}/> : '—'}</span>
         <ChangeChip v={ch}/>
       </div>
       {rows.length ? (<>
@@ -340,7 +340,7 @@ export function SalesTile({ q, onOpen }) {
       <div className="ov-card-head"><h2 id="ov-sales-tile" className="serif ov-serif">Sales</h2>{d ? <span className="muted xs">{d.baseline_label}</span> : null}</div>
       {q.error ? <ExplainedError error={q.error} onRetry={q.reload}/> : !total ? <div className="muted small">No sales figures for these days.</div> : (<>
         <div className="row" style={{ gap: 8 }}>
-          <span className="ov-big num" style={{ fontSize: 34 }}><CountUp value={money(total.value, 'USD', 0)}/></span>
+          <span className="ov-big num" style={{ fontSize: 28 }}><CountUp value={money(total.value, 'USD', 0)}/></span>
           {total.too_early ? <span className="muted xs">too early to compare</span> : <ChangeChip v={total.change_pct ?? null}/>}
         </div>
         <div className="muted xs">total sales · net {money(row('net')?.value ?? 0, 'USD', 0)}{tax ? ` + tax ${money(tax, 'USD', 0)}` : ''}{row('shipping')?.value ? ` + shipping ${money(row('shipping').value, 'USD', 0)}` : ''}</div>
