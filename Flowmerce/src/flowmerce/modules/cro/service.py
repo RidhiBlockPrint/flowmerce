@@ -34,6 +34,7 @@ from . import (
     landing,
     landing_detail,
     metrics,
+    page_changes,
     payments,
     playbook,
     promo_codes,
@@ -2277,7 +2278,8 @@ def change_log(brand: str, days: int) -> dict[str, Any]:
 
 
 def add_change(brand: str, body: dict[str, Any], by: str) -> dict[str, Any]:
-    """Record a store change."""
+    """Record a store change. With a `page` (CRO > Page clicks, "We changed this page") the line
+    starts with that page in square brackets (page_changes.tagged), and Page clicks follows it."""
     store, tz, now = _ctx(brand)
     try:
         day = date.fromisoformat(str(body.get("entry_date") or _today(tz, now).isoformat()))
@@ -2286,6 +2288,13 @@ def add_change(brand: str, body: dict[str, Any], by: str) -> dict[str, Any]:
     change = str(body.get("change") or "").strip()
     if not 1 <= len(change) <= 1000:
         raise InputError("Describe the change in 1 to 1000 characters.")
+    if body.get("page"):  # a change to one page (Page clicks): the page leads the line
+        try:
+            change = page_changes.tagged(str(body["page"]), change)
+        except ValueError as e:
+            raise InputError(str(e)) from None
+        if len(change) > 1000:  # the database allows 1000 with the page
+            raise InputError("Describe the change more briefly: 1000 characters with the page.")
     area = body.get("area") if body.get("area") in AREAS else "other"
     owner = str(body.get("owner") or "").strip()[:200] or None
     return data.add_change(

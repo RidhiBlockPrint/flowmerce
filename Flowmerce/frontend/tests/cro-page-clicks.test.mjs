@@ -5,12 +5,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
-import { TABS, aboutMoney, ofHundred, othersText, phoneText, rangeText } from '../src/lib/cro.js';
+import { CHANGE_VERDICT, TABS, aboutMoney, changeLine, changeMeaning, changeUnit, ofHundred, othersText, phoneText, rangeText } from '../src/lib/cro.js';
 import { NAV, tabLabel } from '../src/lib/routes.mjs';
 
 const get = (p) => demoRequest('GET', p);
 const screen = readFileSync(new URL('../src/components/croPageClicks.jsx', import.meta.url), 'utf8');
 const cro = readFileSync(new URL('../src/views/Cro.jsx', import.meta.url), 'utf8');
+const changes = readFileSync(new URL('../src/components/croPageChanges.jsx', import.meta.url), 'utf8');
 
 test('the words: rates, ranges and money', () => {
     assert.equal(ofHundred(6.7), '6.7 of 100');
@@ -89,4 +90,65 @@ test('the demo answers in the shape of /api/cro/page-clicks', async () => {
         assert.equal(l.home.kind, 'home');
         assert.equal(l.search.kind, 'search');
     }
+});
+
+// ---------------------------------------------------------------- phase 2: "Did the fix work?" (owner, 16 Dec 2026)
+const fig = (verdict, extra = {}) => ({ verdict, before: { views: 1745, hits: 299, rate: 17.1 }, after: { views: 1530, hits: 452, rate: 29.5 },
+    shop_change: 1.3, expected: 17.3, days_after: 21, ...extra });
+
+test('a change in words', () => {
+    assert.equal(changeUnit('product'), 'of 100 views add to cart');
+    assert.equal(changeUnit('collection'), 'product pages opened per 100 views');
+    assert.equal(changeUnit('home'), 'product pages opened per 100 views');
+    assert.equal(changeLine({ kind: 'collection', figures: fig('better') }), 'Before: 17.1, since: 29.5 product pages opened per 100 views.');
+    assert.equal(changeLine({ kind: 'product', figures: fig('better', { after: { views: 0, hits: 0, rate: null } }) }), 'Before: 17.1, since: — of 100 views add to cart.');
+    assert.equal(changeLine({ kind: 'product', figures: null }), null);
+    assert.match(changeMeaning({ figures: fig('better') }, 100), /^Clearly better than before, even allowing for the whole shop \(\+1\.3% in the same days\)\. Keep it\.$/);
+    assert.match(changeMeaning({ figures: fig('worse', { shop_change: -4.25 }) }, 100), /Clearly worse .*\(-4\.3% in the same days\)\. Think about undoing it\./);
+    assert.equal(changeMeaning({ figures: fig('not_sure', { shop_change: 0 }) }, 100),
+        'Not clearly different yet. The whole shop moved 0.0%, so about 17.3 was expected. It gets clearer as days pass.');
+    assert.equal(changeMeaning({ figures: fig('too_early', { days_after: 4, after: { views: 1234, hits: 9, rate: 0.7 } }) }, 100),
+        '4 days and 1,234 views since the change. A verdict needs a full week and 100 views.');
+    assert.match(changeMeaning({ figures: null }, 100), /GA4 did not answer/);
+    assert.equal(changeMeaning({ figures: fig('too_few', { before: { views: 80, hits: 3, rate: 3.8 } }) }, 100),
+        'Only 80 views in the 28 days before the change: too few to compare with. Week by week still shows how it goes.');
+    assert.deepEqual(Object.keys(CHANGE_VERDICT).sort(), ['better', 'not_sure', 'too_early', 'too_few', 'worse']);
+});
+
+test('the changes come in the one Page clicks request; Week by week only when opened', () => {
+    assert.equal(screen.match(/useApi\(/g).length, 1);
+    assert.match(screen, /<ChangesMade changes=\{d\.changes\} brand=\{brand\} minViews=\{d\.min_views\}\/>/);
+    assert.match(screen, /<PageActions brand=\{brand\} page=\{`\/products\/\$\{String\(x\.handle\)\.toLowerCase\(\)\}`\} onSaved=\{onSaved\}\/>/);
+    assert.match(screen, /<PageActions brand=\{brand\} page=\{x\.page\} onSaved=\{onSaved\}\/>/);
+    assert.equal(changes.match(/useApi\(/g).length, 1);
+    assert.match(changes, /function WeekByWeek[^]*useApi\(`\/cro\/page-clicks\/weeks\$\{qs\(\{ brand, page \}\)\}`\)/);
+    // Week by week is drawn only after a click
+    assert.match(changes, /\{open === 'weeks' \? <WeekByWeek brand=\{brand\} page=\{page\}\/> : null\}/);
+    assert.match(changes, /\{open \? <WeekByWeek brand=\{brand\} page=\{page\}\/> : null\}/);
+    // the mark: one change-log line with the page, for people who may change CRO; nothing on the store
+    assert.match(changes, /api\.post\(`\/cro\/change-log\$\{qs\(\{ brand \}\)\}`, \{ page, change: note\.trim\(\), entry_date: day, area: 'theme' \}\)/);
+    assert.match(changes, /\{canChange \? <Button onClick=\{\(\) => toggle\('changed'\)\}/);
+    assert.match(changes, /disabled=\{!day \|\| !note\.trim\(\)\}/);
+    for (const m of changes.matchAll(/fontSize: (\d+)/g)) assert.ok(Number(m[1]) >= 15, `fontSize ${m[1]}`);
+});
+
+test('the demo answers the changes, the weeks and a save with a page', async () => {
+    resetDemo();
+    for (const brand of ['ridhi', 'cpc']) {
+        const d = await get(`/cro/page-clicks?brand=${brand}`);
+        assert.ok(d.changes.length >= 2);
+        for (const c of d.changes) {
+            assert.ok(['better', 'worse', 'not_sure', 'too_early'].includes(c.figures.verdict));
+            for (const k of ['views', 'hits', 'rate']) assert.ok(k in c.figures.before && k in c.figures.after);
+            assert.match(c.date, /^\d{4}-\d\d-\d\d$/);
+        }
+        assert.ok(d.products.fix.every((x) => /^[a-z0-9-]+$/.test(x.handle)));
+        const w = await get(`/cro/page-clicks/weeks?brand=${brand}&page=/collections/all`);
+        assert.equal(w.weeks.length, 13);
+        assert.ok(w.weeks.every((x) => new Date(`${x.from}T00:00:00Z`).getUTCDay() === 1), 'weeks start on Monday');
+        assert.ok(w.weeks.at(-1).to <= d.to);
+    }
+    await assert.rejects(get('/cro/page-clicks/weeks?brand=ridhi&page=/cart'), /not a product/);
+    const saved = await demoRequest('POST', '/cro/change-log?brand=ridhi', { page: '/Collections/All', change: 'Sorted by best selling' });
+    assert.equal(saved.change, '[/collections/all] Sorted by best selling');
 });

@@ -1097,3 +1097,40 @@ export function phoneText(devices, unit) {
     if (devices.phone === 'same') return `Phone and computer about the same (${ph.toFixed(1)} and ${pc.toFixed(1)} ${unit}).`;
     return `Phone ${devices.phone === 'lower' ? 'clearly lower' : 'clearly higher'}: ${ph.toFixed(1)} against ${pc.toFixed(1)} on a computer ${unit}.`;
 }
+
+/* ------------------------------------------------------------- Page clicks phase 2 (components/croPageChanges.jsx) */
+/** "Did the fix work?" verdicts (modules/cro/page_changes.py judge). */
+export const CHANGE_VERDICT = {
+    better: { label: 'Better', color: 'var(--good, #067647)' },
+    worse: { label: 'Worse', color: 'var(--bad, #b42318)' },
+    not_sure: { label: 'Not clear yet', color: 'var(--ink-2)' },
+    too_early: { label: 'Too early', color: 'var(--muted)' },
+    too_few: { label: 'Too few views', color: 'var(--muted)' },
+};
+
+/** What a changed page's rate measures, in words. */
+export function changeUnit(kind) {
+    return kind === 'product' ? 'of 100 views add to cart' : 'product pages opened per 100 views';
+}
+
+/** "Before: 17.1, since: 17.4 product pages opened per 100 views."; null without figures. */
+export function changeLine(c) {
+    const f = c.figures;
+    if (!f) return null;
+    const r = (x) => (x === null || x === undefined ? '—' : x.toFixed(1));
+    return `Before: ${r(f.before.rate)}, since: ${r(f.after.rate)} ${changeUnit(c.kind)}.`;
+}
+
+/** What the verdict means, in plain words. */
+export function changeMeaning(c, minViews) {
+    const f = c.figures;
+    if (!f) return 'GA4 did not answer for this page just now; it is tried again on the next opening.';
+    const shop = `${f.shop_change > 0 ? '+' : ''}${f.shop_change.toFixed(1)}%`;
+    if (f.verdict === 'too_few')
+        return `Only ${f.before.views.toLocaleString('en-US')} views in the 28 days before the change: too few to compare with. Week by week still shows how it goes.`;
+    if (f.verdict === 'too_early')
+        return `${f.days_after} days and ${f.after.views.toLocaleString('en-US')} views since the change. A verdict needs a full week and ${minViews} views.`;
+    if (f.verdict === 'better') return `Clearly better than before, even allowing for the whole shop (${shop} in the same days). Keep it.`;
+    if (f.verdict === 'worse') return `Clearly worse than before, even allowing for the whole shop (${shop} in the same days). Think about undoing it.`;
+    return `Not clearly different yet. The whole shop moved ${shop}, so about ${f.expected?.toFixed(1) ?? '—'} was expected. It gets clearer as days pass.`;
+}

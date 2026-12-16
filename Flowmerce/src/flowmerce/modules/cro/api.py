@@ -33,7 +33,7 @@ from . import (
     homepage_ideas,
     homepage_offers,
     interest,
-    page_clicks,
+    page_changes,
     scheduler,
     service,
     sync,
@@ -269,10 +269,24 @@ def interest_view(request: Request, brand: str = "ridhi") -> dict[str, Any]:
 def page_clicks_view(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """Page clicks: product pages' add-to-carts per view against their category, and listing
     pages' product pages opened per 100 views, the last 28 days GA4 has finished (read about once
-    a day per store, then kept in memory)."""
+    a day per store, then kept in memory), with each page the team marked as changed, before and
+    after (page_changes)."""
     require_perm(request, "view")
     _known(brand)
-    return page_clicks.for_tab(brand)
+    days = page_changes.LOOK_BACK_DAYS
+    return page_changes.view(brand, lambda: service.change_log(brand, days)["entries"])
+
+
+@cro.get("/page-clicks/weeks")
+def page_clicks_weeks(request: Request, brand: str = "ridhi", page: str = "") -> dict[str, Any]:
+    """Page clicks > Week by week: one page's last 13 weeks, with the shop's own figure (read only
+    when a person opens it)."""
+    require_perm(request, "view")
+    _known(brand)
+    try:
+        return page_changes.weeks(brand, page)
+    except ValueError as e:
+        raise HttpError(400, str(e), "bad_request") from None
 
 
 @cro.post("/homepage-ideas/mark")

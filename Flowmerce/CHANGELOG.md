@@ -2,6 +2,30 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-16 (CRO Page clicks, phase 2: "Did the fix work?")
+
+### Added
+- CRO › Page clicks › **"We changed this page"** under each weak product page and collection, and a **"Did our changes
+  work?"** card (owner's "Yes, build it", 16 Dec 2026; `docs/plans/cro-page-clicks.md`, phase 2). A mark is one CRO
+  change-log line that starts with the page ("[/collections/all] Sorted by best selling"; the owner chose this over a
+  new column, so no SQL). Each page marked in the last 120 days (newest 10) shows the 28 days before the change against
+  the days since. GA4 is read day by day, US visitors, and the change day is left out. The result allows for the whole
+  shop's own change in the same days. "Better" or "Worse" only when the two 95% ranges do not touch; "Too early" under
+  a week or 100 views since the change; "Too few views" under 100 views in the 28 days before.
+- **"Week by week"** under each weak page and change: the page's last 13 weeks against the whole shop,
+  `GET /api/cro/page-clicks/weeks`, read only when opened (0.6-1.7 s).
+- `cro/page_changes.py`, `components/croPageChanges.jsx`; tests `tests/unit/cro/test_page_changes.py` and more in
+  `frontend/tests/cro-page-clicks.test.mjs`; 45 deliberately broken copies of the code each made a test fail.
+- Reviewer fixes before commit: "Too few views" for a page quiet before the change (it said "Too early" for ever), one
+  read per store at a time with at most 2 GA4 requests at once, the 1000-character limit checked with the page, and
+  the docs' read times corrected.
+
+### Changed
+- `POST /api/cro/change-log` takes an optional `page` (a product, collection, search or own page of the shop; anything
+  else is a 400). `GET /api/cro/page-clicks` now includes `changes`, read alongside the rest. It is still one request;
+  cold 3 to 6 s, measured 16 Dec 2026 (GA4's speed varies), then a few ms. `page_clicks.site_pattern` is shared by both.
+- The weeks table shows the week's Monday ("7 Dec"), so it fits a phone without scrolling sideways.
+
 ## 2026-12-15 (CRO Page clicks, phase 1)
 
 ### Added
