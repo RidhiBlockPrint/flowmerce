@@ -119,6 +119,9 @@ export const NAV = [
         // The media buyer's sheets, Phase 2 (owner, 9 Dec 2026): one row per new file to make.
         { to: '/creative', tab: 'vbriefs', label: 'Video briefs', icon: 'video', switch: 'creativeBriefs' },
         { to: '/creative', tab: 'sbriefs', label: 'Static briefs', icon: 'image', switch: 'creativeBriefs' },
+        // Editors' and designers' own figures, no money (owner, 14 Dec 2026); a section of its own (`section`), so a
+        // designer can be given only this page. Hidden while CREATIVE_CREATORS is off.
+        { to: '/creative', tab: 'creators', label: 'My creatives', icon: 'users', switch: 'creativeCreators', section: 'creators' },
     ] },
 ];
 
@@ -149,13 +152,18 @@ export function navItemShown(item, can, pagesOff = []) {
 }
 
 /**
- * A module's pages as the sidebar lists them: `items`, `groups` and `advanced`, each only what navItemShown allows. A group
- * left with no page is not listed.
+ * A module's pages as the sidebar lists them: `items`, `groups` and `advanced`, each only what navItemShown allows and,
+ * with per-person sign-in (`sections`), only the pages of sections the person may open: a page with its own `section`
+ * needs that one, every other page its module's. A group left with no page is not listed.
  */
-export function moduleLists(entry, can, pagesOff) {
-    const shown = (list) => (list ?? []).filter((i) => navItemShown(i, can, pagesOff ?? []));
+export function moduleLists(entry, can, pagesOff, sections) {
+    const shown = (list) => (list ?? []).filter((i) => navItemShown(i, can, pagesOff ?? []) && itemSectionOpen(entry.id, i, sections));
     const groups = (entry.groups ?? []).map((g) => ({ ...g, items: shown(g.items) })).filter((g) => g.items.length);
     return { items: shown(entry.items), groups, advanced: shown(entry.advanced) };
+}
+function itemSectionOpen(moduleId, item, sections) {
+    const section = item.section ?? SECTION_OF[moduleId];
+    return !Array.isArray(sections) || !section || sections.includes(section);
 }
 
 /** The menu's name for a page's tab, so a page can say where you are now that it has no tab strip of its own. */
@@ -217,9 +225,20 @@ export function moduleOf(pathname) {
  * module is its own section, Home included (owner, 11 Dec 2026); Settings is not one (see settingsItems). The server is the lock (backend seo/section_access.py); this only shapes the menu.
  */
 const SECTION_OF = { home: 'home', seo: 'seo', shipping: 'shipping', cro: 'cro', ads: 'ads', creative: 'creative' };
+// Sections that open one page of a module, not the whole of it: My creatives in Creative (owner, 14 Dec 2026). The
+// server also gives "creators" to everyone with Creative (backend section_access.ALSO_OPENED_BY).
+const PAGE_SECTIONS = { creators: 'creative' };
 export const SECTION_MODULES = Object.keys(SECTION_OF);
 export function moduleAllowed(moduleId, sections) {
-    return !Array.isArray(sections) || !SECTION_OF[moduleId] || sections.includes(SECTION_OF[moduleId]);
+    return !Array.isArray(sections) || !SECTION_OF[moduleId] || sections.includes(SECTION_OF[moduleId])
+        || Object.entries(PAGE_SECTIONS).some(([section, module]) => module === moduleId && sections.includes(section));
+}
+/** The tab a module page opens on for this person: the page's first tab when they may open it (or nobody signs in),
+ * else the first tab whose section they may open. */
+export function firstOpenTab(to, sections) {
+    const entry = NAV.find((e) => e.kind === 'module' && moduleItems(e).some((i) => i.to === to));
+    const open = entry ? moduleItems(entry).filter((i) => i.to === to && i.tab && itemSectionOpen(entry.id, i, sections)) : [];
+    return !open.length || open.some((i) => i.tab === defaultTab(to)) ? defaultTab(to) : open[0].tab;
 }
 /** Whether a person may change things in a module: its level is "full", or there are no levels (own computer, demo). */
 export function moduleChangeable(moduleId, levels) {

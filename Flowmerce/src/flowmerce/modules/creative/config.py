@@ -162,6 +162,17 @@ def in_dollars_on() -> bool:
     return flag in ("on", "1", "true", "yes")
 
 
+def creators_on() -> bool:
+    """Creative Strategist > My creatives (owner, 14 Dec 2026; creators.py): the editors' and
+    designers' own figures, with no money in them, and who made each ad. Off until
+    CREATIVE_CREATORS=on: run new-database-sql/creative_makers.sql and access_creators_section.sql
+    first, then switch it on locally, then on the Droplet. Removing it undoes it: the tab and its
+    section in Settings → Team go away; who made which ad stays stored. A role saved in Settings →
+    Team while it is off loses its My creatives level: give it again after switching back on."""
+    flag = (os.environ.get("CREATIVE_CREATORS") or "").strip().lower()
+    return flag in ("on", "1", "true", "yes")
+
+
 def competitor_ads_on() -> bool:
     """Creative Strategist > Competitor ads (owner, 10 Dec 2026; docs/plans/competitors.md): the
     team logs competitors' ads by hand, tagged like our own. Off until CREATIVE_COMPETITOR_ADS=on:

@@ -82,6 +82,7 @@ def test_levels_come_from_the_named_role_and_left_out_sections_are_hidden() -> N
         "cro": "hidden",
         "ads": "full",
         "creative": "hidden",
+        "creators": "hidden",
     }
 
 
@@ -110,20 +111,16 @@ def test_a_level_this_version_does_not_know_counts_as_hidden() -> None:
         "cro": "hidden",
         "ads": "hidden",
         "creative": "hidden",
+        "creators": "hidden",
     }
 
 
-def test_before_the_sql_was_run_the_sections_list_gives_full_and_creative_follows_ads() -> None:
-    row = {"sections": ["home", "ads", "junk"]}  # no section_levels column at all
-    assert sa.levels_from_access_row(row, "editor") == {
-        "home": "full",
-        "seo": "hidden",
-        "shipping": "hidden",
-        "cro": "hidden",
-        "ads": "full",
-        "creative": "full",
-    }
-    assert set(sa.levels_from_access_row(row, "viewer").values()) == {"view", "hidden"}
+@pytest.mark.parametrize("role", ["member", "viewer", "editor"])
+def test_a_row_without_levels_opens_nothing_whatever_sections_it_lists(role: str) -> None:
+    # The old Supabase-era fallback (each listed section full) is gone: no levels, no access.
+    row = {"sections": ["home", "ads", "junk"]}
+    assert set(sa.levels_from_access_row(row, role).values()) == {"hidden"}
+    assert set(sa.levels_from_access_row({"section_levels": None}, role).values()) == {"hidden"}
 
 
 def test_the_flowmerce_role_follows_the_seo_level_for_everyone_but_admins() -> None:
@@ -208,3 +205,53 @@ def test_a_session_saved_before_levels_existed_opens_nothing_until_it_is_read_ag
         "sections": ["ads"],
     }  # no "levels": read again from Supabase within a minute
     assert not sa.can_open(old, "ads") and sa.refusal(old, "GET", "/api/ads/overview") is not None
+
+
+# ---------------- Creative > My creatives, a section of its own (owner, 14 Dec 2026) ----------------
+
+
+def test_my_creatives_addresses_are_their_own_section_and_the_rest_of_creative_is_not() -> None:
+    assert sa.section_of("/api/creative/creators") == "creators"
+    assert sa.section_of("/api/creative/creators/ad") == "creators"
+    assert sa.section_of("/api/creative/creatorsx") == "creative"
+    assert sa.section_of("/api/creative/makers") == "creative"
+    assert sa.section_of("/api/creative/insights") == "creative"
+
+
+def test_a_designer_with_only_my_creatives_is_refused_the_pages_that_show_money() -> None:
+    row = {"section_levels": {"creators": "view"}}
+    designer = {"role": "viewer", "levels": sa.levels_from_access_row(row, "viewer")}
+    assert sa.refusal(designer, "GET", "/api/creative/creators") is None
+    assert sa.refusal(designer, "GET", "/api/creative/creators/ad") is None
+    for path in ("/api/creative/insights", "/api/creative/patterns", "/api/creative/makers"):
+        assert "Creative Strategist section" in (sa.refusal(designer, "GET", path) or ""), path
+    assert "Creative Strategist section" in (
+        sa.refusal(designer, "PUT", "/api/creative/makers") or ""
+    )
+
+
+@pytest.mark.parametrize(
+    ("creative", "creators", "opened"),
+    [
+        ("full", "hidden", "full"),
+        ("view", "hidden", "view"),
+        ("view", "full", "full"),
+        ("hidden", "view", "view"),
+        ("hidden", "hidden", "hidden"),
+    ],
+)
+def test_creative_also_opens_my_creatives_at_the_higher_of_the_two_levels(
+    creative: str, creators: str, opened: str
+) -> None:
+    row = {"section_levels": {"creative": creative, "creators": creators}}
+    assert sa.levels_from_access_row(row, "editor")["creators"] == opened
+
+
+def test_team_lists_my_creatives_only_while_its_switch_is_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("CREATIVE_CREATORS", raising=False)
+    assert "creators" not in sa.team_sections()
+    assert sa.team_sections()[-1] == "creative"
+    monkeypatch.setenv("CREATIVE_CREATORS", "on")
+    assert sa.team_sections() == sa.SECTIONS

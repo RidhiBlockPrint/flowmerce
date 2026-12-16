@@ -2,11 +2,12 @@
 /* Creative Strategist: what the ads show (by format and hook), saved concept ideas with a ready brief, and the
  * creative pack Claude writes from those findings. One store at a time, like CRO: when the top bar says "All",
  * the page shows its own Ridhi / CPC switch. No tab bar: the sidebar's menu opens Insights / This week / Concepts / Video hooks / AI pack /
- * Ad tags / Product context / Video briefs / Static briefs
- * (?tab=), and the title names the open one. */
+ * Ad tags / Product context / Video briefs / Static briefs / My creatives
+ * (?tab=), and the title names the open one. Someone given only My creatives opens on it (firstOpenTab). */
 import { useEffect, useRef, useState } from 'react';
 import { api, qs, useApi, useBatch } from '../lib/api';
-import { useBrandParam } from '../lib/app';
+import { useApp, useBrandParam } from '../lib/app';
+import { firstOpenTab } from '../lib/routes.mjs';
 import { useSearchParams } from '../lib/nav';
 import { Button, Card, Empty, ErrorState, LoadingBlock, OneBrandOnly, PageHead, Pill } from '../components/ui';
 import { Icon } from '../components/Icon';
@@ -21,6 +22,7 @@ import { CompetitorAdsTab } from '../components/creativeCompetitorAds';
 import { LinkAds, Result, STAGE_FILTERS, Steps, trackingLine } from '../components/creativeTracking';
 import { VideoTab } from '../components/creativeVideo';
 import { VersionBriefsTab } from '../components/creativeVersions';
+import { CreatorsTab } from '../components/creativeCreators';
 
 const DEFAULT_RANGE = 'last-30-days';
 /** Today in the browser's own date, YYYY-MM-DD: ad figures carry no store timezone of their own,
@@ -41,7 +43,14 @@ const TABS = [
     { key: 'products', label: 'Product context' },
     { key: 'vbriefs', label: 'Video briefs' },
     { key: 'sbriefs', label: 'Static briefs' },
+    // Editors' and designers' own figures, no money (owner, 14 Dec 2026); hidden while CREATIVE_CREATORS is off.
+    { key: 'creators', label: 'My creatives' },
 ];
+/** The open tab: the address's ?tab=, else the first tab this person may open. */
+function useTab(sp) {
+    const { me } = useApp();
+    return TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : firstOpenTab('/creative', me.access?.sections);
+}
 const FUNNEL_LABEL = { tof: 'Top of funnel', mof: 'Middle of funnel', bof: 'Bottom of funnel' };
 const FUNNEL_TONE = { tof: 'info', mof: 'neutral', bof: 'ok' };
 
@@ -64,14 +73,14 @@ function SourceTag({ source }) {
 export default function Creative() {
     const [sp] = useSearchParams();
     const brand = useBrandParam();
+    const tab = useTab(sp);
     if (brand) return <CreativePage brand={brand}/>;
-    const tab = TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : 'overview';
     return <OneBrandOnly title={tab === 'overview' ? 'Creative Strategist' : `Creative Strategist · ${TABS.find((t) => t.key === tab).label}`} what="Creative Strategist"/>;
 }
 
 function CreativePage({ brand }) {
     const [sp, setSp] = useSearchParams();
-    const tab = TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : 'overview';
+    const tab = useTab(sp);
     const update = (patch) => {
         const next = new URLSearchParams(sp);
         for (const [k, v] of Object.entries(patch)) {
@@ -109,6 +118,10 @@ function CreativePage({ brand }) {
                     : tab === 'products' ? <ProductsTab brand={brand}/>
                     : tab === 'vbriefs' ? <VersionBriefsTab key={`${brand}-video`} brand={brand} kind="video"/>
                     : tab === 'sbriefs' ? <VersionBriefsTab key={`${brand}-static`} brand={brand} kind="static"/>
+                    : tab === 'creators' ? (<>
+                        <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}><DateRangePicker value={range} today={today} onChange={setRange}/></div>
+                        <CreatorsTab key={brand} brand={brand} range={range}/>
+                      </>)
                         : <InsightsTab brand={brand} range={range} setRange={setRange} today={today}/>}
       </div>
     </>);

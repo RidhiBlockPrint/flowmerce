@@ -111,7 +111,7 @@ export function Shell({ children }) {
             <Suspense fallback={null}>
               {NAV.filter((e) => e.kind !== 'module' && moduleAllowed(e.id, sections)).map((e) => <HomeNav key={e.id} entry={e}/>)}
               {allowedModules.length ? <div className="nav-label nav-modules">Modules</div> : null}
-              {allowedModules.map((e) => <ModuleNav key={e.id} entry={e} can={can} pagesOff={me?.pagesOff} counts={badges} alert={failedPublish} strip={strip} openNav={() => setNavOpen(true)}/>)}
+              {allowedModules.map((e) => <ModuleNav key={e.id} entry={e} can={can} pagesOff={me?.pagesOff} sections={sections} counts={badges} alert={failedPublish} strip={strip} openNav={() => setNavOpen(true)}/>)}
             </Suspense>
           </nav>)}
           {/* The account menu has no room in the strip (it would be cut off, hiding Sign out): there the chip opens the full sidebar. */}
@@ -247,13 +247,13 @@ function NavGroup({ label, icon, list, item, active, countOf, alert, advanced })
  * modules. A module that is one page with tabs (Shipping, CRO, Ads) opens that page from its own entry too. Each module
  * has its own colour (globals.css, .nav-module[data-mod]); the open module is a tinted panel holding its pages.
  */
-function ModuleNav({ entry, can, pagesOff, counts, alert: failed, strip, openNav }) {
+function ModuleNav({ entry, can, pagesOff, sections, counts, alert: failed, strip, openNav }) {
     const pathname = usePathname() ?? '/';
     const tab = useQuery()?.get('tab') ?? '';
     const here = moduleOf(pathname) === entry.id;
     const [open, setOpen] = useState(here);
     useEffect(() => { setOpen(here); }, [here]);
-    const { items, groups, advanced } = moduleLists(entry, can, pagesOff);
+    const { items, groups, advanced } = moduleLists(entry, can, pagesOff, sections);
     const shownHere = (list) => list.some((i) => itemActive(i, pathname, tab));
     const badgeCount = (i) => counts[i.badge] ?? 0;
     const count = [...items, ...groups.flatMap((g) => g.items), ...advanced].reduce((n, i) => n + badgeCount(i), 0);

@@ -107,6 +107,24 @@ class OrderReader(ShopifyReader):
             )
         raise RuntimeError("Shopify: the orders query could not be made to work")
 
+    def one(self, order_id: str) -> dict[str, Any] | None:
+        """One order by its Shopify id (gid://shopify/Order/...); None when Shopify has no such
+        order (deleted, or another store's)."""
+        for _ in range(ADJUST_TRIES):
+            query = (
+                "query($id: ID!) { order(id: $id) { "
+                + order_fields(self.journey, self.address)
+                + " } }"
+            )
+            try:
+                found: dict[str, Any] | None = self.data(query, {"id": order_id}).get("order")
+            except RuntimeError as e:
+                if self._adjusted(str(e)):
+                    continue
+                raise
+            return found
+        raise RuntimeError("Shopify: the order query could not be made to work")
+
     def _adjusted(self, message: str) -> bool:
         """Make the query smaller or simpler after a refusal; False when nothing is left to
         change."""

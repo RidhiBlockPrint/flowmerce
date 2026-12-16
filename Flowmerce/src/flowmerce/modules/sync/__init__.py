@@ -11,6 +11,9 @@ and Amazon, moved here from the Flowmerce-Sync Firebase backend before it closes
   text are passed on.
 
 Built so far: Shopify orders (`orders.py`), Shopify catalog with stock and refunds with returns
-(`catalog.py`). Shared: `job_runs.py` (run log, lock, background thread) and `shopify_store.py`
-(sync-app login, waits and retries). Planned: Amazon MCF and FBA, analytics.
+(`catalog.py`), Amazon MCF orders and FBA stock (`amazon.py`, with `amazon_sp.py` for the Amazon
+login and calls), Shopify's own reports into the sq_* tables (`analytics.py`, questions and
+row shapes in `analytics_map.py`). Shared: `job_runs.py` (run log, lock, background thread) and
+`shopify_store.py` (sync-app login, waits and retries). Not moved: the instant updates
+(webhooks), owner to decide.
 """

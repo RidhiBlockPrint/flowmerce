@@ -34,7 +34,13 @@ from fastapi import APIRouter, Request
 from . import accounts, auth, team_accounts
 from .api import JSONBody
 from .audit import audit
-from .section_access import HIDDEN, LEVELS, SECTION_LABELS, SECTIONS, open_sections
+from .section_access import (
+    HIDDEN,
+    LEVELS,
+    SECTION_LABELS,
+    open_sections,
+    team_sections,
+)
 from .util import HttpError, s
 
 log = logging.getLogger(__name__)
@@ -105,7 +111,7 @@ def team_view(
     for row in store_access:
         stores_of.setdefault(str(row["user_id"]), []).append(str(row["store_id"]))
     return {
-        "sections": [{"key": k, "label": SECTION_LABELS[k]} for k in SECTIONS],
+        "sections": [{"key": k, "label": SECTION_LABELS[k]} for k in team_sections()],
         "roles": [
             {
                 "id": str(r["id"]),
@@ -148,7 +154,7 @@ def person_view(
 
 def role_levels(row: dict[str, Any]) -> dict[str, str]:
     given = row.get("section_levels") if isinstance(row.get("section_levels"), dict) else {}
-    return {k: given[k] if given.get(k) in LEVELS else HIDDEN for k in SECTIONS}
+    return {k: given[k] if given.get(k) in LEVELS else HIDDEN for k in team_sections()}
 
 
 # ---------------- roles ----------------
@@ -422,7 +428,7 @@ def access_columns(choice: object, roles: list[dict[str, Any]]) -> dict[str, Any
     "viewer" in
     the database (choice A) and keeps `sections` in step with the role's open sections."""
     if choice == ADMIN:
-        return {"role": ADMIN, "access_role_id": None, "sections": list(SECTIONS)}
+        return {"role": ADMIN, "access_role_id": None, "sections": list(team_sections())}
     role = next((r for r in roles if str(r["id"]) == choice), None)
     if role is None:
         raise HttpError(400, "Choose a role for this person.")
@@ -447,11 +453,11 @@ def levels_from(raw: object) -> dict[str, str]:
     """A level for every section; a section left out is hidden."""
     if (
         not isinstance(raw, dict)
-        or not set(raw) <= set(SECTIONS)
+        or not set(raw) <= set(team_sections())
         or not set(raw.values()) <= set(LEVELS)
     ):
         raise HttpError(400, "Give each section Hidden, View only or Full.")
-    return {k: str(raw.get(k, HIDDEN)) for k in SECTIONS}
+    return {k: str(raw.get(k, HIDDEN)) for k in team_sections()}
 
 
 def role_name(raw: object) -> str:
