@@ -2,6 +2,18 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-16 (CRO Homepage ideas: no order-by date or Christmas delivery promise)
+
+### Changed
+- **Claude's homepage ideas never suggest an order-by date** (owner, 16 Dec 2026: "Add the rule", applying the rule
+  of 9 Dec 2026: no order-by date or Christmas delivery promise until a real date is set from the shipping times).
+  Claude's instructions say so, and `cro/homepage_claude.py` drops any idea about the order-by signal or worded as a
+  delivery promise ("order by" or "arrive by" a date or holiday, last day to order, any deadline or shipping cut-off,
+  "Christmas delivery"), counted as `order_by_promise` in the log (the page shows only how many ideas were left out).
+  "Arrive by phone" or "in order by price" are kept, and brands' own quotes may still say it. The "They do it, we
+  don't" cards no longer suggest an order-by line or "the last shipping day". Found on the first live run (15 Dec
+  2026), where Ridhi's top idea was a Christmas order-by date.
+
 ## 2026-12-16 (CRO Site health: why taps are slow on phones, switched off)
 
 ### Added

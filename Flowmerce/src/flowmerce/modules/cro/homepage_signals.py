@@ -70,14 +70,16 @@ SIGNALS: Final[tuple[Signal, ...]] = (
             r"|\bin\s+time\s+for\s+(?:christmas|xmas|the\s+holidays)\b",
             re.I,
         ),
-        todo="Add a line to the top bar: “Order by [date] for Christmas delivery”.",
+        # owner, 9 Dec 2026: no order-by date or Christmas delivery promise until a real date is
+        # set from the shipping times (homepage_claude.DEADLINE_WORDS)
+        todo="Not for us yet: we set no order-by date, so we promise no Christmas delivery.",
     ),
     Signal(
         "gift_card",
         "Gift card",
         "Late shoppers, and buyers who can't choose, can still give a gift.",
         re.compile(r"\b(?:e-?)?gift\s?cards?\b|\bgift\s+certificates?\b", re.I),
-        todo="Show the gift card on the homepage, and in the top bar after the last shipping day.",
+        todo="Show the gift card on the homepage and in the top bar.",
     ),
     Signal(
         "gift_guide",

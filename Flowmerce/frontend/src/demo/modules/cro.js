@@ -842,7 +842,7 @@ const DEMO_WATCH = {};
 const DEMO_MARKS = {};
 function demoMarks(brand, to) {
   DEMO_MARKS[brand] ??= {
-    order_by: { state: 'done', at: `${shiftDate(to, -5)}T10:00:00Z`, by: 'demo@flowmerce.app', label: 'Christmas order-by date', live: shiftDate(to, -5), note: 'Top bar: Order by Dec 15 for Christmas delivery' },
+    craft_top: { state: 'done', at: `${shiftDate(to, -5)}T10:00:00Z`, by: 'demo@flowmerce.app', label: 'Handmade story at the top', live: shiftDate(to, -5), note: 'Top bar: Hand block printed in Jaipur' },
     shop_look: { state: 'not_for_us', at: `${shiftDate(to, -2)}T10:00:00Z`, by: 'demo@flowmerce.app', label: 'Shop the look' },
   };
   return DEMO_MARKS[brand];
@@ -933,8 +933,8 @@ function demoVisitorsGo() {
   } };
 }
 const DEMO_TODO = {
-  order_by: "Add a line to the top bar: “Order by [date] for Christmas delivery”.",
-  gift_card: "Show the gift card on the homepage, and in the top bar after the last shipping day.",
+  order_by: 'Not for us yet: we set no order-by date, so we promise no Christmas delivery.',
+  gift_card: "Show the gift card on the homepage and in the top bar.",
   gift_guide: "Add a “Gifts” section with picks by price, for example under $50 and under $100.",
   shop_look: "Link each styled photo to the products in it.",
   hero_heading: "Put one short line on the main photo that says what we sell.",

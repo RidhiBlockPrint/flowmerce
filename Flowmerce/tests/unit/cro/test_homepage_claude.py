@@ -103,13 +103,13 @@ WORDS = {"a.example": hc.site_words([TOP_BAR, HERO_A]), "b.example": hc.site_wor
 
 def idea(**more: Any) -> dict[str, Any]:
     return {
-        "title": "Order-by date in the top bar",
+        "title": "Gift guide in the top bar",
         "where": "Top bar",
-        "change": "Add: Order by Dec 15 for Christmas delivery.",
-        "signal": "order_by",
+        "change": "Add: Shop gifts under $50.",
+        "signal": "gift_guide",
         "evidence": [{"site": "a.example", "words": "Order by Dec. 15 for Christmas"}],
         "figures": [{"name": "phone.home_order_rate_pct", "value": 5.6}],
-        "why": "Homepage visitors buy most; a date gives them a reason to order now.",
+        "why": "Homepage visitors buy most; a gift line gives them a place to start.",
         "measure": {"kind": "home_order_rate", "page": ""},
         "confidence": "medium",
         "confidence_why": "Two brands do it.",
@@ -136,11 +136,11 @@ def test_an_idea_with_a_brands_words_and_our_figure_is_kept_and_keyed() -> None:
     kept, dropped = checked(idea())
     assert dropped == {}
     [got] = kept
-    assert got["key"] == "order_by" and got["signal"] == "order_by"
+    assert got["key"] == "gift_guide" and got["signal"] == "gift_guide"
     assert got["evidence"] == [{"site": "a.example", "words": "Order by Dec. 15 for Christmas"}]
     assert got["figures"] == [{"name": "phone.home_order_rate_pct", "value": 5.6}]
     assert got["measure"] == {"kind": "home_order_rate", "page": ""}
-    assert got["confidence"] == "medium" and got["title"] == "Order-by date in the top bar"
+    assert got["confidence"] == "medium" and got["title"] == "Gift guide in the top bar"
 
 
 def test_quotes_match_whatever_the_capitals_quote_marks_dashes_and_dots() -> None:
@@ -207,6 +207,72 @@ def test_an_idea_without_true_evidence_is_dropped(change: dict[str, Any], reason
     assert kept == [] and dropped == {reason: 1}
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"signal": "order_by"},
+        {"title": "Put a Christmas order-by date in the top bar"},
+        {"change": "Lead with: Order by Dec __ for Christmas delivery to the US."},
+        {"change": "Add a last day to order line."},
+        {"why": "Our Christmas cutoff comes earlier than for US brands."},
+        {"where": "Top bar, after the shipping cut-off date"},
+        {"change": "Say gifts arrive in time for the holidays."},
+        {"confidence_why": "Shoppers want it delivered before Christmas."},
+        {"change": "Tell visitors it ships by Friday."},
+        {"change": "Top bar: order before Dec 15."},
+        {"change": "Show the holiday deadline in the top bar."},
+        {"change": "Add an order deadline banner."},
+        {"change": "Name the last shipping day."},
+        {"change": "Add a ship-by date."},
+        {"change": "Last chance to order for Christmas."},
+        {"change": "Gifts ready in time for Hanukkah."},
+        {"change": "Order by [date] for gifts."},
+        {"change": "Say it ships before the 20th."},
+        {"change": "Order by the 15th."},
+        {"change": "Order by December 15."},
+    ],
+)
+def test_an_idea_promising_a_delivery_date_is_dropped(change: dict[str, Any]) -> None:
+    kept, dropped = checked(idea(**change))
+    assert kept == [] and dropped == {"order_by_promise": 1}
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Phone orders by device are steady.",
+        "The hero photo is cut off on phones.",
+        "Tablecloths order rate is 5.6%.",
+        "Holiday tablecloths for your Christmas table.",
+        "Most visitors arrive by phone.",
+        "Visitors who arrive by marketing email.",
+        "Shoppers arrive by Decorist links.",
+        "Shoppers who arrive by search order more.",
+        "List collections in order by sales.",
+        "Sort bestsellers in order by price.",
+        "Delivered by DHL Express in 5-7 days.",
+        "Shipped by hand from Jaipur.",
+        "Free shipping on orders over $150.",
+        "Ships within 3 days.",
+        "Show the gift card on the homepage and in the top bar.",
+    ],
+)
+def test_plain_words_near_the_rule_are_kept(words: str) -> None:
+    kept, dropped = checked(idea(change=words))
+    assert len(kept) == 1 and dropped == {}
+
+
+def test_a_brands_own_order_by_quote_is_still_evidence() -> None:
+    # the default idea quotes "Order by Dec. 15 for Christmas" from a watched brand
+    kept, _ = checked(idea())
+    assert kept[0]["evidence"][0]["words"] == "Order by Dec. 15 for Christmas"
+
+
+def test_claude_is_told_the_order_by_rule() -> None:
+    assert "Never suggest an order-by date" in hc.SYSTEM
+    assert "Never use the order_by signal" in hc.SYSTEM
+
+
 def test_measures_need_the_figure_they_measure() -> None:
     share = {"kind": "next_page_share", "page": "/collections/rectangle-tablecloths"}
     kept, _ = checked(idea(measure=share))
@@ -226,14 +292,14 @@ def test_measures_need_the_figure_they_measure() -> None:
 
 
 def test_an_idea_the_team_marked_is_not_suggested_again() -> None:
-    kept, dropped = checked(idea(), marked_keys=frozenset({"order_by"}))
+    kept, dropped = checked(idea(), marked_keys=frozenset({"gift_guide"}))
     assert kept == [] and dropped == {"marked": 1}
 
 
 def test_other_ideas_get_their_own_keys_and_a_signal_only_counts_once() -> None:
     other = idea(signal="other", title="Gifts under $50 first")
     kept, dropped = checked(idea(), idea(), other, other)
-    assert [k["key"] for k in kept] == ["order_by", f"idea-{WEEK}-2", f"idea-{WEEK}-3"]
+    assert [k["key"] for k in kept] == ["gift_guide", f"idea-{WEEK}-2", f"idea-{WEEK}-3"]
     assert dropped == {"repeated": 1}
 
 
@@ -404,7 +470,7 @@ def test_the_week_makes_checked_ideas_and_saves_them_with_the_cost(ai: FakeClaud
     assert hc.weekly("RBP", client(db), TUESDAY) == "made"
     [body] = saved(db)
     got = body["ideas"]
-    assert [x["key"] for x in got["items"]] == ["order_by"]
+    assert [x["key"] for x in got["items"]] == ["gift_guide"]
     assert got["by"] == "weekly" and got["model"] == "claude-opus-5-5"
     assert got["brands"] == ["a.example", "b.example"] and got["dropped"] == {}
     assert body["cost_usd"] == 0.1234 and ai.recorded == [("ridhi", "cro_homepage")]
