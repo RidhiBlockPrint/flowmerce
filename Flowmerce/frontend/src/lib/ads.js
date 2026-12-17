@@ -31,7 +31,8 @@ export const TABS = [
 ];
 /** Ads > Checks: each check's name on its pill, coloured by how sure it is (fix: clearly wrong; look: a person checks once). */
 export const CHECK_KIND = { page: 'Landing page', offer: 'Offer or code', budget: 'Budget', vertical: 'Vertical version',
-    mix: 'Video and still', few_ads: 'Ads in ad set', fresh: 'Fresh creative', page_load: 'Page loads' };
+    mix: 'Video and still', few_ads: 'Ads in ad set', fresh: 'Fresh creative', page_load: 'Page loads',
+    claim: 'Claim', rule: 'Rule' };
 // The word before where an ad set's problem sits (Ads > Checks); a campaign's or product line's "where" names itself.
 export const CHECK_LEVEL = { ad_set: 'Ad set · ', campaign: '', line: '' };
 export const CHECK_TONE = { fix: 'crit', look: 'warn' };

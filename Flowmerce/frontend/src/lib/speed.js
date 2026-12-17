@@ -188,3 +188,35 @@ export const DEVICES = [
     { key: 'mobile', label: 'Phones', shopify: 'Mobile' },
     { key: 'desktop', label: 'Computers', shopify: 'Desktop' },
 ];
+
+/* ------------------------------------------------------------------ "Why taps are slow on phones"
+ * CRO tap checks (owner, 16 Dec 2026; docs/plans/cro-tap-checks.md). The checks, fixes, places and people come from
+ * the server (modules/cro/tap_checks.py); these are only the words around them. */
+
+/** A checklist item's state as a word on its colour, so it is never told by colour alone. */
+export const TAP_STATE = {
+    red: { label: 'Fix', lane: 'lane-due' },
+    amber: { label: 'Look at', lane: 'lane-event' },
+};
+
+/** Google's tap figure covers 28 days, so a fix is judged about this many days after it was marked Done. */
+export const TAP_JUDGE_DAYS = 28;
+
+/** The day to judge a fix marked Done on `day` (YYYY-MM-DD), as YYYY-MM-DD. */
+export function judgeFrom(day) {
+    const d = new Date(`${day}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + TAP_JUDGE_DAYS);
+    return d.toISOString().slice(0, 10);
+}
+
+/** The section's answer line: our phone tap response against Google's limit and the competitors with a figure. */
+export function tapAnswer(tap) {
+    if (tap.inp === null || tap.inp === undefined) return 'Google has no phone tap figure for the store yet.';
+    const verdict = tap.inp <= tap.goal ? 'that is good' : `good is ${tap.goal} ms or less`;
+    const c = tap.competitors ?? {};
+    const rivals = !c.with_figure ? ''
+        : c.faster === c.with_figure ? ` All ${c.with_figure} competitors we track with a figure are faster.`
+        : ` ${c.faster} of the ${c.with_figure} competitors we track with a figure ${c.faster === 1 ? 'is' : 'are'} faster.`;
+    return `On phones, our pages react to a tap in ${tap.inp} ms; ${verdict}.${rivals} (Google's figure for real Chrome visits over 28 days.)`;
+}
+

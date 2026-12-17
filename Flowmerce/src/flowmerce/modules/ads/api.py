@@ -10,6 +10,7 @@ Errors the page can explain come back with a `code`:
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -305,6 +306,99 @@ def save_live_offer(
         details=body,
     )
     return out
+
+
+@ads.patch("/rules/claims")
+def save_claims(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Confirm or un-confirm claims the brand's ads may make ({claim key: true/false}); the audit
+    log keeps who changed which (owner, 17 Dec 2026)."""
+    user = require_perm(request, "view")
+    out = _call(lambda: service.save_claims(brand, body, _who(user)))
+    audit(
+        user,
+        "ads.claims_changed",
+        "ads_offer_facts",
+        brand,
+        brand,
+        "Changed the confirmed ad claims",
+        details=body,
+    )
+    return out
+
+
+# Rules for specific ads (owner, 17 Dec 2026; ADS_AD_RULES). Changing one needs Full access to
+# Ads (section_access refuses every change under /api/ads to View only); each change is audited.
+@ads.get("/rules/ad-choices")
+def ad_rule_choices(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """The campaigns, ad sets and ads a rule can be for (read when the rule form opens)."""
+    require_perm(request, "view")
+    return _call(lambda: service.ad_rule_choices(brand))
+
+
+@ads.post("/rules/ad-rules")
+def add_ad_rule(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Add a rule for specific ads."""
+    user = require_perm(request, "view")
+    out = _call(lambda: service.save_ad_rule(brand, None, body, _who(user)))
+    rule = out["rule"] or {}
+    audit(
+        user,
+        "ads.ad_rule_added",
+        "ads_ad_rule",
+        str(rule.get("id")),
+        brand,
+        f"Added the ad rule \u201c{rule.get('name')}\u201d",
+        details=body,
+    )
+    return out
+
+
+@ads.patch("/rules/ad-rules/{rule_id}")
+def change_ad_rule(
+    request: Request, rule_id: str, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Change a rule for specific ads (the whole rule is sent)."""
+    user = require_perm(request, "view")
+    out = _call(lambda: service.save_ad_rule(brand, _rule_id(rule_id), body, _who(user)))
+    audit(
+        user,
+        "ads.ad_rule_changed",
+        "ads_ad_rule",
+        rule_id,
+        brand,
+        f"Changed the ad rule \u201c{(out['rule'] or {}).get('name')}\u201d",
+        details=body,
+    )
+    return out
+
+
+@ads.delete("/rules/ad-rules/{rule_id}")
+def delete_ad_rule(request: Request, rule_id: str, brand: str = "ridhi") -> dict[str, Any]:
+    """Delete a rule for specific ads; the audit line keeps what it was."""
+    user = require_perm(request, "view")
+    out = _call(lambda: service.delete_ad_rule(brand, _rule_id(rule_id)))
+    audit(
+        user,
+        "ads.ad_rule_deleted",
+        "ads_ad_rule",
+        rule_id,
+        brand,
+        f"Deleted the ad rule \u201c{(out['rule'] or {}).get('name')}\u201d",
+        details=out["rule"],
+    )
+    return out
+
+
+def _rule_id(raw: str) -> str:
+    """A rule id is a UUID; anything else is refused before it reaches the database."""
+    try:
+        return str(uuid.UUID(raw))
+    except ValueError:
+        raise HttpError(400, "Unknown rule: reload the page.", "bad_request") from None
 
 
 @ads.post("/sync")

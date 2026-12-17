@@ -50,6 +50,7 @@ COLUMNS: Final[dict[str, str]] = {"lcp": "lcp_p75_ms", "inp": "inp_p75_ms", "cls
 UPDATE_HOUR: Final = 5  # UTC, an hour after Google's Monday update
 MAX_CALLS_PER_ROUND: Final = 60
 SHOWN_WEEKS: Final = 26  # the trend on the page: about six months
+NEWEST_WEEKS: Final = 3  # the newest weekly figure is at most this old (Google updates weekly)
 KEEP_DAYS: Final = 400  # older weekly rows are removed by the read
 STOP_STATES: Final = ("refused", "quota")
 RETRY_AFTER: Final = timedelta(hours=1)
@@ -284,6 +285,30 @@ def speed_view(brand: str, now: datetime, c: SupabaseClient | None = None) -> di
         "key_set": bool(speed_key()),
         "last_checked": max((str(r["checked_at"]) for r in checks.values()), default=None),
     }
+
+
+def phone_tap_figures(
+    brand: str, now: datetime, c: SupabaseClient | None = None
+) -> list[int | None]:
+    """The newest weekly phone tap response (INP, 75th percentile, ms) of each competitor compared
+    on speed for `brand`, None where Google has none. For Site health's tap checks, which only
+    count who is faster: one list read and one small figures read. Raises SupabaseError."""
+    c = c or cro_client()
+    listed = [r for r in competitors.competitor_list(c) if r.get("active")]
+    compared = competitors.compared_on_speed(competitors.for_brand(listed, brand))
+    origins = [r["website"] for r in compared if r.get("website")]
+    if not origins:
+        return []
+    since = (now.astimezone(UTC).date() - timedelta(weeks=NEWEST_WEEKS)).isoformat()
+    params = [
+        ("select", "origin,period_end,inp_p75_ms"),
+        ("origin", _in(origins)),
+        ("device", "eq.phone"),
+        ("period_end", f"gte.{since}"),
+        ("order", "period_end.asc"),
+    ]
+    newest = {r["origin"]: r.get("inp_p75_ms") for r in c.select(WEEKS, params, limit=500).rows}
+    return [newest.get(o) for o in origins]
 
 
 def _weeks(

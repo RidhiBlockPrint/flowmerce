@@ -272,6 +272,52 @@ def test_the_lab_tests_each_page_on_both_devices_and_saves_each(top_pages: list[
     assert "SINCE 2026-12-01 UNTIL 2026-12-07" in top_pages[0]
 
 
+def test_with_tap_checks_on_the_days_phone_tests_are_kept_once(
+    top_pages: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CRO_TAP_CHECKS", "on")
+    db = FakeDb()
+    transport, _ = google_answering()
+    speed_tests.read_lab_if_due("RBP", JUST_AFTER_MIDNIGHT, connections(db, transport))
+    ((_, _, params, rows),) = db.posted("cro_site_check")  # one save, after the day's tests
+    assert params["on_conflict"] == "store_id"
+    assert rows[0]["lab"]["pages"] == ["/", "/collections/towels", "/products/a"]  # phones only
+    assert rows[0]["lab_day"] == "2026-12-08" and "home" not in rows[0]
+    assert all("tools" not in r for r in saved(db))  # the speed rows are as before
+
+
+def test_with_tap_checks_off_nothing_new_is_saved(
+    top_pages: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CRO_TAP_CHECKS", raising=False)
+
+    def never(*args: object) -> None:
+        raise AssertionError("the tap summary ran while switched off")
+
+    monkeypatch.setattr(speed_tests.tap_facts, "lab_summary", never)
+    db = FakeDb()
+    transport, _ = google_answering()
+    speed_tests.read_lab_if_due("RBP", JUST_AFTER_MIDNIGHT, connections(db, transport))
+    assert db.posted("cro_site_check") == [] and len(saved(db)) == 6
+
+
+def test_a_lab_answer_the_tap_summary_cannot_read_never_stops_the_days_tests(
+    top_pages: list[str], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("CRO_TAP_CHECKS", "on")
+
+    def broken(*args: object) -> None:
+        raise ValueError("Invalid IPv6 URL")
+
+    monkeypatch.setattr(speed_tests.tap_facts, "lab_summary", broken)
+    db = FakeDb()
+    transport, _ = google_answering()
+    speed_tests.read_lab_if_due("RBP", JUST_AFTER_MIDNIGHT, connections(db, transport))
+    assert len(saved(db)) == 6  # every page and device still tested and saved
+    assert db.posted("cro_site_check") == []  # no summary, nothing to save
+    assert "could not be summarised" in caplog.text
+
+
 def test_a_page_google_cannot_finish_is_stored_and_the_next_page_is_tested(
     top_pages: list[str],
 ) -> None:

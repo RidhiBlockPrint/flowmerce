@@ -42,6 +42,7 @@ from datetime import date
 from typing import Any
 from urllib.parse import urlparse
 
+from . import claims_guard
 from .metrics import discounts_in, stale_offer_reasons
 
 # The team starts every new ad set at most this much a day (team feedback, 12 Dec 2026).
@@ -289,6 +290,17 @@ def offer_problems(
                     )
                 )
     return out
+
+
+def claim_problems(
+    text: str, confirmed: Collection[str], live_offer: str | None
+) -> list[dict[str, str]]:
+    """What in an ad's words claims something the owner has not confirmed for the brand (the
+    claims guard, owner 17 Dec 2026; the list is claims_guard.CLAIMS), one fix per claim."""
+    return [
+        _fix(problem, "Take the claim out of the ad's text, or confirm it on Ads › Rules if true.")
+        for problem in claims_guard.problems(text, confirmed, live_offer or "")
+    ]
 
 
 def codes_in(text: str) -> list[str]:

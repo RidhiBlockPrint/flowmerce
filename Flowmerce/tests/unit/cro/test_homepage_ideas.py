@@ -319,6 +319,47 @@ def week_run(db: FakeDb, sites: Sites, now: datetime = SUNDAY_LATE) -> dict[str,
     return hi.run_if_due("RBP", now, conn, sites)
 
 
+class SitesWithText(Sites):
+    """A fake read_home whose pages carry their HTML, as the real one does."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.text = text
+
+    def __call__(self, site: str) -> hr.HomeRead:
+        got = super().__call__(site)
+        return hr.HomeRead(got.status, got.url, got.message, got.sections, self.text)
+
+
+OUR_PAGE = "<script>fbq('init', '111111111111111');</script><script>var g = 'GTM-AAAAA';</script>"
+
+
+def test_with_tap_checks_on_our_homepage_tools_are_kept_once(
+    figures: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CRO_TAP_CHECKS", "on")
+    monkeypatch.setattr(
+        hi.tap_facts.homepage_read, "read_file", lambda url: hr.FileRead("failed", url, "x")
+    )
+    hr.set_sites("ridhi", ["a.example"], frozenset(), "x")
+    db = FakeDb()
+    week_run(db, SitesWithText(OUR_PAGE))
+    ((_, _, _, rows),) = db.posted("cro_site_check")  # ours only, not the other brand's page
+    home = rows[0]["home"]
+    assert home["pixels"] == ["111111111111111"] and home["gtm"] == ["GTM-AAAAA"]
+    assert home["pixel_settings"]["111111111111111"]["state"] == "not_read"
+    assert rows[0]["home_day"] == "2026-12-13"
+
+
+def test_with_tap_checks_off_the_week_saves_no_tools(
+    figures: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CRO_TAP_CHECKS", raising=False)  # whatever this computer's .env says
+    db = FakeDb()
+    week_run(db, SitesWithText(OUR_PAGE))
+    assert db.posted("cro_site_check") == []
+
+
 def test_the_week_reads_our_homepage_first_then_each_brand(figures: list[str]) -> None:
     hr.set_sites("ridhi", ["a.example", "b.example"], frozenset(), "x")
     db, sites = FakeDb(), Sites({"b.example": "refused"})

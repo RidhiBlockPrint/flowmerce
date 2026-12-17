@@ -261,7 +261,6 @@ def test_unconfirmed_claims_old_sales_and_new_prices_are_caught(words: str, foun
     [
         "100% cotton, hand block printed in Jaipur, and now $36.99",
         "Your Christmas table, under one print",
-        "A 46% off scallop tablecloth that washes like a towel",
         "Card 4/5: how to care for it",
         "Ships from Jaipur, made to order",
         # 10 Dec 2026: a comma after the price is not part of it.
@@ -271,6 +270,35 @@ def test_unconfirmed_claims_old_sales_and_new_prices_are_caught(words: str, foun
 )
 def test_confirmed_claims_and_the_winner_s_own_price_pass(words: str) -> None:
     assert vw.problems(words, BLOCK, TODAY) == []
+
+
+def test_a_46_percent_discount_is_a_claim_until_the_owner_confirms_it() -> None:
+    # Owner's notes (17 Dec 2026): the 46% / 45% per-product discounts are not confirmed, even
+    # when the winner's own headline says 46% off.
+    words = "A 46% off scallop tablecloth that washes like a towel"
+    assert vw.problems(words, BLOCK, TODAY) == ["Says 46% or 45% off a product: not confirmed."]
+    assert vw.problems(words, {**BLOCK, "confirmed_claims": ["discount_46_45"]}, TODAY) == []
+    assert vw.problems(words, {**BLOCK, "live_offer": "46% off sitewide"}, TODAY) == []
+
+
+def test_a_confirmed_claim_passes_the_briefs_and_leaves_the_never_list() -> None:
+    block = {**BLOCK, "confirmed_claims": ["free_shipping"]}
+    assert vw.problems("Free US shipping on every order", block, TODAY) == []
+    assert "Free shipping" not in vw.system(frozenset({"free_shipping"})).split("Never write")[1]
+    assert "Free shipping" in vw.system().split("Never write")[1]
+
+
+def test_a_date_promise_stays_a_problem_even_if_marked_confirmed() -> None:
+    block = {**BLOCK, "confirmed_claims": ["date_promise"]}
+    assert vw.problems("Arrives before Christmas", block, TODAY)
+
+
+def test_stopping_problems_are_claims_and_old_sales_not_prices() -> None:
+    assert vw.stopping("Now only $29.99", BLOCK, TODAY) == []
+    assert vw.stopping("Hand-quilted, Black Friday price", BLOCK, TODAY) == [
+        "Says hand-quilted or hand-stitched: not confirmed.",
+        'Says "Black Friday", which is over.',
+    ]
 
 
 def test_the_prompt_asks_only_for_the_rows_given() -> None:
@@ -478,6 +506,59 @@ def test_words_changed_since_the_page_opened_are_not_approved(db: FakeDb) -> Non
     with pytest.raises(versions.InputError, match="changed since this page opened"):
         versions.save("ridhi", "video:CR396-C", {"approve": True, "seen": seen}, "owner")
     assert db.rows["video:CR396-C"]["words_status"] == "draft"
+
+
+def test_with_the_claims_guard_an_unconfirmed_claim_cannot_be_approved(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ADS_CLAIMS_GUARD", "on")
+    monkeypatch.setattr(versions, "_confirmed_claims", lambda brand: frozenset())
+    monkeypatch.setattr(versions, "_live_offer_quietly", lambda brand: None)
+    versions.save("ridhi", "video:CR396-C", {"words": "Free US shipping, now $36.99"}, "asha")
+    seen = page_rows()["CR396-C"]["updated_at"]
+    with pytest.raises(versions.InputError, match="CR396-C cannot be approved yet: Says free"):
+        versions.save("ridhi", "video:CR396-C", {"approve": True, "seen": seen}, "owner")
+    assert db.rows["video:CR396-C"]["words_status"] == "draft"
+    # Once the owner confirms free shipping for the brand, the same words can be approved.
+    monkeypatch.setattr(versions, "_confirmed_claims", lambda brand: frozenset({"free_shipping"}))
+    out = versions.save("ridhi", "video:CR396-C", {"approve": True, "seen": seen}, "owner")
+    assert out["words_status"] == "approved"
+
+
+def test_the_same_moment_written_another_way_is_refused_not_passed(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ADS_CLAIMS_GUARD", "on")
+    monkeypatch.setattr(versions, "_confirmed_claims", lambda brand: frozenset())
+    monkeypatch.setattr(versions, "_live_offer_quietly", lambda brand: None)
+    versions.save("ridhi", "video:CR396-C", {"words": "Free US shipping"}, "asha")
+    seen = page_rows()["CR396-C"]["updated_at"] + " "  # a hand-made request
+    with pytest.raises(versions.InputError, match="changed since this page opened"):
+        versions.save("ridhi", "video:CR396-C", {"approve": True, "seen": seen}, "owner")
+
+
+def test_a_video_brief_and_its_approval_judge_the_live_offer_alike(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ADS_CLAIMS_GUARD", "on")
+    monkeypatch.setattr(versions, "_confirmed_claims", lambda brand: frozenset())
+    monkeypatch.setattr(versions, "_live_offer_quietly", lambda brand: "45% off sitewide")
+    versions.save("ridhi", "video:CR396-C", {"words": "Now 45% off"}, "asha")
+    row = page_rows()["CR396-C"]
+    assert not any("45%" in p and "product" in p for p in row["problems"])
+    out = versions.save("ridhi", "video:CR396-C", {"approve": True, "seen": row["updated_at"]}, "o")
+    assert out["words_status"] == "approved"
+
+
+def test_without_the_claims_guard_a_claim_is_only_a_warning(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ADS_CLAIMS_GUARD", raising=False)  # whatever the local .env says
+    versions.save("ridhi", "video:CR396-C", {"words": "Free US shipping"}, "asha")
+    row = page_rows()["CR396-C"]
+    assert row["problems"]
+    out = versions.save("ridhi", "video:CR396-C", {"approve": True, "seen": row["updated_at"]}, "o")
+    assert out["words_status"] == "approved"
 
 
 def test_cleared_words_cannot_be_approved(db: FakeDb) -> None:

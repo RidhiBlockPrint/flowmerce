@@ -27,6 +27,8 @@ function Work({ n, item, week, busy, onDecide, onBrief, briefs }) {
     const open = item.status === 'open';
     const todo = item.status === 'approved' && !item.concept;
     const writing = busy === `brief-${item.id}`;
+    // The claims guard (owner, 17 Dec 2026): words that claim something not confirmed on Ads > Rules stop an approval.
+    const claims = open ? item.claimProblems ?? [] : [];
     return (<section className={`card cc-concept${item.status === 'skipped' || item.status === 'done' ? ' cc-closed' : ''}`}>
       <div className="cc-concept-head">
         <span className="cc-concept-n">{n}</span>
@@ -42,13 +44,14 @@ function Work({ n, item, week, busy, onDecide, onBrief, briefs }) {
           <div><span className="cc-field-label">What to do</span><div className="small">{item.action}</div></div>
         </div>
         {item.concept ? <blockquote className="cc-hook" style={{ marginTop: 14 }}><span className="cc-field-label">Hook</span>&ldquo;{item.concept.hook}&rdquo;</blockquote> : null}
+        {claims.length ? (<div className="callout warn mt-12"><span className="small"><b>Not confirmed, so it cannot be approved:</b> {claims.join(' ')} Skip it, or confirm the claim on Ads › Rules if it is true.</span></div>) : null}
         <div className="cc-why"><span className="cc-field-label">Figures from Flowmerce</span>
           <ul className="cc-list ok">{item.evidence.map((e) => <li key={e}>{e}</li>)}</ul></div>
         {showBrief && item.conceptId ? <div className="mt-12">{briefs(item.conceptId)}</div> : null}
       </div>
       <div className="card-foot row-wrap" style={{ gap: 8 }}>
         {open && !skipping ? (<>
-            <Button size="sm" variant="primary" icon="check" loading={busy === item.id} disabled={Boolean(busy)} onClick={() => onDecide(item, 'approve')}>Approve</Button>
+            <Button size="sm" variant="primary" icon="check" loading={busy === item.id} disabled={Boolean(busy) || claims.length > 0} onClick={() => onDecide(item, 'approve')}>Approve</Button>
             <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => setSkipping(true)}>Skip</Button>
             <span className="small muted">{item.concept ? 'Approve saves the idea in Concepts, and Claude writes a designer brief.' : 'Approve keeps it as a job for the team. Flowmerce changes nothing in Meta.'}</span>
           </>) : null}

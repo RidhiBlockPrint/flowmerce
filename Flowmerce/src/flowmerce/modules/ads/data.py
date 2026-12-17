@@ -1432,6 +1432,33 @@ def offer_facts(brand: str, c: SupabaseClient | None = None) -> dict[str, Any]:
     return {**empty, **(rows[0] if rows else {})}
 
 
+def claim_marks(brand: str, c: SupabaseClient | None = None) -> dict[str, Any]:
+    """The brand's confirmed claims as stored ({claim key: true}; new-database-sql/ads_claims.sql),
+    with who changed them last. SupabaseError("schema_missing") before that file is run."""
+    cl = _c(c)
+    if not is_new_db(cl):
+        raise SupabaseError("schema_missing", "The claims list is kept only on the new database.")
+    try:
+        rows = _all(
+            cl,
+            "ads_offer_facts",
+            [
+                ("select", "claims,updated_by,updated_at"),
+                ("store_id", f"eq.{_brand_store(brand, cl)['id']}"),
+            ],
+        )
+    except SupabaseError as e:
+        if e.code not in MISSING_COLUMN:
+            raise
+        raise SupabaseError("schema_missing", "Run new-database-sql/ads_claims.sql.") from e
+    row = rows[0] if rows else {}
+    return {
+        "claims": row.get("claims") or {},
+        "updated_by": row.get("updated_by"),
+        "updated_at": row.get("updated_at"),
+    }
+
+
 def set_offer_facts(
     brand: str, changes: dict[str, Any], by: str, c: SupabaseClient | None = None
 ) -> dict[str, Any]:
@@ -1449,3 +1476,81 @@ def set_offer_facts(
     )
     _changed()
     return saved
+
+
+# ------------------------------------------------------------------ rules for specific ads
+# new-database-sql/ads_ad_rules.sql (owner, 17 Dec 2026). PostgREST answers PGRST205 (or Postgres
+# 42P01) for a table that is not there yet.
+MISSING_TABLE = ("PGRST205", "42P01")
+AD_RULE_FIELDS = (
+    "id,name,scope_kind,scope_id,scope_label,numbers,conditions,action,note,enabled,"
+    "updated_by,updated_at"
+)
+
+
+def ad_rules(brand: str, c: SupabaseClient | None = None) -> list[dict[str, Any]]:
+    """The brand's rules for specific ads as stored, oldest first. SupabaseError("schema_missing")
+    before ads_ad_rules.sql is run."""
+    cl = _c(c)
+    if not is_new_db(cl):
+        raise SupabaseError("schema_missing", "Rules for specific ads need the new database.")
+    try:
+        return _all(
+            cl,
+            "ads_ad_rule",
+            [
+                ("select", AD_RULE_FIELDS),
+                ("store_id", f"eq.{_brand_store(brand, cl)['id']}"),
+                ("order", "created_at.asc"),
+            ],
+        )
+    except SupabaseError as e:
+        raise _missing_rules_table(e) from e
+
+
+def save_ad_rule(
+    brand: str, rule_id: str | None, rule: dict[str, Any], by: str, c: SupabaseClient | None = None
+) -> dict[str, Any] | None:
+    """Add a rule (rule_id None) or change one of the brand's; returns the stored row, or None
+    when the rule to change is not the brand's (deleted meanwhile)."""
+    cl = _c(c)
+    store = _brand_store(brand, cl)
+    stamp = {"updated_by": by, "updated_at": _now()}
+    try:
+        if rule_id is None:
+            ids = {"workspace_id": str(store["workspace_id"]), "store_id": str(store["id"])}
+            row = {**ids, **rule, **stamp}
+            saved: dict[str, Any] | None = cl.insert_returning("ads_ad_rule", row)
+        else:
+            rows = cl.update_returning(
+                "ads_ad_rule",
+                [("id", f"eq.{rule_id}"), ("store_id", f"eq.{store['id']}")],
+                {**rule, **stamp},
+            )
+            saved = rows[0] if rows else None
+    except SupabaseError as e:
+        raise _missing_rules_table(e) from e
+    _changed()
+    return saved
+
+
+def delete_ad_rule(
+    brand: str, rule_id: str, c: SupabaseClient | None = None
+) -> dict[str, Any] | None:
+    """Delete one of the brand's rules; returns the deleted row, None when it was not there."""
+    cl = _c(c)
+    try:
+        rows = cl.delete_returning(
+            "ads_ad_rule",
+            [("id", f"eq.{rule_id}"), ("store_id", f"eq.{_brand_store(brand, cl)['id']}")],
+        )
+    except SupabaseError as e:
+        raise _missing_rules_table(e) from e
+    _changed()
+    return rows[0] if rows else None
+
+
+def _missing_rules_table(e: SupabaseError) -> SupabaseError:
+    if e.code in MISSING_TABLE:
+        return SupabaseError("schema_missing", "Run new-database-sql/ads_ad_rules.sql.")
+    return e

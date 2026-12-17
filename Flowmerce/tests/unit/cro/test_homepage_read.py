@@ -526,3 +526,56 @@ def test_a_robots_txt_that_redirects_inside_is_not_followed() -> None:
     got = hr.read_home("brand.example", httpx.MockTransport(handle), lambda s: None)
     assert got.status == "not_readable"
     assert hosts == ["brand.example"]
+
+
+# ----------------------------------------------------------------------------- a public file
+# CRO tap checks (owner, 16 Dec 2026): Meta's public pixel settings file, read with the same care.
+PIXEL_PATH = "/signals/config/111111111111111"
+PIXEL_URL = f"https://files.example{PIXEL_PATH}"
+
+
+def test_a_public_file_is_read_after_robots_txt_and_keeps_its_text() -> None:
+    js = 'optIn("111111111111111", "InferredEvents", true)'
+    transport, seen = site(
+        {"/robots.txt": httpx.Response(404), PIXEL_PATH: httpx.Response(200, text=js)}
+    )
+    got = hr.read_file(PIXEL_URL, transport, lambda s: None)
+    assert (got.status, got.text) == ("read", js)
+    assert seen == ["/robots.txt", PIXEL_PATH]
+
+
+def test_a_file_robots_txt_forbids_is_not_asked_for() -> None:
+    transport, seen = site(
+        {"/robots.txt": httpx.Response(200, text="User-agent: *\nDisallow: /signals/\n")}
+    )
+    got = hr.read_file(PIXEL_URL, transport, lambda s: None)
+    assert got.status == "refused" and seen == ["/robots.txt"]
+
+
+def test_a_file_that_fails_twice_is_failed_with_its_answer() -> None:
+    transport, seen = site(
+        {"/robots.txt": httpx.Response(404), PIXEL_PATH: [httpx.Response(502), httpx.Response(502)]}
+    )
+    sleep, waits = no_wait()
+    got = hr.read_file(PIXEL_URL, transport, sleep)
+    assert got.status == "failed" and "502" in got.message
+    assert seen.count(PIXEL_PATH) == 2 and waits == [hr.RETRY_WAIT]
+
+
+@pytest.mark.parametrize("code", [401, 403, 429])
+def test_a_file_the_site_refuses_is_refused(code: int) -> None:
+    transport, _ = site({"/robots.txt": httpx.Response(404), PIXEL_PATH: httpx.Response(code)})
+    assert hr.read_file(PIXEL_URL, transport, lambda s: None).status == "refused"
+
+
+def test_a_file_on_a_private_address_is_never_read(_dns: dict[str, list[str]]) -> None:
+    _dns["files.example"] = ["10.0.0.5"]
+    transport, seen = site({})
+    got = hr.read_file(PIXEL_URL, transport, lambda s: None)
+    assert got.status == "not_readable" and seen == []
+
+
+def test_a_homepage_read_keeps_its_text_for_the_tap_checks() -> None:
+    transport, _ = site({"/robots.txt": httpx.Response(404), "/": html()})
+    got = hr.read_home("brand.example", transport, lambda s: None)
+    assert got.text == PAGE

@@ -33,12 +33,13 @@ import logging
 import math
 from datetime import date, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 from ..seo.config import BrandConfig, config
 from ..seo.integrations import google
 from ..shipping.supabase import SupabaseClient, SupabaseError
-from . import behaviour, clarity, data, site_health
-from .config import STORE_BRAND, cro_client, cro_config, is_new_db, speed_key
+from . import behaviour, clarity, data, site_health, tap_facts
+from .config import STORE_BRAND, cro_client, cro_config, is_new_db, speed_key, tap_checks_on
 from .conversion import HUMAN, run
 from .landing import norm_path
 from .traffic import num, since
@@ -275,24 +276,50 @@ def _row(owner: dict[str, str], site: str, source: str, day: date, **rest: Any) 
 
 
 def lab_test(url: str, strategy: str, name: str, hooks: google.Hooks) -> dict[str, Any]:
-    """One lab test as the stored row's status, score, metrics, fixes and message. A time-out is
-    'did_not_finish'; another failure for this page, or an answer without a score (Lighthouse's
-    runtimeError), 'failed' with Google's message (the next page is still tested); a refused key
-    or the quota raises GoogleApiError, which stops the run."""
+    """One lab test as the stored row's status, score, metrics, fixes and message, plus `tools`:
+    what slows taps on a phone page (tap_facts.lab_summary; None on desktop or without an
+    answer). A time-out is 'did_not_finish'; another failure for this page, or an answer without a
+    score (Lighthouse's runtimeError), 'failed' with Google's message (the next page is still
+    tested); a refused key or the quota raises GoogleApiError, which stops the run."""
     try:
-        got = lab_result(google.pagespeed_run(url, strategy, speed_key(), name, hooks))
+        answer = google.pagespeed_run(url, strategy, speed_key(), name, hooks)
     except google.GoogleApiError as e:
         if e.state in ("refused", "quota"):
             raise
         status = "did_not_finish" if e.state == "timeout" else "failed"
         log.warning("PageSpeed lab test of %s: %s", name, e.message)
-        return {"status": status, "score": None, "metrics": {}, "fixes": [], "message": e.message}
+        return _not_tested(status, e.message)
+    got = lab_result(answer)
     error = got.pop("error")
     if got["score"] is None:
         message = f"Google gave no score for {name}: {error or 'no reason given'}."
         log.warning("PageSpeed lab test of %s: %s", name, message)
-        return {"status": "failed", "score": None, "metrics": {}, "fixes": [], "message": message}
-    return {**got, "status": "ok", "message": None}
+        return _not_tested("failed", message)
+    tools = _tool_summary(answer, url, name) if strategy == "mobile" and tap_checks_on() else None
+    return {**got, "status": "ok", "message": None, "tools": tools}
+
+
+def _tool_summary(answer: dict[str, Any], url: str, name: str) -> dict[str, Any] | None:
+    """CRO tap checks: what slows taps on this phone page (tap_facts.lab_summary). An answer it
+    cannot read is logged and skipped, so it never stops the day's lab tests."""
+    split = urlsplit(url)
+    try:
+        return tap_facts.lab_summary(answer, split.path or "/", split.hostname or "")
+    except (ValueError, TypeError, KeyError, AttributeError) as e:
+        log.warning("Tap checks: the lab answer for %s could not be summarised: %s", name, e)
+        return None
+
+
+def _not_tested(status: str, message: str) -> dict[str, Any]:
+    """A lab test without results: its status and why."""
+    return {
+        "status": status,
+        "score": None,
+        "metrics": {},
+        "fixes": [],
+        "message": message,
+        "tools": None,
+    }
 
 
 def read_lab(store: str, local_now: datetime, conn: behaviour.Connections) -> dict[str, Any]:
@@ -313,9 +340,13 @@ def read_lab(store: str, local_now: datetime, conn: behaviour.Connections) -> di
         "did_not_finish": 0,
         "failed": 0,
     }
+    phone_tools: list[dict[str, Any]] = []  # CRO tap checks: what slows taps, per phone page
     for rank, path in enumerate(paths):
         for device in DEVICES:
             got = lab_test(f"{site}{path}", device, f"{brand.id} {path} ({device})", hooks)
+            tools = got.pop("tools")
+            if tools:
+                phone_tools.append(tools)
             metrics = {"rank": rank, **got.pop("metrics")}
             c.upsert(
                 TABLE,
@@ -334,6 +365,8 @@ def read_lab(store: str, local_now: datetime, conn: behaviour.Connections) -> di
                 CONFLICT,
             )
             out[got["status"]] += 1
+    if tap_checks_on():
+        tap_facts.save_lab(owner, today, phone_tools, c)
     remove_old_rows(owner["store_id"], today, c)
     return out
 

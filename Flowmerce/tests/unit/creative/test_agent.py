@@ -365,6 +365,32 @@ def test_approving_an_ad_saves_the_idea_once(planned: list[dict[str, Any]]) -> N
     assert agent.state("ridhi")["items"][1]["conceptId"] == "7"
 
 
+def test_with_the_claims_guard_an_idea_that_claims_too_much_cannot_be_approved(
+    planned: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ADS_CLAIMS_GUARD", "on")
+    monkeypatch.setattr(agent, "_confirmed_claims", lambda brand: frozenset())
+    item = agent.state("ridhi")["items"][1]
+    agent._update("ridhi", item["id"], concept={**item["concept"], "hook": "Hand-quilted gift"})
+    shown = agent.state("ridhi")["items"][1]
+    assert shown["claimProblems"] == ["Says hand-quilted or hand-stitched: not confirmed."]
+    with pytest.raises(ValueError, match="cannot be approved: Says hand-quilted"):
+        agent.decide("ridhi", item["id"], "approve", "", "me")
+    assert planned == [] and agent.state("ridhi")["items"][1]["status"] == "open"
+    agent.decide("ridhi", item["id"], "skip", "wrong", "me")  # skipping is always allowed
+    monkeypatch.setattr(agent, "_confirmed_claims", lambda brand: frozenset({"hand_quilted"}))
+    agent.decide("ridhi", item["id"], "reopen", "", "me")
+    agent.decide("ridhi", item["id"], "approve", "", "me")
+    assert len(planned) == 1
+
+
+def test_without_the_claims_guard_ideas_show_no_claim_problems(
+    planned: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ADS_CLAIMS_GUARD", raising=False)  # whatever the local .env says
+    assert all("claimProblems" not in i for i in agent.state("ridhi")["items"])
+
+
 def test_the_brief_is_the_agents_cost_and_written_once(
     planned: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:

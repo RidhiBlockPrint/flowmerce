@@ -6,6 +6,11 @@ the facts (agent_facts.py), ask Claude once for the week's plan, keep it. Approv
 that needs a new ad saves it as a concept; its designer brief is a second, separate call. Nothing
 here changes an ad, a budget or the shop, and nothing is published.
 
+Claims guard (ADS_CLAIMS_GUARD, owner 17 Dec 2026): an open piece of work whose words claim
+something the owner has not confirmed for the brand (ads/claims_guard.py) shows the problems and
+cannot be approved, only skipped. Reading the confirmed claims falls back to "none confirmed"
+(logged in ads/service.py), the strictest answer.
+
 Off until somebody switches it on: each copy of Flowmerce keeps its own database and only one should
 spend. What it may spend is in agent_budget.py. Kept in app_settings: `creative_agent` (on or off)
 and `creative_agent:<brand>` (this week's plan and the last decisions), so no table is added.
@@ -22,6 +27,8 @@ import threading
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from ..ads import claims_guard
+from ..ads.config import claims_guard_on
 from ..seo.db import now
 from ..seo.integrations import claude
 from ..seo.services import ai_budget
@@ -111,10 +118,32 @@ def state(brand: str) -> dict[str, Any]:
         "to": saved.get("to"),
         "summary": saved.get("summary"),
         "notes": saved.get("notes") or [],
-        "items": saved.get("items") or [],
+        "items": _with_claims(brand, saved.get("items") or []),
         "error": saved.get("error"),
         "budget": agent_budget.state(),
     }
+
+
+def _with_claims(brand: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each open piece of work with `claimProblems`: what in its words is not confirmed (empty while
+    the claims guard is off). New dicts: the saved plan is not changed."""
+    if not claims_guard_on():
+        return items
+    confirmed = _confirmed_claims(brand)
+    return [
+        {**i, "claimProblems": _claim_problems(i, confirmed) if i["status"] == "open" else []}
+        for i in items
+    ]
+
+
+def _confirmed_claims(brand: str) -> frozenset[str]:
+    from ..ads import service as ads_service
+
+    return ads_service.confirmed_claims(brand)
+
+
+def _claim_problems(item: dict[str, Any], confirmed: frozenset[str]) -> list[str]:
+    return claims_guard.problems(agent_facts.item_words(item), confirmed)
 
 
 def waiting(brand: str) -> dict[str, Any]:
@@ -401,6 +430,13 @@ def decide(brand: str, item_id: str, action: str, reason: str, by: str) -> dict[
             return state(brand)
         if item["status"] not in _FROM[action]:
             raise ValueError(f"This is already {item['status']}; reload the page.")
+        if action == "approve" and claims_guard_on():
+            found = _claim_problems(item, _confirmed_claims(brand))
+            if found:
+                raise ValueError(
+                    "This idea cannot be approved: " + " ".join(found) + " Skip it, or confirm "
+                    "the claim on Ads > Rules if it is true."
+                )
         values: dict[str, Any] = {
             "status": _TO[action],
             "decidedBy": by,

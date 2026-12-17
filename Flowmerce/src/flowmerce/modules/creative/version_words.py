@@ -6,7 +6,10 @@ winner's current words and figures. Nothing is sent for rows already approved.
 
 The claims guard runs twice: the prompt lists what may and may not be said, and every drafted line
 is checked here afterwards (`problems`). A line that fails a check is still shown, as a draft with
-its problem named, so a person fixes it before approving; nothing is approved by Claude.
+its problem named, so a person fixes it before approving; nothing is approved by Claude. The claims
+themselves are the shared list in `ads/claims_guard.py` (17 Dec 2026); the block's
+`confirmed_claims` are the ones the owner ticked for the brand on Ads > Rules (empty while the
+guard is off, which judges every claim as not confirmed, as before).
 
 Cost: one call per winner, recorded under WORDS_KIND; the service holds each brand to
 WEEKLY_CAP_USD a week on top of the shared Claude budget (`seo/services/ai_budget.py`).
@@ -19,6 +22,7 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any
 
+from ..ads import claims_guard
 from ..ads.metrics import stale_offer_reasons
 
 WORDS_KIND = "creative_version_words"
@@ -32,50 +36,13 @@ FIRST_WEEK_ENDS = date(2026, 12, 13)
 def weekly_cap(today: date) -> float:
     """The brand's weekly allowance for brief words and ad texts on `today`."""
     return FIRST_WEEK_CAP_USD if today <= FIRST_WEEK_ENDS else WEEKLY_CAP_USD
+
+
 EFFORT = "low"
 MAX_TOKENS = 6000
 MAX_WORDS_CHARS = 1500
 
 BRAND_NAME = {"ridhi": "Ridhi", "cpc": "Cotton Print Club"}
-
-# Confirmed by the owner (memory: confirmed ad claims, 9 Dec 2026).
-ALLOWED_CLAIMS = (
-    "100% cotton",
-    "hand block printed in Jaipur",
-    "machine washable",
-    "quilts only: pre-washed, reversible, vacuum-packed",
-    "every print is made to order and sent",
-)
-# Not confirmed: never written, and caught again after the call.
-UNCONFIRMED = {
-    "hand-quilted / hand-stitched": re.compile(r"hand[\s-]*(quilt|stitch)", re.I),
-    # Reviewer, 9 Dec 2026: "Delivered before Christmas", "in time for the holidays", "Ships by
-    # Dec 20" slipped through the first version; a delivery promise is any arrive/deliver/ship/get
-    # it + by/before/in time, or "in time for" a holiday.
-    "an order-by date or Christmas delivery promise": re.compile(
-        r"order\s+by|shop\s+before|"
-        r"(arrive[sd]?|deliver(s|ed|y)?|ship(s|ped)?|get\s+it)\s+(by|before|in\s+time)|"
-        r"in\s+time\s+for\s+(christmas|xmas|the\s+holidays?|thanksgiving|hanukkah)|"
-        r"for\s+christmas\s+delivery|before\s+christmas",
-        re.I,
-    ),
-    "free shipping or no customs fees": re.compile(
-        r"free\s+((us|usa|uk|worldwide|express|fast)\s+)?(shipping|delivery)|ships?\s+(for\s+)?free|"
-        r"customs|duty[\s-]*free",
-        re.I,
-    ),
-    "a customer count": re.compile(
-        r"\b\d[\d,.]*\s*k?\+?\s*(happy\s+)?(customers|buyers|shoppers|homes)\b|"
-        r"\b(thousands|hundreds|millions)\s+of\s+(happy\s+)?(customers|buyers|shoppers|homes)\b",
-        re.I,
-    ),
-    # "4.9/5" or "4.9 stars" is a rating; "Card 4/5" (a carousel card) is not.
-    "a review or quote": re.compile(
-        r"[★⭐]|\breview(s|ed)?\b|\brated\b|\btestimonials?\b|\b\d\.\d\s*(/\s*5\b|stars?\b)|"
-        r"\b\d\s+stars?\b|out\s+of\s+5\s+stars|customers?\s+(say|said|love|rave)",
-        re.I,
-    ),
-}
 
 WORDS_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -151,18 +118,22 @@ def first_person_problems(words: str) -> list[str]:
     return [FIRST_PERSON_PROBLEM] if FIRST_PERSON.search(words) else []
 
 
-SYSTEM = (
-    "You write the exact words for new versions of a winning Meta ad for a home-textile brand "
-    "whose customers are US women aged 30-65. Each version changes ONE thing; you only write the "
-    "words of that one thing. Plain, warm, specific American English; no hashtags, no emojis, no "
-    "exclamation marks, no ALL CAPS words.\n"
-    "Only these product claims may be used: " + "; ".join(ALLOWED_CLAIMS) + ".\n"
-    "Never write: hand-quilted or hand-stitched; any order-by date, deadline or promise that an "
-    "order arrives by Christmas or by any date; free shipping; customs or duty; a number of "
-    "customers; reviews, star ratings or quotes; Black Friday, Cyber Monday, Thanksgiving or any "
-    "sale code. Prices and discounts only exactly as the winner's current words or the live offer "
-    "given below state them; never invent or change one."
-)
+def system(confirmed: frozenset[str] = frozenset()) -> str:
+    """Claude's standing instructions for the brand: the claims it may use and those it may not
+    (the shared guard's list, with the brand's confirmed claims allowed)."""
+    return (
+        "You write the exact words for new versions of a winning Meta ad for a home-textile brand "
+        "whose customers are US women aged 30-65. Each version changes ONE thing; you only write "
+        "the words of that one thing. Plain, warm, specific American English; no hashtags, no "
+        "emojis, no exclamation marks, no ALL CAPS words.\n"
+        "Only these product claims may be used: "
+        + "; ".join(claims_guard.allowed_lines(confirmed))
+        + ".\nNever write any of these: "
+        + "; ".join(claims_guard.forbidden_lines(confirmed))
+        + "; Black Friday, Cyber Monday, Thanksgiving or any sale code. Prices and discounts only "
+        "exactly as the winner's current words or the live offer given below state them; never "
+        "invent or change one."
+    )
 
 
 def prompt(brand: str, block: dict[str, Any], rows: list[dict[str, Any]]) -> str:
@@ -215,7 +186,11 @@ def draft(
     """{version_id: {"words", "problems"}} for the rows asked; a row Claude left out is missing.
     `call` is `claude._structured` (passed in so tests use a fake)."""
     out, _model = call(
-        SYSTEM, prompt(brand, block, rows), WORDS_SCHEMA, EFFORT, max_tokens=MAX_TOKENS
+        system(_confirmed(block)),
+        prompt(brand, block, rows),
+        WORDS_SCHEMA,
+        EFFORT,
+        max_tokens=MAX_TOKENS,
     )
     asked = {row["version_id"] for row in rows}
     drafted: dict[str, dict[str, Any]] = {}
@@ -227,12 +202,29 @@ def draft(
     return drafted
 
 
+def _confirmed(block: dict[str, Any]) -> frozenset[str]:
+    return frozenset(block.get("confirmed_claims") or ())
+
+
+def _claims_offer(block: dict[str, Any]) -> str:
+    """The live offer the claims are judged with: the brand's, for video and static alike (the
+    block's own `live_offer` is set for statics only), so the page and the approval agree."""
+    return str(block.get("claims_live_offer") or block.get("live_offer") or "")
+
+
+def stopping(words: str, block: dict[str, Any], today: date) -> list[str]:
+    """The problems that stop an approval while the claims guard is on: an unconfirmed claim or a
+    sale that is over. A price to check stays a warning (the person may know it is right)."""
+    found = claims_guard.problems(words, _confirmed(block), _claims_offer(block))
+    return found + stale_offer_reasons(words, today, 0)
+
+
 def problems(words: str, block: dict[str, Any], today: date) -> list[str]:
     """What a person must fix before approving: an unconfirmed claim, an old sale word, or a price
     or discount the winner's own words do not state. A discount above the block's max_offer_pct
     (the brand's highest live discount, 10 Dec 2026) is a problem even when the old words had it;
     without one, only a discount above 100% is."""
-    found = [f"Says {name}: not confirmed." for name, rx in UNCONFIRMED.items() if rx.search(words)]
+    found = claims_guard.problems(words, _confirmed(block), _claims_offer(block))
     ceiling = block.get("max_offer_pct") or 100
     found += [r if r.endswith(".") else f"{r}." for r in stale_offer_reasons(words, today, ceiling)]
     known = (

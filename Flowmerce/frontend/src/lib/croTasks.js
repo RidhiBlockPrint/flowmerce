@@ -17,8 +17,12 @@ export const TASK_TONE = { todo: 'neutral', doing: 'info', done: 'ok' };
 const CLAIM_PREFIX = 'writing:';
 /** Whether a task's change_log_id or experiment_id holds a real id (not empty, not a claim). */
 export const isFinished = (id) => !!id && !String(id).startsWith(CLAIM_PREFIX);
+/** A task from Site health's "Why taps are slow on phones" (cro/tap_checks.py KEY_PREFIX, owner 16 Dec 2026): Done starts
+ * no before/after check; the fix is judged on the phone tap trend. */
+export const judgedOnTapTrend = (task) => String(task.source_key ?? '').startsWith('tap_check:');
 /** A Done task whose Change log line or check is not there yet: pressing Done again retries them (reviewer, 10 Dec 2026). */
-export const doneUnfinished = (task) => task.status === 'done' && (!isFinished(task.change_log_id) || !isFinished(task.experiment_id));
+export const doneUnfinished = (task) => task.status === 'done'
+    && (!isFinished(task.change_log_id) || (!isFinished(task.experiment_id) && !judgedOnTapTrend(task)));
 /** Whether pressing a status button does anything: another status, or Done again to finish a Done task. */
 export const canPress = (task, status) => task.status !== status || (status === 'done' && doneUnfinished(task));
 export const NOBODY = '';   // the person filter / row for tasks not given to anyone yet

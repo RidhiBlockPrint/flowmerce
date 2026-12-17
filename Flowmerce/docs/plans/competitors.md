@@ -2,7 +2,8 @@
 
 Status (10 Dec 2026): **Phase 1 built locally with the playbook changes, uncommitted, both switches off.** The owner
 said "Yes, build it" on 10 Dec 2026. `new-database-sql/competitors.sql` was run on the new database on 10 Dec 2026 at the owner's request (report: 90 brands, 0 speed rows, 0 ads, private bucket, one hook-type check); read back through the app's own code the same day. Phase 2 (paid traffic
-estimates) is a comparison only and waits for the owner.
+estimates) is dropped: the owner wants no paid system (16 Dec 2026). Phase 1 is live on the Droplet with
+`CRO_COMPETITORS` and `CREATIVE_COMPETITOR_ADS` on (checked 16 Dec 2026).
 
 ## Built (10 Dec 2026)
 - **Database** (`new-database-sql/competitors.sql`, undo `competitors_rollback.sql`): `flowmerce.competitor` (seeded
@@ -129,7 +130,12 @@ Risk: routes.mjs, Creative.jsx, Cro.jsx and the docs already have other sessions
 3. `Cro.jsx` is 2,223 lines; Site health and other tabs could move to their own component files like Drop points did.
 4. Five `.env` backup copies in `Flowmerce/` (`.env.bak-20261209-switch`, `.env.before-*`) hold secrets; owner to decide whether to keep them. I will not touch them.
 
-## Phase 2 (paid): comparison only, waiting for the owner's decision
+## Phase 2 (paid): not going ahead
+**Owner, 16 Dec 2026: "in the competitors phase 2 we dont want any paid system to be used."** No vendor below is
+bought, trialled or connected. Phase 2 stays limited to free sources: the competitor list, Google's free speed data
+(CrUX, needs only a free Google key), the team's manual ads log, and the Meta Ad Library where it covers the ad. The
+table is kept only as a record of what was looked at.
+
 Prices read on the vendors' own pages on 10 Dec 2026. "Not seen" = not shown on the page.
 
 | Vendor | What we'd get for competitor traffic | Real monthly cost seen | Data feed / API | Free trial |

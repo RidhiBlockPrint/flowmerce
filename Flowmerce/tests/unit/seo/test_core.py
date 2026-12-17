@@ -152,7 +152,41 @@ def test_excel_round_trip_validation_and_duplicates(users):
         parse_workbook("gsc_pages", buf)
 
 
-def test_excel_gsc_import_feeds_analytics(users):
+# The tests share one database: a Search Console row left behind showed as Search clicks
+# in the Home tests that ran later (found 16 Dec 2026), so these tests remove their rows.
+IMPORTED_PAGE = "/blogs/blogs/formal-table"
+
+
+def _remove_imported_search_rows():
+    run(
+        "DELETE FROM gsc_page_daily WHERE brand_id = 'cpc' AND source = 'excel' AND page = ?",
+        IMPORTED_PAGE,
+    )
+
+
+@pytest.fixture
+def imported_search_rows_removed(users):
+    """The Search Console rows a test imports from Excel, removed when it ends."""
+    yield
+    _remove_imported_search_rows()
+
+
+@pytest.fixture
+def cpc_imported_search_row(users):
+    """One Cotton Print Club Search Console row imported from Excel, dated 5 days ago (the day it
+    gives), removed when the test ends."""
+    day = (datetime.now() - timedelta(days=5)).strftime("%Y-%m-%d")
+    run(
+        """INSERT INTO gsc_page_daily
+           (brand_id, date, page, clicks, impressions, ctr, position, source, imported_at)
+           VALUES (?,?,?,?,?,?,?,?,?)""",
+        "cpc", day, IMPORTED_PAGE, 12, 300, 0.04, 7.2, "excel", now(),
+    )
+    yield day
+    _remove_imported_search_rows()
+
+
+def test_excel_gsc_import_feeds_analytics(users, imported_search_rows_removed):
     d = datetime.now() - timedelta(days=5)
     buf = build_workbook("gsc_pages", [
         {"brand": "cpc", "date": d, "page": "https://cottonprintclub.com/blogs/blogs/formal-table", "clicks": 12, "impressions": 300, "position": 7.2, "source_timestamp": datetime.now()},
@@ -165,10 +199,10 @@ def test_excel_gsc_import_feeds_analytics(users):
     assert rep["source"]["kind"] == "excel" and rep["totals"]["clicks"] == 12
 
 
-def test_demo_data_only_in_explicit_demo_mode(users, monkeypatch):
+def test_demo_data_only_in_explicit_demo_mode(users, monkeypatch, cpc_imported_search_row):
     from flowmerce.modules.seo.config import config
     from flowmerce.modules.seo.util import HttpError
-    day = (datetime.now() - timedelta(days=5)).strftime("%Y-%m-%d")
+    day = cpc_imported_search_row
     with pytest.raises(HttpError) as e:           # normal mode: loading demo data is refused
         load_demo(users["admin"])
     assert e.value.code == "demo_mode_off"

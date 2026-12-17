@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 import { CAMPAIGN_COLUMNS, DEFAULT_RANGE, filterAds, filterCampaigns, platformFor, ratioTone, sortRows, tabsFor, writeEach } from '../src/lib/ads.js';
 import { groupStrip, presetRange, stripFrom } from '../src/lib/cro.js';
+import { platformLines } from '../src/demo/modules/ads.js';
 
 const get = (p) => demoRequest('GET', p);
 const close = (a, b, tol = 0.02) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
@@ -46,6 +47,20 @@ test('overview: MER is store sales over all ad spend, and platform sales are nev
     assert.ok(close(meta.metrics.total_spend.value, m.total_spend.value, 0.001), 'MER always uses all ad spend');
     assert.ok(['green', 'amber', 'red'].includes(all.gate.state));
     assert.ok(all.trend.length >= 14 && all.trend.every((d) => d.date && 'mer_ex_bulk' in d));
+});
+
+test('overview: Meta against Google carries delivery figures, a total row and the plain lines (owner, 17 Dec 2026)', async () => {
+    resetDemo();
+    const o = await get('/ads/overview?brand=ridhi&platform=all');
+    for (const p of o.platforms) {
+        for (const k of ['ctr', 'cpm', 'cpc', 'prev_purchases', 'prev_cpa']) assert.ok(k in p, `${p.platform} ${k}`);
+        assert.ok(close(p.ctr, (p.clicks / p.impressions) * 100, 0.1), `${p.platform} CTR is clicks per 100 impressions`);
+    }
+    const [meta, google] = o.platforms;
+    assert.equal(o.ad_total.impressions, meta.impressions + google.impressions, 'the total row adds up both platforms');
+    assert.ok(o.platform_lines.length >= 2 && o.platform_lines.length <= 3);
+    const better = meta.roas >= google.roas ? 'Meta' : 'Google';
+    assert.ok(o.platform_lines[0].startsWith(meta.roas === google.roas ? 'Both' : better), 'the first line names the higher return');
 });
 
 test('a bulk order counts in store sales but not in the excl. bulk figures; raising the limit puts it back', async () => {
@@ -177,6 +192,45 @@ test('the live offer is set and cleared on Rules, and refused when too long (own
     assert.equal((await get('/ads/rules?brand=ridhi')).offer.live_offer, null, 'an empty offer clears it');
     await assert.rejects(demoRequest('PATCH', '/ads/rules/offer?brand=ridhi', { live_offer: 'x'.repeat(201) }), (e) => e.status === 400);
     await assert.rejects(demoRequest('PATCH', '/ads/rules/offer?brand=ridhi', { old_codes: 'BLACK20' }), (e) => e.status === 400);
+    resetDemo();
+});
+
+test('claims are confirmed per brand on Rules; a delivery promise never (claims guard, 17 Dec 2026)', async () => {
+    resetDemo();
+    const { claims } = await get('/ads/rules?brand=ridhi');
+    assert.ok(claims.ready && claims.always_allowed.includes('100% cotton'));
+    assert.ok(claims.items.every((c) => !c.confirmed), 'nothing confirmed until the owner ticks it');
+    await demoRequest('PATCH', '/ads/rules/claims?brand=ridhi', { free_shipping: true });
+    const mark = async (brand, key) => (await get(`/ads/rules?brand=${brand}`)).claims.items.find((c) => c.key === key).confirmed;
+    assert.equal(await mark('ridhi', 'free_shipping'), true);
+    assert.equal(await mark('cpc', 'free_shipping'), false, 'each brand has its own list');
+    await demoRequest('PATCH', '/ads/rules/claims?brand=ridhi', { free_shipping: false });
+    assert.equal(await mark('ridhi', 'free_shipping'), false);
+    for (const body of [{ date_promise: true }, { made_up: true }, { reviews: 'yes' }, {}])
+        await assert.rejects(demoRequest('PATCH', '/ads/rules/claims?brand=ridhi', body), (e) => e.status === 400, JSON.stringify(body));
+    resetDemo();
+});
+
+test('rules for specific ads are added, changed, switched off and deleted per brand (17 Dec 2026)', async () => {
+    resetDemo();
+    const card = async (brand) => (await get(`/ads/rules?brand=${brand}`)).ad_rules;
+    assert.deepEqual((await card('ridhi')).rules, []);
+    const choices = await get('/ads/rules/ad-choices?brand=ridhi');
+    assert.ok(choices.campaign.length && choices.ad_set.length && choices.ad.length);
+    const ad = choices.ad[0];
+    const body = { name: 'Slow test', scope_kind: 'ad', scope_id: ad.id, scope_label: ad.label, numbers: { test_spend: 130 }, conditions: [] };
+    const { rule } = await demoRequest('POST', '/ads/rules/ad-rules?brand=ridhi', body);
+    assert.equal((await card('ridhi')).rules.length, 1);
+    assert.equal((await card('cpc')).rules.length, 0, 'each brand has its own rules');
+    await assert.rejects(demoRequest('POST', '/ads/rules/ad-rules?brand=ridhi', { ...body, name: 'Clash' }), (e) => e.status === 400 && /already sets test_spend/.test(e.message));
+    await demoRequest('PATCH', `/ads/rules/ad-rules/${rule.id}?brand=ridhi`, { ...body, enabled: false });
+    assert.equal((await card('ridhi')).rules[0].enabled, false);
+    for (const bad of [{ ...body, name: '' }, { ...body, numbers: {} }, { ...body, numbers: { budget_step_pct: 10 } },
+        { ...body, numbers: {}, conditions: [{ measure: 'spend', window: '3d', op: 'above', value: 50 }] }])
+        await assert.rejects(demoRequest('POST', '/ads/rules/ad-rules?brand=ridhi', bad), (e) => e.status === 400, JSON.stringify(bad));
+    await demoRequest('DELETE', `/ads/rules/ad-rules/${rule.id}?brand=ridhi`);
+    assert.deepEqual((await card('ridhi')).rules, []);
+    await assert.rejects(demoRequest('DELETE', `/ads/rules/ad-rules/${rule.id}?brand=ridhi`), (e) => e.status === 400);
     resetDemo();
 });
 
@@ -457,4 +511,10 @@ test('Today: placement or audience cards come only from device, placement and ag
         assert.equal(x.tab, 'audiences');
         assert.equal(x.confidence, 'Medium');
     }
+});
+
+test('overview lines: with no cost change the purchases line names the cost in dollars, like the server', () => {
+  const row = (platform, spend, roas, purchases, cpa) => ({ platform, spend, roas, purchases, cpa, prev_cpa: cpa, prev_roas: roas, share_of_spend: 50 });
+  const lines = platformLines([row('meta', 1000, 2, 40, 1234.5), row('google', 1000, 1, 10, 100)]);
+  assert.equal(lines[1], 'Meta brings 80% of purchases, at $1,234.50 each.');
 });

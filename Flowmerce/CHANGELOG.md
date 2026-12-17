@@ -163,6 +163,139 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   caught (before the layout fixes for the card; those are pinned by source checks and the browser). pytest 4529, ruff, mypy, node 521, build: all passed. Browser on real data (Ridhi and CPC) at 1440 px,
   1920 px and 390 px (no page overflow).
 - Way back: `git revert` of this change.
+## 2026-12-17 (Ads: rules for specific ads, switched off)
+
+### Added
+- **Rules for specific ads** (owner, 17 Dec 2026; `docs/plans/ads-ad-rules.md`), behind `ADS_AD_RULES` (off). Ads >
+  Rules gets "Rules for specific ads": a person with Full access to Ads can add, change, switch off and delete a rule for
+  one ad, an ad set, a campaign or a product line. A rule holds its own numbers (they replace the brand rules for those
+  ads: verdicts, fair tests, proven bench, move to CBO, a campaign's size and budget calls; the most specific rule wins)
+  and/or up to 3 conditions with an action (Stop, Lower or Raise the budget, Fix, Look), which become a "Rule" fix on
+  Checks and a card on Today. An ad judged by its own rule says so in its reason. Two switched-on rules for the same ads
+  may not set the same number. Every change is in the audit log. Needs `new-database-sql/ads_ad_rules.sql` (not run).
+  No Claude spend, no Meta reads; the ads to pick from are read only when the form opens.
+
+### Fixed
+- Three claims-guard tests (`test_checks_service`, `creative/test_agent`, `creative/test_version_briefs`) failed when
+  the local `.env` had `ADS_CLAIMS_GUARD=on`; they now clear the setting themselves.
+
+## 2026-12-17 (Ads Overview: shorter plan, Meta against Google in one table)
+
+### Changed
+- **Ads > Overview reworked for managers, team leads, directors and the CEO** (owner, 17 Dec 2026, chose option B with
+  option C's lines from samples inspired by Triple Whale, Northbeam, Polar and Motion). No switch (owner's choice);
+  still one request when the page opens, no new database reads, no AI cost.
+  - **Today's plan is one band, about half its old height** (182 px against 358 px at 1440 px): the spend call and the
+    budget on one line, a slim meter, and the top 3 to-dos of Ads > Today as one-line items.
+  - **Four headline figures**: store sales, ad spend, blended ROAS (store sales per $1 of all ads) and the daily goal, which
+    keeps its "Change goal" pencil and the "days reached it" line.
+  - **Meta and Google in one table**: share of spend, spend, sales each claims, platform ROAS, purchases, cost per purchase,
+    CTR, CPM, CPC and a 14-day ROAS line, each money figure with its change; a store total row (store sales, blended
+    ROAS, orders, ad cost per order). Up to 1366 px the claimed sales and the 14-day line make way; up to 1180 px and on
+    phones each platform is a card.
+  - **"What it means"**: up to three plain lines under the table, written by fixed rules (`ads/metrics.py`
+    `platform_lines`): which platform returns more per $1, which brings most purchases, and a "Watch" line when a
+    platform's ROAS fell or its cost per purchase rose by 10% or more.
+  - **Charts**: ad spend a day and ROAS a day, split by Meta and Google (the blended ROAS against the target).
+  - The overview answer (`GET /api/ads/overview`) gains per platform impressions, clicks, CTR, CPM, CPC and the
+    previous period's purchases and cost per purchase, plus `ad_total` and `platform_lines`.
+
+- **Each Overview figure is named for what it counts** (owner, 17 Dec 2026): the big ROAS tile is "Blended ROAS"
+  (store sales ÷ all ad spend; also the brand cards, the ROAS chart's line and the company view's "Company blended ROAS" tile), the table's column is "Platform ROAS"
+  (each platform's own claim), the goal tile is "Daily goal · last 7 days", the plan says "Ad spend a day (7-day avg)"
+  and names its meter "Blended ROAS", and the day and period strips say "store sales and blended ROAS" in their heading.
+  **Store sales** now leaves bulk orders out, like every other store figure on the page (its tooltip names the bulk
+  orders not counted), so store sales ÷ ad spend equals the Blended ROAS beside it.
+### Removed
+- From the Overview: the average order value figure, the goal's ring and 7-day columns, the four small figures box and
+  the two Meta and Google cards (store orders and ad cost per order moved into the table's total row). Way back: revert
+  this commit on `next`.
+
+## 2026-12-17 (Meta Ads phase 3: the offer and claims guard, switched off)
+
+### Added
+- **The offer and claims guard** (owner, 17 Dec 2026; `docs/plans/ads-claims-guard.md`), behind `ADS_CLAIMS_GUARD`
+  (off). One list of claims from the owner's notes (`ads/claims_guard.py`): hand-quilted, a customer count, free
+  shipping, no customs fees, 46% / 45% off, reviews and ratings, a delivery-date promise. Ads > Rules gets "Claims our
+  ads may make", ticked per brand (a date promise can never be ticked; each save is in the audit log). A live ad whose
+  text makes an unconfirmed claim is a "Claim" fix on Ads > Checks and a Set-up check card on Today. Brief words and
+  Creative agent ideas with an unconfirmed claim cannot be approved. Needs `new-database-sql/ads_claims.sql`; until
+  then nothing counts as confirmed. No Claude spend, no Meta reads.
+
+### Changed
+- **Creative's brief words use the shared claims list** (always, switch or not): "46% or 45% off a product" is now a
+  claim to check (the owner's notes list it as unconfirmed), free shipping and no customs fees are two claims, and a
+  delivery promise is judged with CRO's reviewed words ("delivered by DHL" is no longer a promise), plus relative days
+  and delivery times ("ships by tomorrow", "arrives in 5 days"; a dispatch time like "ships within 3 days" is not one). Claude's
+  instructions for the briefs list the brand's allowed and forbidden claims from the same list.
+- **CRO's homepage ideas** read the date-promise words from the shared guard, which now also drops ideas promising
+  a relative day or a delivery time ("arrives in 5 days").
+
+## 2026-12-16 (Ridhi returns are 90 days; Competitors phase 2 dropped)
+
+### Fixed
+- **Ridhi's brand voice file says 90-day returns**, not 30 (owner, 16 Dec 2026: "make it 90 days"; the live policy is
+  90 days). `seo/knowledge/ridhi/02-brand-voice-bible.md`, the Store facts table that Claude reads before writing a
+  blog or brief. Cotton Print Club's files still say 30 days: that is CPC's own policy and was not changed.
+
+### Changed
+- **Competitors, phase 2: no paid system** (owner, 16 Dec 2026). The paid traffic tools compared on 10 Dec
+  (Similarweb, Semrush, SE Ranking, Ahrefs, Attention Insight) are not bought or trialled; the plan
+  `docs/plans/competitors.md` records the decision. No code changed.
+
+## 2026-12-16 (CRO Homepage ideas: no order-by date or Christmas delivery promise)
+
+### Changed
+- **Claude's homepage ideas never suggest an order-by date** (owner, 16 Dec 2026: "Add the rule", applying the rule
+  of 9 Dec 2026: no order-by date or Christmas delivery promise until a real date is set from the shipping times).
+  Claude's instructions say so, and `cro/homepage_claude.py` drops any idea about the order-by signal or worded as a
+  delivery promise ("order by" or "arrive by" a date or holiday, last day to order, any deadline or shipping cut-off,
+  "Christmas delivery"), counted as `order_by_promise` in the log (the page shows only how many ideas were left out).
+  "Arrive by phone" or "in order by price" are kept, and brands' own quotes may still say it. The "They do it, we
+  don't" cards no longer suggest an order-by line or "the last shipping day". Found on the first live run (15 Dec
+  2026), where Ridhi's top idea was a Christmas order-by date.
+
+## 2026-12-16 (CRO Site health: why taps are slow on phones, switched off)
+
+### Added
+- **"Why taps are slow on phones" on CRO > Site health** (owner, 16 Dec 2026: "can we have these changes into
+  flowmerce so that the team can see those there and fix them"; plan `docs/plans/cro-tap-checks.md`, approved "Yes, as
+  recommended"), behind the new switch `CRO_TAP_CHECKS` (off by default). Our phone tap figure against Google's 200 ms
+  and the competitors we track; what slows taps (heavy tools, two chats, two Meta pixels, two Tag Manager containers,
+  Meta automatic events, scripts run twice, two session recorders, two affiliate apps, too many page elements), each
+  with its fix, where it is made and who makes it; the tools on our phone pages with the ones we need marked; and the
+  8-week tap trend with the days fixes were marked Done. Tools we need (Clarity, Google tags, Meta pixel, Klaviyo,
+  Omnisend, Judge.me, Kaching) are never told to go, only to load later. Red items are also Action plan cards with
+  Assign; Done writes the Change log line and starts no conversion check (the fix is judged on the tap trend about 4
+  weeks later). Flowmerce only reads the stores. New files `cro/tap_facts.py`, `cro/tap_checks.py`; the facts come
+  from the daily lab test (`speed_tests.py`) and the weekly homepage read (`homepage_ideas.py`), plus one read a week of
+  Meta's public pixel settings file (`homepage_read.read_file`, robots.txt obeyed). New table
+  `flowmerce.cro_site_check` (`new-database-sql/cro_site_check.sql`, run by the owner 16 Dec 2026; undo `cro_site_check_rollback.sql`).
+  Site health stays one request.
+
+### Changed
+- Site health's tap section reads its four stored parts at the same time (the page's own runner, `service._together`).
+  Measured on live data from this computer when the owner had it switched on locally (16 Dec 2026): one after another
+  they took Site health from 0.30 s to 0.89 s; together it is about 0.31 s with the switch on or off, for both brands.
+  The switch stays off on the Droplet.
+- Team tasks: a Done task from a tap-speed card is no longer offered "press Done again" for a check it never gets.
+
+## 2026-12-16 (Ads: Checks' ad pictures are saved again)
+
+### Fixed
+- The Droplet never saved any ad pictures for Ads > Checks (the 9:16 check): the database refuses a batch whose rows
+  have different fields ("All object keys must match", in the Droplet's log on 16 Dec), and the row for an ad shown
+  from an existing post had no width and height. That row now carries empty ones (`ads/sync.py` `media_rows`), and a
+  test checks every row of a mixed read has the same fields. Checks: full pytest 4,396 pass; the new test fails on the
+  old code.
+
+## 2026-12-16 (Tests: two Home tests no longer fail after the SEO tests)
+
+### Fixed
+- `tests/unit/seo/test_core.py` left an imported Cotton Print Club Search Console row (12 clicks) in the shared test
+  database, so Home's "no data means empty, not zero" tests failed whenever they ran after it. Each Search Console
+  test now adds and removes its own row. Test-only: the Home page itself was right. Checks: full pytest 4,395 pass;
+  with the clean-up removed the two Home tests fail again.
 
 ## 2026-12-16 (CRO: the Impressions step always on; Team tasks in an Action plan dropdown)
 
@@ -333,6 +466,7 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   else is a 400). `GET /api/cro/page-clicks` now includes `changes`, read alongside the rest. It is still one request;
   cold 3 to 6 s, measured 16 Dec 2026 (GA4's speed varies), then a few ms. `page_clicks.site_pattern` is shared by both.
 - The weeks table shows the week's Monday ("7 Dec"), so it fits a phone without scrolling sideways.
+
 
 ## 2026-12-16 (Team access: the old Supabase-era fallback removed)
 
