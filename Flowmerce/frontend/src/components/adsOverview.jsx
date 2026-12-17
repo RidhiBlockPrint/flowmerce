@@ -3,7 +3,7 @@
  * 17 Dec 2026: "the plan half the height, Meta and Google compared separately"). In the CRO Overview's visual language
  * (serif card titles, big figures, coloured change chips, the strip):
  *   1. Today's plan in one band: the spend call in plain words, a slim meter that shows why, the top 3 to-dos.
- *   2. Four headline figures: store sales, ad spend, store ROAS and the daily goal (editable in place).
+ *   2. Four headline figures: store sales, ad spend, blended ROAS and the daily goal (editable in place).
  *   3. Meta against Google in one table (inspired by Northbeam's breakdown table), a store total row, and up to three
  *      plain lines on what it means (written by the server's rules, no AI).
  *   4. The day tiles and the spend / ROAS charts by platform.
@@ -80,6 +80,7 @@ export function MerMeter({ mer3, mer7, red, green, target }) {
     const dot = (v, cls) => (v === null || v === undefined ? null : <span className={`ads-meter-dot ${cls}`} style={{ left: at(v) }}/>);
     return (<div className="ads-meter" role="img" aria-label={`Store sales per $1 of ads: last 3 days ${x2(mer3)}, last 7 days ${x2(mer7)}. Cut back below ${x2(red)}, grow from ${x2(green)}.`}>
       <div className="ads-meter-legend">
+        <span className="ads-meter-name">Blended ROAS</span>
         <span><i className="ads-meter-key d3"/>Last 3 days <b>{x2(mer3)}</b></span>
         <span><i className="ads-meter-key d7"/>Last 7 days <b>{x2(mer7)}</b></span>
         <span><i className="ads-meter-key tg"/>Target <b>{x2(target)}</b></span>
@@ -122,7 +123,7 @@ export function TodayPlan({ gate, lines, targets, today, onToday, warning }) {
             <span className="ads-verdict-title">{v.title}</span>
           </div>
           <div className="ads-budget" title="Total ad spend a day: the average of the last 7 days, and what the rule suggests for the next 3 days">
-            <span className="muted small">Daily ad spend now</span><b>{usd(gate.avg_daily_spend_7d)}</b>
+            <span className="muted small">Ad spend a day (7-day avg)</span><b>{usd(gate.avg_daily_spend_7d)}</b>
             {gate.state === 'unknown' ? null : (<>
               <Icon name="arrowRight" size="sm"/>
               <span className="muted small">Suggested</span><b style={{ color: g.ink }}>{usd(gate.recommended_daily_spend)}</b>
@@ -175,8 +176,8 @@ export function GoalTile({ goal, days, onSave }) {
         setSaving(true);
         try { await onSave(n); setEditing(false); } finally { setSaving(false); }
     };
-    return (<section className="card ads-kpi ads-goal-tile" title={`Average store sales a day over the last 7 days (${usd(goal.avg_sales_7d)}) against the daily goal. Ad spend the goal needs: ${goal.spend_needed === null ? '—' : usd(goal.spend_needed)} a day at the last 7 days' ROAS.`}>
-      <div className="ads-kpi-label">Daily goal
+    return (<section className="card ads-kpi ads-goal-tile" title={`Average store sales a day over the last 7 days (${usd(goal.avg_sales_7d)}) against the daily goal. Ad spend the goal needs: ${goal.spend_needed === null ? '—' : usd(goal.spend_needed)} a day at the last 7 days' blended ROAS.`}>
+      <div className="ads-kpi-label">Daily goal · last 7 days
         {editing || !onSave ? null : <Button size="sm" variant="ghost" icon="edit" aria-label="Change the daily sales goal"
           onClick={() => { setDraft(String(goal.daily_sales_goal)); setEditing(true); }}/>}</div>
       <div className="ads-kpi-value"><CountUp value={`${pct}%`}/></div>
@@ -223,7 +224,7 @@ export function PlatformTable({ d, vs }) {
         <span className="muted xs" title={`${d.notes.join(' ')} Each platform counts the sales it claims; the store's own sales are the total.`}>{vs} <Icon name="info" size="sm"/></span></div>
       <table className="ads-cmp-table">
         <thead><tr>
-          <th>Platform</th><th>Share of spend</th><th>Spend</th><th title="Sales the platform claims for its ads">Sales it claims</th><th>ROAS</th>
+          <th>Platform</th><th>Share of spend</th><th>Spend</th><th title="Sales the platform claims for its ads">Sales it claims</th><th title="Sales the platform claims for every $1 it spent">Platform ROAS</th>
           <th>Purchases</th><th>Cost / purchase</th><th title="Clicks per 100 impressions">CTR</th><th title="Cost per 1,000 impressions">CPM</th>
           <th title="Cost per click">CPC</th><th>ROAS, 14 days</th>
         </tr></thead>
@@ -238,7 +239,7 @@ export function PlatformTable({ d, vs }) {
               {p.share_of_spend === null ? DASH : `${Math.round(p.share_of_spend)}%`}</span></td>
             <td data-label="Spend"><Fig value={usd(p.spend)} change={changeOf(p.spend, p.prev_spend)} good="none"/></td>
             <td data-label="Sales it claims">{usd(p.value)}</td>
-            <td data-label="ROAS"><Fig value={<Ratio value={p.roas} target={p.platform === 'meta' ? d.targets.roas : null} strong/>} change={changeOf(p.roas, p.prev_roas)}/></td>
+            <td data-label="Platform ROAS"><Fig value={<Ratio value={p.roas} target={p.platform === 'meta' ? d.targets.roas : null} strong/>} change={changeOf(p.roas, p.prev_roas)}/></td>
             <td data-label="Purchases"><Fig value={count(p.purchases)} change={changeOf(p.purchases, p.prev_purchases)}/></td>
             <td data-label="Cost / purchase"><Fig value={money2(p.cpa)} change={changeOf(p.cpa, p.prev_cpa)} good="down"/></td>
             <td data-label="CTR">{pct1(p.ctr)}</td>
@@ -247,11 +248,11 @@ export function PlatformTable({ d, vs }) {
             <td data-label="ROAS, 14 days">{spark(SPARK_FIELD[p.platform], PLATFORM_COLOR[p.platform])}</td>
           </tr>)))}
           <tr className="ads-cmp-total">
-            <td data-label="Platform" title="The store's own count, each order once: store sales and ROAS leave bulk orders out; orders and ad cost per order count every order">All ads (store&rsquo;s count)</td>
+            <td data-label="Platform" title="The store's own count, each order once: store sales and blended ROAS leave bulk orders out; orders and ad cost per order count every order">All ads (store&rsquo;s count)</td>
             <td data-label="Share of spend">100%</td>
             <td data-label="Spend"><Fig value={usd(m.total_spend.value)} change={m.total_spend.change_pct} good="none"/></td>
             <td data-label="Store sales excl. bulk"><Fig value={usd(m.sales_ex_bulk.value)} sub="store, excl. bulk"/></td>
-            <td data-label="Store ROAS"><Fig value={<Ratio value={m.mer_ex_bulk.value} target={d.targets.mer}/>} change={m.mer_ex_bulk.change_pct} sub="store ROAS"/></td>
+            <td data-label="Blended ROAS"><Fig value={<Ratio value={m.mer_ex_bulk.value} target={d.targets.mer}/>} change={m.mer_ex_bulk.change_pct} sub="blended ROAS"/></td>
             <td data-label="Store orders"><Fig value={count(m.orders.value)} change={m.orders.change_pct} sub="store orders"/></td>
             <td data-label="Ad cost per order"><Fig value={money2(m.cost_per_order.value)} change={m.cost_per_order.change_pct} good="down" sub="ad cost per order"/></td>
             <td data-label="CTR">{pct1(t.ctr)}</td>
@@ -270,14 +271,15 @@ export function PlatformTable({ d, vs }) {
 
 /* ------------------------------------------------------------------ the last 14 days */
 /** One tile per day, as on the CRO page: weekday, date, store sales, and a bar coloured by that day's MER. The
- * tiles say "ROAS" for it (team feedback, 12 Dec 2026), as the Overview's big tile does. */
+ * tiles say "ROAS" for it (team feedback, 12 Dec 2026) and the heading names it blended ROAS (owner, 17 Dec 2026), as the big tile
+ * does; "Blended" does not fit in a tile. */
 const MER_LEGEND = (<div className="row" style={{ gap: 6 }}>
   <span className="lane-chip lane-live">Grow</span><span className="lane-chip lane-event">Hold</span><span className="lane-chip lane-due">Cut back</span>
 </div>);
 
 /* Both brands together (the company view) have no single spend call, so a tile's bar there says how its MER compares
  * with the other tiles shown instead. */
-const RELATIVE_LEGEND = (<div className="row" style={{ gap: 6 }} title="ROAS (store sales ÷ all ad spend) against the other tiles shown">
+const RELATIVE_LEGEND = (<div className="row" style={{ gap: 6 }} title="Blended ROAS (store sales ÷ all ad spend) against the other tiles shown">
   <span className="lane-chip lane-live">ROAS above usual</span><span className="lane-chip lane-event">Usual</span><span className="lane-chip lane-due">Below usual</span>
 </div>);
 const BAND = { green: 'z-high', amber: 'z-mid', red: 'z-low' };
@@ -287,12 +289,12 @@ export function AdsDayStrip({ days, onPick, onUnit, relative = false }) {
     const bar = (d) => (relative ? (conversionBand(d.mer_ex_bulk, scale) ? `z-${conversionBand(d.mer_ex_bulk, scale)}` : 'z-none') : BAND[d.colour] ?? 'z-none');
     return (<div className="ov-strip-wrap">
       <div className="ov-strip-head">
-        <div className="row" style={{ gap: 12 }}><b>Last {days.length} days</b><UnitSwitch unit="day" onUnit={onUnit}/></div>
+        <div className="row" style={{ gap: 12 }}><b>Last {days.length} days <span className="muted small" style={{ fontWeight: 500 }}>· store sales and blended ROAS</span></b><UnitSwitch unit="day" onUnit={onUnit}/></div>
         {relative ? RELATIVE_LEGEND : MER_LEGEND}
       </div>
       <div className="ov-strip" role="group" aria-label="Pick a day">
         {days.map((d) => (<button key={d.date} type="button" className={`ov-day${d.in_range ? ' in' : ''}`} onClick={() => onPick(d.date)}
-          title={`${weekday(d.date)} ${fmtDay(d.date)}: store sales ${usd(d.sales_ex_bulk)}, ad spend ${usd(d.spend)}, ROAS ${x2(d.mer_ex_bulk)}`}>
+          title={`${weekday(d.date)} ${fmtDay(d.date)}: store sales ${usd(d.sales_ex_bulk)}, ad spend ${usd(d.spend)}, blended ROAS ${x2(d.mer_ex_bulk)}`}>
           <span className="w">{weekday(d.date)}</span>
           <span className="n">{Number(d.date.slice(8))}</span>
           <span className="o">{usd(d.sales_ex_bulk)}</span>
@@ -318,10 +320,10 @@ export function AdsPeriodStrip({ q, unit, today, from, to, onPick, onUnit }) {
     const mer = (p) => (p.totals.spend ? p.value / p.totals.spend : null);
     // Without the spend call's lines (both brands together) the bar compares the tile's MER with the other tiles.
     const scale = lines ? null : conversionScale(periods.map(mer));
-    return (<PeriodTiles title="store sales" legend={lines ? MER_LEGEND : RELATIVE_LEGEND} unit={unit} onUnit={onUnit} periods={periods} from={from} to={to} onPick={onPick}
+    return (<PeriodTiles title="store sales and blended ROAS" legend={lines ? MER_LEGEND : RELATIVE_LEGEND} unit={unit} onUnit={onUnit} periods={periods} from={from} to={to} onPick={onPick}
       lines={(p) => [usd(p.value), `ROAS ${x2(mer(p))}`]}
       band={(p) => (!lines ? conversionBand(mer(p), scale) : mer(p) === null ? null : mer(p) >= lines.green ? 'high' : mer(p) >= lines.red ? 'mid' : 'low')}
-      tip={(p) => `${periodName(p, unit)} (${fmtDay(p.from)} – ${fmtDay(p.to)}${p.partial ? ', so far' : ''}): store sales ${usd(p.value)}${changeText(p, word, usd)}, ad spend ${usd(p.totals.spend)}, ROAS ${x2(mer(p))}`}/>);
+      tip={(p) => `${periodName(p, unit)} (${fmtDay(p.from)} – ${fmtDay(p.to)}${p.partial ? ', so far' : ''}): store sales ${usd(p.value)}${changeText(p, word, usd)}, ad spend ${usd(p.totals.spend)}, blended ROAS ${x2(mer(p))}`}/>);
 }
 
 /* ------------------------------------------------------------------ both brands (the company view) */
@@ -356,7 +358,7 @@ export function BrandCard({ b, onOpen }) {
       <div className="ads-brand-figs">
         <div><span>Ad spend</span><b>{usd(m.total_spend.value)}</b><ChangeChip value={m.total_spend.change_pct} good="none"/></div>
         <div><span>Store sales</span><b>{usd(m.sales_ex_bulk.value)}</b><ChangeChip value={m.sales_ex_bulk.change_pct}/></div>
-        <div><span>ROAS</span><b className={merTone ? `t-${merTone}` : ''}>{x2(m.mer_ex_bulk.value)}</b><ChangeChip value={m.mer_ex_bulk.change_pct}/></div>
+        <div><span>Blended ROAS</span><b className={merTone ? `t-${merTone}` : ''}>{x2(m.mer_ex_bulk.value)}</b><ChangeChip value={m.mer_ex_bulk.change_pct}/></div>
         <div title="Average store sales a day over the last 7 days, against the brand's daily goal"><span>Daily goal</span><b>{b.goal.pct_of_goal}%</b>
           <span className="muted xs">of {usd(b.goal.daily_sales_goal)}</span></div>
       </div>

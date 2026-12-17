@@ -2272,6 +2272,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ads-plan .ads-meter { gap: 6px; }
 .ads-plan .ads-meter-legend { font-size: 12px; gap: 4px 14px; }
 .ads-plan .ads-meter-legend b { font-size: 13px; }
+.ads-meter-name { font-weight: 600; color: var(--ink-2); }
 .ads-plan .ads-meter-bar { height: 16px; }
 .ads-plan .ads-meter-track { height: 8px; }
 .ads-plan .ads-meter-dot { width: 14px; height: 14px; }

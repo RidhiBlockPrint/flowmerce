@@ -156,7 +156,7 @@ function CompanyOverview({ rq, onOpen, today, unit, onUnit, onPickDay }) {
               <KpiTile label="Company ad spend" block={m.spend} format={usd} good="none" spark={spark('spend')} sparkColor="var(--ink-2)"
                 help="Meta and Google ad spend of both brands in these days, in dollars."/>
               <KpiTile label="Store sales" block={m.sales_ex_bulk} format={usd} spark={spark('sales_ex_bulk')}
-                help="Both stores' orders as placed, bulk orders left out (as in ROAS)."/>
+                help="Both stores' orders as placed, bulk orders left out (as in blended ROAS)."/>
               <KpiTile label="Company ROAS" block={m.mer_ex_bulk} format={x2} spark={spark('mer_ex_bulk')} sparkColor={SERIES.mer}
                 help="Both stores' sales for every $1 of both brands' ad spend, bulk orders left out; also called MER."/>
               <KpiTile label="Ad cost per order" block={m.cost_per_order} format={(v) => usd(v, 2)} good="down"
@@ -194,7 +194,7 @@ function AccountsLine({ settings, platform }) {
 /* ------------------------------------------------------------------ Overview */
 /**
  * The Overview for managers, team leads, directors and the CEO (owner request 2026-11-24, reworked 17 Dec 2026): the
- * strip, today's plan in one band, four headline figures (store sales, ad spend, store ROAS, the editable daily goal),
+ * strip, today's plan in one band, four headline figures (store sales, ad spend, blended ROAS, the editable daily goal),
  * Meta against Google in one table with what it means, then spend and ROAS a day by platform. Definitions are in
  * tooltips.
  */
@@ -237,16 +237,16 @@ function OverviewTab({ rq, onPickDay, onTab, today, unit, onUnit }) {
             </section></div>
             <div className="span-12"><TodayPlan gate={d.gate} lines={d.gate_lines} targets={d.targets} today={todo.data} onToday={() => onTab('today')} warning={incomplete}/></div>
             <div className="span-3">
-              <KpiTile label="Store sales" block={m.sales} format={usd}
-                help={`Orders as placed in the store, all channels${d.bulk.orders ? `; includes ${d.bulk.orders} bulk order${d.bulk.orders === 1 ? '' : 's'} (${usd(d.bulk.amount)})` : ''}.`}/>
+              <KpiTile label="Store sales" block={m.sales_ex_bulk} format={usd}
+                help={`Orders as placed in the store, all channels, bulk orders left out (as in Blended ROAS)${d.bulk.orders ? `; ${d.bulk.orders} bulk order${d.bulk.orders === 1 ? '' : 's'} (${usd(d.bulk.amount)}) not counted` : ''}.`}/>
             </div>
             <div className="span-3">
               <KpiTile label={one ? `${PLATFORM_LABEL[d.platform]} ad spend` : 'Ad spend'} block={m.spend} format={usd} good="none"
                 help={`Total ad spend in these days${one ? '' : ' (Meta + Google)'}, ${vs ?? ''}.`}/>
             </div>
             <div className="span-3">
-              <KpiTile label="ROAS" block={m.mer_ex_bulk} format={x2} tone={ratioTone(m.mer_ex_bulk.value, d.targets.mer_floor)}
-                help={`Store sales for every $1 of all ad spend (Meta + Google), bulk orders left out; also called MER. Target ${x2(d.targets.mer)}.`}/>
+              <KpiTile label="Blended ROAS" block={m.mer_ex_bulk} format={x2} tone={ratioTone(m.mer_ex_bulk.value, d.targets.mer_floor)}
+                help={`Store sales for every $1 of all ad spend (Meta + Google), bulk orders left out; also called MER. Each platform's own ROAS is in the table below. Target ${x2(d.targets.mer)}.`}/>
             </div>
             <div className="span-3"><GoalTile goal={d.goal} days={d.trend.filter((r) => r.date <= d.to).slice(-7)} onSave={canChange ? saveGoal : null}/></div>
             <div className="span-12"><PlatformTable d={d} vs={vs}/></div>
@@ -256,10 +256,10 @@ function OverviewTab({ rq, onPickDay, onTab, today, unit, onUnit }) {
                   <div><div className="muted small mb-8">Ad spend a day, by platform · {span}</div>
                     <LineChart ariaLabel="Ad spend by day, Meta and Google" height={200} yFormat={usd} area
                       series={[byPlatform('meta_spend', 'Meta', SERIES.sales), ...(hasGoogle ? [byPlatform('google_spend', 'Google', SERIES.spend)] : [])]}/></div>
-                  <div><div className="muted small mb-8">ROAS a day: each platform&rsquo;s own count, and the store&rsquo;s against the target · {span}</div>
+                  <div><div className="muted small mb-8">ROAS a day: each platform&rsquo;s own count, and the blended ROAS against the target · {span}</div>
                     <LineChart ariaLabel="ROAS by day" height={200} yFormat={x2} refLine={{ y: d.targets.mer, label: `Target ${x2(d.targets.mer)}` }}
                       series={[byPlatform('meta_roas', 'Meta', SERIES.sales), ...(hasGoogle ? [byPlatform('google_roas', 'Google', SERIES.spend)] : []),
-                          { ...byPlatform('mer_ex_bulk', 'Store', SERIES.mer), dashed: true }]}/></div>
+                          { ...byPlatform('mer_ex_bulk', 'Blended', SERIES.mer), dashed: true }]}/></div>
                 </div>
               </section>
             </div>

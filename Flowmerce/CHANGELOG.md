@@ -10,19 +10,25 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   still one request when the page opens, no new database reads, no AI cost.
   - **Today's plan is one band, about half its old height** (182 px against 358 px at 1440 px): the spend call and the
     budget on one line, a slim meter, and the top 3 to-dos of Ads > Today as one-line items.
-  - **Four headline figures**: store sales, ad spend, ROAS (store sales per $1 of all ads) and the daily goal, which
+  - **Four headline figures**: store sales, ad spend, blended ROAS (store sales per $1 of all ads) and the daily goal, which
     keeps its "Change goal" pencil and the "days reached it" line.
-  - **Meta and Google in one table**: share of spend, spend, sales each claims, ROAS, purchases, cost per purchase,
-    CTR, CPM, CPC and a 14-day ROAS line, each money figure with its change; a store total row (store sales, store
+  - **Meta and Google in one table**: share of spend, spend, sales each claims, platform ROAS, purchases, cost per purchase,
+    CTR, CPM, CPC and a 14-day ROAS line, each money figure with its change; a store total row (store sales, blended
     ROAS, orders, ad cost per order). Up to 1366 px the claimed sales and the 14-day line make way; up to 1180 px and on
     phones each platform is a card.
   - **"What it means"**: up to three plain lines under the table, written by fixed rules (`ads/metrics.py`
     `platform_lines`): which platform returns more per $1, which brings most purchases, and a "Watch" line when a
     platform's ROAS fell or its cost per purchase rose by 10% or more.
-  - **Charts**: ad spend a day and ROAS a day, split by Meta and Google (the store's ROAS against the target).
+  - **Charts**: ad spend a day and ROAS a day, split by Meta and Google (the blended ROAS against the target).
   - The overview answer (`GET /api/ads/overview`) gains per platform impressions, clicks, CTR, CPM, CPC and the
     previous period's purchases and cost per purchase, plus `ad_total` and `platform_lines`.
 
+- **Each Overview figure is named for what it counts** (owner, 17 Dec 2026): the big ROAS tile is "Blended ROAS"
+  (store sales ÷ all ad spend; also the brand cards and the ROAS chart's line), the table's column is "Platform ROAS"
+  (each platform's own claim), the goal tile is "Daily goal · last 7 days", the plan says "Ad spend a day (7-day avg)"
+  and names its meter "Blended ROAS", and the day and period strips say "store sales and blended ROAS" in their heading.
+  **Store sales** now leaves bulk orders out, like every other store figure on the page (its tooltip names the bulk
+  orders not counted), so store sales ÷ ad spend equals the Blended ROAS beside it.
 ### Removed
 - From the Overview: the average order value figure, the goal's ring and 7-day columns, the four small figures box and
   the two Meta and Google cards (store orders and ad cost per order moved into the table's total row). Way back: revert

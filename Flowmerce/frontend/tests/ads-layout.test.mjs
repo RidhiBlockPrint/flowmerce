@@ -21,9 +21,9 @@ test('the Overview sits in the shared grid', () => {
     assert.doesNotMatch(tab, /ads-kpi-row/, 'the four-across row is gone from this page');
 });
 
-test('the cells run strip, plan, Store sales, Ad spend, ROAS, Daily goal, Meta and Google, charts', () => {
+test('the cells run strip, plan, Store sales, Ad spend, Blended ROAS, Daily goal, Meta and Google, charts', () => {
     assert.deepEqual(cells.map((c) => c[1] === 'KpiTile' ? `KpiTile:${c[2]}` : c[1]), [
-        'Store sales by day, week or month', 'TodayPlan', 'KpiTile:Store sales', 'KpiTile:Ad spend', 'KpiTile:ROAS', 'GoalTile',
+        'Store sales by day, week or month', 'TodayPlan', 'KpiTile:Store sales', 'KpiTile:Ad spend', 'KpiTile:Blended ROAS', 'GoalTile',
         'PlatformTable', 'Ad spend and ROAS by day, Meta and Google',
     ]);
 });
@@ -35,7 +35,7 @@ test('the four figures are a quarter each, the plan, the table and the charts fu
     // The Company view (top bar on All) too: its tile, chart and brand cards (owner, 12 Dec 2026).
     assert.match(view, /<KpiTile label="Company ROAS"/);
     assert.doesNotMatch(view, /label="Company MER"|MER a day|MER by day/);
-    assert.match(overview, /<span>ROAS<\/span><b className=\{merTone/);
+    assert.match(overview, /<span>Blended ROAS<\/span><b className=\{merTone/);
 });
 
 test('every row adds up to twelve columns, so no row has a gap', () => {
@@ -84,9 +84,25 @@ test('the CRO page keeps its own four-across figure row: the Ads rule it shares 
     assert.match(css, /\.cro-page > \.ads-kpi-row, \.cro-page > \.ads-minis \{ order: -1; \}/);
 });
 
-test('the sales strip calls store sales ÷ all ad spend ROAS, as the big tile does (team feedback, 12 Dec 2026)', () => {
+test('the sales strip calls store sales ÷ all ad spend ROAS and names it blended in its heading (owner, 17 Dec 2026)', () => {
     const strip = readFileSync(new URL('../src/components/adsOverview.jsx', import.meta.url), 'utf8');
     assert.match(strip, /<span className="o">ROAS \{x2\(d\.mer_ex_bulk\)\}<\/span>/);
+    assert.match(strip, /, blended ROAS \$\{x2\(d\.mer_ex_bulk\)\}`\}>/, 'the day tooltip names it');
     assert.match(strip, /`ROAS \$\{x2\(mer\(p\)\)\}`/);
+    assert.match(strip, /· store sales and blended ROAS<\/span><\/b>/);
+    assert.match(strip, /<PeriodTiles title="store sales and blended ROAS"/);
     assert.doesNotMatch(strip, />MER |`MER \$\{|, MER \$\{/);
+});
+
+// Owner, 17 Dec 2026: no figure on the Overview may be read as another one.
+test('each figure is named for what it counts', () => {
+    const tab = view.slice(view.indexOf('function OverviewTab'));
+    assert.match(tab, /<KpiTile label="Store sales" block=\{m\.sales_ex_bulk\}/, 'store sales leave bulk orders out, like blended ROAS beside it');
+    assert.match(tab, /<KpiTile label="Blended ROAS" block=\{m\.mer_ex_bulk\}/);
+    assert.match(overview, /<div className="ads-kpi-label">Daily goal · last 7 days/);
+    assert.match(overview, />Ad spend a day \(7-day avg\)</);
+    assert.match(overview, /<span className="ads-meter-name">Blended ROAS<\/span>/);
+    assert.match(overview, />Platform ROAS<\/th>/);
+    assert.match(overview, /<div><span>Blended ROAS<\/span>/, 'the brand cards use the same name');
+    assert.doesNotMatch(overview, /<th>ROAS<\/th>|Daily ad spend now/);
 });
