@@ -157,7 +157,7 @@ function CompanyOverview({ rq, onOpen, today, unit, onUnit, onPickDay }) {
                 help="Meta and Google ad spend of both brands in these days, in dollars."/>
               <KpiTile label="Store sales" block={m.sales_ex_bulk} format={usd} spark={spark('sales_ex_bulk')}
                 help="Both stores' orders as placed, bulk orders left out (as in blended ROAS)."/>
-              <KpiTile label="Company ROAS" block={m.mer_ex_bulk} format={x2} spark={spark('mer_ex_bulk')} sparkColor={SERIES.mer}
+              <KpiTile label="Company blended ROAS" block={m.mer_ex_bulk} format={x2} spark={spark('mer_ex_bulk')} sparkColor={SERIES.mer}
                 help="Both stores' sales for every $1 of both brands' ad spend, bulk orders left out; also called MER."/>
               <KpiTile label="Ad cost per order" block={m.cost_per_order} format={(v) => usd(v, 2)} good="down"
                 help="All ad spend divided by all store orders of both brands."/>

@@ -33,7 +33,7 @@ test('the four figures are a quarter each, the plan, the table and the charts fu
     // The team reads store sales ÷ all ad spend as ROAS (feedback, 12 Dec 2026).
     assert.ok(!cells.some((c) => c[1] === 'KpiTile' && c[2] === 'MER'), 'no tile is called MER any more');
     // The Company view (top bar on All) too: its tile, chart and brand cards (owner, 12 Dec 2026).
-    assert.match(view, /<KpiTile label="Company ROAS"/);
+    assert.match(view, /<KpiTile label="Company blended ROAS"/);
     assert.doesNotMatch(view, /label="Company MER"|MER a day|MER by day/);
     assert.match(overview, /<span>Blended ROAS<\/span><b className=\{merTone/);
 });
