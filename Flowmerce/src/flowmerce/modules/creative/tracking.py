@@ -186,7 +186,9 @@ def overview(brand: str) -> dict[str, Any]:
     listed = service.concepts(brand)
     concepts = listed["concepts"]
     if creative_config().demo:
-        rows = [{**c, "stage": "to_brief", "ads": [], "result": None} for c in concepts]
+        rows: list[dict[str, Any]] = [
+            {**c, "stage": "to_brief", "ads": [], "result": None} for c in concepts
+        ]
         return {**listed, "concepts": rows, "currency": "USD", "minSpend": None}
     saved = _saved(brand)
     ids = [str(c["id"]) for c in concepts]
