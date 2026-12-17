@@ -18,7 +18,7 @@ import { LineChart } from '../components/charts';
 import { CroEmpty, CroGate, ExplainedError, KpiTile, RangeBar, Seg } from '../components/cro';
 import { RingBody } from '../components/dash';
 import { Gauge } from '../components/motion';
-import { DayStrip, GaugeCard, HealthTile, HeatmapCard, JourneyCard, LandingBounceCard, OrdersCard, SalesTile, TrendsRow, VisitsCard } from '../components/croOverview';
+import { BestPagesCard, DayStrip, GaugeCard, HealthTile, HeatmapCard, JourneyCard, LandingBounceCard, OrdersCard, SalesTile, TrendsRow, VisitsCard } from '../components/croOverview';
 import { FunnelByPage, LandingCompare, PageDive, PagesDaily } from '../components/croLanding';
 import { PageGrid, StepCards, WhyCard } from '../components/croDropPoints';
 import { DateRangePicker } from '../components/croDates';
@@ -226,7 +226,8 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
       <JourneyCard t={conv.data?.total} seen={seen.data}/>
       <LandingBounceCard q={bounce} onOpen={() => onTab('landing')}/>
       <div className="ov-two">
-        <HeatmapCard q={heat}/>
+        {/* Best hours stays small (owner, 17 Dec 2026); the best pages under it fill the column beside Average order. */}
+        <div className="col ov-stack"><HeatmapCard q={heat}/><BestPagesCard q={bounce}/></div>
         <TrendsRow q={trends}/>
       </div>
       <Card title="Monthly goal" sub={pace.data?.month ? 'This month and this week against the goal, by how sales usually fall.' : "This month's revenue against the goal you set, with today's pace."}>

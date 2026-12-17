@@ -216,3 +216,52 @@ def test_it_reads_the_200_busiest_landing_pages_without_bots() -> None:
     assert "FROM sessions" in pages and "human_or_bot_session = 'Human'" in pages
     assert "SINCE 2026-11-16 UNTIL 2026-12-13" in pages
     assert pages.endswith("ORDER BY sessions DESC LIMIT 200")
+
+
+def selling(path: str, sessions: int, conversion: float) -> dict[str, Any]:
+    """A landing page row with its own conversion rate (a decimal, as ShopifyQL gives it)."""
+    return {**page(path, sessions, 0.5), "conversion_rate": conversion}
+
+
+BEST_NOW = [
+    selling("/a", 5000, 0.02),
+    selling("/b", 3000, 0.05),
+    selling("/c", 3100, 0.05),  # the same rate as /b but busier: first
+    selling("/d", 99, 0.50),  # one visit short of enough for four weeks
+    selling("/e", 100, 0.03),  # exactly enough
+    selling("/f", 800, 0.0),  # no sale: never "best"
+    selling("/g", 400, 0.01),  # sixth: not shown
+    selling("/h", 700, 0.015),
+]
+
+
+def test_the_best_five_pages_by_share_that_bought() -> None:
+    before = [selling("/c", 3000, 0.04), selling("/e", 50, 0.01)]
+    d = landing.bounce_summary("RBP", FOUR_WEEKS, BEFORE, shopify_answering(BEST_NOW, before, []))
+    assert [(p["path"], p["conversion_rate"]) for p in d["best"]] == [
+        ("/c", 5.0),
+        ("/b", 5.0),
+        ("/e", 3.0),
+        ("/a", 2.0),
+        ("/h", 1.5),
+    ]
+    first = d["best"][0]
+    assert (first["sessions"], first["page_type"]) == (3100, "Collection")
+    assert (first["previous_conversion_rate"], first["conversion_change_pts"]) == (4.0, 1.0)
+    # /e had too few visits before, so no change is given; /b was not seen before
+    assert d["best"][2]["conversion_change_pts"] is None
+    assert d["best"][1]["previous_conversion_rate"] is None
+
+
+def test_one_day_needs_30_visits_for_a_best_page() -> None:
+    day = (date(2026, 12, 13), date(2026, 12, 13))
+    rows = [selling("/thirty", 30, 0.10), selling("/twenty-nine", 29, 0.20)]
+    d = landing.bounce_summary("RBP", day, None, shopify_answering(rows, [], []))
+    assert [p["path"] for p in d["best"]] == ["/thirty"]
+    assert d["best"][0]["conversion_change_pts"] is None  # no comparison
+
+
+def test_no_page_with_a_sale_gives_no_best_pages() -> None:
+    rows = [selling("/x", 5000, 0.0), selling("/y", 10, 0.5)]
+    d = landing.bounce_summary("RBP", FOUR_WEEKS, None, shopify_answering(rows, [], []))
+    assert d["best"] == []

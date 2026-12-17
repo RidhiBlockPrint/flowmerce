@@ -1264,7 +1264,10 @@ export const routes = [
     const rose = pages.filter((x) => x.bounce_flag);
     return { brand: full.brand, from: full.from, to: full.to, window: full.window, errors: {}, bounce_definition: full.bounce_definition, bounce_flag_pts: 5, min_sessions: 100,
       all: { sessions: visits, bounce_rate: round(now), previous_bounce_rate: round(before), bounce_change_pts: round(now - before) },
-      top: pages.slice(0, 5), rose: rose.slice(0, 3), rose_count: rose.length };
+      top: pages.slice(0, 5), rose: rose.slice(0, 3), rose_count: rose.length,
+      // Best pages now (landing.best_pages): enough visits and a sale, highest share that bought first.
+      best: full.pages.filter((x) => !x.too_few_sessions && x.conversion_rate > 0).sort((a, b) => b.conversion_rate - a.conversion_rate || b.sessions - a.sessions).slice(0, 5)
+        .map(({ path, page_type, sessions, conversion_rate, previous_conversion_rate, conversion_change_pts }) => ({ path, page_type, sessions, conversion_rate, previous_conversion_rate, conversion_change_pts })) };
   }],
   ['GET', '/cro/landing-grids', ({ query, db }) => {
     const { brand } = storeOf(query);

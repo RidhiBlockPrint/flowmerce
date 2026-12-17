@@ -416,30 +416,37 @@ export function JourneyCard({ t, seen }) {
     </section>);
 }
 
-/** The Impressions step: Google search and Meta ad showings on the chosen days, the share that came to the store
- *  (search clicks, ad landing page views), each source's own count, and up to which day Google's figures have come in
- *  (they come a few days late, so on "Yesterday" Google says "not in yet" instead of 0). Not a step before Visited
- *  (visits also come from email and direct), so its bar is full like Visited's. */
+/** The Impressions step: Google search and Meta ad showings on the chosen days, the share that visited the store
+ *  (search clicks, ad landing page views), each source's own count in one short line, and, behind its info mark, up to
+ *  which day Google's figures have come in (they come a few days late, so on "Yesterday" Google is "late", never 0).
+ *  One line keeps every journey block as short as the others (owner, 17 Dec 2026: no white space in the cards). Not a
+ *  step before Visited (visits also come from email and direct), so its bar is full like Visited's. */
 const notInYet = (x, s) => x.key === 'search' && x.read && s.search_to && !x.impressions;
-export const seenSourceText = (x, s) => {
-    const name = x.key === 'ads' ? 'Meta' : s.search_pages === 'all' ? 'Google' : 'Google (blog pages)';
+/** One source in a few words for the card ("Google late", "Meta 10.8K"); `full` gives the info mark's longer words
+ *  ("Google (blog pages) not in yet"). */
+export const seenSourceText = (x, s, full = false) => {
+    const name = x.key === 'ads' ? 'Meta' : full && s.search_pages !== 'all' ? 'Google (blog pages)' : 'Google';
     if (!x.read) return `${name} not read`;
-    if (notInYet(x, s)) return `${name} not in yet`;
+    if (notInYet(x, s)) return `${name} ${full ? 'not in yet' : 'late'}`;
     return `${name} ${fmtCompact(x.impressions)}`;
+};
+/** The info mark's words: each source in full, then up to which day Google has come in when it stops early. */
+export const seenDetail = (s) => {
+    const googleRead = s.sources.some((x) => x.key === 'search' && x.read);
+    const late = s.search_to && googleRead ? ` Google comes 2-3 days late: in up to ${fmtDay(s.search_to)}.` : '';
+    return `${s.sources.map((x) => seenSourceText(x, s, true)).join(' · ')}.${late}`;
 };
 /** The step's count: '—' when no source gave a figure (each not read, or Google not in yet), never a 0 that reads as
  *  "the store was not shown anywhere". */
 export const seenCount = (s) => (s.sources.some((x) => x.read && !notInYet(x, s)) ? fmtInt(s.impressions) : '—');
 
 function SeenStep({ s }) {
-    const googleRead = s.sources.some((x) => x.key === 'search' && x.read);
     return (<div className="ov-step" role="listitem">
       <span className="lane-chip lane-research">Impressions</span>
       <span className="ov-step-top"><b className="num"><CountUp value={seenCount(s)}/></b>
-        {s.click_rate !== null ? <span className="ov-step-pct"><b className="num">{pct(s.click_rate, 1)}</b> came to the store</span> : null}</span>
+        {s.click_rate !== null ? <span className="ov-step-pct"><b className="num">{pct(s.click_rate, 1)}</b> visited</span> : null}</span>
       <span className="ov-step-bar"><span style={{ width: '100%', background: 'var(--muted)' }}/></span>
-      <span className="muted xs">{s.sources.map((x) => seenSourceText(x, s)).join(' · ')}</span>
-      {s.search_to && googleRead ? <span className="muted xs">Google comes 2-3 days late: in up to {fmtDay(s.search_to)}</span> : null}
+      <span className="muted xs">{s.sources.map((x) => seenSourceText(x, s)).join(' · ')} <InfoMark text={seenDetail(s)}/></span>
     </div>);
 }
 
@@ -491,6 +498,44 @@ export function LandingBounceCard({ q, onOpen }) {
         {' '}Check what changed there: the photos, the first lines, the offer or where the ads send people.
       </p>) : null}
       <button type="button" className="link-btn ov-tile-link" style={{ fontSize: 15 }} onClick={onOpen}>All landing pages · Landing pages tab →</button>
+    </section>);
+}
+
+/* ------------------------------------------------------------------ best pages */
+/** A change in conversion, as a green or red figure ("+1.2 points"); a dash when there is none to give. */
+const ChangeText = ({ v }) => (pointsText(v) ? <span style={{ color: v > 0 ? 'var(--ok)' : v < 0 ? 'var(--crit)' : 'var(--muted)' }}>{pointsText(v)}</span>
+    : <span className="muted">—</span>);
+
+/** Best pages now (owner, 17 Dec 2026: "top 5 best pages jo abhi kafi acha kar rahe hai"): the five landing pages whose
+ * visitors bought most often on the chosen days, from the bounce card's answer (`best`; no request of its own). Pages
+ * with too few visits are left out by the server. Sits under Best hours so that column ends level with the one beside it;
+ * no link of its own (the bounce card above links to the Landing pages tab), to stay short. */
+/* One line per page beside another card (.ov-best-path in globals.css: a long address ends in "…", the full one on
+ * hover; on a phone, where the card stands alone, the address has its own line above the figures), and the figures
+ * never wrap. */
+const BEST_PATH = { ...BOUNCE_TEXT, padding: '5px 8px' };
+const BEST_NUM = { ...BOUNCE_TEXT, textAlign: 'right', padding: '5px 8px', whiteSpace: 'nowrap' };
+export function BestPagesCard({ q }) {
+    const d = q.data;
+    if (q.error || !d?.best?.length) return null;
+    return (<section className="card ov-card" aria-labelledby="ov-best-pages">
+      <div className="ov-card-head"><h2 id="ov-best-pages">Best pages now <InfoMark text={`The landing pages whose visitors bought most often on these days. Only pages with at least ${fmtInt(d.min_sessions)} visits.`}/></h2></div>
+      <div style={{ overflowX: 'auto' }}>
+        <table className="ov-best" style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr>
+            <th style={{ ...BOUNCE_TEXT, textAlign: 'left', padding: '2px 8px' }}>Landing page</th>
+            <th style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '2px 8px' }}>Visits</th>
+            <th style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '2px 8px' }}>Bought</th>
+            <th style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '2px 8px' }}>Change</th>
+          </tr></thead>
+          <tbody>{d.best.map((p) => (<tr key={p.path} style={{ borderTop: '1px solid var(--line)' }}>
+            <td className="ov-best-path" style={BEST_PATH} title={p.path}>{p.path}</td>
+            <td className="num" style={BEST_NUM}>{fmtInt(p.sessions)}</td>
+            <td className="num strong" style={BEST_NUM}>{pct(p.conversion_rate, 1)}</td>
+            <td className="num" style={BEST_NUM}><ChangeText v={p.conversion_change_pts}/></td>
+          </tr>))}</tbody>
+        </table>
+      </div>
     </section>);
 }
 

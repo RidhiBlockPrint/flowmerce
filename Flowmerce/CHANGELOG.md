@@ -2,6 +2,38 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-17 (CRO Overview: shorter journey blocks, smaller Best hours, Best pages now; Experiments in the Action plan dropdown)
+
+### Added
+- "Best pages now" under Best hours to sell (owner, 17 Dec 2026: "top 5 best pages jo abhi kafi acha kar rahe hai"): the
+  five landing pages whose visitors bought most often on the chosen days, with visits, the share that bought and the
+  change in points against the days before. Only pages with enough visits (30 on one day, 100 on more) and at least
+  one sale. `cro/landing.py` `best_pages`, returned as `best` by `bounce_summary` from the read the bounce card already
+  makes: no new request, no new Shopify read. On "Yesterday" a store may have fewer than five such pages (CPC had 3).
+  One line per page beside another card (a long address ends in "…", the full one on hover); on a phone the address
+  has its own line above the figures. When the card is not shown (no page qualifies, an error), Best hours is alone in
+  its column and its day rows grow to fill it, as before (reviewer, 17 Dec 2026).
+
+### Changed
+- Shopper journey (owner, 17 Dec 2026: "white space hai, cards ko small karo"): the Impressions block says its sources in
+  one short line ("Google late · Meta 10.8K") with an info mark holding the full words (blog pages, "not in yet", up to
+  which day Google has come in), and "5.0% visited" instead of "came to the store", so it fits beside the count. Its
+  four lines made every block as tall as it; at 1920 px the five blocks are now 125 px tall (about 230 px before).
+  At about 1440 px the Bought line ("51 60.0% of checkouts") can still break into two lines and set the height.
+- Best hours to sell (owner: "thoda small karo"): the card keeps its own height with 16 px boxes instead of stretching
+  to the taller "Average order and channels" card beside it (281 px instead of 517 px on real data). Best pages now
+  sits under it as the column's last section, so the two columns still end level (owner rule of 24 Nov 2026); the card
+  beside it can be some 40-60 px taller than its own content, depending on how many sales channels there are.
+- Sidebar: Experiments moved into the Action plan dropdown (Action plan, Team tasks, Experiments). While
+  `CRO_TEAM_TASKS` is off the dropdown holds Action plan and Experiments.
+- Tests: `test_landing_bounce.py` (the best five by the share that bought, ties to the busier page, too few visits and
+  no sale left out, 30 visits on one day, no comparison); `cro-overview.test.mjs` (the short line and the info mark's
+  words, "visited", Best pages under Best hours from the bounce answer, the demo answer); `routes.test.mjs` (the
+  dropdown's three pages, two with Team tasks off, a one-page dropdown is a plain page). All 16 deliberate breaks
+  caught (before the layout fixes for the card; those are pinned by source checks and the browser). pytest 4529, ruff, mypy, node 521, build: all passed. Browser on real data (Ridhi and CPC) at 1440 px,
+  1920 px and 390 px (no page overflow).
+- Way back: `git revert` of this change.
+
 ## 2026-12-16 (CRO: the Impressions step always on; Team tasks in an Action plan dropdown)
 
 ### Changed
