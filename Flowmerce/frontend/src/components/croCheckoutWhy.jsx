@@ -11,16 +11,21 @@ import { useState } from 'react';
 import { qs, useApi } from '../lib/api';
 import { fmtDay, fmtInt } from '../lib/format';
 import {
-    CHECKOUT_TABLES, TABLE_NAMES, VERDICT_KEY, checkoutReasons, money, payFailLines, payStoppedLine, pct, shippingLine, verdictWords, waysLine,
+    CHECKOUT_TABLES, TABLE_NAMES, VERDICT_KEY, checkoutReasons, money, payFailLines, payStoppedLine, pct, shippingLine, verdictWords, waysShown,
 } from '../lib/cro';
 import { CroGate } from './cro';
 import { InfoMark } from './croOverview';
 import { Button, Card } from './ui';
 
-const T = { lead: { fontSize: 16, lineHeight: 1.5, color: 'var(--ink-2)', margin: 0 }, body: { fontSize: 15, lineHeight: 1.55 },
-    note: { fontSize: 15, lineHeight: 1.5, color: 'var(--muted)' }, h3: { fontSize: 17, fontWeight: 650, margin: '18px 0 10px' } };
+// Owner, 17 Dec 2026: "make text clearly visible ... conjusted hai": dark text (no light grey for sentences), more line
+// height, more room between and inside the boxes, and each box in separate lines: what, how many, what it means, what to do.
+const T = { lead: { fontSize: 16, lineHeight: 1.6, color: 'var(--ink-2)', margin: 0 }, body: { fontSize: 15, lineHeight: 1.65, color: 'var(--ink)' },
+    note: { fontSize: 15, lineHeight: 1.65, color: 'var(--ink-2)' }, h3: { fontSize: 18, fontWeight: 700, margin: '26px 0 12px' } };
 const CHIP = { fontSize: 15, padding: '3px 10px' };
-const LIST = { listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 12 };
+const LIST = { listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 16 };
+const PANEL = { ...T.body, padding: '16px 18px' };
+const TITLE = { fontSize: 16, fontWeight: 700, lineHeight: 1.5 };
+const TODO = { ...T.body, marginTop: 10, padding: '8px 12px', borderLeft: '3px solid var(--ok)', background: 'var(--surface)', borderRadius: 6 };
 const CELL = { fontSize: 15 };
 
 const ABOUT = 'Shopify lists a checkout as left only once the shopper typed an email or phone, so this counts fewer than the '
@@ -56,18 +61,19 @@ function WhyBody({ d, brand }) {
       </div>) : null}
       <Missing d={d}/>
       <h3 style={T.h3}>What stands out</h3>
-      {reasons.length ? (<ul style={LIST}>{reasons.map((r) => (<li key={r.key} className="cro-panel" style={{ ...T.body, padding: '12px 14px' }}>
-        <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      {reasons.length ? (<ul style={LIST}>{reasons.map((r) => (<li key={r.key} className="cro-panel" style={PANEL}>
+        <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <span className="lane-chip lane-event" style={CHIP}>Likely · {r.kind}</span>
           {r.cents ? <b>About {cents(r.cents)} more left than usual</b> : null}
         </div>
-        <div style={{ marginTop: 6, overflowWrap: 'anywhere' }}><b>{r.title}</b> <span className="muted">({r.count})</span></div>
-        <div style={{ marginTop: 4 }}><b>What to do:</b> {r.todo}</div>
+        <div style={{ ...TITLE, marginTop: 10, overflowWrap: 'anywhere' }}>{r.title}</div>
+        <div style={{ ...T.note, marginTop: 2 }}>{r.count}</div>
+        <div style={TODO}><b>What to do:</b> {r.todo}</div>
       </li>))}</ul>) : <div style={T.body}>Nothing stands out beyond chance in these days.</div>}
       {reasons.filter((r) => r.cents).length > 1 ? <div style={T.note}>The amounts overlap (one checkout can hold a product, a code and a basket size), so do not add them up.</div> : null}
       {ship ? <div style={T.body}><b>Shipping:</b> {ship}</div> : null}
       <PayWhy d={d} brand={brand}/>
-      <div style={T.body}><b>Not explained:</b> nothing else among the products, basket sizes, codes and cards stands out. To find out
+      <div style={{ ...T.body, marginTop: 10 }}><b>Not explained:</b> nothing else among the products, basket sizes, codes and cards stands out. To find out
         more: a short checkout survey, or recording the checkout steps (both change the store, so they need your yes).</div>
       <details>
         <summary style={{ ...T.body, cursor: 'pointer', fontWeight: 600 }}>All figures</summary>
@@ -83,10 +89,15 @@ function WhyBody({ d, brand }) {
 function PayWhy({ d, brand }) {
     const [open, setOpen] = useState(false);
     const q = useApi(open ? `/cro/checkout-why/payments${qs({ brand })}` : null);
-    const ways = waysLine(d.ways);
+    const ways = waysShown(d.ways);
     return (<div>
       <h3 style={T.h3}>Why payments fail</h3>
-      {ways ? <div style={{ ...T.body, marginBottom: 10 }}>{ways}</div> : null}
+      {ways.length ? (<>
+        <div style={{ ...T.body, marginBottom: 10 }}>Share of payment tries that failed, by way to pay:</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, marginBottom: 16 }}>
+          {ways.map((w) => <Tile key={w.key} k={w.name} v={pct(w.share, 1)} s={`of ${fmtInt(w.of)} tries`}/>)}
+        </div>
+      </>) : null}
       {open ? <CroGate query={q} rows={3}>{(p) => <PayReasons p={p}/>}</CroGate>
         : (<div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
           <Button style={{ fontSize: 15, height: 38 }} onClick={() => setOpen(true)}>Show the reasons Shopify gives</Button>
@@ -98,24 +109,27 @@ function PayWhy({ d, brand }) {
 function PayReasons({ p }) {
     const lines = payFailLines(p);
     const stopped = payStoppedLine(p);
-    return (<div className="col" style={{ gap: 12 }}>
-      {p.missing ? null : (<div style={T.note}>{fmtDay(p.from)} – {fmtDay(p.to)} · {fmtInt(p.orders_with_failed_try)} of {fmtInt(p.orders_read)} orders
-        had a payment fail first and then went through. Shopify gives no reason for shoppers who left after a failed payment.</div>)}
+    return (<div className="col" style={{ gap: 16 }}>
+      {p.missing ? null : (<div style={T.note}>
+        <div>{fmtDay(p.from)} – {fmtDay(p.to)}: {fmtInt(p.orders_with_failed_try)} of {fmtInt(p.orders_read)} orders had a payment fail first, then paid.</div>
+        <div>Shopify gives no reason for shoppers who left after a failed payment.</div>
+      </div>)}
       {stopped ? <div style={T.note}>{stopped}</div> : null}
-      {lines.length ? (<ul style={LIST}>{lines.map((l) => (<li key={l.key} className="cro-panel" style={{ ...T.body, padding: '12px 14px' }}>
+      {lines.length ? (<ul style={LIST}>{lines.map((l) => (<li key={l.key} className="cro-panel" style={PANEL}>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <b>{l.label}</b><span className="muted">{l.count}</span>
+          <span style={TITLE}>{l.label}</span>
           {l.codes ? <InfoMark text={`Shopify's codes: ${l.codes}`}/> : null}
         </div>
-        <div style={{ marginTop: 4 }}>{l.means}</div>
-        {l.todo ? <div style={{ marginTop: 4 }}><b>What to do:</b> {l.todo}</div> : null}
+        <div style={{ ...T.note, marginTop: 2 }}>{l.count}</div>
+        <div style={{ marginTop: 8 }}>{l.means}</div>
+        {l.todo ? <div style={TODO}><b>What to do:</b> {l.todo}</div> : null}
       </li>))}</ul>) : (stopped ? null : <div style={T.body}>No order had a failed payment in these days.</div>)}
     </div>);
 }
 
 function Tile({ k, v, s }) {
-    return (<div className="cro-mini"><span className="k" style={{ fontSize: 15 }}>{k}</span>
-      <span className="v num">{v}</span><span className="s" style={{ fontSize: 15 }}>{s}</span></div>);
+    return (<div className="cro-mini"><span className="k" style={{ fontSize: 15, color: 'var(--ink-2)' }}>{k}</span>
+      <span className="v num">{v}</span><span className="s" style={{ fontSize: 15, color: 'var(--ink-2)' }}>{s}</span></div>);
 }
 
 /** What could not be read, or why only some days are shown, in the server's own plain words. */

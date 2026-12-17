@@ -4,6 +4,12 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
 ## 2026-12-17 (CRO: Why checkouts are left, Phase A)
 
+### Changed
+- Why checkouts are left easier to read (owner, 17 Dec 2026: "make text clearly visible ... conjusted hai"):
+  sentences in dark ink instead of light grey, more line height and room in and between the boxes, each box in
+  separate lines (what, how many, what it means), "What to do" in its own green-edged box, and the ways to pay as
+  four tiles with a big percentage (two a row on phones) instead of one dotted line (`waysShown` replaces `waysLine`).
+
 ### Added
 - "Why payments fail" on Why checkouts are left (owner, 17 Dec 2026: "batao kyu ho rahe hai payments failed"). The
   ways to pay compared (card typed in by hand, Shop Pay, Apple Pay, PayPal...) come with the card, as a line and an

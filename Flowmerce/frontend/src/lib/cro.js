@@ -1283,15 +1283,13 @@ export function shippingLine(s) {
     return `${s.paid.toLocaleString('en-US')} of ${s.orders.toLocaleString('en-US')} orders paid for shipping (${free.toLocaleString('en-US')} were free).`;
 }
 
-/** One plain line comparing the ways to pay: the share of payment tries that failed for each, biggest way first, the
- * card typed in by hand always shown (it fails most: CPC, 30 days to 16 Dec 2026, 49% against 1% on Shop Pay). */
-export function waysLine(ways) {
+/** The ways to pay shown as tiles, each {key, name, share, of}: the card typed in by hand first whenever there is one (it
+ * fails most: CPC, 30 days to 16 Dec 2026, 49% against 1% on Shop Pay), then the most used, four in all. Pure. */
+export function waysShown(ways) {
     const rows = (ways ?? []).filter((r) => r.of > 0);
-    if (!rows.length) return null;
     const typed = rows.find((r) => r.key === 'typed_card');
     const top = [...rows].sort((a, b) => b.of - a.of).filter((r) => r !== typed).slice(0, typed ? 3 : 4);
-    const shown = typed ? [typed, ...top] : top;
-    return `Payment tries that failed: ${shown.map((r) => `${wayName(r.label)} ${pct(r.share, 1)}`).join(' · ')}.`;
+    return (typed ? [typed, ...top] : top).map((r) => ({ key: r.key, name: wayName(r.label), share: r.share, of: r.of }));
 }
 
 /** Shopify's error codes on failed tries (modules/cro/payment_failures.py REASONS) as what it means and what to do.

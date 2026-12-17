@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
     CHECKOUT_TABLES, PAY_FAIL_REASONS, TABLE_NAMES, VERDICT_KEY, checkoutReasons, countryName, payFailLines, payStoppedLine, shippingLine,
-    verdictWords, wayName, waysLine,
+    verdictWords, wayName, waysShown,
 } from '../src/lib/cro.js';
 import { demoRequest } from '../src/demo/index.js';
 
@@ -92,14 +92,16 @@ test('ways to pay read as people say them, the typed card always in the line', (
     assert.equal(wayName('cardserver_token'), 'Cardserver token');
     assert.equal(wayName(''), 'Other');
     const w = (key, of, share) => ({ key, label: key, of, share });
+    const names = (rows) => waysShown(rows).map((x) => x.name);
     // the typed card is the smallest way but is shown first; then the biggest three
-    assert.equal(waysLine([w('shopify_pay', 667, 1), w('apple_pay', 103, 1), w('paypal', 54, 0), w('shopify_installments', 17, 0), w('typed_card', 9, 49.5)]),
-        'Payment tries that failed: Card typed in by hand 49.5% · Shop Pay 1.0% · Apple Pay 1.0% · PayPal 0.0%.');
+    assert.deepEqual(names([w('shopify_pay', 667, 1), w('apple_pay', 103, 1), w('paypal', 54, 0), w('shopify_installments', 17, 0), w('typed_card', 9, 49.5)]),
+        ['Card typed in by hand', 'Shop Pay', 'Apple Pay', 'PayPal']);
+    assert.deepEqual(waysShown([w('typed_card', 9, 49.5)]), [{ key: 'typed_card', name: 'Card typed in by hand', share: 49.5, of: 9 }]);
     // without it: the biggest four
-    assert.equal(waysLine([w('paypal', 54, 0), w('shopify_pay', 667, 1), w('apple_pay', 103, 1), w('shopify_installments', 17, 0), w('google_pay', 5, 0)]),
-        'Payment tries that failed: Shop Pay 1.0% · Apple Pay 1.0% · PayPal 0.0% · Shop Pay Installments 0.0%.');
-    assert.equal(waysLine([w('paypal', 0, null)]), null);
-    assert.equal(waysLine(null), null);
+    assert.deepEqual(names([w('paypal', 54, 0), w('shopify_pay', 667, 1), w('apple_pay', 103, 1), w('shopify_installments', 17, 0), w('google_pay', 5, 0)]),
+        ['Shop Pay', 'Apple Pay', 'PayPal', 'Shop Pay Installments']);
+    assert.deepEqual(waysShown([w('paypal', 0, null)]), []);
+    assert.deepEqual(waysShown(null), []);
 });
 
 test('Shopify\'s failed-try reasons read as what happened and what to do', () => {
@@ -124,7 +126,7 @@ test('the reasons are asked only when their button is pressed', () => {
     assert.match(card, /useApi\(open \? `\/cro\/checkout-why\/payments\$\{qs\(\{ brand \}\)\}` : null\)/);
     assert.match(card, /Show the reasons Shopify gives/);
     assert.match(card, /Shopify gives no reason for shoppers who left after a failed payment/);
-    assert.match(card, /\{p\.missing \? null : \(<div style=\{T\.note\}>\{fmtDay\(p\.from\)\}/); // no "0 of 0 orders" over "could not give"
+    assert.match(card, /\{p\.missing \? null : \(<div style=\{T\.note\}>\s*<div>\{fmtDay\(p\.from\)\}/); // no "0 of 0 orders" over "could not give"
 });
 
 test('the card says the amounts overlap and shows the server\'s own words for what is missing', () => {
@@ -136,6 +138,10 @@ test('the card says the amounts overlap and shows the server\'s own words for wh
 
 test('the card has no text under 15 px and no class that shrinks it', () => {
     const card = readFileSync(new URL('../src/components/croCheckoutWhy.jsx', import.meta.url), 'utf8');
+    // owner, 17 Dec 2026: "make text clearly visible": sentences in dark ink, never the light grey
+    assert.doesNotMatch(card, /color: 'var\(--muted\)'/);
+    assert.match(card, /note: \{ fontSize: 15, lineHeight: 1\.65, color: 'var\(--ink-2\)' \}/);
+    assert.match(card, /const TODO = \{ \.\.\.T\.body, marginTop: 10/);
     assert.doesNotMatch(card, /fontSize: 1[0-4]\b/);
     assert.doesNotMatch(card, /className="[^"]*\b(small|xs)\b/);
     assert.doesNotMatch(card, /\bsub=/); // the card sub line is 12.5 px
