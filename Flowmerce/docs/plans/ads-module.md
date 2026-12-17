@@ -152,7 +152,8 @@ without bulk orders; each ad against the account average.
   brand) and a person approves them. Saving needs `new-database-sql/creative_versions.sql` (not run). Phase 3 (offer
   and claims guard) built 17 Dec 2026 behind `ADS_CLAIMS_GUARD`: `docs/plans/ads-claims-guard.md`. Rules for specific
   ads (an ad, ad set, campaign or product line with its own numbers or conditions) built 17 Dec 2026 behind
-  `ADS_AD_RULES`: `docs/plans/ads-ad-rules.md`.
+  `ADS_AD_RULES`: `docs/plans/ads-ad-rules.md`. Mark fixed and Read again now on Checks built 17 Dec 2026 behind
+  `ADS_CHECK_FIX`: `docs/plans/ads-check-fixed.md`.
 - **The media buyer's plan, steps 1, 2 and 6 (owner, 10 Dec 2026; deleted with `ADS_BUYER_PLAN` on 11 Dec 2026: losing ads are Stop cards on Today and the live offer is on Rules):** Ads > Start here,
   Fix old text, Re-tests, Stop losing ads and Live offer facts. Old text: a live ad naming a sale that is over, a
   discount above the highest live one, or an old code the team named, one item per post; Claude drafts the new text on

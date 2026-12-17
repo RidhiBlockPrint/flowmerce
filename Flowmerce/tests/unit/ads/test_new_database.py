@@ -161,11 +161,39 @@ def test_the_account_row_has_its_sync_state_from_sync_run() -> None:
     assert row["running_since"] == "2026-11-27T09:59:00+00:00"
     assert (row["last_status"], row["last_error"]) == ("failed", "Meta 500")
     assert row["last_run_at"] == "2026-11-27T09:01:00+00:00"
+    # Ads > Checks' "fixed" marks wait for the newest read that worked: the 08:00 one.
+    assert row["last_read_from"] == "2026-11-27T08:00:00+00:00"
     run_q = dict(fake.sent("GET", "sync_run")[0][0])
     assert run_q["source"] == "eq.meta_ads" and run_q["stream"] == "eq.ads.daily"
     acc_q = dict(fake.sent("GET", "ads_account")[0][0])
     assert "connection(token_expires_at)" in acc_q["select"] and acc_q["platform"] == "eq.meta"
     assert data.account("meta:ridhi", FakeDb({"ads_account": []}).client()) is None
+
+
+def test_an_account_whose_reads_all_failed_has_no_read_to_judge_marks_by() -> None:
+    runs = [{"status": "failed", "started_at": "2026-11-27T09:00:00+00:00"}]
+    fake = FakeDb({"ads_account": [{"id": ACCOUNT_ID, "status": "active"}], "sync_run": runs})
+    row = data.account("meta:ridhi", fake.client())
+    assert row is not None and row["last_read_from"] is None
+
+
+def test_one_ad_read_again_replaces_its_saved_pictures() -> None:
+    fake = FakeDb()
+    rows = [{"ad_id": "a2", "media_key": "v9", "kind": "video", "width": 1080, "height": 1920}]
+    assert data.replace_ad_media("meta:ridhi", "a2", rows, fake.client()) == 1
+    ((gone, _),) = fake.sent("DELETE", "ads_ad_media")
+    assert ("ad_id", "eq.a2") in gone and ("ad_account_id", f"eq.{ACCOUNT_ID}") in gone
+    assert ("media_key", 'not.in.("v9")') in gone  # only the pictures no longer used
+    ((_, saved),) = fake.sent("POST", "ads_ad_media")
+    assert saved[0]["media_key"] == "v9" and saved[0]["ad_account_id"] == ACCOUNT_ID
+    order = [k for k, n, _p, _b in fake.calls if n == "ads_ad_media"]
+    assert order == ["POST", "DELETE"]  # saved before the old ones go
+
+
+def test_no_pictures_read_keeps_the_saved_ones() -> None:
+    fake = FakeDb()
+    assert data.replace_ad_media("meta:ridhi", "a2", [], fake.client()) == 0
+    assert fake.sent("DELETE", "ads_ad_media") == []
 
 
 # ------------------------------------------------------------------------------------------ sync

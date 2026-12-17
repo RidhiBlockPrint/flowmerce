@@ -448,6 +448,32 @@ test('Checks point 7 (12 Dec 2026): a not-live-yet ad is listed but never clear,
     assert.match(view, /p\.planned \? .*Not live yet/);
 });
 
+test('Checks: Mark fixed moves a problem to waiting, Not fixed and Read again put it back (owner, 17 Dec 2026)', async () => {
+    resetDemo();
+    const post = (path, body) => demoRequest('POST', `/ads/checks/${path}?brand=ridhi`, body);
+    const before = await get('/ads/checks?brand=ridhi');
+    assert.deepEqual(before.marked, []);
+    assert.deepEqual(before.fix.reread_checks, ['claim', 'offer', 'page', 'vertical']);
+    const page = before.problems.find((p) => p.check === 'page' && !p.planned);
+    assert.equal((await post('fixed', { id: page.id })).state, 'marked');
+    const marked = await get('/ads/checks?brand=ridhi');
+    assert.ok(!marked.problems.some((p) => p.id === page.id), 'off To fix');
+    assert.deepEqual(marked.marked.map((p) => p.id), [page.id]);
+    assert.equal(marked.marked[0].marked.by, 'Demo user');
+    assert.equal((await post('fixed', { id: page.id, fixed: false })).state, 'open');
+    assert.ok((await get('/ads/checks?brand=ridhi')).problems.some((p) => p.id === page.id), 'back on To fix');
+    await post('fixed', { id: page.id });
+    const read = await post('read-again', { ad_id: page.ad_id });
+    assert.ok(read.still.some((p) => p.id === page.id), 'the demo always still finds it');
+    assert.deepEqual((await get('/ads/checks?brand=ridhi')).marked, []);
+    const mix = before.problems.find((p) => p.check === 'mix');
+    await assert.rejects(post('read-again', { ad_id: mix.ad_id }), (e) => e.status === 404);
+    await assert.rejects(post('fixed', { id: 'page:nobody:0' }), (e) => e.status === 404 && /reload/.test(e.message));
+    const view = readFileSync(new URL('../src/components/adsChecks.jsx', import.meta.url), 'utf8');
+    assert.match(view, /useChangeable\('ads'\)/, 'buttons only with Full access to Ads');
+    assert.match(view, /fix\.reread_checks\.includes\(p\.check\)/, 'Read again only where a read can settle it');
+});
+
 test('Audiences: a segment is flagged only after 1.5× the line\'s cost per purchase, for no sale or ROAS under half (team feedback, 12 Dec 2026)', async () => {
     resetDemo();
     const a = await get('/ads/audiences?brand=ridhi');

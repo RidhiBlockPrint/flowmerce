@@ -813,7 +813,26 @@ export const routes = [
   }],
   // Ads > Checks (team feedback, 12 Dec 2026): sample set-up mistakes on the demo's own live ads, one of each kind,
   // so the page can be seen. The real checks are in ads/setup_checks.py.
-  ['GET', '/ads/checks', ({ query, db }) => checksAnswer(ctx({ ...query, platform: 'meta', from: undefined, to: undefined }, db))],
+  ['GET', '/ads/checks', ({ query, db }) => checksAnswer(ctx({ ...query, platform: 'meta', from: undefined, to: undefined }, db), db)],
+  // Mark fixed / Not fixed and Read again now (owner, 17 Dec 2026; ads/check_fix_service.py). The demo has no Meta reads:
+  // a marked problem waits until Read again, which here always finds it still there.
+  ['POST', '/ads/checks/fixed', ({ query, body, db }) => {
+    const c = ctx({ ...query, platform: 'meta', from: undefined, to: undefined }, db);
+    const all = checksAnswer(c, db);
+    const p = [...all.problems, ...all.marked].find((x) => x.id === body.id);
+    if (!p) throw new DemoError(404, 'That problem is no longer on Checks: reload the page.', 'not_found');
+    todayMarks(db, c.brand)[`setup:${p.id}`] = body.fixed === false ? undefined
+      : { status: 'done', on: isoOf(todayNum()), by: 'Demo user', at: new Date().toISOString() };
+    return { id: p.id, name: p.name, state: body.fixed === false ? 'open' : 'marked' };
+  }],
+  ['POST', '/ads/checks/read-again', ({ query, body, db }) => {
+    const c = ctx({ ...query, platform: 'meta', from: undefined, to: undefined }, db);
+    const all = checksAnswer(c, db);
+    const ps = [...all.problems, ...all.marked].filter((x) => x.ad_id === body.ad_id && REREAD_CHECKS.includes(x.check));
+    if (!ps.length) throw new DemoError(404, 'That ad has nothing Read again can check now: reload the page.', 'not_found');
+    ps.forEach((p) => { todayMarks(db, c.brand)[`setup:${p.id}`] = undefined; });
+    return { ad_id: body.ad_id, name: ps[0].name, still: ps, cleared: 0 };
+  }],
   ['GET', '/ads/audiences', ({ query, db }) => audiencesAnswer(ctx({ ...query, platform: 'meta', from: undefined, to: undefined }, db))],
   // Ads > Today (owner, 11 Dec 2026; docs/plans/ads-today.md): the same rules' cards in one ranked list, with Done,
   // Dismiss (with a reason) and Look again (with a day). The demo has no Diagnosis or Google cards.
@@ -1185,7 +1204,10 @@ function audienceCards(c) {
   });
 }
 
-function checksAnswer(c) {
+// The checks a read of one ad can settle (ads/check_fixes.py REREAD_CHECKS).
+const REREAD_CHECKS = ['claim', 'offer', 'page', 'vertical'];
+
+function checksAnswer(c, db) {
   const recent = { ...c, from: c.to - 6, prevFrom: c.to - 13, prevTo: c.to - 7, days: 7, platform: 'meta' };
   const live = metaAds(recent).filter((a) => a.status === 'ACTIVE' && a.campaign_type !== 'catalog').sort((x, y) => y.spend_7d - x.spend_7d);
   const where = (a) => `${a.campaign} › ${a.ad_set}`;
@@ -1221,8 +1243,13 @@ function checksAnswer(c) {
       fix: `Launch new ads for it; the team adds new ones at least every ${c.rules.fresh_ad_days} days.` });
   const wrong = new Set(problems.map((p) => p.ad_id));
   const rank = { fix: 0, look: 1 };
+  const marks = todayMarks(db, c.brand);
+  const marked = (p) => marks[`setup:${p.id}`]?.status === 'done';
+  const sorted = problems.sort((x, y) => rank[x.severity] - rank[y.severity] || y.spend_7d - x.spend_7d);
   return { brand: c.brand, as_of: isoOf(c.to), checked_ads: live.length, planned_ads: live.length ? 1 : 0,
-    problems: problems.sort((x, y) => rank[x.severity] - rank[y.severity] || y.spend_7d - x.spend_7d),
+    problems: sorted.filter((p) => !marked(p)),
+    marked: sorted.filter(marked).map((p) => ({ ...p, marked: { by: marks[`setup:${p.id}`].by, at: marks[`setup:${p.id}`].at } })),
+    fix: { on: true, reread: true, reread_checks: REREAD_CHECKS },
     clear: live.filter((a) => !wrong.has(a.id)).map((a) => ({ id: a.id, name: a.name, where: where(a), spend_7d: a.spend_7d })),
     notes: [], rule: { new_ad_set_max_budget: 20, new_days: 7, scale_set_min_ads: c.rules.scale_set_min_ads, fresh_ad_days: c.rules.fresh_ad_days,
       page_load_min_pct: c.rules.page_load_min_pct, page_load_min_clicks: c.rules.page_load_min_clicks } };

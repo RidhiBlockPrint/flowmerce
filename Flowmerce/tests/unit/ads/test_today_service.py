@@ -411,12 +411,12 @@ def test_the_marks_are_read_with_their_reason_and_day(db: None) -> None:
         "reason": None,
         "look_again": "2026-12-14",
         "updated_at": "2026-12-11T09:00:00+00:00",
+        "updated_by": "Asha",
     }
     fake = FakeDb({"ads_action_status": [row]})
     marks = data.action_marks("ridhi", fake.client())
-    assert marks == {
-        "stop:a1": {k: row[k] for k in ("status", "reason", "look_again", "updated_at")}
-    }
+    fields = ("status", "reason", "look_again", "updated_at", "updated_by")
+    assert marks == {"stop:a1": {k: row[k] for k in fields}}
     params = fake.sent("GET", "ads_action_status")[0][0]
     assert ("select", "*") in params and ("store_id", f"eq.{STORE_ID}") in params
 

@@ -12,6 +12,7 @@ for Google alone answers GoogleNotConnectedError with the reason.
 from __future__ import annotations
 
 import functools
+import hashlib
 import logging
 import threading
 from collections import defaultdict
@@ -22,8 +23,9 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from ..creative.insights import hook_of
+from ..shipping.config import flowmerce_fills
 from ..shipping.supabase import SupabaseError
-from . import ad_rules, claims_guard, data, metrics, setup_checks, store_fit
+from . import ad_rules, check_fixes, claims_guard, data, metrics, setup_checks, store_fit
 from . import audiences as aud
 from . import diagnosis as dx
 from .config import (
@@ -31,6 +33,7 @@ from .config import (
     STORE_TIMEZONE,
     ad_rules_on,
     check_brand,
+    check_fix_on,
     claims_guard_on,
     google_account,
     meta_account,
@@ -41,6 +44,8 @@ from .metrics import Totals, block, div, pct, ratio
 from .sync import account_today
 
 log = logging.getLogger(__name__)
+# Checks whose problems on one ad are told apart by their words (one per code or claim named).
+WORDED_CHECKS = frozenset({"offer", "claim"})
 
 MAX_RANGE_DAYS = 366
 TREND_MIN_DAYS = 14
@@ -2321,7 +2326,9 @@ def delete_ad_rule(brand: str, rule_id: str) -> dict[str, Any]:
 # 2026; the rules are in setup_checks.py). Read-only, nothing is saved: a fixed ad leaves the list
 # on the next read. Errors: the ads not read fail as every Ads page does (the page explains it);
 # the store's products, collections, live offer or Shopify's live codes not read fall back quietly
-# (that check is skipped, the page says so in a note, the log says why).
+# (that check is skipped, the page says so in a note, the log says why). With ADS_CHECK_FIX on, a
+# problem marked fixed waits under Clear until a later Meta read (check_fixes.py); marks that
+# cannot be read fall back quietly to showing every problem (note and log).
 @_kept
 def checks(brand: str) -> dict[str, Any]:
     """Ads > Checks for one brand: the problems, worst and costliest first, and the live ads that
@@ -2339,10 +2346,17 @@ def checks(brand: str) -> dict[str, Any]:
         for a in _checked_ads(rows)
         if a["id"] not in wrong
     ]
+    shown, marked, marks_note = _with_fix_marks(c, setup_checks.ranked(found))
     return {
         "brand": brand,
         "as_of": c.to.isoformat(),
-        "problems": setup_checks.ranked(found),
+        "problems": shown,
+        "marked": marked,
+        "fix": {
+            "on": check_fix_on(),
+            "reread": check_fix_on() and reads_meta_here(brand),
+            "reread_checks": sorted(check_fixes.REREAD_CHECKS),
+        },
         "clear": sorted(clear, key=lambda a: -a["spend_7d"]),
         "checked_ads": len(_checked_ads(rows)),
         "claims_checked": inputs.get("claims") is not None,
@@ -2354,6 +2368,7 @@ def checks(brand: str) -> dict[str, Any]:
                 _unlinked_note(rows, inputs),
                 _media_note([*_checked_ads(rows), *planned], inputs["media"]),
                 codes[1],
+                marks_note,
             )
             if n
         ],
@@ -2366,6 +2381,29 @@ def checks(brand: str) -> dict[str, Any]:
             "page_load_min_clicks": int(c.rules["page_load_min_clicks"]),
         },
     }
+
+
+def _with_fix_marks(
+    c: Ctx, problems: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str | None]:
+    """(problems to show, problems marked fixed and waiting for Meta, note). With ADS_CHECK_FIX off
+    every problem shows, as before the switch."""
+    if not check_fix_on():
+        return problems, [], None
+    try:
+        marks = data.action_marks(c.brand)
+    except SupabaseError as e:  # the list still shows, without the marks
+        log.warning("Ads %s: the Checks marks were not read: %s", c.key, e.state)
+        return problems, [], "The team's \"fixed\" marks could not be read, so every problem shows."
+    read_from = check_fixes.moment(c.account.get("last_read_from"))
+    shown, waiting = check_fixes.sort_marked(problems, marks, read_from)
+    return shown, waiting, None
+
+
+def reads_meta_here(brand: str) -> bool:
+    """Whether this copy of Flowmerce reads the brand's Meta account (the Droplet: NEW_DB_FLOWMERCE
+    _FILLS lists "ads"). Only that copy may read one ad again, so one copy writes the ads."""
+    return flowmerce_fills("ads") and meta_account(brand) is not None
 
 
 def setup_inputs(c: Ctx) -> dict[str, Any]:
@@ -2516,7 +2554,7 @@ def _ad_problems(c: Ctx, a: dict[str, Any], inputs: dict[str, Any]) -> list[dict
         found.append({"check": "rule", **{k: hit[k] for k in ("severity", "problem", "fix")}})
     return [
         {
-            "id": f"{p['check']}:{a['id']}:{n}",
+            "id": f"{p['check']}:{a['id']}:{key}",
             "level": "ad",
             "ad_id": a["id"],
             "name": a["name"],
@@ -2525,8 +2563,25 @@ def _ad_problems(c: Ctx, a: dict[str, Any], inputs: dict[str, Any]) -> list[dict
             "planned": bool(a.get("planned")),
             **p,
         }
-        for n, p in enumerate(found)
+        for p, key in zip(found, _problem_keys(found), strict=True)
     ]
+
+
+def _problem_keys(found: list[dict[str, Any]]) -> list[str]:
+    """The last part of each problem's id, kept steady while other problems of the ad come and go
+    (a "fixed" mark and Today's card hang on the id; reviewer, 17 Dec 2026). An offer or claim
+    problem is named by its own words (several can sit on one ad, each about one code or claim);
+    any other is counted within its own check (one landing page, one vertical version, one page
+    loads problem per ad; rule problems in the rules' order)."""
+    seen: dict[str, int] = defaultdict(int)
+    keys = []
+    for p in found:
+        if p["check"] in WORDED_CHECKS:
+            keys.append(hashlib.sha1(p["problem"].encode(), usedforsecurity=False).hexdigest()[:8])
+            continue
+        keys.append(str(seen[p["check"]]))
+        seen[p["check"]] += 1
+    return keys
 
 
 def _has_spent(a: dict[str, Any]) -> bool:

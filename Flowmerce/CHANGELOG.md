@@ -2,6 +2,23 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-17 (Ads Checks: Mark fixed and Read again now, switched off)
+
+### Added
+- **Mark fixed and Read again now on Ads > Checks** (owner, 17 Dec 2026; `docs/plans/ads-check-fixed.md`), behind
+  `ADS_CHECK_FIX` (off). A person with Full access to Ads can mark a problem fixed: it moves to Clear at once ("waiting
+  for Meta to confirm") and comes back to To fix, with who marked it, if a Meta read that started after the mark still
+  finds it. "Not fixed" takes a mark back. "Read again" reads one ad from Meta now (1-2 calls, once per ad every 5
+  minutes, on the live copy only) for its page, offer, claim and picture checks. The mark is the same as Today's for
+  that card, so both pages agree; a Done Checks card on Today also reopens when a later read still finds it. A vertical
+  version mark waits for Read again (the hourly read does not read pictures again). Every mark and read again is in the
+  audit log. No SQL; no Claude spend.
+
+### Changed
+- A Checks problem's id no longer shifts when another problem on the same ad goes: offer and claim problems are named by
+  their words, others counted within their own check. Some Today set-up cards marked Done or Dismissed before this show
+  again once.
+
 ## 2026-12-17 (Instagram: creators and barter gifting, switched off)
 
 ### Added

@@ -35,8 +35,9 @@ from datetime import date, timedelta
 from typing import Any
 
 from ..shipping.supabase import SupabaseError
-from . import ad_tests, buyer_plan, data, service
+from . import ad_tests, buyer_plan, check_fixes, data, service
 from . import today as rules
+from .config import check_fix_on
 from .service import GoogleNotConnectedError, InputError, NotReadyError
 
 log = logging.getLogger(__name__)
@@ -220,7 +221,10 @@ def _quietly[T](what: str, empty: T, read: Callable[[], T]) -> tuple[T, str | No
 
 
 def _marks(c: service.Ctx) -> dict[str, dict[str, Any]]:
-    """{card id: {status, look_again, marked_on}}, days in the ad account's own time zone."""
+    """{card id: {status, look_again, marked_on}}, days in the ad account's own time zone. With
+    ADS_CHECK_FIX on, a Checks card marked done that a later Meta read still found is open again,
+    as on Ads > Checks (check_fixes.outlived)."""
+    read_from = check_fixes.moment(c.account.get("last_read_from")) if check_fix_on() else None
     return {
         card_id: {
             "status": m["status"],
@@ -228,7 +232,15 @@ def _marks(c: service.Ctx) -> dict[str, dict[str, Any]]:
             "marked_on": service._local_day(m["updated_at"], c),
         }
         for card_id, m in data.action_marks(c.brand).items()
+        if not _outlived_check(card_id, m, read_from)
     }
+
+
+def _outlived_check(card_id: str, mark: Mapping[str, Any], read_from: Any) -> bool:
+    """A Checks card marked done that a later Meta read still found (check_fixes.outlived)."""
+    if not card_id.startswith(check_fixes.CARD_PREFIX):
+        return False
+    return check_fixes.outlived(mark, read_from, check_fixes.check_of(card_id))
 
 
 def _diagnosis(brand: str) -> list[dict[str, Any]]:
