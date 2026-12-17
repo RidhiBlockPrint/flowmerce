@@ -80,3 +80,48 @@ test('Products: "Lost sales" (as on Page clicks), not "Left on the table"', () =
     assert.match(cro, /Waiting for GA4 product views\.">\{v\.message\} Sales, refunds, price bands and bundles below are complete\./);
     assert.match(fn('CheckoutHealth'), /label: 'Cart kept rate', value: 100 - cart/);
 });
+
+// ---------------------------------------------------------------- phase 2b: the other CRO pages
+const comp = (name) => read(`components/${name}.jsx`).replace(/\/\*[\s\S]*?\*\//g, '');   // the code, not its comments
+
+test('Visitor journey and Page attention: Meta names and sessions, the source notes behind info marks', () => {
+    const j = comp('croJourney');
+    assert.match(j, /label: 'Product view rate', source: 'GA4'/);
+    assert.match(j, /label: 'Add to cart rate', source: 'Shopify'/);
+    assert.match(j, /label: 'Checkout rate', source: 'Shopify'/);
+    assert.match(j, /label: 'Conversion rate', source: 'Shopify', help: 'Sessions that completed checkout, out of all sessions/);
+    assert.match(j, /<Card title=\{<>Visitor journey <InfoMark text=\{`Product view rate comes from GA4 in people/);
+    assert.doesNotMatch(j, />Visits<|Visits \(Shopify\)|'Ordered'|'Viewed a product'/);
+    // Product view rate is GA4 people, so only the other rates are out of Shopify sessions (journey.py)
+    assert.match(j, /The other rates are out of all Shopify sessions\./);
+    assert.doesNotMatch(j, /Each rate is out of all sessions/);
+    const a = comp('croAttention');
+    assert.match(a, /<th>Page<\/th><th className="r">Sessions<\/th>/);
+    assert.match(a, />Scroll depth<\/th>/);
+    assert.match(a, /Too few sessions on this device to rank/);   // the few flag is per device (lib/cro.js attentionRows)
+    const help = read('lib/cro.js');
+    assert.match(help, /key: 'rage_clicks', label: 'Rage clicks', help: 'Sessions with fast repeated clicks/);
+    assert.match(a, /Page attention <InfoMark text=\{`From Microsoft Clarity\./);
+    assert.doesNotMatch(a, /Script errors mostly come from apps[^`]*<\/div>/);
+});
+
+test('Customer interest, Homepage ideas, Competitors and Team tasks: the long lead lines behind info marks, 15 px text', () => {
+    const i = comp('croInterest');
+    assert.match(i, /<h2 style=\{BIG\.h2\}>\{card\.title\}<\/h2>\s*<p style=\{BIG\.lead\}>\{card\.lead\}<\/p>/);   // the lead is the one short line
+    assert.doesNotMatch(i, /fontSize: 1[0-4]\b/);   // owner: 15 px or more
+    const h = comp('croHomepage');
+    assert.match(h, /Each homepage, part by part <InfoMark text="Our homepage and the brands we watch/);
+    assert.match(h, /`\$\{fixes\.length\} to fix · week of \$\{fmtDate\(ours\.week_start\)\}`/);
+    assert.match(h, /\{ key: 'order', label: 'Conversion rate',/);
+    assert.doesNotMatch(h, /'Visits |Of the visits /);
+    assert.match(comp('croCompetitors'), /real Chrome page loads experienced over 28 days/);
+    assert.match(comp('croTasks'), /title=\{<>Team <InfoMark text="Who can be given a task/);
+});
+
+test('Action plan, Experiments and Change log: one short line each, the how behind the info mark', () => {
+    assert.match(fn('RecommendationsTab'), /biggest impact first <InfoMark text="Impacts are estimates to rank the list \(mostly sessions × conversion rate gap × average order/);
+    assert.doesNotMatch(fn('RecommendationsTab'), /<div className="muted xs">Impacts are estimates/);
+    assert.match(fn('ChangeLogTab'), /\{canChange \? <Card title=\{<>Log a store change <InfoMark /);
+    assert.match(fn('ExperimentsTab'), /Each test vs the same days just before it <InfoMark text="Each test is compared with the same number of days/);
+    assert.match(fn('MorningBrief'), /sub="Yesterday, what needs a look, today's actions"/);
+});

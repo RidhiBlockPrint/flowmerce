@@ -582,10 +582,10 @@ export function fitInside(panel, area, gap = 16) {
 
 /** Clarity's problems on a page, in the order the table shows them. Script errors are shown, never ranked. */
 export const ATTENTION_PROBLEMS = [
-    { key: 'quick_backs', label: 'Quick backs', help: 'Visits that left for another page and came straight back: the page did not give what they expected.' },
-    { key: 'rage_clicks', label: 'Rage clicks', help: 'Visits with fast repeated clicks on one spot: something did not respond.' },
-    { key: 'dead_clicks', label: 'Dead clicks', help: 'Visits with a click on something that is not a link or a button.' },
-    { key: 'script_errors', label: 'Script errors', help: 'Visits where a script on the page failed, often an app or a tracking tag. Shown, not ranked.' },
+    { key: 'quick_backs', label: 'Quick backs', help: 'Sessions that left for another page and came straight back: the page did not give what they expected.' },
+    { key: 'rage_clicks', label: 'Rage clicks', help: 'Sessions with fast repeated clicks on one spot: something did not respond.' },
+    { key: 'dead_clicks', label: 'Dead clicks', help: 'Sessions with a click on something that is not a link or a button.' },
+    { key: 'script_errors', label: 'Script errors', help: 'Sessions where a script on the page failed, often an app or a tracking tag. Shown, not ranked.' },
 ];
 export const ATTENTION_DEVICES = [{ key: 'all', label: 'All devices' }, { key: 'mobile', label: 'Phones' }, { key: 'desktop', label: 'Computers' }, { key: 'tablet', label: 'Tablets' }];
 export const JOURNEY_DEVICE = { mobile: 'Phones', desktop: 'Computers', tablet: 'Tablets' };

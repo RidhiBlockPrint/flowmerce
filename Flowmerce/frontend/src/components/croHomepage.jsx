@@ -20,6 +20,7 @@ import { useChangeable } from '../lib/app';
 import { fmtDate, fmtDay, fmtInt, fmtZoned } from '../lib/format';
 import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, IDEA_CONFIDENCE, attentionEmpty, checkText, claudeIdeasByMark, gapCount, gapsText, homepageChecks, homepageFigures, ideaFigureText, ideaMeasureText, ideasByMark, ideasMadeText, linkedFrom, offerLines, offersCompareText, offerTags, orderRateVerdict, pageName, pricesText, sectionName, shareText, signalWhere, storeTimezone, todayIn, topStripText, weeklyText } from '../lib/cro';
 import { ClarityLinks } from './croAttention';
+import { InfoMark } from './croOverview';
 import { CroEmpty, CroGate } from './cro';
 import { Notice } from './notices';
 import { useToast } from './overlays';
@@ -56,7 +57,7 @@ function QuickFixes({ sites, brand }) {
     if (!fixes) return null;
     return (<Card>
       <h2 style={BIG.h2}>Quick fixes for our homepage</h2>
-      <p style={BIG.lead}>{fixes.length ? `${fixes.length} thing${fixes.length === 1 ? '' : 's'} to fix, found on our homepage as read in the week of ${fmtDate(ours.week_start)}.` : `Nothing to fix from these checks (our homepage as read in the week of ${fmtDate(ours.week_start)}).`}</p>
+      <p style={BIG.lead}>{fixes.length ? `${fixes.length} to fix · week of ${fmtDate(ours.week_start)}` : `Nothing to fix · week of ${fmtDate(ours.week_start)}`}</p>
       {fixes.length ? <ol style={{ ...LIST, marginTop: 16 }}>{fixes.map((x) => (<li key={x.key} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '14px 16px', background: 'var(--warn-soft)' }}>
         <b style={{ fontSize: 18 }}>{x.title}</b>
         <p style={{ ...BIG.body, margin: '6px 0 0', color: 'var(--ink-2)' }}>What we saw: {x.saw}</p>
@@ -137,8 +138,7 @@ function VisitorsGo({ attention, figures }) {
     return (<Card>
       <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <div style={{ flex: '1 1 320px' }}>
-          <h2 style={BIG.h2}>Where our homepage visitors go</h2>
-          <p style={BIG.lead}>The pages people open most after our homepage, and the parts of our homepage that link to them.</p>
+          <h2 style={BIG.h2}>Where our homepage visitors go <InfoMark text="The pages people open most after our homepage, and the parts of our homepage that link to them."/></h2>
         </div>
         {!empty || (empty && anyNext) ? <DeviceSwitch value={device} onChange={setDevice}/> : null}
       </div>
@@ -189,8 +189,7 @@ function ClaudeIdeas({ ideas, marks, brand, onSaved }) {
     const { toTry, notForUs } = claudeIdeasByMark(ideas.items, marks);
     const made = ideasMadeText(ideas, ideas.made_at ? fmtZoned(ideas.made_at, storeTimezone(brand)) : '');
     return (<Card>
-      <h2 style={BIG.h2}>Ideas for this week</h2>
-      {ideas.made_at ? <p style={BIG.lead}>Claude&rsquo;s ideas for our homepage. Each one quotes what other brands really show and one of our own figures; ideas that could not be checked are left out.</p> : null}
+      <h2 style={BIG.h2}>Ideas for this week {ideas.made_at ? <InfoMark text="Claude's ideas for our homepage. Each one quotes what other brands really show and one of our own figures; ideas that could not be checked are left out."/> : null}</h2>
       {!ideas.made_at ? <p style={BIG.lead}>No ideas from Claude yet. They come each week after the homepages are read{canChange ? <>, or press &ldquo;Make new ideas&rdquo;</> : null}.</p> : null}
       {ideas.made_at && !ideas.items.length ? <p style={{ ...BIG.body, margin: '14px 0 0', color: 'var(--ink-2)' }}>No idea passed the check this time.</p> : null}
       {ideas.made_at && ideas.items.length && !toTry.length && !notForUs.length ? <p style={{ ...BIG.body, margin: '14px 0 0', color: 'var(--ink-2)' }}>Every idea is marked. The ones we did are under &ldquo;Changes we made&rdquo;.</p> : null}
@@ -372,8 +371,8 @@ function ChangesMade({ changes, brand, onSaved }) {
     const [device, setDevice] = useState('mobile');
     if (!changes?.length) return null;
     return (<Card>
-      <h2 style={BIG.h2}>Changes we made</h2>
-      <p style={BIG.lead}>Did our homepage changes work? Each one is checked for 14 days against the 14 days before it.</p>
+      <h2 style={BIG.h2}>Changes we made <InfoMark text="Each change is checked for 14 days against the 14 days before it."/></h2>
+      <p style={BIG.lead}>Did our homepage changes work?</p>
       <div style={{ marginTop: 14 }}><DeviceSwitch value={device} onChange={setDevice}/></div>
       <ul style={{ ...LIST, marginTop: 14 }}>{changes.map((c) => {
         const weekly = weeklyText(c.weekly, device, fmtDate(c.weekly?.after_from));
@@ -402,20 +401,20 @@ function OurNumbers({ figures }) {
     const f = homepageFigures(figures, device);
     const c = figures.clarity;
     const tiles = [
-        { key: 'order', label: 'Visits that end in an order', value: shareText(f.homeRate, 1),
-            meaning: f.homeRate === null ? 'Not known yet.' : `Of the visits that start on our homepage${f.homeVisits !== null ? ` (${fmtInt(f.homeVisits)})` : ''}.${f.storeRate ? ` The whole store: ${shareText(f.storeRate, 1)}. ${orderRateVerdict(f.homeRate, f.storeRate)}` : ''}` },
+        { key: 'order', label: 'Conversion rate', value: shareText(f.homeRate, 1),
+            meaning: f.homeRate === null ? 'Not known yet.' : `Of the sessions that start on our homepage${f.homeVisits !== null ? ` (${fmtInt(f.homeVisits)})` : ''}.${f.storeRate ? ` The whole store: ${shareText(f.storeRate, 1)}. ${orderRateVerdict(f.homeRate, f.storeRate)}` : ''}` },
         { key: 'scroll', label: 'How much of the page people see', value: f.scroll === null ? '—' : `${Math.round(f.scroll)}%`,
             meaning: f.scroll === null ? 'Not known yet.' : f.scroll < 50 ? `The average visitor sees only the top ${Math.round(f.scroll)}% of the page, so put what matters most near the top.` : `The average visitor sees the top ${Math.round(f.scroll)}% of the page.` },
         { key: 'back', label: 'Came straight back', value: shareText(f.quickBacks),
-            meaning: f.quickBacks === null ? 'Not known yet.' : 'Visits that opened a page from the homepage and came straight back: the page was not what they expected.' },
-        { key: 'errors', label: 'Visits with a broken script', value: shareText(f.scriptErrors),
+            meaning: f.quickBacks === null ? 'Not known yet.' : 'Sessions that opened a page from the homepage and came straight back: the page was not what they expected.' },
+        { key: 'errors', label: 'Sessions with a broken script', value: shareText(f.scriptErrors),
             meaning: f.scriptErrors === null ? 'Not known yet.' : 'A script (usually an app or a tracking code) failed on the homepage. If this is high, ask the developer to check the apps on the homepage.' },
     ];
     return (<Card>
       <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <div style={{ flex: '1 1 320px' }}>
           <h2 style={BIG.h2}>Our homepage in numbers</h2>
-          <p style={BIG.lead}>How visitors who land on our homepage behave, on {device === 'mobile' ? 'phones' : 'computers'}.</p>
+          <p style={BIG.lead}>Our homepage, on {device === 'mobile' ? 'phones' : 'computers'}</p>
         </div>
         <DeviceSwitch value={device} onChange={setDevice}/>
       </div>
@@ -435,8 +434,7 @@ function SideBySide({ sites }) {
     const [pick, setPick] = useState(sites[0].site);
     const picked = sites.find((s) => s.site === pick) ?? sites[0];
     return (<Card>
-      <h2 style={BIG.h2}>Each homepage, part by part</h2>
-      <p style={BIG.lead}>Our homepage and the brands we watch, from top to bottom, as read this week. &ldquo;New&rdquo; and &ldquo;Changed&rdquo; compare with the week before; a part a brand keeps week after week is probably working for them.</p>
+      <h2 style={BIG.h2}>Each homepage, part by part <InfoMark text="Our homepage and the brands we watch, from top to bottom, as read this week. “New” and “Changed” compare with the week before; a part a brand keeps week after week is probably working for them."/></h2>
       {!open ? <div style={{ marginTop: 14 }}><Button icon="eye" onClick={() => setOpen(true)} style={BTN}>Show the homepages</Button></div> : (<>
         <div className="hide-sm" style={{ ...COLUMNS, marginTop: 14 }}>{sites.map((s) => <SiteColumn key={s.site} s={s}/>)}</div>
         <div className="only-sm" style={{ marginTop: 14 }}>
@@ -492,8 +490,8 @@ function OffersCalendar({ brand }) {
     const [open, setOpen] = useState(false);
     const q = useApi(open ? `/cro/homepage-offers${qs({ brand })}` : null);
     const head = (<>
-      <h2 style={BIG.h2}>Offers calendar</h2>
-      <p style={BIG.lead}>What each homepage offered, week by week. Only what the homepage shows: offers in the cart, emails or pop-ups are not seen.</p>
+      <h2 style={BIG.h2}>Offers calendar <InfoMark text="Only what the homepage shows: offers in the cart, emails or pop-ups are not seen."/></h2>
+      <p style={BIG.lead}>What each homepage offered, week by week</p>
     </>);
     if (!open)
         return (<Card>{head}<div style={{ marginTop: 14 }}><Button icon="calendar" onClick={() => setOpen(true)} style={BTN}>Show offers calendar</Button></div></Card>);
@@ -609,7 +607,7 @@ function WatchList({ brand, watch, onSaved }) {
     const who = watch.saved ? `Saved${watch.updated_by ? ` by ${watch.updated_by}` : ''}${watch.updated_at ? ` on ${fmtDate(String(watch.updated_at).slice(0, 10))}` : ''}.` : 'A suggested list until the team saves one.';
     return (<Card>
       <h2 style={BIG.h2}>Brands we watch</h2>
-      <p style={BIG.lead}>The brands whose homepages we compare with ours: at most {watch.max}, as websites (for example brooklinen.com).{canChange ? ' Press a brand to take it off, then Save.' : ''} {who}</p>
+      <p style={BIG.lead}>Up to {watch.max} websites, for example brooklinen.com.{canChange ? ' Press one to remove, then Save.' : ''} {who}</p>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
         {shown.map((s) => (canChange ? <button key={s} type="button" className="chip" style={CHIP} title={`Stop watching ${s}`} onClick={() => setList(shown.filter((x) => x !== s))}>{s} ✕</button>
             : <span key={s} className="chip" style={CHIP}>{s}</span>))}

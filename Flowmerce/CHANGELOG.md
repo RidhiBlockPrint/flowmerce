@@ -2,6 +2,17 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-17 (CRO plain words, phase 2b: the other CRO pages)
+
+### Changed
+- Visitor journey, Page attention, Customer interest, Homepage ideas, Competitors, Team tasks, Action plan, Experiments
+  and Change log use the phase 1 words (owner, 17 Dec 2026): the journey steps read Product view rate, Add to cart rate,
+  Checkout rate and Conversion rate, counted in Sessions (not visits); Page attention counts Sessions and shows Scroll
+  depth. Long lead lines, sources and "how it is worked out" notes moved behind info marks; what stays on the page is
+  one short line ("3 to fix · week of 8 Dec", "Based on … · biggest impact first"). Customer interest's small text is
+  now 15 px. Competitors' speed figures say "page loads". Figures, calculations and requests are unchanged; Alarms
+  already read short and were left as they were. Tests: `frontend/tests/cro-plain-words.test.mjs` (3 more).
+
 ## 2026-12-17 (CRO plain words, phase 2a: the data tabs)
 
 ### Changed

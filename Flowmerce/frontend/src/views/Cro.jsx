@@ -1861,7 +1861,7 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
           const total = open.reduce((a, r) => a + (r.impact ?? 0), 0);
           const tasksOn = d.tasks_available !== undefined;   // the server sends tasks only while CRO_TEAM_TASKS is on
           return (<>
-            <div className="muted small">Based on <b>{fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b> · ranked by estimated impact</div>
+            <div className="muted small">Based on <b>{fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b> · biggest impact first <InfoMark text="Impacts are estimates to rank the list (mostly sessions × conversion rate gap × average order over the 28 days), not promises. Checks without an estimate rank after them by priority."/></div>
             <div className="layout-grid rec-tiles">
               <div className="cro-tile span-3 lane-due"><span className="lbl">Open items</span><span className="v num">{open.length}</span><span className="s">{count('fix')} fix · {count('promote')} promote · {count('test')} test</span></div>
               <div className="cro-tile span-3 lane-live"><span className="lbl">Biggest opportunity</span><span className="v num">{best ? money(best.impact, 'USD', 0) : '—'}</span><span className="s ellipsis">{best ? best.segment : 'nothing estimated'}</span></div>
@@ -1888,7 +1888,6 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
                 onStatus={(s) => setStatus(r, s)} onExperiment={startExperiment ? () => startExperiment(experimentFromRec(r)) : null}/>)}</div>}
             </Paged>) : <CroEmpty icon="checkCircle" title={filter === 'closed' ? 'Nothing marked done or ignored yet' : 'Nothing flagged for these days'}>Recommendations only appear when the store&rsquo;s own figures support them.</CroEmpty>}
             {assigning ? <AssignDialog brand={brand} card={assigning} people={d.people} onClose={() => setAssigning(null)} onSaved={(task) => { keepTask(task); setAssigning(null); }}/> : null}
-            <div className="muted xs">Impacts are estimates to rank the list (visits × conversion gap × average order over the 28 days), not promises. Checks without an estimate rank after them by priority.</div>
           </>);
       }}
     </CroGate>
@@ -2031,7 +2030,7 @@ function MorningBrief({ brand, q: given }) {
         try { await navigator.clipboard.writeText(d.text); toast.ok('Brief copied. Paste it in WhatsApp.'); }
         catch { toast.error(new Error('Could not copy: select the text and copy it instead.')); }
     };
-    return (<Card title="Morning brief" sub="Yesterday, what needs a look and today's actions, in one message for WhatsApp or email."
+    return (<Card title="Morning brief" sub="Yesterday, what needs a look, today's actions"
       actions={d ? (<div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <Button size="sm" icon="phone" onClick={copy}>Copy for WhatsApp</Button>
         <a className="btn sm" href={`https://wa.me/?text=${encodeURIComponent(d.text)}`} target="_blank" rel="noreferrer">Share on WhatsApp</a>
@@ -2079,7 +2078,7 @@ function ExperimentsTab({ brand, today, draft, onDraftUsed }) {
     };
     return (<div className="col" style={{ gap: 16 }}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <div className="muted small">Each test is compared with the same number of days just before it started, from Shopify.</div>
+        <div className="muted small">Each test vs the same days just before it <InfoMark text="Each test is compared with the same number of days just before it started, from Shopify."/></div>
         {form || !canChange ? null : <Button variant="primary" icon="plus" onClick={() => setForm({ ...EXP_BLANK, start_date: today })}>New experiment</Button>}
       </div>
       <CroGate query={q}>
@@ -2115,7 +2114,7 @@ function ExperimentForm({ brand, metrics, value, onCancel, onSaved }) {
         } catch (e) { toast.error(e); }
         finally { setSaving(false); }
     };
-    return (<Card title={f.id ? 'Edit experiment' : 'New experiment'} sub={f.rec_key ? 'From a recommendation. The result is worked out from Shopify; you only describe the test.' : 'The result is worked out from Shopify; you only describe the test.'} className="cro-form">
+    return (<Card title={f.id ? 'Edit experiment' : 'New experiment'} sub={f.rec_key ? 'From the Action plan · you describe the test, Shopify gives the result' : 'You describe the test, Shopify gives the result'} className="cro-form">
       <div className="form-grid">
         <Field label="Name"><input className="input" value={f.name} onChange={set('name')} placeholder="Sticky add-to-cart on mobile" maxLength={200}/></Field>
         <Field label="Metric"><select className="input" value={f.metric} onChange={set('metric')}>{metrics.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}</select></Field>
@@ -2273,7 +2272,7 @@ function ChangeLogTab({ brand }) {
         try { await api.del(`/cro/change-log/${id}${qs({ brand })}`); toast.ok('Entry removed.'); q.reload(); } catch (e) { toast.error(e); }
     };
     return (<div className="col" style={{ gap: 16 }}>
-      {canChange ? <Card title="Log a store change" sub="Theme edits, new apps, price changes, promotions and ads: anything that could move conversion. It helps explain jumps in the charts.">
+      {canChange ? <Card title={<>Log a store change <InfoMark text="Theme edits, new apps, price changes, promotions and ads: anything that could move conversion. It helps explain jumps in the charts."/></>} sub="Anything that could move conversion rate">
         <div className="row gap-12" style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <Field label="Date"><input className="input" type="date" value={f.entry_date} onChange={(e) => set('entry_date', e.target.value)}/></Field>
           <Field label="Area"><select className="select" value={f.area} onChange={(e) => set('area', e.target.value)}>{AREAS.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}</select></Field>
