@@ -24,7 +24,7 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
     previous period's purchases and cost per purchase, plus `ad_total` and `platform_lines`.
 
 - **Each Overview figure is named for what it counts** (owner, 17 Dec 2026): the big ROAS tile is "Blended ROAS"
-  (store sales ÷ all ad spend; also the brand cards and the ROAS chart's line), the table's column is "Platform ROAS"
+  (store sales ÷ all ad spend; also the brand cards, the ROAS chart's line and the company view's "Company blended ROAS" tile), the table's column is "Platform ROAS"
   (each platform's own claim), the goal tile is "Daily goal · last 7 days", the plan says "Ad spend a day (7-day avg)"
   and names its meter "Blended ROAS", and the day and period strips say "store sales and blended ROAS" in their heading.
   **Store sales** now leaves bulk orders out, like every other store figure on the page (its tooltip names the bulk
