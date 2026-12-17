@@ -8,7 +8,9 @@ whole-page rows and the per-device rows (so the partial first read of 6 Dec does
 retried apart (CPC, 14 Dec: devices at 07:03 UTC, whole pages at 07:22); the answer is kept for the day only once
 yesterday has both reads; two opens at once read once; "New this week" needs sessions this week; a figure with none in
 either week is "No clear change" and not counted in the correction; days read "Dec 16" as elsewhere in the app; the
-sessions show "was N" under them. Left as it is: a read that fills exactly 8,000 rows also drops its oldest day (it
+sessions show "was N" under them. Added the same day (owner: "flowmerce me bhi pata chale ki why page decrease"):
+under a page that got worse or better, a box says why in plain words (which figure moved, the likely cause from the
+change log's own words, what to do). Left as it is: a read that fills exactly 8,000 rows also drops its oldest day (it
 cannot tell whether that day was cut). Revised the same day after the reviewer read it against the code (the weeks are
 calendar days, the kept answer, the base for each figure, the correction, the read cut, Homepage ideas sharing the
 read).

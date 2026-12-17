@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { attentionFilters, attentionRows, changedText, compareLine, moveTone, pointsText, secondsMove, shortDay, verdictText } from '../src/lib/cro.js';
+import { attentionFilters, attentionRows, attentionWhy, changedText, compareLine, moveTone, pointsText, secondsMove, shortDay, verdictText } from '../src/lib/cro.js';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
 const SCREEN = readFileSync(new URL('../src/components/croAttention.jsx', import.meta.url), 'utf8');
@@ -72,7 +72,7 @@ test('before the weeks can be compared the line says when they will be, or why n
 });
 
 test('a page the team changed shows its newest change day', () => {
-    assert.equal(changedText({ '/a': ['2026-12-14', '2026-12-12'] }, '/a'), 'Changed Dec 14');
+    assert.equal(changedText({ '/a': [{ date: '2026-12-14', change: 'x' }, { date: '2026-12-12', change: 'y' }] }, '/a'), 'Changed Dec 14');
     assert.equal(changedText({ '/a': [] }, '/a'), null);
     assert.equal(changedText({}, '/b'), null);
     assert.equal(changedText(undefined, '/a'), null);
@@ -128,4 +128,87 @@ test('the screen asks once, shows the filter only when comparing, and writes 15p
     assert.match(SCREEN, /<table className="t compact sticky-first" style=\{TEXT\}>/);
     assert.ok(!/className="muted|muted xs/.test(SCREEN), 'no small grey text');
     assert.ok(!/fontSize: 1[0-4]\b/.test(SCREEN), 'nothing under 15px');
+});
+
+// ----------------------------------------------------------------- why a page got worse or better (owner, 17 Dec 2026)
+const whyRow = (verdict, problems, now, was) => ({ f: f(100, ...now), before: f(100, ...was), change: { verdict, problems: { ...SAME, ...problems } } });
+
+test('why it got worse: the figure, the team\'s change as the likely cause, and what to do', () => {
+    const w = attentionWhy(whyRow('worse', { quick_backs: 'worse' }, [0.42], [0.24]), [{ date: '2026-12-12', change: 'New banner' }], 'all');
+    assert.equal(w.title, 'Why it got worse');
+    assert.deepEqual(w.lines, [
+        ['What changed', 'Quick backs went from 24% to 42%: more visitors leave this page at once and come back, so it did not show what they came for.'],
+        ['Likely cause', 'The team changed this page on Dec 12 ("New banner"). Check that change first.'],
+        ['What to do', 'If the change caused it, undo it. Watch the recordings of this page and see what visitors see in the first seconds. The photo, price and title at the top must match the ad or link that brought them.'],
+    ]);
+});
+
+test('without a marked change the cause says where else to look', () => {
+    const w = attentionWhy(whyRow('worse', { rage_clicks: 'worse' }, [0.1, 0.09], [0.1, 0.02]), [], 'mobile');
+    assert.equal(w.title, 'Why it got worse on phones');
+    assert.deepEqual(w.lines[1], ['Cause', 'No change was marked for this page in these two weeks. Check whether new ads or a sale sent different visitors here.']);
+    assert.match(w.lines[2][1], /^Watch the recordings and find the spot clicked again and again/);
+    assert.ok(!w.lines[2][1].includes('undo'));
+    assert.deepEqual(attentionWhy(whyRow('worse', { rage_clicks: 'worse' }, [0.1, 0.09], [0.1, 0.02]), undefined, 'all').lines[1][0], 'Cause');
+});
+
+test('only the figures judged to have moved are named, the biggest move first, and its advice comes first', () => {
+    // quick backs moved 6 points, rage clicks 30: both judged worse; dead clicks moved but were not judged
+    const row = whyRow('worse', { quick_backs: 'worse', rage_clicks: 'worse' }, [0.16, 0.5], [0.1, 0.2]);
+    row.f.problems.dead_clicks = { rate: 0.4 };
+    row.before.problems.dead_clicks = { rate: 0.1 };
+    const w = attentionWhy(row, [], 'all');
+    assert.match(w.lines[0][1], /^Rage clicks went from 20% to 50%: .*\. Quick backs went from 10% to 16%: /);
+    assert.ok(!w.lines[0][1].includes('Dead clicks'));
+    assert.match(w.lines[2][1], /^Watch the recordings and find the spot/);
+});
+
+test('why it got better says to keep the change, or to mark what changed', () => {
+    const two = [{ date: '2026-12-14', change: 'Faster photos' }, { date: '2026-12-10', change: '' }];
+    const row = whyRow('better', { dead_clicks: 'better' }, [0.1], [0.1]);
+    row.f.problems.dead_clicks = { rate: 0.02 };
+    row.before.problems.dead_clicks = { rate: 0.09 };
+    const w = attentionWhy(row, two, 'desktop');
+    assert.equal(w.title, 'Why it got better on computers');
+    assert.equal(w.lines[0][1], 'Dead clicks went from 9% to 2%: fewer visitors click on photos or words that are not links.');
+    assert.deepEqual(w.lines[1], ['Likely cause', 'The team changed this page on Dec 14 ("Faster photos") and on Dec 10. Those changes likely helped.']);
+    assert.deepEqual(w.lines[2], ['What to do', 'Keep the change, and try the same on similar pages.']);
+    const none = attentionWhy(whyRow('better', { quick_backs: 'better' }, [0.1], [0.3]), [], 'all');
+    assert.match(none.lines[1][1], /mark it with "We changed this page" on Page clicks/);
+    assert.equal(none.lines[2][1], 'Keep the page as it is.');
+});
+
+test('pages that did not get worse or better have no why', () => {
+    for (const verdict of ['same', 'too_few', 'new']) assert.equal(attentionWhy(whyRow(verdict, {}, [0.1], [0.1]), [], 'all'), null);
+    assert.equal(attentionWhy({ ...whyRow('worse', { quick_backs: 'worse' }, [0.4], [0.1]), before: null }, [], 'all'), null);
+    assert.equal(attentionWhy({ f: f(100, 0.4), before: null, change: null }, [], 'all'), null);
+});
+
+test('the screen puts the why under the page, across the whole row', () => {
+    assert.match(SCREEN, /const why = attentionWhy\(row, d\.changed\?\.\[path\], device, d\.compare\);/);
+    assert.ok(!/<tr style=/.test(SCREEN), 'a row style makes the sticky page name see-through (globals.css tr[style])');
+    assert.match(SCREEN, /colSpan=\{ATTENTION_PROBLEMS\.length \+ 4 \+ \(on \? 1 : 0\) \+ \(d\.clarity \? 1 : 0\)\}/);
+});
+
+test('the demo explains its worse page with the change the team marked', async () => {
+    resetDemo();
+    const d = await demoRequest('GET', '/cro/page-attention?brand=ridhi');
+    const sale = attentionRows(d.pages, 'all', 30, 'worse')[0];
+    assert.match(attentionWhy(sale, d.changed[sale.path], 'all').lines[1][1], /^The team changed this page on /);
+});
+
+test('only a change inside the two weeks read is offered as the cause', () => {
+    const weeks = { this: { from: '2026-12-10', to: '2026-12-16' }, before: { from: '2026-12-03', to: '2026-12-09' } };
+    const row = whyRow('worse', { quick_backs: 'worse' }, [0.42], [0.24]);
+    const at = (date) => attentionWhy(row, [{ date, change: 'x' }], 'all', weeks).lines[1][0];
+    assert.equal(at('2026-12-17'), 'Cause');          // made after the last day read
+    assert.equal(at('2026-12-03'), 'Cause');          // the first day of the week before: both weeks alike
+    assert.equal(at('2026-12-04'), 'Likely cause');
+    assert.equal(at('2026-12-16'), 'Likely cause');
+    assert.equal(attentionWhy(row, [{ date: '2026-12-17', change: 'x' }], 'all').lines[1][0], 'Likely cause');   // without the weeks
+});
+
+test('a small real move keeps one decimal, so it never reads "from 1% to 1%"', () => {
+    const row = whyRow('worse', { rage_clicks: 'worse' }, [0.1, 0.014], [0.1, 0.006]);
+    assert.match(attentionWhy(row, [], 'all').lines[0][1], /^Rage clicks went from 0\.6% to 1\.4%: /);
 });

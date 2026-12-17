@@ -693,10 +693,57 @@ export function compareLine(c) {
     return `Week-on-week changes are off: each week needs ${c.min_days} of 7 days read, and this week has ${c.this.days}, the week before ${c.before.days}.`;
 }
 
-/** "Changed Dec 12" for a page the team marked as changed in the two weeks (newest day); null otherwise. */
+/** "Changed Dec 12" for a page the team marked as changed in the two weeks (newest change first); null otherwise. */
 export function changedText(changed, path) {
-    const days = changed?.[path];
-    return days?.length ? `Changed ${shortDay(days[0])}` : null;
+    const items = changed?.[path];
+    return items?.length ? `Changed ${shortDay(items[0].date)}` : null;
+}
+
+/* Why a page got worse or better (owner, 17 Dec 2026: "flowmerce me bhi pata chale ki why page decrease"). Clarity says
+ * what changed, never why, so the cause is the team's own change-log words, given as the likely cause. */
+/** What a figure's move means for a visitor, worse and better. */
+const WHY_MEANS = {
+    quick_backs: { worse: 'more visitors leave this page at once and come back, so it did not show what they came for',
+        better: 'fewer visitors leave this page at once, so it now shows what they came for' },
+    rage_clicks: { worse: 'more visitors click the same spot again and again, so something on the page does not respond',
+        better: 'fewer visitors click the same spot again and again, so the page responds better' },
+    dead_clicks: { worse: 'more visitors click on photos or words that are not links',
+        better: 'fewer visitors click on photos or words that are not links' },
+};
+/** What to do about a figure that got worse. */
+const WHY_TODO = {
+    quick_backs: 'Watch the recordings of this page and see what visitors see in the first seconds. The photo, price and title at the top must match the ad or link that brought them.',
+    rage_clicks: 'Watch the recordings and find the spot clicked again and again: a button, slider or filter that does not work or is slow. Fix it or take it out.',
+    dead_clicks: 'Open the heatmap and find where visitors click. Make that photo or text a link to what they expect.',
+};
+const VIEW_WORD = { all: '', mobile: ' on phones', desktop: ' on computers', tablet: ' on tablets' };
+
+/**
+ * The "why" under a page that got worse or better on the device shown: { title, lines: [[label, text]] }, null for
+ * any other page. Each figure judged to have moved, biggest move first, with what it means; the likely cause from the
+ * change log (`changes`: [{ date, change }], newest first) or, without one, where else to look; and what to do.
+ * With `compare` (the weeks), only changes after the first day of the week before and up to the last day read can
+ * explain the move: one on that first day touches both weeks alike, one made after the last day read none.
+ */
+export function attentionWhy(row, changes, device, compare = null) {
+    const verdict = row.change?.verdict;
+    if (!row.before || !['worse', 'better'].includes(verdict)) return null;
+    const moved = ATTENTION_RANKED.filter((k) => row.change.problems[k] === verdict)
+        .map((k) => ({ k, now: row.f.problems[k].rate, was: row.before.problems[k].rate }))
+        .sort((a, b) => Math.abs(b.now - b.was) - Math.abs(a.now - a.was) || (a.k < b.k ? -1 : 1));
+    const label = (k) => ATTENTION_PROBLEMS.find((p) => p.key === k).label;
+    const digits = (m) => (shareText(m.was) === shareText(m.now) ? 1 : 0);   // "0.6% to 1.4%", never "1% to 1%"
+    const what = moved.map((m) => `${label(m.k)} went from ${shareText(m.was, digits(m))} to ${shareText(m.now, digits(m))}: ${WHY_MEANS[m.k][verdict]}.`).join(' ');
+    const inside = (c) => !compare || (c.date > compare.before.from && c.date <= compare.this.to);
+    const said = (changes ?? []).filter(inside).map((c) => `${shortDay(c.date)}${c.change ? ` ("${c.change}")` : ''}`);
+    const on = said.length ? `The team changed this page on ${said.join(' and on ')}.` : null;
+    const worse = verdict === 'worse';
+    const cause = on ? `${on} ${worse ? `Check ${said.length > 1 ? 'those changes' : 'that change'} first.` : `${said.length > 1 ? 'Those changes' : 'That change'} likely helped.`}`
+        : worse ? 'No change was marked for this page in these two weeks. Check whether new ads or a sale sent different visitors here.'
+            : 'No change was marked for this page. If you know what changed (ads, a sale, the theme), mark it with "We changed this page" on Page clicks so the team knows what worked.';
+    const todo = worse ? `${on ? 'If the change caused it, undo it. ' : ''}${WHY_TODO[moved[0].k]}`
+        : on ? 'Keep the change, and try the same on similar pages.' : 'Keep the page as it is.';
+    return { title: `Why it got ${verdict}${VIEW_WORD[device] ?? ''}`, lines: [['What changed', what], [on ? 'Likely cause' : 'Cause', cause], ['What to do', todo]] };
 }
 
 /** The page's full address on the store's web address, for Clarity's URL box. */

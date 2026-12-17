@@ -809,23 +809,37 @@ def page_attention(brand: str) -> dict[str, Any]:
     return {"brand": brand, **out, "notes": notes, "changed": changed}
 
 
-def _attention_changes(store: str, today: date) -> tuple[dict[str, list[str]], str | None]:
-    """{page: [change days, newest first]} of the change-log lines that name a page (written by
-    "We changed this page"), from the first day of the week before to today, and a note when the
-    log could not be read (logged)."""
+ATTENTION_CHANGES_SHOWN = 3  # per page, newest first
+ATTENTION_CHANGE_WORDS = 200  # characters of a change's words sent to the screen
+
+
+def _attention_changes(
+    store: str, today: date
+) -> tuple[dict[str, list[dict[str, str]]], str | None]:
+    """{page: [{date, change}, newest first, at most ATTENTION_CHANGES_SHOWN]} of the change-log
+    lines that name a page (written by "We changed this page"), from the first day of the week
+    before to today, and a note when the log could not be read (logged). The words are the team's
+    own (the screen quotes them as the likely cause of a page's change), cut to
+    ATTENTION_CHANGE_WORDS characters; the same words on the same day are listed once."""
     since = (today - timedelta(days=2 * attention.DAYS)).isoformat()
     try:
         rows = data.recent(("change_log", store, since), lambda: data.change_log(store, since))
     except Exception as e:  # noqa: BLE001 - quiet fallback: the page shows without the marks
         log.warning("CRO Page attention: change log for %s not read: %s", store, e)
         return {}, "The change log could not be read, so changed pages are not marked."
-    out: dict[str, list[str]] = {}
+    out: dict[str, list[dict[str, str]]] = {}
     for entry in rows:
-        page, _ = page_changes.page_of(str(entry.get("change") or ""))
+        page, words = page_changes.page_of(str(entry.get("change") or ""))
         day = str(entry.get("entry_date") or "")[:10]
-        if page and since <= day <= today.isoformat() and day not in out.get(page, []):
-            out.setdefault(page, []).append(day)
-    return {p: sorted(d, reverse=True) for p, d in out.items()}, None
+        item = {"date": day, "change": words.strip()[:ATTENTION_CHANGE_WORDS]}
+        if page and since <= day <= today.isoformat() and item not in out.get(page, []):
+            out.setdefault(page, []).append(item)
+    return {
+        p: sorted(items, key=lambda i: (i["date"], i["change"]), reverse=True)[
+            :ATTENTION_CHANGES_SHOWN
+        ]
+        for p, items in out.items()
+    }, None
 
 
 def visitor_journey(brand: str) -> dict[str, Any]:

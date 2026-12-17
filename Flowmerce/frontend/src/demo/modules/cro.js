@@ -811,7 +811,7 @@ function demoAttention(brand, to) {
       page('/', 512, 0.24, 0, 0.02, [498, 0.33, 0, 0.02], verdicts(better)), page('/products/demo-indigo-quilt', 97, 0.12, 0.03, 0, [91, 0.13, 0.03, 0], verdicts({ verdict: 'same', problems: same }))],
     counts: { all: { worse: 1, better: 1 }, mobile: { worse: 1, better: 1 }, desktop: { worse: 0, better: 0 }, tablet: { worse: 0, better: 0 } },
     compare: { on: true, min_days: 5, this: week(day(-6), to), before: week(day(-13), day(-7)), starts: null },
-    changed: { '/collections/sale': [day(-4)] } };
+    changed: { '/collections/sale': [{ date: day(-4), change: 'New top banner, the sale price moved below it' }] } };
 }
 // CRO Homepage ideas (cro/homepage_ideas.py): made-up brands on example addresses, never real ones.
 const DEMO_WATCH = {};

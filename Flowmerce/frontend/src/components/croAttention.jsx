@@ -6,11 +6,13 @@
  * Clarity. The words come from lib/cro.js.
  * Got worse / Got better (manager's request, 17 Dec 2026; docs/plans/cro-attention-changes.md): this week against the
  * week before, judged by the server; a filter, each figure's move under it, a Result column and "Changed <day>" for
- * pages the team marked in the change log. Text is 15px (owner: big fonts). */
-import { useState } from 'react';
+ * pages the team marked in the change log. Text is 15px (owner: big fonts). Under a page that got worse or better, a
+ * line says why in plain words: which figure moved, the likely cause from the change log and what to do (owner,
+ * 17 Dec 2026; lib/cro.js attentionWhy). */
+import { Fragment, useState } from 'react';
 import { qs, useApi } from '../lib/api';
 import { fmtDate, fmtInt } from '../lib/format';
-import { ATTENTION_DEVICES, ATTENTION_PROBLEMS, attentionFilters, attentionRows, changedText, compareLine, moveTone, pageAddress, pointsText, secondsMove, secondsText, shareText, verdictText } from '../lib/cro';
+import { ATTENTION_DEVICES, ATTENTION_PROBLEMS, attentionFilters, attentionRows, attentionWhy, changedText, compareLine, moveTone, pageAddress, pointsText, secondsMove, secondsText, shareText, verdictText } from '../lib/cro';
 import { CroEmpty, CroGate, Seg } from './cro';
 import { InfoMark } from './croOverview';
 import { Notice } from './notices';
@@ -51,10 +53,12 @@ export function PageAttention({ brand }) {
               {on ? <th style={TEXT}>Result</th> : null}
               {d.clarity ? <th style={TEXT}>Clarity</th> : null}
             </tr></thead>
-            <tbody>{rows.map(({ path, f, before, change, few, fewerNow }) => {
+            <tbody>{rows.map((row) => {
+                const { path, f, before, change, few, fewerNow } = row;
                 const result = verdictText(change, fewerNow);
                 const marked = changedText(d.changed, path);
-                return (<tr key={path}>
+                const why = attentionWhy(row, d.changed?.[path], device, d.compare);
+                return (<Fragment key={path}><tr>
                   <td style={few ? SMALL : TEXT}><b>{path}</b>
                     {marked ? <div style={{ marginTop: 4 }}><span className="pill info" style={PILL}>{marked}</span></div> : null}
                     {few && !on ? <div style={SMALL}>Too few sessions on this device to rank</div> : null}</td>
@@ -70,7 +74,7 @@ export function PageAttention({ brand }) {
                     {before ? <Move text={secondsMove(f.time_s, before.time_s)}/> : null}</td>
                   {on ? <td style={TEXT}>{result.tone ? <span className={`pill ${result.tone}`} style={PILL}>{result.text}</span> : <span style={SMALL}>{result.text}</span>}</td> : null}
                   {d.clarity ? <td style={TEXT}><ClarityLinks links={d.clarity} home={d.home} path={path}/></td> : null}
-                </tr>);
+                </tr>{why ? <tr><td colSpan={ATTENTION_PROBLEMS.length + 4 + (on ? 1 : 0) + (d.clarity ? 1 : 0)} style={{ paddingTop: 0 }}><Why why={why} worse={change.verdict === 'worse'}/></td></tr> : null}</Fragment>);
             })}</tbody>
           </table></div>) : <p style={{ ...TEXT, margin: 0, padding: '12px 16px' }}>{`No page got ${shown === 'worse' ? 'worse' : 'better'} on ${DEVICE_WORD[device]} beyond chance this week.`}</p>}
           <div style={{ ...SMALL, padding: '8px 16px 12px' }}>
@@ -80,6 +84,15 @@ export function PageAttention({ brand }) {
         </>);
       }}
     </CroGate>);
+}
+
+/** Why a page got worse or better, under its row: kept in view while the table scrolls sideways, one line each. */
+function Why({ why, worse }) {
+    return (<div style={{ position: 'sticky', left: 12, maxWidth: 'min(820px, calc(100vw - 64px))', padding: '12px 14px', borderRadius: 8,
+        background: 'var(--surface-2)', borderLeft: `3px solid ${worse ? 'var(--crit)' : 'var(--ok)'}`, fontSize: 15, lineHeight: 1.6, color: 'var(--ink)', whiteSpace: 'normal' }}>
+      <div style={{ fontWeight: 700, marginBottom: 4 }}>{why.title}</div>
+      {why.lines.map(([label, text]) => <div key={label} style={{ marginTop: 4 }}><b>{label}:</b> {text}</div>)}
+    </div>);
 }
 
 /** One figure's move against the week before, under it ("▲ 5 pts"); nothing without one. */

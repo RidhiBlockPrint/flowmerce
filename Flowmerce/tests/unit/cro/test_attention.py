@@ -648,7 +648,13 @@ def test_the_service_marks_pages_the_team_changed_in_the_two_weeks(
     monkeypatch.setattr(service.data, "recent", lambda key, load, *a, **k: load())
     got = service.page_attention("ridhi")
     assert asked == ["2026-12-03"]
-    assert got["changed"] == {"/collections/all": ["2026-12-14", "2026-12-12"]}
+    assert got["changed"] == {
+        "/collections/all": [
+            {"date": "2026-12-14", "change": "Same day again"},
+            {"date": "2026-12-14", "change": "New banner"},
+            {"date": "2026-12-12", "change": "Sorted by best selling"},
+        ]
+    }
     assert got["notes"] == {"links": "x"}
     assert kept["notes"] == {"links": "x"} and "changed" not in kept  # the kept answer untouched
 
@@ -765,3 +771,27 @@ def test_two_opens_at_once_read_once() -> None:
     first.join(5)
     second.join(5)
     assert len(calls) == 1 and len(got) == 2 and got[0] is got[1]
+
+
+def test_a_page_shows_its_3_newest_changes_once_each_with_the_words_cut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flowmerce.modules.cro import service
+
+    kept: dict[str, Any] = {"notes": {}, "pages": []}
+    monkeypatch.setattr(service.attention, "kept_for_tab", lambda brand, store, today: kept)
+    monkeypatch.setattr(service, "_today", lambda tz, now: date(2026, 12, 17))
+    long = "x" * 300
+    rows = [
+        {"entry_date": f"2026-12-{d:02d}", "change": f"[/collections/all] Change {d}"}
+        for d in (10, 13, 11, 16)
+    ]
+    rows += [
+        {"entry_date": "2026-12-16", "change": "[/collections/all] Change 16"},  # entered twice
+        {"entry_date": "2026-12-15", "change": f"[/products/a] {long}"},
+    ]
+    monkeypatch.setattr(service.data, "change_log", lambda store, since: rows)
+    monkeypatch.setattr(service.data, "recent", lambda key, load, *a, **k: load())
+    got = service.page_attention("ridhi")["changed"]
+    assert [i["change"] for i in got["/collections/all"]] == ["Change 16", "Change 13", "Change 11"]
+    assert got["/products/a"] == [{"date": "2026-12-15", "change": "x" * 200}]

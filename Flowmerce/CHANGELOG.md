@@ -16,6 +16,13 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   kept per store (for the day once yesterday's Clarity read is stored, otherwise one hour). Ridhi's first open about
   4 s (two weeks read once, was about 2.4 s on every open), then about 14 ms.
 
+- Page attention says why (owner, 17 Dec 2026: "flowmerce me bhi pata chale ki why page decrease"): under a page that
+  got worse or better, one box in plain words with what changed ("Quick backs went from 24% to 42%: more visitors leave
+  this page at once..."), the likely cause (the team's own change-log words for that page, "The team changed this page
+  on Dec 12 (...). Check that change first.", or where else to look when nothing was marked) and what to do for the
+  figure that moved most. Clarity tells what changed, never why, so the cause is the change log's, given as likely.
+  The change log now sends each change's words (newest 3 per page, 200 characters) with its day.
+
 ### Changed
 - Page attention's table text is 15px and dark grey instead of small light grey (owner: big fonts).
 
