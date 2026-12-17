@@ -676,9 +676,26 @@ def overview(
             "cpa": ratio(now_["spend"], now_["purchases"]),
             "prev_roas": ratio(before["value"], before["spend"]) if before else None,
             "prev_spend": round(before["spend"], 2) if before else None,
+            "prev_purchases": before["purchases"] if before else None,
+            "prev_cpa": ratio(before["spend"], before["purchases"]) if before else None,
             "share_of_spend": round(now_["spend"] / now_["total_spend"] * 100, 1)
             if now_["total_spend"]
             else None,
+            **delivery(days),
+        }
+
+    def delivery(days: dict[str, Any]) -> dict[str, Any]:
+        """Impressions and clicks in the range, and what they cost (the comparison table's
+        delivery columns, owner 17 Dec 2026)."""
+        spend = _sum(days, c.frm, c.to, "spend")
+        imp = _sum(days, c.frm, c.to, "impressions")
+        clicks = _sum(days, c.frm, c.to, "clicks")
+        return {
+            "impressions": int(imp),
+            "clicks": int(clicks),
+            "ctr": pct(clicks, imp),
+            "cpm": ratio(spend * 1000, imp),
+            "cpc": ratio(spend, clicks),
         }
 
     platforms = [platform_row("meta", meta, c.account.get("name"))]
@@ -690,7 +707,23 @@ def overview(
                 "platform": "google",
                 "account": "Not connected yet",
                 **dict.fromkeys(
-                    ("spend", "purchases", "value", "roas", "cpa", "prev_roas", "prev_spend"), None
+                    (
+                        "spend",
+                        "purchases",
+                        "value",
+                        "roas",
+                        "cpa",
+                        "prev_roas",
+                        "prev_spend",
+                        "prev_purchases",
+                        "prev_cpa",
+                        "impressions",
+                        "clicks",
+                        "ctr",
+                        "cpm",
+                        "cpc",
+                    ),
+                    None,
                 ),
                 "share_of_spend": None,
             }
@@ -730,6 +763,9 @@ def overview(
         "metrics": out_metrics,
         "gate": g,
         "platforms": platforms,
+        # The table's total row: every connected platform's delivery (the store gives sales).
+        "ad_total": delivery(every),
+        "platform_lines": metrics.platform_lines(platforms),
         "trend": trend,
         "meta_saved_to": latest.isoformat() if latest else None,
         "google_saved_to": g_latest.isoformat() if g_latest else None,

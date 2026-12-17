@@ -581,6 +581,35 @@ const GLOSSARY = [
   ['Bulk order', 'One unusually large order. Left out of the "excl. bulk" figures so a single order does not hide a weak day.'],
 ];
 
+/** Impressions and clicks and what they cost, as the server's overview delivery() gives them. */
+const delivery = (t) => ({ impressions: Math.round(t.impressions), clicks: Math.round(t.clicks), ctr: pctOf(t.clicks, t.impressions),
+  cpm: ratio(t.spend * 1000, t.impressions), cpc: ratio(t.spend, t.clicks) });
+
+// The Overview's "What it means" lines: the same rules as ads/metrics.py platform_lines (owner, 17 Dec 2026).
+const WATCH_CHANGE_PCT = 10;
+const changePct = (now, before) => (now === null || now === undefined || !before ? null : Math.round((now / before - 1) * 1000) / 10);
+export function platformLines(rows) {
+  const live = rows.filter((r) => (r.spend ?? 0) > 0);
+  if (live.length < 2) return [];
+  const name = (r) => PLATFORM_NAME[r.platform];
+  const [best, other] = [...live].sort((a, b) => (b.roas ?? 0) - (a.roas ?? 0));
+  const lines = [(best.roas ?? 0) === (other.roas ?? 0) ? `Both return the same per $1 (${(best.roas ?? 0).toFixed(2)}).`
+    : `${name(best)} returns more per $1 (${best.roas.toFixed(2)} against ${(other.roas ?? 0).toFixed(2)})${best.share_of_spend === null ? '' : ` on ${Math.round(best.share_of_spend)}% of the spend`}.`];
+  const top = live.reduce((a, b) => ((b.purchases ?? 0) > (a.purchases ?? 0) ? b : a));
+  const total = live.reduce((s, r) => s + (r.purchases ?? 0), 0);
+  const change = changePct(top.cpa, top.prev_cpa);
+  lines.push(!total ? 'No platform claims a purchase in these days.'
+    : change === null || Math.round(change) === 0 ? `${name(top)} brings ${Math.round((top.purchases / total) * 100)}% of purchases, at $${(top.cpa ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} each.`
+      : `${name(top)} brings ${Math.round((top.purchases / total) * 100)}% of purchases; its cost per purchase ${change < 0 ? 'fell' : 'rose'} ${Math.abs(change).toFixed(0)}%.`);
+  const moves = live.flatMap((r) => {
+    const roas = changePct(r.roas, r.prev_roas), cpa = changePct(r.cpa, r.prev_cpa);
+    return [roas !== null && -roas >= WATCH_CHANGE_PCT ? [-roas, `Watch ${name(r)}: its ROAS fell ${(-roas).toFixed(0)}%.`] : null,
+      cpa !== null && cpa >= WATCH_CHANGE_PCT ? [cpa, `Watch ${name(r)}: its cost per purchase rose ${cpa.toFixed(0)}%.`] : null].filter(Boolean);
+  });
+  return moves.length ? [...lines, moves.reduce((a, b) => (b[0] > a[0] ? b : a))[1]] : lines;
+}
+const PLATFORM_NAME = { meta: 'Meta', google: 'Google' };
+
 export const routes = [
   ['GET', '/ads/settings', ({ query, db }) => {
     const c = ctx(query, db);
@@ -616,12 +645,15 @@ export const routes = [
     const platforms = ['meta', 'google'].map((p) => {
       const t = platformTotals(c.acc, p, c.from, c.to, p === 'meta' ? c.fx : 1), b = prev ? platformTotals(c.acc, p, c.prevFrom, c.prevTo, p === 'meta' ? c.fx : 1) : null;
       return { platform: p, account: ACCOUNTS[c.brand][p].name, spend: round2(t.spend), purchases: t.purchases, value: round2(t.value), roas: ratio(t.value, t.spend), cpa: ratio(t.spend, t.purchases),
-        prev_roas: b ? ratio(b.value, b.spend) : null, prev_spend: b ? round2(b.spend) : null, share_of_spend: pctOf(t.spend, cur.total_spend) };
+        prev_roas: b ? ratio(b.value, b.spend) : null, prev_spend: b ? round2(b.spend) : null, prev_purchases: b ? b.purchases : null, prev_cpa: b ? ratio(b.spend, b.purchases) : null,
+        share_of_spend: pctOf(t.spend, cur.total_spend), ...delivery(t) };
     });
+    const both = platformTotals(c.acc, 'meta', c.from, c.to, c.fx);
+    add(both, platformTotals(c.acc, 'google', c.from, c.to, 1));
     const week = side(c.to - 6, c.to);
     const gate = gateOf(c);
     const goal = c.rules.goal_daily_sales;
-    return { ...info(c), metrics, gate, platforms, trend, meta_saved_to: isoOf(c.to),
+    return { ...info(c), metrics, gate, platforms, ad_total: delivery(both), platform_lines: platformLines(platforms), trend, meta_saved_to: isoOf(c.to),
       goal: { daily_sales_goal: goal, avg_sales_7d: Math.round(week.sales_ex_bulk / 7), avg_spend_7d: Math.round(week.total_spend / 7), mer_7d: gate.mer_7d,
         pct_of_goal: Math.round(week.sales_ex_bulk / 7 / goal * 100), gap: Math.max(0, Math.round(goal - week.sales_ex_bulk / 7)), spend_needed: gate.mer_7d ? Math.round(goal / gate.mer_7d) : null },
       bulk: { min_order: c.rules.bulk_order_min, orders: cur.bulk_orders, amount: round2(cur.bulk_amount) },

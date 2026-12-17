@@ -1,23 +1,25 @@
 'use client';
-/* The Ads Overview (views/Ads.jsx), redesigned on the owner's request of 2026-11-24 for the directors and heads of
- * department: "show me what helps me plan today's work". In the CRO Overview's visual language (serif card titles,
- * big figures, coloured change chips, the 14-day strip, animated rings):
- *   1. Today's plan: the spend call in plain words (what the old "scaling gate" meant), a meter that shows why, and the
- *      top suggestions from the Actions tab.
- *   2. Four headline figures, each with its change and a 14-day sparkline; four smaller ones under them.
- *   3. The daily sales goal as an animated ring, editable in place.
- *   4. The last 14 days as day tiles coloured by MER, and the sales / spend / MER charts.
- * Every figure comes from /api/ads/...; definitions live in tooltips instead of lines under each number. */
+/* The Ads Overview (views/Ads.jsx) for the directors, heads of department and managers (owner, 2026-11-24; reworked
+ * 17 Dec 2026: "the plan half the height, Meta and Google compared separately"). In the CRO Overview's visual language
+ * (serif card titles, big figures, coloured change chips, the strip):
+ *   1. Today's plan in one band: the spend call in plain words, a slim meter that shows why, the top 3 to-dos.
+ *   2. Four headline figures: store sales, ad spend, store ROAS and the daily goal (editable in place).
+ *   3. Meta against Google in one table (inspired by Northbeam's breakdown table), a store total row, and up to three
+ *      plain lines on what it means (written by the server's rules, no AI).
+ *   4. The day tiles and the spend / ROAS charts by platform.
+ * Every figure comes from /api/ads/...; definitions live in tooltips instead of lines under each number. Errors: the
+ * page's one request fails loudly through AdsGate; saving the goal reports through a toast. */
 import { useState } from 'react';
 import { Sparkline } from './charts';
 import { Icon } from './Icon';
-import { CountUp, ProgressRing } from './motion';
+import { CountUp } from './motion';
 import { Button, Pill, Skeleton } from './ui';
 import { ExplainedError } from './cro';
 import { PeriodTiles, UnitSwitch, changeText, periodName } from './croOverview';
+import { PlatformTag, Ratio } from './ads';
 import { conversionBand, conversionScale, groupStrip, stripReady } from '../lib/cro';
-import { GATE, TODAY_TONES, ratioTone, usd, x2 } from '../lib/ads';
-import { fmtDay } from '../lib/format';
+import { GATE, PLATFORM_LABEL, TODAY_TONES, changeOf, pct1, ratioTone, usd, x2 } from '../lib/ads';
+import { fmtDay, fmtInt } from '../lib/format';
 
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const weekday = (iso) => WEEKDAY[new Date(`${iso}T00:00:00Z`).getUTCDay()];
@@ -53,17 +55,6 @@ export function KpiTile({ label, help, block, format, good = 'up', spark, sparkC
         <Sparkline values={spark.map((v) => v ?? 0)} color={sparkColor} width={150} height={34}/>
         <span className="muted xs">14 days</span>
       </div>) : null}
-    </section>);
-}
-
-/** Four smaller figures in one card, each with its change chip. `items`: { label, help, block, format, good }. */
-export function MiniStats({ items }) {
-    return (<section className="card ads-minis">
-      {items.map((it) => (<div key={it.label} className="ads-mini" title={it.help}>
-        <span className="ads-mini-label">{it.label}</span>
-        <span className="ads-mini-value">{it.block?.value === null || it.block?.value === undefined ? '—' : it.format(it.block.value)}</span>
-        <ChangeChip value={it.block?.change_pct} good={it.good}/>
-      </div>))}
     </section>);
 }
 
@@ -110,9 +101,13 @@ export function MerMeter({ mer3, mer7, red, green, target }) {
     </div>);
 }
 
+/** How many of Ads > Today's cards the plan shows; the rest are one click away (owner, 17 Dec 2026). */
+const PLAN_TODOS = 3;
+
 /**
- * Today's plan: the spend call (verdict, why, today's budget against the suggested one, the meter) and the top cards
- * of Ads > Today (owner, 11 Dec 2026). `today` is the /ads/today answer (or null while it loads).
+ * Today's plan in one band (owner, 17 Dec 2026: half its old height): the spend call and today's budget against the
+ * suggested one on top; the slim meter and the top to-dos of Ads > Today side by side under it. `today` is the
+ * /ads/today answer (or null while it loads).
  */
 export function TodayPlan({ gate, lines, targets, today, onToday, warning }) {
     const g = GATE[gate.state] ?? GATE.amber;
@@ -120,113 +115,157 @@ export function TodayPlan({ gate, lines, targets, today, onToday, warning }) {
     const open = today?.cards ?? [];
     return (<div className="ov-halo">
       <section className={`card ads-plan s-${gate.state}`} aria-labelledby="ads-plan-title">
-        <div className="ads-plan-call">
-          <div className="ov-card-head"><h2 id="ads-plan-title" className="serif ov-serif">Today&rsquo;s plan</h2>
-            <span className="muted xs">from the last 3 and 7 days</span></div>
-          <div className="ads-verdict">
+        <div className="ads-plan-head">
+          <h2 id="ads-plan-title" className="serif ov-serif">Today&rsquo;s plan</h2>
+          <div className="ads-verdict" title={v.line}>
             <span className="ads-verdict-dot" style={{ background: g.color }} aria-hidden="true"/>
-            <div>
-              <div className="ads-verdict-title" title={v.line}>{v.title}</div>
-            </div>
+            <span className="ads-verdict-title">{v.title}</span>
           </div>
           <div className="ads-budget" title="Total ad spend a day: the average of the last 7 days, and what the rule suggests for the next 3 days">
-            <div><span className="muted small">Daily ad spend now</span><b>{usd(gate.avg_daily_spend_7d)}</b></div>
+            <span className="muted small">Daily ad spend now</span><b>{usd(gate.avg_daily_spend_7d)}</b>
             {gate.state === 'unknown' ? null : (<>
-              <Icon name="arrowRight"/>
-              <div><span className="muted small">Suggested</span><b style={{ color: g.ink }}>{usd(gate.recommended_daily_spend)}</b></div>
+              <Icon name="arrowRight" size="sm"/>
+              <span className="muted small">Suggested</span><b style={{ color: g.ink }}>{usd(gate.recommended_daily_spend)}</b>
             </>)}
           </div>
-          <div className="ads-why">
-            <span className="muted small">Store sales for every $1 of ads</span>
+        </div>
+        <div className="ads-plan-body">
+          <div className="ads-why" title="Store sales for every $1 of ads, from the last 3 and 7 days">
             <MerMeter mer3={gate.mer_3d} mer7={gate.mer_7d} red={lines.red} green={lines.green} target={targets.mer}/>
           </div>
-          {warning ? <div className="ads-plan-warn"><Icon name="alert" size="sm"/>{warning}</div> : null}
+          <div className="ads-plan-todo">
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <b>Do today{today ? <span className="muted xs"> · {open.length} to do</span> : null}</b>
+              <Button size="sm" variant="ghost" onClick={onToday}>All of Today <Icon name="arrowRight" size="sm"/></Button>
+            </div>
+            {!today ? <div className="muted small">Loading today&rsquo;s list…</div>
+                : open.length ? (<ol className="ads-todo">
+                  {open.slice(0, PLAN_TODOS).map((a) => (<li key={a.id} title={`${a.title}: ${a.proposed}`}>
+                    <Pill tone={TODAY_TONES[a.group] ?? 'neutral'}>{today.groups[a.group] ?? a.group}</Pill>
+                    <span className="ellipsis">{a.title}</span>
+                  </li>))}
+                </ol>) : <div className="muted small">Nothing to change today.</div>}
+          </div>
         </div>
-        <div className="ads-plan-todo">
-          <div className="row" style={{ justifyContent: 'space-between' }}><b>Do today</b>
-            {today ? <span className="muted xs">{open.length} to do</span> : null}</div>
-          {!today ? <div className="muted small">Loading today&rsquo;s list…</div>
-              : open.length ? (<ol className="ads-todo">
-                {open.slice(0, 4).map((a) => (<li key={a.id}>
-                  <Pill tone={TODAY_TONES[a.group] ?? 'neutral'}>{today.groups[a.group] ?? a.group}</Pill>
-                  <div className="ads-todo-text"><span className="ellipsis" title={a.title}>{a.title}</span>
-                    <span className="muted xs ellipsis" title={a.evidence}>{a.proposed}</span></div>
-                </li>))}
-              </ol>) : <div className="muted small">Nothing to change today.</div>}
-          <Button size="sm" variant="ghost" onClick={onToday}>All of Today <Icon name="arrowRight" size="sm"/></Button>
-        </div>
+        {warning ? <div className="ads-plan-warn"><Icon name="alert" size="sm"/>{warning}</div> : null}
       </section>
     </div>);
 }
 
 /* ------------------------------------------------------------------ the daily sales goal */
+// The goal can be set between these, in dollars a day.
+const GOAL_MIN = 100;
+const GOAL_MAX = 1e7;
+
 /**
- * Progress toward the daily store-sales goal as an animated ring, the average a day, and what the gap means in ad
- * spend. The goal is edited in place (pencil, type, Save). `onSave(n)` stores it and resolves when done; without one
- * (View-only people) there is no pencil.
+ * The daily store-sales goal as one headline figure: the 7-day average as a share of the goal, a bar, and how many of
+ * the last days reached it. Edited in place (pencil, type, Save). `onSave(n)` stores it and resolves when done;
+ * without one (View-only people) there is no pencil. `days` are the last days of the trend.
  */
-export function GoalCard({ goal, days, onSave }) {
+export function GoalTile({ goal, days, onSave }) {
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState(String(goal.daily_sales_goal));
     const [saving, setSaving] = useState(false);
     const pct = goal.pct_of_goal;
     const color = pct >= 100 ? 'var(--theme-good-strong)' : 'var(--theme-usual-strong)';
+    const hit = days.filter((d) => (d.sales_ex_bulk ?? 0) >= goal.daily_sales_goal).length;
     const n = Number(draft);
-    const ok = Number.isFinite(n) && n >= 100 && n <= 1e7;
+    const ok = Number.isFinite(n) && n >= GOAL_MIN && n <= GOAL_MAX;
     const save = async () => {
         setSaving(true);
         try { await onSave(n); setEditing(false); } finally { setSaving(false); }
     };
-    return (<section className="card ov-card ads-goal" aria-labelledby="ads-goal-title">
-      <div className="ov-card-head"><h2 id="ads-goal-title" className="serif ov-serif">Daily sales goal</h2>
-        {editing || !onSave ? null : <Button size="sm" variant="ghost" icon="edit" onClick={() => { setDraft(String(goal.daily_sales_goal)); setEditing(true); }}>Change goal</Button>}</div>
-      <div className="ads-goal-body">
-        <div className="ads-goal-ring">
-          <ProgressRing value={Math.min(pct, 100)} color={color} size={120} stroke={3.6} label={`${pct}%`} sub="of goal" title={`${pct}% of the daily goal`}/>
-        </div>
-        <div className="ads-goal-main">
-          <div className="ads-goal-now"><CountUp value={usd(goal.avg_sales_7d)}/><span>/day</span></div>
-          {editing ? (<div className="ads-goal-edit">
-            <span className="muted">Goal $</span>
-            <input className="input sm" type="number" min="100" step="500" value={draft} autoFocus aria-label="Daily store sales goal in dollars"
-              onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && ok) save(); if (e.key === 'Escape') setEditing(false); }}/>
-            <Button size="sm" variant="primary" loading={saving} disabled={!ok} onClick={save}>Save</Button>
-            <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
-          </div>) : <div className="muted small" title="Average store sales a day over the last 7 days, against the daily goal">7-day average · goal <b className="ads-goal-target">{usd(goal.daily_sales_goal)}</b></div>}
-          <div className="ads-goal-bar" aria-hidden="true"><span style={{ width: `${Math.min(pct, 100)}%`, background: color }}/></div>
-          <div className="ads-goal-facts">
-            <div title="Daily store sales still missing to reach the goal"><span>Still to find</span><b>{usd(goal.gap)}</b></div>
-            <div title="Average total ad spend a day, last 7 days"><span>Ad spend now</span><b>{usd(goal.avg_spend_7d)}</b></div>
-            <div title={`Ad spend a day the goal needs if every $1 of ads keeps bringing ${x2(goal.mer_7d)} of store sales (the last 7 days)`}>
-              <span>Spend the goal needs</span><b>{goal.spend_needed === null ? '—' : usd(goal.spend_needed)}</b></div>
-          </div>
-        </div>
-      </div>
-      {days?.length ? <GoalDays days={days} goal={goal.daily_sales_goal}/> : null}
+    return (<section className="card ads-kpi ads-goal-tile" title={`Average store sales a day over the last 7 days (${usd(goal.avg_sales_7d)}) against the daily goal. Ad spend the goal needs: ${goal.spend_needed === null ? '—' : usd(goal.spend_needed)} a day at the last 7 days' ROAS.`}>
+      <div className="ads-kpi-label">Daily goal
+        {editing || !onSave ? null : <Button size="sm" variant="ghost" icon="edit" aria-label="Change the daily sales goal"
+          onClick={() => { setDraft(String(goal.daily_sales_goal)); setEditing(true); }}/>}</div>
+      <div className="ads-kpi-value"><CountUp value={`${pct}%`}/></div>
+      {editing ? (<div className="ads-goal-edit">
+        <span className="muted">Goal $</span>
+        <input className="input sm" type="number" min={GOAL_MIN} step="500" value={draft} autoFocus aria-label="Daily store sales goal in dollars"
+          onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && ok) save(); if (e.key === 'Escape') setEditing(false); }}/>
+        <Button size="sm" variant="primary" loading={saving} disabled={!ok} onClick={save}>Save</Button>
+        <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+      </div>) : <div className="ads-kpi-cmp"><span><b>{usd(goal.avg_sales_7d)}</b> of {usd(goal.daily_sales_goal)} a day</span></div>}
+      <div className="ads-goal-bar" aria-hidden="true"><span style={{ width: `${Math.min(pct, 100)}%`, background: color }}/></div>
+      {days.length ? <span className="muted xs">{hit} of {days.length} days reached it</span> : null}
     </section>);
 }
 
-const short = (v) => (v >= 1000 ? `$${(v / 1000).toFixed(v >= 10000 ? 0 : 1).replace(/\.0$/, '')}k` : usd(v));
+/* ------------------------------------------------------------------ Meta against Google */
+const DASH = '—';
+const money2 = (v) => (v === null || v === undefined ? DASH : usd(v, 2));
+const count = (v) => (v === null || v === undefined ? DASH : fmtInt(v));
+const SPARK_FIELD = { meta: 'meta_roas', google: 'google_roas' };
+const PLATFORM_COLOR = { meta: 'var(--theme-primary)', google: 'var(--theme-usual-strong)' };
 
-/** The last days' store sales as columns against the goal line, so a reader sees how often the goal is met. */
-function GoalDays({ days, goal }) {
-    const top = Math.max(goal * 1.15, ...days.map((d) => d.sales_ex_bulk ?? 0));
-    const hit = days.filter((d) => (d.sales_ex_bulk ?? 0) >= goal).length;
-    return (<div className="ads-goal-days">
-      <div className="ads-goal-days-head"><b>Last {days.length} days against the goal</b>
-        <span className={`ads-chg ${hit ? 'good' : 'flat'}`}>{hit} of {days.length} days reached it</span></div>
-      <div className="ads-goal-cols" role="img" aria-label={days.map((d) => `${weekday(d.date)} ${fmtDay(d.date)} ${usd(d.sales_ex_bulk)}`).join(', ')}>
-        <span className="ads-goal-line" style={{ bottom: `${(goal / top) * 100}%` }}><em>Goal {short(goal)}</em></span>
-        {days.map((d, i) => {
-            const v = d.sales_ex_bulk ?? 0;
-            return (<div key={d.date} className="ads-goal-col" title={`${weekday(d.date)} ${fmtDay(d.date)}: store sales ${usd(v)}`}>
-              <span className="v">{short(v)}</span>
-              <span className={`b${v >= goal ? ' hit' : ''}`} style={{ height: `${(v / top) * 100}%`, animationDelay: `${i * 60}ms` }}/>
-            </div>);
-        })}
-      </div>
-      <div className="ads-goal-labels">{days.map((d) => <span key={d.date}>{weekday(d.date)} {Number(d.date.slice(8))}</span>)}</div>
-    </div>);
+/** A figure and its change chip in one cell. */
+// `sub` names what a store total row figure is, under it on wide screens (the column heading speaks for the platforms).
+const Fig = ({ value, change, good, sub }) => (<span className="ads-cmp-fig">{value}<ChangeChip value={change} good={good}/>
+  {sub ? <span className="ads-cmp-sub">{sub}</span> : null}</span>);
+
+/**
+ * Meta against Google in one table (owner, 17 Dec 2026, option B): one row a platform with its share of spend, money
+ * figures and delivery, a 14-day ROAS line, and a store total row; under it the server's plain lines on what it means.
+ * `d` is the /ads/overview answer; `metrics` its figures for the range. On a phone each row becomes a card.
+ */
+export function PlatformTable({ d, vs }) {
+    const m = d.metrics;
+    const t = d.ad_total ?? {};
+    const last14 = d.trend.slice(-14);
+    const spark = (field, color) => {
+        const vals = last14.map((r) => r[field]);
+        return vals.filter((v) => v !== null && v !== undefined).length > 1
+            ? <Sparkline values={vals.map((v) => v ?? 0)} color={color} width={96} height={24}/> : null;
+    };
+    return (<section className="card ov-card ads-cmp" aria-labelledby="ads-cmp-title">
+      <div className="ov-card-head"><h2 id="ads-cmp-title" className="serif ov-serif">Meta and Google</h2>
+        <span className="muted xs" title={`${d.notes.join(' ')} Each platform counts the sales it claims; the store's own sales are the total.`}>{vs} <Icon name="info" size="sm"/></span></div>
+      <table className="ads-cmp-table">
+        <thead><tr>
+          <th>Platform</th><th>Share of spend</th><th>Spend</th><th title="Sales the platform claims for its ads">Sales it claims</th><th>ROAS</th>
+          <th>Purchases</th><th>Cost / purchase</th><th title="Clicks per 100 impressions">CTR</th><th title="Cost per 1,000 impressions">CPM</th>
+          <th title="Cost per click">CPC</th><th>ROAS, 14 days</th>
+        </tr></thead>
+        <tbody>
+          {d.platforms.map((p) => (p.spend === null ? (<tr key={p.platform} className="ads-cmp-off">
+            <td data-label="Platform"><PlatformTag platform={p.platform}/></td>
+            <td colSpan={10} className="muted small">{PLATFORM_LABEL[p.platform]} Ads is not connected for this brand yet.</td>
+          </tr>) : (<tr key={p.platform}>
+            <td data-label="Platform"><PlatformTag platform={p.platform}/><span className="muted xs ellipsis" title={p.account}>{p.account}</span></td>
+            <td data-label="Share of spend"><span className="ads-cmp-share">
+              <span className="ads-goal-bar" aria-hidden="true"><span style={{ width: `${p.share_of_spend ?? 0}%`, background: PLATFORM_COLOR[p.platform] }}/></span>
+              {p.share_of_spend === null ? DASH : `${Math.round(p.share_of_spend)}%`}</span></td>
+            <td data-label="Spend"><Fig value={usd(p.spend)} change={changeOf(p.spend, p.prev_spend)} good="none"/></td>
+            <td data-label="Sales it claims">{usd(p.value)}</td>
+            <td data-label="ROAS"><Fig value={<Ratio value={p.roas} target={p.platform === 'meta' ? d.targets.roas : null} strong/>} change={changeOf(p.roas, p.prev_roas)}/></td>
+            <td data-label="Purchases"><Fig value={count(p.purchases)} change={changeOf(p.purchases, p.prev_purchases)}/></td>
+            <td data-label="Cost / purchase"><Fig value={money2(p.cpa)} change={changeOf(p.cpa, p.prev_cpa)} good="down"/></td>
+            <td data-label="CTR">{pct1(p.ctr)}</td>
+            <td data-label="CPM">{money2(p.cpm)}</td>
+            <td data-label="CPC">{money2(p.cpc)}</td>
+            <td data-label="ROAS, 14 days">{spark(SPARK_FIELD[p.platform], PLATFORM_COLOR[p.platform])}</td>
+          </tr>)))}
+          <tr className="ads-cmp-total">
+            <td data-label="Platform" title="The store's own count, each order once: store sales and ROAS leave bulk orders out; orders and ad cost per order count every order">All ads (store&rsquo;s count)</td>
+            <td data-label="Share of spend">100%</td>
+            <td data-label="Spend"><Fig value={usd(m.total_spend.value)} change={m.total_spend.change_pct} good="none"/></td>
+            <td data-label="Store sales excl. bulk"><Fig value={usd(m.sales_ex_bulk.value)} sub="store, excl. bulk"/></td>
+            <td data-label="Store ROAS"><Fig value={<Ratio value={m.mer_ex_bulk.value} target={d.targets.mer}/>} change={m.mer_ex_bulk.change_pct} sub="store ROAS"/></td>
+            <td data-label="Store orders"><Fig value={count(m.orders.value)} change={m.orders.change_pct} sub="store orders"/></td>
+            <td data-label="Ad cost per order"><Fig value={money2(m.cost_per_order.value)} change={m.cost_per_order.change_pct} good="down" sub="ad cost per order"/></td>
+            <td data-label="CTR">{pct1(t.ctr)}</td>
+            <td data-label="CPM">{money2(t.cpm)}</td>
+            <td data-label="CPC">{money2(t.cpc)}</td>
+            <td data-label="ROAS, 14 days">{spark('mer_ex_bulk', 'var(--theme-good-strong)')}</td>
+          </tr>
+        </tbody>
+      </table>
+      {d.platform_lines?.length ? (<div className="ads-cmp-lines" aria-label="What it means">
+        <b>What it means</b>
+        <ul>{d.platform_lines.map((line) => <li key={line}>{line}</li>)}</ul>
+      </div>) : null}
+    </section>);
 }
 
 /* ------------------------------------------------------------------ the last 14 days */

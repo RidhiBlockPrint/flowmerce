@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 import { CAMPAIGN_COLUMNS, DEFAULT_RANGE, filterAds, filterCampaigns, platformFor, ratioTone, sortRows, tabsFor, writeEach } from '../src/lib/ads.js';
 import { groupStrip, presetRange, stripFrom } from '../src/lib/cro.js';
+import { platformLines } from '../src/demo/modules/ads.js';
 
 const get = (p) => demoRequest('GET', p);
 const close = (a, b, tol = 0.02) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
@@ -46,6 +47,20 @@ test('overview: MER is store sales over all ad spend, and platform sales are nev
     assert.ok(close(meta.metrics.total_spend.value, m.total_spend.value, 0.001), 'MER always uses all ad spend');
     assert.ok(['green', 'amber', 'red'].includes(all.gate.state));
     assert.ok(all.trend.length >= 14 && all.trend.every((d) => d.date && 'mer_ex_bulk' in d));
+});
+
+test('overview: Meta against Google carries delivery figures, a total row and the plain lines (owner, 17 Dec 2026)', async () => {
+    resetDemo();
+    const o = await get('/ads/overview?brand=ridhi&platform=all');
+    for (const p of o.platforms) {
+        for (const k of ['ctr', 'cpm', 'cpc', 'prev_purchases', 'prev_cpa']) assert.ok(k in p, `${p.platform} ${k}`);
+        assert.ok(close(p.ctr, (p.clicks / p.impressions) * 100, 0.1), `${p.platform} CTR is clicks per 100 impressions`);
+    }
+    const [meta, google] = o.platforms;
+    assert.equal(o.ad_total.impressions, meta.impressions + google.impressions, 'the total row adds up both platforms');
+    assert.ok(o.platform_lines.length >= 2 && o.platform_lines.length <= 3);
+    const better = meta.roas >= google.roas ? 'Meta' : 'Google';
+    assert.ok(o.platform_lines[0].startsWith(meta.roas === google.roas ? 'Both' : better), 'the first line names the higher return');
 });
 
 test('a bulk order counts in store sales but not in the excl. bulk figures; raising the limit puts it back', async () => {
@@ -473,4 +488,10 @@ test('Today: placement or audience cards come only from device, placement and ag
         assert.equal(x.tab, 'audiences');
         assert.equal(x.confidence, 'Medium');
     }
+});
+
+test('overview lines: with no cost change the purchases line names the cost in dollars, like the server', () => {
+  const row = (platform, spend, roas, purchases, cpa) => ({ platform, spend, roas, purchases, cpa, prev_cpa: cpa, prev_roas: roas, share_of_spend: 50 });
+  const lines = platformLines([row('meta', 1000, 2, 40, 1234.5), row('google', 1000, 1, 10, 100)]);
+  assert.equal(lines[1], 'Meta brings 80% of purchases, at $1,234.50 each.');
 });
