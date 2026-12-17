@@ -4,6 +4,17 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
 ## 2026-12-17 (CRO: Why checkouts are left, Phase A)
 
+### Added
+- "Why payments fail" on Why checkouts are left (owner, 17 Dec 2026: "batao kyu ho rahe hai payments failed"). The
+  ways to pay compared (card typed in by hand, Shop Pay, Apple Pay, PayPal...) come with the card, as a line and an
+  "All figures" table. Shopify's reasons are a second request, only on "Show the reasons Shopify gives": the error codes
+  on failed payment tries (not refunds, captures or voids) of the last 30 complete days' paid orders (bank said no, possible fraud, card details typed wrong, bank
+  check not passed, store setup, other), each with what to do. Shopify's payment report has no reason column (21 names
+  tried), and shoppers who left after a failure leave no reason anywhere; the card says so. The read takes about 24 s
+  for Ridhi and 10 s for CPC, so a full answer is kept per store until the store's day ends (owner: "Din mein ek baar
+  padho"); later opens took 14-18 ms. No customer field is asked for. New `cro/payment_failures.py`, route
+  `GET /api/cro/checkout-why/payments` (same switch).
+
 ### Changed
 - "All figures" on Why checkouts are left in plain words (owner, 17 Dec 2026: "Like the rest" was not understood in 3
   seconds): each table says in one line what it compares; columns Left / Checkouts + orders / Left % / Other products

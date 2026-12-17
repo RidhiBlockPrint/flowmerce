@@ -37,6 +37,7 @@ from . import (
     landing_detail,
     metrics,
     page_changes,
+    payment_failures,
     payments,
     playbook,
     promo_codes,
@@ -862,6 +863,16 @@ class _PartAnswerError(Exception):
     def __init__(self, answer: dict[str, Any]) -> None:
         super().__init__("not kept")
         self.answer = answer
+
+
+def checkout_payment_reasons(brand: str) -> dict[str, Any]:
+    """Why payments fail (payment_failures.py): the last 30 complete days' failed tries grouped by
+    reason, read at most once per store day."""
+    store, tz, now = _ctx(brand)
+    return {
+        "brand": brand,
+        **payment_failures.kept_failure_reasons(store, _today(tz, now), tz),
+    }
 
 
 def checkout_why_card(brand: str, rq: RangeQuery) -> dict[str, Any]:

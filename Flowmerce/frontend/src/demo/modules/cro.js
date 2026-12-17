@@ -1369,7 +1369,15 @@ export const routes = [
       bands: [g('$0-50', '$0-50', 95, 1024, 10.3, 'usual'), g('$50-100', '$50-100', 95, 964, 9.9, 'usual'), g('$100-200', '$100-200', 77, 700, 9.6, 'usual'), g('$200+', '$200+', 14, 147, 9.9, 'usual')],
       codes: [g('CYBER20', 'CYBER20', 119, 991, 8.7, 'likely', 261233), g('BLACK20', 'BLACK20', 37, 422, 10, 'usual'), g('BLACK15', 'BLACK15', 6, 23, 9.7, 'too_little')],
       card_brands: [g('Mastercard', 'Mastercard', 26, 188, 3.8, 'likely'), g('Visa', 'Visa', 17, 1226, 1.4, 'usual'), g('American Express', 'American Express', 7, 481, 1.4, 'usual')],
-      card_countries: [g('US', 'US', 28, 1689, 0.9, 'usual'), g('GB', 'GB', 2, 20, 1.3, 'too_little')] };
+      card_countries: [g('US', 'US', 28, 1689, 0.9, 'usual'), g('GB', 'GB', 2, 20, 1.3, 'too_little')],
+      ways: [g('typed_card', 'typed_card', 47, 95, 1.0, 'likely'), g('shopify_pay', 'shopify_pay', 7, 667, 4.4, 'usual'), g('apple_pay', 'apple_pay', 1, 103, 4.6, 'usual'), g('paypal', 'paypal', 0, 54, 4.5, 'usual')] };
+  }],
+  ['GET', '/cro/checkout-why/payments', ({ query }) => {
+    const { brand } = storeOf(query);
+    const r = (key, tries, codes) => ({ key, tries, share: round((tries / 23) * 100, 1), codes });
+    return { brand, from: '2026-11-17', to: '2026-12-16', stopped: '', missing: false, orders_read: 2569, orders_with_failed_try: 18, tries: 23,
+      reasons: [r('bank', 12, [['DO_NOT_HONOR', 8], ['INSUFFICIENT_FUNDS', 4]]), r('fraud', 7, [['FRAUD_SUSPECTED', 7]]), r('details', 3, [['INCORRECT_CVC', 2], ['INVALID_PAYMENT_METHOD', 1]]),
+        r('verification', 1, [['AUTHENTICATION_FAILED', 1]])] };
   }],
   ['GET', '/cro/checkout-extras', ({ query, db }) => {
     const { brand } = storeOf(query);

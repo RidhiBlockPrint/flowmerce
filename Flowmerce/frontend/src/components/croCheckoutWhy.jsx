@@ -3,11 +3,16 @@
  * docs/plans/cro-checkout-why.md). Every figure comes from /api/cro/checkout-why (modules/cro/checkout_why.py); this
  * file only lays it out, and lib/cro.js (checkoutReasons, shippingLine) holds the words.
  * Light page: nothing is asked until "Show" is pressed (1 request). Big, plain words (owner): text 15 px or more, the
- * likely reasons first, each with what to do; the full figures behind "All figures". */
+ * likely reasons first, each with what to do; the full figures behind "All figures".
+ * "Why payments fail" (owner, 17 Dec 2026): the ways to pay come with the card; Shopify's reasons for failed tries are a
+ * second request (/api/cro/checkout-why/payments, modules/cro/payment_failures.py) only when its button is pressed,
+ * because the first read of the day takes about half a minute; later opens that day answer at once. */
 import { useState } from 'react';
 import { qs, useApi } from '../lib/api';
 import { fmtDay, fmtInt } from '../lib/format';
-import { CHECKOUT_TABLES, VERDICT_KEY, checkoutReasons, countryName, money, pct, shippingLine, verdictWords } from '../lib/cro';
+import {
+    CHECKOUT_TABLES, TABLE_NAMES, VERDICT_KEY, checkoutReasons, money, payFailLines, payStoppedLine, pct, shippingLine, verdictWords, waysLine,
+} from '../lib/cro';
 import { CroGate } from './cro';
 import { InfoMark } from './croOverview';
 import { Button, Card } from './ui';
@@ -30,13 +35,13 @@ export function CheckoutWhy({ rq }) {
     return (<Card title={<>Why checkouts are left <InfoMark text={ABOUT}/></>}>
       <p style={T.lead}>Which products, basket sizes, codes and cards are left most, and what to do.</p>
       <div style={{ marginTop: 14 }}>
-        {open ? <CroGate query={q}>{(d) => <WhyBody d={d}/>}</CroGate>
+        {open ? <CroGate query={q}>{(d) => <WhyBody d={d} brand={rq.brand}/>}</CroGate>
           : <Button variant="primary" style={{ fontSize: 15, height: 38 }} onClick={() => setOpen(true)}>Show why checkouts are left</Button>}
       </div>
     </Card>);
 }
 
-function WhyBody({ d }) {
+function WhyBody({ d, brand }) {
     const c = d.checkouts;
     const reasons = checkoutReasons(d);
     const ship = shippingLine(d.shipping);
@@ -61,6 +66,7 @@ function WhyBody({ d }) {
       </li>))}</ul>) : <div style={T.body}>Nothing stands out beyond chance in these days.</div>}
       {reasons.filter((r) => r.cents).length > 1 ? <div style={T.note}>The amounts overlap (one checkout can hold a product, a code and a basket size), so do not add them up.</div> : null}
       {ship ? <div style={T.body}><b>Shipping:</b> {ship}</div> : null}
+      <PayWhy d={d} brand={brand}/>
       <div style={T.body}><b>Not explained:</b> nothing else among the products, basket sizes, codes and cards stands out. To find out
         more: a short checkout survey, or recording the checkout steps (both change the store, so they need your yes).</div>
       <details>
@@ -68,8 +74,42 @@ function WhyBody({ d }) {
         <div style={{ ...T.note, marginTop: 10 }}>{VERDICT_KEY}</div>
         {CHECKOUT_TABLES.map(([part, title, nameCol, othersCol, line, failed]) => (
           <Figures key={part} title={title} line={line} nameCol={nameCol} othersCol={othersCol} failed={failed} rows={d[part]}
-            name={part === 'card_countries' ? countryName : (x) => x}/>))}
+            name={TABLE_NAMES[part] ?? ((x) => x)}/>))}
       </details>
+    </div>);
+}
+
+/** Why payments fail: the ways to pay compared (with the card), then Shopify's reasons on a press of the button. */
+function PayWhy({ d, brand }) {
+    const [open, setOpen] = useState(false);
+    const q = useApi(open ? `/cro/checkout-why/payments${qs({ brand })}` : null);
+    const ways = waysLine(d.ways);
+    return (<div>
+      <h3 style={T.h3}>Why payments fail</h3>
+      {ways ? <div style={{ ...T.body, marginBottom: 10 }}>{ways}</div> : null}
+      {open ? <CroGate query={q} rows={3}>{(p) => <PayReasons p={p}/>}</CroGate>
+        : (<div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Button style={{ fontSize: 15, height: 38 }} onClick={() => setOpen(true)}>Show the reasons Shopify gives</Button>
+          <span style={T.note}>The first look each day takes about half a minute.</span>
+        </div>)}
+    </div>);
+}
+
+function PayReasons({ p }) {
+    const lines = payFailLines(p);
+    const stopped = payStoppedLine(p);
+    return (<div className="col" style={{ gap: 12 }}>
+      {p.missing ? null : (<div style={T.note}>{fmtDay(p.from)} – {fmtDay(p.to)} · {fmtInt(p.orders_with_failed_try)} of {fmtInt(p.orders_read)} orders
+        had a payment fail first and then went through. Shopify gives no reason for shoppers who left after a failed payment.</div>)}
+      {stopped ? <div style={T.note}>{stopped}</div> : null}
+      {lines.length ? (<ul style={LIST}>{lines.map((l) => (<li key={l.key} className="cro-panel" style={{ ...T.body, padding: '12px 14px' }}>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <b>{l.label}</b><span className="muted">{l.count}</span>
+          {l.codes ? <InfoMark text={`Shopify's codes: ${l.codes}`}/> : null}
+        </div>
+        <div style={{ marginTop: 4 }}>{l.means}</div>
+        {l.todo ? <div style={{ marginTop: 4 }}><b>What to do:</b> {l.todo}</div> : null}
+      </li>))}</ul>) : (stopped ? null : <div style={T.body}>No order had a failed payment in these days.</div>)}
     </div>);
 }
 

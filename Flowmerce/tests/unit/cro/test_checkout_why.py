@@ -428,6 +428,52 @@ def test_card_reports_ask_a_slightly_wider_window_and_codes_the_exact_days() -> 
     assert "SINCE 2026-12-01 UNTIL 2026-12-16" in q["codes"]
 
 
+def test_a_way_to_pay_is_its_wallet_else_a_typed_card_else_its_method() -> None:
+    # Shopify gives PayPal and typed cards both wallet "None"; they fail very differently
+    assert cw.way_of("credit_card", "shopify_pay") == "shopify_pay"
+    assert cw.way_of("credit_card", "None") == "typed_card"
+    assert cw.way_of("credit_card", None) == "typed_card"
+    assert cw.way_of("paypal", "None") == "paypal"
+    assert cw.way_of("cardserver_token", "shopify_installments") == "shopify_installments"
+    assert cw.way_of(None, "") == "other"
+
+
+def test_ways_to_pay_count_failed_attempts_on_the_days_asked_and_typed_cards_stand_out() -> None:
+    def r(day: str, method: str, wallet: str, att: int, ok: int) -> dict[str, Any]:
+        return {
+            "day": day,
+            "payment_method": method,
+            "payment_card_wallet": wallet,
+            "unique_payment_attempts": att,
+            "successful_payments": ok,
+        }
+
+    rows = [
+        r("2026-12-10", "credit_card", "shopify_pay", 667, 660),
+        r("2026-12-10", "credit_card", "None", 95, 48),
+        r("2026-12-10", "paypal", "None", 54, 54),
+        r("2026-12-09", "credit_card", "None", 999, 0),  # a day not asked
+        r("2026-12-10", "credit_card", "apple_pay", 3, 5),  # more successes than attempts: 0
+    ]
+    groups = {g.key: (g.went, g.of) for g in cw.way_groups(rows, {"2026-12-10"})}
+    assert groups == {
+        "shopify_pay": (7, 667),
+        "typed_card": (47, 95),
+        "paypal": (0, 54),
+        "apple_pay": (0, 3),
+    }
+    reports: dict[str, Any] = {"ways": rows}
+    out = cw.answer([], [], [], "USD", reports, {"2026-12-10"})
+    assert out["ways"][0]["key"] == "typed_card" and out["ways"][0]["verdict"] == "likely"
+    assert cw.answer([], [], [], "USD", {}, {"2026-12-10"})["ways"] is None
+
+
+def test_ways_to_pay_ask_the_wider_window_grouped_by_method_and_wallet() -> None:
+    q = cw.report_queries(date(2026, 12, 1), date(2026, 12, 16))["ways"]
+    assert "GROUP BY payment_method, payment_card_wallet" in q
+    assert "SINCE 2026-11-29 UNTIL 2026-12-17" in q
+
+
 def test_unreadable_checkouts_empty_their_parts_and_say_so(monkeypatch: pytest.MonkeyPatch) -> None:
     def no_gql(_store: str) -> Any:
         raise RuntimeError("no token")
@@ -561,7 +607,8 @@ def test_failed_reports_are_named_once_each(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(cw.data, "snapshot_since", lambda store, since: fake_snapshot())
     out = cw.checkout_why("RBP", date(2026, 12, 1), date(2026, 12, 2), NY)
     assert out["missing"] == {
-        "reports": "Shopify could not give the cards, card countries and discount codes just now."
+        "reports": "Shopify could not give the cards, card countries, discount codes and ways to "
+        "pay just now."
     }
 
 

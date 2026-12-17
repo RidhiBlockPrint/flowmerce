@@ -478,6 +478,18 @@ def checkout_why(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     return _call(lambda: service.checkout_why_card(brand, _rq(request, 28, today=False)))
 
 
+@cro.get("/checkout-why/payments")
+def checkout_why_payments(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Why payments fail: the last 30 complete days' failed tries by reason (CRO_CHECKOUT_WHY;
+    read at most once per store day, about 24 s the first time for Ridhi)."""
+    require_perm(request, "view")
+    if not checkout_why_on():
+        raise HttpError(
+            404, "Why checkouts are left is switched off (CRO_CHECKOUT_WHY).", "switched_off"
+        )
+    return _call(lambda: service.checkout_payment_reasons(brand))
+
+
 @cro.get("/buy-heatmap")
 def buy_heatmap(request: Request, brand: str = "ridhi", days: str = "28") -> dict[str, Any]:
     """Conversion by weekday x hour over the last `days` (7-56) complete days."""

@@ -69,6 +69,7 @@ REPORT_PARTS = {
     "card_countries": "card countries",
     "codes": "discount codes",
     "orders_total": "discount codes",
+    "ways": "ways to pay",
 }
 TOP = 8  # rows per reason list
 # Basket bands on the subtotal after discounts, in cents: [low, high) (owner, 17 Dec 2026).
@@ -373,6 +374,31 @@ def card_groups(rows: list[dict[str, Any]] | None, key: str, days: set[str]) -> 
     return out
 
 
+def way_of(method: Any, wallet: Any) -> str:
+    """How a payment attempt was made: its wallet (shopify_pay, apple_pay, ...), else
+    "typed_card" for a card typed into the checkout, else its method (paypal). Shopify reports
+    PayPal and typed cards both as wallet "None", and they fail very differently (CPC, 30 days to
+    16 Dec 2026: typed cards 49% failed, PayPal 0%), so they are kept apart (pure)."""
+    w = str(wallet or "").strip()
+    if w and w.lower() != "none":
+        return w
+    m = str(method or "").strip()
+    return "typed_card" if m == "credit_card" else (m or "other")
+
+
+def way_groups(rows: list[dict[str, Any]] | None, days: set[str]) -> list[Group]:
+    """Failed payments per way to pay: unique attempts that did not succeed, of the unique
+    attempts, on the days asked (pure)."""
+    acc: dict[str, list[int]] = {}
+    for r in rows or []:
+        if str(r.get("day") or "")[:10] not in days:
+            continue
+        a = acc.setdefault(way_of(r.get("payment_method"), r.get("payment_card_wallet")), [0, 0])
+        a[0] += int(num(r.get("unique_payment_attempts")))
+        a[1] += int(num(r.get("successful_payments")))
+    return [Group(k, k, max(att - ok, 0), att) for k, (att, ok) in acc.items()]
+
+
 # ------------------------------------------------------------------------------------ the answer
 def window(first: date, last: date, today: date) -> tuple[date, date, bool]:
     """The days the card reads: today and later left out, and at most the last MAX_DAYS; also
@@ -418,6 +444,7 @@ def answer(
         "codes": None,
         "card_brands": None,
         "card_countries": None,
+        "ways": None,
     }
     if reports.get("codes") is not None and reports.get("orders_total") is not None:
         total_orders = int(sum(num(r.get("orders")) for r in reports.get("orders_total") or []))
@@ -432,6 +459,9 @@ def answer(
         if reports.get(name) is not None:
             groups = card_groups(reports[name], key, days)
             out[name] = judged(groups, sum(g.went for g in groups), sum(g.of for g in groups))[:TOP]
+    if reports.get("ways") is not None:
+        groups = way_groups(reports["ways"], days)
+        out["ways"] = judged(groups, sum(g.went for g in groups), sum(g.of for g in groups))[:TOP]
     return out
 
 
@@ -458,6 +488,8 @@ def report_queries(first: date, last: date) -> dict[str, str]:
         "card_brands": f"FROM payment_attempts SHOW {show} GROUP BY payment_card_brand "
         f"TIMESERIES day {wide}",
         "card_countries": f"FROM payment_attempts SHOW {show} GROUP BY payment_card_bin_country "
+        f"TIMESERIES day {wide}",
+        "ways": f"FROM payment_attempts SHOW {show} GROUP BY payment_method, payment_card_wallet "
         f"TIMESERIES day {wide}",
         "codes": f"FROM sales SHOW orders GROUP BY discount_code {days} "
         "ORDER BY orders DESC LIMIT 1000",

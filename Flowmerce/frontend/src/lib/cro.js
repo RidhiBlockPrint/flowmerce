@@ -1201,6 +1201,17 @@ export function countryName(code) {
     }
 }
 
+/** A way to pay as people say it (modules/cro/checkout_why.py way_of): Shopify's wallet name, "typed_card" for a
+ * card typed in by hand, or the method (paypal). */
+export function wayName(key) {
+    const k = String(key ?? '').trim();
+    const NAMES = { typed_card: 'Card typed in by hand', shopify_pay: 'Shop Pay', apple_pay: 'Apple Pay', google_pay: 'Google Pay',
+        paypal: 'PayPal', shopify_installments: 'Shop Pay Installments' };
+    if (NAMES[k]) return NAMES[k];
+    if (!k || k === 'other') return 'Other';
+    return k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+}
+
 /** A row's result in words a manager reads in 3 seconds (owner, 17 Dec 2026: "Like the rest" was not understood).
  * `failed` for the card tables (payments fail) instead of checkouts left. Only "check" and "less" get a coloured chip;
  * Normal and Too few stay plain text, so the eye goes to what needs doing. */
@@ -1222,7 +1233,14 @@ export const CHECKOUT_TABLES = [
     ['codes', 'Discount codes', 'Code', 'Other checkouts', 'How often checkouts with each code are left, next to the other checkouts.', false],
     ['card_brands', 'Cards', 'Card', 'Other cards', 'How often payments fail on each card, next to the other cards.', true],
     ['card_countries', 'Card country', 'Country', 'Other countries', 'How often payments fail on cards from each country, next to other countries.', true],
+    ['ways', 'Ways to pay', 'Way to pay', 'Other ways', 'How often payments fail for each way to pay, next to the other ways.', true],
 ];
+
+/** The parts that count failed payments (no money left in checkout: the payment failed, the shopper may pay again). */
+const FAIL_PARTS = new Set(['card_brands', 'card_countries', 'ways']);
+
+/** How each table's names are shown; others as Shopify gives them. */
+export const TABLE_NAMES = { card_countries: countryName, ways: wayName };
 
 const REASON_KINDS = [
     ['products', 'Product', (r) => `"${r.label}" is left in ${pct(r.share, 1)} of checkouts, the rest of the store ${pct(r.rest_share, 1)}`,
@@ -1235,6 +1253,9 @@ const REASON_KINDS = [
         () => 'In Shopify Payments, look at the declined payments for this card; ask Shopify support if it keeps happening.'],
     ['card_countries', 'Card country', (r) => `Cards from ${countryName(r.label)} fail ${pct(r.share, 1)}, other cards ${pct(r.rest_share, 1)}`,
         () => 'In Shopify Payments, check the fraud filter and the 3-D Secure setting for these cards.'],
+    ['ways', 'Way to pay', (r) => `${wayName(r.label)}: ${pct(r.share, 1)} of payments fail, other ways ${pct(r.rest_share, 1)}`,
+        (r) => (r.key === 'typed_card' ? 'Put Shop Pay, Apple Pay and PayPal first in checkout: they fill in the card, so fewer payments fail.'
+            : `In Shopify Payments, look at the failed ${wayName(r.label)} payments; ask Shopify support if it keeps happening.`)],
 ];
 
 /** The groups judged "likely" as {key, kind, title, todo, cents, count} lines: biggest extra value left in checkout
@@ -1244,7 +1265,7 @@ export function checkoutReasons(d) {
     for (const [part, kind, title, todo] of REASON_KINDS) {
         for (const r of d?.[part] ?? []) {
             if (r.verdict !== 'likely') continue;
-            const card = part.startsWith('card_');
+            const card = FAIL_PARTS.has(part);
             out.push({ key: `${part}-${r.key}`, kind, title: title(r), todo: todo(r), cents: card ? null : r.extra_cents,
                 count: card ? `${r.went.toLocaleString('en-US')} of ${r.of.toLocaleString('en-US')} payment attempts failed` : `${r.went.toLocaleString('en-US')} left of ${r.of.toLocaleString('en-US')}` });
         }
@@ -1260,4 +1281,48 @@ export function shippingLine(s) {
     if (!s.paid) return `All ${s.orders.toLocaleString('en-US')} orders had free shipping.`;
     const free = s.orders - s.paid;
     return `${s.paid.toLocaleString('en-US')} of ${s.orders.toLocaleString('en-US')} orders paid for shipping (${free.toLocaleString('en-US')} were free).`;
+}
+
+/** One plain line comparing the ways to pay: the share of payment tries that failed for each, biggest way first, the
+ * card typed in by hand always shown (it fails most: CPC, 30 days to 16 Dec 2026, 49% against 1% on Shop Pay). */
+export function waysLine(ways) {
+    const rows = (ways ?? []).filter((r) => r.of > 0);
+    if (!rows.length) return null;
+    const typed = rows.find((r) => r.key === 'typed_card');
+    const top = [...rows].sort((a, b) => b.of - a.of).filter((r) => r !== typed).slice(0, typed ? 3 : 4);
+    const shown = typed ? [typed, ...top] : top;
+    return `Payment tries that failed: ${shown.map((r) => `${wayName(r.label)} ${pct(r.share, 1)}`).join(' · ')}.`;
+}
+
+/** Shopify's error codes on failed tries (modules/cro/payment_failures.py REASONS) as what it means and what to do.
+ * Every shopper counted here paid on a later try, so a "fraud" stop here stopped a real buyer. */
+export const PAY_FAIL_REASONS = {
+    bank: { label: 'The bank said no', means: 'The shopper\'s bank declined: not enough money, or it blocked an online or foreign payment.',
+        todo: 'Nothing to fix in the store. Keep Shop Pay, PayPal and Apple Pay easy to see, so the shopper can pay another way.' },
+    fraud: { label: 'Stopped as possible fraud', means: 'The bank or Shopify\'s fraud check stopped the payment, though these shoppers were real: they paid on a later try.',
+        todo: 'In Shopify Payments, look at the fraud and 3-D Secure settings: they stop real buyers too.' },
+    details: { label: 'Card details typed wrong', means: 'Wrong card number, security code (CVC) or expiry date.',
+        todo: 'Put Shop Pay and Apple Pay first: they fill in the card, so nothing is typed wrong.' },
+    verification: { label: 'Bank check (OTP) not passed', means: 'The bank\'s extra check, a code or an app approval, failed or was closed.',
+        todo: 'Nothing to change in the store: the bank asks for it.' },
+    setup: { label: 'Store payment setup', means: 'A problem in the store\'s payment settings, not the shopper\'s card.',
+        todo: 'Open Settings > Payments in Shopify now and check it.' },
+    other: { label: 'Other, or no reason given', means: 'Shopify gave a rare reason, or none.', todo: null },
+};
+
+/** The failed-try reasons as plain lines {key, label, means, todo, count, codes}, in the server's order. Pure. */
+export function payFailLines(p) {
+    return (p?.reasons ?? []).map((r) => {
+        const w = PAY_FAIL_REASONS[r.key] ?? PAY_FAIL_REASONS.other;
+        return { key: r.key, label: w.label, means: w.means, todo: w.todo,
+            count: `${r.tries.toLocaleString('en-US')} of ${(p.tries ?? 0).toLocaleString('en-US')} failed tries (${pct(r.share, 0)})`,
+            codes: (r.codes ?? []).map(([c, n]) => `${c} ${n}`).join(' · ') };
+    });
+}
+
+/** Why the reasons are short or missing, in plain words; null when all was read. */
+export function payStoppedLine(p) {
+    if (!p?.stopped) return null;
+    if (p.missing) return 'Shopify could not give the orders just now. Open it again later.';
+    return 'Only part of the orders could be read just now, so these counts are low. It reads them again on the next open.';
 }

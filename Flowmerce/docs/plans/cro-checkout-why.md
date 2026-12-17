@@ -1,6 +1,9 @@
 # Plan: CRO "Why checkouts are left" (Phase A, read only)
 
-Status: **Phase A built 17 Dec 2026** (owner's "Haan, banao", with the bands and the 30-day cap as proposed), behind
+Status: **"Why payments fail" added 17 Dec 2026** (owner: "batao kyu ho rahe hai payments failed", then "Din mein
+ek baar padho"): ways to pay compared, and Shopify's error codes on failed tries grouped into plain reasons, read once
+per store day (`cro/payment_failures.py`). It covers only shoppers who paid on a later try; the reasons of shoppers who
+left after a failure need Phase B. **Phase A built 17 Dec 2026** (owner's "Haan, banao", with the bands and the 30-day cap as proposed), behind
 `CRO_CHECKOUT_WHY`, on locally only. Two changes found while building: the "Payment attempts failed" tile was left out
 (the Payments card just below already shows it), and Shopify's "Unknown" card rows are left out of the card comparison
 (they are mostly wallets, so US cards were being compared with Apple Pay). Plan written 17 Dec 2026 after the owner's request ("analyse this" on a long checkout
