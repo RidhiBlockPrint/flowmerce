@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { CHECKOUT_VERDICT, checkoutReasons, countryName, shippingLine } from '../src/lib/cro.js';
+import { CHECKOUT_TABLES, VERDICT_KEY, checkoutReasons, countryName, shippingLine, verdictWords } from '../src/lib/cro.js';
 import { demoRequest } from '../src/demo/index.js';
 
 const g = (key, verdict, extra = 0, label = key) => ({ key, label, went: 12, of: 57, share: 21.1, rest_share: 9.7, verdict, extra_cents: extra });
@@ -45,7 +45,24 @@ test('shipping is told from the orders', () => {
 });
 
 test('every verdict the server sends has plain words', () => {
-    for (const v of ['likely', 'less', 'usual', 'too_little']) assert.ok(CHECKOUT_VERDICT[v]?.label, v);
+    // owner, 17 Dec 2026: "Like the rest" was not understood; Normal and Too few are plain text, no chip
+    assert.deepEqual(verdictWords('likely'), { label: 'Left more · check', lane: 'lane-event' });
+    assert.deepEqual(verdictWords('likely', true), { label: 'Fails more · check', lane: 'lane-event' });
+    assert.deepEqual(verdictWords('less'), { label: 'Left less', lane: 'lane-live' });
+    assert.deepEqual(verdictWords('usual'), { label: 'Normal', lane: null });
+    assert.deepEqual(verdictWords('too_little', true), { label: 'Too few to judge', lane: null });
+    assert.deepEqual(verdictWords('anything else'), { label: 'Normal', lane: null });
+    assert.match(VERDICT_KEY, /^Normal: .*Check: .*Too few to judge: under 30\.$/);
+});
+
+test('each table says what it compares, in its own words', () => {
+    assert.deepEqual(CHECKOUT_TABLES.map((t) => t[0]), ['products', 'bands', 'codes', 'card_brands', 'card_countries']);
+    assert.deepEqual(CHECKOUT_TABLES.map((t) => t[3]), ['Other products', 'Other baskets', 'Other checkouts', 'Other cards', 'Other countries']);
+    assert.deepEqual(CHECKOUT_TABLES.map((t) => t[5]), [false, false, false, true, true]);
+    const card = readFileSync(new URL('../src/components/croCheckoutWhy.jsx', import.meta.url), 'utf8');
+    assert.doesNotMatch(card, /The rest<|Like the rest|>Of</);
+    assert.match(card, /failed \? 'Payment attempts' : 'Checkouts \+ orders'/);
+    assert.match(card, /v\.lane \? <span className=\{`lane-chip/);
 });
 
 test('the card asks nothing until opened, and only while the switch is on', () => {

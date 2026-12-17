@@ -4,6 +4,13 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
 ## 2026-12-17 (CRO: Why checkouts are left, Phase A)
 
+### Changed
+- "All figures" on Why checkouts are left in plain words (owner, 17 Dec 2026: "Like the rest" was not understood in 3
+  seconds): each table says in one line what it compares; columns Left / Checkouts + orders / Left % / Other products
+  (Failed / Payment attempts / Failed % / Other cards for cards); the result reads Normal or Too few to judge as plain
+  text and only "Left more · check" (amber) and "Left less" (green) as chips, with one key line above the tables.
+  Product names keep a readable width on phones. `verdictWords`, `VERDICT_KEY`, `CHECKOUT_TABLES` in `lib/cro.js`.
+
 ### Added
 - CRO > Cart & checkout > "Why checkouts are left" (owner's "Haan, banao" 17 Dec 2026; `docs/plans/cro-checkout-why.md`
   Phase A, read only), behind `CRO_CHECKOUT_WHY` (off by default). One card, loaded only when "Show" is pressed (1

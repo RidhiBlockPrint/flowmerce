@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { qs, useApi } from '../lib/api';
 import { fmtDay, fmtInt } from '../lib/format';
-import { CHECKOUT_VERDICT, checkoutReasons, countryName, money, pct, shippingLine } from '../lib/cro';
+import { CHECKOUT_TABLES, VERDICT_KEY, checkoutReasons, countryName, money, pct, shippingLine, verdictWords } from '../lib/cro';
 import { CroGate } from './cro';
 import { InfoMark } from './croOverview';
 import { Button, Card } from './ui';
@@ -65,11 +65,10 @@ function WhyBody({ d }) {
         more: a short checkout survey, or recording the checkout steps (both change the store, so they need your yes).</div>
       <details>
         <summary style={{ ...T.body, cursor: 'pointer', fontWeight: 600 }}>All figures</summary>
-        <Figures title="Products" what="Left" rows={d.products}/>
-        <Figures title="Basket size (after discounts)" what="Left" rows={d.bands}/>
-        <Figures title="Discount codes" what="Left" rows={d.codes}/>
-        <Figures title="Cards" what="Failed" rows={d.card_brands}/>
-        <Figures title="Card country" what="Failed" rows={d.card_countries} name={countryName}/>
+        <div style={{ ...T.note, marginTop: 10 }}>{VERDICT_KEY}</div>
+        {CHECKOUT_TABLES.map(([part, title, nameCol, othersCol, line, failed]) => (
+          <Figures key={part} title={title} line={line} nameCol={nameCol} othersCol={othersCol} failed={failed} rows={d[part]}
+            name={part === 'card_countries' ? countryName : (x) => x}/>))}
       </details>
     </div>);
 }
@@ -86,19 +85,22 @@ function Missing({ d }) {
     return <div style={T.note}>{lines.join(' ')}</div>;
 }
 
-function Figures({ title, what, rows, name = (x) => x }) {
+function Figures({ title, line, nameCol, othersCol, failed, rows, name }) {
     if (!rows) return null;
-    return (<div style={{ marginTop: 14 }}>
-      <div style={{ ...T.body, fontWeight: 650, marginBottom: 6 }}>{title}</div>
+    const did = failed ? 'Failed' : 'Left';
+    return (<div style={{ marginTop: 16 }}>
+      <div style={{ ...T.body, fontWeight: 650 }}>{title}</div>
+      <div style={{ ...T.note, marginBottom: 6 }}>{line}</div>
       {rows.length ? (<div className="table-wrap"><table className="t compact sticky-first">
-        <thead><tr><th style={CELL}>Name</th><th className="r" style={CELL}>{what}</th><th className="r" style={CELL}>Of</th>
-          <th className="r" style={CELL}>Rate</th><th className="r" style={CELL}>The rest</th><th style={CELL}>Verdict</th></tr></thead>
+        <thead><tr><th style={CELL}>{nameCol}</th><th className="r" style={CELL}>{did}</th>
+          <th className="r" style={CELL}>{failed ? 'Payment attempts' : 'Checkouts + orders'}</th>
+          <th className="r" style={CELL}>{did} %</th><th className="r" style={CELL}>{othersCol}</th><th style={CELL}>Result</th></tr></thead>
         <tbody>{rows.map((r) => {
-            const v = CHECKOUT_VERDICT[r.verdict] ?? CHECKOUT_VERDICT.usual;
-            return (<tr key={r.key}><td style={{ ...CELL, maxWidth: 280, overflowWrap: 'anywhere' }}>{name(r.label)}</td>
+            const v = verdictWords(r.verdict, failed);
+            return (<tr key={r.key}><td style={{ ...CELL, minWidth: 180, maxWidth: 280, overflowWrap: 'break-word' }}>{name(r.label)}</td>
               <td className="r num" style={CELL}>{fmtInt(r.went)}</td><td className="r num" style={CELL}>{fmtInt(r.of)}</td>
-              <td className="r num" style={CELL}>{pct(r.share, 1)}</td><td className="r num" style={CELL}>{pct(r.rest_share, 1)}</td>
-              <td style={CELL}><span className={`lane-chip ${v.lane}`} style={CHIP}>{v.label}</span></td></tr>);
+              <td className="r num" style={{ ...CELL, fontWeight: 650 }}>{pct(r.share, 1)}</td><td className="r num" style={CELL}>{pct(r.rest_share, 1)}</td>
+              <td style={CELL}>{v.lane ? <span className={`lane-chip ${v.lane}`} style={CHIP}>{v.label}</span> : <span className="muted">{v.label}</span>}</td></tr>);
         })}</tbody>
       </table></div>) : <div style={T.note}>None in these days.</div>}
     </div>);

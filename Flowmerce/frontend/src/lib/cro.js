@@ -1201,13 +1201,28 @@ export function countryName(code) {
     }
 }
 
-/** Plain words for a group's verdict against the rest of the store. */
-export const CHECKOUT_VERDICT = {
-    likely: { label: 'Likely a reason', lane: 'lane-event' },
-    less: { label: 'Better than the rest', lane: 'lane-live' },
-    usual: { label: 'Like the rest', lane: 'lane-publish' },
-    too_little: { label: 'Too few to tell', lane: 'lane-publish' },
-};
+/** A row's result in words a manager reads in 3 seconds (owner, 17 Dec 2026: "Like the rest" was not understood).
+ * `failed` for the card tables (payments fail) instead of checkouts left. Only "check" and "less" get a coloured chip;
+ * Normal and Too few stay plain text, so the eye goes to what needs doing. */
+export function verdictWords(verdict, failed = false) {
+    const word = failed ? 'Fails' : 'Left';
+    if (verdict === 'likely') return { label: `${word} more · check`, lane: 'lane-event' };
+    if (verdict === 'less') return { label: `${word} less`, lane: 'lane-live' };
+    if (verdict === 'too_little') return { label: 'Too few to judge', lane: null };
+    return { label: 'Normal', lane: null };
+}
+
+/** How the result column is read, once above the tables. */
+export const VERDICT_KEY = 'Normal: about the same as the others. Check: clearly worse, not by chance. Too few to judge: under 30.';
+
+/** The "All figures" tables: [part, title, name column, others column, one line saying how to read it, failed]. */
+export const CHECKOUT_TABLES = [
+    ['products', 'Products', 'Product', 'Other products', 'How often each product is left in checkout, next to all other products.', false],
+    ['bands', 'Basket size (after discounts)', 'Basket', 'Other baskets', 'How often each basket size is left, next to the other sizes.', false],
+    ['codes', 'Discount codes', 'Code', 'Other checkouts', 'How often checkouts with each code are left, next to the other checkouts.', false],
+    ['card_brands', 'Cards', 'Card', 'Other cards', 'How often payments fail on each card, next to the other cards.', true],
+    ['card_countries', 'Card country', 'Country', 'Other countries', 'How often payments fail on cards from each country, next to other countries.', true],
+];
 
 const REASON_KINDS = [
     ['products', 'Product', (r) => `"${r.label}" is left in ${pct(r.share, 1)} of checkouts, the rest of the store ${pct(r.rest_share, 1)}`,
