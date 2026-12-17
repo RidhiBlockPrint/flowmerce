@@ -2,6 +2,21 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-17 (CRO plain words, phase 2a: the data tabs)
+
+### Changed
+- Conversion, Landing pages, Site health, Cart & checkout, Sales and the rest of Products use the same Meta Ads words
+  as phase 1 (owner, 17 Dec 2026: "Phase 2 start karo"): Sessions (not visits), Conv. rate, Add to cart rate, Checkout
+  rate, Bounce rate, Search CTR, Landing page views and Cost / Left per LPV on Ads × landing pages, Lost sales (not
+  "left on the table"), Success rate for payments; the front page reads "Homepage". Long card subtitles and footnotes
+  moved behind info marks, among them the "Bounce" box on Landing pages (a box on the page, against the notices rule).
+  Figures, calculations and requests are unchanged. Tests: `frontend/tests/cro-plain-words.test.mjs` (new).
+- Site health's speed figures say "page loads", not "visits" or "sessions": Shopify and Google count each page load
+  (`site_health.py` `*_view_count`), so one shopper who opens ten pages counts ten times (reviewer, 17 Dec 2026).
+- Ads × landing pages: "Left / LPV" stays "left", never "profit": it is before product costs; the phone card now says
+  so too. Full funnel: the % beside a step reads "of step before", and its info mark says the points after it are the
+  change in the share of all sessions.
+
 ## 2026-12-17 (CRO plain words, phase 1: Meta Ads names, one short line, the rest behind ⓘ)
 
 ### Changed
