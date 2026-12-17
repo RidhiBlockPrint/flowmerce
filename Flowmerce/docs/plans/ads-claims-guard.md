@@ -1,7 +1,7 @@
 # Meta Ads phase 3: the offer and claims guard
 
 Status: **built 17 Dec 2026 behind `ADS_CLAIMS_GUARD` (off), unit-tested and checked in the demo; committed to the
-local `next` branch only, not released.** `new-database-sql/ads_claims.sql` is not run yet.
+local `next` branch only, not released.** `new-database-sql/ads_claims.sql` was run by the owner on 17 Dec 2026.
 
 Owner, 17 Dec 2026: "yes build it but keep it into the local folder", approving the plan below with the three
 recommended answers (a Rules card the owner ticks; a list per brand; block approval, not only warn).
@@ -52,10 +52,13 @@ every Ads answer).
 Undo: remove `ADS_CLAIMS_GUARD` (today's behaviour returns: briefs warn about claims but can be approved, no claim
 checks on live ads), then run `ads_claims_rollback.sql` if the column should go.
 
-## Open for the owner
+## Decided by the owner
 
-- **Who may tick a claim.** Today anyone with Full access to Ads can, the same as the live offer; that includes the
-  media buyer whose ads the guard blocks (reviewer, 17 Dec 2026). Limiting it to the owner is a small change if wanted.
+- **Who may tick a claim** (owner, 17 Dec 2026): only people whose role has **Full** access to Ads. The server
+  already enforces this (`seo/section_access.py`: a View-only or Hidden Ads section refuses every change under
+  `/api/ads`), and the card shows no Save button without Full access. No code change was needed.
+- **SQL run** (owner, 17 Dec 2026): `ads_claims.sql` run in the ERP database; `ads_offer_facts.claims` (jsonb,
+  default `'{}'`) confirmed.
 
 ## Not done
 
