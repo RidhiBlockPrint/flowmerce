@@ -2,6 +2,25 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-17 (CRO: Why checkouts are left, Phase A)
+
+### Added
+- CRO > Cart & checkout > "Why checkouts are left" (owner's "Haan, banao" 17 Dec 2026; `docs/plans/cro-checkout-why.md`
+  Phase A, read only), behind `CRO_CHECKOUT_WHY` (off by default). One card, loaded only when "Show" is pressed (1
+  request, `GET /api/cro/checkout-why`): checkouts left and their value, bought later, and each product, basket size,
+  discount code, card brand and card country compared with the rest of the store (two-proportion test, Bonferroni over
+  the groups checked together, at least 30 on each side). "Likely a reason" lines come first with what to do and the
+  extra value left; shipping is told from the orders; the rest is said plainly as not explained. At most the last 30
+  complete days; Shopify's abandoned checkouts are read without any customer field, nothing is stored. If the reading
+  stops early (more than 1,000 checkouts, Shopify slow or not answering) only the days read in full are shown, for the
+  checkouts, the orders and the reports alike, and an answer with a part missing is not kept, so the next open asks
+  again. Shipping is said as a plain fact from the orders, with no verdict; the likely reasons' amounts are marked as
+  overlapping. A deleted product is matched to its orders by its title. Shopify's "Unknown" card rows (mostly wallets)
+  are left out of the card comparison.
+  `modules/cro/checkout_why.py`, `components/croCheckoutWhy.jsx`; words in `lib/cro.js` (`checkoutReasons`,
+  `shippingLine`, `countryName`). Checked on live data 17 Dec 2026: Ridhi 30 days, 288 checkouts, about 2.6-5.7 s
+  (CYBER20 checkouts left more); CPC about 1-3 s ($200+ baskets and Mastercard payments stand out).
+
 ## 2026-12-17 (Homepage ideas: only the fix, and where on the page)
 
 ### Changed

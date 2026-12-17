@@ -1,6 +1,9 @@
 # Plan: CRO "Why checkouts are left" (Phase A, read only)
 
-Status: **plan only, not built.** Written 17 Dec 2026 after the owner's request ("analyse this" on a long checkout
+Status: **Phase A built 17 Dec 2026** (owner's "Haan, banao", with the bands and the 30-day cap as proposed), behind
+`CRO_CHECKOUT_WHY`, on locally only. Two changes found while building: the "Payment attempts failed" tile was left out
+(the Payments card just below already shows it), and Shopify's "Unknown" card rows are left out of the card comparison
+(they are mostly wallets, so US cards were being compared with Apple Pay). Plan written 17 Dec 2026 after the owner's request ("analyse this" on a long checkout
 and payment brief, then "Haan, Phase A plan"); revised the same day after the reviewer read it against the code.
 Phase A only reads Shopify and our own stored orders; it changes nothing on the stores, adds no table and no SQL.
 Building it waits for the owner's yes. Facts about Shopify below were checked on 17 Dec 2026 against its

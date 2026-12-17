@@ -1185,3 +1185,64 @@ export function changeMeaning(c, minViews) {
     if (f.verdict === 'worse') return `Clearly worse than before, even allowing for the whole shop (${shop} in the same days). Think about undoing it.`;
     return `Not clearly different yet. The whole shop moved ${shop}, so about ${f.expected?.toFixed(1) ?? '—'} was expected. It gets clearer as days pass.`;
 }
+
+/* ---------------------------------------------------------------- Why checkouts are left (owner, 17 Dec 2026)
+ * Words for the Cart & checkout card (modules/cro/checkout_why.py; docs/plans/cro-checkout-why.md). Every figure
+ * comes from /api/cro/checkout-why; these only turn it into one plain line and one thing to do. */
+
+/** A card's country code as a name ('US' -> 'United States'); Shopify's own words when it is not a code. */
+export function countryName(code) {
+    const c = String(code ?? '').trim();
+    if (!c) return 'Unknown';
+    try {
+        return new Intl.DisplayNames(['en'], { type: 'region' }).of(c) ?? c;
+    } catch {
+        return c;
+    }
+}
+
+/** Plain words for a group's verdict against the rest of the store. */
+export const CHECKOUT_VERDICT = {
+    likely: { label: 'Likely a reason', lane: 'lane-event' },
+    less: { label: 'Better than the rest', lane: 'lane-live' },
+    usual: { label: 'Like the rest', lane: 'lane-publish' },
+    too_little: { label: 'Too few to tell', lane: 'lane-publish' },
+};
+
+const REASON_KINDS = [
+    ['products', 'Product', (r) => `"${r.label}" is left in ${pct(r.share, 1)} of checkouts, the rest of the store ${pct(r.rest_share, 1)}`,
+        () => 'Open its product page on a phone: check the price, photos, size and delivery words.'],
+    ['bands', 'Basket size', (r) => `Baskets of ${r.label} are left ${pct(r.share, 1)}, other baskets ${pct(r.rest_share, 1)}`,
+        () => 'Next to the checkout button, show the delivery date, free returns and secure payment.'],
+    ['codes', 'Discount code', (r) => `Checkouts with code ${r.label} are left ${pct(r.share, 1)}, the rest ${pct(r.rest_share, 1)}`,
+        (r) => `Try ${r.label} in a real checkout on a few products, and make its terms and end date clear where it is shown.`],
+    ['card_brands', 'Card', (r) => `${r.label} payments fail ${pct(r.share, 1)}, other cards ${pct(r.rest_share, 1)}`,
+        () => 'In Shopify Payments, look at the declined payments for this card; ask Shopify support if it keeps happening.'],
+    ['card_countries', 'Card country', (r) => `Cards from ${countryName(r.label)} fail ${pct(r.share, 1)}, other cards ${pct(r.rest_share, 1)}`,
+        () => 'In Shopify Payments, check the fraud filter and the 3-D Secure setting for these cards.'],
+];
+
+/** The groups judged "likely" as {key, kind, title, todo, cents, count} lines: biggest extra value left in checkout
+ * first, card failures (no value: the money was not lost, the payment failed) after, in Shopify's order. Pure. */
+export function checkoutReasons(d) {
+    const out = [];
+    for (const [part, kind, title, todo] of REASON_KINDS) {
+        for (const r of d?.[part] ?? []) {
+            if (r.verdict !== 'likely') continue;
+            const card = part.startsWith('card_');
+            out.push({ key: `${part}-${r.key}`, kind, title: title(r), todo: todo(r), cents: card ? null : r.extra_cents,
+                count: card ? `${r.went.toLocaleString('en-US')} of ${r.of.toLocaleString('en-US')} payment attempts failed` : `${r.went.toLocaleString('en-US')} left of ${r.of.toLocaleString('en-US')}` });
+        }
+    }
+    const at = (x) => (x.cents === null ? -1 : x.cents);
+    return out.sort((a, b) => at(b) - at(a));
+}
+
+/** What the orders say about shipping, as one plain fact (left checkouts show no shipping before the address step).
+ * No verdict (reviewer, 17 Dec 2026): free shipping on every order does not show shoppers were never charged. */
+export function shippingLine(s) {
+    if (!s?.orders) return null;
+    if (!s.paid) return `All ${s.orders.toLocaleString('en-US')} orders had free shipping.`;
+    const free = s.orders - s.paid;
+    return `${s.paid.toLocaleString('en-US')} of ${s.orders.toLocaleString('en-US')} orders paid for shipping (${free.toLocaleString('en-US')} were free).`;
+}

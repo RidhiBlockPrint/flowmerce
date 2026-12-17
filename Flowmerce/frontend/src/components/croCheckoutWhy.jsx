@@ -1,0 +1,105 @@
+'use client';
+/* CRO > Cart & checkout > "Why checkouts are left" (owner, 17 Dec 2026; behind CRO_CHECKOUT_WHY;
+ * docs/plans/cro-checkout-why.md). Every figure comes from /api/cro/checkout-why (modules/cro/checkout_why.py); this
+ * file only lays it out, and lib/cro.js (checkoutReasons, shippingLine) holds the words.
+ * Light page: nothing is asked until "Show" is pressed (1 request). Big, plain words (owner): text 15 px or more, the
+ * likely reasons first, each with what to do; the full figures behind "All figures". */
+import { useState } from 'react';
+import { qs, useApi } from '../lib/api';
+import { fmtDay, fmtInt } from '../lib/format';
+import { CHECKOUT_VERDICT, checkoutReasons, countryName, money, pct, shippingLine } from '../lib/cro';
+import { CroGate } from './cro';
+import { InfoMark } from './croOverview';
+import { Button, Card } from './ui';
+
+const T = { lead: { fontSize: 16, lineHeight: 1.5, color: 'var(--ink-2)', margin: 0 }, body: { fontSize: 15, lineHeight: 1.55 },
+    note: { fontSize: 15, lineHeight: 1.5, color: 'var(--muted)' }, h3: { fontSize: 17, fontWeight: 650, margin: '18px 0 10px' } };
+const CHIP = { fontSize: 15, padding: '3px 10px' };
+const LIST = { listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 12 };
+const CELL = { fontSize: 15 };
+
+const ABOUT = 'Shopify lists a checkout as left only once the shopper typed an email or phone, so this counts fewer than the '
+    + 'checkout abandonment above (which counts sessions). One shopper may start more than one checkout for the same cart, and '
+    + 'someone who bought later in a new checkout still shows here as left. Each product, basket size, code and card is compared '
+    + 'with the rest of the store; "Likely a reason" means it is clearly worse, beyond chance. A pattern, not proof.';
+
+/** The card: a "Show" button until opened, then the reasons. */
+export function CheckoutWhy({ rq }) {
+    const [open, setOpen] = useState(false);
+    const q = useApi(open ? `/cro/checkout-why${qs({ brand: rq.brand, from: rq.from, to: rq.to })}` : null);
+    return (<Card title={<>Why checkouts are left <InfoMark text={ABOUT}/></>}>
+      <p style={T.lead}>Which products, basket sizes, codes and cards are left most, and what to do.</p>
+      <div style={{ marginTop: 14 }}>
+        {open ? <CroGate query={q}>{(d) => <WhyBody d={d}/>}</CroGate>
+          : <Button variant="primary" style={{ fontSize: 15, height: 38 }} onClick={() => setOpen(true)}>Show why checkouts are left</Button>}
+      </div>
+    </Card>);
+}
+
+function WhyBody({ d }) {
+    const c = d.checkouts;
+    const reasons = checkoutReasons(d);
+    const ship = shippingLine(d.shipping);
+    const cur = d.currency || 'USD';
+    const cents = (v) => money((v ?? 0) / 100, cur, 0);
+    return (<div className="col" style={{ gap: 14 }}>
+      <div style={T.note}>{fmtDay(d.from)} – {fmtDay(d.to)}{d.cut ? ' · the last 30 complete days' : ''} · checkouts from {fmtDay(d.recent_from)} on may still be bought</div>
+      {c ? (<div className="cro-three">
+        <Tile k="Checkouts left" v={fmtInt(c.left)} s={`${cents(c.left_cents)} left in checkout`}/>
+        <Tile k="Bought later" v={fmtInt(c.bought_later)} s={`${cents(c.bought_later_cents)} · same checkout`}/>
+        <Tile k="Left, of checkouts + orders" v={pct(d.store_share, 1)} s={`${fmtInt(c.left)} left · ${fmtInt(d.orders)} orders`}/>
+      </div>) : null}
+      <Missing d={d}/>
+      <h3 style={T.h3}>What stands out</h3>
+      {reasons.length ? (<ul style={LIST}>{reasons.map((r) => (<li key={r.key} className="cro-panel" style={{ ...T.body, padding: '12px 14px' }}>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span className="lane-chip lane-event" style={CHIP}>Likely · {r.kind}</span>
+          {r.cents ? <b>About {cents(r.cents)} more left than usual</b> : null}
+        </div>
+        <div style={{ marginTop: 6, overflowWrap: 'anywhere' }}><b>{r.title}</b> <span className="muted">({r.count})</span></div>
+        <div style={{ marginTop: 4 }}><b>What to do:</b> {r.todo}</div>
+      </li>))}</ul>) : <div style={T.body}>Nothing stands out beyond chance in these days.</div>}
+      {reasons.filter((r) => r.cents).length > 1 ? <div style={T.note}>The amounts overlap (one checkout can hold a product, a code and a basket size), so do not add them up.</div> : null}
+      {ship ? <div style={T.body}><b>Shipping:</b> {ship}</div> : null}
+      <div style={T.body}><b>Not explained:</b> nothing else among the products, basket sizes, codes and cards stands out. To find out
+        more: a short checkout survey, or recording the checkout steps (both change the store, so they need your yes).</div>
+      <details>
+        <summary style={{ ...T.body, cursor: 'pointer', fontWeight: 600 }}>All figures</summary>
+        <Figures title="Products" what="Left" rows={d.products}/>
+        <Figures title="Basket size (after discounts)" what="Left" rows={d.bands}/>
+        <Figures title="Discount codes" what="Left" rows={d.codes}/>
+        <Figures title="Cards" what="Failed" rows={d.card_brands}/>
+        <Figures title="Card country" what="Failed" rows={d.card_countries} name={countryName}/>
+      </details>
+    </div>);
+}
+
+function Tile({ k, v, s }) {
+    return (<div className="cro-mini"><span className="k" style={{ fontSize: 15 }}>{k}</span>
+      <span className="v num">{v}</span><span className="s" style={{ fontSize: 15 }}>{s}</span></div>);
+}
+
+/** What could not be read, or why only some days are shown, in the server's own plain words. */
+function Missing({ d }) {
+    const lines = Object.values(d.missing ?? {});
+    if (!lines.length) return null;
+    return <div style={T.note}>{lines.join(' ')}</div>;
+}
+
+function Figures({ title, what, rows, name = (x) => x }) {
+    if (!rows) return null;
+    return (<div style={{ marginTop: 14 }}>
+      <div style={{ ...T.body, fontWeight: 650, marginBottom: 6 }}>{title}</div>
+      {rows.length ? (<div className="table-wrap"><table className="t compact sticky-first">
+        <thead><tr><th style={CELL}>Name</th><th className="r" style={CELL}>{what}</th><th className="r" style={CELL}>Of</th>
+          <th className="r" style={CELL}>Rate</th><th className="r" style={CELL}>The rest</th><th style={CELL}>Verdict</th></tr></thead>
+        <tbody>{rows.map((r) => {
+            const v = CHECKOUT_VERDICT[r.verdict] ?? CHECKOUT_VERDICT.usual;
+            return (<tr key={r.key}><td style={{ ...CELL, maxWidth: 280, overflowWrap: 'anywhere' }}>{name(r.label)}</td>
+              <td className="r num" style={CELL}>{fmtInt(r.went)}</td><td className="r num" style={CELL}>{fmtInt(r.of)}</td>
+              <td className="r num" style={CELL}>{pct(r.share, 1)}</td><td className="r num" style={CELL}>{pct(r.rest_share, 1)}</td>
+              <td style={CELL}><span className={`lane-chip ${v.lane}`} style={CHIP}>{v.label}</span></td></tr>);
+        })}</tbody>
+      </table></div>) : <div style={T.note}>None in these days.</div>}
+    </div>);
+}

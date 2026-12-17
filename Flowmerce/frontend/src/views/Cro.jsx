@@ -5,7 +5,7 @@
  * are kept in the address and apply to every tab that shows figures for a period. */
 import { useEffect, useRef, useState } from 'react';
 import { api, qs, useApi, useApiOr, useBatch } from '../lib/api';
-import { useBrandParam, useChangeable } from '../lib/app';
+import { useApp, useBrandParam, useChangeable } from '../lib/app';
 import { useSearchParams } from '../lib/nav';
 import { tabLabel } from '../lib/routes.mjs';
 import { fmtDate, fmtDateTime, fmtDay, fmtInt, isoDay, timeAgo } from '../lib/format';
@@ -26,6 +26,7 @@ import { LabTests, RealVisits, VisitorReport } from '../components/croSiteHealth
 import { ClarityLinks, PageAttention } from '../components/croAttention';
 import { VisitorJourney } from '../components/croJourney';
 import { BundlesCard } from '../components/croBundles';
+import { CheckoutWhy } from '../components/croCheckoutWhy';
 import { PaceRows, monthPaceText } from '../components/croGoalPace';
 import { HomepageIdeas } from '../components/croHomepage';
 import { CustomerInterest } from '../components/croInterest';
@@ -1013,6 +1014,8 @@ function CheckoutTab({ rq }) {
         extras: `/cro/checkout-extras${qs(rq)}`,
     });
     const b = bench.data?.benchmarks;
+    const { me } = useApp();
+    const whyOn = !(me?.pagesOff ?? []).includes('croCheckoutWhy'); // CRO_CHECKOUT_WHY (owner, 17 Dec 2026)
     return (<div className="col" style={{ gap: 16 }}>
       <div className="cro-sec">Checkout health</div>
       <CroGate query={q}>{(d) => <CheckoutHealth d={d} b={b} rq={rq} dev={dev}/>}</CroGate>
@@ -1022,6 +1025,7 @@ function CheckoutTab({ rq }) {
       </div>
       <div className="cro-sec">Abandonment</div>
       <AbandonmentCard rq={rq} b={b} first={abandon} log={log}/>
+      {whyOn ? <CheckoutWhy rq={rq}/> : null}
       <CheckoutExtras rq={rq} q={extras}/>
     </div>);
 }

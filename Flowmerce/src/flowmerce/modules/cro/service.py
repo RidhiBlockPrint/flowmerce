@@ -23,6 +23,7 @@ from . import (
     attention,
     baskets,
     brief,
+    checkout_why,
     conversion,
     data,
     designs,
@@ -852,6 +853,40 @@ def checkout_extras(brand: str, rq: RangeQuery) -> dict[str, Any]:
         "free_shipping_source": source,
         "order_data": _order_data(store),
     }
+
+
+class _PartAnswerError(Exception):
+    """Carries an answer that must not be kept (a part could not be read): data.recent keeps only
+    answers that load without raising, so the next open asks Shopify again."""
+
+    def __init__(self, answer: dict[str, Any]) -> None:
+        super().__init__("not kept")
+        self.answer = answer
+
+
+def checkout_why_card(brand: str, rq: RangeQuery) -> dict[str, Any]:
+    """Why checkouts are left (checkout_why.py) for the picked days: today left out, at most the
+    last checkout_why.MAX_DAYS complete days (`cut` says when the range was shortened). A full
+    answer is kept ANSWER_SECONDS like every page answer; one with a part missing is not."""
+    store, tz, now, p = _plan(brand, rq)
+    try:
+        first, last, cut = checkout_why.window(
+            p.current_days[0], p.current_days[-1], _today(tz, now)
+        )
+    except ValueError as e:
+        raise InputError(str(e)) from None
+
+    def load() -> dict[str, Any]:
+        out = {"brand": brand, "cut": cut, **checkout_why.checkout_why(store, first, last, tz)}
+        if out["missing"]:
+            raise _PartAnswerError(out)
+        return out
+
+    key = ("answer", store, "checkout_why", first.isoformat(), last.isoformat())
+    try:
+        return data.recent(key, load, ANSWER_SECONDS)
+    except _PartAnswerError as e:
+        return e.answer
 
 
 @_kept
