@@ -1,4 +1,4 @@
-"""Tests for the Overview journey's Impressions step (owner, 16 Dec 2026; CRO_JOURNEY_SEEN):
+"""Tests for the Overview journey's Impressions step (owner, 16 Dec 2026; always on):
 `service.seen_totals` (pure) and `service.journey_seen` with every outside read faked."""
 
 from __future__ import annotations
@@ -77,7 +77,6 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
         read.__name__ = f"_{name}_impressions"
         return read
 
-    monkeypatch.setenv("CRO_JOURNEY_SEEN", "true")
     monkeypatch.setattr(service, "store_timezone", lambda store: ZoneInfo("UTC"))
     monkeypatch.setattr(service, "_search_impressions", answer("search"))
     monkeypatch.setattr(service, "_ad_impressions", answer("ads"))
@@ -87,16 +86,16 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
     data.forget_reads()
 
 
-@pytest.mark.parametrize("switch", ["", "false", "off"])
-def test_switched_off_nothing_is_read(
-    reads: dict[str, Any], monkeypatch: pytest.MonkeyPatch, switch: str
+@pytest.mark.parametrize("old_switch", ["", "false"])
+def test_it_is_always_on_whatever_the_old_switch_says(
+    reads: dict[str, Any], monkeypatch: pytest.MonkeyPatch, old_switch: str
 ) -> None:
-    monkeypatch.setenv("CRO_JOURNEY_SEEN", switch)
-    assert service.journey_seen("ridhi", RANGE) == {"on": False}
-    assert reads["asked"] == []
+    monkeypatch.setenv("CRO_JOURNEY_SEEN", old_switch)
+    assert service.journey_seen("ridhi", RANGE)["on"] is True
+    assert len(reads["asked"]) == 2
 
 
-def test_switched_on_it_reads_the_chosen_days_once_per_source(reads: dict[str, Any]) -> None:
+def test_it_reads_the_chosen_days_once_per_source(reads: dict[str, Any]) -> None:
     got = service.journey_seen("ridhi", RANGE)
     week = (date(2026, 12, 1), date(2026, 12, 7))
     assert sorted(reads["asked"]) == [("ads", week), ("search", week)]

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { REDIRECTS } from '../redirects.mjs';
 import {
   NAV, NAV_ITEMS, SECTION_MODULES, SETTINGS, defaultTab, firstAllowedPath, hrefOf, itemActive, moduleAllowed, moduleChangeable,
-  firstOpenTab, moduleLists, moduleOf, navItemShown, pageAllowed, parentOf, pathMatches, settingsItems, showsSearch, tabLabel, usesRange,
+  firstOpenTab, moduleLists, moduleOf, navItemShown, pageAllowed, pagesOf, parentOf, pathMatches, settingsItems, showsSearch, tabLabel, usesRange,
 } from '../src/lib/routes.mjs';
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'app');
@@ -20,7 +20,7 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['Home', null, null],
         ['SEO & Blog', ['Overview', 'Blog pipeline', 'Content calendar', 'Publishing', 'Articles', 'Article scorecard'], ['Topics', 'Keywords', 'Search Console', 'GA4 traffic', 'Automation', 'Learning']],
         ['Shipping', ['Overview', 'In production', 'Shipments', 'Hand checks'], ['Analytics']],
-        ['Conversion (CRO)', ['Overview', 'Action plan', 'Team tasks', 'Experiments', 'Site health'], ['Alarms', 'Change log']],
+        ['Conversion (CRO)', ['Overview', 'Action plan', 'Experiments', 'Site health'], ['Alarms', 'Change log']],
         ['Ads', ['Today', 'Checks', 'Overview', 'Campaigns', 'Creatives', 'ABO → CBO', 'Audiences'], ['Diagnosis', 'Rules']],
         ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Product context', 'Video briefs', 'Static briefs', 'My creatives'], []],
     ]);
@@ -39,6 +39,9 @@ test('the sidebar draws the groups, each folded unless its page is open (owner, 
     const shell = readFileSync(new URL('../src/components/Shell.jsx', import.meta.url), 'utf8');
     assert.match(shell, /const \{ items, groups, advanced \} = moduleLists\(entry, can, pagesOff, sections\);/);
     assert.match(shell, /\{groups\.map\(\(g\) => \(<NavGroup key=\{g\.id\} label=\{g\.label\} icon=\{g\.icon\} list=\{g\.items\} item=\{item\} active=\{shownHere\(g\.items\)\}/);
+    // a group among the everyday pages is drawn in its place (the CRO Action plan, 16 Dec 2026)
+    assert.match(shell, /\{items\.map\(\(i\) => \(i\.items \? \(<NavGroup key=\{i\.id\} label=\{i\.label\} icon=\{i\.icon\} list=\{i\.items\} item=\{item\} active=\{shownHere\(i\.items\)\}/);
+    assert.match(shell, /const count = \[\.\.\.pagesOf\(items\), /);
     // a named group folds again when another page opens; Advanced only opens by itself
     assert.match(shell, /useEffect\(\(\) => \{ if \(active \|\| !advanced\) setOpen\(active\); \}, \[active, advanced\]\);/);
     assert.match(shell, /list=\{advanced\} item=\{item\} active=\{shownHere\(advanced\)\}[^>]*advanced\/>/);
@@ -51,7 +54,7 @@ test('a page in a CRO group keeps its address, its name and its place in every l
     const cro = NAV.find((e) => e.id === 'cro');
     const grouped = cro.groups.flatMap((g) => g.items);
     // every CRO tab the page knows is in the sidebar once, on top, in a group or under Advanced
-    const listed = [...cro.items, ...grouped, ...cro.advanced].map((i) => i.tab);
+    const listed = [...pagesOf(cro.items), ...grouped, ...cro.advanced].map((i) => i.tab);
     assert.deepEqual([...listed].sort(), TABS.map((t) => t.key).sort());
     assert.equal(new Set(listed).size, listed.length);
     assert.equal(defaultTab('/cro'), 'overview');   // the Overview stays the page's default
@@ -173,8 +176,25 @@ test('Overview stays the Ads page\'s default tab, so /ads opens as before and To
 
 const croMenu = (pagesOff) => {
     const lists = moduleLists(NAV.find((e) => e.id === 'cro'), () => true, pagesOff);
-    return [...lists.items, ...lists.groups.flatMap((g) => g.items)].map((i) => i.label);
+    return [...pagesOf(lists.items), ...lists.groups.flatMap((g) => g.items)].map((i) => i.label);
 };
+
+test('the Action plan is a dropdown right under the Overview with Team tasks in it (owner, 16 Dec 2026)', () => {
+    const cro = NAV.find((e) => e.id === 'cro');
+    const on = moduleLists(cro, () => true, []).items;
+    assert.deepEqual(on.map((i) => i.label), ['Overview', 'Action plan', 'Experiments', 'Site health']);
+    assert.deepEqual(on[1].items.map((i) => [i.label, i.tab]), [['Action plan', 'recommendations'], ['Team tasks', 'tasks']]);
+    // with CRO_TEAM_TASKS off a dropdown of one page is just that page, in the same place
+    const off = moduleLists(cro, () => true, ['croTeamTasks']).items;
+    assert.deepEqual(off.map((i) => [i.label, i.tab ?? null, !!i.items]), [
+        ['Overview', 'overview', false], ['Action plan', 'recommendations', false], ['Experiments', 'experiments', false], ['Site health', 'site', false]]);
+    // a group among the pages with none of its pages allowed is gone
+    const none = moduleLists({ ...cro, items: [{ id: 'x', label: 'X', items: [{ to: '/cro', tab: 'tasks', switch: 'croTeamTasks' }] }] }, () => true, ['croTeamTasks']);
+    assert.deepEqual(none.items, []);
+    // its pages keep their names and addresses
+    assert.equal(tabLabel('/cro', 'tasks'), 'Team tasks');
+    assert.equal(hrefOf(on[1].items[1]), '/cro?tab=tasks');
+});
 
 test('Team tasks shows under the Action plan only while CRO_TEAM_TASKS is on', () => {
     // Managers, 10 Dec 2026: the server lists croTeamTasks in pagesOff while the switch is off.
