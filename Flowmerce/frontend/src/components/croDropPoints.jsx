@@ -1,11 +1,13 @@
 'use client';
 /* CRO "Drop points" (owner, 7-8 Dec 2026): where visitors drop between being seen and buying, shown as step cards on
  * top and a page grid below (docs/plans/cro-drop-points.md section 5). Every figure and every "worse than usual" mark
- * comes from /api/cro/drop-points (modules/cro/drop_funnel.py); this file only lays it out. */
+ * comes from /api/cro/drop-points (modules/cro/drop_funnel.py); this file only lays it out. Words as Meta Ads says them
+ * (owner, 17 Dec 2026): each card a name, one number, one short line and its verdict; the rest behind its info mark. */
 import { fmtInt } from '../lib/format';
-import { DROP_STATE, DROP_STEPS, DROP_VERDICT, DROP_WITNESSES, MEASURE_LABEL, VOTE_LABEL, industryText, lostText, measureText, ordersVsUsual, pct, seenSources, stakeText } from '../lib/cro';
+import { DROP_STATE, DROP_STEPS, DROP_VERDICT, DROP_WITNESSES, MEASURE_LABEL, VOTE_LABEL, lostText, measureText, ordersVsUsual, pct, seenSources, stakeText, stepInfo } from '../lib/cro';
 import { Button, Card } from './ui';
 import { Icon } from './Icon';
+import { InfoMark } from './croOverview';
 
 const STEP_KEYS = Object.keys(DROP_STEPS);
 
@@ -25,52 +27,39 @@ function StepCard({ s, worst, industry }) {
     const state = DROP_STATE[s.state] ?? DROP_STATE.usual;
     const lost = lostText(s.lost, step.unit);
     return (<div className={`cro-vital drop-step ${state.tint}${worst ? ' drop-worst' : ''}`}>
-      <div className="top"><span>{step.label}</span>{worst ? <span className="lane-chip poor">Biggest drop</span> : null}</div>
+      <div className="top"><span>{step.label} <InfoMark text={stepInfo(step.of, pct(s.last_year_rate, 1), s.key, industry)}/></span>{worst ? <span className="lane-chip poor">Biggest drop</span> : null}</div>
       <span className="v num">{pct(s.rate, 1)}</span>
-      <span className="s">{step.of} · {fmtInt(s.count)} {step.unit}</span>
-      <span className="s">Usual {pct(s.usual_rate, 1)} · last year {pct(s.last_year_rate, 1)}</span>
+      <span className="s">{fmtInt(s.count)} {step.unit} · Usual {pct(s.usual_rate, 1)}</span>
       <span className={`s strong${s.state === 'worse' ? ' down' : s.state === 'better' ? ' up' : ''}`}>{lost ?? state.label}</span>
-      <IndustryLine card={s.key} line={industry}/>
     </div>);
 }
 
 function VisitsCard({ v, industry }) {
     return (<div className="cro-vital drop-step">
-      <div className="top"><span>Visits</span></div>
+      <div className="top"><span>Sessions <InfoMark text={stepInfo(`Visits to the store, ${fmtInt(v.per_day)} a day`, `${fmtInt(v.last_year_per_day)} a day`, 'visits', industry)}/></span></div>
       <span className="v num">{fmtInt(v.count)}</span>
-      <span className="s">{fmtInt(v.per_day)} a day</span>
-      <span className="s">Usual {fmtInt(v.usual_per_day)} a day · last year {fmtInt(v.last_year_per_day)}</span>
-      <IndustryLine card="visits" line={industry}/>
+      <span className="s">Usual {fmtInt(v.usual_per_day)} a day</span>
     </div>);
 }
 
-/** The published median beside a card, linked to the page that shows it (Bought's is Littledata's checkout page,
- * not the one named above the cards); the best fifth of stores is in its tooltip. */
-function IndustryLine({ card, line }) {
-    const text = industryText(card, line);
-    if (!text) return null;
-    const tip = line.top_fifth ? `The best fifth of stores: ${pct(line.top_fifth, 1)}` : undefined;
-    return <a className="s muted" href={line.url} target="_blank" rel="noopener noreferrer" title={tip}>{text}</a>;
-}
-
-/** Seen: impressions from Google search and Meta ads, and how many of those showings brought a visit; a source without
- *  figures gets one line saying why (seenGaps in lib/cro.js). */
+/** Impressions: Google search and Meta ad showings and their CTR (the share that came to the store: search clicks, ad
+ *  landing page views); a source without figures gets one short line (seenGaps in lib/cro.js). */
 function SeenCard({ seen, lines, notes }) {
+    const info = 'Impressions count showings, not people. CTR: Google search clicks out of impressions; for Meta, landing page views out of impressions (lower than the link CTR in Ads Manager, which counts clicks).'
+        + (lines.length ? ` Same days last year: ${lines.map((l) => `${l.label} ${pct(seen[l.key].last_year_rate, 2)}`).join(', ')}.` : '');
     return (<div className="cro-vital drop-step drop-seen">
-      <div className="top"><span>Seen</span></div>
+      <div className="top"><span>Impressions <InfoMark text={info}/></span></div>
       {lines.length ? (<div className="drop-seen-lines">{lines.map((l) => {
           const s = seen[l.key];
           const state = DROP_STATE[s.state] ?? DROP_STATE.usual;
           return (<div key={l.key} className="drop-seen-line">
             <span className="s strong">{l.label}</span>
-            <span className="num drop-seen-rate">{pct(s.rate, 2)}</span>
-            <span className="s">{l.went} of {fmtInt(s.before)} shown</span>
-            <span className="s">Usual {pct(s.usual_rate, 2)} · last year {pct(s.last_year_rate, 2)}</span>
-            <span className={`s strong${s.state === 'worse' ? ' down' : s.state === 'better' ? ' up' : ''}`}>{lostText(s.lost, 'visits') ?? state.label}</span>
+            <span className="num drop-seen-rate">{pct(s.rate, 2)} <span className="s">CTR</span></span>
+            <span className="s">{fmtInt(s.before)} impressions · Usual {pct(s.usual_rate, 2)}</span>
+            <span className={`s strong${s.state === 'worse' ? ' down' : s.state === 'better' ? ' up' : ''}`}>{lostText(s.lost, 'sessions') ?? state.label}</span>
           </div>);
       })}</div>) : null}
       {notes.map((n) => <span key={n} className="s">{n}</span>)}
-      <span className="s muted">Impressions count showings, not people.</span>
     </div>);
 }
 
@@ -95,12 +84,12 @@ function WhyLine({ why }) {
  * until the card's own request brings the one that has it. */
 export function WhyCard({ page, why, loading }) {
     const v = DROP_VERDICT[why.verdict];
-    return (<Card title={`Why: ${page.path === '/' ? '/ (homepage)' : page.path}`}
-      sub="Three sources vote against the page's own usual 28 days; two saying worse makes a drop point" flush>
+    return (<Card title={`Why: ${page.path === '/' ? 'Homepage' : page.path}`}
+      sub="Shopify, GA4 and Clarity each vote; 2 say worse = drop point" flush>
       <div className="drop-why">
         <div className="drop-why-head">
           <span className={`lane-chip ${v.tint}`}>{v.label}</span>
-          <span className="s">At stake: <b>{stakeText(why.money_cents)}</b> <span className="muted">(orders lost × the store's average order)</span></span>
+          <span className="s">At stake: <b>{stakeText(why.money_cents)}</b> <InfoMark text="Orders lost against the page's usual, times the store's average order."/></span>
         </div>
         <div className="drop-why-votes">{Object.entries(DROP_WITNESSES).map(([k, name]) => <Witness key={k} name={name} w={why.votes[k]}/>)}</div>
         <Cause why={why} loading={loading}/>
@@ -133,20 +122,20 @@ function Cause({ why, loading }) {
 /** Landing pages worst first: each step's rate tinted against the page's own usual; picking a row shows its funnel. */
 export function PageGrid({ d, picked, pickedWhy, onPick, onOffset }) {
     const ga4 = d.pages.find((p) => p.ga4)?.ga4;
-    return (<Card title="Pages, worst first" flush
-      sub={`Orders lost against each page's own usual · pick a page to see its funnel above and why · votes for these ${fmtInt(d.pages.length)} pages only · pages under ${fmtInt(d.min_visits)} visits are left out (${fmtInt(d.left_out)})${ga4 ? ` · GA4 has ${ga4.days} of these ${ga4.of_days} days` : ''}`}>
+    return (<Card title={<>Pages, worst first <InfoMark text={`Orders lost against each page's own usual. Votes are for these ${fmtInt(d.pages.length)} pages only. Pages under ${fmtInt(d.min_visits)} sessions are left out (${fmtInt(d.left_out)}).${ga4 ? ` GA4 has ${ga4.days} of these ${ga4.of_days} days.` : ''}`}/></>} flush
+      sub="Click a page to see its funnel and why">
       <div className="table-wrap"><table className="t compact drop-grid sticky-first">
         <thead><tr>
-          <th>Page</th><th className="r">Visits</th>
+          <th>Page</th><th className="r">Sessions</th>
           {STEP_KEYS.map((k) => <th key={k} className="r">{DROP_STEPS[k].label}</th>)}
           <th className="r">Orders vs usual</th>
           <th className="r" title="Orders lost against usual × the store's average order">At stake</th>
           <th title="Shopify, GA4, Clarity: red worse, green better, grey as usual, hollow too little data">Why</th>
-          <th className="r" title="From GA4: visits engaged, people who scrolled 90% of the page, seconds engaged per visit">GA4: engaged · scrolled · time</th>
+          <th className="r" title="From GA4: engagement rate, people who scrolled 90% of the page, seconds engaged per session">Engaged · scrolled · time</th>
         </tr></thead>
         <tbody>{d.pages.map((p) => (<tr key={p.path} className={picked === p.path ? 'drop-picked' : undefined}>
           <td className="drop-page">
-            <button type="button" className="link-btn lp-path" title={p.path} aria-pressed={picked === p.path} onClick={() => onPick(p)}>{p.path === '/' ? '/ (homepage)' : p.path}</button>
+            <button type="button" className="link-btn lp-path" title={p.path} aria-pressed={picked === p.path} onClick={() => onPick(p)}>{p.path === '/' ? 'Homepage' : p.path}</button>
             <span className="lane-chip plain">{p.page_type}</span>
           </td>
           <td className="r num">{fmtInt(p.visits.count)}</td>

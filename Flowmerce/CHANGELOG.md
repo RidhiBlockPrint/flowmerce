@@ -2,6 +2,27 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-17 (CRO plain words, phase 1: Meta Ads names, one short line, the rest behind ⓘ)
+
+### Changed
+- CRO Overview, Drop points, Page clicks and Products speak like Meta Ads (owner, 17 Dec 2026: the HODs and the manager
+  could not follow the CRO wording; "understood in 3 seconds"). Each card is a Meta name, one big number and one short
+  line; definitions, last year, industry medians, 95% ranges and "how to read" moved behind the info mark. Figures and
+  calculations are unchanged, and no request was added (the same 1 request per page as before).
+  - Drop points: Seen → Impressions (with CTR), Visits → Sessions, the steps → Product view rate, Add to cart rate,
+    Checkout rate, Purchase rate; each card "140 carts · Usual 13.8%" and its verdict ("▼ 348 fewer carts", "As
+    usual"); gaps in a few words ("Meta: not read (see Updates)", "Google: blog pages only"); the "Why" measures as
+    Conversion rate, Add to cart rate, Engagement rate, Rage clicks.
+  - Page clicks: rates in % ("Add to cart rate 6.8%", "Collection click rate 44.1%", "Lost sales ~$7,315"), phone
+    against computer as "Phone lower: 7.7% vs 8.6% on computer", ranges and the verdict rule behind info marks,
+    shorter "What to do" lines.
+  - Products: "559 pairs bought together", columns Orders, % of orders, Bought with, Reverse, Lift, Confidence (High,
+    Medium, Low, Too few orders), Extra orders; the long notes behind "How to read" and "Confidence" info marks.
+  - Overview: the journey steps Sessions, Add to cart, Checkout, Purchases (and CTR on Impressions); "Where visitors
+    leave at once" is "Bounce rate"; "Sessions by day"; Best pages now shows Sessions and Conv. rate.
+- The info mark opens on a click or tap too (it was hover only, so phones never showed it), in the browser's own
+  popover at 15 px, like Creative Strategist's column notes. It is exported from `croOverview.jsx` for the CRO pages.
+
 ## 2026-12-17 (CRO Overview: shorter journey blocks, smaller Best hours, Best pages now; Experiments in the Action plan dropdown)
 
 ### Added

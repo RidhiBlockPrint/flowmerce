@@ -18,7 +18,7 @@ import { LineChart } from '../components/charts';
 import { CroEmpty, CroGate, ExplainedError, KpiTile, RangeBar, Seg } from '../components/cro';
 import { RingBody } from '../components/dash';
 import { Gauge } from '../components/motion';
-import { BestPagesCard, DayStrip, GaugeCard, HealthTile, HeatmapCard, JourneyCard, LandingBounceCard, OrdersCard, SalesTile, TrendsRow, VisitsCard } from '../components/croOverview';
+import { BestPagesCard, DayStrip, GaugeCard, HealthTile, HeatmapCard, InfoMark, JourneyCard, LandingBounceCard, OrdersCard, SalesTile, TrendsRow, VisitsCard } from '../components/croOverview';
 import { FunnelByPage, LandingCompare, PageDive, PagesDaily } from '../components/croLanding';
 import { PageGrid, StepCards, WhyCard } from '../components/croDropPoints';
 import { DateRangePicker } from '../components/croDates';
@@ -683,8 +683,8 @@ function DropPointsTab({ brand, range, today, onRange }) {
       {range ? <CroGate query={q}>
         {(d) => (<>
           <div className="muted small">
-            {picked ? <>Funnel of <b>{picked.path}</b> · <button type="button" className="link-btn" onClick={() => setPicked(null)}>Back to the whole store</button></> : 'Funnel of the whole store'}
-            {` · ${fmtSpan(d.window.from, d.window.to)} against our usual (${fmtSpan(d.periods.usual.from, d.periods.usual.to)}) and the same days last year (${fmtSpan(d.periods.last_year.from, d.periods.last_year.to)})`}
+            {picked ? <>Funnel of <b>{picked.path === '/' ? 'Homepage' : picked.path}</b> · <button type="button" className="link-btn" onClick={() => setPicked(null)}>Back to the whole store</button></> : 'Whole store'}
+            {` · ${fmtSpan(d.window.from, d.window.to)} vs usual (${fmtSpan(d.periods.usual.from, d.periods.usual.to)})`}
             {!picked && d.industry_source && Object.keys(d.store.industry ?? {}).length ? <> · Industry: <a href={d.industry_source.url} target="_blank" rel="noopener noreferrer">{d.industry_source.label}</a></> : null}
           </div>
           <StepCards funnel={picked ?? d.store} searchPages={d.search_pages}
@@ -1356,18 +1356,18 @@ function PriceBandsCard({ bands, withViews }) {
 
 function BoughtTogetherCard({ b }) {
     const max = Math.max(...b.rows.map((x) => x.pct_of_a ?? 0), 1);
-    return (<Card title="Bought together" sub="Pairs of products in the same order · cancelled orders left out · pairs seen only once left out" flush
-      actions={<div style={{ textAlign: 'right' }}><div className="num" style={{ fontSize: 22, fontWeight: 700 }}>{pct(b.multi_share, 1)}</div><div className="muted xs">of orders had 2+ products ({fmtInt(b.multi_product_orders)} of {fmtInt(b.orders)})</div></div>}>
+    return (<Card title="Bought together" sub="Same order, 2+ times · cancelled orders left out" flush
+      actions={<div style={{ textAlign: 'right' }}><div className="num" style={{ fontSize: 22, fontWeight: 700 }}>{pct(b.multi_share, 1)}</div><div className="muted xs">orders with 2+ products ({fmtInt(b.multi_product_orders)} of {fmtInt(b.orders)})</div></div>}>
       {b.rows.length ? (<div className="table-wrap"><table className="t compact sticky-first">
-        <thead><tr><th>Product</th><th>Also in the order</th><th className="r">Orders together</th><th className="r">Share of the first product&rsquo;s orders</th><th className="r hide-sm">vs chance</th></tr></thead>
+        <thead><tr><th>Product</th><th>Paired with</th><th className="r">Orders</th><th className="r">% of its orders</th><th className="r hide-sm">Lift</th></tr></thead>
         <tbody>{b.rows.map((x) => (<tr key={`${x.a}|${x.b}`}>
           <td style={{ maxWidth: 260 }}><div className="ellipsis strong" title={x.a}>{x.a}</div></td><td style={{ maxWidth: 260 }}><div className="ellipsis" title={x.b}>{x.b}</div></td>
           <td className="r">{fmtInt(x.orders_together)}</td>
           <td className="r"><span className="cro-share"><i style={{ width: `${((x.pct_of_a ?? 0) / max) * 70}px` }}/><span className="num">{pct(x.pct_of_a, 1)}</span></span></td>
           <td className="r hide-sm">{x.lift ? <span className="lane-chip lane-research">×{x.lift}</span> : '—'}</td>
         </tr>))}</tbody>
-      </table></div>) : <div className="pad-x muted small" style={{ paddingBottom: 12 }}>No two products were bought together more than once in these days.</div>}
-      <div className="pad-x muted xs" style={{ paddingBottom: 12 }}>&ldquo;vs chance&rdquo;: how many times more often the two are bought together than if buyers picked them independently.</div>
+      </table></div>) : <div className="pad-x muted small" style={{ paddingBottom: 12 }}>No pair bought together twice these days</div>}
+      <div className="pad-x muted xs" style={{ paddingBottom: 12 }}>How to read <InfoMark text="% of its orders: of the orders with the first product, how many also had the second. Lift: how many times more often the two are bought together than by chance (×1 = chance)."/></div>
     </Card>);
 }
 

@@ -56,10 +56,10 @@ const overviewSrc = () => readFileSync(new URL('../src/components/croOverview.js
 
 test('Shopper journey: every step after Visited shows its share of the step before as a figure', () => {
     const src = overviewSrc();
-    assert.match(src, /label: 'Added to cart'[^\n]*prev: \(t\) => t\.sessions, of: 'of visits'/);
-    assert.match(src, /label: 'Reached checkout'[^\n]*prev: \(t\) => t\.added_to_cart, of: 'of carts'/);
-    assert.match(src, /label: 'Bought'[^\n]*prev: \(t\) => t\.reached_checkout, of: 'of checkouts'/);
-    assert.match(src, /label: 'Visited'[^\n]*prev: \(\) => null/);   // no step before it, so no share
+    assert.match(src, /label: 'Add to cart'[^\n]*prev: \(t\) => t\.sessions, of: 'of sessions'/);
+    assert.match(src, /label: 'Checkout'[^\n]*prev: \(t\) => t\.added_to_cart, of: 'of carts'/);
+    assert.match(src, /label: 'Purchases'[^\n]*prev: \(t\) => t\.reached_checkout, of: 'of checkouts'/);
+    assert.match(src, /label: 'Sessions'[^\n]*prev: \(\) => null/);   // no step before it, so no share
     assert.match(src, /export const stepShare = \(v, p\) => \(p \? pct\(Math\.max\(0, Math\.min\(1, v \/ p\)\) \* 100, 1\) : null\);/);
     assert.match(src, /\{p \? <span className="ov-step-pct"><b className="num">\{stepShare\(v, p\)\}<\/b> \{s\.of\}<\/span> : null\}/);
 });
@@ -67,7 +67,7 @@ test('Shopper journey: every step after Visited shows its share of the step befo
 test('Shopper journey: the Impressions step comes first, only when the answer is switched on', () => {
     const src = overviewSrc();
     assert.match(src, /<div className=\{`ov-steps\$\{seen\?\.on \? ' five' : ''\}`\} role="list">\r?\n\s*\{seen\?\.on \? <SeenStep s=\{seen\}\/> : null\}\r?\n\s*\{STEPS\.map/);
-    assert.match(src, /\{s\.click_rate !== null \? <span className="ov-step-pct"><b className="num">\{pct\(s\.click_rate, 1\)\}<\/b> visited<\/span> : null\}/);
+    assert.match(src, /\{s\.click_rate !== null \? <span className="ov-step-pct"><b className="num">\{pct\(s\.click_rate, 1\)\}<\/b> CTR<\/span> : null\}/);
     // Google comes late: on "Yesterday" it says "not in yet", never a bare 0; no date line when Google was not read
     assert.match(src, /const notInYet = \(x, s\) => x\.key === 'search' && x\.read && s\.search_to && !x\.impressions;/);
     // one short line of sources on the card (owner, 17 Dec 2026: no white space), the longer words behind its info mark
@@ -88,7 +88,7 @@ test('Shopper journey: the Impressions step comes first, only when the answer is
     assert.doesNotMatch(css, /\.ov-heat-card \{|\.ov-two > \.ov-heat-card/);   // not stretched, not cut short
     assert.doesNotMatch(css, /\.ov-heat-card \.hm-row \+ \.hm-row/);
     assert.match(css, /\.hm-c \{ display: block; height: 16px;/);
-    assert.match(src, /title=\{p \? `\$\{stepShare\(v, p\)\} of the step before` : 'All visits'\}/);
+    assert.match(src, /title=\{p \? `\$\{stepShare\(v, p\)\} of the step before` : 'All sessions'\}/);
     // no figure from any source (Google not in yet, Meta not read): a dash, not a 0
     assert.match(src, /export const seenCount = \(s\) => \(s\.sources\.some\(\(x\) => x\.read && !notInYet\(x, s\)\) \? fmtInt\(s\.impressions\) : '—'\);/);
     assert.match(src, /<CountUp value=\{seenCount\(s\)\}\/>/);

@@ -436,21 +436,22 @@ export function bestHours(cells, n = 3) {
 }
 
 /* ------------------------------------------------------------------ drop points */
-/** The Drop points steps after Visits (modules/cro/drop_funnel.py FLOW): what each card is called, what its rate is
- *  a share of, and what one of its visits is called in "348 fewer carts". */
+/** The Drop points steps after Sessions (modules/cro/drop_funnel.py FLOW): each card's name in Meta Ads words (owner,
+ *  17 Dec 2026: "easy language, same as Meta ads"), what its rate is a share of (said behind its info mark), and what
+ *  one of its visits is called in "348 fewer carts". */
 export const DROP_STEPS = {
-    viewed_product: { label: 'Viewed a product', of: 'of visits', unit: 'product views' },
-    added_to_cart: { label: 'Added to cart', of: 'of product viewers', unit: 'carts' },
-    reached_checkout: { label: 'Reached checkout', of: 'of carts', unit: 'checkouts' },
-    completed_checkout: { label: 'Bought', of: 'of checkouts', unit: 'orders' },
+    viewed_product: { label: 'Product view rate', of: 'Sessions that opened a product page', unit: 'product views' },
+    added_to_cart: { label: 'Add to cart rate', of: 'Product viewers who added to cart', unit: 'carts' },
+    reached_checkout: { label: 'Checkout rate', of: 'Carts that reached checkout', unit: 'checkouts' },
+    completed_checkout: { label: 'Purchase rate', of: 'Checkouts that became orders', unit: 'orders' },
 };
 
 /** The Seen card's sources. `searchPages` is the API's search_pages: 'all' once Search Console is stored for every page
  *  (CRO_GSC_PAGE_READ, owner 8 Dec 2026), otherwise 'blogs' (SEO & Blog's figures), and then the label says so. */
 export function seenSources(searchPages) {
     return [
-        { key: 'search', label: searchPages === 'all' ? 'Google search' : 'Google search, blog pages', went: 'clicked' },
-        { key: 'ads', label: 'Meta ads', went: 'visited' },
+        { key: 'search', label: searchPages === 'all' ? 'Google search' : 'Google search, blog pages' },
+        { key: 'ads', label: 'Meta ads' },
     ];
 }
 
@@ -460,32 +461,42 @@ export function seenSources(searchPages) {
  *  left out by the Ads module), so their lines say so. `seenRead` is the answer's per-source state; `device` is the
  *  answer's own device; `path` is set when one page is picked. */
 export function seenGaps({ seen, seenRead, searchPages, device, path }) {
-    if (device && device !== 'all') return ['Impressions are not split by device: pick All devices.'];
+    // Short, as Meta would say it (owner, 17 Dec 2026); the reasons behind each are in the card's info mark.
+    if (device && device !== 'all') return ['Impressions: pick All devices'];
     const blogsOnly = searchPages !== 'all';
-    const where = path ? 'led to this page' : 'for these days';
     return seenSources(searchPages).filter((s) => !seen?.[s.key]).map((s) => {
         const ads = s.key === 'ads';
-        const name = ads ? 'Meta ads' : 'Google search';
+        const name = ads ? 'Meta' : 'Google';
         const state = seenRead?.[s.key];
-        if (state === 'not_read') return `${name}: not read (the reason is in Updates).`;
-        if (!ads && blogsOnly && path && !path.startsWith('/blogs/')) return 'Google search: only blog pages are read.';
-        if (state === 'none_stored' && ads) return 'Meta ads: no ad with a saved link to the store for these days.';
-        if (state === 'none_stored' && blogsOnly) return 'Google search: only blog pages are read, and none are stored for these days.';
-        if (state === 'none_stored' || !state) return `${name}: no figures stored for these days.`;
-        if (ads) return `Meta ads: no showings from ads with a saved link ${where}.`;
-        return `Google search: no showings${blogsOnly && !path ? ' on blog pages' : ''} ${where}.`;
+        if (state === 'not_read') return `${name}: not read (see Updates)`;
+        if (!ads && blogsOnly && path && !path.startsWith('/blogs/')) return 'Google: blog pages only';
+        if (state === 'none_stored' && ads) return 'Meta: no linked ads these days';
+        if (state === 'none_stored' && blogsOnly) return 'Google: no blog figures yet';
+        if (state === 'none_stored' || !state) return `${name}: no figures yet`;
+        return `${name}: 0 impressions${!ads && blogsOnly && !path ? ' on blogs' : ''}${path ? ' to this page' : ''}`;
     });
 }
 
 /** What a published industry figure is a share of, per card (modules/cro/industry.py, owner 8 Dec 2026). */
-const INDUSTRY_OF = { visits: 'of visits buy', added_to_cart: 'of visits add to cart', completed_checkout: 'of checkouts buy' };
+const INDUSTRY_OF = { visits: 'of sessions buy', added_to_cart: 'of sessions add to cart', completed_checkout: 'of checkouts buy' };
 
-/** A card's Industry line: "Industry 5.9% of visits add to cart · ours 8.0%". Our own share is left out where it is the
- *  card's big number already (Bought). Null for a card without a published figure. */
+/** A card's Industry words for its info mark: "Industry 5.9% of visits add to cart · ours 8.0%". Our own share is left out
+ *  where it is the card's big number already (Purchase rate). Null for a card without a published figure. */
 export function industryText(card, line) {
     if (!line || !INDUSTRY_OF[card]) return null;
     const ours = card === 'completed_checkout' ? '' : ` · ours ${pct(line.ours, 1)}`;
     return `Industry ${pct(line.industry, 1)} ${INDUSTRY_OF[card]}${ours}`;
+}
+
+/** The info mark's words for a card: what it counts, last year's figure (left out when there is none: it starts with
+ *  "—") and the published industry median, with the best fifth of stores when given. The home benchmarks are linked
+ *  above the cards; Purchase rate's median comes from Littledata's checkout page, so its info mark names that source. */
+export function stepInfo(what, lastYear, card, industry) {
+    const ind = industryText(card, industry);
+    const best = ind && industry.top_fifth ? ` The best fifth of stores: ${pct(industry.top_fifth, 1)}.` : '';
+    const ly = lastYear && !lastYear.startsWith('—') ? ` Same days last year: ${lastYear}.` : '';
+    const src = ind && /checkout-completion/.test(industry.url ?? '') ? ' Source: Littledata checkout completion benchmark.' : '';
+    return `${what}.${ly}${ind ? ` ${ind}.${best}${src}` : ''}`;
 }
 
 /** A step's verdict against our usual (drop_funnel.verdict) as a chip label and a tint. */
@@ -497,10 +508,10 @@ export const DROP_STATE = {
     no_usual: { label: 'No usual to compare', tint: '' },
 };
 
-/** "348 fewer carts than usual" / "12 more orders than usual" for a step the server judged worse or better. */
+/** "▼ 348 fewer carts" / "▲ 12 more orders" (than usual) for a step the server judged worse or better. */
 export function lostText(lost, unit) {
     if (lost === null || lost === undefined || lost === 0) return null;
-    return `${Math.abs(lost).toLocaleString('en-US')} ${lost > 0 ? 'fewer' : 'more'} ${unit} than usual`;
+    return `${lost > 0 ? '▼' : '▲'} ${Math.abs(lost).toLocaleString('en-US')} ${lost > 0 ? 'fewer' : 'more'} ${unit}`;
 }
 
 /** A page's orders against its own usual: "8 fewer", "4 more", "as usual" or "—" without a usual. */
@@ -524,9 +535,9 @@ export const VOTE_LABEL = { worse: 'worse than usual', better: 'better than usua
 
 /** What each measured share is (cro/drop_cards.py witness measures). A clue is shown but does not vote. */
 export const MEASURE_LABEL = {
-    orders: 'Orders of visits', carts: 'Add-to-carts of sessions', engaged: 'Engaged sessions',
-    rage_clicks: 'Sessions with rage clicks', dead_clicks: 'Sessions with dead clicks', quick_backs: 'Sessions with quick backs',
-    script_errors: 'Sessions with script errors',
+    orders: 'Conversion rate', carts: 'Add to carts per session', engaged: 'Engagement rate',
+    rage_clicks: 'Rage clicks', dead_clicks: 'Dead clicks', quick_backs: 'Quick backs',
+    script_errors: 'Script errors',
 };
 
 /** "About $1,000 at stake": the orders lost times one average order; '—' without a figure, none when sold more than usual. */
@@ -1035,15 +1046,19 @@ export function ideasMadeText(ideas, when) {
     return `${parts.join(' · ')}.`;
 }
 
-/* ------------------------------------------------------------------ Page clicks (components/croPageClicks.jsx) */
-/** "11.6 of 100" for a rate in %. */
-export function ofHundred(rate) {
-    return rate === null || rate === undefined ? '—' : `${rate.toFixed(1)} of 100`;
+/** Bundles (components/croBundles.jsx): what the Confidence labels mean, with this answer's own thresholds
+ *  (baskets.py trust: min_orders, chance_limit), for its info mark. */
+export function trustInfo(t) {
+    return 'Confidence: how sure we are the two are not together this often by luck, allowing for how many pairs are checked at once. '
+        + `High: ${t.min_orders.toLocaleString('en-US')}+ orders together and a check so strict that we are ${pct(100 - t.chance_limit * 100, 0)} sure not even one High pair is luck. `
+        + `Medium: under ${pct(t.chance_limit * 100, 0)} chance of luck on its own, but not after that strict allowance. Low: could be chance. `
+        + 'Extra orders: orders together beyond what chance would give.';
 }
 
-/** "between 6.5 and 9.1" for a 95% range. */
+/* ------------------------------------------------------------------ Page clicks (components/croPageClicks.jsx) */
+/** "95% range: 6.5% to 9.1%" for an info mark (owner, 17 Dec 2026: rates as Meta shows them, the range behind the "i"). */
 export function rangeText(lo, hi) {
-    return `between ${lo.toFixed(1)} and ${hi.toFixed(1)}`;
+    return `95% range: ${lo.toFixed(1)}% to ${hi.toFixed(1)}%`;
 }
 
 /** "about $1,213" for whole cents; null when there is no amount. */
@@ -1056,12 +1071,13 @@ export function othersText(comparedWith) {
     return comparedWith === 'all products' ? 'Other products' : `Other ${comparedWith.toLowerCase()}`;
 }
 
-/** What the phone / computer comparison says, in words; null when there are too few views to tell. */
-export function phoneText(devices, unit) {
+/** What the phone / computer comparison says, short: "Phone lower: 7.7% vs 8.6% on computer"; null when there are too few
+ *  views to tell. */
+export function phoneText(devices) {
     if (!devices || devices.phone === 'too_few') return null;
     const pc = devices.desktop.rate, ph = devices.mobile.rate;
-    if (devices.phone === 'same') return `Phone and computer about the same (${ph.toFixed(1)} and ${pc.toFixed(1)} ${unit}).`;
-    return `Phone ${devices.phone === 'lower' ? 'clearly lower' : 'clearly higher'}: ${ph.toFixed(1)} against ${pc.toFixed(1)} on a computer ${unit}.`;
+    if (devices.phone === 'same') return `Phone and computer alike: ${ph.toFixed(1)}% and ${pc.toFixed(1)}%`;
+    return `Phone ${devices.phone}: ${ph.toFixed(1)}% vs ${pc.toFixed(1)}% on computer`;
 }
 
 /* ------------------------------------------------------------- Page clicks phase 2 (components/croPageChanges.jsx) */

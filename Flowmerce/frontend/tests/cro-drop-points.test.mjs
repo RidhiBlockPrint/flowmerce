@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
-import { DROP_STATE, DROP_STEPS, industryText, lostText, ordersVsUsual, seenGaps, seenSources } from '../src/lib/cro.js';
+import { DROP_STATE, DROP_STEPS, industryText, lostText, ordersVsUsual, seenGaps, seenSources, stepInfo } from '../src/lib/cro.js';
 import { NAV, tabLabel } from '../src/lib/routes.mjs';
 
 const get = (p) => demoRequest('GET', p);
@@ -66,17 +66,17 @@ test('a Seen source without figures says why, never "no impressions" for figures
     const none = { search: null, ads: null };
     // the store, blog pages only, nothing stored here and Meta not set up: what the live check of 10 Dec 2026 showed
     assert.deepEqual(seenGaps({ seen: none, seenRead: { search: 'none_stored', ads: 'not_read' }, searchPages: 'blogs', device: 'all' }), [
-        'Google search: only blog pages are read, and none are stored for these days.',
-        'Meta ads: not read (the reason is in Updates).',
+        'Google: no blog figures yet',
+        'Meta: not read (see Updates)',
     ]);
     // every page read: nothing stored is said plainly, and a source that answered with no showings says so
     assert.deepEqual(seenGaps({ seen: none, seenRead: { search: 'none_stored', ads: 'read' }, searchPages: 'all', device: 'all' }), [
-        'Google search: no figures stored for these days.',
-        'Meta ads: no showings from ads with a saved link for these days.',
+        'Google: no figures yet',
+        'Meta: 0 impressions',
     ]);
     // an answer from before seen_read existed never claims the source was read
     assert.deepEqual(seenGaps({ seen: none, searchPages: 'all', device: 'all' }), [
-        'Google search: no figures stored for these days.', 'Meta ads: no figures stored for these days.',
+        'Google: no figures yet', 'Meta: no figures yet',
     ]);
 });
 
@@ -84,33 +84,33 @@ test('a picked page: blog-only search says so on other pages, and a read source 
     const read = { search: 'read', ads: 'read' };
     const none = { search: null, ads: null };
     assert.deepEqual(seenGaps({ seen: none, seenRead: read, searchPages: 'blogs', device: 'all', path: '/collections/quilts' }), [
-        'Google search: only blog pages are read.', 'Meta ads: no showings from ads with a saved link led to this page.',
+        'Google: blog pages only', 'Meta: 0 impressions to this page',
     ]);
     assert.equal(seenGaps({ seen: none, seenRead: read, searchPages: 'blogs', device: 'all', path: '/blogs/news/a' })[0],
-        'Google search: no showings led to this page.');
+        'Google: 0 impressions to this page');
     assert.equal(seenGaps({ seen: none, seenRead: read, searchPages: 'all', device: 'all', path: '/collections/quilts' })[0],
-        'Google search: no showings led to this page.');
+        'Google: 0 impressions to this page');
     // not read wins over blog-only: the reason in Updates is the one that matters
     assert.equal(seenGaps({ seen: none, seenRead: { search: 'not_read', ads: 'read' }, searchPages: 'blogs', device: 'all', path: '/' })[0],
-        'Google search: not read (the reason is in Updates).');
+        'Google: not read (see Updates)');
 });
 
 test('Meta lines name ads with a saved link, the only ones counted, and blog-only search says so for the store', () => {
     const none = { search: null, ads: null };
     assert.deepEqual(seenGaps({ seen: none, seenRead: { search: 'read', ads: 'none_stored' }, searchPages: 'blogs', device: 'all' }), [
-        'Google search: no showings on blog pages for these days.', 'Meta ads: no ad with a saved link to the store for these days.',
+        'Google: 0 impressions on blogs', 'Meta: no linked ads these days',
     ]);
     assert.equal(seenGaps({ seen: none, seenRead: { search: 'read', ads: 'none_stored' }, searchPages: 'all', device: 'all', path: '/' })[1],
-        'Meta ads: no ad with a saved link to the store for these days.');
+        'Meta: no linked ads these days');
 });
 
 test('a source with figures gets no line, and one device gets only the device note', () => {
     const fig = { rate: 1, before: 100, state: 'usual' };
     assert.deepEqual(seenGaps({ seen: { search: fig, ads: fig }, seenRead: { search: 'read', ads: 'read' }, searchPages: 'all', device: 'all' }), []);
     assert.deepEqual(seenGaps({ seen: { search: fig, ads: null }, seenRead: { search: 'read', ads: 'not_read' }, searchPages: 'all', device: 'all' }),
-        ['Meta ads: not read (the reason is in Updates).']);
+        ['Meta: not read (see Updates)']);
     assert.deepEqual(seenGaps({ seen: undefined, seenRead: undefined, searchPages: 'all', device: 'mobile' }),
-        ['Impressions are not split by device: pick All devices.']);
+        ['Impressions: pick All devices']);
 });
 
 test('the demo answer says which Seen source was read, and only on all devices', async () => {
@@ -126,8 +126,8 @@ test('the Seen card says plain Google search once every page is read', () => {
 });
 
 test('lost visits read the right way round', () => {
-    assert.equal(lostText(348, DROP_STEPS.added_to_cart.unit), '348 fewer carts than usual');
-    assert.equal(lostText(-1295, 'product views'), '1,295 more product views than usual');
+    assert.equal(lostText(348, DROP_STEPS.added_to_cart.unit), '▼ 348 fewer carts');
+    assert.equal(lostText(-1295, 'product views'), '▲ 1,295 more product views');
     assert.equal(lostText(0, 'orders'), null);
     assert.equal(lostText(null, 'orders'), null);
     assert.equal(ordersVsUsual(8), '8 fewer');
@@ -143,8 +143,8 @@ test('Drop points has its own sidebar entry under CRO', () => {
 });
 
 test('an Industry line names what the published figure is a share of, with ours counted the same way', () => {
-    assert.equal(industryText('added_to_cart', { industry: 5.9, ours: 8 }), 'Industry 5.9% of visits add to cart · ours 8.0%');
-    assert.equal(industryText('visits', { industry: 1, ours: 3 }), 'Industry 1.0% of visits buy · ours 3.0%');
+    assert.equal(industryText('added_to_cart', { industry: 5.9, ours: 8 }), 'Industry 5.9% of sessions add to cart · ours 8.0%');
+    assert.equal(industryText('visits', { industry: 1, ours: 3 }), 'Industry 1.0% of sessions buy · ours 3.0%');
 });
 
 test('Bought leaves out ours, which is already the big number on its card', () => {
@@ -226,4 +226,33 @@ test('the one-page Why names its own page, so a card never shows the previous pa
     assert.equal(a.path, '/collections/quilts');
     assert.equal(b.path, '/collections/sale');
     assert.notEqual(a.why.verdict, b.why.verdict);
+});
+
+test('the step cards use Meta Ads names, with what each counts behind the info mark (owner, 17 Dec 2026)', async () => {
+    assert.deepEqual(Object.values(DROP_STEPS).map((x) => x.label), ['Product view rate', 'Add to cart rate', 'Checkout rate', 'Purchase rate']);
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../src/components/croDropPoints.jsx', import.meta.url), 'utf8');
+    // one short line under each number: the count and the usual; last year and the industry only in the info mark
+    assert.match(src, /<span className="s">\{fmtInt\(s\.count\)\} \{step\.unit\} · Usual \{pct\(s\.usual_rate, 1\)\}<\/span>/);
+    assert.match(src, /<span>Sessions <InfoMark /);
+    assert.match(src, /<span>Impressions <InfoMark text=\{info\}\/><\/span>/);
+    assert.doesNotMatch(src, /last year \{pct|Industry: |showings, not people\.<\/span>/);
+});
+
+test('a card\'s info mark: what it counts, last year, then the industry and the best fifth when published', () => {
+    assert.equal(stepInfo('Product viewers who added to cart', '12.0%', 'added_to_cart', { industry: 5.9, ours: 8, top_fifth: 10 }),
+        'Product viewers who added to cart. Same days last year: 12.0%. Industry 5.9% of sessions add to cart · ours 8.0%. The best fifth of stores: 10.0%.');
+    assert.equal(stepInfo('Carts that reached checkout', '58.0%', 'reached_checkout', { industry: 1, ours: 1 }),
+        'Carts that reached checkout. Same days last year: 58.0%.');   // no published figure for this card
+    // no last year: the sentence is left out, never "last year: —"
+    assert.equal(stepInfo('Sessions that opened a product page', '—', 'viewed_product', null), 'Sessions that opened a product page.');
+    assert.equal(stepInfo('Visits to the store, 1,669 a day', '— a day', 'visits', null), 'Visits to the store, 1,669 a day.');
+    assert.equal(stepInfo('Checkouts that became orders', '70.0%', 'completed_checkout', { industry: 44, ours: 60 }),
+        'Checkouts that became orders. Same days last year: 70.0%. Industry 44.0% of checkouts buy.');
+});
+
+test('Purchase rate\'s info mark names its own source, the checkout benchmark, not the one above the cards', () => {
+    const url = 'https://www.littledata.io/benchmarks/checkout-completion-rate';
+    assert.match(stepInfo('Checkouts that became orders', '70.0%', 'completed_checkout', { industry: 44, ours: 60, url }), /Source: Littledata checkout completion benchmark\.$/);
+    assert.doesNotMatch(stepInfo('Product viewers who added to cart', '12.0%', 'added_to_cart', { industry: 5.9, ours: 8, url: 'https://www.littledata.io/benchmarks/home' }), /Source:/);
 });
