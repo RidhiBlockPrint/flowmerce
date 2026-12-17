@@ -791,12 +791,70 @@ export function staleWords(sections, today) {
     for (const season of SEASONS) {
         if (!season.over(m, d)) continue;
         const i = (sections ?? []).findIndex((s) => season.re.test([s.text, ...(s.headings ?? []), ...(s.buttons ?? [])].join(' · ')));
-        if (i >= 0) out.push({ word: season.word, where: partWhere(sections[i], i) });
+        if (i >= 0) out.push({ word: season.word, where: partWhere(sections[i], i), at: i, re: season.re });
     }
     return out;
 }
 
-/** The three checks on our newest read, or null when our homepage has not been read. */
+/** A part's place on the page as "Each homepage, part by part" numbers and names it: "Part 5 · Offer banner". */
+export function placeName(s, i) {
+    return s.role === 'top_bar' ? 'Strip at the very top' : `Part ${i + 1} · ${sectionName(s)}`;
+}
+
+/** The short piece of a part's words that holds `re`'s first match: the heading or the strip's sentence when it is
+ * short, else the match with 4 words before and 3 after ("…SALE UP TO 70% OFF + 90 Days…"). Null when nothing matches. */
+export function quoteWith(s, re) {
+    const find = new RegExp(re.source, re.flags.replace('g', ''));
+    const pieces = s.role === 'top_bar'
+        ? [...topStripText(s.text).split(' · ').flatMap((m) => m.split(/(?<=[.!])\s+/)), ...(s.headings ?? []), ...(s.buttons ?? [])].filter(Boolean)
+        : [...(s.headings ?? []), ...(s.buttons ?? []), s.text].filter(Boolean);   // a season word may sit in a button
+    const piece = pieces.find((p) => find.test(p));
+    if (!piece) return null;
+    if (piece.length <= 60) return piece;
+    const m = piece.match(find);
+    const left = piece.slice(0, m.index);
+    const right = piece.slice(m.index + m[0].length);
+    const before = left.split(/\s+/).filter(Boolean);
+    const after = right.split(/\s+/).filter(Boolean);
+    // a word the match starts or ends inside stays whole: "$700," keeps its comma, "(70%" its bracket
+    const head = before.slice(-4).join(' ') + (/\s$/.test(left) ? ' ' : '');
+    const tail = (/^\s/.test(right) ? ' ' : '') + after.slice(0, 3).join(' ');
+    return `${before.length > 4 ? '…' : ''}${(head + m[0] + tail).trim()}${after.length > 3 ? '…' : ''}`;
+}
+
+const OFFER_WORDS = [
+    [/(?<!\d)(\d{1,3})\s?%\s*off/gi, (m) => `${m[1]}% off`],
+    [/\$\s?(\d[\d,]*)(?:\.\d\d)?\s*off/gi, (m) => `$${m[1]} off`],
+];
+// the offer's own words, any spacing ("20%  off" is quoted from the strip's "20% off"), never inside a bigger number
+const literally = (text) => new RegExp(`(?<![\\d.,])${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*')}`, 'i');
+
+/** Each part that says a different offer, with its words, in page order. A repeat of an offer already listed is left
+ * out, so the lines show where each offer that `offersSeen` counts first appears. */
+export function offerPlaces(sections) {
+    const seen = new Set();
+    const out = [];
+    (sections ?? []).forEach((s, i) => {
+        const said = [s.role === 'top_bar' ? s.text : '', ...(s.headings ?? [])].join(' · ');
+        const quotes = [];
+        for (const [re, name] of OFFER_WORDS) {
+            for (const m of said.matchAll(re)) {
+                const offer = name(m);
+                if (seen.has(offer)) continue;
+                const q = quoteWith(s, literally(m[0]));
+                if (!q) continue;   // not quotable here: a later part that shows it lists it
+                seen.add(offer);
+                if (!quotes.includes(q)) quotes.push(q);
+            }
+        }
+        if (quotes.length) out.push({ place: placeName(s, i), said: quotes, quoted: true });
+    });
+    return out;
+}
+
+/** The three checks on our newest read, or null when our homepage has not been read. Every check gives the same
+ * parts (owner, 17 Dec 2026: "which page, and where"), so a new check fits the card as it is: a title, where on the
+ * page (each part with its own words) and what to do. */
 export function homepageChecks(site, today) {
     if (!site || !site.is_ours || site.status !== 'read' || !site.sections?.length) return null;
     const out = [];
@@ -804,16 +862,18 @@ export function homepageChecks(site, today) {
     const first = site.sections[i];
     if (first && first.images > 0 && !first.headings?.length && !first.buttons?.length)
         out.push({ key: 'photo', title: 'The main photo at the top has no words and no button',
-            saw: `${partWhere(first, i).replace(/^p/, 'P')}: ${first.images} picture${first.images === 1 ? '' : 's'}, no heading, no button.`,
+            where: [{ place: placeName(first, i), said: [`${first.images} picture${first.images === 1 ? '' : 's'}, no heading, no button`] }],
             todo: 'Put one short line on the photo that says what we sell, and a "Shop now" button. It is the first thing every visitor sees.' });
     const offers = offersSeen(site.sections);
     if (offers.length >= 2)
-        out.push({ key: 'offers', title: `${offers.length} different offers on one page`, saw: offers.join(', '),
+        out.push({ key: 'offers', title: `${offers.length} different offers on one page: ${offers.join(', ')}`, where: offerPlaces(site.sections),
             todo: 'Choose one main offer for the week and use the same words in the strip at the top and in the first offer banner.' });
     const stale = staleWords(site.sections, today);
     if (stale.length)
-        out.push({ key: 'season', title: stale.length === 1 ? 'Words from a season that is over' : `Words from ${stale.length} seasons that are over`,
-            saw: stale.map((w) => `"${w.word}" in ${w.where}`).join(', '),
+        out.push({ key: 'season', title: stale.length === 1 ? `"${stale[0].word}" is still on the page, but its season is over`
+            : `${stale.slice(0, -1).map((w) => `"${w.word}"`).join(', ')} and "${stale[stale.length - 1].word}" are still on the page, but their seasons are over`,
+            where: [...new Set(stale.map((w) => w.at))].map((at) => ({ place: placeName(site.sections[at], at),
+                said: [...new Set(stale.filter((w) => w.at === at).map((w) => quoteWith(site.sections[at], w.re)).filter(Boolean))], quoted: true })),
             todo: 'Change them to the season we are in now, or remove them.' });
     return out;
 }
@@ -991,6 +1051,15 @@ export function ideasByMark(rows, marks) {
         toTry: gaps.filter((r) => !m[r.key]),
         notForUs: gaps.filter((r) => m[r.key]?.state === 'not_for_us'),
     };
+}
+
+/** The ideas a manager sees first (owner, 17 Dec 2026: "only important suggestions"): the `n` likeliest to help,
+ * Claude's own order kept within each level, and the rest behind "More ideas". */
+export function ideasFirst(items, n = 3) {
+    const rank = { high: 0, medium: 1, low: 2 };
+    const sorted = [...(items ?? [])].map((x, i) => [x, i])
+        .sort(([a, i], [b, j]) => (rank[a.confidence] ?? 2) - (rank[b.confidence] ?? 2) || i - j).map(([x]) => x);
+    return { top: sorted.slice(0, n), more: sorted.slice(n) };
 }
 
 /** Claude's homepage ideas (phase B, 14 Dec 2026): the ideas still to decide on and those marked "Not for us". An idea

@@ -2,6 +2,20 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-17 (Homepage ideas: only the fix, and where on the page)
+
+### Changed
+- Homepage ideas, "Ideas for this week" (owner, 17 Dec 2026: "too much text, only important suggestions the manager can
+  fix at once"): each idea shows its title, Where and What to change, then the buttons; the why, our figures, how we
+  will know and the other brands' words sit under one "Why this helps" fold. Only the 3 likeliest ideas show ("Likely
+  to help" first, Claude's order kept within a level); the rest are under "More ideas (n)". `ideasFirst` in
+  `frontend/src/lib/cro.js`.
+- Homepage ideas, "Quick fixes" (owner: "which page are you talking about?"): every fix now has the same parts, so a
+  new check fits as it is: the page (Homepage, with a link to our store), Where (each part by its number and name, as
+  "Each homepage, part by part" shows it, with the page's own words, e.g. "Strip at the very top: …SALE UP TO 70% OFF
+  + 90 Days…") and What to do. The offers title lists the offers. `placeName`, `quoteWith`, `offerPlaces` in
+  `lib/cro.js`. The page's last 14 px text is 15 px. Tests: `frontend/tests/cro-homepage.test.mjs`.
+
 ## 2026-12-17 (CRO plain words, phase 2b: the other CRO pages)
 
 ### Changed
