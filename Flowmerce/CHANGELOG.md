@@ -2,6 +2,22 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-17 (Ads: rules for specific ads, switched off)
+
+### Added
+- **Rules for specific ads** (owner, 17 Dec 2026; `docs/plans/ads-ad-rules.md`), behind `ADS_AD_RULES` (off). Ads >
+  Rules gets "Rules for specific ads": a person with Full access to Ads can add, change, switch off and delete a rule for
+  one ad, an ad set, a campaign or a product line. A rule holds its own numbers (they replace the brand rules for those
+  ads: verdicts, fair tests, proven bench, move to CBO, a campaign's size and budget calls; the most specific rule wins)
+  and/or up to 3 conditions with an action (Stop, Lower or Raise the budget, Fix, Look), which become a "Rule" fix on
+  Checks and a card on Today. An ad judged by its own rule says so in its reason. Two switched-on rules for the same ads
+  may not set the same number. Every change is in the audit log. Needs `new-database-sql/ads_ad_rules.sql` (not run).
+  No Claude spend, no Meta reads; the ads to pick from are read only when the form opens.
+
+### Fixed
+- Three claims-guard tests (`test_checks_service`, `creative/test_agent`, `creative/test_version_briefs`) failed when
+  the local `.env` had `ADS_CLAIMS_GUARD=on`; they now clear the setting themselves.
+
 ## 2026-12-17 (Ads Overview: shorter plan, Meta against Google in one table)
 
 ### Changed

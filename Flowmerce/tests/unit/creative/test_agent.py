@@ -385,8 +385,9 @@ def test_with_the_claims_guard_an_idea_that_claims_too_much_cannot_be_approved(
 
 
 def test_without_the_claims_guard_ideas_show_no_claim_problems(
-    planned: list[dict[str, Any]],
+    planned: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.delenv("ADS_CLAIMS_GUARD", raising=False)  # whatever the local .env says
     assert all("claimProblems" not in i for i in agent.state("ridhi")["items"])
 
 

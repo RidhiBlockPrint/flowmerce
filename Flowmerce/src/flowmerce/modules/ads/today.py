@@ -445,6 +445,8 @@ TODAY_CHECKS: dict[str, frozenset[str]] = {
     "page_load": frozenset({"look"}),
     # A live ad that claims something unconfirmed (the claims guard, owner 17 Dec 2026).
     "claim": frozenset({"fix"}),
+    # A rule for specific ads whose conditions hold (owner, 17 Dec 2026, ADS_AD_RULES).
+    "rule": frozenset({"fix", "look"}),
 }
 
 

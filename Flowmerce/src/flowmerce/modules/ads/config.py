@@ -205,6 +205,16 @@ def claims_guard_on() -> bool:
     return _is_on("ADS_CLAIMS_GUARD")
 
 
+def ad_rules_on() -> bool:
+    """Rules for specific ads (owner, 17 Dec 2026; docs/plans/ads-ad-rules.md): a card on Ads >
+    Rules for rules on one ad, an ad set, a campaign or a product line, with their own numbers
+    (used by the verdicts, the ABO to CBO move and the CBO budget calls) and their own conditions
+    (cards on Today and Checks). Off until ADS_AD_RULES=on; needs new-database-sql/ads_ad_rules.sql
+    run. To undo, remove the setting: every ad is judged by the brand rules again, the stored rules
+    are kept."""
+    return _is_on("ADS_AD_RULES")
+
+
 def _is_on(name: str) -> bool:
     return (os.environ.get(name) or "").strip().lower() in ("on", "1", "true", "yes")
 

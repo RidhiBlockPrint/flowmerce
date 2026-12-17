@@ -567,6 +567,55 @@ function demoClaims(db, brand) {
   };
 }
 
+// Rules for specific ads (owner, 17 Dec 2026; ADS_AD_RULES): the demo shows the card switched on and keeps the rules,
+// with the Python module's choices and main checks. It does not apply them to the demo's verdicts.
+const AD_RULE_NUMBERS = ['test_spend', 'proven_spend', 'stop_roas', 'scale_roas', 'scale_3d_roas', 'scale_min_purchases', 'graduate_min_purchases',
+  'win_roas', 'extend_roas', 'extend_days', 'move_cbo_purchases', 'move_cbo_roas', 'page_load_min_clicks', 'page_load_min_pct', 'max_offer_pct'];
+const CAMPAIGN_RULE_NUMBERS = ['budget_up_7d', 'budget_up_3d', 'budget_down_7d', 'budget_down_3d', 'budget_step_pct', 'cbo_min_ads', 'cbo_max_ads'];
+const RULE_MEASURES = [['spend', 'Spend', ['3d', '7d', 'life']], ['purchases', 'Purchases', ['3d', '7d', 'life']], ['roas', 'ROAS', ['3d', '7d', 'life']],
+  ['cpa', 'Cost per purchase', ['3d', '7d', 'life']], ['ctr', 'CTR %', ['3d', '7d']], ['cpc', 'Cost per click', ['3d', '7d']],
+  ['hook_rate', 'Hook rate %', ['3d', '7d']], ['days_live', 'Days live', []]];
+const RULE_ACTIONS = [['stop', 'Stop the ad'], ['lower', 'Lower the budget'], ['raise', 'Raise the budget'], ['fix', 'Fix the ad'], ['look', 'Look at the ad']];
+const RULE_LINES = [['quilt', 'Quilt'], ['skirt', 'Tree skirt'], ['round', 'Round tablecloth'], ['stripe', 'Stripe tablecloth'], ['runner', 'Table runner'],
+  ['pillow', 'Pillow cover'], ['rectangle', 'Rectangle tablecloth'], ['all', 'All products']];
+function demoAdRules(db, brand) {
+  return {
+    ready: true, state: 'ready', rules: db.ads.adRules?.[brand] ?? [],
+    scopes: [['ad', 'Ad'], ['ad_set', 'Ad set'], ['campaign', 'Campaign'], ['line', 'Product line']].map(([key, label]) => ({ key, label })),
+    ad_numbers: AD_RULE_NUMBERS, campaign_numbers: CAMPAIGN_RULE_NUMBERS,
+    measures: RULE_MEASURES.map(([key, label, windows]) => ({ key, label, windows })),
+    windows: [['3d', 'last 3 days'], ['7d', 'last 7 days'], ['life', 'since it started']].map(([key, label]) => ({ key, label })),
+    actions: RULE_ACTIONS.map(([key, label]) => ({ key, label })), lines: RULE_LINES.map(([key, label]) => ({ key, label })),
+  };
+}
+function demoCheckedRule(body, others) {
+  const bad = (m) => { throw new DemoError(400, m, 'bad_request'); };
+  const name = String(body?.name ?? '').trim();
+  if (!name) bad('Give the rule a name.');
+  if (!['ad', 'ad_set', 'campaign', 'line'].includes(body.scope_kind)) bad('Choose what the rule is for: an ad, an ad set, a campaign or a product line.');
+  if (!String(body.scope_id ?? '').trim()) bad('Choose which ads the rule is for.');
+  const allowed = [...AD_RULE_NUMBERS, ...(['campaign', 'line'].includes(body.scope_kind) ? CAMPAIGN_RULE_NUMBERS : [])];
+  const numbers = {};
+  for (const [k, v] of Object.entries(body.numbers ?? {})) {
+    if (!allowed.includes(k)) bad(CAMPAIGN_RULE_NUMBERS.includes(k) ? 'Budget and CBO size numbers judge a whole campaign: give them to a campaign or a product line rule.' : `${k} cannot be set for specific ads; change it on the brand rules.`);
+    if (typeof v !== 'number' || !(v > 0)) bad(`${k} must be a number above 0.`);
+    numbers[k] = v;
+  }
+  const conditions = body.conditions ?? [];
+  if (conditions.length > 3) bad('A rule holds at most 3 conditions.');
+  if (conditions.some((x) => !(typeof x.value === 'number' && x.value >= 0))) bad('Give each condition a number of 0 or more.');
+  if (conditions.length && !RULE_ACTIONS.some(([k]) => k === body.action)) bad('Choose what to do when the conditions hold.');
+  if (!Object.keys(numbers).length && !conditions.length) bad('Give the rule at least one number or one condition.');
+  const enabled = body.enabled !== false;
+  for (const o of others) {
+    const both = Object.keys(numbers).filter((k) => k in o.numbers);
+    if (enabled && o.enabled && o.scope_kind === body.scope_kind && o.scope_id === body.scope_id && both.length)
+      bad(`“${o.name}” already sets ${both.join(', ')} for these ads: change that rule, switch it off, or leave those numbers out of this one.`);
+  }
+  return { name, scope_kind: body.scope_kind, scope_id: body.scope_id, scope_label: body.scope_label || null, numbers, conditions,
+    action: conditions.length ? body.action : null, note: body.note || null, enabled, updated_by: 'Demo user', updated_at: new Date().toISOString() };
+}
+
 const GLOSSARY = [
   ['MER', 'Store sales divided by all ad spend (Meta and Google together). The store-level answer to "are the ads paying?".'],
   ['ROAS', 'Sales an ad platform claims, divided by what was spent on that platform. Two platforms can both claim the same order.'],
@@ -789,7 +838,37 @@ export const routes = [
     const c = ctx(query, db);
     return { brand: c.brand, rules: c.rules, defaults: DEFAULT_RULES, meta_currency: ACCOUNTS[c.brand].meta.currency, glossary: GLOSSARY.map(([term, meaning]) => ({ term, meaning })),
       offer: db.ads.offer?.[c.brand] ?? { live_offer: null, updated_by: null, updated_at: null }, // a demo saved before 11 Dec 2026 has no offer
-      claims: demoClaims(db, c.brand) };
+      claims: demoClaims(db, c.brand), ad_rules: demoAdRules(db, c.brand) };
+  }],
+  ['GET', '/ads/rules/ad-choices', ({ query, db }) => {
+    const c = ctx({ ...query, platform: 'meta' }, db);
+    const ads = metaAds(c);
+    const named = (pairs) => [...new Map(pairs).entries()].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label));
+    return { campaign: named(ads.map((a) => [a.campaign_id, a.campaign])), ad_set: named(ads.map((a) => [a.ad_set, `${a.ad_set} · ${a.campaign}`])),
+      ad: named(ads.map((a) => [a.id, `${a.name} · ${a.ad_set}`])) };
+  }],
+  ['POST', '/ads/rules/ad-rules', ({ query, body, db }) => {
+    const c = ctx(query, db);
+    const list = db.ads.adRules?.[c.brand] ?? [];
+    const rule = { id: `demo-rule-${Date.now()}`, ...demoCheckedRule(body, list) };
+    db.ads.adRules = { ...(db.ads.adRules ?? {}), [c.brand]: [...list, rule] };
+    return { rule };
+  }],
+  ['PATCH', '/ads/rules/ad-rules/:id', ({ params, query, body, db }) => {
+    const c = ctx(query, db);
+    const list = db.ads.adRules?.[c.brand] ?? [];
+    if (!list.some((r) => r.id === params.id)) throw new DemoError(400, 'This rule was deleted meanwhile: reload the page.', 'bad_request');
+    const rule = { id: params.id, ...demoCheckedRule(body, list.filter((r) => r.id !== params.id)) };
+    db.ads.adRules = { ...db.ads.adRules, [c.brand]: list.map((r) => r.id === params.id ? rule : r) };
+    return { rule };
+  }],
+  ['DELETE', '/ads/rules/ad-rules/:id', ({ params, query, db }) => {
+    const c = ctx(query, db);
+    const list = db.ads.adRules?.[c.brand] ?? [];
+    const rule = list.find((r) => r.id === params.id);
+    if (!rule) throw new DemoError(400, 'This rule was already deleted: reload the page.', 'bad_request');
+    db.ads.adRules = { ...db.ads.adRules, [c.brand]: list.filter((r) => r.id !== params.id) };
+    return { rule };
   }],
   // The claims guard (17 Dec 2026): the demo shows it switched on, as the Python module does with ADS_CLAIMS_GUARD=on.
   ['PATCH', '/ads/rules/claims', ({ query, body, db }) => {

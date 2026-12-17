@@ -211,6 +211,29 @@ test('claims are confirmed per brand on Rules; a delivery promise never (claims 
     resetDemo();
 });
 
+test('rules for specific ads are added, changed, switched off and deleted per brand (17 Dec 2026)', async () => {
+    resetDemo();
+    const card = async (brand) => (await get(`/ads/rules?brand=${brand}`)).ad_rules;
+    assert.deepEqual((await card('ridhi')).rules, []);
+    const choices = await get('/ads/rules/ad-choices?brand=ridhi');
+    assert.ok(choices.campaign.length && choices.ad_set.length && choices.ad.length);
+    const ad = choices.ad[0];
+    const body = { name: 'Slow test', scope_kind: 'ad', scope_id: ad.id, scope_label: ad.label, numbers: { test_spend: 130 }, conditions: [] };
+    const { rule } = await demoRequest('POST', '/ads/rules/ad-rules?brand=ridhi', body);
+    assert.equal((await card('ridhi')).rules.length, 1);
+    assert.equal((await card('cpc')).rules.length, 0, 'each brand has its own rules');
+    await assert.rejects(demoRequest('POST', '/ads/rules/ad-rules?brand=ridhi', { ...body, name: 'Clash' }), (e) => e.status === 400 && /already sets test_spend/.test(e.message));
+    await demoRequest('PATCH', `/ads/rules/ad-rules/${rule.id}?brand=ridhi`, { ...body, enabled: false });
+    assert.equal((await card('ridhi')).rules[0].enabled, false);
+    for (const bad of [{ ...body, name: '' }, { ...body, numbers: {} }, { ...body, numbers: { budget_step_pct: 10 } },
+        { ...body, numbers: {}, conditions: [{ measure: 'spend', window: '3d', op: 'above', value: 50 }] }])
+        await assert.rejects(demoRequest('POST', '/ads/rules/ad-rules?brand=ridhi', bad), (e) => e.status === 400, JSON.stringify(bad));
+    await demoRequest('DELETE', `/ads/rules/ad-rules/${rule.id}?brand=ridhi`);
+    assert.deepEqual((await card('ridhi')).rules, []);
+    await assert.rejects(demoRequest('DELETE', `/ads/rules/ad-rules/${rule.id}?brand=ridhi`), (e) => e.status === 400);
+    resetDemo();
+});
+
 test('the pages Today replaced have no demo answer (owner, 11 Dec 2026)', async () => {
     for (const p of ['/ads/actions', '/ads/search-terms', '/ads/tests', '/ads/plan', '/ads/plan/tests'])
         await assert.rejects(get(`${p}?brand=ridhi`), (e) => e.status === 404, p);

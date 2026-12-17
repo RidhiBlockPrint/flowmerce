@@ -550,7 +550,10 @@ def test_a_video_brief_and_its_approval_judge_the_live_offer_alike(
     assert out["words_status"] == "approved"
 
 
-def test_without_the_claims_guard_a_claim_is_only_a_warning(db: FakeDb) -> None:
+def test_without_the_claims_guard_a_claim_is_only_a_warning(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ADS_CLAIMS_GUARD", raising=False)  # whatever the local .env says
     versions.save("ridhi", "video:CR396-C", {"words": "Free US shipping"}, "asha")
     row = page_rows()["CR396-C"]
     assert row["problems"]

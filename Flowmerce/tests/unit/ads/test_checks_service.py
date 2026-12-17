@@ -472,7 +472,10 @@ def test_a_claim_the_owner_confirmed_is_not_listed(
     assert problems() == []
 
 
-def test_with_the_guard_off_claims_are_not_checked(fake: FakeData, shop: dict[str, Any]) -> None:
+def test_with_the_guard_off_claims_are_not_checked(
+    fake: FakeData, shop: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ADS_CLAIMS_GUARD", raising=False)  # whatever the local .env says
     text(fake, "a1", "Hand-quilted, free US shipping")
     out = service.checks("ridhi")
     assert out["problems"] == [] and out["claims_checked"] is False
