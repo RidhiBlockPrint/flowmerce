@@ -55,6 +55,7 @@ from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final
 
+from ..ads import claims_guard
 from ..seo.config import config
 from ..seo.integrations import claude
 from ..seo.services import ai_budget
@@ -74,31 +75,13 @@ FIGURE_SLACK: Final = 0.1  # a quoted figure may differ from the stored one by t
 # Owner, 9 Dec 2026: no order-by date or Christmas delivery promise in anything Flowmerce writes,
 # until a real date is set from the shipping times (printed items and quilts cannot arrive by 24
 # Dec). Claude is told so, and an idea that still says it is dropped. Brands' quotes may say it:
-# only our ideas' own words are checked. Same rule as Creative's claims guard
-# (creative/version_words.py), plus "order-by", cut-off and deadline wording.
+# only our ideas' own words are checked, with the shared claims guard's date-promise words
+# (ads/claims_guard.py: order-by, cut-off and deadline wording).
 NO_PROMISE_SIGNAL: Final = "order_by"
-# A date, weekday, month, holiday or a blank to fill in ("Dec __", "[date]"): "arrive by phone",
-# "in order by price" or "delivered by DHL" are not promises (reviewer, 16 Dec 2026).
-_WHEN: Final = (
-    r"(?:(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?\b|\[|_"
-    r"|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
-    r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?"
-    r"|(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|christmas\b|xmas\b|the\s+holidays?\b"
-    r"|thanksgiving\b|hanukkah\b|new\s+year)"
-)
-DEADLINE_WORDS: Final = re.compile(
-    r"\b(?:order|ship|shop)-by\b|\bship\s+by\s+date\b"
-    r"|\b(?:order|shop|buy|ship(?:s|ped)?|arrive[sd]?|deliver(?:s|ed|y)?|get\s+it)\s+(?:by|before)\s+"
-    + _WHEN
-    + r"|\b(?:arrive[sd]?|deliver(?:s|ed|y)?|ship(?:s|ped)?|get\s+it|ready)\s+in\s+time\b"
-    r"|\bin\s+time\s+for\s+(?:christmas|xmas|the\s+holidays?|thanksgiving|hanukkah)\b"
-    r"|\blast\s+(?:day|date|chance)\s+to\s+(?:order|ship|buy)\b"
-    r"|\blast\s+(?:shipping|order(?:ing)?|delivery)\s+(?:day|date)\b"
-    r"|\bdeadlines?\b|\bcut[\s-]?off\s+date\b"
-    r"|\b(?:christmas|xmas|holiday|shipping|order|delivery)\s+cut[\s-]?offs?\b"
-    r"|\bchristmas\s+delivery\b|\bbefore\s+christmas\b",
-    re.I,
-)
+# The pattern lives in the shared claims guard since 17 Dec 2026, so Ads and Creative judge a
+# delivery promise exactly as CRO does ("arrive by phone", "in order by price" and "delivered by
+# DHL" are not promises; reviewer, 16 Dec 2026).
+DEADLINE_WORDS: Final = claims_guard.DATE_PROMISE
 OWN_WORDS: Final = ("title", "where", "change", "why", "confidence_why")
 READ_DAYS: Final = 28  # each site's newest good read from the last four weeks
 SECTIONS_SENT: Final = 20  # sections per homepage sent to Claude

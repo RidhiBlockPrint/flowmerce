@@ -1432,6 +1432,33 @@ def offer_facts(brand: str, c: SupabaseClient | None = None) -> dict[str, Any]:
     return {**empty, **(rows[0] if rows else {})}
 
 
+def claim_marks(brand: str, c: SupabaseClient | None = None) -> dict[str, Any]:
+    """The brand's confirmed claims as stored ({claim key: true}; new-database-sql/ads_claims.sql),
+    with who changed them last. SupabaseError("schema_missing") before that file is run."""
+    cl = _c(c)
+    if not is_new_db(cl):
+        raise SupabaseError("schema_missing", "The claims list is kept only on the new database.")
+    try:
+        rows = _all(
+            cl,
+            "ads_offer_facts",
+            [
+                ("select", "claims,updated_by,updated_at"),
+                ("store_id", f"eq.{_brand_store(brand, cl)['id']}"),
+            ],
+        )
+    except SupabaseError as e:
+        if e.code not in MISSING_COLUMN:
+            raise
+        raise SupabaseError("schema_missing", "Run new-database-sql/ads_claims.sql.") from e
+    row = rows[0] if rows else {}
+    return {
+        "claims": row.get("claims") or {},
+        "updated_by": row.get("updated_by"),
+        "updated_at": row.get("updated_at"),
+    }
+
+
 def set_offer_facts(
     brand: str, changes: dict[str, Any], by: str, c: SupabaseClient | None = None
 ) -> dict[str, Any]:

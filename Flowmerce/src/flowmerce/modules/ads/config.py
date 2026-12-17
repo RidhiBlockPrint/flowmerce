@@ -196,6 +196,15 @@ def light_creatives_on() -> bool:
     return _is_on("ADS_LIGHT_CREATIVES")
 
 
+def claims_guard_on() -> bool:
+    """The offer and claims guard (owner, 17 Dec 2026; docs/plans/ads-claims-guard.md): the claims
+    list on Ads > Rules, unconfirmed claims in live ads on Today and Checks, and no approving brief
+    words or Creative agent ideas that make one. Off until ADS_CLAIMS_GUARD=on, switched on locally
+    first, then on the Droplet. Needs new-database-sql/ads_claims.sql run. To undo, remove the
+    setting: the briefs' warnings then judge every claim as not confirmed, as before."""
+    return _is_on("ADS_CLAIMS_GUARD")
+
+
 def _is_on(name: str) -> bool:
     return (os.environ.get(name) or "").strip().lower() in ("on", "1", "true", "yes")
 

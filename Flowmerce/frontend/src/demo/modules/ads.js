@@ -545,6 +545,28 @@ export function seed(db) {
   };
 }
 
+// The claims guard's list (ads/claims_guard.py CLAIMS, same keys and labels), for Rules' claims card.
+const DEMO_CLAIMS = [
+  { key: 'hand_quilted', label: 'Hand-quilted or hand-stitched', confirmable: true },
+  { key: 'customer_count', label: 'A customer count ("10,000 happy customers")', confirmable: true },
+  { key: 'free_shipping', label: 'Free shipping ("free US shipping")', confirmable: true },
+  { key: 'no_customs', label: 'No customs fees or duties', confirmable: true },
+  { key: 'discount_46_45', label: '46% or 45% off a product', confirmable: true },
+  { key: 'reviews', label: 'Reviews, star ratings or customer quotes', confirmable: true },
+  { key: 'date_promise', label: 'An order-by date or a delivery promise ("arrives before Christmas")', confirmable: false,
+    why_locked: 'No delivery date is set from the shipping times yet (owner, 9 Dec 2026).' },
+];
+const DEMO_ALWAYS_ALLOWED = ['100% cotton', 'hand block printed in Jaipur', 'machine washable',
+  'quilts only: pre-washed, reversible, vacuum-packed', 'every print is made to order and sent'];
+
+function demoClaims(db, brand) {
+  const saved = db.ads.claims?.[brand] ?? { marks: {}, updated_by: null, updated_at: null };
+  return {
+    ready: true, state: 'ready', always_allowed: DEMO_ALWAYS_ALLOWED, updated_by: saved.updated_by, updated_at: saved.updated_at,
+    items: DEMO_CLAIMS.map((c) => ({ ...c, why_locked: c.why_locked ?? null, confirmed: Boolean(c.confirmable && saved.marks[c.key]) })),
+  };
+}
+
 const GLOSSARY = [
   ['MER', 'Store sales divided by all ad spend (Meta and Google together). The store-level answer to "are the ads paying?".'],
   ['ROAS', 'Sales an ad platform claims, divided by what was spent on that platform. Two platforms can both claim the same order.'],
@@ -734,7 +756,24 @@ export const routes = [
   ['GET', '/ads/rules', ({ query, db }) => {
     const c = ctx(query, db);
     return { brand: c.brand, rules: c.rules, defaults: DEFAULT_RULES, meta_currency: ACCOUNTS[c.brand].meta.currency, glossary: GLOSSARY.map(([term, meaning]) => ({ term, meaning })),
-      offer: db.ads.offer?.[c.brand] ?? { live_offer: null, updated_by: null, updated_at: null } }; // a demo saved before 11 Dec 2026 has no offer
+      offer: db.ads.offer?.[c.brand] ?? { live_offer: null, updated_by: null, updated_at: null }, // a demo saved before 11 Dec 2026 has no offer
+      claims: demoClaims(db, c.brand) };
+  }],
+  // The claims guard (17 Dec 2026): the demo shows it switched on, as the Python module does with ADS_CLAIMS_GUARD=on.
+  ['PATCH', '/ads/rules/claims', ({ query, body, db }) => {
+    const c = ctx(query, db);
+    if (!body || typeof body !== 'object' || Array.isArray(body) || !Object.keys(body).length) throw new DemoError(400, 'Send the claims to change as {claim: true or false}.', 'bad_request');
+    const marks = { ...(db.ads.claims?.[c.brand]?.marks ?? {}) };
+    for (const [k, v] of Object.entries(body)) {
+      const claim = DEMO_CLAIMS.find((x) => x.key === k);
+      if (!claim) throw new DemoError(400, `Unknown claim '${k}': reload the page.`, 'bad_request');
+      if (!claim.confirmable) throw new DemoError(400, `${claim.label} cannot be confirmed here. ${claim.why_locked}`, 'bad_request');
+      if (typeof v !== 'boolean') throw new DemoError(400, `Send true or false for ${claim.label}.`, 'bad_request');
+      if (v) marks[k] = true; else delete marks[k];
+    }
+    db.ads.claims ??= {};
+    db.ads.claims[c.brand] = { marks, updated_by: 'Demo user', updated_at: new Date().toISOString() };
+    return demoClaims(db, c.brand);
   }],
   ['PATCH', '/ads/rules', ({ query, body, db }) => {
     const c = ctx(query, db);

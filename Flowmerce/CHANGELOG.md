@@ -2,6 +2,26 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-17 (Meta Ads phase 3: the offer and claims guard, switched off)
+
+### Added
+- **The offer and claims guard** (owner, 17 Dec 2026; `docs/plans/ads-claims-guard.md`), behind `ADS_CLAIMS_GUARD`
+  (off). One list of claims from the owner's notes (`ads/claims_guard.py`): hand-quilted, a customer count, free
+  shipping, no customs fees, 46% / 45% off, reviews and ratings, a delivery-date promise. Ads > Rules gets "Claims our
+  ads may make", ticked per brand (a date promise can never be ticked; each save is in the audit log). A live ad whose
+  text makes an unconfirmed claim is a "Claim" fix on Ads > Checks and a Set-up check card on Today. Brief words and
+  Creative agent ideas with an unconfirmed claim cannot be approved. Needs `new-database-sql/ads_claims.sql`; until
+  then nothing counts as confirmed. No Claude spend, no Meta reads.
+
+### Changed
+- **Creative's brief words use the shared claims list** (always, switch or not): "46% or 45% off a product" is now a
+  claim to check (the owner's notes list it as unconfirmed), free shipping and no customs fees are two claims, and a
+  delivery promise is judged with CRO's reviewed words ("delivered by DHL" is no longer a promise), plus relative days
+  and delivery times ("ships by tomorrow", "arrives in 5 days"; a dispatch time like "ships within 3 days" is not one). Claude's
+  instructions for the briefs list the brand's allowed and forbidden claims from the same list.
+- **CRO's homepage ideas** read the date-promise words from the shared guard, which now also drops ideas promising
+  a relative day or a delivery time ("arrives in 5 days").
+
 ## 2026-12-16 (Ridhi returns are 90 days; Competitors phase 2 dropped)
 
 ### Fixed

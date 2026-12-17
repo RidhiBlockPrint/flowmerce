@@ -307,6 +307,26 @@ def save_live_offer(
     return out
 
 
+@ads.patch("/rules/claims")
+def save_claims(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Confirm or un-confirm claims the brand's ads may make ({claim key: true/false}); the audit
+    log keeps who changed which (owner, 17 Dec 2026)."""
+    user = require_perm(request, "view")
+    out = _call(lambda: service.save_claims(brand, body, _who(user)))
+    audit(
+        user,
+        "ads.claims_changed",
+        "ads_offer_facts",
+        brand,
+        brand,
+        "Changed the confirmed ad claims",
+        details=body,
+    )
+    return out
+
+
 @ads.post("/sync")
 def sync_now(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """Read the brand's Meta account now (it also runs in the background every ADS_SYNC_MINUTES)."""

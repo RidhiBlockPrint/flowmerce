@@ -24,6 +24,7 @@ import {
 import { AdsTodayTab } from '../components/adsToday';
 import { AdsChecksTab } from '../components/adsChecks';
 import { AdsAudiencesTab } from '../components/adsAudiences';
+import { ClaimsCard } from '../components/adsClaims';
 import { AdsDayStrip, AdsPeriodStrip, BrandCard, ChangeChip, GoalCard, KpiTile, MiniStats, TodayPlan } from '../components/adsOverview';
 import { BRAND_COLOR } from '../components/metrics';
 import { Icon } from '../components/Icon';
@@ -749,6 +750,7 @@ function RulesTab({ brand, onSaved }) {
                 </div>
               </Card>
               <LiveOfferCard brand={brand} offer={d.offer} onSaved={q.reload}/>
+              {d.claims ? <ClaimsCard brand={brand} claims={d.claims} onSaved={q.reload}/> : null}
             </div>
             <div className="col" style={{ gap: 16 }}>
               <Card title="Words used on this page">

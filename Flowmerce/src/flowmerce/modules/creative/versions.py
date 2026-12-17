@@ -9,7 +9,9 @@ Claude drafts the exact words of one winner when a person presses "Draft words"
 Error strategy:
 - loudly to the person: a save or approval that cannot be stored (the message names the version
   and, when the table is missing, the SQL file to run); an approval of words that changed since the
-  page opened; drafting when saving is not ready, when the brand's weekly brief cap ($3) or the
+  page opened; with the claims guard on (ADS_CLAIMS_GUARD, 17 Dec 2026), an approval of words that
+  make an unconfirmed claim or name a sale that is over (the message names each problem);
+  drafting when saving is not ready, when the brand's weekly brief cap ($3) or the
   shared Claude limit is used up, or when Claude fails;
 - quietly, with a log line: reading the saved rows (a missing table or a database that does not
   answer leaves every row "To do" with no words, and the page says why saving is paused), and the
@@ -29,6 +31,8 @@ import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from ..ads import claims_guard
+from ..ads.config import claims_guard_on
 from ..ads.metrics import stale_offer_reasons
 from ..seo.integrations import claude
 from ..seo.services import ai_budget
@@ -70,9 +74,13 @@ def briefs(brand: str, kind: str, today: date | None = None) -> dict[str, Any]:
         return {"brand": brand, "kind": kind, "enabled": False, "note": OFF_NOTE}
     today = today or _today(brand)
     sheet = _sheet(brand, kind, today)
+    confirmed = _confirmed_claims(brand)
+    offer = _live_offer_quietly(brand) or ""
     ids = [r["item_id"] for b in sheet["winners"] for r in b["rows"]]
     saved, state = _saved_quietly(brand, ids)
     for block in sheet["winners"]:
+        block["confirmed_claims"] = sorted(confirmed)
+        block["claims_live_offer"] = offer
         for row in block["rows"]:
             _merge(row, saved.get(row["item_id"]), block, today)
         words = f"{block.get('headline') or ''}\n{block.get('primary_text') or ''}"
@@ -94,8 +102,9 @@ def briefs(brand: str, kind: str, today: date | None = None) -> dict[str, Any]:
             "limit_usd": version_words.weekly_cap(today),
         },
         **sheet,
-        "rules_note": "Claims allowed: " + "; ".join(version_words.ALLOWED_CLAIMS) + ". No "
-        "order-by dates, Christmas delivery promises, reviews or unconfirmed claims.",
+        "rules_note": "Claims allowed: "
+        + "; ".join(claims_guard.allowed_lines(confirmed))
+        + ". No order-by dates, Christmas delivery promises, reviews or unconfirmed claims.",
     }
 
 
@@ -147,12 +156,22 @@ def _sheet(brand: str, kind: str, today: date) -> dict[str, Any]:
     return version_briefs.build(kind, ads, _extras(brand, ads, today), context)
 
 
+def _confirmed_claims(brand: str) -> frozenset[str]:
+    """The claims the owner confirmed for the brand on Ads > Rules; empty while the guard is off."""
+    from ..ads import service as ads_service
+
+    return ads_service.confirmed_claims(brand)
+
+
 def _live_offer_quietly(brand: str) -> str | None:
-    """The live offer the media buyer saved on Ads > Rules; None (logged) when unreadable."""
+    """The live offer the media buyer saved on Ads > Rules; None (logged) when unreadable. Kept
+    like an Ads answer (cleared when the offer is saved), so one page opening reads it once
+    although the sheet and the claims both use it (reviewer, 17 Dec 2026)."""
     from ..ads import data as ads_data
 
     try:
-        return ads_data.offer_facts(brand).get("live_offer") or None
+        facts = ads_data.answer(("live_offer_facts", brand), lambda: ads_data.offer_facts(brand))
+        return facts.get("live_offer") or None
     except SupabaseError as e:
         log.warning("Creative %s: live offer not read (%s)", brand, e.state)
         return None
@@ -391,6 +410,8 @@ def _approve(brand: str, item_id: str, changes: dict[str, Any], by: str) -> dict
     code = item_id.split(":", 1)[1]
     if not seen:
         raise InputError(f"{code} has no words to approve yet.")
+    if claims_guard_on():
+        _check_claims(brand, item_id, str(seen))
     now = datetime.now(UTC).isoformat()
     filters = [
         ("store", f"eq.{store_for(brand)}"),
@@ -419,6 +440,31 @@ def _approve(brand: str, item_id: str, changes: dict[str, Any], by: str) -> dict
         )
     _history_quietly(c, brand, item_id, hit[0], by)
     return {"item_id": item_id, **{k: hit[0].get(k) for k in (*values, "words")}}
+
+
+def _check_claims(brand: str, item_id: str, seen: str) -> None:
+    """Stop the approval when the words the person saw make an unconfirmed claim or name a sale
+    that is over (the claims guard, owner 17 Dec 2026). The approval itself only matches these
+    same words (`seen`), so the words cannot change between this check and the approval."""
+    code = item_id.split(":", 1)[1]
+    row = _saved(brand, [item_id]).get(item_id) or {}
+    if str(row.get("updated_at") or "") != seen:
+        # Refused here, never passed on: the database compares `seen` as a moment, so the same
+        # moment written another way would skip this check (reviewer, 17 Dec 2026).
+        raise InputError(
+            f"The words of {code} changed since this page opened, or there are "
+            "none: reload the page and check them before approving."
+        )
+    block = {
+        "confirmed_claims": _confirmed_claims(brand),
+        "claims_live_offer": _live_offer_quietly(brand) or "",
+    }
+    found = version_words.stopping(str(row.get("words") or ""), block, _today(brand))
+    if found:
+        raise InputError(
+            f"{code} cannot be approved yet: " + " ".join(found) + " Change the words first, or "
+            "confirm the claim on Ads > Rules if it is true."
+        )
 
 
 def _write(brand: str, item_id: str, row: dict[str, Any], by: str) -> dict[str, Any]:

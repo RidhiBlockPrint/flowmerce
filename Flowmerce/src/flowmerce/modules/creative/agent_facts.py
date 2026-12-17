@@ -273,3 +273,12 @@ def clean_plan(data: Mapping[str, Any], facts: list[Fact]) -> dict[str, Any]:
             item["concept"]["funnel_stage"] = stage if stage in FUNNEL_STAGES else "tof"
         items.append(item)
     return {"summary": _cut(data.get("summary"), 800), "items": items}
+
+
+def item_words(item: Mapping[str, Any]) -> str:
+    """Every word of one piece of work a person would pass on: its title, why, action and its new
+    ad's hook, angle, message, offer and persona (for the claims guard, 17 Dec 2026)."""
+    concept = item.get("concept") or {}
+    parts = [item.get("title"), item.get("why"), item.get("action")]
+    parts += [concept.get(k) for k in CONCEPT_FIELDS]
+    return "\n".join(str(p) for p in parts if p)

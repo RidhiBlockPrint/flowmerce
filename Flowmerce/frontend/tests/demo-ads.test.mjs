@@ -180,6 +180,22 @@ test('the live offer is set and cleared on Rules, and refused when too long (own
     resetDemo();
 });
 
+test('claims are confirmed per brand on Rules; a delivery promise never (claims guard, 17 Dec 2026)', async () => {
+    resetDemo();
+    const { claims } = await get('/ads/rules?brand=ridhi');
+    assert.ok(claims.ready && claims.always_allowed.includes('100% cotton'));
+    assert.ok(claims.items.every((c) => !c.confirmed), 'nothing confirmed until the owner ticks it');
+    await demoRequest('PATCH', '/ads/rules/claims?brand=ridhi', { free_shipping: true });
+    const mark = async (brand, key) => (await get(`/ads/rules?brand=${brand}`)).claims.items.find((c) => c.key === key).confirmed;
+    assert.equal(await mark('ridhi', 'free_shipping'), true);
+    assert.equal(await mark('cpc', 'free_shipping'), false, 'each brand has its own list');
+    await demoRequest('PATCH', '/ads/rules/claims?brand=ridhi', { free_shipping: false });
+    assert.equal(await mark('ridhi', 'free_shipping'), false);
+    for (const body of [{ date_promise: true }, { made_up: true }, { reviews: 'yes' }, {}])
+        await assert.rejects(demoRequest('PATCH', '/ads/rules/claims?brand=ridhi', body), (e) => e.status === 400, JSON.stringify(body));
+    resetDemo();
+});
+
 test('the pages Today replaced have no demo answer (owner, 11 Dec 2026)', async () => {
     for (const p of ['/ads/actions', '/ads/search-terms', '/ads/tests', '/ads/plan', '/ads/plan/tests'])
         await assert.rejects(get(`${p}?brand=ridhi`), (e) => e.status === 404, p);

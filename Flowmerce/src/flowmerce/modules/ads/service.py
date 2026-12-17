@@ -24,12 +24,13 @@ from typing import Any
 from ..creative.insights import hook_of
 from ..shipping.supabase import SupabaseError
 from . import audiences as aud
-from . import data, metrics, setup_checks, store_fit
+from . import claims_guard, data, metrics, setup_checks, store_fit
 from . import diagnosis as dx
 from .config import (
     BRAND_STORE,
     STORE_TIMEZONE,
     check_brand,
+    claims_guard_on,
     google_account,
     meta_account,
     sheet_test_rule_on,
@@ -1948,6 +1949,7 @@ def rules(brand: str) -> dict[str, Any]:
         "meta_currency": currency,
         "glossary": [{"term": t, "meaning": m} for t, m in GLOSSARY],
         "offer": _live_offer_quietly(brand),
+        "claims": claims_list(brand) if claims_guard_on() else None,
     }
 
 
@@ -2026,6 +2028,107 @@ def _offer(row: dict[str, Any]) -> dict[str, Any]:
     return {k: row.get(k) for k in ("live_offer", "updated_by", "updated_at")}
 
 
+# ------------------------------------------------------------------ the claims guard
+# The claims each brand's ads may make (owner, 17 Dec 2026; docs/plans/ads-claims-guard.md), ticked
+# on Ads > Rules. Errors: reading falls back quietly to "nothing confirmed" (logged), which is the
+# strictest answer, so a read that fails never lets a claim through; a save fails loudly, and a
+# missing column names the file to run. Each save leaves a line in the audit log (api.py).
+def confirmed_claims(brand: str) -> frozenset[str]:
+    """The claims confirmed for the brand; empty while the guard is off or the list cannot be
+    read."""
+    if not claims_guard_on():
+        return frozenset()
+    marks, _state = _claim_marks_quietly(brand)
+    return claims_guard.confirmed_keys((marks or {}).get("claims"))
+
+
+@_kept
+def _claim_marks_kept(brand: str) -> dict[str, Any]:
+    """The stored marks, kept like every answer; a failed read raises, so it is never kept."""
+    return data.claim_marks(brand)
+
+
+def _claim_marks_quietly(brand: str) -> tuple[dict[str, Any] | None, str]:
+    """The stored marks and how reading them went: ready, missing (ads_claims.sql not run) or
+    unreachable (logged)."""
+    try:
+        return _claim_marks_kept(brand), "ready"
+    except SupabaseError as e:
+        log.warning(
+            "Ads %s: confirmed claims not read (%s); none counts as confirmed", brand, e.state
+        )
+        return None, "missing" if e.state == "schema_missing" else "unreachable"
+
+
+def claims_list(brand: str) -> dict[str, Any]:
+    """Rules' claims card: every claim with whether it is confirmed for the brand, and whether the
+    list can be saved yet (`ready` False before ads_claims.sql is run, `state` "missing", or when it
+    cannot be read just now, `state` "unreachable")."""
+    marks, state = _claim_marks_quietly(brand)
+    ok = claims_guard.confirmed_keys((marks or {}).get("claims"))
+    return {
+        "ready": marks is not None,
+        "state": state,
+        "always_allowed": list(claims_guard.ALWAYS_ALLOWED),
+        "items": [
+            {
+                "key": c.key,
+                "label": c.label,
+                "confirmed": c.key in ok,
+                "confirmable": c.confirmable,
+                "why_locked": c.why_locked or None,
+            }
+            for c in claims_guard.CLAIMS
+        ],
+        "updated_by": (marks or {}).get("updated_by"),
+        "updated_at": (marks or {}).get("updated_at"),
+    }
+
+
+def save_claims(brand: str, changes: Any, by: str) -> dict[str, Any]:
+    """Confirm or un-confirm claims ({claim key: true/false}); the others keep their mark."""
+    if not claims_guard_on():
+        raise NotReadyError(
+            "claims_guard_off", "The claims guard is switched off (ADS_CLAIMS_GUARD)."
+        )
+    wanted = _checked_claims(changes)
+    try:
+        # Read fresh, never the kept copy: the local app and the Droplet share this row, and a
+        # copy up to 5 minutes old would undo a tick saved on the other (reviewer, 17 Dec 2026).
+        marks = data.claim_marks(brand)
+    except SupabaseError as e:
+        if e.state != "schema_missing":
+            raise
+        raise NotReadyError(
+            "schema_missing",
+            "The claims cannot be saved yet: run new-database-sql/ads_claims.sql in Supabase "
+            "first, then reload the page.",
+        ) from e
+    now = {**dict.fromkeys(claims_guard.confirmed_keys(marks["claims"]), True)}
+    for key, on in wanted.items():
+        now.pop(key, None)
+        if on:
+            now[key] = True
+    data.set_offer_facts(brand, {"claims": now}, by)
+    return claims_list(brand)
+
+
+def _checked_claims(changes: Any) -> dict[str, bool]:
+    if not isinstance(changes, dict) or not changes:
+        raise InputError("Send the claims to change as {claim: true or false}.")
+    out: dict[str, bool] = {}
+    for key, on in changes.items():
+        claim = claims_guard.BY_KEY.get(key)
+        if claim is None:
+            raise InputError(f"Unknown claim {key!r}: reload the page.")
+        if not claim.confirmable:
+            raise InputError(f"{claim.label} cannot be confirmed here. {claim.why_locked}")
+        if not isinstance(on, bool):
+            raise InputError(f"Send true or false for {claim.label}.")
+        out[key] = on
+    return out
+
+
 # ------------------------------------------------------------------ Ads > Checks
 # Every live Meta ad and every new ABO ad set checked for set-up mistakes (team feedback, 12 Dec
 # 2026; the rules are in setup_checks.py). Read-only, nothing is saved: a fixed ad leaves the list
@@ -2055,6 +2158,7 @@ def checks(brand: str) -> dict[str, Any]:
         "problems": setup_checks.ranked(found),
         "clear": sorted(clear, key=lambda a: -a["spend_7d"]),
         "checked_ads": len(_checked_ads(rows)),
+        "claims_checked": inputs.get("claims") is not None,
         "planned_ads": len(planned),
         "notes": [
             n
@@ -2079,9 +2183,9 @@ def checks(brand: str) -> dict[str, Any]:
 
 def setup_inputs(c: Ctx) -> dict[str, Any]:
     """What the checks compare ads with, besides Shopify's codes: each ad's link, the store's
-    products and collections (as Creative saved them), the live offer, the exchange rate and each
-    ad's pictures (`media`: None until ads_media.sql is run or when it cannot be read). A source
-    that cannot be read is empty and named in `notes`."""
+    products and collections (as Creative saved them), the live offer, the confirmed claims, the
+    exchange rate and each ad's pictures (`media`: None until ads_media.sql is run or when it
+    cannot be read). A source that cannot be read is empty and named in `notes`."""
     from ..creative import products as store_products
 
     def quietly(what: str, empty: Any, read: Callable[[], Any]) -> tuple[Any, str | None]:
@@ -2109,6 +2213,8 @@ def setup_inputs(c: Ctx) -> dict[str, Any]:
         "products": products[0],
         "collections": collections[0],
         "live_offer": _live_offer_text(c.brand),
+        # The claims confirmed for the brand; None while the claims guard is off (not checked).
+        "claims": confirmed_claims(c.brand) if claims_guard_on() else None,
         "rate": rate,
         "media": media,
         "notes": [n for n in notes if n],
@@ -2193,8 +2299,8 @@ def setup_problems(
 
 
 def _ad_problems(c: Ctx, a: dict[str, Any], inputs: dict[str, Any]) -> list[dict[str, Any]]:
-    """One ad's problems: the page it opens, its offer and codes, a vertical version and, once it
-    is live, how many of its clicks reach the page."""
+    """One ad's problems: the page it opens, its offer and codes, its claims (guard on), a
+    vertical version and, once it is live, how many of its clicks reach the page."""
     found = []
     if inputs["links"] and inputs["products"]:
         page = setup_checks.page_of(
@@ -2207,6 +2313,9 @@ def _ad_problems(c: Ctx, a: dict[str, Any], inputs: dict[str, Any]) -> list[dict
         a["_text"], inputs["live_offer"], inputs["codes"], c.today, c.rules["max_offer_pct"]
     ):
         found.append({"check": "offer", **p})
+    if inputs.get("claims") is not None:  # the claims guard is on (ADS_CLAIMS_GUARD)
+        for p in setup_checks.claim_problems(a["_text"], inputs["claims"], inputs["live_offer"]):
+            found.append({"check": "claim", **p})
     media = (inputs["media"] or {}).get(str(a["id"]), [])
     if p := setup_checks.vertical_problem(media):
         found.append({"check": "vertical", **p})
