@@ -13,6 +13,8 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   One line per page beside another card (a long address ends in "…", the full one on hover); on a phone the address
   has its own line above the figures. When the card is not shown (no page qualifies, an error), Best hours is alone in
   its column and its day rows grow to fill it, as before (reviewer, 17 Dec 2026).
+- The store's front page reads "Homepage" instead of a bare "/", in Best pages now and in "Where visitors leave at once"
+  (owner, 17 Dec 2026: "page ka name he nhi aa raha"); `pageName` in `croOverview.jsx`.
 
 ### Changed
 - Shopper journey (owner, 17 Dec 2026: "white space hai, cards ko small karo"): the Impressions block says its sources in

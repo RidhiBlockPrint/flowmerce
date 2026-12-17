@@ -454,6 +454,8 @@ function SeenStep({ s }) {
 /** A change in points, signed and with one decimal ("+7.7 points"); '' when there is none to give. */
 const pointsText = (v) => (v === null || v === undefined || Number.isNaN(v) ? '' : `${v > 0 ? '+' : ''}${Number(v).toFixed(1)} points`);
 const BOUNCE_TEXT = { fontSize: 15 };
+/** A landing page as people know it: the store's front page is "Homepage", not a bare "/" (owner, 17 Dec 2026). */
+export const pageName = (path) => (path === '/' ? 'Homepage' : path);
 /** "13 Dec" for one day, "16 Nov – 13 Dec" for more. */
 const daysText = (from, to) => (from === to ? fmtDay(from) : `${fmtDay(from)} – ${fmtDay(to)}`);
 
@@ -483,7 +485,7 @@ export function LandingBounceCard({ q, onOpen }) {
             <th style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '6px 8px' }}>Change</th>
           </tr></thead>
           <tbody>{d.top.map((p) => (<tr key={p.path} style={{ borderTop: '1px solid var(--line)' }}>
-            <td style={{ ...BOUNCE_TEXT, padding: '8px', overflowWrap: 'anywhere' }}>{p.path}</td>
+            <td style={{ ...BOUNCE_TEXT, padding: '8px', overflowWrap: 'anywhere' }}>{pageName(p.path)}</td>
             <td className="num" style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '8px' }}>{fmtInt(p.sessions)}</td>
             <td className="num" style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '8px' }}>{pct(p.bounce_rate, 1)}</td>
             <td style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '8px' }}>{p.bounce_flag
@@ -529,7 +531,7 @@ export function BestPagesCard({ q }) {
             <th style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '2px 8px' }}>Change</th>
           </tr></thead>
           <tbody>{d.best.map((p) => (<tr key={p.path} style={{ borderTop: '1px solid var(--line)' }}>
-            <td className="ov-best-path" style={BEST_PATH} title={p.path}>{p.path}</td>
+            <td className="ov-best-path" style={BEST_PATH} title={p.path}>{pageName(p.path)}</td>
             <td className="num" style={BEST_NUM}>{fmtInt(p.sessions)}</td>
             <td className="num strong" style={BEST_NUM}>{pct(p.conversion_rate, 1)}</td>
             <td className="num" style={BEST_NUM}><ChangeText v={p.conversion_change_pts}/></td>

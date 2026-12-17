@@ -103,7 +103,10 @@ test('Best pages now: under Best hours, from the bounce answer, five pages by th
     assert.match(src, /if \(q\.error \|\| !d\?\.best\?\.length\) return null;/);
     assert.match(src, /<tbody>\{d\.best\.map\(\(p\) => /);
     // one line per page at every width (a two-column tablet wrapped long addresses into three lines)
-    assert.match(src, /<td className="ov-best-path" style=\{BEST_PATH\} title=\{p\.path\}>\{p\.path\}<\/td>/);
+    assert.match(src, /<td className="ov-best-path" style=\{BEST_PATH\} title=\{p\.path\}>\{pageName\(p\.path\)\}<\/td>/);
+    // the front page reads "Homepage", here and in the bounce card above (owner: "page ka name he nhi aa raha")
+    assert.match(src, /export const pageName = \(path\) => \(path === '\/' \? 'Homepage' : path\);/);
+    assert.match(src, /overflowWrap: 'anywhere' \}\}>\{pageName\(p\.path\)\}<\/td>/);
     const styles = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
     assert.match(styles, /\.ov-best-path \{ width: 100%; max-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/);
     // on a phone the address has its own line, the figures under it
