@@ -1,0 +1,136 @@
+/**
+ * Instagram (owner, 17 Dec 2026; docs/plans/instagram-calendar.md): the plain helpers behind the Instagram pages, kept
+ * out of the JSX so node tests can check them. The rules themselves (due dates, late, send back) are the server's
+ * (backend modules/instagram/workflow.py); these only shape what it sends for the screen.
+ */
+import { fmtDay } from './format.js';
+
+/** Where each work step is done: the sidebar page a step's day links to. The Post step opens the calendar. */
+export const STEP_PAGE = { idea: 'ideas', script: 'scripting', shoot: 'shoot', editing: 'shoot', verification: 'verification', post: 'calendar' };
+export const STEP_LABEL = { idea: 'Idea', script: 'Script', shoot: 'Shoot', editing: 'Editing', verification: 'Verification', post: 'Post' };
+export const STATE_LABEL = { todo: 'To do', done: 'Done', skipped: 'Skipped' };
+export const FLAG_TONE = { late: 'crit', soon: 'warn' };
+export const FLAG_LABEL = { late: 'Late', soon: 'Due soon' };
+export const PAGE_TABS = ['today', 'calendar', 'ideas', 'scripting', 'shoot', 'verification', 'lists'];
+
+/** The address that opens a step where its work is done, with the post open on top: the browser's Back returns. */
+export function stepHref(postId, step) {
+    return `/instagram?tab=${STEP_PAGE[step] ?? 'calendar'}&post=${encodeURIComponent(postId)}`;
+}
+
+/** A list item's name (purposes, pillars, formats), or the key itself when the team has since removed it. */
+export function labelOf(lists, kind, key) {
+    if (!key) return '';
+    return lists?.[kind]?.find((i) => i.key === key)?.label ?? key;
+}
+
+/** A Team member's name from their id; "Nobody yet" for a step without an owner. */
+export function personName(people, id) {
+    if (!id) return 'Nobody yet';
+    return people?.find((p) => p.id === id)?.name || 'Someone no longer on the team';
+}
+
+/** The posts the calendar's filters keep. `step` keeps the posts whose step is still to do; `late` keeps the posts
+ * at risk (a work step late). */
+export function filterPosts(posts, { purpose = '', format = '', pillar = '', step = '', person = '', late = false, archived = false } = {}) {
+    return (posts ?? []).filter((p) => (archived || !p.archived)
+        && (!purpose || p.purpose === purpose)
+        && (!format || p.format === format)
+        && (!pillar || p.pillar === pillar)
+        && (!step || (p.steps ?? []).some((s) => s.step === step && s.state === 'todo'))
+        && (!person || (p.steps ?? []).some((s) => s.owner_id === person))
+        && (!late || p.at_risk));
+}
+
+/**
+ * What each day of the month grid shows: `posts` puts each post on its post date; `work` puts each open step on
+ * the day it is due (done and skipped steps left out), so the team sees the scripting day of a post that goes out
+ * later. In `work`, the step, person and "late only" filters pick steps, not whole posts: only that step, only that
+ * person's, only late ones. Returns { 'YYYY-MM-DD': [entries] }, each entry { post, step } (step null for the post).
+ */
+export function dayEntries(posts, mode = 'posts', { step = '', person = '', late = false } = {}) {
+    const out = {};
+    const add = (day, entry) => { (out[day] ??= []).push(entry); };
+    const shown = (s) => s.state === 'todo' && (!step || s.step === step) && (!person || s.owner_id === person) && (!late || s.flag === 'late');
+    for (const post of posts ?? []) {
+        if (mode !== 'work') { add(post.publish_day, { post, step: null }); continue; }
+        for (const s of post.steps ?? []) if (shown(s)) add(s.due_on, { post, step: s });
+    }
+    return out;
+}
+
+/** How many of the month's posts have each purpose, in the team's list order, then any the list no longer has. */
+export function purposeMix(mix, lists) {
+    const known = (lists?.purpose ?? []).map((p) => ({ key: p.key, label: p.label, count: mix?.[p.key] ?? 0 }));
+    const gone = Object.entries(mix ?? {}).filter(([k]) => !known.some((p) => p.key === k)).map(([key, count]) => ({ key, label: key, count }));
+    return [...known, ...gone].filter((p) => p.count > 0);
+}
+
+/** The organic-first line for one brand: "1 of 20 posts use AI-made media (5%)". */
+export function aiLine(ai) {
+    if (!ai?.posts) return 'No posts this month yet.';
+    return `${ai.ai_posts} of ${ai.posts} post${ai.posts === 1 ? ' uses' : 's use'} AI-made media (${Math.round(ai.share * 1000) / 10}%)`;
+}
+
+/** The post's time in the store's own zone and in India, e.g. "10:00 New York · 20:30 India". */
+export function postTimes(publishAt, storeZone, teamZone = 'Asia/Kolkata') {
+    if (!publishAt) return '';
+    const at = new Date(publishAt);
+    const time = (zone) => at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: zone });
+    const place = (zone) => zone.split('/').pop().replace(/_/g, ' ');
+    return `${time(storeZone)} ${place(storeZone)} · ${time(teamZone)} India`;
+}
+
+/** The post's date and time in its store's zone, as the edit form shows them ("2027-01-14", "10:00"). */
+export function storeDateTime(publishAt, storeZone) {
+    const at = new Date(publishAt);
+    const part = (o) => at.toLocaleString('en-CA', { timeZone: storeZone, ...o });
+    return { day: part({ year: 'numeric', month: '2-digit', day: '2-digit' }), time: part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) };
+}
+
+/** An id the page makes for a new post or idea, so the same click saved twice gives one record. */
+export function newId() {
+    return globalThis.crypto.randomUUID();
+}
+
+/** A list key made from a new item's name: lower case, a-z, 0-9 and _ only (the server's rule). */
+export function keyFrom(label) {
+    return String(label ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+}
+
+/** One history line in words: "Script: Done", "Sent back to Script", "Changed caption, hook". */
+export function historyText(h, people) {
+    const c = h.change ?? {};
+    if (c.created) return 'Put in the calendar';
+    if (c.sent_back_to) return `Sent back to ${STEP_LABEL[c.sent_back_to] ?? c.sent_back_to}`;
+    if (c.step) {
+        const what = c.state ? STATE_LABEL[c.state] : c.owner_id !== undefined ? `given to ${personName(people, c.owner_id)}` : c.due_on ? `due ${fmtDay(c.due_on)}` : 'changed';
+        return `${STEP_LABEL[c.step] ?? c.step}: ${what}`;
+    }
+    if (c.archived !== undefined && Object.keys(c).length === 1) return c.archived ? 'Archived' : 'Brought back';
+    const fields = Object.keys(c).filter((k) => k !== 'publish_at').map((k) => FIELD_WORDS[k] ?? k.replace(/_/g, ' '));
+    return `Changed ${fields.join(', ')}`;
+}
+
+/** Field names as the team says them, for history lines; the rest read as their name with spaces. */
+const FIELD_WORDS = { publish_day: 'post date', read_warnings: 'warnings read', ai_media: 'AI media', ai_label_on: 'AI label',
+    on_screen_text: 'on-screen text', instagram_url: 'Instagram link', cta: 'call to action', assets: 'footage links' };
+
+/** A copy of an idea for "Copy": the same words as a new idea of the team's, its own id given when saved. */
+export function ideaCopy(idea) {
+    const { id, version, updated_at, created_by, updated_by, archived, ...words } = idea; // eslint-disable-line no-unused-vars
+    return { ...words, title: `Copy of ${idea.title}`.slice(0, 300), source: 'team' };
+}
+
+/** "Footage and edit" links as the server takes them: both a name and an https:// address, blanks dropped. */
+export function footageLinks(rows) {
+    return (rows ?? []).map((r) => ({ label: r.label.trim(), url: r.url.trim() })).filter((r) => r.label || r.url);
+}
+
+/** The fields of the form that differ from the stored post; the date and time travel together. */
+export function changedFields(before, after) {
+    const out = {};
+    for (const k of Object.keys(after)) if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) out[k] = after[k];
+    if ('publish_day' in out || 'publish_time' in out) Object.assign(out, { publish_day: after.publish_day, publish_time: after.publish_time });
+    return out;
+}

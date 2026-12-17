@@ -131,6 +131,16 @@ have been run in Supabase as of 2026-11-26, so the Creative page reads real figu
 Hook-level comparison still answers "not enough data": the Ads sync does not yet store an ad's own headline or
 primary text, which is what grouping by hook needs.
 
+### Instagram (post calendar)
+
+The post calendar and the work behind each post (owner, 17 Dec 2026; `docs/plans/instagram-calendar.md`). No outside
+service, no Claude spend, no background job: it reads and writes its own six `flowmerce.ig_*` tables through Shipping's
+`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`, and reads the Team list for step owners.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `INSTAGRAM_CALENDAR` | (off) | `on` shows Instagram in the sidebar (Today, Calendar, Ideas, Scripting, Shoot & edit, Verification, Lists) and answers its `/api/instagram/*` routes. Needs `new-database-sql/instagram_calendar.sql` (the tables and the 22 starting ideas) and `access_instagram_section.sql` (the "Instagram" access section) run first. Off: the module leaves the sidebar, its addresses answer 404 and Settings → Team does not list the section. Undo: remove it and restart; stored posts stay (rollback: `instagram_calendar_rollback.sql`, `access_instagram_section_rollback.sql`). A role saved in Settings → Team while it is off loses its Instagram level: give it again after switching back on. |
+
 ### Shipping: FedEx tracking (FedEx Track API)
 
 Flowmerce asks FedEx itself about every open FedEx parcel on the Shipping board (`shipping/fedex.py`), so the board

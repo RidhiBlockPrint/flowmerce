@@ -23,6 +23,7 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['Conversion (CRO)', ['Overview', 'Action plan', 'Team tasks', 'Experiments', 'Site health'], ['Alarms', 'Change log']],
         ['Ads', ['Today', 'Checks', 'Overview', 'Campaigns', 'Creatives', 'ABO → CBO', 'Audiences'], ['Diagnosis', 'Rules']],
         ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Product context', 'Video briefs', 'Static briefs', 'My creatives'], []],
+        ['Instagram', ['Today', 'Calendar', 'Ideas', 'Scripting', 'Shoot & edit', 'Verification'], ['Lists']],
     ]);
     assert.deepEqual(SETTINGS.items.map((i) => i.label), ['Integrations', 'Brands', 'Data management', 'Team', 'Audit log']);
     // CRO's other pages sit in three folded groups (owner, 16 Dec 2026: "compact, keep every tool"); no other module has groups.
@@ -209,6 +210,23 @@ test('My creatives shows only while CREATIVE_CREATORS is on', () => {
     assert.ok(creativeMenu([]).includes('My creatives'));
 });
 
+test('Instagram, its entry and every page, shows only while INSTAGRAM_CALENDAR is on (owner, 17 Dec 2026)', () => {
+    const instagram = NAV.find((e) => e.id === 'instagram');
+    const all = (off) => { const l = moduleLists(instagram, () => true, off); return [...l.items, ...l.advanced]; };
+    assert.equal(navItemShown(instagram, () => true, ['instagramCalendar']), false);
+    assert.deepEqual(all(['instagramCalendar']), []);
+    assert.ok(navItemShown(instagram, () => true, []));
+    assert.equal(all([]).length, 7);
+    assert.equal(defaultTab('/instagram'), 'today');
+});
+
+test('Instagram is its own section: View only reads, only Full changes', () => {
+    assert.ok(moduleAllowed('instagram', ['instagram']) && !moduleAllowed('instagram', ['creative']));
+    assert.ok(moduleChangeable('instagram', { instagram: 'full' }));
+    assert.ok(!moduleChangeable('instagram', { instagram: 'view' }));
+    assert.equal(showsSearch('/instagram'), false);
+});
+
 test('a designer given only My creatives sees Creative with that one page, opening on it', () => {
     // Owner, 14 Dec 2026: the rest of Creative shows money, so "creators" opens one page, not the module.
     const creative = NAV.find((e) => e.id === 'creative');
@@ -278,6 +296,7 @@ test('each page belongs to one module, so the sidebar can expand and highlight t
     assert.equal(moduleOf('/cro'), 'cro');
     assert.equal(moduleOf('/ads'), 'ads');
     assert.equal(moduleOf('/creative'), 'creative');
+    assert.equal(moduleOf('/instagram'), 'instagram');
     for (const p of ['/settings/integrations', '/settings/brands', '/settings/data', '/settings/audit'])
         assert.equal(moduleOf(p), 'settings', p);
     assert.equal(moduleOf('/nope'), null);

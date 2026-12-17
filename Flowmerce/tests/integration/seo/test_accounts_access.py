@@ -104,6 +104,7 @@ def test_the_ads_team_changes_ads_looks_at_shipping_and_sees_nothing_else(app, o
         "ads": "full",
         "creative": "hidden",
         "creators": "hidden",
+        "instagram": "hidden",
     }
     assert me["user"]["role"] == "viewer"  # no SEO & Blog changes: the Flowmerce role that looks
 

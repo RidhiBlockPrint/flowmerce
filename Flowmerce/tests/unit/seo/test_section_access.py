@@ -83,6 +83,7 @@ def test_levels_come_from_the_named_role_and_left_out_sections_are_hidden() -> N
         "ads": "full",
         "creative": "hidden",
         "creators": "hidden",
+        "instagram": "hidden",
     }
 
 
@@ -112,6 +113,7 @@ def test_a_level_this_version_does_not_know_counts_as_hidden() -> None:
         "ads": "hidden",
         "creative": "hidden",
         "creators": "hidden",
+        "instagram": "hidden",
     }
 
 
@@ -251,7 +253,46 @@ def test_team_lists_my_creatives_only_while_its_switch_is_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("CREATIVE_CREATORS", raising=False)
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
     assert "creators" not in sa.team_sections()
-    assert sa.team_sections()[-1] == "creative"
+    assert sa.team_sections()[-2:] == ("creative", "instagram")
     monkeypatch.setenv("CREATIVE_CREATORS", "on")
     assert sa.team_sections() == sa.SECTIONS
+
+
+# ---------------- Instagram, a section of its own (owner, 17 Dec 2026) ----------------
+
+
+def test_instagram_addresses_belong_to_the_instagram_section() -> None:
+    assert sa.section_of("/api/instagram") == "instagram"
+    assert sa.section_of("/api/instagram/posts/1/steps/script") == "instagram"
+    assert sa.section_of("/api/instagramx") is None  # not a prefix match: refused
+
+
+def test_view_only_on_instagram_reads_but_cannot_change_a_post() -> None:
+    row = {"section_levels": {"instagram": "view"}}
+    reader = {"role": "viewer", "levels": sa.levels_from_access_row(row, "viewer")}
+    assert sa.refusal(reader, "GET", "/api/instagram/calendar") is None
+    for method, path in (
+        ("PATCH", "/api/instagram/posts/1"),
+        ("PATCH", "/api/instagram/posts/1/steps/script"),
+        ("POST", "/api/instagram/ideas"),
+        ("PUT", "/api/instagram/lists"),
+    ):
+        assert sa.refusal(reader, method, path) is not None, (method, path)
+
+
+def test_full_on_instagram_may_change_posts() -> None:
+    row = {"section_levels": {"instagram": "full"}}
+    team_member = {"role": "editor", "levels": sa.levels_from_access_row(row, "editor")}
+    assert sa.refusal(team_member, "PATCH", "/api/instagram/posts/1") is None
+
+
+def test_team_lists_instagram_only_while_its_switch_is_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CREATIVE_CREATORS", "on")
+    monkeypatch.delenv("INSTAGRAM_CALENDAR", raising=False)
+    assert "instagram" not in sa.team_sections()
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    assert "instagram" in sa.team_sections()

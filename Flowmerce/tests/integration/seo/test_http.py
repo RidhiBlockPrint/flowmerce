@@ -58,6 +58,7 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("CREATIVE_COMPETITOR_ADS", "on")
     monkeypatch.setenv("CREATIVE_VERSION_BRIEFS", "on")
     monkeypatch.setenv("CREATIVE_CREATORS", "on")
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
 
 
@@ -76,6 +77,14 @@ def test_my_creatives_leaves_the_sidebar_while_off(app, monkeypatch, setting, cr
     monkeypatch.setenv("CREATIVE_CREATORS", setting)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert ("creativeCreators" in pages_off) is creators_off
+
+
+@pytest.mark.parametrize(("setting", "instagram_off"), [("", True), ("off", True), ("on", False)])
+def test_instagram_leaves_the_sidebar_while_off(app, monkeypatch, setting, instagram_off):
+    # Owner, 17 Dec 2026: the Instagram module is behind INSTAGRAM_CALENDAR, off by default.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", setting)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramCalendar" in pages_off) is instagram_off
 
 
 @pytest.mark.parametrize(("setting", "journey_off"), [("", True), ("off", True), ("on", False)])

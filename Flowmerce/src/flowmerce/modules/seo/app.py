@@ -123,6 +123,7 @@ def create_app() -> FastAPI:
     _include_cro(app)        # likewise
     _include_ads(app)        # likewise
     _include_creative(app)   # likewise
+    _include_instagram(app)  # likewise
     _include_sync_hooks(app)  # likewise
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PATCH", "PUT", "DELETE"])
@@ -172,6 +173,16 @@ def _include_creative(app: FastAPI) -> None:
         print(f"Creative module not loaded:\n{traceback.format_exc()}")
         return
     app.include_router(creative)
+
+
+def _include_instagram(app: FastAPI) -> None:
+    """Mount the Instagram module's /api/instagram routes (owner, 17 Dec 2026). Kept independent."""
+    try:
+        from ..instagram.api import instagram
+    except Exception:  # noqa: BLE001 - a broken optional module must never stop SEO
+        print(f"Instagram module not loaded:\n{traceback.format_exc()}")
+        return
+    app.include_router(instagram)
 
 
 def _include_sync_hooks(app: FastAPI) -> None:

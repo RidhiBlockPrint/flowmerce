@@ -21,7 +21,7 @@ import { LoadGate, PagePlaceholder } from './LoadGate';
 import { Notice, NoticeProvider, useNotices } from './notices';
 import { IS_DEMO } from '../demo';
 import {
-  NAV, SETTINGS, firstAllowedPath, hrefOf, itemActive, moduleAllowed, moduleChangeable, moduleLists, moduleOf, parentOf,
+  NAV, SETTINGS, firstAllowedPath, hrefOf, itemActive, moduleAllowed, moduleChangeable, moduleLists, moduleOf, navItemShown, parentOf,
   pageAllowed, pathMatches, showsSearch, usesRange,
 } from '../lib/routes.mjs';
 export function Shell({ children }) {
@@ -56,7 +56,8 @@ export function Shell({ children }) {
     const sections = me.access?.sections;
     const seoOpen = moduleAllowed('seo', sections);
     const frame = useBatch({ tasks: seoOpen ? '/tasks' : null, publishing: seoOpen ? `/publishing${pubQs}` : null, budget: inBlog ? '/ai/budget' : null });
-    const allowedModules = NAV.filter((e) => e.kind === 'module' && moduleAllowed(e.id, sections));
+    // A module switched off as a whole (`switch` on its entry, e.g. Instagram) leaves the sidebar.
+    const allowedModules = NAV.filter((e) => e.kind === 'module' && moduleAllowed(e.id, sections) && navItemShown(e, can, me?.pagesOff ?? []));
     const homePath = loc.pathname === '/' && !moduleAllowed('home', sections) ? firstAllowedPath(sections) : null;
     const settingsPages = useSettingsPages();
     // No Home: their first section. Replace, not push, so the Back button does not land on / and bounce again.

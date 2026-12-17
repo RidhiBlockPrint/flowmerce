@@ -1,0 +1,59 @@
+"""Instagram settings: the switch, the brand ↔ store mapping and the shared database client.
+
+The tables live in the new database only (schema `flowmerce`,
+new-database-sql/instagram_calendar.sql);
+the client is Shipping's client class with Shipping's keys, like CRO and Creative.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+
+import httpx
+
+from ..shipping.config import shipping_config
+from ..shipping.supabase import SupabaseClient
+
+NEW_DB_SCHEMA = "flowmerce"
+# Brand id (the top-bar switch) -> flowmerce.store.code.
+BRAND_STORE: dict[str, str] = {"ridhi": "RBP", "cpc": "CPC"}
+BRANDS = tuple(BRAND_STORE)
+# Owner's decision 3 (17 Dec 2026): the team works in India, so India's date decides "today" and
+# "late"; a post's own date is in its store's time zone (flowmerce.store.timezone).
+TEAM_TIMEZONE = "Asia/Kolkata"
+# Same keep-alive as CRO's client: below Supabase's own 60 s idle limit.
+SUPABASE_KEEPALIVE = 55.0
+SWITCH_ON_WORDS = ("on", "1", "true", "yes")
+
+
+def calendar_on() -> bool:
+    """The Instagram module (owner, 17 Dec 2026). Off until INSTAGRAM_CALENDAR=on: run
+    new-database-sql/instagram_calendar.sql and access_instagram_section.sql first, then switch it
+    on locally, then on the Droplet. Removing it hides the module and its row in Settings → Team;
+    everything the team wrote stays stored."""
+    return (os.environ.get("INSTAGRAM_CALENDAR") or "").strip().lower() in SWITCH_ON_WORDS
+
+
+_client: SupabaseClient | None = None
+
+
+def instagram_client() -> SupabaseClient:
+    """One shared Supabase client for schema `flowmerce`; connections stay open between pages."""
+    global _client
+    if _client is None:
+        transport = httpx.HTTPTransport(
+            limits=httpx.Limits(
+                max_connections=10, max_keepalive_connections=5, keepalive_expiry=SUPABASE_KEEPALIVE
+            )
+        )
+        _client = SupabaseClient(
+            dataclasses.replace(shipping_config(), schema=NEW_DB_SCHEMA), transport
+        )
+    return _client
+
+
+def set_instagram_client(client: SupabaseClient | None) -> None:
+    """Use `client` for every Instagram read and write (tests); None goes back to the shared one."""
+    global _client
+    _client = client

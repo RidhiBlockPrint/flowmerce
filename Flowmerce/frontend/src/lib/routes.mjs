@@ -123,6 +123,18 @@ export const NAV = [
         // designer can be given only this page. Hidden while CREATIVE_CREATORS is off.
         { to: '/creative', tab: 'creators', label: 'My creatives', icon: 'users', switch: 'creativeCreators', section: 'creators' },
     ] },
+    // Instagram (owner, 17 Dec 2026; docs/plans/instagram-calendar.md): every post goes Idea → Script → Shoot → Editing →
+    // Verification → Post. The whole module, its entry included (`switch`), is hidden while INSTAGRAM_CALENDAR is off.
+    { id: 'instagram', kind: 'module', label: 'Instagram', to: '/instagram', icon: 'calendar', blurb: 'Post calendar and the work behind it', switch: 'instagramCalendar', items: [
+        { to: '/instagram', tab: 'today', label: 'Today', icon: 'tasks', switch: 'instagramCalendar' },
+        { to: '/instagram', tab: 'calendar', label: 'Calendar', icon: 'calendar', switch: 'instagramCalendar' },
+        { to: '/instagram', tab: 'ideas', label: 'Ideas', icon: 'star', switch: 'instagramCalendar' },
+        { to: '/instagram', tab: 'scripting', label: 'Scripting', icon: 'edit', switch: 'instagramCalendar' },
+        { to: '/instagram', tab: 'shoot', label: 'Shoot & edit', icon: 'video', switch: 'instagramCalendar' },
+        { to: '/instagram', tab: 'verification', label: 'Verification', icon: 'checkCircle', switch: 'instagramCalendar' },
+    ], advanced: [
+        { to: '/instagram', tab: 'lists', label: 'Lists', icon: 'settings', switch: 'instagramCalendar' },
+    ] },
 ];
 
 /** A page's default tab: the first of its tabs listed in the menu (shown when the address has no ?tab=). */
@@ -206,10 +218,10 @@ export const NAV_ITEMS = [
 export const RANGE_PATHS = ['/analytics', '/articles/'];
 
 /** Pages that do not search articles and topics, so the global search box is not shown there. */
-export const NO_SEARCH_PATHS = ['/settings', '/shipping', '/cro', '/ads', '/creative'];
+export const NO_SEARCH_PATHS = ['/settings', '/shipping', '/cro', '/ads', '/creative', '/instagram'];
 
 export const pathMatches = (pathname, to, end = false) => (end ? pathname === to : pathname === to || pathname.startsWith(`${to}/`));
-/** Which business module a page belongs to: 'home', 'seo', 'shipping', 'cro', 'ads', 'creative', 'settings', or null for an unknown page. */
+/** Which business module a page belongs to: 'home', 'seo', 'shipping', 'cro', 'ads', 'creative', 'instagram', 'settings', or null for an unknown page. */
 export function moduleOf(pathname) {
     if (pathMatches(pathname, SETTINGS.root))
         return 'settings';
@@ -224,7 +236,7 @@ export function moduleOf(pathname) {
  * workspace (/api/auth/me `access.sections`); without one (your own computer, the demo) everything is open. Each
  * module is its own section, Home included (owner, 11 Dec 2026); Settings is not one (see settingsItems). The server is the lock (backend seo/section_access.py); this only shapes the menu.
  */
-const SECTION_OF = { home: 'home', seo: 'seo', shipping: 'shipping', cro: 'cro', ads: 'ads', creative: 'creative' };
+const SECTION_OF = { home: 'home', seo: 'seo', shipping: 'shipping', cro: 'cro', ads: 'ads', creative: 'creative', instagram: 'instagram' };
 // Sections that open one page of a module, not the whole of it: My creatives in Creative (owner, 14 Dec 2026). The
 // server also gives "creators" to everyone with Creative (backend section_access.ALSO_OPENED_BY).
 const PAGE_SECTIONS = { creators: 'creative' };

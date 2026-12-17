@@ -2,6 +2,41 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-17 (Instagram: the post calendar, switched off)
+
+### Added
+- **Instagram module, part 1** (owner, 17 Dec 2026; `docs/plans/instagram-calendar.md`, approved as recommended),
+  behind `INSTAGRAM_CALENDAR` (off). A new sidebar module with Today, Calendar, Ideas, Scripting, Shoot & edit,
+  Verification and Lists (Advanced).
+  - Every post goes **Idea → Script → Shoot → Editing → Verification → Post**. Each step has an owner and a due date
+    counted back from the post date by format (Reel, Carousel, Single image, Story); a step due on a day off moves to
+    the working day before. A date set by hand stays until "Auto". Steps can be skipped: the calendar reminds, never
+    blocks. Verification can send a post back to Script or Editing with a note.
+  - **Today** lists late, due today and next 7 days, for everyone or one person. **Calendar** shows posts on their
+    post date or every open step on its due day (All work), as a month or a list, filtered by purpose,
+    format, pillar, step, person and late. A step links to the page where its work is done, with the post open over it.
+  - Every post has a **purpose** (educational, informational, product, conversion, inspirational, community; the team
+    edits the list), a pillar and a format. The month's purpose mix and each brand's **share of posts with AI-made
+    media** (amber above 5%, red above 10%) show on Today and the calendar.
+  - The post panel checks the words against the confirmed claims (Ads claims list), more than 5 hashtags, and AI media
+    without Instagram's AI label; each warning can be ticked as read.
+  - The team writes, edits, copies and archives ideas (22 starting ideas from the playbook) and puts one in the
+    calendar.
+  - Shoot & edit keeps the **footage and edit links** on the post. A post **at risk** (a step late) offers "Move to"
+    the first date that gives every open step its lead time again. Today and Verification rows show how many
+    warnings a post still has.
+  - Today reads late work apart from this week's, most recent first, so old steps never push today's off the page;
+    past 200 late steps it says how many there are.
+  - Saves carry the post's (or the lists') version: a change from an older copy is refused with who changed it
+    first. A new post or idea gets its id on the page, so a double click saves one. If a post's steps cannot be stored
+    after the post itself was saved, the message names the post and says what to do.
+  - Needs `new-database-sql/instagram_calendar.sql` and `access_instagram_section.sql` (not run). One request when a
+    page opens; no outside service, no Claude spend, no background job.
+
+### Changed
+- Settings → Team lists the **Instagram** access section only while its switch is on (as My creatives already was);
+  the sidebar now leaves out a whole module whose switch is off (before, only single pages could be switched off).
+
 ## 2026-12-17 (Ads: rules for specific ads, switched off)
 
 ### Added
