@@ -7,10 +7,11 @@ from flowmerce.modules.seo.util import HttpError
 
 
 @pytest.fixture(autouse=True)
-def _my_creatives_switched_off(monkeypatch):
-    """Team lists My creatives only while CREATIVE_CREATORS is on; these tests pin the list
-    without it, whatever the local .env says."""
+def _switched_sections_off(monkeypatch):
+    """Team lists My creatives only while CREATIVE_CREATORS is on, and Instagram only while
+    INSTAGRAM_CALENDAR is on; these tests pin the list without them, whatever .env says."""
     monkeypatch.delenv("CREATIVE_CREATORS", raising=False)
+    monkeypatch.delenv("INSTAGRAM_CALENDAR", raising=False)
 
 ROLES = [
     {

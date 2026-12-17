@@ -7,6 +7,7 @@
  * refused (it would archive an item someone added meanwhile) and the page reads the lists again. A list item taken
  * out is archived, so posts that use it keep their name.
  * New lead times change the dates of new posts and of open steps when their post next moves; nothing is re-dated now.
+ * `more` is what follows on the page: the creators' lists while INSTAGRAM_CREATOR_WORK is on (instagramCreatorLists.jsx).
  */
 import { useState } from 'react';
 import { api, useApi } from '../lib/api';
@@ -20,14 +21,14 @@ const KINDS = [['purpose', 'Purposes'], ['pillar', 'Pillars'], ['format', 'Forma
 const WORK_STEPS = ['idea', 'script', 'shoot', 'editing', 'verification'];
 const WEEK = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [7, 'Sun']];
 
-export function ListsPage() {
+export function ListsPage({ more = null }) {
     const q = useApi('/instagram/lists');
     if (q.error) return <IgError error={q.error} onRetry={q.reload}/>;
     if (!q.data) return <LoadingBlock rows={6}/>;
-    return <ListsForm key={q.data.lists_version} page={q.data} onSaved={(d) => q.setData(d)} onReload={q.reload}/>;
+    return <ListsForm key={q.data.lists_version} page={q.data} onSaved={(d) => q.setData(d)} onReload={q.reload} more={more}/>;
 }
 
-function ListsForm({ page, onSaved, onReload }) {
+function ListsForm({ page, onSaved, onReload, more }) {
     const toast = useToast();
     const canChange = useChangeable('instagram');
     const [lists, setLists] = useState(page.lists);
@@ -79,11 +80,12 @@ function ListsForm({ page, onSaved, onReload }) {
         <Button variant="primary" icon="check" loading={saving} disabled={saving || !changed} onClick={save}>Save lists</Button>
         {changed ? <span className="muted small">Not saved yet.</span> : null}
       </div>) : null}
+      {more}
     </div>);
 }
 
 /** One list: rename, recolour, move up, take out, add. A new item's key is made from its name once. */
-function ItemList({ items, readOnly, onChange }) {
+export function ItemList({ items, readOnly, onChange }) {
     const [name, setName] = useState('');
     const edit = (i, patch) => onChange(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
     const up = (i) => { const next = [...items]; [next[i - 1], next[i]] = [next[i], next[i - 1]]; onChange(next); };

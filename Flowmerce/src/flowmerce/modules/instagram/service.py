@@ -19,14 +19,14 @@ from __future__ import annotations
 import logging
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Final
 from zoneinfo import ZoneInfo
 
 from ..shipping.supabase import SupabaseError
 from . import checks, data, workflow
-from .config import BRANDS, TEAM_TIMEZONE
+from .config import BRANDS, TEAM_TIMEZONE, creator_work_on
 
 log = logging.getLogger(__name__)
 
@@ -85,7 +85,8 @@ def today_page(brand: str, person: str, now: datetime) -> dict[str, Any]:
     stores = _stores(brand)
     store_ids = [s["id"] for s in stores]
     owner = None if person in ("", "all") else _id(person, "person")
-    frame = _frame(stores, now)
+    stored = data.settings(stores[0]["workspace_id"])
+    frame = _frame(stores, now, stored)
     today = date.fromisoformat(frame["today"])
     until = today + timedelta(days=workflow.TODAY_HORIZON_DAYS)
     late = data.late_steps(store_ids, today, owner=owner, limit=LATE_SHOWN)
@@ -98,7 +99,23 @@ def today_page(brand: str, person: str, now: datetime) -> dict[str, Any]:
         "groups": workflow.today_groups(items, today),
         "late_total": late.total or len(late.rows),
         "ai": _ai_by_brand(month_posts, stores),
+        "creators": _creator_reminders(stores, owner, today, {**frame, "stored": stored}),
     }
+
+
+def _creator_reminders(
+    stores: list[dict[str, Any]], owner: str | None, today: date, frame: Mapping[str, Any]
+) -> dict[str, list[dict[str, Any]]] | None:
+    """Part 2's Creators group (docs/plans/instagram-creators.md, 2.5), read apart from the steps
+    so it never pushes them off the page; None while INSTAGRAM_CREATOR_WORK is off. The settings
+    already read for the page carry the team's timings, so they are not read twice."""
+    if not creator_work_on():
+        return None
+    from . import collab_service  # part 2 builds on this module, so it is imported here
+
+    return collab_service.today_groups(
+        stores, owner, today, {"days_off": frame["days_off"], "stored": frame["stored"]}
+    )
 
 
 def calendar_page(brand: str, month: str, now: datetime) -> dict[str, Any]:
@@ -400,22 +417,26 @@ def _write_lists(
 
 
 # ------------------------------------------------------------------------------------------ frame
-def _frame(stores: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
-    """What every page needs besides its rows: lists, lead times, days off, people and today."""
+def _frame(
+    stores: list[dict[str, Any]], now: datetime, stored: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """What every page needs besides its rows: lists, lead times, days off, people and today.
+    `stored` is the settings when the page has read them already (Today), so they are read once."""
     workspace = stores[0]["workspace_id"]
     return {
         "today": workflow.team_today(now, TEAM_TIMEZONE).isoformat(),
         "team_timezone": TEAM_TIMEZONE,
         "brands": {_brand_of(s["id"]): {"timezone": s["timezone"]} for s in stores},
-        **_list_parts(workspace),
+        **_list_parts(workspace, stored),
         "people": data.team(workspace),
         "steps": [{"key": s, "label": workflow.STEP_LABELS[s]} for s in workflow.STEPS],
     }
 
 
-def _list_parts(workspace: str) -> dict[str, Any]:
+def _list_parts(workspace: str, stored: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """The team's lists, lead times, days off and the lists' version, as stored now."""
-    stored = data.settings(workspace)
+    if stored is None:
+        stored = data.settings(workspace)
     return {
         "lists": _lists(data.list_items(workspace)),
         "lead_times": _merged_lead_times(stored.get("lead_times", {}).get("value")),

@@ -11,7 +11,7 @@ export const STEP_LABEL = { idea: 'Idea', script: 'Script', shoot: 'Shoot', edit
 export const STATE_LABEL = { todo: 'To do', done: 'Done', skipped: 'Skipped' };
 export const FLAG_TONE = { late: 'crit', soon: 'warn' };
 export const FLAG_LABEL = { late: 'Late', soon: 'Due soon' };
-export const PAGE_TABS = ['today', 'calendar', 'ideas', 'scripting', 'shoot', 'verification', 'lists'];
+export const PAGE_TABS = ['today', 'calendar', 'ideas', 'scripting', 'shoot', 'verification', 'creators', 'collabs', 'lists'];
 
 /** The address that opens a step where its work is done, with the post open on top: the browser's Back returns. */
 export function stepHref(postId, step) {

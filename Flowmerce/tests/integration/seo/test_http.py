@@ -59,6 +59,7 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("CREATIVE_VERSION_BRIEFS", "on")
     monkeypatch.setenv("CREATIVE_CREATORS", "on")
     monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    monkeypatch.setenv("INSTAGRAM_CREATOR_WORK", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
 
 
@@ -85,6 +86,19 @@ def test_instagram_leaves_the_sidebar_while_off(app, monkeypatch, setting, insta
     monkeypatch.setenv("INSTAGRAM_CALENDAR", setting)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert ("instagramCalendar" in pages_off) is instagram_off
+
+
+@pytest.mark.parametrize(
+    ("calendar", "creator_work", "creators_off"),
+    [("on", "", True), ("on", "off", True), ("on", "on", False), ("", "on", True)],
+)
+def test_instagram_creators_leave_the_sidebar_while_off(app, monkeypatch, calendar, creator_work, creators_off):
+    # Owner, 17 Dec 2026: Creators and Collaborations are behind INSTAGRAM_CREATOR_WORK, off by default, and only
+    # inside the Instagram module, so they also stay out while INSTAGRAM_CALENDAR is off.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", calendar)
+    monkeypatch.setenv("INSTAGRAM_CREATOR_WORK", creator_work)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramCreatorWork" in pages_off) is creators_off
 
 
 @pytest.mark.parametrize(("setting", "journey_off"), [("", True), ("off", True), ("on", False)])

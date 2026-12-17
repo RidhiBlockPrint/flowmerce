@@ -289,5 +289,5 @@ rule), with "Run instagram_calendar.sql".
 5. Reviewer agent reads the whole change; docs updated; committed to `next` as one module commit (release-train rule).
 6. Switched on locally for the team to try; on the Droplet only at the next release, with the owner's yes.
 
-Later parts (each its own plan): reading post results from Meta (part 2), the Creators list and outreach (part 3),
-publishing through Meta after app review (part 4). Amazon MCF gifting stays out until the owner decides otherwise.
+Later parts (each its own plan): the Creators list and barter collaborations (part 2, `instagram-creators.md`, the owner's next ask), then reading post results
+from Meta, then publishing through Meta after app review. Amazon MCF gifting stays out until the owner decides otherwise.

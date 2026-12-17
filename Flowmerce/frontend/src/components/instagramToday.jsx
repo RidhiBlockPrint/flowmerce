@@ -7,12 +7,17 @@
  * Late work is read apart from this week's, most recent first, so old steps never push today's out; past 200 late
  * steps the Late card says how many there are in all.
  * Also the organic-first check: this month's share of posts with AI-made media per brand (owner: none, or 5-10% at most).
+ * While INSTAGRAM_CREATOR_WORK is on, a Creators card (same request) lists gift-round reminders and creator re-checks,
+ * late first; each opens its round or creator over Collaborations or Creators.
  */
 import { useState } from 'react';
 import { qs, useApi } from '../lib/api';
+import { fmtDay } from '../lib/format';
 import { aiLine } from '../lib/instagram';
+import { handleText } from '../lib/instagramCreators';
+import { useSearchParams } from '../lib/nav';
 import { IgError, StepRow, useReloadAfterPost } from './instagramWork';
-import { Card, Empty, LoadingBlock, Pill } from './ui';
+import { BrandTag, Card, Empty, LoadingBlock, Pill } from './ui';
 
 const PERSON_KEY = 'flowmerce.instagram.person';
 const GROUPS = [
@@ -51,5 +56,28 @@ export function TodayPage({ brand }) {
           </ul>
         </Card>))
         : <div className="span-12"><Empty icon="checkCircle" title="Nothing due this week">{person ? 'Nothing is late or due in the next 7 days for this person.' : 'No step is late or due in the next 7 days.'}</Empty></div>}
+      {d.creators ? <CreatorReminders groups={d.creators}/> : null}
     </div>);
+}
+
+/** Gift-round reminders and re-checks (part 2), each opening its round or creator. */
+function CreatorReminders({ groups }) {
+    const [, setSp] = useSearchParams();
+    const items = GROUPS.flatMap(([k, label, tone]) => groups[k].map((it) => ({ ...it, group: label, tone })));
+    const open = (it) => {
+        const next = new URLSearchParams(window.location.search);
+        next.set('tab', it.collab_id ? 'collabs' : 'creators');
+        next.set(it.collab_id ? 'collab' : 'creator', it.collab_id ?? it.creator_id);
+        setSp(next);
+    };
+    return (<Card className="span-12" title={<>Creators <Pill>{items.length}</Pill></>} sub="Follow-ups, gift checks, content reminders and re-checks.">
+      {items.length ? (<ul className="col" style={{ listStyle: 'none', padding: 0, margin: 0, gap: 0 }}>{items.map((it) => (
+        <li key={`${it.collab_id ?? it.creator_id}:${it.kind}`} className="row-wrap" style={{ gap: 8, padding: '8px 0', borderTop: '1px solid var(--line-2)' }}>
+          <Pill tone={it.tone}>{it.group}</Pill>
+          {it.brand === 'both' ? <Pill>Both</Pill> : <BrandTag id={it.brand}/>}
+          <span>{it.label} <button type="button" className="link-btn" onClick={() => open(it)}>{handleText(it.handle)}</button></span>
+          <span className="muted small">{fmtDay(it.due_on)}</span>
+        </li>))}</ul>)
+        : <span className="muted small">Nothing about creators is late or due in the next 7 days.</span>}
+    </Card>);
 }

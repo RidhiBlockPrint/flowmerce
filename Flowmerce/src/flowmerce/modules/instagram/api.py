@@ -9,6 +9,11 @@ leaves a line in the shared audit log and in ig_history.
 Errors the page can explain come back with a `code`: 400 bad_request, 404 not_found (also while
 INSTAGRAM_CALENDAR is off), 409 conflict (someone else saved first), 503 schema_missing (run
 new-database-sql/instagram_calendar.sql).
+
+Part 2, Creators and Collaborations (docs/plans/instagram-creators.md), lives under
+/api/instagram/creator-work/ behind INSTAGRAM_CREATOR_WORK (404 while it is off); its missing tables
+name instagram_creator_work.sql. Audit lines name a creator by id and the fields changed, never by
+handle or email, because Forget cannot reach the shared audit log.
 """
 
 from __future__ import annotations
@@ -23,8 +28,8 @@ from ..seo.audit import audit
 from ..seo.auth import require_perm
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import service
-from .config import calendar_on
+from . import collab_service, creator_frame, creator_service, service
+from .config import calendar_on, creator_work_on
 
 instagram = APIRouter(prefix="/api/instagram")
 
@@ -42,6 +47,11 @@ MISSING_TABLES = (
     "The Instagram tables are not in the database yet: run new-database-sql/instagram_calendar.sql "
     "in Supabase, then reload."
 )
+MISSING_CREATOR_TABLES = (
+    "The Instagram creator tables are not in the database yet: run "
+    "new-database-sql/instagram_creator_work.sql (after instagram_calendar.sql) in Supabase, then "
+    "reload."
+)
 
 
 def _call[T](fn: Callable[[], T]) -> T:
@@ -57,6 +67,26 @@ def _call[T](fn: Callable[[], T]) -> T:
     except SupabaseError as e:
         message = MISSING_TABLES if e.state == "schema_missing" else e.message
         raise HttpError(_SUPABASE_STATUS.get(e.state, 502), message, e.state) from None
+
+
+def _creator_call[T](fn: Callable[[], T]) -> T:
+    """As _call, for Creators and Collaborations: switched off with INSTAGRAM_CREATOR_WORK too, and
+    missing tables name part 2's SQL file."""
+    if calendar_on() and not creator_work_on():
+        raise HttpError(
+            404, "Instagram creators are switched off (INSTAGRAM_CREATOR_WORK).", "not_found"
+        )
+    try:
+        return _call(fn)
+    except HttpError as e:
+        if e.code != "schema_missing":
+            raise
+        raise HttpError(503, MISSING_CREATOR_TABLES, "schema_missing") from None
+
+
+def _fields(body: dict[str, Any]) -> str:
+    """The audit line's summary: the fields a save changed."""
+    return ", ".join(sorted(k for k in body if k != "version"))[:200]
 
 
 def _now() -> datetime:
@@ -203,5 +233,141 @@ def save_lists(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]
     out = _call(lambda: service.save_lists(body, _who(user), _now()))
     audit(
         user, "instagram.lists_save", "ig_list", "lists", "", summary=", ".join(sorted(body))[:200]
+    )
+    return out
+
+
+# -------------------------------------------------------------- part 2: creators and collaborations
+CW = "/creator-work"
+
+
+@instagram.get(f"{CW}/creators")
+def creators(
+    request: Request,
+    brand: str = "all",
+    q: str = "",
+    decision: str = "",
+    archived: str = "",
+    page: str = "0",
+) -> dict[str, Any]:
+    """The creator list, 50 a page, searched by handle and filtered by decision."""
+    require_perm(request, "view")
+    return _creator_call(
+        lambda: creator_service.creators_page(
+            brand, q[:40], decision[:20], archived == "1", _page(page), _now()
+        )
+    )
+
+
+@instagram.get(f"{CW}/creators/{{creator_id}}")
+def creator(request: Request, creator_id: str) -> dict[str, Any]:
+    """One creator with their gift rounds and history."""
+    require_perm(request, "view")
+    return _creator_call(lambda: creator_service.creator_page(creator_id, _now()))
+
+
+@instagram.post(f"{CW}/creators")
+def create_creator(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Add a creator to the research list."""
+    user = require_perm(request, "view")
+    out = _creator_call(lambda: creator_service.create_creator(body, _who(user), _now()))
+    cid = out["creator"]["id"]
+    audit(user, "instagram.creator_create", "ig_creator", cid, "", summary=_fields(body))
+    return out
+
+
+@instagram.patch(f"{CW}/creators/{{creator_id}}")
+def update_creator(
+    request: Request, creator_id: str, body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Change a creator, or mark them Do not work with."""
+    user = require_perm(request, "view")
+    out = _creator_call(
+        lambda: creator_service.update_creator(creator_id, body, _who(user), _now())
+    )
+    cid = out["creator"]["id"]
+    audit(user, "instagram.creator_change", "ig_creator", cid, "", summary=_fields(body))
+    return out
+
+
+@instagram.post(f"{CW}/creators/{{creator_id}}/forget")
+def forget_creator(
+    request: Request, creator_id: str, body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Forget a creator for good (Full access; confirmed by typing the handle)."""
+    user = require_perm(request, "view")
+    out = _creator_call(
+        lambda: creator_service.forget_creator(creator_id, body, _who(user), _now())
+    )
+    audit(user, "instagram.creator_forget", "ig_creator", out["forgotten"], "", summary="forgotten")
+    return out
+
+
+@instagram.get(f"{CW}/collabs")
+def collabs(
+    request: Request,
+    brand: str = "all",
+    group: str = "",
+    period: str = "90",
+    page: str = "0",
+) -> dict[str, Any]:
+    """The period's results and a page of gift rounds in one stage group."""
+    require_perm(request, "view")
+    return _creator_call(
+        lambda: collab_service.collabs_page(brand, group[:20], _page(period), _page(page), _now())
+    )
+
+
+@instagram.get(f"{CW}/collabs/{{collab_id}}")
+def collab(request: Request, collab_id: str) -> dict[str, Any]:
+    """One gift round with its stages, what is due, its code's results and history."""
+    require_perm(request, "view")
+    return _creator_call(lambda: collab_service.collab_page(collab_id, _now()))
+
+
+@instagram.post(f"{CW}/collabs")
+def create_collab(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Start a gift round with a creator for one brand."""
+    user = require_perm(request, "view")
+    out = _creator_call(lambda: collab_service.create_collab(body, _who(user), _now()))
+    c = out["collab"]
+    audit(user, "instagram.collab_create", "ig_collab", c["id"], c["brand"], summary="created")
+    return out
+
+
+@instagram.patch(f"{CW}/collabs/{{collab_id}}")
+def update_collab(request: Request, collab_id: str, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Date or skip stages, or change a gift round's fields."""
+    user = require_perm(request, "view")
+    out = _creator_call(lambda: collab_service.update_collab(collab_id, body, _who(user), _now()))
+    c = out["collab"]
+    audit(user, "instagram.collab_change", "ig_collab", c["id"], c["brand"], summary=_fields(body))
+    return out
+
+
+@instagram.post(f"{CW}/collabs/{{collab_id}}/reshare")
+def plan_reshare(request: Request, collab_id: str, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Plan a reshare of the creator's post in the calendar."""
+    user = require_perm(request, "view")
+    out = _creator_call(lambda: collab_service.plan_reshare(collab_id, body, _who(user), _now()))
+    c = out["collab"]
+    audit(user, "instagram.collab_reshare", "ig_collab", c["id"], c["brand"], summary="reshare")
+    return out
+
+
+@instagram.get(f"{CW}/lists")
+def creator_lists(request: Request) -> dict[str, Any]:
+    """The creator lists, weights, cut-offs, timings and templates, with the templates' warnings."""
+    require_perm(request, "view")
+    return _creator_call(lambda: creator_frame.lists_page(_now()))
+
+
+@instagram.put(f"{CW}/lists")
+def save_creator_lists(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Save the creator lists, weights, cut-offs, timings or templates."""
+    user = require_perm(request, "view")
+    out = _creator_call(lambda: creator_frame.save_lists(body, _who(user), _now()))
+    audit(
+        user, "instagram.creator_lists_save", "ig_list", "creator_lists", "", summary=_fields(body)
     )
     return out

@@ -35,6 +35,16 @@ def calendar_on() -> bool:
     return (os.environ.get("INSTAGRAM_CALENDAR") or "").strip().lower() in SWITCH_ON_WORDS
 
 
+def creator_work_on() -> bool:
+    """Instagram > Creators and Collaborations (owner, 17 Dec 2026; plan:
+    docs/plans/instagram-creators.md). Off until INSTAGRAM_CREATOR_WORK=on, and only while
+    INSTAGRAM_CALENDAR is on too (they live in the Instagram module). Run
+    new-database-sql/instagram_creator_work.sql first. Switching it off hides both pages and Today's
+    Creators group; everything the team wrote stays stored."""
+    on = (os.environ.get("INSTAGRAM_CREATOR_WORK") or "").strip().lower() in SWITCH_ON_WORDS
+    return on and calendar_on()
+
+
 _client: SupabaseClient | None = None
 
 

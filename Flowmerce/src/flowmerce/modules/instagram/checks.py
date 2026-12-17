@@ -7,6 +7,10 @@ Creative reads them. While the Ads claims guard is off, or that list cannot be r
 nothing counts as confirmed: the check then warns more, never "all clear".
 
 Customer quotes and reviews (owner's decision 10): a gentle warning a "Read" tick clears.
+
+Part 2 (docs/plans/instagram-creators.md, 2.4): the same claim check runs on the team's message
+templates (text_warnings), and the agreement and the brief are checked for the parts a barter
+agreement needs (brief_gaps).
 """
 
 from __future__ import annotations
@@ -41,6 +45,52 @@ def warnings(post: Mapping[str, Any], confirmed: Collection[str]) -> list[dict[s
                 "key": "ai_product",
                 "text": "AI-made media must show real catalogue products: pick the product(s).",
             }
+        )
+    return out
+
+
+def text_warnings(text: str, confirmed: Collection[str]) -> list[dict[str, str]]:
+    """The claim and order-by warnings for any free text (part 2's message templates, plan 2.4):
+    the same shared list as a post's words."""
+    return [_claim_warning(c) for c in claims_guard.unconfirmed(text, confirmed)]
+
+
+# What the agreement and the brief must say (plan 2.4), each with the words that show it is there.
+# A part missing is a warning only. "Positive" is never asked for: the creator's opinion is honest.
+BRIEF_PARTS: Final = (
+    ("gift", "Say what is sent.", re.compile(r"\{product\}|\bgift", re.I)),
+    (
+        "optional",
+        "Say posting is optional (hoped for, never owed).",
+        re.compile(r"optional|no obligation|only if you", re.I),
+    ),
+    (
+        "disclosure",
+        "Ask for disclosure in the post itself.",
+        re.compile(r"#gifted|#ad\b|disclos", re.I),
+    ),
+    ("label", "Ask for Instagram's Paid partnership label.", re.compile(r"paid partnership", re.I)),
+    ("honest", "Ask for an honest opinion.", re.compile(r"\bhonest", re.I)),
+    ("reshare", "Ask to reshare with credit.", re.compile(r"reshare|repost", re.I)),
+    (
+        "ad_code",
+        "Ads only through a partnership-ad code, for a stated period, at no fee.",
+        re.compile(r"(?=.*partnership[- ]ad code)(?=.*no fee)", re.I | re.S),
+    ),
+)
+POSITIVE: Final = re.compile(r"\bpositive\b", re.I)
+BRIEF_TEMPLATES: Final = ("agreement", "brief")
+
+
+def brief_gaps(text: str) -> list[dict[str, str]]:
+    """The parts the agreement or the brief still lacks, each {key, text}, and a warning when it
+    asks for a "positive" post."""
+    out = [
+        {"key": f"brief:{k}", "text": t} for k, t, found in BRIEF_PARTS if not found.search(text)
+    ]
+    if POSITIVE.search(text):
+        out.append(
+            {"key": "brief:positive", "text": "Ask for an honest opinion, never a positive one."}
         )
     return out
 

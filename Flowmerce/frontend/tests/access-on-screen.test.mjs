@@ -201,18 +201,20 @@ test('no CRO text tells a "view" person to press a button they do not have', () 
 
 // ---------------- Instagram at "view" (owner, 17 Dec 2026) ----------------
 
-const ig = Object.fromEntries(['Calendar', 'Ideas', 'Lists', 'Post', 'Work'].map((n) => [n, read(`../src/components/instagram${n}.jsx`)]));
+const ig = Object.fromEntries(['Calendar', 'Ideas', 'Lists', 'Post', 'Work', 'Creators', 'Collabs', 'CreatorLists'].map((n) => [n, read(`../src/components/instagram${n}.jsx`)]));
 
 test('the Instagram pieces that send changes are the ones listed here (a new one must decide about "view" too)', () => {
     assert.deepEqual(Object.fromEntries(Object.entries(ig).map(([n, src]) => [n, senders(src)])), {
         Calendar: [], Ideas: ['IdeaDialog'], Lists: ['ListsForm'],
         Post: ['MoveOffer', 'Warnings', 'Steps', 'PostFields', 'NewPostDialog'], Work: ['StepRow'],
+        // Part 2 (17 Dec 2026): the creator and round panels save through useRecordSave, in Creators.
+        Creators: ['AddCreatorDialog', 'useRecordSave', 'Rounds', 'Danger'], Collabs: [], CreatorLists: ['CreatorListsForm'],
     });
 });
 
 test('every Instagram piece that leaves something out asks about Instagram itself', () => {
     const askers = Object.values(ig).flatMap((src) => names(src).map((n) => [n, component(src, n)])).filter(([, s]) => /useChangeable\(/.test(s));
-    assert.deepEqual(askers.map(([n]) => n), ['CalendarPage', 'IdeasPage', 'ListsForm', 'PostBody', 'StepRow']);
+    assert.deepEqual(askers.map(([n]) => n), ['CalendarPage', 'IdeasPage', 'ListsForm', 'PostBody', 'StepRow', 'CreatorsPage', 'CreatorBody', 'CollabBody', 'CreatorListsForm']);
     for (const [n, s] of askers)
         assert.match(s, /const canChange = useChangeable\('instagram'\);/, `${n} asks about Instagram, not another section`);
 });
@@ -232,4 +234,22 @@ test('Instagram leaves out New post, New idea, idea edits, list saving, step mar
     assert.match(component(ig.Post, 'PostFields'), /<Footage value=\{draft\.assets\} readOnly=\{ro\}/, 'footage links');
     assert.match(component(ig.Post, 'Footage'), /if \(readOnly\) \{\n\s*return \(<Field label="Footage and edit links">/, 'links only shown');
     assert.match(component(ig.Ideas, 'IdeasPage'), /\{canChange \? \(<div className="row"[^]*?>Copy<\/Button>\n\s*<\/div>\) : null\}/, 'Copy');
+});
+
+test('Creators and Collaborations leave out every change for "view" (owner, 17 Dec 2026)', () => {
+    assert.match(component(ig.Creators, 'CreatorsPage'), /\{canChange \? <Button [^\n]*>Add creator<\/Button> : null\}/);
+    assert.match(component(ig.Creators, 'CreatorBody'), /\{canChange \? <Danger /, 'Do not work with and Forget');
+    assert.match(component(ig.Creators, 'CreatorBody'), /<Rounds page=\{page\} canChange=\{canChange && !c\.do_not_work\}/, 'no new round for a Do not work with creator');
+    assert.match(component(ig.Creators, 'Rounds'), /\{canChange \? <div className="row"/, 'start a round');
+    assert.match(component(ig.Creators, 'CreatorForm'), /const ro = !canChange;/);
+    assert.match(component(ig.Creators, 'CreatorForm'), /\{canChange \? \(<div className="row"[^\n]*\n\s*<Button [^\n]*>Save<\/Button>/);
+    assert.match(component(ig.Collabs, 'Stages'), /readOnly=\{!canChange\}/, 'stage dates');
+    assert.match(component(ig.Collabs, 'Stages'), /onBlur=/, 'a stage date saves when the box is left, never per keystroke');
+    assert.doesNotMatch(component(ig.Collabs, 'Stages'), /onChange=/);
+    for (const label of ['Today', 'Skip', 'Undo skip'])
+        assert.match(component(ig.Collabs, 'Stages'), new RegExp(`\\{canChange && [^\\n]*>${label}<\\/Button> : null\\}`), label);
+    assert.match(component(ig.Collabs, 'CollabForm'), /const ro = !canChange;/);
+    assert.match(component(ig.Collabs, 'CollabForm'), /\{canChange \? \(<div className="row"[^\n]*\n\s*<Button [^\n]*>Save<\/Button>/);
+    assert.match(component(ig.Collabs, 'Reshare'), /if \(!canChange\) return null;/, 'Plan a reshare');
+    assert.match(component(ig.CreatorLists, 'CreatorListsForm'), /\{canChange \? \(<div className="span-12 row"[^\n]*\n\s*<Button [^\n]*>Save creator lists<\/Button>/);
 });

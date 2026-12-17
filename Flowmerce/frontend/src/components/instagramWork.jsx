@@ -105,11 +105,11 @@ export function StepRow({ item, page, onSaved }) {
 }
 
 /** A failed read: the Instagram tables not set up yet (a notice under Updates, page left empty), or the shared box. */
-export function IgError({ error, onRetry }) {
+export function IgError({ error, onRetry, file = 'instagram_calendar.sql' }) {
     if (error?.code === 'schema_missing') {
         return (<>
           <Notice tone="warn" title="Instagram is not set up yet">{error.message}</Notice>
-          <Empty icon="calendar" title="Nothing to show yet">The Instagram tables are not in the database. Run instagram_calendar.sql in Supabase, then reload.</Empty>
+          <Empty icon="calendar" title="Nothing to show yet">The Instagram tables are not in the database. Run {file} in Supabase, then reload.</Empty>
         </>);
     }
     return <ErrorState error={error} onRetry={onRetry}/>;

@@ -15,7 +15,9 @@ Flowmerce/
 │       │                     scheduler, data (schema `ads`), metrics (rules), service (page answers), api (/api/ads)
 │       ├── instagram/        Instagram post calendar (owner, 17 Dec 2026): config (switch), workflow (due dates,
 │       │                     late, send back: pure rules), checks (claims, hashtags, AI label), data (flowmerce.ig_*),
-│       │                     service (page answers and saves), api (/api/instagram)
+│       │                     service (page answers and saves), api (/api/instagram); part 2 (creators and
+│       │                     barter gift rounds): vetting and collabs (pure rules), creator_data, creator_frame,
+│       │                     creator_service, collab_service (/api/instagram/creator-work)
 │       ├── sync/             jobs that fill the shared database from Shopify, moved from the Firebase backend:
 │       │                     orders + shopify_orders + order_map; catalog + shopify_catalog + catalog_map
 │       │                     (products, stock, refunds); amazon + amazon_sp + amazon_map (MCF, FBA stock);

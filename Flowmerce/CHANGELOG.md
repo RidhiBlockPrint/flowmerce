@@ -2,6 +2,43 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-17 (Instagram: creators and barter gifting, switched off)
+
+### Added
+- **Instagram module, part 2, phase A** (owner, 17 Dec 2026; `docs/plans/instagram-creators.md`, built as
+  recommended), behind `INSTAGRAM_CREATOR_WORK` (off; works only while `INSTAGRAM_CALENDAR` is on). Two new sidebar
+  pages, **Creators** and **Collaborations**, and a creators part on Lists. Barter only: no fees, nothing paid.
+  - **Creators**: one record per Instagram handle (shared by both brands). The team types the numbers read on the
+    profile (followers, median likes, comments and Reel views, sponsored share, US audience); engagement and view
+    rates and red flags follow (starting cut-offs: engagement below 0.2% from 50,000 followers, Reel views below 2%,
+    numbers older than 30 days, over 50% sponsored). Four gates (public, mostly US, no bought followers, posted in
+    30 days) decide which decisions are allowed; seven criteria rated 0-5, weighted to 100, give the score.
+    Search, a decision filter and archive. Only a public email, a contact channel and an optional region are kept: no
+    address or phone. "Do not work with" keeps only the handle, the flag and the reason; **Forget** deletes the
+    creator and their history for good (the handle must be typed), and rounds keep only their counted code results.
+  - **Collaborations**: one gift round per creator and brand, through 20 stages (shortlisted to closed), each dated
+    or skipped by hand; "Gift sent" is a date the team types (Amazon MCF left out). Reminders follow the team's
+    timings (warm-up 7 days, follow-ups +4 then +7, arrival check +7, content due +28, two gentle reminders 7 days
+    apart, re-check 90 days), moved off days off. Results per brand for 30/90/365 days: gifts sent, posts received,
+    discount-code orders and net sales (from the Sync job's stored sales, never Shopify; "not available" when they
+    cannot be read), gift cost per post (product cost, typed), and a line per creator. **Plan a reshare** puts a
+    Community post in the calendar with its six steps, linked to the round.
+  - **Today** gets a Creators card (late, today, next 7 days) linking to the round or creator.
+  - **Messages** (first message, follow-up, agreement, brief, arrival check) are filled in as plain text to copy;
+    the team edits them on Lists, with warnings for claims not confirmed and agreement or brief parts missing.
+  - Choosing "Closed as" (repeat partner, one-off, do not work with) closes the round that day, so it stops
+    reminding. A creator marked "Do not work with", or with a round closed that way, gets no reminders and no new
+    round; marking them also clears their earlier history lines, keeping one.
+  - A typed date more than 5 years from today (a stage, content due, rights, a re-check) is refused, and a stage
+    date saves when the box is left, not on each keystroke.
+  - Results show the share of gifts that became posts.
+  - Saves carry the record's version; ids are made on the page, so a double click saves once.
+  - Needs `new-database-sql/instagram_creator_work.sql` (not run). Phase B (reading creator numbers from Meta) waits
+    for a token check with the owner.
+
+### Changed
+- Instagram Today reads the stored settings once and passes them on (it read them twice).
+
 ## 2026-12-17 (Instagram: the post calendar, switched off)
 
 ### Added

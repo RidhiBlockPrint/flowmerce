@@ -47,7 +47,13 @@ post date (lead times per format, days off), may be skipped, and is reminded on 
 is its store's own day (New York for Ridhi, Phoenix for CPC); "today" and "late" are India's dates. Saves carry the
 post's version, so two people never overwrite each other silently. No outside service and no Claude: six
 `flowmerce.ig_*` tables through the shared Supabase client, the Team list for owners, and the Ads claims list for the
-word checks. Behind `INSTAGRAM_CALENDAR` (off). Part 2 (creators and barter gifting) is not built.
+word checks. Behind `INSTAGRAM_CALENDAR` (off).
+
+Part 2, phase A (plan: `docs/plans/instagram-creators.md`): Creators (vetting: typed profile numbers, four gates, a
+weighted score, red flags, a decision) and Collaborations (barter gift rounds through 20 stages, reminders from the
+team's timings, results from each round's discount code). Rules live in two pure files (`vetting`, `collabs`); two
+more tables (`ig_creator`, `ig_collab`); code sales are read from the Sync job's `sq_discount_sales_daily`, never from
+Shopify. Behind `INSTAGRAM_CREATOR_WORK` (off, needs the calendar switch). Phase B (numbers from Meta) is not built.
 
 ## Implemented: SEO & Blog module (`flowmerce.modules.seo`, migrated from blog-ops)
 

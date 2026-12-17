@@ -199,10 +199,11 @@ function PostFields({ page, zone, canChange, save }) {
     </section>);
 }
 
-/** The products a post shows: chosen from the brand's catalogue, loaded only when "Add product" is pressed. */
-function Products({ brand, value, readOnly, onChange }) {
+/** The products a post shows (or the prints a gift round sends, with its own `label`): chosen from the brand's
+ * catalogue, loaded only when "Add product" is pressed. */
+export function Products({ brand, value, readOnly, onChange, label = 'Products in this post' }) {
     const [picking, setPicking] = useState(false);
-    return (<Field label="Products in this post">
+    return (<Field label={label}>
       <div className="row-wrap" style={{ gap: 6 }}>
         {value.length ? value.map((x) => (<span key={x.id} className="pill">{x.title}
           {readOnly ? null : <button type="button" className="btn ghost xs" aria-label={`Remove ${x.title}`} onClick={() => onChange(value.filter((y) => y.id !== x.id))}>×</button>}</span>))
