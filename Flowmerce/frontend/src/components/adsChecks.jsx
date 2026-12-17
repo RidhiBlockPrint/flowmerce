@@ -32,7 +32,7 @@ export function AdsChecksTab({ brand }) {
             <div className={`callout ${fix.length ? 'warn' : 'ok'}`}><span className="small">
               <b>{fix.length ? `${fix.length} set-up mistake${fix.length === 1 ? '' : 's'} to fix.` : 'No set-up mistakes found.'}</b>{' '}
               {d.checked_ads} live ads and {d.planned_ads} not live yet checked (catalogue ads left out) up to {fmtDate(d.as_of)}: the page
-              each opens, its offer and codes, a vertical version and page loads; scaling ad sets with at least {d.rule.scale_set_min_ads} ads,
+              each opens, its offer and codes{d.claims_checked ? ', its claims against Ads › Rules' : ''}, a vertical version and page loads; scaling ad sets with at least {d.rule.scale_set_min_ads} ads,
               videos and stills; a new ad per product line every {d.rule.fresh_ad_days} days; new ABO ad sets at
               most {usd(d.rule.new_ad_set_max_budget)} a day. Fixed ads move to Clear on the next read.
             </span></div>

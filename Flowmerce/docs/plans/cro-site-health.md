@@ -133,6 +133,8 @@ Removing the table (rollback SQL) is only needed to drop the stored rows.
 ## 7. Not done (later)
 
 - Competitor comparison through the visitor report (theme 3).
+- Why phone taps are slow, what to fix and who fixes it: its own plan, `docs/plans/cro-tap-checks.md` (built 16 Dec
+  2026 behind `CRO_TAP_CHECKS`).
 - Lab tests for pages outside the busiest list, or on demand.
 - The stale "Not shown yet… need Microsoft Clarity" notice on Site health is unchanged (cleanup waits for the
   owner's yes).

@@ -64,8 +64,17 @@ from . import (
     homepage_offers,
     homepage_read,
     homepage_signals,
+    tap_facts,
 )
-from .config import STORE_BRAND, competitors_on, cro_client, is_new_db, store_for, switch_on
+from .config import (
+    STORE_BRAND,
+    competitors_on,
+    cro_client,
+    is_new_db,
+    store_for,
+    switch_on,
+    tap_checks_on,
+)
 from .drop_cards import CLARITY_DEVICE
 from .landing import norm_path
 
@@ -441,6 +450,10 @@ def read_week(
         )
         stored[site] = got.status
         out["sites"][site] = got.status
+        if site == ours and got.status == "read" and tap_checks_on():
+            # CRO tap checks (docs/plans/cro-tap-checks.md): what our own homepage loads
+            found = tap_facts.home_found(got.text, ours)
+            tap_facts.save_home(owner, local_now.date(), found, c)
     figures_row = c.select(
         IDEA_TABLE,
         [

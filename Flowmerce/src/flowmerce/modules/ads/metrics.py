@@ -596,6 +596,77 @@ def day_colour(mer: float | None, r: dict[str, float]) -> str | None:
     return "green" if mer >= r["gate_green_3d"] else "amber" if mer >= r["gate_red"] else "red"
 
 
+# ------------------------------------------------- Meta against Google (owner, 17 Dec 2026)
+# The Overview's comparison table carries up to three plain lines under "What it means", so a
+# director reads which platform is doing better without comparing columns. Written by these rules
+# from the table's own figures: no AI and no cost. Errors: nothing here fails; a platform without
+# spend, or without a previous period, simply gives fewer lines (none when fewer than two
+# platforms spent).
+
+# A platform's ROAS falling, or its cost per purchase rising, by at least this % against the
+# previous period earns a "Watch" line.
+WATCH_CHANGE_PCT = 10.0
+PLATFORM_NAME = {"meta": "Meta", "google": "Google"}
+
+
+def platform_lines(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Up to three lines comparing the platforms that spent: which returns more per $1, which
+    brings most purchases, and the one move worth watching."""
+    live = [r for r in rows if (r.get("spend") or 0) > 0]
+    if len(live) < 2:
+        return []
+    lines = [_return_line(live), _purchases_line(live)]
+    watch = _watch_line(live)
+    return lines + ([watch] if watch else [])
+
+
+def _change_pct(now: float | None, before: float | None) -> float | None:
+    """The change from `before` to `now` in percent, 1 decimal (so exactly 10% is 10.0, not
+    9.999...), or None when either is missing or 0."""
+    return None if now is None or not before else round((now / before - 1) * 100, 1)
+
+
+def _return_line(live: Sequence[Mapping[str, Any]]) -> str:
+    ranked = sorted(live, key=lambda r: r.get("roas") or 0, reverse=True)
+    best, other = ranked[0], ranked[1]
+    if (best.get("roas") or 0) == (other.get("roas") or 0):
+        return f"Both return the same per $1 ({best.get('roas') or 0:.2f})."
+    share = best.get("share_of_spend")
+    on = f" on {share:.0f}% of the spend" if share is not None else ""
+    return (
+        f"{PLATFORM_NAME[best['platform']]} returns more per $1 "
+        f"({best['roas']:.2f} against {other.get('roas') or 0:.2f}){on}."
+    )
+
+
+def _purchases_line(live: Sequence[Mapping[str, Any]]) -> str:
+    top = max(live, key=lambda r: r.get("purchases") or 0)
+    total = sum(r.get("purchases") or 0 for r in live)
+    name = PLATFORM_NAME[top["platform"]]
+    if not total:
+        return "No platform claims a purchase in these days."
+    share = round((top.get("purchases") or 0) / total * 100)
+    change = _change_pct(top.get("cpa"), top.get("prev_cpa"))
+    if change is None or round(change) == 0:
+        return f"{name} brings {share}% of purchases, at ${top.get('cpa') or 0:,.2f} each."
+    moved = "fell" if change < 0 else "rose"
+    return f"{name} brings {share}% of purchases; its cost per purchase {moved} {abs(change):.0f}%."
+
+
+def _watch_line(live: Sequence[Mapping[str, Any]]) -> str | None:
+    """The biggest bad move of WATCH_CHANGE_PCT or more: ROAS down or cost per purchase up."""
+    moves: list[tuple[float, str]] = []
+    for r in live:
+        name = PLATFORM_NAME[r["platform"]]
+        roas = _change_pct(r.get("roas"), r.get("prev_roas"))
+        cpa = _change_pct(r.get("cpa"), r.get("prev_cpa"))
+        if roas is not None and -roas >= WATCH_CHANGE_PCT:
+            moves.append((-roas, f"Watch {name}: its ROAS fell {-roas:.0f}%."))
+        if cpa is not None and cpa >= WATCH_CHANGE_PCT:
+            moves.append((cpa, f"Watch {name}: its cost per purchase rose {cpa:.0f}%."))
+    return max(moves, key=lambda m: m[0])[1] if moves else None
+
+
 # ------------------------------------------------- old sale text and fair tests (9 Dec 2026)
 # After the Black Friday sale, live ads still said "Black Friday", "Thanksgiving" and "Up to 75%
 # off" when the store offered up to 70%, and nine new versions never got their $110 test. These two

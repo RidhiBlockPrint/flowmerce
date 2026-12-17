@@ -43,6 +43,7 @@ from . import (
     search_pages,
     shopify,
     speed_tests,
+    tap_checks,
     task_data,
     tasks,
     traffic,
@@ -785,13 +786,17 @@ def geo(brand: str, rq: RangeQuery) -> dict[str, Any]:
 @_kept
 def site_health(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Page speed and site search for the range (Shopify), with Google's stored lab tests and
-    visitor report (speed_tests.py, read from the database at the same time; never from Google)."""
+    visitor report (speed_tests.py) and, behind CRO_TAP_CHECKS, "Why taps are slow on phones"
+    (tap_checks.py), all read from the database at the same time; never from Google or the store."""
     store, tz, now = _ctx(brand)
-    shopify_part, stored = _together(
+    today = _today(tz, now)
+    shopify_part, stored, tap = _together(
         lambda: _session_report(brand, rq, site_health_mod.site_health),
-        lambda: speed_tests.for_tab(store, _today(tz, now)),
+        lambda: speed_tests.for_tab(store, today),
+        lambda: tap_checks.for_tab(store, now.astimezone(tz), _together),
     )
-    return {**shopify_part, **stored}
+    notes = {**stored.get("speed_notes", {}), **tap.get("tap_notes", {})}
+    return {**shopify_part, **stored, "speed_notes": notes, "tap": tap.get("tap")}
 
 
 def page_attention(brand: str) -> dict[str, Any]:
@@ -1536,6 +1541,7 @@ def _build_recommendations(brand: str) -> dict[str, Any]:
         codes,
         threshold,
         (ad_spend, ad_why),
+        tap_items,
     ) = _together(
         lambda: read("conversion rate and funnel", lambda: conversion.daily(store, today, 7)),
         lambda: read("landing pages", lambda: landing.landing_pages(store, cur, base)),
@@ -1552,6 +1558,7 @@ def _build_recommendations(brand: str) -> dict[str, Any]:
         lambda: read("discount codes", lambda: products_mod.discount_codes(store, cur, base)),
         threshold_read,
         lambda: _ad_spend(brand, cur),
+        lambda: tap_checks.plan_items(store, today),
     )
     groups = ins.get("groups")
     leaky = {
@@ -1594,6 +1601,7 @@ def _build_recommendations(brand: str) -> dict[str, Any]:
         refunds=ins.get("refunds"),
         aov=aov,
     )
+    extra += recommendations.tap_check_items(tap_items)
     # The D2C playbook (2026-11-30): ideas from leading D2C brands for the team to try on the
     # store; Flowmerce only lists and measures them.
     extra += playbook.items(
@@ -1753,7 +1761,10 @@ def _track_done(
     whether the fix worked ("Did it work?") instead of only "check after 14 days". It is logged as
     an experiment (cro.experiments, linked by rec_key), whose before/after result and confidence
     are already worked out from Shopify. Nothing is added when an experiment already follows this
-    recommendation. A failure here never undoes the saved status: it is returned instead."""
+    recommendation. A failure here never undoes the saved status: it is returned instead.
+    A tap-speed card (tap_checks.py) starts no check: it is judged on Site health's tap trend."""
+    if tap_checks.is_tap_key(key):
+        return {"state": "tap_trend"}
     try:
         if any(str(r.get("rec_key") or "") == key[:300] for r in data.experiments(store)):
             return {"state": "already_tracked"}
@@ -2045,9 +2056,9 @@ def _start_check(
 ) -> list[str]:
     """The card's before/after check from the Done day, started once by the request that claims
     it (never a second one for the same card: _track_done finds one already started)."""
-    if tasks.is_finished(task.get("experiment_id")):
-        return []
     key = str(task["source_key"])
+    if tasks.is_finished(task.get("experiment_id")) or tap_checks.is_tap_key(key):
+        return []  # a tap-speed card is judged on Site health's tap trend, not a check
     try:
         claimed = task_data.claim(store, key, "experiment_id", moment)
     except SupabaseError as e:

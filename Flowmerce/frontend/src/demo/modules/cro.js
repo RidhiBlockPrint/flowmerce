@@ -16,7 +16,7 @@
  * has GA4 product views for the whole range and CPC only for its last 2 days (its groups are "collecting").
  */
 import { DemoError, dayAgo, hoursAgo, nextId, rng } from '../util.js';
-import { stripFrom } from '../../lib/cro.js';
+import { shiftDay, stripFrom } from '../../lib/cro.js';
 
 const STORE = { ridhi: 'RBP', cpc: 'CPC' };
 const TZ = { ridhi: 'America/New_York', cpc: 'America/Phoenix' };
@@ -141,6 +141,40 @@ function demoSpeedTests(to) {
       field: { mobile: crux(1321, 218, 0, 1060, 438), desktop: { day: to, status: 'no_data', period: null } },
     },
     speed_notes: {},
+    tap: demoTapChecks(to),
+  };
+}
+
+/** "Why taps are slow on phones" (tap_checks.for_tab), made up: a heavy chat widget that is also a second chat, the
+ * Meta pixel twice with automatic events on, a needed recorder to load later, a big page, and one fix marked Done. */
+function demoTapChecks(to) {
+  const page = '/collections/quilts';
+  const reason = (check, title, state, evidence, fix, where, who) => ({ check, title, state, evidence, fix, where, who });
+  const trend = Array.from({ length: 28 }, (_, i) => ({ day: shiftDay(to, i - 30), inp: 236 - Math.round(i / 3) }));
+  return {
+    inp: trend[trend.length - 1].inp, inp_day: trend[trend.length - 1].day, goal: 200,
+    competitors: { with_figure: 4, faster: 4 },
+    items: [
+      { subject: 'Chat widget', key: 'tap_check:chat_widget', state: 'red', reasons: [
+        reason('heavy_drop', 'Heavy tool we can drop', 'red', `Chat widget: 540 ms of phone processor time on ${page}`, 'Remove it, or let one tool do the job.', 'Shopify > Apps', 'Developer'),
+        reason('two_chats', 'Two chat tools', 'red', 'Chat tools: Chat widget, Shopify chat', 'Keep one chat.', 'Shopify > Apps, or Shopify Inbox settings', 'Other (customer service)')] },
+      { subject: 'Meta pixel', key: 'tap_check:meta_pixel', state: 'red', reasons: [
+        reason('auto_events', 'Meta automatic events', 'red', 'Automatic events on for pixel 111111111111111', 'The Ads team first confirms no custom conversion uses automatic button events, then switches "Automatic events" off.', 'Meta Events Manager > the pixel > Settings', 'Other (Ads team)'),
+        reason('two_pixels', 'Two Meta pixels', 'red', 'Meta pixel ids on the page: 111111111111111, 222222222222222', 'The Ads team confirms which pixel the ad sets use; remove the other.', 'Theme code, or Shopify > Facebook & Instagram', 'Other (Ads team)')] },
+      { subject: 'Microsoft Clarity', key: 'tap_check:microsoft_clarity', state: 'red', reasons: [
+        reason('heavy_needed', 'Heavy tool we need', 'red', `Microsoft Clarity: 310 ms of phone processor time on ${page}`, 'Keep it; load it later (after the first tap or scroll) or only on the pages that need it.', 'App settings or the theme developer', 'Developer')] },
+      { subject: 'Page size', key: 'tap_check:page_size', state: 'red', reasons: [
+        reason('elements', 'Too many page elements', 'red', `3,600 page elements on ${page}`, 'Show fewer products per page and simpler menus.', 'Theme developer', 'Developer')] },
+      { subject: 'Klaviyo', key: 'tap_check:klaviyo', state: 'amber', reasons: [
+        reason('heavy_needed', 'Heavy tool we need', 'amber', `Klaviyo: 130 ms of phone processor time on ${page}`, 'Keep it; load it later (after the first tap or scroll) or only on the pages that need it.', 'App settings or the theme developer', 'Developer')] },
+    ],
+    passed: ['Two Google Tag Manager containers', 'Script loaded twice', 'Two session recorders', 'Two affiliate apps'],
+    not_checked: [],
+    tools: [['Theme (our store)', 820, 860, false], ['Chat widget', 540, 680, false], ['Microsoft Clarity', 310, 34, true], ['Google tags', 180, 300, true],
+      ['Meta pixel', 160, 230, true], ['Klaviyo', 130, 420, true], ['Judge.me', 110, 200, true], ['Shopify', 70, 1700, false]]
+      .map(([name, ms, kb, needed]) => ({ name, ms, kb, page, needed })),
+    pages: ['/', page, '/products/demo-indigo-quilt'], lab_day: to, home_day: shiftDay(to, -1),
+    trend, done: [{ key: 'tap_check:shopify_chat', day: shiftDay(to, -12), subject: 'Shopify chat' }],
   };
 }
 
@@ -808,7 +842,7 @@ const DEMO_WATCH = {};
 const DEMO_MARKS = {};
 function demoMarks(brand, to) {
   DEMO_MARKS[brand] ??= {
-    order_by: { state: 'done', at: `${shiftDate(to, -5)}T10:00:00Z`, by: 'demo@flowmerce.app', label: 'Christmas order-by date', live: shiftDate(to, -5), note: 'Top bar: Order by Dec 15 for Christmas delivery' },
+    craft_top: { state: 'done', at: `${shiftDate(to, -5)}T10:00:00Z`, by: 'demo@flowmerce.app', label: 'Handmade story at the top', live: shiftDate(to, -5), note: 'Top bar: Hand block printed in Jaipur' },
     shop_look: { state: 'not_for_us', at: `${shiftDate(to, -2)}T10:00:00Z`, by: 'demo@flowmerce.app', label: 'Shop the look' },
   };
   return DEMO_MARKS[brand];
@@ -899,8 +933,8 @@ function demoVisitorsGo() {
   } };
 }
 const DEMO_TODO = {
-  order_by: "Add a line to the top bar: “Order by [date] for Christmas delivery”.",
-  gift_card: "Show the gift card on the homepage, and in the top bar after the last shipping day.",
+  order_by: 'Not for us yet: we set no order-by date, so we promise no Christmas delivery.',
+  gift_card: "Show the gift card on the homepage and in the top bar.",
   gift_guide: "Add a “Gifts” section with picks by price, for example under $50 and under $100.",
   shop_look: "Link each styled photo to the products in it.",
   hero_heading: "Put one short line on the main photo that says what we sell.",

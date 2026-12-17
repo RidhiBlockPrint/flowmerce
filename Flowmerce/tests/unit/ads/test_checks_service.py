@@ -435,3 +435,47 @@ def test_fresh_days_follow_the_rules(fake: FakeData, shop: dict[str, Any]) -> No
     made(fake, "a1", 20)
     fake.saved_rules["fresh_ad_days"] = 14
     assert [p["id"] for p in problems()] == ["fresh:quilt"]
+
+
+# ------------------------------------------------------------------ the claims guard (17 Dec 2026)
+@pytest.fixture
+def claims(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The claims guard on; the brand has confirmed what the test puts in `marks`."""
+    monkeypatch.setenv("ADS_CLAIMS_GUARD", "on")
+    marks: dict[str, Any] = {}
+    monkeypatch.setattr(
+        data,
+        "claim_marks",
+        lambda brand, c=None: {"claims": dict(marks), "updated_by": None, "updated_at": None},
+    )
+    return marks
+
+
+def test_a_live_ad_with_an_unconfirmed_claim_is_listed_and_on_today(
+    fake: FakeData, shop: dict[str, Any], claims: dict[str, Any]
+) -> None:
+    text(fake, "a1", "Hand-quilted, free US shipping")
+    out = service.checks("ridhi")
+    assert out["claims_checked"] is True
+    found = [(p["check"], p["severity"], p["ad_id"]) for p in out["problems"]]
+    assert found == [("claim", "fix", "a1"), ("claim", "fix", "a1")]
+    cards = [c for c in today_cards() if c["group"] == "setup"]
+    assert [c["ad_id"] for c in cards] == ["a1", "a1"]
+    assert "hand-quilted" in cards[0]["current"] or "hand-quilted" in cards[1]["current"]
+
+
+def test_a_claim_the_owner_confirmed_is_not_listed(
+    fake: FakeData, shop: dict[str, Any], claims: dict[str, Any]
+) -> None:
+    text(fake, "a1", "Free US shipping on every quilt")
+    claims["free_shipping"] = True
+    assert problems() == []
+
+
+def test_with_the_guard_off_claims_are_not_checked(
+    fake: FakeData, shop: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ADS_CLAIMS_GUARD", raising=False)  # whatever the local .env says
+    text(fake, "a1", "Hand-quilted, free US shipping")
+    out = service.checks("ridhi")
+    assert out["problems"] == [] and out["claims_checked"] is False

@@ -344,6 +344,31 @@ def test_a_check_already_following_the_card_is_linked_not_started_again(
     assert tables.rows[KEY]["experiment_id"] == "exp-old" and len(store.experiments) == 1
 
 
+TAP_KEY = "tap_check:freshworks_chat"
+TAP_CARD = {**CARD, "key": TAP_KEY, "title": "Phone taps: Freshworks chat"}
+
+
+def test_done_on_a_tap_speed_card_starts_no_check_and_never_asks_to_press_again(
+    world: tuple[Tables, Store], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tables, store = world
+    monkeypatch.setattr(service, "_card", lambda b, k: TAP_CARD if k == TAP_KEY else None)
+    monkeypatch.setattr(service, "_kept_card", lambda b, k: TAP_CARD if k == TAP_KEY else None)
+    service.assign_task("cpc", {"key": TAP_KEY, "role": "developer"}, "manager")
+    out = service.set_task_status("cpc", TAP_KEY, {"status": "done"}, "asha", LATE_EVENING)
+    assert out["warnings"] == []  # judged on Site health's tap trend: nothing to press again
+    assert store.experiments == [] and tables.rows[TAP_KEY]["experiment_id"] is None
+    assert len(store.changes) == 1  # the Change log line is still written
+
+
+def test_marking_a_tap_speed_card_done_on_the_plan_starts_no_conversion_check(
+    world: tuple[Tables, Store], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, store = world
+    out = service._track_done("CPC", LATE_EVENING.date(), TAP_KEY, {"metric": "x"}, "asha")
+    assert out == {"state": "tap_trend"} and store.experiments == []
+
+
 def test_done_never_builds_the_action_plan(monkeypatch: pytest.MonkeyPatch) -> None:
     def too_slow(brand: str) -> dict[str, Any]:
         raise AssertionError("the plan was built inside a Done press")

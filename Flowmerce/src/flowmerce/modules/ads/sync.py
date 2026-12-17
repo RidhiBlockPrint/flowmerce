@@ -367,7 +367,8 @@ def media_rows(
 ) -> list[dict[str, Any]]:
     """One row per picture of each ad read, with its size (sizes already saved for another ad are
     reused; the rest are asked of Meta once). An ad with no pictures of its own gets one "none"
-    row, so it is not read again."""
+    row, so it is not read again. Every row has the same fields: the database refuses a batch
+    whose rows differ ("All object keys must match", seen live on 16 Dec 2026)."""
     sized = {
         m["media_key"]: (m["width"], m["height"])
         for ms in known.values()
@@ -383,7 +384,9 @@ def media_rows(
     out = []
     for ad_id, media in used.items():
         if not media:
-            out.append({"ad_id": ad_id, "media_key": "", "kind": "none"})
+            out.append(
+                {"ad_id": ad_id, "media_key": "", "kind": "none", "width": None, "height": None}
+            )
         for kind, k in media:
             w, h = sized.get(k, (None, None))
             out.append({"ad_id": ad_id, "media_key": k, "kind": kind, "width": w, "height": h})

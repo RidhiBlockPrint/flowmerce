@@ -1,12 +1,14 @@
 'use client';
 /* CRO Site health in plain words (owner, 10 Dec 2026; docs/plans/cro-site-health.md): how fast the store is for real
  * visits on phones and computers side by side (phones first), Google's report of real Chrome visitors, and Google's
- * daily lab test of the busiest pages with the fixes it suggests. Every figure and rating comes from
- * /api/cro/site-health (modules/cro/site_health.py and speed_tests.py); the words come from lib/speed.js. */
+ * daily lab test of the busiest pages with the fixes it suggests, and (owner, 16 Dec 2026; docs/plans/cro-tap-checks.md)
+ * "Why taps are slow on phones". Every figure and rating comes from /api/cro/site-health (modules/cro/site_health.py,
+ * speed_tests.py and tap_checks.py); the words come from lib/speed.js. */
 import { useState } from 'react';
 import { fmtDate, fmtInt } from '../lib/format';
 import { pct } from '../lib/cro';
-import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, changeText, fixText, fmtMeasure, limitText } from '../lib/speed';
+import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, TAP_STATE, changeText, fixText, fmtMeasure, judgeFrom, limitText, tapAnswer } from '../lib/speed';
+import { LineChart } from './charts';
 import { Card } from './ui';
 
 /** One measurement row: plain words, Google's name and what it means for shoppers, then one cell per device. On phones
@@ -125,3 +127,73 @@ function LabDetail({ page, limits }) {
       })}
     </div>);
 }
+
+/* ------------------------------------------------------------------ "Why taps are slow on phones"
+ * Owner, 16 Dec 2026 (docs/plans/cro-tap-checks.md): what makes our pages slow to react to a tap on phones, what to fix,
+ * where and who does it. Red items are also Action plan cards (Assign, Done, Change log). Flowmerce only reads the
+ * stores: the team makes every change in Shopify, Meta Events Manager or Google Tag Manager. */
+export function TapChecks({ tap }) {
+    if (!tap) return null;
+    return (<>
+      <Card className="span-12" title="Why taps are slow on phones" sub={tapAnswer(tap)}>
+        {tap.items.length ? <ul className="brief-list">{tap.items.map((i) => <TapItem key={i.key} item={i}/>)}</ul>
+          : <div className="muted small">{tap.passed.length ? 'Nothing slowing taps was found in what was checked.' : 'Nothing has been checked yet.'}</div>}
+        <TapChecked tap={tap}/>
+      </Card>
+      <TapTools tap={tap}/>
+      <TapTrend tap={tap}/>
+    </>);
+}
+
+/** One thing to fix: its state, what it is about, and each reason with its evidence, fix, place and person. */
+function TapItem({ item }) {
+    const s = TAP_STATE[item.state];
+    return (<li>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><span className={`lane-chip ${s.lane}`}>{s.label}</span><span className="strong">{item.subject}</span></div>
+      <ul className="act-facts" style={{ marginTop: 6 }}>{item.reasons.map((r, n) => (<li key={`${r.check}-${n}`} className="small">
+        <span className="strong">{r.title}:</span> {r.evidence}. {r.fix} <span className="muted">Where: {r.where}. Who: {r.who}.</span>
+      </li>))}</ul>
+    </li>);
+}
+
+/** What passed, what could not be checked (the Updates drawer says why), and how recent the facts are. */
+function TapChecked({ tap }) {
+    const when = [tap.lab_day ? `Google's lab test of ${fmtDate(tap.lab_day)} (${tap.pages.length} phone ${tap.pages.length === 1 ? 'page' : 'pages'})` : null,
+        tap.home_day ? `our homepage read on ${fmtDate(tap.home_day)}` : null].filter(Boolean);
+    return (<div className="muted small mt-8">
+      {tap.passed.length ? <div>Passed: {tap.passed.join(', ')}.</div> : null}
+      {tap.not_checked.length ? <div>Not checked: {tap.not_checked.join(', ')} (see Updates for why).</div> : null}
+      {when.length ? <div>From {when.join(' and ')}.</div> : null}
+      <div>Each red item is also on the Action plan, to assign and mark Done. Flowmerce never changes the store.</div>
+    </div>);
+}
+
+const TOOLS_SHOWN = 12;
+const TREND_HEIGHT = 250;   // about the tool table's height beside it, so neither card leaves a gap
+
+/** The tools on our phone pages, heaviest first, at their worst tested page; the ones we need are marked. */
+function TapTools({ tap }) {
+    return (<Card className="span-6" title="What runs on our phone pages" flush
+      sub="Phone processor time and download size per tool in Google's lab test, at its worst page">
+      {tap.tools.length ? (<div className="table-wrap"><table className="t compact">
+        <thead><tr><th>Tool</th><th className="r">Phone time</th><th className="r hide-sm">Download</th></tr></thead>
+        <tbody>{tap.tools.slice(0, TOOLS_SHOWN).map((t) => (<tr key={t.name}>
+          <td><span className="strong">{t.name}</span>{t.needed ? <span className="lane-chip plain xs" style={{ marginLeft: 6 }}>Needed by us</span> : null}</td>
+          <td className="r num">{fmtInt(t.ms)} ms</td><td className="r num hide-sm">{fmtInt(t.kb)} KB</td>
+        </tr>))}</tbody>
+      </table></div>) : <div className="muted small pad-x">No lab test is saved yet.</div>}
+    </Card>);
+}
+
+/** Google's daily phone tap figure over 8 weeks against its 200 ms limit, with the days fixes were marked Done. */
+function TapTrend({ tap }) {
+    const series = [{ key: 'inp', label: 'Reacts to a tap', color: 'var(--info)', points: tap.trend.map((p) => ({ x: p.day, y: p.inp })) }];
+    return (<Card className="span-6" title="Phone tap response by day" sub={`3 in 4 phone visits, Google's 28-day figure · dashed line = good: ${tap.goal} ms`}>
+      {tap.trend.length > 1 ? <LineChart ariaLabel="Phone tap response by day" height={TREND_HEIGHT} yFormat={(v) => `${Math.round(v)} ms`} extremes="low"
+        refLine={{ y: tap.goal, label: `Good: ${tap.goal} ms` }} series={series}/> : <div className="muted small">Google&rsquo;s daily figure shows here once two days are stored.</div>}
+      {tap.done.length ? (<ul className="act-facts small mt-8">{tap.done.map((m) => (<li key={m.key}>
+        Marked done {fmtDate(m.day)}: <span className="strong">{m.subject}</span> <span className="muted">· judge it from {fmtDate(judgeFrom(m.day))}</span>
+      </li>))}</ul>) : null}
+    </Card>);
+}
+

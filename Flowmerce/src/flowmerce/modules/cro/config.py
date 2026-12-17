@@ -170,6 +170,14 @@ def competitors_on() -> bool:
     return switch_on("CRO_COMPETITORS")
 
 
+def tap_checks_on() -> bool:
+    """CRO > Site health's "Why taps are slow on phones" (owner, 16 Dec 2026; see
+    docs/plans/cro-tap-checks.md). Off until CRO_TAP_CHECKS=on: switch it on locally first, then on
+    the Droplet, after new-database-sql/cro_site_check.sql has run. To undo, remove the setting:
+    the section and its Action plan cards disappear and nothing new is saved; stored rows stay."""
+    return switch_on("CRO_TAP_CHECKS")
+
+
 def store_for(brand: str) -> str:
     """The ops.stores id for a brand id ('ridhi' -> 'RBP'). Raises ValueError for an unknown
     brand.

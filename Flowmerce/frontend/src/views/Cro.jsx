@@ -22,7 +22,7 @@ import { DayStrip, GaugeCard, HealthTile, HeatmapCard, JourneyCard, LandingBounc
 import { FunnelByPage, LandingCompare, PageDive, PagesDaily } from '../components/croLanding';
 import { PageGrid, StepCards, WhyCard } from '../components/croDropPoints';
 import { DateRangePicker } from '../components/croDates';
-import { LabTests, RealVisits, VisitorReport } from '../components/croSiteHealth';
+import { LabTests, RealVisits, TapChecks, VisitorReport } from '../components/croSiteHealth';
 import { ClarityLinks, PageAttention } from '../components/croAttention';
 import { VisitorJourney } from '../components/croJourney';
 import { BundlesCard } from '../components/croBundles';
@@ -933,7 +933,8 @@ function GridCard({ rq }) {
  * croSiteHealth.jsx), then the daily loading-time chart, speed by page type and for the busiest phone pages, and site
  * search. One request; the Google figures are read once a day in the background and stored, never when the page opens.
  */
-const SPEED_NOTE_TITLE = { lab: 'Lab tests not shown.', field: 'Chrome report not shown.' };
+const SPEED_NOTE_TITLE = { lab: 'Lab tests not shown.', field: 'Chrome report not shown.', tap: 'Tap checks not shown.',
+    tap_lab: 'Some tap checks not checked.', tap_home: 'Some tap checks not checked.' };
 function SiteHealthTab({ rq }) {
     const q = useApi(`/cro/site-health${qs(rq)}`);
     return (<CroGate query={q}>
@@ -947,6 +948,7 @@ function SiteHealthTab({ rq }) {
             <LineChart ariaLabel="Phone loading time by day" height={200} yFormat={(v) => `${v.toFixed(1)} s`} extremes="low"
               refLine={{ y: 2.5, label: 'Good: 2.5 s' }} series={[seriesOf(d.trend, 'lcp_s', 'lcp', 'Loading time', 'var(--info)')]}/></Card>) : null}
           <VisitorReport field={d.speed?.field} limits={d.limits}/>
+          <TapChecks tap={d.tap}/>
           <LabTests lab={d.speed?.lab} limits={d.limits}/>
           {d.speed_available ? (<Card className="span-12" title="Phone speed by page type" flush>
             <VitalsTable rows={d.page_types} head="Page type" pick={(r) => r.label}/>
@@ -1833,7 +1835,8 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
             if (res?.tracking?.state === 'tracking') {
                 toast.ok(`Marked done. Its result is measured by itself until ${fmtDay(res.tracking.until)}: see "Did our fixes work?".`);
                 q.reload();   // re-read the fixes' results (and the plan) now that one is being measured
-            } else if (res?.tracking?.state === 'error') toast.error(new Error(`Marked done, but its result cannot be followed: ${res.tracking.message}`));
+            } else if (res?.tracking?.state === 'tap_trend') toast.ok('Marked done. Judge it on Site health\'s phone tap trend in about 4 weeks (Google\'s figure covers 28 days).');
+            else if (res?.tracking?.state === 'error') toast.error(new Error(`Marked done, but its result cannot be followed: ${res.tracking.message}`));
         }
         catch (e) { q.setData((d) => ({ ...d, recommendations: d.recommendations.map((x) => (x.key === r.key ? { ...x, status: prev } : x)) })); toast.error(e); }
         finally { setSaving(null); }

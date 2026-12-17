@@ -271,6 +271,33 @@ def test_the_page_shows_the_latest_week_its_rating_and_the_phone_trend() -> None
     assert view["listed"] == 1 and view["last_checked"] == "2026-12-08T05:00:00+00:00"
 
 
+def test_site_healths_tap_checks_get_each_competitors_newest_phone_tap_figure() -> None:
+    db = FakeDb()
+    db.list.append(
+        {**db.list[0], "id": "c2", "name": "No figure", "website": "https://none.example"}
+    )
+    db.list.append({**db.list[0], "id": "c3", "name": "No website", "website": None})
+    db.weeks = [
+        {"origin": THEIRS, "period_end": "2026-11-29", "inp_p75_ms": 260},
+        {"origin": THEIRS, "period_end": "2026-12-06", "inp_p75_ms": 180},  # newest wins
+    ]
+    asked: list[Any] = []
+    select = db.select
+    db.select = lambda table, params=None, **kw: (
+        asked.append((table, params)) or select(table, params, **kw)
+    )  # type: ignore[method-assign]
+    got = speed.phone_tap_figures("ridhi", WEDNESDAY, db)  # type: ignore[arg-type]
+    assert got == [180, None]  # in list order; a competitor without a website is left out
+    (params,) = [p for t, p in asked if t == speed.WEEKS]
+    assert ("device", "eq.phone") in params and ("period_end", "gte.2026-11-19") in params
+
+
+def test_no_competitor_compared_on_speed_reads_no_figures() -> None:
+    db = FakeDb()
+    db.list[0]["compare_speed"] = False
+    assert speed.phone_tap_figures("ridhi", WEDNESDAY, db) == []  # type: ignore[arg-type]
+
+
 @pytest.mark.parametrize(
     ("origin", "phone", "status"),
     [(None, "ok", "no_website"), (OURS, "no_data", "no_data"), (OURS, "error", "error")],

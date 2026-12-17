@@ -2239,14 +2239,18 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ads-mini-label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .ads-mini-value { font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
 
-/* Today's plan: the spend call on the left, what to do on the right. A coloured stripe says the call at a glance. */
-.ads-plan { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 0; padding: 0; overflow: hidden; }
+/* Today's plan in one band (owner, 17 Dec 2026: half its old height): the spend call and budget on one line, the slim
+   meter and the top to-dos side by side under it. A coloured stripe says the call at a glance. */
+.ads-plan { display: flex; flex-direction: column; gap: 12px; padding: 16px 22px 16px 26px; overflow: hidden; }
 .ads-plan.s-red { box-shadow: inset 5px 0 0 var(--theme-low-strong); } .ads-plan.s-amber { box-shadow: inset 5px 0 0 var(--theme-usual-strong); }
 .ads-plan.s-green { box-shadow: inset 5px 0 0 var(--theme-good-strong); }
 .ads-plan.s-unknown { box-shadow: inset 5px 0 0 var(--faint); }
-.ads-plan-call { display: flex; flex-direction: column; gap: 16px; padding: 20px 24px 20px 28px; min-width: 0; }
-.ads-plan-todo { display: flex; flex-direction: column; gap: 10px; padding: 20px 22px; background: var(--surface-2); border-left: 1px solid var(--line-2); min-width: 0; }
-.ads-plan-todo > .btn { margin-top: auto; align-self: flex-start; }
+.ads-plan-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; }
+.ads-plan-head .ads-verdict { align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
+.ads-plan-head .ads-verdict-dot { margin-top: 0; }
+.ads-plan-head .ads-verdict-title { font-size: 20px; }
+.ads-plan-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 26px; align-items: center; }
+.ads-plan-todo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ads-verdict { display: flex; align-items: flex-start; gap: 14px; }
 .ads-verdict-dot { position: relative; width: 14px; height: 14px; border-radius: 50%; flex: none; margin-top: 9px; }
 /* The pulse is a copy of the dot that grows and fades. Scale and fade are done by the graphics chip alone; the old
@@ -2255,17 +2259,25 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 @keyframes ads-pulse { 0% { transform: scale(1); opacity: 0.35; } 70%, 100% { transform: scale(2.4); opacity: 0; } }
 .ads-verdict-title { font-size: 24px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; }
 .ads-verdict-line { font-size: 14.5px; color: var(--ink-2); margin-top: 4px; max-width: 62ch; }
-.ads-budget { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
-.ads-budget > div { display: flex; flex-direction: column; gap: 2px; }
-.ads-budget b { font-size: 22px; font-weight: 700; }
-.ads-budget > .icon { color: var(--faint); }
-.ads-why { display: flex; flex-direction: column; gap: 6px; }
+.ads-budget { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ads-budget b { font-size: 18px; font-weight: 700; margin-right: 6px; }
+.ads-budget > .icon { color: var(--faint); align-self: center; }
+.ads-why { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ads-plan-warn { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px; border-radius: 10px; font-size: 13px;
   background: var(--warn-soft); color: #6e4204; border: 1px solid #f2dcb2; }
-.ads-todo { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.ads-todo li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; padding: 9px 0; border-bottom: 1px solid var(--line-2); }
-.ads-todo li:last-child { border-bottom: 0; }
-.ads-todo-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13.5px; font-weight: 600; }
+.ads-todo { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.ads-todo li { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 5px 10px; border-radius: 9px; background: var(--surface-2);
+  font-size: 13px; font-weight: 600; min-width: 0; }
+/* The meter, slim inside the plan: legend and scale on small lines. */
+.ads-plan .ads-meter { gap: 6px; }
+.ads-plan .ads-meter-legend { font-size: 12px; gap: 4px 14px; }
+.ads-plan .ads-meter-legend b { font-size: 13px; }
+.ads-meter-name { font-weight: 600; color: var(--ink-2); }
+.ads-plan .ads-meter-bar { height: 16px; }
+.ads-plan .ads-meter-track { height: 8px; }
+.ads-plan .ads-meter-dot { width: 14px; height: 14px; }
+.ads-plan .ads-meter-dot.d7 { width: 17px; height: 17px; border-width: 2.5px; }
+.ads-plan .ads-meter-scale { height: 15px; font-size: 11.5px; }
 
 /* The meter behind the spend call: three zones on one scale, the 3-day (filled) and 7-day (ring) figures as dots on it,
    their values in the legend above so close values never overlap. */
@@ -2294,13 +2306,9 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ads-meter-scale em { font-style: normal; font-weight: 500; color: var(--muted); margin-left: 3px; }
 @keyframes ads-grow { from { transform: scaleX(0); } }
 
-/* The daily sales goal: animated ring and bar, edited in place. */
-.ads-goal-body { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
-.ads-goal-ring { flex: none; }
-.ads-goal-main { display: flex; flex-direction: column; gap: 10px; flex: 1 1 260px; min-width: 0; }
-.ads-goal-now { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; }
-.ads-goal-now > span:last-child { font-size: 15px; font-weight: 600; color: var(--muted); margin-left: 4px; }
-.ads-goal-target { color: var(--ink); }
+/* The daily goal as a headline figure (owner, 17 Dec 2026): its bar, edited in place. */
+.ads-goal-tile { gap: 6px; }
+.ads-goal-tile .ads-kpi-label .btn { margin-left: auto; }
 .ads-goal-edit { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ads-goal-edit .input { width: 130px; }
 .ads-goal-bar { position: relative; height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
@@ -2308,46 +2316,65 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ads-goal-bar > span::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
   animation: ads-shine 2.6s ease-in-out 1s infinite; }
 @keyframes ads-shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
-.ads-goal-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; }
-.ads-goal-facts > div, .ads-plat-figs > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); min-width: 0; }
-.ads-goal-facts span, .ads-plat-figs span { font-size: 12px; font-weight: 600; color: var(--muted); }
-.ads-goal-facts b { font-size: 18px; font-weight: 700; }
-.ads-goal .ov-card-head .btn { margin-left: auto; }
-.ads-goal { display: flex; flex-direction: column; gap: 14px; }
-.ads-goal-days { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 150px; padding-top: 12px; border-top: 1px solid var(--line-2); }
-.ads-goal-days-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
-.ads-goal-days-head .ads-chg { font-size: 12.5px; padding: 2px 9px; }
-.ads-goal-cols { position: relative; flex: 1; min-height: 100px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px;
-  align-items: end; margin-top: 18px; }
-.ads-goal-col { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
-.ads-goal-col .v { font-size: 11.5px; font-weight: 650; color: var(--ink-2); margin-bottom: 3px; white-space: nowrap; }
-.ads-goal-col .b { width: 100%; max-width: 44px; border-radius: 4px 4px 0 0; background: var(--theme-usual);
-  transform-origin: bottom; animation: ads-rise var(--dur-draw) var(--ease-arrive) both; }
-.ads-goal-col .b.hit { background: var(--theme-good); }
-@keyframes ads-rise { from { transform: scaleY(0); } }
-.ads-goal-line { position: absolute; left: 0; right: 0; height: 0; border-top: 1.5px dashed var(--ink-2); z-index: 1; pointer-events: none; }
-.ads-goal-line em { position: absolute; right: 0; bottom: 2px; font-style: normal; font-size: 11px; font-weight: 650; color: var(--ink-2);
-  background: var(--surface); padding: 0 4px; border-radius: 4px; }
-.ads-goal-labels { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; font-size: 11.5px; color: var(--muted); text-align: center; }
 
-.ads-plat { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 12px; }
+/* The share of spend on the company view's brand cards. */
 .ads-plat-share { font-size: 13px; font-weight: 650; color: var(--ink-2); white-space: nowrap; }
-.ads-plat-figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
-.ads-plat-figs b { font-size: 16px; font-weight: 700; }
+
+/* Meta against Google (owner, 17 Dec 2026): one row a platform, a store total row, the plain lines under it. Up to
+   1180 px each row is a card with its labels beside the figures. */
+.ads-cmp { display: flex; flex-direction: column; gap: 10px; }
+.ads-cmp-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ads-cmp-table th { padding: 6px 8px; font-size: 12px; font-weight: 600; color: var(--muted); text-align: right; border-bottom: 1px solid var(--line-2); white-space: nowrap; }
+.ads-cmp-table td { padding: 9px 8px; text-align: right; border-bottom: 1px solid var(--line-2); font-size: 13.5px; white-space: nowrap; }
+.ads-cmp-table :is(th, td):first-child { text-align: left; }
+.ads-cmp-table td:first-child { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; max-width: 170px; }
+.ads-cmp-table tbody tr:last-child td { border-bottom: 0; }
+.ads-cmp-table .ads-cmp-total td { font-weight: 650; background: var(--surface-2); }
+.ads-cmp-table .ads-cmp-off td:last-child { text-align: left; }
+.ads-cmp-fig { display: inline-flex; align-items: center; gap: 4px; }
+.ads-cmp-fig .ads-chg { font-size: 11px; padding: 1px 5px; }
+.ads-cmp-total .ads-cmp-fig { flex-wrap: wrap; justify-content: flex-end; }
+.ads-cmp-sub { flex-basis: 100%; text-align: right; font-size: 11px; font-weight: 500; color: var(--muted); }
+.ads-cmp-share { display: inline-flex; align-items: center; gap: 8px; }
+.ads-cmp-share .ads-goal-bar { width: 48px; height: 6px; }
+.ads-cmp-lines { display: flex; align-items: baseline; gap: 14px; padding: 10px 14px; border-radius: 10px; background: var(--surface-2); font-size: 13.5px; }
+.ads-cmp-lines > b { white-space: nowrap; }
+.ads-cmp-lines ul { margin: 0; padding-left: 18px; display: flex; flex-wrap: wrap; gap: 4px 28px; }
+/* Up to 1366 px the claimed sales and the 14-day line make way, so the table never scrolls; up to 1180 px each row
+   becomes a card, with every figure (those two included) labelled beside it. */
+@media (max-width: 1366px) { .ads-cmp-table :is(th, td):is(:nth-child(4), :nth-child(11)) { display: none; } }
+@media (max-width: 1180px) {
+  .ads-cmp-table thead { display: none; }
+  .ads-cmp-table, .ads-cmp-table tbody { display: block; }
+  .ads-cmp-table tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 2px 14px; padding: 10px 12px; margin-bottom: 8px;
+    border: 1px solid var(--line-2); border-radius: 12px; }
+  .ads-cmp-table td, .ads-cmp-table td:is(:nth-child(4), :nth-child(11)) { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 4px 0; border: 0;
+    font-size: 13px; white-space: normal; }
+  .ads-cmp-table td:first-child { grid-column: 1 / -1; flex-direction: row; justify-content: flex-start; max-width: none; }
+  .ads-cmp-sub { display: none; }
+  .ads-cmp-table td:not(:first-child)::before { content: attr(data-label); font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .ads-cmp-table .ads-cmp-total { background: var(--surface-2); }
+  .ads-cmp-table .ads-cmp-total td { background: none; }
+  .ads-cmp-table .ads-cmp-off td:last-child { grid-column: 1 / -1; }
+  .ads-cmp-table .ads-cmp-off td:last-child::before { content: none; }
+}
+@media (max-width: 760px) {
+  .ads-cmp-table td:not(:first-child) { flex-direction: column; align-items: flex-start; gap: 1px; }
+  .ads-cmp-lines { flex-direction: column; gap: 4px; }
+  .ads-cmp-lines ul { flex-direction: column; }
+}
 
 @media (max-width: 1180px) {
   .ads-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ads-plan { grid-template-columns: minmax(0, 1fr); }
-  .ads-plan-todo { border-left: 0; border-top: 1px solid var(--line-2); }
+  .ads-plan-body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 }
 @media (max-width: 640px) {
   .ads-minis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ads-mini:nth-child(3) { border-left: 0; }
   .ads-mini:nth-child(n+3) { border-top: 1px solid var(--line-2); }
-  .ads-goal-now { font-size: 28px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ads-verdict-dot::after, .ads-meter-track .z, .ads-meter-dot, .ads-goal-col .b, .ads-goal-bar > span, .ads-goal-bar > span::after { animation: none; }
+  .ads-verdict-dot::after, .ads-meter-track .z, .ads-meter-dot, .ads-goal-bar > span, .ads-goal-bar > span::after { animation: none; }
 }
 
 /* Month navigation shared by the Content calendar and the SEO & Blog overview (components/calendar.jsx): the month name
@@ -2711,13 +2738,6 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ad-fig span { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .ad-fig b { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ad-fig em { font-style: normal; font-size: 11px; color: var(--faint); }
-/* Ads Overview: each platform's four figures on one line. */
-.ads-plat-figs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.ads-plat-figs > div { padding: 8px 10px; }
-.ads-goal-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.ads-goal-facts > div { padding: 8px 10px; }
-.ads-goal-days { min-height: 120px; }
-@media (max-width: 700px) { .ads-plat-figs, .ads-goal-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* Learning (SEO & Blog): lessons learned from the team's choices */
 .learn-head { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 600; }
@@ -3108,7 +3128,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
    sets .charts-wait on the page only once it is running, so without it every chart draws on open as before). */
 .charts-wait :is(.card, .kpi):not([data-seen]) :is(.ring-arc, .line-draw, .line-fade, .age-bar > span, .bar-fill,
   .viz-meter > .fill, .grow-x, .viz-bars > span > i, .grow-y, .gauge-arc, .goal-fill, .ov-prog, .ov-vbar, .ov-step-bar span,
-  .ads-meter-track .z, .ads-meter-dot, .ads-goal-bar > span, .ads-goal-col .b, .hb-cols > span) { animation-play-state: paused; }
+  .ads-meter-track .z, .ads-meter-dot, .ads-goal-bar > span, .hb-cols > span) { animation-play-state: paused; }
 
 /* ---------- page changes fade (components/pageTransition.js, 8 Dec 2026) ----------
    Choosing a page in the sidebar fades the old page out and the new one in, a little lifted, while the top bar and the
@@ -3165,25 +3185,12 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .drop-why { padding: 12px; }
 }
 
-/* Ads Overview on the layout grid (owner approved 9 Dec 2026). Each box is wrapped in a grid cell, so the card inside
-   fills the cell and a row's boxes are equally tall. The large boxes show their figure bigger. The four supporting
-   figures sit in a half-width box (two by two) beside the two small tiles; the goal and the platforms share a row.
-   Up to 1280 px the half-width boxes take the whole row (figures four across again), or they would sit beside an
-   empty half. Scoped to .ads-grid because the CRO page shares the Ads figure styles and is not on the grid yet. */
+/* Ads Overview on the layout grid (owner approved 9 Dec 2026; reworked 17 Dec 2026). Each box is wrapped in a grid
+   cell, so the card inside fills the cell and a row's boxes are equally tall: the four headline figures, then the Meta
+   against Google table full width. Up to 1100 px the figures go two across. Scoped to .ads-grid because the CRO page
+   shares the Ads figure styles and is not on the grid yet. */
 .ads-grid > div > .card { height: 100%; }
-.ads-grid > .is-large .ads-kpi { padding: 22px 24px 16px; }
-.ads-grid > .is-large .ads-kpi-value { font-size: 44px; }
-.ads-grid > .ads-plat-box > .card { display: flex; flex-direction: column; }
-.ads-grid > .ads-plat-box .col { flex: 1; }
-.ads-grid > .ads-plat-box .ads-plat { flex: 1; justify-content: space-between; }
-@media (min-width: 1281px) {
-  .ads-grid > .ads-stats-box .ads-minis { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; }
-  .ads-grid > .ads-stats-box .ads-mini:nth-child(odd) { border-left: 0; }
-  .ads-grid > .ads-stats-box .ads-mini:nth-child(n+3) { border-top: 1px solid var(--line-2); }
-  .ads-grid > .ads-stats-box .ads-mini { justify-content: center; }
-}
-@media (max-width: 1280px) { .ads-grid > .ads-half { grid-column: span 12; } }
-@media (max-width: 640px) { .ads-grid > .is-large .ads-kpi-value { font-size: 34px; } }
+@media (max-width: 1100px) { .ads-grid > .span-3 { grid-column: span 6; } }
 
 /* Shipping on the layout grid (owner approved 9 Dec 2026). The Overview's ring and four figures are two exact halves
    (one class on the hero, because Home shares .ov-hero); the Analytics figures are two large boxes (Active shipments,

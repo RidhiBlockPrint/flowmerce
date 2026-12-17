@@ -15,7 +15,7 @@ import { useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
 import { useApp, useChangeable } from '../lib/app';
 import { fmtDay } from '../lib/format';
-import { NOBODY, ROLES, TASK_STATUS, TASK_TONE, canPress, doneUnfinished, filterTasks, isFinished, mondayOf, moneyAtStake, peopleFor, roleLabel, statusLabel, weekDays, weekRows } from '../lib/croTasks';
+import { NOBODY, ROLES, TASK_STATUS, TASK_TONE, canPress, doneUnfinished, filterTasks, isFinished, judgedOnTapTrend, mondayOf, moneyAtStake, peopleFor, roleLabel, statusLabel, weekDays, weekRows } from '../lib/croTasks';
 import { CroEmpty, ExplainedError } from './cro';
 import { Icon } from './Icon';
 import { Notice } from './notices';
@@ -175,7 +175,7 @@ function TaskRow({ task, brands, saving, onStatus }) {
         {task.evidence ? <p className="small" style={{ margin: '0 0 6px' }}><b>Evidence:</b> {task.evidence}</p> : null}
         {task.suggested_fix ? (<div><div className="act-label"><Icon name="checkCircle" size="sm"/>Suggested fix</div>
           <ol className="act-steps">{task.suggested_fix.split('\n').map((x) => <li key={x}>{x}</li>)}</ol></div>) : null}
-        {task.status === 'done' ? <p className="muted small" style={{ margin: '6px 0 0' }}>Done {fmtDay(task.done_on)}. {isFinished(task.change_log_id) ? 'In the Change log.' : 'Not in the Change log yet: press Done again.'} {isFinished(task.experiment_id) ? 'Its result is measured under Action plan > "Did our fixes work?".' : 'Its check has not started: press Done again.'}</p> : null}
+        {task.status === 'done' ? <p className="muted small" style={{ margin: '6px 0 0' }}>Done {fmtDay(task.done_on)}. {isFinished(task.change_log_id) ? 'In the Change log.' : 'Not in the Change log yet: press Done again.'} {judgedOnTapTrend(task) ? 'Judge it on Site health\'s phone tap trend in about 4 weeks.' : isFinished(task.experiment_id) ? 'Its result is measured under Action plan > "Did our fixes work?".' : 'Its check has not started: press Done again.'}</p> : null}
       </div>
     </details>);
 }

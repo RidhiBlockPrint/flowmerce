@@ -19,7 +19,10 @@ Claude answers at most MAX_IDEAS ideas. `check` then keeps only ideas that:
 * name at least one of our figures, and every figure matches the stored one (to FIGURE_SLACK);
 * measure the result with something Flowmerce reads (MEASURES); a next-page share names one of the
   pages in our figures;
-* are not about a signal the team already marked "We did this" or "Not for us".
+* are not about a signal the team already marked "We did this" or "Not for us";
+* promise no delivery date: no order-by date, shipping cut-off or delivery in time for Christmas
+  (owner, 9 Dec 2026, until a real date is set from the shipping times; the signal `order_by` and
+  any idea worded that way, DEADLINE_WORDS, are dropped as "order_by_promise").
 Dropped ideas are counted by reason in the log and on the page, never shown.
 
 The answer is saved in the newest stored week's row (cro_homepage_idea.ideas, an object with
@@ -52,6 +55,7 @@ from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final
 
+from ..ads import claims_guard
 from ..seo.config import config
 from ..seo.integrations import claude
 from ..seo.services import ai_budget
@@ -68,6 +72,17 @@ MIN_BRANDS: Final = 2  # watched brands read before ideas are asked for
 MIN_QUOTE_WORDS: Final = 2
 MIN_QUOTE_CHARS: Final = 8
 FIGURE_SLACK: Final = 0.1  # a quoted figure may differ from the stored one by this much (rounding)
+# Owner, 9 Dec 2026: no order-by date or Christmas delivery promise in anything Flowmerce writes,
+# until a real date is set from the shipping times (printed items and quilts cannot arrive by 24
+# Dec). Claude is told so, and an idea that still says it is dropped. Brands' quotes may say it:
+# only our ideas' own words are checked, with the shared claims guard's date-promise words
+# (ads/claims_guard.py: order-by, cut-off and deadline wording).
+NO_PROMISE_SIGNAL: Final = "order_by"
+# The pattern lives in the shared claims guard since 17 Dec 2026, so Ads and Creative judge a
+# delivery promise exactly as CRO does ("arrive by phone", "in order by price" and "delivered by
+# DHL" are not promises; reviewer, 16 Dec 2026).
+DEADLINE_WORDS: Final = claims_guard.DATE_PROMISE
+OWN_WORDS: Final = ("title", "where", "change", "why", "confidence_why")
 READ_DAYS: Final = 28  # each site's newest good read from the last four weeks
 SECTIONS_SENT: Final = 20  # sections per homepage sent to Claude
 MEASURES: Final = ("home_order_rate", "next_page_share", "scroll")
@@ -267,7 +282,10 @@ unless the measure is next_page_share.
 that needs setup or data you cannot see. Do not suggest what marked_done or marked_not_for_us \
 already covers.
 - A brand showing something is a sign it may work, not proof; say how sure you are and why in \
-plain words."""
+plain words.
+- Never suggest an order-by date, a last day to order, a shipping cut-off or deadline, or any \
+promise that an order arrives by Christmas, the holidays or a date: we have set no such date and \
+our shipping times cannot promise one. Never use the order_by signal."""
 
 
 def schema() -> dict[str, Any]:
@@ -347,6 +365,8 @@ def _problem(
     marked: set[str],
 ) -> str | None:
     """Why an idea fails the evidence check, or None (pure)."""
+    if promises_delivery(idea):
+        return "order_by_promise"
     evidence = idea.get("evidence")
     if not isinstance(evidence, list) or not evidence:
         return "no_brand"
@@ -395,6 +415,13 @@ def _problem(
     if idea.get("confidence") not in CONFIDENCE:
         return "bad_confidence"
     return None
+
+
+def promises_delivery(idea: dict[str, Any]) -> bool:
+    """Whether an idea is about, or worded as, an order-by date or delivery promise (pure)."""
+    if idea.get("signal") == NO_PROMISE_SIGNAL:
+        return True
+    return any(DEADLINE_WORDS.search(str(idea.get(k) or "")) for k in OWN_WORDS)
 
 
 def check(

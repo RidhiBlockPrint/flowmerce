@@ -23,13 +23,15 @@ from typing import Any
 
 from ..creative.insights import hook_of
 from ..shipping.supabase import SupabaseError
+from . import ad_rules, claims_guard, data, metrics, setup_checks, store_fit
 from . import audiences as aud
-from . import data, metrics, setup_checks, store_fit
 from . import diagnosis as dx
 from .config import (
     BRAND_STORE,
     STORE_TIMEZONE,
+    ad_rules_on,
     check_brand,
+    claims_guard_on,
     google_account,
     meta_account,
     sheet_test_rule_on,
@@ -675,9 +677,26 @@ def overview(
             "cpa": ratio(now_["spend"], now_["purchases"]),
             "prev_roas": ratio(before["value"], before["spend"]) if before else None,
             "prev_spend": round(before["spend"], 2) if before else None,
+            "prev_purchases": before["purchases"] if before else None,
+            "prev_cpa": ratio(before["spend"], before["purchases"]) if before else None,
             "share_of_spend": round(now_["spend"] / now_["total_spend"] * 100, 1)
             if now_["total_spend"]
             else None,
+            **delivery(days),
+        }
+
+    def delivery(days: dict[str, Any]) -> dict[str, Any]:
+        """Impressions and clicks in the range, and what they cost (the comparison table's
+        delivery columns, owner 17 Dec 2026)."""
+        spend = _sum(days, c.frm, c.to, "spend")
+        imp = _sum(days, c.frm, c.to, "impressions")
+        clicks = _sum(days, c.frm, c.to, "clicks")
+        return {
+            "impressions": int(imp),
+            "clicks": int(clicks),
+            "ctr": pct(clicks, imp),
+            "cpm": ratio(spend * 1000, imp),
+            "cpc": ratio(spend, clicks),
         }
 
     platforms = [platform_row("meta", meta, c.account.get("name"))]
@@ -689,7 +708,23 @@ def overview(
                 "platform": "google",
                 "account": "Not connected yet",
                 **dict.fromkeys(
-                    ("spend", "purchases", "value", "roas", "cpa", "prev_roas", "prev_spend"), None
+                    (
+                        "spend",
+                        "purchases",
+                        "value",
+                        "roas",
+                        "cpa",
+                        "prev_roas",
+                        "prev_spend",
+                        "prev_purchases",
+                        "prev_cpa",
+                        "impressions",
+                        "clicks",
+                        "ctr",
+                        "cpm",
+                        "cpc",
+                    ),
+                    None,
                 ),
                 "share_of_spend": None,
             }
@@ -729,6 +764,9 @@ def overview(
         "metrics": out_metrics,
         "gate": g,
         "platforms": platforms,
+        # The table's total row: every connected platform's delivery (the store gives sales).
+        "ad_total": delivery(every),
+        "platform_lines": metrics.platform_lines(platforms),
         "trend": trend,
         "meta_saved_to": latest.isoformat() if latest else None,
         "google_saved_to": g_latest.isoformat() if g_latest else None,
@@ -803,6 +841,7 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
     camps = {x["id"]: x for x in st["campaigns"]}
     sets = {x["id"]: x for x in st["ad_sets"]}
     judge = metrics.verdict_by_sheet if sheet_test_rule_on() else metrics.verdict
+    specific = specific_rules(c.brand)
     rows = []
     for a in st["ads"]:
         w = win.get(a["id"], {})
@@ -824,7 +863,12 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
             life = Totals(spend=d14.spend, purchases=d14.purchases, value=d14.value)
         if life.spend < d14.spend:  # lifetime is refreshed nightly: never below the last 14 days
             life = Totals(spend=d14.spend, purchases=d14.purchases, value=d14.value)
-        verdict, reason = judge(d3, d7, life, ctype == "abo", c.rules)
+        line = metrics.product_line(str(camp.get("name") or ""))
+        where = {"id": a["id"], "ad_set_id": a["ad_set_id"], "campaign_id": camp["id"]}
+        mine, used = ad_rules.numbers_for_ad(c.rules, specific, {**where, "product_line": line})
+        verdict, reason = judge(d3, d7, life, ctype == "abo", mine)
+        if used:  # say why the verdict differs from the brand rules
+            reason += " Own rule: " + ", ".join(f"\u201c{u['name']}\u201d" for u in used) + "."
         launched = _local_day(a.get("created_time"), c)
         raw = w.get("cur") or {}
         p25, p50, p75, p95 = (int(raw.get(k) or 0) for k in ("p25", "p50", "p75", "p95"))
@@ -844,7 +888,7 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
                 "campaign_id": camp["id"],
                 "campaign": camp.get("name"),
                 "campaign_type": ctype,
-                "product_line": metrics.product_line(str(camp.get("name") or "")),
+                "product_line": line,
                 "ad_set": (sets.get(a["ad_set_id"]) or {}).get("name", ""),
                 "ad_set_id": a["ad_set_id"],
                 "launched": launched.isoformat() if launched else None,
@@ -852,6 +896,8 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
                 "is_new": bool(launched and (c.to - launched).days < 7),
                 "verdict": verdict,
                 "reason": reason,
+                # The rules for specific ads that changed this ad's numbers (ADS_AD_RULES).
+                "own_rules": used,
                 "weakest": metrics.weakest(
                     video, d14 if d14.impressions > cur.impressions else cur
                 ),
@@ -903,6 +949,7 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
                 "_primary": str(a.get("primary_text") or ""),
                 "_headline": str(a.get("headline") or ""),
                 "_life": life,
+                "_rules": mine,
                 "_d3": d3,
                 "_d7": d7,
                 "_cur": cur,
@@ -1028,7 +1075,7 @@ def creatives(
     for a in rows:
         counts[a["verdict"]] += 1
     r = c.rules
-    bench = [a for a in rows if metrics.proven(a["_life"], r)]
+    bench = [a for a in rows if metrics.proven(a["_life"], a["_rules"])]
     bench.sort(key=lambda a: -(a["lifetime"]["roas"] or 0))
 
     def tot(f: str) -> float:
@@ -1059,6 +1106,7 @@ def _campaign_rows(c: Ctx, rows: list[dict[str, Any]] | None = None) -> list[dic
     if rows is None:
         rows, st, _w = _ads(c)
     rate = _rate_now(c)
+    specific = specific_rules(c.brand)
     by_camp: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for a in rows:
         by_camp[a["campaign_id"]].append(a)
@@ -1071,6 +1119,8 @@ def _campaign_rows(c: Ctx, rows: list[dict[str, Any]] | None = None) -> list[dic
             float(camp["daily_budget"]) / rate if camp.get("daily_budget") is not None else None
         )
         ctype = metrics.campaign_type(str(camp.get("name") or ""), camp.get("objective"), budget)
+        line = metrics.product_line(str(camp.get("name") or ""))
+        r_camp, used = ad_rules.numbers_for_campaign(c.rules, specific, str(camp["id"]), line)
 
         def win(attr: str, items: list[dict[str, Any]]) -> tuple[float, float]:
             return (sum(a[attr].spend for a in items), sum(a[attr].value for a in items))
@@ -1092,12 +1142,13 @@ def _campaign_rows(c: Ctx, rows: list[dict[str, Any]] | None = None) -> list[dic
                 ).total_seconds() / 86400
             health = {
                 "delivering_ads": len(delivering),
-                "min_ads": int(c.rules["cbo_min_ads"]),
-                "max_ads": int(c.rules["cbo_max_ads"]),
+                "min_ads": int(r_camp["cbo_min_ads"]),
+                "max_ads": int(r_camp["cbo_max_ads"]),
+                "own_rules": used,
                 "top_ad": top["code"] if top else None,
                 "top_ad_share": round(top["spend_7d"] / sp7 * 100) if top and sp7 else None,
                 "call": metrics.budget_call(
-                    budget or 0, div(v7, sp7) or 0, div(v3, sp3) or 0, changed_days, c.rules
+                    budget or 0, div(v7, sp7) or 0, div(v3, sp3) or 0, changed_days, r_camp
                 ),
             }
         out.append(
@@ -1488,9 +1539,9 @@ def _gap_row(
     c: Ctx, a: dict[str, Any], target: dict[str, Any] | None, cbo_posts: set[str]
 ) -> dict[str, Any]:
     life = a["_life"]
-    ready = metrics.ready_for_cbo(life, c.rules)
+    ready = metrics.ready_for_cbo(life, a["_rules"])
     already = bool(a["post_id"] and a["post_id"] in cbo_posts)
-    v = _gap_verdict(ready, already, target is not None, a["verdict"], life, c.rules)
+    v = _gap_verdict(ready, already, target is not None, a["verdict"], life, a["_rules"])
     if v == "already" and target:
         why = f"Already running in {target['name']}."
     elif ready:
@@ -1557,7 +1608,10 @@ def _cbo_moves(
             if _is_delivering(a) and a["campaign_id"] == target["id"]
         ]
         mine = adds.get(target["id"], [])
-        move = metrics.cbo_move(mine, delivering, target["daily_budget"], c.rules)
+        r_camp, _used = ad_rules.numbers_for_campaign(
+            c.rules, specific_rules(c.brand), str(target["id"]), str(target["product_line"])
+        )
+        move = metrics.cbo_move(mine, delivering, target["daily_budget"], r_camp)
         if move["add"] or move["pause"]:
             out.append({"campaign": target["name"], "product_line": target["product_line"], **move})
     out.sort(key=lambda m: (-len(m["add"]), -len(m["pause"])))
@@ -1878,7 +1932,7 @@ def _old_offer_cards(c: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]
     cards = []
     for a in live:
         found = setup_checks.offer_problems(
-            a["_text"], offer, None, c.today, c.rules["max_offer_pct"]
+            a["_text"], offer, None, c.today, a["_rules"]["max_offer_pct"]
         )
         reasons = [p["problem"] for p in found if p["severity"] == "fix"]
         if reasons:
@@ -1901,30 +1955,31 @@ def _fair_test_cards(c: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]
     """Live ads in testing (ABO) campaigns that have run a few days without their test spend, so
     nobody knows yet whether they work (owner, 9 Dec 2026). Scaling campaigns are left out: there
     Meta itself chooses which ads get the money."""
-    test = c.rules["test_spend"]
     starved = [
         a
         for a in rows
         if a["_ctype"] == "abo"
-        and metrics.is_starved(a["status"], a["days_live"], a["_life"].spend, test)
+        and metrics.is_starved(
+            a["status"], a["days_live"], a["_life"].spend, a["_rules"]["test_spend"]
+        )
     ]
     starved.sort(key=lambda a: a["days_live"] or 0)
-    return [
-        {
-            "id": f"test:{a['id']}",
-            "group": "test",
-            "title": a["name"],
-            "where": f"{a['campaign']} › {a['ad_set']}",
-            "current": (
-                f"${round(a['_life'].spend):,} of ${round(test):,} after {a['days_live']} days"
-            ),
-            "proposed": f"New ad set: ${round(test):,} over {metrics.FAIR_TEST_DAYS} days",
-            "evidence": "A new version is judged only after its test spend; it has not had it.",
-            # The new ad set's own daily budget, as the card proposes it, for the few test days.
-            "daily_impact": round(test / metrics.FAIR_TEST_DAYS),
-        }
-        for a in starved[:MOST_FAIR_TEST_CARDS]
-    ]
+    return [_fair_test_card(a) for a in starved[:MOST_FAIR_TEST_CARDS]]
+
+
+def _fair_test_card(a: dict[str, Any]) -> dict[str, Any]:
+    test = a["_rules"]["test_spend"]  # the ad's own, when a rule for specific ads sets it
+    return {
+        "id": f"test:{a['id']}",
+        "group": "test",
+        "title": a["name"],
+        "where": f"{a['campaign']} › {a['ad_set']}",
+        "current": f"${round(a['_life'].spend):,} of ${round(test):,} after {a['days_live']} days",
+        "proposed": f"New ad set: ${round(test):,} over {metrics.FAIR_TEST_DAYS} days",
+        "evidence": "A new version is judged only after its test spend; it has not had it.",
+        # The new ad set's own daily budget, as the card proposes it, for the few test days.
+        "daily_impact": round(test / metrics.FAIR_TEST_DAYS),
+    }
 
 
 # ------------------------------------------------------------------ rules
@@ -1948,6 +2003,8 @@ def rules(brand: str) -> dict[str, Any]:
         "meta_currency": currency,
         "glossary": [{"term": t, "meaning": m} for t, m in GLOSSARY],
         "offer": _live_offer_quietly(brand),
+        "claims": claims_list(brand) if claims_guard_on() else None,
+        "ad_rules": ad_rules_card(brand) if ad_rules_on() else None,
     }
 
 
@@ -2026,6 +2083,239 @@ def _offer(row: dict[str, Any]) -> dict[str, Any]:
     return {k: row.get(k) for k in ("live_offer", "updated_by", "updated_at")}
 
 
+# ------------------------------------------------------------------ the claims guard
+# The claims each brand's ads may make (owner, 17 Dec 2026; docs/plans/ads-claims-guard.md), ticked
+# on Ads > Rules. Errors: reading falls back quietly to "nothing confirmed" (logged), which is the
+# strictest answer, so a read that fails never lets a claim through; a save fails loudly, and a
+# missing column names the file to run. Each save leaves a line in the audit log (api.py).
+def confirmed_claims(brand: str) -> frozenset[str]:
+    """The claims confirmed for the brand; empty while the guard is off or the list cannot be
+    read."""
+    if not claims_guard_on():
+        return frozenset()
+    marks, _state = _claim_marks_quietly(brand)
+    return claims_guard.confirmed_keys((marks or {}).get("claims"))
+
+
+@_kept
+def _claim_marks_kept(brand: str) -> dict[str, Any]:
+    """The stored marks, kept like every answer; a failed read raises, so it is never kept."""
+    return data.claim_marks(brand)
+
+
+def _claim_marks_quietly(brand: str) -> tuple[dict[str, Any] | None, str]:
+    """The stored marks and how reading them went: ready, missing (ads_claims.sql not run) or
+    unreachable (logged)."""
+    try:
+        return _claim_marks_kept(brand), "ready"
+    except SupabaseError as e:
+        log.warning(
+            "Ads %s: confirmed claims not read (%s); none counts as confirmed", brand, e.state
+        )
+        return None, "missing" if e.state == "schema_missing" else "unreachable"
+
+
+def claims_list(brand: str) -> dict[str, Any]:
+    """Rules' claims card: every claim with whether it is confirmed for the brand, and whether the
+    list can be saved yet (`ready` False before ads_claims.sql is run, `state` "missing", or when it
+    cannot be read just now, `state` "unreachable")."""
+    marks, state = _claim_marks_quietly(brand)
+    ok = claims_guard.confirmed_keys((marks or {}).get("claims"))
+    return {
+        "ready": marks is not None,
+        "state": state,
+        "always_allowed": list(claims_guard.ALWAYS_ALLOWED),
+        "items": [
+            {
+                "key": c.key,
+                "label": c.label,
+                "confirmed": c.key in ok,
+                "confirmable": c.confirmable,
+                "why_locked": c.why_locked or None,
+            }
+            for c in claims_guard.CLAIMS
+        ],
+        "updated_by": (marks or {}).get("updated_by"),
+        "updated_at": (marks or {}).get("updated_at"),
+    }
+
+
+def save_claims(brand: str, changes: Any, by: str) -> dict[str, Any]:
+    """Confirm or un-confirm claims ({claim key: true/false}); the others keep their mark."""
+    if not claims_guard_on():
+        raise NotReadyError(
+            "claims_guard_off", "The claims guard is switched off (ADS_CLAIMS_GUARD)."
+        )
+    wanted = _checked_claims(changes)
+    try:
+        # Read fresh, never the kept copy: the local app and the Droplet share this row, and a
+        # copy up to 5 minutes old would undo a tick saved on the other (reviewer, 17 Dec 2026).
+        marks = data.claim_marks(brand)
+    except SupabaseError as e:
+        if e.state != "schema_missing":
+            raise
+        raise NotReadyError(
+            "schema_missing",
+            "The claims cannot be saved yet: run new-database-sql/ads_claims.sql in Supabase "
+            "first, then reload the page.",
+        ) from e
+    now = {**dict.fromkeys(claims_guard.confirmed_keys(marks["claims"]), True)}
+    for key, on in wanted.items():
+        now.pop(key, None)
+        if on:
+            now[key] = True
+    data.set_offer_facts(brand, {"claims": now}, by)
+    return claims_list(brand)
+
+
+def _checked_claims(changes: Any) -> dict[str, bool]:
+    if not isinstance(changes, dict) or not changes:
+        raise InputError("Send the claims to change as {claim: true or false}.")
+    out: dict[str, bool] = {}
+    for key, on in changes.items():
+        claim = claims_guard.BY_KEY.get(key)
+        if claim is None:
+            raise InputError(f"Unknown claim {key!r}: reload the page.")
+        if not claim.confirmable:
+            raise InputError(f"{claim.label} cannot be confirmed here. {claim.why_locked}")
+        if not isinstance(on, bool):
+            raise InputError(f"Send true or false for {claim.label}.")
+        out[key] = on
+    return out
+
+
+# ------------------------------------------------------------------ rules for specific ads
+# Owner, 17 Dec 2026 (docs/plans/ads-ad-rules.md), behind ADS_AD_RULES. The rules themselves are in
+# ad_rules.py. Errors: a save or a delete that fails says why on the page (before ads_ad_rules.sql
+# is run it names the file); the rules that cannot be read fall back quietly to none, so every ad
+# is judged by the brand rules as before, and the log says why.
+RULES_OFF = "Rules for specific ads are switched off (ADS_AD_RULES)."
+
+
+def specific_rules(brand: str) -> list[dict[str, Any]]:
+    """The brand's readable rules for specific ads; none while ADS_AD_RULES is off or the rules
+    cannot be read (logged)."""
+    if not ad_rules_on():
+        return []
+    rules, _state = _specific_rules_quietly(brand)
+    return rules
+
+
+def _specific_rules_quietly(brand: str) -> tuple[list[dict[str, Any]], str]:
+    """(rules, how reading went: ready, missing or unreachable)."""
+    try:
+        return data.answer(("ad_rules", brand), lambda: _specific_rules_read(brand)), "ready"
+    except SupabaseError as e:
+        log.warning(
+            "Ads %s: rules for specific ads not read (%s); brand rules used", brand, e.state
+        )
+        return [], "missing" if e.state == "schema_missing" else "unreachable"
+
+
+def _specific_rules_read(brand: str) -> list[dict[str, Any]]:
+    out = []
+    for row in data.ad_rules(brand):
+        rule = ad_rules.readable(row)
+        if rule is None:
+            log.warning(
+                "Ads %s: rule %s skipped, this version cannot read it", brand, row.get("id")
+            )
+            continue
+        out.append(rule)
+    return out
+
+
+def ad_rules_card(brand: str) -> dict[str, Any]:
+    """Rules' "Rules for specific ads" card: the rules (switched off ones too), whether they can be
+    saved, and the choices the form offers."""
+    rules, state = _specific_rules_quietly(brand)
+    return {
+        "ready": state == "ready",
+        "state": state,
+        "rules": rules,
+        "scopes": [{"key": k, "label": ad_rules.SCOPE_LABEL[k]} for k in reversed(ad_rules.SCOPES)],
+        "ad_numbers": list(ad_rules.AD_NUMBERS),
+        "campaign_numbers": list(ad_rules.CAMPAIGN_NUMBERS),
+        "measures": [
+            {"key": k, "label": label, "windows": list(w)}
+            for k, (label, w) in ad_rules.MEASURES.items()
+        ],
+        "windows": [{"key": k, "label": v} for k, v in ad_rules.WINDOWS.items()],
+        "actions": [{"key": k, "label": v[0]} for k, v in ad_rules.ACTIONS.items()],
+        "lines": [{"key": k, "label": v} for k, v in metrics.LINE_LABEL.items()],
+    }
+
+
+def ad_rule_choices(brand: str) -> dict[str, Any]:
+    """The campaigns, ad sets and ads a rule can be for (live ones and those with recent spend),
+    loaded only when the form opens."""
+    if not ad_rules_on():
+        raise NotReadyError("ad_rules_off", RULES_OFF)
+    c = _recent(brand)
+    rows, _st, _w = _ads(c)
+    camps: dict[str, str] = {}
+    sets: dict[str, str] = {}
+    for a in rows:
+        camps[str(a["campaign_id"])] = str(a["campaign"] or a["campaign_id"])
+        sets[str(a["ad_set_id"])] = f"{a['ad_set']} · {a['campaign'] or ''}"
+    return {
+        "campaign": _choices(camps),
+        "ad_set": _choices(sets),
+        "ad": _choices({str(a["id"]): f"{a['name']} · {a['ad_set']}" for a in rows}),
+    }
+
+
+def _choices(named: dict[str, str]) -> list[dict[str, str]]:
+    return [{"id": k, "label": v} for k, v in sorted(named.items(), key=lambda kv: kv[1].lower())]
+
+
+def save_ad_rule(brand: str, rule_id: str | None, raw: Any, by: str) -> dict[str, Any]:
+    """Add a rule (rule_id None) or change one; InputError for a rule that cannot be saved. The
+    other rules are read fresh, never from a kept copy, so a clash saved elsewhere is seen."""
+    rule = _ready_rule(brand, rule_id, raw)
+    saved = data.save_ad_rule(brand, rule_id, rule, by)
+    if saved is None:
+        raise InputError("This rule was deleted meanwhile: reload the page.")
+    return {"rule": ad_rules.readable(saved)}
+
+
+def _ready_rule(brand: str, rule_id: str | None, raw: Any) -> dict[str, Any]:
+    # The clash check reads the other rules fresh, then the save is a separate write: two people
+    # saving clashing rules in the same second could both get through. Accepted for a small team
+    # (17 Dec 2026); the next save of either rule is refused and names the other.
+    if not ad_rules_on():
+        raise NotReadyError("ad_rules_off", RULES_OFF)
+    others = [r for r in _stored_rules(brand) if r["id"] != rule_id]
+    try:
+        return ad_rules.checked(raw, _recent(brand).rules, others)
+    except ValueError as e:
+        raise InputError(str(e)) from None
+
+
+def _stored_rules(brand: str) -> list[dict[str, Any]]:
+    try:
+        rows = data.ad_rules(brand)
+    except SupabaseError as e:
+        if e.state != "schema_missing":
+            raise
+        raise NotReadyError(
+            "schema_missing",
+            "Rules for specific ads cannot be saved yet: run new-database-sql/ads_ad_rules.sql in "
+            "Supabase first, then reload the page.",
+        ) from e
+    return [r for r in map(ad_rules.readable, rows) if r is not None]
+
+
+def delete_ad_rule(brand: str, rule_id: str) -> dict[str, Any]:
+    """Delete a rule; returns it for the audit line. InputError when it is not there any more."""
+    if not ad_rules_on():
+        raise NotReadyError("ad_rules_off", RULES_OFF)
+    gone = data.delete_ad_rule(brand, rule_id)
+    if gone is None:
+        raise InputError("This rule was already deleted: reload the page.")
+    return {"rule": ad_rules.readable(gone)}
+
+
 # ------------------------------------------------------------------ Ads > Checks
 # Every live Meta ad and every new ABO ad set checked for set-up mistakes (team feedback, 12 Dec
 # 2026; the rules are in setup_checks.py). Read-only, nothing is saved: a fixed ad leaves the list
@@ -2055,6 +2345,7 @@ def checks(brand: str) -> dict[str, Any]:
         "problems": setup_checks.ranked(found),
         "clear": sorted(clear, key=lambda a: -a["spend_7d"]),
         "checked_ads": len(_checked_ads(rows)),
+        "claims_checked": inputs.get("claims") is not None,
         "planned_ads": len(planned),
         "notes": [
             n
@@ -2079,9 +2370,9 @@ def checks(brand: str) -> dict[str, Any]:
 
 def setup_inputs(c: Ctx) -> dict[str, Any]:
     """What the checks compare ads with, besides Shopify's codes: each ad's link, the store's
-    products and collections (as Creative saved them), the live offer, the exchange rate and each
-    ad's pictures (`media`: None until ads_media.sql is run or when it cannot be read). A source
-    that cannot be read is empty and named in `notes`."""
+    products and collections (as Creative saved them), the live offer, the confirmed claims, the
+    exchange rate and each ad's pictures (`media`: None until ads_media.sql is run or when it
+    cannot be read). A source that cannot be read is empty and named in `notes`."""
     from ..creative import products as store_products
 
     def quietly(what: str, empty: Any, read: Callable[[], Any]) -> tuple[Any, str | None]:
@@ -2109,6 +2400,10 @@ def setup_inputs(c: Ctx) -> dict[str, Any]:
         "products": products[0],
         "collections": collections[0],
         "live_offer": _live_offer_text(c.brand),
+        # The claims confirmed for the brand; None while the claims guard is off (not checked).
+        "claims": confirmed_claims(c.brand) if claims_guard_on() else None,
+        # The switched-on rules for specific ads whose conditions make Checks and Today cards.
+        "ad_rules": specific_rules(c.brand),
         "rate": rate,
         "media": media,
         "notes": [n for n in notes if n],
@@ -2193,8 +2488,9 @@ def setup_problems(
 
 
 def _ad_problems(c: Ctx, a: dict[str, Any], inputs: dict[str, Any]) -> list[dict[str, Any]]:
-    """One ad's problems: the page it opens, its offer and codes, a vertical version and, once it
-    is live, how many of its clicks reach the page."""
+    """One ad's problems: the page it opens, its offer and codes, its claims (guard on), a
+    vertical version and, once it is live, how many of its clicks reach the page."""
+    mine = a.get("_rules") or c.rules  # a planned ad has no figures, so the brand's numbers
     found = []
     if inputs["links"] and inputs["products"]:
         page = setup_checks.page_of(
@@ -2204,15 +2500,20 @@ def _ad_problems(c: Ctx, a: dict[str, Any], inputs: dict[str, Any]) -> list[dict
         if p := setup_checks.page_problem(kind, page):
             found.append({"check": "page", **p, "link": inputs["links"].get(str(a["id"]))})
     for p in setup_checks.offer_problems(
-        a["_text"], inputs["live_offer"], inputs["codes"], c.today, c.rules["max_offer_pct"]
+        a["_text"], inputs["live_offer"], inputs["codes"], c.today, mine["max_offer_pct"]
     ):
         found.append({"check": "offer", **p})
+    if inputs.get("claims") is not None:  # the claims guard is on (ADS_CLAIMS_GUARD)
+        for p in setup_checks.claim_problems(a["_text"], inputs["claims"], inputs["live_offer"]):
+            found.append({"check": "claim", **p})
     media = (inputs["media"] or {}).get(str(a["id"]), [])
     if p := setup_checks.vertical_problem(media):
         found.append({"check": "vertical", **p})
     d7 = a.get("_d7")
-    if d7 and (p := setup_checks.page_load_problem(d7.clicks, d7.lpv, c.rules)):
+    if d7 and (p := setup_checks.page_load_problem(d7.clicks, d7.lpv, mine)):
         found.append({"check": "page_load", **p})
+    for hit in ad_rules.condition_hits(inputs.get("ad_rules") or (), a):  # ADS_AD_RULES
+        found.append({"check": "rule", **{k: hit[k] for k in ("severity", "problem", "fix")}})
     return [
         {
             "id": f"{p['check']}:{a['id']}:{n}",

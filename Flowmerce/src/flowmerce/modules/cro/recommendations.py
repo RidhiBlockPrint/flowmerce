@@ -30,6 +30,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .tap_checks import TAP_GOAL_MS, TAP_JUDGE_DAYS
+
 PRIORITY_RANK = {"High": 0, "Medium": 1, "Low": 2}
 EFFORT = {
     "landing_fix": "Medium",
@@ -46,6 +48,7 @@ EFFORT = {
     "search_none": "Low",
     "search_clicks": "Low",
     "page_speed": "High",
+    "tap_check": "Medium",  # most are an app or Events Manager setting, done outside Flowmerce
     "discount_rise": "Low",
     "bundle": "Low",
     "refunds": "Medium",
@@ -1382,6 +1385,46 @@ def speed_items(site: dict[str, Any] | None) -> list[dict[str, Any]]:
             )
         )
     return out[:3]
+
+
+def tap_check_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One card per red "Why taps are slow on phones" item (tap_checks.checklist; owner, 16 Dec
+    2026), with every reason, fix, place and person. Flowmerce never changes the store: the team
+    makes the change, marks it Done and judges it on Site health's tap trend (Google's figure
+    covers 28 days), so Done starts no conversion check."""
+    out = []
+    for item in items:
+        reasons = item["reasons"]
+        out.append(
+            _rec(
+                f"Phone taps: {item['subject']}",
+                "Google rates how fast our pages react to a tap on phones as not good (good is "
+                f"{TAP_GOAL_MS} ms or less). {item['subject']} is one of the causes found on "
+                "our pages.",
+                reasons[0]["evidence"],
+                "Medium",
+                reasons[0]["fix"],
+                "Phone tap response",
+                key=item["key"],
+                area="Site health",
+                effort=EFFORT["tap_check"],
+                kind="page_speed",
+                segment="Mobile · whole store",
+                evidence_list=[f"{r['title']}: {r['evidence']}" for r in reasons],
+                steps=[
+                    *(f"{r['fix']} Where: {r['where']}. Who: {r['who']}." for r in reasons),
+                    "Flowmerce never changes the store: make the change there, then mark this "
+                    "Done. Judge it on Site health's phone tap trend about 4 weeks later.",
+                ],
+                measure=_measure(
+                    "Phone tap response (INP)",
+                    "see Site health",
+                    f"{TAP_GOAL_MS} ms",
+                    TAP_JUDGE_DAYS,
+                ),
+            )
+        )
+    return out
 
 
 def discount_items(codes: dict[str, Any] | None) -> list[dict[str, Any]]:
