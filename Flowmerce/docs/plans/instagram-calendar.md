@@ -2,8 +2,8 @@
 
 **Status (17 Dec 2026):** approved by the owner as recommended ("Approve as recommended", all 10 recommended
 decisions), reviewer PASS on the plan. Built 17 Dec 2026 behind `INSTAGRAM_CALENDAR` (off), unit-tested and checked in
-the demo at 1440 and 390 px. `new-database-sql/instagram_calendar.sql` and `access_instagram_section.sql` are not run
-yet: run both before switching it on. Not checked on live data. The reviewer's first read sent it back (17 Dec): footage
+the demo at 1440 and 390 px. `new-database-sql/instagram_calendar.sql` and `access_instagram_section.sql` were
+run on the ERP database on 17 Dec 2026 (the switch is still off). Not checked on live data. The reviewer's first read sent it back (17 Dec): footage
 links, warnings on the Today and Verification rows, the pillar and step filters, Copy, "Move to" while at risk and a
 version on Lists saves were added, and Today now reads late work apart so old steps never hide today's.
 

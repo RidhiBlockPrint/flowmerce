@@ -22,8 +22,8 @@ from .data import HISTORY, MAX_ROWS, SETTING, _client, now_iso
 log = logging.getLogger(__name__)
 
 CREATOR, COLLAB, SALES = "ig_creator", "ig_collab", "sq_discount_sales_daily"
-# The store column of the Sync job's sales table. Not seen in this repository (the table is made by
-# the Sync backend's own SQL); if the name differs, sales read as "not available" and say why.
+# The store column of the Sync job's sales table (made by the Sync backend's SQL; checked on the ERP
+# database 17 Dec 2026). If it ever changes, sales read as "not available" and say why.
 SALES_STORE_COLUMN = "store_id"
 CREATOR_COLUMNS = (
     "id,workspace_id,handle,display_name,region,brands,niche_tags,found_via,contact_channel,"

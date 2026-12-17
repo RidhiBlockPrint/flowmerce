@@ -547,7 +547,8 @@ def draft(brand: str, kind: str, code: str, by: str, today: date | None = None) 
         _keep_draft(brand, kept[vid], d["words"], by)
     log.info("Creative %s: Claude drafted %s", brand, ", ".join(sorted(drafted)) or "nothing")
     fresh = briefs(brand, kind, today)
-    return next((b for b in fresh["winners"] if b["code"] == code), block)
+    found: dict[str, Any] = next((b for b in fresh["winners"] if b["code"] == code), block)
+    return found
 
 
 def _keep_draft(brand: str, row: dict[str, Any], words: str, by: str) -> None:

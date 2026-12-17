@@ -21,7 +21,7 @@ import { LoadGate, PagePlaceholder } from './LoadGate';
 import { Notice, NoticeProvider, useNotices } from './notices';
 import { IS_DEMO } from '../demo';
 import {
-  NAV, SETTINGS, firstAllowedPath, hrefOf, itemActive, moduleAllowed, moduleChangeable, moduleLists, moduleOf, navItemShown, parentOf,
+  NAV, SETTINGS, firstAllowedPath, hrefOf, itemActive, moduleAllowed, moduleChangeable, moduleLists, moduleOf, navItemShown, pagesOf, parentOf,
   pageAllowed, pathMatches, showsSearch, usesRange,
 } from '../lib/routes.mjs';
 export function Shell({ children }) {
@@ -257,7 +257,7 @@ function ModuleNav({ entry, can, pagesOff, sections, counts, alert: failed, stri
     const { items, groups, advanced } = moduleLists(entry, can, pagesOff, sections);
     const shownHere = (list) => list.some((i) => itemActive(i, pathname, tab));
     const badgeCount = (i) => counts[i.badge] ?? 0;
-    const count = [...items, ...groups.flatMap((g) => g.items), ...advanced].reduce((n, i) => n + badgeCount(i), 0);
+    const count = [...pagesOf(items), ...groups.flatMap((g) => g.items), ...advanced].reduce((n, i) => n + badgeCount(i), 0);
     const alert = failed && entry.id === 'seo'; // only publishing can fail
     const listId = `nav-${entry.id}`;
     const onNavClick = useContext(PageChange);
@@ -272,7 +272,8 @@ function ModuleNav({ entry, can, pagesOff, sections, counts, alert: failed, stri
           : (<button type="button" className={`nav-item nav-parent ${here ? 'parent-active' : ''}`} aria-expanded={strip ? false : open} aria-controls={listId} title={entry.label}
               onClick={strip ? openNav : () => setOpen((o) => !o)}>{head}</button>)}
       {open ? (<ul id={listId} className="nav-sub">
-          {items.map(item)}
+          {items.map((i) => (i.items ? (<NavGroup key={i.id} label={i.label} icon={i.icon} list={i.items} item={item} active={shownHere(i.items)}
+              countOf={badgeCount} alert={alert}/>) : item(i)))}
           {groups.map((g) => (<NavGroup key={g.id} label={g.label} icon={g.icon} list={g.items} item={item} active={shownHere(g.items)}
               countOf={badgeCount} alert={alert}/>))}
           {advanced.length ? (<NavGroup label="Advanced" icon="settings" list={advanced} item={item} active={shownHere(advanced)}

@@ -2,7 +2,7 @@
 
 **Status (17 Dec 2026):** phase A **built** as recommended (owner: "Build as recommended", all eleven decisions in
 section 4 as recommended), behind `INSTAGRAM_CREATOR_WORK` (off), committed to the local `next` branch, not released.
-`new-database-sql/instagram_creator_work.sql` is **not run**. Phase B (numbers from Meta) waits for the token check.
+`new-database-sql/instagram_creator_work.sql` was **run on the ERP database on 17 Dec 2026** (switch still off). Phase B (numbers from Meta) waits for the token check.
 The reviewer passed this plan on the third read before it was built.
 
 What the built SQL does differently from the draft in section 6:
@@ -13,9 +13,9 @@ What the built SQL does differently from the draft in section 6:
 - Added: `close_outcome` (repeat, one-off, do not work with), `kept_currency` beside the kept code results,
   `workspace_id` on `ig_collab`, and `notes` on `ig_creator`; `niche_tags` is a JSON list.
 - `ig_setting.key` also allows `creator_lists`, the version the creator lists save against.
-- Not checked on live data: the store column of `sq_discount_sales_daily` is taken to be `store_id`.
+- The store column of `sq_discount_sales_daily` is `store_id` (checked on the ERP database, 17 Dec 2026).
 
-Part 1 (the post calendar) is built behind `INSTAGRAM_CALENDAR` in the local `next` branch; its SQL is not run yet.
+Part 1 (the post calendar) is built behind `INSTAGRAM_CALENDAR` in the local `next` branch; its SQL was run on 17 Dec 2026.
 
 Written 17 Dec 2026 for the owner. The owner's requests of 17 Dec 2026 that this part covers:
 
