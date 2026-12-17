@@ -798,9 +798,34 @@ def site_health(brand: str, rq: RangeQuery) -> dict[str, Any]:
 
 def page_attention(brand: str) -> dict[str, Any]:
     """Landing pages > Page attention: Clarity's stored figures per page and device over the last
-    week, worst first, with the Open in Clarity links (attention.py; no call to Clarity)."""
+    week against the week before, worst first, with the Open in Clarity links (attention.py; no
+    call to Clarity; kept per store). `changed` holds the pages the team marked as changed in the
+    two weeks (page_changes), read on every open (5 minutes kept) so a new mark shows at once."""
     store, tz, now = _ctx(brand)
-    return {"brand": brand, **attention.for_tab(brand, store, _today(tz, now))}
+    today = _today(tz, now)
+    out = attention.kept_for_tab(brand, store, today)
+    changed, note = _attention_changes(store, today)
+    notes = {**out["notes"], **({"changes": note} if note else {})}
+    return {"brand": brand, **out, "notes": notes, "changed": changed}
+
+
+def _attention_changes(store: str, today: date) -> tuple[dict[str, list[str]], str | None]:
+    """{page: [change days, newest first]} of the change-log lines that name a page (written by
+    "We changed this page"), from the first day of the week before to today, and a note when the
+    log could not be read (logged)."""
+    since = (today - timedelta(days=2 * attention.DAYS)).isoformat()
+    try:
+        rows = data.recent(("change_log", store, since), lambda: data.change_log(store, since))
+    except Exception as e:  # noqa: BLE001 - quiet fallback: the page shows without the marks
+        log.warning("CRO Page attention: change log for %s not read: %s", store, e)
+        return {}, "The change log could not be read, so changed pages are not marked."
+    out: dict[str, list[str]] = {}
+    for entry in rows:
+        page, _ = page_changes.page_of(str(entry.get("change") or ""))
+        day = str(entry.get("entry_date") or "")[:10]
+        if page and since <= day <= today.isoformat() and day not in out.get(page, []):
+            out.setdefault(page, []).append(day)
+    return {p: sorted(d, reverse=True) for p, d in out.items()}, None
 
 
 def visitor_journey(brand: str) -> dict[str, Any]:

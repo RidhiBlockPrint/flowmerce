@@ -795,11 +795,23 @@ function demoAttention(brand, to) {
     const p = (r) => ({ went: Math.round(visits * r), of: visits, rate: visits ? Math.round(r * 10000) / 10000 : null });
     return { visits, problems: { quick_backs: p(quick), rage_clicks: p(rage), dead_clicks: p(dead), script_errors: p(errors) }, scroll, time_s: time, active_s: time === null ? null : Math.round(time * 0.4 * 10) / 10 };
   };
-  const page = (path, visits, quick, rage, dead) => ({ path, devices: {
+  const devices = (visits, quick, rage, dead) => ({
     all: fig(visits, quick, rage, dead, 0.82, 54.3, 61.2), mobile: fig(Math.round(visits * 0.7), quick + 0.03, rage, dead, 0.85, 49.8, 55.4),
-    desktop: fig(Math.round(visits * 0.25), Math.max(0, quick - 0.06), rage, dead + 0.01, 0.74, 66.1, 80.5), tablet: fig(Math.round(visits * 0.05), quick, 0, 0, 0.8, 51.0, null) } });
-  return { brand, days: 7, min_visits: 30, from: shiftDate(to, -6), to, more: 0, too_few: 212, home: brand === 'cpc' ? 'cpc.example' : 'ridhi.example', clarity: DEMO_CLARITY, notes: {},
-    pages: [page('/collections/sale', 164, 0.42, 0.02, 0.05), page('/collections/quilts', 388, 0.31, 0.01, 0.03), page('/', 512, 0.24, 0, 0.02), page('/products/demo-indigo-quilt', 97, 0.12, 0.03, 0)] };
+    desktop: fig(Math.round(visits * 0.25), Math.max(0, quick - 0.06), rage, dead + 0.01, 0.74, 66.1, 80.5), tablet: fig(Math.round(visits * 0.05), quick, 0, 0, 0.8, 51.0, null) });
+  // Got worse / Got better (cro/attention.py judge): the week before's figures and a made-up verdict per device.
+  const same = { rage_clicks: 'same', dead_clicks: 'same', quick_backs: 'same' };
+  const verdicts = (all) => ({ all, mobile: all, desktop: { verdict: 'same', problems: same }, tablet: { verdict: 'too_few', problems: { rage_clicks: 'too_few', dead_clicks: 'too_few', quick_backs: 'too_few' } } });
+  const worse = { verdict: 'worse', problems: { ...same, quick_backs: 'worse' } };
+  const better = { verdict: 'better', problems: { ...same, quick_backs: 'better' } };
+  const page = (path, visits, quick, rage, dead, was, change) => ({ path, devices: devices(visits, quick, rage, dead), before: devices(...was), change, fewer_now: false });
+  const day = (n) => shiftDate(to, n);
+  const week = (first, last, missing = []) => ({ from: first, to: last, days: 7 - missing.length, missing });
+  return { brand, days: 7, min_visits: 30, from: day(-6), to, more: 0, too_few: 212, home: brand === 'cpc' ? 'cpc.example' : 'ridhi.example', clarity: DEMO_CLARITY, notes: {},
+    pages: [page('/collections/sale', 164, 0.42, 0.02, 0.05, [150, 0.24, 0.02, 0.05], verdicts(worse)), page('/collections/quilts', 388, 0.31, 0.01, 0.03, [402, 0.30, 0.01, 0.03], verdicts({ verdict: 'same', problems: same })),
+      page('/', 512, 0.24, 0, 0.02, [498, 0.33, 0, 0.02], verdicts(better)), page('/products/demo-indigo-quilt', 97, 0.12, 0.03, 0, [91, 0.13, 0.03, 0], verdicts({ verdict: 'same', problems: same }))],
+    counts: { all: { worse: 1, better: 1 }, mobile: { worse: 1, better: 1 }, desktop: { worse: 0, better: 0 }, tablet: { worse: 0, better: 0 } },
+    compare: { on: true, min_days: 5, this: week(day(-6), to), before: week(day(-13), day(-7)), starts: null },
+    changed: { '/collections/sale': [day(-4)] } };
 }
 // CRO Homepage ideas (cro/homepage_ideas.py): made-up brands on example addresses, never real ones.
 const DEMO_WATCH = {};

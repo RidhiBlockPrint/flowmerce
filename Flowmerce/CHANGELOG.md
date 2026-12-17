@@ -2,6 +2,23 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-17 (CRO: Page attention, Got worse / Got better)
+
+### Added
+- Page attention: Got worse / Got better (manager's request of 17 Dec 2026, "clarity - filter page increase decrease";
+  `docs/plans/cro-attention-changes.md`). This week (the 7 days before today) against the week before, per page and
+  device: quick backs, rage and dead clicks are judged with a two-proportion test corrected for the tests within the
+  device view shown, each needing 30 sessions in both weeks. A filter "All pages · Got worse · Got better" (worst
+  change first), each figure's move under it ("▲ 5 pts", red or green only when beyond chance; scroll and time shown,
+  not judged), a Result column, and "Changed Dec 12" on pages marked in the change log in the two weeks. Compared only
+  once each week has 5 of 7 days read, a day counting once both daily Clarity reads (whole pages and devices) are
+  stored (from 19 Dec); until then one line says when. Still one request; the answer is
+  kept per store (for the day once yesterday's Clarity read is stored, otherwise one hour). Ridhi's first open about
+  4 s (two weeks read once, was about 2.4 s on every open), then about 14 ms.
+
+### Changed
+- Page attention's table text is 15px and dark grey instead of small light grey (owner: big fonts).
+
 ## 2026-12-17 (CRO: Why checkouts are left, Phase A)
 
 ### Changed

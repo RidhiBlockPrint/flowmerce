@@ -615,13 +615,88 @@ const ATTENTION_RANKED = ['rage_clicks', 'dead_clicks', 'quick_backs'];
  * together): its worst share of quick backs, rage and dead clicks, then busiest, then by path. Pages with fewer than
  * `minVisits` visits on that device come last, busiest first, marked `few` (their shares say little).
  */
-export function attentionRows(pages, device, minVisits) {
+export function attentionRows(pages, device, minVisits, filter = 'all') {
     const rows = pages.map((p) => {
         const f = p.devices[device];
         const worst = Math.max(...ATTENTION_RANKED.map((k) => f.problems[k]?.rate ?? 0));
-        return { path: p.path, f, worst, few: f.visits < minVisits };
+        const change = p.change?.[device] ?? null;
+        return { path: p.path, f, before: p.before?.[device] ?? null, change, fewerNow: Boolean(p.fewer_now), worst, few: f.visits < minVisits, moved: moved(f, p.before?.[device], change) };
     });
-    return rows.sort((a, b) => (a.few - b.few) || (a.few ? 0 : b.worst - a.worst) || (b.f.visits - a.f.visits) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+    if (filter === 'worse' || filter === 'better')
+        return rows.filter((r) => r.change?.verdict === filter).sort((a, b) => (filter === 'worse' ? b.moved - a.moved : a.moved - b.moved) || byPath(a, b));
+    return rows.sort((a, b) => (a.few - b.few) || (a.few ? 0 : b.worst - a.worst) || (b.f.visits - a.f.visits) || byPath(a, b));
+}
+
+/** The biggest move, in points, among the figures judged to have changed: the most worsening for a page that got
+ * worse (positive), the most improvement for one that got better (negative); 0 otherwise. Sorts the two filters. */
+function moved(now, before, change) {
+    if (!before || !change || !['worse', 'better'].includes(change.verdict)) return 0;
+    const moves = ATTENTION_RANKED.filter((k) => change.problems[k] === change.verdict).map((k) => (now.problems[k].rate - before.problems[k].rate) * 100);
+    return change.verdict === 'worse' ? Math.max(...moves) : Math.min(...moves);
+}
+
+/* Got worse / Got better (manager's request, 17 Dec 2026; docs/plans/cro-attention-changes.md): this week against the
+ * week before, judged by cro/attention.py; these are only the words. */
+/** The filter beside the device picker, with how many pages each holds on that device. */
+export function attentionFilters(counts, device, all) {
+    const c = counts?.[device] ?? { worse: 0, better: 0 };
+    return [{ key: 'all', label: `All pages (${all})` }, { key: 'worse', label: `Got worse (${c.worse})` }, { key: 'better', label: `Got better (${c.better})` }];
+}
+
+/** What the Result column says for a page on one device; `tone` is the pill's colour, null for plain text. */
+export function verdictText(change, fewerNow) {
+    const v = change?.verdict;
+    if (v === 'worse') return { text: 'Got worse', tone: 'crit' };
+    if (v === 'better') return { text: 'Got better', tone: 'ok' };
+    if (v === 'new') return { text: 'New this week', tone: null };
+    if (fewerNow) return { text: 'Fewer visits now', tone: null };
+    if (v === 'too_few') return { text: 'Too few to judge', tone: null };
+    return { text: 'No clear change', tone: null };
+}
+
+/** A share's move against the week before in points ("▲ 5 pts", "▼ 3 pts", "same"); null without both weeks. */
+export function pointsText(now, before) {
+    if (now === null || now === undefined || before === null || before === undefined) return null;
+    const pts = Math.round((now - before) * 100);
+    return pts === 0 ? 'same' : `${pts > 0 ? '▲' : '▼'} ${Math.abs(pts)} pt${Math.abs(pts) === 1 ? '' : 's'}`;
+}
+
+/** A time's move against the week before in whole seconds ("▲ 5 s", "▼ 12 s", "same"); null without both. */
+export function secondsMove(now, before) {
+    if (now === null || now === undefined || before === null || before === undefined) return null;
+    const s = Math.round(now - before);
+    return s === 0 ? 'same' : `${s > 0 ? '▲' : '▼'} ${Math.abs(s)} s`;
+}
+
+/** The colour of a figure's move: red when judged worse, green when better, grey otherwise (a move inside chance). */
+export function moveTone(verdict) {
+    return verdict === 'worse' ? 'var(--crit)' : verdict === 'better' ? 'var(--ok)' : 'var(--ink-2)';
+}
+
+/** "Dec 16". */
+export function shortDay(iso) {
+    const [, m, d] = iso.split('-').map(Number);
+    return `${MONTHS[m - 1]} ${d}`;
+}
+
+/** The line above the table: which weeks are compared and which days are not read yet, or when the comparison
+ * starts. Null when there is nothing to compare (no stored rows). */
+export function compareLine(c) {
+    if (!c) return null;
+    const missing = (w) => w.missing.map(shortDay);
+    if (c.on) {
+        const gaps = [...missing(c.this), ...missing(c.before)];
+        return `This week ${fmtSpan(c.this.from, c.this.to)} against ${fmtSpan(c.before.from, c.before.to)}.${gaps.length ? ` Not read yet: ${gaps.join(', ')}.` : ''} Red or green only when the change is too big to be chance.`;
+    }
+    if (c.starts) return `Week-on-week changes start on ${shortDay(c.starts)}, once Clarity has ${c.min_days} days read in each week.`;
+    return `Week-on-week changes are off: each week needs ${c.min_days} of 7 days read, and this week has ${c.this.days}, the week before ${c.before.days}.`;
+}
+
+/** "Changed Dec 12" for a page the team marked as changed in the two weeks (newest day); null otherwise. */
+export function changedText(changed, path) {
+    const days = changed?.[path];
+    return days?.length ? `Changed ${shortDay(days[0])}` : null;
 }
 
 /** The page's full address on the store's web address, for Clarity's URL box. */

@@ -1,8 +1,17 @@
 # Plan: CRO Page attention, "Got worse / Got better" (read only)
 
-Status: **plan, waiting for the owner's yes** (17 Dec 2026). Nothing is built. Revised the same day after the reviewer
-read it against the code (the weeks are calendar days, the kept answer, the base for each figure, the correction, the
-read cut, Homepage ideas sharing the read).
+Status: **built 17 Dec 2026** (owner: "Haan, banao", with 5 of 7 days, the correction within the device view shown,
+each device judged on its own, Part B now, and the whole table in 15px text). Not pushed. Differences from the plan
+below, most from the reviewer's read of the build: a day counts as read only when both Clarity reads are stored, the
+whole-page rows and the per-device rows (so the partial first read of 6 Dec does not count, and comparisons start on
+19 Dec); "two windows on one day" is settled per page and device, not per day, because the two reads are saved and
+retried apart (CPC, 14 Dec: devices at 07:03 UTC, whole pages at 07:22); the answer is kept for the day only once
+yesterday has both reads; two opens at once read once; "New this week" needs sessions this week; a figure with none in
+either week is "No clear change" and not counted in the correction; days read "Dec 16" as elsewhere in the app; the
+sessions show "was N" under them. Left as it is: a read that fills exactly 8,000 rows also drops its oldest day (it
+cannot tell whether that day was cut). Revised the same day after the reviewer read it against the code (the weeks are
+calendar days, the kept answer, the base for each figure, the correction, the read cut, Homepage ideas sharing the
+read).
 
 Asked by: the manager, in the team chat (17 Dec 2026): "please let us know when CRO points are implemented ... clarity -
 filter page increase decrease". The owner: "Clarity wala filter ka plan banao". Read here as: on Page attention, show

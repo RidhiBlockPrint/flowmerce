@@ -96,7 +96,7 @@ test('Visitor journey and Page attention: Meta names and sessions, the source no
     assert.match(j, /The other rates are out of all Shopify sessions\./);
     assert.doesNotMatch(j, /Each rate is out of all sessions/);
     const a = comp('croAttention');
-    assert.match(a, /<th>Page<\/th><th className="r">Sessions<\/th>/);
+    assert.match(a, /<th style=\{TEXT\}>Page<\/th><th className="r" style=\{TEXT\}>Sessions<\/th>/);   // 15px since 17 Dec 2026
     assert.match(a, />Scroll depth<\/th>/);
     assert.match(a, /Too few sessions on this device to rank/);   // the few flag is per device (lib/cro.js attentionRows)
     const help = read('lib/cro.js');
