@@ -2,6 +2,14 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (CRO: payment alerts in What to do now)
+
+### Added
+- Two red cards, first in "What to do now" (owner, 18 Dec 2026; `docs/plans/cro-decisions.md`, section 4): "Check the
+  checkout now" when the orders that usually come do not (12 at Ridhi, 8 at Cotton Print Club), and "Find out why payments
+  failed" when 5 or more tries, and 10 or more for every 100 shoppers, failed on one day. Shopify's payment report is about
+  a day late, so the second one is too. Same switch (`CRO_DECISIONS`, off), no SQL, no email, no new request from the page.
+
 ## 2026-12-18 (CRO: What to do now, the gaps against other stores)
 
 ### Added

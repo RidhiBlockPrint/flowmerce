@@ -11,7 +11,8 @@ store. Five checks:
 4. spend offer: "Spend $500, get ..." when the average order is far below it
 5. wrong words: a past season, or worldwide shipping when the checkout ships to a few countries
 
-The gaps found by looking at other stores are store_gaps.py; their cards stand in the same list.
+The gaps found by looking at other stores are store_gaps.py, the two payment alerts are
+payment_alert.py; their cards stand in the same list, the alerts first.
 
 A finding the figures cannot settle is marked not sure and says what to look at first.
 
@@ -37,6 +38,7 @@ from . import (
     data,
     homepage_offers,
     metrics,
+    payment_alert,
     products,
     promo_codes,
     shopify,
@@ -44,7 +46,7 @@ from . import (
 )
 from .config import STORE_BRAND, cro_client, is_new_db
 from .periods import days_window
-from .store_gaps import UNSURE, Card, SiteFacts
+from .store_gaps import UNSURE, URGENT, Card, SiteFacts
 
 log = logging.getLogger(__name__)
 Days = tuple[date, date]
@@ -240,6 +242,8 @@ class Facts:
     ships_to: list[str] | None = None
     code: str = ""  # STORE_BRAND's code: which of the team's gaps are this store's
     site: SiteFacts | None = None
+    flow: payment_alert.OrderFlow | None = None
+    payments: payment_alert.PaymentReport | None = None
 
 
 def _money(value: float) -> str:
@@ -705,6 +709,7 @@ def not_judged(f: Facts) -> list[str]:
             out.append("average order and discounts (too few orders)")
         elif min(f.now.visits, f.before.visits) < MIN_VISITS:
             out.append("discounts against sales per visit (too few visits)")
+    out += payment_alert.not_judged(f.flow, f.payments)
     return [*out, *store_gaps.not_judged(f.site)]
 
 
@@ -738,9 +743,11 @@ def _order(c: Card) -> int:
 
 
 def decide(f: Facts) -> list[dict[str, Any]]:
-    """Every decision the facts support, in the order to do them: what is not true on the store,
-    the sure ones, the ones to look at first, then what can wait (pure)."""
-    cards = [c for check in CHECKS for c in check(f)] + store_gaps.cards(f.code, f.today, f.site)
+    """Every decision the facts support, in the order to do them: the payment alerts, what is not
+    true on the store, the sure ones, the ones to look at first, then what can wait (pure)."""
+    cards = payment_alert.cards(f.code, f.flow, f.payments)
+    cards += [c for check in CHECKS for c in check(f)]
+    cards += store_gaps.cards(f.code, f.today, f.site)
     # a stable sort keeps the checks' own order
     cards.sort(key=_order)
     return [
@@ -752,6 +759,7 @@ def decide(f: Facts) -> list[dict[str, Any]]:
             "who": c.who,
             "needs_yes": c.needs_yes,
             "sure": not c.unsure,
+            "urgent": c.order == URGENT,
             "unsure": c.unsure,
             "watch": c.watch,
             "facts": c.facts,
@@ -861,7 +869,7 @@ def read_facts(
 
         return run
 
-    codes, use, home, periods, values, ships, site = together(
+    codes, use, home, periods, values, ships, site, flow, payments = together(
         read("live discount codes", lambda: _codes(store, tz)),
         read("code use", lambda: _use(store, week)),
         read("our homepage", lambda: _home(store, tz, today)),
@@ -869,6 +877,8 @@ def read_facts(
         read("order values", lambda: _order_values(store, tz, today)),
         read("countries we ship to", lambda: shopify.ships_to(store) or None),
         read("our stored page tests", lambda: store_gaps.read_site(store, today)),
+        read("orders of the last hours", lambda: payment_alert.read_orders(store, tz)),
+        read("failed payments", lambda: payment_alert.read_payments(store, tz, today)),
     )
     now, before = periods or (None, None)
     return (
@@ -884,6 +894,8 @@ def read_facts(
             ships_to=ships,
             code=store,
             site=site,
+            flow=flow,
+            payments=payments,
         ),
         sorted(missing),
     )

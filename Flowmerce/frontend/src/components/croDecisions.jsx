@@ -1,7 +1,7 @@
 'use client';
 /* CRO > Action plan > "What to do now" (owner, 18 Dec 2026; docs/plans/cro-decisions.md): the decisions Flowmerce makes
- * from the store's own figures, and the gaps found by looking at other stores, each with why, who does it and a message
- * ready to send. The server writes every word (GET /api/cro/decisions, modules/cro/decisions.py and store_gaps.py) and
+ * from the store's own figures, the gaps found by looking at other stores, and the payment alerts (red, first), each with why, who does it and a message
+ * ready to send. The server writes every word (GET /api/cro/decisions, modules/cro/decisions.py, store_gaps.py and payment_alert.py) and
  * the answer comes with the Action plan's own request. The first few stand open, the rest behind "Show more". Nothing
  * here changes the store. Switched off (CRO_DECISIONS) it shows nothing; a failed read is a notice and the rest of the
  * page stays; a source that could not be read is named, so an empty list never hides it. "Fixed" (only on a gap the team
@@ -54,7 +54,7 @@ export function Decisions({ q, brand, canChange }) {
 }
 
 function Decision({ x, n, onCopy, onFixed, saving }) {
-    return (<li className={`dec${x.sure ? '' : ' look'}${x.wait ? ' wait' : ''}`}>
+    return (<li className={`dec${x.urgent ? ' urgent' : ''}${x.sure ? '' : ' look'}${x.wait ? ' wait' : ''}`}>
       <span className="dec-n" aria-hidden="true">{n}</span>
       <div className="dec-body">
         <h3>{x.title}</h3>
@@ -65,6 +65,7 @@ function Decision({ x, n, onCopy, onFixed, saving }) {
           <Button size="sm" variant="primary" icon="copy" onClick={onCopy}>{copyLabel(x)}</Button>
           {onFixed ? <Button size="sm" icon="check" disabled={saving} aria-label={`Fixed: ${x.title}`} onClick={onFixed}>Fixed</Button> : null}
           <span className="dec-who"><b>Who:</b> {x.who}</span>
+          {x.urgent ? <Pill tone="crit">Do this first</Pill> : null}
           {x.needs_yes ? <Pill tone="warn">Manager must say yes first</Pill> : null}
           {x.wait ? <Pill>{x.wait}</Pill> : null}
         </div>

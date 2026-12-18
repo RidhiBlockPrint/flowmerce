@@ -49,6 +49,12 @@ test('switched off it shows nothing, and it says what could not be checked', () 
     assert.match(card, /d\.not_checked\.length \? .*Could not be checked now/);
 });
 
+test('a payment alert is red and says to do it first', () => {
+    assert.match(read('../src/components/croDecisions.jsx'), /x\.urgent \? ' urgent' : ''/);
+    assert.match(read('../src/components/croDecisions.jsx'), /\{x\.urgent \? <Pill tone="crit">Do this first<\/Pill> : null\}/);
+    assert.match(read('../src/app/globals.css'), /\.dec\.urgent \{[^}]*var\(--crit\)/);
+});
+
 test('its text is 15 px or more', () => {
     const css = read('../src/app/globals.css');
     const own = css.slice(css.indexOf('/* CRO > Action plan > Decisions')).split('\n/* ')[0];
@@ -92,11 +98,15 @@ test('in the demo "Fixed" is kept and can be opened again', async () => {
 test('the demo answers in the server\'s shape, in order, each card with its message', async () => {
     const d = await demoRequest('GET', '/cro/decisions?brand=cpc');
     assert.equal(d.on, true);
-    assert.deepEqual(d.decisions.map((x) => x.order), [0, 1, 2, 3, 4, 5]);
+    assert.deepEqual(d.decisions.map((x) => x.order), [0, 1, 2, 3, 4, 5, 6]);
     assert.deepEqual(d.fixed, []);
     for (const x of d.decisions) {
-        assert.deepEqual(Object.keys(x).sort(), ['check', 'facts', 'key', 'message', 'needs_yes', 'order', 'seen', 'steps', 'sure', 'title', 'unsure', 'wait', 'watch', 'who', 'why']);
+        assert.deepEqual(Object.keys(x).sort(), ['check', 'facts', 'key', 'message', 'needs_yes', 'order', 'seen', 'steps', 'sure', 'title', 'unsure', 'urgent', 'wait', 'watch', 'who', 'why']);
         assert.ok(x.message.startsWith(`Cotton Print Club: ${x.title}`) && x.message.includes(x.steps[0]));
     }
     assert.match(d.today, /^\d{4}-\d\d-\d\d$/);
+    // each store's payment alert stands first, and only it is urgent
+    const ridhi = await demoRequest('GET', '/cro/decisions?brand=ridhi');
+    assert.deepEqual([d, ridhi].map((a) => a.decisions[0].key), ['no_orders', 'payments_failed']);
+    assert.deepEqual([d, ridhi].map((a) => a.decisions.filter((x) => x.urgent).length), [1, 1]);
 });

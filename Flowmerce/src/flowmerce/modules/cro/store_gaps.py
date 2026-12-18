@@ -32,7 +32,7 @@ TEST_DAYS = 7  # Google's phone tests of the last days, today included
 MIN_TESTS = 6  # product page tests before they are judged
 UNFINISHED = 0.25  # a quarter of them not finished is too many
 
-FIRST, NORMAL, NEXT, UNSURE, LATER = range(5)  # where a card stands in the list
+URGENT, FIRST, NORMAL, NEXT, UNSURE, LATER = range(6)  # where a card stands in the list
 
 
 @dataclass(frozen=True)

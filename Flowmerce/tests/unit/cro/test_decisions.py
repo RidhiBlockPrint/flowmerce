@@ -15,6 +15,7 @@ import pytest
 from flowmerce.modules.cro import api as cro_api
 from flowmerce.modules.cro import data, shopify
 from flowmerce.modules.cro import decisions as dc
+from flowmerce.modules.cro import payment_alert as pa
 from flowmerce.modules.cro import service as cro_service
 
 NY = ZoneInfo("America/New_York")
@@ -513,6 +514,9 @@ def sources(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(dc.shopify, "ships_to", lambda store: ["US"])
     site = dc.SiteFacts("", 20, 0)
     monkeypatch.setattr(dc.store_gaps, "read_site", lambda store, today: site)
+    seen["flow"], seen["payments"] = pa.OrderFlow(None), pa.PaymentReport(None)
+    monkeypatch.setattr(pa, "read_orders", lambda store, tz: seen["flow"])
+    monkeypatch.setattr(pa, "read_payments", lambda store, tz, today: seen["payments"])
     monkeypatch.setattr(dc.products, "discount_codes", codes)
     monkeypatch.setattr(dc.conversion, "sales_daily", sales)
     monkeypatch.setattr(dc.conversion, "daily_between", visits)
@@ -535,6 +539,7 @@ def test_the_facts_are_read_for_complete_store_days(sources: dict[str, Any]) -> 
     f, missing = dc.read_facts("RBP", NY, TODAY, together)
     assert missing == [] and f.store == "Ridhi Block Print"
     assert f.code == "RBP" and f.site == dc.SiteFacts("", 20, 0)
+    assert f.flow is sources["flow"] and f.payments is sources["payments"]
     assert sources["week"] == ((date(2026, 12, 11), date(2026, 12, 17)), None)
     assert sources["sales"] == (date(2026, 10, 23), date(2026, 12, 17))
     assert f.codes == [dc.Code("CYBER20", "2026-11-28", False), dc.Code("SOON10", "", True)]
@@ -546,6 +551,24 @@ def test_the_facts_are_read_for_complete_store_days(sources: dict[str, Any]) -> 
     assert f.home and f.home.read_on == date(2026, 12, 17)
     assert sources["home_query"]["is_ours"] == "eq.true"
     assert sources["home_query"]["status"] == "eq.read"
+
+
+@pytest.mark.parametrize(
+    ("read", "name", "left"),
+    [
+        ("read_orders", "orders of the last hours", "payments"),
+        ("read_payments", "failed payments", "flow"),
+    ],
+)
+def test_one_payment_alert_works_without_the_other(
+    sources: dict[str, Any], monkeypatch: pytest.MonkeyPatch, read: str, name: str, left: str
+) -> None:
+    def down(*args: Any) -> Any:
+        raise RuntimeError("503")
+
+    monkeypatch.setattr(pa, read, down)
+    f, missing = dc.read_facts("RBP", NY, TODAY, together)
+    assert missing == [name] and getattr(f, left) is sources[left]
 
 
 def test_a_source_that_fails_is_named_and_the_rest_still_counts(
