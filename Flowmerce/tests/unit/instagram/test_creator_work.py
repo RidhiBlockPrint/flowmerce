@@ -54,6 +54,7 @@ class CreatorDb(FakeDb):
         "gift_sent_on",
         "entity",
         "entity_id",
+        "change",
         "discount_code",
         "day",
     )
@@ -107,7 +108,11 @@ class CreatorDb(FakeDb):
             self.calls.append(("DELETE", table))
             return httpx.Response(200, json=gone)
         if request.method == "POST" and table in self.MADE:
-            return self._insert_made(table, json.loads(request.content))
+            body = json.loads(request.content)
+            answers = [
+                self._insert_made(table, b) for b in (body if isinstance(body, list) else [body])
+            ]
+            return next((a for a in answers if a.status_code != 201), answers[-1])
         if request.method == "POST" and table == "ig_history":
             line = json.loads(request.content)
             self.tables.setdefault(table, []).append(
@@ -135,13 +140,14 @@ class CreatorDb(FakeDb):
                 parts = [p.split(".", 1) for p in value.strip("()").split(",")]
                 if not any(self._holds(row, k, v) for k, v in parts):
                     return False
-            elif key in self.FILTERED and not self._holds(row, key, value):
+            elif key.split("->>")[0] in self.FILTERED and not self._holds(row, key, value):
                 return False
         return True
 
     def _holds(self, row: dict[str, Any], key: str, value: str) -> bool:
         op, _, wanted = value.partition(".")
-        have = row.get(key)
+        column, _, inner = key.partition("->>")
+        have = (row.get(column) or {}).get(inner) if inner else row.get(key)
         text = str(have).lower() if isinstance(have, bool) else str(have)
         if op == "neq":
             return text != wanted
@@ -151,13 +157,16 @@ class CreatorDb(FakeDb):
             return False
         return op not in self.OPS or bool(self.OPS[op](text, wanted))
 
+    def _page(self, rows: list[dict[str, Any]], params: Any, request: httpx.Request) -> Any:
+        """As the real database: at most 1,000 rows an answer, whatever Range asks."""
+        return super()._page(rows, params, request)[:1000]
+
     def _shaped(self, table: str, row: dict[str, Any]) -> dict[str, Any]:
         if table != "ig_collab":
             return super()._shaped(table, row)
         found = [c for c in self.tables.get("ig_creator", []) if c["id"] == row.get("creator_id")]
-        creator = (
-            {k: found[0][k] for k in ("handle", "display_name", "do_not_work")} if found else None
-        )
+        shown = cdata.CREATOR_ON_COLLAB.split("(", 1)[1].rstrip(")").split(",")
+        creator = {k: found[0][k] for k in shown} if found else None
         return {**row, "creator": creator}
 
     def creator(self, creator_id: str) -> dict[str, Any] | None:
@@ -531,6 +540,99 @@ def test_the_period_results_count_gifts_posts_orders_and_costs_per_brand(db: Cre
     assert results["creators"][0]["handle"] == "linen.home"
 
 
+def test_the_results_rank_creators_by_code_orders_then_posts_then_engagement(
+    db: CreatorDb,
+) -> None:
+    lively = add_creator(
+        handle="lively.home", followers=10_000, median_likes=400, median_comments=100
+    )
+    quiet = add_creator(handle="quiet.home", followers=10_000, median_likes=90, median_comments=10)
+    unknown = add_creator(handle="no.numbers")
+    for c in (quiet, unknown, lively):
+        date_stages(start_round(c), gift_sent="2026-12-01")
+    seller = gifted_round(sent="2026-12-02")
+    code_sale(db, "2026-12-05", 1, 40.0)
+
+    lines = collab_service.collabs_page("all", "", 30, 0, NOW)["results"]["creators"]
+
+    assert [x["handle"] for x in lines] == ["linen.home", "lively.home", "quiet.home", "no.numbers"]
+    assert [x["engagement"] for x in lines[1:]] == [0.05, 0.01, None]
+    assert seller["handle"] == "linen.home"
+
+
+def test_a_creator_who_posted_ranks_above_a_livelier_one_who_did_not(db: CreatorDb) -> None:
+    lively = add_creator(
+        handle="lively.home", followers=10_000, median_likes=900, median_comments=100
+    )
+    quiet = add_creator(handle="quiet.home", followers=10_000, median_likes=90, median_comments=10)
+    date_stages(start_round(lively), gift_sent="2026-12-01")
+    date_stages(start_round(quiet), gift_sent="2026-12-01", posted="2026-12-10")
+
+    lines = collab_service.collabs_page("all", "", 30, 0, NOW)["results"]["creators"]
+
+    assert [x["handle"] for x in lines] == ["quiet.home", "lively.home"]
+
+
+def test_the_results_read_more_than_one_page_of_rounds(db: CreatorDb) -> None:
+    c = add_creator()
+    db.tables["ig_collab"] = [
+        {
+            "id": f"r{i}",
+            "creator_id": c["id"],
+            "store_id": RIDHI["id"],
+            "round": 1,
+            "stage": "closed",
+            "stages": {"gift_sent": {"on": "2026-12-01"}},
+            "gift_sent_on": "2026-12-01",
+            "discount_code": None,
+            "gift_cost_cents": None,
+            "kept_code_orders": None,
+            "archived": False,
+            "updated_at": "2026-12-17T04:30:00",
+        }
+        for i in range(1200)
+    ]
+
+    results = collab_service.collabs_page("all", "", 30, 0, NOW)["results"]
+
+    assert results["brands"]["ridhi"]["gifts"] == 1200
+
+
+def test_the_import_helpers_find_known_handles_and_rounds_and_add_many(db: CreatorDb) -> None:
+    c = add_creator()
+    r = start_round(c)
+    new = {"id": new_id(), "workspace_id": WORKSPACE, "handle": "new.one", "brands": "ridhi"}
+
+    cdata.add_creators([new])
+    known, counts = cdata.known_collabs([r["id"], new_id()], [c["id"]])
+
+    assert cdata.creator_ids_by_handle(WORKSPACE, ["linen.home", "new.one", "nobody"]) == {
+        "linen.home": c["id"],
+        "new.one": new["id"],
+    }
+    assert known == {r["id"]}
+    assert counts == {(c["id"], RIDHI["id"]): 1}
+
+
+def test_the_import_helpers_find_stored_and_forgotten_creators(db: CreatorDb) -> None:
+    kept, gone = add_creator(), new_id()
+    data.add_history(WORKSPACE, "creator", gone, {"forgotten": True}, ALICE)
+    data.add_history(WORKSPACE, "creator", kept["id"], {"decision": "drop"}, ALICE)
+
+    assert cdata.stored_creator_ids([kept["id"], gone]) == {kept["id"]}
+    assert cdata.forgotten_creator_ids([kept["id"], gone]) == {gone}
+    assert cdata.forgotten_count(WORKSPACE) == 1
+
+
+def test_a_forgotten_creator_is_found_behind_many_other_history_lines(db: CreatorDb) -> None:
+    kept, gone = add_creator(), new_id()
+    for i in range(1100):
+        data.add_history(WORKSPACE, "creator", kept["id"], {"notes": f"edit {i}"}, ALICE)
+    data.add_history(WORKSPACE, "creator", gone, {"forgotten": True}, ALICE)
+
+    assert cdata.forgotten_creator_ids([kept["id"], gone]) == {gone}
+
+
 def test_a_gift_sent_before_the_period_is_not_counted(db: CreatorDb) -> None:
     gifted_round(sent="2026-11-17")  # 31 days before 17 Dec
 
@@ -652,6 +754,7 @@ def test_after_forget_the_results_still_count_the_round_as_removed_creator(
             "code_orders": 2,
             "net": {"USD": 8150},
             "rights_given": 0,
+            "engagement": None,
         }
     ]
 

@@ -22,6 +22,8 @@ from .data import HISTORY, MAX_ROWS, SETTING, _client, now_iso
 log = logging.getLogger(__name__)
 
 CREATOR, COLLAB, SALES = "ig_creator", "ig_collab", "sq_discount_sales_daily"
+# The one history line Forget leaves on a creator (at most one a creator, so a read never cuts it).
+FORGOTTEN = [("entity", "eq.creator"), ("change->>forgotten", "eq.true")]
 # The store column of the Sync job's sales table (made by the Sync backend's SQL; checked on the ERP
 # database 17 Dec 2026). If it ever changes, sales read as "not available" and say why.
 SALES_STORE_COLUMN = "store_id"
@@ -38,9 +40,19 @@ COLLAB_COLUMNS = (
     "reshare_post_id,rights_until,ad_code_received,close_outcome,discount_code,gift_cost_cents,notes,"
     "kept_code_orders,kept_code_net_cents,kept_currency,archived,version,updated_by,updated_at"
 )
-# What a round shows of its creator (a forgotten creator leaves this empty).
-CREATOR_ON_COLLAB = f"creator:{CREATOR}(handle,display_name,do_not_work)"
+# What a round shows of its creator (a forgotten creator leaves this empty); the numbers give the
+# results table its engagement column.
+CREATOR_ON_COLLAB = (
+    f"creator:{CREATOR}(handle,display_name,do_not_work,followers,median_likes,median_comments)"
+)
 SALES_LIMIT = 1000
+# Rounds the period results read at most, in pages of PAGE (the database answers at most 1,000 rows
+# a request): a year of the team's past gifts was about 600 rounds when the outreach sheets were
+# imported (18 Dec 2026).
+RESULTS_LIMIT, PAGE = 2000, 1000
+# Rows per request when the past-creators import reads or adds many at once (keeps each address and
+# each request small).
+CHUNK = 100
 
 
 # ---------------------------------------------------------------------------------------- creators
@@ -120,6 +132,56 @@ def rechecks_due(
     return _client(c).select(CREATOR, params, limit=MAX_ROWS).rows
 
 
+def creator_ids_by_handle(
+    workspace_id: str, handles: list[str], c: SupabaseClient | None = None
+) -> dict[str, str]:
+    """{handle: creator id} for the handles the team already has (the past-creators import)."""
+    out: dict[str, str] = {}
+    for part in _chunks(handles):
+        params = [
+            ("select", "id,handle"),
+            ("workspace_id", f"eq.{workspace_id}"),
+            ("handle", f"in.({','.join(part)})"),
+        ]
+        out |= {r["handle"]: r["id"] for r in _client(c).select(CREATOR, params, limit=CHUNK).rows}
+    return out
+
+
+def stored_creator_ids(creator_ids: list[str], c: SupabaseClient | None = None) -> set[str]:
+    """Which of these creator ids are already stored (a creator the team renamed keeps its id)."""
+    out: set[str] = set()
+    for part in _chunks(creator_ids):
+        params = [("select", "id"), ("id", f"in.({','.join(part)})")]
+        out |= {str(r["id"]) for r in _client(c).select(CREATOR, params, limit=CHUNK).rows}
+    return out
+
+
+def forgotten_creator_ids(creator_ids: list[str], c: SupabaseClient | None = None) -> set[str]:
+    """Which of these creators were forgotten at their request (Forget leaves one history line
+    saying so): the past-creators import never adds them back."""
+    out: set[str] = set()
+    for part in _chunks(creator_ids):
+        params = [("select", "entity_id"), *FORGOTTEN, ("entity_id", f"in.({','.join(part)})")]
+        out |= {str(r["entity_id"]) for r in _client(c).select(HISTORY, params, limit=CHUNK).rows}
+    return out
+
+
+def forgotten_count(workspace_id: str, c: SupabaseClient | None = None) -> int:
+    """How many creators of the workspace were forgotten at their request. Forget keeps no handle,
+    so the import cannot recognise one the team added by hand: the rehearsal shows this count."""
+    params = [("select", "entity_id"), *FORGOTTEN, ("workspace_id", f"eq.{workspace_id}")]
+    page = _client(c).select(HISTORY, params, count=True, limit=1)
+    return page.total or 0
+
+
+def add_creators(rows: list[dict[str, Any]], c: SupabaseClient | None = None) -> None:
+    """Add many new creators in batches (the past-creators import). The caller sends only ids not
+    stored yet (`stored_creator_ids`, `forgotten_creator_ids`), so no record the team keeps is
+    changed."""
+    for part in _chunks(rows):
+        _client(c).upsert(CREATOR, part, on_conflict="id")
+
+
 # ------------------------------------------------------------------------------------------ rounds
 def collabs(
     store_ids: list[str],
@@ -186,7 +248,15 @@ def collabs_gifted(
         ("gift_sent_on", f"lte.{last.isoformat()}"),
         ("order", "gift_sent_on.asc"),
     ]
-    return _client(c).select(COLLAB, params, limit=MAX_ROWS).rows
+    params.append(("order", "id.asc"))
+    rows: list[dict[str, Any]] = []
+    while len(rows) < RESULTS_LIMIT:
+        page = _client(c).select(COLLAB, params, offset=len(rows), limit=PAGE).rows
+        rows += page
+        if len(page) < PAGE:
+            return rows
+    log.warning("Instagram: results read the first %d gift rounds only.", RESULTS_LIMIT)
+    return rows
 
 
 def collabs_with_codes(
@@ -202,6 +272,31 @@ def collabs_with_codes(
         ("or", _codes_filter("discount_code", codes)),
     ]
     return _client(c).select(COLLAB, params, limit=MAX_ROWS).rows
+
+
+def known_collabs(
+    collab_ids: list[str], creator_ids: list[str], c: SupabaseClient | None = None
+) -> tuple[set[str], dict[tuple[str, str], int]]:
+    """For the past-creators import: which of these round ids are already there, and how many
+    rounds each of these creators already has per store."""
+    known: set[str] = set()
+    for part in _chunks(collab_ids):
+        params = [("select", "id"), ("id", f"in.({','.join(part)})")]
+        known |= {str(r["id"]) for r in _client(c).select(COLLAB, params, limit=CHUNK).rows}
+    counts: dict[tuple[str, str], int] = {}
+    for part in _chunks(creator_ids):
+        params = [("select", "creator_id,store_id"), ("creator_id", f"in.({','.join(part)})")]
+        for r in _client(c).select(COLLAB, params, limit=MAX_ROWS).rows:
+            key = (str(r["creator_id"]), str(r["store_id"]))
+            counts[key] = counts.get(key, 0) + 1
+    return known, counts
+
+
+def add_collabs(rows: list[dict[str, Any]], c: SupabaseClient | None = None) -> None:
+    """Add many new gift rounds in batches (the past-creators import). The caller sends only ids not
+    stored yet (`known_collabs`)."""
+    for part in _chunks(rows):
+        _client(c).upsert(COLLAB, part, on_conflict="id")
 
 
 def insert_collab(row: dict[str, Any], c: SupabaseClient | None = None) -> None:
@@ -333,6 +428,10 @@ def _claim(
 
 def _owner(owner: str | None) -> list[tuple[str, str]]:
     return [("owner_id", f"eq.{owner}")] if owner else []
+
+
+def _chunks(items: list[Any]) -> list[list[Any]]:
+    return [items[i : i + CHUNK] for i in range(0, len(items), CHUNK)]
 
 
 def _codes_filter(column: str, codes: list[str]) -> str:

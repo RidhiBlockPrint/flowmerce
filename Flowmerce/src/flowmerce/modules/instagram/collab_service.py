@@ -22,7 +22,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Final
 
 from ..shipping.supabase import SupabaseError
-from . import collabs, data, service, workflow
+from . import collabs, data, service, vetting, workflow
 from . import creator_data as cdata
 from . import creator_frame as cf
 from .service import InputError
@@ -345,17 +345,20 @@ def _figures(rounds: list[dict[str, Any]], code: Mapping[str, Mapping[str, Any]]
 def _per_creator(
     rounds: list[dict[str, Any]], code: Mapping[str, Mapping[str, Any]]
 ) -> list[dict[str, Any]]:
-    """One line per creator, the most code orders first; forgotten creators share one line."""
+    """One line per creator: the most code orders first, then the most posts, then the highest
+    engagement (owner, 18 Dec 2026: who brought the most purchases and engagement, so a creator
+    who posted ranks above one who only took the gift); forgotten creators share one line."""
     lines: dict[str, list[dict[str, Any]]] = {}
     for r in rounds:
         lines.setdefault(str(r.get("creator_id") or ""), []).append(r)
     out: list[dict[str, Any]] = []
     for creator_id, mine in lines.items():
         results = [code[str(r["id"])] for r in mine if str(r["id"]) in code]
+        creator = (mine[0].get("creator") or {}) if creator_id else {}
         out.append(
             {
                 "creator_id": creator_id or None,
-                "handle": (mine[0].get("creator") or {}).get("handle") if creator_id else None,
+                "handle": creator.get("handle"),
                 "label": None if creator_id else REMOVED,
                 "rounds": len(mine),
                 "posts": sum(1 for r in mine if collabs.dated(r.get("stages") or {}, "posted")),
@@ -364,9 +367,17 @@ def _per_creator(
                 "rights_given": sum(
                     1 for r in mine if collabs.dated(r.get("stages") or {}, "rights_given")
                 ),
+                "engagement": vetting.engagement_rate(creator),
             }
         )
-    out.sort(key=lambda x: (-int(x["code_orders"]), -int(x["posts"]), str(x["handle"] or "~")))
+    out.sort(
+        key=lambda x: (
+            -int(x["code_orders"]),
+            -int(x["posts"]),
+            -(x["engagement"] if x["engagement"] is not None else -1.0),
+            str(x["handle"] or "~"),
+        )
+    )
     return out[:RESULT_ROWS]
 
 

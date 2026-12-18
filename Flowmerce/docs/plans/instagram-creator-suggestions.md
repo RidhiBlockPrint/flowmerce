@@ -3,7 +3,17 @@
 **Status (18 Dec 2026):** written at the owner's request ("Write the plan") while the Instagram token is awaited;
 reviewer PASS on the second read. **Revised the same day after the owner's answers** on B2, B3 and B4 (sections 4,
 4a, 5, 6, 12): the system finds creators itself, people who tag us follow the owner's rule, and past collaborators
-are analysed.
+are analysed. **Built 18 Dec 2026 (owner: "Build it"):** section 4a as `scripts/import_past_creators.py` and
+`instagram/past_creators.py`, with these differences from the text below: "Work with again" is the existing
+Collaborations results table per creator, now with Engagement and ranked by code orders, then posts, then
+engagement (extend, not a new card); it shows the chosen period (30, 90 or 365 days, top 50), so a creator gifted
+more than a year ago does not appear there (their record and rounds stay on Creators); link sales are not built
+(the sheets give no link campaign words); the sheets have no post dates for Ridhi, so Posted carries the gift date
+and the round's notes say so; old rounds are closed on the import day; creators we worked with are "conditional"
+(the app allows no more before the four gates are marked) with no re-check date; codes come from the owner's codes
+file only. Engagement is the typed figure from the outreach sheet (likes and comments on a typical post), not yet
+engagement on the posts about us: that needs the Instagram token (phase B). Also decided with "Build it": good engagement for creators who tag us is **2.5%** (the top quarter of our
+own collaborated creators; 3% was too strict) and **mahjong** joins the topic words.
 **Nothing is built.** This is the detailed version of phase B in `instagram-sales-and-creator-finder.md` (section 3),
 whose decisions 6, 7, 8 and 10 the owner approved as recommended on 18 Dec 2026. Before any code:
 
@@ -202,7 +212,7 @@ All in Instagram > Lists, in the existing Creator lists card, saved with its ver
   homedecor, home and living, interior, block print, blockprint, hand block printed, handmade, handcrafted, artisan,
   textile, dining, dining table, table decor, tablescape, table setting, hosting, dinner party, bedroom, bedroom decor,
   bedding, cushion, throw, kitchen, cottage, cottagecore, farmhouse, slow living, vintage home, sustainable home,
-  holiday table, Christmas table, Thanksgiving table. Each word maps to a niche tag; the team can add or remove words.
+  holiday table, Christmas table, Thanksgiving table, mahjong (owner, 18 Dec 2026). Each word maps to a niche tag; the team can add or remove words.
 - **Posts that must match**: 3 of 12.
 - **Followers from / to**: 5,000 / 100,000.
 - **New suggestions a day**: 20 (1-50). **Profiles read a day**: 60 (1-100).
@@ -210,7 +220,7 @@ All in Instagram > Lists, in the existing Creator lists card, saved with its ver
 - **Brands to watch**: filled by the system from CRO > Competitors, each with the handle it found and checked
   (section 4); the team can add or remove brands, and gives a handle only where the system could not find one. At
   most 30.
-- **Good engagement** for people who tagged us: 3% (decision B4), changeable.
+- **Good engagement** for people who tagged us: 2.5% (decision B4, owner 18 Dec 2026), changeable.
 
 These are stored as one new setting, `creator_finding` (`ig_setting`), because Instagram handles contain dots and
 `ig_list_item` keys may not. Found via: suggestions from watched brands' captions use the existing entry
@@ -332,7 +342,7 @@ Changed:
   every run.
 - **Topic words:** a product type added to the catalogue counts from the next run; an archived product's type no
   longer counts when no active product has it.
-- **Tagged us (B4):** never worked with us and 10,000 followers in; 5,000 with 3% engagement in, 5,000 with 2.9% out;
+- **Tagged us (B4):** never worked with us and 10,000 followers in; 5,000 with 2.5% engagement in, 5,000 with 2.4% out;
   9,999 with 2% out; 4,999 out whatever the engagement; a creator we worked with before is never suggested.
 - **Brand handles:** a handle whose account website matches the competitor's website is kept (with and without
   `www.`, `https://`, a trailing slash); a different website is refused; no match leaves the brand for the team.
@@ -380,10 +390,10 @@ Changed:
   new profiles and tops up the Suggested list): 03:30 India time, every day (recommended), a quiet hour on the
   Droplet, so the list is ready when the team starts work.
 - **B4. Decided by the owner (18 Dec 2026):** no customers who already know us, except creators we never worked with
-  who tagged us and have 10,000 followers or more, or 5,000 or more with good engagement. Open: **what counts as
-  good engagement** (likes and comments on a typical post ÷ followers). Recommended: **3% or more**, because accounts
-  of 5,000 to 10,000 followers commonly reach about 2-4% *(an industry rule of thumb, not our own figure)*, and 3% sits
-  above part 2's red-flag line; the team can change it in Lists. Also recommended: no upper follower limit for them.
+  who tagged us and have 10,000 followers or more, or 5,000 or more with good engagement. **Good engagement = 2.5%
+  or more** (likes and comments on a typical post ÷ followers; owner, 18 Dec 2026): among the 222 creators of 5,000+
+  followers we finished a collab with, the middle is 1.2% and the top quarter starts at 2.5% (our own outreach sheet);
+  only 19% reach 3%. The team can change it in Lists. Recommended: no upper follower limit for them.
 - **B5. The token's variable names:** `RIDHI_INSTAGRAM_TOKEN` and `CPC_INSTAGRAM_TOKEN`, or one `INSTAGRAM_TOKEN` if
   one system user covers both brands. The owner chooses when adding it.
 

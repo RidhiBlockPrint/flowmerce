@@ -19,7 +19,7 @@ import { fmtDay, fmtInt } from '../lib/format';
 import { personName } from '../lib/instagram';
 import { useSearchParams } from '../lib/nav';
 import {
-    CLOSE_LABEL, GROUP_LABEL, PERIODS, centsToAmount, changedOnly, costPerPost, handleText, moneyText, postShareText, printsText, stageLabel, stageRows,
+    CLOSE_LABEL, GROUP_LABEL, PERIODS, centsToAmount, changedOnly, costPerPost, handleText, moneyText, postShareText, printsText, rateText, stageLabel, stageRows,
 } from '../lib/instagramCreators';
 import { CREATOR_SQL, ItemHistory, ListSelect, Messages, useRecordSave } from './instagramCreators';
 import { Products } from './instagramPost';
@@ -87,10 +87,10 @@ function Results({ results: r, period, setPeriod, open }) {
         </section>))}
       </div>
       {r.creators.length ? (<div className="table-wrap" style={{ marginTop: 12 }}><table className="t compact">
-        <thead><tr><th>Creator</th><th className="num">Rounds</th><th className="num">Posts</th><th className="num">Code orders</th><th className="num">Net sales</th><th className="num">Rights given</th></tr></thead>
+        <thead><tr><th>Creator</th><th className="num">Rounds</th><th className="num">Posts</th><th className="num" title="Likes and comments on a typical post ÷ followers">Engagement</th><th className="num">Code orders</th><th className="num">Net sales</th><th className="num">Rights given</th></tr></thead>
         <tbody>{r.creators.map((c) => (<tr key={c.creator_id ?? 'removed'}>
           <td>{c.creator_id ? <button type="button" className="link-btn" onClick={() => open('creator', c.creator_id)}>{handleText(c.handle)}</button> : <span className="muted">{c.label}</span>}</td>
-          <td className="num">{c.rounds}</td><td className="num">{c.posts}</td>
+          <td className="num">{c.rounds}</td><td className="num">{c.posts}</td><td className="num">{rateText(c.engagement)}</td>
           <td className="num">{r.sales_available ? fmtInt(c.code_orders) : '—'}</td>
           <td className="num">{r.sales_available ? moneyText(c.net) : '—'}</td>
           <td className="num">{c.rights_given}</td>

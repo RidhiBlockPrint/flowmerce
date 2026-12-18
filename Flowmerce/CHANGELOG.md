@@ -2,6 +2,26 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Instagram: past creators from the outreach sheets)
+
+### Added
+- **Past-creators import** (owner, 18 Dec 2026: "Build it"; plan `docs/plans/instagram-creator-suggestions.md`,
+  4a): `scripts/import_past_creators.py` turns the team's two outreach workbooks into Instagram creators (handle,
+  name, country, followers, likes and comments on a typical post; a creator we worked with is "conditional", the most
+  the app allows before the four gates are marked) and gift rounds (one per creator, brand and ship day; Posted from
+  the sheet, on the gift date when the sheet has no post date; rounds not still waiting are closed on the import day,
+  and their notes say so). Only the named columns are read: phones, emails, home addresses and order ids stay in the
+  sheets, and the script prints counts. Discount codes come only from the owner's codes file. It only adds: a
+  creator the team has keeps its record, a forgotten creator is never added back. Rehearsal by default; `--write`
+  only after the owner's yes; the way back is in the script's header. Rehearsal on 18 Dec: 1,882 creators and 598
+  gift rounds to add, 62 still open, 6 with a confirmed code; nothing written yet.
+
+### Changed
+- **Collaborations results per creator** show **Engagement** (likes and comments on a typical post ÷ followers) and
+  rank by code orders, then posts, then engagement (owner: who brought the most purchases and engagement). The
+  period results read up to 2,000 gift rounds in pages of 1,000 (was one read of 500), since a year of past gifts is
+  about 600.
+
 ## 2026-12-18 (Links open the right brand; Back keeps every step)
 
 ### Fixed

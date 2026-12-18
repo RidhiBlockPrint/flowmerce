@@ -158,9 +158,11 @@ function results(cw, f, brand, days) {
   const byCreator = [...new Set(mine.map((r) => r.creator_id))].map((id) => {
     const rows = mine.filter((r) => r.creator_id === id);
     const fig = figures(rows);
+    const c = cw.creators.find((x) => x.id === id);
+    const engagement = c?.followers && c.median_likes !== null && c.median_comments !== null ? (c.median_likes + c.median_comments) / c.followers : null;
     return { creator_id: id, handle: rows[0].handle, label: id ? null : 'Removed creator', rounds: rows.length, posts: fig.posts, code_orders: fig.code_orders, net: fig.net,
-      rights_given: rows.filter((r) => r.stages.rights_given).length };
-  });
+      rights_given: rows.filter((r) => r.stages.rights_given).length, engagement };
+  }).sort((a, b) => (b.code_orders - a.code_orders) || (b.posts - a.posts) || ((b.engagement ?? -1) - (a.engagement ?? -1)));
   return { days, first, last: f.today, sales_available: true, brands: Object.fromEntries(brands.map((b) => [b, figures(mine.filter((r) => r.brand === b))])), creators: byCreator };
 }
 
