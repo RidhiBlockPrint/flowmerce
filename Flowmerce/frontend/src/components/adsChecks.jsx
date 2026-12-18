@@ -10,7 +10,7 @@
  * ("Not fixed") and, on the live copy, "Read again now" one ad from Meta. One request when the page opens
  * (/api/ads/checks); the buttons send one each, only when pressed. A part the server could not check is under Updates.
  * Errors: a mark or read that fails says why in a toast (it names the ad) and the list stays as it was. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
 import { CHECK_KIND, CHECK_LEVEL, CHECK_TONE, usd } from '../lib/ads';
 import { useChangeable } from '../lib/app';
@@ -24,10 +24,12 @@ import { Notice } from './notices';
 // The owner's list length (2 Dec 2026): 15 rows a page.
 const ROWS = 15;
 
-export function AdsChecksTab({ brand }) {
+/** `part` comes from a link (a Set-up check card on Today): the list it is in, "fix" or "look". */
+export function AdsChecksTab({ brand, part = null }) {
     const q = useApi(`/ads/checks${qs({ brand })}`);
-    const [show, setShow] = useState('fix');
-    const actions = useCheckActions(brand, q.reload);
+    const [show, setShow] = useState(part === 'look' ? 'look' : 'fix');
+    useEffect(() => { if (part === 'look' || part === 'fix') setShow(part); }, [part]);
+    const actions = useCheckActions(brand, q);
     const changeable = useChangeable('ads');
     return (<AdsGate query={q}>
       {(d) => {
@@ -57,18 +59,19 @@ export function AdsChecksTab({ brand }) {
 }
 
 /** Mark fixed, Not fixed and Read again now: one request each, the button busy meanwhile, the list read again after. */
-function useCheckActions(brand, reload) {
+function useCheckActions(brand, q) {
     const toast = useToast();
     const [busy, setBusy] = useState(null);   // the id of the problem or ad being sent
+    // Busy until the list is read again, so a problem cannot be sent twice meanwhile (tester review, 18 Dec 2026).
+    useEffect(() => setBusy(null), [q.data]);
     const send = async (key, path, body, said) => {
         setBusy(key);
         try {
             const out = await api.post(`/ads/checks/${path}${qs({ brand })}`, body);
             toast.ok(said(out));
-            reload();
+            q.reload();
         } catch (e) {
             toast.error(e);
-        } finally {
             setBusy(null);
         }
     };
@@ -96,6 +99,8 @@ function ProblemTable({ rows, tools }) {
             <span className="sub" title={p.where}>{CHECK_LEVEL[p.level] ?? ''}{p.where}</span></td>
           <td className="small" style={{ minWidth: 220 }}>{p.problem}
             {p.link ? <div className="muted xs" style={{ wordBreak: 'break-all' }}>{p.link}</div> : null}
+            {/* On a phone the What to do column is hidden, so it goes under the problem (tester review, 18 Dec 2026). */}
+            <div className="only-sm muted xs mt-4"><b>What to do:</b> {p.fix}</div>
             {p.still_found ? <div className="xs mt-4"><Pill tone="warn">Still found</Pill> after {p.still_found.by} marked it fixed
               on {fmtDateTime(p.still_found.at)}.</div> : null}</td>
           <td className="small muted hide-sm" style={{ minWidth: 180 }}>{p.fix}</td>

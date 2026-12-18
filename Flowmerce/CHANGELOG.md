@@ -2,6 +2,46 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Ads: fixes from the tester review)
+
+### Fixed
+Found by a workflow test of the whole Meta Ads module (owner, 18 Dec 2026: "fix all those which can be done without
+my decision"). No switch, no new request when a page opens, no database change. The points that need an owner
+decision are listed in `docs/plans/ads-module.md` (Tester review) and were not changed.
+- **Meta read problems show.** Overview's account line warns when the last read failed (with Meta's reason), when an
+  account was never read, or when Meta figures are more than 3 hours old; an expired sign-in now says "has expired", and one with only hours left "expires within a day".
+- **Campaigns headline** adds only the campaigns the filters show, keeps Meta and Google apart (no Google ROAS judged
+  against the Meta target), and counts "Meta below target"; Google rows get no target colour. Ad sets with the same
+  name are no longer merged into one group row.
+- **Past days on Overview** say "The call on <date>" and no longer show today's to-do list as if it were for then.
+  Today's store line says "not final" while the last days' ad spend is still missing, and hides "Not spending" cards
+  then.
+- **Marks:** Diagnosis Done or Skip holds 7 days, then a leak still found is open again. Budget, rule and offer
+  cards get their own mark per call, so marking one no longer hides a later, different one (old marks of these
+  three kinds show once more). A mark button no longer flashes back before the page has reloaded.
+- **Campaign types:** a campaign budget set as a lifetime budget counts as CBO. Product lines match whole words
+  ("alts" no longer matches "salts"), items before shapes ("Round quilt" is Quilt), "striped" and "scalloped" count.
+- **Comparison days** must end before the chosen days start; the page says what to pick.
+- **Audiences:** a product with spend and no sales says "No sales at all" (was "Nothing to fix"); "too little spend
+  to judge" is said as such. Reasons say "all products" or "this product line" (was "the whole account").
+- **Rules:** "Red" cannot be above "Green", "Lower" above "Raise", or "Stop" above "Scale"; a rupee rate less than
+  half or more than double today's is refused as a typing slip; the highest live discount may be 0 (check off);
+  errors name the setting as the page shows it; unsaved changes (only the fields typed in, so a rule someone else
+  saved meanwhile is never put back) survive moving between tabs, and closing the tab asks.
+- **Meta read:** stops for Meta's ad-account and app limits too, and asks Meta nothing more in a round once a limit
+  is reached; a Meta API version Meta no longer accepts is not retried every 5 minutes; a failed sign-in check keeps
+  the saved expiry; an unexpected error lets go of the account's lock; Diagnosis logs a store report it could not read.
+- **Smaller:** Today says how many cards of a kind wait past the six shown; "Open Set-up check" opens the list the
+  problem is in; Checks shows "What to do" on phones; the Look again day says it is the ad account's day; the hook
+  tooltip says 3-second views ÷ impressions; ad statuses other than active or paused show their own name; a test ad
+  with no post id no longer says "post None"; days live cannot be negative for past ranges.
+- Files: `modules/ads/` (`audiences.py`, `data.py`, `meta.py`, `metrics.py`, `service.py`, `setup_checks.py`,
+  `sync.py`, `today.py`, `today_service.py`), `frontend/src/views/Ads.jsx`, `components/adsAudiences.jsx`,
+  `adsChecks.jsx`, `adsOverview.jsx`, `adsToday.jsx`, `lib/ads.js`, the demo, and tests (new
+  `tests/unit/ads/test_tester_fixes.py`, `frontend/tests/ads-tester-fixes.test.mjs`).
+- Way back: revert this commit; nothing is stored differently, except that marks made after it on budget, rule and
+  offer cards use the new ids and would show once more.
+
 ## 2026-12-18 (Ads > Audiences: clearer page)
 
 ### Changed

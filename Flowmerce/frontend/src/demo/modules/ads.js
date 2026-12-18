@@ -476,7 +476,7 @@ function actionList(c, db) {
   const camps = campaignRows(recent);
   for (const camp of camps.filter((x) => x.health?.call && x.health.call.key !== 'hold')) {
     const call = camp.health.call;
-    push({ id: `budget:${camp.id}`, group: 'budget', title: camp.name, where: 'Campaign budget', current: `$${Math.round(camp.daily_budget)}/day`, proposed: `$${call.new_budget}/day`,
+    push({ id: `budget:${camp.id}:${call.key}`, group: 'budget', title: camp.name, where: 'Campaign budget', current: `$${Math.round(camp.daily_budget)}/day`, proposed: `$${call.new_budget}/day`,
       evidence: call.why, confidence: 'High', daily_impact: call.new_budget - Math.round(camp.daily_budget) });
   }
   const ads = metaAds(recent);
@@ -665,7 +665,7 @@ export const routes = [
     return { brand: c.brand, reporting_currency: 'USD', today: isoOf(todayNum()), data_from: isoOf(todayNum() - HISTORY_DAYS),
       product_lines: [...new Set(c.acc.campaigns.map((x) => x.line))].map((key) => ({ key, label: LINES[key] })),
       accounts: ['meta', 'google'].map((p) => ({ platform: p, ...ACCOUNTS[c.brand][p], status: 'ok', last_read_at: hoursAgo(0.6),
-        token_days_left: p === 'meta' ? 57 : null, converted_at: ACCOUNTS[c.brand][p].currency === 'INR' ? c.rules.fx_rate : null })) };
+        token_days_left: p === 'meta' ? 57 : null, token_expired: false, converted_at: ACCOUNTS[c.brand][p].currency === 'INR' ? c.rules.fx_rate : null })) };
   }],
   ['GET', '/ads/overview', ({ query, db }) => {
     const c = ctx(query, db);
@@ -916,6 +916,13 @@ export const routes = [
     }
     if (next.cbo_min_ads > next.cbo_max_ads) throw new DemoError(400, 'The smallest number of ads in a CBO cannot be above the largest.', 'bad_request');
     if (next.extend_roas > next.win_roas) throw new DemoError(400, "'More days: ROAS at least' cannot be above 'Win: ROAS at least'.", 'bad_request');
+    // As metrics.ORDERED_RULES (tester review, 18 Dec 2026).
+    for (const [low, high, words] of [['gate_red', 'gate_green_3d', "'Red: MER below' cannot be above 'Green: 3-day MER at least'."],
+        ['gate_red', 'gate_green_7d', "'Red: MER below' cannot be above 'Green: 7-day MER at least'."],
+        ['budget_down_7d', 'budget_up_7d', "'Lower: 7-day ROAS below' cannot be above 'Raise: 7-day ROAS at least'."],
+        ['budget_down_3d', 'budget_up_3d', "'Lower: 3-day ROAS below' cannot be above 'Raise: 3-day ROAS at least'."],
+        ['stop_roas', 'scale_roas', "'Stop: ROAS below' cannot be above 'Scale or proven: ROAS at least'."]])
+        if (next[low] > next[high]) throw new DemoError(400, words, 'bad_request');
     const extended = next.test_spend + next.test_spend * next.extend_days / 3;
     if (extended >= next.proven_spend) throw new DemoError(400, `The test spend plus ${next.extend_days} more days ($${Math.round(extended).toLocaleString('en-US')}) must stay under the proven spend ($${next.proven_spend}): give fewer days or raise the proven spend.`, 'bad_request');
     if (next.fx_rate !== c.rules.fx_rate) next.fx_from = isoOf(todayNum());
@@ -1127,8 +1134,9 @@ function segFlag(split, s, line, r, against = 'line') {
   if (!(line.purchases > 0)) return null;
   const cost = line.spend / line.purchases;
   if (s.spend < r.segment_spend_x * cost) return null;
-  if (!(s.purchases > 0)) return { kind: 'no_sale', why: `No sale on ${audMoney(s.spend)}: ${(s.spend / cost).toFixed(1)}× the ${against}'s cost per purchase (${audMoney(cost)}).`, do: AUD_DO[split] };
-  if (s.roas < (line.value / line.spend) * r.segment_weak_pct / 100) return { kind: 'weak', why: `ROAS ${s.roas.toFixed(2)} against ${(line.value / line.spend).toFixed(2)} for the whole ${against}.`, do: AUD_DO[split] };
+  const words = { line: 'this product line', account: 'all products' }[against] ?? against;
+  if (!(s.purchases > 0)) return { kind: 'no_sale', why: `No sale on ${audMoney(s.spend)}: ${(s.spend / cost).toFixed(1)}× the cost per purchase of ${words} (${audMoney(cost)}).`, do: AUD_DO[split] };
+  if (s.roas < (line.value / line.spend) * r.segment_weak_pct / 100) return { kind: 'weak', why: `ROAS ${s.roas.toFixed(2)} against ${(line.value / line.spend).toFixed(2)} for ${words}.`, do: AUD_DO[split] };
   return null;
 }
 /** As audiences.grid_tone: a row's colour against its list (line: spend, purchases, value). */
@@ -1327,6 +1335,7 @@ function todayAnswer(c, db) {
     store: { from: overview.from, to: overview.to, mer, break_even: breakEven, state, sales: m.sales_ex_bulk.value,
       spend: m.total_spend.value, platforms: claimed.map((p) => ({ platform: p.platform, roas: p.roas, value: p.value })) },
     cards: cards.filter((x) => x.state === 'open').sort(rank),
+    held_back: {},  // the sample never has more than six cards of a kind
     later: cards.filter((x) => x.state === 'later').sort((x, y) => x.look_again.localeCompare(y.look_again)),
     marked: cards.filter((x) => x.state === 'done' || x.state === 'dismissed'),
     waiting: waiting.slice(0, 15), waiting_count: waiting.length,

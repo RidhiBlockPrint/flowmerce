@@ -127,7 +127,7 @@ PRODUCT_LINES: list[tuple[str, str, tuple[str, ...]]] = [
     ("quilt", "Quilt", ("quilt",)),
     ("skirt", "Tree skirt", ("tree skirt", "skirt")),
     ("round", "Round tablecloth", ("round", "oval")),
-    ("stripe", "Stripe tablecloth", ("stripe", "scallop")),
+    ("stripe", "Stripe tablecloth", ("stripe", "striped", "scallop", "scalloped")),
     ("runner", "Table runner", ("runner",)),
     ("pillow", "Pillow cover", ("pillow", "cushion")),
     ("rectangle", "Rectangle tablecloth", ("rectangle", "tablecloth", "table cloth", " tc ")),
@@ -143,6 +143,29 @@ def rules_for(brand: str, saved: dict[str, Any]) -> dict[str, float]:
         if k in out and isinstance(v, int | float):
             out[k] = float(v)
     return out
+
+
+# Pairs of rules where the first must not be above the second, or the page gives two opposite
+# answers at once (tester review, 18 Dec 2026), with the message the page shows.
+ORDERED_RULES: tuple[tuple[str, str, str], ...] = (
+    ("gate_red", "gate_green_3d", "'Red: MER below' cannot be above 'Green: 3-day MER at least'."),
+    ("gate_red", "gate_green_7d", "'Red: MER below' cannot be above 'Green: 7-day MER at least'."),
+    (
+        "budget_down_7d",
+        "budget_up_7d",
+        "'Lower: 7-day ROAS below' cannot be above 'Raise: 7-day ROAS at least'.",
+    ),
+    (
+        "budget_down_3d",
+        "budget_up_3d",
+        "'Lower: 3-day ROAS below' cannot be above 'Raise: 3-day ROAS at least'.",
+    ),
+    (
+        "stop_roas",
+        "scale_roas",
+        "'Stop: ROAS below' cannot be above 'Scale or proven: ROAS at least'.",
+    ),
+)
 
 
 def check_rule_changes(changes: dict[str, Any], current: dict[str, float]) -> dict[str, float]:
@@ -161,6 +184,9 @@ def check_rule_changes(changes: dict[str, Any], current: dict[str, float]) -> di
         raise ValueError("The smallest number of ads in a CBO cannot be above the largest.")
     if merged["extend_roas"] > merged["win_roas"]:
         raise ValueError("'More days: ROAS at least' cannot be above 'Win: ROAS at least'.")
+    for low, high, words in ORDERED_RULES:
+        if merged[low] > merged[high]:
+            raise ValueError(words)
     if extended_spend(merged) >= merged["proven_spend"]:
         raise ValueError(
             f"The test spend plus {merged['extend_days']:g} more days "
@@ -260,25 +286,52 @@ def funnel_drops(sums: dict[str, float], spend: float) -> list[dict[str, Any]]:
     return out
 
 
+def _whole_words(words: tuple[str, ...]) -> re.Pattern[str]:
+    """Any of `words` (or its plural) as a whole word: letters and digits on either side, or a
+    hyphen ("year-round"), make it part of another word. Underscores and bars separate words, as
+    in "TC_ABO_Testing"."""
+    alts = "|".join(re.escape(w.strip()) for w in words)
+    return re.compile(rf"(?<![a-z0-9-])(?:{alts})(?:e?s)?(?![a-z0-9-])")
+
+
+LINE_WORDS = {key: _whole_words(words) for key, _label, words in PRODUCT_LINES if words}
+# The item decides first and the shape only for tablecloths, as for the store's products
+# (audiences.item_line): "Stripe Runner" sells runners, "Round 2 - Runner" too.
+ITEM_LINES = ("quilt", "skirt", "runner", "pillow")
+SHAPE_LINES = ("round", "stripe")
+
+
 def product_line(name: str) -> str:
-    """The product line a campaign sells, from its name ('all' when none matches)."""
-    n = f" {name.lower()} "
-    for key, _label, words in PRODUCT_LINES:
-        if any(w in n for w in words):
+    """The product line a campaign sells, from its name ('all' when none matches). Whole words only:
+    "Ground", "Background" and "Year-round" were read as round tablecloths and paired winners with
+    the wrong scaling campaign (tester review, 18 Dec 2026)."""
+    n = name.lower()
+    for key in (*ITEM_LINES, *SHAPE_LINES, "rectangle"):
+        if LINE_WORDS[key].search(n):
             return key
     return "all"
 
 
-def campaign_type(name: str, objective: str | None, daily_budget: float | None) -> str:
-    """cbo (one budget for the campaign), abo (a budget per ad set), catalog or retargeting."""
+def campaign_type(
+    name: str, objective: str | None, daily_budget: float | None, lifetime: bool = False
+) -> str:
+    """cbo (one budget for the campaign, a day's or the whole run's), abo (a budget per ad set),
+    catalog or retargeting. `lifetime`: the campaign has a lifetime budget, which also makes it a
+    CBO; without it such a campaign's ads were judged as tests (tester review, 18 Dec 2026)."""
     n = name.lower()
     if "catalog" in n or (objective or "").upper() == "PRODUCT_CATALOG_SALES":
         return "catalog"
     if "retarget" in n or "remarket" in n:
         return "retargeting"
-    if daily_budget is not None or re.search(r"\bcbo\b", n):
+    if daily_budget is not None or lifetime or re.search(r"\bcbo\b", n):
         return "cbo"
     return "abo"
+
+
+def has_lifetime_budget(campaign: Mapping[str, Any]) -> bool:
+    """Whether a saved campaign has a lifetime budget (Meta sends 0 when it has none)."""
+    value = campaign.get("lifetime_budget")
+    return value is not None and float(value) > 0
 
 
 def ad_code(name: str) -> str:

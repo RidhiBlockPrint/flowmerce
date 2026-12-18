@@ -600,7 +600,7 @@ def test_tablets_with_two_orders_at_a_low_roas_are_flagged_against_the_whole_acc
         s for s in account_view(a_weak_tablet_account())["device"]["segments"] if s["flag"]
     )
     assert tablet["label"] == "Tablets" and tablet["flag"]["kind"] == "weak"
-    assert tablet["flag"]["why"] == "ROAS 0.60 against 2.76 for the whole account."
+    assert tablet["flag"]["why"] == "ROAS 0.60 against 2.76 for all products."
     assert tablet["flag"]["do"].startswith("Exclude this device for the account")
 
 
@@ -628,7 +628,9 @@ def test_a_no_sale_device_says_the_accounts_cost_per_purchase() -> None:
         place_row("facebook|feed|ipad", 60, 0, 0),
     ]
     (flagged,) = [s for s in account_view(rows)["device"]["segments"] if s["flag"]]
-    assert flagged["flag"]["why"] == "No sale on $60: 1.7× the account's cost per purchase ($36)."
+    assert flagged["flag"]["why"] == (
+        "No sale on $60: 1.7× the cost per purchase of all products ($36)."
+    )
 
 
 def test_today_gets_device_placement_and_age_flags_but_never_the_full_combinations() -> None:

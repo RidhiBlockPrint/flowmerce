@@ -199,6 +199,29 @@ Every number above is a setting on the Rules tab, per brand. No Google rules exi
 6. **Hosted copy:** the same keys must be added to Render's Environment page before the module works there
    (`docs/operations/hosting-render.md`).
 
+## Tester review (18 Dec 2026)
+
+A workflow test of the whole module found about 25 problems. Those that needed no business decision were fixed the
+same day (see CHANGELOG, "Ads: fixes from the tester review"). These wait for the owner and were not changed:
+1. A Stop card and an Add card can name the same ad on Today (which wins?).
+2. ABO → CBO: whether a newly moved winner may be paused by the rules, and how a budget raise there relates to the
+   Campaigns call and its 72 hours.
+3. A proven winner is stopped after one weak week (should lifetime results protect it?).
+4. Diagnosis waits 3 settled days; 7 would be steadier but slower.
+5. Diagnosis can raise false alarms on small numbers (no statistical test).
+6. Ridhi's ad account time zone is not confirmed on the live account.
+7. Per-ad rules are not applied to Today's Stop cards or campaign totals.
+8. The Today / Checks split of offer cards (owner-approved 12 Dec) and the "fixed" mark on a vertical video never
+   expiring.
+9. Audiences: luck on small groups, and age and placement lists counting the same sale twice.
+10. Remakes skip paused winners (reading them costs Meta calls).
+11. Hook rate: its name and its 20% threshold.
+12. Google brand campaigns: misspelt brand names are not counted as brand.
+13. "Quilt + Pillow" bundles count under the first product line only.
+14. Comparing an unfinished today with a full day.
+15. The company view (both brands) uses Ridhi's "today".
+16. Shared frame: the back button, filters in links, and opening a link with `?brand=` (all modules).
+
 ## How it would be built
 
 Same shape as the CRO module. Keys stay in `.env` (and Render's environment), are never stored in Supabase and

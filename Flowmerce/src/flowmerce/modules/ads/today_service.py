@@ -95,6 +95,10 @@ def _today(brand: str) -> dict[str, Any]:
     )
     rows, st, _w = _ad_rows(ads, until)
     found, young, runs = _ad_cards(c, rows)
+    if store[0] is not None and not store[0]["complete"]:
+        # Days not read yet look like $0 spend: no "Not spending" card until they are (tester
+        # review, 18 Dec 2026).
+        found = [x for x in found if x["group"] != "idle"]
     if setup[0] is not None:  # Shopify's codes are judged on Ads > Checks only
         inputs = service.with_planned(c, rows, st, {**setup[0], "codes": None})
         problems = service.setup_problems(c, rows, st, inputs)
@@ -103,12 +107,14 @@ def _today(brand: str) -> dict[str, Any]:
     act, too_young = rules.too_early([*found, *dx[0], *google[0]], _by_id(rows), c.to)
     marked = rules.with_marks(act, marks[0], c.today)
     waiting = _unique([*too_young, *young, *runs])
+    open_cards = [x for x in marked if x["state"] == "open"]
     return {
         "brand": brand,
         "as_of": c.to.isoformat(),
         "today": c.today.isoformat(),
         "store": store[0],
-        "cards": rules.ranked([x for x in marked if x["state"] == "open"]),
+        "cards": rules.ranked(open_cards),
+        "held_back": rules.held_back(open_cards),
         "later": sorted(
             _unique([x for x in marked if x["state"] == "later"]), key=lambda x: x["look_again"]
         ),
