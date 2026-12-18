@@ -12,29 +12,42 @@
  * Under the grid: the month's purpose mix and, per brand, the share of posts with AI-made media (organic first).
  * Full access adds "New post" and a "+" on each day; View only sees the same calendar without them. For one brand with
  * a weekly series, Full access also has "Fill month" (instagramWeekSeries.jsx; owner, 18 Dec 2026).
+ * Calmer cards (owner, 18 Dec 2026; docs/plans/instagram-post-panel.md, phase B), while INSTAGRAM_STAGE_PANEL is on:
+ * each card shows the format, a short title, the stage (word and colour) and the initials of who has it, a red mark
+ * only when late, the brand dot on All; colour means the stage, purpose and pillar stay filters. A day shows three
+ * cards, then "+N more", which opens that day in place. On a phone the calendar opens as the list. Off: as before.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { qs, useApi } from '../lib/api';
-import { useChangeable } from '../lib/app';
+import { useApp, useChangeable } from '../lib/app';
 import { useQueryChoice, useSearchParams } from '../lib/nav';
 import { fmtDay } from '../lib/format';
-import { FLAG_LABEL, FLAG_TONE, STEP_LABEL, aiLine, dayEntries, filterPosts, labelOf, purposeMix } from '../lib/instagram';
+import { FLAG_LABEL, FLAG_TONE, STAGE_LABEL, STAGE_ORDER, STAGE_SHORT, STEP_LABEL, aiLine, cardFacts, dayCards, dayEntries, filterPosts, labelOf, personName, purposeMix } from '../lib/instagram';
 import { MonthNav, WEEKDAYS, monthDays } from './calendar';
 import { NewPostDialog } from './instagramPost';
 import { FillMonthButton } from './instagramWeekSeries';
 import { IgError, useReloadAfterPost } from './instagramWork';
+import { Icon } from './Icon';
 import { BrandTag, Button, Card, Empty, LoadingBlock, Pill } from './ui';
 
 const SHOWN_PER_DAY = 4;
 const byPostTime = (a, b) => String(a.publish_at).localeCompare(String(b.publish_at));
+// The width where globals.css shrinks the month grid (.lanecal, 760px): narrower, the calendar opens as the list.
+const PHONE_QUERY = '(max-width: 760px)';
+// Every stage a calendar card can show (archived posts are not on the calendar).
+const CALENDAR_STAGES = [...STAGE_ORDER, 'posted', 'finished'];
+const FORMAT_ICON = { reel: 'video', carousel: 'copy', image: 'image', story: 'clock' };
 const indiaMonth = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7);
 
 export function CalendarPage({ brand }) {
     const [sp, setSp] = useSearchParams();
     const month = /^\d{4}-\d{2}$/.test(sp.get('month') ?? '') ? sp.get('month') : indiaMonth();
     // In the address, so a shared link opens the same calendar view (owner, 18 Dec 2026).
+    const { me } = useApp();
+    const stageCards = !(me?.pagesOff ?? []).includes('instagramStagePanel');
+    const phone = usePhone();
     const [mode, setMode] = useQueryChoice('show', { allowed: ['posts', 'work'], fallback: 'posts' });
-    const [view, setView] = useQueryChoice('view', { allowed: ['month', 'list'], fallback: 'month' });
+    const [view, setView] = useQueryChoice('view', { allowed: ['month', 'list'], fallback: stageCards && phone ? 'list' : 'month' });
     const [filters, setFilters] = useState({ purpose: '', format: '', pillar: '', step: '', person: '', late: false });
     const [adding, setAdding] = useState(null);
     const canChange = useChangeable('instagram');
@@ -63,8 +76,9 @@ export function CalendarPage({ brand }) {
           <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={filters.late} onChange={(e) => set('late', e.target.checked)}/>Late only</label>
         </div>
         {view === 'month' ? <MonthGrid month={month} today={d.today} posts={posts} mode={mode} filters={filters} lists={d.lists} canChange={canChange}
-            onOpen={(id) => go({ post: id })} onAdd={(day) => setAdding({ day })}/>
-          : <PostList posts={posts.filter((p) => p.publish_day.startsWith(month)).sort(byPostTime)} lists={d.lists} onOpen={(id) => go({ post: id })}/>}
+            cards={stageCards ? { people: d.people, brandDot: !brand } : null} onOpen={(id) => go({ post: id })} onAdd={(day) => setAdding({ day })}/>
+          : <PostList posts={posts.filter((p) => p.publish_day.startsWith(month)).sort(byPostTime)} lists={d.lists}
+              cards={stageCards ? { people: d.people, brandDot: !brand } : null} onOpen={(id) => go({ post: id })}/>}
       </Card>
       <Card className="span-12" title="This month">
         <div className="row-wrap" style={{ gap: 16 }}>
@@ -78,9 +92,18 @@ export function CalendarPage({ brand }) {
     </div>);
 }
 
-function MonthGrid({ month, today, posts, mode, filters, lists, canChange, onOpen, onAdd }) {
+/** True on a phone-width screen (read once the page is in the browser). */
+function usePhone() {
+    const [phone, setPhone] = useState(false);
+    useEffect(() => { setPhone(typeof matchMedia === 'function' && matchMedia(PHONE_QUERY).matches); }, []);
+    return phone;
+}
+
+/** `cards` (while INSTAGRAM_STAGE_PANEL is on): { people, brandDot } for the stage cards; null keeps the old chips. */
+function MonthGrid({ month, today, posts, mode, filters, lists, canChange, cards, onOpen, onAdd }) {
     const byDay = dayEntries(posts, mode, filters);
-    return (<div className="lanecal has-head" role="grid" aria-label={`Instagram ${mode === 'work' ? 'work' : 'posts'} by day`}>
+    const [openDay, setOpenDay] = useState('');
+    return (<><div className="lanecal has-head" role="grid" aria-label={`Instagram ${mode === 'work' ? 'work' : 'posts'} by day`}>
       {WEEKDAYS.map((w) => <div key={w} className="lanecal-head" role="columnheader">{w}</div>)}
       {monthDays(month).map((day) => {
           const items = byDay[day] ?? [];
@@ -88,11 +111,44 @@ function MonthGrid({ month, today, posts, mode, filters, lists, canChange, onOpe
             className={`lanecal-day${day === today ? ' today' : ''}${day < today ? ' past' : ''}${day.slice(0, 7) !== month ? ' other' : ''}`} style={{ cursor: 'default' }}>
             <span className="lanecal-num">{Number(day.slice(8))}
               {canChange && day >= today ? <button type="button" className="btn ghost xs" aria-label={`New post on ${fmtDay(day)}`} onClick={() => onAdd(day)}>+</button> : null}</span>
-            {items.slice(0, SHOWN_PER_DAY).map(({ post, step }) => <Chip key={`${post.id}:${step?.step ?? ''}`} post={post} step={step} lists={lists} onOpen={onOpen}/>)}
-            {items.length > SHOWN_PER_DAY ? <span className="lanecal-more">+{items.length - SHOWN_PER_DAY} more</span> : null}
+            {cards ? <DayCards day={day} items={items} open={openDay === day} onToggle={() => setOpenDay(openDay === day ? '' : day)} lists={lists} cards={cards} onOpen={onOpen}/> : <>
+              {items.slice(0, SHOWN_PER_DAY).map(({ post, step }) => <Chip key={`${post.id}:${step?.step ?? ''}`} post={post} step={step} lists={lists} onOpen={onOpen}/>)}
+              {items.length > SHOWN_PER_DAY ? <span className="lanecal-more">+{items.length - SHOWN_PER_DAY} more</span> : null}
+            </>}
           </div>);
       })}
-    </div>);
+    </div>{cards ? <StageKey/> : null}</>);
+}
+
+/** The stage codes the narrow grid uses (globals.css shows this key only there). */
+function StageKey() {
+    return (<p className="ig-stage-key small muted">{CALENDAR_STAGES.map((stage) => `${STAGE_SHORT[stage]} ${STAGE_LABEL[stage]}`).join(' · ')}</p>);
+}
+
+/** A day's stage cards: three, then "+N more", which shows the rest in place ("Show less" folds them again). */
+function DayCards({ day, items, open, onToggle, lists, cards, onOpen }) {
+    const { shown, more } = dayCards(items, open);
+    return (<>
+      {shown.map(({ post, step }) => <StageCard key={`${post.id}:${step?.step ?? ''}`} post={post} step={step} lists={lists} cards={cards} onOpen={onOpen}/>)}
+      {more ? <button type="button" className="lanecal-more ig-more" aria-label={`${more} more on ${fmtDay(day)}`} onClick={onToggle}>+{more} more</button> : null}
+      {open && items.length > dayCards(items).shown.length ? <button type="button" className="lanecal-more ig-more" onClick={onToggle}>Show less</button> : null}
+    </>);
+}
+
+/** A post, or in "All work" one of its steps: format, short title, stage word in the stage colour, initials, late. */
+function StageCard({ post, step, lists, cards, onOpen }) {
+    const f = cardFacts(post, step, cards.people);
+    const format = labelOf(lists, 'format', post.format);
+    const says = `${post.title} · ${format} · ${f.word}${f.owner ? ` · ${f.owner}` : ''}${f.late ? ' · late' : ''}`;
+    // The label carries everything, since the narrow grid hides the title and the stage word.
+    return (<button type="button" className={`ig-card stage-${f.stage}${f.late ? ' late' : ''}`} onClick={() => onOpen(post.id)} title={says} aria-label={says}>
+      <span className="ig-card-top">
+        {cards.brandDot ? <span className={`brand-dot ${post.brand}`}/> : null}
+        <Icon name={FORMAT_ICON[post.format] ?? 'image'} size="sm" title={format}/>
+        <span className="lane-text">{post.title}</span>
+      </span>
+      <span className="ig-card-foot"><span className="ig-stage-word"><span className="ig-word-long">{f.word}</span><span className="ig-word-short" aria-hidden="true">{f.short}</span></span>{f.owner ? <span>{f.owner}</span> : null}{f.late ? <b className="ig-late">Late</b> : null}</span>
+    </button>);
 }
 
 /** A post (or one of its steps) on a day: purpose colour, brand dot, step name in "All work", red when late. */
@@ -107,8 +163,11 @@ function Chip({ post, step, lists, onOpen }) {
     </button>);
 }
 
-function PostList({ posts, lists, onOpen }) {
+/** `cards` (while INSTAGRAM_STAGE_PANEL is on): each row says what a card says (StageRow); null keeps today's rows. */
+function PostList({ posts, lists, cards, onOpen }) {
     if (!posts.length) return <Empty icon="calendar" title="No posts this month">Use New post, or put an idea in the calendar from Ideas.</Empty>;
+    if (cards) return (<ul className="col" style={{ listStyle: 'none', padding: 0, margin: 0, gap: 0 }}>
+      {posts.map((p) => <StageRow key={p.id} post={p} lists={lists} cards={cards} onOpen={onOpen}/>)}</ul>);
     return (<ul className="col" style={{ listStyle: 'none', padding: 0, margin: 0, gap: 0 }}>{posts.map((p) => (
       <li key={p.id} className="row-wrap" style={{ gap: 8, padding: '10px 0', borderTop: '1px solid var(--line-2)' }}>
         <span className="small" style={{ width: 70 }}>{fmtDay(p.publish_day)}</span>
@@ -119,6 +178,20 @@ function PostList({ posts, lists, onOpen }) {
         <span className="muted small">{p.steps.filter((s) => s.state !== 'todo').length} of 6 steps done or skipped</span>
         {p.steps.filter((s) => s.flag).slice(0, 2).map((s) => <Pill key={s.step} tone={FLAG_TONE[s.flag]}>{STEP_LABEL[s.step]}: {FLAG_LABEL[s.flag]}</Pill>)}
       </li>))}</ul>);
+}
+
+/** A list row with a card's facts: date, brand (on All), title, format, stage and who has it, late. */
+function StageRow({ post: p, lists, cards, onOpen }) {
+    const f = cardFacts(p, null, cards.people);
+    return (<li className="row-wrap" style={{ gap: 8, padding: '10px 0', borderTop: '1px solid var(--line-2)' }}>
+      <span className="small" style={{ width: 52 }}>{fmtDay(p.publish_day)}</span>
+      {cards.brandDot ? <BrandTag id={p.brand}/> : null}
+      <button type="button" className="btn ghost sm" style={{ flex: '1 1 200px', justifyContent: 'flex-start', minWidth: 0 }} onClick={() => onOpen(p.id)}>
+        <Icon name={FORMAT_ICON[p.format] ?? 'image'} size="sm" title={labelOf(lists, 'format', p.format)}/><span className="lane-text">{p.title}</span></button>
+      <span className={`ig-stage-tag small stage-${f.stage}`}>{f.word}</span>
+      {f.ownerId ? <span className="muted small">{personName(cards.people, f.ownerId)}</span> : null}
+      {f.late ? <b className="ig-late small">Late</b> : null}
+    </li>);
 }
 
 function Seg({ label, value, onChange, options }) {

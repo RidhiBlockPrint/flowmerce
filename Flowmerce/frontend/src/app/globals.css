@@ -3392,3 +3392,36 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ig-save-bar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; justify-content: flex-end; padding: 10px 0 14px; background: var(--surface); border-top: 1px solid var(--line-2); z-index: 1; }
 .lp-dive .ig-save-bar { background: var(--surface-2); }
 .ig-save-bar > .small { margin-right: auto; }
+
+/* Instagram calendar cards (owner, 18 Dec 2026; docs/plans/instagram-post-panel.md, phase B): colour means the stage,
+   always beside its word; red only for late. */
+.stage-idea { --ig-stage: #5f5a55; } .stage-script { --ig-stage: #2f6fb0; } .stage-shoot { --ig-stage: #8f5600; }
+.stage-editing { --ig-stage: #6f4fa8; } .stage-verification { --ig-stage: #1f7a73; } .stage-post { --ig-stage: #2e7d32; }
+.stage-posted, .stage-finished, .stage-archived { --ig-stage: #77716b; }
+.ig-card { display: flex; flex-direction: column; gap: 1px; width: 100%; min-width: 0; padding: 3px 6px; border: 0; border-left: 3px solid var(--ig-stage);
+  border-radius: 7px; background: color-mix(in srgb, var(--ig-stage) 11%, var(--surface)); color: var(--ink); font: inherit; font-size: 11.5px;
+  line-height: 1.3; text-align: left; cursor: pointer; }
+.ig-card:hover { background: color-mix(in srgb, var(--ig-stage) 20%, var(--surface)); }
+.ig-card:focus-visible { outline: 2px solid var(--ig-stage); outline-offset: 1px; }
+.ig-card.late { box-shadow: inset 0 0 0 1px var(--crit); }
+/* Cards stack from the top of the day; the shared day box spreads its children apart. */
+.lanecal-day:has(> .ig-card) { justify-content: flex-start; flex-wrap: nowrap; }
+.ig-card.stage-posted, .ig-card.stage-finished { opacity: 0.7; }
+.ig-card-top { display: flex; align-items: center; gap: 4px; min-width: 0; font-weight: 600; }
+.ig-card-top .icon { flex: none; color: var(--ink-2); }
+.ig-card-foot { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--ink-2); }
+.ig-stage-word { font-weight: 700; color: var(--ig-stage); }
+.ig-word-short, .ig-stage-key { display: none; }
+.ig-late { color: var(--crit); }
+.ig-more { border: 0; background: none; text-align: left; cursor: pointer; font: inherit; font-size: 11px; }
+.ig-more:hover { color: var(--ink); text-decoration: underline; }
+.ig-stage-tag { color: var(--ig-stage); background: color-mix(in srgb, var(--ig-stage) 12%, var(--surface)); border-radius: 999px; padding: 1px 8px;
+  font-weight: 700; }
+@media (max-width: 760px) {
+  /* The title gives way (the shared .lane-text rule), never the stage word or "Late": colour is never alone. */
+  .lanecal-day .ig-card { padding: 2px 3px; } .lanecal-day .ig-card .icon, .lanecal-day .ig-card-foot > span:not(.ig-stage-word) { display: none; }
+  .lanecal-day .ig-card-foot { flex-wrap: wrap; gap: 0 4px; font-size: 9.5px; min-width: 0; }
+  .lanecal-day .ig-word-long { display: none; } .lanecal-day .ig-word-short { display: inline; }
+  .ig-stage-key { display: block; margin: 8px 0 0; }
+  .lanecal-day .ig-card-top:not(:has(.brand-dot)) { display: none; }
+}

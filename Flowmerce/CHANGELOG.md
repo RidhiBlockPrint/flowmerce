@@ -2,6 +2,22 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Instagram: calmer calendar cards)
+
+### Added
+- **Calendar cards that say where each post is** (owner, 18 Dec 2026: "Build part B"; plan
+  `docs/plans/instagram-post-panel.md`, phase B, decision 3: colour shows the stage). Behind the same
+  `INSTAGRAM_STAGE_PANEL` switch. Each card shows the format icon, a short title, the stage word in its colour, the
+  initials of who has that step and a red "Late" only when late; the brand dot only on All. Purpose and pillar stay
+  filters. A day shows three cards, then "+N more", which opens the rest of that day in place ("Show less" folds it).
+  On a phone (760 px or narrower, where the month grid shrinks) the calendar opens as the list, whose rows say what a
+  card says; chosen there, the month grid keeps a two-letter stage code (Sh = Shoot) and "Late" on each card, with a
+  key under the grid. No new request: the month read already
+  carries steps and owners. Rules `cardFacts`, `initials`, `dayCards` in `lib/instagram.js`.
+
+Undo: set `INSTAGRAM_STAGE_PANEL` off and restart: today's purpose-coloured chips (four a day) and list are back,
+unchanged (checked in the browser). No SQL.
+
 ## 2026-12-18 (Instagram: a post opens on its current stage)
 
 ### Added

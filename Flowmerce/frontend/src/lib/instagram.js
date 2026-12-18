@@ -288,3 +288,42 @@ function fitsEditing(stage, field, post) {
     return only.includes(post.format);
 }
 
+/*
+ * The calmer calendar (owner, 18 Dec 2026; docs/plans/instagram-post-panel.md, phase B; behind INSTAGRAM_STAGE_PANEL):
+ * a card carries three facts (format, short title, stage with the initials of who has it) and a red mark only when
+ * late; colour means the stage, always beside its word. A day shows at most three cards, then "+N more".
+ */
+export const CARDS_PER_DAY = 3;
+/** Two-letter stage codes for the month grid on a phone, where a card is about 28 px wide; a key under the grid names
+ * them, so colour is never the only sign of the stage. */
+export const STAGE_SHORT = { idea: 'Id', script: 'Sc', shoot: 'Sh', editing: 'Ed', verification: 'Ve', post: 'Po',
+    posted: 'Pd', finished: 'Fi', archived: 'Ar' };
+
+/** What one calendar card (or list row) says. `step` is set in "All work" (the card is that step); otherwise the card
+ * is the post at its current stage. Returns { stage, word, short (code), ownerId (null for nobody), owner (initials),
+ * late }. */
+export function cardFacts(post, step, people) {
+    if (step) return facts(step.step, STEP_LABEL[step.step], step.owner_id, step.flag === 'late', people);
+    const stage = currentStage(post);
+    const ownerId = (post.steps ?? []).find((s) => s.step === stage)?.owner_id;
+    return facts(stage, STAGE_LABEL[stage], ownerId, Boolean(post.at_risk), people);
+}
+
+function facts(stage, word, ownerId, late, people) {
+    return { stage, word, short: STAGE_SHORT[stage], ownerId: ownerId ?? null, owner: initials(people, ownerId), late };
+}
+
+/** A team member's initials ("Asha Rao" -> "AR", "Asha" -> "AS"); '' for nobody or someone no longer on the team. */
+export function initials(people, id) {
+    const name = (people ?? []).find((p) => p.id === id)?.name?.trim();
+    if (!name) return '';
+    const words = name.split(/\s+/);
+    return (words.length > 1 ? words[0][0] + words[words.length - 1][0] : name.slice(0, 2)).toUpperCase();
+}
+
+/** The cards a day shows: all of them once opened, otherwise the first three and how many more there are. */
+export function dayCards(items, open = false) {
+    if (open || items.length <= CARDS_PER_DAY) return { shown: items, more: 0 };
+    return { shown: items.slice(0, CARDS_PER_DAY), more: items.length - CARDS_PER_DAY };
+}
+

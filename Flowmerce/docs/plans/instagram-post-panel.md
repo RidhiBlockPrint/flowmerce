@@ -1,10 +1,11 @@
-# Instagram: a calmer calendar and post panel (plan, waiting for the owner)
+# Instagram: a calmer calendar and post panel (plan, approved; phases A and B built)
 
 Owner, 18 Dec 2026: "I personally didn't like the calendar system, because when I open any day's task the right side
 window is too much cluttered." Research: `reports/Content calendar and post panel design.md` (outside `Flowmerce/`),
 built from four research notes in `research_notes/Content calendar and post panel design/`. Status: **approved 18 Dec
-2026 with the five recommended decisions ("Approve, build A"); phase A built 18 Dec 2026** behind
-`INSTAGRAM_STAGE_PANEL` (on locally only); phases B and C not built.
+2026 with the five recommended decisions ("Approve, build A"); phases A and B built 18 Dec 2026** behind
+`INSTAGRAM_STAGE_PANEL` (on locally only); phase C not built. Built detail for B: the list on a phone carries the
+card's facts (no purpose or per-step pills), and "+N more" also offers "Show less".
 
 ## 1. What is wrong today, and what already works
 

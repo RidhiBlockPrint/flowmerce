@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { currentStage, fieldShown, peekFields, postedUnchecked, sectionFields, sectionOf, stageDots, STAGE_ORDER } from '../src/lib/instagram.js';
+import { CARDS_PER_DAY, STAGE_SHORT, cardFacts, currentStage, dayCards, fieldShown, initials, peekFields, postedUnchecked, sectionFields, sectionOf, stageDots, STAGE_ORDER } from '../src/lib/instagram.js';
 
 const ORDER = ['idea', 'script', 'shoot', 'editing', 'verification', 'post'];
 /** A post with its six steps; `states` sets some, e.g. { idea: 'done' }; the rest are To do. */
@@ -153,4 +153,61 @@ test('words typed and not saved stay in the panel when the step moves on', () =>
 test('at Editing, audio or alt text a format would not ask for is kept while it holds words', () => {
     assert.ok(peekFields('editing', post({}, { format: 'image', audio: 'Soft piano' })).ask.includes('audio'));
     assert.ok(peekFields('editing', post({}, { format: 'reel', alt_text: 'A blue quilt' })).ask.includes('alt_text'));
+});
+
+// ---- Phase B: the calendar cards (owner, 18 Dec 2026) ----
+
+const PEOPLE = [{ id: 'p1', name: 'Asha Rao' }, { id: 'p2', name: 'Ravi' }, { id: 'p3', name: '  ' }, { id: 'p4', name: 'Asha  Devi Rao' }];
+
+test('initials come from the first and last name, or the first two letters of one name', () => {
+    assert.equal(initials(PEOPLE, 'p1'), 'AR');
+    assert.equal(initials(PEOPLE, 'p2'), 'RA');
+    assert.equal(initials(PEOPLE, 'p4'), 'AR', 'first and last of three names, extra spaces ignored');
+    assert.equal(initials(PEOPLE, null), '', 'nobody yet');
+    assert.equal(initials(PEOPLE, 'gone'), '', 'no longer on the team');
+    assert.equal(initials(PEOPLE, 'p3'), '', 'a blank name');
+});
+
+test('a post card shows its current stage and who has that step', () => {
+    const p = post({ idea: 'done', script: 'done' });
+    p.steps[2].owner_id = 'p1';
+    assert.deepEqual(cardFacts({ ...p, at_risk: false }, null, PEOPLE), { stage: 'shoot', word: 'Shoot', short: 'Sh', ownerId: 'p1', owner: 'AR', late: false });
+    assert.deepEqual(cardFacts(post(allDone), null, PEOPLE), { stage: 'posted', word: 'Posted', short: 'Pd', ownerId: null, owner: '', late: false });
+    assert.equal(cardFacts({ ...p, at_risk: true }, null, PEOPLE).late, true, 'late only when a step is late');
+});
+
+test('an "All work" card is its step, late only when that step is', () => {
+    const p = post();
+    const step = { step: 'editing', owner_id: 'p2', flag: 'soon', state: 'todo' };
+    assert.deepEqual(cardFacts({ ...p, at_risk: true }, step, PEOPLE), { stage: 'editing', word: 'Editing', short: 'Ed', ownerId: 'p2', owner: 'RA', late: false });
+    assert.equal(cardFacts(p, { ...step, flag: 'late' }, PEOPLE).late, true);
+});
+
+test('a post read without its steps still gets a card (nobody has it yet)', () => {
+    assert.deepEqual(cardFacts({ archived: false }, null, PEOPLE), { stage: 'finished', word: 'Finished', short: 'Fi', ownerId: null, owner: '', late: false });
+});
+
+test('a day shows three cards, then "+N more"; exactly three shows no "+0 more"', () => {
+    const items = (n) => Array.from({ length: n }, (_, i) => i);
+    assert.equal(CARDS_PER_DAY, 3);
+    assert.deepEqual(dayCards(items(0)), { shown: [], more: 0 });
+    assert.deepEqual(dayCards(items(3)), { shown: [0, 1, 2], more: 0 });
+    assert.deepEqual(dayCards(items(4)), { shown: [0, 1, 2], more: 1 });
+    assert.deepEqual(dayCards(items(6)), { shown: [0, 1, 2], more: 3 });
+    assert.deepEqual(dayCards(items(6), true), { shown: [0, 1, 2, 3, 4, 5], more: 0 }, 'opened: every card');
+});
+
+test('the calendar shows the stage cards only with the switch, and opens as the list on a phone', () => {
+    const src = readFileSync(new URL('../src/components/instagramCalendar.jsx', import.meta.url), 'utf8');
+    assert.match(src, /const stageCards = !\(me\?\.pagesOff \?\? \[\]\)\.includes\('instagramStagePanel'\);/);
+    assert.match(src, /fallback: stageCards && phone \? 'list' : 'month'/, 'a phone opens the list only with the switch');
+    assert.match(src, /cards=\{stageCards \? \{ people: d\.people, brandDot: !brand \} : null\} onOpen/, 'the month grid');
+    assert.match(src, /cards \? <DayCards [^]*?: <>\s*\{items\.slice\(0, SHOWN_PER_DAY\)/, 'off: today\'s chips');
+    assert.match(src, /if \(cards\) return \(<ul/, 'the list keeps today\'s rows when off');
+});
+
+test('every stage has its own two-letter code for the phone grid', () => {
+    const codes = STAGE_ORDER.concat(['posted', 'finished', 'archived']).map((stage) => STAGE_SHORT[stage]);
+    assert.ok(codes.every((code) => /^[A-Z][a-z]$/.test(code)), 'two letters each');
+    assert.equal(new Set(codes).size, codes.length, 'no two stages share a code');
 });
