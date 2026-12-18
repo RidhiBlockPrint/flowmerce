@@ -21,9 +21,14 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
     and a "Copy tracked link" box on every post, tagged with the post's short name and format. Built on the screen,
     nothing saved; changing the bio is done on Instagram.
   - **Database**: two read-only grouping views, `ig_visit_daily` and `ig_visit_pages`
-    (`new-database-sql/instagram_sales.sql`, rollback drops only the views). **Not run yet**: the page says which
-    file to run until it is. One page open reads the visit view once (1 read of 1,000 rows for 7/30 days, 2 for
-    90 days, measured on the database at about 0.1 s) and the creator codes beside it.
+    (`new-database-sql/instagram_sales.sql`, rollback drops only the views). **Run on the ERP database 18 Dec 2026**
+    at the owner's request; the views' 90-day order counts and totals equal `shop_order`'s for both brands, and the
+    30-day figures equal a direct count to the cent. One page open reads the visit view once (1 read of 1,000 rows
+    for 7/30 days, 2 for 90 days) and the creator codes beside it. Local app, measured 18 Dec (switch on locally
+    only): 30 days about 0.45 s; 90 days and "Where they landed" about 1 s, because each read of 1,000 rows is one
+    round trip of about 0.3-0.5 s from this computer to the database, run one after another (the database itself
+    answers in about 0.1 s). Every stored Instagram referrer is instagram.com, l.instagram.com or www.instagram.com,
+    so the host rule misses none (no Android-app addresses).
   - The "Facebook & Instagram shop" line stays hidden until the owner names sales channels 2329312 / 3890849
     (decision 4).
 

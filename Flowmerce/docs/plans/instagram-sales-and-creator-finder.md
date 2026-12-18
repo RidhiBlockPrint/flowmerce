@@ -1,7 +1,7 @@
 # Instagram module, part 3: Instagram sales and home-and-living creator suggestions: plan
 
 **Status (18 Dec 2026):** approved as recommended (all ten decisions) by the owner on 18 Dec 2026. **Phase A built**,
-switched off (`INSTAGRAM_SALES`), committed to `next`, not released; `instagram_sales.sql` not run yet. Phase B waits for
+switched off (`INSTAGRAM_SALES`), committed to `next`, not released; `instagram_sales.sql` run on the ERP database 18 Dec 2026 (totals checked), switched on locally only. Phase B waits for
 the Instagram token. As built, phase A differs from the text below in these points:
 - `ig_visit_daily` also carries one "all" row per store day, for the share of all orders (no second read).
 - "Where they landed" asks for its data only when opened (a second request on demand, not on page open).
