@@ -1,7 +1,9 @@
 # Instagram module, part 3 phase B: suggested home-and-living creators: detailed plan
 
 **Status (18 Dec 2026):** written at the owner's request ("Write the plan") while the Instagram token is awaited;
-reviewer PASS on the second read.
+reviewer PASS on the second read. **Revised the same day after the owner's answers** on B2, B3 and B4 (sections 4,
+4a, 5, 6, 12): the system finds creators itself, people who tag us follow the owner's rule, and past collaborators
+are analysed.
 **Nothing is built.** This is the detailed version of phase B in `instagram-sales-and-creator-finder.md` (section 3),
 whose decisions 6, 7, 8 and 10 the owner approved as recommended on 18 Dec 2026. Before any code:
 
@@ -15,6 +17,14 @@ whose decisions 6, 7, 8 and 10 the owner approved as recommended on 18 Dec 2026.
 The owner, 17 Dec 2026: "a legal and ethical way for finding the creators that we can barter with so that our
 Instagram team don't have to search daily", with "only home and living" creators, and the team able to message a
 creator directly once their analytics suit us.
+
+The owner, 18 Dec 2026: "I don't want that our team manually fills the Instagram data of other creators to analyse;
+our system should be capable by itself to search for them, and if they want to check some creators manually that
+should also be an option", with priority on "creators creating content in home and living, block printing,
+handmade articles, dining and decor, bedroom decoration, etc. according to our products". And: "we don't want
+customers who already know us", except creators we have never worked with who tagged us and have 10,000 followers,
+or 5,000 and above with good engagement. The owner will also share the creators we worked with before, to find who
+brought the most engagement and purchases and to promote new products through them (section 4a).
 
 Phase B gives the team, every morning, a **Suggested** list on Instagram > Creators: at most 20 new home-and-living
 creators a day, best fit first, each with the reasons in plain words and the numbers Meta shows publicly. The team
@@ -33,7 +43,7 @@ prints only answers and field names, never the token. It is not project code. No
 | 1 | `GET /me/accounts?fields=name,instagram_business_account{id,username}` | Each brand's Instagram business account id, and that both Pages are assigned to the token |
 | 2 | `GET /{ig-id}?fields=username,followers_count,media_count` (each brand) | The token reads our own accounts |
 | 3 | `GET /{ig-id}/tags?fields=id,username,caption,timestamp,permalink,media_type&limit=50` (each brand) | Posts that tag us can be read, and they carry the poster's handle *(confirm)*; whether `instagram_manage_comments` is needed for this *(confirm)* |
-| 4 | `GET /{ig-id}?fields=business_discovery.username(<one watched brand>){username,name,followers_count,media_count,biography,media.limit(12){caption,like_count,comments_count,timestamp,media_type,media_product_type,permalink}}` | Business discovery works for a brand we name, and gives the display name for the message's `{name}` |
+| 4 | `GET /{ig-id}?fields=business_discovery.username(<one watched brand>){username,name,website,followers_count,media_count,biography,media.limit(12){caption,like_count,comments_count,timestamp,media_type,media_product_type,permalink}}` | Business discovery works for a brand we name; gives the display name for the message's `{name}` and the account's own website *(confirm the field)*, used to find brands' handles (section 4) |
 | 5 | The same for one known home creator, and for one personal account | It works for creator accounts; **the exact Meta error a personal (not business or creator) account gives** *(confirm the code)*, the only answer that marks a candidate "not readable" (section 5) |
 | 6 | Call 5 asking also for a Reel's view count field *(confirm the field name)* | Whether other accounts' Reel views are readable; if not, part 2's views red flag stays blank for suggestions and the page says so |
 | 7 | The usage headers of every answer | Meta's allowance for these reads, to set the daily caps safely |
@@ -52,20 +62,73 @@ the owner.
 | Message templates | `creator_frame.STARTING_TEMPLATES`, edited by the team in Lists | The Message button copies the first message, filled in |
 | A read-only Meta helper | `ads/meta.py` `MetaClient`: only GET, token in the header and scrubbed from errors, retries for network and server errors (5, 15, 45 s), stops at 90% of Meta's usage with `rate_limited` | Reused (decision B1) |
 | Background jobs | One daemon thread per module, started in `seo/app.py`, only where `SCHEDULER` is on (the Droplet), e.g. `cro/scheduler.py` | `instagram/finder_job.py` follows the same pattern |
-| Competitors | `flowmerce.competitor` (CRO > Competitors) has names and websites but **no Instagram handle** | Brands to watch is the Instagram team's own list of handles (section 6) |
+| Competitors | `flowmerce.competitor` (CRO > Competitors) has names and websites but **no Instagram handle** | Brands to watch starts from these competitors; the system finds each one's Instagram handle by matching its website (section 4) |
 
-## 4. Where candidates come from (unchanged from the approved plan, section 3.1)
+## 4. Where candidates come from: the system finds them itself
 
-1. **People who tag Ridhi or CPC** in a post (call 3). Found via "Tagged us" (already in the list).
-2. **Handles written in the captions of brands we watch** ("styled by @..."), read with business discovery (call 4).
-   Found via "Named by a similar brand" (the existing `competitor_tags` entry with a clearer label, section 6).
-3. **Creator Marketplace**, searched by a person in the Instagram app and typed in as today. Found via "Creator
-   Marketplace" (new list entry).
+Nobody types a creator's numbers. With the token, every number comes from Meta; the team only decides.
+
+**What Meta's official access allows.** It has no search of Instagram by topic that names the people behind the
+posts: its hashtag search returns posts without their author, and needs Meta's Public Content Access review *(confirm
+in the token check)*. So the system finds creators the way a person would, by following accounts outward from ones it
+can name, every day, automatically:
+
+1. **Brands like ours.** For each brand ticked in CRO > Competitors, the system finds the brand's Instagram handle
+   itself, once: it tries the handles the brand's name and website suggest, and keeps one only when that account's own
+   website matches the brand's website (call 4). Then it reads that brand's last 12 posts and keeps the `@handles` in
+   their captions ("styled by @...", "shot by @..."). Found via "Named by a similar brand". The team can add or remove
+   a brand in Lists; a brand whose handle cannot be found this way is listed there for the team to give its handle.
+2. **Creators named by good creators.** Every creator the system has judged home and living (suggested, approved, or
+   one of our past collaborators, section 4a) has their last 12 captions read for the `@handles` they name:
+   collaborations, features, friends. Good home creators mostly name other home creators, so the list grows by itself
+   and stays on topic. Found via "Similar accounts" (already in the list). One step out per creator, each creator's
+   captions read again at most once a month.
+3. **People who tag Ridhi or CPC**, only under the owner's rule (decision B4): never worked with us, and 10,000
+   followers or more, or 5,000 or more with good engagement. Found via "Tagged us".
+4. **A manual check, as an option.** The team types only a handle (seen on Instagram or in Instagram's Creator
+   Marketplace); the system reads the profile and numbers itself and judges it like any suggestion. Found via the
+   team's choice ("Creator Marketplace" is a new entry).
+
+Paid creator databases that search by topic are not planned (they cost money every month); they would be weighed
+only on the owner's yes.
 
 Never used, stated in the job's header so no one adds them later: scraping, logging in as a person, browser bots,
-bought lists, automatic messages, hashtag search (needs Meta's Public Content Access review), private details
-(address, phone, personal email, followers' data). Personal accounts cannot be read through Meta's access and are
-not suggested.
+bought lists, automatic messages, private details (address, phone, personal email, followers' data). Personal
+accounts cannot be read through Meta's access and are not suggested.
+
+## 4a. Creators we worked with before (owner, 18 Dec 2026)
+
+The owner will share the creators we collaborated with. From the list the system:
+
+1. **Imports them** into Instagram > Creators with their past gift rounds (part 2's tables: `ig_creator`, and
+   `ig_collab` with its discount code and post link), as "worked with us", so they are never suggested as new.
+   The file's "barter or paid" and "sales figure we already know" go into the round's notes, shown as "owner's
+   figure" beside the counted one and never added to it (`kept_code_orders` stays reserved for Forget). **A dry
+   run shows the counts first; the real import writes the ERP database the live app uses, so it runs only on the
+   owner's yes after seeing those counts.** Running it twice changes nothing (one creator per handle, one round per
+   creator, brand and gift-sent date). One history line records the import.
+2. **Reads their numbers from Meta** (followers, engagement now), and the likes and comments on their posts that
+   tagged us, as far back as Meta's tags read goes *(confirm how far)*.
+3. **Counts the sales they brought** with part 2's own rule (`collabs.code_results`: orders that used the round's
+   discount code in its code window, net of refunds). The window opens on the day the gift was sent, so the file
+   needs that date; a round without it shows "no gift-sent date: sales not counted", never a guessed day. Links:
+   only when the file gives the link's campaign word (`utm_campaign`), orders whose first visit carried that word
+   are counted too *(to check on real orders first)*; otherwise link sales are not counted. Our stored orders carry their discount codes from
+   December 2021 for Cotton Print Club but only from 28 December 2025 for Ridhi, so older Ridhi collaborations show
+   engagement only, and the page says so. A collaboration with neither a code nor a tracked link cannot be tied to
+   sales; it shows engagement only, never a guessed figure.
+4. **Shows a "Work with again" list** on Instagram > Collaborations: past creators ranked by sales, then by engagement
+   on their posts about us, each with what we sent and when, to choose who promotes new products.
+5. **Uses them as starting points** for section 4 step 2: the creators they name are read first.
+
+Steps 1, 3 and 4 need no Instagram token (only our own orders), so they can be built and used **before** the token
+arrives, as soon as the owner sends the list. Steps 2 and 5 wait for the token, so until then Work with again ranks
+by sales only (plus any likes and comments the file gives), and says so.
+
+What the list needs, per creator (a spreadsheet, Excel or CSV): Instagram handle; brand (Ridhi, CPC or both); **the
+date the gift was sent** (needed to count code sales); products sent; links to their post(s) about us; the discount code they used, if any; the link they used and its campaign word, if any;
+barter or paid; any sales figure we already know. **Leave out addresses, phone numbers and emails**: they are not
+needed. The file goes in `Flowmerce/data/` (never committed) and is read only by the import.
 
 ## 5. The daily run (on the Droplet only)
 
@@ -79,18 +142,25 @@ Once a day at a quiet hour (decision B3), behind `INSTAGRAM_CREATOR_SUGGESTIONS`
    after the retries). A run stopped by Meta's allowance ("too many calls" or the usage stop) waits for the next day,
    so no one calls Meta again while it is still limited. A finished day, or one being run right now, is never claimed twice. Section 7's Run now uses
    the same claim.
-2. **Gather handles.** Per brand: the posts that tag us since the last run (call 3, paged, at most 2 pages). Then
-   each watched brand's last 12 posts (one call each), keeping the `@handles` in their captions.
+2. **Gather handles** (section 4): the watched brands' last 12 posts (one call each); the captions of home-and-living
+   creators not read in the last 30 days, past collaborators first (at most 20 a day); the posts that tag us since the
+   last run (call 3, paged, at most 2 pages). Brands' handles not found yet are looked up first (at most 3 tries per
+   brand, once).
 3. **Drop the ones already known**, in one database read: any creator in `ig_creator` (including Do not work), any
    suggestion already shown, approved or dismissed, and any handle checked in the last 90 days that was not home and
-   living or not readable. Our own two accounts and the watched brands themselves are never candidates.
+   living or not readable. Our own two accounts, the watched brands, and anyone we worked with before (section 4a)
+   are never candidates.
 4. **Read each new candidate once** (business discovery: profile, display name and last 12 posts in one call), at
    most 60 a day (decision 10). Only the one Meta answer that means "not a business or creator account" (call 5
    names it) marks a candidate "not readable" for 90 days. Every other error (missing permission, bad request,
    expired token, an unknown error) stops the run with its reason and marks no candidate, so a wrong token scope or
    field name can never hide a day's candidates.
 5. **Home and living** (pure rule, section 3.2 of the approved plan): at least 3 of the last 12 posts (the team can
-   change the 3) use a word from the team's Home and living words, in the caption, its hashtags or the bio. How a
+   change the 3) use a topic word, in the caption, its hashtags or the bio. Topic words are of two kinds: **our own
+   product words**, read from the catalogue at each run (the product types of both stores' active products, such as
+   tablecloth, napkins, pillow cover, table runner, placemat, quilt, coaster, curtain, tree skirt, Christmas stocking,
+   kitchen towel, apron, lampshade), so a new product type counts from the next day; and the **owner's topics** in
+   Lists (section 6). How a
    word matches, with capitals ignored:
    - in ordinary text, as a whole word or with a plural ending (s, es): "quilts", "cushions" match;
    - in a hashtag, when the hashtag starts with the word (spaces in the word ignored): #tablescapes, #homedecorideas,
@@ -103,9 +173,11 @@ Once a day at a quiet hour (decision B3), behind `INSTAGRAM_CREATOR_SUGGESTIONS`
    (captions with #ad, #gifted, #sponsored or "paid partnership"), last post date, red flags. Reel views only if call
    6 confirms they are readable.
 7. **Fits our size**: 5,000 to 100,000 followers (decision 7, changeable in Lists). People who tagged us follow
-   decision B4.
-8. **Rank** (pure rule, `finder.rank`): tagged us before named by a brand; then more sources (tagged both brands,
-   named by two watched brands); then engagement, highest first; then the handle, so the order is always the same.
+   the owner's rule instead (B4): 10,000 followers or more, or 5,000 or more with good engagement, with no upper
+   limit.
+8. **Rank** (pure rule, `finder.rank`), the owner's priority first: how strongly they are home and living (how many
+   of their 12 posts match, and how many match our own product words, step 5); then engagement, highest first; then
+   more sources (named by two brands or creators, tagged us); then the handle, so the order is always the same.
 9. **Show at most 20 new a day** (decision 6). The rest stay waiting and are shown on the next days, best first; a
    waiting suggestion older than 30 days is read again before it is shown (numbers age).
 10. **Close the run**: the run row gets finished time, calls made, candidates read, suggestions added and the reason
@@ -116,24 +188,29 @@ missing token ends it and the Creators page says so (section 8). Retries only fo
 most 3 with growing waits (the Ads client's rule), so retries never use up the allowance. The thread checks its stop
 signal between candidates and runs at most once a day.
 
-**Estimated cost, measured at build:** about 75 Meta calls a day (2-4 tag reads, 1 per watched brand, at most 60
-candidates), far below Meta's allowance (confirmed by call 7). On the Droplet: one profile in memory at a time,
+**Estimated cost, measured at build:** about 100 Meta calls a day (2-4 tag reads, 1 per watched brand, at most 20
+creators' captions, at most 60 new profiles; plus up to 3 tries once per brand whose handle is not known yet), far
+below Meta's allowance (confirmed by call 7). On the Droplet: one profile in memory at a time,
 under 20 MB, about 1-2 minutes a day. No Claude (decision 8: the photo check stays off).
 
 ## 6. Lists: what the team can change
 
 All in Instagram > Lists, in the existing Creator lists card, saved with its version like today's lists.
 
-- **Home and living words**: the starting list of the approved plan (home decor, homedecor, interior, bedroom,
-  bedding, quilt, throw, cushion, tablescape, table setting, tablecloth, hosting, dinner party, kitchen, dining,
-  cottage, cottagecore, farmhouse, slow living, vintage home, block print, textile, handmade, sustainable home,
-  holiday table, Christmas table, Thanksgiving table), each word mapped to a niche tag.
+- **Topic words** (besides our product words, read from the catalogue): the owner's priorities, home and living,
+  block printing, handmade, dining and decor, bedroom decoration (owner, 18 Dec 2026), as a starting list: home decor,
+  homedecor, home and living, interior, block print, blockprint, hand block printed, handmade, handcrafted, artisan,
+  textile, dining, dining table, table decor, tablescape, table setting, hosting, dinner party, bedroom, bedroom decor,
+  bedding, cushion, throw, kitchen, cottage, cottagecore, farmhouse, slow living, vintage home, sustainable home,
+  holiday table, Christmas table, Thanksgiving table. Each word maps to a niche tag; the team can add or remove words.
 - **Posts that must match**: 3 of 12.
 - **Followers from / to**: 5,000 / 100,000.
 - **New suggestions a day**: 20 (1-50). **Profiles read a day**: 60 (1-100).
 - **Never count**: words or hashtags that never count as home and living (section 5 step 5).
-- **Brands to watch**: Instagram handles with a short name, at most 30. Starts empty with a hint naming the brands
-  ticked in CRO > Competitors, whose handles the team types (decision B2).
+- **Brands to watch**: filled by the system from CRO > Competitors, each with the handle it found and checked
+  (section 4); the team can add or remove brands, and gives a handle only where the system could not find one. At
+  most 30.
+- **Good engagement** for people who tagged us: 3% (decision B4), changeable.
 
 These are stored as one new setting, `creator_finding` (`ig_setting`), because Instagram handles contain dots and
 `ig_list_item` keys may not. Found via: suggestions from watched brands' captions use the existing entry
@@ -160,8 +237,14 @@ already rewrote is kept. One new entry, "Creator Marketplace".
   - **I sent it**, beside Message: the team says the message went. It opens a gift round for that brand at part 2's
     Contacted stage, dated today, so part 2's follow-up reminders start (approved plan, section 3.4). It uses part
     2's own round creation; pressing it twice opens one round.
+- **Check a creator** (the manual option, section 4 step 4): a box on Creators where the team types only a handle;
+  the system reads the profile and numbers and shows the same row as a suggestion, with Approve and Not for us. One
+  Meta call per check.
 - **Read numbers** on a creator's panel (part 2's planned phase B): one call per press, at most once an hour per
-  creator, fills the numbers with "from Meta" and the date.
+  creator, fills the numbers with "from Meta" and the date. Nobody types numbers once the token is in.
+- **Instagram > Collaborations: Work with again** (section 4a): a card ranking past creators by sales, then by
+  engagement on their posts about us, with what we sent and when; a creator is opened from it as today. Loaded when
+  the card is opened, not when the page opens.
 - **Run now** in the Suggested card's foot, for admins only: starts the day's run when section 5's claim allows it (not run
   today, or today's run died or stopped early), so a finished day never runs twice. The local app runs no background jobs, so this is how it is tried
   locally; on the Droplet it recovers a day whose run failed.
@@ -204,8 +287,12 @@ New:
   widens `ig_setting`'s key check with `creator_finding` and `ig_history`'s entity check with `suggestion`; adds the
   Creator Marketplace Found via entry and renames the label of `competitor_tags`; RLS on, server role only. Rollback drops the two tables and puts the checks back (stored
   suggestions are lost; approved creators stay in `ig_creator`).
-- `src/flowmerce/modules/instagram/finder.py`: pure rules: handles from captions, home and living match, size band,
-  sponsored share, reasons text, rank, the day's 20.
+- `src/flowmerce/modules/instagram/finder.py`: pure rules: handles from captions, topic words (our product words
+  plus the owner's topics), home and living match, size band and the tagged-us rule, sponsored share, reasons text,
+  rank, the day's 20, a brand's handle accepted only when its website matches.
+- `src/flowmerce/modules/instagram/past_creators.py` and `scripts/import_past_creators.py`: reads the owner's list
+  (section 4a), dry run with counts, then the import into `ig_creator` / `ig_collab`, safe to run twice; the Work
+  with again ranking (pure rule, reusing `collabs.code_results`).
 - `src/flowmerce/modules/instagram/instagram_reads.py`: the module's only door to Meta: the four reads (own
   account, tags, business discovery, one creator's numbers), using only the Ads client's general read (`get`). It
   builds the client's account from the Instagram token (the ad-account id is not used by `get`), and turns the
@@ -215,8 +302,10 @@ New:
 - `src/flowmerce/modules/instagram/finder_job.py`: the daily run (section 5) and its thread.
 - `src/flowmerce/modules/instagram/suggestion_service.py`: Approve, Not for us, Read numbers, the Suggested part of
   the Creators answer.
-- `frontend/src/components/instagramSuggested.jsx`: the Suggested card and the Message button.
-- Tests: `tests/unit/instagram/test_finder.py`, `test_finder_job.py`, `test_suggestion_service.py`;
+- `frontend/src/components/instagramSuggested.jsx`: the Suggested card, Check a creator, Message and I sent it.
+- `frontend/src/components/instagramWorkAgain.jsx`: the Work with again card.
+- Tests: `tests/unit/instagram/test_finder.py`, `test_finder_job.py`, `test_suggestion_service.py`,
+  `test_past_creators.py`;
   `frontend/tests/instagram-suggested.test.mjs`.
 
 Changed:
@@ -224,6 +313,8 @@ Changed:
   (the new setting, the Never count list and the Found via entry), `creator_service.py` (Suggested in the
   Creators answer; Read numbers; Forget also empties the suggestion), `collab_service.py` (I sent it opens a round).
 - `seo/app.py` (start the thread where `SCHEDULER` is on), `seo/api.py` (pages switch).
+- `instagram/data.py`: the catalogue's product types of both stores, read once per run (`flowmerce.product`, active
+  only), and the CRO > Competitors names and websites (`flowmerce.competitor`), read only.
 - `frontend/src/components/instagramCreators.jsx`, `instagramCreatorLists.jsx`, the demo, `.env.example`.
 - Docs: CHANGELOG, FILE_REGISTRY, roadmap, setup (`INSTAGRAM_CREATOR_SUGGESTIONS`, the token and id names),
   folder structure, system overview, this plan's status.
@@ -237,7 +328,23 @@ Changed:
   word does not ("throwback" in text); a Never count hashtag (#throwbackthursday) does not; an empty bio and 0 posts
   fail.
 - **Size band:** 4,999 and 100,001 out, 5,000 and 100,000 in; decision B4's rule for people who tagged us.
-- **Rank:** the stated order, ties broken by handle, the same every run.
+- **Rank:** more home-and-living posts first, then product words, then engagement; ties broken by handle; the same
+  every run.
+- **Topic words:** a product type added to the catalogue counts from the next run; an archived product's type no
+  longer counts when no active product has it.
+- **Tagged us (B4):** never worked with us and 10,000 followers in; 5,000 with 3% engagement in, 5,000 with 2.9% out;
+  9,999 with 2% out; 4,999 out whatever the engagement; a creator we worked with before is never suggested.
+- **Brand handles:** a handle whose account website matches the competitor's website is kept (with and without
+  `www.`, `https://`, a trailing slash); a different website is refused; no match leaves the brand for the team.
+- **Creators named by creators:** one step out only; a creator's captions read again only after 30 days; at most 20
+  a day, past collaborators first.
+- **Past creators import:** the dry run writes nothing and shows the counts; running the import twice gives the same
+  creators and rounds; a row with an address, phone or email column is refused with the column named; a handle
+  already in Creators gets the rounds added, not a second creator.
+- **Work with again:** sales first, then engagement; a round without a code or link campaign word shows engagement
+  only and never a sales figure; a round without a gift-sent date shows "sales not counted"; the owner's figure is
+  shown beside, never added; a link campaign word from the file counts orders whose first visit carried that exact
+  word, and a different or missing word counts none; Ridhi rounds before 28 Dec 2025 say "no stored orders then".
 - **The day's 20:** 21 waiting shows 20, the 21st first tomorrow; a 31-day-old waiting suggestion is read again.
 - **Known handles are never read again:** a creator, Do not work, dismissed, approved, not home within 90 days.
 - **The run:** a second run on a finished day does nothing; a run that died (not finished, started over 30 minutes
@@ -267,18 +374,24 @@ Changed:
   internals, which is why it needs your yes. B: move the client to a shared place used by both: cleaner, but it
   changes Ads files while another session works on Ads; better as its own later change. C: a copy in Instagram:
   two copies to keep in step (not recommended).
-- **B2. Brands to watch:** the team types the handles (recommended); the hint names the brands ticked in CRO >
-  Competitors. Alternative: Claude looks up those brands' handles during the token check, and the team confirms them.
-- **B3. Run time:** 03:30 India time, every day (recommended): a quiet hour on the Droplet, and the list is ready
-  when the team starts.
-- **B4. People who tag us but have under 5,000 followers:** still suggested, marked "under 5,000: a customer who
-  tagged us" (recommended), because they already own and like our products. Alternative: the size band applies to
-  everyone.
+- **B2. Decided by the owner (18 Dec 2026):** the system finds creators and brands' handles itself; the team never
+  types creators' numbers, and may check a creator by typing only the handle (section 4).
+- **B3. When the daily search runs** (the automatic search of section 5: it reads the brands and creators, judges the
+  new profiles and tops up the Suggested list): 03:30 India time, every day (recommended), a quiet hour on the
+  Droplet, so the list is ready when the team starts work.
+- **B4. Decided by the owner (18 Dec 2026):** no customers who already know us, except creators we never worked with
+  who tagged us and have 10,000 followers or more, or 5,000 or more with good engagement. Open: **what counts as
+  good engagement** (likes and comments on a typical post ÷ followers). Recommended: **3% or more**, because accounts
+  of 5,000 to 10,000 followers commonly reach about 2-4% *(an industry rule of thumb, not our own figure)*, and 3% sits
+  above part 2's red-flag line; the team can change it in Lists. Also recommended: no upper follower limit for them.
 - **B5. The token's variable names:** `RIDHI_INSTAGRAM_TOKEN` and `CPC_INSTAGRAM_TOKEN`, or one `INSTAGRAM_TOKEN` if
   one system user covers both brands. The owner chooses when adding it.
 
 ## 13. Build order, switch-on and undo
 
+0. **Before the token** (needs only the owner's list and approval): the past-creators import and Work with again
+   (section 4a steps 1, 3, 4), with tests, reviewer and one commit to `next`; the dry run's counts go to the owner
+   and the real import runs only on the owner's yes. Ranked by sales only until the token.
 1. Token check (section 2); results into this plan; owner approval.
 2. SQL file and rollback; run on the ERP database only with the owner's yes.
 3. Pure rules and their tests; the Meta door with a fake; the run with a fake Meta; the service and routes.

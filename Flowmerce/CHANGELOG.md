@@ -9,8 +9,10 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   is awaited): `docs/plans/instagram-creator-suggestions.md`. A daily read on the Droplet of the posts that tag us
   and the captions of brands the team watches, through Meta's official access only; at most 60 profiles read and
   20 new suggestions a day; Approve, Not for us, Message and I sent it on Instagram > Creators. Reviewer PASS on
-  the second read. Waits for the token, a read-only token check and the owner's approval of decisions B1-B5;
-  nothing built.
+  the second read. Revised the same day after the owner's answers: the system finds creators itself (brands like
+  ours, creators they name, a manual check by handle), people who tag us only under the owner's rule, and the
+  creators we worked with before analysed for sales and engagement (Work with again). Reviewer PASS again. Waits
+  for the owner's list, the token, a read-only token check and the owner's approval; nothing built.
 
 ## 2026-12-18 (Instagram > Sales and tracked links, switched off)
 
