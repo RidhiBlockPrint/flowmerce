@@ -21,6 +21,7 @@ from . import creator_data as cdata
 from .checks import BRIEF_TEMPLATES, brief_gaps, confirmed_for, text_warnings
 from .config import BRANDS, TEAM_TIMEZONE
 from .service import InputError
+from .side_by_side import together
 
 log = logging.getLogger(__name__)
 
@@ -141,11 +142,10 @@ def _write_lists(
 
 
 def page_frame(stores: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
-    """What every creator page needs besides its rows, from two reads (settings, lists) and the
-    Team list."""
+    """What every creator page needs besides its rows, from two reads side by side (settings,
+    lists) and the Team list."""
     workspace = stores[0]["workspace_id"]
-    stored = data.settings(workspace)
-    rows = data.list_items(workspace)
+    stored, rows = together(lambda: data.settings(workspace), lambda: data.list_items(workspace))
     scoring = _scoring(stored)
     return {
         "workspace_id": workspace,

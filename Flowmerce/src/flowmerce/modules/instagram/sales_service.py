@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from typing import Any, Final
 
@@ -26,6 +25,7 @@ from ..shipping.supabase import SupabaseError
 from . import collabs, creator_frame, data, sales, sales_data, service, workflow
 from . import creator_data as cdata
 from .config import creator_work_on
+from .side_by_side import together
 
 log = logging.getLogger(__name__)
 
@@ -34,9 +34,6 @@ MISSING_VIEWS: Final = (
     "new-database-sql/instagram_sales.sql in Supabase, then reload."
 )
 NOT_READ: Final = "The Instagram sales could not be read just now. Reload in a minute."
-# Reads that do not wait on each other run side by side: one database read takes about 0.3 s from
-# the office (measured 17 Dec 2026), so this page would take over a second one after another.
-_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="ig-sales")
 
 
 def sales_page(brand: str, period: Any, now: datetime) -> dict[str, Any]:
@@ -45,7 +42,7 @@ def sales_page(brand: str, period: Any, now: datetime) -> dict[str, Any]:
     stores = service._stores(brand)
     todays = {s["id"]: workflow.team_today(now, s["timezone"]) for s in stores}
     first_read = min(sales.read_from(t, days) for t in todays.values())
-    rows, codes = _together(
+    rows, codes = together(
         lambda: _visits_or_why(stores, first_read, max(todays.values())),
         lambda: _creator_codes(stores, todays, days),
     )
@@ -186,12 +183,12 @@ def _code_figures(
     # for the settings.
     first = min(sales.period(t, days)[0] for t in todays.values())
     oldest = first - timedelta(days=collabs.MAX_TIMING_DAYS)
-    stored, rounds = _together(
+    stored, rounds = together(
         lambda: data.settings(stores[0]["workspace_id"]),
         lambda: cdata.collabs_gifted([s["id"] for s in stores], oldest, max(todays.values())),
     )
     windows = collabs.code_windows(rounds, creator_frame.timings_of(stored)["code_window_days"])
-    figures = _together(*(_store_codes(s, rounds, windows, todays[s["id"]], days) for s in stores))
+    figures = together(*(_store_codes(s, rounds, windows, todays[s["id"]], days) for s in stores))
     return {s["id"]: f for s, f in zip(stores, figures, strict=True)}
 
 
@@ -212,11 +209,3 @@ def _store_codes(
         return sales.code_figures(windows, mine, sold, first, last)
 
     return count
-
-
-def _together(*calls: Callable[[], Any]) -> list[Any]:
-    """Run the calls at the same time; results in order (the first error is raised). A call no
-    worker has started yet is taken back and run by the waiting thread, so a call that itself waits
-    on others (creator codes) never waits on one queued behind it (CRO's lesson, 11 Dec 2026)."""
-    futures = [_pool.submit(f) for f in calls]
-    return [f() if fut.cancel() else fut.result() for fut, f in zip(futures, calls, strict=True)]

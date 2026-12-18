@@ -64,6 +64,12 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   Collaborations results and Sales read now carries only the columns they use (320 KB instead of 720 KB); the same
   figures. Measured on this computer: Collaborations about 1.2-2.1 s, Sales about 1.2 s, nearly all of it five reads in
   a row at about 0.3 s each from here; the database answers the rounds read in 3 ms.
+- **Collaborations reads side by side** (owner, 18 Dec 2026: "yes speed up"): settings, lists, the page of rounds and
+  the period's rounds are read at the same time, then the code sales (one read per store, also side by side); the
+  period's rounds are read up to today only (a later round changes no count). The side-by-side helper moved from
+  Sales to `instagram/side_by_side.py`, shared by both pages and the creator pages' frame. Same figures; on this
+  computer Collaborations now takes 0.34 s (Ridhi, 30 days), 0.9 s (90 days) and 1.2 s (365 days; was 1.2, 1.8 and
+  2.1 s); what remains at 365 days is the year of rounds' download (320 KB, about 1 s from here).
 
 ## 2026-12-18 (Links open the right brand; Back keeps every step)
 

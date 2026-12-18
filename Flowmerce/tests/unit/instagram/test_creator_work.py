@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import threading
+import time
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -573,6 +575,58 @@ def test_a_creator_who_posted_ranks_above_a_livelier_one_who_did_not(db: Creator
     assert [x["handle"] for x in lines] == ["quiet.home", "lively.home"]
 
 
+def test_collaborations_reads_its_settings_lists_rounds_and_results_side_by_side(
+    db: CreatorDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gifted_round(sent="2026-12-01")
+    in_flight, most = [0], [0]
+    lock = threading.Lock()
+    answer = CreatorDb.__call__
+
+    def slow(self: CreatorDb, request: httpx.Request) -> httpx.Response:
+        """Each read takes 0.1 s, as from the office; counts the reads waiting at once."""
+        with lock:
+            in_flight[0] += 1
+            most[0] = max(most[0], in_flight[0])
+        time.sleep(0.1)
+        with lock:
+            in_flight[0] -= 1
+        return answer(self, request)
+
+    monkeypatch.setattr(CreatorDb, "__call__", slow)
+
+    results = collab_service.collabs_page("all", "", 30, 0, NOW)["results"]
+
+    assert most[0] == 4  # settings, lists, the page of rounds and the period's rounds
+    assert results["brands"]["ridhi"]["code_orders"] == 0
+
+
+def test_one_stores_unreadable_code_sales_leave_the_others_counted(
+    db: CreatorDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gifted_round(sent="2026-12-01")
+    cpc = start_round(add_creator(handle="cpc.home"), brand="cpc")
+    date_stages(
+        change_round(cpc, discount_code="CPC15"), agreed="2026-11-28", gift_sent="2026-12-01"
+    )
+    code_sale(db, "2026-12-03", 1, 40.0)
+    code_sale(db, "2026-12-05", 2, 41.5)
+    read = cdata.code_sales
+
+    def cpc_down(store_id: str, *args: Any) -> list[dict[str, Any]]:
+        if store_id == CPC["id"]:
+            raise SupabaseError("unavailable", "timed out")
+        return read(store_id, *args)
+
+    monkeypatch.setattr(cdata, "code_sales", cpc_down)
+
+    results = collab_service.collabs_page("all", "", 30, 0, NOW)["results"]
+
+    assert results["sales_available"] is False
+    assert results["brands"]["ridhi"]["code_orders"] == 3
+    assert results["brands"]["ridhi"]["net"] == {"USD": 8150}
+
+
 def test_the_results_read_more_than_one_page_of_rounds(db: CreatorDb) -> None:
     c = add_creator()
     db.tables["ig_collab"] = [
@@ -631,6 +685,14 @@ def test_a_forgotten_creator_is_found_behind_many_other_history_lines(db: Creato
     data.add_history(WORKSPACE, "creator", gone, {"forgotten": True}, ALICE)
 
     assert cdata.forgotten_creator_ids([kept["id"], gone]) == {gone}
+
+
+def test_a_gift_sent_today_is_counted(db: CreatorDb) -> None:
+    gifted_round(sent="2026-12-17")  # NOW is 17 Dec in the team's time zone
+
+    results = collab_service.collabs_page("all", "", 30, 0, NOW)["results"]
+
+    assert results["brands"]["ridhi"]["gifts"] == 1
 
 
 def test_a_gift_sent_before_the_period_is_not_counted(db: CreatorDb) -> None:

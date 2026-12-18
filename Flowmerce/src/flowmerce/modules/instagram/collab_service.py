@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Final
@@ -25,7 +25,9 @@ from ..shipping.supabase import SupabaseError
 from . import collabs, data, service, vetting, workflow
 from . import creator_data as cdata
 from . import creator_frame as cf
+from .config import TEAM_TIMEZONE
 from .service import InputError
+from .side_by_side import together
 
 log = logging.getLogger(__name__)
 
@@ -47,14 +49,17 @@ def collabs_page(brand: str, group: str, period: int, page: int, now: datetime) 
     if period not in PERIODS:
         raise InputError(f"Choose a period of {', '.join(map(str, PERIODS))} days.")
     stores = service._stores(brand)
-    frame = cf.page_frame(stores, now)
+    ids = [s["id"] for s in stores]
     stages = collabs.GROUPS[group] if group else _open_stages()
-    found = cdata.collabs(
-        [s["id"] for s in stores],
-        stages=stages,
-        archived=False,
-        offset=page * cf.PAGE_SIZE,
-        limit=cf.PAGE_SIZE,
+    # The frame, the page of rounds and the period's rounds do not wait on each other, so they are
+    # read side by side; the code sales need the period's rounds and come after (owner, 18 Dec).
+    first, last = _results_span(now, period)
+    frame, found, gifted = together(
+        lambda: cf.page_frame(stores, now),
+        lambda: cdata.collabs(
+            ids, stages=stages, archived=False, offset=page * cf.PAGE_SIZE, limit=cf.PAGE_SIZE
+        ),
+        lambda: cdata.collabs_gifted(ids, first, last),
     )
     rows = [collab_view(r, frame) for r in found.rows]
     return {
@@ -63,7 +68,7 @@ def collabs_page(brand: str, group: str, period: int, page: int, now: datetime) 
         "total": found.total or len(rows),
         "page": page,
         "group": group,
-        "results": _results(stores, frame, period),
+        "results": _results(stores, frame, period, gifted),
     }
 
 
@@ -257,20 +262,25 @@ def _round_sales(r: dict[str, Any], frame: dict[str, Any]) -> dict[str, Any] | N
     return {**got, "available": True, "window": [window[0].isoformat(), window[1].isoformat()]}
 
 
-def _results(stores: list[dict[str, Any]], frame: dict[str, Any], days: int) -> dict[str, Any]:
+def _results_span(now: datetime, days: int) -> tuple[date, date]:
+    """The gift dates the period's results read: the period up to today. Known before the settings
+    are read, so the rounds are read beside them. A round dated after today is not needed: it could
+    only cut an earlier window after today, and code sales are counted up to today."""
+    today = workflow.team_today(now, TEAM_TIMEZONE)
+    return today - timedelta(days=days - 1), today
+
+
+def _results(
+    stores: list[dict[str, Any]], frame: dict[str, Any], days: int, rounds: list[dict[str, Any]]
+) -> dict[str, Any]:
     """The period's four figures per brand and the per-creator table, from the rounds whose gift was
-    sent in the period. A later round with the same code may cut a window, so rounds up to one
-    window after the period are read too, and only the period's own are counted."""
+    sent in the period (`rounds`: the rounds of `_results_span`, read up to today)."""
     today = date.fromisoformat(frame["today"])
     first = today - timedelta(days=days - 1)
     window_days = frame["timings"]["code_window_days"]
-    read = cdata.collabs_gifted(
-        [s["id"] for s in stores], first, today + timedelta(days=window_days)
-    )
-    windows = collabs.code_windows(read, window_days)
-    mine = [r for r in read if str(r["gift_sent_on"]) <= today.isoformat()]
-    sales, available = _period_sales(stores, mine, windows, frame)
-    code = collabs.code_results(mine, windows, sales)
+    windows = collabs.code_windows(rounds, window_days)
+    sales, available = _period_sales(stores, rounds, windows, frame)
+    code = collabs.code_results(rounds, windows, sales)
     return {
         "days": days,
         "first": first.isoformat(),
@@ -278,11 +288,11 @@ def _results(stores: list[dict[str, Any]], frame: dict[str, Any], days: int) -> 
         "sales_available": available,
         "brands": {
             service._brand_of(s["id"]): _figures(
-                [r for r in mine if r["store_id"] == s["id"]], code
+                [r for r in rounds if r["store_id"] == s["id"]], code
             )
             for s in stores
         },
-        "creators": _per_creator(mine, code),
+        "creators": _per_creator(rounds, code),
     }
 
 
@@ -292,22 +302,26 @@ def _period_sales(
     windows: Mapping[str, tuple[date, date]],
     frame: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], bool]:
-    out: list[dict[str, Any]] = []
-    available = True
-    for s in stores:
-        coded = [r for r in rounds if r["store_id"] == s["id"] and str(r["id"]) in windows]
-        if not coded:
-            continue
-        codes = sorted({str(r["discount_code"]) for r in coded}, key=str.casefold)
-        spans = [windows[str(r["id"])] for r in coded]
-        got = _sales_quietly(
-            s["id"], codes, min(a for a, _ in spans), max(b for _, b in spans), frame
-        )
-        if got is None:
-            available = False
-        else:
-            out += got
-    return out, available
+    reads = [_store_sales(s["id"], rounds, windows, frame) for s in stores]
+    got = together(*(read for read in reads if read is not None))
+    return [row for rows in got if rows is not None for row in rows], None not in got
+
+
+def _store_sales(
+    store_id: str,
+    rounds: list[dict[str, Any]],
+    windows: Mapping[str, tuple[date, date]],
+    frame: dict[str, Any],
+) -> Callable[[], list[dict[str, Any]] | None] | None:
+    """One store's code-sales read, to run beside the other store's; None when no round of the
+    store has a code window (nothing to read)."""
+    coded = [r for r in rounds if r["store_id"] == store_id and str(r["id"]) in windows]
+    if not coded:
+        return None
+    codes = sorted({str(r["discount_code"]) for r in coded}, key=str.casefold)
+    spans = [windows[str(r["id"])] for r in coded]
+    first, last = min(a for a, _ in spans), max(b for _, b in spans)
+    return lambda: _sales_quietly(store_id, codes, first, last, frame)
 
 
 def _sales_quietly(
