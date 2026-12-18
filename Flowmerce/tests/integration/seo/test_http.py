@@ -58,7 +58,16 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("CREATIVE_COMPETITOR_ADS", "on")
     monkeypatch.setenv("CREATIVE_VERSION_BRIEFS", "on")
     monkeypatch.setenv("CREATIVE_CREATORS", "on")
+    monkeypatch.setenv("CRO_CHECKOUT_WHY", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
+
+
+@pytest.mark.parametrize(("setting", "card_off"), [("", True), ("off", True), ("on", False)])
+def test_the_screen_is_told_whether_why_checkouts_are_left_is_on(app, monkeypatch, setting, card_off):
+    # Owner, 17 Dec 2026: the Cart & checkout card "Why checkouts are left" waits for CRO_CHECKOUT_WHY.
+    monkeypatch.setenv("CRO_CHECKOUT_WHY", setting)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("croCheckoutWhy" in pages_off) is card_off
 
 
 @pytest.mark.parametrize(("setting", "briefs_off"), [("", True), ("off", True), ("on", False)])

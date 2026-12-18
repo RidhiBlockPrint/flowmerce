@@ -6,7 +6,7 @@
  * an event, red a drop, blue this period. Every figure comes from /api/cro/...; these components only draw it.
  * Above Orders and Visits sit the Sales and Site health tiles (approved 2026-11-21), so the three columns end level
  * with the conversion card. */
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
 import { CountUp } from './motion';
 import { ExplainedError, Seg } from './cro';
@@ -30,7 +30,22 @@ export function ChangeChip({ block, v = changeOf(block) }) {
     return <span className={`lane-chip ${v >= 0 ? 'lane-live' : 'lane-due'}`}>{arrow(v)}</span>;
 }
 
-const InfoMark = ({ text }) => <span className="ov-info" title={text} aria-label={text} role="img"><Icon name="info" size="sm"/></span>;
+/** A small "i" that holds the longer words, so a card keeps to a name, a number and one short line (owner, 17 Dec 2026:
+ *  "they cannot understand ... make it easy like Meta ads"). Hover shows them; a click or tap opens them in the
+ *  browser's own popover (as Creative Strategist's column notes), so phones get them too. Shared by the CRO pages. */
+export function InfoMark({ text }) {
+    const id = useId();
+    const place = (e) => {
+        if (e.newState !== 'open') return;
+        const box = e.currentTarget;
+        const at = document.querySelector(`[popovertarget="${id}"]`).getBoundingClientRect();
+        box.style.left = `${Math.max(12, Math.min(at.left - 130, document.documentElement.clientWidth - 292))}px`;
+        box.style.top = `${at.bottom + 8}px`;
+        window.addEventListener('scroll', () => box.hidePopover(), { once: true, capture: true });
+    };
+    return (<><button type="button" className="cv-info ov-info" popoverTarget={id} title={text} aria-label={text}><Icon name="info" size="sm"/></button>
+      <span id={id} popover="auto" className="cv-info-box ov-info-box" onBeforeToggle={place}>{text}</span></>);
+}
 
 /* ------------------------------------------------------------------ 14-day strip */
 /**
@@ -269,7 +284,7 @@ export function VisitsCard({ trend, total, baseTotal, scale, from, to }) {
     const ch = total?.sessions !== undefined && baseTotal?.sessions ? ((total.sessions - baseTotal.sessions) / baseTotal.sessions) * 100 : null;
     return (<section className="card ov-card" aria-labelledby="ov-visits">
       <div className="ov-card-head">
-        <h2 id="ov-visits">Visits by day <InfoMark text="Store visits from every channel, complete days only. Colour: how well the day converted."/></h2>
+        <h2 id="ov-visits">Sessions by day <InfoMark text="Store sessions from every channel, complete days only. Colour: the day's conversion rate."/></h2>
         <Seg label="Days shown" options={spans} value={span} onChange={(v) => { setSpan(v); setHover(null); }}/>
       </div>
       <div className="row" style={{ gap: 6, marginBottom: 4 }}>
@@ -282,7 +297,7 @@ export function VisitsCard({ trend, total, baseTotal, scale, from, to }) {
             style={{ height: `${((r.sessions || 0) / max) * 100}%` }} onMouseEnter={() => setHover(i)}/>))}
           {s ? (<div className="ov-vtip" style={tipSide(((show + 0.5) / rows.length) * 100)}>
             <b>{weekday(s.date)} {fmtDay(s.date)}</b>
-            {fmtInt(s.sessions)} visits{hover === null ? ', the busiest day' : ''}<br/>{pct(s.conversion_rate)} converted · {fmtInt(s.completed_checkout)} checkouts completed
+            {fmtInt(s.sessions)} sessions{hover === null ? ', the busiest day' : ''}<br/>Conversion rate {pct(s.conversion_rate)} · {fmtInt(s.completed_checkout)} orders
           </div>) : null}
         </div>
         <div className="ov-vdays">{rows.map((r, i) => <span key={r.date}>{rows.length <= 14 || (rows.length - 1 - i) % 4 === 0 ? weekday(r.date).slice(0, 1) : ''}</span>)}</div>
@@ -382,11 +397,12 @@ export function HealthTile({ q, onOpen }) {
 }
 
 /* ------------------------------------------------------------------ journey */
+// Meta Ads names (owner, 17 Dec 2026: "easy language, same as Meta ads"); the share under each is of the step before.
 const STEPS = [
-    { k: 'v', label: 'Visited', lane: 'lane-research', color: 'var(--info)', value: (t) => t.sessions, prev: () => null, left: (t) => t.sessions - t.added_to_cart, leftLabel: 'left without a cart' },
-    { k: 'c', label: 'Added to cart', lane: 'lane-draft', color: 'var(--cpc)', value: (t) => t.added_to_cart, prev: (t) => t.sessions, of: 'of visits', left: (t) => t.added_to_cart - t.reached_checkout, leftLabel: 'left the cart' },
-    { k: 'k', label: 'Reached checkout', lane: 'lane-event', color: 'var(--saffron)', value: (t) => t.reached_checkout, prev: (t) => t.added_to_cart, of: 'of carts', left: (t) => t.reached_checkout - t.completed_checkout, leftLabel: 'left at payment' },
-    { k: 'p', label: 'Bought', lane: 'lane-live', color: 'var(--ok)', value: (t) => t.completed_checkout, prev: (t) => t.reached_checkout, of: 'of checkouts', left: () => null },
+    { k: 'v', label: 'Sessions', lane: 'lane-research', color: 'var(--info)', value: (t) => t.sessions, prev: () => null, left: (t) => t.sessions - t.added_to_cart, leftLabel: 'no cart' },
+    { k: 'c', label: 'Add to cart', lane: 'lane-draft', color: 'var(--cpc)', value: (t) => t.added_to_cart, prev: (t) => t.sessions, of: 'of sessions', left: (t) => t.added_to_cart - t.reached_checkout, leftLabel: 'carts left' },
+    { k: 'k', label: 'Checkout', lane: 'lane-event', color: 'var(--saffron)', value: (t) => t.reached_checkout, prev: (t) => t.added_to_cart, of: 'of carts', left: (t) => t.reached_checkout - t.completed_checkout, leftLabel: 'left at checkout' },
+    { k: 'p', label: 'Purchases', lane: 'lane-live', color: 'var(--ok)', value: (t) => t.completed_checkout, prev: (t) => t.reached_checkout, of: 'of checkouts', left: () => null },
 ];
 
 /** The share of the step before as a percentage with one decimal ("7.5%"), as the bar shows it. */
@@ -398,7 +414,7 @@ export const stepShare = (v, p) => (p ? pct(Math.max(0, Math.min(1, v / p)) * 10
 export function JourneyCard({ t, seen }) {
     if (!t || !t.sessions) return null;
     return (<section className="card ov-card" aria-labelledby="ov-journey">
-      <div className="ov-card-head"><h2 id="ov-journey">Shopper journey</h2><span className="muted xs">Bar: share of the step before</span></div>
+      <div className="ov-card-head"><h2 id="ov-journey">Shopper journey <InfoMark text="Each % and bar: the share of the step before. Impressions: Google search and Meta ad showings. CTR: Google clicks, or Meta landing page views (lower than Ads Manager's link CTR), out of impressions."/></h2></div>
       <div className={`ov-steps${seen?.on ? ' five' : ''}`} role="list">
         {seen?.on ? <SeenStep s={seen}/> : null}
         {STEPS.map((s) => {
@@ -408,38 +424,45 @@ export function JourneyCard({ t, seen }) {
             return (<div key={s.k} className="ov-step" role="listitem">
               <span className={`lane-chip ${s.lane}`}>{s.label}</span>
               <span className="ov-step-top"><b className="num"><CountUp value={fmtInt(v)}/></b>{p ? <span className="ov-step-pct"><b className="num">{stepShare(v, p)}</b> {s.of}</span> : null}</span>
-              <span className="ov-step-bar" title={p ? `${stepShare(v, p)} of the step before` : 'All visits'}><span style={{ width: `${share * 100}%`, background: s.color }}/></span>
-              {left !== null ? <span className="lane-chip lane-due">{fmtInt(Math.max(0, left))} {s.leftLabel}</span> : <span className="muted xs">{pct(t.conversion_rate)} of visits</span>}
+              <span className="ov-step-bar" title={p ? `${stepShare(v, p)} of the step before` : 'All sessions'}><span style={{ width: `${share * 100}%`, background: s.color }}/></span>
+              {left !== null ? <span className="lane-chip lane-due">{fmtInt(Math.max(0, left))} {s.leftLabel}</span> : <span className="muted xs">Conversion rate {pct(t.conversion_rate)}</span>}
             </div>);
         })}
       </div>
     </section>);
 }
 
-/** The Impressions step: Google search and Meta ad showings on the chosen days, the share that came to the store
- *  (search clicks, ad landing page views), each source's own count, and up to which day Google's figures have come in
- *  (they come a few days late, so on "Yesterday" Google says "not in yet" instead of 0). Not a step before Visited
- *  (visits also come from email and direct), so its bar is full like Visited's. */
+/** The Impressions step: Google search and Meta ad showings on the chosen days, the share that visited the store
+ *  (search clicks, ad landing page views), each source's own count in one short line, and, behind its info mark, up to
+ *  which day Google's figures have come in (they come a few days late, so on "Yesterday" Google is "late", never 0).
+ *  One line keeps every journey block as short as the others (owner, 17 Dec 2026: no white space in the cards). Not a
+ *  step before Visited (visits also come from email and direct), so its bar is full like Visited's. */
 const notInYet = (x, s) => x.key === 'search' && x.read && s.search_to && !x.impressions;
-export const seenSourceText = (x, s) => {
-    const name = x.key === 'ads' ? 'Meta' : s.search_pages === 'all' ? 'Google' : 'Google (blog pages)';
+/** One source in a few words for the card ("Google late", "Meta 10.8K"); `full` gives the info mark's longer words
+ *  ("Google (blog pages) not in yet"). */
+export const seenSourceText = (x, s, full = false) => {
+    const name = x.key === 'ads' ? 'Meta' : full && s.search_pages !== 'all' ? 'Google (blog pages)' : 'Google';
     if (!x.read) return `${name} not read`;
-    if (notInYet(x, s)) return `${name} not in yet`;
+    if (notInYet(x, s)) return `${name} ${full ? 'not in yet' : 'late'}`;
     return `${name} ${fmtCompact(x.impressions)}`;
+};
+/** The info mark's words: each source in full, then up to which day Google has come in when it stops early. */
+export const seenDetail = (s) => {
+    const googleRead = s.sources.some((x) => x.key === 'search' && x.read);
+    const late = s.search_to && googleRead ? ` Google comes 2-3 days late: in up to ${fmtDay(s.search_to)}.` : '';
+    return `${s.sources.map((x) => seenSourceText(x, s, true)).join(' · ')}.${late}`;
 };
 /** The step's count: '—' when no source gave a figure (each not read, or Google not in yet), never a 0 that reads as
  *  "the store was not shown anywhere". */
 export const seenCount = (s) => (s.sources.some((x) => x.read && !notInYet(x, s)) ? fmtInt(s.impressions) : '—');
 
 function SeenStep({ s }) {
-    const googleRead = s.sources.some((x) => x.key === 'search' && x.read);
     return (<div className="ov-step" role="listitem">
       <span className="lane-chip lane-research">Impressions</span>
       <span className="ov-step-top"><b className="num"><CountUp value={seenCount(s)}/></b>
-        {s.click_rate !== null ? <span className="ov-step-pct"><b className="num">{pct(s.click_rate, 1)}</b> came to the store</span> : null}</span>
+        {s.click_rate !== null ? <span className="ov-step-pct"><b className="num">{pct(s.click_rate, 1)}</b> CTR</span> : null}</span>
       <span className="ov-step-bar"><span style={{ width: '100%', background: 'var(--muted)' }}/></span>
-      <span className="muted xs">{s.sources.map((x) => seenSourceText(x, s)).join(' · ')}</span>
-      {s.search_to && googleRead ? <span className="muted xs">Google comes 2-3 days late: in up to {fmtDay(s.search_to)}</span> : null}
+      <span className="muted xs">{s.sources.map((x) => seenSourceText(x, s)).join(' · ')} <InfoMark text={seenDetail(s)}/></span>
     </div>);
 }
 
@@ -447,6 +470,8 @@ function SeenStep({ s }) {
 /** A change in points, signed and with one decimal ("+7.7 points"); '' when there is none to give. */
 const pointsText = (v) => (v === null || v === undefined || Number.isNaN(v) ? '' : `${v > 0 ? '+' : ''}${Number(v).toFixed(1)} points`);
 const BOUNCE_TEXT = { fontSize: 15 };
+/** A landing page as people know it: the store's front page is "Homepage", not a bare "/" (owner, 17 Dec 2026). */
+export const pageName = (path) => (path === '/' ? 'Homepage' : path);
 /** "13 Dec" for one day, "16 Nov – 13 Dec" for more. */
 const daysText = (from, to) => (from === to ? fmtDay(from) : `${fmtDay(from)} – ${fmtDay(to)}`);
 
@@ -460,23 +485,23 @@ export function LandingBounceCard({ q, onOpen }) {
     const a = d.all ?? {};
     const change = pointsText(a.bounce_change_pts);
     return (<section className="card ov-card" aria-labelledby="ov-bounce">
-      <div className="ov-card-head"><h2 id="ov-bounce">Where visitors leave at once <InfoMark text={d.bounce_definition}/></h2></div>
-      {d.window ? <p className="muted" style={{ ...BOUNCE_TEXT, margin: '0 0 8px' }}>{daysText(d.window.from, d.window.to)}{d.window.base_from ? `, against ${daysText(d.window.base_from, d.window.base_to)}` : ''} · complete days only</p> : null}
-      {d.errors?.pages_prev ? <p style={{ ...BOUNCE_TEXT, margin: '0 0 8px' }}>Shopify did not send the days before just now, so no changes are shown. Try again in a minute.</p> : null}
+      <div className="ov-card-head"><h2 id="ov-bounce">Bounce rate <InfoMark text={`${d.bounce_definition} The busiest landing pages, complete days only.`}/></h2></div>
+      {d.window ? <p className="muted" style={{ ...BOUNCE_TEXT, margin: '0 0 8px' }}>{daysText(d.window.from, d.window.to)}{d.window.base_from ? ` vs ${daysText(d.window.base_from, d.window.base_to)}` : ''}</p> : null}
+      {d.errors?.pages_prev ? <p style={{ ...BOUNCE_TEXT, margin: '0 0 8px' }}>No change shown: Shopify did not answer. Try again in a minute.</p> : null}
       <p style={{ ...BOUNCE_TEXT, margin: '0 0 10px' }}>
-        <b style={{ fontSize: 22 }}>{pct(a.bounce_rate, 1)}</b> of visits to the busiest landing pages saw only one page
-        {a.previous_bounce_rate !== null && a.previous_bounce_rate !== undefined ? <span className="muted"> (before: {pct(a.previous_bounce_rate, 1)}{change ? `, ${change}` : ''})</span> : null}.
+        <b style={{ fontSize: 22 }}>{pct(a.bounce_rate, 1)}</b>
+        {a.previous_bounce_rate !== null && a.previous_bounce_rate !== undefined ? <span className="muted"> · Before {pct(a.previous_bounce_rate, 1)}{change ? ` · ${change}` : ''}</span> : null}
       </p>
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead><tr>
             <th style={{ ...BOUNCE_TEXT, textAlign: 'left', padding: '6px 8px' }}>Landing page</th>
-            <th style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '6px 8px' }}>Visits</th>
+            <th style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '6px 8px' }}>Sessions</th>
             <th style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '6px 8px' }}>Bounce</th>
             <th style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '6px 8px' }}>Change</th>
           </tr></thead>
           <tbody>{d.top.map((p) => (<tr key={p.path} style={{ borderTop: '1px solid var(--line)' }}>
-            <td style={{ ...BOUNCE_TEXT, padding: '8px', overflowWrap: 'anywhere' }}>{p.path}</td>
+            <td style={{ ...BOUNCE_TEXT, padding: '8px', overflowWrap: 'anywhere' }}>{pageName(p.path)}</td>
             <td className="num" style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '8px' }}>{fmtInt(p.sessions)}</td>
             <td className="num" style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '8px' }}>{pct(p.bounce_rate, 1)}</td>
             <td style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '8px' }}>{p.bounce_flag
@@ -486,11 +511,49 @@ export function LandingBounceCard({ q, onOpen }) {
         </table>
       </div>
       {d.rose_count ? (<p style={{ ...BOUNCE_TEXT, margin: '12px 0 0' }}>
-        <b>Bounce rose {d.bounce_flag_pts} points or more on {d.rose_count} {d.rose_count === 1 ? 'page' : 'pages'}:</b>{' '}
-        {d.rose.map((p) => `${p.path} (${pointsText(p.bounce_change_pts)})`).join(', ')}{d.rose_count > d.rose.length ? ' and more' : ''}.
-        {' '}Check what changed there: the photos, the first lines, the offer or where the ads send people.
+        <b>Bounce up {d.bounce_flag_pts}+ points on {d.rose_count} {d.rose_count === 1 ? 'page' : 'pages'}:</b>{' '}
+        {d.rose.map((p) => `${pageName(p.path)} (${pointsText(p.bounce_change_pts)})`).join(', ')}{d.rose_count > d.rose.length ? ' and more' : ''}.
+        {' '}Check its photos, first lines, offer and ad link.
       </p>) : null}
-      <button type="button" className="link-btn ov-tile-link" style={{ fontSize: 15 }} onClick={onOpen}>All landing pages · Landing pages tab →</button>
+      <button type="button" className="link-btn ov-tile-link" style={{ fontSize: 15 }} onClick={onOpen}>All landing pages →</button>
+    </section>);
+}
+
+/* ------------------------------------------------------------------ best pages */
+/** A change in conversion, as a green or red figure ("+1.2 points"); a dash when there is none to give. */
+const ChangeText = ({ v }) => (pointsText(v) ? <span style={{ color: v > 0 ? 'var(--ok)' : v < 0 ? 'var(--crit)' : 'var(--muted)' }}>{pointsText(v)}</span>
+    : <span className="muted">—</span>);
+
+/** Best pages now (owner, 17 Dec 2026: "top 5 best pages jo abhi kafi acha kar rahe hai"): the five landing pages whose
+ * visitors bought most often on the chosen days, from the bounce card's answer (`best`; no request of its own). Pages
+ * with too few visits are left out by the server. Sits under Best hours so that column ends level with the one beside it;
+ * no link of its own (the bounce card above links to the Landing pages tab), to stay short. */
+/* One line per page beside another card (.ov-best-path in globals.css: a long address ends in "…", the full one on
+ * hover; on a phone, where the card stands alone, the address has its own line above the figures), and the figures
+ * never wrap. */
+const BEST_PATH = { ...BOUNCE_TEXT, padding: '5px 8px' };
+const BEST_NUM = { ...BOUNCE_TEXT, textAlign: 'right', padding: '5px 8px', whiteSpace: 'nowrap' };
+export function BestPagesCard({ q }) {
+    const d = q.data;
+    if (q.error || !d?.best?.length) return null;
+    return (<section className="card ov-card" aria-labelledby="ov-best-pages">
+      <div className="ov-card-head"><h2 id="ov-best-pages">Best pages now <InfoMark text={`The landing pages whose visitors bought most often on these days. Only pages with at least ${fmtInt(d.min_sessions)} sessions.`}/></h2></div>
+      <div style={{ overflowX: 'auto' }}>
+        <table className="ov-best" style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr>
+            <th style={{ ...BOUNCE_TEXT, textAlign: 'left', padding: '2px 8px' }}>Landing page</th>
+            <th style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '2px 8px' }}>Sessions</th>
+            <th style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '2px 8px' }} title="Conversion rate">Conv. rate</th>
+            <th style={{ ...BOUNCE_TEXT, textAlign: 'right', padding: '2px 8px' }}>Change</th>
+          </tr></thead>
+          <tbody>{d.best.map((p) => (<tr key={p.path} style={{ borderTop: '1px solid var(--line)' }}>
+            <td className="ov-best-path" style={BEST_PATH} title={p.path}>{pageName(p.path)}</td>
+            <td className="num" style={BEST_NUM}>{fmtInt(p.sessions)}</td>
+            <td className="num strong" style={BEST_NUM}>{pct(p.conversion_rate, 1)}</td>
+            <td className="num" style={BEST_NUM}><ChangeText v={p.conversion_change_pts}/></td>
+          </tr>))}</tbody>
+        </table>
+      </div>
     </section>);
 }
 
@@ -507,7 +570,7 @@ export function HeatmapCard({ q }) {
     const level = (c) => (byOrders ? (c.orders ? Math.min(4, Math.floor((c.orders / maxOrders) * 5)) : null) : heatLevel(c.cvr, d.average_cvr));
     const best = byOrders ? [] : bestHours(d.cells, 3);
     const at = (w, h) => d.cells[w * 24 + h];
-    const info = `Last ${d.days} complete days, store time. ${byOrders ? 'Orders placed per hour.' : 'Conversion per weekday-hour against the average; hours with under 20 visits are left blank.'}`;
+    const info = `Last ${d.days} complete days, store time. ${byOrders ? 'Orders placed per hour.' : 'Conversion per weekday-hour against the average; hours with under 20 sessions are left blank.'}`;
     return (<section className="card ov-card ov-heat-card" aria-labelledby="ov-heat">
       <div className="ov-card-head"><h2 id="ov-heat">Best hours to sell <InfoMark text={info}/></h2></div>
       {d.note ? <div className="muted xs" style={{ marginBottom: 8 }}>{d.note}</div> : null}
@@ -520,7 +583,7 @@ export function HeatmapCard({ q }) {
             {Array.from({ length: 24 }, (_, h) => {
                 const c = at(w, h);
                 const lvl = c ? level(c) : null;
-                const tip = c ? `${day} ${fmtHour(h)}: ${byOrders ? `${c.orders} orders` : `${fmtInt(c.sessions)} visits, ${c.cvr === null ? 'too few for a rate' : `${pct(c.cvr)} converted`}`}` : '';
+                const tip = c ? `${day} ${fmtHour(h)}: ${byOrders ? `${c.orders} orders` : `${fmtInt(c.sessions)} sessions, ${c.cvr === null ? 'too few for a rate' : `conversion rate ${pct(c.cvr)}`}`}` : '';
                 return <span key={h} className={`hm-c${lvl === null ? '' : ` h${lvl}`}`} title={tip}/>;
             })}
           </div>))}

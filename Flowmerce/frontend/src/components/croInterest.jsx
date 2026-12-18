@@ -12,21 +12,22 @@ import { fmtInt } from '../lib/format';
 import { INTEREST_CARDS, INTEREST_TAGS, cardItems, evidence, gapEvidence, per1000Text, periodsText, printNote, salesText, shareWas, waitingText } from '../lib/croInterest';
 import { CroEmpty, CroGate } from './cro';
 import { Notice } from './notices';
+import { InfoMark } from './croOverview';
 import { Card } from './ui';
 
 const NOTE_TITLE = { switch: 'Customer interest read.', weeks: 'Still reading weeks.', ga4: 'GA4 not read.', gsc: 'Search Console not read.' };
 const BIG = { h2: { fontSize: 21, fontWeight: 650, margin: 0 }, lead: { fontSize: 16, lineHeight: 1.5, margin: '6px 0 0', color: 'var(--ink-2)' },
-    body: { fontSize: 15, lineHeight: 1.55 }, note: { fontSize: 14, lineHeight: 1.5, color: 'var(--muted)' } };
+    body: { fontSize: 15, lineHeight: 1.55 }, note: { fontSize: 15, lineHeight: 1.5, color: 'var(--muted)' } };
 const LIST = { listStyle: 'none', margin: '14px 0 0', padding: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(max(min(100%, 300px), calc(33.3% - 7px)), 1fr))', gap: 10 }; // at most 3 a row: 6 lines make two full rows, 2 lines fill the row
 const ITEM = { border: '1px solid var(--line)', borderRadius: 12, padding: '12px 14px' };
-const TH = { fontSize: 14, textAlign: 'right', padding: '8px 10px', whiteSpace: 'nowrap', color: 'var(--ink-2)' };
+const TH = { fontSize: 15, textAlign: 'right', padding: '8px 10px', whiteSpace: 'nowrap', color: 'var(--ink-2)' };
 const TD = { fontSize: 15, textAlign: 'right', padding: '8px 10px', whiteSpace: 'nowrap' };
 const CHOICE = { fontSize: 15, height: 36, padding: '0 14px', borderRadius: 999, borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--line)', background: 'var(--surface)', color: 'var(--ink)', cursor: 'pointer' };
 const CHOSEN = { background: 'var(--accent-soft)', borderColor: 'var(--accent)', fontWeight: 600 };
 
 /** The shared Pill's look at a readable size (the shared one is 11.5 px). */
 function Tag({ tone = 'neutral', children }) {
-    return <span className={`pill ${tone}`} style={{ fontSize: 14, height: 26, padding: '0 11px' }}>{children}</span>;
+    return <span className={`pill ${tone}`} style={{ fontSize: 15, height: 26, padding: '0 11px' }}>{children}</span>;
 }
 
 /** CRO > Customer interest: one request, when opened. */
@@ -54,11 +55,11 @@ function Overview({ d }) {
     const tiles = [
         { key: 'views', label: 'Product views', value: fmtInt(t.views), meaning: `Before: ${fmtInt(t.views_before)}.` },
         { key: 'units', label: 'Pieces sold', value: fmtInt(t.units), meaning: `Before: ${fmtInt(t.units_before)}. Sales ${salesText(t.net_cents, d.currency)} before discounts.` },
-        { key: 'rate', label: 'Sold per 1,000 views', value: per1000Text(t.per_1000), meaning: 'The whole store. Each group below is measured against this.' },
+        { key: 'rate', label: 'Sold per 1,000 views', value: per1000Text(t.per_1000), meaning: 'Whole store: each group is measured against it' },
     ];
     return (<Card>
-      <h2 style={BIG.h2}>What our shoppers want</h2>
-      <p style={BIG.lead}>The last four weeks, {periodsText(d.recent, d.before)}. Read every Thursday from GA4 (US visitors), our orders (every country) and Google search.</p>
+      <h2 style={BIG.h2}>What our shoppers want <InfoMark text="Read every Thursday from GA4 (US visitors), our orders (every country) and Google search."/></h2>
+      <p style={BIG.lead}>Last 4 weeks, {periodsText(d.recent, d.before)}</p>
       {waiting ? <p style={{ ...BIG.body, margin: '12px 0 0', padding: '10px 14px', background: 'var(--warn-soft)', borderRadius: 8 }}>{waiting}</p> : null}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginTop: 16 }}>
         {tiles.map((x) => (<div key={x.key} style={ITEM}>
@@ -97,8 +98,7 @@ function Figures({ d }) {
     const dim = d.dimensions.find((x) => x.key === key) || d.dimensions[0];
     if (!dim) return null;
     return (<Card>
-      <h2 style={BIG.h2}>All the figures</h2>
-      <p style={BIG.lead}>Each group&rsquo;s part of all views and of all pieces sold, now and in the four weeks before.</p>
+      <h2 style={BIG.h2}>All the figures <InfoMark text="Each group's part of all views and of all pieces sold, now and in the four weeks before. A group gets a verdict only with 200 views or more in the four weeks. Groups come from the words in each product's name, so a product can count for two colours."/></h2>
       {/* Wraps onto a second line on a phone, so all five stay in sight (the shared switch scrolls sideways). */}
       <div role="group" aria-label="Group by" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
         {d.dimensions.map((x) => (<button key={x.key} type="button" aria-pressed={x.key === dim.key} onClick={() => setKey(x.key)} style={{ ...CHOICE, ...(x.key === dim.key ? CHOSEN : null) }}>{x.label}</button>))}
@@ -124,6 +124,5 @@ function Figures({ d }) {
           </tr>))}</tbody>
         </table>
       </div>) : <p style={{ ...BIG.body, margin: '14px 0 0' }}>No product falls in this view yet.</p>}
-      <p style={{ ...BIG.note, margin: '12px 0 0' }}>A group gets a verdict only with 200 views or more in the four weeks. Groups come from the words in each product&rsquo;s name, so a product can count for two colours.</p>
     </Card>);
 }

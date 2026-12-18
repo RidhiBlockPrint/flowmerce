@@ -2,6 +2,167 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-17 (CRO: Page attention, Got worse / Got better)
+
+### Added
+- Page attention: Got worse / Got better (manager's request of 17 Dec 2026, "clarity - filter page increase decrease";
+  `docs/plans/cro-attention-changes.md`). This week (the 7 days before today) against the week before, per page and
+  device: quick backs, rage and dead clicks are judged with a two-proportion test corrected for the tests within the
+  device view shown, each needing 30 sessions in both weeks. A filter "All pages · Got worse · Got better" (worst
+  change first), each figure's move under it ("▲ 5 pts", red or green only when beyond chance; scroll and time shown,
+  not judged), a Result column, and "Changed Dec 12" on pages marked in the change log in the two weeks. Compared only
+  once each week has 5 of 7 days read, a day counting once both daily Clarity reads (whole pages and devices) are
+  stored (from 19 Dec); until then one line says when. Still one request; the answer is
+  kept per store (for the day once yesterday's Clarity read is stored, otherwise one hour). Ridhi's first open about
+  4 s (two weeks read once, was about 2.4 s on every open), then about 14 ms.
+
+- Page attention says why (owner, 17 Dec 2026: "flowmerce me bhi pata chale ki why page decrease"): under a page that
+  got worse or better, one box in plain words with what changed ("Quick backs went from 24% to 42%: more visitors leave
+  this page at once..."), the likely cause (the team's own change-log words for that page, "The team changed this page
+  on Dec 12 (...). Check that change first.", or where else to look when nothing was marked) and what to do for the
+  figure that moved most. Clarity tells what changed, never why, so the cause is the change log's, given as likely.
+  The change log now sends each change's words (newest 3 per page, 200 characters) with its day.
+
+### Changed
+- Page attention's table text is 15px and dark grey instead of small light grey (owner: big fonts).
+
+## 2026-12-17 (CRO: Why checkouts are left, Phase A)
+
+### Changed
+- Why checkouts are left easier to read (owner, 17 Dec 2026: "make text clearly visible ... conjusted hai"):
+  sentences in dark ink instead of light grey, more line height and room in and between the boxes, each box in
+  separate lines (what, how many, what it means), "What to do" in its own green-edged box, and the ways to pay as
+  four tiles with a big percentage (two a row on phones) instead of one dotted line (`waysShown` replaces `waysLine`).
+
+### Added
+- "Why payments fail" on Why checkouts are left (owner, 17 Dec 2026: "batao kyu ho rahe hai payments failed"). The
+  ways to pay compared (card typed in by hand, Shop Pay, Apple Pay, PayPal...) come with the card, as a line and an
+  "All figures" table. Shopify's reasons are a second request, only on "Show the reasons Shopify gives": the error codes
+  on failed payment tries (not refunds, captures or voids) of the last 30 complete days' paid orders (bank said no, possible fraud, card details typed wrong, bank
+  check not passed, store setup, other), each with what to do. Shopify's payment report has no reason column (21 names
+  tried), and shoppers who left after a failure leave no reason anywhere; the card says so. The read takes about 24 s
+  for Ridhi and 10 s for CPC, so a full answer is kept per store until the store's day ends (owner: "Din mein ek baar
+  padho"); later opens took 14-18 ms. No customer field is asked for. New `cro/payment_failures.py`, route
+  `GET /api/cro/checkout-why/payments` (same switch).
+
+### Changed
+- "All figures" on Why checkouts are left in plain words (owner, 17 Dec 2026: "Like the rest" was not understood in 3
+  seconds): each table says in one line what it compares; columns Left / Checkouts + orders / Left % / Other products
+  (Failed / Payment attempts / Failed % / Other cards for cards); the result reads Normal or Too few to judge as plain
+  text and only "Left more · check" (amber) and "Left less" (green) as chips, with one key line above the tables.
+  Product names keep a readable width on phones. `verdictWords`, `VERDICT_KEY`, `CHECKOUT_TABLES` in `lib/cro.js`.
+
+### Added
+- CRO > Cart & checkout > "Why checkouts are left" (owner's "Haan, banao" 17 Dec 2026; `docs/plans/cro-checkout-why.md`
+  Phase A, read only), behind `CRO_CHECKOUT_WHY` (off by default). One card, loaded only when "Show" is pressed (1
+  request, `GET /api/cro/checkout-why`): checkouts left and their value, bought later, and each product, basket size,
+  discount code, card brand and card country compared with the rest of the store (two-proportion test, Bonferroni over
+  the groups checked together, at least 30 on each side). "Likely a reason" lines come first with what to do and the
+  extra value left; shipping is told from the orders; the rest is said plainly as not explained. At most the last 30
+  complete days; Shopify's abandoned checkouts are read without any customer field, nothing is stored. If the reading
+  stops early (more than 1,000 checkouts, Shopify slow or not answering) only the days read in full are shown, for the
+  checkouts, the orders and the reports alike, and an answer with a part missing is not kept, so the next open asks
+  again. Shipping is said as a plain fact from the orders, with no verdict; the likely reasons' amounts are marked as
+  overlapping. A deleted product is matched to its orders by its title. Shopify's "Unknown" card rows (mostly wallets)
+  are left out of the card comparison.
+  `modules/cro/checkout_why.py`, `components/croCheckoutWhy.jsx`; words in `lib/cro.js` (`checkoutReasons`,
+  `shippingLine`, `countryName`). Checked on live data 17 Dec 2026: Ridhi 30 days, 288 checkouts, about 2.6-5.7 s
+  (CYBER20 checkouts left more); CPC about 1-3 s ($200+ baskets and Mastercard payments stand out).
+
+## 2026-12-17 (Homepage ideas: only the fix, and where on the page)
+
+### Changed
+- Homepage ideas, "Ideas for this week" (owner, 17 Dec 2026: "too much text, only important suggestions the manager can
+  fix at once"): each idea shows its title, Where and What to change, then the buttons; the why, our figures, how we
+  will know and the other brands' words sit under one "Why this helps" fold. Only the 3 likeliest ideas show ("Likely
+  to help" first, Claude's order kept within a level); the rest are under "More ideas (n)". `ideasFirst` in
+  `frontend/src/lib/cro.js`.
+- Homepage ideas, "Quick fixes" (owner: "which page are you talking about?"): every fix now has the same parts, so a
+  new check fits as it is: the page (Homepage, with a link to our store), Where (each part by its number and name, as
+  "Each homepage, part by part" shows it, with the page's own words, e.g. "Strip at the very top: …SALE UP TO 70% OFF
+  + 90 Days…") and What to do. The offers title lists the offers. `placeName`, `quoteWith`, `offerPlaces` in
+  `lib/cro.js`. The page's last 14 px text is 15 px. Tests: `frontend/tests/cro-homepage.test.mjs`.
+
+## 2026-12-17 (CRO plain words, phase 2b: the other CRO pages)
+
+### Changed
+- Visitor journey, Page attention, Customer interest, Homepage ideas, Competitors, Team tasks, Action plan, Experiments
+  and Change log use the phase 1 words (owner, 17 Dec 2026): the journey steps read Product view rate, Add to cart rate,
+  Checkout rate and Conversion rate, counted in Sessions (not visits); Page attention counts Sessions and shows Scroll
+  depth. Long lead lines, sources and "how it is worked out" notes moved behind info marks; what stays on the page is
+  one short line ("3 to fix · week of 8 Dec", "Based on … · biggest impact first"). Customer interest's small text is
+  now 15 px. Competitors' speed figures say "page loads". Figures, calculations and requests are unchanged; Alarms
+  already read short and were left as they were. Tests: `frontend/tests/cro-plain-words.test.mjs` (3 more).
+
+## 2026-12-17 (CRO plain words, phase 2a: the data tabs)
+
+### Changed
+- Conversion, Landing pages, Site health, Cart & checkout, Sales and the rest of Products use the same Meta Ads words
+  as phase 1 (owner, 17 Dec 2026: "Phase 2 start karo"): Sessions (not visits), Conv. rate, Add to cart rate, Checkout
+  rate, Bounce rate, Search CTR, Landing page views and Cost / Left per LPV on Ads × landing pages, Lost sales (not
+  "left on the table"), Success rate for payments; the front page reads "Homepage". Long card subtitles and footnotes
+  moved behind info marks, among them the "Bounce" box on Landing pages (a box on the page, against the notices rule).
+  Figures, calculations and requests are unchanged. Tests: `frontend/tests/cro-plain-words.test.mjs` (new).
+- Site health's speed figures say "page loads", not "visits" or "sessions": Shopify and Google count each page load
+  (`site_health.py` `*_view_count`), so one shopper who opens ten pages counts ten times (reviewer, 17 Dec 2026).
+- Ads × landing pages: "Left / LPV" stays "left", never "profit": it is before product costs; the phone card now says
+  so too. Full funnel: the % beside a step reads "of step before", and its info mark says the points after it are the
+  change in the share of all sessions.
+
+## 2026-12-17 (CRO plain words, phase 1: Meta Ads names, one short line, the rest behind ⓘ)
+
+### Changed
+- CRO Overview, Drop points, Page clicks and Products speak like Meta Ads (owner, 17 Dec 2026: the HODs and the manager
+  could not follow the CRO wording; "understood in 3 seconds"). Each card is a Meta name, one big number and one short
+  line; definitions, last year, industry medians, 95% ranges and "how to read" moved behind the info mark. Figures and
+  calculations are unchanged, and no request was added (the same 1 request per page as before).
+  - Drop points: Seen → Impressions (with CTR), Visits → Sessions, the steps → Product view rate, Add to cart rate,
+    Checkout rate, Purchase rate; each card "140 carts · Usual 13.8%" and its verdict ("▼ 348 fewer carts", "As
+    usual"); gaps in a few words ("Meta: not read (see Updates)", "Google: blog pages only"); the "Why" measures as
+    Conversion rate, Add to cart rate, Engagement rate, Rage clicks.
+  - Page clicks: rates in % ("Add to cart rate 6.8%", "Collection click rate 44.1%", "Lost sales ~$7,315"), phone
+    against computer as "Phone lower: 7.7% vs 8.6% on computer", ranges and the verdict rule behind info marks,
+    shorter "What to do" lines.
+  - Products: "559 pairs bought together", columns Orders, % of orders, Bought with, Reverse, Lift, Confidence (High,
+    Medium, Low, Too few orders), Extra orders; the long notes behind "How to read" and "Confidence" info marks.
+  - Overview: the journey steps Sessions, Add to cart, Checkout, Purchases (and CTR on Impressions); "Where visitors
+    leave at once" is "Bounce rate"; "Sessions by day"; Best pages now shows Sessions and Conv. rate.
+- The info mark opens on a click or tap too (it was hover only, so phones never showed it), in the browser's own
+  popover at 15 px, like Creative Strategist's column notes. It is exported from `croOverview.jsx` for the CRO pages.
+
+## 2026-12-17 (CRO Overview: shorter journey blocks, smaller Best hours, Best pages now; Experiments in the Action plan dropdown)
+
+### Added
+- "Best pages now" under Best hours to sell (owner, 17 Dec 2026: "top 5 best pages jo abhi kafi acha kar rahe hai"): the
+  five landing pages whose visitors bought most often on the chosen days, with visits, the share that bought and the
+  change in points against the days before. Only pages with enough visits (30 on one day, 100 on more) and at least
+  one sale. `cro/landing.py` `best_pages`, returned as `best` by `bounce_summary` from the read the bounce card already
+  makes: no new request, no new Shopify read. On "Yesterday" a store may have fewer than five such pages (CPC had 3).
+  One line per page beside another card (a long address ends in "…", the full one on hover); on a phone the address
+  has its own line above the figures. When the card is not shown (no page qualifies, an error), Best hours is alone in
+  its column and its day rows grow to fill it, as before (reviewer, 17 Dec 2026).
+- The store's front page reads "Homepage" instead of a bare "/", in Best pages now and in "Where visitors leave at once"
+  (owner, 17 Dec 2026: "page ka name he nhi aa raha"); `pageName` in `croOverview.jsx`.
+
+### Changed
+- Shopper journey (owner, 17 Dec 2026: "white space hai, cards ko small karo"): the Impressions block says its sources in
+  one short line ("Google late · Meta 10.8K") with an info mark holding the full words (blog pages, "not in yet", up to
+  which day Google has come in), and "5.0% visited" instead of "came to the store", so it fits beside the count. Its
+  four lines made every block as tall as it; at 1920 px the five blocks are now 125 px tall (about 230 px before).
+  At about 1440 px the Bought line ("51 60.0% of checkouts") can still break into two lines and set the height.
+- Best hours to sell (owner: "thoda small karo"): the card keeps its own height with 16 px boxes instead of stretching
+  to the taller "Average order and channels" card beside it (281 px instead of 517 px on real data). Best pages now
+  sits under it as the column's last section, so the two columns still end level (owner rule of 24 Nov 2026); the card
+  beside it can be some 40-60 px taller than its own content, depending on how many sales channels there are.
+- Sidebar: Experiments moved into the Action plan dropdown (Action plan, Team tasks, Experiments). While
+  `CRO_TEAM_TASKS` is off the dropdown holds Action plan and Experiments.
+- Tests: `test_landing_bounce.py` (the best five by the share that bought, ties to the busier page, too few visits and
+  no sale left out, 30 visits on one day, no comparison); `cro-overview.test.mjs` (the short line and the info mark's
+  words, "visited", Best pages under Best hours from the bounce answer, the demo answer); `routes.test.mjs` (the
+  dropdown's three pages, two with Team tasks off, a one-page dropdown is a plain page). All 16 deliberate breaks
+  caught (before the layout fixes for the card; those are pinned by source checks and the browser). pytest 4529, ruff, mypy, node 521, build: all passed. Browser on real data (Ridhi and CPC) at 1440 px,
+  1920 px and 390 px (no page overflow).
+- Way back: `git revert` of this change.
 ## 2026-12-17 (Ads: rules for specific ads, switched off)
 
 ### Added

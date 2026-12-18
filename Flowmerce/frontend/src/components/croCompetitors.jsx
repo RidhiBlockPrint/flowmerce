@@ -22,6 +22,7 @@ import { fmtDateTime } from '../lib/format';
 import { LineChart } from './charts';
 import { ExplainedError } from './cro';
 import { Icon } from './Icon';
+import { InfoMark } from './croOverview';
 import { Notice } from './notices';
 import { Dialog, Drawer, useToast } from './overlays';
 import { Button, Card, Field, LoadingBlock, Pill } from './ui';
@@ -38,12 +39,12 @@ export function CompetitorsPage({ brand }) {
     const answer = speedAnswer(d.sites);
     const competitors = d.sites.filter((s) => !s.ours);
     return (<div className="layout-grid">
-      {!d.key_set ? <Notice tone="warn" title="Speed figures are not being read">GOOGLE_SPEED_API_KEY is not set, so Google is not asked. The owner creates a free Google Cloud key for PageSpeed Insights and the Chrome UX Report (the same key Site health uses).</Notice> : null}
-      <Card className="span-12" title={answer ?? 'No speed figures yet'}
-        sub={`Google's Chrome UX Report: what 3 in 4 real Chrome visits experienced over 28 days, read once a week${d.last_checked ? ` (last asked ${fmtDateTime(d.last_checked)})` : ''}.`}
+      {!d.key_set ? <Notice tone="warn" title="Speed figures are not being read:">GOOGLE_SPEED_API_KEY is not set, so Google is not asked <InfoMark text="The owner creates a free Google Cloud key for PageSpeed Insights and the Chrome UX Report (the same key Site health uses)."/></Notice> : null}
+      <Card className="span-12" title={<>{answer ?? 'No speed figures yet'} <InfoMark text={`Google's Chrome UX Report: what 3 in 4 real Chrome page loads experienced over 28 days, read once a week.${d.last_checked ? ` Last asked ${fmtDateTime(d.last_checked)}.` : ''}`}/></>}
+        sub="3 in 4 Chrome page loads, last 28 days"
         actions={canChange ? <Button size="sm" icon="edit" onClick={() => setEditing(true)}>Edit list</Button> : null}>
         {competitors.length ? <SpeedTable sites={d.sites}/>
-            : <div className="muted small">No competitor is ticked &ldquo;compare speed&rdquo; for this brand yet. {d.listed} brands are on the list{canChange ? <>: press &ldquo;Edit list&rdquo;, add their websites and tick 3-5</> : null}.</div>}
+            : <div className="muted small">No competitor ticked &ldquo;compare speed&rdquo; yet ({d.listed} on the list){canChange ? <>: press &ldquo;Edit list&rdquo; and tick 3-5</> : null}</div>}
         <p className="muted xs" style={{ margin: '10px 0 0' }}>Every brand, ours included, is measured the same way, so Site health (Shopify, every browser) can differ. A competitor&rsquo;s own visitor heatmaps cannot be seen by anyone outside that company.</p>
       </Card>
       <TrendCard sites={d.sites}/>
@@ -75,7 +76,7 @@ function TrendCard({ sites }) {
         key: s.key, label: s.name, color: COLORS[i % COLORS.length],
         points: s.trend.map((t) => ({ x: t.period_end, y: t.lcp_ms === null ? null : t.lcp_ms / 1000 })),
     }));
-    return (<Card className="span-12" title="Phone loading time by week (LCP)" sub="Each point is Google's 28-day window ending that day. Dashed line: Google's 2.5 s limit for good.">
+    return (<Card className="span-12" title={<>Phone loading time by week (LCP) <InfoMark text="Each point is Google's 28-day window ending that day. Dashed line: Google's 2.5 s limit for good."/></>}>
       <LineChart ariaLabel="Phone loading time by week" height={220} yFormat={(v) => `${v.toFixed(1)} s`} extremes="low" refLine={{ y: 2.5, label: 'Good: 2.5 s' }} series={series}/>
     </Card>);
 }

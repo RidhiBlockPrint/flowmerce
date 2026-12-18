@@ -139,7 +139,7 @@ test('CRO leaves out Sync now, Claude\'s refresh, the goal, notes, experiments, 
     assert.match(component(cro, 'AlarmsTab'), /\{canChange \? <Button size="sm" onClick=\{\(\) => act\(/);
     assert.match(component(cro, 'RuleRow'), /\{!canChange \? null : editing \?/);
     assert.match(component(cro, 'NewRuleCard'), /if \(!canChange\)\n {8}return null;/);
-    assert.match(component(cro, 'ChangeLogTab'), /\{canChange \? <Card title="Log a store change"/);
+    assert.match(component(cro, 'ChangeLogTab'), /\{canChange \? <Card title=\{<>Log a store change /);
     assert.match(component(cro, 'ChangeLogTab'), /\{canChange \? <Button [^\n]*title="Remove this entry"/);
 });
 

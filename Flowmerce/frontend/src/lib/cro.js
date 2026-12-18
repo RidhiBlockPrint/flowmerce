@@ -436,21 +436,22 @@ export function bestHours(cells, n = 3) {
 }
 
 /* ------------------------------------------------------------------ drop points */
-/** The Drop points steps after Visits (modules/cro/drop_funnel.py FLOW): what each card is called, what its rate is
- *  a share of, and what one of its visits is called in "348 fewer carts". */
+/** The Drop points steps after Sessions (modules/cro/drop_funnel.py FLOW): each card's name in Meta Ads words (owner,
+ *  17 Dec 2026: "easy language, same as Meta ads"), what its rate is a share of (said behind its info mark), and what
+ *  one of its visits is called in "348 fewer carts". */
 export const DROP_STEPS = {
-    viewed_product: { label: 'Viewed a product', of: 'of visits', unit: 'product views' },
-    added_to_cart: { label: 'Added to cart', of: 'of product viewers', unit: 'carts' },
-    reached_checkout: { label: 'Reached checkout', of: 'of carts', unit: 'checkouts' },
-    completed_checkout: { label: 'Bought', of: 'of checkouts', unit: 'orders' },
+    viewed_product: { label: 'Product view rate', of: 'Sessions that opened a product page', unit: 'product views' },
+    added_to_cart: { label: 'Add to cart rate', of: 'Product viewers who added to cart', unit: 'carts' },
+    reached_checkout: { label: 'Checkout rate', of: 'Carts that reached checkout', unit: 'checkouts' },
+    completed_checkout: { label: 'Purchase rate', of: 'Checkouts that became orders', unit: 'orders' },
 };
 
 /** The Seen card's sources. `searchPages` is the API's search_pages: 'all' once Search Console is stored for every page
  *  (CRO_GSC_PAGE_READ, owner 8 Dec 2026), otherwise 'blogs' (SEO & Blog's figures), and then the label says so. */
 export function seenSources(searchPages) {
     return [
-        { key: 'search', label: searchPages === 'all' ? 'Google search' : 'Google search, blog pages', went: 'clicked' },
-        { key: 'ads', label: 'Meta ads', went: 'visited' },
+        { key: 'search', label: searchPages === 'all' ? 'Google search' : 'Google search, blog pages' },
+        { key: 'ads', label: 'Meta ads' },
     ];
 }
 
@@ -460,32 +461,42 @@ export function seenSources(searchPages) {
  *  left out by the Ads module), so their lines say so. `seenRead` is the answer's per-source state; `device` is the
  *  answer's own device; `path` is set when one page is picked. */
 export function seenGaps({ seen, seenRead, searchPages, device, path }) {
-    if (device && device !== 'all') return ['Impressions are not split by device: pick All devices.'];
+    // Short, as Meta would say it (owner, 17 Dec 2026); the reasons behind each are in the card's info mark.
+    if (device && device !== 'all') return ['Impressions: pick All devices'];
     const blogsOnly = searchPages !== 'all';
-    const where = path ? 'led to this page' : 'for these days';
     return seenSources(searchPages).filter((s) => !seen?.[s.key]).map((s) => {
         const ads = s.key === 'ads';
-        const name = ads ? 'Meta ads' : 'Google search';
+        const name = ads ? 'Meta' : 'Google';
         const state = seenRead?.[s.key];
-        if (state === 'not_read') return `${name}: not read (the reason is in Updates).`;
-        if (!ads && blogsOnly && path && !path.startsWith('/blogs/')) return 'Google search: only blog pages are read.';
-        if (state === 'none_stored' && ads) return 'Meta ads: no ad with a saved link to the store for these days.';
-        if (state === 'none_stored' && blogsOnly) return 'Google search: only blog pages are read, and none are stored for these days.';
-        if (state === 'none_stored' || !state) return `${name}: no figures stored for these days.`;
-        if (ads) return `Meta ads: no showings from ads with a saved link ${where}.`;
-        return `Google search: no showings${blogsOnly && !path ? ' on blog pages' : ''} ${where}.`;
+        if (state === 'not_read') return `${name}: not read (see Updates)`;
+        if (!ads && blogsOnly && path && !path.startsWith('/blogs/')) return 'Google: blog pages only';
+        if (state === 'none_stored' && ads) return 'Meta: no linked ads these days';
+        if (state === 'none_stored' && blogsOnly) return 'Google: no blog figures yet';
+        if (state === 'none_stored' || !state) return `${name}: no figures yet`;
+        return `${name}: 0 impressions${!ads && blogsOnly && !path ? ' on blogs' : ''}${path ? ' to this page' : ''}`;
     });
 }
 
 /** What a published industry figure is a share of, per card (modules/cro/industry.py, owner 8 Dec 2026). */
-const INDUSTRY_OF = { visits: 'of visits buy', added_to_cart: 'of visits add to cart', completed_checkout: 'of checkouts buy' };
+const INDUSTRY_OF = { visits: 'of sessions buy', added_to_cart: 'of sessions add to cart', completed_checkout: 'of checkouts buy' };
 
-/** A card's Industry line: "Industry 5.9% of visits add to cart · ours 8.0%". Our own share is left out where it is the
- *  card's big number already (Bought). Null for a card without a published figure. */
+/** A card's Industry words for its info mark: "Industry 5.9% of visits add to cart · ours 8.0%". Our own share is left out
+ *  where it is the card's big number already (Purchase rate). Null for a card without a published figure. */
 export function industryText(card, line) {
     if (!line || !INDUSTRY_OF[card]) return null;
     const ours = card === 'completed_checkout' ? '' : ` · ours ${pct(line.ours, 1)}`;
     return `Industry ${pct(line.industry, 1)} ${INDUSTRY_OF[card]}${ours}`;
+}
+
+/** The info mark's words for a card: what it counts, last year's figure (left out when there is none: it starts with
+ *  "—") and the published industry median, with the best fifth of stores when given. The home benchmarks are linked
+ *  above the cards; Purchase rate's median comes from Littledata's checkout page, so its info mark names that source. */
+export function stepInfo(what, lastYear, card, industry) {
+    const ind = industryText(card, industry);
+    const best = ind && industry.top_fifth ? ` The best fifth of stores: ${pct(industry.top_fifth, 1)}.` : '';
+    const ly = lastYear && !lastYear.startsWith('—') ? ` Same days last year: ${lastYear}.` : '';
+    const src = ind && /checkout-completion/.test(industry.url ?? '') ? ' Source: Littledata checkout completion benchmark.' : '';
+    return `${what}.${ly}${ind ? ` ${ind}.${best}${src}` : ''}`;
 }
 
 /** A step's verdict against our usual (drop_funnel.verdict) as a chip label and a tint. */
@@ -497,10 +508,10 @@ export const DROP_STATE = {
     no_usual: { label: 'No usual to compare', tint: '' },
 };
 
-/** "348 fewer carts than usual" / "12 more orders than usual" for a step the server judged worse or better. */
+/** "▼ 348 fewer carts" / "▲ 12 more orders" (than usual) for a step the server judged worse or better. */
 export function lostText(lost, unit) {
     if (lost === null || lost === undefined || lost === 0) return null;
-    return `${Math.abs(lost).toLocaleString('en-US')} ${lost > 0 ? 'fewer' : 'more'} ${unit} than usual`;
+    return `${lost > 0 ? '▼' : '▲'} ${Math.abs(lost).toLocaleString('en-US')} ${lost > 0 ? 'fewer' : 'more'} ${unit}`;
 }
 
 /** A page's orders against its own usual: "8 fewer", "4 more", "as usual" or "—" without a usual. */
@@ -524,9 +535,9 @@ export const VOTE_LABEL = { worse: 'worse than usual', better: 'better than usua
 
 /** What each measured share is (cro/drop_cards.py witness measures). A clue is shown but does not vote. */
 export const MEASURE_LABEL = {
-    orders: 'Orders of visits', carts: 'Add-to-carts of sessions', engaged: 'Engaged sessions',
-    rage_clicks: 'Sessions with rage clicks', dead_clicks: 'Sessions with dead clicks', quick_backs: 'Sessions with quick backs',
-    script_errors: 'Sessions with script errors',
+    orders: 'Conversion rate', carts: 'Add to carts per session', engaged: 'Engagement rate',
+    rage_clicks: 'Rage clicks', dead_clicks: 'Dead clicks', quick_backs: 'Quick backs',
+    script_errors: 'Script errors',
 };
 
 /** "About $1,000 at stake": the orders lost times one average order; '—' without a figure, none when sold more than usual. */
@@ -571,10 +582,10 @@ export function fitInside(panel, area, gap = 16) {
 
 /** Clarity's problems on a page, in the order the table shows them. Script errors are shown, never ranked. */
 export const ATTENTION_PROBLEMS = [
-    { key: 'quick_backs', label: 'Quick backs', help: 'Visits that left for another page and came straight back: the page did not give what they expected.' },
-    { key: 'rage_clicks', label: 'Rage clicks', help: 'Visits with fast repeated clicks on one spot: something did not respond.' },
-    { key: 'dead_clicks', label: 'Dead clicks', help: 'Visits with a click on something that is not a link or a button.' },
-    { key: 'script_errors', label: 'Script errors', help: 'Visits where a script on the page failed, often an app or a tracking tag. Shown, not ranked.' },
+    { key: 'quick_backs', label: 'Quick backs', help: 'Sessions that left for another page and came straight back: the page did not give what they expected.' },
+    { key: 'rage_clicks', label: 'Rage clicks', help: 'Sessions with fast repeated clicks on one spot: something did not respond.' },
+    { key: 'dead_clicks', label: 'Dead clicks', help: 'Sessions with a click on something that is not a link or a button.' },
+    { key: 'script_errors', label: 'Script errors', help: 'Sessions where a script on the page failed, often an app or a tracking tag. Shown, not ranked.' },
 ];
 export const ATTENTION_DEVICES = [{ key: 'all', label: 'All devices' }, { key: 'mobile', label: 'Phones' }, { key: 'desktop', label: 'Computers' }, { key: 'tablet', label: 'Tablets' }];
 export const JOURNEY_DEVICE = { mobile: 'Phones', desktop: 'Computers', tablet: 'Tablets' };
@@ -604,13 +615,135 @@ const ATTENTION_RANKED = ['rage_clicks', 'dead_clicks', 'quick_backs'];
  * together): its worst share of quick backs, rage and dead clicks, then busiest, then by path. Pages with fewer than
  * `minVisits` visits on that device come last, busiest first, marked `few` (their shares say little).
  */
-export function attentionRows(pages, device, minVisits) {
+export function attentionRows(pages, device, minVisits, filter = 'all') {
     const rows = pages.map((p) => {
         const f = p.devices[device];
         const worst = Math.max(...ATTENTION_RANKED.map((k) => f.problems[k]?.rate ?? 0));
-        return { path: p.path, f, worst, few: f.visits < minVisits };
+        const change = p.change?.[device] ?? null;
+        return { path: p.path, f, before: p.before?.[device] ?? null, change, fewerNow: Boolean(p.fewer_now), worst, few: f.visits < minVisits, moved: moved(f, p.before?.[device], change) };
     });
-    return rows.sort((a, b) => (a.few - b.few) || (a.few ? 0 : b.worst - a.worst) || (b.f.visits - a.f.visits) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+    if (filter === 'worse' || filter === 'better')
+        return rows.filter((r) => r.change?.verdict === filter).sort((a, b) => (filter === 'worse' ? b.moved - a.moved : a.moved - b.moved) || byPath(a, b));
+    return rows.sort((a, b) => (a.few - b.few) || (a.few ? 0 : b.worst - a.worst) || (b.f.visits - a.f.visits) || byPath(a, b));
+}
+
+/** The biggest move, in points, among the figures judged to have changed: the most worsening for a page that got
+ * worse (positive), the most improvement for one that got better (negative); 0 otherwise. Sorts the two filters. */
+function moved(now, before, change) {
+    if (!before || !change || !['worse', 'better'].includes(change.verdict)) return 0;
+    const moves = ATTENTION_RANKED.filter((k) => change.problems[k] === change.verdict).map((k) => (now.problems[k].rate - before.problems[k].rate) * 100);
+    return change.verdict === 'worse' ? Math.max(...moves) : Math.min(...moves);
+}
+
+/* Got worse / Got better (manager's request, 17 Dec 2026; docs/plans/cro-attention-changes.md): this week against the
+ * week before, judged by cro/attention.py; these are only the words. */
+/** The filter beside the device picker, with how many pages each holds on that device. */
+export function attentionFilters(counts, device, all) {
+    const c = counts?.[device] ?? { worse: 0, better: 0 };
+    return [{ key: 'all', label: `All pages (${all})` }, { key: 'worse', label: `Got worse (${c.worse})` }, { key: 'better', label: `Got better (${c.better})` }];
+}
+
+/** What the Result column says for a page on one device; `tone` is the pill's colour, null for plain text. */
+export function verdictText(change, fewerNow) {
+    const v = change?.verdict;
+    if (v === 'worse') return { text: 'Got worse', tone: 'crit' };
+    if (v === 'better') return { text: 'Got better', tone: 'ok' };
+    if (v === 'new') return { text: 'New this week', tone: null };
+    if (fewerNow) return { text: 'Fewer visits now', tone: null };
+    if (v === 'too_few') return { text: 'Too few to judge', tone: null };
+    return { text: 'No clear change', tone: null };
+}
+
+/** A share's move against the week before in points ("▲ 5 pts", "▼ 3 pts", "same"); null without both weeks. */
+export function pointsText(now, before) {
+    if (now === null || now === undefined || before === null || before === undefined) return null;
+    const pts = Math.round((now - before) * 100);
+    return pts === 0 ? 'same' : `${pts > 0 ? '▲' : '▼'} ${Math.abs(pts)} pt${Math.abs(pts) === 1 ? '' : 's'}`;
+}
+
+/** A time's move against the week before in whole seconds ("▲ 5 s", "▼ 12 s", "same"); null without both. */
+export function secondsMove(now, before) {
+    if (now === null || now === undefined || before === null || before === undefined) return null;
+    const s = Math.round(now - before);
+    return s === 0 ? 'same' : `${s > 0 ? '▲' : '▼'} ${Math.abs(s)} s`;
+}
+
+/** The colour of a figure's move: red when judged worse, green when better, grey otherwise (a move inside chance). */
+export function moveTone(verdict) {
+    return verdict === 'worse' ? 'var(--crit)' : verdict === 'better' ? 'var(--ok)' : 'var(--ink-2)';
+}
+
+/** "Dec 16". */
+export function shortDay(iso) {
+    const [, m, d] = iso.split('-').map(Number);
+    return `${MONTHS[m - 1]} ${d}`;
+}
+
+/** The line above the table: which weeks are compared and which days are not read yet, or when the comparison
+ * starts. Null when there is nothing to compare (no stored rows). */
+export function compareLine(c) {
+    if (!c) return null;
+    const missing = (w) => w.missing.map(shortDay);
+    if (c.on) {
+        const gaps = [...missing(c.this), ...missing(c.before)];
+        return `This week ${fmtSpan(c.this.from, c.this.to)} against ${fmtSpan(c.before.from, c.before.to)}.${gaps.length ? ` Not read yet: ${gaps.join(', ')}.` : ''} Red or green only when the change is too big to be chance.`;
+    }
+    if (c.starts) return `Week-on-week changes start on ${shortDay(c.starts)}, once Clarity has ${c.min_days} days read in each week.`;
+    return `Week-on-week changes are off: each week needs ${c.min_days} of 7 days read, and this week has ${c.this.days}, the week before ${c.before.days}.`;
+}
+
+/** "Changed Dec 12" for a page the team marked as changed in the two weeks (newest change first); null otherwise. */
+export function changedText(changed, path) {
+    const items = changed?.[path];
+    return items?.length ? `Changed ${shortDay(items[0].date)}` : null;
+}
+
+/* Why a page got worse or better (owner, 17 Dec 2026: "flowmerce me bhi pata chale ki why page decrease"). Clarity says
+ * what changed, never why, so the cause is the team's own change-log words, given as the likely cause. */
+/** What a figure's move means for a visitor, worse and better. */
+const WHY_MEANS = {
+    quick_backs: { worse: 'more visitors leave this page at once and come back, so it did not show what they came for',
+        better: 'fewer visitors leave this page at once, so it now shows what they came for' },
+    rage_clicks: { worse: 'more visitors click the same spot again and again, so something on the page does not respond',
+        better: 'fewer visitors click the same spot again and again, so the page responds better' },
+    dead_clicks: { worse: 'more visitors click on photos or words that are not links',
+        better: 'fewer visitors click on photos or words that are not links' },
+};
+/** What to do about a figure that got worse. */
+const WHY_TODO = {
+    quick_backs: 'Watch the recordings of this page and see what visitors see in the first seconds. The photo, price and title at the top must match the ad or link that brought them.',
+    rage_clicks: 'Watch the recordings and find the spot clicked again and again: a button, slider or filter that does not work or is slow. Fix it or take it out.',
+    dead_clicks: 'Open the heatmap and find where visitors click. Make that photo or text a link to what they expect.',
+};
+const VIEW_WORD = { all: '', mobile: ' on phones', desktop: ' on computers', tablet: ' on tablets' };
+
+/**
+ * The "why" under a page that got worse or better on the device shown: { title, lines: [[label, text]] }, null for
+ * any other page. Each figure judged to have moved, biggest move first, with what it means; the likely cause from the
+ * change log (`changes`: [{ date, change }], newest first) or, without one, where else to look; and what to do.
+ * With `compare` (the weeks), only changes after the first day of the week before and up to the last day read can
+ * explain the move: one on that first day touches both weeks alike, one made after the last day read none.
+ */
+export function attentionWhy(row, changes, device, compare = null) {
+    const verdict = row.change?.verdict;
+    if (!row.before || !['worse', 'better'].includes(verdict)) return null;
+    const moved = ATTENTION_RANKED.filter((k) => row.change.problems[k] === verdict)
+        .map((k) => ({ k, now: row.f.problems[k].rate, was: row.before.problems[k].rate }))
+        .sort((a, b) => Math.abs(b.now - b.was) - Math.abs(a.now - a.was) || (a.k < b.k ? -1 : 1));
+    const label = (k) => ATTENTION_PROBLEMS.find((p) => p.key === k).label;
+    const digits = (m) => (shareText(m.was) === shareText(m.now) ? 1 : 0);   // "0.6% to 1.4%", never "1% to 1%"
+    const what = moved.map((m) => `${label(m.k)} went from ${shareText(m.was, digits(m))} to ${shareText(m.now, digits(m))}: ${WHY_MEANS[m.k][verdict]}.`).join(' ');
+    const inside = (c) => !compare || (c.date > compare.before.from && c.date <= compare.this.to);
+    const said = (changes ?? []).filter(inside).map((c) => `${shortDay(c.date)}${c.change ? ` ("${c.change}")` : ''}`);
+    const on = said.length ? `The team changed this page on ${said.join(' and on ')}.` : null;
+    const worse = verdict === 'worse';
+    const cause = on ? `${on} ${worse ? `Check ${said.length > 1 ? 'those changes' : 'that change'} first.` : `${said.length > 1 ? 'Those changes' : 'That change'} likely helped.`}`
+        : worse ? 'No change was marked for this page in these two weeks. Check whether new ads or a sale sent different visitors here.'
+            : 'No change was marked for this page. If you know what changed (ads, a sale, the theme), mark it with "We changed this page" on Page clicks so the team knows what worked.';
+    const todo = worse ? `${on ? 'If the change caused it, undo it. ' : ''}${WHY_TODO[moved[0].k]}`
+        : on ? 'Keep the change, and try the same on similar pages.' : 'Keep the page as it is.';
+    return { title: `Why it got ${verdict}${VIEW_WORD[device] ?? ''}`, lines: [['What changed', what], [on ? 'Likely cause' : 'Cause', cause], ['What to do', todo]] };
 }
 
 /** The page's full address on the store's web address, for Clarity's URL box. */
@@ -780,12 +913,70 @@ export function staleWords(sections, today) {
     for (const season of SEASONS) {
         if (!season.over(m, d)) continue;
         const i = (sections ?? []).findIndex((s) => season.re.test([s.text, ...(s.headings ?? []), ...(s.buttons ?? [])].join(' · ')));
-        if (i >= 0) out.push({ word: season.word, where: partWhere(sections[i], i) });
+        if (i >= 0) out.push({ word: season.word, where: partWhere(sections[i], i), at: i, re: season.re });
     }
     return out;
 }
 
-/** The three checks on our newest read, or null when our homepage has not been read. */
+/** A part's place on the page as "Each homepage, part by part" numbers and names it: "Part 5 · Offer banner". */
+export function placeName(s, i) {
+    return s.role === 'top_bar' ? 'Strip at the very top' : `Part ${i + 1} · ${sectionName(s)}`;
+}
+
+/** The short piece of a part's words that holds `re`'s first match: the heading or the strip's sentence when it is
+ * short, else the match with 4 words before and 3 after ("…SALE UP TO 70% OFF + 90 Days…"). Null when nothing matches. */
+export function quoteWith(s, re) {
+    const find = new RegExp(re.source, re.flags.replace('g', ''));
+    const pieces = s.role === 'top_bar'
+        ? [...topStripText(s.text).split(' · ').flatMap((m) => m.split(/(?<=[.!])\s+/)), ...(s.headings ?? []), ...(s.buttons ?? [])].filter(Boolean)
+        : [...(s.headings ?? []), ...(s.buttons ?? []), s.text].filter(Boolean);   // a season word may sit in a button
+    const piece = pieces.find((p) => find.test(p));
+    if (!piece) return null;
+    if (piece.length <= 60) return piece;
+    const m = piece.match(find);
+    const left = piece.slice(0, m.index);
+    const right = piece.slice(m.index + m[0].length);
+    const before = left.split(/\s+/).filter(Boolean);
+    const after = right.split(/\s+/).filter(Boolean);
+    // a word the match starts or ends inside stays whole: "$700," keeps its comma, "(70%" its bracket
+    const head = before.slice(-4).join(' ') + (/\s$/.test(left) ? ' ' : '');
+    const tail = (/^\s/.test(right) ? ' ' : '') + after.slice(0, 3).join(' ');
+    return `${before.length > 4 ? '…' : ''}${(head + m[0] + tail).trim()}${after.length > 3 ? '…' : ''}`;
+}
+
+const OFFER_WORDS = [
+    [/(?<!\d)(\d{1,3})\s?%\s*off/gi, (m) => `${m[1]}% off`],
+    [/\$\s?(\d[\d,]*)(?:\.\d\d)?\s*off/gi, (m) => `$${m[1]} off`],
+];
+// the offer's own words, any spacing ("20%  off" is quoted from the strip's "20% off"), never inside a bigger number
+const literally = (text) => new RegExp(`(?<![\\d.,])${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*')}`, 'i');
+
+/** Each part that says a different offer, with its words, in page order. A repeat of an offer already listed is left
+ * out, so the lines show where each offer that `offersSeen` counts first appears. */
+export function offerPlaces(sections) {
+    const seen = new Set();
+    const out = [];
+    (sections ?? []).forEach((s, i) => {
+        const said = [s.role === 'top_bar' ? s.text : '', ...(s.headings ?? [])].join(' · ');
+        const quotes = [];
+        for (const [re, name] of OFFER_WORDS) {
+            for (const m of said.matchAll(re)) {
+                const offer = name(m);
+                if (seen.has(offer)) continue;
+                const q = quoteWith(s, literally(m[0]));
+                if (!q) continue;   // not quotable here: a later part that shows it lists it
+                seen.add(offer);
+                if (!quotes.includes(q)) quotes.push(q);
+            }
+        }
+        if (quotes.length) out.push({ place: placeName(s, i), said: quotes, quoted: true });
+    });
+    return out;
+}
+
+/** The three checks on our newest read, or null when our homepage has not been read. Every check gives the same
+ * parts (owner, 17 Dec 2026: "which page, and where"), so a new check fits the card as it is: a title, where on the
+ * page (each part with its own words) and what to do. */
 export function homepageChecks(site, today) {
     if (!site || !site.is_ours || site.status !== 'read' || !site.sections?.length) return null;
     const out = [];
@@ -793,16 +984,18 @@ export function homepageChecks(site, today) {
     const first = site.sections[i];
     if (first && first.images > 0 && !first.headings?.length && !first.buttons?.length)
         out.push({ key: 'photo', title: 'The main photo at the top has no words and no button',
-            saw: `${partWhere(first, i).replace(/^p/, 'P')}: ${first.images} picture${first.images === 1 ? '' : 's'}, no heading, no button.`,
+            where: [{ place: placeName(first, i), said: [`${first.images} picture${first.images === 1 ? '' : 's'}, no heading, no button`] }],
             todo: 'Put one short line on the photo that says what we sell, and a "Shop now" button. It is the first thing every visitor sees.' });
     const offers = offersSeen(site.sections);
     if (offers.length >= 2)
-        out.push({ key: 'offers', title: `${offers.length} different offers on one page`, saw: offers.join(', '),
+        out.push({ key: 'offers', title: `${offers.length} different offers on one page: ${offers.join(', ')}`, where: offerPlaces(site.sections),
             todo: 'Choose one main offer for the week and use the same words in the strip at the top and in the first offer banner.' });
     const stale = staleWords(site.sections, today);
     if (stale.length)
-        out.push({ key: 'season', title: stale.length === 1 ? 'Words from a season that is over' : `Words from ${stale.length} seasons that are over`,
-            saw: stale.map((w) => `"${w.word}" in ${w.where}`).join(', '),
+        out.push({ key: 'season', title: stale.length === 1 ? `"${stale[0].word}" is still on the page, but its season is over`
+            : `${stale.slice(0, -1).map((w) => `"${w.word}"`).join(', ')} and "${stale[stale.length - 1].word}" are still on the page, but their seasons are over`,
+            where: [...new Set(stale.map((w) => w.at))].map((at) => ({ place: placeName(site.sections[at], at),
+                said: [...new Set(stale.filter((w) => w.at === at).map((w) => quoteWith(site.sections[at], w.re)).filter(Boolean))], quoted: true })),
             todo: 'Change them to the season we are in now, or remove them.' });
     return out;
 }
@@ -982,6 +1175,15 @@ export function ideasByMark(rows, marks) {
     };
 }
 
+/** The ideas a manager sees first (owner, 17 Dec 2026: "only important suggestions"): the `n` likeliest to help,
+ * Claude's own order kept within each level, and the rest behind "More ideas". */
+export function ideasFirst(items, n = 3) {
+    const rank = { high: 0, medium: 1, low: 2 };
+    const sorted = [...(items ?? [])].map((x, i) => [x, i])
+        .sort(([a, i], [b, j]) => (rank[a.confidence] ?? 2) - (rank[b.confidence] ?? 2) || i - j).map(([x]) => x);
+    return { top: sorted.slice(0, n), more: sorted.slice(n) };
+}
+
 /** Claude's homepage ideas (phase B, 14 Dec 2026): the ideas still to decide on and those marked "Not for us". An idea
  * marked "We did this" moves to "Changes we made". */
 export function claudeIdeasByMark(items, marks) {
@@ -1035,15 +1237,19 @@ export function ideasMadeText(ideas, when) {
     return `${parts.join(' · ')}.`;
 }
 
-/* ------------------------------------------------------------------ Page clicks (components/croPageClicks.jsx) */
-/** "11.6 of 100" for a rate in %. */
-export function ofHundred(rate) {
-    return rate === null || rate === undefined ? '—' : `${rate.toFixed(1)} of 100`;
+/** Bundles (components/croBundles.jsx): what the Confidence labels mean, with this answer's own thresholds
+ *  (baskets.py trust: min_orders, chance_limit), for its info mark. */
+export function trustInfo(t) {
+    return 'Confidence: how sure we are the two are not together this often by luck, allowing for how many pairs are checked at once. '
+        + `High: ${t.min_orders.toLocaleString('en-US')}+ orders together and a check so strict that we are ${pct(100 - t.chance_limit * 100, 0)} sure not even one High pair is luck. `
+        + `Medium: under ${pct(t.chance_limit * 100, 0)} chance of luck on its own, but not after that strict allowance. Low: could be chance. `
+        + 'Extra orders: orders together beyond what chance would give.';
 }
 
-/** "between 6.5 and 9.1" for a 95% range. */
+/* ------------------------------------------------------------------ Page clicks (components/croPageClicks.jsx) */
+/** "95% range: 6.5% to 9.1%" for an info mark (owner, 17 Dec 2026: rates as Meta shows them, the range behind the "i"). */
 export function rangeText(lo, hi) {
-    return `between ${lo.toFixed(1)} and ${hi.toFixed(1)}`;
+    return `95% range: ${lo.toFixed(1)}% to ${hi.toFixed(1)}%`;
 }
 
 /** "about $1,213" for whole cents; null when there is no amount. */
@@ -1056,12 +1262,13 @@ export function othersText(comparedWith) {
     return comparedWith === 'all products' ? 'Other products' : `Other ${comparedWith.toLowerCase()}`;
 }
 
-/** What the phone / computer comparison says, in words; null when there are too few views to tell. */
-export function phoneText(devices, unit) {
+/** What the phone / computer comparison says, short: "Phone lower: 7.7% vs 8.6% on computer"; null when there are too few
+ *  views to tell. */
+export function phoneText(devices) {
     if (!devices || devices.phone === 'too_few') return null;
     const pc = devices.desktop.rate, ph = devices.mobile.rate;
-    if (devices.phone === 'same') return `Phone and computer about the same (${ph.toFixed(1)} and ${pc.toFixed(1)} ${unit}).`;
-    return `Phone ${devices.phone === 'lower' ? 'clearly lower' : 'clearly higher'}: ${ph.toFixed(1)} against ${pc.toFixed(1)} on a computer ${unit}.`;
+    if (devices.phone === 'same') return `Phone and computer alike: ${ph.toFixed(1)}% and ${pc.toFixed(1)}%`;
+    return `Phone ${devices.phone}: ${ph.toFixed(1)}% vs ${pc.toFixed(1)}% on computer`;
 }
 
 /* ------------------------------------------------------------- Page clicks phase 2 (components/croPageChanges.jsx) */
@@ -1099,4 +1306,143 @@ export function changeMeaning(c, minViews) {
     if (f.verdict === 'better') return `Clearly better than before, even allowing for the whole shop (${shop} in the same days). Keep it.`;
     if (f.verdict === 'worse') return `Clearly worse than before, even allowing for the whole shop (${shop} in the same days). Think about undoing it.`;
     return `Not clearly different yet. The whole shop moved ${shop}, so about ${f.expected?.toFixed(1) ?? '—'} was expected. It gets clearer as days pass.`;
+}
+
+/* ---------------------------------------------------------------- Why checkouts are left (owner, 17 Dec 2026)
+ * Words for the Cart & checkout card (modules/cro/checkout_why.py; docs/plans/cro-checkout-why.md). Every figure
+ * comes from /api/cro/checkout-why; these only turn it into one plain line and one thing to do. */
+
+/** A card's country code as a name ('US' -> 'United States'); Shopify's own words when it is not a code. */
+export function countryName(code) {
+    const c = String(code ?? '').trim();
+    if (!c) return 'Unknown';
+    try {
+        return new Intl.DisplayNames(['en'], { type: 'region' }).of(c) ?? c;
+    } catch {
+        return c;
+    }
+}
+
+/** A way to pay as people say it (modules/cro/checkout_why.py way_of): Shopify's wallet name, "typed_card" for a
+ * card typed in by hand, or the method (paypal). */
+export function wayName(key) {
+    const k = String(key ?? '').trim();
+    const NAMES = { typed_card: 'Card typed in by hand', shopify_pay: 'Shop Pay', apple_pay: 'Apple Pay', google_pay: 'Google Pay',
+        paypal: 'PayPal', shopify_installments: 'Shop Pay Installments' };
+    if (NAMES[k]) return NAMES[k];
+    if (!k || k === 'other') return 'Other';
+    return k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+}
+
+/** A row's result in words a manager reads in 3 seconds (owner, 17 Dec 2026: "Like the rest" was not understood).
+ * `failed` for the card tables (payments fail) instead of checkouts left. Only "check" and "less" get a coloured chip;
+ * Normal and Too few stay plain text, so the eye goes to what needs doing. */
+export function verdictWords(verdict, failed = false) {
+    const word = failed ? 'Fails' : 'Left';
+    if (verdict === 'likely') return { label: `${word} more · check`, lane: 'lane-event' };
+    if (verdict === 'less') return { label: `${word} less`, lane: 'lane-live' };
+    if (verdict === 'too_little') return { label: 'Too few to judge', lane: null };
+    return { label: 'Normal', lane: null };
+}
+
+/** How the result column is read, once above the tables. */
+export const VERDICT_KEY = 'Normal: about the same as the others. Check: clearly worse, not by chance. Too few to judge: under 30.';
+
+/** The "All figures" tables: [part, title, name column, others column, one line saying how to read it, failed]. */
+export const CHECKOUT_TABLES = [
+    ['products', 'Products', 'Product', 'Other products', 'How often each product is left in checkout, next to all other products.', false],
+    ['bands', 'Basket size (after discounts)', 'Basket', 'Other baskets', 'How often each basket size is left, next to the other sizes.', false],
+    ['codes', 'Discount codes', 'Code', 'Other checkouts', 'How often checkouts with each code are left, next to the other checkouts.', false],
+    ['card_brands', 'Cards', 'Card', 'Other cards', 'How often payments fail on each card, next to the other cards.', true],
+    ['card_countries', 'Card country', 'Country', 'Other countries', 'How often payments fail on cards from each country, next to other countries.', true],
+    ['ways', 'Ways to pay', 'Way to pay', 'Other ways', 'How often payments fail for each way to pay, next to the other ways.', true],
+];
+
+/** The parts that count failed payments (no money left in checkout: the payment failed, the shopper may pay again). */
+const FAIL_PARTS = new Set(['card_brands', 'card_countries', 'ways']);
+
+/** How each table's names are shown; others as Shopify gives them. */
+export const TABLE_NAMES = { card_countries: countryName, ways: wayName };
+
+const REASON_KINDS = [
+    ['products', 'Product', (r) => `"${r.label}" is left in ${pct(r.share, 1)} of checkouts, the rest of the store ${pct(r.rest_share, 1)}`,
+        () => 'Open its product page on a phone: check the price, photos, size and delivery words.'],
+    ['bands', 'Basket size', (r) => `Baskets of ${r.label} are left ${pct(r.share, 1)}, other baskets ${pct(r.rest_share, 1)}`,
+        () => 'Next to the checkout button, show the delivery date, free returns and secure payment.'],
+    ['codes', 'Discount code', (r) => `Checkouts with code ${r.label} are left ${pct(r.share, 1)}, the rest ${pct(r.rest_share, 1)}`,
+        (r) => `Try ${r.label} in a real checkout on a few products, and make its terms and end date clear where it is shown.`],
+    ['card_brands', 'Card', (r) => `${r.label} payments fail ${pct(r.share, 1)}, other cards ${pct(r.rest_share, 1)}`,
+        () => 'In Shopify Payments, look at the declined payments for this card; ask Shopify support if it keeps happening.'],
+    ['card_countries', 'Card country', (r) => `Cards from ${countryName(r.label)} fail ${pct(r.share, 1)}, other cards ${pct(r.rest_share, 1)}`,
+        () => 'In Shopify Payments, check the fraud filter and the 3-D Secure setting for these cards.'],
+    ['ways', 'Way to pay', (r) => `${wayName(r.label)}: ${pct(r.share, 1)} of payments fail, other ways ${pct(r.rest_share, 1)}`,
+        (r) => (r.key === 'typed_card' ? 'Put Shop Pay, Apple Pay and PayPal first in checkout: they fill in the card, so fewer payments fail.'
+            : `In Shopify Payments, look at the failed ${wayName(r.label)} payments; ask Shopify support if it keeps happening.`)],
+];
+
+/** The groups judged "likely" as {key, kind, title, todo, cents, count} lines: biggest extra value left in checkout
+ * first, card failures (no value: the money was not lost, the payment failed) after, in Shopify's order. Pure. */
+export function checkoutReasons(d) {
+    const out = [];
+    for (const [part, kind, title, todo] of REASON_KINDS) {
+        for (const r of d?.[part] ?? []) {
+            if (r.verdict !== 'likely') continue;
+            const card = FAIL_PARTS.has(part);
+            out.push({ key: `${part}-${r.key}`, kind, title: title(r), todo: todo(r), cents: card ? null : r.extra_cents,
+                count: card ? `${r.went.toLocaleString('en-US')} of ${r.of.toLocaleString('en-US')} payment attempts failed` : `${r.went.toLocaleString('en-US')} left of ${r.of.toLocaleString('en-US')}` });
+        }
+    }
+    const at = (x) => (x.cents === null ? -1 : x.cents);
+    return out.sort((a, b) => at(b) - at(a));
+}
+
+/** What the orders say about shipping, as one plain fact (left checkouts show no shipping before the address step).
+ * No verdict (reviewer, 17 Dec 2026): free shipping on every order does not show shoppers were never charged. */
+export function shippingLine(s) {
+    if (!s?.orders) return null;
+    if (!s.paid) return `All ${s.orders.toLocaleString('en-US')} orders had free shipping.`;
+    const free = s.orders - s.paid;
+    return `${s.paid.toLocaleString('en-US')} of ${s.orders.toLocaleString('en-US')} orders paid for shipping (${free.toLocaleString('en-US')} were free).`;
+}
+
+/** The ways to pay shown as tiles, each {key, name, share, of}: the card typed in by hand first whenever there is one (it
+ * fails most: CPC, 30 days to 16 Dec 2026, 49% against 1% on Shop Pay), then the most used, four in all. Pure. */
+export function waysShown(ways) {
+    const rows = (ways ?? []).filter((r) => r.of > 0);
+    const typed = rows.find((r) => r.key === 'typed_card');
+    const top = [...rows].sort((a, b) => b.of - a.of).filter((r) => r !== typed).slice(0, typed ? 3 : 4);
+    return (typed ? [typed, ...top] : top).map((r) => ({ key: r.key, name: wayName(r.label), share: r.share, of: r.of }));
+}
+
+/** Shopify's error codes on failed tries (modules/cro/payment_failures.py REASONS) as what it means and what to do.
+ * Every shopper counted here paid on a later try, so a "fraud" stop here stopped a real buyer. */
+export const PAY_FAIL_REASONS = {
+    bank: { label: 'The bank said no', means: 'The shopper\'s bank declined: not enough money, or it blocked an online or foreign payment.',
+        todo: 'Nothing to fix in the store. Keep Shop Pay, PayPal and Apple Pay easy to see, so the shopper can pay another way.' },
+    fraud: { label: 'Stopped as possible fraud', means: 'The bank or Shopify\'s fraud check stopped the payment, though these shoppers were real: they paid on a later try.',
+        todo: 'In Shopify Payments, look at the fraud and 3-D Secure settings: they stop real buyers too.' },
+    details: { label: 'Card details typed wrong', means: 'Wrong card number, security code (CVC) or expiry date.',
+        todo: 'Put Shop Pay and Apple Pay first: they fill in the card, so nothing is typed wrong.' },
+    verification: { label: 'Bank check (OTP) not passed', means: 'The bank\'s extra check, a code or an app approval, failed or was closed.',
+        todo: 'Nothing to change in the store: the bank asks for it.' },
+    setup: { label: 'Store payment setup', means: 'A problem in the store\'s payment settings, not the shopper\'s card.',
+        todo: 'Open Settings > Payments in Shopify now and check it.' },
+    other: { label: 'Other, or no reason given', means: 'Shopify gave a rare reason, or none.', todo: null },
+};
+
+/** The failed-try reasons as plain lines {key, label, means, todo, count, codes}, in the server's order. Pure. */
+export function payFailLines(p) {
+    return (p?.reasons ?? []).map((r) => {
+        const w = PAY_FAIL_REASONS[r.key] ?? PAY_FAIL_REASONS.other;
+        return { key: r.key, label: w.label, means: w.means, todo: w.todo,
+            count: `${r.tries.toLocaleString('en-US')} of ${(p.tries ?? 0).toLocaleString('en-US')} failed tries (${pct(r.share, 0)})`,
+            codes: (r.codes ?? []).map(([c, n]) => `${c} ${n}`).join(' · ') };
+    });
+}
+
+/** Why the reasons are short or missing, in plain words; null when all was read. */
+export function payStoppedLine(p) {
+    if (!p?.stopped) return null;
+    if (p.missing) return 'Shopify could not give the orders just now. Open it again later.';
+    return 'Only part of the orders could be read just now, so these counts are low. It reads them again on the next open.';
 }

@@ -1433,6 +1433,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ov-card-head h2 { font-size: 14px; font-weight: 650; display: flex; align-items: center; gap: 6px; margin: 0; }
 .ov-card-head h2.ov-serif { font-family: var(--serif); font-weight: 400; font-size: 19px; }
 .ov-info { color: var(--muted); display: inline-flex; cursor: help; }
+.cv-info-box.ov-info-box { font-size: 15px; }
 .ov-big { font-family: var(--serif); font-size: 40px; line-height: 1.05; letter-spacing: -0.01em; }
 /* 14-day strip, as on the calendar */
 .ov-strip-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -1643,13 +1644,25 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .hm-c[class*=" h"] { border-color: transparent; }
 .hm-legend { display: flex; align-items: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
 .hm-legend .hm-c { width: 14px; height: 12px; display: inline-block; }
-/* Best hours card: when the card beside it is taller, the day rows grow to fill the card instead of leaving blank space. */
-.ov-heat-card { display: flex; flex-direction: column; }
-.ov-heat-card .heatmap-wrap { flex: 1 1 auto; display: flex; }
-.ov-heat-card .heatmap { flex: 1 1 auto; }
-.ov-heat-card .hm-row + .hm-row { flex: 1 1 auto; align-items: stretch; }
-.ov-heat-card .hm-row + .hm-row .hm-d { align-self: center; }
-.ov-heat-card .hm-row + .hm-row .hm-c { height: auto; min-height: 16px; }
+/* Best hours card: its own height with small fixed boxes (owner, 17 Dec 2026: "thoda small karo"); it no longer
+ * stretches to the taller card beside it. "Best pages now" sits under it and, as the column's last section, fills the
+ * rest of the height, so the column still ends level with the card beside it (owner rule of 24 Nov 2026). */
+.ov-stack { gap: 18px; }
+.ov-best-path { width: 100%; max-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 640px) {
+  .ov-best tr { display: grid; grid-template-columns: minmax(0, 1fr) 60px 68px 108px; }
+  .ov-best tr > :first-child { grid-column: 1 / -1; }
+  .ov-best tr > :nth-child(2) { grid-column: 2; }
+  .ov-best-path { max-width: none; white-space: normal; overflow-wrap: anywhere; }
+}
+/* With no Best pages card (no page has enough visits and a sale, an error, an older server) Best hours is the column's
+ * last section and grows: then its day rows grow with it, as before, instead of leaving blank space in the card. */
+.ov-stack > .ov-heat-card:last-child { display: flex; flex-direction: column; }
+.ov-stack > .ov-heat-card:last-child .heatmap-wrap { flex: 1 1 auto; display: flex; }
+.ov-stack > .ov-heat-card:last-child .heatmap { flex: 1 1 auto; }
+.ov-stack > .ov-heat-card:last-child .hm-row + .hm-row { flex: 1 1 auto; align-items: stretch; }
+.ov-stack > .ov-heat-card:last-child .hm-row + .hm-row .hm-d { align-self: center; }
+.ov-stack > .ov-heat-card:last-child .hm-row + .hm-row .hm-c { height: auto; min-height: 16px; }
 .vital { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .vital-worse { color: var(--crit); }
 .ovbars { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 4px; align-items: end; height: 170px; margin-top: 14px; }

@@ -20,7 +20,7 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['Home', null, null],
         ['SEO & Blog', ['Overview', 'Blog pipeline', 'Content calendar', 'Publishing', 'Articles', 'Article scorecard'], ['Topics', 'Keywords', 'Search Console', 'GA4 traffic', 'Automation', 'Learning']],
         ['Shipping', ['Overview', 'In production', 'Shipments', 'Hand checks'], ['Analytics']],
-        ['Conversion (CRO)', ['Overview', 'Action plan', 'Experiments', 'Site health'], ['Alarms', 'Change log']],
+        ['Conversion (CRO)', ['Overview', 'Action plan', 'Site health'], ['Alarms', 'Change log']],
         ['Ads', ['Today', 'Checks', 'Overview', 'Campaigns', 'Creatives', 'ABO → CBO', 'Audiences'], ['Diagnosis', 'Rules']],
         ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Product context', 'Video briefs', 'Static briefs', 'My creatives'], []],
     ]);
@@ -179,15 +179,19 @@ const croMenu = (pagesOff) => {
     return [...pagesOf(lists.items), ...lists.groups.flatMap((g) => g.items)].map((i) => i.label);
 };
 
-test('the Action plan is a dropdown right under the Overview with Team tasks in it (owner, 16 Dec 2026)', () => {
+test('the Action plan is a dropdown right under the Overview with Team tasks and Experiments in it (owner, 16-17 Dec 2026)', () => {
     const cro = NAV.find((e) => e.id === 'cro');
     const on = moduleLists(cro, () => true, []).items;
-    assert.deepEqual(on.map((i) => i.label), ['Overview', 'Action plan', 'Experiments', 'Site health']);
-    assert.deepEqual(on[1].items.map((i) => [i.label, i.tab]), [['Action plan', 'recommendations'], ['Team tasks', 'tasks']]);
-    // with CRO_TEAM_TASKS off a dropdown of one page is just that page, in the same place
+    assert.deepEqual(on.map((i) => i.label), ['Overview', 'Action plan', 'Site health']);
+    assert.deepEqual(on[1].items.map((i) => [i.label, i.tab]), [['Action plan', 'recommendations'], ['Team tasks', 'tasks'], ['Experiments', 'experiments']]);
+    // with CRO_TEAM_TASKS off the dropdown keeps the Action plan and Experiments
     const off = moduleLists(cro, () => true, ['croTeamTasks']).items;
-    assert.deepEqual(off.map((i) => [i.label, i.tab ?? null, !!i.items]), [
-        ['Overview', 'overview', false], ['Action plan', 'recommendations', false], ['Experiments', 'experiments', false], ['Site health', 'site', false]]);
+    assert.deepEqual(off.map((i) => i.label), ['Overview', 'Action plan', 'Site health']);
+    assert.deepEqual(off[1].items.map((i) => i.tab), ['recommendations', 'experiments']);
+    // a dropdown left with one page is just that page, in the same place
+    const one = moduleLists({ ...cro, items: [cro.items[0], { ...cro.items[1], items: cro.items[1].items.slice(0, 2) }, cro.items[2]] }, () => true, ['croTeamTasks']).items;
+    assert.deepEqual(one.map((i) => [i.label, i.tab ?? null, !!i.items]), [
+        ['Overview', 'overview', false], ['Action plan', 'recommendations', false], ['Site health', 'site', false]]);
     // a group among the pages with none of its pages allowed is gone
     const none = moduleLists({ ...cro, items: [{ id: 'x', label: 'X', items: [{ to: '/cro', tab: 'tasks', switch: 'croTeamTasks' }] }] }, () => true, ['croTeamTasks']);
     assert.deepEqual(none.items, []);

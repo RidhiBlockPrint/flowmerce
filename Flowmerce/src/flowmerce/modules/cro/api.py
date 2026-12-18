@@ -39,7 +39,14 @@ from . import (
     sync,
 )
 from .benchmarks import BENCHMARKS
-from .config import NEW_DB_SCHEMA, competitors_on, cro_client, cro_schema, store_for
+from .config import (
+    NEW_DB_SCHEMA,
+    checkout_why_on,
+    competitors_on,
+    cro_client,
+    cro_schema,
+    store_for,
+)
 from .shopify import AnalyticsError
 
 cro = APIRouter(prefix="/api/cro")
@@ -458,6 +465,29 @@ def checkout_extras(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """Payment methods, order values and items per order (default: last 28 days)."""
     require_perm(request, "view")
     return _call(lambda: service.checkout_extras(brand, _rq(request, 28)))
+
+
+@cro.get("/checkout-why")
+def checkout_why(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Why checkouts are left (CRO_CHECKOUT_WHY; default: the last 28 complete days, at most 30)."""
+    require_perm(request, "view")
+    if not checkout_why_on():
+        raise HttpError(
+            404, "Why checkouts are left is switched off (CRO_CHECKOUT_WHY).", "switched_off"
+        )
+    return _call(lambda: service.checkout_why_card(brand, _rq(request, 28, today=False)))
+
+
+@cro.get("/checkout-why/payments")
+def checkout_why_payments(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Why payments fail: the last 30 complete days' failed tries by reason (CRO_CHECKOUT_WHY;
+    read at most once per store day, about 24 s the first time for Ridhi)."""
+    require_perm(request, "view")
+    if not checkout_why_on():
+        raise HttpError(
+            404, "Why checkouts are left is switched off (CRO_CHECKOUT_WHY).", "switched_off"
+        )
+    return _call(lambda: service.checkout_payment_reasons(brand))
 
 
 @cro.get("/buy-heatmap")

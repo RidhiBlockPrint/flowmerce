@@ -5,7 +5,7 @@
  * are kept in the address and apply to every tab that shows figures for a period. */
 import { useEffect, useRef, useState } from 'react';
 import { api, qs, useApi, useApiOr, useBatch } from '../lib/api';
-import { useBrandParam, useChangeable } from '../lib/app';
+import { useApp, useBrandParam, useChangeable } from '../lib/app';
 import { useSearchParams } from '../lib/nav';
 import { tabLabel } from '../lib/routes.mjs';
 import { fmtDate, fmtDateTime, fmtDay, fmtInt, isoDay, timeAgo } from '../lib/format';
@@ -18,7 +18,7 @@ import { LineChart } from '../components/charts';
 import { CroEmpty, CroGate, ExplainedError, KpiTile, RangeBar, Seg } from '../components/cro';
 import { RingBody } from '../components/dash';
 import { Gauge } from '../components/motion';
-import { DayStrip, GaugeCard, HealthTile, HeatmapCard, JourneyCard, LandingBounceCard, OrdersCard, SalesTile, TrendsRow, VisitsCard } from '../components/croOverview';
+import { BestPagesCard, DayStrip, GaugeCard, HealthTile, HeatmapCard, InfoMark, JourneyCard, LandingBounceCard, OrdersCard, SalesTile, TrendsRow, VisitsCard } from '../components/croOverview';
 import { FunnelByPage, LandingCompare, PageDive, PagesDaily } from '../components/croLanding';
 import { PageGrid, StepCards, WhyCard } from '../components/croDropPoints';
 import { DateRangePicker } from '../components/croDates';
@@ -26,6 +26,7 @@ import { LabTests, RealVisits, TapChecks, VisitorReport } from '../components/cr
 import { ClarityLinks, PageAttention } from '../components/croAttention';
 import { VisitorJourney } from '../components/croJourney';
 import { BundlesCard } from '../components/croBundles';
+import { CheckoutWhy } from '../components/croCheckoutWhy';
 import { PaceRows, monthPaceText } from '../components/croGoalPace';
 import { HomepageIdeas } from '../components/croHomepage';
 import { CustomerInterest } from '../components/croInterest';
@@ -226,7 +227,8 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
       <JourneyCard t={conv.data?.total} seen={seen.data}/>
       <LandingBounceCard q={bounce} onOpen={() => onTab('landing')}/>
       <div className="ov-two">
-        <HeatmapCard q={heat}/>
+        {/* Best hours stays small (owner, 17 Dec 2026); the best pages under it fill the column beside Average order. */}
+        <div className="col ov-stack"><HeatmapCard q={heat}/><BestPagesCard q={bounce}/></div>
         <TrendsRow q={trends}/>
       </div>
       <Card title="Monthly goal" sub={pace.data?.month ? 'This month and this week against the goal, by how sales usually fall.' : "This month's revenue against the goal you set, with today's pace."}>
@@ -367,35 +369,35 @@ function ConversionTab({ rq }) {
       {(d) => {
           const t = d.total;
           const b = d.baseline_total;
-          if (!d.trend.length) return <CroEmpty icon="calendar" title="No complete day in this range">Shopify reports sessions for complete days only. Pick a range that ends yesterday or earlier.</CroEmpty>;
+          if (!d.trend.length) return <CroEmpty icon="calendar" title="No complete day in this range">Shopify reports complete days only: pick a range that ends yesterday or earlier.</CroEmpty>;
           const pts = b && t.conversion_rate !== null && b.conversion_rate !== null ? t.conversion_rate - b.conversion_rate : null;
           return (<>
             <div className="cro-three">
               <div className="cro-mini"><span className="k">Conversion rate</span><span className="v num">{pct(t.conversion_rate)}</span>
-                {typical ? <span className={`lane-chip ${t.conversion_rate >= typical ? 'lane-live' : 'lane-event'}`} style={{ alignSelf: 'flex-start' }}>{t.conversion_rate >= typical ? 'Above' : 'Below'} the typical store ({typical}%)</span> : null}</div>
+                {typical ? <span className={`lane-chip ${t.conversion_rate >= typical ? 'lane-live' : 'lane-event'}`} style={{ alignSelf: 'flex-start' }}>{t.conversion_rate >= typical ? 'Above' : 'Below'} typical {typical}%</span> : null}</div>
               <div className="cro-mini"><span className="k">{b ? d.baseline_label.replace(/^vs /, 'The ') : 'Comparison'}</span><span className="v num">{b ? pct(b.conversion_rate) : '—'}</span>
-                <span className="s">{b ? `${fmtInt(b.sessions)} visits` : 'no comparison chosen'}</span></div>
+                <span className="s">{b ? `${fmtInt(b.sessions)} sessions` : 'no comparison chosen'}</span></div>
               <div className="cro-mini"><span className="k">Change</span><span className={`v num ${pts === null ? '' : pts >= 0 ? 'up' : 'down'}`}>{pts === null ? '—' : signedPts(pts)}</span>
-                <span className="s">{d.conversion_change_pct !== null ? `${signedPct(d.conversion_change_pct)} · ` : ''}{fmtInt(t.sessions)} visits</span></div>
+                <span className="s">{d.conversion_change_pct !== null ? `${signedPct(d.conversion_change_pct)} · ` : ''}{fmtInt(t.sessions)} sessions</span></div>
             </div>
-            {d.today_left_out ? <div className="muted small">Today is left out: Shopify reports sessions for complete days only.</div> : null}
+            {d.today_left_out ? <div className="muted small">Today left out <InfoMark text="Shopify reports sessions for complete days only."/></div> : null}
             <div className="grid cols-2">
-              <Card title="Conversion rate by day" sub="Completed checkouts ÷ visits, store time.">
+              <Card title={<>Conversion rate by day <InfoMark text="Completed checkouts ÷ sessions, by store time."/></>}>
                 <LineChart ariaLabel="Conversion rate by day" height={200} yFormat={(v) => pct(v, 1)} area extremes="high"
                   refLine={typical ? { y: typical, label: `Typical ${typical}%` } : undefined}
                   series={[seriesOf(d.trend, 'conversion_rate', 'cvr', 'Conversion rate', 'var(--info)')]}/>
               </Card>
-              <Card title="Visits by day">
-                <LineChart ariaLabel="Visits by day" height={200} yFormat={fmtInt} area extremes="high" series={[seriesOf(d.trend, 'sessions', 'sessions', 'Visits', 'var(--ok)')]}/>
+              <Card title="Sessions by day">
+                <LineChart ariaLabel="Sessions by day" height={200} yFormat={fmtInt} area extremes="high" series={[seriesOf(d.trend, 'sessions', 'sessions', 'Sessions', 'var(--ok)')]}/>
               </Card>
             </div>
             {d.funnel ? <FullFunnel f={d.funnel} base={d.baseline_funnel} baseLabel={d.baseline_label}/> : null}
-            <SplitTable title="Split by device" sub={`${d.baseline_label} · click a column to sort`} q={dev} label="Device"/>
-            <SplitTable title="Split by channel" sub="Revenue per visit uses the order's traffic source (Shopify's sales report)" q={chan} label="Channel" rps={moved.data?.channel}/>
+            <SplitTable title="By device" sub={`${d.baseline_label} · click a column to sort`} q={dev} label="Device"/>
+            <SplitTable title={<>By channel <InfoMark text="Revenue per session uses the order's traffic source (Shopify's sales report)."/></>} sub="Click a column to sort" q={chan} label="Channel" rps={moved.data?.channel}/>
             <Card title="Day by day" flush>
               <Paged rows={[...d.trend].reverse()} size={7}>
                 {(rows) => (<div className="table-wrap"><table className="t compact">
-                  <thead><tr><th>Day</th><th className="r">Visits</th><th className="r">Cart</th><th className="r hide-sm">Checkout</th><th className="r">Orders</th><th className="r">Conversion</th></tr></thead>
+                  <thead><tr><th>Day</th><th className="r">Sessions</th><th className="r">Add to cart rate</th><th className="r hide-sm">Checkout rate</th><th className="r">Orders</th><th className="r">Conv. rate</th></tr></thead>
                   <tbody>{rows.map((r) => (<tr key={r.date}><td>{fmtDate(r.date)}</td><td className="r">{fmtInt(r.sessions)}</td><td className="r">{pct(r.cart_rate, 1)}</td>
                     <td className="r hide-sm">{pct(r.checkout_rate, 1)}</td><td className="r">{fmtInt(r.completed_checkout)}</td><td className="r"><b>{pct(r.conversion_rate)}</b></td></tr>))}</tbody>
                 </table></div>)}
@@ -410,7 +412,7 @@ function ConversionTab({ rq }) {
 
 /** The chosen days' funnel for all devices or one, with "Viewed a product" when Shopify reports it. Blue bars: share of
  * visits; thin grey bars: the comparison. Each step shows its share of the step before and the change in points. */
-const FUNNEL_LABEL = { viewed_product: 'Viewed a product', added_to_cart: 'Added to cart', reached_checkout: 'Reached checkout', completed_checkout: 'Purchased' };
+const FUNNEL_LABEL = { viewed_product: 'Product views', added_to_cart: 'Add to cart', reached_checkout: 'Checkout', completed_checkout: 'Purchases' };
 function FullFunnel({ f, base, baseLabel }) {
     const [device, setDevice] = useState('all');
     const options = [{ key: 'all', label: 'All' }, ...f.devices.filter((x) => x.sessions > 0).slice(0, 3).map((x) => ({ key: x.label, label: x.label }))];
@@ -419,7 +421,7 @@ function FullFunnel({ f, base, baseLabel }) {
     const old = pick(base);
     const steps = [{ key: 'sessions', count: cur.sessions }, ...cur.steps.filter((s) => s.count !== null)];
     const oldCount = (key) => (key === 'sessions' ? old?.sessions : old?.steps.find((s) => s.key === key)?.count);
-    return (<Card title="Full funnel" sub={`Bar: share of visits${old ? ` · grey: ${baseLabel.replace(/^vs /, '')}` : ''}${f.product_views_available ? '' : ' · Shopify did not report product views'}`}
+    return (<Card title={<>Full funnel <InfoMark text={`Blue bar: share of sessions.${old ? ` Grey bar: ${baseLabel.replace(/^vs /, '')}.` : ''} The % beside each step is of the step before; the points after it are the change in the share of all sessions.`}/></>} sub={f.product_views_available ? undefined : 'No product views from Shopify'}
       actions={options.length > 2 ? <Seg label="Device" options={options} value={device} onChange={setDevice}/> : null}>
       <div className="cro-funnel">
         {steps.map((s, i) => {
@@ -430,8 +432,8 @@ function FullFunnel({ f, base, baseLabel }) {
             const pts = raw !== null && Math.abs(raw) < 0.005 ? 0 : raw;   // no "−0.00"
             const prevStep = i ? steps[i - 1].count : null;
             return (<div key={s.key} className="cro-fstep">
-              <div className="lr"><span>{i ? FUNNEL_LABEL[s.key] : 'Visits'}</span>
-                <span className="num"><b>{fmtInt(s.count)}</b> <span className="muted">· {i ? `${pct(prevStep ? (s.count / prevStep) * 100 : null, 1)} of the step before` : '100%'}</span>
+              <div className="lr"><span>{i ? FUNNEL_LABEL[s.key] : 'Sessions'}</span>
+                <span className="num"><b>{fmtInt(s.count)}</b> <span className="muted">· {i ? `${pct(prevStep ? (s.count / prevStep) * 100 : null, 1)} of step before` : '100%'}</span>
                   {pts !== null ? <> <span className={pts > 0 ? 'up' : pts < 0 ? 'down' : 'muted'}>{signedPts(pts)}</span></> : null}</span></div>
               <div className="bar"><span style={{ width: `${share}%` }}/></div>
               {was !== null ? <div className="prev"><span style={{ width: `${was}%` }}/><em className="num">{fmtInt(before)} · {pct(was, 1)}</em></div> : null}
@@ -446,7 +448,7 @@ function FullFunnel({ f, base, baseLabel }) {
 function SplitTable({ title, sub, q, label, rps }) {
     const [sort, setSort] = useState({ key: 'sessions', dir: -1 });
     const byKey = new Map((rps ?? []).map((r) => [String(r.key).toLowerCase(), r]));
-    const cols = [['label', label], ['sessions', 'Visits'], ['added_to_cart_rate', 'Add to cart'], ['conversion_rate', 'Conversion'], ...(rps ? [['rps', 'Rev / visit']] : []), ['orders', 'Orders']];
+    const cols = [['label', label], ['sessions', 'Sessions'], ['added_to_cart_rate', 'Add to cart rate'], ['conversion_rate', 'Conv. rate'], ...(rps ? [['rps', 'Rev / session']] : []), ['orders', 'Orders']];
     return (<Card title={title} sub={sub} flush>
       <CroGate query={q} rows={3}>
         {(d) => {
@@ -461,14 +463,14 @@ function SplitTable({ title, sub, q, label, rps }) {
             const head = (k, l) => (<th key={k} className={k === 'label' ? '' : 'r'} aria-sort={sort.key === k ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none'}>
               <button type="button" className="th-sort" onClick={() => setSort((s) => ({ key: k, dir: s.key === k ? -s.dir : -1 }))}>{l}{sort.key === k ? (sort.dir > 0 ? ' ↑' : ' ↓') : ''}</button></th>);
             return (<div className="table-wrap"><table className="t compact sticky-first">
-              <thead><tr>{cols.map(([k, l]) => head(k, l))}<th className="r">vs comparison</th></tr></thead>
+              <thead><tr>{cols.map(([k, l]) => head(k, l))}<th className="r">Change</th></tr></thead>
               <tbody>{rows.map((r) => (<tr key={r.label} className={r.sessions < 100 ? 'fade' : ''}>
                 <td><b>{readable(r.label)}</b></td><td className="r">{fmtInt(r.sessions)}</td><td className="r">{pct(r.added_to_cart_rate, 1)}</td>
                 <td className="r"><b>{pct(r.conversion_rate)}</b></td>{rps ? <td className="r">{r.rps === null ? '—' : money(r.rps)}</td> : null}<td className="r">{fmtInt(r.orders)}</td>
                 <td className="r"><div className="cro-vs-lines">
                   <span className={r.conversion_rate_change_pts >= 0 ? 'up' : 'down'}>{r.conversion_rate_change_pts === null ? '—' : `${r.conversion_rate_change_pts >= 0 ? '↑' : '↓'} CVR ${signedPts(r.conversion_rate_change_pts)}`}</span>
                   {rps && r.rps_change !== null ? <span className={r.rps_change >= 0 ? 'up' : 'down'}>{r.rps_change >= 0 ? '↑' : '↓'} RPS {signedPct(r.rps_change)}</span> : null}
-                  {r.sessions_change_pct !== null ? <span className="muted">visits {signedPct(r.sessions_change_pct)}</span> : null}
+                  {r.sessions_change_pct !== null ? <span className="muted">sessions {signedPct(r.sessions_change_pct)}</span> : null}
                 </div></td>
               </tr>))}</tbody>
             </table></div>);
@@ -480,21 +482,21 @@ function SplitTable({ title, sub, q, label, rps }) {
 /** Conversion by country and by US state side by side; the bar is green at or above the store's conversion, amber below. */
 function GeoCard({ rq, q: given }) {
     const q = useApiOr(given, `/cro/geo${qs(rq)}`);
-    return (<Card title="Split by country and US state" sub="Share of visits and conversion by place (complete days only)">
+    return (<Card title={<>By country and US state <InfoMark text="Share of sessions and conversion rate by place, complete days only."/></>}>
       <CroGate query={q} rows={4}>
         {(d) => {
             const all = d.countries.reduce((a, r) => a + r.sessions, 0);
             const store = all ? d.countries.reduce((a, r) => a + r.orders, 0) / all * 100 : null;
             const table = (rows, head) => (rows.length ? (<div className="table-wrap"><table className="t compact sticky-first">
-              <thead><tr><th>{head}</th><th className="r">Visits</th><th className="r hide-sm">Add to cart</th><th className="r">Conversion</th><th className="r">Purchases</th></tr></thead>
+              <thead><tr><th>{head}</th><th className="r">Sessions</th><th className="r hide-sm">Add to cart rate</th><th className="r">Conv. rate</th><th className="r">Purchases</th></tr></thead>
               <tbody>{rows.slice(0, 8).map((r) => (<tr key={r.label} className={r.too_few_sessions ? 'fade' : ''}>
                 <td>{r.label}</td><td className="r"><b>{fmtInt(r.sessions)}</b> <span className="muted xs">{pct(r.share_pct, 1)}</span></td>
                 <td className="r hide-sm">{pct(r.cart_rate, 1)}</td>
                 <td className="r nowrap"><span className="cro-mb"><span style={{ width: `${Math.min(100, ((r.conversion_rate ?? 0) / 4) * 100)}%`, background: store !== null && r.conversion_rate >= store ? 'var(--ok)' : 'var(--saffron)' }}/></span>
-                  <b>{pct(r.conversion_rate)}</b> {r.too_few_sessions ? <span className="muted xs">few visits</span> : <PtsDelta v={r.conversion_change_pts}/>}</td>
+                  <b>{pct(r.conversion_rate)}</b> {r.too_few_sessions ? <span className="muted xs">few sessions</span> : <PtsDelta v={r.conversion_change_pts}/>}</td>
                 <td className="r">{fmtInt(r.orders)}</td>
               </tr>))}</tbody>
-            </table></div>) : <div className="muted small">Shopify has no visits by place for these days.</div>);
+            </table></div>) : <div className="muted small">No sessions by place for these days</div>);
             return (<>
               <WindowNote w={d.window} to={d.to}/>
               <div className="cro-two-wide mt-8">
@@ -528,10 +530,10 @@ function CheckoutHealth({ d, b, rq, dev: given }) {
     const desk = rows.find((r) => /desktop/i.test(r.label))?.conversion_rate;
     const ratio = mob !== undefined && desk ? mob / desk : null;
     const checks = [
-        cart !== null && b ? { k: 'cart', label: 'Carts kept', value: 100 - cart, typical: 100 - b.cart_abandonment_rate.value, show: `${Math.round(100 - cart)}%` } : null,
-        check !== null && b ? { k: 'chk', label: 'Checkouts finished', value: 100 - check, typical: 100 - b.checkout_abandonment_rate.value, show: `${Math.round(100 - check)}%` } : null,
-        cvr !== null && b ? { k: 'cvr', label: 'Visits that bought', value: cvr, typical: b.conversion_rate.value, show: pct(cvr) } : null,
-        ratio !== null ? { k: 'mob', label: 'Mobile against desktop', value: ratio * 100, typical: 100, show: `${Math.round(ratio * 100)}% of desktop` } : null,
+        cart !== null && b ? { k: 'cart', label: 'Cart kept rate', value: 100 - cart, typical: 100 - b.cart_abandonment_rate.value, show: `${Math.round(100 - cart)}%` } : null,
+        check !== null && b ? { k: 'chk', label: 'Checkout completion', value: 100 - check, typical: 100 - b.checkout_abandonment_rate.value, show: `${Math.round(100 - check)}%` } : null,
+        cvr !== null && b ? { k: 'cvr', label: 'Conversion rate', value: cvr, typical: b.conversion_rate.value, show: pct(cvr) } : null,
+        ratio !== null ? { k: 'mob', label: 'Mobile vs desktop', value: ratio * 100, typical: 100, show: `${Math.round(ratio * 100)}% of desktop` } : null,
     ].filter(Boolean);
     if (!checks.length)
         return null;
@@ -548,8 +550,7 @@ function CheckoutHealth({ d, b, rq, dev: given }) {
         <div className="health">
           <Gauge value={score} max={100} label={String(score)} sub={`of 100 · ${word}`} color={score >= 75 ? 'var(--ok)' : score >= 50 ? 'var(--saffron)' : 'var(--crit)'} width={170}/>
           <div style={{ minWidth: 0 }}>
-            <b style={{ fontSize: 16 }}>Checkout health</b>
-            <div className="muted small">Each check is worth 25 points, in proportion to how the store compares with the typical store.</div>
+            <b style={{ fontSize: 16 }}>Checkout health <InfoMark text="Each check is worth 25 points, in proportion to how the store compares with the typical store (Mobile vs desktop: with our own desktop)."/></b>
             <div className="health-checks">
               {checks.map((c, i) => {
                   const ahead = c.value >= c.typical;
@@ -570,7 +571,7 @@ function CheckoutHealth({ d, b, rq, dev: given }) {
             <Gauge value={x.value} max={x.max} mark={x.ref} label={x.show} color={x.better ? 'var(--ok)' : 'var(--crit)'} width={140}/>
             <div className="col" style={{ gap: 6, minWidth: 0 }}>
               <Pill tone={x.better ? 'ok' : 'crit'}>{x.better ? 'Better than typical' : 'Behind typical'}</Pill>
-              <span className="muted xs">Mark = typical store ({x.ref}%). Average of the days shown.</span>
+              <span className="muted xs">Mark: typical {x.ref}% <InfoMark text="The mark on the gauge is the typical store's figure. Ours is the average of the days shown."/></span>
             </div>
           </div>
         </Card>))}
@@ -583,7 +584,7 @@ const SEG_COLORS = ['var(--info)', 'var(--ok)', 'var(--cpc)', 'var(--saffron)', 
 /** Device or channel split: each row's share of sessions as a coloured bar, its conversion rate, and the change. */
 function SegmentCard({ rq, dimension, title, q: given }) {
     const q = useApiOr(given, `/cro/segments${qs({ ...rq, dimension })}`);
-    return (<Card title={title} sub="Share of sessions and conversion, against the comparison (complete days only).">
+    return (<Card title={title} sub="Share of sessions and conv. rate vs the comparison · complete days">
       <CroGate query={q} rows={3}>
         {(d) => {
             const total = d.rows.reduce((n, r) => n + (r.sessions || 0), 0) || 1;
@@ -593,7 +594,7 @@ function SegmentCard({ rq, dimension, title, q: given }) {
                 {(rows) => (<div className="segbars">
                   {rows.map((r, i) => {
                       const share = (r.sessions || 0) / total;
-                      return (<div key={r.label} className="segbar" title={`${r.label}: ${fmtInt(r.sessions)} sessions (${Math.round(share * 100)}%), conversion ${pct(r.conversion_rate)}`}>
+                      return (<div key={r.label} className="segbar" title={`${r.label}: ${fmtInt(r.sessions)} sessions (${Math.round(share * 100)}%), conv. rate ${pct(r.conversion_rate)}`}>
                         <span className="segbar-label">{r.label}</span>
                         <span className="segbar-track"><span className="grow-x" style={{ width: `${Math.max(1.5, share * 100)}%`, background: SEG_COLORS[i % SEG_COLORS.length], animationDelay: `${i * 60}ms` }}/></span>
                         <span className="segbar-share muted">{Math.round(share * 100)}%</span>
@@ -682,8 +683,8 @@ function DropPointsTab({ brand, range, today, onRange }) {
       {range ? <CroGate query={q}>
         {(d) => (<>
           <div className="muted small">
-            {picked ? <>Funnel of <b>{picked.path}</b> · <button type="button" className="link-btn" onClick={() => setPicked(null)}>Back to the whole store</button></> : 'Funnel of the whole store'}
-            {` · ${fmtSpan(d.window.from, d.window.to)} against our usual (${fmtSpan(d.periods.usual.from, d.periods.usual.to)}) and the same days last year (${fmtSpan(d.periods.last_year.from, d.periods.last_year.to)})`}
+            {picked ? <>Funnel of <b>{picked.path === '/' ? 'Homepage' : picked.path}</b> · <button type="button" className="link-btn" onClick={() => setPicked(null)}>Back to the whole store</button></> : 'Whole store'}
+            {` · ${fmtSpan(d.window.from, d.window.to)} vs usual (${fmtSpan(d.periods.usual.from, d.periods.usual.to)})`}
             {!picked && d.industry_source && Object.keys(d.store.industry ?? {}).length ? <> · Industry: <a href={d.industry_source.url} target="_blank" rel="noopener noreferrer">{d.industry_source.label}</a></> : null}
           </div>
           <StepCards funnel={picked ?? d.store} searchPages={d.search_pages}
@@ -733,7 +734,7 @@ function LandingTab({ rq }) {
 
 const ADS_VERDICT = {
     fix_page: { label: 'Fix page', lane: 'lane-due' }, scale: { label: 'Scale', lane: 'lane-live' },
-    ok: { label: 'OK', lane: 'plain' }, no_page_data: { label: 'Too few visits', lane: 'lane-event' },
+    ok: { label: 'OK', lane: 'plain' }, no_page_data: { label: 'Too few sessions', lane: 'lane-event' },
 };
 
 /**
@@ -747,16 +748,16 @@ function AdsLandingCard({ brand }) {
     if (q.error) return null;
     const d = q.data;
     if (!d) return <Skeleton h={120} r={16}/>;
-    if (!d.available) return (<Card title="Ads × landing pages" sub="Meta ad spend per landing page, next to how each page converts.">
-      <div className="muted small">The Ads module could not answer for this store{d.reason ? ` (${d.reason})` : ''}. Once Meta ads are synced with their links, this shows which pages the ad money lands on.</div></Card>);
+    if (!d.available) return (<Card title="Ads × landing pages" sub="Meta ad spend per landing page">
+      <div className="muted small">Meta ads not read{d.reason ? ` (${d.reason})` : ''} <InfoMark text="Once Meta ads are synced with their links, this shows which pages the ad money lands on."/></div></Card>);
     const rows = all ? d.pages : d.pages.slice(0, 8);
-    return (<Card title="Ads × landing pages" flush
-      sub={`Meta spend ${fmtDate(d.window.from)} – ${fmtDate(d.window.to)} per page the ads link to, and how that page converts for every visitor (Shopify). Store conversion ${pct(d.store_conversion_rate)}.`}
+    return (<Card title={<>Ads × landing pages <InfoMark text="Meta spend per page the ads link to, and how that page converts for every visitor (Shopify). Left / LPV: the page's revenue per session minus the cost of a landing page view, before product costs, so not profit. Conv. rate and bounce rate are the page's own, for all sessions. Fix and Scale pages also appear in the Action plan."/></>} flush
+      sub={`${fmtDate(d.window.from)} – ${fmtDate(d.window.to)} · store conv. rate ${pct(d.store_conversion_rate)}`}
       actions={d.flagged_spend ? <span className="lane-chip lane-due">{money(d.flagged_spend, 'USD', 0)} on pages to fix</span> : null}>
       {d.pages.length ? <AdsLandingPhoneCards rows={rows}/> : null}
       {d.pages.length ? (<div className="table-wrap hide-sm"><table className="t compact sticky-first">
-        <thead><tr><th>Page</th><th className="r">Ad spend</th><th className="r hide-sm">Ad visits</th><th className="r">Conversion</th><th className="r hide-sm">Bounce</th>
-          <th className="r" title="What one ad visit cost">Cost / ad visit</th><th className="r" title="The page's revenue per visit minus the cost of an ad visit, before product costs">Left / ad visit</th><th>Verdict</th></tr></thead>
+        <thead><tr><th>Page</th><th className="r">Ad spend</th><th className="r hide-sm">Landing page views</th><th className="r">Conv. rate</th><th className="r hide-sm">Bounce rate</th>
+          <th className="r" title="What one landing page view cost">Cost / LPV</th><th className="r" title="The page's revenue per session minus the cost of a landing page view, before product costs">Left / LPV</th><th>Verdict</th></tr></thead>
         <tbody>{rows.map((r) => {
             const v = ADS_VERDICT[r.verdict] ?? ADS_VERDICT.ok;
             return (<tr key={r.path}>
@@ -771,9 +772,9 @@ function AdsLandingCard({ brand }) {
               <td><span className={`lane-chip ${v.lane}`}>{v.label}</span>{r.impact ? <div className="muted xs">≈ {money(r.impact, 'USD', 0)} / 28 days</div> : null}</td>
             </tr>);
         })}</tbody>
-      </table></div>) : <div className="muted small" style={{ padding: 16 }}>No Meta ad with a saved link spent money in these days.</div>}
+      </table></div>) : <div className="muted small" style={{ padding: 16 }}>No spend on linked Meta ads these days</div>}
       <div className="row muted xs" style={{ justifyContent: 'space-between', padding: '8px 16px 12px', gap: 8, flexWrap: 'wrap' }}>
-        <span><span className="hide-sm">Conversion and bounce are the page&rsquo;s own for every visitor. Fix and Scale pages also appear in the Action plan.</span>{d.unlinked_spend ? ` ${money(d.unlinked_spend, 'USD', 0)} of spend is on ads without a saved link.` : ''}</span>
+        <span>{d.unlinked_spend ? `${money(d.unlinked_spend, 'USD', 0)} spent on ads with no saved link` : ''}</span>
         {d.pages.length > 8 ? <button type="button" className="link-btn" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${d.pages.length}`}</button> : null}
       </div>
     </Card>);
@@ -789,8 +790,8 @@ function AdsLandingPhoneCards({ rows }) {
           <div className="ads-lp-top"><b className="ads-lp-path">{r.path}</b><span className={`lane-chip ${v.lane}`}>{v.label}</span></div>
           <div className="ads-lp-figs">
             <div><span>Ad spend</span><b className="num">{money(r.spend, 'USD', 0)}</b></div>
-            <div><span>Conversion</span><b className="num">{r.conversion_rate === null ? '—' : pct(r.conversion_rate)}</b></div>
-            <div><span>Left per ad visit</span><b className={`num ${left === null ? '' : left >= 0 ? 'chg-up' : 'chg-down'}`}>{left === null ? '—' : money(left)}</b></div>
+            <div><span>Conv. rate</span><b className="num">{r.conversion_rate === null ? '—' : pct(r.conversion_rate)}</b></div>
+            <div><span>Left / LPV, before product cost</span><b className={`num ${left === null ? '' : left >= 0 ? 'chg-up' : 'chg-down'}`}>{left === null ? '—' : money(left)}</b></div>
           </div>
           {r.better_page ? <div className="small">Better page now: <b>{r.better_page}</b> ({pct(r.better_page_cvr)})</div> : null}
         </div>);
@@ -803,30 +804,29 @@ function LandingReport({ rq, part, onOpen }) {
     const [flagOnly, setFlagOnly] = useState(false);
     return (<CroGate query={q}>
       {(d) => {
-          if (!d.pages.length) return <CroEmpty icon="calendar" title="No visits in this range">Shopify reports landing pages for complete days. Pick a range that ends yesterday or earlier.</CroEmpty>;
+          if (!d.pages.length) return <CroEmpty icon="calendar" title="No sessions in this range">Shopify reports complete days only: pick a range that ends yesterday or earlier.</CroEmpty>;
           const flagged = d.pages.filter((p) => p.bounce_flag);
           const judged = d.pages.filter((p) => !p.too_few_sessions).length;
           const top = d.pages[0];
-          const context = <div className="cro-ctx"><b>Showing: {fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b>{d.window.base_from ? <span className="muted"> · changes (pts) are against {fmtDate(d.window.base_from)} – {fmtDate(d.window.base_to)}</span> : null}</div>;
+          const context = <div className="cro-ctx"><b>Showing: {fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b>{d.window.base_from ? <span className="muted"> · vs {fmtDate(d.window.base_from)} – {fmtDate(d.window.base_to)}</span> : null}</div>;
           if (part === 'segments') {
               return (<>
                 {context}
                 <BounceTable title="By page type" rows={d.page_types} head="Page type" share/>
                 <div className="cro-two-wide">
-                  <BounceTable title="Bounce by traffic source" rows={d.by_source} head="Source"/>
-                  <BounceTable title="Bounce by device" rows={d.by_device} head="Device"/>
+                  <BounceTable title="By traffic source" rows={d.by_source} head="Source"/>
+                  <BounceTable title="By device" rows={d.by_device} head="Device"/>
                 </div>
               </>);
           }
           return (<>
-            <Notice tone="info" title="Bounce">is Shopify&rsquo;s: a visit that saw only one page. Pages with fewer than {fmtInt(d.min_sessions)} visits are greyed out as &ldquo;few visits&rdquo; and are not compared.</Notice>
             {context}
             <div className="cro-three">
-              <div className="cro-mini"><span className="k">Landing pages with visits</span><span className="v num">{d.pages.length >= 200 ? '200+' : fmtInt(d.pages.length)}</span><span className="s">{fmtInt(judged)} with {fmtInt(d.min_sessions)}+ visits</span></div>
+              <div className="cro-mini"><span className="k">Landing pages <InfoMark text={`Bounce rate is Shopify's: a session that saw only one page. Pages with fewer than ${fmtInt(d.min_sessions)} sessions are greyed out as "few sessions" and are not compared.`}/></span><span className="v num">{d.pages.length >= 200 ? '200+' : fmtInt(d.pages.length)}</span><span className="s">{fmtInt(judged)} with {fmtInt(d.min_sessions)}+ sessions</span></div>
               <button type="button" className={`cro-mini as-btn${flagOnly ? ' on' : ''}`} aria-pressed={flagOnly} onClick={() => setFlagOnly((f) => !f)} disabled={!flagged.length}>
-                <span className="k"><Icon name="alert" size="sm"/>Bounce worse than usual</span><span className={`v num${flagged.length ? ' down' : ''}`}>{flagged.length}</span>
-                <span className="s">pages {d.bounce_flag_pts}+ pts above their last period{flagged.length ? ' · click to show only these' : ''}</span></button>
-              <div className="cro-mini"><span className="k">Top landing page</span><span className="v" style={{ fontSize: 17 }} title={top.path}><span className="ellipsis" style={{ display: 'block' }}>{top.path}</span></span><span className="s">{fmtInt(top.sessions)} visits · bounce {pct(top.bounce_rate, 1)}</span></div>
+                <span className="k"><Icon name="alert" size="sm"/>Bounce rate up</span><span className={`v num${flagged.length ? ' down' : ''}`}>{flagged.length}</span>
+                <span className="s">pages up {d.bounce_flag_pts}+ pts{flagged.length ? ' · click to filter' : ''}</span></button>
+              <div className="cro-mini"><span className="k">Top landing page</span><span className="v" style={{ fontSize: 17 }} title={top.path}><span className="ellipsis" style={{ display: 'block' }}>{top.path}</span></span><span className="s">{fmtInt(top.sessions)} sessions · bounce rate {pct(top.bounce_rate, 1)}</span></div>
             </div>
             <LandingTable d={d} flagOnly={flagOnly} onOpen={onOpen}/>
             <MissingNote errors={d.errors} names={{ page_sales: 'revenue by page', page_sources: 'top source', pages_prev: 'the comparison' }}/>
@@ -845,7 +845,7 @@ function BounceCell({ r, usual }) {
 function BounceTable({ title, rows, head, share }) {
     return (<Card title={title} flush>
       {rows.length ? (<div className="table-wrap"><table className="t compact">
-        <thead><tr><th>{head}</th><th className="r">Visits</th>{share ? <th className="r">Share</th> : null}<th>Bounce rate</th>{share ? <th className="r hide-sm">Add to cart</th> : null}<th className="r">Conversion</th></tr></thead>
+        <thead><tr><th>{head}</th><th className="r">Sessions</th>{share ? <th className="r">Share</th> : null}<th>Bounce rate</th>{share ? <th className="r hide-sm">Add to cart rate</th> : null}<th className="r">Conv. rate</th></tr></thead>
         <tbody>{rows.slice(0, 8).map((r) => (<tr key={r.label} className={r.too_few_sessions ? 'fade' : ''}>
           <td><b>{readable(r.label)}</b></td><td className="r">{fmtInt(r.sessions)}</td>{share ? <td className="r">{pct(r.share_of_sessions, 1)}</td> : null}
           <td><BounceCell r={r}/></td>{share ? <td className="r hide-sm">{pct(r.added_to_cart_rate, 1)}</td> : null}
@@ -856,8 +856,8 @@ function BounceTable({ title, rows, head, share }) {
 }
 
 const LANDING_SORT = [
-    { key: 'sessions', label: 'Visits' }, { key: 'bounce_rate', label: 'Bounce rate' }, { key: 'bounce_change_pts', label: 'Bounce change' },
-    { key: 'conversion_rate', label: 'Conversion' }, { key: 'revenue_per_session', label: 'Revenue / visit' },
+    { key: 'sessions', label: 'Sessions' }, { key: 'bounce_rate', label: 'Bounce rate' }, { key: 'bounce_change_pts', label: 'Bounce change' },
+    { key: 'conversion_rate', label: 'Conv. rate' }, { key: 'revenue_per_session', label: 'Revenue / session' },
 ];
 function LandingTable({ d, flagOnly, onOpen }) {
     const [search, setSearch] = useState('');
@@ -869,19 +869,19 @@ function LandingTable({ d, flagOnly, onOpen }) {
     const rows = d.pages.filter((p) => (!flagOnly || p.bounce_flag) && (!type || p.page_type === type) && (!s || p.path.includes(s)))
         .sort((a, b) => (b[sort] ?? -Infinity) - (a[sort] ?? -Infinity));
     const shown = all ? rows : rows.slice(0, 25);
-    return (<Card title="Landing pages" sub={`${d.revenue_note} Click a page for its deep dive.`} flush
+    return (<Card title={<>Landing pages <InfoMark text={d.revenue_note}/></>} sub="Click a page for its deep dive" flush
       actions={<div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <label className="cro-search"><Icon name="search" size="sm"/><input className="input sm" placeholder="Search page" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search page"/></label>
         <select className="input sm" value={type} onChange={(e) => setType(e.target.value)} aria-label="Page type"><option value="">All page types</option>{types.map((t) => <option key={t} value={t}>{t}</option>)}</select>
         <select className="input sm" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort by">{LANDING_SORT.filter((o) => o.key !== 'revenue_per_session' || d.revenue_available).map((o) => <option key={o.key} value={o.key}>Sort: {o.label}</option>)}</select>
       </div>}>
       {shown.length ? (<div className="table-wrap"><table className="t compact">
-        <thead><tr><th>Page</th><th className="r">Visits</th><th>Bounce rate</th><th className="r hide-sm">Add to cart</th><th className="r">Conversion</th>
-          {d.revenue_available ? <><th className="r hide-sm">Revenue</th><th className="r">Rev / visit</th></> : null}<th className="hide-sm">Top source</th></tr></thead>
-        <tbody>{shown.map((p) => (<tr key={p.path} className={p.bounce_flag ? 'flag' : p.too_few_sessions ? 'fade' : ''} title={p.too_few_sessions ? `Greyed out: fewer than ${d.min_sessions} visits, too few to compare` : undefined}>
-          <td style={{ maxWidth: 280 }}><button type="button" className="link-btn lp-path strong" title={`${p.path} · click for this page's deep dive (week on week, month on month)`} onClick={() => onOpen(p.path, p.page_type)}>{p.bounce_flag ? <Icon name="alert" size="sm" className="down"/> : null} {p.path === '/' ? '/ (homepage)' : p.path}</button><span className="lane-chip plain">{p.page_type}</span></td>
+        <thead><tr><th>Page</th><th className="r">Sessions</th><th>Bounce rate</th><th className="r hide-sm">Add to cart rate</th><th className="r">Conv. rate</th>
+          {d.revenue_available ? <><th className="r hide-sm">Revenue</th><th className="r">Rev / session</th></> : null}<th className="hide-sm">Top source</th></tr></thead>
+        <tbody>{shown.map((p) => (<tr key={p.path} className={p.bounce_flag ? 'flag' : p.too_few_sessions ? 'fade' : ''} title={p.too_few_sessions ? `Greyed out: fewer than ${d.min_sessions} sessions, too few to compare` : undefined}>
+          <td style={{ maxWidth: 280 }}><button type="button" className="link-btn lp-path strong" title={`${p.path} · click for this page's deep dive (week on week, month on month)`} onClick={() => onOpen(p.path, p.page_type)}>{p.bounce_flag ? <Icon name="alert" size="sm" className="down"/> : null} {p.path === '/' ? 'Homepage' : p.path}</button><span className="lane-chip plain">{p.page_type}</span></td>
           <td className="r">{fmtInt(p.sessions)}</td><td><BounceCell r={p} usual={p.bounce_flag}/></td><td className="r hide-sm">{pct(p.added_to_cart_rate, 1)}</td>
-          <td className="r">{p.too_few_sessions ? <span className="muted xs">few visits</span> : <><b>{pct(p.conversion_rate)}</b> <PtsDelta v={p.conversion_change_pts}/></>}</td>
+          <td className="r">{p.too_few_sessions ? <span className="muted xs">few sessions</span> : <><b>{pct(p.conversion_rate)}</b> <PtsDelta v={p.conversion_change_pts}/></>}</td>
           {d.revenue_available ? <><td className="r hide-sm"><b>{p.revenue === null ? '—' : money(p.revenue, 'USD', 0)}</b></td><td className="r">{p.revenue_per_session === null ? '—' : money(p.revenue_per_session)}</td></> : null}
           <td className="hide-sm">{p.top_source ? <>{readable(p.top_source)} <span className="muted xs">({pct(p.top_source_share, 0)})</span></> : '—'}</td>
         </tr>))}</tbody>
@@ -892,7 +892,7 @@ function LandingTable({ d, flagOnly, onOpen }) {
 
 /** Pages × traffic source or page types × device: each cell's rate against the grid's own "All" figure. Green better,
  * red worse (lower is better for bounce), grey under 30 visits. */
-const GRID_METRICS = [{ key: 'conversion_rate', label: 'Conversion' }, { key: 'added_to_cart_rate', label: 'Add to cart' }, { key: 'bounce_rate', label: 'Bounce' }];
+const GRID_METRICS = [{ key: 'conversion_rate', label: 'Conv. rate' }, { key: 'added_to_cart_rate', label: 'Add to cart rate' }, { key: 'bounce_rate', label: 'Bounce rate' }];
 function GridCard({ rq }) {
     const q = useApi(`/cro/landing-grids${qs(rq)}`);
     const [kind, setKind] = useState('page_by_source');
@@ -904,7 +904,7 @@ function GridCard({ rq }) {
         const r = (v / avg) * (lowerBetter ? -1 : 1) + (lowerBetter ? 2 : 0);
         return r >= 1.25 ? 'g-great' : r >= 1.1 ? 'g-good' : r <= 0.75 ? 'g-worse' : r <= 0.9 ? 'g-bad' : '';
     };
-    return (<Card title={kind === 'page_by_source' ? 'Landing page × traffic source' : 'Device × page type'} sub="Green: better than the grid's average, red: worse; grey: under 30 visits"
+    return (<Card title={kind === 'page_by_source' ? 'Landing page × traffic source' : 'Device × page type'} sub="Green better · red worse · grey under 30 sessions"
       actions={<div className="row" style={{ gap: 8 }}><Seg label="Metric" options={GRID_METRICS} value={metric} onChange={setMetric}/>
         <Seg label="Grid" options={[{ key: 'page_by_source', label: 'Pages' }, { key: 'type_by_device', label: 'Types' }]} value={kind} onChange={setKind}/></div>}>
       <CroGate query={q} rows={4}>
@@ -912,11 +912,11 @@ function GridCard({ rq }) {
             const grid = d[kind];
             if (!grid?.rows?.length) return <div className="muted small">Shopify did not return this split.</div>;
             const avg = grid.total?.[metric];
-            const cell = (c, key) => (<div key={key} className={`cro-gc ${tone(c?.[metric], avg)}`} title={`${fmtInt(c?.sessions ?? 0)} visits`}><b>{c?.[metric] === null || c?.[metric] === undefined ? '—' : pct(c[metric], 1)}</b><span>{fmtInt(c?.sessions ?? 0)}</span></div>);
+            const cell = (c, key) => (<div key={key} className={`cro-gc ${tone(c?.[metric], avg)}`} title={`${fmtInt(c?.sessions ?? 0)} sessions`}><b>{c?.[metric] === null || c?.[metric] === undefined ? '—' : pct(c[metric], 1)}</b><span>{fmtInt(c?.sessions ?? 0)}</span></div>);
             return (<div className="table-wrap"><div className="cro-grid" style={{ gridTemplateColumns: `minmax(150px, 1.6fr) repeat(${grid.columns.length + 1}, minmax(78px, 1fr))` }}>
               <span className="gh">{kind === 'page_by_source' ? 'Landed on' : 'Page type'}</span>{grid.columns.map((c) => <span key={c} className="gh">{readable(c)}</span>)}<span className="gh">All</span>
               {grid.rows.map((rk, i) => (<div key={rk} className="cro-grid-row">
-                <span className="gr" title={rk}>{rk === '/' ? '/ (homepage)' : readable(rk)}</span>
+                <span className="gr" title={rk}>{rk === '/' ? 'Homepage' : readable(rk)}</span>
                 {grid.cells[i].map((c, j) => cell(c, j))}{cell(grid.row_totals?.[i], 'all')}
               </div>))}
               <span className="gr strong">All</span>{(grid.column_totals ?? []).map((c, j) => cell(c, `t${j}`))}{cell(grid.total, 'tt')}
@@ -944,7 +944,7 @@ function SiteHealthTab({ rq }) {
         {Object.entries(d.speed_notes ?? {}).map(([k, msg]) => <Notice key={k} tone="info" title={SPEED_NOTE_TITLE[k] ?? 'Google speed figures not shown.'}>{msg}</Notice>)}
         <div className="layout-grid">
           <RealVisits devices={d.devices} limits={d.limits}/>
-          {d.trend.length > 1 ? (<Card className="span-12" title="Phone loading time by day" sub="Main content shows in (LCP), 3 in 4 phone visits · dashed line = Google&rsquo;s 2.5 s limit">
+          {d.trend.length > 1 ? (<Card className="span-12" title={<>Phone loading time by day <InfoMark text="When the main content shows (LCP), for 3 in 4 phone page loads. Dashed line: Google's 2.5 s limit."/></>}>
             <LineChart ariaLabel="Phone loading time by day" height={200} yFormat={(v) => `${v.toFixed(1)} s`} extremes="low"
               refLine={{ y: 2.5, label: 'Good: 2.5 s' }} series={[seriesOf(d.trend, 'lcp_s', 'lcp', 'Loading time', 'var(--info)')]}/></Card>) : null}
           <VisitorReport field={d.speed?.field} limits={d.limits}/>
@@ -957,7 +957,7 @@ function SiteHealthTab({ rq }) {
           </Card>) : null}
         </div>
         <SearchCard s={d.search}/>
-        <Notice tone="info" title="Not shown yet.">JavaScript errors and 404 pages (Shopify does not record them); rage clicks and scroll depth (need Microsoft Clarity).</Notice>
+        <Notice tone="info" title="Not shown:">script errors, 404 pages, rage clicks, scroll depth <InfoMark text="Shopify does not record script errors and 404 pages; rage clicks and scroll depth need Microsoft Clarity."/></Notice>
         <MissingNote errors={d.errors} names={{ device: 'page speed', page_type: 'speed by page type', pages: 'speed by page', trend: 'the speed trend',
             search_conv: 'site search', top_terms: 'top searches', zero_terms: 'searches with no results', term_clicks: 'search click rates' }}/>
       </>)}
@@ -975,22 +975,22 @@ function VitalsTable({ rows, head, pick }) {
 
 /** Site search: how many visits search, how searchers convert, what they look for and what finds nothing. */
 function SearchCard({ s }) {
-    if (!s) return (<Card title="Site search"><div className="muted small">Shopify has no site search figures for these days.</div></Card>);
-    return (<Card title="Site search" sub="Visits that used the store's search box">
+    if (!s) return (<Card title="Site search"><div className="muted small">No site search figures for these days</div></Card>);
+    return (<Card title="Site search" sub="Sessions that used the search box">
       <div className="cro-four">
-        <div className="cro-mini"><span className="k">Visits that searched</span><span className="v num">{pct(s.share_of_sessions, 1)}</span><span className="s">{fmtInt(s.sessions_with_searches)} visits</span></div>
-        <div className="cro-mini"><span className="k">Conversion: searchers vs others</span><span className="v num">{pct(s.searcher_conversion_rate)} <span className="muted" style={{ fontSize: 14 }}>vs {pct(s.non_searcher_conversion_rate)}</span></span>
-          <span className="s">{s.non_searcher_conversion_rate ? `searchers buy ${(s.searcher_conversion_rate / s.non_searcher_conversion_rate).toFixed(1)} times as often` : ''}</span></div>
-        <div className="cro-mini"><span className="k">Searchers who clicked a result</span><span className="v num">{pct(s.search_click_rate, 1)}</span><span className="s">{pct(s.search_added_to_cart_rate, 1)} added to cart</span></div>
-        <div className={`cro-mini${(s.zero_result_share ?? 0) >= 10 ? ' bad' : ''}`}><span className="k">Searches with no results</span><span className="v num">{pct(s.zero_result_share, 1)}</span><span className="s">{fmtInt(s.zero_result_searches ?? 0)} of {fmtInt(s.searches ?? 0)} searches</span></div>
+        <div className="cro-mini"><span className="k">Search rate</span><span className="v num">{pct(s.share_of_sessions, 1)}</span><span className="s">{fmtInt(s.sessions_with_searches)} sessions</span></div>
+        <div className="cro-mini"><span className="k">Conv. rate: searchers vs others</span><span className="v num">{pct(s.searcher_conversion_rate)} <span className="muted" style={{ fontSize: 14 }}>vs {pct(s.non_searcher_conversion_rate)}</span></span>
+          <span className="s">{s.non_searcher_conversion_rate ? `${(s.searcher_conversion_rate / s.non_searcher_conversion_rate).toFixed(1)}× more likely to buy` : ''}</span></div>
+        <div className="cro-mini"><span className="k">Search CTR</span><span className="v num">{pct(s.search_click_rate, 1)}</span><span className="s">Add to cart rate {pct(s.search_added_to_cart_rate, 1)}</span></div>
+        <div className={`cro-mini${(s.zero_result_share ?? 0) >= 10 ? ' bad' : ''}`}><span className="k">No-result searches</span><span className="v num">{pct(s.zero_result_share, 1)}</span><span className="s">{fmtInt(s.zero_result_searches ?? 0)} of {fmtInt(s.searches ?? 0)} searches</span></div>
       </div>
       <div className="grid cols-2 mt-16">
-        <div><div className="cro-cap">Top search terms</div><div className="table-wrap"><table className="t compact"><thead><tr><th>Term</th><th className="r">Searches</th><th className="r">Clicked a result</th></tr></thead>
+        <div><div className="cro-cap">Top search terms</div><div className="table-wrap"><table className="t compact"><thead><tr><th>Term</th><th className="r">Searches</th><th className="r">CTR</th></tr></thead>
           <tbody>{s.top_terms.slice(0, 10).map((t) => <tr key={t.term}><td>{t.term}</td><td className="r">{fmtInt(t.searches)}</td><td className="r">{pct(t.click_rate, 1)}</td></tr>)}</tbody></table></div></div>
-        <div><div className="cro-cap">Searches that found nothing · fix these first</div>
+        <div><div className="cro-cap">No results · fix these first</div>
           {s.zero_result_terms.length ? (<div className="table-wrap"><table className="t compact"><thead><tr><th>Term</th><th className="r">Searches</th></tr></thead>
-            <tbody>{s.zero_result_terms.slice(0, 10).map((t) => <tr key={t.term}><td className="down strong">{t.term}</td><td className="r">{fmtInt(t.searches)}</td></tr>)}</tbody></table></div>) : <div className="muted small">Every search found something.</div>}
-          {s.zero_result_terms.length ? <div className="muted xs mt-8">Add these words to product titles or tags, or set up a search redirect.</div> : null}</div>
+            <tbody>{s.zero_result_terms.slice(0, 10).map((t) => <tr key={t.term}><td className="down strong">{t.term}</td><td className="r">{fmtInt(t.searches)}</td></tr>)}</tbody></table></div>) : <div className="muted small">Every search found something</div>}
+          {s.zero_result_terms.length ? <div className="muted xs mt-8">Add these words to titles or tags, or set a search redirect</div> : null}</div>
       </div>
     </Card>);
 }
@@ -1016,6 +1016,8 @@ function CheckoutTab({ rq }) {
         extras: `/cro/checkout-extras${qs(rq)}`,
     });
     const b = bench.data?.benchmarks;
+    const { me } = useApp();
+    const whyOn = !(me?.pagesOff ?? []).includes('croCheckoutWhy'); // CRO_CHECKOUT_WHY (owner, 17 Dec 2026)
     return (<div className="col" style={{ gap: 16 }}>
       <div className="cro-sec">Checkout health</div>
       <CroGate query={q}>{(d) => <CheckoutHealth d={d} b={b} rq={rq} dev={dev}/>}</CroGate>
@@ -1025,6 +1027,7 @@ function CheckoutTab({ rq }) {
       </div>
       <div className="cro-sec">Abandonment</div>
       <AbandonmentCard rq={rq} b={b} first={abandon} log={log}/>
+      {whyOn ? <CheckoutWhy rq={rq}/> : null}
       <CheckoutExtras rq={rq} q={extras}/>
     </div>);
 }
@@ -1037,7 +1040,7 @@ function AbandonmentCard({ rq, b, first, log: givenLog }) {
     // The tab's request brings the first span; another span is read when picked.
     const q = useApiOr(span === ABANDON_SPAN ? first : null, abandonmentPath(rq, span));
     const log = useApiOr(givenLog, `/cro/change-log${qs({ brand: rq.brand, days: 90 })}`);
-    return (<Card title="Abandonment rate trend" sub={b ? `Typical store: carts ${b.cart_abandonment_rate.value}%, checkouts ${b.checkout_abandonment_rate.value}% (${b.cart_abandonment_rate.source})` : 'Carts and checkouts that did not end in a purchase'}
+    return (<Card title={<>Abandonment rate <InfoMark text={`Carts and checkouts that did not end in a purchase.${b ? ` Typical store: carts ${b.cart_abandonment_rate.value}%, checkouts ${b.checkout_abandonment_rate.value}% (${b.cart_abandonment_rate.source}).` : ''}`}/></>} sub={b ? `Typical: carts ${b.cart_abandonment_rate.value}% · checkouts ${b.checkout_abandonment_rate.value}%` : undefined}
       actions={<Seg label="Days" options={[{ key: 7, label: '7 days' }, { key: 14, label: '14 days' }, { key: 30, label: '30 days' }]} value={span} onChange={setSpan}/>}>
       <CroGate query={q} rows={4}>
         {(d) => {
@@ -1046,7 +1049,7 @@ function AbandonmentCard({ rq, b, first, log: givenLog }) {
               <div className="row" style={{ gap: 8 }}><span className="num" style={{ fontSize: 20, fontWeight: 700 }}>{pct(t[key], 1)}</span>
                 <ChangeChip v={base && t[key] !== null && base[key] !== null ? t[key] - base[key] : null} goodWhenUp={false}/>
                 {base ? <span className="muted small">vs {pct(base[key], 1)} before</span> : null}</div></div>);
-            if (!d.trend.length) return <div className="muted small">No complete day in this range.</div>;
+            if (!d.trend.length) return <div className="muted small">No complete day in this range</div>;
             return (<>
               <div className="grid cols-2" style={{ marginBottom: 12 }}>{panel('Cart abandonment', 'cart_abandonment_rate')}{panel('Checkout abandonment', 'checkout_abandonment_rate')}</div>
               <AbandonChart cur={d.trend} prev={d.baseline_trend ?? []} changes={log.data?.entries ?? []}/>
@@ -1125,20 +1128,20 @@ function CheckoutExtras({ rq, q: given }) {
 function PaymentsCard({ p, error }) {
     if (!p) return (<Card title="Payment methods and failed payments">{error ? <ExplainedError error={{ code: error.state, message: error.message }}/> : <div className="muted small">No payment figures.</div>}</Card>);
     const top = p.methods[0];
-    return (<Card title="Payment methods and failed payments" sub="Success = payments that went through ÷ purchase attempts (a retry of the same purchase counts once)">
+    return (<Card title={<>Payments <InfoMark text="Success rate: payments that went through ÷ purchase attempts (a retry of the same purchase counts once). Failed attempts include retries."/></>} sub="Methods and failed payments">
       <div className="cro-three">
-        <div className="cro-mini"><span className="k">Payment success rate</span><div className="row" style={{ gap: 8 }}><span className="v num">{pct(p.success_rate, 1)}</span>
+        <div className="cro-mini"><span className="k">Success rate</span><div className="row" style={{ gap: 8 }}><span className="v num">{pct(p.success_rate, 1)}</span>
           <ChangeChip v={p.previous_success_rate !== null && p.success_rate !== null ? p.success_rate - p.previous_success_rate : null}/></div>
-          <span className="s">{fmtInt(p.successful)} of {fmtInt(p.attempts)} purchase attempts</span></div>
-        <div className="cro-mini"><span className="k">Failed payment attempts</span><div className="row" style={{ gap: 8 }}><span className="v num">{fmtInt(p.failed_attempts)}</span>
-          <ChangeChip v={pctChange(p.failed_attempts, p.previous_failed_attempts)} unit="%" goodWhenUp={false}/></div><span className="s">includes retries of the same purchase</span></div>
+          <span className="s">{fmtInt(p.successful)} of {fmtInt(p.attempts)} attempts</span></div>
+        <div className="cro-mini"><span className="k">Failed attempts</span><div className="row" style={{ gap: 8 }}><span className="v num">{fmtInt(p.failed_attempts)}</span>
+          <ChangeChip v={pctChange(p.failed_attempts, p.previous_failed_attempts)} unit="%" goodWhenUp={false}/></div><span className="s">incl. retries</span></div>
         <div className="cro-mini"><span className="k">Most used method</span><div className="row" style={{ gap: 8 }}><span className="v" style={{ fontSize: 20 }}>{top ? readable(top.label) : '—'}</span>
-          {top ? <span className="lane-chip plain">{pct(top.share_of_payments, 0)}</span> : null}</div><span className="s">{p.wallets[0] ? `${readable(p.wallets[0].label)} is the top wallet (${pct(p.wallets[0].share_of_payments, 0)})` : ''}</span></div>
+          {top ? <span className="lane-chip plain">{pct(top.share_of_payments, 0)}</span> : null}</div><span className="s">{p.wallets[0] ? `Top wallet: ${readable(p.wallets[0].label)} ${pct(p.wallets[0].share_of_payments, 0)}` : ''}</span></div>
       </div>
       {p.attempts ? (<div className="grid cols-2 mt-16">
         <PayBars title="Method" rows={p.methods} prev={p.previous_methods} overall={p.success_rate}/>
         <PayBars title="Wallet (Shop Pay, Apple Pay…)" rows={p.wallets} prev={p.previous_wallets} overall={p.success_rate}/>
-      </div>) : <div className="muted small mt-8">Shopify has no payment attempts for these days{p.latest_day_with_data ? ` (latest: ${fmtDate(p.latest_day_with_data)})` : ''}.</div>}
+      </div>) : <div className="muted small mt-8">No payment attempts these days{p.latest_day_with_data ? ` (latest: ${fmtDate(p.latest_day_with_data)})` : ''}</div>}
     </Card>);
 }
 
@@ -1146,7 +1149,7 @@ function PaymentsCard({ p, error }) {
  * 5+ points below) and its attempts, failures and change in share. */
 function PayBars({ title, rows, prev, overall }) {
     const before = new Map((prev ?? []).map((r) => [r.label, r]));
-    if (!rows.length) return <div><div className="cro-cap">{title}</div><div className="muted small">No split for these days.</div></div>;
+    if (!rows.length) return <div><div className="cro-cap">{title}</div><div className="muted small">No split for these days</div></div>;
     return (<div><div className="cro-cap">{title}</div>
       <div className="cro-pays">{rows.slice(0, 6).map((r) => {
           const b = before.get(r.label);
@@ -1177,13 +1180,13 @@ function OrderValuesCard({ v, prev, brand, onSaved }) {
     const step = v.bars.length > 1 ? v.bars[1].from - v.bars[0].from : 25;
     const lineAt = v.threshold ? Math.min(1, v.threshold / (step * v.bars.length)) : null;
     const h = hover !== null ? v.bars[hover] : null;
-    return (<Card title="Order values and free shipping" sub="Order value = subtotal after discounts, before shipping and tax"
+    return (<Card title={<>Order values and free shipping <InfoMark text="Order value: subtotal after discounts, before shipping and tax."/></>}
       actions={!canChange ? (v.threshold ? <span className="small">Free shipping from <b>{money(v.threshold, 'USD', 0)}</b></span> : null) : <label className="row small" style={{ gap: 6 }}>Free shipping from<input className="input sm" inputMode="decimal" style={{ width: 90 }} placeholder="e.g. 100" value={amount}
         onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} aria-label="Free shipping from (store currency)"/><Button size="sm" loading={saving} onClick={save}>Save</Button></label>}>
       <div className="cro-stats">
         <Stat k="Average / median order" s={`${fmtInt(v.orders)} orders`} v={v.average === null ? '—' : `${money(v.average, 'USD', 0)} / ${money(v.median, 'USD', 0)}`} chip={<ChangeChip v={pctChange(v.average, prev?.average)} unit="%"/>}/>
         <Stat k="Just below free shipping" warm={!!v.threshold} v={v.threshold ? pct(v.near_threshold_share, 1) : '—'}
-          s={v.threshold ? `${fmtInt(v.near_threshold_orders)} orders from ${money(v.near_threshold_from, 'USD', 0)} to just under ${money(v.threshold, 'USD', 0)}` : 'Enter the free-shipping amount above'}
+          s={v.threshold ? `${fmtInt(v.near_threshold_orders)} orders, ${money(v.near_threshold_from, 'USD', 0)}–${money(v.threshold, 'USD', 0)}` : 'Enter the free-shipping amount above'}
           chip={v.threshold ? <ChangeChip v={prev?.near_threshold_share !== null && prev?.near_threshold_share !== undefined ? v.near_threshold_share - prev.near_threshold_share : null} goodWhenUp={false}/> : null}/>
         <Stat k="Orders that qualified" v={v.threshold ? pct(v.at_or_above_threshold_share, 1) : '—'} s={v.threshold ? `orders of ${money(v.threshold, 'USD', 0)} or more` : ''}
           chip={v.threshold ? <ChangeChip v={prev?.at_or_above_threshold_share !== null && prev?.at_or_above_threshold_share !== undefined ? v.at_or_above_threshold_share - prev.at_or_above_threshold_share : null}/> : null}/>
@@ -1207,7 +1210,7 @@ function Stat({ k, v, s: note, chip, warm }) {
 function ItemsCard({ v, prev }) {
     const it = v.items;
     const max = Math.max(1, ...it.bars.map((b) => b.share));
-    return (<Card title="Items per order" sub="Pieces in each order, cancelled orders left out">
+    return (<Card title="Items per order" sub="Cancelled orders left out">
       <div className="cro-stats">
         <Stat k="Average items per order" v={it.average ?? '—'} chip={<ChangeChip v={pctChange(it.average, prev?.items?.average)} unit="%"/>}/>
         <Stat k="Single-item orders" v={pct(it.single_item_share, 1)}
@@ -1269,14 +1272,14 @@ function GroupsCard({ d, group, onGroup }) {
     const seen = d.products.filter((p) => p.views).length;
     if (!g) {
         const v = d.views;
-        return (<Card title="Product groups" sub="Stars, Hidden gems, Leaky and Dead weight, each product against its own category">
+        return (<Card title="Product groups" sub="Stars · Hidden gems · Leaky · Dead weight">
           {v.state === 'not_configured' || v.state === 'ga4_error'
               ? <ExplainedError error={{ code: v.state, message: v.message }}/>
-              : <><Notice tone="info" icon="clock" title="Waiting for GA4 product views.">{v.message} Sales, refunds, price bands and products bought together below are complete.</Notice>
-                <div className="muted small">Shows once GA4 has 7 days of product views.</div></>}
+              : <><Notice tone="info" icon="clock" title="Waiting for GA4 product views.">{v.message} Sales, refunds, price bands and bundles below are complete.</Notice>
+                <div className="muted small">Shows once GA4 has 7 days of product views</div></>}
         </Card>);
     }
-    return (<Card title="Product groups" sub="Each product against its own category (quilts with quilts). Click a group to filter the table below."
+    return (<Card title={<>Product groups <InfoMark text={`Each product against its own category (quilts with quilts). Adjusted for low traffic: (orders + 200 × category rate) ÷ (views + 200). Many views = at or above the category's median. A category with fewer than 3 viewed products is compared with all products. ${d.views.message ?? ''}`}/></>} sub="Click a group to filter the table"
       actions={<span className="muted small num">{fmtInt(seen)} products with views</span>}>
       <div className="cro-quad">
         <div className="ay" aria-hidden="true"><span>Below its category</span><span>At or above its category</span></div>
@@ -1291,15 +1294,14 @@ function GroupsCard({ d, group, onGroup }) {
         })}
         <span/><div className="ax" aria-hidden="true"><span>Many views</span><span>Few views</span></div>
       </div>
-      <div className="muted xs mt-8">Adjusted for low traffic: (orders + 200 × category rate) ÷ (views + 200). Many views = at or above the category&rsquo;s median. A category with fewer than 3 viewed products is compared with all products. {d.views.message}</div>
     </Card>);
 }
 
 function FixFirstCard({ g }) {
-    return (<Card title="Fix first: leaky product pages" sub="Many views, converting below their category. Left on the table = views × conversion gap × price." flush
-      actions={<div style={{ textAlign: 'right' }}><div className="num" style={{ fontSize: 22, fontWeight: 700 }}>{money(g.left_on_table, 'USD', 0)}</div><div className="muted xs">left on the table, top {g.fix_first.length}</div></div>}>
+    return (<Card title={<>Fix first: leaky product pages <InfoMark text="Many views, conv. rate below their category. Lost sales = views × conv. rate gap × price. Bar: the product's conv. rate; black mark: its category. The top five also appear in the Action plan, ranked by the same money figure."/></>} sub="Many views, low conv. rate" flush
+      actions={<div style={{ textAlign: 'right' }}><div className="num" style={{ fontSize: 22, fontWeight: 700 }}>{money(g.left_on_table, 'USD', 0)}</div><div className="muted xs">lost sales, top {g.fix_first.length}</div></div>}>
       <div className="table-wrap"><table className="t compact">
-        <thead><tr><th>Product</th><th className="r">Views</th><th className="r hide-sm">Add to cart</th><th>Conversion vs category</th><th className="r hide-sm">Price</th><th className="r">Left on the table</th></tr></thead>
+        <thead><tr><th>Product</th><th className="r">Views</th><th className="r hide-sm">Add to cart rate</th><th>Conv. rate vs category</th><th className="r hide-sm">Price</th><th className="r">Lost sales</th></tr></thead>
         <tbody>{g.fix_first.map((f) => {
             const top = Math.max(f.conversion_rate ?? 0, f.category_rate ?? 0) * 1.15 || 1;
             return (<tr key={f.product_id}>
@@ -1312,16 +1314,15 @@ function FixFirstCard({ g }) {
             </tr>);
         })}</tbody>
       </table></div>
-      <div className="pad-x muted xs" style={{ paddingBottom: 12 }}>Bar: the product&rsquo;s conversion; black mark: its category. The top five also appear in Recommendations, ranked by the same money figure.</div>
     </Card>);
 }
 
 const REFUND_SORT = [{ key: 'by_rate', label: 'Highest rate' }, { key: 'by_amount', label: 'Most refunded' }];
 function RefundsCard({ r, error }) {
     const [sort, setSort] = useState('by_rate');
-    if (!r) return (<Card title="Refunds per product"><div className="muted small">Shopify&rsquo;s sales report did not answer, so refunds per product cannot be shown{error ? `: ${error}` : '.'}</div></Card>);
+    if (!r) return (<Card title="Refunds per product"><div className="muted small">Shopify did not answer{error ? `: ${error}` : ''}</div></Card>);
     const rows = r[sort];
-    return (<Card title="Refunds per product" sub="Refunded in these days, as a share of the product's gross sales">
+    return (<Card title={<>Refunds per product <InfoMark text={`Refunded in these days, as a share of the product's gross sales. Products under ${money(r.min_gross_sales, 'USD', 0)} of gross sales are left out. Shopify counts a refund on the day it is made.`}/></>} sub="Share of each product's gross sales">
       <div className="cro-three tight">
         <div className="cro-mini"><span className="k">Refund rate</span><span className="v num">{pct(r.store_refund_rate, 1)}</span><span className="s">of gross sales</span></div>
         <div className="cro-mini"><span className="k">Refunded</span><span className="v num">{money(r.total_refunded, 'USD', 0)}</span><span className="s">{fmtInt(r.products_with_refunds)} products</span></div>
@@ -1329,46 +1330,44 @@ function RefundsCard({ r, error }) {
       </div>
       <Seg label="Sort refunds" options={REFUND_SORT} value={sort} onChange={setSort}/>
       {rows.length ? (<div className="table-wrap mt-8"><table className="t compact">
-        <thead><tr><th>Product</th><th className="r hide-sm">Gross sales</th><th className="r">Refunded</th><th className="r">Rate</th></tr></thead>
+        <thead><tr><th>Product</th><th className="r hide-sm">Gross sales</th><th className="r">Refunded</th><th className="r">Refund rate</th></tr></thead>
         <tbody>{rows.slice(0, 8).map((x) => (<tr key={x.product_id ?? x.name}>
           <td style={{ maxWidth: 240 }}><div className="ellipsis strong" title={x.name}>{x.name}</div><span className="muted xs">{x.category}</span></td>
           <td className="r hide-sm">{money(x.gross_sales, 'USD', 0)}</td><td className="r">{money(x.refunded, 'USD', 0)}</td>
           <td className="r"><span className={`lane-chip ${x.refund_rate >= 15 ? 'lane-due' : x.refund_rate >= 7 ? 'lane-event' : 'plain'}`}>{pct(x.refund_rate, 1)}</span></td>
         </tr>))}</tbody>
-      </table></div>) : <div className="muted small mt-8">No product with ${fmtInt(r.min_gross_sales)}+ of gross sales had a refund.</div>}
-      <div className="muted xs mt-8">Products with less than {money(r.min_gross_sales, 'USD', 0)} of gross sales are left out. Shopify counts a refund on the day it is made.</div>
+      </table></div>) : <div className="muted small mt-8">No refunds on products with ${fmtInt(r.min_gross_sales)}+ gross sales</div>}
     </Card>);
 }
 
 function PriceBandsCard({ bands, withViews }) {
     const top = Math.max(...bands.map((b) => b.share_of_sales ?? 0), 1);
-    return (<Card title="Price bands" sub={'Products by their "from" price · bar = share of net sales'}>
+    return (<Card title={<>Price bands <InfoMark text={`Products by their "from" price; bar: share of net sales. An order counts once in each band it has a product from.${withViews ? ' Conv. rate = orders ÷ product views (GA4) in the band; under 100 views is not shown.' : ' Conv. rate per band shows once GA4 has enough days of views.'}`}/></>} sub={'By "from" price · bar = share of net sales'}>
       {bands.length ? (<>
-        <div className="cro-band hd"><span>Band</span><span>Share of sales</span><span className="r">Products</span><span className="r">Orders</span>{withViews ? <span className="r">Conversion</span> : null}</div>
+        <div className="cro-band hd"><span>Band</span><span>Share of sales</span><span className="r">Products</span><span className="r">Orders</span>{withViews ? <span className="r">Conv. rate</span> : null}</div>
         {bands.map((b) => (<div key={b.band} className={`cro-band num${withViews ? '' : ' nov'}`}>
           <b>{b.band}</b>
           <span className="bar"><i style={{ width: `${Math.max(1, ((b.share_of_sales ?? 0) / top) * 100)}%` }}/><em className={(b.share_of_sales ?? 0) / top < 0.25 ? 'out' : ''}>{pct(b.share_of_sales, 1)}</em></span>
           <span className="r">{fmtInt(b.products)}</span><span className="r">{fmtInt(b.orders)}</span>{withViews ? <span className="r">{b.views >= 100 ? pct(b.conversion_rate) : '—'}</span> : null}
         </div>))}
-        <div className="muted xs mt-8">An order counts once in each band it has a product from.{withViews ? ' Conversion = orders ÷ product views (GA4) in the band; under 100 views is not shown.' : ' Conversion per band shows once GA4 has enough days of views.'}</div>
-      </>) : <div className="muted small">No product prices for these days.</div>}
+      </>) : <div className="muted small">No product prices for these days</div>}
     </Card>);
 }
 
 function BoughtTogetherCard({ b }) {
     const max = Math.max(...b.rows.map((x) => x.pct_of_a ?? 0), 1);
-    return (<Card title="Bought together" sub="Pairs of products in the same order · cancelled orders left out · pairs seen only once left out" flush
-      actions={<div style={{ textAlign: 'right' }}><div className="num" style={{ fontSize: 22, fontWeight: 700 }}>{pct(b.multi_share, 1)}</div><div className="muted xs">of orders had 2+ products ({fmtInt(b.multi_product_orders)} of {fmtInt(b.orders)})</div></div>}>
+    return (<Card title="Bought together" sub="Same order, 2+ times · cancelled orders left out" flush
+      actions={<div style={{ textAlign: 'right' }}><div className="num" style={{ fontSize: 22, fontWeight: 700 }}>{pct(b.multi_share, 1)}</div><div className="muted xs">orders with 2+ products ({fmtInt(b.multi_product_orders)} of {fmtInt(b.orders)})</div></div>}>
       {b.rows.length ? (<div className="table-wrap"><table className="t compact sticky-first">
-        <thead><tr><th>Product</th><th>Also in the order</th><th className="r">Orders together</th><th className="r">Share of the first product&rsquo;s orders</th><th className="r hide-sm">vs chance</th></tr></thead>
+        <thead><tr><th>Product</th><th>Paired with</th><th className="r">Orders</th><th className="r">% of its orders</th><th className="r hide-sm">Lift</th></tr></thead>
         <tbody>{b.rows.map((x) => (<tr key={`${x.a}|${x.b}`}>
           <td style={{ maxWidth: 260 }}><div className="ellipsis strong" title={x.a}>{x.a}</div></td><td style={{ maxWidth: 260 }}><div className="ellipsis" title={x.b}>{x.b}</div></td>
           <td className="r">{fmtInt(x.orders_together)}</td>
           <td className="r"><span className="cro-share"><i style={{ width: `${((x.pct_of_a ?? 0) / max) * 70}px` }}/><span className="num">{pct(x.pct_of_a, 1)}</span></span></td>
           <td className="r hide-sm">{x.lift ? <span className="lane-chip lane-research">×{x.lift}</span> : '—'}</td>
         </tr>))}</tbody>
-      </table></div>) : <div className="pad-x muted small" style={{ paddingBottom: 12 }}>No two products were bought together more than once in these days.</div>}
-      <div className="pad-x muted xs" style={{ paddingBottom: 12 }}>&ldquo;vs chance&rdquo;: how many times more often the two are bought together than if buyers picked them independently.</div>
+      </table></div>) : <div className="pad-x muted small" style={{ paddingBottom: 12 }}>No pair bought together twice these days</div>}
+      <div className="pad-x muted xs" style={{ paddingBottom: 12 }}>How to read <InfoMark text="% of its orders: of the orders with the first product, how many also had the second. Lift: how many times more often the two are bought together than by chance (×1 = chance)."/></div>
     </Card>);
 }
 
@@ -1377,7 +1376,7 @@ function ProductTable({ d, group, onGroup, resetKey }) {
     const s = search.trim().toLowerCase();
     const views = d.views_source === 'ga4';
     const rows = d.products.filter((p) => (!group || p.group === group) && (!s || p.name.toLowerCase().includes(s)));
-    return (<Card title="All products" sub={`Net sales, items and orders from ${d.sales_source === 'shopify' ? 'Shopify' : 'the order copy'}${views ? '; views and add to cart from GA4' : ''}`} flush
+    return (<Card title={<>All products <InfoMark text={`Net sales, items and orders from ${d.sales_source === 'shopify' ? 'Shopify' : 'the order copy'}${views ? '; views and add to cart from GA4' : ''}.`}/></>} flush
       actions={<div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <label className="cro-search"><Icon name="search" size="sm"/><input className="input sm" placeholder="Search products" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search products"/></label>
         {d.groups ? <select className="input sm" value={group ?? ''} onChange={(e) => onGroup(e.target.value || null)} aria-label="Group"><option value="">All groups</option>{Object.entries(GROUP_META).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}</select> : null}
@@ -1385,7 +1384,7 @@ function ProductTable({ d, group, onGroup, resetKey }) {
       {rows.length ? (<Paged rows={rows} resetKey={`${resetKey}-${group}-${s}`}>
         {(page) => (<div className="table-wrap"><table className="t compact sticky-first">
           <thead><tr><th>Product</th><th className="hide-sm">Category</th><th className="r">Orders</th><th className="r">Net sales</th><th className="r hide-sm">Refund</th>
-            {views ? <><th className="r">Views</th><th className="r hide-sm">Add to cart</th><th className="r">Conversion</th></> : null}{d.groups ? <th>Group</th> : null}</tr></thead>
+            {views ? <><th className="r">Views</th><th className="r hide-sm">Add to cart rate</th><th className="r">Conv. rate</th></> : null}{d.groups ? <th>Group</th> : null}</tr></thead>
           <tbody>{page.map((p) => (<tr key={p.product_id ?? `t-${p.name}`}>
             <td style={{ maxWidth: 300 }}><div className="ellipsis strong" title={p.name}>{p.name}</div></td><td className="hide-sm muted">{p.category}</td>
             <td className="r">{fmtInt(p.orders)}</td><td className="r"><b>{money(p.net_sales, 'USD', 0)}</b></td><td className="r hide-sm">{p.refund_rate === null ? '—' : pct(p.refund_rate, 1)}</td>
@@ -1423,7 +1422,7 @@ function SalesTab({ rq }) {
           </>)}
         </CroGate>
       </Card>
-      <Card title="Order health" sub="A rising refund or cancellation rate often points to checkout, payment or trust problems.">
+      <Card title={<>Order health <InfoMark text="A rising refund or cancellation rate often points to checkout, payment or trust problems."/></>}>
         <CroGate query={health} rows={3}>
           {(h) => (<>
             <div className="muted small">{h.period_label}</div>
@@ -1448,10 +1447,10 @@ const CODE_SORT = [{ key: 'orders', label: 'Most orders' }, { key: 'aov', label:
 function DiscountCodesCard({ rq, q: given }) {
     const q = useApiOr(given, `/cro/discount-codes${qs(rq)}`);
     const [sort, setSort] = useState('orders');
-    return (<Card title="Discount codes" sub="From Shopify's sales report. Average order = order value after discounts, before shipping and tax.">
+    return (<Card title={<>Discount codes <InfoMark text="From Shopify's sales report. Average order: order value after discounts, before shipping and tax. An order that used two codes counts under both, so “with a code” is all orders minus those without one. “Without a code” can still have automatic discounts."/></>}>
       <CroGate query={q} rows={4}>
         {(d) => {
-            if (!d.total_orders) return <div className="muted small">No orders in these days.</div>;
+            if (!d.total_orders) return <div className="muted small">No orders in these days</div>;
             const w = d.with_code;
             const wo = d.without_code;
             const p = d.previous;
@@ -1490,9 +1489,8 @@ function DiscountCodesCard({ rq, q: given }) {
                     <td className="r hide-sm">{money(c.discount_given, 'USD', 0)}</td><td className="r hide-sm">{pct(c.discount_pct, 1)}</td>
                   </tr>))}</tbody>
                 </table></div>
-              </>) : <div className="muted small mt-8">No discount codes were used in these days.</div>}
+              </>) : <div className="muted small mt-8">No discount codes used these days</div>}
               {h ? <CodesToCheck h={h}/> : null}
-              <div className="muted xs mt-8">An order that used two codes is counted under both codes, so &ldquo;with a code&rdquo; is all orders minus the orders without one. &ldquo;Without a code&rdquo; can still have automatic discounts.</div>
             </>);
         }}
       </CroGate>
@@ -1518,25 +1516,25 @@ function CodesToCheck({ h }) {
     const more = (shown, all) => (all > shown.length ? <div className="muted xs">Showing {fmtInt(shown.length)} of {fmtInt(all)}.</div> : null);
     return (<div className="cro-vs mt-8">
       <div>
-        <b>Live in Shopify, no orders</b> <span className="muted xs">· live a whole day or more before the last day</span>
-        {h.live_check.state === 'error' ? <div className="muted small">{h.live_check.message} Every other figure on this card is complete.</div>
+        <b>Live, no orders</b> <span className="muted xs">· live 1+ day</span>
+        {h.live_check.state === 'error' ? <div className="muted small">{h.live_check.message} Other figures on this card are complete.</div>
           : unused.length ? (<div className="table-wrap"><table className="t compact">
             <thead><tr><th>Code</th><th className="r">Live since</th><th className="r">Used ever</th></tr></thead>
             <tbody>{unused.map((u) => (<tr key={u.code}><td><span className="cro-code">{u.code}</span>{u.title && u.title.toUpperCase() !== u.code ? <div className="muted xs">{u.title}</div> : null}</td>
               <td className="r num">{u.live_since ? fmtDate(u.live_since) : '—'}</td><td className="r num">{fmtInt(u.lifetime_uses)}</td></tr>))}</tbody>
-          </table></div>) : <div className="muted small">Every live campaign code had orders in these days.</div>}
+          </table></div>) : <div className="muted small">Every live code had orders</div>}
         {more(unused, h.unused_live_count)}
-        {h.one_use_left_out ? <div className="muted xs">{fmtInt(h.one_use_left_out)} one-use codes made for a single shopper (welcome emails and the like) are left out.</div> : null}
+        {h.one_use_left_out ? <div className="muted xs">{fmtInt(h.one_use_left_out)} one-use codes left out <InfoMark text="Codes made for a single shopper, such as welcome emails."/></div> : null}
       </div>
       <div>
-        <b>Stopped</b> <span className="muted xs">· {fmtInt(h.min_stopped_orders)}+ orders in the comparison, none now</span>
-        {h.comparison_failed ? <div className="muted small">Shopify did not answer for the comparison period, so stopped codes cannot be shown. Try again shortly.</div>
-          : !h.has_comparison ? <div className="muted small">Choose a comparison period to see codes that stopped.</div>
+        <b>Stopped</b> <span className="muted xs">· {fmtInt(h.min_stopped_orders)}+ orders before, none now</span>
+        {h.comparison_failed ? <div className="muted small">Shopify did not answer for the comparison. Try again shortly</div>
+          : !h.has_comparison ? <div className="muted small">Pick a comparison to see stopped codes</div>
           : h.stopped.length ? (<div className="table-wrap"><table className="t compact">
             <thead><tr><th>Code</th><th className="r">Orders before</th><th className="r">Revenue before</th></tr></thead>
             <tbody>{h.stopped.map((x) => (<tr key={x.code}><td><span className="cro-code">{x.code}</span></td>
               <td className="r num">{fmtInt(x.previous_orders)}</td><td className="r num">{money(x.previous_revenue, 'USD', 0)}</td></tr>))}</tbody>
-          </table></div>) : <div className="muted small">No code stopped.</div>}
+          </table></div>) : <div className="muted small">No code stopped</div>}
         {more(h.stopped, h.stopped_count)}
       </div>
     </div>);
@@ -1565,7 +1563,7 @@ function NewReturningCard({ d }) {
         <div><span>Net sales</span><b>{money(x.net_sales, 'USD', 0)}</b></div>
       </div>
     </div>);
-    return (<Card title="New vs returning customers" sub="Shopify decides who is new or returning; Flowmerce reads nothing about the customer.">
+    return (<Card title={<>New vs returning customers <InfoMark text="Shopify decides who is new or returning; Flowmerce reads nothing about the customer."/></>}>
       <WindowNote w={d.window} to={d.to} extra={`${fmtInt(nr.orders)} orders`}/>
       {nr.orders ? (<>
         <div className="cro-stack mt-8" role="img" aria-label={`${pct(nr.new.share_of_orders, 1)} of orders from new customers`}><i className="new" style={{ width: `${nr.new.share_of_orders ?? 0}%` }}/><i className="ret" style={{ width: `${nr.returning.share_of_orders ?? 0}%` }}/></div>
@@ -1576,9 +1574,9 @@ function NewReturningCard({ d }) {
           <div className="cro-side"><span className="k">Returning customer rate</span>
             <div className="row" style={{ gap: 8 }}><span className="big num">{pct(nr.returning_customer_rate, 1)}</span>
               <ChangeChip v={prev && nr.returning_customer_rate !== null && prev.returning_customer_rate !== null ? nr.returning_customer_rate - prev.returning_customer_rate : null}/></div>
-            <span className="muted xs">Shopify&rsquo;s figure: the share of customers in these days who had ordered before.{prev && prev.returning_customer_rate !== null ? ` ${pct(prev.returning_customer_rate, 1)} in the comparison days.` : ''}</span></div>
+            <span className="muted xs">{prev && prev.returning_customer_rate !== null ? `Before ${pct(prev.returning_customer_rate, 1)} ` : ''}<InfoMark text="Shopify's figure: the share of customers in these days who had ordered before."/></span></div>
         </div>
-      </>) : <div className="muted small mt-8">No orders in these days.</div>}
+      </>) : <div className="muted small mt-8">No orders in these days</div>}
     </Card>);
 }
 
@@ -1870,7 +1868,7 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
           const total = open.reduce((a, r) => a + (r.impact ?? 0), 0);
           const tasksOn = d.tasks_available !== undefined;   // the server sends tasks only while CRO_TEAM_TASKS is on
           return (<>
-            <div className="muted small">Based on <b>{fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b> · ranked by estimated impact</div>
+            <div className="muted small">Based on <b>{fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b> · biggest impact first <InfoMark text="Impacts are estimates to rank the list (mostly sessions × conversion rate gap × average order over the 28 days), not promises. Checks without an estimate rank after them by priority."/></div>
             <div className="layout-grid rec-tiles">
               <div className="cro-tile span-3 lane-due"><span className="lbl">Open items</span><span className="v num">{open.length}</span><span className="s">{count('fix')} fix · {count('promote')} promote · {count('test')} test</span></div>
               <div className="cro-tile span-3 lane-live"><span className="lbl">Biggest opportunity</span><span className="v num">{best ? money(best.impact, 'USD', 0) : '—'}</span><span className="s ellipsis">{best ? best.segment : 'nothing estimated'}</span></div>
@@ -1897,7 +1895,6 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
                 onStatus={(s) => setStatus(r, s)} onExperiment={startExperiment ? () => startExperiment(experimentFromRec(r)) : null}/>)}</div>}
             </Paged>) : <CroEmpty icon="checkCircle" title={filter === 'closed' ? 'Nothing marked done or ignored yet' : 'Nothing flagged for these days'}>Recommendations only appear when the store&rsquo;s own figures support them.</CroEmpty>}
             {assigning ? <AssignDialog brand={brand} card={assigning} people={d.people} onClose={() => setAssigning(null)} onSaved={(task) => { keepTask(task); setAssigning(null); }}/> : null}
-            <div className="muted xs">Impacts are estimates to rank the list (visits × conversion gap × average order over the 28 days), not promises. Checks without an estimate rank after them by priority.</div>
           </>);
       }}
     </CroGate>
@@ -2040,7 +2037,7 @@ function MorningBrief({ brand, q: given }) {
         try { await navigator.clipboard.writeText(d.text); toast.ok('Brief copied. Paste it in WhatsApp.'); }
         catch { toast.error(new Error('Could not copy: select the text and copy it instead.')); }
     };
-    return (<Card title="Morning brief" sub="Yesterday, what needs a look and today's actions, in one message for WhatsApp or email."
+    return (<Card title="Morning brief" sub="Yesterday, what needs a look, today's actions"
       actions={d ? (<div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <Button size="sm" icon="phone" onClick={copy}>Copy for WhatsApp</Button>
         <a className="btn sm" href={`https://wa.me/?text=${encodeURIComponent(d.text)}`} target="_blank" rel="noreferrer">Share on WhatsApp</a>
@@ -2088,7 +2085,7 @@ function ExperimentsTab({ brand, today, draft, onDraftUsed }) {
     };
     return (<div className="col" style={{ gap: 16 }}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <div className="muted small">Each test is compared with the same number of days just before it started, from Shopify.</div>
+        <div className="muted small">Each test vs the same days just before it <InfoMark text="Each test is compared with the same number of days just before it started, from Shopify."/></div>
         {form || !canChange ? null : <Button variant="primary" icon="plus" onClick={() => setForm({ ...EXP_BLANK, start_date: today })}>New experiment</Button>}
       </div>
       <CroGate query={q}>
@@ -2124,7 +2121,7 @@ function ExperimentForm({ brand, metrics, value, onCancel, onSaved }) {
         } catch (e) { toast.error(e); }
         finally { setSaving(false); }
     };
-    return (<Card title={f.id ? 'Edit experiment' : 'New experiment'} sub={f.rec_key ? 'From a recommendation. The result is worked out from Shopify; you only describe the test.' : 'The result is worked out from Shopify; you only describe the test.'} className="cro-form">
+    return (<Card title={f.id ? 'Edit experiment' : 'New experiment'} sub={f.rec_key ? 'From the Action plan · you describe the test, Shopify gives the result' : 'You describe the test, Shopify gives the result'} className="cro-form">
       <div className="form-grid">
         <Field label="Name"><input className="input" value={f.name} onChange={set('name')} placeholder="Sticky add-to-cart on mobile" maxLength={200}/></Field>
         <Field label="Metric"><select className="input" value={f.metric} onChange={set('metric')}>{metrics.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}</select></Field>
@@ -2282,7 +2279,7 @@ function ChangeLogTab({ brand }) {
         try { await api.del(`/cro/change-log/${id}${qs({ brand })}`); toast.ok('Entry removed.'); q.reload(); } catch (e) { toast.error(e); }
     };
     return (<div className="col" style={{ gap: 16 }}>
-      {canChange ? <Card title="Log a store change" sub="Theme edits, new apps, price changes, promotions and ads: anything that could move conversion. It helps explain jumps in the charts.">
+      {canChange ? <Card title={<>Log a store change <InfoMark text="Theme edits, new apps, price changes, promotions and ads: anything that could move conversion. It helps explain jumps in the charts."/></>} sub="Anything that could move conversion rate">
         <div className="row gap-12" style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <Field label="Date"><input className="input" type="date" value={f.entry_date} onChange={(e) => set('entry_date', e.target.value)}/></Field>
           <Field label="Area"><select className="select" value={f.area} onChange={(e) => set('area', e.target.value)}>{AREAS.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}</select></Field>
