@@ -2,6 +2,16 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Back keeps the SEO date range)
+
+### Changed
+- **Back and Forward keep the date range chosen on SEO & traffic and the article editor** (owner, 18 Dec 2026:
+  "Keep the SEO date range on Back too"), the same way they keep the top-bar brand. Going Back to a step that showed
+  another range now shows the range picked last, and that range is written into its address; only a link sets the
+  range it names. Files: `frontend/src/lib/address.mjs` (`rangeStep`, `keptRangeStep`), `lib/app.jsx`
+  (`useRangeInAddress`), `frontend/tests/address-choices.test.mjs`. Back across a full page load (after a reload)
+  still opens what that address names, as a link would. Undo: revert the commit.
+
 ## 2026-12-18 (Back keeps the top-bar brand)
 
 ### Changed

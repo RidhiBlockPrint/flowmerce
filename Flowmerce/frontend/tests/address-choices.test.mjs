@@ -5,7 +5,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { RANGE_DAYS, choiceFrom, offeredChoice, rangeFromLink, sameRange, withChoice, withRange } from '../src/lib/address.mjs';
+import {
+    RANGE_DAYS, choiceFrom, keptRangeStep, offeredChoice, rangeFromLink, rangeStep, sameRange, withChoice, withRange,
+} from '../src/lib/address.mjs';
 
 const PERIODS = { allowed: ['30', '90'], fallback: '30' };
 
@@ -104,4 +106,32 @@ test('each chosen screen keeps its choice in the address', () => {
 test('the Shipping order panel closes with Back, not by forgetting it', () => {
     assert.ok(read('views/Shipping.jsx').includes('closeStep(next)'));
     assert.ok(!read('views/Shipping.jsx').includes('setOpen('));
+});
+
+const NOV = { preset: 'custom', from: '2026-11-01', to: '2026-11-30' };
+const LAST_28 = { preset: '28d', from: '2026-11-18', to: '2026-12-15' };
+
+test('a link naming another date range selects it', () => {
+    assert.deepEqual(rangeStep('range=custom&from=2026-11-01&to=2026-11-30', LAST_28), { adopt: NOV });
+    assert.deepEqual(rangeStep('tab=ga4&range=7d', LAST_28), { adopt: { preset: '7d' } });
+});
+
+test('an SEO address naming no range gets the range on screen; one naming it needs nothing', () => {
+    assert.deepEqual(rangeStep('tab=ga4&brand=all', LAST_28), { write: 'tab=ga4&brand=all&range=28d' });
+    assert.equal(rangeStep('range=28d', LAST_28), null);
+});
+
+// Back keeps the date range on screen (owner, 18 Dec 2026: "Keep the SEO date range on Back too").
+test('Back to a step that showed another date range keeps the range on screen and writes it into that step', () => {
+    assert.deepEqual(keptRangeStep('range=7d&brand=cpc', NOV), { write: 'range=custom&brand=cpc&from=2026-11-01&to=2026-11-30' });
+    assert.deepEqual(keptRangeStep('range=custom&from=2026-11-01&to=2026-11-30', LAST_28), { write: 'range=28d' });
+});
+
+test('Back to a step with no range, or the same range, keeps the range on screen', () => {
+    assert.deepEqual(keptRangeStep('tab=ga4', LAST_28), { write: 'tab=ga4&range=28d' });
+    assert.equal(keptRangeStep('range=28d', LAST_28), null);
+});
+
+test('the frame keeps the date range on a step reached with Back or Forward, and takes it only from a link', () => {
+    assert.match(read('lib/app.jsx'), /cameThroughHistory\(\) \? keptRangeStep\(here, rangeNow\.current\) : rangeStep\(here, rangeNow\.current\)/);
 });

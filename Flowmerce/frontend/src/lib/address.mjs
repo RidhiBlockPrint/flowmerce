@@ -220,3 +220,24 @@ export function sameRange(a, b) {
         return false;
     return a.preset !== 'custom' || (a.from === b.from && a.to === b.to);
 }
+
+/**
+ * What the frame does on an SEO range page when a link or a click changes the address, given the range on screen:
+ * { adopt: range } when the address names another range (a shared link); { write: query } when it names none, so it
+ * gets the range on screen; null when the two already agree.
+ */
+export function rangeStep(query, current) {
+    const named = rangeFromLink(query);
+    if (!named)
+        return { write: withRange(query, current) };
+    return sameRange(named, current) ? null : { adopt: named };
+}
+
+/**
+ * What the frame does on an SEO range page when Back or Forward reaches a step: the range chosen on screen stays, even
+ * when that step showed another one (owner, 18 Dec 2026), so { write: query } puts it into the step's address; null
+ * when it already names it.
+ */
+export function keptRangeStep(query, current) {
+    return sameRange(rangeFromLink(query), current) ? null : { write: withRange(query, current) };
+}

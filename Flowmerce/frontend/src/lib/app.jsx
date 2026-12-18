@@ -1,6 +1,6 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { RANGE_DAYS, brandStep, keptBrandStep, rangeFromLink, sameRange, startingBrand, withBrand, withRange } from './address.mjs';
+import { RANGE_DAYS, brandStep, keptBrandStep, keptRangeStep, rangeFromLink, rangeStep, startingBrand, withBrand, withRange } from './address.mjs';
 import { addDays, isoDay } from './format';
 import { cameThroughHistory, replaceQuery } from './nav';
 import { IS_DEMO } from '../demo';
@@ -121,21 +121,25 @@ export function useBrandInAddress(pathname, query) {
     }, [pathname, query]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 /**
- * On the pages with the range picker (routes.mjs usesRange), keeps the date range and the address in step: an address
- * naming another range selects it (a shared link, or Back); an address naming none gets the range on screen.
+ * On the pages with the range picker (routes.mjs usesRange), keeps the date range and the address in step: a link
+ * naming another range selects it; an address naming none gets the range on screen. Back and Forward keep the range
+ * on screen (owner, 18 Dec 2026), like the brand: the step they reach gets it in its address.
  */
 export function useRangeInAddress(pathname, query) {
     const { rangeNow, keepRange } = useApp();
     useEffect(() => {
         if (!usesRange(pathname))
             return;
-        const named = rangeFromLink(query);
-        if (named && !sameRange(named, rangeNow.current)) {
-            keepRange(named.preset === 'custom' ? named : presetRange(named.preset));
+        // The latest address: the brand keeper may have just written it.
+        const here = window.location.search;
+        const step = cameThroughHistory() ? keptRangeStep(here, rangeNow.current) : rangeStep(here, rangeNow.current);
+        if (!step)
+            return;
+        if (step.adopt) {
+            keepRange(step.adopt.preset === 'custom' ? step.adopt : presetRange(step.adopt.preset));
             return;
         }
-        if (!named)
-            replaceQuery(withRange(window.location.search, rangeNow.current));
+        replaceQuery(step.write);
     }, [pathname, query]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 /** Brand query value for API calls: undefined means both. */
