@@ -413,6 +413,21 @@ def test_a_story_this_month_is_filled_once_its_three_days_fit(db: FakeDb) -> Non
     assert [p["publish_day"] for p in cpc_posts(db)] == ["2026-12-25"]
 
 
+def test_with_the_calmer_panel_a_filled_story_starts_with_script_skipped(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Decision 4 of docs/plans/instagram-post-panel.md applies to Fill month as to New post.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    monkeypatch.setenv("INSTAGRAM_STAGE_PANEL", "on")
+    save_week(series(format="story"))
+
+    fill_month(write=True)
+
+    (post,) = cpc_posts(db)
+    assert db.steps(post["id"])["script"]["state"] == "skipped"
+    assert db.steps(post["id"])["idea"].get("state", "todo") == "todo"
+
+
 def test_the_post_time_is_on_the_stores_clock(db: FakeDb) -> None:
     save_week(series())
 

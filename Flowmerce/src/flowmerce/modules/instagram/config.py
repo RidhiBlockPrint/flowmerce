@@ -58,9 +58,10 @@ def sales_on() -> bool:
 
 def stage_panel_on() -> bool:
     """The calmer post panel (owner, 18 Dec 2026; plan: docs/plans/instagram-post-panel.md): a post
-    opens on its current stage only, with "Open full post" for everything. Off until
-    INSTAGRAM_STAGE_PANEL=on, and only while INSTAGRAM_CALENDAR is on too. It changes only the
-    screen and stores nothing: switched off, today's panel is back with nothing to undo."""
+    opens on its current stage, the calendar shows stage cards, a new Story starts with Script
+    Skipped and Send back needs a note. Off until INSTAGRAM_STAGE_PANEL=on, and only while
+    INSTAGRAM_CALENDAR is on too. Switched off, the old panel, chips and rules are back; Stories
+    made while it was on keep Script Skipped until the team sets it back to To do."""
     on = (os.environ.get("INSTAGRAM_STAGE_PANEL") or "").strip().lower() in SWITCH_ON_WORDS
     return on and calendar_on()
 

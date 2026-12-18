@@ -211,3 +211,13 @@ test('every stage has its own two-letter code for the phone grid', () => {
     assert.ok(codes.every((code) => /^[A-Z][a-z]$/.test(code)), 'two letters each');
     assert.equal(new Set(codes).size, codes.length, 'no two stages share a code');
 });
+
+test('in the calmer panel Send back waits for its note, as the server does (phase C)', () => {
+    const post = readFileSync(new URL('../src/components/instagramPost.jsx', import.meta.url), 'utf8');
+    const stage = readFileSync(new URL('../src/components/instagramPostStage.jsx', import.meta.url), 'utf8');
+    assert.match(post, /const missingNote = noteNeeded && !note\.trim\(\);/);
+    assert.match(post, /disabled=\{!!save\.busy \|\| missingNote\}/);
+    assert.match(post, /<SendBack post=\{p\} save=\{save\} noteNeeded=\{noteNeeded\}\/>/, 'the full post passes it on');
+    assert.match(stage, /<SendBack post=\{p\} save=\{save\} noteNeeded\/>/, 'the panel');
+    assert.match(stage, /<Steps page=\{page\} canChange=\{canChange\} save=\{save\} noteNeeded\/>/, 'the full post');
+});

@@ -141,7 +141,7 @@ function StepNow({ page, stage, canChange, save }) {
             onClick={() => { close(); setStep(stage, { state: 'skipped' }, `${STEP_LABEL[stage]} skipped.`); }}>Skip this step</button>)}
         </Menu>
       </div>
-      {stage === 'verification' ? <SendBack post={p} save={save}/> : null}
+      {stage === 'verification' ? <SendBack post={p} save={save} noteNeeded/> : null}
     </div>);
 }
 
@@ -199,7 +199,7 @@ function FullPost({ page, form, canChange, save, zone, openAt }) {
       </div>
       <aside className="col" style={{ gap: 12 }}>
         {canChange && p.move_to ? <MoveOffer post={p} zone={zone} save={save}/> : null}
-        <Steps page={page} canChange={canChange} save={save}/>
+        <Steps page={page} canChange={canChange} save={save} noteNeeded/>
         {canChange ? <span><Button variant="ghost" icon={p.archived ? 'undo' : 'folder'} loading={save.busy === 'archive'} disabled={!!save.busy} onClick={archive}>{p.archived ? 'Bring back' : 'Archive'}</Button></span> : null}
       </aside>
     </div>);

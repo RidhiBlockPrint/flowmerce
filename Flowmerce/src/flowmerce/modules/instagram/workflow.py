@@ -33,6 +33,16 @@ STEP_LABELS: Final = {
 STATES: Final = ("todo", "done", "skipped")
 TODO, DONE, SKIPPED = STATES
 SEND_BACK_TO: Final = ("script", "editing")
+# Steps a new post of a format starts Skipped, while INSTAGRAM_STAGE_PANEL is on (owner, 18 Dec
+# 2026; decision 4 of docs/plans/instagram-post-panel.md): a Story has no script, voiceover or
+# caption to write. The team can set the step back to To do; posts already stored are not changed.
+SKIPPED_AT_START: Final[dict[str, tuple[str, ...]]] = {"story": ("script",)}
+
+
+def starting_state(fmt: str, step: str) -> str:
+    """The state a new post's step starts in under the calmer panel's rule."""
+    return SKIPPED if step in SKIPPED_AT_START.get(fmt, ()) else TODO
+
 
 # Days before the post date each step is due (plan, section 2.1; the team changes them in Lists).
 STARTING_LEAD_TIMES: Final[dict[str, dict[str, int]]] = {

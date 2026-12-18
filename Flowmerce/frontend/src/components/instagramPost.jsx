@@ -140,7 +140,8 @@ export function stepSaver(post, save) {
     return (step, body, okText) => save.run(`step:${step}`, (version) => api.patch(`/instagram/posts/${post.id}/steps/${step}`, { ...body, version }), okText);
 }
 
-export function Steps({ page, canChange, save }) {
+/** `noteNeeded`: Send back asks for its note (the calmer panel's rule, which the server also keeps). */
+export function Steps({ page, canChange, save, noteNeeded = false }) {
     const p = page.post;
     const setStep = stepSaver(p, save);
     return (<section aria-label="Work steps">
@@ -158,7 +159,7 @@ export function Steps({ page, canChange, save }) {
           </div>
           {canChange ? <StepWhoWhen step={s} people={page.people} setStep={setStep} busy={!!save.busy}/> : <span className="muted small">{personName(page.people, s.owner_id)} · due {fmtDay(s.due_on)}</span>}
         </li>))}</ul>
-      {canChange ? <SendBack post={p} save={save}/> : null}
+      {canChange ? <SendBack post={p} save={save} noteNeeded={noteNeeded}/> : null}
     </section>);
 }
 
@@ -183,18 +184,21 @@ export function archiveSaver(post, save) {
         post.archived ? 'Back in the calendar.' : 'Archived: kept, out of the calendar.');
 }
 
-/** Verification sends the post back to Script or Editing, with what to change. */
-export function SendBack({ post, save }) {
+/** Verification sends the post back to Script or Editing, with what to change; with `noteNeeded` (the calmer panel,
+ * owner 18 Dec 2026) the button waits for the note, as the server does. */
+export function SendBack({ post, save, noteNeeded = false }) {
     const [backTo, setBackTo] = useState('');
     const [note, setNote] = useState('');
+    const missingNote = noteNeeded && !note.trim();
+    const what = noteNeeded ? 'What to change (needed)' : 'What to change';
     const sendBack = () => save.run('back', (version) => api.post(`/instagram/posts/${post.id}/send-back`, { to: backTo, note, version }),
         `Sent back to ${STEP_LABEL[backTo]}.`).then((saved) => { if (saved) { setBackTo(''); setNote(''); } });
     return (<div className="row-wrap" style={{ gap: 8, marginTop: 8 }}>
       <select className="input sm" aria-label="Send back to" value={backTo} onChange={(e) => setBackTo(e.target.value)}>
         <option value="">Send back to…</option><option value="script">Script</option><option value="editing">Editing</option>
       </select>
-      {backTo ? <><input className="input sm" style={{ flex: 1, minWidth: 180 }} maxLength={2000} placeholder="What to change" aria-label="What to change" value={note} onChange={(e) => setNote(e.target.value)}/>
-        <Button size="sm" icon="undo" loading={save.busy === 'back'} disabled={!!save.busy} onClick={sendBack}>Send back</Button></> : null}
+      {backTo ? <><input className="input sm" style={{ flex: 1, minWidth: 180 }} maxLength={2000} placeholder={what} aria-label={what} required={noteNeeded} value={note} onChange={(e) => setNote(e.target.value)}/>
+        <Button size="sm" icon="undo" loading={save.busy === 'back'} disabled={!!save.busy || missingNote} title={missingNote ? 'Write what to change first' : undefined} onClick={sendBack}>Send back</Button></> : null}
     </div>);
 }
 

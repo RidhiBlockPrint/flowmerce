@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo
 
 from ..shipping.supabase import SupabaseError
 from . import checks, data, week_series, workflow
-from .config import BRANDS, TEAM_TIMEZONE, creator_work_on, storefront
+from .config import BRANDS, TEAM_TIMEZONE, creator_work_on, stage_panel_on, storefront
 
 log = logging.getLogger(__name__)
 
@@ -266,7 +266,8 @@ def _filled(
 
 
 def _insert_post(body: dict[str, Any], frame: dict[str, Any], by: str) -> str:
-    """Store a new post and its six steps (create_post and fill_month); its id."""
+    """Store a new post and its six steps (create_post and fill_month); its id. With the calmer
+    panel on, a Story's Script starts Skipped (workflow.SKIPPED_AT_START)."""
     post_id = _id(body.get("id"), "post")
     store = _one_store(body.get("brand"))
     fields = _post_fields(body, frame, creating=True)
@@ -275,6 +276,7 @@ def _insert_post(body: dict[str, Any], frame: dict[str, Any], by: str) -> str:
     due = workflow.due_dates(day, lead, frame["days_off"])
     given = body.get("owners")
     owners: dict[str, Any] = given if isinstance(given, dict) else {}
+    calmer = stage_panel_on()
     row = {
         **fields,
         "id": post_id,
@@ -292,6 +294,7 @@ def _insert_post(body: dict[str, Any], frame: dict[str, Any], by: str) -> str:
             "step": s,
             "due_on": due[s].isoformat(),
             "owner_id": _optional_id(owners.get(s), "person"),
+            "state": workflow.starting_state(fields["format"], s) if calmer else workflow.TODO,
             "updated_by": by,
         }
         for s in workflow.STEPS
@@ -370,7 +373,9 @@ def save_step(
 
 
 def send_back(post_id: str, body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
-    """Verification sends a post back to Script or Editing with a note; skipped steps stay so."""
+    """Verification sends a post back to Script or Editing with a note; skipped steps stay so.
+    With the calmer panel on, the note is required (owner, 18 Dec 2026; decision 5 of
+    docs/plans/instagram-post-panel.md), so whoever gets it back knows what to change."""
     post = _post_for_change(post_id)
     store = _store_by_id(post["store_id"])
     to_step = str(body.get("to") or "")
@@ -381,6 +386,11 @@ def send_back(post_id: str, body: dict[str, Any], by: str, now: datetime) -> dic
         steps = workflow.send_back(post["steps"], to_step, earliest)
     except ValueError as e:
         raise InputError(str(e)) from None
+    if not note and stage_panel_on():
+        raise InputError(
+            f"{post['title'][:60]}: write what to change before sending it back, so whoever gets "
+            "it knows what to fix."
+        )
     _claim(post, _version(body), {"updated_by": by, "updated_at": data.now_iso()})
     rows = [_step_row(post["id"], s, by) for s in steps]
     _then_write(lambda: data.save_steps(rows), _steps_failed(post["title"], "the reopened steps"))

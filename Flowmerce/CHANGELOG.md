@@ -2,6 +2,22 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Instagram: Stories start without Script; Send back says what to change)
+
+### Added
+- **Two workflow rules** (owner, 18 Dec 2026: "Build part C"; plan `docs/plans/instagram-post-panel.md`, phase C,
+  decisions 4 and 5), on the server, behind the same `INSTAGRAM_STAGE_PANEL` switch:
+  - a new Story, from New post or Fill month, starts with its Script step Skipped (no script, voiceover or caption to
+    write); the step keeps its due date, so the team can set it back to To do. Other formats keep all six steps, and
+    posts already stored are not changed. Rule `workflow.SKIPPED_AT_START`.
+  - Send back from Verification needs a note saying what to change; without one it is refused, naming the post, and
+    nothing changes. On screen the button waits for the note ("What to change (needed)").
+- `tests/unit/instagram/conftest.py`: every Instagram test starts with the switch off, since the local `.env` is loaded
+  into the environment.
+
+Undo: set `INSTAGRAM_STAGE_PANEL` off and restart: Send back takes an empty note again and new Stories get all six
+steps. Stories created while it was on keep Script Skipped until the team sets it back. No SQL.
+
 ## 2026-12-18 (Instagram: calmer calendar cards)
 
 ### Added

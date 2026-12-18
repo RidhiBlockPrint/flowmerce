@@ -517,6 +517,126 @@ def test_a_post_sent_back_on_saturday_is_due_again_on_monday(db: FakeDb) -> None
     assert db.steps(post["id"])["script"]["due_on"] == "2026-12-21"
 
 
+# --------------------------------- the calmer panel's two rules (plan phase C, 18 Dec 2026)
+def turn_on_calmer_panel(monkeypatch: pytest.MonkeyPatch) -> None:
+    """INSTAGRAM_STAGE_PANEL on (it counts only with INSTAGRAM_CALENDAR on); conftest.py starts
+    every test with it off."""
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    monkeypatch.setenv("INSTAGRAM_STAGE_PANEL", "on")
+
+
+def states(db: FakeDb, post: dict[str, Any]) -> dict[str, str]:
+    return {step: row.get("state") or "todo" for step, row in db.steps(post["id"]).items()}
+
+
+def test_with_the_calmer_panel_a_new_story_starts_with_script_skipped(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn_on_calmer_panel(monkeypatch)
+
+    post = put_in_calendar(format="story")
+
+    assert states(db, post) == {
+        "idea": "todo",
+        "script": "skipped",
+        "shoot": "todo",
+        "editing": "todo",
+        "verification": "todo",
+        "post": "todo",
+    }
+    assert db.steps(post["id"])["script"]["due_on"], "kept, so set back to To do it has a date"
+
+
+@pytest.mark.parametrize("fmt", ["reel", "carousel", "image"])
+def test_with_the_calmer_panel_other_formats_keep_all_six_steps(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch, fmt: str
+) -> None:
+    turn_on_calmer_panel(monkeypatch)
+
+    post = put_in_calendar(format=fmt)
+
+    assert set(states(db, post).values()) == {"todo"}
+
+
+def test_without_the_calmer_panel_a_new_story_keeps_all_six_steps(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")  # the calmer panel stays off
+
+    post = put_in_calendar(format="story")
+
+    assert set(states(db, post).values()) == {"todo"}
+
+
+def test_a_story_saved_twice_keeps_script_done_meanwhile(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn_on_calmer_panel(monkeypatch)
+    body = new_post(format="story")
+    post = service.create_post(body, ALICE, NOW)["post"]
+    db.steps(post["id"])["script"]["state"] = "done"  # the team chose to script it after all
+
+    service.create_post(body, ALICE, NOW)
+
+    assert states(db, post)["script"] == "done"
+
+
+def sent_to_verification(db: FakeDb) -> dict[str, Any]:
+    post = put_in_calendar(publish_day="2026-12-28")
+    for s in ("idea", "script", "shoot", "editing"):
+        db.steps(post["id"])[s]["state"] = "done"
+    return post
+
+
+@pytest.mark.parametrize("note", ["", "   ", None])
+def test_with_the_calmer_panel_send_back_without_a_note_is_refused_and_changes_nothing(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch, note: str | None
+) -> None:
+    turn_on_calmer_panel(monkeypatch)
+    post = sent_to_verification(db)
+
+    with pytest.raises(service.InputError, match=r"Quilt flipped.*what to change"):
+        service.send_back(post["id"], {"to": "editing", "note": note, "version": 1}, ALICE, NOW)
+
+    assert states(db, post)["editing"] == "done"
+    assert db.post_row(post["id"])["version"] == 1
+
+
+def test_with_the_calmer_panel_a_wrong_step_is_refused_for_the_step_not_the_note(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn_on_calmer_panel(monkeypatch)
+    post = sent_to_verification(db)
+
+    with pytest.raises(service.InputError) as refused:
+        service.send_back(post["id"], {"to": "shoot", "note": "", "version": 1}, ALICE, NOW)
+
+    assert "what to change" not in str(refused.value)
+
+
+def test_with_the_calmer_panel_send_back_with_a_note_reopens_the_step(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn_on_calmer_panel(monkeypatch)
+    post = sent_to_verification(db)
+
+    service.send_back(post["id"], {"to": "editing", "note": "Cut 2 s", "version": 1}, ALICE, NOW)
+
+    assert states(db, post)["editing"] == "todo"
+    assert db.tables["ig_history"][-1]["note"] == "Cut 2 s"
+
+
+def test_without_the_calmer_panel_send_back_without_a_note_still_works(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")  # the calmer panel stays off
+    post = sent_to_verification(db)
+
+    service.send_back(post["id"], {"to": "editing", "note": "", "version": 1}, ALICE, NOW)
+
+    assert states(db, post)["editing"] == "todo"
+
+
 def test_a_step_that_cannot_be_stored_after_its_claim_says_so_and_names_the_post(
     db: FakeDb,
 ) -> None:
