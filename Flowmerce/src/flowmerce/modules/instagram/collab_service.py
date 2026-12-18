@@ -22,7 +22,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Final
 
 from ..shipping.supabase import SupabaseError
-from . import collabs, data, service, vetting, workflow
+from . import collabs, data, outreach_weeks, service, vetting, workflow
 from . import creator_data as cdata
 from . import creator_frame as cf
 from .config import TEAM_TIMEZONE
@@ -69,6 +69,25 @@ def collabs_page(brand: str, group: str, period: int, page: int, now: datetime) 
         "page": page,
         "group": group,
         "results": _results(stores, frame, period, gifted),
+    }
+
+
+def outreach_weeks_page(brand: str, now: datetime) -> dict[str, Any]:
+    """Weekly outreach: the last eight weeks per brand (outreach_weeks.py). Read only when the
+    team opens the card, so Collaborations opens as fast as before."""
+    stores = service._stores(brand)
+    today = workflow.team_today(now, TEAM_TIMEZONE)
+    rounds = cdata.collabs_changed_since([s["id"] for s in stores], outreach_weeks.first_day(today))
+    return {
+        "today": today.isoformat(),
+        # False when the read stopped at its limit: the card then says its counts may be low.
+        "read_all": len(rounds) < cdata.RESULTS_LIMIT,
+        "brands": {
+            service._brand_of(s["id"]): outreach_weeks.weekly(
+                [r for r in rounds if r["store_id"] == s["id"]], today
+            )
+            for s in stores
+        },
     }
 
 
@@ -445,6 +464,10 @@ def _collab_fields(
         out["products"] = service._links(body.get("products"), "prints", ("id", "title"))
     if "posted_url" in body:
         out["posted_url"] = service._instagram_url(body.get("posted_url"))
+    if "content_file_url" in body:
+        out["content_file_url"] = service._https_url(
+            body.get("content_file_url"), "content file link"
+        )
     for f, what in (("content_due_on", "content due date"), ("rights_until", "rights until date")):
         if f in body:
             out[f] = cf.typed_day(body[f], what, frame["today"])

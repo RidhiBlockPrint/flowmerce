@@ -840,6 +840,15 @@ def _instagram_url(value: Any) -> str | None:
     return url or None
 
 
+def _https_url(value: Any, what: str) -> str | None:
+    """A link the team pastes (a Dropbox or Drive file, for example): https only, at most 500
+    characters; None for nothing."""
+    url = _text(value, what, 500)
+    if url and not re.fullmatch(r"https://\S+", url):
+        raise InputError(f"The {what} must start with https://.")
+    return url or None
+
+
 def _text(value: Any, what: str, limit: int) -> str:
     text = "" if value is None else str(value).strip()
     if len(text) > limit:

@@ -748,7 +748,12 @@ def forgettable(db: CreatorDb) -> tuple[dict[str, Any], dict[str, Any], str]:
     c = db.creator(r["creator_id"])
     assert c is not None
     change_creator(c, contact_email="hello@linen.example")
-    r = change_round(r, notes="Loved the indigo", posted_url="https://www.instagram.com/p/AbC123/")
+    r = change_round(
+        r,
+        notes="Loved the indigo",
+        posted_url="https://www.instagram.com/p/AbC123/",
+        content_file_url="https://www.dropbox.com/s/linen-home/reel.mp4",
+    )
     code_sale(db, "2026-12-05", 2, 81.5)
     post_id = new_id()
     body = {"post_id": post_id, "publish_day": "2027-01-14", "publish_time": "10:00"}
@@ -782,7 +787,7 @@ def test_forget_keeps_the_round_for_results_without_the_creator(db: CreatorDb) -
     creator_service.forget_creator(c["id"], {"handle": "linen.home"}, ALICE, NOW)
 
     kept = db.round(r["id"])
-    gone = ("creator_id", "notes", "posted_url", "discount_code", "channel")
+    gone = ("creator_id", "notes", "posted_url", "content_file_url", "discount_code", "channel")
     assert all(kept[f] is None for f in gone)
     assert (kept["kept_code_orders"], kept["kept_code_net_cents"]) == (2, 8150)
     assert kept["gift_sent_on"] == "2026-12-01"
@@ -1077,3 +1082,83 @@ def test_today_shows_only_the_chosen_persons_creator_reminders(
     groups = service.today_page("all", asha, NOW)["creators"]
 
     assert sorted(x["handle"] for g in groups.values() for x in g) == ["asha.check", "asha.round"]
+
+
+# ---------------------------------------------------------------------------- weekly outreach
+def test_weekly_outreach_counts_each_brands_rounds_on_their_own(db: CreatorDb) -> None:
+    c = add_creator()
+    date_stages(start_round(c, "ridhi"), contacted="2026-12-14", agreed="2026-12-15")
+    date_stages(start_round(c, "cpc"), contacted="2026-12-15")
+
+    page = collab_service.outreach_weeks_page("all", NOW)
+
+    ridhi, cpc = page["brands"]["ridhi"]["weeks"][0], page["brands"]["cpc"]["weeks"][0]
+    assert page["today"] == "2026-12-17"
+    assert (ridhi["first"], ridhi["outreach"], ridhi["agreed"], ridhi["conversion"]) == (
+        "2026-12-14",
+        1,
+        1,
+        1,
+    )
+    assert (cpc["outreach"], cpc["agreed"], cpc["conversion"]) == (1, 0, 0)
+
+
+def test_weekly_outreach_for_one_brand_reads_that_brand_only(db: CreatorDb) -> None:
+    c = add_creator()
+    date_stages(start_round(c, "cpc"), contacted="2026-12-15")
+
+    page = collab_service.outreach_weeks_page("ridhi", NOW)
+
+    assert list(page["brands"]) == ["ridhi"]
+    assert page["brands"]["ridhi"]["total"]["outreach"] == 0
+
+
+def test_weekly_outreach_reads_rounds_changed_or_gifted_since_its_first_day(
+    db: CreatorDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[Any] = []
+    monkeypatch.setattr(
+        cdata, "collabs_changed_since", lambda ids, first: asked.append(first) or []
+    )
+
+    collab_service.outreach_weeks_page("all", NOW)
+
+    assert [str(d) for d in asked] == ["2026-10-26"]
+
+
+def test_weekly_outreach_says_when_it_read_only_part_of_the_rounds(
+    db: CreatorDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    many = [{"id": str(i), "store_id": "x", "round": 1, "stages": {}} for i in range(2000)]
+    monkeypatch.setattr(cdata, "collabs_changed_since", lambda ids, first: many)
+    assert collab_service.outreach_weeks_page("all", NOW)["read_all"] is False
+
+    monkeypatch.setattr(cdata, "collabs_changed_since", lambda ids, first: many[:1999])
+    assert collab_service.outreach_weeks_page("all", NOW)["read_all"] is True
+
+
+def test_weekly_outreach_route_is_not_taken_for_a_round_id() -> None:
+    paths = [getattr(r, "path", "") for r in api.instagram.routes]
+    weeks = next(i for i, p in enumerate(paths) if p.endswith("/collabs/weeks"))
+    one = next(i for i, p in enumerate(paths) if p.endswith("/collabs/{collab_id}"))
+    assert weeks < one
+
+
+# ------------------------------------------------------------------------------- content file
+def test_a_round_keeps_its_content_file_link(db: CreatorDb) -> None:
+    r = start_round(add_creator())
+
+    r = change_round(r, content_file_url=" https://www.dropbox.com/s/abc/reel.mp4 ")
+
+    assert db.round(r["id"])["content_file_url"] == "https://www.dropbox.com/s/abc/reel.mp4"
+    assert change_round(r, content_file_url="")["content_file_url"] is None
+
+
+def test_a_content_file_link_must_be_https(db: CreatorDb) -> None:
+    r = start_round(add_creator())
+
+    for bad in ("http://www.dropbox.com/s/abc", "dropbox.com/s/abc", "https://a b"):
+        with pytest.raises(service.InputError, match="https://"):
+            change_round(r, content_file_url=bad)
+    with pytest.raises(service.InputError, match="500"):
+        change_round(r, content_file_url="https://x.example/" + "a" * 500)

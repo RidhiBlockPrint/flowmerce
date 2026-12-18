@@ -7,6 +7,8 @@
  *
  *   CollabsPage    the period's results per brand (gifts sent, posts received, code orders and net sales from the
  *                  creator's discount code, gift cost per post) and the rounds of one stage group, 50 a page: one request.
+ *   WeeklyOutreach the last eight weeks per brand (outreach, agreed, gifts sent, posted, conversion), read only when
+ *                  "Show weeks" is pressed (owner, 18 Dec 2026: replaces the CPC sheet "weekly influencer status").
  *   CollabDrawer   opens over the page from ?collab=<id>: the stages, what is due next, the round's details in one
  *                  form, its code results, messages to copy, "Plan a reshare" in the calendar, and the history.
  * Code sales come from the Sync job's stored sales, never from Shopify; when they cannot be read the figures say "not
@@ -45,6 +47,7 @@ export function CollabsPage({ brand, open }) {
     const last = Math.max(0, Math.ceil(d.total / PAGE) - 1);
     return (<div className="layout-grid">
       <Results results={d.results} period={period} setPeriod={(p) => setPeriod(p)} open={open}/>
+      <WeeklyOutreach brand={brand}/>
       <Card className="span-12" title="Gift rounds" sub={`${d.total} round${d.total === 1 ? '' : 's'}${group ? ` · ${GROUP_LABEL[group]}` : ' still open'}`}
         actions={<span className="seg sm" role="group" aria-label="Stage group">{GROUPS.map((g) => (
           <button key={g} type="button" aria-pressed={group === g} onClick={() => { setGroup(g); setPage(0); }}>{g ? GROUP_LABEL[g] : 'All open'}</button>))}</span>}
@@ -97,6 +100,46 @@ function Results({ results: r, period, setPeriod, open }) {
         </tr>))}</tbody>
       </table></div>) : null}
     </Card>);
+}
+
+/** Weekly outreach (owner, 18 Dec 2026: replaces the CPC sheet "weekly influencer status"): the last eight weeks per
+ * brand, counted from the steps' dates. Read only when opened, so the page opens with no extra request. */
+function WeeklyOutreach({ brand }) {
+    const [shown, setShown] = useState(false);
+    const q = useApi(shown ? `/instagram/creator-work/collabs/weeks${qs({ brand })}` : null);
+    const toggle = <Button size="sm" variant="ghost" icon={shown ? 'chevronDown' : 'chevronRight'} onClick={() => setShown(!shown)}>{shown ? 'Hide weeks' : 'Show weeks'}</Button>;
+    let body = null;
+    if (shown && q.error) body = <ErrorState error={q.error} onRetry={q.reload}/>;
+    else if (shown && !q.data) body = <LoadingBlock rows={4}/>;
+    else if (shown) {
+        body = (<>
+          {q.data.read_all ? null : <p className="small" style={{ marginTop: 0 }}><Pill tone="warn">Partly counted</Pill> Only the first 2,000 recently changed rounds were read, so these counts may be low.</p>}
+          {Object.entries(q.data.brands).map(([b, w]) => <OutreachWeeks key={b} brand={b} weeks={w}/>)}
+        </>);
+    }
+    return (<Card className="span-12" title="Weekly outreach" sub="Monday to Sunday. Each step counts in the week of its date: Contacted, Agreed, Gift sent, Posted." actions={toggle}>
+      {body}
+    </Card>);
+}
+
+function OutreachWeeks({ brand, weeks }) {
+    const line = (w, label) => (<tr key={label}>
+      <td style={{ whiteSpace: 'nowrap' }}>{label}</td>
+      <td className="num">{w.outreach}</td><td className="num">{w.outreach_new}</td><td className="num">{w.outreach_returning}</td>
+      <td className="num">{w.agreed}</td><td className="num">{w.gifts}</td><td className="num">{w.posted}</td>
+      <td className="num">{rateText(w.conversion)}</td>
+    </tr>);
+    return (<section aria-label={`${brand} weekly outreach`} className="col" style={{ gap: 6, marginTop: 8 }}>
+      <BrandTag id={brand}/>
+      <div className="table-wrap"><table className="t compact">
+        <thead><tr><th>Week</th><th className="num">Outreach</th><th className="num">New</th><th className="num">Returning</th><th className="num">Agreed</th>
+          <th className="num">Gifts sent</th><th className="num">Posted</th><th className="num" title="Agreed ÷ outreach in the same week">Conversion</th></tr></thead>
+        <tbody>
+          {weeks.weeks.map((w) => line(w, `${fmtDay(w.first)} – ${fmtDay(w.last)}`))}
+          {line(weeks.total, 'All eight weeks')}
+        </tbody>
+      </table></div>
+    </section>);
 }
 
 function Figure({ label, value, sub = '' }) {
@@ -169,7 +212,7 @@ function formOf(r) {
     return {
         owner_id: r.owner_id ?? '', channel: r.channel ?? '', products: r.products ?? [], discount_code: r.discount_code ?? '',
         gift_cost: centsToAmount(r.gift_cost_cents), content_due_on: r.content_due_on ?? '', posted_url: r.posted_url ?? '',
-        posted_format: r.posted_format ?? '', not_posted_reason: r.not_posted_reason ?? '', rights_until: r.rights_until ?? '',
+        posted_format: r.posted_format ?? '', content_file_url: r.content_file_url ?? '', not_posted_reason: r.not_posted_reason ?? '', rights_until: r.rights_until ?? '',
         close_outcome: r.close_outcome ?? '', notes: r.notes ?? '', archived: !!r.archived,
         ...Object.fromEntries(FLAGS.map(([k]) => [k, !!r[k]])),
     };
@@ -200,6 +243,7 @@ function CollabForm({ page, canChange, saving, onSave }) {
       <div className="row-wrap" style={{ gap: 8 }}>
         {input('posted_url', 'Link to their post', { type: 'url', placeholder: 'https://www.instagram.com/p/…', style: { minWidth: 260 } })}
         <ListSelect label="Posted as" kind="format" lists={page.lists} value={draft.posted_format} disabled={ro} onChange={(v) => set('posted_format', v)}/>
+        {input('content_file_url', 'Content file (Dropbox or Drive link)', { type: 'url', placeholder: 'https://www.dropbox.com/…', style: { minWidth: 260 } })}
       </div>
       <div className="row-wrap" style={{ gap: 16 }}>{FLAGS.map(([k, label]) => (<label key={k} className="row small" style={{ gap: 6 }}>
         <input type="checkbox" disabled={ro} checked={draft[k]} onChange={(e) => set(k, e.target.checked)}/>{label}</label>))}</div>

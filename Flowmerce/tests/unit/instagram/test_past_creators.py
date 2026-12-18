@@ -86,6 +86,25 @@ CPC_HEAD = [
         "content recieved date ",
     ),
 ]
+# The pillow-cover sheet as the team keeps it (CPC workbook, "Copy of Mwc Instagram influence").
+PILLOW_HEAD = [
+    (
+        "Name",
+        "Followers",
+        "Instagram Id",
+        "Address",
+        "Contact Details",
+        "Date Shipped",
+        "Date Delivered",
+        "Content Link",
+        "Order Id",
+        "Product",
+        "Asin",
+        "Product Image",
+    ),
+]
+PILLOW = "Copy of Mwc Instagram influence"
+REEL = "https://www.instagram.com/reel/AbC_12-x/?utm_source=ig_web_copy_link&jplx=MzRl"
 
 
 def outreach(
@@ -168,16 +187,42 @@ def cpc_row(
     )
 
 
+def pillow(
+    handle: str,
+    *,
+    shipped: Any = datetime(2026, 1, 12),
+    content: Any = None,
+    followers: Any = "35.2K followers",
+) -> tuple[Any, ...]:
+    """A pillow-cover gift; Excel's 12 January from "01-12-2026" by default (1 December)."""
+    return (
+        "Cy",
+        followers,
+        LINK.format(handle),
+        "3 Made Up Street",
+        "555-0199",
+        shipped,
+        datetime(2026, 12, 4),
+        content,
+        "Cy Person 114-0000000",
+        "20x20",
+        "B0PILLOW",
+        None,
+    )
+
+
 def plan(
     outreach_rows: list[Any] = (),
     gift_rows: list[Any] = (),
     cpc_rows: list[Any] = (),
     codes: list[dict[str, str]] = (),
+    pillow_rows: list[Any] = (),
 ) -> pc.ImportPlan:  # type: ignore[assignment]
     sheets = {
         "INF-Ridhi": [*OUTREACH_HEAD, *outreach_rows],
         "Orders Data": [*GIFTS_HEAD, *gift_rows],
         "CPC INFLUENCERS": [*CPC_HEAD, *cpc_rows],
+        PILLOW: [*PILLOW_HEAD, *pillow_rows],
     }
     return pc.plan_import(
         sheets, codes, workspace_id=WORKSPACE, store_ids=STORES, today=TODAY, open_days=OPEN_DAYS
@@ -475,3 +520,85 @@ def test_the_summary_names_no_creator_from_the_sheets() -> None:
 
     assert "secret.handle" not in text and "Ana" not in text
     assert json.loads(text)["rounds_posted"] == 1
+
+
+# ------------------------------------------------------------------------- the pillow-cover sheet
+def test_a_pillow_date_excel_read_month_first_is_turned_back() -> None:
+    r = only_round(plan(pillow_rows=[pillow("cy.home", shipped=datetime(2026, 1, 12))]))
+
+    assert (r["brand"], r["gift_sent_on"]) == ("cpc", "2026-12-01")
+
+
+def test_a_pillow_date_typed_as_text_is_read_day_first() -> None:
+    r = only_round(plan(pillow_rows=[pillow("cy.home", shipped="15-12-2026")]))
+
+    assert r["gift_sent_on"] == "2026-12-15"
+
+
+def test_a_pillow_date_whose_day_is_past_the_twelfth_is_kept() -> None:
+    r = only_round(plan(pillow_rows=[pillow("cy.home", shipped=datetime(2026, 12, 16))]))
+
+    assert r["gift_sent_on"] == "2026-12-16"
+
+
+def test_a_pillow_date_that_is_not_a_date_is_counted_not_guessed() -> None:
+    p = plan(pillow_rows=[pillow("cy.home", shipped="31-02-2026"), pillow("dee.home", shipped="")])
+
+    assert p.rounds == []
+    assert p.skipped == {"gift rows without a ship date": 2}
+
+
+def test_other_sheets_dates_are_still_read_month_first() -> None:
+    r = only_round(plan(gift_rows=[gift("linen.home", ship="2026-01-12")]))
+
+    assert r["gift_sent_on"] == "2026-01-12"
+
+
+def test_a_link_to_their_reel_makes_the_round_posted_with_a_clean_link() -> None:
+    r = only_round(plan(pillow_rows=[pillow("cy.home", content=REEL)]))
+
+    assert r["posted_url"] == "https://www.instagram.com/reel/AbC_12-x/"
+    assert r["stages"]["posted"] == {"on": "2026-12-01"}
+    assert "no post date" in r["notes"]
+
+
+def test_other_content_text_is_not_copied_and_a_recent_gift_stays_open() -> None:
+    r = only_round(plan(pillow_rows=[pillow("cy.home", content="She will post next week")]))
+
+    assert r["posted_url"] is None
+    assert "posted" not in r["stages"] and "closed" not in r["stages"]
+    assert "next week" not in json.dumps(r)
+
+
+def test_a_profile_link_in_the_content_column_is_not_a_post() -> None:
+    r = only_round(plan(pillow_rows=[pillow("cy.home", content=LINK.format("cy.home"))]))
+
+    assert r["posted_url"] is None
+
+
+def test_a_gifted_creator_is_worked_with_even_without_a_status() -> None:
+    p = plan(pillow_rows=[pillow("cy.home")])
+
+    assert p.creators["cy.home"]["decision"] == "conditional"
+    assert p.creators["cy.home"]["followers"] == 35200
+    assert p.creators["cy.home"]["brands"] == "cpc"
+
+
+def test_on_sheets_with_a_status_the_status_still_decides_even_with_a_gift() -> None:
+    p = plan(cpc_rows=[cpc_row("bea.home", status="declined")])
+
+    assert p.creators["bea.home"]["decision"] == "drop"
+
+
+def test_the_pillow_sheets_addresses_phones_and_order_ids_never_leave_it() -> None:
+    p = plan(pillow_rows=[pillow("cy.home", content=REEL)])
+
+    text = json.dumps([p.creators, p.rounds], default=str)
+    for secret in ("Made Up Street", "555-0199", "114-0000000", "Cy Person"):
+        assert secret not in text
+
+
+def test_every_round_has_the_same_fields_so_they_are_added_together() -> None:
+    p = plan(gift_rows=[gift("linen.home")], pillow_rows=[pillow("cy.home", content=REEL)])
+
+    assert len({tuple(sorted(r)) for r in p.rounds}) == 1

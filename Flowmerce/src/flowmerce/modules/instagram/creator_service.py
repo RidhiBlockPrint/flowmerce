@@ -397,6 +397,7 @@ def _detach_round(r: dict[str, Any], kept: Mapping[str, Any] | None, by: str) ->
         "channel": None,
         "notes": None,
         "posted_url": None,
+        "content_file_url": None,  # a link to their own photos and videos (owner, 18 Dec 2026)
         "discount_code": None,
         "updated_by": by,
         "updated_at": data.now_iso(),

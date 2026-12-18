@@ -61,7 +61,7 @@ function ensure(db) {
       discount_code: 'MAYA15', gift_cost_cents: 2450, products: [{ id: 'indigo-quilt', title: 'Indigo Paisley Quilt' }], posted_url: 'https://www.instagram.com/p/DEMO1/' },
     { id: uuid(102), creator_id: creators[0].id, brand: 'cpc', round: 1, stages: { shortlisted: { on: dayAgo(12) }, contacted: { on: dayAgo(5) } } },
     { id: uuid(103), creator_id: creators[1].id, brand: 'ridhi', round: 1, stages: { shortlisted: { on: dayAgo(20) }, agreed: { on: dayAgo(15) }, gift_sent: { on: dayAgo(12) } }, products: [] },
-  ].map((r) => ({ owner_id: null, channel: 'dm', products: [], discount_code: null, gift_cost_cents: null, content_due_on: null, posted_url: null, posted_format: null,
+  ].map((r) => ({ owner_id: null, channel: 'dm', products: [], discount_code: null, gift_cost_cents: null, content_due_on: null, posted_url: null, posted_format: null, content_file_url: null,
     disclosure_ok: false, partnership_label_ok: false, ad_code_received: false, not_posted_reason: null, reshare_post_id: null, rights_until: null, close_outcome: null,
     notes: null, archived: false, version: 1, updated_at: dayAgo(1), ...r }));
   db.instagramCreators = { creators, collabs, history: [], version: 0, weights: Object.fromEntries(CRITERIA.map(([k, , w]) => [k, w])),
@@ -166,6 +166,30 @@ function results(cw, f, brand, days) {
   return { days, first, last: f.today, sales_available: true, brands: Object.fromEntries(brands.map((b) => [b, figures(mine.filter((r) => r.brand === b))])), creators: byCreator };
 }
 
+/** Weekly outreach, as collab_service.outreach_weeks_page answers it (outreach_weeks.py has the real rules). */
+function outreachWeeks(cw, brand) {
+  const now = today();
+  const monday = addDays(now, -((new Date(`${now}T12:00:00Z`).getUTCDay() + 6) % 7));
+  const starts = Array.from({ length: 8 }, (_, i) => addDays(monday, -7 * i));
+  const empty = (first, last) => ({ first, last, outreach: 0, outreach_new: 0, outreach_returning: 0, agreed: 0, gifts: 0, posted: 0 });
+  const withConversion = (w) => ({ ...w, conversion: w.outreach ? w.agreed / w.outreach : null });
+  const brands = brand && brand !== 'all' ? [brand] : ['ridhi', 'cpc'];
+  return { today: now, read_all: true, brands: Object.fromEntries(brands.map((b) => {
+    const weeks = starts.map((s) => empty(s, addDays(s, 6)));
+    for (const r of cw.collabs.filter((x) => x.brand === b)) {
+      for (const [figure, stage] of [['outreach', 'contacted'], ['agreed', 'agreed'], ['gifts', 'gift_sent'], ['posted', 'posted']]) {
+        const w = weeks.find((x) => r.stages[stage]?.on >= x.first && r.stages[stage]?.on <= x.last);
+        if (!w) continue;
+        w[figure] += 1;
+        if (figure === 'outreach') w[r.round > 1 ? 'outreach_returning' : 'outreach_new'] += 1;
+      }
+    }
+    const total = empty(starts[7], weeks[0].last);
+    for (const w of weeks) for (const k of Object.keys(total)) if (typeof total[k] === 'number') total[k] += w[k];
+    return [b, { weeks: weeks.map(withConversion), total: withConversion(total) }];
+  })) };
+}
+
 function reminders(db, brand) {
   const cw = ensure(db);
   const f = frame(db);
@@ -224,7 +248,7 @@ export const routes = [
     const c = cw.creators.find((x) => x.id === params.id);
     if (String(body.handle ?? '').replace(/^@/, '').toLowerCase() !== c?.handle) throw new DemoError(400, `Type the handle @${c?.handle} to confirm Forget.`, 'bad_request');
     cw.creators = cw.creators.filter((x) => x.id !== c.id);
-    cw.collabs.filter((r) => r.creator_id === c.id).forEach((r) => Object.assign(r, { creator_id: null, notes: null, posted_url: null, discount_code: null, channel: null }));
+    cw.collabs.filter((r) => r.creator_id === c.id).forEach((r) => Object.assign(r, { creator_id: null, notes: null, posted_url: null, content_file_url: null, discount_code: null, channel: null }));
     cw.history = cw.history.filter((h) => h.entity_id !== c.id);
     return { forgotten: c.id, rounds_kept: 0 };
   }],
@@ -235,6 +259,8 @@ export const routes = [
     const rows = cw.collabs.map((r) => collabView(r, cw, f)).filter((r) => !r.archived && forBrand(query.brand)(r) && stages.includes(r.stage));
     return { ...f, collabs: rows, total: rows.length, page: 0, group: query.group ?? '', results: results(cw, f, query.brand, Number(query.period) || 90) };
   }],
+  // Before the one-round address, as on the server (api.py), so "weeks" is never read as a round id.
+  ['GET', '/instagram/creator-work/collabs/weeks', ({ query, db }) => outreachWeeks(ensure(db), query.brand)],
   ['GET', '/instagram/creator-work/collabs/:id', ({ params, db }) => collabPage(db, params.id)],
   ['POST', '/instagram/creator-work/collabs', ({ body, db }) => {
     const cw = ensure(db);

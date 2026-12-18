@@ -371,6 +371,14 @@ def collabs(
     )
 
 
+@instagram.get(f"{CW}/collabs/weeks")
+def outreach_weeks(request: Request, brand: str = "all") -> dict[str, Any]:
+    """Weekly outreach: the last eight weeks per brand, read when the card is opened. Declared
+    before the one-round address, which would otherwise take "weeks" for a round id."""
+    require_perm(request, "view")
+    return _creator_call(lambda: collab_service.outreach_weeks_page(brand, _now()))
+
+
 @instagram.get(f"{CW}/collabs/{{collab_id}}")
 def collab(request: Request, collab_id: str) -> dict[str, Any]:
     """One gift round with its stages, what is due, its code's results and history."""

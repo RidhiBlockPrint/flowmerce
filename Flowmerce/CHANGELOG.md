@@ -2,6 +2,29 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Instagram: replacing the influencer Excel sheets)
+
+### Added
+- **Weekly outreach on Instagram > Collaborations** (owner, 18 Dec 2026: "Build items 1 to 3"): per brand and per
+  Monday-to-Sunday week, the last eight weeks of outreach (new and returning), agreed, gifts sent, posted and
+  conversion, counted from the steps' own dates; replaces the CPC sheet "weekly influencer status". Read only when
+  "Show weeks" is pressed, so the page opens with the same requests as before. `instagram/outreach_weeks.py`.
+- **Content file link on a gift round**: one box for the Dropbox or Drive link to the creator's content (replaces the
+  CPC sheet's "dropbox uploaded" column); https only; Forget clears it. Needs
+  `new-database-sql/instagram_content_file.sql` (NOT run yet; undo `instagram_content_file_rollback.sql`).
+- **The pillow-cover gift sheet in the past-creators import**: "Copy of Mwc Instagram influence" (CPC) is read with
+  its day-first dates (Excel's month-first misreads, such as 12 January for 01-12-2026, are turned back); a link to
+  the creator's Reel makes the round Posted. Rehearsal 18 Dec 2026: 30 rounds and 2 creators to add (28 open, 2
+  posted); not written (`--write` waits for the owner's yes).
+
+- The weekly card says "Partly counted" if it ever stops at its 2,000-round read limit.
+- The import counts a creator in a gift sheet without a status column (the pillow covers) as worked with
+  (conditional); on the other sheets the status still decides.
+
+Owner decisions the same day ("Keep out, archive"): addresses, phone numbers and emails stay out of Flowmerce; the
+Amazon Creator Connections, partnership-ads and GoAffPro sheets are archived, not built. Undo: revert the commit; run
+the content-file rollback SQL only after the revert is live.
+
 ## 2026-12-18 (Instagram: weekly series and best-sellers)
 
 ### Added

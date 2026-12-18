@@ -13,12 +13,18 @@ The rules, in plain words:
   outreach row, as the team typed them; the decision follows the sheet's status. A creator the
   team worked with or is working with is "conditional", the most the app allows while their four
   gates are not marked; no re-check date is set, so 600 past creators never fill Today at once.
+- A creator in a gift sheet without a status column (the pillow covers) who was sent a gift worked
+  with us; on the other sheets the status decides, as before.
 - A gift round is one creator, one brand and one ship date (several products sent the same day are
-  one round). Rounds the sheet marks done are Posted; the sheet gives no post date for Ridhi, so
-  Posted carries the gift date and the round's notes say so. A round still waiting for content stays
-  open only while its content is not yet overdue past both reminders (the team's own timings);
-  every other round is closed on the import day (its notes say so), so old rounds never fill
-  Today with reminders.
+  one round). Rounds the sheet marks done, or with a link to the creator's post or Reel, are
+  Posted; the sheets give no post date for Ridhi or the pillow covers, so Posted carries the gift
+  date and the round's notes say so. Any other text in the content-link column is not copied. A
+  round still waiting for content stays open only while its content is not yet overdue past both
+  reminders (the team's own timings); every other round is closed on the import day (its notes
+  say so), so old rounds never fill Today with reminders.
+- The pillow-cover sheet's dates were typed day first (15-12-2026); Excel read the ones it could
+  as month first, so 01-12-2026 (1 December) is stored as 12 January. That sheet's dates are read
+  day first: a date Excel made is turned back when its day could have been a month.
 - Discount codes come only from the codes file the owner confirms (handle, brand, code); a code
   is never matched to a creator by guesswork here.
 - Ids are made from the workspace, handle, brand and date, so the same import run twice gives the
@@ -45,6 +51,8 @@ IMPORTED_BY: Final = "import: outreach sheets"
 HEADER_ROWS: Final = 3  # the field names may sit on any of the first three rows
 MAX_ROUND: Final = 99  # ig_collab.round's database check
 NOT_PROFILES: Final = frozenset({"p", "reel", "reels", "stories", "explore", "tv", "accounts"})
+MONTHS: Final = 12
+DAY_FIRST: Final = re.compile(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})")
 PROFILE: Final = re.compile(r"instagram\.com/([A-Za-z0-9._]+)", re.IGNORECASE)
 
 # Sheet statuses (lower case) and what they mean for a creator or a round.
@@ -54,6 +62,9 @@ WAITING: Final = frozenset(
 )
 WORKED_WITH: Final = DONE | WAITING - {""} | {"giveaway winner"}
 DROP: Final = frozenset({"not interested", "out of usa", "declined"})
+# What a gift in a sheet without a status column counts as, for the creator's decision only.
+GIFTED: Final = "product shipped"
+POST: Final = re.compile(r"https://(?:www\.)?instagram\.com/(?:p|reel|reels|tv)/[A-Za-z0-9_-]+")
 
 
 @dataclass(frozen=True)
@@ -63,6 +74,7 @@ class Sheet:
     brand: str
     fields: Mapping[str, tuple[str, ...]]
     gifts_only: bool = False  # every row is a gift (a row without a ship date is counted)
+    day_first: bool = False  # dates typed day first, some misread by Excel as month first
 
 
 SHEETS: Final[dict[str, Sheet]] = {
@@ -114,6 +126,21 @@ SHEETS: Final[dict[str, Sheet]] = {
             "ship": ("shipping date",),
             "content": ("content recieved date", "content received date"),
         },
+    ),
+    # Owner, 18 Dec 2026 ("Build items 1 to 3"): the CPC pillow-cover gifts of late November and
+    # December 2026 (sheet "Copy of Mwc Instagram influence", the longest name Excel allows).
+    "Copy of Mwc Instagram influence": Sheet(
+        "cpc",
+        {
+            "link": ("instagram id",),
+            "name": ("name",),
+            "followers": ("followers",),
+            "product": ("product",),
+            "ship": ("date shipped",),
+            "post_link": ("content link",),
+        },
+        gifts_only=True,
+        day_first=True,
     ),
 }
 
@@ -178,6 +205,8 @@ def plan_import(
             outreach.setdefault(key, []).append(row)
             if row.get("ship") is not None:
                 gifts.setdefault(key, []).append(row)
+                if "status" not in sheet.fields:
+                    row["gifted_without_status"] = True
             elif sheet.gifts_only:
                 _count(plan.skipped, "gift rows without a ship date")
     for (handle, brand), rows in outreach.items():
@@ -270,7 +299,7 @@ def read_sheet(sheet: Sheet, rows: Sequence[Sequence[Any]]) -> list[dict[str, An
     for row in rows[last_header + 1 :]:
         values = {f: row[col] if col < len(row) else None for f, col in columns.items()}
         if any(v not in (None, "") for v in values.values()):
-            out.append(_clean(values))
+            out.append(_clean(values, day_first=sheet.day_first))
     return out
 
 
@@ -292,6 +321,8 @@ def _add_creator(
 ) -> None:
     latest = max(rows, key=lambda r: r.get("date") or date.min)
     statuses = [str(r.get("status") or "") for r in rows]
+    if any(r.get("gifted_without_status") for r in rows):
+        statuses.append(GIFTED)
     found = plan.creators.get(handle)
     if found is not None:
         found["brands"] = found["brands"] if found["brands"] == brand else "both"
@@ -347,6 +378,7 @@ def _rounds(
                 "stage": _stage(stages),
                 "stages": stages,
                 "gift_sent_on": sent.isoformat(),
+                "posted_url": _post_link(same_day),
                 "discount_code": None,
                 "notes": _text(note, 2000),
                 "created_by": IMPORTED_BY,
@@ -363,7 +395,7 @@ def _stages(
     else the gift date when the sheet says the collab is done (the notes say so)."""
     statuses = sorted({str(r.get("status") or "") for r in rows})
     content = min((r["content"] for r in rows if r.get("content")), default=None)
-    done = content is not None or any(s in DONE for s in statuses)
+    done = content is not None or any(s in DONE for s in statuses) or bool(_post_link(rows))
     stages: dict[str, Any] = {"gift_sent": {"on": sent.isoformat()}}
     notes = [f"Imported from the outreach sheet on {today.isoformat()}."]
     if statuses != [""]:
@@ -413,16 +445,25 @@ def _decision(statuses: Iterable[str]) -> str:
     return "found"
 
 
+def _post_link(rows: Iterable[Mapping[str, Any]]) -> str | None:
+    """The first link to the creator's post or Reel, without its sharing tail (?utm_source=...)."""
+    for r in rows:
+        found = POST.search(str(r.get("post_link") or ""))
+        if found:
+            return found.group(0) + "/"
+    return None
+
+
 def _product(row: Mapping[str, Any]) -> str:
     parts = [str(row.get(f) or "").strip() for f in ("product", "color")]
     return " ".join(p for p in parts if p)[:120]
 
 
-def _clean(values: dict[str, Any]) -> dict[str, Any]:
+def _clean(values: dict[str, Any], *, day_first: bool = False) -> dict[str, Any]:
     out = dict(values)
     for f in ("date", "ship", "content"):
         if f in out:
-            out[f] = _day(out[f])
+            out[f] = _day_first(out[f]) if day_first else _day(out[f])
     for f in ("followers", "likes", "comments"):
         if f in out:
             out[f] = _count_value(out[f])
@@ -445,9 +486,28 @@ def _day(value: Any) -> date | None:
         return None
 
 
+def _day_first(value: Any) -> date | None:
+    """A date typed day first: "15-12-2026" as typed, and a date Excel read month first turned back
+    (Excel's 12 January from "01-12-2026" is 1 December). A day after the 12th could not have been
+    misread, so it is kept."""
+    if isinstance(value, datetime | date):
+        day = value.date() if isinstance(value, datetime) else value
+        return date(day.year, day.day, day.month) if day.day <= MONTHS else day
+    found = DAY_FIRST.fullmatch(str(value or "").strip())
+    if not found:
+        return None
+    d, m, y = (int(x) for x in found.groups())
+    try:
+        return date(y, m, d)
+    except ValueError:
+        return None
+
+
 def _count_value(value: Any) -> int | None:
-    """A whole count from the sheet (156000.0, "12,600", "12.6k"); None when it is not one."""
+    """A whole count from the sheet (156000.0, "12,600", "12.6k", "35.2K followers"); None when it
+    is not one."""
     text = str(value if value is not None else "").strip().lower().replace(",", "")
+    text = text.removesuffix("followers").strip()
     scale = 1000 if text.endswith("k") else 1
     try:
         number = float(text.rstrip("k")) * scale

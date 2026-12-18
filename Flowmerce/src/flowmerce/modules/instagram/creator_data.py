@@ -12,7 +12,7 @@ Logs name a creator by id, never by handle or email (plan 7). Every function rai
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
@@ -36,7 +36,7 @@ CREATOR_COLUMNS = (
 )
 COLLAB_COLUMNS = (
     "id,workspace_id,creator_id,store_id,round,stage,stages,owner_id,channel,products,gift_sent_on,"
-    "content_due_on,posted_url,posted_format,disclosure_ok,partnership_label_ok,not_posted_reason,"
+    "content_due_on,posted_url,posted_format,content_file_url,disclosure_ok,partnership_label_ok,not_posted_reason,"
     "reshare_post_id,rights_until,ad_code_received,close_outcome,discount_code,gift_cost_cents,notes,"
     "kept_code_orders,kept_code_net_cents,kept_currency,archived,version,updated_by,updated_at"
 )
@@ -47,6 +47,9 @@ RESULT_COLUMNS = (
     "id,creator_id,store_id,stages,gift_sent_on,discount_code,gift_cost_cents,"
     "kept_code_orders,kept_code_net_cents,kept_currency"
 )
+# What the weekly outreach card counts of a round (owner, 18 Dec 2026): its brand, its number and
+# its dated steps; nothing else.
+WEEK_COLUMNS = "id,store_id,round,stages"
 # What a round shows of its creator (a forgotten creator leaves this empty); the numbers give the
 # results table its engagement column.
 CREATOR_ON_COLLAB = (
@@ -263,6 +266,30 @@ def collabs_gifted(
         if len(page) < PAGE:
             return rows
     log.warning("Instagram: results read the first %d gift rounds only.", RESULTS_LIMIT)
+    return rows
+
+
+def collabs_changed_since(
+    store_ids: list[str], first: date, c: SupabaseClient | None = None
+) -> list[dict[str, Any]]:
+    """The rounds (archived too) the weekly outreach card counts: changed on or after `first`, or
+    with a gift sent from then. Dating a step changes the round, so every step dated from `first`
+    is in here; only a step typed ahead of time and never touched since would be missed. The day
+    before `first` is read too: `updated_at` is a UTC moment and `first` a day in India."""
+    since = (first - timedelta(days=1)).isoformat()
+    params = [
+        ("select", WEEK_COLUMNS),
+        ("store_id", f"in.({','.join(store_ids)})"),
+        ("or", f"(updated_at.gte.{since},gift_sent_on.gte.{first.isoformat()})"),
+        ("order", "id.asc"),
+    ]
+    rows: list[dict[str, Any]] = []
+    while len(rows) < RESULTS_LIMIT:
+        page = _client(c).select(COLLAB, params, offset=len(rows), limit=PAGE).rows
+        rows += page
+        if len(page) < PAGE:
+            return rows
+    log.warning("Instagram: the weekly outreach card read the first %d rounds only.", RESULTS_LIMIT)
     return rows
 
 
