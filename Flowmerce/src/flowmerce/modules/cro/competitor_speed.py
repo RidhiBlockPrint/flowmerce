@@ -25,13 +25,14 @@ raises. The page's reader (`speed_view`) raises SupabaseError for the route to e
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Final
 
 from ..seo.config import config
 from ..seo.integrations import google
 from ..shipping.supabase import SupabaseClient, SupabaseError
-from . import competitors
+from . import competitors, data
 from .config import competitors_on, cro_client, is_new_db, speed_key
 from .site_health import rating
 
@@ -54,6 +55,14 @@ NEWEST_WEEKS: Final = 3  # the newest weekly figure is at most this old (Google 
 KEEP_DAYS: Final = 400  # older weekly rows are removed by the read
 STOP_STATES: Final = ("refused", "quota")
 RETRY_AFTER: Final = timedelta(hours=1)
+
+Together = Callable[..., list[Any]]  # runs independent reads, results in order
+
+
+def one_by_one(*calls: Callable[[], Any]) -> list[Any]:
+    """Run the reads one after another (the default; a page passes its own runner)."""
+    return [call() for call in calls]
+
 
 _GOOGLE: Final = google.Hooks()  # the real network; tests pass their own
 _wait: dict[str, datetime] = {}  # "until" -> when the next round may ask Google again
@@ -287,28 +296,63 @@ def speed_view(brand: str, now: datetime, c: SupabaseClient | None = None) -> di
     }
 
 
-def phone_tap_figures(
-    brand: str, now: datetime, c: SupabaseClient | None = None
-) -> list[int | None]:
-    """The newest weekly phone tap response (INP, 75th percentile, ms) of each competitor compared
-    on speed for `brand`, None where Google has none. For Site health's tap checks, which only
-    count who is faster: one list read and one small figures read. Raises SupabaseError."""
+def newest_figures(
+    brand: str,
+    now: datetime,
+    c: SupabaseClient | None = None,
+    together: Together = one_by_one,
+) -> list[dict[str, Any]]:
+    """Each competitor compared on speed for `brand`, in list order: its name, the last day its
+    newest week covers (`to`) and, for "phone" and "desktop", LCP, INP and CLS (75th percentile),
+    None where Google has none. One without a website is left out; a week older than NEWEST_WEEKS
+    is not used. For Site health (the benchmark card and the tap checks): two small reads, the list
+    and the last weeks of every website, so neither waits for the other. Raises SupabaseError."""
     c = c or cro_client()
-    listed = [r for r in competitors.competitor_list(c) if r.get("active")]
-    compared = competitors.compared_on_speed(competitors.for_brand(listed, brand))
-    origins = [r["website"] for r in compared if r.get("website")]
-    if not origins:
-        return []
     since = (now.astimezone(UTC).date() - timedelta(weeks=NEWEST_WEEKS)).isoformat()
     params = [
-        ("select", "origin,period_end,inp_p75_ms"),
-        ("origin", _in(origins)),
-        ("device", "eq.phone"),
+        ("select", "origin,device,period_end,lcp_p75_ms,inp_p75_ms,cls_p75"),
         ("period_end", f"gte.{since}"),
-        ("order", "period_end.asc"),
+        ("order", "period_end.desc"),  # newest first: a cut read drops only the oldest weeks
     ]
-    newest = {r["origin"]: r.get("inp_p75_ms") for r in c.select(WEEKS, params, limit=500).rows}
-    return [newest.get(o) for o in origins]
+    listed, weeks = together(
+        lambda: competitors.competitor_list(c),
+        lambda: c.select(WEEKS, params, limit=1000).rows,
+    )
+    newest: dict[tuple[str, str], dict[str, Any]] = {}
+    for r in weeks:
+        newest.setdefault((r["origin"], r["device"]), r)
+    out = []
+    for r in competitors.compared_on_speed(competitors.for_brand(listed, brand)):
+        if not r.get("website"):
+            continue
+        rows = {d: newest.get((r["website"], d)) or {} for d in DEVICES}
+        ends = [row["period_end"] for row in rows.values() if row]
+        out.append(
+            {
+                "name": r["name"],
+                "to": max(ends, default=None),
+                **{
+                    d: {m: _number(row.get(col)) for m, col in COLUMNS.items()}
+                    for d, row in rows.items()
+                },
+            }
+        )
+    return out
+
+
+def kept_figures(
+    brand: str, now: datetime, together: Together = one_by_one
+) -> list[dict[str, Any]]:
+    """`newest_figures`, read once for everything on a page that needs it and kept a few minutes
+    (data.recent), so a change to the competitor list shows soon. Raises SupabaseError."""
+    return data.recent(
+        ("speed_rivals", brand), lambda: newest_figures(brand, now, together=together)
+    )
+
+
+def _number(raw: Any) -> float | None:
+    """A stored figure as a number (CLS comes as text); None when Google has none."""
+    return None if raw is None else float(raw)
 
 
 def _weeks(

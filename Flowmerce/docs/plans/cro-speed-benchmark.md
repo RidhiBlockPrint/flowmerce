@@ -1,6 +1,10 @@
 # Plan: CRO Site health, "Us against the benchmark" (read only)
 
-Status: **plan only, 18 Dec 2026. Nothing is built.** Waiting for the owner's yes and the three answers in section 8.
+Status: **built 18 Dec 2026** (owner: "Haan, Site health benchmark banao", with the three recommended answers of
+section 8). On the local branch `next`, not released. Differences from the plan below: the competitors' figures are kept
+about 2 minutes, not an hour, so a change to the competitor list shows soon; their two reads run at the same time
+instead; "5 of 6" counts the three main figures on phones and computers, and the other two are listed apart as "Also
+measured"; page jumps of 0 show as "0.00"; and a line says so when no competitor is ticked "compare speed".
 
 Asked by: the manager, in the team chat (17 Dec 2026): "please let us know when CRO points are implemented: site
 health : metrics benchmark". The owner, 18 Dec: "Haan, plan banao". Read here as: for every speed figure, show at a

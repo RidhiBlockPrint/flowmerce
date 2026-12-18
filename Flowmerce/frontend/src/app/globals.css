@@ -1805,6 +1805,28 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .lab-fix { grid-column: 1 / -1; }
   .lab-times li { font-size: 14px; }
 }
+/* CRO Site health, "Us against the benchmark" (owner, 18 Dec 2026; components/croSiteHealth.jsx): a table; on a phone each
+   figure is a block of two columns, every cell under its own heading, so nothing scrolls sideways or is hidden. */
+.bench { width: 100%; border-collapse: collapse; font-size: 15px; }
+.bench th, .bench td { text-align: left; vertical-align: top; padding: 10px 16px 10px 0; font-weight: 400; }
+.bench thead th { color: var(--muted); padding-bottom: 4px; }
+.bench tbody tr { border-top: 1px solid var(--line-2); }
+.bench .bench-group { border-top: 0; }
+.bench .bench-group th { font-weight: 700; padding-top: 18px; }
+.bench tbody th[scope="row"] { width: 34%; }
+.bench th > span, .bench td > span:not(.lane-chip) { display: block; }
+.bench-us { font-size: 18px; font-weight: 700; }
+.bench-do { color: var(--ink-2); margin-top: 2px; }
+@media (max-width: 640px) {
+  .bench thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .bench, .bench tbody, .bench .bench-group, .bench .bench-group th { display: block; }
+  .bench tbody tr:not(.bench-group) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 14px 0; }
+  .bench tbody th[scope="row"] { grid-column: 1 / -1; width: auto; font-weight: 700; }
+  .bench .bench-do { font-weight: 400; }
+  .bench tbody th[scope="row"], .bench td { padding: 0; }
+  .bench td::before { content: attr(data-label); display: block; color: var(--muted); }
+  .bench td.bench-none { display: none; }
+}
 /* CRO Ads x landing pages on phones (owner, 11 Dec 2026; views/Cro.jsx AdsLandingPhoneCards): one card per page. */
 .ads-lp-cards { padding: 4px 14px 0; }
 .ads-lp-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 0; border-top: 1px solid var(--line-2); }
