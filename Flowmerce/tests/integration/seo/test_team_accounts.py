@@ -285,6 +285,23 @@ def test_my_creatives_is_listed_and_saved_only_while_its_switch_is_on(owner, tea
     assert saved["creators"] == "view" and saved["creative"] == "hidden"
 
 
+def test_instagram_is_listed_and_saved_only_while_its_switch_is_on(owner, team, monkeypatch):
+    """Before access_instagram_section.sql has run the database refuses a level for "instagram",
+    so with the switch off a role is saved without one (owner, 17 Dec 2026)."""
+    monkeypatch.delenv("INSTAGRAM_CALENDAR", raising=False)
+    page = owner.get("/api/users/team", headers=H).json()
+    assert "instagram" not in [x["key"] for x in page["sections"]]
+    r = owner.post("/api/users/team/roles", json={"name": "Off", "levels": {}}, headers=H)
+    assert "instagram" not in team.roles[r.json()["id"]]["section_levels"]
+
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    page = owner.get("/api/users/team", headers=H).json()
+    assert {"key": "instagram", "label": "Instagram"} in page["sections"]
+    r = owner.post("/api/users/team/roles", json={"name": "IG team", "levels": {"instagram": "full"}},
+                   headers=H)
+    assert team.roles[r.json()["id"]]["section_levels"]["instagram"] == "full"
+
+
 @pytest.mark.parametrize("levels", [{"settings": "full"}, {"ads": "edit"}, ["ads"], None])
 def test_a_role_only_takes_known_sections_and_levels(owner, team, levels):
     r = owner.post("/api/users/team/roles", json={"name": "Odd", "levels": levels}, headers=H)

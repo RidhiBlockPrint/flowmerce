@@ -1,0 +1,434 @@
+"""Instagram routes, mounted under /api/instagram (plan: docs/plans/instagram-calendar.md).
+
+Each page opening is one GET; each save is one POST or PATCH that answers with the fresh record,
+so the page needs no second read. Who may do what: the section lock in seo/section_access.py
+(Hidden / View only / Full for the "instagram" section) refuses every change from View only before
+a route runs; each route also checks the `view` permission like the rest of Flowmerce. Every save
+leaves a line in the shared audit log and in ig_history.
+
+Errors the page can explain come back with a `code`: 400 bad_request, 404 not_found (also while
+INSTAGRAM_CALENDAR is off), 409 conflict (someone else saved first), 503 schema_missing (run
+new-database-sql/instagram_calendar.sql).
+
+Part 2, Creators and Collaborations (docs/plans/instagram-creators.md), lives under
+/api/instagram/creator-work/ behind INSTAGRAM_CREATOR_WORK (404 while it is off); its missing tables
+name instagram_creator_work.sql. Audit lines name a creator by id and the fields changed, never by
+handle or email, because Forget cannot reach the shared audit log.
+Part 3 phase A, Sales (docs/plans/instagram-sales-and-creator-finder.md), is /api/instagram/sales
+behind INSTAGRAM_SALES (404 while it is off). It only reads; missing views come back inside the
+answer (available false), so the page shows a Notice. Money is emptied on the server for anyone
+without Full access to Instagram or Home (owner's decision 5).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import APIRouter, Body, Request
+
+from ..seo.audit import audit
+from ..seo.auth import require_perm
+from ..seo.util import HttpError
+from ..shipping.supabase import SupabaseError
+from . import (
+    best_sellers,
+    collab_service,
+    creator_frame,
+    creator_service,
+    sales,
+    sales_service,
+    service,
+)
+from .config import calendar_on, creator_work_on, sales_on
+
+instagram = APIRouter(prefix="/api/instagram")
+
+_BODY: Any = Body(default={})
+_SUPABASE_STATUS = {
+    "not_configured": 503,
+    "schema_missing": 503,
+    "permission_denied": 503,
+    "connection_failed": 503,
+    "bad_request": 400,
+    "not_found": 404,
+    "conflict": 409,
+}
+MISSING_TABLES = (
+    "The Instagram tables are not in the database yet: run new-database-sql/instagram_calendar.sql "
+    "in Supabase, then reload."
+)
+MISSING_CREATOR_TABLES = (
+    "The Instagram creator tables are not in the database yet: run "
+    "new-database-sql/instagram_creator_work.sql (after instagram_calendar.sql) in Supabase, then "
+    "reload."
+)
+
+
+def _call[T](fn: Callable[[], T]) -> T:
+    """Run a service call and turn its known failures into explained HTTP errors."""
+    if not calendar_on():
+        raise HttpError(
+            404, "The Instagram module is switched off (INSTAGRAM_CALENDAR).", "not_found"
+        )
+    try:
+        return fn()
+    except service.InputError as e:
+        raise HttpError(400, str(e), "bad_request") from None
+    except SupabaseError as e:
+        message = MISSING_TABLES if e.state == "schema_missing" else e.message
+        raise HttpError(_SUPABASE_STATUS.get(e.state, 502), message, e.state) from None
+
+
+def _creator_call[T](fn: Callable[[], T]) -> T:
+    """As _call, for Creators and Collaborations: switched off with INSTAGRAM_CREATOR_WORK too, and
+    missing tables name part 2's SQL file."""
+    if calendar_on() and not creator_work_on():
+        raise HttpError(
+            404, "Instagram creators are switched off (INSTAGRAM_CREATOR_WORK).", "not_found"
+        )
+    try:
+        return _call(fn)
+    except HttpError as e:
+        if e.code != "schema_missing":
+            raise
+        raise HttpError(503, MISSING_CREATOR_TABLES, "schema_missing") from None
+
+
+def _fields(body: dict[str, Any]) -> str:
+    """The audit line's summary: the fields a save changed."""
+    return ", ".join(sorted(k for k in body if k != "version"))[:200]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _who(user: dict[str, Any]) -> str:
+    return str(user.get("email") or user.get("name") or "team")
+
+
+def _brand(idea: dict[str, Any]) -> str:
+    """The audit log's brand for an idea: none for an idea meant for both brands."""
+    return "" if idea["brand"] == "both" else str(idea["brand"])
+
+
+def _page(value: str) -> int:
+    try:
+        return max(0, min(1000, int(value)))
+    except TypeError, ValueError:
+        return 0
+
+
+# ------------------------------------------------------------------------------------------ pages
+@instagram.get("/today")
+def today(request: Request, brand: str = "all", person: str = "") -> dict[str, Any]:
+    """Today: what is late, due today and due this week; one person's or everyone's."""
+    require_perm(request, "view")
+    return _call(lambda: service.today_page(brand, person[:40], _now()))
+
+
+@instagram.get("/calendar")
+def calendar(request: Request, month: str, brand: str = "all") -> dict[str, Any]:
+    """One month of posts with their steps."""
+    require_perm(request, "view")
+    return _call(lambda: service.calendar_page(brand, month[:7], _now()))
+
+
+@instagram.get("/work/{kind}")
+def work(request: Request, kind: str, brand: str = "all", page: str = "0") -> dict[str, Any]:
+    """Scripting, Shoot & edit or Verification: the open steps of that kind."""
+    require_perm(request, "view")
+    return _call(lambda: service.work_page(brand, kind, _page(page), _now()))
+
+
+@instagram.get("/ideas")
+def ideas(
+    request: Request, brand: str = "all", archived: str = "", page: str = "0"
+) -> dict[str, Any]:
+    """The idea bank, a page at a time."""
+    require_perm(request, "view")
+    return _call(lambda: service.ideas_page(brand, archived == "1", _page(page), _now()))
+
+
+@instagram.get("/posts/{post_id}")
+def post(request: Request, post_id: str) -> dict[str, Any]:
+    """One post with its words, steps, warnings and history."""
+    require_perm(request, "view")
+    return _call(lambda: service.post_page(post_id, _now()))
+
+
+@instagram.get("/lists")
+def lists(request: Request) -> dict[str, Any]:
+    """The team's lists, lead times and days off."""
+    require_perm(request, "view")
+    return _call(lambda: service.lists_page(_now()))
+
+
+@instagram.get("/best-sellers")
+def best_seller_list(request: Request, brand: str = "", period: str = "year") -> dict[str, Any]:
+    """A brand's products by units sold over a period, for a post's Products (read when opened)."""
+    require_perm(request, "view")
+    return _call(lambda: best_sellers.best_sellers_page(brand, period, _now()))
+
+
+@instagram.get("/sales")
+def sales_figures(request: Request, brand: str = "all", period: str = "30") -> dict[str, Any]:
+    """Instagram > Sales: orders and net sales Instagram brought, against the period before."""
+    user = require_perm(request, "view")
+    out = _sales_call(lambda: sales_service.sales_page(brand, period, _now()))
+    return out if sales.sees_money(user.get("access")) else sales.without_money(out)
+
+
+@instagram.get("/sales/pages")
+def sales_pages(request: Request, brand: str = "all", period: str = "30") -> dict[str, Any]:
+    """Where they landed: the store pages Instagram visitors first opened (read when opened)."""
+    user = require_perm(request, "view")
+    out = _sales_call(lambda: sales_service.landing_pages(brand, period, _now()))
+    return out if sales.sees_money(user.get("access")) else sales.without_money(out)
+
+
+def _sales_call[T](fn: Callable[[], T]) -> T:
+    """As _call, and switched off with INSTAGRAM_SALES too."""
+    if calendar_on() and not sales_on():
+        raise HttpError(404, "Instagram sales are switched off (INSTAGRAM_SALES).", "not_found")
+    return _call(fn)
+
+
+# ------------------------------------------------------------------------------------------ saves
+@instagram.post("/posts")
+def create_post(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Put a post in the calendar with its six steps."""
+    user = require_perm(request, "view")
+    out = _call(lambda: service.create_post(body, _who(user), _now()))
+    p = out["post"]
+    audit(user, "instagram.post_create", "ig_post", p["id"], p["brand"], summary=p["title"][:120])
+    return out
+
+
+@instagram.patch("/posts/{post_id}")
+def update_post(request: Request, post_id: str, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Change a post's fields or date, tick a warning as read, or archive it."""
+    user = require_perm(request, "view")
+    out = _call(lambda: service.update_post(post_id, body, _who(user), _now()))
+    p = out["post"]
+    fields = ", ".join(sorted(k for k in body if k != "version"))[:200]
+    audit(user, "instagram.post_change", "ig_post", p["id"], p["brand"], summary=fields)
+    return out
+
+
+@instagram.patch("/posts/{post_id}/steps/{step}")
+def save_step(
+    request: Request, post_id: str, step: str, body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Mark a step Done, Skipped or To do, give it an owner or a date."""
+    user = require_perm(request, "view")
+    out = _call(lambda: service.save_step(post_id, step, body, _who(user), _now()))
+    p = out["post"]
+    audit(user, "instagram.step_change", "ig_post", p["id"], p["brand"], summary=step)
+    return out
+
+
+@instagram.post("/posts/{post_id}/send-back")
+def send_back(request: Request, post_id: str, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Verification sends the post back to Script or Editing with a note."""
+    user = require_perm(request, "view")
+    out = _call(lambda: service.send_back(post_id, body, _who(user), _now()))
+    p = out["post"]
+    audit(
+        user,
+        "instagram.send_back",
+        "ig_post",
+        p["id"],
+        p["brand"],
+        summary=str(body.get("to"))[:20],
+    )
+    return out
+
+
+@instagram.post("/ideas")
+def create_idea(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Add an idea to the bank."""
+    user = require_perm(request, "view")
+    out = _call(lambda: service.create_idea(body, _who(user), _now()))
+    i = out["idea"]
+    audit(user, "instagram.idea_create", "ig_idea", i["id"], _brand(i), summary=i["title"][:120])
+    return out
+
+
+@instagram.patch("/ideas/{idea_id}")
+def update_idea(request: Request, idea_id: str, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Change an idea, or archive / bring it back."""
+    user = require_perm(request, "view")
+    out = _call(lambda: service.update_idea(idea_id, body, _who(user), _now()))
+    i = out["idea"]
+    fields = ", ".join(sorted(k for k in body if k != "version"))[:200]
+    audit(user, "instagram.idea_change", "ig_idea", i["id"], _brand(i), summary=fields)
+    return out
+
+
+@instagram.post("/calendar/fill")
+def fill_month(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Count, or with write true add, a month's posts from the brand's weekly series."""
+    user = require_perm(request, "view")
+    out = _call(lambda: service.fill_month(body, _who(user), _now()))
+    if out["written"]:
+        summary = f"{out['month']}: {out['added']} posts from the weekly series"
+        audit(user, "instagram.month_fill", "ig_post", out["month"], out["brand"], summary=summary)
+    return out
+
+
+@instagram.put("/lists")
+def save_lists(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Save the team's purposes, pillars, formats, lead times or days off."""
+    user = require_perm(request, "view")
+    out = _call(lambda: service.save_lists(body, _who(user), _now()))
+    audit(
+        user, "instagram.lists_save", "ig_list", "lists", "", summary=", ".join(sorted(body))[:200]
+    )
+    return out
+
+
+# -------------------------------------------------------------- part 2: creators and collaborations
+CW = "/creator-work"
+
+
+@instagram.get(f"{CW}/creators")
+def creators(
+    request: Request,
+    brand: str = "all",
+    q: str = "",
+    decision: str = "",
+    archived: str = "",
+    page: str = "0",
+) -> dict[str, Any]:
+    """The creator list, 50 a page, searched by handle and filtered by decision."""
+    require_perm(request, "view")
+    return _creator_call(
+        lambda: creator_service.creators_page(
+            brand, q[:40], decision[:20], archived == "1", _page(page), _now()
+        )
+    )
+
+
+@instagram.get(f"{CW}/creators/{{creator_id}}")
+def creator(request: Request, creator_id: str) -> dict[str, Any]:
+    """One creator with their gift rounds and history."""
+    require_perm(request, "view")
+    return _creator_call(lambda: creator_service.creator_page(creator_id, _now()))
+
+
+@instagram.post(f"{CW}/creators")
+def create_creator(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Add a creator to the research list."""
+    user = require_perm(request, "view")
+    out = _creator_call(lambda: creator_service.create_creator(body, _who(user), _now()))
+    cid = out["creator"]["id"]
+    audit(user, "instagram.creator_create", "ig_creator", cid, "", summary=_fields(body))
+    return out
+
+
+@instagram.patch(f"{CW}/creators/{{creator_id}}")
+def update_creator(
+    request: Request, creator_id: str, body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Change a creator, or mark them Do not work with."""
+    user = require_perm(request, "view")
+    out = _creator_call(
+        lambda: creator_service.update_creator(creator_id, body, _who(user), _now())
+    )
+    cid = out["creator"]["id"]
+    audit(user, "instagram.creator_change", "ig_creator", cid, "", summary=_fields(body))
+    return out
+
+
+@instagram.post(f"{CW}/creators/{{creator_id}}/forget")
+def forget_creator(
+    request: Request, creator_id: str, body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Forget a creator for good (Full access; confirmed by typing the handle)."""
+    user = require_perm(request, "view")
+    out = _creator_call(
+        lambda: creator_service.forget_creator(creator_id, body, _who(user), _now())
+    )
+    audit(user, "instagram.creator_forget", "ig_creator", out["forgotten"], "", summary="forgotten")
+    return out
+
+
+@instagram.get(f"{CW}/collabs")
+def collabs(
+    request: Request,
+    brand: str = "all",
+    group: str = "",
+    period: str = "90",
+    page: str = "0",
+) -> dict[str, Any]:
+    """The period's results and a page of gift rounds in one stage group."""
+    require_perm(request, "view")
+    return _creator_call(
+        lambda: collab_service.collabs_page(brand, group[:20], _page(period), _page(page), _now())
+    )
+
+
+@instagram.get(f"{CW}/collabs/weeks")
+def outreach_weeks(request: Request, brand: str = "all") -> dict[str, Any]:
+    """Weekly outreach: the last eight weeks per brand, read when the card is opened. Declared
+    before the one-round address, which would otherwise take "weeks" for a round id."""
+    require_perm(request, "view")
+    return _creator_call(lambda: collab_service.outreach_weeks_page(brand, _now()))
+
+
+@instagram.get(f"{CW}/collabs/{{collab_id}}")
+def collab(request: Request, collab_id: str) -> dict[str, Any]:
+    """One gift round with its stages, what is due, its code's results and history."""
+    require_perm(request, "view")
+    return _creator_call(lambda: collab_service.collab_page(collab_id, _now()))
+
+
+@instagram.post(f"{CW}/collabs")
+def create_collab(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Start a gift round with a creator for one brand."""
+    user = require_perm(request, "view")
+    out = _creator_call(lambda: collab_service.create_collab(body, _who(user), _now()))
+    c = out["collab"]
+    audit(user, "instagram.collab_create", "ig_collab", c["id"], c["brand"], summary="created")
+    return out
+
+
+@instagram.patch(f"{CW}/collabs/{{collab_id}}")
+def update_collab(request: Request, collab_id: str, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Date or skip stages, or change a gift round's fields."""
+    user = require_perm(request, "view")
+    out = _creator_call(lambda: collab_service.update_collab(collab_id, body, _who(user), _now()))
+    c = out["collab"]
+    audit(user, "instagram.collab_change", "ig_collab", c["id"], c["brand"], summary=_fields(body))
+    return out
+
+
+@instagram.post(f"{CW}/collabs/{{collab_id}}/reshare")
+def plan_reshare(request: Request, collab_id: str, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Plan a reshare of the creator's post in the calendar."""
+    user = require_perm(request, "view")
+    out = _creator_call(lambda: collab_service.plan_reshare(collab_id, body, _who(user), _now()))
+    c = out["collab"]
+    audit(user, "instagram.collab_reshare", "ig_collab", c["id"], c["brand"], summary="reshare")
+    return out
+
+
+@instagram.get(f"{CW}/lists")
+def creator_lists(request: Request) -> dict[str, Any]:
+    """The creator lists, weights, cut-offs, timings and templates, with the templates' warnings."""
+    require_perm(request, "view")
+    return _creator_call(lambda: creator_frame.lists_page(_now()))
+
+
+@instagram.put(f"{CW}/lists")
+def save_creator_lists(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Save the creator lists, weights, cut-offs, timings or templates."""
+    user = require_perm(request, "view")
+    out = _creator_call(lambda: creator_frame.save_lists(body, _who(user), _now()))
+    audit(
+        user, "instagram.creator_lists_save", "ig_list", "creator_lists", "", summary=_fields(body)
+    )
+    return out

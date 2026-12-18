@@ -273,6 +273,79 @@ export const CAMPAIGN_COLUMNS = {
     ],
 };
 
+/** The settings a Rules draft really changes: only fields the person typed in, compared with the rules as last read. */
+export function ruleChanges(saved, draft, defaults) {
+    return Object.fromEntries(Object.entries(draft ?? {})
+        .filter(([k, v]) => k in defaults && Number(v) !== saved[k])
+        .map(([k, v]) => [k, Number(v)]));
+}
+
+/** Whether a headline figure's change leaves out today, still running (owner, 18 Dec 2026): it then compares the days
+ *  before today with as many days of the comparison, so the tile names both figures. */
+export const withoutToday = (b) => b.compared_value !== null && b.compared_value !== undefined && b.compared_value !== b.value;
+
+/** Audiences (owner, 18 Dec 2026): a group with fewer sales than this can look good or bad by luck. */
+export const FEW_SALES = 5;
+
+/** Whether a group's Meta ROAS rests on so few sales that it could be luck (some sales, under FEW_SALES). */
+export const fewSales = (purchases) => purchases > 0 && purchases < FEW_SALES;
+
+/** Rules that may be saved as 0: it switches their check off. */
+export const ZERO_ALLOWED = new Set(['max_offer_pct']);
+
+/** A Rules save error with the setting's name as the page shows it ("gate_red must be…" → "'Red: MER below' must be…"). */
+export function ruleError(err) {
+    const m = /^([a-z0-9_]+) must be/.exec(err?.message ?? '');
+    const field = m && RULE_GROUPS.flatMap((g) => g.fields).find((f) => f.key === m[1]);
+    if (!field) return err;
+    const out = new Error(err.message.replace(m[1], `'${field.label}'`));
+    return Object.assign(out, { status: err.status, code: err.code });
+}
+
+/**
+ * The Campaigns headline for the campaigns on screen (the filters apply): total spend, and each platform's own ROAS
+ * and purchases, never added together, since Meta and Google can claim the same order; `below` counts the Meta
+ * campaigns (brand search left out) under the Meta ROAS target, the only target there is (tester review, 18 Dec 2026).
+ */
+export function campaignStrip(campaigns, target) {
+    const spent = campaigns.filter((c) => c.spend > 0);
+    const platforms = ['meta', 'google'].map((platform) => {
+        const mine = spent.filter((c) => c.platform === platform);
+        const spend = mine.reduce((t, c) => t + c.spend, 0);
+        const value = mine.reduce((t, c) => t + (c.roas ?? 0) * c.spend, 0);
+        return { platform, count: mine.length, spend, roas: spend ? value / spend : null,
+            purchases: mine.reduce((t, c) => t + (c.purchases ?? 0), 0) };
+    }).filter((p) => p.count);
+    const meta = spent.filter((c) => c.platform === 'meta' && !c.is_brand);
+    return { spend: spent.reduce((t, c) => t + c.spend, 0), platforms, hasMeta: meta.length > 0,
+        below: meta.filter((c) => c.roas !== null && c.roas < target).length };
+}
+
+/** Hours after which an account's last read counts as old: live reads Meta and Google every hour, so three missed
+ * rounds are worth saying (tester review, 18 Dec 2026). */
+export const READ_LATE_HOURS = 3;
+
+/**
+ * What to tell a person about an account's last read, or null when it is fresh and worked: the figures on every Ads
+ * page come from the saved reads, so a failed or stalled read would otherwise look like today's numbers.
+ * `account` is one entry of /ads/settings `accounts`; `now` is passed in so the rule is testable.
+ */
+export function readProblem(account, now) {
+    if (!account) return null;
+    const name = PLATFORM_LABEL[account.platform] ?? account.platform;
+    const at = account.last_read_at ? new Date(account.last_read_at) : null;
+    const hours = at ? (now - at) / 3600000 : null;
+    if (account.status === 'failed')
+        return { tone: 'crit', title: `The last ${name} read did not finish`,
+            text: `${account.last_error || 'No reason was given.'} The figures are from the last read that worked; ask whoever looks after the ad accounts to check it.`, at };
+    if (hours === null)
+        return { tone: 'warn', title: `${name} has not been read yet`, text: 'These pages fill after the first hourly read.', at };
+    if (hours >= READ_LATE_HOURS)
+        return { tone: 'warn', title: `${name} figures are ${Math.floor(hours)} hours old`,
+            text: 'The hourly read has not run since then, so the newest day may be missing spend or sales.', at };
+    return null;
+}
+
 /** A change in percent between two values, or null when it cannot be worked out. */
 export const changeOf = (cur, prev) => (cur === null || cur === undefined || !prev ? null : Math.round((cur / prev - 1) * 1000) / 10);
 

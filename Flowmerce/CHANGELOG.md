@@ -2,6 +2,489 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Instagram: props, pinned comment, story frames, month counts, a printable brief)
+
+### Added
+- **Three boxes on a post** the brands' calendar sheets keep (owner, 18 Dec 2026: "Build as recommended"; plan
+  `docs/plans/instagram-calendar-sheet-gaps.md`): Props for the shoot (asked at Shoot), the Pinned comment (written at
+  Script, shown at Post; a new Story does not ask for it) and Story frames, a list of at most 10 frames, each with its
+  words, sticker and picture (written at Script, shown at Editing, Verification and Post; a Story whose Script is
+  skipped is asked for them at Editing). Both post panels show them.
+- The brand-rule checks (claims and no order-by wording) also read the pinned comment and each frame's words and
+  sticker; props are for the team and are not checked.
+- Under the calendar, "This month" adds the counts by format: feed posts, each format on Lists, and Story days (days
+  with a Story, per brand). Counted on the server with the month already read: no new request. Counts only, no targets.
+- "Print brief" on the full post (calmer panel): the browser prints only the post's brief (or saves it as a PDF).
+- `scripts/move_calendar_notes.py`: moves the imported posts' Props, Pinned comment and Story frames out of Notes into
+  the boxes. Rehearsal by default; `--write` only at the owner's yes; frames are taken from the calendar files; a line
+  the team rewrote, a box already filled or frames the files do not match stay in Notes and are listed; each post is
+  saved version-checked with one history line; each post saved is added at once to a backup in `data/undo/` with the
+  version its save left (a post refused is not in it), and `--undo` puts Notes back only where nobody changed the post
+  since, naming the rest.
+- `new-database-sql/instagram_post_extras.sql` (and its rollback): the three columns on `flowmerce.ig_post`.
+  **Release gate:** run it before this code reaches any app, the local app included: opening a post and the work lists
+  (Today, Scripting, Shoot & edit, Verification) read the new columns. Run on the ERP database 18 Dec 2026 (owner:
+  "Run the SQL"); the Droplet reads the same database, so the gate is met.
+- The Notes move ran 18 Dec 2026 (owner: "Run the move"): 45 CPC posts, Props 45, Pinned comment 35, Story frames 14,
+  none refused, nothing left in Notes. Backup `data/undo/calendar-notes-moved-2026-12-18-122711.json` (kept locally).
+
+### Changed
+- `scripts/import_content_calendars.py`: its calendar reader is public (`read_calendars`), so the move reads the same
+  files the same way. The CPC December reader keeps each story frame's three parts.
+
+Undo: revert the commit (the columns can stay, or `instagram_post_extras_rollback.sql` removes them once the code is
+gone); moved Notes come back with `move_calendar_notes.py --undo <backup> --write`. No switch: the module is already
+behind `INSTAGRAM_CALENDAR`.
+
+## 2026-12-18 (Instagram: Stories start without Script; Send back says what to change)
+
+### Added
+- **Two workflow rules** (owner, 18 Dec 2026: "Build part C"; plan `docs/plans/instagram-post-panel.md`, phase C,
+  decisions 4 and 5), on the server, behind the same `INSTAGRAM_STAGE_PANEL` switch:
+  - a new Story, from New post or Fill month, starts with its Script step Skipped (no script, voiceover or caption to
+    write); the step keeps its due date, so the team can set it back to To do. Other formats keep all six steps, and
+    posts already stored are not changed. Rule `workflow.SKIPPED_AT_START`.
+  - Send back from Verification needs a note saying what to change; without one it is refused, naming the post, and
+    nothing changes. On screen the button waits for the note ("What to change (needed)").
+- `tests/unit/instagram/conftest.py`: every Instagram test starts with the switch off, since the local `.env` is loaded
+  into the environment.
+
+Undo: set `INSTAGRAM_STAGE_PANEL` off and restart: Send back takes an empty note again and new Stories get all six
+steps. Stories created while it was on keep Script Skipped until the team sets it back. No SQL.
+
+## 2026-12-18 (Instagram: calmer calendar cards)
+
+### Added
+- **Calendar cards that say where each post is** (owner, 18 Dec 2026: "Build part B"; plan
+  `docs/plans/instagram-post-panel.md`, phase B, decision 3: colour shows the stage). Behind the same
+  `INSTAGRAM_STAGE_PANEL` switch. Each card shows the format icon, a short title, the stage word in its colour, the
+  initials of who has that step and a red "Late" only when late; the brand dot only on All. Purpose and pillar stay
+  filters. A day shows three cards, then "+N more", which opens the rest of that day in place ("Show less" folds it).
+  On a phone (760 px or narrower, where the month grid shrinks) the calendar opens as the list, whose rows say what a
+  card says; chosen there, the month grid keeps a two-letter stage code (Sh = Shoot) and "Late" on each card, with a
+  key under the grid. No new request: the month read already
+  carries steps and owners. Rules `cardFacts`, `initials`, `dayCards` in `lib/instagram.js`.
+
+Undo: set `INSTAGRAM_STAGE_PANEL` off and restart: today's purpose-coloured chips (four a day) and list are back,
+unchanged (checked in the browser). No SQL.
+
+## 2026-12-18 (Instagram: a post opens on its current stage)
+
+### Added
+- **A calmer post panel** (owner, 18 Dec 2026: the side panel was "too much cluttered"; plan
+  `docs/plans/instagram-post-panel.md`, phase A, approved with the five recommended decisions). Behind
+  `INSTAGRAM_STAGE_PANEL` (off by default; on locally only). A post opens on its current stage: six labelled dots,
+  this step's person, due date and Done (Skip under "…", Send back at Verification), the Move to offer while at risk,
+  the checks still to read folded to one line, and only that stage's fields (at Shoot: 3 inputs and 9 buttons, against
+  34 and 26). Fields follow the format (a Story has no script, voiceover, caption or hashtags), unless they already hold
+  words. "Open full post" widens the same panel: every stage as a folding section, every step beside it, then checks
+  and history; unsaved words carry across. `components/instagramPostStage.jsx`, rules in `lib/instagram.js`.
+
+### Changed
+- `instagramPost.jsx` shares its pieces (draft, save, steps, Send back, warnings, links) with the new panel; with the
+  switch off the old panel is unchanged (checked in the browser).
+
+### Fixed
+- Send back (old and new panel) keeps the chosen step and the note when the server refuses it, instead of clearing
+  them; `useSave` now answers whether the save worked.
+
+Undo: set `INSTAGRAM_STAGE_PANEL` off (or remove it) and restart; nothing is stored differently. No SQL.
+
+## 2026-12-18 (Instagram: replacing the influencer Excel sheets)
+
+### Added
+- **Weekly outreach on Instagram > Collaborations** (owner, 18 Dec 2026: "Build items 1 to 3"): per brand and per
+  Monday-to-Sunday week, the last eight weeks of outreach (new and returning), agreed, gifts sent, posted and
+  conversion, counted from the steps' own dates; replaces the CPC sheet "weekly influencer status". Read only when
+  "Show weeks" is pressed, so the page opens with the same requests as before. `instagram/outreach_weeks.py`.
+- **Content file link on a gift round**: one box for the Dropbox or Drive link to the creator's content (replaces the
+  CPC sheet's "dropbox uploaded" column); https only; Forget clears it. Needs
+  `new-database-sql/instagram_content_file.sql` (run on the ERP database 18 Dec 2026 at the owner's "Run the SQL";
+  598 rounds read back with the column; undo `instagram_content_file_rollback.sql`).
+- **The pillow-cover gift sheet in the past-creators import**: "Copy of Mwc Instagram influence" (CPC) is read with
+  its day-first dates (Excel's month-first misreads, such as 12 January for 01-12-2026, are turned back); a link to
+  the creator's Reel makes the round Posted. Rehearsal 18 Dec 2026: 30 rounds and 2 creators to add (28 open, 2
+  posted); written 18 Dec 2026 at the owner's "Write them" (Flowmerce now 1,884 creators, 628 rounds).
+
+- The weekly card says "Partly counted" if it ever stops at its 2,000-round read limit.
+- The import counts a creator in a gift sheet without a status column (the pillow covers) as worked with
+  (conditional); on the other sheets the status still decides.
+
+Owner decisions the same day ("Keep out, archive"): addresses, phone numbers and emails stay out of Flowmerce; the
+Amazon Creator Connections, partnership-ads and GoAffPro sheets are archived, not built. Undo: revert the commit; run
+the content-file rollback SQL only after the revert is live.
+
+## 2026-12-18 (Instagram: weekly series and best-sellers)
+
+### Added
+- **Weekly series and Fill month** (owner, 18 Dec 2026: "Build both"): Instagram > Lists keeps each brand's fixed week
+  (day, series name, format, purpose, pillar, time); the calendar's Fill month shows how many posts a month would get
+  and adds them on yes, one Idea-stage post per series on each matching day after today, never twice and never on a
+  day that already has a post of that brand (owner: "Skip filled days"). A day too soon for its format's lead times is left out and counted, so no filled
+  post is late the day it is made. `instagram/week_series.py`, `instagramWeekSeries.jsx`.
+- **Best-sellers on a post**: beside Add product, the brand's top 10 products by units sold (this year, 90 or 30 store
+  days; no test, cancelled, fully refunded or re-shipped orders), each with Add; first for Ridhi's 30 Dec story.
+  `instagram/best_sellers.py`, `instagramBestSellers.jsx`.
+- `new-database-sql/instagram_series_best_sellers.sql` (run on the ERP database 18 Dec 2026 at the owner's "Run the SQL"): allows the `week_series` setting and adds the
+  read-only `ig_best_sellers` function. Plan: `docs/plans/instagram-calendar.md` 9.4. Undo: revert the commit, and
+  `instagram_series_best_sellers_rollback.sql` once the SQL is run.
+
+## 2026-12-18 (Instagram: the brands' content calendars)
+
+### Added
+- **The brands' content calendars go onto Instagram > Calendar** (owner, 18 Dec 2026: "build it including into our
+  previous plans"): `modules/instagram/content_calendars.py` reads CPC's December 2026 and January 2027 Content Studio
+  pages and Ridhi's December 2026 Notion table, and `scripts/import_content_calendars.py` rehearses (counts) or, with
+  `--write` after the owner's yes, adds one post per planned day from today on, with Idea and Script done, CPC's shoot
+  dates, two new pillars (Festive and seasonal, Brand story and trust), no order-by wording (the shared list the post
+  warnings use) and the blanks flagged. Rehearsal: 61 posts (Ridhi 16, CPC 45; 11 arrive with steps already late). Plan: `docs/plans/instagram-calendar.md`, section 9, with what is still
+  missing (weekly series template, story plan per post, pinned comment and props boxes, format counts, daily brief).
+  Tests: `tests/unit/instagram/test_content_calendars.py`. Run with `--write` on 18 Dec 2026 at the owner's
+  yes ("Write them"): 61 posts, 366 steps and the two pillars are in the calendar; a second run adds nothing. Undo: revert the
+  commit; after a `--write`, the SQL in the script's header.
+
+## 2026-12-18 (Back keeps the SEO date range)
+
+### Changed
+- **Back and Forward keep the date range chosen on SEO & traffic and the article editor** (owner, 18 Dec 2026:
+  "Keep the SEO date range on Back too"), the same way they keep the top-bar brand. Going Back to a step that showed
+  another range now shows the range picked last, and that range is written into its address; only a link sets the
+  range it names. Files: `frontend/src/lib/address.mjs` (`rangeStep`, `keptRangeStep`), `lib/app.jsx`
+  (`useRangeInAddress`), `frontend/tests/address-choices.test.mjs`. Back across a full page load (after a reload)
+  still opens what that address names, as a link would. Undo: revert the commit.
+
+## 2026-12-18 (Back keeps the top-bar brand)
+
+### Changed
+- **Back and Forward keep the brand chosen in the top bar** (owner, 18 Dec 2026: "keep the top bar brand on Back").
+  Going Back to a page that was viewed on another brand now shows it on the brand picked in the top bar, and that
+  brand is written into its address; before, Back switched the brand to the one the earlier page was viewed on. Only
+  a link (a shared link, an alert) still opens the brand it names. Closing a panel with X follows the same rule, so
+  the one-shot "closed with Back" flag is gone. Files: `frontend/src/lib/address.mjs` (`keptBrandStep`),
+  `lib/nav.js` (`cameThroughHistory`), `lib/app.jsx` (`useBrandInAddress`), `frontend/tests/address.test.mjs`.
+
+### Fixed
+- **Back was not recognised as Back:** Next.js draws the earlier page inside its own Back handler, before the
+  listener Flowmerce added on the first page, so every Back arrived looking like a click. `lib/nav.js` now listens as
+  soon as it loads. This also makes the step-1 rule work as intended: a Back step without a stored depth counts as the
+  first step, so the top bar's Back button never leaves Flowmerce. Undo: revert the commit.
+
+## 2026-12-18 (Filters kept in links)
+
+### Changed
+- **Shared links open the same view** (step 2 of the link fix; owner said "go ahead" on the list approved the same
+  day). These choices are now in the address, so a copied link opens them and a filter click adds no Back step:
+  - Shipping: In production age group and stage (`group`, `stage`; a group or stage the list does not offer shows all),
+    the Analytics period (`period=90`), the check type on Overview and Hand checks (`check`), and the open order
+    (`order`, `order_brand`): a shared link opens the order, Back or X closes it.
+  - CRO > Landing pages: the view, week or month compare, page type and sort (`lp_view`, `lp_by`, `lp_type`, `lp_sort`).
+  - Home: the period (`period=7d`).
+  - Instagram > Calendar: Posts or All work, Month or List (`show`, `view`).
+  - SEO & traffic and the article editor: the top bar's date range (`range=28d`, or `range=custom&from=&to=`); a link's
+    range is remembered like a picker click.
+  - Files: `frontend/src/lib/address.mjs` (`choiceFrom`, `withChoice`, `rangeFromLink`, `withRange`, `sameRange`),
+    `lib/nav.js` (`useQueryChoice`), `lib/app.jsx` (`useRangeInAddress`), `components/Shell.jsx`,
+    `components/shippingProduction.jsx`, `views/Shipping.jsx`, `components/croLanding.jsx`, `views/Cro.jsx`,
+    `views/Home.jsx`, `components/instagramCalendar.jsx`; new `frontend/tests/address-choices.test.mjs` (15 tests).
+    A choice a link names that the list on screen does not offer (an old check type, a page type of the other
+    brand, an order brand this sign-in lacks) shows all instead of an empty list (`offeredChoice`).
+    No new request, no switch. Undo: revert the commit.
+
+## 2026-12-18 (Instagram: past creators from the outreach sheets)
+
+### Added
+- **Past-creators import** (owner, 18 Dec 2026: "Build it"; plan `docs/plans/instagram-creator-suggestions.md`,
+  4a): `scripts/import_past_creators.py` turns the team's two outreach workbooks into Instagram creators (handle,
+  name, country, followers, likes and comments on a typical post; a creator we worked with is "conditional", the most
+  the app allows before the four gates are marked) and gift rounds (one per creator, brand and ship day; Posted from
+  the sheet, on the gift date when the sheet has no post date; rounds not still waiting are closed on the import day,
+  and their notes say so). Only the named columns are read: phones, emails, home addresses and order ids stay in the
+  sheets, and the script prints counts. Discount codes come only from the owner's codes file. It only adds: a
+  creator the team has keeps its record, a forgotten creator is never added back. Rehearsal by default; `--write`
+  only after the owner's yes; the way back is in the script's header. Rehearsal on 18 Dec: 1,882 creators and 598
+  gift rounds to add, 62 still open, 6 with a confirmed code; nothing written yet.
+
+### Changed
+- **Collaborations results per creator** show **Engagement** (likes and comments on a typical post ÷ followers) and
+  rank by code orders, then posts, then engagement (owner: who brought the most purchases and engagement). The
+  period results read up to 2,000 gift rounds in pages of 1,000 (was one read of 500), since a year of past gifts is
+  about 600.
+- **The past-creators import was run** on the owner's yes (18 Dec 2026: "create this data into the flowmerce schema
+  only"; Setu is being closed and its 11 creator gift orders were left there): 1,882 creators and 598 gift rounds
+  added to the flowmerce schema, matching the rehearsal; no contact details stored. The year of rounds that
+  Collaborations results and Sales read now carries only the columns they use (320 KB instead of 720 KB); the same
+  figures. Measured on this computer: Collaborations about 1.2-2.1 s, Sales about 1.2 s, nearly all of it five reads in
+  a row at about 0.3 s each from here; the database answers the rounds read in 3 ms.
+- **Collaborations reads side by side** (owner, 18 Dec 2026: "yes speed up"): settings, lists, the page of rounds and
+  the period's rounds are read at the same time, then the code sales (one read per store, also side by side); the
+  period's rounds are read up to today only (a later round changes no count). The side-by-side helper moved from
+  Sales to `instagram/side_by_side.py`, shared by both pages and the creator pages' frame. Same figures; on this
+  computer Collaborations now takes 0.34 s (Ridhi, 30 days), 0.9 s (90 days) and 1.2 s (365 days; was 1.2, 1.8 and
+  2.1 s); what remains at 365 days is the year of rounds' download (320 KB, about 1 s from here).
+
+## 2026-12-18 (Links open the right brand; Back keeps every step)
+
+### Fixed
+- **Shared links and Back, every module** (Ads tester review 18 Dec 2026; owner approved the plan as recommended the
+  same day). Shared frame only, no Ads file changed, no new request, no switch.
+  - A link with `?brand=ridhi`, `?brand=cpc` or `?brand=all` opens that brand (and this browser remembers it, as a
+    top-bar click would). The address now always names the brand, so a copied link opens the same brand; the top bar
+    stays the only brand switch. Alert links (`/automation?brand=`) and CRO's "Open Experiments" link now work. A
+    brand the sign-in may not open is not used: the brand on screen stays and the browser console says why.
+  - Moving to another tab from inside a page (Ads Overview to Today or Campaigns, CRO Overview, Shipping "All hand
+    checks") is a Back step again; filters still replace the step. Back to a step taken on another brand shows that
+    brand again.
+  - Closing an Instagram post, creator or round panel goes Back, so the next Back no longer lands on the same list; X
+    on a creator's round goes straight to the list, and a top-bar click made while a panel was open stands.
+  - Sidebar links name the brand on screen: a click on the page already open adds no Back step, and a link opened in
+    a new browser tab keeps the brand.
+  - The top bar's Back button no longer leaves Flowmerce when the page was opened from a message or email: it goes to
+    the page's parent.
+  - Files: new `frontend/src/lib/address.mjs` and `frontend/tests/address.test.mjs` (28 tests); `lib/nav.js`,
+    `lib/app.jsx`, `components/Shell.jsx`, `views/Instagram.jsx`, `views/Articles.jsx` (its own `?brand=` tidy-up
+    removed). Undo: revert the commit.
+
+## 2026-12-18 (Ads: the owner's answers to the tester review)
+
+### Changed
+- **Ads, the owner's answers to the tester review** (owner, 18 Dec 2026: "Go with suggestions";
+  `docs/plans/ads-module.md`, "Tester review"). No switch, no SQL, no new outside call.
+  - Today: a Stop card wins over an Add card for the same ad. An ad with its own rule gets the losing-ad Stop card
+    only when its own rule says Stop.
+  - Campaigns / Today: an ABO → CBO move never pauses an ad added in the last 72 hours, and holds its budget raise
+    when the campaign's budget changed in the last 72 hours (both counted in real hours from the start or change). A
+    proven winner is stopped only after two weak weeks in a row, on Campaigns and on Today's losing-ad card alike;
+    one weak week makes it Hold, with the reason.
+  - Diagnosis: "proven worse" now holds across the six funnel steps together (fewer false alarms), and findings
+    resting on purchases Meta is still filling in are marked **Early**.
+  - Checks: a vertical-video "fixed" mark shows the problem again after 30 days without "Read again now".
+  - Today's Google cards: "riddhi" counts as Ridhi's own name, so a search for it is never suggested as a negative
+    keyword (the one misspelling in a year of Ridhi's search terms; owner: "Add riddhi").
+  - Audiences: groups with 1 to 4 sales are marked "few sales"; a line says the lists split the same sales.
+  - Overview and the company view: a range that includes today compares its finished days with as many days of the
+    comparison, so a half day is never compared with a full one; the tile shows both figures and the comparison's
+    dates end on the last day compared ("…, today left out"). In the company view a brand still on its today alone
+    adds nothing to the change. The funnel and Campaigns comparisons are unchanged.
+
+## 2026-12-18 (Instagram: phase B plan for suggested creators)
+
+### Added
+- **Plan for suggested home-and-living creators** (owner, 18 Dec 2026: "Write the plan", while the Instagram token
+  is awaited): `docs/plans/instagram-creator-suggestions.md`. A daily read on the Droplet of the posts that tag us
+  and the captions of brands the team watches, through Meta's official access only; at most 60 profiles read and
+  20 new suggestions a day; Approve, Not for us, Message and I sent it on Instagram > Creators. Reviewer PASS on
+  the second read. Revised the same day after the owner's answers: the system finds creators itself (brands like
+  ours, creators they name, a manual check by handle), people who tag us only under the owner's rule, and the
+  creators we worked with before analysed for sales and engagement (Work with again). Reviewer PASS again. Waits
+  for the owner's list, the token, a read-only token check and the owner's approval; nothing built.
+
+## 2026-12-18 (Instagram > Sales and tracked links, switched off)
+
+### Added
+- **Instagram module, part 3, phase A** (owner, 18 Dec 2026: "approve the plan as recommended, build phase A";
+  `docs/plans/instagram-sales-and-creator-finder.md`), behind `INSTAGRAM_SALES` (off; works only while
+  `INSTAGRAM_CALENDAR` is on). No new access, no outside call, no background job.
+  - **Instagram > Sales** (new sidebar page, before Creators): orders and net sales Instagram brought over 7, 30 or 90
+    days against the days before, each brand on its own store day. Counted from the buyer's first visit as Shopify
+    records it: "Instagram ads" (an Instagram visit tagged as paid) and "Our own Instagram" (posts, bio, stories,
+    tagged `utm_source=instagram`/`ig`). Test, cancelled and fully refunded orders are left out; net is total minus
+    refunds. Share of all orders, 13 weeks as a chart, and creator-code sales beside the total, never added (they
+    may count later-refunded orders). On All the brands are added, with each brand's figure under it; money is
+    never added across two currencies. "Where they landed" (top store pages) loads only when opened.
+  - **Who sees money** (owner's decision 5): owners, admins and Full access to Instagram or Home. View-only roles get
+    orders and shares; the server empties the amounts.
+  - **Tracked links**: a card on Lists with each brand's bio and story links (and one with the team's own word),
+    and a "Copy tracked link" box on every post, tagged with the post's short name and format. Built on the screen,
+    nothing saved; changing the bio is done on Instagram.
+  - **Database**: two read-only grouping views, `ig_visit_daily` and `ig_visit_pages`
+    (`new-database-sql/instagram_sales.sql`, rollback drops only the views). **Run on the ERP database 18 Dec 2026**
+    at the owner's request; the views' 90-day order counts and totals equal `shop_order`'s for both brands, and the
+    30-day figures equal a direct count to the cent. One page open reads the visit view once (1 read of 1,000 rows
+    for 7/30 days, 2 for 90 days) and the creator codes beside it. Local app, measured 18 Dec (switch on locally
+    only): 30 days about 0.45 s; 90 days and "Where they landed" about 1 s, because each read of 1,000 rows is one
+    round trip of about 0.3-0.5 s from this computer to the database, run one after another (the database itself
+    answers in about 0.1 s). Every stored Instagram referrer is instagram.com, l.instagram.com or www.instagram.com,
+    so the host rule misses none (no Android-app addresses).
+  - The "Facebook & Instagram shop" line stays hidden until the owner names sales channels 2329312 / 3890849
+    (decision 4).
+
+## 2026-12-18 (Ads: fixes from the tester review)
+
+### Fixed
+Found by a workflow test of the whole Meta Ads module (owner, 18 Dec 2026: "fix all those which can be done without
+my decision"). No switch, no new request when a page opens, no database change. The points that need an owner
+decision are listed in `docs/plans/ads-module.md` (Tester review) and were not changed.
+- **Meta read problems show.** Overview's account line warns when the last read failed (with Meta's reason), when an
+  account was never read, or when Meta figures are more than 3 hours old; an expired sign-in now says "has expired", and one with only hours left "expires within a day".
+- **Campaigns headline** adds only the campaigns the filters show, keeps Meta and Google apart (no Google ROAS judged
+  against the Meta target), and counts "Meta below target"; Google rows get no target colour. Ad sets with the same
+  name are no longer merged into one group row.
+- **Past days on Overview** say "The call on <date>" and no longer show today's to-do list as if it were for then.
+  Today's store line says "not final" while the last days' ad spend is still missing, and hides "Not spending" cards
+  then.
+- **Marks:** Diagnosis Done or Skip holds 7 days, then a leak still found is open again. Budget, rule and offer
+  cards get their own mark per call, so marking one no longer hides a later, different one (old marks of these
+  three kinds show once more). A mark button no longer flashes back before the page has reloaded.
+- **Campaign types:** a campaign budget set as a lifetime budget counts as CBO. Product lines match whole words
+  ("alts" no longer matches "salts"), items before shapes ("Round quilt" is Quilt), "striped" and "scalloped" count.
+- **Comparison days** must end before the chosen days start; the page says what to pick.
+- **Audiences:** a product with spend and no sales says "No sales at all" (was "Nothing to fix"); "too little spend
+  to judge" is said as such. Reasons say "all products" or "this product line" (was "the whole account").
+- **Rules:** "Red" cannot be above "Green", "Lower" above "Raise", or "Stop" above "Scale"; a rupee rate less than
+  half or more than double today's is refused as a typing slip; the highest live discount may be 0 (check off);
+  errors name the setting as the page shows it; unsaved changes (only the fields typed in, so a rule someone else
+  saved meanwhile is never put back) survive moving between tabs, and closing the tab asks.
+- **Meta read:** stops for Meta's ad-account and app limits too, and asks Meta nothing more in a round once a limit
+  is reached; a Meta API version Meta no longer accepts is not retried every 5 minutes; a failed sign-in check keeps
+  the saved expiry; an unexpected error lets go of the account's lock; Diagnosis logs a store report it could not read.
+- **Smaller:** Today says how many cards of a kind wait past the six shown; "Open Set-up check" opens the list the
+  problem is in; Checks shows "What to do" on phones; the Look again day says it is the ad account's day; the hook
+  tooltip says 3-second views ÷ impressions; ad statuses other than active or paused show their own name; a test ad
+  with no post id no longer says "post None"; days live cannot be negative for past ranges.
+- Files: `modules/ads/` (`audiences.py`, `data.py`, `meta.py`, `metrics.py`, `service.py`, `setup_checks.py`,
+  `sync.py`, `today.py`, `today_service.py`), `frontend/src/views/Ads.jsx`, `components/adsAudiences.jsx`,
+  `adsChecks.jsx`, `adsOverview.jsx`, `adsToday.jsx`, `lib/ads.js`, the demo, and tests (new
+  `tests/unit/ads/test_tester_fixes.py`, `frontend/tests/ads-tester-fixes.test.mjs`).
+- Way back: revert this commit; nothing is stored differently, except that marks made after it on budget, rule and
+  offer cards use the new ids and would show once more.
+
+## 2026-12-18 (Tests: two Ads tests stay offline)
+
+### Fixed
+- **Two Ads tests no longer read the local `.env`** (owner, 18 Dec 2026). The Checks tests clear `ADS_CHECK_FIX` (on
+  locally, it made the page read the team's "fixed" marks from the database, which the offline guard refuses), and the
+  one-ad read test clears `CPC_META_AD_ACCOUNT_ID`. Both pass with those settings on or off.
+
+## 2026-12-18 (CRO Why checkouts are left: ways to pay over 30 days)
+
+### Changed
+- **The ways-to-pay tiles in "Why payments fail" cover the last 30 complete days** (owner, 18 Dec 2026), the same
+  days as Shopify's reasons below them, and the line above them names those days. Before, they followed the page's
+  range, so with one day picked they showed 0% failed next to a month of failed tries. Same one ShopifyQL read, now
+  asked for 30 days (`checkout_why.payment_window`, shared with `payment_failures`); no new request. The kept
+  answer now carries the store's today in its key. Card brands and card countries still follow the page's days.
+  A way to pay in "What stands out" and the "Ways to pay" table under All figures say "Last 30 complete days: ...",
+  since they stand beside figures for the page's days; a reading stopped early keeps the 30-day ways answer instead
+  of asking Shopify again (reviewer).
+
+## 2026-12-18 (Ads > Audiences: clearer page)
+
+### Changed
+- **Ads > Audiences is easier to read** (owner, 18 Dec 2026: "B's layout with C's tables", B's age and gender grid,
+  clearer names). No switch; same one request when the page opens, no new database reads.
+  - Four answers first: best age group, best placement, biggest waste, and the best device (All products) or the top
+    buyer state (one product). The server picks them (`audiences.highlights`): the best is the highest Meta ROAS
+    among rows that have spent enough to judge and are not flagged; the biggest waste is the flagged row with the
+    most spend, a no-sale row before a low-ROAS one.
+  - Age and gender is a grid of women and men by age, oldest first, each box coloured against the list (`age_grid`,
+    `grid_tone`): deep green at or above its Meta ROAS, light green under it, amber under half, red no sales, grey too
+    little spend to judge, "No spend" where Meta spent nothing. Age or gender Meta could not tell is one share under
+    the grid. Every list row carries the same colour ("tone"), so a box and its flag never disagree.
+  - The other lists are tables with a Meta ROAS bar, two columns with no gap; "Needs attention" sits beside them and
+    a tap on a row shows what to do.
+  - Names: Showing "All products" (was "Whole account"), "Who buys: age and gender", "Where ads show", "Device ads
+    are seen on", "Where ads show, by device", "Needs attention" (was "To look at"), "Where buyers live (US states)",
+    "Winning ads to remake for …"; columns "% of ad spend", "Meta ROAS" (Meta's own figure, not blended), "Why it's
+    flagged", "Items sold"; the first column names the row (Age group, Placement, Device) instead of "Segment";
+    "No sales". The Ads > Today cards made from these rows now say "All products · Where ads show" and so on.
+  - Phones: two answers a row; the Purchases column hides and "Why it's flagged" moves under the group's name.
+- Files: `modules/ads/audiences.py`, `service.py`, `today.py`, `frontend/src/components/adsAudiences.jsx`,
+  `globals.css` (the `aud-` rules), the demo (`demo/modules/ads.js`) and tests (`test_audiences.py`,
+  `test_today.py`, `frontend/tests/demo-ads.test.mjs`).
+- Way back: revert this commit; nothing is stored, so no data changes.
+- **"Meta only" instead of the platform switch** on the Ads pages that have Meta figures only (Audiences, Checks,
+  Creatives, ABO → CBO, Diagnosis; owner, 18 Dec 2026). There the All / Meta / Google switch changed nothing, and
+  Google quietly sent you back to the Overview. Overview and Campaigns keep the switch. File: `frontend/src/views/Ads.jsx`;
+  test in `frontend/tests/demo-ads.test.mjs`.
+
+## 2026-12-17 (Ads Checks: Mark fixed and Read again now, switched off)
+
+### Added
+- **Mark fixed and Read again now on Ads > Checks** (owner, 17 Dec 2026; `docs/plans/ads-check-fixed.md`), behind
+  `ADS_CHECK_FIX` (off). A person with Full access to Ads can mark a problem fixed: it moves to Clear at once ("waiting
+  for Meta to confirm") and comes back to To fix, with who marked it, if a Meta read that started after the mark still
+  finds it. "Not fixed" takes a mark back. "Read again" reads one ad from Meta now (1-2 calls, once per ad every 5
+  minutes, on the live copy only) for its page, offer, claim and picture checks. The mark is the same as Today's for
+  that card, so both pages agree; a Done Checks card on Today also reopens when a later read still finds it. A vertical
+  version mark waits for Read again (the hourly read does not read pictures again). Every mark and read again is in the
+  audit log. No SQL; no Claude spend.
+
+### Changed
+- A Checks problem's id no longer shifts when another problem on the same ad goes: offer and claim problems are named by
+  their words, others counted within their own check. Some Today set-up cards marked Done or Dismissed before this show
+  again once.
+
+## 2026-12-17 (Instagram: creators and barter gifting, switched off)
+
+### Added
+- **Instagram module, part 2, phase A** (owner, 17 Dec 2026; `docs/plans/instagram-creators.md`, built as
+  recommended), behind `INSTAGRAM_CREATOR_WORK` (off; works only while `INSTAGRAM_CALENDAR` is on). Two new sidebar
+  pages, **Creators** and **Collaborations**, and a creators part on Lists. Barter only: no fees, nothing paid.
+  - **Creators**: one record per Instagram handle (shared by both brands). The team types the numbers read on the
+    profile (followers, median likes, comments and Reel views, sponsored share, US audience); engagement and view
+    rates and red flags follow (starting cut-offs: engagement below 0.2% from 50,000 followers, Reel views below 2%,
+    numbers older than 30 days, over 50% sponsored). Four gates (public, mostly US, no bought followers, posted in
+    30 days) decide which decisions are allowed; seven criteria rated 0-5, weighted to 100, give the score.
+    Search, a decision filter and archive. Only a public email, a contact channel and an optional region are kept: no
+    address or phone. "Do not work with" keeps only the handle, the flag and the reason; **Forget** deletes the
+    creator and their history for good (the handle must be typed), and rounds keep only their counted code results.
+  - **Collaborations**: one gift round per creator and brand, through 20 stages (shortlisted to closed), each dated
+    or skipped by hand; "Gift sent" is a date the team types (Amazon MCF left out). Reminders follow the team's
+    timings (warm-up 7 days, follow-ups +4 then +7, arrival check +7, content due +28, two gentle reminders 7 days
+    apart, re-check 90 days), moved off days off. Results per brand for 30/90/365 days: gifts sent, posts received,
+    discount-code orders and net sales (from the Sync job's stored sales, never Shopify; "not available" when they
+    cannot be read), gift cost per post (product cost, typed), and a line per creator. **Plan a reshare** puts a
+    Community post in the calendar with its six steps, linked to the round.
+  - **Today** gets a Creators card (late, today, next 7 days) linking to the round or creator.
+  - **Messages** (first message, follow-up, agreement, brief, arrival check) are filled in as plain text to copy;
+    the team edits them on Lists, with warnings for claims not confirmed and agreement or brief parts missing.
+  - Choosing "Closed as" (repeat partner, one-off, do not work with) closes the round that day, so it stops
+    reminding. A creator marked "Do not work with", or with a round closed that way, gets no reminders and no new
+    round; marking them also clears their earlier history lines, keeping one.
+  - A typed date more than 5 years from today (a stage, content due, rights, a re-check) is refused, and a stage
+    date saves when the box is left, not on each keystroke.
+  - Results show the share of gifts that became posts.
+  - Saves carry the record's version; ids are made on the page, so a double click saves once.
+  - Needs `new-database-sql/instagram_creator_work.sql` (run on the ERP database 17 Dec 2026). Phase B (reading creator numbers from Meta) waits
+    for a token check with the owner.
+
+### Changed
+- Instagram Today reads the stored settings once and passes them on (it read them twice).
+
+## 2026-12-17 (Instagram: the post calendar, switched off)
+
+### Added
+- **Instagram module, part 1** (owner, 17 Dec 2026; `docs/plans/instagram-calendar.md`, approved as recommended),
+  behind `INSTAGRAM_CALENDAR` (off). A new sidebar module with Today, Calendar, Ideas, Scripting, Shoot & edit,
+  Verification and Lists (Advanced).
+  - Every post goes **Idea → Script → Shoot → Editing → Verification → Post**. Each step has an owner and a due date
+    counted back from the post date by format (Reel, Carousel, Single image, Story); a step due on a day off moves to
+    the working day before. A date set by hand stays until "Auto". Steps can be skipped: the calendar reminds, never
+    blocks. Verification can send a post back to Script or Editing with a note.
+  - **Today** lists late, due today and next 7 days, for everyone or one person. **Calendar** shows posts on their
+    post date or every open step on its due day (All work), as a month or a list, filtered by purpose,
+    format, pillar, step, person and late. A step links to the page where its work is done, with the post open over it.
+  - Every post has a **purpose** (educational, informational, product, conversion, inspirational, community; the team
+    edits the list), a pillar and a format. The month's purpose mix and each brand's **share of posts with AI-made
+    media** (amber above 5%, red above 10%) show on Today and the calendar.
+  - The post panel checks the words against the confirmed claims (Ads claims list), more than 5 hashtags, and AI media
+    without Instagram's AI label; each warning can be ticked as read.
+  - The team writes, edits, copies and archives ideas (22 starting ideas from the playbook) and puts one in the
+    calendar.
+  - Shoot & edit keeps the **footage and edit links** on the post. A post **at risk** (a step late) offers "Move to"
+    the first date that gives every open step its lead time again. Today and Verification rows show how many
+    warnings a post still has.
+  - Today reads late work apart from this week's, most recent first, so old steps never push today's off the page;
+    past 200 late steps it says how many there are.
+  - Saves carry the post's (or the lists') version: a change from an older copy is refused with who changed it
+    first. A new post or idea gets its id on the page, so a double click saves one. If a post's steps cannot be stored
+    after the post itself was saved, the message names the post and says what to do.
+  - Needs `new-database-sql/instagram_calendar.sql` and `access_instagram_section.sql` (run on the ERP database 17 Dec 2026). One request when a
+    page opens; no outside service, no Claude spend, no background job.
+
+### Changed
+- Settings → Team lists the **Instagram** access section only while its switch is on (as My creatives already was);
+  the sidebar now leaves out a whole module whose switch is off (before, only single pages could be switched off).
 ## 2026-12-18 (CRO: payment alerts in What to do now)
 
 ### Added

@@ -416,3 +416,15 @@ def test_under_30_clicks_is_too_few_to_judge() -> None:
 
 def test_no_clicks_is_never_judged_even_with_no_minimum() -> None:
     assert sc.page_load_problem(0, 0, {**RULES, "page_load_min_clicks": 0}) is None
+
+
+# --- a problem keeps its id when the words around it change (tester review, 18 Dec 2026) ------
+def test_an_offer_problem_is_named_by_its_discount_not_the_live_offer_words() -> None:
+    (before,) = offers("Save up to 75% today", live="Up to 50% off sitewide")
+    (after,) = offers("Save up to 75% today", live="Winter sale: up to 50% off")
+    assert before["key"] == after["key"] == "pct75"
+
+
+def test_an_unknown_code_is_named_by_the_code() -> None:
+    (p,) = offers("Use code BFS40 at checkout")
+    assert p["key"] == "code-BFS40"

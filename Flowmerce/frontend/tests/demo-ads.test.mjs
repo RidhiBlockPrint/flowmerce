@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
-import { CAMPAIGN_COLUMNS, DEFAULT_RANGE, filterAds, filterCampaigns, platformFor, ratioTone, sortRows, tabsFor, writeEach } from '../src/lib/ads.js';
+import { CAMPAIGN_COLUMNS, DEFAULT_RANGE, TABS, filterAds, filterCampaigns, platformFor, ratioTone, sortRows, tabsFor, writeEach } from '../src/lib/ads.js';
 import { groupStrip, presetRange, stripFrom } from '../src/lib/cro.js';
 import { platformLines } from '../src/demo/modules/ads.js';
 
@@ -258,6 +258,14 @@ test('a one-platform tab is hidden while the other platform is chosen, and force
     assert.equal(platformFor('overview', 'nonsense'), 'all');
 });
 
+test('a one-platform tab says Meta only instead of the platform switch (owner, 18 Dec 2026)', () => {
+    const view = readFileSync(new URL('../src/views/Ads.jsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    assert.match(view, /tabDef\.only \? <OnePlatform platform=\{tabDef\.only\}\/>\n\s*: <Seg label="Platform"/);
+    assert.match(view, /\{PLATFORM_LABEL\[platform\]\} only<\/span>/);
+    assert.doesNotMatch(view, /tab: null, campaign: null \} : \{\}/, 'no jump back to the Overview from the switch');
+    assert.deepEqual(TABS.filter((t) => t.only === 'meta').map((t) => t.key), ['checks', 'creatives', 'gap', 'audiences', 'diagnosis']);
+});
+
 test('the default range is the last 7 complete days, picked with the shared date picker keys', () => {
     assert.equal(DEFAULT_RANGE, 'last-7-days');
     assert.deepEqual(presetRange(DEFAULT_RANGE, '2026-11-24'), { from: '2026-11-17', to: '2026-11-23' });
@@ -416,7 +424,7 @@ test('Ads > Checks (team feedback, 12 Dec 2026): its own page under Today, Meta 
     assert.equal(tab.only, 'meta');
     assert.ok(!tab.range, 'no range bar: the checks read the live ads now');
     const view = readFileSync(new URL('../src/views/Ads.jsx', import.meta.url), 'utf8');
-    assert.match(view, /tab === 'checks' \? <AdsChecksTab brand=\{brand\}\/>/);
+    assert.match(view, /tab === 'checks' \? <AdsChecksTab brand=\{brand\} part=\{sp\.get\('part'\)\}\/>/);
     for (const k of ['page', 'offer', 'budget', 'vertical', 'mix', 'few_ads', 'fresh', 'page_load']) assert.ok(CHECK_KIND[k], k);
     assert.deepEqual(Object.keys(CHECK_TONE), ['fix', 'look']);
 });
@@ -446,6 +454,32 @@ test('Checks point 7 (12 Dec 2026): a not-live-yet ad is listed but never clear,
     await assert.rejects(demoRequest('PATCH', '/ads/rules?brand=ridhi', { page_load_min_pct: 101 }), (e) => e.status === 400);
     const view = readFileSync(new URL('../src/components/adsChecks.jsx', import.meta.url), 'utf8');
     assert.match(view, /p\.planned \? .*Not live yet/);
+});
+
+test('Checks: Mark fixed moves a problem to waiting, Not fixed and Read again put it back (owner, 17 Dec 2026)', async () => {
+    resetDemo();
+    const post = (path, body) => demoRequest('POST', `/ads/checks/${path}?brand=ridhi`, body);
+    const before = await get('/ads/checks?brand=ridhi');
+    assert.deepEqual(before.marked, []);
+    assert.deepEqual(before.fix.reread_checks, ['claim', 'offer', 'page', 'vertical']);
+    const page = before.problems.find((p) => p.check === 'page' && !p.planned);
+    assert.equal((await post('fixed', { id: page.id })).state, 'marked');
+    const marked = await get('/ads/checks?brand=ridhi');
+    assert.ok(!marked.problems.some((p) => p.id === page.id), 'off To fix');
+    assert.deepEqual(marked.marked.map((p) => p.id), [page.id]);
+    assert.equal(marked.marked[0].marked.by, 'Demo user');
+    assert.equal((await post('fixed', { id: page.id, fixed: false })).state, 'open');
+    assert.ok((await get('/ads/checks?brand=ridhi')).problems.some((p) => p.id === page.id), 'back on To fix');
+    await post('fixed', { id: page.id });
+    const read = await post('read-again', { ad_id: page.ad_id });
+    assert.ok(read.still.some((p) => p.id === page.id), 'the demo always still finds it');
+    assert.deepEqual((await get('/ads/checks?brand=ridhi')).marked, []);
+    const mix = before.problems.find((p) => p.check === 'mix');
+    await assert.rejects(post('read-again', { ad_id: mix.ad_id }), (e) => e.status === 404);
+    await assert.rejects(post('fixed', { id: 'page:nobody:0' }), (e) => e.status === 404 && /reload/.test(e.message));
+    const view = readFileSync(new URL('../src/components/adsChecks.jsx', import.meta.url), 'utf8');
+    assert.match(view, /useChangeable\('ads'\)/, 'buttons only with Full access to Ads');
+    assert.match(view, /fix\.reread_checks\.includes\(p\.check\)/, 'Read again only where a read can settle it');
 });
 
 test('Audiences: a segment is flagged only after 1.5× the line\'s cost per purchase, for no sale or ROAS under half (team feedback, 12 Dec 2026)', async () => {
@@ -496,8 +530,48 @@ test('Audiences: the whole account has device, placement, combination and age li
     const tablet = account.who[0].segments.find((s) => s.segment === 'tablet');
     assert.equal(tablet.label, 'Tablets');
     assert.equal(tablet.flag?.kind, 'weak');
-    assert.match(tablet.flag.why, /for the whole account\.$/);
+    assert.match(tablet.flag.why, /for all products\.$/);
     assert.ok(account.look_at.every((s) => s.flag) && account.look_at.length <= 15);
+});
+
+test('Audiences: four answers, a colour on every row and the age grid, as the server gives them (owner, 18 Dec 2026)', async () => {
+    resetDemo();
+    const { account, lines } = await get('/ads/audiences?brand=ridhi');
+    assert.deepEqual(account.highlights.map((c) => c.title), ['Best age group', 'Best placement', 'Biggest waste', 'Best device']);
+    assert.deepEqual(account.who.map((v) => v.label), ['Device ads are seen on', 'Where ads show', 'Where ads show, by device', 'Who buys: age and gender']);
+    assert.deepEqual(account.who.map((v) => v.segment_word), ['Device', 'Placement', 'Placement and device', 'Age group']);
+    for (const v of account.who) {
+        for (const s of v.segments) {
+            assert.equal(s.flag ? s.flag.kind : null, ['no_sale', 'weak'].includes(s.tone) ? s.tone : null, `${v.split} ${s.segment}: colour and flag agree`);
+        }
+    }
+    const best = account.highlights[0];
+    const judged = account.who.find((v) => v.split === 'age_gender').segments.filter((s) => s.tone === 'above' || s.tone === 'below');
+    assert.equal(best.roas, Math.max(...judged.map((s) => s.roas)), 'the best age group has the highest ROAS of the judged rows');
+    const waste = account.highlights[2];
+    assert.equal(waste.name, account.look_at.find((s) => s.flag.kind === 'no_sale').label, 'a no-sale row is the biggest waste');
+    const grid = account.who.find((v) => v.split === 'age_gender').grid;
+    assert.deepEqual(grid.rows.map((r) => r.age), ['65+', '55-64', '45-54', '35-44', '25-34', '18-24']);
+    assert.equal(grid.rows[2].cells[1], null, 'no men 45-54 in the sample: the box says No spend');
+    const quilt = lines.find((l) => l.key === 'quilt');
+    assert.deepEqual(quilt.highlights[3], { key: 'top_state', title: 'Top buyer state', name: quilt.states[0].state, share_pct: quilt.states[0].share_pct, sales: quilt.states[0].sales });
+});
+
+test('Audiences screen: answers first, age and gender as the grid, two columns, no Whole account or Segment wording', () => {
+    const view = readFileSync(new URL('../src/components/adsAudiences.jsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
+    const all = view.slice(view.indexOf('function AllProductsView'), view.indexOf('function LineView'));
+    const line = view.slice(view.indexOf('function LineView'), view.indexOf('/* ---'));
+    const order = (part, names) => names.map((n) => part.indexOf(n)).every((i, k, xs) => i > -1 && (k === 0 || i > xs[k - 1]));
+    assert.ok(order(all, ['<Answers', 'aud-col', '<AgeGridCard', 'by.placement', 'by.position', 'by.device', '<AttentionCard']), 'All products: answers; left the grid then the combination; right placements, devices, needs attention');
+    assert.ok(order(line, ['<Answers', '<AgeGridCard', 'by.placement', '<AttentionCard', '<StatesCard', '<RemakeCard']), 'a product: left the grid then the combination; right needs attention then states; remake below');
+    assert.match(line, /<\/div>\n      <\/div>\n      <RemakeCard/, 'the remake card sits under both columns, the whole width');
+    assert.match(css, /\.aud-cols \{[^}]*align-items: start/, 'columns keep their own height: no card stretched to its neighbour (owner, 18 Dec 2026)');
+    assert.doesNotMatch(view.slice(view.indexOf('import ')), /Whole account|>Segment<|To look at|Share of spend/, 'the old names are gone (the header keeps the history)');
+    assert.match(view, /<option value=\{ALL\}>All products<\/option>/);
+    assert.doesNotMatch(view, /roas >= |roas < |weak_pct \/ 100/, 'colours come from the server, not worked out here');
+    assert.doesNotMatch(view, /[Uu]nder half|half as well/, 'the weak cut-off is the Rules setting, never a fixed half (reviewer, 18 Dec 2026)');
+    assert.match(view, /NO_ANSWER\[c\.reason \?\? c\.key\]/, 'a missing best answer says why');
 });
 
 test('Today: placement or audience cards come only from device, placement and age rows and open Audiences', async () => {

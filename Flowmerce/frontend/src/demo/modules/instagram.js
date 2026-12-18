@@ -1,0 +1,271 @@
+/**
+ * Demo answers for Instagram (owner, 17 Dec 2026; docs/plans/instagram-calendar.md), in the shapes the server sends
+ * (backend modules/instagram/service.py). Made-up posts, ideas and team names; dates are relative to today so the
+ * demo always has something late, due today and due this week. A simplified copy of the server's date rules, enough to
+ * show the screens: the real rules (and their tests) are the server's. The collection is created on first use, so an
+ * older browser snapshot keeps working without a version bump.
+ */
+import { DemoError, clone, dayAgo } from '../util.js';
+
+const STEPS = ['idea', 'script', 'shoot', 'editing', 'verification', 'post'];
+const STEP_LABEL = { idea: 'Idea', script: 'Script', shoot: 'Shoot', editing: 'Editing', verification: 'Verification', post: 'Post' };
+const LEAD = {
+  reel: { idea: 14, script: 10, shoot: 7, editing: 4, verification: 2, post: 0 },
+  carousel: { idea: 10, script: 7, shoot: 5, editing: 3, verification: 2, post: 0 },
+  image: { idea: 7, script: 5, shoot: 4, editing: 2, verification: 1, post: 0 },
+  story: { idea: 3, script: 2, shoot: 2, editing: 1, verification: 1, post: 0 },
+};
+const LISTS = {
+  purpose: [['educational', 'Educational', '#2f6fb0'], ['informational', 'Informational', '#5a8f7b'], ['product', 'Product', '#b5652b'],
+    ['conversion', 'Conversion', '#b23a48'], ['inspirational', 'Inspirational', '#8a5fb0'], ['community', 'Community', '#c29a2b']],
+  pillar: [['craft', 'Craft and process', '#7a5c3e'], ['styling', 'Styling', '#4f7a8a'], ['product_offer', 'Product and offer', '#b5652b'],
+    ['education_care', 'Education and care', '#2f6fb0'], ['customers', 'Customers and creators', '#c29a2b']],
+  format: [['reel', 'Reel', '#b23a48'], ['carousel', 'Carousel', '#2f6fb0'], ['image', 'Single image', '#5a8f7b'], ['story', 'Story', '#8a5fb0']],
+};
+const PEOPLE = [
+  { id: 'a1111111-1111-4111-8111-111111111111', name: 'Asha (demo)', active: true },
+  { id: 'b2222222-2222-4222-8222-222222222222', name: 'Ravi (demo)', active: true },
+  { id: 'c3333333-3333-4333-8333-333333333333', name: 'Meera (demo)', active: true },
+];
+const ZONES = { ridhi: 'America/New_York', cpc: 'America/Phoenix' };
+// [brand, title, format, purpose, pillar, post day from today, steps done, owner index, ai]
+const POSTS = [
+  ['ridhi', 'Quilt flipped, side A then side B', 'reel', 'product', 'product_offer', 3, 4, 0, false],
+  ['cpc', 'How to care for a block-printed quilt', 'carousel', 'educational', 'education_care', 6, 1, 1, false],
+  ['ridhi', 'Set the table in 30 seconds', 'reel', 'inspirational', 'styling', 12, 1, 2, false],
+  ['cpc', 'One print, five products', 'carousel', 'product', 'product_offer', 1, 5, 0, false],
+  ['ridhi', 'Day in the workshop', 'reel', 'informational', 'craft', 20, 0, 1, false],
+  ['ridhi', 'Colour pairing: indigo, rust, sage', 'image', 'inspirational', 'styling', -4, 6, 2, true],
+];
+const IDEAS = [
+  ['Vacuum-packed quilt cut open and puffing up', 'reel', 'product', 'This quilt arrived flat.'],
+  ['What is hand block printing? in 8 slides', 'carousel', 'educational', ''],
+  ['Block-stamp sound: the thud, the lift, the repeat', 'reel', 'inspirational', ''],
+  ['Gift guide by recipient: hostess, housewarming', 'carousel', 'conversion', ''],
+];
+
+const day = (offset) => dayAgo(-offset);
+const addDays = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const isSunday = (iso) => new Date(`${iso}T12:00:00Z`).getUTCDay() === 0;
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+const uuid = (n) => `d${String(n).padStart(7, '0')}-0000-4000-8000-000000000000`;
+
+function dueDates(postDay, format) {
+  const lead = LEAD[format] ?? LEAD.reel;
+  return Object.fromEntries(STEPS.map((s) => {
+    if (s === 'post') return [s, postDay];
+    let d = addDays(postDay, -lead[s]);
+    if (isSunday(d)) d = addDays(d, -1);
+    return [s, d];
+  }));
+}
+
+function flag(step, t) {
+  if (step.state !== 'todo') return '';
+  if (step.due_on < t) return 'late';
+  return step.due_on <= addDays(t, 1) ? 'soon' : '';
+}
+
+function ensure(db) {
+  if (db.instagram) return db.instagram;
+  const posts = POSTS.map(([brand, title, format, purpose, pillar, offset, done, owner, ai], i) => {
+    const publish_day = day(offset);
+    const due = dueDates(publish_day, format);
+    return {
+      id: uuid(i + 1), brand, title, format, purpose, pillar, publish_day, publish_at: `${publish_day}T15:00:00.000Z`, ai_media: ai,
+      ai_label_on: ai, archived: false, version: 1, hook: '', script: '', shot_list: '', voiceover: '', on_screen_text: '', caption: '', cta: '',
+      hashtags: '', audio: '', alt_text: '', notes: '', products: [], assets: [], read_warnings: [], instagram_url: '', posted_at: null,
+      steps: STEPS.map((s, k) => ({ step: s, owner_id: PEOPLE[(owner + k) % PEOPLE.length].id, due_on: due[s], due_by_hand: false,
+        state: k < done ? 'done' : 'todo', done_on: k < done ? due[s] : null })),
+    };
+  });
+  posts[0].hashtags = '#blockprint #quilt #handmade #bedding #homedecor #cotton #reversible'; // 7: shows a warning
+  const ideas = IDEAS.map(([title, format, purpose, hook], i) => ({
+    id: uuid(100 + i), brand: 'both', store_id: null, title, description: '', format, purpose, pillar: '', hooks: hook ? [hook] : [],
+    products: [], shoot_needs: '', season: '', source: 'playbook', archived: false, version: 1, updated_at: dayAgo(i),
+  }));
+  db.instagram = { posts, ideas, history: [], lists: null, lead_times: null, days_off: [7], lists_version: 0 };
+  return db.instagram;
+}
+
+export function seed(db) { ensure(db); }
+
+function frame(ig) {
+  const lists = ig.lists ?? Object.fromEntries(Object.entries(LISTS).map(([k, rows]) => [k, rows.map(([key, label, colour]) => ({ key, label, colour }))]));
+  return {
+    today: today(), team_timezone: 'Asia/Kolkata', brands: { ridhi: { timezone: ZONES.ridhi, storefront: 'ridhiblockprint.com' }, cpc: { timezone: ZONES.cpc, storefront: 'cottonprintclub.com' } },
+    lists, lead_times: ig.lead_times ?? clone(LEAD), days_off: ig.days_off, lists_version: ig.lists_version ?? 0, people: PEOPLE,
+    steps: STEPS.map((key) => ({ key, label: STEP_LABEL[key] })),
+  };
+}
+
+const forBrand = (brand) => (p) => !brand || brand === 'all' || p.brand === brand;
+const brief = (p, t) => ({ ...clone(p), steps: p.steps.map((s) => ({ ...s, flag: flag(s, t) })),
+  at_risk: !p.archived && p.steps.some((s) => s.step !== 'post' && flag(s, t) === 'late') });
+const aiShare = (posts) => {
+  const live = posts.filter((p) => !p.archived);
+  const ai = live.filter((p) => p.ai_media).length;
+  const share = live.length ? ai / live.length : 0;
+  return { posts: live.length, ai_posts: ai, share, level: share > 0.1 ? 'red' : share > 0.05 ? 'amber' : '' };
+};
+const aiByBrand = (posts, brand) => Object.fromEntries(['ridhi', 'cpc'].filter((b) => !brand || brand === 'all' || b === brand)
+  .map((b) => [b, aiShare(posts.filter((p) => p.brand === b))]));
+
+// The server's brand-rule warnings, cut down to the two the demo can show without the claims list.
+function warningsOf(p) {
+  const out = [];
+  if ((`${p.hashtags} ${p.caption}`.match(/#\w+/g) ?? []).length > 5) out.push({ key: 'hashtags', text: 'More than 5 hashtags: Instagram allows 5.' });
+  if (p.ai_media && !p.ai_label_on) out.push({ key: 'ai_label', text: "AI-made media: switch Instagram's AI label on." });
+  return out.filter((w) => !p.read_warnings.includes(w.key));
+}
+
+// While a post is at risk: the first date from today that gives its open, automatically dated work steps their time.
+function moveTo(p, t) {
+  if (p.archived || !p.steps.some((s) => s.step !== 'post' && flag(s, t) === 'late')) return null;
+  const open = p.steps.filter((s) => s.step !== 'post' && s.state === 'todo' && !s.due_by_hand).map((s) => s.step);
+  for (let i = 0; open.length && i <= 120; i += 1) {
+    const d = addDays(t, i);
+    const due = dueDates(d, p.format);
+    if (open.every((s) => due[s] >= t)) return d > p.publish_day ? d : null;
+  }
+  return null;
+}
+
+function stepItems(ig, brand, steps, until) {
+  const t = today();
+  return ig.posts.filter((p) => !p.archived && forBrand(brand)(p)).flatMap((p) => p.steps
+    .filter((s) => s.state === 'todo' && s.due_on <= until && (!steps || steps.includes(s.step)))
+    .map((s) => ({ post_id: p.id, step: s.step, step_label: STEP_LABEL[s.step], owner_id: s.owner_id, due_on: s.due_on, state: s.state,
+      flag: flag(s, t), title: p.title, format: p.format, purpose: p.purpose, publish_day: p.publish_day, publish_at: p.publish_at,
+      version: p.version, brand: p.brand, warnings: warningsOf(p).length })))
+    .sort((a, b) => a.due_on.localeCompare(b.due_on));
+}
+
+function findPost(ig, id) {
+  const p = ig.posts.find((x) => x.id === id);
+  if (!p) throw new DemoError(404, `No post ${id}: it may have been archived; reload the page.`, 'not_found');
+  return p;
+}
+
+function claim(p, version) {
+  if (Number(version) !== p.version) throw new DemoError(409, 'This post was changed by someone else a moment ago: reload to see it, then try again.', 'conflict');
+  p.version += 1;
+}
+
+function postPage(ig, id) {
+  const p = findPost(ig, id);
+  return { ...frame(ig), post: { ...brief(p, today()), move_to: moveTo(p, today()) }, warnings: warningsOf(p),
+    history: ig.history.filter((h) => h.entity_id === id).slice(0, 50) };
+}
+
+const note = (ig, id, change, extra) => ig.history.unshift({ entity: 'post', entity_id: id, change, note: extra ?? null, by_user: 'demo@flowmerce.invalid', at: new Date().toISOString() });
+
+export const routes = [
+  ['GET', '/instagram/today', ({ query, db }) => {
+    const ig = ensure(db);
+    const t = today();
+    const items = stepItems(ig, query.brand, null, addDays(t, 7)).filter((i) => !query.person || i.owner_id === query.person);
+    const month = ig.posts.filter((p) => forBrand(query.brand)(p) && p.publish_day.startsWith(t.slice(0, 7)));
+    const late = items.filter((i) => i.due_on < t);
+    return { ...frame(ig), groups: { late, today: items.filter((i) => i.due_on === t), week: items.filter((i) => i.due_on > t) },
+      late_total: late.length, ai: aiByBrand(month, query.brand) };
+  }],
+  ['GET', '/instagram/calendar', ({ query, db }) => {
+    const ig = ensure(db);
+    const posts = ig.posts.filter(forBrand(query.brand)).map((p) => brief(p, today()));
+    const inMonth = posts.filter((p) => p.publish_day.startsWith(query.month));
+    const mix = {};
+    inMonth.filter((p) => !p.archived).forEach((p) => { mix[p.purpose] = (mix[p.purpose] ?? 0) + 1; });
+    return { ...frame(ig), month: query.month, posts, mix, ai: aiByBrand(inMonth, query.brand) };
+  }],
+  ['GET', '/instagram/work/:kind', ({ params, query, db }) => {
+    const steps = { scripting: ['script'], shoot: ['shoot', 'editing'], verification: ['verification'] }[params.kind];
+    if (!steps) throw new DemoError(400, `Unknown work list '${params.kind}'.`, 'bad_request');
+    const ig = ensure(db);
+    const items = stepItems(ig, query.brand, steps, addDays(today(), 366));
+    return { ...frame(ig), kind: params.kind, items: items.slice(0, 50), total: items.length, page: 0 };
+  }],
+  ['GET', '/instagram/ideas', ({ query, db }) => {
+    const ig = ensure(db);
+    const ideas = ig.ideas.filter((i) => i.archived === (query.archived === '1') && (i.brand === 'both' || forBrand(query.brand)(i)));
+    return { ...frame(ig), ideas: clone(ideas), total: ideas.length, page: 0 };
+  }],
+  ['GET', '/instagram/posts/:id', ({ params, db }) => postPage(ensure(db), params.id)],
+  ['GET', '/instagram/lists', ({ db }) => frame(ensure(db))],
+  ['POST', '/instagram/posts', ({ body, db }) => {
+    const ig = ensure(db);
+    if (ig.posts.some((p) => p.id === body.id)) return postPage(ig, body.id);
+    if (!body.title?.trim()) throw new DemoError(400, 'Give the post a title.', 'bad_request');
+    const due = dueDates(body.publish_day, body.format);
+    ig.posts.push({ id: body.id, brand: body.brand, title: body.title.trim(), format: body.format, purpose: body.purpose, pillar: body.pillar ?? '',
+      publish_day: body.publish_day, publish_at: `${body.publish_day}T15:00:00.000Z`, ai_media: false, ai_label_on: false, archived: false,
+      version: 1, hook: body.hook ?? '', script: '', shot_list: '', voiceover: '', on_screen_text: '', caption: '', cta: '', hashtags: '',
+      audio: '', alt_text: '', notes: '', products: body.products ?? [], assets: [], read_warnings: [], instagram_url: '', posted_at: null,
+      steps: STEPS.map((s) => ({ step: s, owner_id: null, due_on: due[s], due_by_hand: false, state: 'todo', done_on: null })) });
+    note(ig, body.id, { created: body.title });
+    return postPage(ig, body.id);
+  }],
+  ['PATCH', '/instagram/posts/:id', ({ params, body, db }) => {
+    const ig = ensure(db);
+    const p = findPost(ig, params.id);
+    claim(p, body.version);
+    const { version, publish_time, ...fields } = body; // eslint-disable-line no-unused-vars
+    Object.assign(p, fields);
+    if (fields.publish_day) {
+      p.publish_at = `${fields.publish_day}T15:00:00.000Z`;
+      const due = dueDates(fields.publish_day, p.format);
+      p.steps.forEach((s) => { if (s.state === 'todo' && !s.due_by_hand) s.due_on = due[s.step]; });
+    }
+    note(ig, p.id, Object.fromEntries(Object.keys(fields).map((k) => [k, true])));
+    return postPage(ig, p.id);
+  }],
+  ['PATCH', '/instagram/posts/:id/steps/:step', ({ params, body, db }) => {
+    const ig = ensure(db);
+    const p = findPost(ig, params.id);
+    const s = p.steps.find((x) => x.step === params.step);
+    claim(p, body.version);
+    if (body.state) Object.assign(s, { state: body.state, done_on: body.state === 'done' ? today() : null });
+    if ('owner_id' in body) s.owner_id = body.owner_id;
+    if (body.due_on) Object.assign(s, { due_on: body.due_on, due_by_hand: true });
+    if (body.due_auto) Object.assign(s, { due_on: dueDates(p.publish_day, p.format)[s.step], due_by_hand: false });
+    note(ig, p.id, { step: s.step, ...(body.state ? { state: body.state } : {}) });
+    return postPage(ig, p.id);
+  }],
+  ['POST', '/instagram/posts/:id/send-back', ({ params, body, db }) => {
+    const ig = ensure(db);
+    const p = findPost(ig, params.id);
+    if (!['script', 'editing'].includes(body.to)) throw new DemoError(400, 'A post can be sent back to script or editing only.', 'bad_request');
+    claim(p, body.version);
+    const from = STEPS.indexOf(body.to);
+    const tomorrow = addDays(today(), 1);
+    p.steps.forEach((s, i) => {
+      if (i >= from && i < 5 && (s.step === body.to || s.state === 'done')) Object.assign(s, { state: 'todo', done_on: null, due_on: s.due_on < tomorrow ? tomorrow : s.due_on });
+    });
+    note(ig, p.id, { sent_back_to: body.to }, body.note);
+    return postPage(ig, p.id);
+  }],
+  ['POST', '/instagram/ideas', ({ body, db }) => {
+    const ig = ensure(db);
+    if (!ig.ideas.some((i) => i.id === body.id)) ig.ideas.unshift({ ...body, store_id: null, archived: false, version: 1, updated_at: new Date().toISOString() });
+    return { idea: clone(ig.ideas.find((i) => i.id === body.id)), history: [] };
+  }],
+  ['PATCH', '/instagram/ideas/:id', ({ params, body, db }) => {
+    const ig = ensure(db);
+    const idea = ig.ideas.find((i) => i.id === params.id);
+    if (!idea) throw new DemoError(404, 'No such idea; reload the page.', 'not_found');
+    if (Number(body.version) !== idea.version) throw new DemoError(409, 'This idea was changed by someone else a moment ago: reload to see it, then try again.', 'conflict');
+    const { version, ...fields } = body; // eslint-disable-line no-unused-vars
+    Object.assign(idea, fields, { version: idea.version + 1, updated_at: new Date().toISOString() });
+    return { idea: clone(idea), history: [] };
+  }],
+  ['PUT', '/instagram/lists', ({ body, db }) => {
+    const ig = ensure(db);
+    if (Number(body.lists_version) !== (ig.lists_version ?? 0)) throw new DemoError(409, 'The lists were saved by someone else a moment ago: reload them, then try again.', 'conflict');
+    ig.lists_version = (ig.lists_version ?? 0) + 1;
+    const current = frame(ig).lists;
+    ig.lists = Object.fromEntries(Object.keys(LISTS).map((k) => [k, body[k] ?? current[k]]));
+    if (body.lead_times) ig.lead_times = body.lead_times;
+    if (body.days_off) ig.days_off = body.days_off;
+    return frame(ig);
+  }],
+];

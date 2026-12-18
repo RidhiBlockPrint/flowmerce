@@ -20,7 +20,7 @@ from ..seo.audit import audit
 from ..seo.auth import require_perm
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import scheduler, service, today_service
+from . import check_fix_service, scheduler, service, today_service
 from .config import NEW_DB_SCHEMA, ads_schema
 
 ads = APIRouter(prefix="/api/ads")
@@ -226,6 +226,44 @@ def checks(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """Ads > Checks: live ads and new ad sets with a set-up mistake (team feedback, 12 Dec 2026)."""
     require_perm(request, "view")
     return _call(lambda: service.checks(brand))
+
+
+@ads.post("/checks/fixed")
+def mark_check(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Mark a Checks problem fixed ({id, fixed: true}) or take the mark back (fixed: false). The id
+    is in the body: ids hold colons. Flowmerce only: nothing changes in Meta (ADS_CHECK_FIX)."""
+    user = require_perm(request, "view")
+    problem_id = str((body or {}).get("id") or "")[:300]
+    fixed = (body or {}).get("fixed") is not False
+    mark = check_fix_service.mark_fixed if fixed else check_fix_service.mark_not_fixed
+    out = _call(lambda: mark(brand, problem_id, _who(user)))
+    verb = "Marked fixed" if fixed else "Marked not fixed"
+    audit(user, "ads.check_marked", "ads_check", problem_id, brand, f"{verb}: {out['name']}")
+    return out
+
+
+@ads.post("/checks/read-again")
+def read_check_again(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Read one ad from Meta now ({ad_id}) and check it again (ADS_CHECK_FIX; the live copy only).
+    Read-only toward Meta."""
+    user = require_perm(request, "view")
+    ad_id = str((body or {}).get("ad_id") or "")
+    if not ad_id.isdigit():
+        raise HttpError(400, "Unknown ad: reload the page.", "bad_request")
+    out = _call(lambda: check_fix_service.read_again(brand, ad_id, _who(user)))
+    audit(
+        user,
+        "ads.check_read_again",
+        "ads_ad",
+        ad_id,
+        brand,
+        f"Read again from Meta: {out['name']} ({len(out['still'])} still found)",
+    )
+    return out
 
 
 @ads.get("/today")

@@ -305,3 +305,59 @@ def test_the_ad_list_asks_for_no_picture_or_copy() -> None:
     assert meta.ad_list() == [{"id": "1"}]
     fields = seen[0].url.params["fields"]
     assert fields.endswith("creative{id}") and "thumbnail" not in fields and "body" not in fields
+
+
+# --- Meta's limits and failures (tester review, 18 Dec 2026) --------------------------------
+@pytest.mark.parametrize(
+    ("header", "value"),
+    [
+        ("x-ad-account-usage", {"acc_id_util_pct": 92}),
+        ("x-app-usage", {"call_count": 3, "total_cputime": 95, "total_time": 4}),
+    ],
+)
+def test_the_account_and_app_limits_stop_the_read_too(header: str, value: dict[str, int]) -> None:
+    meta, _ = client(
+        lambda r: httpx.Response(200, json={"data": []}, headers={header: json.dumps(value)})
+    )
+    with pytest.raises(MetaError) as e:
+        meta.campaigns()
+    assert e.value.state == "rate_limited"
+
+
+def test_a_limit_under_ninety_percent_lets_the_read_go_on() -> None:
+    meta, _ = client(
+        lambda r: httpx.Response(
+            200, json={"data": []}, headers={"x-ad-account-usage": '{"acc_id_util_pct": 89}'}
+        )
+    )
+    assert meta.campaigns() == []
+
+
+def test_after_the_limit_nothing_more_is_asked_this_round() -> None:
+    meta, seen = client(
+        lambda r: httpx.Response(400, json={"error": {"code": 17, "message": "limit"}})
+    )
+    for _ in range(2):
+        with pytest.raises(MetaError) as e:
+            meta.campaigns()
+        assert e.value.state == "rate_limited"
+    assert len(seen) == 1
+
+
+def test_an_api_version_meta_no_longer_accepts_is_lasting() -> None:
+    meta, _ = client(
+        lambda r: httpx.Response(400, json={"error": {"code": 2635, "message": "deprecated"}})
+    )
+    with pytest.raises(MetaError) as e:
+        meta.campaigns()
+    assert e.value.state == "bad_request"
+    from flowmerce.modules.ads.scheduler import needs_retry
+
+    assert not needs_retry({"ridhi": {"state": "failed", "reason": e.value.state}})
+
+
+def test_a_failed_sign_in_check_keeps_the_saved_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(meta_module, "RETRY_PAUSES", (0,))
+    meta, _ = client(lambda r: httpx.Response(500, json={"error": {"code": 2, "message": "x"}}))
+    info = meta.token_info()
+    assert (info.valid, info.expires_at, info.known) == (True, None, False)

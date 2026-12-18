@@ -413,7 +413,7 @@ function StockCard({ stock }) {
 }
 
 export function OrderDrawer({ order, brand, onClose, onChanged }) {
-    const q = useApi(`/shipping/shipments/${encodeURIComponent(order)}${brand ? `?brand=${brand}` : ''}`);
+    const q = useApi(`/shipping/shipments/${encodeURIComponent(order)}${brand ? `?brand=${encodeURIComponent(brand)}` : ''}`);
     const d = q.data;
     const saved = () => { q.reload(); onChanged?.(); };   // a team mark: the drawer and the lists behind it
     const { brandOf } = useApp();

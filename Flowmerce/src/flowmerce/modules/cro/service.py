@@ -939,20 +939,21 @@ def checkout_why_card(brand: str, rq: RangeQuery) -> dict[str, Any]:
     last checkout_why.MAX_DAYS complete days (`cut` says when the range was shortened). A full
     answer is kept ANSWER_SECONDS like every page answer; one with a part missing is not."""
     store, tz, now, p = _plan(brand, rq)
+    today = _today(tz, now)
     try:
-        first, last, cut = checkout_why.window(
-            p.current_days[0], p.current_days[-1], _today(tz, now)
-        )
+        first, last, cut = checkout_why.window(p.current_days[0], p.current_days[-1], today)
     except ValueError as e:
         raise InputError(str(e)) from None
 
     def load() -> dict[str, Any]:
-        out = {"brand": brand, "cut": cut, **checkout_why.checkout_why(store, first, last, tz)}
+        card = checkout_why.checkout_why(store, first, last, tz, today=today)
+        out = {"brand": brand, "cut": cut, **card}
         if out["missing"]:
             raise _PartAnswerError(out)
         return out
 
-    key = ("answer", store, "checkout_why", first.isoformat(), last.isoformat())
+    # today is in the key: the ways to pay cover the 30 days before it, whatever days are picked
+    key = ("answer", store, "checkout_why", first.isoformat(), last.isoformat(), today.isoformat())
     try:
         return data.recent(key, load, ANSWER_SECONDS)
     except _PartAnswerError as e:

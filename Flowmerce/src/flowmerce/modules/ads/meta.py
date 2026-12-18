@@ -66,10 +66,13 @@ class MetaError(Exception):
 
 @dataclass(frozen=True)
 class TokenInfo:
-    """When the access token stops working (None: never, or Meta did not say)."""
+    """When the access token stops working (None: never, or Meta did not say). `known` is False
+    when the check itself failed (a limit, the network): the saved expiry is then kept, so the
+    "sign-in expires" warning does not vanish for an hour (tester review, 18 Dec 2026)."""
 
     valid: bool
     expires_at: datetime | None
+    known: bool = True
 
 
 class MetaClient:
@@ -82,6 +85,7 @@ class MetaClient:
         timeout: float = 90.0,
     ) -> None:
         self.account = account
+        self.limited = False  # Meta's limit was reached in this round (see get)
         self._http = httpx.Client(
             base_url=f"{META_BASE_URL}/{META_API_VERSION}",
             headers={"Authorization": f"Bearer {account.token}", "User-Agent": "flowmerce-ads/1.0"},
@@ -106,7 +110,22 @@ class MetaClient:
 
     def get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         """One GET. `path` is relative to the pinned API version, or a full `paging.next` URL from
-        Meta."""
+        Meta. Once Meta's limit was reached in this round, nothing more is asked: the later steps
+        (snapshot, audiences, pictures) only log their own failure, so without this each kept
+        calling an account Meta had already blocked (tester review, 18 Dec 2026)."""
+        if self.limited:
+            raise MetaError(
+                "rate_limited",
+                "Meta's request limit was reached earlier in this round; the next round goes on.",
+            )
+        try:
+            return self._get(path, params)
+        except MetaError as e:
+            if e.state == "rate_limited":
+                self.limited = True
+            raise
+
+    def _get(self, path: str, params: dict[str, Any] | None) -> dict[str, Any]:
         last: Exception | None = None
         for attempt, pause in enumerate(RETRY_PAUSES):
             final = attempt == len(RETRY_PAUSES) - 1
@@ -140,6 +159,11 @@ class MetaClient:
         if "error" in body:
             raise self._error(r.status_code, body["error"])
         self._check_usage(r.headers.get("x-business-use-case-usage"))
+        # Meta also limits the ad account and the app as a whole (tester review, 18 Dec 2026).
+        self._check_flat_usage(r.headers.get("x-ad-account-usage"), ("acc_id_util_pct",))
+        self._check_flat_usage(
+            r.headers.get("x-app-usage"), ("call_count", "total_cputime", "total_time")
+        )
         return body
 
     def _error(self, status: int, err: Any) -> MetaError:
@@ -165,8 +189,10 @@ class MetaClient:
         if "reduce the amount of data" in msg.lower():
             return MetaError("too_much", f"Meta asked for smaller requests: {msg}", status)
         if code == 2635:
+            # Lasting: retrying every few minutes cannot fix it, and each retry re-reads the whole
+            # account (tester review, 18 Dec 2026).
             return MetaError(
-                "error", f"Meta no longer accepts API {META_API_VERSION}: {msg}", status
+                "bad_request", f"Meta no longer accepts API {META_API_VERSION}: {msg}", status
             )
         if status == 400:
             return MetaError("bad_request", f"Meta rejected the request: {msg}", status)
@@ -194,6 +220,24 @@ class MetaClient:
                         f"Meta's request limit for this ad account is {worst:.0f}% "
                         "used. The sync stops here and carries on next round.",
                     )
+
+    def _check_flat_usage(self, header: str | None, keys: tuple[str, ...]) -> None:
+        """As _check_usage, for Meta's one-level usage headers ({"call_count": 28, ...})."""
+        if not header:
+            return
+        try:
+            usage = json.loads(header)
+        except ValueError:
+            return
+        if not isinstance(usage, dict):
+            return
+        worst = max((float(usage.get(k) or 0) for k in keys), default=0.0)
+        if worst >= USAGE_LIMIT_PCT:
+            raise MetaError(
+                "rate_limited",
+                f"Meta's request limit is {worst:.0f}% used. The sync stops here and carries on "
+                "next round.",
+            )
 
     def rows(self, path: str, params: dict[str, Any]) -> Iterator[dict[str, Any]]:
         """Every row of a list answer, following Meta's `paging.next` links. When Meta asks for
@@ -239,7 +283,7 @@ class MetaClient:
         except MetaError as e:
             if e.state == "token_expired":
                 return TokenInfo(False, None)
-            return TokenInfo(True, None)
+            return TokenInfo(True, None, known=False)
         ts = d.get("expires_at")
         expires = datetime.fromtimestamp(int(ts), UTC) if isinstance(ts, int) and ts > 0 else None
         return TokenInfo(bool(d.get("is_valid", True)), expires)

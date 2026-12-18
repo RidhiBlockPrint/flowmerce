@@ -18,6 +18,11 @@ the whole account): device (tablets = iPad and Android tablets), placement, the 
 and age and gender. The flagged device, placement and age rows also become Today cards; the full
 combinations overlap them and are too thin, so they stay on the page.
 
+Clearer page (owner, 18 Dec 2026): four answers first (best age group, best placement, biggest
+waste and the best device, or a product's top buyer state), age and gender as a grid of women and
+men by age coloured against the line, and names a manager reads without knowing Meta's terms
+("Where ads show" for platform and placement). "Whole account" is called "All products".
+
 Errors: nothing here fails. A segment or product Meta or Shopify leaves without a product line is
 left out, and a line without purchases is shown without flags.
 """
@@ -26,7 +31,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from . import metrics
@@ -40,15 +45,24 @@ AUDIENCE_DAYS = 30  # Meta and Shopify read over a month, so smaller segments ha
 MOST_ROWS = 15  # owner rule: a list shows 15 rows
 MOST_REMAKES = 3  # winners suggested per line: enough to pick from, few enough to test at once
 
-SPLIT_LABEL = {"age_gender": "Age and gender", "placement": "Platform, placement and device"}
+SPLIT_LABEL = {"age_gender": "Who buys: age and gender", "placement": "Where ads show, by device"}
 # The whole account's lists, in page order; "placement" is the saved full combination.
 ACCOUNT_SPLITS = ("device", "position", "placement", "age_gender")
 ACCOUNT_LABEL = {
-    "device": "Device",
-    "position": "Platform and placement",
-    "placement": "Platform, placement and device",
-    "age_gender": "Age and gender",
+    "device": "Device ads are seen on",
+    "position": "Where ads show",
+    "placement": "Where ads show, by device",
+    "age_gender": "Who buys: age and gender",
 }
+# What one row of each list is, for its first column (owner, 18 Dec 2026: not "Segment").
+SEGMENT_WORD = {
+    "device": "Device",
+    "position": "Placement",
+    "placement": "Placement and device",
+    "age_gender": "Age group",
+}
+# The grid's two columns: Meta's genders as the team buys them; other rows are told as one share.
+GRID_GENDERS = ("female", "male")
 # Lists whose flags become Today cards (owner, 12 Dec 2026): not the full combinations.
 CARD_SPLITS = ("device", "position", "age_gender")
 # Meta's devices as the team buys them: a tablet is a tablet, whoever made it.
@@ -171,6 +185,7 @@ def split_view(
             "purchases": round(t.purchases, 1),
             "roas": round(t.roas, 2),
             "share_pct": round(100 * t.spend / line.spend, 1) if line.spend else 0.0,
+            "tone": grid_tone(t, line, r) if can_change(split, seg) else "unjudged",
             "flag": flag(split, t, line, r, against) if can_change(split, seg) else None,
         }
         for seg, t in sorted(segments.items(), key=lambda kv: (-kv[1].spend, kv[0]))
@@ -178,11 +193,13 @@ def split_view(
     return {
         "split": split,
         "label": SPLIT_LABEL.get(split, split),
+        "segment_word": SEGMENT_WORD.get(split, "Segment"),
         "spend": round(line.spend, 2),
         "purchases": round(line.purchases, 1),
         "roas": round(line.roas, 2),
         "segments": rows[:MOST_ROWS],
         "more": max(0, len(rows) - MOST_ROWS),
+        **({"grid": age_grid(segments, r)} if split == "age_gender" else {}),
     }
 
 
@@ -194,18 +211,36 @@ def flag(
     against: str = "line",
 ) -> dict[str, str] | None:
     """A segment worth a look, with what to do; None while it has not spent enough to judge."""
+    kind = verdict(seg, line, r)
+    if kind is None:
+        return None
+    # In the page's own words: "All products" or the product line shown, not "the account"
+    # (tester review, 18 Dec 2026).
+    words = AGAINST_WORDS.get(against, against)
+    if kind == "no_sale":
+        cost = line.spend / line.purchases
+        why = (
+            f"No sale on ${seg.spend:,.0f}: {seg.spend / cost:.1f}× the cost per purchase of "
+            f"{words} (${cost:,.0f})."
+        )
+    else:
+        why = f"ROAS {seg.roas:.2f} against {line.roas:.2f} for {words}."
+    return {"kind": kind, "why": why, "do": WHAT_TO_DO[split]}
+
+
+AGAINST_WORDS = {"line": "this product line", "account": "all products"}
+
+
+def verdict(seg: metrics.Totals, line: metrics.Totals, r: Mapping[str, float]) -> str | None:
+    """The verdict, "no_sale" or "weak", for a segment that has spent enough to judge and
+    sold nothing or under segment_weak_pct % of the line's ROAS; None otherwise. The one test
+    behind the flags and the grid's colours, so the two never disagree."""
     if not has_spent_enough(seg, line, r):
         return None
-    cost = line.spend / line.purchases
     if seg.purchases <= 0:
-        why = (
-            f"No sale on ${seg.spend:,.0f}: {seg.spend / cost:.1f}× the {against}'s cost per "
-            f"purchase (${cost:,.0f})."
-        )
-        return {"kind": "no_sale", "why": why, "do": WHAT_TO_DO[split]}
+        return "no_sale"
     if seg.roas < line.roas * r["segment_weak_pct"] / 100:
-        why = f"ROAS {seg.roas:.2f} against {line.roas:.2f} for the whole {against}."
-        return {"kind": "weak", "why": why, "do": WHAT_TO_DO[split]}
+        return "weak"
     return None
 
 
@@ -227,6 +262,141 @@ def has_spent_enough(seg: metrics.Totals, line: metrics.Totals, r: Mapping[str, 
     return seg.spend >= r["segment_spend_x"] * line.spend / line.purchases
 
 
+def age_grid(segments: Mapping[str, metrics.Totals], r: Mapping[str, float]) -> dict[str, Any]:
+    """Age and gender as a grid (owner, 18 Dec 2026): one row per age, oldest first, a women's and
+    a men's box each, coloured against the whole list. A box Meta has no spend for is None ("No
+    spend"). Every segment counts, not only the listed biggest, so no box is empty by mistake;
+    unknown ages and genders are one share under the grid."""
+    line = metrics.add_up(segments.values())
+    ages = sorted({seg.split("|")[0] for seg in segments if _in_grid(seg)}, reverse=True)
+    rows = [{"age": age, "cells": _grid_cells(age, segments, line, r)} for age in ages]
+    other = metrics.add_up(t for seg, t in segments.items() if not _in_grid(seg))
+    return {"rows": rows, "other_share_pct": _share(other.spend, line.spend)}
+
+
+def _grid_cells(
+    age: str, segments: Mapping[str, metrics.Totals], line: metrics.Totals, r: Mapping[str, float]
+) -> list[dict[str, Any] | None]:
+    return [_grid_cell(segments.get(f"{age}|{g}"), line, r) for g in GRID_GENDERS]
+
+
+def _in_grid(segment: str) -> bool:
+    parts = segment.split("|")
+    return len(parts) == 2 and parts[0] != "unknown" and parts[1] in GRID_GENDERS
+
+
+def _grid_cell(
+    t: metrics.Totals | None, line: metrics.Totals, r: Mapping[str, float]
+) -> dict[str, Any] | None:
+    if t is None or t.spend <= 0:
+        return None
+    return {
+        "spend": round(t.spend, 2),
+        "purchases": round(t.purchases, 1),
+        "roas": round(t.roas, 2),
+        "share_pct": _share(t.spend, line.spend),
+        "tone": grid_tone(t, line, r),
+    }
+
+
+# A row that has spent enough to judge and is not flagged: the rows a best answer comes from.
+JUDGED_WELL = ("above", "below")
+
+
+def grid_tone(seg: metrics.Totals, line: metrics.Totals, r: Mapping[str, float]) -> str:
+    """A row's or a box's colour: "no_sale" (red) and "weak" (amber) as the flags say; otherwise
+    "above" (deep green) from the list's own ROAS and "below" (light green) under it; "unjudged"
+    (grey) while it has not spent enough to judge, so a small box is never painted on luck."""
+    if not has_spent_enough(seg, line, r):
+        return "unjudged"
+    return verdict(seg, line, r) or ("above" if seg.roas >= line.roas else "below")
+
+
+def _share(part: float, whole: float) -> float:
+    return round(100 * part / whole, 1) if whole else 0.0
+
+
+def highlights(
+    views: Iterable[Mapping[str, Any]],
+    look_at: Sequence[Mapping[str, Any]],
+    states: Sequence[Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """The four answers at the top of the page (owner, 18 Dec 2026): the best age group and the
+    best placement (highest ROAS among rows judged and not flagged), the biggest waste (the
+    biggest-spend row to look at, a no-sale row before a low-ROAS one) and either the best device
+    (All products) or, for one product, its top buyer state (states given). An answer with nothing
+    to show has name None and a reason: "all_flagged" when every group that spent enough is
+    flagged, "unjudged" when none has spent enough yet (reviewer, 18 Dec 2026)."""
+    by = {v["split"]: v for v in views}
+    fourth = (
+        _best("best_device", "Best device", by.get("device"))
+        if states is None
+        else _top_state(states)
+    )
+    return [
+        _best("best_age", "Best age group", by.get("age_gender")),
+        _best("best_placement", "Best placement", by.get("position") or by.get("placement")),
+        _biggest_waste(look_at, list(by.values())),
+        fourth,
+    ]
+
+
+def _best(key: str, title: str, view: Mapping[str, Any] | None) -> dict[str, Any]:
+    segments = (view or {}).get("segments", [])
+    rows = [s for s in segments if s["tone"] in JUDGED_WELL]
+    if not rows:
+        flagged = any(s["tone"] in ("no_sale", "weak") for s in segments)
+        reason = "all_flagged" if flagged else "unjudged"
+        return {"key": key, "title": title, "name": None, "reason": reason}
+    s = max(rows, key=lambda s: (s["roas"], s["spend"]))
+    return {
+        "key": key,
+        "title": title,
+        "name": s["label"],
+        "roas": s["roas"],
+        "share_pct": s["share_pct"],
+    }
+
+
+def _biggest_waste(
+    look_at: Sequence[Mapping[str, Any]], views: Sequence[Mapping[str, Any]] = ()
+) -> dict[str, Any]:
+    """The flagged group with the most spend. With none flagged, a reason when that is not good
+    news: "no_sales" (spend and not one purchase, so nothing could be judged) or "unjudged" (no
+    group has spent enough yet). Both used to read "Nothing to fix" (tester review, 18 Dec
+    2026)."""
+    if not look_at:
+        out: dict[str, Any] = {"key": "waste", "title": "Biggest waste", "name": None}
+        first = views[0] if views else None
+        if first and first["spend"] > 0 and first["purchases"] <= 0:
+            return {**out, "reason": "no_sales", "spend": first["spend"]}
+        if views and not any(s["tone"] != "unjudged" for v in views for s in v["segments"]):
+            return {**out, "reason": "unjudged"}
+        return out
+    s = next((s for s in look_at if s["flag"]["kind"] == "no_sale"), look_at[0])
+    return {
+        "key": "waste",
+        "title": "Biggest waste",
+        "name": s["label"],
+        "spend": s["spend"],
+        "roas": s["roas"],
+        "kind": s["flag"]["kind"],
+    }
+
+
+def _top_state(states: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    if not states:
+        return {"key": "top_state", "title": "Top buyer state", "name": None}
+    s = states[0]
+    return {
+        "key": "top_state",
+        "title": "Top buyer state",
+        "name": s["state"],
+        "share_pct": s["share_pct"],
+        "sales": s["sales"],
+    }
+
+
 def to_look_at(views: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Every flagged segment of a line, biggest spend first (MOST_ROWS)."""
     found = [
@@ -239,15 +409,16 @@ def to_look_at(views: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
 
 
 def whole_account(rows: Iterable[Mapping[str, Any]], r: Mapping[str, float]) -> dict[str, Any]:
-    """Every campaign together (point 6): the ACCOUNT_SPLITS lists judged against the account, and
-    what to look at in them, biggest spend first."""
+    """Every campaign together (point 6): the ACCOUNT_SPLITS lists judged against the account,
+    what to look at in them, biggest spend first, and the four answers."""
     splits = account_splits(rows)
     views = [
         {**split_view(s, splits[s], r, "account"), "label": ACCOUNT_LABEL[s]}
         for s in ACCOUNT_SPLITS
         if splits[s]
     ]
-    return {"who": views, "look_at": to_look_at(views)}
+    look_at = to_look_at(views)
+    return {"who": views, "look_at": look_at, "highlights": highlights(views, look_at)}
 
 
 def account_splits(rows: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, metrics.Totals]]:

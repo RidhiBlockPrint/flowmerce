@@ -39,6 +39,27 @@ Known limits: the protection is "being on this computer" (any local program acts
 
 Meta Ads (Google Ads in phase 3) next to the store's own sales, one brand at a time (`/ads`; plan: `docs/plans/ads-module.md`, decision: ADR 0011). A background job reads each brand's Meta ad account, read-only, into schema `ads` in the central Supabase database (`db/central/115_ads.sql`); the /api/ads routes answer from Supabase, with totals added up by database functions and the rules (verdicts, budget calls, scaling gate, ABO to CBO gap, suggestions) in `ads/metrics.py`. Store sales come from CRO's order copy (`cro.orders`). Read-only toward the ad accounts. Mounted and started from `modules/seo/app.py` like Shipping and CRO; if it cannot load, the rest still starts.
 
+## Built, switched off: Instagram post calendar (`flowmerce.modules.instagram`)
+
+The team's Instagram calendar (`/instagram`; plan: `docs/plans/instagram-calendar.md`, owner 17 Dec 2026). Every post
+goes Idea → Script → Shoot → Editing → Verification → Post; each step has an owner and a due date counted back from the
+post date (lead times per format, days off), may be skipped, and is reminded on Today and on the calendar. A post's day
+is its store's own day (New York for Ridhi, Phoenix for CPC); "today" and "late" are India's dates. Saves carry the
+post's version, so two people never overwrite each other silently. No outside service and no Claude: six
+`flowmerce.ig_*` tables through the shared Supabase client, the Team list for owners, and the Ads claims list for the
+word checks. Behind `INSTAGRAM_CALENDAR` (off).
+
+Part 2, phase A (plan: `docs/plans/instagram-creators.md`): Creators (vetting: typed profile numbers, four gates, a
+weighted score, red flags, a decision) and Collaborations (barter gift rounds through 20 stages, reminders from the
+team's timings, results from each round's discount code). Rules live in two pure files (`vetting`, `collabs`); two
+more tables (`ig_creator`, `ig_collab`); code sales are read from the Sync job's `sq_discount_sales_daily`, never from
+Shopify. Behind `INSTAGRAM_CREATOR_WORK` (off, needs the calendar switch). Phase B (numbers from Meta) is not built.
+
+Part 3, phase A (plan: `docs/plans/instagram-sales-and-creator-finder.md`): Instagram > Sales. Two read-only views
+(`ig_visit_daily`, `ig_visit_pages`) group the Sync job's stored orders by store day and first-visit source, with
+no business rule; the pure file `sales` decides which rows are Instagram ads or our own Instagram and adds them up.
+Tracked links are built on the screen and not saved. Behind `INSTAGRAM_SALES` (off, needs the calendar switch).
+
 ## Implemented: SEO & Blog module (`flowmerce.modules.seo`, migrated from blog-ops)
 
 FastAPI + SQLite app for the blog pipeline of two Shopify stores (topic research, approval, drafting, Shopify drafts, gated publishing, Search Console/GA4 reporting). Entry points: `scripts/run_flowmerce.py` (launcher for both services) or `uvicorn flowmerce.modules.seo.main:app`. Structure: `api.py` (HTTP endpoints), `app.py` (app factory and request guard; API only), `services/` (business logic), `integrations/` (Shopify, Google, Claude clients and health status), `db.py` (SQLite schema and migrations), `auth.py` / `permissions.py` / `audit.py`. The Next.js/React (JavaScript) UI is in `frontend/`. Publishing is gated by approvals and the `ALLOW_LIVE_PUBLISH` switch (off by default); see the legacy README text in `docs/architecture/legacy-blog-ops-README.md`.

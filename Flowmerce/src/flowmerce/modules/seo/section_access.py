@@ -29,7 +29,8 @@ from typing import Any
 # one entry here and one there.
 # "creators" is Creative > My creatives alone (owner, 14 Dec 2026): editors and designers get their
 # ads' figures without the rest of Creative, whose pages show money.
-SECTIONS = ("home", "seo", "shipping", "cro", "ads", "creative", "creators")
+# "instagram" is the Instagram module (owner, 17 Dec 2026; docs/plans/instagram-calendar.md).
+SECTIONS = ("home", "seo", "shipping", "cro", "ads", "creative", "creators", "instagram")
 SECTION_LABELS = {
     "home": "Home",
     "seo": "SEO & Blog",
@@ -38,6 +39,7 @@ SECTION_LABELS = {
     "ads": "Ads",
     "creative": "Creative Strategist",
     "creators": "Creative · My creatives",
+    "instagram": "Instagram",
 }
 # A section that a wider one also opens, at the wider one's level when that is higher: people with
 # Creative see My creatives too.
@@ -68,6 +70,7 @@ ADDRESS_SECTIONS: tuple[tuple[str, str], ...] = (
     # Before /api/creative: the first matching prefix wins.
     ("/api/creative/creators", "creators"),
     ("/api/creative", "creative"),
+    ("/api/instagram", "instagram"),
     ("/api/admin", SETTINGS),
     ("/api/audit", SETTINGS),
     # The audit log as a workbook. The other exports are SEO & Blog's (/api/data below), but
@@ -132,11 +135,15 @@ def widened(levels: dict[str, str]) -> dict[str, str]:
 
 def team_sections() -> tuple[str, ...]:
     """The sections Settings → Team lists and saves a level for: My creatives only while
-    CREATIVE_CREATORS is on, because the database refuses its level until
-    new-database-sql/access_creators_section.sql has run (run it before the switch)."""
+    CREATIVE_CREATORS is on, and Instagram only while INSTAGRAM_CALENDAR is on, because the
+    database refuses their levels until new-database-sql/access_creators_section.sql and
+    access_instagram_section.sql have run (run each before its switch)."""
     from ..creative.config import creators_on
+    from ..instagram.config import calendar_on
 
-    return SECTIONS if creators_on() else tuple(s for s in SECTIONS if s != "creators")
+    switched_off = {s for s, is_on in (("creators", creators_on), ("instagram", calendar_on))
+                    if not is_on()}
+    return tuple(s for s in SECTIONS if s not in switched_off)
 
 
 def flowmerce_role(db_role: str, levels: dict[str, str]) -> str:

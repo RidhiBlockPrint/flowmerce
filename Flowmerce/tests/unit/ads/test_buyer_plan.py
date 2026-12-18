@@ -86,3 +86,35 @@ def test_a_winner_without_its_test_spend_does_not_count() -> None:
 def test_the_most_money_comes_first() -> None:
     rows = [loser("1", spend_7d=764.0, roas_7d=1.3), loser("2", spend_7d=4000.0)]
     assert [x["id"] for x in losing_ads(rows, WIN, TEST_SPEND)] == ["2", "1"]
+
+
+# ------------------------------------------------------------------ own rules (owner, 18 Dec 2026)
+OWN = [{"id": "r1", "name": "Hero quilt: stop below 1.0"}]
+
+
+def test_an_ad_its_own_rule_keeps_running_is_not_a_losing_ad() -> None:
+    assert losing_ads([{**loser(), "own_rules": OWN, "verdict": "hold"}], WIN, TEST_SPEND) == []
+
+
+def test_an_ad_its_own_rule_stops_is_still_a_losing_ad() -> None:
+    (x,) = losing_ads([{**loser(), "own_rules": OWN, "verdict": "stop"}], WIN, TEST_SPEND)
+    assert x["item_id"].startswith("stop:")
+
+
+def test_an_ad_without_its_own_rule_is_judged_by_the_sheet_line() -> None:
+    assert len(losing_ads([{**loser(), "own_rules": [], "verdict": "hold"}], WIN, TEST_SPEND)) == 1
+
+
+def proven(**o: Any) -> dict[str, Any]:
+    """A losing week for an ad that is a proven winner over its life."""
+    r = metrics.rules_for("ridhi", {})
+    life = metrics.Totals(spend=r["proven_spend"] * 2, purchases=80, value=r["proven_spend"] * 6)
+    return {**loser(), "_life": life, "_rules": r, **o}
+
+
+def test_a_proven_winner_in_its_first_weak_week_is_not_a_losing_ad() -> None:
+    assert losing_ads([proven(verdict="hold")], WIN, TEST_SPEND) == []
+
+
+def test_a_proven_winner_in_its_second_weak_week_is_a_losing_ad() -> None:
+    assert len(losing_ads([proven(verdict="stop")], WIN, TEST_SPEND)) == 1

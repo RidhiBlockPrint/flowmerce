@@ -476,7 +476,7 @@ function actionList(c, db) {
   const camps = campaignRows(recent);
   for (const camp of camps.filter((x) => x.health?.call && x.health.call.key !== 'hold')) {
     const call = camp.health.call;
-    push({ id: `budget:${camp.id}`, group: 'budget', title: camp.name, where: 'Campaign budget', current: `$${Math.round(camp.daily_budget)}/day`, proposed: `$${call.new_budget}/day`,
+    push({ id: `budget:${camp.id}:${call.key}`, group: 'budget', title: camp.name, where: 'Campaign budget', current: `$${Math.round(camp.daily_budget)}/day`, proposed: `$${call.new_budget}/day`,
       evidence: call.why, confidence: 'High', daily_impact: call.new_budget - Math.round(camp.daily_budget) });
   }
   const ads = metaAds(recent);
@@ -665,7 +665,7 @@ export const routes = [
     return { brand: c.brand, reporting_currency: 'USD', today: isoOf(todayNum()), data_from: isoOf(todayNum() - HISTORY_DAYS),
       product_lines: [...new Set(c.acc.campaigns.map((x) => x.line))].map((key) => ({ key, label: LINES[key] })),
       accounts: ['meta', 'google'].map((p) => ({ platform: p, ...ACCOUNTS[c.brand][p], status: 'ok', last_read_at: hoursAgo(0.6),
-        token_days_left: p === 'meta' ? 57 : null, converted_at: ACCOUNTS[c.brand][p].currency === 'INR' ? c.rules.fx_rate : null })) };
+        token_days_left: p === 'meta' ? 57 : null, token_expired: false, converted_at: ACCOUNTS[c.brand][p].currency === 'INR' ? c.rules.fx_rate : null })) };
   }],
   ['GET', '/ads/overview', ({ query, db }) => {
     const c = ctx(query, db);
@@ -813,7 +813,26 @@ export const routes = [
   }],
   // Ads > Checks (team feedback, 12 Dec 2026): sample set-up mistakes on the demo's own live ads, one of each kind,
   // so the page can be seen. The real checks are in ads/setup_checks.py.
-  ['GET', '/ads/checks', ({ query, db }) => checksAnswer(ctx({ ...query, platform: 'meta', from: undefined, to: undefined }, db))],
+  ['GET', '/ads/checks', ({ query, db }) => checksAnswer(ctx({ ...query, platform: 'meta', from: undefined, to: undefined }, db), db)],
+  // Mark fixed / Not fixed and Read again now (owner, 17 Dec 2026; ads/check_fix_service.py). The demo has no Meta reads:
+  // a marked problem waits until Read again, which here always finds it still there.
+  ['POST', '/ads/checks/fixed', ({ query, body, db }) => {
+    const c = ctx({ ...query, platform: 'meta', from: undefined, to: undefined }, db);
+    const all = checksAnswer(c, db);
+    const p = [...all.problems, ...all.marked].find((x) => x.id === body.id);
+    if (!p) throw new DemoError(404, 'That problem is no longer on Checks: reload the page.', 'not_found');
+    todayMarks(db, c.brand)[`setup:${p.id}`] = body.fixed === false ? undefined
+      : { status: 'done', on: isoOf(todayNum()), by: 'Demo user', at: new Date().toISOString() };
+    return { id: p.id, name: p.name, state: body.fixed === false ? 'open' : 'marked' };
+  }],
+  ['POST', '/ads/checks/read-again', ({ query, body, db }) => {
+    const c = ctx({ ...query, platform: 'meta', from: undefined, to: undefined }, db);
+    const all = checksAnswer(c, db);
+    const ps = [...all.problems, ...all.marked].filter((x) => x.ad_id === body.ad_id && REREAD_CHECKS.includes(x.check));
+    if (!ps.length) throw new DemoError(404, 'That ad has nothing Read again can check now: reload the page.', 'not_found');
+    ps.forEach((p) => { todayMarks(db, c.brand)[`setup:${p.id}`] = undefined; });
+    return { ad_id: body.ad_id, name: ps[0].name, still: ps, cleared: 0 };
+  }],
   ['GET', '/ads/audiences', ({ query, db }) => audiencesAnswer(ctx({ ...query, platform: 'meta', from: undefined, to: undefined }, db))],
   // Ads > Today (owner, 11 Dec 2026; docs/plans/ads-today.md): the same rules' cards in one ranked list, with Done,
   // Dismiss (with a reason) and Look again (with a day). The demo has no Diagnosis or Google cards.
@@ -897,6 +916,13 @@ export const routes = [
     }
     if (next.cbo_min_ads > next.cbo_max_ads) throw new DemoError(400, 'The smallest number of ads in a CBO cannot be above the largest.', 'bad_request');
     if (next.extend_roas > next.win_roas) throw new DemoError(400, "'More days: ROAS at least' cannot be above 'Win: ROAS at least'.", 'bad_request');
+    // As metrics.ORDERED_RULES (tester review, 18 Dec 2026).
+    for (const [low, high, words] of [['gate_red', 'gate_green_3d', "'Red: MER below' cannot be above 'Green: 3-day MER at least'."],
+        ['gate_red', 'gate_green_7d', "'Red: MER below' cannot be above 'Green: 7-day MER at least'."],
+        ['budget_down_7d', 'budget_up_7d', "'Lower: 7-day ROAS below' cannot be above 'Raise: 7-day ROAS at least'."],
+        ['budget_down_3d', 'budget_up_3d', "'Lower: 3-day ROAS below' cannot be above 'Raise: 3-day ROAS at least'."],
+        ['stop_roas', 'scale_roas', "'Stop: ROAS below' cannot be above 'Scale or proven: ROAS at least'."]])
+        if (next[low] > next[high]) throw new DemoError(400, words, 'bad_request');
     const extended = next.test_spend + next.test_spend * next.extend_days / 3;
     if (extended >= next.proven_spend) throw new DemoError(400, `The test spend plus ${next.extend_days} more days ($${Math.round(extended).toLocaleString('en-US')}) must stay under the proven spend ($${next.proven_spend}): give fewer days or raise the proven spend.`, 'bad_request');
     if (next.fx_rate !== c.rules.fx_rate) next.fx_from = isoOf(todayNum());
@@ -1088,10 +1114,13 @@ const AUD_DO = { age_gender: 'Lower its bid with a value rule. A strict age or g
 // Whole account (point 6, as audiences.py): tablets together, placements without the device, then Today's cards.
 const DEVICE_GROUP = { iphone: 'phone', android_smartphone: 'phone', ipod: 'phone', ipad: 'tablet', android_tablet: 'tablet', desktop: 'desktop' };
 const DEVICE_LABEL = { phone: 'Phones', tablet: 'Tablets', desktop: 'Desktop', other: 'Other devices' };
-const ACCOUNT_LISTS = [['device', 'Device'], ['position', 'Platform and placement'], ['placement', 'Platform, placement and device'], ['age_gender', 'Age and gender']];
+const ACCOUNT_LISTS = [['device', 'Device ads are seen on'], ['position', 'Where ads show'], ['placement', 'Where ads show, by device'], ['age_gender', 'Who buys: age and gender']];
+// As audiences.SEGMENT_WORD and GRID_GENDERS (owner, 18 Dec 2026).
+const SEGMENT_WORD = { device: 'Device', position: 'Placement', placement: 'Placement and device', age_gender: 'Age group' };
+const GRID_GENDERS = ['female', 'male'];
 const CARD_LISTS = ['device', 'position', 'age_gender'];
 const audMoney = (v) => `$${Math.round(v).toLocaleString('en-US')}`;
-const AUD_SPLITS = [['age_gender', 'Age and gender', AGE_SAMPLE], ['placement', 'Platform, placement and device', PLACE_SAMPLE]];
+const AUD_SPLITS = [['age_gender', 'Who buys: age and gender', AGE_SAMPLE], ['placement', 'Where ads show, by device', PLACE_SAMPLE]];
 const relatedLines = (line) => (RELATED.find((g) => g.includes(line)) ?? [line]).filter((x) => x !== line);
 const segLabel = (split, seg) => {
   const p = seg.split('|');
@@ -1105,9 +1134,52 @@ function segFlag(split, s, line, r, against = 'line') {
   if (!(line.purchases > 0)) return null;
   const cost = line.spend / line.purchases;
   if (s.spend < r.segment_spend_x * cost) return null;
-  if (!(s.purchases > 0)) return { kind: 'no_sale', why: `No sale on ${audMoney(s.spend)}: ${(s.spend / cost).toFixed(1)}× the ${against}'s cost per purchase (${audMoney(cost)}).`, do: AUD_DO[split] };
-  if (s.roas < (line.value / line.spend) * r.segment_weak_pct / 100) return { kind: 'weak', why: `ROAS ${s.roas.toFixed(2)} against ${(line.value / line.spend).toFixed(2)} for the whole ${against}.`, do: AUD_DO[split] };
+  const words = { line: 'this product line', account: 'all products' }[against] ?? against;
+  if (!(s.purchases > 0)) return { kind: 'no_sale', why: `No sale on ${audMoney(s.spend)}: ${(s.spend / cost).toFixed(1)}× the cost per purchase of ${words} (${audMoney(cost)}).`, do: AUD_DO[split] };
+  if (s.roas < (line.value / line.spend) * r.segment_weak_pct / 100) return { kind: 'weak', why: `ROAS ${s.roas.toFixed(2)} against ${(line.value / line.spend).toFixed(2)} for ${words}.`, do: AUD_DO[split] };
   return null;
+}
+/** As audiences.grid_tone: a row's colour against its list (line: spend, purchases, value). */
+function segTone(split, s, line, r) {
+  if (!canChange(split, s.segment) || !(line.purchases > 0) || s.spend < r.segment_spend_x * line.spend / line.purchases) return 'unjudged';
+  const f = segFlag(split, s, line, r);
+  if (f) return f.kind;
+  return s.roas >= line.value / line.spend ? 'above' : 'below';
+}
+/** As audiences.age_grid: oldest first, a women's and a men's box each; unknown ages and genders as one share. */
+function ageGrid(segments, line, r) {
+  const inGrid = (seg) => { const [age, g] = seg.split('|'); return age !== 'unknown' && GRID_GENDERS.includes(g); };
+  const ages = [...new Set(segments.filter((x) => inGrid(x.segment)).map((x) => x.segment.split('|')[0]))].sort().reverse();
+  const share = (spend) => (line.spend ? Math.round(1000 * spend / line.spend) / 10 : 0);
+  const cell = (seg) => {
+    const x = segments.find((y) => y.segment === seg);
+    return x && x.spend > 0 ? { spend: x.spend, purchases: x.purchases, roas: x.roas, share_pct: share(x.spend), tone: segTone('age_gender', x, line, r) } : null;
+  };
+  const other = segments.filter((x) => !inGrid(x.segment)).reduce((t, x) => t + x.spend, 0);
+  return { rows: ages.map((age) => ({ age, cells: GRID_GENDERS.map((g) => cell(`${age}|${g}`)) })), other_share_pct: share(other) };
+}
+/** One list as audiences.split_view: each row's flag and colour, the list's totals, the grid for age and gender. */
+function audView(split, label, segments, line, r, against) {
+  const rows = segments.map((x) => ({ ...x, tone: segTone(split, x, line, r), flag: canChange(split, x.segment) ? segFlag(split, x, line, r, against) : null }));
+  return { split, label, segment_word: SEGMENT_WORD[split], spend: round2(line.spend), purchases: line.purchases, roas: ratio(line.value, line.spend),
+    segments: rows, more: 0, ...(split === 'age_gender' ? { grid: ageGrid(segments, line, r) } : {}) };
+}
+/** As audiences.highlights: best age group, best placement, biggest waste, then best device or top buyer state. */
+function audHighlights(who, lookAt, states) {
+  const by = Object.fromEntries(who.map((v) => [v.split, v]));
+  const best = (key, title, v) => {
+    const rows = (v?.segments ?? []).filter((x) => x.tone === 'above' || x.tone === 'below');
+    const flagged = (v?.segments ?? []).some((x) => x.tone === 'no_sale' || x.tone === 'weak');
+    if (!rows.length) return { key, title, name: null, reason: flagged ? 'all_flagged' : 'unjudged' };
+    const b = rows.reduce((m, x) => (x.roas > m.roas || (x.roas === m.roas && x.spend > m.spend) ? x : m));
+    return { key, title, name: b.label, roas: b.roas, share_pct: b.share_pct };
+  };
+  const w = lookAt.find((x) => x.flag.kind === 'no_sale') ?? lookAt[0];
+  const waste = w ? { key: 'waste', title: 'Biggest waste', name: w.label, spend: w.spend, roas: w.roas, kind: w.flag.kind } : { key: 'waste', title: 'Biggest waste', name: null };
+  const top = states?.[0];
+  const fourth = states === undefined ? best('best_device', 'Best device', by.device)
+    : top ? { key: 'top_state', title: 'Top buyer state', name: top.state, share_pct: top.share_pct, sales: top.sales } : { key: 'top_state', title: 'Top buyer state', name: null };
+  return [best('best_age', 'Best age group', by.age_gender), best('best_placement', 'Best placement', by.position ?? by.placement), waste, fourth];
 }
 function audiencesAnswer(c) {
   const to = c.to - 3;
@@ -1123,10 +1195,9 @@ function audiencesAnswer(c) {
       const segments = sample.map(([segment, share, lift]) => {
         const spend = round2(line.spend * share);
         const value = round2(line.value * share * lift);
-        const s = { segment, label: segLabel(split, segment), spend, purchases: Math.round(line.purchases * share * lift), roas: ratio(value, spend) ?? 0, share_pct: Math.round(share * 1000) / 10 };
-        return { ...s, flag: canChange(split, segment) ? segFlag(split, s, line, c.rules) : null };
+        return { segment, label: segLabel(split, segment), spend, purchases: Math.round(line.purchases * share * lift), roas: ratio(value, spend) ?? 0, share_pct: Math.round(share * 1000) / 10 };
       });
-      return { split, label: splitLabel, spend: round2(line.spend), purchases: line.purchases, roas: ratio(line.value, line.spend), segments, more: 0 };
+      return audView(split, splitLabel, segments, line, c.rules, 'line');
     }) : [];
     const used = new Set(own.map((a) => a.post_id));
     const best = new Map();
@@ -1137,7 +1208,8 @@ function audiencesAnswer(c) {
     const live = own.filter((a) => a.status === 'ACTIVE' && a.lifetime.purchases >= c.rules.graduate_min_purchases).sort((x, y) => y.lifetime.roas - x.lifetime.roas);
     const states = line.purchases ? STATE_SAMPLE.map(([state, share]) => ({ state, items: Math.max(1, Math.round(line.purchases * share * 1.2)), share_pct: Math.round(share * 1000) / 10, sales: round2(line.value * share) })) : [];
     if (!who.length && !states.length && !winners.length) continue;
-    lines.push({ key, label, who, states, look_at: who.flatMap((v) => v.segments.filter((s) => s.flag).map((s) => ({ ...s, split: v.split, split_label: v.label }))).sort((x, y) => y.spend - x.spend).slice(0, 15),
+    const lookAt = who.flatMap((v) => v.segments.filter((s) => s.flag).map((s) => ({ ...s, split: v.split, split_label: v.label }))).sort((x, y) => y.spend - x.spend).slice(0, 15);
+    lines.push({ key, label, who, states, look_at: lookAt, highlights: audHighlights(who, lookAt, states),
       remake: { related: relatedLines(key).map((k) => ({ key: k, label: LINES[k] ?? k })), winners, control: live.length ? pick(live[0]) : null } });
   }
   const unnamed = ads.filter((a) => a.product_line === 'all').reduce((s, a) => s + a.spend, 0);
@@ -1147,7 +1219,7 @@ function audiencesAnswer(c) {
 /** The whole account's four lists (as audiences.whole_account): the sample shares over every campaign's 30 days. */
 function wholeAccount(ads, r) {
   const all = { spend: ads.reduce((s, a) => s + a.spend, 0), purchases: ads.reduce((s, a) => s + a.purchases, 0), value: ads.reduce((s, a) => s + a.value, 0) };
-  if (!(all.spend > 0)) return { who: [], look_at: [], cards: [] };
+  if (!(all.spend > 0)) return { who: [], look_at: [], highlights: [], cards: [] };
   const sums = { device: {}, position: {}, placement: {}, age_gender: {} };
   const add = (split, seg, share, lift) => {
     const t = sums[split][seg] ?? (sums[split][seg] = { spend: 0, purchases: 0, value: 0 });
@@ -1161,15 +1233,14 @@ function wholeAccount(ads, r) {
     add('device', DEVICE_GROUP[p[2]] ?? 'other', share, lift);
   }
   const who = ACCOUNT_LISTS.map(([split, label]) => {
-    const segments = Object.entries(sums[split]).sort((x, y) => y[1].spend - x[1].spend).slice(0, 15).map(([segment, t]) => {
-      const s = { segment, label: segLabel(split, segment), spend: round2(t.spend), purchases: Math.round(t.purchases), roas: ratio(t.value, t.spend) ?? 0, share_pct: Math.round(1000 * t.spend / all.spend) / 10 };
-      return { ...s, flag: canChange(split, segment) ? segFlag(split, { ...s, purchases: t.purchases }, all, r, 'account') : null };
-    });
-    return { split, label, spend: round2(all.spend), purchases: all.purchases, roas: ratio(all.value, all.spend), segments, more: 0 };
+    const segments = Object.entries(sums[split]).sort((x, y) => y[1].spend - x[1].spend).slice(0, 15).map(([segment, t]) => (
+      { segment, label: segLabel(split, segment), spend: round2(t.spend), purchases: Math.round(t.purchases), roas: ratio(t.value, t.spend) ?? 0, share_pct: Math.round(1000 * t.spend / all.spend) / 10 }));
+    return audView(split, label, segments, all, r, 'account');
   });
   const flagged = (views) => views.flatMap((v) => v.segments.filter((s) => s.flag).map((s) => ({ ...s, split: v.split, split_label: v.label, account_roas: v.roas })))
     .sort((x, y) => y.spend - x.spend).slice(0, 15);
-  return { who, look_at: flagged(who), cards: flagged(who.filter((v) => CARD_LISTS.includes(v.split))) };
+  const lookAt = flagged(who);
+  return { who, look_at: lookAt, highlights: audHighlights(who, lookAt), cards: flagged(who.filter((v) => CARD_LISTS.includes(v.split))) };
 }
 
 /** Today's "Placement or audience" cards (as today.audience_cards): money at stake per day over the 30 days. */
@@ -1179,13 +1250,16 @@ function audienceCards(c) {
   return account.cards.map((s) => {
     const atStake = s.flag.kind === 'weak' && s.account_roas ? s.spend * Math.max(0, 1 - s.roas / s.account_roas) : s.spend;
     const money = Math.round(atStake / 30);
-    return { id: `audience:${s.split}:${s.segment}`, group: 'audience', title: s.label, where: `Whole account · ${s.split_label}`,
-      current: s.flag.why, proposed: s.flag.do, evidence: `Meta's own estimate for ${isoOf(to - 29)} to ${isoOf(to)}; see Ads › Audiences, Whole account.`,
+    return { id: `audience:${s.split}:${s.segment}`, group: 'audience', title: s.label, where: `All products · ${s.split_label}`,
+      current: s.flag.why, proposed: s.flag.do, evidence: `Meta's own estimate for ${isoOf(to - 29)} to ${isoOf(to)}; see Ads › Audiences, All products.`,
       confidence: 'Medium', money_per_day: money, money_label: money ? `about $${money.toLocaleString('en-US')}/day at stake` : '', platform: 'meta', tab: 'audiences' };
   });
 }
 
-function checksAnswer(c) {
+// The checks a read of one ad can settle (ads/check_fixes.py REREAD_CHECKS).
+const REREAD_CHECKS = ['claim', 'offer', 'page', 'vertical'];
+
+function checksAnswer(c, db) {
   const recent = { ...c, from: c.to - 6, prevFrom: c.to - 13, prevTo: c.to - 7, days: 7, platform: 'meta' };
   const live = metaAds(recent).filter((a) => a.status === 'ACTIVE' && a.campaign_type !== 'catalog').sort((x, y) => y.spend_7d - x.spend_7d);
   const where = (a) => `${a.campaign} › ${a.ad_set}`;
@@ -1221,8 +1295,13 @@ function checksAnswer(c) {
       fix: `Launch new ads for it; the team adds new ones at least every ${c.rules.fresh_ad_days} days.` });
   const wrong = new Set(problems.map((p) => p.ad_id));
   const rank = { fix: 0, look: 1 };
+  const marks = todayMarks(db, c.brand);
+  const marked = (p) => marks[`setup:${p.id}`]?.status === 'done';
+  const sorted = problems.sort((x, y) => rank[x.severity] - rank[y.severity] || y.spend_7d - x.spend_7d);
   return { brand: c.brand, as_of: isoOf(c.to), checked_ads: live.length, planned_ads: live.length ? 1 : 0,
-    problems: problems.sort((x, y) => rank[x.severity] - rank[y.severity] || y.spend_7d - x.spend_7d),
+    problems: sorted.filter((p) => !marked(p)),
+    marked: sorted.filter(marked).map((p) => ({ ...p, marked: { by: marks[`setup:${p.id}`].by, at: marks[`setup:${p.id}`].at } })),
+    fix: { on: true, reread: true, reread_checks: REREAD_CHECKS },
     clear: live.filter((a) => !wrong.has(a.id)).map((a) => ({ id: a.id, name: a.name, where: where(a), spend_7d: a.spend_7d })),
     notes: [], rule: { new_ad_set_max_budget: 20, new_days: 7, scale_set_min_ads: c.rules.scale_set_min_ads, fresh_ad_days: c.rules.fresh_ad_days,
       page_load_min_pct: c.rules.page_load_min_pct, page_load_min_clicks: c.rules.page_load_min_clicks } };
@@ -1256,6 +1335,7 @@ function todayAnswer(c, db) {
     store: { from: overview.from, to: overview.to, mer, break_even: breakEven, state, sales: m.sales_ex_bulk.value,
       spend: m.total_spend.value, platforms: claimed.map((p) => ({ platform: p.platform, roas: p.roas, value: p.value })) },
     cards: cards.filter((x) => x.state === 'open').sort(rank),
+    held_back: {},  // the sample never has more than six cards of a kind
     later: cards.filter((x) => x.state === 'later').sort((x, y) => x.look_again.localeCompare(y.look_again)),
     marked: cards.filter((x) => x.state === 'done' || x.state === 'dismissed'),
     waiting: waiting.slice(0, 15), waiting_count: waiting.length,

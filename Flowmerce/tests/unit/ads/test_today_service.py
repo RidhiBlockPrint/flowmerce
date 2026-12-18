@@ -411,12 +411,12 @@ def test_the_marks_are_read_with_their_reason_and_day(db: None) -> None:
         "reason": None,
         "look_again": "2026-12-14",
         "updated_at": "2026-12-11T09:00:00+00:00",
+        "updated_by": "Asha",
     }
     fake = FakeDb({"ads_action_status": [row]})
     marks = data.action_marks("ridhi", fake.client())
-    assert marks == {
-        "stop:a1": {k: row[k] for k in ("status", "reason", "look_again", "updated_at")}
-    }
+    fields = ("status", "reason", "look_again", "updated_at", "updated_by")
+    assert marks == {"stop:a1": {k: row[k] for k in fields}}
     params = fake.sent("GET", "ads_action_status")[0][0]
     assert ("select", "*") in params and ("store_id", f"eq.{STORE_ID}") in params
 
@@ -552,3 +552,33 @@ def test_before_the_audience_table_exists_today_has_no_audience_cards_and_no_not
     monkeypatch.setattr(data, "audience_rows", missing)
     answer = today_service.today("ridhi")
     assert not [c for c in answer["cards"] if c["group"] == "audience"] and answer["notes"] == []
+
+
+# --- unread spend is not "Not spending" (tester review, 18 Dec 2026) --------------------------
+def with_an_idle_card(monkeypatch: pytest.MonkeyPatch, complete: bool) -> None:
+    made = today_service._ad_cards
+
+    def cards(c: Any, rows: Any) -> Any:
+        found, young, runs = made(c, rows)
+        idle = {**found[0], "id": "idle:x", "group": "idle"} if found else None
+        return [*found, *([idle] if idle else [])], young, runs
+
+    line = today_service._store
+    monkeypatch.setattr(today_service, "_ad_cards", cards)
+    monkeypatch.setattr(today_service, "_store", lambda c: {**line(c), "complete": complete})
+
+
+def test_while_the_last_days_spend_is_unread_no_not_spending_card_shows(
+    on: FakeData, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a_starved_test_ad(on)
+    with_an_idle_card(monkeypatch, complete=False)
+    assert "idle:x" not in ids(today_service.today("ridhi"))
+
+
+def test_once_the_spend_is_read_a_not_spending_card_shows(
+    on: FakeData, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a_starved_test_ad(on)
+    with_an_idle_card(monkeypatch, complete=True)
+    assert "idle:x" in ids(today_service.today("ridhi"))

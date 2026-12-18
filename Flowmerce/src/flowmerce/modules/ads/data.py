@@ -107,8 +107,13 @@ def answer[T](key: Hashable, make: Callable[[], T]) -> T:
         if hit and time.monotonic() - hit[0] < ANSWER_SECONDS:
             _answers.move_to_end(key)
             return hit[1]  # type: ignore[no-any-return]
+        saves_before = _saves
     out = make()
     with _kept_lock:
+        if _saves != saves_before:
+            # A mark or a Meta read was saved while this was worked out: keeping it would show
+            # the card open again for five minutes (tester review, 18 Dec 2026).
+            return out
         _answers[key] = (time.monotonic(), out)
         _answers.move_to_end(key)
         while len(_answers) > ANSWER_MAX:
@@ -546,6 +551,30 @@ def save_ad_media(key: str, rows: list[dict[str, Any]], c: SupabaseClient | None
     return len(kept)
 
 
+def replace_ad_media(
+    key: str, ad_id: str, rows: list[dict[str, Any]], c: SupabaseClient | None = None
+) -> int:
+    """Store one ad's pictures read again (Ads > Checks' "Read again now"), then remove its saved
+    pictures that are no longer used, so a picture the team swapped out no longer counts. Saving
+    first means a failed save never leaves the ad with no pictures. Returns the rows stored."""
+    cl = _c(c)
+    if not is_new_db(cl):
+        return 0
+    stored = save_ad_media(key, rows, cl)
+    kept = ",".join(f'"{r["media_key"]}"' for r in rows if r.get("ad_id") == ad_id)
+    if not kept:  # nothing read for the ad: keep what is saved rather than leave it empty
+        return stored
+    cl.delete_returning(
+        "ads_ad_media",
+        [
+            ("ad_account_id", f"eq.{_account_id(key, cl)}"),
+            ("ad_id", f"eq.{ad_id}"),
+            ("media_key", f"not.in.({kept})"),
+        ],
+    )
+    return stored
+
+
 def replace_daily(
     key: str, since: date, until: date, rows: list[dict[str, Any]], c: SupabaseClient | None = None
 ) -> int:
@@ -825,7 +854,8 @@ def save_rules(
 
 
 def action_marks(brand: str, c: SupabaseClient | None = None) -> dict[str, dict[str, Any]]:
-    """{action id: {status, reason, look_again, updated_at}} for the brand (Ads > Today). Every
+    """{action id: {status, reason, look_again, updated_at, updated_by}} for the brand (Ads > Today
+    and the "fixed" marks of Ads > Checks). Every
     column is read, so the marks still read before new-database-sql/ads_today.sql adds the reason
     and the look-again day: they are then None."""
     cl = _c(c)
@@ -835,7 +865,9 @@ def action_marks(brand: str, c: SupabaseClient | None = None) -> dict[str, dict[
     else:
         rows = _all(cl, "action_status", [("select", "*"), ("brand", f"eq.{brand}")])
     return {
-        r["action_id"]: {k: r.get(k) for k in ("status", "reason", "look_again", "updated_at")}
+        r["action_id"]: {
+            k: r.get(k) for k in ("status", "reason", "look_again", "updated_at", "updated_by")
+        }
         for r in rows
     }
 
@@ -1165,12 +1197,22 @@ def _n_account(key: str, c: SupabaseClient) -> dict[str, Any] | None:
         "token_expires_at": conn.get("token_expires_at"),
         "running_since": running.get("started_at") if running else None,
         "last_run_at": (done.get("finished_at") or done.get("started_at")) if done else None,
+        # When the last finished read started: a Checks problem marked fixed before it and still
+        # found by it comes back (check_fixes.outlived).
+        "last_read_from": _read_from(runs),
         "last_status": None if not done else "ok" if done.get("status") == "ok" else "failed",
         "last_error": done.get("error") if done else None,
         "last_full_at": a.get("last_full_at"),
         "first_day": a.get("first_day"),
         "updated_at": a.get("synced_at"),
     }
+
+
+def _read_from(runs: list[dict[str, Any]]) -> str | None:
+    """When the newest Meta read that worked (in full or in part) started; `runs` newest first. A
+    failed or running read has not given fresh ads yet."""
+    good = next((r for r in runs if r.get("status") in ("ok", "partial")), None)
+    return good.get("started_at") if good else None
 
 
 def _account_status(value: Any) -> str:
@@ -1202,7 +1244,12 @@ def _n_save_account(row: dict[str, Any], c: SupabaseClient) -> None:
                 "display_name": (str(row.get("name") or "") or str(row["external_id"]))[:200],
                 "auth_type": "oauth2",
                 "secret_name": secret,  # the name of the setting in .env, not the token
-                "token_expires_at": row.get("token_expires_at"),
+                # Not sent when the check failed: the saved expiry stays (meta.TokenInfo.known).
+                **(
+                    {"token_expires_at": row["token_expires_at"]}
+                    if "token_expires_at" in row
+                    else {}
+                ),
                 "updated_at": now,
             }
         ],
@@ -1249,7 +1296,11 @@ def _n_structure(key: str, c: SupabaseClient) -> dict[str, Any]:
         "campaigns": (
             "ads_campaign",
             [
-                ("select", "external_id,name,objective,status,daily_budget,budget_changed_at"),
+                (
+                    "select",
+                    "external_id,name,objective,status,daily_budget,lifetime_budget,"
+                    "budget_changed_at",
+                ),
                 ("ad_account_id", f"eq.{account_id}"),
             ],
         ),
@@ -1280,6 +1331,7 @@ def _n_structure(key: str, c: SupabaseClient) -> dict[str, Any]:
             "objective": r.get("objective"),
             "status": r.get("status") or "",
             "daily_budget": r.get("daily_budget"),
+            "lifetime_budget": r.get("lifetime_budget"),
             "budget_changed_at": r.get("budget_changed_at"),
         }
         for r in raw["campaigns"]

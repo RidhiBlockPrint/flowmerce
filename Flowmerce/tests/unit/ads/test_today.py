@@ -414,6 +414,10 @@ def test_the_brands_own_name_is_never_made_a_negative_keyword() -> None:
     assert today.google_cards(cpc, "cpc", RULES) == []
 
 
+def test_the_misspelt_brand_name_riddhi_is_never_made_a_negative_keyword() -> None:
+    assert today.google_cards(answer(term("riddhi home", spend=500.0)), "ridhi", RULES) == []
+
+
 def test_a_winning_term_that_is_not_a_keyword_yet_becomes_one() -> None:
     win = term("kantha quilt", spend=100.0, purchases=3, roas=2.2)
     cards = today.google_cards(answer(win, keywords=("Other",)), "ridhi", RULES)
@@ -546,7 +550,29 @@ def test_each_platforms_claim_is_shown_on_its_own_never_added_together() -> None
         ("meta", 700.0),
         ("google", 300.0),
     ]
-    assert set(line) == {"from", "to", "mer", "break_even", "state", "sales", "spend", "platforms"}
+    assert set(line) == {
+        "from",
+        "to",
+        "mer",
+        "break_even",
+        "state",
+        "sales",
+        "spend",
+        "complete",
+        "platforms",
+    }
+
+
+def test_spend_not_read_up_to_the_last_day_marks_the_line_not_final() -> None:
+    # Tester review, 18 Dec 2026: missing spend days made the figure look better than it is.
+    line = today.store_line({**overview(600.0, 100.0, 6.0, google=True), "complete": False}, 3.0)
+    assert line["complete"] is False
+
+
+def test_a_line_from_an_overview_with_every_day_read_is_final() -> None:
+    assert today.store_line({**overview(600.0, 100.0, 6.0, google=True), "complete": True}, 3.0)[
+        "complete"
+    ]
 
 
 def test_a_google_account_not_connected_claims_nothing() -> None:
@@ -579,7 +605,7 @@ def test_a_no_sale_device_puts_all_its_spend_at_stake() -> None:
     assert card["money_per_day"] == 10 and card["money_label"] == "about $10/day at stake"
     assert card["id"] == "audience:device:tablet" and card["group"] == "audience"
     assert card["tab"] == "audiences" and card["confidence"] == "Medium"
-    assert card["where"] == "Whole account · Device" and card["proposed"].startswith("Exclude")
+    assert card["where"] == "All products · Device" and card["proposed"].startswith("Exclude")
 
 
 def test_a_weak_device_puts_only_the_spend_that_missed_the_accounts_roas_at_stake() -> None:
@@ -646,3 +672,10 @@ def test_a_planned_ads_card_says_it_is_not_live_yet() -> None:
     (card,) = today.setup_cards([check("page", "fix", planned=True, spend_7d=0.0)])
     assert card["where"] == "Not live yet · Quilts › Set 1"
     assert (card["money_per_day"], card["money_label"]) == (0, "")
+
+
+def test_a_set_up_card_opens_the_list_its_problem_is_in() -> None:
+    """Tester review, 18 Dec 2026: "Open Set-up check" opened To fix even for a To look at row."""
+    (look,) = today.setup_cards([check("page_load", "look")])
+    (fix,) = today.setup_cards([check("page", "fix")])
+    assert (look["part"], fix["part"]) == ("look", "fix")

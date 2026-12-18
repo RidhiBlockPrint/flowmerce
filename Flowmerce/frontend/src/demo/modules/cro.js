@@ -1477,7 +1477,7 @@ export const routes = [
   ['GET', '/cro/checkout-why', ({ query }) => {
     const { brand } = storeOf(query);
     const g = (key, label, went, of, rest, verdict, extra = 0) => ({ key, label, went, of, share: round((went / of) * 100, 1), rest_share: rest, verdict, extra_cents: extra });
-    return { brand, cut: false, currency: 'USD', from: '2026-11-17', to: '2026-12-16', recent_from: '2026-12-14', stopped: '', read: 288, missing: {},
+    return { brand, cut: false, currency: 'USD', from: '2026-11-17', to: '2026-12-16', ways_from: '2026-11-17', ways_to: '2026-12-16', recent_from: '2026-12-14', stopped: '', read: 288, missing: {},
       checkouts: { left: 281, left_cents: 2654635, bought_later: 7, bought_later_cents: 46813, other_currency: 0 }, orders: 2554, store_share: 9.9,
       shipping: { orders: 2554, paid: 0 },
       products: [g('11', 'Dark Salmon Pink Quilt', 18, 57, 9.6, 'likely', 61200), g('12', 'Garnet Red Round Tablecloth', 13, 95, 9.8, 'usual'), g('13', 'Block Print Cotton Scallop Table Runner', 12, 147, 10, 'usual')],

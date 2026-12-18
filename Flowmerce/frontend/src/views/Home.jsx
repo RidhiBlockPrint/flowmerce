@@ -3,7 +3,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { More } from '../components/More';
 import { useApp } from '../lib/app';
-import { useNavigate } from '../lib/nav';
+import { useNavigate, useQueryChoice } from '../lib/nav';
 import { moduleAllowed } from '../lib/routes.mjs';
 import { HOME_PERIODS, useHomeAds, useHomePage, useHomePeriod } from '../lib/home';
 import { conversionScale } from '../lib/cro';
@@ -56,7 +56,8 @@ export default function Home() {
     const brands = me.brands;
     const oneBrand = brand !== 'all';
     const showBrand = !oneBrand;
-    const [period, setPeriod] = useState('yesterday');
+    // In the address, so a shared link opens the same period (owner, 18 Dec 2026).
+    const [period, setPeriod] = useQueryChoice('period', { allowed: HOME_PERIODS.map((p) => p.key), fallback: 'yesterday' });
     // A person signed in through Supabase sees only the sections they may open: no sales figures without CRO, no ad
     // figures without Ads (owner, 11 Dec 2026). On your own computer everything is open.
     const croOpen = moduleAllowed('cro', me.access?.sections);

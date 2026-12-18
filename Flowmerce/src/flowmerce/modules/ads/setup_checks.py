@@ -274,21 +274,23 @@ def offer_problems(
     for pct in sorted(set(discounts_in(text)) - live_pcts if live_pcts else ()):
         higher = pct > max(live_pcts)
         problem = f'Offers {pct}% off; the live offer is "{live_offer}".'
-        out.append(
+        p = (
             _fix(problem, "Use the live offer in the ad's text.")
             if higher
             else _look(problem, "Check the ad's offer is still on in the store.")
         )
+        # Named by the discount, not the words: editing the live offer on Rules must not turn every
+        # offer problem into a new one and drop its "fixed" mark (tester review, 18 Dec 2026).
+        out.append({**p, "key": f"pct{pct}"})
     if live_codes is not None:
         known = {c.upper() for c in live_codes} | set(codes_in(live_offer or ""))
         for code in codes_in(text):
             if code not in known:
-                out.append(
-                    _fix(
-                        f"Names the code {code}, which is not a live code in the store.",
-                        "Use a live code, or remove the code from the ad.",
-                    )
+                p = _fix(
+                    f"Names the code {code}, which is not a live code in the store.",
+                    "Use a live code, or remove the code from the ad.",
                 )
+                out.append({**p, "key": f"code-{code}"})
     return out
 
 

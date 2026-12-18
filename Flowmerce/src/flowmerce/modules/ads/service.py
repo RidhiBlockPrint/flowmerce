@@ -12,6 +12,7 @@ for Google alone answers GoogleNotConnectedError with the reason.
 from __future__ import annotations
 
 import functools
+import hashlib
 import logging
 import threading
 from collections import defaultdict
@@ -22,15 +23,18 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from ..creative.insights import hook_of
+from ..shipping.config import flowmerce_fills
 from ..shipping.supabase import SupabaseError
-from . import ad_rules, claims_guard, data, metrics, setup_checks, store_fit
+from . import ad_rules, check_fixes, claims_guard, data, metrics, setup_checks, store_fit
 from . import audiences as aud
 from . import diagnosis as dx
+from . import today as today_rules
 from .config import (
     BRAND_STORE,
     STORE_TIMEZONE,
     ad_rules_on,
     check_brand,
+    check_fix_on,
     claims_guard_on,
     google_account,
     meta_account,
@@ -41,6 +45,8 @@ from .metrics import Totals, block, div, pct, ratio
 from .sync import account_today
 
 log = logging.getLogger(__name__)
+# Checks whose problems on one ad are told apart by their words (one per code or claim named).
+WORDED_CHECKS = frozenset({"offer", "claim"})
 
 MAX_RANGE_DAYS = 366
 TREND_MIN_DAYS = 14
@@ -234,6 +240,22 @@ class Ctx:
         return self.prev_from + timedelta(days=self.days - 1)
 
     @property
+    def done_to(self) -> date:
+        """The range's last finished day: today is still running, so the headline figures compare
+        the days before it with as many days of the comparison (owner, 18 Dec 2026)."""
+        return min(self.to, self.today - timedelta(days=1))
+
+    @property
+    def done_days(self) -> int:
+        """Finished days in the range (0 for today alone)."""
+        return max(0, (self.done_to - self.frm).days + 1)
+
+    @property
+    def done_prev_to(self) -> date:
+        """Last day of the comparison period, as long as the finished days."""
+        return self.prev_from + timedelta(days=self.done_days - 1)
+
+    @property
     def compare_label(self) -> str:
         """The comparison in words, for the page."""
         if self.cmp == "previous_year":
@@ -348,8 +370,12 @@ def context(
     first = _day(cfrom) if cmp == "custom" else None
     if cmp == "custom" and first is None:
         cmp = "previous"  # a custom comparison without its first day: the previous period
-    if first is not None and first >= start:
-        raise InputError("The comparison must start before the chosen days.")
+    if first is not None and first + timedelta(days=(end - start).days) >= start:
+        # The comparison runs as many days as the chosen ones: it must end before they start, or
+        # shared days make every change look close to nothing (tester review, 18 Dec 2026).
+        raise InputError(
+            "The comparison must end before the chosen days start: pick an earlier first day."
+        )
     return Ctx(
         brand,
         platform,
@@ -364,6 +390,31 @@ def context(
         g_key,
         g_row,
     )
+
+
+def _done_sides(
+    c: Ctx, days: dict[str, Any], store: Any, every: dict[str, Any]
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """(the range's finished days, the comparison over as many days) for the headline changes, or
+    None for the first when the range has no running today, and (None, None) when nothing is
+    compared or the range is today alone."""
+    if not c.compare or not c.done_days:
+        return None, None
+    prev = _side(days, store, c.prev_from, c.done_prev_to, every)
+    if c.done_to >= c.to:
+        return None, prev
+    return _side(days, store, c.frm, c.done_to, every), prev
+
+
+def _headline_compare(c: Ctx, cmp: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The comparison as the headline changes use it: with today still running, its days end
+    as many days after the start as the range's finished days (owner, 18 Dec 2026)."""
+    if cmp is None or c.done_to >= c.to:
+        return cmp
+    if not c.done_days:
+        today_note = "Today is still running: its changes show once it is over."
+        return {**cmp, "note": " ".join(filter(None, [cmp.get("note"), today_note]))}
+    return {**cmp, "to": c.done_prev_to.isoformat(), "label": f"{c.compare_label}, today left out"}
 
 
 def _info(c: Ctx) -> dict[str, Any]:
@@ -415,9 +466,12 @@ def settings(brand: str) -> dict[str, Any]:
     today = account_today(str(row.get("timezone") or "UTC"))
     currency = str(row.get("currency") or "USD")
     expires = row.get("token_expires_at")
-    days_left = None
+    days_left, expired = None, False
     if expires:
-        days_left = max(0, (datetime.fromisoformat(str(expires)) - datetime.now(UTC)).days)
+        left = datetime.fromisoformat(str(expires)) - datetime.now(UTC)
+        # 0 days left can still mean a few hours: only a past moment is "expired" (tester review,
+        # 18 Dec 2026).
+        days_left, expired = max(0, left.days), left.total_seconds() <= 0
     meta = {
         "platform": "meta",
         "name": row.get("name") or key,
@@ -427,6 +481,7 @@ def settings(brand: str) -> dict[str, Any]:
         "last_read_at": row.get("last_run_at"),
         "last_error": row.get("last_error"),
         "token_days_left": days_left,
+        "token_expired": expired,
         "converted_at": data.fx_rate(currency, today) if currency != "USD" else None,
     }
     accounts = [meta]
@@ -443,6 +498,7 @@ def settings(brand: str) -> dict[str, Any]:
                 "last_read_at": g_row.get("last_run_at"),
                 "last_error": g_row.get("last_error"),
                 "token_days_left": None,
+                "token_expired": False,
                 "converted_at": data.fx_rate(g_currency, today) if g_currency != "USD" else None,
             }
         )
@@ -633,7 +689,7 @@ def overview(
     every = _merge(meta, google)
     chosen = _chosen(c, meta, google)
     cur = _side(chosen, store, c.frm, c.to, every)
-    prev = _side(chosen, store, c.prev_from, c.prev_to, every) if c.compare else None
+    done, prev = _done_sides(c, chosen, store, every)
     keys = [
         "spend",
         "total_spend",
@@ -647,7 +703,9 @@ def overview(
     ]
     if c.platform != "all":
         keys += ["roas", "value", "purchases", "cpa"]
-    out_metrics = {k: block(cur[k], prev[k] if prev else None) for k in keys}
+    out_metrics = {
+        k: block(cur[k], prev[k] if prev else None, done[k] if done else None) for k in keys
+    }
 
     def mer(n: int) -> float | None:
         s = _side(every, store, c.to - timedelta(days=n - 1), c.to)
@@ -666,7 +724,8 @@ def overview(
 
     def platform_row(name: str, days: dict[str, Any], account: str | None) -> dict[str, Any]:
         now_ = _side(days, store, c.frm, c.to, every)
-        before = _side(days, store, c.prev_from, c.prev_to, every) if c.compare else None
+        done_, before = _done_sides(c, days, store, every)
+        like = done_ or now_
         return {
             "platform": name,
             "account": account,
@@ -679,6 +738,13 @@ def overview(
             "prev_spend": round(before["spend"], 2) if before else None,
             "prev_purchases": before["purchases"] if before else None,
             "prev_cpa": ratio(before["spend"], before["purchases"]) if before else None,
+            # The figures the prev_ ones are compared with: today left out while it runs.
+            "compared": {
+                "spend": round(like["spend"], 2),
+                "purchases": like["purchases"],
+                "roas": ratio(like["value"], like["spend"]),
+                "cpa": ratio(like["spend"], like["purchases"]),
+            },
             "share_of_spend": round(now_["spend"] / now_["total_spend"] * 100, 1)
             if now_["total_spend"]
             else None,
@@ -759,10 +825,15 @@ def overview(
             f"Meta is billed in {currency} and shown in dollars at the rate set on the Rules tab "
             f"(now {currency} {rate:g} = $1)."
         )
+    info = _info(c)
     return {
-        **_info(c),
+        **info,
+        "compare": _headline_compare(c, info["compare"]),
         "metrics": out_metrics,
         "gate": g,
+        # False while a platform is not saved up to the range's last day: its spend is missing, so
+        # MER reads too high (Today's store line and Not spending cards rely on it).
+        "complete": complete,
         "platforms": platforms,
         # The table's total row: every connected platform's delivery (the store gives sales).
         "ad_total": delivery(every),
@@ -821,6 +892,17 @@ def _totals(r: dict[str, Any] | None, video: bool) -> Totals:
     )
 
 
+def _days_since(ts: Any, now: datetime) -> float | None:
+    """Days (with fractions) from a saved moment to `now`, or None without a readable one."""
+    if not ts:
+        return None
+    try:
+        return (now - datetime.fromisoformat(str(ts))).total_seconds() / 86400
+    except (ValueError, TypeError):  # unreadable, or a moment written without its time zone
+        log.info("Unreadable moment %r: its age is left unknown.", ts)
+        return None
+
+
 def _local_day(ts: Any, c: Ctx) -> date | None:
     if not ts:
         return None
@@ -843,6 +925,7 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
     judge = metrics.verdict_by_sheet if sheet_test_rule_on() else metrics.verdict
     specific = specific_rules(c.brand)
     rows = []
+    now = datetime.now(UTC)
     for a in st["ads"]:
         w = win.get(a["id"], {})
         if a.get("status") != "ACTIVE" and not w:
@@ -866,7 +949,9 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
         line = metrics.product_line(str(camp.get("name") or ""))
         where = {"id": a["id"], "ad_set_id": a["ad_set_id"], "campaign_id": camp["id"]}
         mine, used = ad_rules.numbers_for_ad(c.rules, specific, {**where, "product_line": line})
-        verdict, reason = judge(d3, d7, life, ctype == "abo", mine)
+        verdict, reason = metrics.proven_winner_kept(
+            judge(d3, d7, life, ctype == "abo", mine), d7, d14, life, mine
+        )
         if used:  # say why the verdict differs from the brand rules
             reason += " Own rule: " + ", ".join(f"\u201c{u['name']}\u201d" for u in used) + "."
         launched = _local_day(a.get("created_time"), c)
@@ -892,7 +977,9 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
                 "ad_set": (sets.get(a["ad_set_id"]) or {}).get("name", ""),
                 "ad_set_id": a["ad_set_id"],
                 "launched": launched.isoformat() if launched else None,
-                "days_live": (c.to - launched).days + 1 if launched else None,
+                "days_live": max(0, (c.to - launched).days + 1) if launched else None,
+                # Real age, for the 72-hour rules (owner, 18 Dec 2026); days_live counts to c.to.
+                "age_days": _days_since(a.get("created_time"), now),
                 "is_new": bool(launched and (c.to - launched).days < 7),
                 "verdict": verdict,
                 "reason": reason,
@@ -995,7 +1082,10 @@ def every_ad_lifetime(brand: str) -> dict[str, Any]:
                 "format": a.get("format"),
                 "campaign": camp.get("name"),
                 "campaign_type": metrics.campaign_type(
-                    str(camp.get("name") or ""), camp.get("objective"), budget
+                    str(camp.get("name") or ""),
+                    camp.get("objective"),
+                    budget,
+                    lifetime=metrics.has_lifetime_budget(camp),
                 ),
                 "product_line": metrics.product_line(str(camp.get("name") or "")),
                 "ad_set": (sets.get(a["ad_set_id"]) or {}).get("name", ""),
@@ -1118,7 +1208,12 @@ def _campaign_rows(c: Ctx, rows: list[dict[str, Any]] | None = None) -> list[dic
         budget = (
             float(camp["daily_budget"]) / rate if camp.get("daily_budget") is not None else None
         )
-        ctype = metrics.campaign_type(str(camp.get("name") or ""), camp.get("objective"), budget)
+        ctype = metrics.campaign_type(
+            str(camp.get("name") or ""),
+            camp.get("objective"),
+            budget,
+            lifetime=metrics.has_lifetime_budget(camp),
+        )
         line = metrics.product_line(str(camp.get("name") or ""))
         r_camp, used = ad_rules.numbers_for_campaign(c.rules, specific, str(camp["id"]), line)
 
@@ -1127,24 +1222,22 @@ def _campaign_rows(c: Ctx, rows: list[dict[str, Any]] | None = None) -> list[dic
 
         sp7, v7 = win("_d7", mine)
         sp3, v3 = win("_d3", mine)
+        # By the ad set's id, not its name: two copies named alike ("Broad US") stay two rows
+        # (tester review, 18 Dec 2026).
         groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for a in mine:
-            groups[a["ad_set"]].append(a)
+            groups[str(a["ad_set_id"])].append(a)
         health = None
         if ctype == "cbo":
             delivering = [a for a in mine if a["_d3"].spend > 0]
             top = max(mine, key=lambda a: a["spend_7d"], default=None)
-            changed = camp.get("budget_changed_at")
-            changed_days = None
-            if changed:
-                changed_days = (
-                    datetime.now(UTC) - datetime.fromisoformat(str(changed))
-                ).total_seconds() / 86400
+            changed_days = _days_since(camp.get("budget_changed_at"), datetime.now(UTC))
             health = {
                 "delivering_ads": len(delivering),
                 "min_ads": int(r_camp["cbo_min_ads"]),
                 "max_ads": int(r_camp["cbo_max_ads"]),
                 "own_rules": used,
+                "changed_days": changed_days,
                 "top_ad": top["code"] if top else None,
                 "top_ad_share": round(top["spend_7d"] / sp7 * 100) if top and sp7 else None,
                 "call": metrics.budget_call(
@@ -1170,13 +1263,14 @@ def _campaign_rows(c: Ctx, rows: list[dict[str, Any]] | None = None) -> list[dic
                     (
                         {
                             **_figures_of(g, c.compare),
-                            "name": n,
+                            "id": set_id,
+                            "name": g[0]["ad_set"],
                             "kind": "ad_set",
                             "ads": len(g),
                             "active_ads": sum(1 for a in g if a["status"] == "ACTIVE"),
                             "roas_3d": _roas_in(g, "_d3"),
                         }
-                        for n, g in groups.items()
+                        for set_id, g in groups.items()
                     ),
                     key=lambda g: -float(g["spend"] or 0),
                 ),
@@ -1585,7 +1679,12 @@ def _move_steps(m: dict[str, Any]) -> list[str]:
             f"Then raise its daily budget by at most {b['pct']:g}%: "
             f"${b['now']:,.0f} to ${b['to']:,.0f}."
         )
+    elif m.get("budget_held"):
+        out.append(BUDGET_HELD)
     return out
+
+
+BUDGET_HELD = "Leave its budget for now: it changed in the last 72 hours."
 
 
 def _cbo_moves(
@@ -1603,7 +1702,13 @@ def _cbo_moves(
     out = []
     for target in _scaling(camps).values():
         delivering = [
-            {"id": a["id"], "name": a["name"], "roas_7d": a["roas_7d"], "spend_7d": a["spend_7d"]}
+            {
+                "id": a["id"],
+                "name": a["name"],
+                "roas_7d": a["roas_7d"],
+                "spend_7d": a["spend_7d"],
+                "age_days": a["age_days"],
+            }
             for a in rows
             if _is_delivering(a) and a["campaign_id"] == target["id"]
         ]
@@ -1612,6 +1717,10 @@ def _cbo_moves(
             c.rules, specific_rules(c.brand), str(target["id"]), str(target["product_line"])
         )
         move = metrics.cbo_move(mine, delivering, target["daily_budget"], r_camp)
+        if move["budget"] and metrics.changed_lately((target["health"] or {}).get("changed_days")):
+            # The Campaigns call holds a budget for 72 hours after a change; so does the move
+            # (owner, 18 Dec 2026).
+            move = {**move, "budget": None, "budget_held": True}
         if move["add"] or move["pause"]:
             out.append({"campaign": target["name"], "product_line": target["product_line"], **move})
     out.sort(key=lambda m: (-len(m["add"]), -len(m["pause"])))
@@ -1644,12 +1753,14 @@ def audiences(brand: str) -> dict[str, Any]:
         remake = aud.remakes(key, rows, c.rules)
         if key == "all" or not (views or states.get(key) or remake["winners"]):
             continue
+        look_at = aud.to_look_at(views)
         lines.append(
             {
                 "key": key,
                 "label": label,
                 "who": views,
-                "look_at": aud.to_look_at(views),
+                "look_at": look_at,
+                "highlights": aud.highlights(views, look_at, states.get(key, [])),
                 "states": states.get(key, []),
                 "remake": remake,
             }
@@ -1840,7 +1951,9 @@ def _action_cards(c: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if call and call["key"] != "hold" and x["daily_budget"]:
             push(
                 {
-                    "id": f"budget:{x['id']}",
+                    # The direction is part of the name: Done on a raise must not hide a later cut
+                    # of the same campaign for a week (tester review, 18 Dec 2026).
+                    "id": f"budget:{x['id']}:{call['key']}",
                     "group": "budget",
                     "title": x["name"],
                     "where": "Campaign budget",
@@ -1877,7 +1990,9 @@ def _action_cards(c: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "id": f"add:{r['id']}",
                     "group": "refresh",
                     "title": f"Add {r['code']} to {m['campaign']}",
-                    "where": f"{m['campaign']} (new ad from post {r['post_id']})",
+                    "where": f"{m['campaign']} (new ad from post {r['post_id']})"
+                    if r.get("post_id")
+                    else f"{m['campaign']} (a new ad: Meta gave no post for the test ad)",
                     "current": f"Only in {r['test_campaign']}",
                     "proposed": "Running in the scaling campaign; keep the test ad running",
                     "evidence": " ".join([r["why"], *_move_steps(m)]),
@@ -2008,6 +2123,10 @@ def rules(brand: str) -> dict[str, Any]:
     }
 
 
+# A new rupee rate must stay within this factor of today's: anything further is a typing slip.
+FX_JUMP = 2.0
+
+
 def save_rules(brand: str, changes: Any, by: str) -> dict[str, Any]:
     """Validate and store changed thresholds; a new rupee rate applies from today on (earlier days
     keep theirs)."""
@@ -2024,6 +2143,13 @@ def save_rules(brand: str, changes: Any, by: str) -> dict[str, Any]:
         if currency == "USD":
             raise InputError(
                 "This brand's Meta account is billed in dollars: there is no rate to set."
+            )
+        now = data.fx_rate(currency, c.today)
+        if now and not now / FX_JUMP <= fx <= now * FX_JUMP:
+            # A slip of a digit (8.8 for 88) would turn every rupee figure from today on 10x wrong
+            # (tester review, 18 Dec 2026).
+            raise InputError(
+                f"A rate of {fx:g} rupees for one US dollar is far from today's {now:g}: check it."
             )
         data.set_fx_rate(currency, c.today, fx, by)
     if ok:
@@ -2321,7 +2447,9 @@ def delete_ad_rule(brand: str, rule_id: str) -> dict[str, Any]:
 # 2026; the rules are in setup_checks.py). Read-only, nothing is saved: a fixed ad leaves the list
 # on the next read. Errors: the ads not read fail as every Ads page does (the page explains it);
 # the store's products, collections, live offer or Shopify's live codes not read fall back quietly
-# (that check is skipped, the page says so in a note, the log says why).
+# (that check is skipped, the page says so in a note, the log says why). With ADS_CHECK_FIX on, a
+# problem marked fixed waits under Clear until a later Meta read (check_fixes.py); marks that
+# cannot be read fall back quietly to showing every problem (note and log).
 @_kept
 def checks(brand: str) -> dict[str, Any]:
     """Ads > Checks for one brand: the problems, worst and costliest first, and the live ads that
@@ -2339,10 +2467,17 @@ def checks(brand: str) -> dict[str, Any]:
         for a in _checked_ads(rows)
         if a["id"] not in wrong
     ]
+    shown, marked, marks_note = _with_fix_marks(c, setup_checks.ranked(found))
     return {
         "brand": brand,
         "as_of": c.to.isoformat(),
-        "problems": setup_checks.ranked(found),
+        "problems": shown,
+        "marked": marked,
+        "fix": {
+            "on": check_fix_on(),
+            "reread": check_fix_on() and reads_meta_here(brand),
+            "reread_checks": sorted(check_fixes.REREAD_CHECKS),
+        },
         "clear": sorted(clear, key=lambda a: -a["spend_7d"]),
         "checked_ads": len(_checked_ads(rows)),
         "claims_checked": inputs.get("claims") is not None,
@@ -2354,6 +2489,7 @@ def checks(brand: str) -> dict[str, Any]:
                 _unlinked_note(rows, inputs),
                 _media_note([*_checked_ads(rows), *planned], inputs["media"]),
                 codes[1],
+                marks_note,
             )
             if n
         ],
@@ -2366,6 +2502,29 @@ def checks(brand: str) -> dict[str, Any]:
             "page_load_min_clicks": int(c.rules["page_load_min_clicks"]),
         },
     }
+
+
+def _with_fix_marks(
+    c: Ctx, problems: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str | None]:
+    """(problems to show, problems marked fixed and waiting for Meta, note). With ADS_CHECK_FIX off
+    every problem shows, as before the switch."""
+    if not check_fix_on():
+        return problems, [], None
+    try:
+        marks = data.action_marks(c.brand)
+    except SupabaseError as e:  # the list still shows, without the marks
+        log.warning("Ads %s: the Checks marks were not read: %s", c.key, e.state)
+        return problems, [], "The team's \"fixed\" marks could not be read, so every problem shows."
+    read_from = check_fixes.moment(c.account.get("last_read_from"))
+    shown, waiting = check_fixes.sort_marked(problems, marks, read_from)
+    return shown, waiting, None
+
+
+def reads_meta_here(brand: str) -> bool:
+    """Whether this copy of Flowmerce reads the brand's Meta account (the Droplet: NEW_DB_FLOWMERCE
+    _FILLS lists "ads"). Only that copy may read one ad again, so one copy writes the ads."""
+    return flowmerce_fills("ads") and meta_account(brand) is not None
 
 
 def setup_inputs(c: Ctx) -> dict[str, Any]:
@@ -2513,20 +2672,48 @@ def _ad_problems(c: Ctx, a: dict[str, Any], inputs: dict[str, Any]) -> list[dict
     if d7 and (p := setup_checks.page_load_problem(d7.clicks, d7.lpv, mine)):
         found.append({"check": "page_load", **p})
     for hit in ad_rules.condition_hits(inputs.get("ad_rules") or (), a):  # ADS_AD_RULES
-        found.append({"check": "rule", **{k: hit[k] for k in ("severity", "problem", "fix")}})
+        found.append(
+            {
+                "check": "rule",
+                "key": hit["rule_id"],
+                **{k: hit[k] for k in ("severity", "problem", "fix")},
+            }
+        )
     return [
         {
-            "id": f"{p['check']}:{a['id']}:{n}",
+            "id": f"{p['check']}:{a['id']}:{key}",
             "level": "ad",
             "ad_id": a["id"],
             "name": a["name"],
             "where": _where(a),
             "spend_7d": a["spend_7d"],
             "planned": bool(a.get("planned")),
-            **p,
+            **{k: v for k, v in p.items() if k != "key"},
         }
-        for n, p in enumerate(found)
+        for p, key in zip(found, _problem_keys(found), strict=True)
     ]
+
+
+def _problem_keys(found: list[dict[str, Any]]) -> list[str]:
+    """The last part of each problem's id, kept steady while other problems of the ad come and go
+    (a "fixed" mark and Today's card hang on the id; reviewer, 17 Dec 2026). An offer or claim
+    problem is named by its own words (several can sit on one ad, each about one code or claim);
+    any other is counted within its own check (one landing page, one vertical version, one page
+    loads problem per ad). A problem that carries its own `key` keeps it: a rule problem is named by
+    its rule and an offer problem by its discount or code, so switching another rule off or editing
+    the live offer does not move a mark to a different problem (tester review, 18 Dec 2026)."""
+    seen: dict[str, int] = defaultdict(int)
+    keys = []
+    for p in found:
+        if p.get("key"):
+            keys.append(str(p["key"]))
+            continue
+        if p["check"] in WORDED_CHECKS:
+            keys.append(hashlib.sha1(p["problem"].encode(), usedforsecurity=False).hexdigest()[:8])
+            continue
+        keys.append(str(seen[p["check"]]))
+        seen[p["check"]] += 1
+    return keys
 
 
 def _has_spent(a: dict[str, Any]) -> bool:
@@ -2656,6 +2843,7 @@ def _campaign_kind(camp: dict[str, Any], rate: float) -> str:
         str(camp.get("name") or ""),
         camp.get("objective"),
         float(budget) / rate if budget is not None else None,
+        lifetime=metrics.has_lifetime_budget(camp),
     )
 
 
@@ -2896,28 +3084,39 @@ def company(
     first = ready[0]["o"]
 
     def total(key: str, side: str) -> float | None:
-        vals = [p["o"]["metrics"][key][side] for p in ready]
+        # A brand with no comparison (its range is today alone, in its own time zone) adds nothing
+        # to the figures compared, so the change sets like against like (reviewer, 18 Dec 2026).
+        blocks = [p["o"]["metrics"][key] for p in ready]
+        if side == "compared_value":
+            blocks = [b for b in blocks if b["baseline_value"] is not None]
+        vals = [b[side] for b in blocks]
+        if not vals:
+            return None
         if all(v is None for v in vals):
             return None
         return sum(float(v or 0) for v in vals)
 
-    def both(key: str) -> tuple[float | None, float | None]:
-        return total(key, "value"), total(key, "baseline_value")
+    def both(key: str) -> tuple[float | None, float | None, float | None]:
+        return total(key, "value"), total(key, "baseline_value"), total(key, "compared_value")
 
-    spend, spend_b = both("total_spend")
-    sales, sales_b = both("sales")
-    ex, ex_b = both("sales_ex_bulk")
-    orders, orders_b = both("orders")
+    spend, spend_b, spend_c = both("total_spend")
+    sales, sales_b, sales_c = both("sales")
+    ex, ex_b, ex_c = both("sales_ex_bulk")
+    orders, orders_b, orders_c = both("orders")
     out_metrics = {
-        "spend": block(spend, spend_b),
-        "sales": block(sales, sales_b),
-        "sales_ex_bulk": block(ex, ex_b),
-        "orders": block(orders, orders_b),
+        "spend": block(spend, spend_b, spend_c),
+        "sales": block(sales, sales_b, sales_c),
+        "sales_ex_bulk": block(ex, ex_b, ex_c),
+        "orders": block(orders, orders_b, orders_c),
         "mer_ex_bulk": block(
-            div(ex or 0, spend or 0), div(ex_b or 0, spend_b or 0) if spend_b else None
+            div(ex or 0, spend or 0),
+            div(ex_b or 0, spend_b or 0) if spend_b else None,
+            div(ex_c or 0, spend_c or 0),
         ),
         "cost_per_order": block(
-            div(spend or 0, orders or 0), div(spend_b or 0, orders_b or 0) if orders_b else None
+            div(spend or 0, orders or 0),
+            div(spend_b or 0, orders_b or 0) if orders_b else None,
+            div(spend_c or 0, orders_c or 0),
         ),
     }
     days: dict[str, dict[str, Any]] = {}
@@ -3075,7 +3274,7 @@ def _dx_findings(c: Ctx) -> dict[str, Any]:
         lambda: data.structure(c.key),
         lambda: data.account_days(c.key, b_from, c.to),
         lambda: _store(c, b_from, c.to),
-        lambda: data.action_status(c.brand),
+        lambda: data.action_marks(c.brand),
         lambda: _dx_snapshots(c),
         lambda: _rate_now(c),
     )
@@ -3132,7 +3331,7 @@ def _dx_findings(c: Ctx) -> dict[str, Any]:
                 _dx_ad(w.get("prev"), video),
                 None,  # its product line, filled in below
                 is_video=video,
-                days_live=(c.to - launched).days + 1 if launched else None,
+                days_live=max(0, (c.to - launched).days + 1) if launched else None,
                 product_line=line,
                 outbound=True,
                 **delivery("ad", ad_id),
@@ -3181,6 +3380,7 @@ def _dx_findings(c: Ctx) -> dict[str, Any]:
             str(camp.get("name") or ""),
             camp.get("objective"),
             None if budget is None else float(budget),
+            lifetime=metrics.has_lifetime_budget(camp),
         )
         e = dx.Entity(
             f"campaign:{cid}",
@@ -3216,6 +3416,7 @@ def _dx_findings(c: Ctx) -> dict[str, Any]:
             str(camp.get("name") or ""),
             camp.get("objective"),
             None if budget is None else float(budget),
+            lifetime=metrics.has_lifetime_budget(camp),
         )
         e = dx.Entity(
             f"ad_set:{sid}",
@@ -3251,7 +3452,8 @@ def _dx_findings(c: Ctx) -> dict[str, Any]:
                 "id": fid,
                 **f.as_dict(),
                 "where": info.get(f.entity_id, {}),
-                "status": marks.get(fid, "open"),
+                "status": _dx_status(marks.get(fid), c),
+                "early": dx.is_early(f.step, c.to, c.today),
             }
         )
     first = c.account.get("first_day")
@@ -3350,6 +3552,19 @@ def diagnosis(
     }
 
 
+def _dx_status(mark: dict[str, Any] | None, c: Ctx) -> str:
+    """'done', 'skipped' or 'open' for a finding's saved mark. A Done or Skip holds for
+    today.MARK_HOLDS_DAYS days, as on Ads > Today; after that a leak still found is open again, so
+    the same ad leaking a month later is not filed under Done (tester review, 18 Dec 2026)."""
+    if not mark or mark.get("status") not in ("done", "skipped"):
+        return "open"
+    # Today's own rule, so the hold is written once (today.mark_state); Skip is Today's "dismissed".
+    state = today_rules.mark_state(
+        {"status": mark["status"], "marked_on": _local_day(mark.get("updated_at"), c)}, c.today
+    )
+    return "open" if state == "open" else str(mark["status"])
+
+
 def mark_diagnosis(
     brand: str,
     finding_id: str,
@@ -3404,6 +3619,8 @@ def diagnosis_store(brand: str, days: int = 7) -> dict[str, Any]:
         try:
             return fn()
         except Exception:  # noqa: BLE001 - one missing report must not hide the others
+            # A quiet fallback still says why (tester review, 18 Dec 2026).
+            log.warning("Ads Diagnosis: a store report could not be read", exc_info=True)
             return None
 
     got = dict(

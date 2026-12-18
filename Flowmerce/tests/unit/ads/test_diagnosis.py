@@ -367,3 +367,35 @@ def test_every_rule_has_actions_and_an_owner() -> None:
         assert r.code == code and r.actions and r.owner and r.cause
     assert set(dx.STEP_RULE.values()) <= set(dx.RULES)
     assert set(dx.REFERENCE) == set(dx.STEP) | {"hold"}
+
+
+# --- fewer false alarms and early findings (owner, 18 Dec 2026) -----------------------------------
+def test_proof_is_shared_over_the_six_funnel_steps() -> None:
+    assert dx.STEPS_TESTED == len(dx.STEPS)
+    assert dx.SETTINGS["z"] == pytest.approx(2.394, abs=0.001)
+
+
+def cart_rate_now(carts: int) -> dx.Judged:
+    return dx.judge_step("atc_rate", Funnel(lpv=2000, atc=carts), OCT, None)
+
+
+def test_a_drop_one_test_alone_would_call_proven_is_now_only_worse() -> None:
+    j = cart_rate_now(218)  # 10.9% against 12.4%: z about 2.0
+    assert 1.645 < j.z < dx.SETTINGS["z"] and j.state == "amber"
+
+
+def test_a_clear_drop_is_still_proven() -> None:
+    assert cart_rate_now(150).state == "red"  # 7.5% against 12.4%
+
+
+@pytest.mark.parametrize(
+    ("step", "days_ago", "early"),
+    [("checkout", 3, True), ("checkout", 6, True), ("checkout", 7, False), ("page", 3, False)],
+)
+def test_a_purchase_finding_on_days_meta_is_still_filling_is_early(
+    step: str, days_ago: int, early: bool
+) -> None:
+    from datetime import date, timedelta
+
+    today = date(2026, 12, 18)
+    assert dx.is_early(step, today - timedelta(days=days_ago), today) is early

@@ -215,6 +215,14 @@ def ad_rules_on() -> bool:
     return _is_on("ADS_AD_RULES")
 
 
+def check_fix_on() -> bool:
+    """"Mark fixed" and "Read again now" on Ads > Checks (owner, 17 Dec 2026;
+    docs/plans/ads-check-fixed.md). Off until ADS_CHECK_FIX=on, switched on locally first, then on
+    the Droplet. No SQL: the marks are Ads > Today's. To undo, remove the setting: Checks then
+    shows every problem found again, whatever its mark, and the buttons go."""
+    return _is_on("ADS_CHECK_FIX")
+
+
 def _is_on(name: str) -> bool:
     return (os.environ.get(name) or "").strip().lower() in ("on", "1", "true", "yes")
 

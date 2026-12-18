@@ -407,8 +407,15 @@ def test_the_answer_gives_each_line_who_buys_in_dollars_and_where(
     a = service.audiences("ridhi")
     quilt = next(line for line in a["lines"] if line["key"] == "quilt")
     (age,) = quilt["who"]
-    assert age["label"] == "Age and gender" and age["spend"] == 100 and age["roas"] == 9.0
+    assert age["label"] == "Who buys: age and gender" and age["spend"] == 100 and age["roas"] == 9.0
     assert quilt["states"][0]["state"] == "Florida" and a["notes"] == []
+    assert quilt["highlights"][3] == {
+        "key": "top_state",
+        "title": "Top buyer state",
+        "name": "Florida",
+        "share_pct": quilt["states"][0]["share_pct"],
+        "sales": quilt["states"][0]["sales"],
+    }
     assert a["window"] == {"from": "2026-11-10", "to": "2026-12-09"}
     assert "SINCE 2026-11-10 UNTIL 2026-12-09" in shopify[0]
     assert "shipping_country = 'United States'" in shopify[0]
@@ -593,7 +600,7 @@ def test_tablets_with_two_orders_at_a_low_roas_are_flagged_against_the_whole_acc
         s for s in account_view(a_weak_tablet_account())["device"]["segments"] if s["flag"]
     )
     assert tablet["label"] == "Tablets" and tablet["flag"]["kind"] == "weak"
-    assert tablet["flag"]["why"] == "ROAS 0.60 against 2.76 for the whole account."
+    assert tablet["flag"]["why"] == "ROAS 0.60 against 2.76 for all products."
     assert tablet["flag"]["do"].startswith("Exclude this device for the account")
 
 
@@ -602,10 +609,16 @@ def test_the_whole_account_shows_device_placement_combination_and_age_in_that_or
     views = aud.whole_account(rows, R)["who"]
     assert [v["split"] for v in views] == ["device", "position", "placement", "age_gender"]
     assert [v["label"] for v in views] == [
+        "Device ads are seen on",
+        "Where ads show",
+        "Where ads show, by device",
+        "Who buys: age and gender",
+    ]
+    assert [v["segment_word"] for v in views] == [
         "Device",
-        "Platform and placement",
-        "Platform, placement and device",
-        "Age and gender",
+        "Placement",
+        "Placement and device",
+        "Age group",
     ]
 
 
@@ -615,7 +628,9 @@ def test_a_no_sale_device_says_the_accounts_cost_per_purchase() -> None:
         place_row("facebook|feed|ipad", 60, 0, 0),
     ]
     (flagged,) = [s for s in account_view(rows)["device"]["segments"] if s["flag"]]
-    assert flagged["flag"]["why"] == "No sale on $60: 1.7× the account's cost per purchase ($36)."
+    assert flagged["flag"]["why"] == (
+        "No sale on $60: 1.7× the cost per purchase of all products ($36)."
+    )
 
 
 def test_today_gets_device_placement_and_age_flags_but_never_the_full_combinations() -> None:
@@ -671,3 +686,155 @@ def test_unknown_rows_keep_their_figures_but_get_no_flag() -> None:
     assert other["spend"] == 60 and other["flag"] is None
     assert aud.whole_account(rows, R)["look_at"] == []
     assert aud.can_change("device", "tablet") and aud.can_change("age_gender", "65+|female")
+
+
+# ----------------------------------------------------------- the clearer page (owner, 18 Dec 2026)
+# Age and gender: $1,000 for 29 purchases (ROAS 2.47, $34.48 each; judged from $51.72).
+AGES = {
+    "65+|female": totals(600, 20, 1800),  # ROAS 3.0, above the list
+    "65+|male": totals(100, 0, 0),  # judged, no sale
+    "55-64|female": totals(200, 5, 300),  # ROAS 1.5: under the list, not under half of it
+    "45-54|female": totals(10, 1, 100),  # ROAS 10 on $10: too little to judge
+    "55-64|unknown": totals(90, 3, 270),  # Meta could not name the gender
+}
+
+
+def age_view() -> dict[str, Any]:
+    return aud.split_view("age_gender", AGES, R)
+
+
+def test_the_age_grid_runs_oldest_first_with_women_then_men() -> None:
+    grid = age_view()["grid"]
+    assert [row["age"] for row in grid["rows"]] == ["65+", "55-64", "45-54"]
+    women, men = grid["rows"][0]["cells"]
+    assert women is not None and women["roas"] == 3.0 and women["share_pct"] == 60.0
+    assert men is not None and men["purchases"] == 0
+
+
+def test_a_grid_box_meta_spent_nothing_on_is_empty() -> None:
+    grid = age_view()["grid"]
+    assert grid["rows"][1]["cells"][1] is None and grid["rows"][2]["cells"][1] is None
+
+
+def test_unknown_genders_are_one_share_under_the_grid() -> None:
+    assert age_view()["grid"]["other_share_pct"] == 9.0
+
+
+def test_each_box_is_coloured_as_the_flags_judge_it() -> None:
+    cells = [c for row in age_view()["grid"]["rows"] for c in row["cells"] if c]
+    assert [c["tone"] for c in cells] == ["above", "no_sale", "below", "unjudged"]
+
+
+@pytest.mark.parametrize(
+    ("spend", "buys", "value", "tone"),
+    [
+        (60, 0, 0, "no_sale"),
+        (60, 1, 60, "weak"),  # ROAS 1.0 under half of 3.0
+        (60, 2, 90, "below"),  # ROAS 1.5: exactly half is not weak
+        (60, 2, 150, "below"),
+        (60, 2, 180, "above"),  # the line's own ROAS counts as above
+        (44, 2, 600, "unjudged"),  # under 1.5 x $30
+    ],
+)
+def test_a_box_colour_at_its_edges(spend: float, buys: float, value: float, tone: str) -> None:
+    assert aud.grid_tone(totals(spend, buys, value), LINE, R) == tone
+
+
+def test_a_box_and_its_flag_never_disagree() -> None:
+    for seg in (totals(60, 0, 0), totals(60, 1, 60), totals(60, 2, 180)):
+        found = aud.flag("age_gender", seg, LINE, R)
+        tone = aud.grid_tone(seg, LINE, R)
+        assert (found["kind"] if found else None) == (tone if tone in {"no_sale", "weak"} else None)
+
+
+def test_the_grid_counts_every_age_not_only_the_listed_biggest() -> None:
+    many = {f"{n}|female": totals(100 + n, 2, 300) for n in range(20)}
+    view = aud.split_view("age_gender", {**many, "zz|male": totals(1, 0, 0)}, R)
+    assert len(view["segments"]) == aud.MOST_ROWS
+    assert view["grid"]["rows"][0]["age"] == "zz" and view["grid"]["rows"][0]["cells"][1]
+
+
+def test_each_listed_row_carries_its_colour_and_unnamed_rows_stay_grey() -> None:
+    tones = {s["segment"]: s["tone"] for s in age_view()["segments"]}
+    assert tones == {
+        "65+|female": "above",
+        "55-64|female": "below",
+        "65+|male": "no_sale",
+        "55-64|unknown": "unjudged",  # spent enough, but nobody can act on an unknown gender
+        "45-54|female": "unjudged",
+    }
+
+
+def test_only_the_age_list_has_a_grid() -> None:
+    view = aud.split_view("placement", {"facebook|feed|iphone": totals(100, 2, 300)}, R)
+    assert "grid" not in view and view["segment_word"] == "Placement and device"
+
+
+def test_the_best_age_group_is_the_highest_roas_judged_and_not_flagged() -> None:
+    view = age_view()
+    best_age = aud.highlights([view], aud.to_look_at([view]), [])[0]
+    # Women 45-54 earn ROAS 10 on $10 and the unknown gender sells well, but neither is judged.
+    assert best_age == {
+        "key": "best_age",
+        "title": "Best age group",
+        "name": "Women 65+",
+        "roas": 3.0,
+        "share_pct": 60.0,
+    }
+
+
+def test_two_groups_at_the_same_roas_pick_the_bigger_spend() -> None:
+    same = {"65+|female": totals(100, 2, 300), "55-64|female": totals(400, 8, 1200)}
+    view = aud.split_view("age_gender", same, R)
+    assert aud.highlights([view], [], [])[0]["name"] == "Women 55-64"
+
+
+def test_a_flagged_group_is_never_the_best() -> None:
+    # Only a low-ROAS and a no-sale group have spent enough: there is no best age group to name.
+    weak_only = {"65+|female": totals(300, 10, 900), "55-64|female": totals(100, 1, 50)}
+    view = aud.split_view("age_gender", {**weak_only, "45-54|male": totals(100, 0, 0)}, R)
+    assert view["segments"][0]["tone"] == "above"
+    flagged = {**view, "segments": view["segments"][1:]}
+    best = aud.highlights([flagged], [], [])[0]
+    assert best["name"] is None and best["reason"] == "all_flagged"
+
+
+def test_with_nothing_judged_the_answers_say_so() -> None:
+    view = aud.split_view("age_gender", {"65+|female": totals(10, 0, 0)}, R)
+    cards = aud.highlights([view], [], [])
+    assert [c["name"] for c in cards] == [None, None, None, None]
+    assert cards[0]["reason"] == "unjudged" and cards[1]["reason"] == "unjudged"
+    assert [c["title"] for c in cards] == [
+        "Best age group",
+        "Best placement",
+        "Biggest waste",
+        "Top buyer state",
+    ]
+
+
+def test_the_biggest_waste_is_a_no_sale_before_a_bigger_low_roas() -> None:
+    look_at = [
+        {"label": "Tablets", "spend": 500, "roas": 0.5, "flag": {"kind": "weak"}},
+        {"label": "Desktop", "spend": 100, "roas": 0.0, "flag": {"kind": "no_sale"}},
+    ]
+    waste = aud.highlights([], look_at, [])[2]
+    assert waste == {
+        "key": "waste",
+        "title": "Biggest waste",
+        "name": "Desktop",
+        "spend": 100,
+        "roas": 0.0,
+        "kind": "no_sale",
+    }
+
+
+def test_without_a_no_sale_the_biggest_low_roas_is_the_waste() -> None:
+    look_at = [{"label": "Tablets", "spend": 500, "roas": 0.5, "flag": {"kind": "weak"}}]
+    assert aud.highlights([], look_at, [])[2]["name"] == "Tablets"
+
+
+def test_all_products_answer_the_best_device_and_its_best_placement() -> None:
+    cards = aud.whole_account(a_weak_tablet_account(), R)["highlights"]
+    assert [c["key"] for c in cards] == ["best_age", "best_placement", "waste", "best_device"]
+    assert cards[3]["name"] == "Phones" and cards[1]["name"] == "Facebook · Feed"
+    assert cards[2]["name"] == "Tablets"

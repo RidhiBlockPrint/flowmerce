@@ -4,6 +4,7 @@ scaling campaign, and what each scaling campaign must change to take them. The r
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -137,3 +138,55 @@ def test_an_ad_paused_today_is_neither_counted_nor_named(fake: FakeData) -> None
     next(a for a in fake.struct["ads"] if a["id"] == "a1")["status"] = "PAUSED"
     (move,) = service.gap("ridhi")["moves"]
     assert move["delivering"] == 0 and move["pause"] == []
+
+
+def test_todays_card_without_a_post_says_so_instead_of_post_none(fake: FakeData) -> None:
+    """Tester review, 18 Dec 2026: the card read "(new ad from post None)"."""
+    next(a for a in fake.struct["ads"] if a["id"] == "a3")["post_id"] = None
+    assert scale_card()["where"] == (
+        "CBO | Sales | Quilt | #4 (a new ad: Meta gave no post for the test ad)"
+    )
+
+
+# ------------------------------------------------ 72 hours to settle (owner, 18 Dec 2026)
+@pytest.mark.parametrize(
+    ("age_days", "paused"),
+    [(0.0, False), (2.0, False), (71 / 24, False), (73 / 24, True), (None, True)],
+)
+def test_an_ad_added_in_the_last_72_hours_is_never_the_one_to_pause(
+    age_days: float | None, paused: bool
+) -> None:
+    running = [{**ad(str(n), 3.0), "age_days": 30.0} for n in range(7)]
+    running.append({**ad("new", 0.0), "age_days": age_days})
+    move = metrics.cbo_move([ad("w", 3.0)], running, 100.0, R)
+    assert (move["pause"][0]["id"] == "new") is paused
+
+
+def test_a_budget_changed_in_the_last_72_hours_is_left_alone(fake: FakeData) -> None:
+    camp = next(c for c in fake.struct["campaigns"] if c["id"] == "c_cbo")
+    camp["budget_changed_at"] = (datetime.now(UTC) - timedelta(hours=30)).isoformat()
+    (move,) = service.gap("ridhi")["moves"]
+    assert move["budget"] is None and move["budget_held"] is True
+    assert "changed in the last 72 hours" in scale_card()["evidence"]
+
+
+def test_a_budget_changed_four_days_ago_may_rise_with_the_move(fake: FakeData) -> None:
+    camp = next(c for c in fake.struct["campaigns"] if c["id"] == "c_cbo")
+    camp["budget_changed_at"] = (datetime.now(UTC) - timedelta(days=4)).isoformat()
+    (move,) = service.gap("ridhi")["moves"]
+    assert move["budget"] is not None
+
+
+NOW = datetime(2026, 12, 18, 9, 30, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(("hours", "new"), [(48, True), (71, True), (73, False)])
+def test_an_ads_age_is_counted_in_real_hours_from_its_start(hours: int, new: bool) -> None:
+    started = (NOW - timedelta(hours=hours)).isoformat()
+    assert metrics.is_new_ad({"age_days": service._days_since(started, NOW)}) is new
+
+
+def test_an_unreadable_start_leaves_the_age_unknown() -> None:
+    assert service._days_since("yesterday", NOW) is None
+    assert service._days_since(None, NOW) is None
+    assert service._days_since("2026-12-17T09:30:00", NOW) is None  # no time zone

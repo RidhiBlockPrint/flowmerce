@@ -21,7 +21,7 @@ const GROUPS = [
 ];
 const PAGE = 10;
 export default function Articles() {
-    const { can, me, setBrand } = useApp();
+    const { can, me } = useApp();
     const brand = useBrandParam();
     const [sp, setSp] = useSearchParams();
     const status = sp.get('status') ?? '';
@@ -33,17 +33,6 @@ export default function Articles() {
     const [creating, setCreating] = useState(false);
     const nav = useNavigate();
     const toast = useToast();
-    // Old per-brand workspace addresses arrive as /articles?brand=ridhi: select that brand, then tidy the address.
-    useEffect(() => {
-        const wanted = sp.get('brand');
-        if (!wanted)
-            return;
-        if (me.brands.some((b) => b.id === wanted))
-            setBrand(wanted);
-        const next = new URLSearchParams(sp);
-        next.delete('brand');
-        setSp(next, { replace: true });
-    }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => {
         const t = setTimeout(() => update({ q: q || null, page: null }), 250);
         return () => clearTimeout(t);

@@ -2,14 +2,15 @@
 import { Suspense, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams as useQuery } from 'next/navigation';
-import { useNavigate } from '../lib/nav';
+import { markStepDepth, useNavigate } from '../lib/nav';
+import { backStaysInApp, linkWithBrand } from '../lib/address.mjs';
 import { Icon } from './Icon';
 import { Logo } from './Logo';
 import { Button, Menu, BrandTag } from './ui';
 import { Dialog, Drawer, useToast } from './overlays';
 import { currentPasswordNeeded, passwordProblem } from '../lib/passwords.mjs';
 import { api, qs, useApi, useBatch } from '../lib/api';
-import { useApp, useSettingsPages, presetRange } from '../lib/app';
+import { useApp, useBrandInAddress, useRangeInAddress, useSettingsPages, presetRange } from '../lib/app';
 import { fmtDate, timeAgo } from '../lib/format';
 import { DemoBanner } from './DemoBanner';
 import { AmbientBackground } from './AmbientBackground';
@@ -21,7 +22,7 @@ import { LoadGate, PagePlaceholder } from './LoadGate';
 import { Notice, NoticeProvider, useNotices } from './notices';
 import { IS_DEMO } from '../demo';
 import {
-  NAV, SETTINGS, firstAllowedPath, hrefOf, itemActive, moduleAllowed, moduleChangeable, moduleLists, moduleOf, pagesOf, parentOf,
+  NAV, SETTINGS, firstAllowedPath, hrefOf, itemActive, moduleAllowed, moduleChangeable, moduleLists, moduleOf, navItemShown, pagesOf, parentOf,
   pageAllowed, pathMatches, showsSearch, usesRange,
 } from '../lib/routes.mjs';
 export function Shell({ children }) {
@@ -56,7 +57,8 @@ export function Shell({ children }) {
     const sections = me.access?.sections;
     const seoOpen = moduleAllowed('seo', sections);
     const frame = useBatch({ tasks: seoOpen ? '/tasks' : null, publishing: seoOpen ? `/publishing${pubQs}` : null, budget: inBlog ? '/ai/budget' : null });
-    const allowedModules = NAV.filter((e) => e.kind === 'module' && moduleAllowed(e.id, sections));
+    // A module switched off as a whole (`switch` on its entry, e.g. Instagram) leaves the sidebar.
+    const allowedModules = NAV.filter((e) => e.kind === 'module' && moduleAllowed(e.id, sections) && navItemShown(e, can, me?.pagesOff ?? []));
     const homePath = loc.pathname === '/' && !moduleAllowed('home', sections) ? firstAllowedPath(sections) : null;
     const settingsPages = useSettingsPages();
     // No Home: their first section. Replace, not push, so the Back button does not land on / and bounce again.
@@ -103,7 +105,7 @@ export function Shell({ children }) {
       <div className="shell">
         {navOpen ? <div className="sidebar-scrim" onClick={() => setNavOpen(false)}/> : null}
         <aside id="sidebar" className={`sidebar ${navOpen ? 'open' : ''}`} aria-label="Main navigation" {...(navOpen ? { role: 'dialog', 'aria-modal': true } : {})}>
-          <Link href="/" className="logo" onClick={(e) => onNavClick(e, '/')}>
+          <Link href={linkWithBrand('/', brand)} className="logo" onClick={(e) => onNavClick(e, linkWithBrand('/', brand))}>
             <Logo size={20} tagline />
           </Link>
           <button type="button" className="btn ghost icon-only sidebar-close" aria-label="Close navigation" onClick={() => setNavOpen(false)}><Icon name="close"/></button>
@@ -139,7 +141,7 @@ export function Shell({ children }) {
             {inBlog ? <ClaudeBudgetBanner b={frame.budget}/> : null}
             {/* Each page (and each ?tab=) appears all at once, when its data has answered: components/LoadGate.jsx */}
             {pageAllowed(loc.pathname, { access: me.access, settingsPages })
-              ? <Suspense fallback={<PagePlaceholder/>}><PageArrival changer={pageChanger}/><LoadGate>{children}</LoadGate></Suspense>
+              ? <Suspense fallback={<PagePlaceholder/>}><PageArrival changer={pageChanger}/><AddressKeeper/><LoadGate>{children}</LoadGate></Suspense>
               : (<div className="callout info" role="note"><Icon name="lock"/>
                   <div><b>{inSettings ? 'This Settings page is not part of your access.' : 'You have not been given this section.'}</b> Ask the owner to add it to your access if you need it.</div>
                 </div>)}
@@ -158,6 +160,16 @@ function PageArrival({ changer }) {
     const pathname = usePathname() ?? '/';
     const query = useQuery()?.toString() ?? '';
     useLayoutEffect(() => { changer.current?.arrived(pathname, query); }, [changer, pathname, query]);
+    return null;
+}
+/** Keeps the address in step with the page on screen: each step's depth (for the Back button), the brand and, on the
+ *  SEO range pages, the date range (lib/address.mjs). */
+function AddressKeeper() {
+    const pathname = usePathname() ?? '/';
+    const query = useQuery()?.toString() ?? '';
+    useLayoutEffect(() => { markStepDepth(); }, [pathname, query]);
+    useBrandInAddress(pathname, query);
+    useRangeInAddress(pathname, query);
     return null;
 }
 /**
@@ -191,12 +203,13 @@ function ClaudeBudgetBanner({ b }) {
     const w = b.data?.warning;
     return w ? <Notice tone={w.level === 'crit' ? 'crit' : 'warn'} title="Claude budget.">{w.message}</Notice> : null;
 }
-/** Goes back one page; when this tab has no earlier page (opened directly), goes to the parent section or Home. */
+/** Goes back one page; when no earlier Flowmerce page is in this tab (a link opened from a message or email), goes to
+ *  the parent section or Home instead of leaving Flowmerce. */
 function BackButton() {
     const router = useRouter();
     const pathname = usePathname() ?? '/';
     const back = () => {
-        if (window.history.length > 1)
+        if (backStaysInApp(window.history.state))
             router.back();
         else
             router.push(parentOf(pathname));
@@ -213,12 +226,19 @@ function ModuleHead({ entry }) {
       </span>
     </>);
 }
+/** Sidebar links name the brand on screen, as the address does: a click on the page already open adds no Back step,
+ *  and a link opened in a new browser tab keeps the brand (lib/address.mjs). */
+function useBrandLink() {
+    const { brand } = useApp();
+    return (to) => linkWithBrand(to, brand);
+}
 /** Home, drawn like a module so the sidebar reads as one set of places. */
 function HomeNav({ entry }) {
     const pathname = usePathname() ?? '/';
+    const branded = useBrandLink();
     const active = pathMatches(pathname, entry.to, entry.end);
     const onNavClick = useContext(PageChange);
-    return (<Link href={entry.to} onClick={(e) => onNavClick(e, entry.to)} className={`nav-item nav-parent nav-home ${active ? 'active' : ''}`} data-mod={entry.id} aria-current={active ? 'page' : undefined} title={entry.label}>
+    return (<Link href={branded(entry.to)} onClick={(e) => onNavClick(e, branded(entry.to))} className={`nav-item nav-parent nav-home ${active ? 'active' : ''}`} data-mod={entry.id} aria-current={active ? 'page' : undefined} title={entry.label}>
       <ModuleHead entry={entry}/>
     </Link>);
 }
@@ -251,6 +271,7 @@ function ModuleNav({ entry, can, pagesOff, sections, counts, alert: failed, stri
     const pathname = usePathname() ?? '/';
     const tab = useQuery()?.get('tab') ?? '';
     const here = moduleOf(pathname) === entry.id;
+    const branded = useBrandLink();
     const [open, setOpen] = useState(here);
     useEffect(() => { setOpen(here); }, [here]);
     const { items, groups, advanced } = moduleLists(entry, can, pagesOff, sections);
@@ -267,7 +288,7 @@ function ModuleNav({ entry, can, pagesOff, sections, counts, alert: failed, stri
       <Icon name={open ? 'chevronDown' : 'chevronRight'} size="sm" className="nav-chevron"/>
     </>);
     return (<div className={`nav-module${here ? ' here' : ''}${open ? ' open' : ''}`} data-mod={entry.id}>
-      {entry.to && !here ? <Link href={entry.to} onClick={(e) => onNavClick(e, entry.to)} className="nav-item nav-parent" aria-controls={listId} title={entry.label}>{head}</Link>
+      {entry.to && !here ? <Link href={branded(entry.to)} onClick={(e) => onNavClick(e, branded(entry.to))} className="nav-item nav-parent" aria-controls={listId} title={entry.label}>{head}</Link>
           : (<button type="button" className={`nav-item nav-parent ${here ? 'parent-active' : ''}`} aria-expanded={strip ? false : open} aria-controls={listId} title={entry.label}
               onClick={strip ? openNav : () => setOpen((o) => !o)}>{head}</button>)}
       {open ? (<ul id={listId} className="nav-sub">
@@ -297,8 +318,9 @@ function useTabletWidth() {
 /** Settings replaces the module list with its own pages and a way back. */
 function SettingsNav({ items }) {
     const onNavClick = useContext(PageChange);
+    const branded = useBrandLink();
     return (<nav aria-label="Settings">
-      <Link href="/" className="nav-item nav-back" onClick={(e) => onNavClick(e, '/')}><Icon name="chevronLeft"/>Back to Flowmerce</Link>
+      <Link href={branded('/')} className="nav-item nav-back" onClick={(e) => onNavClick(e, branded('/'))}><Icon name="chevronLeft"/>Back to Flowmerce</Link>
       <div className="nav-label nav-settings-label"><Icon name={SETTINGS.icon} size="sm"/>{SETTINGS.label}</div>
       <ul className="nav-sub flat">
         {items.map((i) => (<li key={i.to}><NavItem to={i.to} icon={i.icon}>{i.label}</NavItem></li>))}
@@ -309,7 +331,8 @@ function NavItem({ to, icon, children, count, alert, end, active: forced }) {
     const pathname = usePathname() ?? '/';
     const active = forced ?? pathMatches(pathname, to, end);
     const onNavClick = useContext(PageChange);
-    return (<Link href={to} onClick={(e) => onNavClick(e, to)} className={`nav-item ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined}>
+    const href = useBrandLink()(to);
+    return (<Link href={href} onClick={(e) => onNavClick(e, href)} className={`nav-item ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined}>
       {icon ? <Icon name={icon}/> : null}
       {children}
       {count ? <span className={`count ${alert ? 'alert' : ''}`}>{count}</span> : null}

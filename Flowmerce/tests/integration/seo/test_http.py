@@ -58,8 +58,33 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("CREATIVE_COMPETITOR_ADS", "on")
     monkeypatch.setenv("CREATIVE_VERSION_BRIEFS", "on")
     monkeypatch.setenv("CREATIVE_CREATORS", "on")
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    monkeypatch.setenv("INSTAGRAM_CREATOR_WORK", "on")
+    monkeypatch.setenv("INSTAGRAM_SALES", "on")
+    monkeypatch.setenv("INSTAGRAM_STAGE_PANEL", "on")
     monkeypatch.setenv("CRO_CHECKOUT_WHY", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
+
+
+@pytest.mark.parametrize(("calendar", "sales", "hidden"), [("on", "", True), ("on", "off", True), ("", "on", True),
+                                                           ("on", "on", False)])
+def test_instagram_sales_shows_only_with_its_switch_and_the_calendar(app, monkeypatch, calendar, sales, hidden):
+    # Owner, 18 Dec 2026: Instagram > Sales waits for INSTAGRAM_SALES, and the whole module for INSTAGRAM_CALENDAR.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", calendar)
+    monkeypatch.setenv("INSTAGRAM_SALES", sales)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramSales" in pages_off) is hidden
+
+
+@pytest.mark.parametrize(("calendar", "panel", "old_panel"), [("on", "", True), ("on", "off", True), ("", "on", True),
+                                                              ("on", "on", False)])
+def test_the_calmer_post_panel_shows_only_with_its_switch_and_the_calendar(app, monkeypatch, calendar, panel, old_panel):
+    # Owner, 18 Dec 2026 (docs/plans/instagram-post-panel.md): a post opens on its current stage only once
+    # INSTAGRAM_STAGE_PANEL is on; until then the screen keeps today's panel.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", calendar)
+    monkeypatch.setenv("INSTAGRAM_STAGE_PANEL", panel)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramStagePanel" in pages_off) is old_panel
 
 
 @pytest.mark.parametrize(("setting", "card_off"), [("", True), ("off", True), ("on", False)])
@@ -85,6 +110,27 @@ def test_my_creatives_leaves_the_sidebar_while_off(app, monkeypatch, setting, cr
     monkeypatch.setenv("CREATIVE_CREATORS", setting)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert ("creativeCreators" in pages_off) is creators_off
+
+
+@pytest.mark.parametrize(("setting", "instagram_off"), [("", True), ("off", True), ("on", False)])
+def test_instagram_leaves_the_sidebar_while_off(app, monkeypatch, setting, instagram_off):
+    # Owner, 17 Dec 2026: the Instagram module is behind INSTAGRAM_CALENDAR, off by default.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", setting)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramCalendar" in pages_off) is instagram_off
+
+
+@pytest.mark.parametrize(
+    ("calendar", "creator_work", "creators_off"),
+    [("on", "", True), ("on", "off", True), ("on", "on", False), ("", "on", True)],
+)
+def test_instagram_creators_leave_the_sidebar_while_off(app, monkeypatch, calendar, creator_work, creators_off):
+    # Owner, 17 Dec 2026: Creators and Collaborations are behind INSTAGRAM_CREATOR_WORK, off by default, and only
+    # inside the Instagram module, so they also stay out while INSTAGRAM_CALENDAR is off.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", calendar)
+    monkeypatch.setenv("INSTAGRAM_CREATOR_WORK", creator_work)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramCreatorWork" in pages_off) is creators_off
 
 
 @pytest.mark.parametrize(("setting", "journey_off"), [("", True), ("off", True), ("on", False)])

@@ -1,0 +1,116 @@
+'use client';
+/*
+ * Instagram work lists (owner, 17 Dec 2026; docs/plans/instagram-calendar.md):
+ *
+ *   WorkPage   Scripting, Shoot & edit and Verification: the open steps of that kind, soonest first, 50 a page
+ *              (GET /api/instagram/work/<kind>, one request). Each row opens its post (?post=) and can be marked Done or
+ *              Skipped there and then. Skipping is allowed: the calendar reminds, it never blocks (owner, 17 Dec 2026).
+ *   StepRow    one open step as Today and these lists show it, with how many brand-rule warnings its post still has
+ *              (plan 2.4: shown on the post, in Verification and as a line in Today).
+ *   PostRev    goes up when a post changed in its panel and the panel closed: each page then reads its list again
+ *              (useReloadAfterPost), keeping its own filters.
+ *   IgError    the pages' one way to show a failed read: the missing tables as a notice under Updates with what to
+ *              run; anything else as the shared error box.
+ * Saves fail loudly with the post's title (toast) and refresh the list; a refused save from an older copy says who
+ * changed it first.
+ */
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { api, qs, useApi } from '../lib/api';
+import { useChangeable } from '../lib/app';
+import { useSearchParams } from '../lib/nav';
+import { fmtDay } from '../lib/format';
+import { FLAG_LABEL, FLAG_TONE, labelOf, personName } from '../lib/instagram';
+import { Notice } from './notices';
+import { useToast } from './overlays';
+import { BrandTag, Button, Card, Empty, ErrorState, LoadingBlock, Pill } from './ui';
+
+const PAGE = 50;
+const WORK = {
+    scripting: { title: 'Scripting', empty: 'No script is waiting. Scripts due for posts further ahead show here too.' },
+    shoot: { title: 'Shoot & edit', empty: 'Nothing to shoot or edit right now.' },
+    verification: { title: 'Verification', empty: 'Nothing waits for a check before posting.' },
+};
+
+export const PostRev = createContext(0);
+
+/** Read the page's list again after a post changed in its panel and the panel closed. */
+export function useReloadAfterPost(q) {
+    const rev = useContext(PostRev);
+    const seen = useRef(rev);
+    useEffect(() => {
+        if (rev === seen.current) return;
+        seen.current = rev;
+        q.reload();
+    }, [rev, q]);
+}
+
+export function WorkPage({ kind, brand }) {
+    const [page, setPage] = useState(0);
+    const q = useApi(`/instagram/work/${kind}${qs({ brand, page: page || undefined })}`);
+    useReloadAfterPost(q);
+    if (q.error) return <IgError error={q.error} onRetry={q.reload}/>;
+    if (!q.data) return <LoadingBlock rows={6}/>;
+    const d = q.data;
+    const last = Math.max(0, Math.ceil(d.total / PAGE) - 1);
+    return (<Card title={WORK[kind].title} sub={`${d.total} open step${d.total === 1 ? '' : 's'}, soonest first`}
+      foot={last ? (<div className="row" style={{ gap: 8 }}>
+        <Button size="sm" variant="ghost" icon="chevronLeft" disabled={page === 0} onClick={() => setPage(page - 1)}>Earlier</Button>
+        <span>Page {page + 1} of {last + 1}</span>
+        <Button size="sm" variant="ghost" icon="chevronRight" disabled={page >= last} onClick={() => setPage(page + 1)}>Later</Button>
+      </div>) : null}>
+      {d.items.length ? (<ul className="col" style={{ listStyle: 'none', padding: 0, margin: 0, gap: 0 }}>
+        {d.items.map((it) => <StepRow key={`${it.post_id}:${it.step}`} item={it} page={d} onSaved={q.reload}/>)}
+      </ul>) : <Empty icon="checkCircle" title="All clear">{WORK[kind].empty}</Empty>}
+    </Card>);
+}
+
+/** One open step: what, for which post, due when, whose; opens the post; Done and Skip there and then. */
+export function StepRow({ item, page, onSaved }) {
+    const [, setSp] = useSearchParams();
+    const canChange = useChangeable('instagram');
+    const toast = useToast();
+    const [busy, setBusy] = useState('');
+    const open = () => {
+        const next = new URLSearchParams(window.location.search);
+        next.set('post', item.post_id);
+        setSp(next);
+    };
+    const mark = async (state) => {
+        setBusy(state);
+        try {
+            await api.patch(`/instagram/posts/${item.post_id}/steps/${item.step}`, { state, version: item.version });
+            toast.ok(`${item.title.slice(0, 60)}: ${item.step_label} ${state === 'done' ? 'done' : 'skipped'}.`);
+            onSaved();
+        } catch (e) {
+            toast.error(new Error(`${item.title.slice(0, 60)}: ${e.message}`));
+            if (e.status === 409) onSaved();
+        } finally { setBusy(''); }
+    };
+    return (<li className="row-wrap" style={{ gap: 8, padding: '10px 0', borderTop: '1px solid var(--line-2)' }}>
+      <BrandTag id={item.brand}/>
+      <b>{item.step_label}</b>
+      <button type="button" className="btn ghost sm" style={{ flex: '1 1 220px', justifyContent: 'flex-start', minWidth: 0 }} onClick={open} title="Open the post">
+        <span className="lane-text">{item.title}</span>
+      </button>
+      <span className="muted small">{labelOf(page.lists, 'format', item.format)} · posts {fmtDay(item.publish_day)}</span>
+      <span className="small">Due {fmtDay(item.due_on)}</span>
+      {item.flag ? <Pill tone={FLAG_TONE[item.flag]}>{FLAG_LABEL[item.flag]}</Pill> : null}
+      {item.warnings ? <Pill tone="warn" title="Open the post to see the warnings">{item.warnings} to check</Pill> : null}
+      <span className="muted small">{personName(page.people, item.owner_id)}</span>
+      {canChange ? (<span className="row" style={{ gap: 4 }}>
+        <Button size="sm" icon="check" loading={busy === 'done'} disabled={!!busy} onClick={() => mark('done')}>Done</Button>
+        <Button size="sm" variant="ghost" loading={busy === 'skipped'} disabled={!!busy} onClick={() => mark('skipped')}>Skip</Button>
+      </span>) : null}
+    </li>);
+}
+
+/** A failed read: the Instagram tables not set up yet (a notice under Updates, page left empty), or the shared box. */
+export function IgError({ error, onRetry, file = 'instagram_calendar.sql' }) {
+    if (error?.code === 'schema_missing') {
+        return (<>
+          <Notice tone="warn" title="Instagram is not set up yet">{error.message}</Notice>
+          <Empty icon="calendar" title="Nothing to show yet">The Instagram tables are not in the database. Run {file} in Supabase, then reload.</Empty>
+        </>);
+    }
+    return <ErrorState error={error} onRetry={onRetry}/>;
+}

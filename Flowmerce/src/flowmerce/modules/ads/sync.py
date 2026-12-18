@@ -167,7 +167,12 @@ def _sync(
             "currency": str(info.get("currency") or "USD"),
             "timezone": tz,
             "account_status": info.get("account_status"),
-            "token_expires_at": token.expires_at.isoformat() if token.expires_at else None,
+            # Left out when Meta's check failed: the expiry saved before stays (TokenInfo.known).
+            **(
+                {"token_expires_at": token.expires_at.isoformat() if token.expires_at else None}
+                if token.known
+                else {}
+            ),
             "updated_at": now.isoformat(),
         },
         c,
@@ -246,6 +251,11 @@ def _sync(
         }
     except SupabaseError:
         data.end_sync(key, False, "The database could not be written.", False, None, c)
+        raise
+    except Exception:
+        # Any other failure still lets go of the lock, so the account is not shut for 45 minutes;
+        # the round logs the error itself (tester review, 18 Dec 2026).
+        data.end_sync(key, False, "The read stopped on an unexpected error.", False, None, c)
         raise
     data.end_sync(key, True, None, full, since if first_day is None else None, c)
     data.forget(key)
@@ -422,6 +432,40 @@ def save_ads(
         ],
         c,
     )
+
+
+def read_one_ad(
+    brand: str,
+    ad_id: str,
+    client: SupabaseClient | None = None,
+    meta: MetaClient | None = None,
+    now: datetime | None = None,
+) -> bool:
+    """Ads > Checks' "Read again now": read one ad from Meta (status, words, link, creative) and its
+    pictures, then save them over the saved copy. False when Meta no longer has the ad. Raises
+    MetaError (Meta refused or did not answer: everything is read before anything is saved, so
+    nothing is saved) and SupabaseError (the database could not save it)."""
+    acc = meta_account(brand)
+    if acc is None:
+        raise MetaError("not_configured", f"{brand}'s Meta account is not set up.")
+    own = meta is None
+    meta = meta or MetaClient(acc, timeout=ads_config().timeout)
+    try:
+        read = meta.ads([ad_id])
+        if not read:
+            return False
+        pictures = None
+        if data.keeps_ad_media(client):
+            known = {k: v for k, v in data.ad_media(acc.key, client).items() if k != ad_id}
+            pictures = media_rows(read, known, meta)
+        data.save_ads(full_rows(acc.key, read, now or datetime.now(UTC)), client)
+        if pictures is not None:
+            data.replace_ad_media(acc.key, ad_id, pictures, client)
+        return True
+    finally:
+        data.forget(acc.key)  # the pages read the ad again, even when only part was saved
+        if own:
+            meta.close()
 
 
 def _record_failure(acc: MetaAccount, e: MetaError, c: SupabaseClient | None) -> None:

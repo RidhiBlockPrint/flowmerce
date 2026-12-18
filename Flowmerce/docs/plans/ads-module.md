@@ -87,7 +87,7 @@ Platform: All / Meta / Google. A tab that belongs to one platform is hidden when
 | Campaigns | All, Meta, Google | Meta: campaign, then ad set, then ad, with CBO health (delivering ads, top-ad share of spend, budget call). Google: campaign, then ad group or asset group, split by Search / Performance Max / Display / Shopping, brand campaigns marked. Since 12 Dec 2026 (team feedback) the table has column sets Money, Delivery and Funnel, with the same figures on ad set and ad group rows | Daily: Campaigns, Ad sets, Ads, CBO health |
 | Creatives | Meta | Every ad with its verdict, 7-day / 3-day / 14-day / lifetime ROAS, CTR, add-to-cart rate, hook rate and video drop-off; new ads under 7 days with the weakest step; the $110 tests; the winners bench | Scorecard: Scorecard, New ads. Daily: Creative tests, Winners bench |
 | Today | All | One ranked list a day of what the media buyer should change (owner, 11 Dec 2026; `docs/plans/ads-today.md`). It replaced Search terms, Funnel, Actions and Tests, which were deleted that day; the funnel is a folded box on Home | Actions, Tests, Search terms |
-| Audiences | Meta | Whole account first (point 6, 12 Dec 2026): device (tablets together), placement, full combination and age and gender judged against the account; flagged device, placement and age rows are also Today cards ("Placement or audience"); rows Meta could not name are never flagged. Then per product line (team feedback, 12 Dec 2026, point 5): who buys (Meta's 30-day age and gender, and platform, placement and device split, `flowmerce.ads_audience`), segments to look at (spent 1.5× the line's cost per purchase with no sale, or ROAS under half the line's), US states by items sold (Shopify's sales report; Meta gives none by state) and proven winners of a related line to remake, tested against the line's best running ad. Rules in `ads/audiences.py` | Team feedback, not a sheet |
+| Audiences | Meta | Whole account first (point 6, 12 Dec 2026): device (tablets together), placement, full combination and age and gender judged against the account; flagged device, placement and age rows are also Today cards ("Placement or audience"); rows Meta could not name are never flagged. Then per product line (team feedback, 12 Dec 2026, point 5): who buys (Meta's 30-day age and gender, and platform, placement and device split, `flowmerce.ads_audience`), segments to look at (spent 1.5× the line's cost per purchase with no sale, or ROAS under half the line's), US states by items sold (Shopify's sales report; Meta gives none by state) and proven winners of a related line to remake, tested against the line's best running ad. Rules in `ads/audiences.py`. Clearer page (owner, 18 Dec 2026): "All products" (was Whole account), four answers first (best age group, best placement, biggest waste, best device or top buyer state), age and gender as a coloured grid, the other lists with a Meta ROAS bar, "Needs attention" (was To look at) | Team feedback, not a sheet |
 | ABO → CBO | Meta | Live test-campaign ads with at least 8 purchases and ROAS above 1.9 (team feedback, 12 Dec 2026; was "ABO to CBO gap" under Advanced) that are not in the matching scaling campaign: Add / Watch / Already in / Stop / Too early. "Changes to make" per scaling campaign: weakest ads to pause above its most ads, winners to add from their existing post, one budget step | Gap file, team feedback |
 | Rules | All | Every threshold, target and the rupee rate in one editable place, per brand; the glossary | Daily: Rules. Scorecard: Glossary |
 
@@ -152,7 +152,8 @@ without bulk orders; each ad against the account average.
   brand) and a person approves them. Saving needs `new-database-sql/creative_versions.sql` (not run). Phase 3 (offer
   and claims guard) built 17 Dec 2026 behind `ADS_CLAIMS_GUARD`: `docs/plans/ads-claims-guard.md`. Rules for specific
   ads (an ad, ad set, campaign or product line with its own numbers or conditions) built 17 Dec 2026 behind
-  `ADS_AD_RULES`: `docs/plans/ads-ad-rules.md`.
+  `ADS_AD_RULES`: `docs/plans/ads-ad-rules.md`. Mark fixed and Read again now on Checks built 17 Dec 2026 behind
+  `ADS_CHECK_FIX`: `docs/plans/ads-check-fixed.md`.
 - **The media buyer's plan, steps 1, 2 and 6 (owner, 10 Dec 2026; deleted with `ADS_BUYER_PLAN` on 11 Dec 2026: losing ads are Stop cards on Today and the live offer is on Rules):** Ads > Start here,
   Fix old text, Re-tests, Stop losing ads and Live offer facts. Old text: a live ad naming a sale that is over, a
   discount above the highest live one, or an old code the team named, one item per post; Claude drafts the new text on
@@ -197,6 +198,52 @@ Every number above is a setting on the Rules tab, per brand. No Google rules exi
    gives the same data); re-export it only if it holds columns not listed in this plan.
 6. **Hosted copy:** the same keys must be added to Render's Environment page before the module works there
    (`docs/operations/hosting-render.md`).
+
+## Tester review (18 Dec 2026)
+
+A workflow test of the whole module found about 25 problems. Those that needed no business decision were fixed the
+same day (see CHANGELOG, "Ads: fixes from the tester review"). These wait for the owner and were not changed:
+1. A Stop card and an Add card can name the same ad on Today (which wins?).
+2. ABO → CBO: whether a newly moved winner may be paused by the rules, and how a budget raise there relates to the
+   Campaigns call and its 72 hours.
+3. A proven winner is stopped after one weak week (should lifetime results protect it?).
+4. Diagnosis waits 3 settled days; 7 would be steadier but slower.
+5. Diagnosis can raise false alarms on small numbers (no statistical test).
+6. Ridhi's ad account time zone is not confirmed on the live account.
+7. Per-ad rules are not applied to Today's Stop cards or campaign totals.
+8. The Today / Checks split of offer cards (owner-approved 12 Dec) and the "fixed" mark on a vertical video never
+   expiring.
+9. Audiences: luck on small groups, and age and placement lists counting the same sale twice.
+10. Remakes skip paused winners (reading them costs Meta calls).
+11. Hook rate: its name and its 20% threshold.
+12. Google brand campaigns: misspelt brand names are not counted as brand.
+13. "Quilt + Pillow" bundles count under the first product line only.
+14. Comparing an unfinished today with a full day.
+15. The company view (both brands) uses Ridhi's "today".
+16. Shared frame: the back button, filters in links, and opening a link with `?brand=` (all modules).
+
+**Owner's answers (18 Dec 2026: "Go with suggestions").** Built the same day unless marked otherwise:
+1. Stop wins: an Add card is dropped when a Stop card names the same ad (`today.stop_wins`).
+2. An ad added in the last 72 hours is never the one an ABO → CBO move pauses (`metrics.is_new_ad`); the move's
+   budget raise is held when the campaign's budget changed in the last 72 hours ("Leave its budget for now").
+3. A proven winner (proven spend reached, lifetime ROAS at the scale line) is stopped only after two weak weeks in a
+   row (`metrics.proven_winner_kept`; Today's losing-ad card follows the same verdict); one weak week makes it Hold.
+4. Diagnosis keeps 3 settled days; a finding resting on purchases from days Meta is still filling (the last 7 days)
+   is marked **Early** (`diagnosis.is_early`).
+5. Diagnosis "proven worse" is shared over its six funnel steps: z about 2.39 instead of 1.645 (`FALSE_ALARM`).
+6. Ridhi's Meta ad account is on India time (Asia/Kolkata), read through the local app's settings on 18 Dec;
+   CPC's is America/Chicago. Stores count days in New York (Ridhi) and Phoenix (CPC). Not changed: the effect on
+   the last day's store sales is a separate question for the owner.
+7. An ad with its own rule (Ads > Rules) gets the losing-ad Stop card only when its own rule says Stop.
+8. The offer split stays. A vertical-video "fixed" mark shows again after 30 days without "Read again now".
+9. Audiences marks groups with 1 to 4 sales "few sales" (could be luck) and says lists split the same sales.
+10, 11, 13, 15: no change.
+12. "riddhi" counts as Ridhi's brand (the one misspelling in a year of Ridhi's Google search terms, read 18 Dec;
+    owner: "Add riddhi"). CPC has no Google Ads account set in the local app, so its terms were not read.
+14. A range that includes today compares its finished days with as many days of the comparison (tiles, platform
+    table, company view); the shown figure keeps today, and the tile names both ("before today …, was …"). The
+    funnel and Campaigns comparisons still include today (not part of this answer).
+16. Being planned in its own session (shared frame, all modules).
 
 ## How it would be built
 

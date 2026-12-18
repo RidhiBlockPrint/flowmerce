@@ -3339,6 +3339,128 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .tt-team-row > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
 }
 
+/* ---------- Ads > Audiences (owner, 18 Dec 2026): four answers, an age and gender grid, lists with a Meta ROAS bar.
+   The server names each row's colour ("tone"): above / below the list's Meta ROAS, weak, no_sale, unjudged. ---------- */
+.aud-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.aud-top .select { min-width: 200px; font-weight: 600; }
+.aud-how { flex-basis: 100%; color: var(--muted); }
+.aud-how summary { cursor: pointer; width: max-content; }
+.aud-how p { margin: 6px 0 0; max-width: 980px; }
+.aud-answers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.aud-answer { padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.aud-answer-k { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 650; }
+.aud-answer b { font-size: 16px; overflow-wrap: anywhere; }
+.aud-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.aud-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.aud-heat { display: grid; grid-template-columns: 56px repeat(2, minmax(0, 1fr)); gap: 6px; font-size: 12px; }
+.aud-heat-h { color: var(--muted); font-weight: 600; padding-left: 2px; }
+.aud-heat-age { display: flex; align-items: center; color: var(--muted); font-weight: 600; }
+.aud-cell { border-radius: 10px; padding: 8px 10px; min-height: 56px; display: flex; flex-direction: column; justify-content: center; }
+.aud-cell b { font-size: 17px; line-height: 1.2; }
+.aud-cell span { color: var(--muted); }
+.aud-cell.aud-none { color: var(--muted); border: 1px dashed var(--line); }
+.aud-above { background: #a9d4b4; }
+.aud-below { background: #e2efe5; }
+.aud-weak { background: var(--warn-soft); }
+.aud-no_sale { background: var(--crit-soft); }
+.aud-unjudged { background: #f0ece5; }
+.aud-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
+.aud-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.aud-sw { width: 11px; height: 11px; border-radius: 3px; display: inline-block; border: 1px solid var(--line); }
+.aud-rbar { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+.aud-rbar-track { flex: 1; height: 8px; border-radius: 4px; background: #f0ece5; overflow: hidden; }
+.aud-rbar-track i { display: block; height: 100%; border-radius: 4px; }
+.aud-rbar-track .aud-above { background: var(--theme-good); }
+.aud-rbar-track .aud-below { background: #b9d6c0; }
+.aud-rbar-track .aud-weak { background: var(--theme-usual); }
+.aud-rbar-track .aud-unjudged { background: #d9d2c7; }
+.aud-rbar b { width: 34px; text-align: right; }
+.aud-t-above, .aud-t-ok { color: var(--ok); }
+.aud-t-weak, .aud-t-warn { color: var(--warn); }
+.aud-t-no_sale, .aud-t-crit { color: var(--crit); }
+.aud-t-unjudged { color: var(--muted); }
+.aud-click { cursor: pointer; }
+.t.aud-att .title-cell { min-width: 160px; }
+.t.aud-att .title-cell .ttl { white-space: normal; }
+.t.aud-att .title-cell .aud-why-sm { display: none; }
+.aud-do td { background: var(--surface-2); }
+@media (max-width: 960px) { .aud-answers { grid-template-columns: repeat(2, minmax(0, 1fr)); } .aud-cols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .aud-answers { gap: 8px; }
+  .aud-answer { padding: 10px 12px; }
+  .aud-answer b { font-size: 15px; }
+  .aud-top .select { min-width: 0; }
+  .aud-cell { padding: 6px 8px; }
+  .aud-cell b { font-size: 15px; }
+  .aud-heat { grid-template-columns: 44px repeat(2, minmax(0, 1fr)); }
+  .aud-rbar { min-width: 90px; }
+  .t.aud-list th { white-space: normal; }
+  .t.aud-att .title-cell { min-width: 0; }
+  .t.aud-att .title-cell .aud-why-sm { display: block; }
+}
+
+/* ---------- Instagram: a post opened on its current stage (owner, 18 Dec 2026; docs/plans/instagram-post-panel.md) ---------- */
+.ig-stages { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; list-style: none; margin: 0; padding: 0; }
+.ig-stage { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); text-align: center; min-width: 0; }
+.ig-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface); }
+.ig-stage.done .ig-dot { background: var(--ok); border-color: var(--ok); }
+.ig-stage.skipped .ig-dot { border-style: dashed; border-color: var(--muted); }
+.ig-stage.current { color: var(--ink); font-weight: 700; }
+.ig-stage.current .ig-dot { border-color: var(--info); background: var(--info); box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--info); }
+.ig-preview { margin: 0; white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ig-checks > summary, .ig-section > summary { cursor: pointer; }
+.ig-section { padding: 10px 14px; }
+.ig-section > summary { font-weight: 600; }
+.ig-save-bar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; justify-content: flex-end; padding: 10px 0 14px; background: var(--surface); border-top: 1px solid var(--line-2); z-index: 1; }
+.lp-dive .ig-save-bar { background: var(--surface-2); }
+.ig-save-bar > .small { margin-right: auto; }
+
+/* Instagram calendar cards (owner, 18 Dec 2026; docs/plans/instagram-post-panel.md, phase B): colour means the stage,
+   always beside its word; red only for late. */
+.stage-idea { --ig-stage: #5f5a55; } .stage-script { --ig-stage: #2f6fb0; } .stage-shoot { --ig-stage: #8f5600; }
+.stage-editing { --ig-stage: #6f4fa8; } .stage-verification { --ig-stage: #1f7a73; } .stage-post { --ig-stage: #2e7d32; }
+.stage-posted, .stage-finished, .stage-archived { --ig-stage: #77716b; }
+.ig-card { display: flex; flex-direction: column; gap: 1px; width: 100%; min-width: 0; padding: 3px 6px; border: 0; border-left: 3px solid var(--ig-stage);
+  border-radius: 7px; background: color-mix(in srgb, var(--ig-stage) 11%, var(--surface)); color: var(--ink); font: inherit; font-size: 11.5px;
+  line-height: 1.3; text-align: left; cursor: pointer; }
+.ig-card:hover { background: color-mix(in srgb, var(--ig-stage) 20%, var(--surface)); }
+.ig-card:focus-visible { outline: 2px solid var(--ig-stage); outline-offset: 1px; }
+.ig-card.late { box-shadow: inset 0 0 0 1px var(--crit); }
+/* Cards stack from the top of the day; the shared day box spreads its children apart. */
+.lanecal-day:has(> .ig-card) { justify-content: flex-start; flex-wrap: nowrap; }
+.ig-card.stage-posted, .ig-card.stage-finished { opacity: 0.7; }
+.ig-card-top { display: flex; align-items: center; gap: 4px; min-width: 0; font-weight: 600; }
+.ig-card-top .icon { flex: none; color: var(--ink-2); }
+.ig-card-foot { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--ink-2); }
+.ig-stage-word { font-weight: 700; color: var(--ig-stage); }
+.ig-word-short, .ig-stage-key { display: none; }
+.ig-late { color: var(--crit); }
+.ig-more { border: 0; background: none; text-align: left; cursor: pointer; font: inherit; font-size: 11px; }
+.ig-more:hover { color: var(--ink); text-decoration: underline; }
+.ig-stage-tag { color: var(--ig-stage); background: color-mix(in srgb, var(--ig-stage) 12%, var(--surface)); border-radius: 999px; padding: 1px 8px;
+  font-weight: 700; }
+@media (max-width: 760px) {
+  /* The title gives way (the shared .lane-text rule), never the stage word or "Late": colour is never alone. */
+  .lanecal-day .ig-card { padding: 2px 3px; } .lanecal-day .ig-card .icon, .lanecal-day .ig-card-foot > span:not(.ig-stage-word) { display: none; }
+  .lanecal-day .ig-card-foot { flex-wrap: wrap; gap: 0 4px; font-size: 9.5px; min-width: 0; }
+  .lanecal-day .ig-word-long { display: none; } .lanecal-day .ig-word-short { display: inline; }
+  .ig-stage-key { display: block; margin: 8px 0 0; }
+  .lanecal-day .ig-card-top:not(:has(.brand-dot)) { display: none; }
+}
+
+/* Instagram "Print brief" (owner, 18 Dec 2026; docs/plans/instagram-calendar-sheet-gaps.md): the post's brief is drawn
+   into the page body, hidden on screen; printing shows only it, on as many pages as its words need. */
+.ig-brief { display: none; }
+@media print {
+  body:has(> .ig-brief) > *:not(.ig-brief) { display: none !important; }
+  .ig-brief { display: block; color: #000; background: #fff; font: 11pt/1.45 Georgia, serif; }
+  .ig-brief h1 { font-size: 16pt; margin: 0 0 4pt; }
+  .ig-brief h2 { font-size: 11pt; margin: 10pt 0 2pt; text-transform: uppercase; letter-spacing: .04em; }
+  .ig-brief p { margin: 0; white-space: pre-wrap; }
+  .ig-brief ul, .ig-brief ol { margin: 4pt 0 0; padding-left: 16pt; }
+  .ig-brief section { break-inside: avoid; }
+}
+
 /* CRO > Action plan > Decisions (owner, 18 Dec 2026): one block per decision, no text under 15px. */
 .dec-card .card-sub, .dec-card .btn.sm, .dec-card .pill { font-size: 15px; }
 .dec-card .pill { white-space: normal; }

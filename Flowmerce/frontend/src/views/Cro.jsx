@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, qs, useApi, useApiOr, useBatch } from '../lib/api';
 import { useApp, useBrandParam, useChangeable } from '../lib/app';
-import { useSearchParams } from '../lib/nav';
+import { useQueryChoice, useSearchParams } from '../lib/nav';
 import { tabLabel } from '../lib/routes.mjs';
 import { fmtDate, fmtDateTime, fmtDay, fmtInt, isoDay, timeAgo } from '../lib/format';
 import {
@@ -718,7 +718,8 @@ const LANDING_VIEWS = [
 /** The Landing pages tab: six views of the store's landing pages; every page name opens its deep dive in the left-side
  * panel. */
 function LandingTab({ rq }) {
-    const [view, setView] = useState('all');
+    // In the address, so a shared link opens the same view (owner, 18 Dec 2026).
+    const [view, setView] = useQueryChoice('lp_view', { allowed: LANDING_VIEWS.map((v) => v.key), fallback: 'all' });
     const [dive, setDive] = useState(null);   // { path, type } of the page whose deep dive is open
     const open = (path, type) => setDive({ path, type });
     return (<div className="col" style={{ gap: 16 }}>

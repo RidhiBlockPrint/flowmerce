@@ -18,8 +18,8 @@ import { ExplainedError } from './cro';
 import { PeriodTiles, UnitSwitch, changeText, periodName } from './croOverview';
 import { PlatformTag, Ratio } from './ads';
 import { conversionBand, conversionScale, groupStrip, stripReady } from '../lib/cro';
-import { GATE, PLATFORM_LABEL, TODAY_TONES, changeOf, pct1, ratioTone, usd, x2 } from '../lib/ads';
-import { fmtDay, fmtInt } from '../lib/format';
+import { GATE, PLATFORM_LABEL, TODAY_TONES, changeOf, pct1, ratioTone, usd, withoutToday, x2 } from '../lib/ads';
+import { fmtDate, fmtDay, fmtInt } from '../lib/format';
 
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const weekday = (iso) => WEEKDAY[new Date(`${iso}T00:00:00Z`).getUTCDay()];
@@ -49,7 +49,7 @@ export function KpiTile({ label, help, block, format, good = 'up', spark, sparkC
       <div className="ads-kpi-cmp">
         <ChangeChip value={b.change_pct} good={good}/>
         {b.baseline_value !== null && b.baseline_value !== undefined
-            ? <span>{compareLabel ?? 'was'} <b>{format(b.baseline_value)}</b></span> : null}
+            ? <span>{withoutToday(b) ? <>before today <b>{format(b.compared_value)}</b>, </> : null}{compareLabel ?? 'was'} <b>{format(b.baseline_value)}</b></span> : null}
       </div>
       {spark && spark.filter((v) => v !== null).length > 1 ? (<div className="ads-kpi-spark" aria-hidden="true">
         <Sparkline values={spark.map((v) => v ?? 0)} color={sparkColor} width={150} height={34}/>
@@ -110,14 +110,14 @@ const PLAN_TODOS = 3;
  * suggested one on top; the slim meter and the top to-dos of Ads > Today side by side under it. `today` is the
  * /ads/today answer (or null while it loads).
  */
-export function TodayPlan({ gate, lines, targets, today, onToday, warning }) {
+export function TodayPlan({ gate, lines, targets, today, onToday, warning, pastTo = null }) {
     const g = GATE[gate.state] ?? GATE.amber;
     const v = verdict(gate);
     const open = today?.cards ?? [];
     return (<div className="ov-halo">
       <section className={`card ads-plan s-${gate.state}`} aria-labelledby="ads-plan-title">
         <div className="ads-plan-head">
-          <h2 id="ads-plan-title" className="serif ov-serif">Today&rsquo;s plan</h2>
+          <h2 id="ads-plan-title" className="serif ov-serif">{pastTo ? `The call on ${fmtDate(pastTo)}` : <>Today&rsquo;s plan</>}</h2>
           <div className="ads-verdict" title={v.line}>
             <span className="ads-verdict-dot" style={{ background: g.color }} aria-hidden="true"/>
             <span className="ads-verdict-title">{v.title}</span>
@@ -139,7 +139,8 @@ export function TodayPlan({ gate, lines, targets, today, onToday, warning }) {
               <b>Do today{today ? <span className="muted xs"> · {open.length} to do</span> : null}</b>
               <Button size="sm" variant="ghost" onClick={onToday}>All of Today <Icon name="arrowRight" size="sm"/></Button>
             </div>
-            {!today ? <div className="muted small">Loading today&rsquo;s list…</div>
+            {pastTo ? <div className="muted small">These days are past: today&rsquo;s list is worked out from the last 7 full days.</div>
+                : !today ? <div className="muted small">Loading today&rsquo;s list…</div>
                 : open.length ? (<ol className="ads-todo">
                   {open.slice(0, PLAN_TODOS).map((a) => (<li key={a.id} title={`${a.title}: ${a.proposed}`}>
                     <Pill tone={TODAY_TONES[a.group] ?? 'neutral'}>{today.groups[a.group] ?? a.group}</Pill>
@@ -237,11 +238,11 @@ export function PlatformTable({ d, vs }) {
             <td data-label="Share of spend"><span className="ads-cmp-share">
               <span className="ads-goal-bar" aria-hidden="true"><span style={{ width: `${p.share_of_spend ?? 0}%`, background: PLATFORM_COLOR[p.platform] }}/></span>
               {p.share_of_spend === null ? DASH : `${Math.round(p.share_of_spend)}%`}</span></td>
-            <td data-label="Spend"><Fig value={usd(p.spend)} change={changeOf(p.spend, p.prev_spend)} good="none"/></td>
+            <td data-label="Spend"><Fig value={usd(p.spend)} change={changeOf((p.compared ?? p).spend, p.prev_spend)} good="none"/></td>
             <td data-label="Sales it claims">{usd(p.value)}</td>
-            <td data-label="Platform ROAS"><Fig value={<Ratio value={p.roas} target={p.platform === 'meta' ? d.targets.roas : null} strong/>} change={changeOf(p.roas, p.prev_roas)}/></td>
-            <td data-label="Purchases"><Fig value={count(p.purchases)} change={changeOf(p.purchases, p.prev_purchases)}/></td>
-            <td data-label="Cost / purchase"><Fig value={money2(p.cpa)} change={changeOf(p.cpa, p.prev_cpa)} good="down"/></td>
+            <td data-label="Platform ROAS"><Fig value={<Ratio value={p.roas} target={p.platform === 'meta' ? d.targets.roas : null} strong/>} change={changeOf((p.compared ?? p).roas, p.prev_roas)}/></td>
+            <td data-label="Purchases"><Fig value={count(p.purchases)} change={changeOf((p.compared ?? p).purchases, p.prev_purchases)}/></td>
+            <td data-label="Cost / purchase"><Fig value={money2(p.cpa)} change={changeOf((p.compared ?? p).cpa, p.prev_cpa)} good="down"/></td>
             <td data-label="CTR">{pct1(p.ctr)}</td>
             <td data-label="CPM">{money2(p.cpm)}</td>
             <td data-label="CPC">{money2(p.cpc)}</td>

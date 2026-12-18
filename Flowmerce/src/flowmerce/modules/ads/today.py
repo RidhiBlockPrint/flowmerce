@@ -18,7 +18,7 @@ Units: money in US dollars, ROAS and MER as plain ratios.
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from datetime import date, timedelta
 from typing import Any
@@ -58,8 +58,9 @@ MOST_GROW_CARDS = 2
 GOOGLE_DAYS = 30
 
 # Words that make a search term the brand's own name, which is never made a negative keyword.
+# "riddhi" is the one misspelling in Ridhi's Google search terms of a year (owner, 18 Dec 2026).
 BRAND_WORDS: dict[str, tuple[str, ...]] = {
-    "ridhi": ("ridhi",),
+    "ridhi": ("ridhi", "riddhi"),
     "cpc": ("cotton print", "cottonprint"),
 }
 
@@ -288,11 +289,11 @@ def _audience_card(s: Mapping[str, Any], window: Mapping[str, str], days: int) -
         "id": f"audience:{s['split']}:{s['segment']}",
         "group": "audience",
         "title": s["label"],
-        "where": f"Whole account · {s['split_label']}",
+        "where": f"All products · {s['split_label']}",
         "current": s["flag"]["why"],
         "proposed": s["flag"]["do"],
         "evidence": f"Meta's own estimate for {window['from']} to {window['to']}; "
-        "see Ads › Audiences, Whole account.",
+        "see Ads › Audiences, All products.",
         "confidence": "Medium",
         "money_per_day": money,
         "money_label": f"about ${money:,}/day at stake" if money else "",
@@ -472,6 +473,8 @@ def setup_cards(problems: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
                 "money_label": f"${money:,}/day spent on it" if money else "",
                 "platform": "meta",
                 "tab": "checks",
+                # Opens the part of Checks the problem is listed in (tester review, 18 Dec 2026).
+                "part": p["severity"],
                 **({"ad_id": p["ad_id"]} if p.get("ad_id") else {}),
             }
         )
@@ -724,6 +727,27 @@ def ranked(cards: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def stop_wins(cards: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The cards without an "Add to the scaling campaign" card for an ad that also has a Stop card:
+    one ad cannot be both copied and paused, and Stop wins (owner, 18 Dec 2026)."""
+    cards = list(cards)
+    stopped = {c["id"].removeprefix("stop:") for c in cards if c["id"].startswith("stop:")}
+    return [c for c in cards if not (c["id"].startswith("add:") and c["id"][4:] in stopped)]
+
+
+def held_back(cards: Iterable[dict[str, Any]]) -> dict[str, int]:
+    """Per kind, how many open cards ranked() left out for MOST_PER_GROUP (not the repeats of an
+    id): the page says so, so a seventh Stop card is never silently missing (tester review,
+    18 Dec 2026)."""
+    cards = list(cards)
+    shown = {c["id"] for c in ranked(cards)}
+    left_out: dict[str, str] = {}  # id -> its kind; an id shown under any kind is not left out
+    for c in cards:
+        if c["id"] not in shown:
+            left_out.setdefault(c["id"], c["group"])
+    return dict(Counter(left_out.values()))
+
+
 def check_look_again(day: date, today: date) -> str | None:
     """Why a "Look again" day cannot be used, or None when it can."""
     if day <= today:
@@ -748,6 +772,8 @@ def store_line(overview: Mapping[str, Any], break_even: float) -> dict[str, Any]
         "state": break_even_state(mer, break_even),
         "sales": m["sales_ex_bulk"]["value"],
         "spend": m["total_spend"]["value"],
+        # Missing spend days make the figure look better than it is (tester review, 18 Dec 2026).
+        "complete": bool(overview.get("complete", True)),
         "platforms": [
             {"platform": p["platform"], "roas": p["roas"], "value": p["value"]}
             for p in overview["platforms"]

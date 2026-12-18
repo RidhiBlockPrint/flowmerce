@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { qs, useApi } from '../lib/api';
 import { fmtDay, fmtInt } from '../lib/format';
 import {
-    CHECKOUT_TABLES, TABLE_NAMES, VERDICT_KEY, checkoutReasons, money, payFailLines, payStoppedLine, pct, shippingLine, verdictWords, waysShown,
+    CHECKOUT_TABLES, TABLE_NAMES, VERDICT_KEY, checkoutReasons, money, payFailLines, payStoppedLine, pct, shippingLine, verdictWords, waysDays, waysShown,
 } from '../lib/cro';
 import { CroGate } from './cro';
 import { InfoMark } from './croOverview';
@@ -79,7 +79,7 @@ function WhyBody({ d, brand }) {
         <summary style={{ ...T.body, cursor: 'pointer', fontWeight: 600 }}>All figures</summary>
         <div style={{ ...T.note, marginTop: 10 }}>{VERDICT_KEY}</div>
         {CHECKOUT_TABLES.map(([part, title, nameCol, othersCol, line, failed]) => (
-          <Figures key={part} title={title} line={line} nameCol={nameCol} othersCol={othersCol} failed={failed} rows={d[part]}
+          <Figures key={part} title={title} line={part === 'ways' ? `${line} ${waysDays(d)}` : line} nameCol={nameCol} othersCol={othersCol} failed={failed} rows={d[part]}
             name={TABLE_NAMES[part] ?? ((x) => x)}/>))}
       </details>
     </div>);
@@ -93,7 +93,8 @@ function PayWhy({ d, brand }) {
     return (<div>
       <h3 style={T.h3}>Why payments fail</h3>
       {ways.length ? (<>
-        <div style={{ ...T.body, marginBottom: 10 }}>Share of payment tries that failed, by way to pay:</div>
+        {/* the same 30 days as Shopify's reasons below, whatever days the page shows (owner, 18 Dec 2026) */}
+        <div style={{ ...T.body, marginBottom: 10 }}>Share of payment tries that failed, by way to pay, {fmtDay(d.ways_from)} – {fmtDay(d.ways_to)}:</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, marginBottom: 16 }}>
           {ways.map((w) => <Tile key={w.key} k={w.name} v={pct(w.share, 1)} s={`of ${fmtInt(w.of)} tries`}/>)}
         </div>

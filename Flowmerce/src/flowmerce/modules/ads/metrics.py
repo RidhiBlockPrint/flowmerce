@@ -127,7 +127,7 @@ PRODUCT_LINES: list[tuple[str, str, tuple[str, ...]]] = [
     ("quilt", "Quilt", ("quilt",)),
     ("skirt", "Tree skirt", ("tree skirt", "skirt")),
     ("round", "Round tablecloth", ("round", "oval")),
-    ("stripe", "Stripe tablecloth", ("stripe", "scallop")),
+    ("stripe", "Stripe tablecloth", ("stripe", "striped", "scallop", "scalloped")),
     ("runner", "Table runner", ("runner",)),
     ("pillow", "Pillow cover", ("pillow", "cushion")),
     ("rectangle", "Rectangle tablecloth", ("rectangle", "tablecloth", "table cloth", " tc ")),
@@ -143,6 +143,29 @@ def rules_for(brand: str, saved: dict[str, Any]) -> dict[str, float]:
         if k in out and isinstance(v, int | float):
             out[k] = float(v)
     return out
+
+
+# Pairs of rules where the first must not be above the second, or the page gives two opposite
+# answers at once (tester review, 18 Dec 2026), with the message the page shows.
+ORDERED_RULES: tuple[tuple[str, str, str], ...] = (
+    ("gate_red", "gate_green_3d", "'Red: MER below' cannot be above 'Green: 3-day MER at least'."),
+    ("gate_red", "gate_green_7d", "'Red: MER below' cannot be above 'Green: 7-day MER at least'."),
+    (
+        "budget_down_7d",
+        "budget_up_7d",
+        "'Lower: 7-day ROAS below' cannot be above 'Raise: 7-day ROAS at least'.",
+    ),
+    (
+        "budget_down_3d",
+        "budget_up_3d",
+        "'Lower: 3-day ROAS below' cannot be above 'Raise: 3-day ROAS at least'.",
+    ),
+    (
+        "stop_roas",
+        "scale_roas",
+        "'Stop: ROAS below' cannot be above 'Scale or proven: ROAS at least'.",
+    ),
+)
 
 
 def check_rule_changes(changes: dict[str, Any], current: dict[str, float]) -> dict[str, float]:
@@ -161,6 +184,9 @@ def check_rule_changes(changes: dict[str, Any], current: dict[str, float]) -> di
         raise ValueError("The smallest number of ads in a CBO cannot be above the largest.")
     if merged["extend_roas"] > merged["win_roas"]:
         raise ValueError("'More days: ROAS at least' cannot be above 'Win: ROAS at least'.")
+    for low, high, words in ORDERED_RULES:
+        if merged[low] > merged[high]:
+            raise ValueError(words)
     if extended_spend(merged) >= merged["proven_spend"]:
         raise ValueError(
             f"The test spend plus {merged['extend_days']:g} more days "
@@ -193,12 +219,18 @@ def pct(a: float | None, b: float | None) -> float | None:
     return round(v * 100, 1) if v is not None else None
 
 
-def block(value: float | None, base: float | None) -> dict[str, float | None]:
-    """A figure with its comparison: {value, baseline_value, change_pct}."""
-    change = None if value is None or not base else round((value / base - 1) * 100, 1)
+def block(
+    value: float | None, base: float | None, compared: float | None = None
+) -> dict[str, float | None]:
+    """A figure with its comparison: {value, baseline_value, compared_value, change_pct}.
+    `compared` is the figure over the days the comparison covers: the range less a still-running
+    today (owner, 18 Dec 2026); without it, the whole figure is compared."""
+    now = value if compared is None else compared
+    change = None if now is None or not base else round((now / base - 1) * 100, 1)
     return {
         "value": None if value is None else round(value, 2),
         "baseline_value": None if base is None else round(base, 2),
+        "compared_value": None if now is None else round(now, 2),
         "change_pct": change,
     }
 
@@ -260,25 +292,52 @@ def funnel_drops(sums: dict[str, float], spend: float) -> list[dict[str, Any]]:
     return out
 
 
+def _whole_words(words: tuple[str, ...]) -> re.Pattern[str]:
+    """Any of `words` (or its plural) as a whole word: letters and digits on either side, or a
+    hyphen ("year-round"), make it part of another word. Underscores and bars separate words, as
+    in "TC_ABO_Testing"."""
+    alts = "|".join(re.escape(w.strip()) for w in words)
+    return re.compile(rf"(?<![a-z0-9-])(?:{alts})(?:e?s)?(?![a-z0-9-])")
+
+
+LINE_WORDS = {key: _whole_words(words) for key, _label, words in PRODUCT_LINES if words}
+# The item decides first and the shape only for tablecloths, as for the store's products
+# (audiences.item_line): "Stripe Runner" sells runners, "Round 2 - Runner" too.
+ITEM_LINES = ("quilt", "skirt", "runner", "pillow")
+SHAPE_LINES = ("round", "stripe")
+
+
 def product_line(name: str) -> str:
-    """The product line a campaign sells, from its name ('all' when none matches)."""
-    n = f" {name.lower()} "
-    for key, _label, words in PRODUCT_LINES:
-        if any(w in n for w in words):
+    """The product line a campaign sells, from its name ('all' when none matches). Whole words only:
+    "Ground", "Background" and "Year-round" were read as round tablecloths and paired winners with
+    the wrong scaling campaign (tester review, 18 Dec 2026)."""
+    n = name.lower()
+    for key in (*ITEM_LINES, *SHAPE_LINES, "rectangle"):
+        if LINE_WORDS[key].search(n):
             return key
     return "all"
 
 
-def campaign_type(name: str, objective: str | None, daily_budget: float | None) -> str:
-    """cbo (one budget for the campaign), abo (a budget per ad set), catalog or retargeting."""
+def campaign_type(
+    name: str, objective: str | None, daily_budget: float | None, lifetime: bool = False
+) -> str:
+    """cbo (one budget for the campaign, a day's or the whole run's), abo (a budget per ad set),
+    catalog or retargeting. `lifetime`: the campaign has a lifetime budget, which also makes it a
+    CBO; without it such a campaign's ads were judged as tests (tester review, 18 Dec 2026)."""
     n = name.lower()
     if "catalog" in n or (objective or "").upper() == "PRODUCT_CATALOG_SALES":
         return "catalog"
     if "retarget" in n or "remarket" in n:
         return "retargeting"
-    if daily_budget is not None or re.search(r"\bcbo\b", n):
+    if daily_budget is not None or lifetime or re.search(r"\bcbo\b", n):
         return "cbo"
     return "abo"
+
+
+def has_lifetime_budget(campaign: Mapping[str, Any]) -> bool:
+    """Whether a saved campaign has a lifetime budget (Meta sends 0 when it has none)."""
+    value = campaign.get("lifetime_budget")
+    return value is not None and float(value) > 0
 
 
 def ad_code(name: str) -> str:
@@ -424,6 +483,34 @@ def verdict(
     return "hold", f"Lifetime ROAS {life.roas:.2f}; nothing to change."
 
 
+def is_proven_winner(life: Totals, r: Mapping[str, float]) -> bool:
+    """Proven spend reached at a lifetime ROAS at the scale line: one weak week does not stop it
+    (owner, 18 Dec 2026)."""
+    return life.spend >= r["proven_spend"] and life.roas >= r["scale_roas"]
+
+
+def proven_winner_kept(
+    answer: tuple[str, str], t7: Totals, t14: Totals, life: Totals, r: Mapping[str, float]
+) -> tuple[str, str]:
+    """A proven winner (proven spend reached, lifetime ROAS at the scale line) is stopped only after
+    two weak weeks in a row, not one (owner, 18 Dec 2026). A weak week is the Stop rule's: at least
+    the test spend at a ROAS under the stop line. `answer` is verdict()'s; the week before is the
+    last 14 days less the last 7."""
+    if answer[0] != "stop" or not is_proven_winner(life, r):
+        return answer
+    before = Totals(
+        spend=t14.spend - t7.spend,
+        purchases=t14.purchases - t7.purchases,
+        value=t14.value - t7.value,
+    )
+    if before.spend >= r["test_spend"] and before.roas < r["stop_roas"]:
+        return answer  # the second weak week in a row
+    return "hold", (
+        f"One weak week (7-day ROAS {t7.roas:.2f}) for a proven winner (lifetime ROAS "
+        f"{life.roas:.2f}): keep it and look again next week; a second weak week stops it."
+    )
+
+
 def verdict_by_sheet(
     t3: Totals, t7: Totals, life: Totals, is_test: bool, r: dict[str, float]
 ) -> tuple[str, str]:
@@ -485,6 +572,10 @@ def ready_for_cbo(life: Totals, r: Mapping[str, float]) -> bool:
     return life.purchases >= r["move_cbo_purchases"] and life.roas > r["move_cbo_roas"]
 
 
+# 72 hours, in days: a budget change or a newly added ad settles this long before the next call.
+SETTLE_DAYS_72H = 3
+
+
 def cbo_move(
     adds: Sequence[Mapping[str, Any]],
     delivering: Sequence[Mapping[str, Any]],
@@ -494,12 +585,15 @@ def cbo_move(
     """What to change in one scaling campaign to take its proven test ads (owner, 12 Dec 2026):
     when the winners would take it past its most delivering ads, its weakest by 7-day ROAS are
     paused first; the budget rises by at most one budget step. `adds` and `delivering` are ad rows
-    (id, name, roas_7d, spend_7d); delivering means it spent in the last 3 days."""
+    (id, name, roas_7d, spend_7d, age_days); delivering means it spent in the last 3 days."""
     most = int(r["cbo_max_ads"])
     over = max(0, len(delivering) + len(adds) - most)
+    # An ad added in the last 72 hours is never the one to pause: a winner just moved in
+    # gets its 72 hours (owner, 18 Dec 2026).
+    settled = [a for a in delivering if not is_new_ad(a)]
     # Lowest 7-day ROAS first; among equals (often no sale at all) the one that spent most.
     weakest = sorted(
-        delivering,
+        settled,
         key=lambda a: (a.get("roas_7d") or 0, -(a.get("spend_7d") or 0), str(a["name"])),
     )
     step = r["budget_step_pct"]
@@ -515,12 +609,25 @@ def cbo_move(
 
 
 # ------------------------------------------------------------------ budgets and the scaling gate
+def is_new_ad(ad: Mapping[str, Any]) -> bool:
+    """Whether an ad started less than 72 hours ago (age_days, from its start to now, under 3;
+    unknown: settled)."""
+    days = ad.get("age_days")
+    return days is not None and days < SETTLE_DAYS_72H
+
+
+def changed_lately(changed_days_ago: float | None) -> bool:
+    """Whether a campaign budget changed less than 72 hours ago: Meta is still re-learning, so no
+    other budget change is suggested yet."""
+    return changed_days_ago is not None and changed_days_ago < SETTLE_DAYS_72H
+
+
 def budget_call(
     budget: float, roas7: float, roas3: float, changed_days_ago: float | None, r: dict[str, float]
 ) -> dict[str, Any]:
     """What the CBO budget rule says: raise, lower or hold, with the new budget."""
     step = r["budget_step_pct"]
-    if changed_days_ago is not None and changed_days_ago < 3:
+    if changed_lately(changed_days_ago):
         return {
             "key": "hold",
             "label": "Hold",

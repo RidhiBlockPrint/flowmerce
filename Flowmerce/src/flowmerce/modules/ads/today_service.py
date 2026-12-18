@@ -35,8 +35,9 @@ from datetime import date, timedelta
 from typing import Any
 
 from ..shipping.supabase import SupabaseError
-from . import ad_tests, buyer_plan, data, service
+from . import ad_tests, buyer_plan, check_fixes, data, service
 from . import today as rules
+from .config import check_fix_on
 from .service import GoogleNotConnectedError, InputError, NotReadyError
 
 log = logging.getLogger(__name__)
@@ -94,20 +95,28 @@ def _today(brand: str) -> dict[str, Any]:
     )
     rows, st, _w = _ad_rows(ads, until)
     found, young, runs = _ad_cards(c, rows)
+    if store[0] is not None and not store[0]["complete"]:
+        # Days not read yet look like $0 spend: no "Not spending" card until they are (tester
+        # review, 18 Dec 2026).
+        found = [x for x in found if x["group"] != "idle"]
     if setup[0] is not None:  # Shopify's codes are judged on Ads > Checks only
         inputs = service.with_planned(c, rows, st, {**setup[0], "codes": None})
         problems = service.setup_problems(c, rows, st, inputs)
         found += rules.setup_cards(problems)
     found += rules.audience_cards(aud[0])
-    act, too_young = rules.too_early([*found, *dx[0], *google[0]], _by_id(rows), c.to)
+    act, too_young = rules.too_early(
+        rules.stop_wins([*found, *dx[0], *google[0]]), _by_id(rows), c.to
+    )
     marked = rules.with_marks(act, marks[0], c.today)
     waiting = _unique([*too_young, *young, *runs])
+    open_cards = [x for x in marked if x["state"] == "open"]
     return {
         "brand": brand,
         "as_of": c.to.isoformat(),
         "today": c.today.isoformat(),
         "store": store[0],
-        "cards": rules.ranked([x for x in marked if x["state"] == "open"]),
+        "cards": rules.ranked(open_cards),
+        "held_back": rules.held_back(open_cards),
         "later": sorted(
             _unique([x for x in marked if x["state"] == "later"]), key=lambda x: x["look_again"]
         ),
@@ -220,7 +229,10 @@ def _quietly[T](what: str, empty: T, read: Callable[[], T]) -> tuple[T, str | No
 
 
 def _marks(c: service.Ctx) -> dict[str, dict[str, Any]]:
-    """{card id: {status, look_again, marked_on}}, days in the ad account's own time zone."""
+    """{card id: {status, look_again, marked_on}}, days in the ad account's own time zone. With
+    ADS_CHECK_FIX on, a Checks card marked done that a later Meta read still found is open again,
+    as on Ads > Checks (check_fixes.outlived)."""
+    read_from = check_fixes.moment(c.account.get("last_read_from")) if check_fix_on() else None
     return {
         card_id: {
             "status": m["status"],
@@ -228,7 +240,15 @@ def _marks(c: service.Ctx) -> dict[str, dict[str, Any]]:
             "marked_on": service._local_day(m["updated_at"], c),
         }
         for card_id, m in data.action_marks(c.brand).items()
+        if not _outlived_check(card_id, m, read_from)
     }
+
+
+def _outlived_check(card_id: str, mark: Mapping[str, Any], read_from: Any) -> bool:
+    """A Checks card marked done that a later Meta read still found (check_fixes.outlived)."""
+    if not card_id.startswith(check_fixes.CARD_PREFIX):
+        return False
+    return check_fixes.outlived(mark, read_from, check_fixes.check_of(card_id))
 
 
 def _diagnosis(brand: str) -> list[dict[str, Any]]:

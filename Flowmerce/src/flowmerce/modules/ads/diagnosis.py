@@ -25,15 +25,28 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, fields, replace
+from datetime import date
+from statistics import NormalDist
 from typing import Any
 
 # Meta keeps adding purchases to a day for up to 7 days after the click: the page's default window
 # and the daily 7-day snapshot both end this many days before today.
 SETTLE_DAYS = 3
+# Days after a click in which Meta can still add a purchase to it. A finding resting on purchases,
+# on days closer to today than this, is "early": it may ease as Meta fills in (owner, 18 Dec 2026:
+# keep SETTLE_DAYS at 3, say which findings are early).
+CLICK_WINDOW_DAYS = 7
+# Steps whose findings rest on purchases or order value.
+EARLY_STEPS = frozenset({"tracking", "checkout", "order_value"})
+# Each ad, line and campaign gets one test per funnel step; "proven worse" must hold across all of
+# them, not each alone: 5% one-sided, shared over the steps (Bonferroni; owner, 18 Dec 2026). With
+# 6 steps that is z of about 2.39, where one test alone needed 1.645.
+FALSE_ALARM = 0.05
+STEPS_TESTED = 6  # len(STEPS) below; a test keeps the two equal
 
 # ------------------------------------------------------------------ settings (phase 2: Rules tab)
 SETTINGS: dict[str, float] = {
-    "z": 1.645,  # one-sided z for "statistically worse" (90% two-sided)
+    "z": round(NormalDist().inv_cdf(1 - FALSE_ALARM / STEPS_TESTED), 3),  # "proven worse"
     "min_drop": 0.10,  # a rate must be at least 10% worse than its baseline to count
     "min_money": 100.0,  # a finding worth less than this in the window is "watch", not "act"
     "money_cap": 3.0,  # baseline / current never counted above 3x (a near-zero rate is not $1M)
@@ -1190,6 +1203,12 @@ def tracking_check(
 # Causes that are about the market or the whole site when the account has them: the same finding on
 # a campaign or an ad then says nothing new (in BFCM week every campaign's CPM rises).
 ACCOUNT_WIDE = ("B1", "F3")
+
+
+def is_early(step: str, window_end: date, today: date) -> bool:
+    """Whether a finding may still ease: it rests on purchases and its days end inside Meta's
+    click window, so purchases can still be added to them."""
+    return step in EARLY_STEPS and (today - window_end).days < CLICK_WINDOW_DAYS
 
 
 def drop_repeats(findings: list[Finding]) -> list[Finding]:

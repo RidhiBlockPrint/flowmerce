@@ -36,6 +36,9 @@ def shop(monkeypatch: pytest.MonkeyPatch, fake: FakeData) -> dict[str, Any]:
         "codes": [{"code": "XMAS20"}],
         "media": {a["id"]: list(VERTICAL) for a in fake.struct["ads"]},
     }
+    # whatever the local .env says: with ADS_CHECK_FIX on, the page would read the team's "fixed"
+    # marks from the database; those have their own tests (test_check_fix_service.py, 18 Dec 2026)
+    monkeypatch.delenv("ADS_CHECK_FIX", raising=False)
     made(fake, "a1", 10)
     fake.saved_rules["scale_set_min_ads"] = 1
     monkeypatch.setattr(data, "ad_links", lambda key, c=None: state["links"])
