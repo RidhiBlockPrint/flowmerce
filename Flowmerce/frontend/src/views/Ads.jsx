@@ -93,11 +93,11 @@ function AdsPage({ globalBrand, tab }) {
     const rq = { brand, platform: tabDef.only ?? platform, from: range.from, to: range.to, compare: range.cmp, cfrom: range.cmp === 'custom' ? range.cfrom : undefined };
     const lines = settings.data?.product_lines ?? [];
     const goTab = (t, extra = {}) => update({ tab: t === 'overview' ? null : t, campaign: null, ...extra });
-    // Choosing the other platform on a one-platform tab goes back to the Overview, where both exist.
-    const setPlatform = (p) => update({ platform: p === 'all' ? null : p, ...(tabDef.only && p !== 'all' && p !== tabDef.only ? { tab: null, campaign: null } : {}) });
+    const setPlatform = (p) => update({ platform: p === 'all' ? null : p });
     return (<>
       <PageHead title={tab === 'overview' ? 'Ads' : tabLabel('/ads', tab)} crumbs={tab === 'overview' ? null : 'Ads'}
-        actions={company || tabDef.platforms === false ? null : <Seg label="Platform" size="" options={PLATFORMS} value={platform} onChange={setPlatform}/>}/>
+        actions={company || tabDef.platforms === false ? null : tabDef.only ? <OnePlatform platform={tabDef.only}/>
+            : <Seg label="Platform" size="" options={PLATFORMS} value={platform} onChange={setPlatform}/>}/>
       {settings.error ? <AdsError error={settings.error} onRetry={settings.reload}/> : (<>
         <div className="mt-16 col" style={{ gap: 16 }} key={company ? 'company' : brand}>
           {company ? null : <AccountsLine settings={settings.data} platform={rq.platform}/>}
@@ -184,7 +184,15 @@ function CompanyOverview({ rq, onOpen, today, unit, onUnit, onPickDay }) {
     </AdsGate>);
 }
 
+/** A one-platform tab (Audiences, Checks, Creatives, ABO → CBO, Diagnosis) says where its figures come from instead of
+ * an All / Meta / Google switch that changed nothing there and sent Google back to the Overview (owner, 18 Dec 2026). */
+function OnePlatform({ platform }) {
+    return (<span className={`lane-chip ${platform === 'meta' ? 'lane-research' : 'lane-event'}`}
+      title={`This page has ${PLATFORM_LABEL[platform]} figures only.`}>{PLATFORM_LABEL[platform]} only</span>);
+}
+
 /** Only when an ad account's sign-in is about to expire (the account names and read times are no longer shown). */
+
 function AccountsLine({ settings, platform }) {
     const expiring = (settings?.accounts ?? []).filter((a) => (platform === 'all' || a.platform === platform)
         && a.token_days_left !== null && a.token_days_left <= 14);

@@ -27,6 +27,10 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   `globals.css` (the `aud-` rules), the demo (`demo/modules/ads.js`) and tests (`test_audiences.py`,
   `test_today.py`, `frontend/tests/demo-ads.test.mjs`).
 - Way back: revert this commit; nothing is stored, so no data changes.
+- **"Meta only" instead of the platform switch** on the Ads pages that have Meta figures only (Audiences, Checks,
+  Creatives, ABO → CBO, Diagnosis; owner, 18 Dec 2026). There the All / Meta / Google switch changed nothing, and
+  Google quietly sent you back to the Overview. Overview and Campaigns keep the switch. File: `frontend/src/views/Ads.jsx`;
+  test in `frontend/tests/demo-ads.test.mjs`.
 
 ## 2026-12-17 (Ads Checks: Mark fixed and Read again now, switched off)
 

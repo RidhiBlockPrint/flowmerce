@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
-import { CAMPAIGN_COLUMNS, DEFAULT_RANGE, filterAds, filterCampaigns, platformFor, ratioTone, sortRows, tabsFor, writeEach } from '../src/lib/ads.js';
+import { CAMPAIGN_COLUMNS, DEFAULT_RANGE, TABS, filterAds, filterCampaigns, platformFor, ratioTone, sortRows, tabsFor, writeEach } from '../src/lib/ads.js';
 import { groupStrip, presetRange, stripFrom } from '../src/lib/cro.js';
 import { platformLines } from '../src/demo/modules/ads.js';
 
@@ -256,6 +256,14 @@ test('a one-platform tab is hidden while the other platform is chosen, and force
     assert.equal(platformFor('creatives', 'google'), 'meta');
     assert.equal(platformFor('creatives', 'all'), 'all');
     assert.equal(platformFor('overview', 'nonsense'), 'all');
+});
+
+test('a one-platform tab says Meta only instead of the platform switch (owner, 18 Dec 2026)', () => {
+    const view = readFileSync(new URL('../src/views/Ads.jsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    assert.match(view, /tabDef\.only \? <OnePlatform platform=\{tabDef\.only\}\/>\n\s*: <Seg label="Platform"/);
+    assert.match(view, /\{PLATFORM_LABEL\[platform\]\} only<\/span>/);
+    assert.doesNotMatch(view, /tab: null, campaign: null \} : \{\}/, 'no jump back to the Overview from the switch');
+    assert.deepEqual(TABS.filter((t) => t.only === 'meta').map((t) => t.key), ['checks', 'creatives', 'gap', 'audiences', 'diagnosis']);
 });
 
 test('the default range is the last 7 complete days, picked with the shared date picker keys', () => {
