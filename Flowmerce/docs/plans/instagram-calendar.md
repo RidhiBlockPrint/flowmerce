@@ -291,3 +291,63 @@ rule), with "Run instagram_calendar.sql".
 
 Later parts (each its own plan): the Creators list and barter collaborations (part 2, `instagram-creators.md`, the owner's next ask), then reading post results
 from Meta, then publishing through Meta after app review. Amazon MCF gifting stays out until the owner decides otherwise.
+
+## 9. The brands' own content calendars (owner, 18 Dec 2026)
+
+The owner gave the teams' month calendars: Cotton Print Club's December 2026 and January 2027 "Content Studio" pages
+(HTML) and Ridhi's December 2026 Notion table, and asked: "fill them into the calendar we have made into Flowmerce,
+and take references for how we are going to use the calendar according to these sheets for both brands". The owner
+approved the recommendations below ("build it including into our previous plans").
+
+### 9.1 The import (built 18 Dec 2026; written to the database only after the owner's yes)
+
+Rules in `modules/instagram/content_calendars.py`, run by `scripts/import_content_calendars.py` (rehearsal first,
+`--write` after the owner's yes; the way back is in its header). The calendars are kept in `data/instagram_calendars/`
+(not committed).
+
+| Calendar box | Becomes |
+|---|---|
+| Date | The post date. Only days from the import day on: earlier days are past, and nobody can tell which were posted |
+| CPC goal (Relate, Educate, Prove, Sell) | Purpose: Community, Educational, Product, Conversion |
+| CPC weekly series | Pillar (Before It Was Yours = Craft and process; Nobody Told Me This and The Cotton Edit = Education and care; The Beauty in the Details and The Friday Deal Drop = Product and offer; Dear CPC Diary = Brand story and trust; Your Home, Your Style and The Sunday Home Edit = Styling; observance days = Festive and seasonal). The series name stays at the start of the title |
+| Ridhi pillar | Pillar (Production House = Craft and process, Educational = Education and care, Product-Focused = Product and offer, Festive = Festive and seasonal, Brand Story = Brand story and trust) and a purpose to match |
+| Format | Reel, Carousel, Story, Single image (Ridhi's "Static Post") |
+| Hook, shots, overlays, voiceover, caption, call to action | Their own boxes; hashtags at the end of a caption go to the hashtag box. Ridhi's brief is the Script; a story's text goes to On-screen text |
+| Pinned comment, props, story frames, objective, edit notes, claim checks, shoot plan | Notes, each under its label |
+| Products ("quilts / pillow covers") | Left empty: the calendars name product types, not products; the team picks them |
+| Posting time | CPC's US Eastern slot (12 PM, 11 AM or the 7 PM founder slot); Ridhi gives none, so 12 PM Eastern. Shown on each store's own clock |
+| Status | Idea and Script done on import (the calendar is the idea and the brief); Shoot, Editing, Verification and Post To do on the team's lead times. CPC January's shoot dates are kept as set by hand, and Editing and Verification are never due before them |
+
+Two pillars are added to the team's list: **Festive and seasonal** and **Brand story and trust**. Order-by and
+delivery-date wording (rule of 9 Dec 2026) is left out of every box and of Notes, judged by the same shared list the
+post warnings use (`ads/claims_guard.DATE_PROMISE`), and the post's notes say so; bracketed blanks ("[sizes]",
+"[founding story]") stay and the notes ask for them before Verification. Rehearsal on 18 Dec 2026: 61 posts (Ridhi 16,
+CPC 45: 29 Reels, 11 Carousels, 20 Stories, 1 single image), 21 shoot dates from CPC's plan; 11 posts in the next days
+arrive with 19 Shoot, Editing or Verification steps already past their date (red on Today until moved or done); one
+frame left out (Ridhi 24 Dec "Last dispatch before Christmas"); 11 posts with blanks to fill.
+
+### 9.2 How the teams use the calendar, after their sheets
+
+| In the sheets | In Flowmerce |
+|---|---|
+| One month per brand, coloured by type, filter by type | Calendar month with the top-bar brand, purpose and pillar colours, filters and the mix line |
+| A brief per day (hook, shots, caption, CTA, hashtags) | The post's drawer, the same boxes; Notes for the rest |
+| Production checklist (brief approved, products ready, shot, edited, links and prices verified, scheduled, published) | The six steps, each with an owner and a due date; Verification covers links and Amazon prices |
+| Batch shoot days (CPC: Monday founder, Tuesday factory, Thursday product) | Shoot & edit lists shoots by date; a shoot date can be set by hand |
+| Friday deal: verify the live Amazon price before posting, never invent a saving | Verification step, and the claims and order-by checks on each post |
+| Weekend Stories-only days | Story posts on the calendar |
+
+### 9.3 Still missing (each its own owner decision; nothing built)
+
+1. **Weekly series template**: each brand's fixed week (CPC: Monday Diary or Cotton Edit, Tuesday Nobody Told Me This,
+   Wednesday Before It Was Yours, Thursday The Beauty in the Details, Friday Deal Drop, weekend Stories) as a starting
+   plan for a new month, so the team fills days instead of starting blank.
+2. **A story plan with each feed post**: the frames, stickers and assets CPC plans per post, as their own list instead
+   of Notes.
+3. **Pinned comment and props as their own boxes** (today in Notes).
+4. **Month counts by format** (feed posts, Reels, Carousels, Stories days, founder posts) beside the purpose mix line.
+5. **A printable daily brief** of one post.
+6. **Real figures for posts that ask for them**: Ridhi's 30 Dec "best-sellers of 2026" story needs the top five
+   products from real sales, which Flowmerce holds.
+7. **Ridhi January 2027**: no calendar given yet. A new month needs a small code change: the readers name their month
+   and year, and the script names the three files.
