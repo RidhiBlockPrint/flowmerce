@@ -2,6 +2,22 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Back keeps the top-bar brand)
+
+### Changed
+- **Back and Forward keep the brand chosen in the top bar** (owner, 18 Dec 2026: "keep the top bar brand on Back").
+  Going Back to a page that was viewed on another brand now shows it on the brand picked in the top bar, and that
+  brand is written into its address; before, Back switched the brand to the one the earlier page was viewed on. Only
+  a link (a shared link, an alert) still opens the brand it names. Closing a panel with X follows the same rule, so
+  the one-shot "closed with Back" flag is gone. Files: `frontend/src/lib/address.mjs` (`keptBrandStep`),
+  `lib/nav.js` (`cameThroughHistory`), `lib/app.jsx` (`useBrandInAddress`), `frontend/tests/address.test.mjs`.
+
+### Fixed
+- **Back was not recognised as Back:** Next.js draws the earlier page inside its own Back handler, before the
+  listener Flowmerce added on the first page, so every Back arrived looking like a click. `lib/nav.js` now listens as
+  soon as it loads. This also makes the step-1 rule work as intended: a Back step without a stored depth counts as the
+  first step, so the top bar's Back button never leaves Flowmerce. Undo: revert the commit.
+
 ## 2026-12-18 (Filters kept in links)
 
 ### Changed

@@ -1,8 +1,8 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { RANGE_DAYS, brandStep, rangeFromLink, sameRange, startingBrand, withBrand, withRange } from './address.mjs';
+import { RANGE_DAYS, brandStep, keptBrandStep, rangeFromLink, sameRange, startingBrand, withBrand, withRange } from './address.mjs';
 import { addDays, isoDay } from './format';
-import { replaceQuery, takeClosedWithBack } from './nav';
+import { cameThroughHistory, replaceQuery } from './nav';
 import { IS_DEMO } from '../demo';
 import { moduleChangeable, settingsItems, usesRange } from './routes.mjs';
 const Ctx = createContext(null);
@@ -98,23 +98,24 @@ export function useSettingsPages() {
 }
 /**
  * Keeps the brand on screen and the address in step each time the page or its query changes (the frame calls it once).
- * An address naming another brand the person may see selects it (a link from an alert, or Back to a step taken on that
- * brand); an address naming none gets the brand on screen. A brand the person may not see is not used: logged, and
+ * An address naming another brand the person may see selects it (a shared link, a link from an alert); an address
+ * naming none gets the brand on screen. Back and Forward keep the brand chosen in the top bar (owner, 18 Dec 2026): the
+ * step they reach gets it in its address, whatever brand it was viewed on. A brand the person may not see is not used: logged, and
  * the address gets the brand on screen instead.
  */
 export function useBrandInAddress(pathname, query) {
     const { me, brandNow, setBrand } = useApp();
     useEffect(() => {
-        const closedPanel = takeClosedWithBack();   // a panel closed with Back: a top-bar click since stands
-        const step = brandStep(query, brandNow.current, me.brands.map((b) => b.id));
+        const byHistory = cameThroughHistory();
+        const step = byHistory ? keptBrandStep(query, brandNow.current) : brandStep(query, brandNow.current, me.brands.map((b) => b.id));
         if (!step)
             return;
-        if (step.adopt && !closedPanel) {
+        if (step.adopt) {
             setBrand(step.adopt);
             return;
         }
         const named = new URLSearchParams(query).get('brand');
-        if (named && !step.adopt)
+        if (named && !byHistory)
             console.info(`Flowmerce: the link names brand "${named}", which this sign-in cannot open; showing "${brandNow.current}" instead.`);
         replaceQuery(withBrand(window.location.search, brandNow.current));   // the latest address: the range may be written too
     }, [pathname, query]); // eslint-disable-line react-hooks/exhaustive-deps

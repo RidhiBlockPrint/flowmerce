@@ -67,22 +67,8 @@ const cameFrom = new Map();
 export function closeStep(next) {
   const q = keepBrand(new URLSearchParams(next).toString(), window.location.search);
   const steps = stepsBackTo(cameFrom, hereKey(), stepKey(window.location.pathname, q), depthHere());
-  if (steps > 0) {
-    // The step Back lands on may carry the brand the panel was opened on; a top-bar click since then still counts.
-    closedWithBack = true;
-    window.history.go(-steps);
-  }
+  if (steps > 0) window.history.go(-steps);
   else replaceQuery(q);
-}
-
-let closedWithBack = false;
-
-/** Whether the step now arriving was reached by closeStep going Back (answered once): lib/app.jsx then keeps the brand
- *  on screen instead of taking the brand that step carries. */
-export function takeClosedWithBack() {
-  const closed = closedWithBack;
-  closedWithBack = false;
-  return closed;
 }
 
 /** Replaces the current step's query string with `q`, keeping the page and the step's depth. */
@@ -101,15 +87,25 @@ function pushAddress(url) {
 
 let lastDepth = null;   // the depth of the step last on screen in this page load
 let poppedTo = null;    // the address Back or Forward last went to
+let throughHistory = false;   // whether the step now on screen was reached with Back or Forward
+// Listened for as soon as this file loads, so before Next.js: its own Back handler draws the earlier page at once, and
+// a listener added later only hears of the Back after that page's markStepDepth has run (found 18 Dec 2026).
+if (typeof window !== 'undefined') window.addEventListener('popstate', () => { poppedTo = window.location.href; });
+
+/** Whether the step now on screen was reached with Back or Forward (also a panel closed with Back), not by a link or
+ *  a click: lib/app.jsx then keeps the brand chosen in the top bar. */
+export function cameThroughHistory() {
+  return throughHistory;
+}
 
 /**
  * Called by the frame each time a page or tab comes on screen: a step Next.js made on its own (a sidebar link) gets
  * its depth written into its history state, without changing the address.
  */
 export function markStepDepth() {
-  if (lastDepth === null) window.addEventListener('popstate', () => { poppedTo = window.location.href; });
   const byBack = poppedTo === window.location.href;   // only this arrival: a later sidebar step is not a Back
   poppedTo = null;
+  throughHistory = byBack;
   const depth = depthOnArrival(window.history.state, lastDepth, { byBack });
   lastDepth = depth;
   if (window.history.state?.[DEPTH_KEY] !== depth) window.history.replaceState({ [DEPTH_KEY]: depth }, '');

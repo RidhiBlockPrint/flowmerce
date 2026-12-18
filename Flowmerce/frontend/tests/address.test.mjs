@@ -3,9 +3,10 @@
 // it names, the top bar stays the only brand switch, a new tab is a Back step while a filter is not, and the top bar's
 // Back button never leaves Flowmerce.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-    addressStep, backStaysInApp, brandFromLink, brandStep, depthOnArrival, keepBrand, linkWithBrand, startingBrand, stepKey,
+    addressStep, backStaysInApp, brandFromLink, brandStep, depthOnArrival, keepBrand, keptBrandStep, linkWithBrand, startingBrand, stepKey,
     stepsBackTo, withBrand,
 } from '../src/lib/address.mjs';
 
@@ -53,9 +54,33 @@ test('an address naming a brand the person may not see is overwritten with the b
     assert.deepEqual(brandStep('brand=cpc&tab=ads', 'ridhi', RIDHI_ONLY), { write: 'brand=ridhi&tab=ads' });
 });
 
-test('an address naming another brand the person may see selects it (shared link, or Back to a step on that brand)', () => {
+test('a link naming another brand the person may see selects it', () => {
     assert.deepEqual(brandStep('brand=cpc', 'ridhi', BOTH), { adopt: 'cpc' });
     assert.deepEqual(brandStep('tab=ads&brand=all', 'cpc', BOTH), { adopt: 'all' });
+});
+
+// Back keeps the brand chosen in the top bar (owner, 18 Dec 2026: "keep the top bar brand on Back").
+test('Back to a step viewed on another brand keeps the top-bar brand and writes it into that step', () => {
+    assert.deepEqual(keptBrandStep('tab=ads&brand=cpc', 'ridhi'), { write: 'tab=ads&brand=ridhi' });
+    assert.deepEqual(keptBrandStep('brand=ridhi&post=7', 'all'), { write: 'brand=all&post=7' });
+});
+
+test('Back to a step with no brand in its address gets the top-bar brand', () => {
+    assert.deepEqual(keptBrandStep('tab=ads', 'cpc'), { write: 'tab=ads&brand=cpc' });
+});
+
+test('Back to a step already on the top-bar brand needs nothing', () => {
+    assert.equal(keptBrandStep('tab=ads&brand=cpc', 'cpc'), null);
+});
+
+test('the frame keeps the brand on a step reached with Back or Forward, and takes it only from a link', () => {
+    const app = readFileSync(new URL('../src/lib/app.jsx', import.meta.url), 'utf8');
+    assert.match(app, /const byHistory = cameThroughHistory\(\);/);
+    assert.match(app, /byHistory \? keptBrandStep\(query, brandNow\.current\)/);
+    const nav = readFileSync(new URL('../src/lib/nav.js', import.meta.url), 'utf8');
+    assert.match(nav, /throughHistory = byBack;/);
+    // Heard as the file loads, before Next.js draws the earlier page: inside markStepDepth it was heard too late.
+    assert.match(nav, /^if \(typeof window !== 'undefined'\) window\.addEventListener\('popstate'/m);
 });
 
 test('an address that already agrees with the screen needs nothing', () => {

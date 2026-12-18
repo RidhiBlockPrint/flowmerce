@@ -36,10 +36,10 @@ export function withBrand(query, brand) {
 }
 
 /**
- * What the frame does when the address changes, given the brand on screen:
- * { adopt: id } when the address names another brand the person may see (a shared link, or Back to a step taken on
- * another brand); { write: query } when the address names no brand, or one they may not see, so it gets the brand on
- * screen; null when the two already agree.
+ * What the frame does when a link or a click changes the address, given the brand on screen:
+ * { adopt: id } when the address names another brand the person may see (a shared link, an alert);
+ * { write: query } when the address names no brand, or one they may not see, so it gets the brand on screen; null
+ * when the two already agree.
  */
 export function brandStep(query, current, brandIds) {
     const named = brandFromLink(query, brandIds);
@@ -47,6 +47,15 @@ export function brandStep(query, current, brandIds) {
         return null;
     if (named)
         return { adopt: named };
+    return keptBrandStep(query, current);
+}
+
+/**
+ * What the frame does when Back or Forward reaches a step: the brand chosen in the top bar stays, even when that step
+ * was viewed on another brand (owner, 18 Dec 2026), so { write: query } puts the brand on screen into its address;
+ * null when it already shows it.
+ */
+export function keptBrandStep(query, current) {
     const write = withBrand(query, current);
     // Already written (a brand on screen the person may no longer see): writing again would never settle.
     return write === new URLSearchParams(query).toString() ? null : { write };
