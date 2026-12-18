@@ -2,6 +2,13 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Tests: two Ads tests stay offline)
+
+### Fixed
+- **Two Ads tests no longer read the local `.env`** (owner, 18 Dec 2026). The Checks tests clear `ADS_CHECK_FIX` (on
+  locally, it made the page read the team's "fixed" marks from the database, which the offline guard refuses), and the
+  one-ad read test clears `CPC_META_AD_ACCOUNT_ID`. Both pass with those settings on or off.
+
 ## 2026-12-18 (CRO Why checkouts are left: ways to pay over 30 days)
 
 ### Changed

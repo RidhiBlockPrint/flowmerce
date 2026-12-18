@@ -416,6 +416,7 @@ def test_reading_one_ad_needs_the_brands_meta_account(
 def test_only_the_copy_that_fills_the_ads_reads_meta_again(
     monkeypatch: pytest.MonkeyPatch, saves: dict[str, Any]
 ) -> None:
+    monkeypatch.delenv("CPC_META_AD_ACCOUNT_ID", raising=False)  # whatever the local .env says
     monkeypatch.setenv("NEW_DB_FLOWMERCE_FILLS", "dhl,fedex")
     assert service.reads_meta_here("ridhi") is False
     monkeypatch.setenv("NEW_DB_FLOWMERCE_FILLS", "ads,dhl")
