@@ -16,7 +16,7 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 - **The pillow-cover gift sheet in the past-creators import**: "Copy of Mwc Instagram influence" (CPC) is read with
   its day-first dates (Excel's month-first misreads, such as 12 January for 01-12-2026, are turned back); a link to
   the creator's Reel makes the round Posted. Rehearsal 18 Dec 2026: 30 rounds and 2 creators to add (28 open, 2
-  posted); not written (`--write` waits for the owner's yes).
+  posted); written 18 Dec 2026 at the owner's "Write them" (Flowmerce now 1,884 creators, 628 rounds).
 
 - The weekly card says "Partly counted" if it ever stops at its 2,000-round read limit.
 - The import counts a creator in a gift sheet without a status column (the pillow covers) as worked with
