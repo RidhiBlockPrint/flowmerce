@@ -1,6 +1,9 @@
 # Plan: why payments fail for shoppers who leave (checkout pixel)
 
-Status: **plan only, not built.** Written 18 Dec 2026 at the owner's request ("Write the plan"), as Phase B of
+Status: **on hold (owner, 18 Dec 2026): no development store will be set up for testing.** The plan's first step
+needs one, so nothing goes ahead. Restarting needs a new decision from the owner on how to test.
+
+Written 18 Dec 2026 at the owner's request ("Write the plan"), as Phase B of
 `cro-checkout-why.md`. Nothing here is built or added to a store. Building needs the owner's yes; adding the pixel to
 the live stores also needs Ravi's yes, after a test on a development store.
 
