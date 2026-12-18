@@ -25,6 +25,8 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   **Release gate:** run it before this code reaches any app, the local app included: opening a post and the work lists
   (Today, Scripting, Shoot & edit, Verification) read the new columns. Run on the ERP database 18 Dec 2026 (owner:
   "Run the SQL"); the Droplet reads the same database, so the gate is met.
+- The Notes move ran 18 Dec 2026 (owner: "Run the move"): 45 CPC posts, Props 45, Pinned comment 35, Story frames 14,
+  none refused, nothing left in Notes. Backup `data/undo/calendar-notes-moved-2026-12-18-122711.json` (kept locally).
 
 ### Changed
 - `scripts/import_content_calendars.py`: its calendar reader is public (`read_calendars`), so the move reads the same

@@ -3,7 +3,8 @@
 Owner, 18 Dec 2026: "Write the plan", after the calmer post panel was finished. Source: `docs/plans/instagram-calendar.md`,
 section 9.3, items 2 to 5 (items 1 and 6 are built; item 7, Ridhi's January 2027 calendar, waits for the calendar).
 Status: **approved as recommended 18 Dec 2026 ("Build as recommended": all six decisions); built 18 Dec 2026, committed to
-`next`, not released. SQL run 18 Dec 2026; the Notes move's rehearsal run (45 posts), its write waits for the owner's yes.**
+`next`, not released. SQL run 18 Dec 2026; the Notes move run 18 Dec 2026 (45 posts; way back: `scripts/move_calendar_notes.py --undo
+data/undo/calendar-notes-moved-2026-12-18-122711.json --write`).**
 
 ## 1. What the sheets have and where it sits today
 
