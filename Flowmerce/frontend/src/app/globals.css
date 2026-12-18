@@ -3345,6 +3345,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .dec-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .dec { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; padding: 16px 18px; border: 1px solid var(--line); border-left: 4px solid var(--ok); border-radius: 12px; background: var(--surface); }
 .dec.look { border-left-color: var(--saffron); }
+.dec.wait { border-left-color: var(--muted); }
 .dec-n { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-3); font-size: 15px; font-weight: 700; color: var(--ink); }
 .dec-body { min-width: 0; display: grid; gap: 10px; font-size: 15px; line-height: 1.55; color: var(--ink-2); overflow-wrap: anywhere; }
 .dec-body h3 { margin: 2px 0 0; font-size: 18px; line-height: 1.35; color: var(--ink); }
@@ -3354,7 +3355,11 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .dec-who { font-size: 15px; color: var(--ink-2); }
 .dec-how > summary { cursor: pointer; font-size: 15px; font-weight: 600; color: var(--accent); }
 .dec-how > div { display: grid; gap: 10px; margin-top: 10px; }
-.dec-note { font-size: 15px; color: var(--ink-2); }
+.dec-note { margin: 12px 0 0; font-size: 15px; color: var(--ink-2); }
+.dec-box:focus { outline: none; }
+.dec-more, .dec-done { margin-top: 12px; }
+.dec-done ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; font-size: 15px; color: var(--ink-2); }
+.dec-done li { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; }
 @media (max-width: 560px) {
   .dec { grid-template-columns: minmax(0, 1fr); padding: 14px; }
   .dec-foot .btn { width: 100%; justify-content: center; }

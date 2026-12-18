@@ -1450,13 +1450,31 @@ export function payStoppedLine(p) {
 /* "Decisions" on the Action plan (owner, 18 Dec 2026; docs/plans/cro-decisions.md). The server decides and writes every
  * card; these are only the lines around them. */
 
-/** How many decisions there are, in one line: "3 things to do now · 1 to look at first". With none, all five checks must
- * have been made before it says so. */
+/** This many decisions stand open; the rest are behind "Show more". */
+export const DECISIONS_OPEN = 5;
+
+/** How many decisions there are, in one line: "3 things to do now · 1 to look at first · 4 can wait". With none, every
+ * check must have been made before it says so. */
 export function decisionsLine(d) {
-    const sure = d.decisions.filter((x) => x.sure).length;
-    const look = d.decisions.length - sure;
-    if (!d.decisions.length) return d.not_checked.length ? 'Nothing found yet, but not everything could be checked.' : 'Nothing to do now. The five checks found nothing.';
-    return [sure ? `${sure} thing${sure === 1 ? '' : 's'} to do now` : '', look ? `${look} to look at first` : ''].filter(Boolean).join(' · ');
+    const wait = d.decisions.filter((x) => x.wait).length;
+    const sure = d.decisions.filter((x) => x.sure && !x.wait).length;
+    const look = d.decisions.length - sure - wait;
+    if (!d.decisions.length) return d.not_checked.length ? 'Nothing found yet, but not everything could be checked.' : 'Nothing to do now. The checks found nothing.';
+    return [sure ? `${sure} thing${sure === 1 ? '' : 's'} to do now` : '', look ? `${look} to look at first` : '', wait ? `${wait} can wait` : ''].filter(Boolean).join(' · ');
+}
+
+/** The answer after the team marked one card as fixed (today, the store's day). */
+export function withFixed(d, key) {
+    const card = d.decisions.find((x) => x.key === key);
+    return card ? { ...d, decisions: d.decisions.filter((x) => x !== card), fixed: [{ ...card, fixed_on: d.today }, ...(d.fixed ?? [])] } : d;
+}
+
+/** The answer after a fixed card is opened again: back in its place in the list (`order`, its place on the server). */
+export function openAgain(d, key) {
+    const card = d.fixed?.find((x) => x.key === key);
+    if (!card) return d;
+    const { fixed_on: _day, ...open } = card;
+    return { ...d, fixed: d.fixed.filter((x) => x !== card), decisions: [...d.decisions, open].sort((a, b) => a.order - b.order) };
 }
 
 /** Who the ready message is for. */

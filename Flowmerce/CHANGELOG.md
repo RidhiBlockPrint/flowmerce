@@ -2,6 +2,18 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (CRO: What to do now, the gaps against other stores)
+
+### Added
+- "What to do now" also lists the nine gaps the competitor report found and its first checks did not cover (owner, 18 Dec
+  2026; `docs/plans/cro-decisions.md`, section 3). Flowmerce checks two from what it already stores (two chat tools,
+  product pages Google's phone test cannot finish). The team checks seven and presses **Fixed**; each says how to check it
+  in a minute and can be opened again. Five cards stand open, the rest behind "Show more"; large changes say "Start in
+  January". Same switch (`CRO_DECISIONS`, off), no SQL, no Claude, no new request from the page.
+
+### Fixed
+- An Action plan status read at the moment it was being saved could show the old status for up to two minutes.
+
 ## 2026-12-18 (CRO: Action plan, What to do now)
 
 ### Added

@@ -580,7 +580,7 @@ function journeySeenDemo(db, brand, query) {
 }
 
 /** CRO > Action plan > Decisions: the two kinds of card, in the server's own shape. */
-function decisionsDemo(brand) {
+function decisionsDemo(db, brand) {
   const store = brand === 'cpc' ? 'Cotton Print Club' : 'Ridhi Block Print';
   const stop = {
     key: 'old_codes', title: 'Stop the old code CYBER20', who: 'Store team', needs_yes: true, sure: true, unsure: '',
@@ -596,8 +596,21 @@ function decisionsDemo(brand) {
     steps: ['Search the Omnisend emails and partner posts for SHOP75.', 'Found in none: stop it in Shopify > Discounts. Found in one: keep it and set an end date.'],
     watch: '', facts: ['SHOP75: 17 of 287 orders, 20% off on average'],
   };
-  const words = (c) => [`${store}: ${c.title}`, '', `Why: ${c.why}`, '', 'What to do:', ...c.steps.map((s, i) => `${i + 1}. ${s}`), ...(c.unsure ? ['', `Not sure yet: ${c.unsure}`] : []), '', 'Please reply yes or no before anyone changes it.'].join('\n');
-  return { on: true, today: dayAgo(0), decisions: [stop, look].map((c) => ({ ...c, message: words(c) })), not_checked: [], complete: true };
+  const gap = (key, order, c) => ({ key: `store_gap:${key}`, who: 'Store team', needs_yes: true, sure: true, unsure: '', watch: '', facts: [], seen: dayAgo(1), order, ...c });
+  const gaps = [
+    gap('restarting_timer', 0, { title: 'Stop the sale timer that starts again', why: 'The timer starts at 24 hours for every new visitor. The sale does not end when the timer does, so it is not true.',
+      steps: ['In the theme editor, find the sale timer and turn it off.'], check: 'Open the store in a private window twice. The time left must go on, not start at 24 hours.' }),
+    gap('add_to_cart_low', 2, { title: 'Move the Add to Cart button up', why: 'On a computer a shopper must scroll before Add to Cart shows.', who: 'Developer',
+      steps: ['On the product page, use this order: price, size, Add to Cart, then the bundles.'], check: 'Open a product on a computer. You should see Add to Cart without scrolling.' }),
+    gap('delivery_date', 4, { title: 'Say when the order arrives', why: 'No product page says when the order arrives.', wait: 'Start in January',
+      steps: ['Show "Order today, arrives by ..." beside Add to Cart.'], check: 'Open a product. You should see when it arrives.' }),
+    gap('size_help', 4, { title: 'Put the size help beside the sizes', why: 'The size guide is behind a small link.', needs_yes: false, wait: 'Start in January',
+      steps: ['Open the size guide from a clear button right under the sizes.'], check: 'Open a product on a phone. The size help should be beside the sizes.' }),
+  ];
+  const words = (c) => [`${store}: ${c.title}`, '', `Why: ${c.why}`, '', 'What to do:', ...c.steps.map((s, i) => `${i + 1}. ${s}`), ...(c.unsure ? ['', `Not sure yet: ${c.unsure}`] : []), ...(c.needs_yes ? ['', 'Please reply yes or no before anyone changes it.'] : [])].join('\n');
+  const cards = [{ ...stop, order: 1 }, { ...look, order: 3 }, ...gaps].sort((a, b) => a.order - b.order).map((c, i) => ({ seen: null, check: '', wait: '', ...c, order: i, message: words(c) }));
+  const done = (c) => db.cro.recStatus[STORE[brand]]?.[c.key] === 'done';   // the team pressed "Fixed"
+  return { on: true, today: dayAgo(0), decisions: cards.filter((c) => !done(c)), fixed: cards.filter(done).map((c) => ({ ...c, fixed_on: dayAgo(0) })), not_checked: [], complete: true };
 }
 
 /** Sample goal pace (modules/cro/goal_pace.py, CRO_GOAL_PACE) from the demo's daily revenue: the same rules, kept short.
@@ -1832,7 +1845,7 @@ export const routes = [
   // The monthly revenue goal (modules/cro/goals.py).
   ['GET', '/cro/goal', ({ query, db }) => ({ brand: storeOf(query).brand, monthly_revenue: db.cro.goals?.[storeOf(query).brand] ?? 0, updated_at: null })],
   // What to do now (modules/cro/decisions.py), as the server writes it: a sure one and one to look at first.
-  ['GET', '/cro/decisions', ({ query }) => decisionsDemo(storeOf(query).brand)],
+  ['GET', '/cro/decisions', ({ query, db }) => decisionsDemo(db, storeOf(query).brand)],
   ['GET', '/cro/goal-pace', ({ query, db }) => goalPaceDemo(db, storeOf(query).brand)],
   // The journey's Impressions step, with Google 3 days late.
   ['GET', '/cro/journey-seen', ({ query, db }) => journeySeenDemo(db, storeOf(query).brand, query)],

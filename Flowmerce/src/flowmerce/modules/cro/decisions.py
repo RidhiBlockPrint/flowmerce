@@ -11,6 +11,8 @@ store. Five checks:
 4. spend offer: "Spend $500, get ..." when the average order is far below it
 5. wrong words: a past season, or worldwide shipping when the checkout ships to a few countries
 
+The gaps found by looking at other stores are store_gaps.py; their cards stand in the same list.
+
 A finding the figures cannot settle is marked not sure and says what to look at first.
 
 Errors: nothing here fails loudly. A source that cannot be read leaves its checks out and names
@@ -24,15 +26,25 @@ import logging
 import math
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from ..seo.config import config as brands
-from . import conversion, data, homepage_offers, metrics, products, promo_codes, shopify
+from . import (
+    conversion,
+    data,
+    homepage_offers,
+    metrics,
+    products,
+    promo_codes,
+    shopify,
+    store_gaps,
+)
 from .config import STORE_BRAND, cro_client, is_new_db
 from .periods import days_window
+from .store_gaps import UNSURE, Card, SiteFacts
 
 log = logging.getLogger(__name__)
 Days = tuple[date, date]
@@ -54,7 +66,6 @@ HOME_OLD_DAYS = 8  # the homepage is read weekly: an older read is marked not su
 HOME_TOO_OLD_DAYS = 21  # and one older than this is not used
 
 HOME_TABLE = "cro_homepage_read"
-STORE_TEAM = "Store team"
 
 # When a season's words are out of date. `over_from` is a little after the day itself (sales run on
 # for a few days); `over_to` is before shops start to prepare the next one, so "Fall" is not called
@@ -227,24 +238,10 @@ class Facts:
     before: Period | None = None
     order_values: list[float] | None = None  # before the code's discount, last COMPARE_DAYS days
     ships_to: list[str] | None = None
+    code: str = ""  # STORE_BRAND's code: which of the team's gaps are this store's
+    site: SiteFacts | None = None
 
 
-@dataclass(frozen=True)
-class Card:
-    """One decision. `unsure` says what the figures cannot settle ("" when they do)."""
-
-    key: str
-    title: str
-    why: str
-    steps: list[str]
-    who: str = STORE_TEAM
-    needs_yes: bool = False  # the manager must agree first (money, offers)
-    unsure: str = ""
-    watch: str = ""  # what may go wrong, and when to look again
-    facts: list[str] = field(default_factory=list)
-
-
-# --------------------------------------------------------------------------------- small helpers
 def _money(value: float) -> str:
     return f"${value:,.0f}"
 
@@ -708,7 +705,7 @@ def not_judged(f: Facts) -> list[str]:
             out.append("average order and discounts (too few orders)")
         elif min(f.now.visits, f.before.visits) < MIN_VISITS:
             out.append("discounts against sales per visit (too few visits)")
-    return out
+    return [*out, *store_gaps.not_judged(f.site)]
 
 
 def message(f: Facts, c: Card) -> str:
@@ -721,6 +718,12 @@ def message(f: Facts, c: Card) -> str:
         "What to do:",
         *[f"{i}. {s}" for i, s in enumerate(c.steps, 1)],
     ]
+    if c.seen:
+        lines.insert(3, f"We saw this on {_day(c.seen)}. Please look first if it is still there.")
+    if c.check:
+        lines += ["", f"How to check: {c.check}"]
+    if c.wait:
+        lines += ["", f"When: {c.wait[0].lower()}{c.wait[1:]}."]
     if c.unsure:
         lines += ["", f"Not sure yet: {c.unsure}"]
     if c.watch:
@@ -730,10 +733,16 @@ def message(f: Facts, c: Card) -> str:
     return "\n".join(lines)
 
 
+def _order(c: Card) -> int:
+    return max(c.order, UNSURE) if c.unsure else c.order
+
+
 def decide(f: Facts) -> list[dict[str, Any]]:
-    """Every decision the facts support, the sure ones first (pure)."""
-    cards = [c for check in CHECKS for c in check(f)]
-    cards.sort(key=lambda c: bool(c.unsure))  # a stable sort keeps the checks' own order
+    """Every decision the facts support, in the order to do them: what is not true on the store,
+    the sure ones, the ones to look at first, then what can wait (pure)."""
+    cards = [c for check in CHECKS for c in check(f)] + store_gaps.cards(f.code, f.today, f.site)
+    # a stable sort keeps the checks' own order
+    cards.sort(key=_order)
     return [
         {
             "key": c.key,
@@ -746,9 +755,13 @@ def decide(f: Facts) -> list[dict[str, Any]]:
             "unsure": c.unsure,
             "watch": c.watch,
             "facts": c.facts,
+            "seen": c.seen.isoformat() if c.seen else None,
+            "check": c.check,
+            "wait": c.wait,
+            "order": i,  # its place, so "Open again" can put it back
             "message": message(f, c),
         }
-        for c in cards
+        for i, c in enumerate(cards)
     ]
 
 
@@ -848,13 +861,14 @@ def read_facts(
 
         return run
 
-    codes, use, home, periods, values, ships = together(
+    codes, use, home, periods, values, ships, site = together(
         read("live discount codes", lambda: _codes(store, tz)),
         read("code use", lambda: _use(store, week)),
         read("our homepage", lambda: _home(store, tz, today)),
         read("sales and visits", lambda: _periods(store, today)),
         read("order values", lambda: _order_values(store, tz, today)),
         read("countries we ship to", lambda: shopify.ships_to(store) or None),
+        read("our stored page tests", lambda: store_gaps.read_site(store, today)),
     )
     now, before = periods or (None, None)
     return (
@@ -868,6 +882,8 @@ def read_facts(
             before=before,
             order_values=values,
             ships_to=ships,
+            code=store,
+            site=site,
         ),
         sorted(missing),
     )

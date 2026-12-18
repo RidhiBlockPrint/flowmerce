@@ -511,6 +511,8 @@ def sources(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     monkeypatch.setattr(dc.shopify, "live_discounts", lambda store: live)
     monkeypatch.setattr(dc.shopify, "ships_to", lambda store: ["US"])
+    site = dc.SiteFacts("", 20, 0)
+    monkeypatch.setattr(dc.store_gaps, "read_site", lambda store, today: site)
     monkeypatch.setattr(dc.products, "discount_codes", codes)
     monkeypatch.setattr(dc.conversion, "sales_daily", sales)
     monkeypatch.setattr(dc.conversion, "daily_between", visits)
@@ -532,6 +534,7 @@ def sources(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 def test_the_facts_are_read_for_complete_store_days(sources: dict[str, Any]) -> None:
     f, missing = dc.read_facts("RBP", NY, TODAY, together)
     assert missing == [] and f.store == "Ridhi Block Print"
+    assert f.code == "RBP" and f.site == dc.SiteFacts("", 20, 0)
     assert sources["week"] == ((date(2026, 12, 11), date(2026, 12, 17)), None)
     assert sources["sales"] == (date(2026, 10, 23), date(2026, 12, 17))
     assert f.codes == [dc.Code("CYBER20", "2026-11-28", False), dc.Code("SOON10", "", True)]
@@ -594,9 +597,11 @@ def served(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         calls.append(today.isoformat())
         first = len(calls) == 1
         missing = ["our homepage"] if first else []
-        return {"on": True, "not_checked": missing, "complete": not first}
+        done = not first
+        return {"on": True, "decisions": [], "not_checked": missing, "complete": done}
 
     monkeypatch.setattr(cro_service.decisions, "decisions", fake)
+    monkeypatch.setattr(cro_service.data, "rec_statuses", lambda store: {})
     return calls
 
 

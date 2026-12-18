@@ -1855,7 +1855,7 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
     return (<div className="col" style={{ gap: 16 }}>
     {/* What to do now comes first (owner, 18 Dec 2026). Then the meeting order (2026-11-30): results of fixes when there are any, Claude's plan, every action ranked by money,
         then the morning brief and the store notes. */}
-    <Decisions q={decisions}/>
+    <Decisions key={brand} q={decisions} brand={brand} canChange={canChange}/>
     <FixResults brand={brand} onTab={onTab} q={exps}/>
     <AiAdvice brand={brand} onExperiment={startExperiment ? (a) => startExperiment(experimentFrom(a)) : null} q={advice}/>
     <div className="cro-sec">All actions, ranked by money</div>
