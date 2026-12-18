@@ -5,8 +5,9 @@ A problem marked fixed moves off To fix at once and waits under Clear until Meta
 If a Meta read that started after the mark still finds it, it comes back to To fix with who marked
 it and when. A vertical-version mark is the exception: the hourly read never reads an ad's
 pictures again once they are saved, so only "Read again now" can confirm it (reviewer, 17 Dec
-2026); until then it waits. The mark is Ads > Today's mark for the same card ("setup:<problem
-id>", status "done"), so marking on either page marks both, and the change history stays in one
+2026); until then it waits, for 30 days at most (owner, 18 Dec 2026). The mark is Ads > Today's
+mark for the same card ("setup:<problem id>", status "done"), so marking on either page marks
+both, and the change history stays in one
 place.
 
 "Read again now" reads one ad from Meta (its words, link, status and pictures). It settles only
@@ -17,7 +18,7 @@ product line, and those judged on spend or clicks, wait for the hourly read.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 # Today's cards for Checks' problems carry this before the problem's id (today.setup_cards).
@@ -30,6 +31,8 @@ DONE = "done"
 REREAD_CHECKS = frozenset({"page", "offer", "claim", "vertical"})
 # Checks the hourly read cannot confirm: it reads an ad's pictures only once (sync.ads_to_size).
 PICTURE_CHECKS = frozenset({"vertical"})
+# A picture check's "fixed" mark holds this long without a "Read again now" (owner, 18 Dec 2026).
+PICTURE_MARK_DAYS = 30
 # One "Read again now" per ad in this many seconds, so a busy button cannot use up Meta's calls.
 REREAD_GAP_S = 300
 
@@ -47,11 +50,17 @@ def can_reread(problem: Mapping[str, Any]) -> bool:
 def outlived(mark: Mapping[str, Any], read_from: datetime | None, check: str) -> bool:
     """Whether a Meta read that started after a "fixed" mark of this check has run since. `mark`:
     the saved mark (status, updated_at); `read_from`: when the last finished Meta read started
-    (None: no read finished yet). A picture check is never outlived by the hourly read."""
-    if mark.get("status") != DONE or read_from is None or check in PICTURE_CHECKS:
+    (None: no read finished yet). A picture check, which the hourly read cannot confirm, is outlived
+    only PICTURE_MARK_DAYS after the mark: then it shows again unless "Read again now" cleared it
+    (owner, 18 Dec 2026)."""
+    if mark.get("status") != DONE or read_from is None:
         return False
     marked_at = moment(mark.get("updated_at"))
-    return marked_at is not None and read_from > marked_at
+    if marked_at is None:
+        return False
+    if check in PICTURE_CHECKS:
+        return read_from - marked_at >= timedelta(days=PICTURE_MARK_DAYS)
+    return read_from > marked_at
 
 
 def sort_marked(

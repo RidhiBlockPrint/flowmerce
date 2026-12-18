@@ -523,7 +523,8 @@ function CboMove({ move: m }) {
       <ol className="small" style={{ margin: '6px 0 0', paddingLeft: 20 }}>
         {m.pause.length ? <li>Pause {m.pause.map((a) => `${a.name} (7-day ROAS ${a.roas_7d == null ? '—' : x2(a.roas_7d)})`).join(', ')}: the campaign may deliver {m.max_ads} ads at most.</li> : null}
         {m.add.map((a) => <li key={a.id} style={{ overflowWrap: 'anywhere' }}>Add {a.name} as a new ad from post <span className="mono">{a.post_id ?? '(no post id saved)'}</span>, so its likes and comments come with it. Keep it running in {a.test_campaign}.</li>)}
-        {m.budget ? <li>Raise the daily budget by at most {m.budget.pct}%: {usd(m.budget.now)} to {usd(m.budget.to)}.</li> : null}
+        {m.budget ? <li>Raise the daily budget by at most {m.budget.pct}%: {usd(m.budget.now)} to {usd(m.budget.to)}.</li>
+            : m.budget_held ? <li>Leave its budget for now: it changed in the last 72 hours.</li> : null}
       </ol>
     </div>);
 }
@@ -662,6 +663,7 @@ function DiagnosisTab({ brand, days, onDays }) {
                     return (<div key={f.id} className={`dx-leak${f.status === 'open' ? '' : ' fade'}${isOpen ? ' open' : ''}`}>
                       <button type="button" className="dx-leak-head" aria-expanded={isOpen} onClick={() => toggle(f.id)}>
                         <Pill tone={f.severity === 'act' ? 'crit' : 'warn'}>{f.code}</Pill>
+                        {f.early ? <span title="Rests on purchases from days Meta is still filling in (it adds purchases up to 7 days after the click): it may ease."><Pill tone="info">Early</Pill></span> : null}
                         <span className="dx-leak-main">
                           <span className="dx-leak-title" title={f.cause}>{f.title}</span>
                           <span className="dx-leak-do" title={fit.actions[0]}>{fit.actions[0] ? `→ ${fit.actions[0]}` : where}</span>

@@ -102,3 +102,33 @@ def test_routes(app: Any, fake: FakeData, monkeypatch: pytest.MonkeyPatch) -> No
     r = c.patch("/api/ads/diagnosis/dx:E1:zz?brand=ridhi", json={"status": "done"}, headers=CSRF)
     assert r.status_code == 404
     assert c.get("/api/ads/diagnosis?brand=nope").status_code == 400
+
+
+# --- findings resting on purchases Meta is still filling are early (owner, 18 Dec 2026) --------
+def checkouts_lost(fake: FakeData) -> Any:
+    """Ad a1 starts 300 checkouts in every window but finishes almost none in the chosen days."""
+
+    def windows(*args: Any, **kw: Any) -> list[dict[str, Any]]:
+        rows = fake.ad_windows(*args, **kw)
+        for r in rows:
+            if r["ad_id"] == "a1":
+                r["atc"], r["ic"] = max(r["atc"], 400), 300
+            if r["ad_id"] == "a1" and r["w"] == "cur":
+                r["purchases"], r["value"] = 1, 100
+        return rows
+
+    return windows
+
+
+def test_a_checkout_finding_on_days_meta_is_still_filling_is_early(
+    fake: FakeData, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(data, "ad_windows", checkouts_lost(fake))
+    found = [f for f in service.diagnosis("ridhi")["findings"] if f["step"] == "checkout"]
+    assert found and all(f["early"] is True for f in found)
+
+
+def test_a_page_finding_is_never_early(fake: FakeData, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(data, "ad_windows", leaky(fake))
+    e1 = next(f for f in service.diagnosis("ridhi")["findings"] if f["code"] == "E1")
+    assert e1["early"] is False

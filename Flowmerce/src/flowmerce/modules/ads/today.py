@@ -726,6 +726,14 @@ def ranked(cards: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def stop_wins(cards: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The cards without an "Add to the scaling campaign" card for an ad that also has a Stop card:
+    one ad cannot be both copied and paused, and Stop wins (owner, 18 Dec 2026)."""
+    cards = list(cards)
+    stopped = {c["id"].removeprefix("stop:") for c in cards if c["id"].startswith("stop:")}
+    return [c for c in cards if not (c["id"].startswith("add:") and c["id"][4:] in stopped)]
+
+
 def held_back(cards: Iterable[dict[str, Any]]) -> dict[str, int]:
     """Per kind, how many open cards ranked() left out for MOST_PER_GROUP (not the repeats of an
     id): the page says so, so a seventh Stop card is never silently missing (tester review,

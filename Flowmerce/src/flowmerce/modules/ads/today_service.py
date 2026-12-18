@@ -104,7 +104,9 @@ def _today(brand: str) -> dict[str, Any]:
         problems = service.setup_problems(c, rows, st, inputs)
         found += rules.setup_cards(problems)
     found += rules.audience_cards(aud[0])
-    act, too_young = rules.too_early([*found, *dx[0], *google[0]], _by_id(rows), c.to)
+    act, too_young = rules.too_early(
+        rules.stop_wins([*found, *dx[0], *google[0]]), _by_id(rows), c.to
+    )
     marked = rules.with_marks(act, marks[0], c.today)
     waiting = _unique([*too_young, *young, *runs])
     open_cards = [x for x in marked if x["state"] == "open"]

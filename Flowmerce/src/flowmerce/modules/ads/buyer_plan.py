@@ -13,6 +13,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from . import metrics
+
 # Owner, 10 Dec 2026: the sheet's three losing ads spent $764 to $4.0k in 7 days at ROAS 1.18 to
 # 1.30; this catches all three and leaves ads that are merely below target.
 LOSER_SPEND_7D = 500.0
@@ -23,13 +25,21 @@ CBO_BUDGET_CUT = "15-20%"
 
 def is_losing(a: dict[str, Any]) -> bool:
     """A live ad in a scaling campaign that spent LOSER_SPEND_7D or more in 7 days at a ROAS under
-    LOSER_ROAS_7D."""
+    LOSER_ROAS_7D. An ad with its own rule (Ads > Rules, for specific ads) is judged by that rule
+    only, and a proven winner stops only after two weak weeks: when its verdict keeps it running,
+    this line does not stop it (owner, 18 Dec 2026)."""
+    if a.get("verdict") != "stop" and (a.get("own_rules") or _proven_winner(a)):
+        return False
     return (
         a["_ctype"] == "cbo"
         and a["status"] == "ACTIVE"
         and a["spend_7d"] >= LOSER_SPEND_7D
         and (a["roas_7d"] or 0) < LOSER_ROAS_7D
     )
+
+
+def _proven_winner(a: dict[str, Any]) -> bool:
+    return "_rules" in a and metrics.is_proven_winner(a["_life"], a["_rules"])
 
 
 def losing_ads(

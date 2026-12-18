@@ -13,7 +13,7 @@
  * ("tone"); this page only paints them. */
 import { useState } from 'react';
 import { qs, useApi } from '../lib/api';
-import { usd, x2 } from '../lib/ads';
+import { FEW_SALES, fewSales, usd, x2 } from '../lib/ads';
 import { fmtDate, fmtInt } from '../lib/format';
 import { AdsGate } from './ads';
 import { Card, Pill } from './ui';
@@ -24,6 +24,9 @@ const ALL = 'account'; // the picker's first choice: every campaign together
 // What each colour means, for the legend under the age and gender grid, against the list's own Meta ROAS.
 const tones = (roas, weakPct) => [['above', `Meta ROAS ${x2(roas)} or more`], ['below', `Under ${x2(roas)}`], ['weak', `Under ${weakPct}% of it`], ['no_sale', 'No sales'], ['unjudged', 'Too little spend to judge']];
 const PURCHASES_TIP = 'Purchases as Meta counts them (its own estimate), not store orders.';
+const LUCK_TIP = `Fewer than ${FEW_SALES} sales: this ROAS could be luck. Wait for more sales before acting on it.`;
+// Each list splits the same sales another way (owner, 18 Dec 2026), so lists never add up across each other.
+const SAME_SALES = 'Each list splits the same Meta sales another way: add up within one list, never across lists.';
 
 export function AdsAudiencesTab({ brand }) {
     const q = useApi(`/ads/audiences${qs({ brand })}`);
@@ -73,6 +76,7 @@ function AllProductsView({ account, weakPct }) {
     const by = Object.fromEntries(account.who.map((v) => [v.split, v]));
     return (<>
       <Answers cards={account.highlights}/>
+      <div className="muted xs">{SAME_SALES}</div>
       {/* Two columns that each keep their own height (owner, 18 Dec 2026): no card stretches to match its neighbour. */}
       <div className="aud-cols">
         <div className="aud-col">
@@ -92,7 +96,7 @@ function LineView({ line, weakPct }) {
     const by = Object.fromEntries(line.who.map((v) => [v.split, v]));
     const against = line.label.toLowerCase();
     return (<>
-      {line.who.length ? <Answers cards={line.highlights}/> : null}
+      {line.who.length ? <><Answers cards={line.highlights}/><div className="muted xs">{SAME_SALES}</div></> : null}
       <div className="aud-cols">
         <div className="aud-col">
           {by.age_gender ? <AgeGridCard view={by.age_gender} against={against} weakPct={weakPct}/> : <NoFigures title="Who buys: age and gender"/>}
@@ -152,7 +156,7 @@ function AgeRow({ row }) {
       <span className="aud-heat-age">{row.age}</span>
       {row.cells.map((c, i) => (c
           ? <div key={i} className={`aud-cell aud-${c.tone}`} title={`${usd(c.spend)} spent`}>
-              <b>{x2(c.roas)}</b><span>{c.share_pct}% of ad spend · {fmtInt(c.purchases)} purchases</span>
+              <b>{x2(c.roas)}</b><span>{c.share_pct}% of ad spend · {fmtInt(c.purchases)} purchases{fewSales(c.purchases) ? <em title={LUCK_TIP}> · few sales</em> : null}</span>
             </div>
           : <div key={i} className="aud-cell aud-none">No spend</div>))}
     </>);
@@ -165,7 +169,8 @@ function ListCard({ view: v }) {
       <div className="table-wrap"><table className="t compact aud-list">
         <thead><tr><th>{v.segment_word}</th><th className="r">% of ad spend</th><th className="r hide-sm" title={PURCHASES_TIP}>Purchases</th><th>Meta ROAS</th></tr></thead>
         <tbody>{v.segments.map((s) => (<tr key={s.segment}>
-          <td>{s.label} {s.flag ? <Pill tone={FLAG[s.flag.kind].tone}>{FLAG[s.flag.kind].label}</Pill> : null}</td>
+          <td>{s.label} {s.flag ? <Pill tone={FLAG[s.flag.kind].tone}>{FLAG[s.flag.kind].label}</Pill> : null}
+            {fewSales(s.purchases) ? <span className="muted xs" title={LUCK_TIP}> few sales</span> : null}</td>
           <td className="r">{s.share_pct}%</td><td className="r hide-sm">{fmtInt(s.purchases)}</td>
           <td><RoasBar roas={s.roas} tone={s.tone} top={top}/></td>
         </tr>))}</tbody>

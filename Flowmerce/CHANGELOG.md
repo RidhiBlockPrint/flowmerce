@@ -2,6 +2,26 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Ads: the owner's answers to the tester review)
+
+### Changed
+- **Ads, the owner's answers to the tester review** (owner, 18 Dec 2026: "Go with suggestions";
+  `docs/plans/ads-module.md`, "Tester review"). No switch, no SQL, no new outside call.
+  - Today: a Stop card wins over an Add card for the same ad. An ad with its own rule gets the losing-ad Stop card
+    only when its own rule says Stop.
+  - Campaigns / Today: an ABO → CBO move never pauses an ad added in the last 72 hours, and holds its budget raise
+    when the campaign's budget changed in the last 72 hours (both counted in real hours from the start or change). A
+    proven winner is stopped only after two weak weeks in a row, on Campaigns and on Today's losing-ad card alike;
+    one weak week makes it Hold, with the reason.
+  - Diagnosis: "proven worse" now holds across the six funnel steps together (fewer false alarms), and findings
+    resting on purchases Meta is still filling in are marked **Early**.
+  - Checks: a vertical-video "fixed" mark shows the problem again after 30 days without "Read again now".
+  - Audiences: groups with 1 to 4 sales are marked "few sales"; a line says the lists split the same sales.
+  - Overview and the company view: a range that includes today compares its finished days with as many days of the
+    comparison, so a half day is never compared with a full one; the tile shows both figures and the comparison's
+    dates end on the last day compared ("…, today left out"). In the company view a brand still on its today alone
+    adds nothing to the change. The funnel and Campaigns comparisons are unchanged.
+
 ## 2026-12-18 (Instagram > Sales and tracked links, switched off)
 
 ### Added

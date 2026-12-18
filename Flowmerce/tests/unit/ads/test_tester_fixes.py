@@ -204,3 +204,56 @@ def test_a_repeated_card_is_not_counted_as_held_back() -> None:
     from flowmerce.modules.ads import today
 
     assert today.held_back([card(1), card(1), card(2)]) == {}
+
+
+# --- owner decisions, 18 Dec 2026 -------------------------------------------------------------
+def test_an_ad_with_a_stop_card_gets_no_add_card() -> None:
+    from flowmerce.modules.ads import today
+
+    cards = [card(1, "stop") | {"id": "stop:a3"}, card(2, "refresh") | {"id": "add:a3"}]
+    assert [c["id"] for c in today.stop_wins(cards)] == ["stop:a3"]
+
+
+def test_an_add_card_for_another_ad_stays() -> None:
+    from flowmerce.modules.ads import today
+
+    cards = [card(1, "stop") | {"id": "stop:a3"}, card(2, "refresh") | {"id": "add:a5"}]
+    assert len(today.stop_wins(cards)) == 2
+
+
+def weeks(this: tuple[float, float], before: tuple[float, float]) -> tuple[Any, Any]:
+    """(last 7 days, last 14 days) from (spend, ROAS) for this week and the week before."""
+    from flowmerce.modules.ads.metrics import Totals
+
+    t7 = Totals(spend=this[0], purchases=1, value=this[0] * this[1])
+    t14 = Totals(
+        spend=this[0] + before[0], purchases=2, value=this[0] * this[1] + before[0] * before[1]
+    )
+    return t7, t14
+
+
+@pytest.mark.parametrize(
+    ("before", "kept"),
+    [((300.0, 3.0), True), ((50.0, 0.5), True), ((300.0, 1.0), False)],
+)
+def test_a_proven_winner_is_stopped_only_after_two_weak_weeks(
+    before: tuple[float, float], kept: bool
+) -> None:
+    from flowmerce.modules.ads import metrics
+
+    r = dict(metrics.DEFAULT_RULES)
+    life = metrics.Totals(spend=r["proven_spend"] * 3, purchases=100, value=r["proven_spend"] * 9)
+    t7, t14 = weeks((r["test_spend"] + 10, r["stop_roas"] - 0.5), before)
+    answer = metrics.verdict(t7, t7, life, False, r)
+    assert answer[0] == "stop"
+    assert (metrics.proven_winner_kept(answer, t7, t14, life, r)[0] == "hold") is kept
+
+
+def test_an_ad_weak_over_its_whole_life_is_stopped_after_one_weak_week() -> None:
+    from flowmerce.modules.ads import metrics
+
+    r = dict(metrics.DEFAULT_RULES)
+    life = metrics.Totals(spend=r["proven_spend"] * 3, purchases=10, value=r["proven_spend"] * 3)
+    t7, t14 = weeks((r["test_spend"] + 10, 0.5), (300.0, 3.0))
+    answer = metrics.verdict(t7, t7, life, False, r)
+    assert metrics.proven_winner_kept(answer, t7, t14, life, r) == answer
