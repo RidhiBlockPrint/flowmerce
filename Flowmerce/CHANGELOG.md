@@ -2,6 +2,24 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (CRO: Site health, Us against the benchmark)
+
+### Added
+- Site health: "Us against the benchmark" (manager's request of 17 Dec 2026, "site health : metrics benchmark";
+  `docs/plans/cro-speed-benchmark.md`), the first card of the tab. One line with the answer ("5 of 6 main figures are
+  good. Fix first: on phones, the page reacts to a tap in 228 ms; good is 200 ms or less."), then per figure, phones
+  first: ours, Google's good limit, the best compared competitor by name, our place ("5th of 6") and the result, with
+  one line of advice under a figure that is not good. Ours and theirs are both Google's Chrome UX Report, so the
+  comparison is fair. The competitor columns follow `CRO_COMPETITORS`; off, it shows us against Google only.
+
+### Changed
+- Google's good limit under "Store speed for shoppers" is 15px and shown on phones too (it was small, grey and hidden).
+- Site health is quicker with the tap checks on: the competitor list and their figures are read at the same time, once
+  for the whole tab (about 0.33 s, was about 0.62 s, with Shopify's part already kept; from this computer).
+
+### Removed
+- The "Google Chrome report" card: the benchmark card has its figures.
+
 ## 2026-12-17 (CRO: Page attention, Got worse / Got better)
 
 ### Added

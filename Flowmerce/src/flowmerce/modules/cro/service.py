@@ -44,6 +44,7 @@ from . import (
     recommendations,
     search_pages,
     shopify,
+    speed_benchmark,
     speed_tests,
     tap_checks,
     task_data,
@@ -788,17 +789,28 @@ def geo(brand: str, rq: RangeQuery) -> dict[str, Any]:
 @_kept
 def site_health(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Page speed and site search for the range (Shopify), with Google's stored lab tests and
-    visitor report (speed_tests.py) and, behind CRO_TAP_CHECKS, "Why taps are slow on phones"
-    (tap_checks.py), all read from the database at the same time; never from Google or the store."""
+    visitor report (speed_tests.py), that report against Google's limits and the competitors
+    (speed_benchmark.py) and, behind CRO_TAP_CHECKS, "Why taps are slow on phones" (tap_checks.py),
+    all read from the database at the same time; never from Google or the store."""
     store, tz, now = _ctx(brand)
     today = _today(tz, now)
-    shopify_part, stored, tap = _together(
+    shopify_part, stored, tap, (rivals, rivals_note) = _together(
         lambda: _session_report(brand, rq, site_health_mod.site_health),
         lambda: speed_tests.for_tab(store, today),
         lambda: tap_checks.for_tab(store, now.astimezone(tz), _together),
+        lambda: speed_benchmark.rivals(brand, now, _together),
     )
+    benchmark = speed_benchmark.compare((stored.get("speed") or {}).get("field"), rivals)
     notes = {**stored.get("speed_notes", {}), **tap.get("tap_notes", {})}
-    return {**shopify_part, **stored, "speed_notes": notes, "tap": tap.get("tap")}
+    if rivals_note and benchmark:
+        notes["rivals"] = rivals_note
+    return {
+        **shopify_part,
+        **stored,
+        "speed_notes": notes,
+        "benchmark": benchmark,
+        "tap": tap.get("tap"),
+    }
 
 
 def page_attention(brand: str) -> dict[str, Any]:

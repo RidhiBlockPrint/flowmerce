@@ -138,10 +138,27 @@ function demoSpeedTests(to) {
         page('/collections/quilts', 1, lab(49, 4126, 1360, 0.161, phoneFixes), lab(91, 1300, 60, 0.01, [])),
         page('/products/demo-indigo-quilt', 2, lab(62, 3300, 520, 0.05, phoneFixes.slice(1)), lab(95, 1100, 20, 0.0, [])),
       ] },
-      field: { mobile: crux(1321, 218, 0, 1060, 438), desktop: { day: to, status: 'no_data', period: null } },
+      field: { mobile: crux(1321, 218, 0, 1060, 438), desktop: crux(1240, 131, 0.03, 850, 330) },
     },
     speed_notes: {},
+    benchmark: demoBenchmark(),
     tap: demoTapChecks(to),
+  };
+}
+
+/** "Us against the benchmark" (speed_benchmark.compare), made up: taps on phones need work, everything else is good; the
+ * figures of ours are those of `field` above. */
+function demoBenchmark() {
+  const row = (device, key, us, best = null, names = [], place = null, of = null) => ({ device, key, main: ['lcp', 'inp', 'cls'].includes(key), us,
+    rating: rating(key, us), good_share: { lcp: 86.2, inp: 74.5, cls: 95.8, fcp: 88.0, ttfb: 79.4 }[key], best, best_names: names, place, place_of: of });
+  return {
+    rows: [
+      row('mobile', 'lcp', 1321, 890, ['Rival One'], 3, 4), row('mobile', 'inp', 218, 97, ['Rival Two'], 3, 3), row('mobile', 'cls', 0, 0, ['Rival One', 'Rival Three']),
+      row('desktop', 'lcp', 1240, 883, ['Rival Two'], 2, 4), row('desktop', 'inp', 131, 45, ['Rival Three'], 4, 4), row('desktop', 'cls', 0.03, 0.02, ['Rival One']),
+      row('mobile', 'fcp', 1060), row('mobile', 'ttfb', 438), row('desktop', 'fcp', 850), row('desktop', 'ttfb', 330),
+    ],
+    good: 5, of: 6, fix: { device: 'mobile', key: 'inp' }, no_data: [],
+    period: { from: '2026-11-08', to: '2026-12-05' }, competitors: 3, competitors_to: '2026-12-05',
   };
 }
 

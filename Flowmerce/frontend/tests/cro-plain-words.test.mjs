@@ -52,7 +52,12 @@ test('Landing pages: the bounce explanation moved from a box on the page to the 
 
 test('Site health: short card titles, the long notes behind info marks', () => {
     assert.match(health, /title=\{<>Store speed for shoppers <InfoMark text=\{info\}\/><\/>\} sub="3 in 4 page loads get this or better"/);
-    assert.match(health, /title=\{<>Google Chrome report <InfoMark /);
+    assert.match(health, /title=\{<>Us against the benchmark <InfoMark text=\{info\}/);
+    assert.doesNotMatch(health, /Google Chrome report <InfoMark/);   // its figures are on the benchmark card
+    assert.match(health, /<div style=\{TEXT\}>\{limitText\(k, limits\)\}<\/div>/);   // the limit is readable, on phones too
+    // the benchmark is the tab's first card, and each cell shows its own figure under its own heading
+    assert.match(fn('SiteHealthTab'), /<div className="layout-grid">\s*<Benchmark b=\{d\.benchmark\}/);
+    for (const cell of [/data-label="Us">\{[^\n]*benchFigure\(r\.key, r\.us\)/, /data-label="Good is"[^\n]*goodIs\(r\.key, limits\)/, /data-label="Best competitor"[^\n]*benchFigure\(r\.key, r\.best\)[^\n]*bestNames\(r\.best_names\)/, /data-label="Our place"[^\n]*placeText\(r\)/, /data-label="Result"[^\n]*rate\.label/]) assert.match(health, cell);
     // speed figures count page loads, not sessions (site_health.py *_view_count; Google's are per page load too)
     assert.match(health, /\{pct\(m\.good_share, 0\)\} of page loads good/);
     assert.match(health, /sub="3 in 4 page loads get this or better"/);
