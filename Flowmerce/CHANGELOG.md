@@ -7,8 +7,8 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 ### Added
 - **Weekly series and Fill month** (owner, 18 Dec 2026: "Build both"): Instagram > Lists keeps each brand's fixed week
   (day, series name, format, purpose, pillar, time); the calendar's Fill month shows how many posts a month would get
-  and adds them on yes, one Idea-stage post per series on each matching day after today, never twice and never over a
-  day that already has the series. A day too soon for its format's lead times is left out and counted, so no filled
+  and adds them on yes, one Idea-stage post per series on each matching day after today, never twice and never on a
+  day that already has a post of that brand (owner: "Skip filled days"). A day too soon for its format's lead times is left out and counted, so no filled
   post is late the day it is made. `instagram/week_series.py`, `instagramWeekSeries.jsx`.
 - **Best-sellers on a post**: beside Add product, the brand's top 10 products by units sold (this year, 90 or 30 store
   days; no test, cancelled, fully refunded or re-shipped orders), each with Add; first for Ridhi's 30 Dec story.

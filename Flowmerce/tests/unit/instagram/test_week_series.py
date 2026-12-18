@@ -44,8 +44,13 @@ def saved(*rows: dict[str, Any]) -> list[dict[str, Any]]:
     return week_series.checked(week(*rows), LISTS, BRANDS)["cpc"]
 
 
-def post_on(day: str, title: str) -> dict[str, Any]:
-    return {"id": f"existing-{day}-{title}", "publish_day": day, "title": title}
+def post_on(day: str, title: str, archived: bool = False) -> dict[str, Any]:
+    return {
+        "id": f"existing-{day}-{title}",
+        "publish_day": day,
+        "title": title,
+        "archived": archived,
+    }
 
 
 def always(day: date, fmt: str) -> bool:
@@ -231,21 +236,21 @@ def test_a_day_that_already_has_the_series_keeps_its_post() -> None:
     assert [p["publish_day"] for p in planned] == ["2027-01-01", "2027-01-15"]
 
 
-def test_the_series_is_found_with_or_without_the() -> None:
-    rows = saved(series(name="The Deal Drop"))
-    existing = [post_on("2027-01-01", "Deal Drop · Hosting")]
-
-    assert fill(rows, "2027-01-01", "2027-01-01", existing) == []
-
-
-def test_matching_ignores_capital_letters() -> None:
-    existing = [post_on("2027-01-01", "DEAL DROP: hosting")]
+def test_a_day_with_another_post_is_left_alone() -> None:
+    # CPC's January: a festive post on a series day stands in for the series (owner, 18 Dec 2026).
+    existing = [post_on("2027-01-01", "Lohri Warmth")]
 
     assert fill(saved(series()), "2027-01-01", "2027-01-01", existing) == []
 
 
-def test_another_post_on_the_day_does_not_stop_the_series() -> None:
-    existing = [post_on("2027-01-01", "A table for guests")]
+def test_a_day_with_a_post_leaves_out_every_series_of_that_day() -> None:
+    rows = saved(series(), series(name="Founder note", time="19:00"))
+
+    assert fill(rows, "2027-01-01", "2027-01-01", [post_on("2027-01-01", "Founder note")]) == []
+
+
+def test_an_archived_post_does_not_fill_its_day() -> None:
+    existing = [post_on("2027-01-01", "Dropped idea", archived=True)]
 
     assert len(fill(saved(series()), "2027-01-01", "2027-01-01", existing)) == 1
 

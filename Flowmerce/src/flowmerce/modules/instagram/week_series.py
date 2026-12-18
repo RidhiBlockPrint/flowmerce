@@ -13,11 +13,11 @@ Rules (pure: no clock, no database):
     needs about two weeks). The series days left out are counted and shown before the team says
     yes;
   * a week names each series once per day: the same name twice on one weekday is refused;
-  * a day keeps what it has: a series is skipped on a day that already has a post of that brand
-    whose title starts with the series name, with or without "The" (the imported calendars, a post
-    the team made). The post id comes from brand, day and series name, and the service drops the
-    ids already stored (a filled post since renamed or moved), so pressing Fill twice adds nothing
-    twice and the count shown is the count added;
+  * a day that already has a post of that brand is left alone (owner, 18 Dec 2026: "Skip filled
+    days"): the brands plan one post a day, so a festive post or a Diary post stands in for that
+    day's series. An archived post does not fill its day. The post id comes from brand, day and
+    series name, and the service drops the ids already stored (a filled post since renamed or
+    moved), so pressing Fill twice adds nothing twice and the count shown is the count added;
   * a stored week that no longer fits the lists (a purpose since archived) is read without the bad
     series, and the reason logged; a week sent to be saved is checked in full and refused with
     the reason.
@@ -97,12 +97,12 @@ def planned_posts(
     `days[1]`, except where the day already has it, and except days too soon for the format
     (`on_time(day, format)` false), which are counted. Each post is a create-post request."""
     first, last = days
-    taken = {(p["publish_day"], _plain(p["title"])) for p in existing}
+    filled = {str(p["publish_day"]) for p in existing if not p.get("archived")}
     posts, too_soon = [], 0
     for n in range((last - first).days + 1):
         day = first + timedelta(days=n)
         for s in series:
-            if s["weekday"] != day.isoweekday() or _has(taken, day, s["name"]):
+            if s["weekday"] != day.isoweekday() or day.isoformat() in filled:
                 continue
             if not on_time(day, s["format"]):
                 too_soon += 1
@@ -181,11 +181,6 @@ def _once_a_day(series: list[Series]) -> None:
 
 def _in_week(s: Mapping[str, Any]) -> tuple[int, str, str]:
     return s["weekday"], s["time"], s["name"].casefold()
-
-
-def _has(taken: set[tuple[str, str]], day: date, name: str) -> bool:
-    start = _plain(name)
-    return any(d == day.isoformat() and title.startswith(start) for d, title in taken)
 
 
 def _plain(title: str) -> str:

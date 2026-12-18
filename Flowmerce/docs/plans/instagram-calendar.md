@@ -376,9 +376,10 @@ switch: both sit inside the Instagram module, which INSTAGRAM_CALENDAR already s
 - **No post is late the day it is made**: a series day is filled only when every step of its format can still be met
   (a Reel's Idea is due 14 days ahead, a Story's 3). Days too soon are left out and their number shown before the
   team says yes; on 18 Dec, CPC's December Reels are too soon and its January can be filled.
-- A day keeps what it has: a series is skipped on a day whose post of that brand already starts with the series name,
-  with or without "The" (so CPC's imported January is left alone). A filled post's id comes from brand, day and
-  series, and ids already stored are dropped, so pressing Fill twice adds nothing twice, even after the team renames
+- A day keeps what it has: a day that already has a post of that brand is left alone (owner, 18 Dec 2026: "Skip
+  filled days"; the brands plan one post a day, so a festive or Diary post stands in for that day's series, and CPC's
+  imported January is left alone). An archived post does not fill its day. A filled post's id comes from brand, day
+  and series, and ids already stored are dropped, so pressing Fill twice adds nothing twice, even after the team renames
   or moves a filled post; the count shown is the count added.
 - A saved series that no longer fits the lists (its purpose archived) is left out when read, and logged.
 
