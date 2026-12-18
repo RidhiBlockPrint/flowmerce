@@ -23,7 +23,8 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   since, naming the rest.
 - `new-database-sql/instagram_post_extras.sql` (and its rollback): the three columns on `flowmerce.ig_post`.
   **Release gate:** run it before this code reaches any app, the local app included: opening a post and the work lists
-  (Today, Scripting, Shoot & edit, Verification) read the new columns.
+  (Today, Scripting, Shoot & edit, Verification) read the new columns. Run on the ERP database 18 Dec 2026 (owner:
+  "Run the SQL"); the Droplet reads the same database, so the gate is met.
 
 ### Changed
 - `scripts/import_content_calendars.py`: its calendar reader is public (`read_calendars`), so the move reads the same
