@@ -222,6 +222,28 @@ same day (see CHANGELOG, "Ads: fixes from the tester review"). These wait for th
 15. The company view (both brands) uses Ridhi's "today".
 16. Shared frame: the back button, filters in links, and opening a link with `?brand=` (all modules).
 
+**Owner's answers (18 Dec 2026: "Go with suggestions").** Built the same day unless marked otherwise:
+1. Stop wins: an Add card is dropped when a Stop card names the same ad (`today.stop_wins`).
+2. An ad added in the last 72 hours is never the one an ABO → CBO move pauses (`metrics.is_new_ad`); the move's
+   budget raise is held when the campaign's budget changed in the last 72 hours ("Leave its budget for now").
+3. A proven winner (proven spend reached, lifetime ROAS at the scale line) is stopped only after two weak weeks in a
+   row (`metrics.proven_winner_kept`; Today's losing-ad card follows the same verdict); one weak week makes it Hold.
+4. Diagnosis keeps 3 settled days; a finding resting on purchases from days Meta is still filling (the last 7 days)
+   is marked **Early** (`diagnosis.is_early`).
+5. Diagnosis "proven worse" is shared over its six funnel steps: z about 2.39 instead of 1.645 (`FALSE_ALARM`).
+6. Ridhi's Meta ad account is on India time (Asia/Kolkata), read through the local app's settings on 18 Dec;
+   CPC's is America/Chicago. Stores count days in New York (Ridhi) and Phoenix (CPC). Not changed: the effect on
+   the last day's store sales is a separate question for the owner.
+7. An ad with its own rule (Ads > Rules) gets the losing-ad Stop card only when its own rule says Stop.
+8. The offer split stays. A vertical-video "fixed" mark shows again after 30 days without "Read again now".
+9. Audiences marks groups with 1 to 4 sales "few sales" (could be luck) and says lists split the same sales.
+10, 11, 13, 15: no change.
+12. Waits for the owner's list of brand-name misspellings.
+14. A range that includes today compares its finished days with as many days of the comparison (tiles, platform
+    table, company view); the shown figure keeps today, and the tile names both ("before today …, was …"). The
+    funnel and Campaigns comparisons still include today (not part of this answer).
+16. Being planned in its own session (shared frame, all modules).
+
 ## How it would be built
 
 Same shape as the CRO module. Keys stay in `.env` (and Render's environment), are never stored in Supabase and

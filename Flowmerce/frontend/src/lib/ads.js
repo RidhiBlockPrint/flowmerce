@@ -280,6 +280,16 @@ export function ruleChanges(saved, draft, defaults) {
         .map(([k, v]) => [k, Number(v)]));
 }
 
+/** Whether a headline figure's change leaves out today, still running (owner, 18 Dec 2026): it then compares the days
+ *  before today with as many days of the comparison, so the tile names both figures. */
+export const withoutToday = (b) => b.compared_value !== null && b.compared_value !== undefined && b.compared_value !== b.value;
+
+/** Audiences (owner, 18 Dec 2026): a group with fewer sales than this can look good or bad by luck. */
+export const FEW_SALES = 5;
+
+/** Whether a group's Meta ROAS rests on so few sales that it could be luck (some sales, under FEW_SALES). */
+export const fewSales = (purchases) => purchases > 0 && purchases < FEW_SALES;
+
 /** Rules that may be saved as 0: it switches their check off. */
 export const ZERO_ALLOWED = new Set(['max_offer_pct']);
 

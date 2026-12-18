@@ -240,6 +240,22 @@ class Ctx:
         return self.prev_from + timedelta(days=self.days - 1)
 
     @property
+    def done_to(self) -> date:
+        """The range's last finished day: today is still running, so the headline figures compare
+        the days before it with as many days of the comparison (owner, 18 Dec 2026)."""
+        return min(self.to, self.today - timedelta(days=1))
+
+    @property
+    def done_days(self) -> int:
+        """Finished days in the range (0 for today alone)."""
+        return max(0, (self.done_to - self.frm).days + 1)
+
+    @property
+    def done_prev_to(self) -> date:
+        """Last day of the comparison period, as long as the finished days."""
+        return self.prev_from + timedelta(days=self.done_days - 1)
+
+    @property
     def compare_label(self) -> str:
         """The comparison in words, for the page."""
         if self.cmp == "previous_year":
@@ -374,6 +390,31 @@ def context(
         g_key,
         g_row,
     )
+
+
+def _done_sides(
+    c: Ctx, days: dict[str, Any], store: Any, every: dict[str, Any]
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """(the range's finished days, the comparison over as many days) for the headline changes, or
+    None for the first when the range has no running today, and (None, None) when nothing is
+    compared or the range is today alone."""
+    if not c.compare or not c.done_days:
+        return None, None
+    prev = _side(days, store, c.prev_from, c.done_prev_to, every)
+    if c.done_to >= c.to:
+        return None, prev
+    return _side(days, store, c.frm, c.done_to, every), prev
+
+
+def _headline_compare(c: Ctx, cmp: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The comparison as the headline changes use it: with today still running, its days end
+    as many days after the start as the range's finished days (owner, 18 Dec 2026)."""
+    if cmp is None or c.done_to >= c.to:
+        return cmp
+    if not c.done_days:
+        today_note = "Today is still running: its changes show once it is over."
+        return {**cmp, "note": " ".join(filter(None, [cmp.get("note"), today_note]))}
+    return {**cmp, "to": c.done_prev_to.isoformat(), "label": f"{c.compare_label}, today left out"}
 
 
 def _info(c: Ctx) -> dict[str, Any]:
@@ -648,7 +689,7 @@ def overview(
     every = _merge(meta, google)
     chosen = _chosen(c, meta, google)
     cur = _side(chosen, store, c.frm, c.to, every)
-    prev = _side(chosen, store, c.prev_from, c.prev_to, every) if c.compare else None
+    done, prev = _done_sides(c, chosen, store, every)
     keys = [
         "spend",
         "total_spend",
@@ -662,7 +703,9 @@ def overview(
     ]
     if c.platform != "all":
         keys += ["roas", "value", "purchases", "cpa"]
-    out_metrics = {k: block(cur[k], prev[k] if prev else None) for k in keys}
+    out_metrics = {
+        k: block(cur[k], prev[k] if prev else None, done[k] if done else None) for k in keys
+    }
 
     def mer(n: int) -> float | None:
         s = _side(every, store, c.to - timedelta(days=n - 1), c.to)
@@ -681,7 +724,8 @@ def overview(
 
     def platform_row(name: str, days: dict[str, Any], account: str | None) -> dict[str, Any]:
         now_ = _side(days, store, c.frm, c.to, every)
-        before = _side(days, store, c.prev_from, c.prev_to, every) if c.compare else None
+        done_, before = _done_sides(c, days, store, every)
+        like = done_ or now_
         return {
             "platform": name,
             "account": account,
@@ -694,6 +738,13 @@ def overview(
             "prev_spend": round(before["spend"], 2) if before else None,
             "prev_purchases": before["purchases"] if before else None,
             "prev_cpa": ratio(before["spend"], before["purchases"]) if before else None,
+            # The figures the prev_ ones are compared with: today left out while it runs.
+            "compared": {
+                "spend": round(like["spend"], 2),
+                "purchases": like["purchases"],
+                "roas": ratio(like["value"], like["spend"]),
+                "cpa": ratio(like["spend"], like["purchases"]),
+            },
             "share_of_spend": round(now_["spend"] / now_["total_spend"] * 100, 1)
             if now_["total_spend"]
             else None,
@@ -774,8 +825,10 @@ def overview(
             f"Meta is billed in {currency} and shown in dollars at the rate set on the Rules tab "
             f"(now {currency} {rate:g} = $1)."
         )
+    info = _info(c)
     return {
-        **_info(c),
+        **info,
+        "compare": _headline_compare(c, info["compare"]),
         "metrics": out_metrics,
         "gate": g,
         # False while a platform is not saved up to the range's last day: its spend is missing, so
@@ -839,6 +892,17 @@ def _totals(r: dict[str, Any] | None, video: bool) -> Totals:
     )
 
 
+def _days_since(ts: Any, now: datetime) -> float | None:
+    """Days (with fractions) from a saved moment to `now`, or None without a readable one."""
+    if not ts:
+        return None
+    try:
+        return (now - datetime.fromisoformat(str(ts))).total_seconds() / 86400
+    except (ValueError, TypeError):  # unreadable, or a moment written without its time zone
+        log.info("Unreadable moment %r: its age is left unknown.", ts)
+        return None
+
+
 def _local_day(ts: Any, c: Ctx) -> date | None:
     if not ts:
         return None
@@ -861,6 +925,7 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
     judge = metrics.verdict_by_sheet if sheet_test_rule_on() else metrics.verdict
     specific = specific_rules(c.brand)
     rows = []
+    now = datetime.now(UTC)
     for a in st["ads"]:
         w = win.get(a["id"], {})
         if a.get("status") != "ACTIVE" and not w:
@@ -884,7 +949,9 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
         line = metrics.product_line(str(camp.get("name") or ""))
         where = {"id": a["id"], "ad_set_id": a["ad_set_id"], "campaign_id": camp["id"]}
         mine, used = ad_rules.numbers_for_ad(c.rules, specific, {**where, "product_line": line})
-        verdict, reason = judge(d3, d7, life, ctype == "abo", mine)
+        verdict, reason = metrics.proven_winner_kept(
+            judge(d3, d7, life, ctype == "abo", mine), d7, d14, life, mine
+        )
         if used:  # say why the verdict differs from the brand rules
             reason += " Own rule: " + ", ".join(f"\u201c{u['name']}\u201d" for u in used) + "."
         launched = _local_day(a.get("created_time"), c)
@@ -911,6 +978,8 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
                 "ad_set_id": a["ad_set_id"],
                 "launched": launched.isoformat() if launched else None,
                 "days_live": max(0, (c.to - launched).days + 1) if launched else None,
+                # Real age, for the 72-hour rules (owner, 18 Dec 2026); days_live counts to c.to.
+                "age_days": _days_since(a.get("created_time"), now),
                 "is_new": bool(launched and (c.to - launched).days < 7),
                 "verdict": verdict,
                 "reason": reason,
@@ -1162,17 +1231,13 @@ def _campaign_rows(c: Ctx, rows: list[dict[str, Any]] | None = None) -> list[dic
         if ctype == "cbo":
             delivering = [a for a in mine if a["_d3"].spend > 0]
             top = max(mine, key=lambda a: a["spend_7d"], default=None)
-            changed = camp.get("budget_changed_at")
-            changed_days = None
-            if changed:
-                changed_days = (
-                    datetime.now(UTC) - datetime.fromisoformat(str(changed))
-                ).total_seconds() / 86400
+            changed_days = _days_since(camp.get("budget_changed_at"), datetime.now(UTC))
             health = {
                 "delivering_ads": len(delivering),
                 "min_ads": int(r_camp["cbo_min_ads"]),
                 "max_ads": int(r_camp["cbo_max_ads"]),
                 "own_rules": used,
+                "changed_days": changed_days,
                 "top_ad": top["code"] if top else None,
                 "top_ad_share": round(top["spend_7d"] / sp7 * 100) if top and sp7 else None,
                 "call": metrics.budget_call(
@@ -1614,7 +1679,12 @@ def _move_steps(m: dict[str, Any]) -> list[str]:
             f"Then raise its daily budget by at most {b['pct']:g}%: "
             f"${b['now']:,.0f} to ${b['to']:,.0f}."
         )
+    elif m.get("budget_held"):
+        out.append(BUDGET_HELD)
     return out
+
+
+BUDGET_HELD = "Leave its budget for now: it changed in the last 72 hours."
 
 
 def _cbo_moves(
@@ -1632,7 +1702,13 @@ def _cbo_moves(
     out = []
     for target in _scaling(camps).values():
         delivering = [
-            {"id": a["id"], "name": a["name"], "roas_7d": a["roas_7d"], "spend_7d": a["spend_7d"]}
+            {
+                "id": a["id"],
+                "name": a["name"],
+                "roas_7d": a["roas_7d"],
+                "spend_7d": a["spend_7d"],
+                "age_days": a["age_days"],
+            }
             for a in rows
             if _is_delivering(a) and a["campaign_id"] == target["id"]
         ]
@@ -1641,6 +1717,10 @@ def _cbo_moves(
             c.rules, specific_rules(c.brand), str(target["id"]), str(target["product_line"])
         )
         move = metrics.cbo_move(mine, delivering, target["daily_budget"], r_camp)
+        if move["budget"] and metrics.changed_lately((target["health"] or {}).get("changed_days")):
+            # The Campaigns call holds a budget for 72 hours after a change; so does the move
+            # (owner, 18 Dec 2026).
+            move = {**move, "budget": None, "budget_held": True}
         if move["add"] or move["pause"]:
             out.append({"campaign": target["name"], "product_line": target["product_line"], **move})
     out.sort(key=lambda m: (-len(m["add"]), -len(m["pause"])))
@@ -3004,28 +3084,39 @@ def company(
     first = ready[0]["o"]
 
     def total(key: str, side: str) -> float | None:
-        vals = [p["o"]["metrics"][key][side] for p in ready]
+        # A brand with no comparison (its range is today alone, in its own time zone) adds nothing
+        # to the figures compared, so the change sets like against like (reviewer, 18 Dec 2026).
+        blocks = [p["o"]["metrics"][key] for p in ready]
+        if side == "compared_value":
+            blocks = [b for b in blocks if b["baseline_value"] is not None]
+        vals = [b[side] for b in blocks]
+        if not vals:
+            return None
         if all(v is None for v in vals):
             return None
         return sum(float(v or 0) for v in vals)
 
-    def both(key: str) -> tuple[float | None, float | None]:
-        return total(key, "value"), total(key, "baseline_value")
+    def both(key: str) -> tuple[float | None, float | None, float | None]:
+        return total(key, "value"), total(key, "baseline_value"), total(key, "compared_value")
 
-    spend, spend_b = both("total_spend")
-    sales, sales_b = both("sales")
-    ex, ex_b = both("sales_ex_bulk")
-    orders, orders_b = both("orders")
+    spend, spend_b, spend_c = both("total_spend")
+    sales, sales_b, sales_c = both("sales")
+    ex, ex_b, ex_c = both("sales_ex_bulk")
+    orders, orders_b, orders_c = both("orders")
     out_metrics = {
-        "spend": block(spend, spend_b),
-        "sales": block(sales, sales_b),
-        "sales_ex_bulk": block(ex, ex_b),
-        "orders": block(orders, orders_b),
+        "spend": block(spend, spend_b, spend_c),
+        "sales": block(sales, sales_b, sales_c),
+        "sales_ex_bulk": block(ex, ex_b, ex_c),
+        "orders": block(orders, orders_b, orders_c),
         "mer_ex_bulk": block(
-            div(ex or 0, spend or 0), div(ex_b or 0, spend_b or 0) if spend_b else None
+            div(ex or 0, spend or 0),
+            div(ex_b or 0, spend_b or 0) if spend_b else None,
+            div(ex_c or 0, spend_c or 0),
         ),
         "cost_per_order": block(
-            div(spend or 0, orders or 0), div(spend_b or 0, orders_b or 0) if orders_b else None
+            div(spend or 0, orders or 0),
+            div(spend_b or 0, orders_b or 0) if orders_b else None,
+            div(spend_c or 0, orders_c or 0),
         ),
     }
     days: dict[str, dict[str, Any]] = {}
@@ -3362,6 +3453,7 @@ def _dx_findings(c: Ctx) -> dict[str, Any]:
                 **f.as_dict(),
                 "where": info.get(f.entity_id, {}),
                 "status": _dx_status(marks.get(fid), c),
+                "early": dx.is_early(f.step, c.to, c.today),
             }
         )
     first = c.account.get("first_day")

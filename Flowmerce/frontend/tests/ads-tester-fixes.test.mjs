@@ -2,7 +2,7 @@
 // The fixes from the tester review of the Meta Ads module (18 Dec 2026), one idea per test.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { READ_LATE_HOURS, ZERO_ALLOWED, campaignStrip, readProblem, ruleChanges, ruleError } from '../src/lib/ads.js';
+import { READ_LATE_HOURS, ZERO_ALLOWED, campaignStrip, fewSales, readProblem, ruleChanges, ruleError, withoutToday } from '../src/lib/ads.js';
 
 const NOW = new Date('2026-12-18T10:00:00Z').getTime();
 const hoursAgo = (h) => new Date(NOW - h * 3600000).toISOString();
@@ -81,4 +81,16 @@ test('a kept Rules draft sends only what was typed, never a rule someone else sa
 test('a typed value equal to the saved one is no change', () => {
     assert.deepEqual(ruleChanges({ stop_roas: 1.2 }, { stop_roas: '1.2' }, { stop_roas: 1 }), {});
     assert.deepEqual(ruleChanges({ stop_roas: 1.2 }, null, { stop_roas: 1 }), {});
+});
+
+// --- Audiences: few sales could be luck (owner, 18 Dec 2026) ------------------------------------------------------------
+
+test('a group with 1 to 4 sales is marked as few sales; none or 5 and more are not', () => {
+    assert.deepEqual([0, 1, 4, 5, 30].map(fewSales), [false, true, true, false, false]);
+});
+
+test('a tile names the figure before today only when today was left out of its change', () => {
+    assert.equal(withoutToday({ value: 6100, compared_value: 6000 }), true);
+    assert.equal(withoutToday({ value: 7000, compared_value: 7000 }), false);
+    assert.equal(withoutToday({ value: 7000 }), false); // older answers have no compared figure
 });

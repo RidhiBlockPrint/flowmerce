@@ -18,7 +18,7 @@ import { ExplainedError } from './cro';
 import { PeriodTiles, UnitSwitch, changeText, periodName } from './croOverview';
 import { PlatformTag, Ratio } from './ads';
 import { conversionBand, conversionScale, groupStrip, stripReady } from '../lib/cro';
-import { GATE, PLATFORM_LABEL, TODAY_TONES, changeOf, pct1, ratioTone, usd, x2 } from '../lib/ads';
+import { GATE, PLATFORM_LABEL, TODAY_TONES, changeOf, pct1, ratioTone, usd, withoutToday, x2 } from '../lib/ads';
 import { fmtDate, fmtDay, fmtInt } from '../lib/format';
 
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -49,7 +49,7 @@ export function KpiTile({ label, help, block, format, good = 'up', spark, sparkC
       <div className="ads-kpi-cmp">
         <ChangeChip value={b.change_pct} good={good}/>
         {b.baseline_value !== null && b.baseline_value !== undefined
-            ? <span>{compareLabel ?? 'was'} <b>{format(b.baseline_value)}</b></span> : null}
+            ? <span>{withoutToday(b) ? <>before today <b>{format(b.compared_value)}</b>, </> : null}{compareLabel ?? 'was'} <b>{format(b.baseline_value)}</b></span> : null}
       </div>
       {spark && spark.filter((v) => v !== null).length > 1 ? (<div className="ads-kpi-spark" aria-hidden="true">
         <Sparkline values={spark.map((v) => v ?? 0)} color={sparkColor} width={150} height={34}/>
@@ -238,11 +238,11 @@ export function PlatformTable({ d, vs }) {
             <td data-label="Share of spend"><span className="ads-cmp-share">
               <span className="ads-goal-bar" aria-hidden="true"><span style={{ width: `${p.share_of_spend ?? 0}%`, background: PLATFORM_COLOR[p.platform] }}/></span>
               {p.share_of_spend === null ? DASH : `${Math.round(p.share_of_spend)}%`}</span></td>
-            <td data-label="Spend"><Fig value={usd(p.spend)} change={changeOf(p.spend, p.prev_spend)} good="none"/></td>
+            <td data-label="Spend"><Fig value={usd(p.spend)} change={changeOf((p.compared ?? p).spend, p.prev_spend)} good="none"/></td>
             <td data-label="Sales it claims">{usd(p.value)}</td>
-            <td data-label="Platform ROAS"><Fig value={<Ratio value={p.roas} target={p.platform === 'meta' ? d.targets.roas : null} strong/>} change={changeOf(p.roas, p.prev_roas)}/></td>
-            <td data-label="Purchases"><Fig value={count(p.purchases)} change={changeOf(p.purchases, p.prev_purchases)}/></td>
-            <td data-label="Cost / purchase"><Fig value={money2(p.cpa)} change={changeOf(p.cpa, p.prev_cpa)} good="down"/></td>
+            <td data-label="Platform ROAS"><Fig value={<Ratio value={p.roas} target={p.platform === 'meta' ? d.targets.roas : null} strong/>} change={changeOf((p.compared ?? p).roas, p.prev_roas)}/></td>
+            <td data-label="Purchases"><Fig value={count(p.purchases)} change={changeOf((p.compared ?? p).purchases, p.prev_purchases)}/></td>
+            <td data-label="Cost / purchase"><Fig value={money2(p.cpa)} change={changeOf((p.compared ?? p).cpa, p.prev_cpa)} good="down"/></td>
             <td data-label="CTR">{pct1(p.ctr)}</td>
             <td data-label="CPM">{money2(p.cpm)}</td>
             <td data-label="CPC">{money2(p.cpc)}</td>

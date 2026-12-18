@@ -7,6 +7,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
+
 from flowmerce.modules.ads import check_fixes
 
 MARKED_AT = datetime(2026, 12, 17, 11, 40, tzinfo=UTC)
@@ -131,3 +133,10 @@ def test_the_order_is_kept_and_the_problems_are_not_changed() -> None:
     assert [p["id"] for p in shown] == ["page:a1:0", "offer:a2:0"]
     shown[0]["name"] = "changed"
     assert first["name"] == "Indigo quilt ad"
+
+
+@pytest.mark.parametrize(("days", "back"), [(29, False), (30, True), (45, True)])
+def test_a_picture_mark_shows_again_after_30_days_without_read_again(days: int, back: bool) -> None:
+    """Owner, 18 Dec 2026: a "fixed" vertical-version mark no longer holds for good."""
+    later = MARKED_AT + timedelta(days=days)
+    assert check_fixes.outlived(fixed_mark(), later, "vertical") is back
