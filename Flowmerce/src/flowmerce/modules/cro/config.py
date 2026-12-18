@@ -170,6 +170,14 @@ def competitors_on() -> bool:
     return switch_on("CRO_COMPETITORS")
 
 
+def checkout_why_on() -> bool:
+    """CRO > Cart & checkout > "Why checkouts are left" (owner, 17 Dec 2026; see
+    docs/plans/cro-checkout-why.md). Off until CRO_CHECKOUT_WHY=on: switch it on locally first,
+    then on the Droplet. Read only, nothing stored: to undo, remove the setting and the card and
+    its route go away."""
+    return switch_on("CRO_CHECKOUT_WHY")
+
+
 def tap_checks_on() -> bool:
     """CRO > Site health's "Why taps are slow on phones" (owner, 16 Dec 2026; see
     docs/plans/cro-tap-checks.md). Off until CRO_TAP_CHECKS=on: switch it on locally first, then on

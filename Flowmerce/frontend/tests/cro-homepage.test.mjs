@@ -2,8 +2,9 @@
 // CRO Homepage ideas, phase 1 (owner, 11 Dec 2026; docs/plans/cro-homepage-ideas.md): the sidebar page, the words the
 // view uses (lib/cro.js) and the demo answers in the same shape as /api/cro/homepage-ideas and /api/cro/homepage-sites.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, IDEA_CONFIDENCE, TABS, attentionEmpty, checkText, claudeIdeasByMark, gapCount, gapsText, homepageChecks, homepageFigures, ideaFigureText, ideaMeasureText, ideasByMark, ideasMadeText, linkedFrom, offerLines, offerTags, offersCompareText, offersSeen, orderRateVerdict, pageName, pricesText, sectionName, signalWhere, staleWords, topStripText, weeklyText } from '../src/lib/cro.js';
+import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, IDEA_CONFIDENCE, TABS, attentionEmpty, checkText, claudeIdeasByMark, gapCount, ideasFirst, offerPlaces, quoteWith, gapsText, homepageChecks, homepageFigures, ideaFigureText, ideaMeasureText, ideasByMark, ideasMadeText, linkedFrom, offerLines, offerTags, offersCompareText, offersSeen, orderRateVerdict, pageName, pricesText, sectionName, signalWhere, staleWords, topStripText, weeklyText } from '../src/lib/cro.js';
 import { NAV, tabLabel } from '../src/lib/routes.mjs';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
@@ -82,11 +83,15 @@ const CPC_READ = { is_ours: true, status: 'read', week_start: '2026-12-07', sect
 test('quick fixes find CPC\'s three problems of 14 Dec 2026, with where they are', () => {
     const f = homepageChecks(CPC_READ, '2026-12-14');
     assert.deepEqual(f.map((x) => x.key), ['photo', 'offers', 'season']);
-    assert.equal(f[0].saw, 'Part 2: 2 pictures, no heading, no button.');
-    assert.equal(f[1].title, '3 different offers on one page');
-    assert.equal(f[1].saw, '70% off, 45% off, $105 off / $135 off'); // the buttons' 57% and 61% are one sale's detail
-    assert.equal(f[2].saw, '"Thanksgiving" in part 6, "Fall" in part 6');
-    assert.equal(f[2].title, 'Words from 2 seasons that are over');
+    // owner, 17 Dec 2026: every fix says where on the page, with the page's own words
+    assert.deepEqual(f[0].where, [{ place: 'Part 2 · Main photo (slides)', said: ['2 pictures, no heading, no button'] }]);
+    assert.equal(f[1].title, '3 different offers on one page: 70% off, 45% off, $105 off / $135 off'); // the buttons' 57% and 61% are one sale's detail
+    assert.deepEqual(f[1].where, [
+        { place: 'Strip at the very top', said: ['PRE-CHRISTMAS SALE UP TO 70% OFF Spend $700, Get $105 Off.', 'Spend $900, Get $135 Off'], quoted: true },
+        { place: 'Part 5 · Offer banner', said: ['Enjoy 45% Off Site Wide'], quoted: true },   // part 4 repeats 70% off: not listed again
+    ]);
+    assert.equal(f[2].title, '"Thanksgiving" and "Fall" are still on the page, but their seasons are over');
+    assert.deepEqual(f[2].where, [{ place: 'Part 6 · X', said: ['Collections for Your Fall and Thanksgiving Celebration'], quoted: true }]); // one part, one line
 });
 
 test('quick fixes: a good homepage passes, and nothing shows before ours is read', () => {
@@ -96,12 +101,69 @@ test('quick fixes: a good homepage passes, and nothing shows before ours is read
     assert.deepEqual(homepageChecks({ ...good, sections: [sec({ images: 3, buttons: ['Shop now'] })] }, '2026-12-14'), []);
     assert.deepEqual(homepageChecks({ ...good, sections: [sec({ images: 0 })] }, '2026-12-14'), []);
     // the main photo is the first part below the strip, wherever the strip is read
-    assert.equal(homepageChecks({ ...good, sections: [sec({ images: 2 })] }, '2026-12-14')[0].saw, 'Part 1: 2 pictures, no heading, no button.');
-    assert.equal(homepageChecks({ ...good, sections: [sec({ role: 'top_bar', text: 'Hi' }), sec({ images: 1 })] }, '2026-12-14')[0].saw, 'Part 2: 1 picture, no heading, no button.');
+    assert.equal(homepageChecks({ ...good, sections: [sec({ images: 2 })] }, '2026-12-14')[0].where[0].place, 'Part 1 · X');
+    assert.deepEqual(homepageChecks({ ...good, sections: [sec({ role: 'top_bar', text: 'Hi' }), sec({ images: 1 })] }, '2026-12-14')[0].where[0].said, ['1 picture, no heading, no button']);
     assert.equal(homepageChecks(null, '2026-12-14'), null);
     assert.equal(homepageChecks({ ...CPC_READ, is_ours: false }, '2026-12-14'), null); // a watched brand gets no fixes
     assert.equal(homepageChecks({ ...CPC_READ, status: 'refused' }, '2026-12-14'), null);
     assert.equal(homepageChecks({ ...CPC_READ, sections: [] }, '2026-12-14'), null);
+});
+
+test('quoteWith cuts a long sentence round the match; offerPlaces lists each offer once, where it first shows', () => {
+    const long = 'Free shipping on every order to the United States and Canada this week only, plus 25% off all quilts and throws today';
+    const q = quoteWith(sec({ headings: [long] }), /25% off/i);
+    assert.ok(q.includes('25% off') && q.startsWith('…') && q.length <= 72, q);
+    assert.equal(quoteWith(sec({ headings: ['Short 10% off'] }), /10% off/i), 'Short 10% off');
+    // Ridhi's strip of 17 Dec 2026, one long line: each offer gets its own short quote, 4 words before and 3 after
+    const strip = sec({ role: 'top_bar', text: 'PRE-CHRISTMAS SALE UP TO 70% OFF + 90 Days Money-Back Guarantee Sitewide Spend $500, Get 10% Off Sitewide With Code: XMAS15 Extra 15% OFF: XMAS15 Free Worldwide Shipping' });
+    assert.equal(quoteWith(strip, /70% OFF/i), 'PRE-CHRISTMAS SALE UP TO 70% OFF + 90 Days…');
+    assert.equal(quoteWith(strip, /10% Off/i), '…Sitewide Spend $500, Get 10% Off Sitewide With Code:…');
+    assert.equal(quoteWith(strip, /15% OFF/i), '…With Code: XMAS15 Extra 15% OFF: XMAS15 Free…');
+    assert.equal(quoteWith(sec({ headings: ['nothing'] }), /10% off/i), null);
+    assert.deepEqual(offerPlaces([sec({ role: 'top_bar', text: '20% off sitewide | 20% off sitewide' }), sec({ headings: ['Also 20% off'] }), sec({ headings: ['Save $15 off'] })]),
+        [{ place: 'Strip at the very top', said: ['20% off sitewide'], quoted: true }, { place: 'Part 3 · Offer banner', said: ['Save $15 off'], quoted: true }]);
+    assert.deepEqual(offerPlaces([]), []);
+    // reviewer, 17 Dec 2026: a small offer is not lost inside a bigger one in the same part
+    assert.deepEqual(offerPlaces([sec({ role: 'top_bar', text: 'Extra 15% off quilts | Plus 5% off with code' })]),
+        [{ place: 'Strip at the very top', said: ['Extra 15% off quilts', 'Plus 5% off with code'], quoted: true }]);
+    assert.deepEqual(offerPlaces([sec({ headings: ['Extra 15% off quilts', 'Plus 5% off with code'] })])[0].said, ['Extra 15% off quilts', 'Plus 5% off with code']);
+    // two spaces in the page's words still quote ("20%  off" reads "20% off" in the strip's one line)
+    assert.deepEqual(offerPlaces([sec({ role: 'top_bar', text: 'Save 20%  off today' })]), [{ place: 'Strip at the very top', said: ['Save 20% off today'], quoted: true }]);
+    // an offer the strip cannot quote is listed where it can be
+    assert.deepEqual(offerPlaces([sec({ role: 'top_bar', text: 'Free shipping', headings: ['20% off'] }), sec({ headings: ['30% off'] })]).map((w) => w.said),
+        [['20% off'], ['30% off']]);
+});
+
+test('season fixes: one season, two parts, and a word in the strip\'s button', () => {
+    const one = homepageChecks({ is_ours: true, status: 'read', sections: [sec({ images: 1, headings: ['Hi'] }), sec({ headings: ['Thanksgiving table'] })] }, '2026-12-14');
+    assert.equal(one[0].title, '"Thanksgiving" is still on the page, but its season is over');
+    const two = homepageChecks({ is_ours: true, status: 'read', sections: [sec({ images: 1, headings: ['Hi'] }), sec({ headings: ['Thanksgiving table'] }), sec({ headings: ['Black Friday deals'] })] }, '2026-12-14');
+    assert.deepEqual(two[0].where.map((w) => [w.place, w.said]), [['Part 2 · X', ['Thanksgiving table']], ['Part 3 · Offer banner', ['Black Friday deals']]]);
+    const three = homepageChecks({ is_ours: true, status: 'read', sections: [sec({ images: 1, headings: ['Hi'] }), sec({ headings: ['Thanksgiving, Black Friday and Cyber Monday'] })] }, '2026-12-14');
+    assert.equal(three[0].title, '"Thanksgiving", "Black Friday" and "Cyber Monday" are still on the page, but their seasons are over');
+    const strip = homepageChecks({ is_ours: true, status: 'read', sections: [sec({ role: 'top_bar', text: 'Free shipping', buttons: ['Shop Thanksgiving'] }), sec({ images: 1, headings: ['Hi'] })] }, '2026-12-14');
+    assert.deepEqual(strip[0].where, [{ place: 'Strip at the very top', said: ['Shop Thanksgiving'], quoted: true }]);
+});
+
+test('Claude ideas: the 3 likeliest first, Claude\'s order kept within a level, the rest under More ideas', () => {
+    const ideas = [{ key: 'a', confidence: 'low' }, { key: 'b', confidence: 'high' }, { key: 'c', confidence: 'medium' }, { key: 'd', confidence: 'high' }, { key: 'e' }];
+    const { top, more } = ideasFirst(ideas);
+    assert.deepEqual(top.map((x) => x.key), ['b', 'd', 'c']);
+    assert.deepEqual(more.map((x) => x.key), ['a', 'e']);   // no level counts as "Worth a try"
+    assert.deepEqual(ideasFirst([]), { top: [], more: [] });
+    assert.deepEqual(ideasFirst(undefined).top, []);
+});
+
+test('Homepage ideas screen: a quick fix names the page and where; an idea shows the fix, the why folded away', () => {
+    const page = readFileSync(new URL('../src/components/croHomepage.jsx', import.meta.url), 'utf8');
+    assert.match(page, /<b>Page:<\/b> <a href=\{ours\.url \|\| `https:\/\/\$\{ours\.site\}\/`\}/);
+    assert.match(page, /<b>Where:<\/b>/);
+    assert.doesNotMatch(page, /What we saw:/);
+    assert.match(page, /<summary [^>]*>Why this helps<\/summary>\s*<p [^>]*>\{x\.why\}<\/p>/);
+    assert.doesNotMatch(page, /<b>Why:<\/b>/);
+    assert.match(page, /\{top\.map\(\(x\) => <ClaudeIdeaRow /);
+    assert.match(page, />More ideas \(\{more\.length\}\)<\/summary>/);
+    assert.doesNotMatch(page, /fontSize: 1[0-4]\b/);   // owner: 15 px or more
 });
 
 test('one offer said twice is one offer; a percent and a dollar offer are two', () => {
@@ -114,7 +176,7 @@ test('one offer said twice is one offer; a percent and a dollar offer are two', 
     assert.deepEqual(offersSeen([sec({ headings: ['Get $105.00 off', 'Get $105 off'] })]), ['$105 off']); // cents read the same
     // two different offers are already one too many
     const two = { is_ours: true, status: 'read', sections: [sec({ role: 'top_bar', text: '20% off' }), sec({ images: 1, headings: ['30% off quilts'] })] };
-    assert.deepEqual(homepageChecks(two, '2026-12-14').map((x) => x.title), ['2 different offers on one page']);
+    assert.deepEqual(homepageChecks(two, '2026-12-14').map((x) => x.title), ['2 different offers on one page: 20% off, 30% off']);
     assert.deepEqual(offersSeen(undefined), []);
 });
 
@@ -151,8 +213,12 @@ test('season words are over only after their season, on the store\'s own day', (
     assert.equal(over('Valentine gifts', '2027-02-16'), true);
     assert.equal(over('Valentine gifts', '2027-12-01'), false);
     // the strip, buttons and plain text are read too, and the first place is named
-    assert.deepEqual(staleWords([sec({ role: 'top_bar', text: 'Thanksgiving sale' }), sec({ buttons: ['Shop Thanksgiving'] })], '2026-12-14'), [{ word: 'Thanksgiving', where: 'the strip at the very top' }]);
-    assert.deepEqual(staleWords([sec({ text: 'x' }), sec({ buttons: ['Shop Thanksgiving'] })], '2026-12-14'), [{ word: 'Thanksgiving', where: 'part 2' }]);
+    const plain = (list) => list.map(({ word, where, at }) => ({ word, where, at }));
+    assert.deepEqual(plain(staleWords([sec({ role: 'top_bar', text: 'Thanksgiving sale' }), sec({ buttons: ['Shop Thanksgiving'] })], '2026-12-14')), [{ word: 'Thanksgiving', where: 'the strip at the very top', at: 0 }]);
+    assert.deepEqual(plain(staleWords([sec({ text: 'x' }), sec({ buttons: ['Shop Thanksgiving'] })], '2026-12-14')), [{ word: 'Thanksgiving', where: 'part 2', at: 1 }]);
+    // a season word in a button is quoted from the button
+    assert.deepEqual(homepageChecks({ is_ours: true, status: 'read', sections: [sec({ images: 1, headings: ['Hi'] }), sec({ buttons: ['Shop Thanksgiving'] })] }, '2026-12-14')[0].where,
+        [{ place: 'Part 2 · X', said: ['Shop Thanksgiving'], quoted: true }]);
     assert.deepEqual(staleWords(at('Thanksgiving'), ''), []); // no day, no check
     assert.deepEqual(staleWords(at('Thanksgiving'), '2026-12'), []); // a month without its day is no day either
     assert.deepEqual(staleWords(undefined, '2026-12-14'), []);

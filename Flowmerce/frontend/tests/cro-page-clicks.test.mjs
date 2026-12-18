@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
-import { CHANGE_VERDICT, TABS, aboutMoney, changeLine, changeMeaning, changeUnit, ofHundred, othersText, phoneText, rangeText } from '../src/lib/cro.js';
+import { CHANGE_VERDICT, TABS, aboutMoney, changeLine, changeMeaning, changeUnit, othersText, phoneText, rangeText } from '../src/lib/cro.js';
 import { NAV, tabLabel } from '../src/lib/routes.mjs';
 
 const get = (p) => demoRequest('GET', p);
@@ -14,12 +14,8 @@ const cro = readFileSync(new URL('../src/views/Cro.jsx', import.meta.url), 'utf8
 const changes = readFileSync(new URL('../src/components/croPageChanges.jsx', import.meta.url), 'utf8');
 
 test('the words: rates, ranges and money', () => {
-    assert.equal(ofHundred(6.7), '6.7 of 100');
-    assert.equal(ofHundred(0), '0.0 of 100');
-    assert.equal(ofHundred(null), '—');
-    assert.equal(ofHundred(undefined), '—');
-    assert.equal(rangeText(4.7, 8.8), 'between 4.7 and 8.8');
-    assert.equal(rangeText(0, 3.7), 'between 0.0 and 3.7');
+    assert.equal(rangeText(4.7, 8.8), '95% range: 4.7% to 8.8%');
+    assert.equal(rangeText(0, 3.7), '95% range: 0.0% to 3.7%');
     assert.equal(aboutMoney(123486), 'about $1,235');
     assert.equal(aboutMoney(49), 'about $0');
     assert.equal(aboutMoney(0), null);
@@ -39,14 +35,11 @@ test('the Phone and computer card stays when only the collections came back', ()
 
 test('phone against computer, in words', () => {
     const side = (rate) => ({ views: 1000, rate, lo: rate - 1, hi: rate + 1 });
-    assert.equal(phoneText({ desktop: side(8.6), mobile: side(7.7), phone: 'lower' }, 'of 100'),
-        'Phone clearly lower: 7.7 against 8.6 on a computer of 100.');
-    assert.equal(phoneText({ desktop: side(2.0), mobile: side(6.5), phone: 'higher' }, 'of 100'),
-        'Phone clearly higher: 6.5 against 2.0 on a computer of 100.');
-    assert.equal(phoneText({ desktop: side(3.0), mobile: side(3.2), phone: 'same' }, 'of 100'),
-        'Phone and computer about the same (3.2 and 3.0 of 100).');
-    assert.equal(phoneText({ desktop: side(3.0), mobile: side(3.2), phone: 'too_few' }, 'of 100'), null);
-    assert.equal(phoneText(undefined, 'of 100'), null);
+    assert.equal(phoneText({ desktop: side(8.6), mobile: side(7.7), phone: 'lower' }), 'Phone lower: 7.7% vs 8.6% on computer');
+    assert.equal(phoneText({ desktop: side(2.0), mobile: side(6.5), phone: 'higher' }), 'Phone higher: 6.5% vs 2.0% on computer');
+    assert.equal(phoneText({ desktop: side(3.0), mobile: side(3.2), phone: 'same' }), 'Phone and computer alike: 3.2% and 3.0%');
+    assert.equal(phoneText({ desktop: side(3.0), mobile: side(3.2), phone: 'too_few' }), null);
+    assert.equal(phoneText(undefined), null);
 });
 
 test('Page clicks sits under "Where they drop" in the sidebar and opens its own screen', () => {
@@ -151,4 +144,13 @@ test('the demo answers the changes, the weeks and a save with a page', async () 
     await assert.rejects(get('/cro/page-clicks/weeks?brand=ridhi&page=/cart'), /not a product/);
     const saved = await demoRequest('POST', '/cro/change-log?brand=ridhi', { page: '/Collections/All', change: 'Sorted by best selling' });
     assert.equal(saved.change, '[/collections/all] Sorted by best selling');
+});
+
+test('rates in %, as Meta Ads shows them, with ranges and long notes behind info marks (owner, 17 Dec 2026)', () => {
+    assert.doesNotMatch(screen, /of 100`|per 100`|ofHundred/);
+    assert.match(screen, /label: 'Add to cart rate', value: pct\(p\.rate, 1\)/);
+    assert.match(screen, /label: 'Collection click rate', value: pct\(l\.collection_per_100, 1\)/);
+    assert.match(screen, /label: 'Lost sales'/);
+    assert.match(screen, /<InfoMark text=\{rangeText\(x\.lo, x\.hi\)\}\/>/);
+    assert.match(screen, /<h2 style=\{BIG\.h2\}>Page clicks <InfoMark /);
 });

@@ -251,7 +251,7 @@ def pages_off() -> list[str]:
         creators_on,
         version_briefs_on,
     )
-    from ..cro.config import competitors_on, team_tasks_on
+    from ..cro.config import checkout_why_on, competitors_on, team_tasks_on
     from ..instagram.config import calendar_on, creator_work_on
     from ..shipping.config import order_journey_on, production_page_on
     # One row per switch: the sidebar name and its reader, which only reads the environment. A new switched
@@ -266,6 +266,7 @@ def pages_off() -> list[str]:
         ("croTeamTasks", team_tasks_on),
         ("instagramCalendar", calendar_on),  # the Instagram module (owner, 17 Dec 2026)
         ("instagramCreatorWork", creator_work_on),  # Instagram > Creators, Collaborations (17 Dec)
+        ("croCheckoutWhy", checkout_why_on),  # a card on Cart & checkout (owner, 17 Dec 2026)
     )
     return [name for name, is_on in switches if not is_on()]
 

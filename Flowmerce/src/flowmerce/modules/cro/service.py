@@ -23,6 +23,7 @@ from . import (
     attention,
     baskets,
     brief,
+    checkout_why,
     conversion,
     data,
     designs,
@@ -36,6 +37,7 @@ from . import (
     landing_detail,
     metrics,
     page_changes,
+    payment_failures,
     payments,
     playbook,
     promo_codes,
@@ -801,9 +803,48 @@ def site_health(brand: str, rq: RangeQuery) -> dict[str, Any]:
 
 def page_attention(brand: str) -> dict[str, Any]:
     """Landing pages > Page attention: Clarity's stored figures per page and device over the last
-    week, worst first, with the Open in Clarity links (attention.py; no call to Clarity)."""
+    week against the week before, worst first, with the Open in Clarity links (attention.py; no
+    call to Clarity; kept per store). `changed` holds the pages the team marked as changed in the
+    two weeks (page_changes), read on every open (5 minutes kept) so a new mark shows at once."""
     store, tz, now = _ctx(brand)
-    return {"brand": brand, **attention.for_tab(brand, store, _today(tz, now))}
+    today = _today(tz, now)
+    out = attention.kept_for_tab(brand, store, today)
+    changed, note = _attention_changes(store, today)
+    notes = {**out["notes"], **({"changes": note} if note else {})}
+    return {"brand": brand, **out, "notes": notes, "changed": changed}
+
+
+ATTENTION_CHANGES_SHOWN = 3  # per page, newest first
+ATTENTION_CHANGE_WORDS = 200  # characters of a change's words sent to the screen
+
+
+def _attention_changes(
+    store: str, today: date
+) -> tuple[dict[str, list[dict[str, str]]], str | None]:
+    """{page: [{date, change}, newest first, at most ATTENTION_CHANGES_SHOWN]} of the change-log
+    lines that name a page (written by "We changed this page"), from the first day of the week
+    before to today, and a note when the log could not be read (logged). The words are the team's
+    own (the screen quotes them as the likely cause of a page's change), cut to
+    ATTENTION_CHANGE_WORDS characters; the same words on the same day are listed once."""
+    since = (today - timedelta(days=2 * attention.DAYS)).isoformat()
+    try:
+        rows = data.recent(("change_log", store, since), lambda: data.change_log(store, since))
+    except Exception as e:  # noqa: BLE001 - quiet fallback: the page shows without the marks
+        log.warning("CRO Page attention: change log for %s not read: %s", store, e)
+        return {}, "The change log could not be read, so changed pages are not marked."
+    out: dict[str, list[dict[str, str]]] = {}
+    for entry in rows:
+        page, words = page_changes.page_of(str(entry.get("change") or ""))
+        day = str(entry.get("entry_date") or "")[:10]
+        item = {"date": day, "change": words.strip()[:ATTENTION_CHANGE_WORDS]}
+        if page and since <= day <= today.isoformat() and item not in out.get(page, []):
+            out.setdefault(page, []).append(item)
+    return {
+        p: sorted(items, key=lambda i: (i["date"], i["change"]), reverse=True)[
+            :ATTENTION_CHANGES_SHOWN
+        ]
+        for p, items in out.items()
+    }, None
 
 
 def visitor_journey(brand: str) -> dict[str, Any]:
@@ -857,6 +898,50 @@ def checkout_extras(brand: str, rq: RangeQuery) -> dict[str, Any]:
         "free_shipping_source": source,
         "order_data": _order_data(store),
     }
+
+
+class _PartAnswerError(Exception):
+    """Carries an answer that must not be kept (a part could not be read): data.recent keeps only
+    answers that load without raising, so the next open asks Shopify again."""
+
+    def __init__(self, answer: dict[str, Any]) -> None:
+        super().__init__("not kept")
+        self.answer = answer
+
+
+def checkout_payment_reasons(brand: str) -> dict[str, Any]:
+    """Why payments fail (payment_failures.py): the last 30 complete days' failed tries grouped by
+    reason, read at most once per store day."""
+    store, tz, now = _ctx(brand)
+    return {
+        "brand": brand,
+        **payment_failures.kept_failure_reasons(store, _today(tz, now), tz),
+    }
+
+
+def checkout_why_card(brand: str, rq: RangeQuery) -> dict[str, Any]:
+    """Why checkouts are left (checkout_why.py) for the picked days: today left out, at most the
+    last checkout_why.MAX_DAYS complete days (`cut` says when the range was shortened). A full
+    answer is kept ANSWER_SECONDS like every page answer; one with a part missing is not."""
+    store, tz, now, p = _plan(brand, rq)
+    try:
+        first, last, cut = checkout_why.window(
+            p.current_days[0], p.current_days[-1], _today(tz, now)
+        )
+    except ValueError as e:
+        raise InputError(str(e)) from None
+
+    def load() -> dict[str, Any]:
+        out = {"brand": brand, "cut": cut, **checkout_why.checkout_why(store, first, last, tz)}
+        if out["missing"]:
+            raise _PartAnswerError(out)
+        return out
+
+    key = ("answer", store, "checkout_why", first.isoformat(), last.isoformat())
+    try:
+        return data.recent(key, load, ANSWER_SECONDS)
+    except _PartAnswerError as e:
+        return e.answer
 
 
 @_kept

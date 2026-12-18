@@ -124,6 +124,7 @@ def _pages_prev_query(base: Window) -> str:
 
 
 BOUNCE_TOP = 5  # pages on the Overview card
+BEST_TOP = 5  # best-converting landing pages on the Overview (owner, 17 Dec 2026)
 BOUNCE_ROSE_SHOWN = 3  # pages named under "bounce rose"
 
 
@@ -133,7 +134,10 @@ def bounce_summary(
     """The busiest landing pages' bounce for `cur` against `base`: the BOUNCE_TOP busiest, the
     pages whose bounce rose BOUNCE_FLAG_PTS points or more (busiest first), and the bounce of the
     200 busiest landing pages together. With a comparison, "together" counts only the pages seen in
-    both periods (now and before), so a page new this time cannot make the store look changed."""
+    both periods (now and before), so a page new this time cannot make the store look changed.
+    `best` is the BEST_TOP landing pages whose visitors bought most often (owner, 17 Dec 2026: "top
+    5 best pages jo abhi kafi acha kar rahe hai"), from the same read: only pages with enough visits
+    (`min_sessions`) and at least one sale, so a page with a few lucky visits does not top it."""
     queries = {"pages": _pages_query(cur)}
     if base:
         queries["pages_prev"] = _pages_prev_query(base)
@@ -151,8 +155,9 @@ def bounce_summary(
                 norm_path(r["landing_page_path"]),
                 str(r.get("landing_page_type") or "").strip() or "Other",
             )
+    compared = compare(now, before, least)
     pages = []
-    for row in compare(now, before, least):
+    for row in compared:
         path = row["label"]
         pages.append(
             {
@@ -200,9 +205,28 @@ def bounce_summary(
             ),
         },
         "top": pages[:BOUNCE_TOP],
+        "best": best_pages(compared, page_type),
         "rose": rose[:BOUNCE_ROSE_SHOWN],
         "rose_count": len(rose),
     }
+
+
+def best_pages(compared: list[dict[str, Any]], page_type: dict[str, str]) -> list[dict[str, Any]]:
+    """The BEST_TOP pages by conversion rate among those with enough visits and a sale; ties go to
+    the busier page (pure)."""
+    able = [r for r in compared if not r["too_few_sessions"] and (r["conversion_rate"] or 0) > 0]
+    able.sort(key=lambda r: (-r["conversion_rate"], -r["sessions"]))
+    return [
+        {
+            "path": r["label"],
+            "page_type": page_type.get(r["label"], "Other"),
+            "sessions": r["sessions"],
+            "conversion_rate": r["conversion_rate"],
+            "previous_conversion_rate": r["previous_conversion_rate"],
+            "conversion_change_pts": r["conversion_change_pts"],
+        }
+        for r in able[:BEST_TOP]
+    ]
 
 
 def landing_pages(

@@ -119,7 +119,7 @@ test('sets of three (CRO_BASKET_RULES phase 3): the demo answer has the shape of
 test('the Bundles card shows Sets of three with the trust check, and says when there are too few orders', () => {
     const src = readFileSync(new URL('../src/components/croBundles.jsx', import.meta.url), 'utf8');
     assert.match(src, /\{b\.sets && t \? <SetsOfThree s=\{b\.sets\} minOrders=\{t\.min_orders\}\/> : null\}/);
-    assert.match(src, /\{!s\.enough \? <div className="muted small"[^>]*>Sets of three need at least \{fmtInt\(s\.min_orders_with_three\)\} orders with 3\+ products/);
+    assert.match(src, /\{!s\.enough \? <div className="muted small"[^>]*>Needs \{fmtInt\(s\.min_orders_with_three\)\}\+ orders with 3\+ products; these days have \{fmtInt\(s\.orders_with_three\)\}/);
     assert.match(src, /→ also \{x\.then\}/);
     assert.match(src, /<td className="r num">\{pct\(x\.confidence, 1\)\}<\/td>/);
 });
@@ -130,7 +130,7 @@ test('the Bundles card shows Matching designs only when the answer has them, wit
     assert.match(src, /<b>\{pct\(d\.matching_share, 1\)\}<\/b> of orders with 2\+ products had two of one design/);
     assert.match(src, /<th>Design<\/th><th className="r">Orders<\/th><th>Usual combination<\/th><th className="r">Revenue<\/th>/);
     // a design is a name read from titles: the card says so, with the share of items that have one
-    assert.match(src, /The design is read from product titles \(\{pct\(d\.named_share, 1\)\}/);
+    assert.match(src, /<InfoMark text=\{`The design is read from product titles \(\$\{pct\(d\.named_share, 1\)\}/);
 });
 
 test('promo code health (CRO_CODE_HEALTH): every listed code has revenue and a trend, and the codes to check', async () => {
@@ -154,4 +154,22 @@ test('leaky products join the impact-ranked recommendations', async () => {
     assert.deepEqual(est, [...est].sort((a, b) => b - a));
     const cpc = await get('/cro/recommendations?brand=cpc');
     assert.ok(!cpc.recommendations.some((x) => x.key.startsWith('product_leaky:')));
+});
+
+test('Products words as Meta Ads says them: short columns, Confidence High/Medium/Low, how to read behind an info mark (owner, 17 Dec 2026)', () => {
+    const src = readFileSync(new URL('../src/components/croBundles.jsx', import.meta.url), 'utf8');
+    assert.match(src, /<th className="r">Orders<\/th><th className="r">% of orders<\/th><th className="r">Bought with<\/th>/);
+    assert.match(src, /<th className="r">Lift<\/th>\{t \? <><th>Confidence<\/th>/);
+    assert.match(src, /real: \{ label: 'High'/);
+    assert.match(src, /maybe: \{ label: 'Medium'/);
+    assert.match(src, /chance: \{ label: 'Low'/);
+    assert.match(src, /`\$\{fmtInt\(b\.pair_count\)\} pairs bought together`/);
+    assert.match(src, /<InfoMark text=\{HOW_TO_READ\}\/>/);
+    assert.doesNotMatch(src, /vs chance|Orders together|If the first, the second|Real link/);
+});
+
+test('the Confidence info mark carries this answer\'s own thresholds', async () => {
+    const { trustInfo } = await import('../src/lib/cro.js');
+    assert.match(trustInfo({ min_orders: 5, chance_limit: 0.05 }), /High: 5\+ orders together and a check so strict that we are 95% sure/);
+    assert.match(trustInfo({ min_orders: 8, chance_limit: 0.1 }), /High: 8\+ orders .* 90% sure.* Medium: under 10% chance/);
 });

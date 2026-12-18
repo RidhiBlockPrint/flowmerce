@@ -829,11 +829,23 @@ function demoAttention(brand, to) {
     const p = (r) => ({ went: Math.round(visits * r), of: visits, rate: visits ? Math.round(r * 10000) / 10000 : null });
     return { visits, problems: { quick_backs: p(quick), rage_clicks: p(rage), dead_clicks: p(dead), script_errors: p(errors) }, scroll, time_s: time, active_s: time === null ? null : Math.round(time * 0.4 * 10) / 10 };
   };
-  const page = (path, visits, quick, rage, dead) => ({ path, devices: {
+  const devices = (visits, quick, rage, dead) => ({
     all: fig(visits, quick, rage, dead, 0.82, 54.3, 61.2), mobile: fig(Math.round(visits * 0.7), quick + 0.03, rage, dead, 0.85, 49.8, 55.4),
-    desktop: fig(Math.round(visits * 0.25), Math.max(0, quick - 0.06), rage, dead + 0.01, 0.74, 66.1, 80.5), tablet: fig(Math.round(visits * 0.05), quick, 0, 0, 0.8, 51.0, null) } });
-  return { brand, days: 7, min_visits: 30, from: shiftDate(to, -6), to, more: 0, too_few: 212, home: brand === 'cpc' ? 'cpc.example' : 'ridhi.example', clarity: DEMO_CLARITY, notes: {},
-    pages: [page('/collections/sale', 164, 0.42, 0.02, 0.05), page('/collections/quilts', 388, 0.31, 0.01, 0.03), page('/', 512, 0.24, 0, 0.02), page('/products/demo-indigo-quilt', 97, 0.12, 0.03, 0)] };
+    desktop: fig(Math.round(visits * 0.25), Math.max(0, quick - 0.06), rage, dead + 0.01, 0.74, 66.1, 80.5), tablet: fig(Math.round(visits * 0.05), quick, 0, 0, 0.8, 51.0, null) });
+  // Got worse / Got better (cro/attention.py judge): the week before's figures and a made-up verdict per device.
+  const same = { rage_clicks: 'same', dead_clicks: 'same', quick_backs: 'same' };
+  const verdicts = (all) => ({ all, mobile: all, desktop: { verdict: 'same', problems: same }, tablet: { verdict: 'too_few', problems: { rage_clicks: 'too_few', dead_clicks: 'too_few', quick_backs: 'too_few' } } });
+  const worse = { verdict: 'worse', problems: { ...same, quick_backs: 'worse' } };
+  const better = { verdict: 'better', problems: { ...same, quick_backs: 'better' } };
+  const page = (path, visits, quick, rage, dead, was, change) => ({ path, devices: devices(visits, quick, rage, dead), before: devices(...was), change, fewer_now: false });
+  const day = (n) => shiftDate(to, n);
+  const week = (first, last, missing = []) => ({ from: first, to: last, days: 7 - missing.length, missing });
+  return { brand, days: 7, min_visits: 30, from: day(-6), to, more: 0, too_few: 212, home: brand === 'cpc' ? 'cpc.example' : 'ridhi.example', clarity: DEMO_CLARITY, notes: {},
+    pages: [page('/collections/sale', 164, 0.42, 0.02, 0.05, [150, 0.24, 0.02, 0.05], verdicts(worse)), page('/collections/quilts', 388, 0.31, 0.01, 0.03, [402, 0.30, 0.01, 0.03], verdicts({ verdict: 'same', problems: same })),
+      page('/', 512, 0.24, 0, 0.02, [498, 0.33, 0, 0.02], verdicts(better)), page('/products/demo-indigo-quilt', 97, 0.12, 0.03, 0, [91, 0.13, 0.03, 0], verdicts({ verdict: 'same', problems: same }))],
+    counts: { all: { worse: 1, better: 1 }, mobile: { worse: 1, better: 1 }, desktop: { worse: 0, better: 0 }, tablet: { worse: 0, better: 0 } },
+    compare: { on: true, min_days: 5, this: week(day(-6), to), before: week(day(-13), day(-7)), starts: null },
+    changed: { '/collections/sale': [{ date: day(-4), change: 'New top banner, the sale price moved below it' }] } };
 }
 // CRO Homepage ideas (cro/homepage_ideas.py): made-up brands on example addresses, never real ones.
 const DEMO_WATCH = {};
@@ -1298,7 +1310,10 @@ export const routes = [
     const rose = pages.filter((x) => x.bounce_flag);
     return { brand: full.brand, from: full.from, to: full.to, window: full.window, errors: {}, bounce_definition: full.bounce_definition, bounce_flag_pts: 5, min_sessions: 100,
       all: { sessions: visits, bounce_rate: round(now), previous_bounce_rate: round(before), bounce_change_pts: round(now - before) },
-      top: pages.slice(0, 5), rose: rose.slice(0, 3), rose_count: rose.length };
+      top: pages.slice(0, 5), rose: rose.slice(0, 3), rose_count: rose.length,
+      // Best pages now (landing.best_pages): enough visits and a sale, highest share that bought first.
+      best: full.pages.filter((x) => !x.too_few_sessions && x.conversion_rate > 0).sort((a, b) => b.conversion_rate - a.conversion_rate || b.sessions - a.sessions).slice(0, 5)
+        .map(({ path, page_type, sessions, conversion_rate, previous_conversion_rate, conversion_change_pts }) => ({ path, page_type, sessions, conversion_rate, previous_conversion_rate, conversion_change_pts })) };
   }],
   ['GET', '/cro/landing-grids', ({ query, db }) => {
     const { brand } = storeOf(query);
@@ -1388,6 +1403,27 @@ export const routes = [
     const ch = [['Online Store', 0.92], ['Shop', 0.05], ['Facebook & Instagram', 0.02], ['Draft Orders', 0.01]];
     return { brand, ...info(p), window: windowOf(cur, base), aov: cur.map(aovOf), previous_aov: base.map(aovOf), errors: {},
       channels: ch.map(([label, share]) => ({ label, total_sales: round(total * share), orders: Math.round(sum(cur, 'orders') * share), share_pct: round(share * 100, 1) })) };
+  }],
+  // Why checkouts are left (owner, 17 Dec 2026; modules/cro/checkout_why.py): made-up counts in the real shape.
+  ['GET', '/cro/checkout-why', ({ query }) => {
+    const { brand } = storeOf(query);
+    const g = (key, label, went, of, rest, verdict, extra = 0) => ({ key, label, went, of, share: round((went / of) * 100, 1), rest_share: rest, verdict, extra_cents: extra });
+    return { brand, cut: false, currency: 'USD', from: '2026-11-17', to: '2026-12-16', recent_from: '2026-12-14', stopped: '', read: 288, missing: {},
+      checkouts: { left: 281, left_cents: 2654635, bought_later: 7, bought_later_cents: 46813, other_currency: 0 }, orders: 2554, store_share: 9.9,
+      shipping: { orders: 2554, paid: 0 },
+      products: [g('11', 'Dark Salmon Pink Quilt', 18, 57, 9.6, 'likely', 61200), g('12', 'Garnet Red Round Tablecloth', 13, 95, 9.8, 'usual'), g('13', 'Block Print Cotton Scallop Table Runner', 12, 147, 10, 'usual')],
+      bands: [g('$0-50', '$0-50', 95, 1024, 10.3, 'usual'), g('$50-100', '$50-100', 95, 964, 9.9, 'usual'), g('$100-200', '$100-200', 77, 700, 9.6, 'usual'), g('$200+', '$200+', 14, 147, 9.9, 'usual')],
+      codes: [g('CYBER20', 'CYBER20', 119, 991, 8.7, 'likely', 261233), g('BLACK20', 'BLACK20', 37, 422, 10, 'usual'), g('BLACK15', 'BLACK15', 6, 23, 9.7, 'too_little')],
+      card_brands: [g('Mastercard', 'Mastercard', 26, 188, 3.8, 'likely'), g('Visa', 'Visa', 17, 1226, 1.4, 'usual'), g('American Express', 'American Express', 7, 481, 1.4, 'usual')],
+      card_countries: [g('US', 'US', 28, 1689, 0.9, 'usual'), g('GB', 'GB', 2, 20, 1.3, 'too_little')],
+      ways: [g('typed_card', 'typed_card', 47, 95, 1.0, 'likely'), g('shopify_pay', 'shopify_pay', 7, 667, 4.4, 'usual'), g('apple_pay', 'apple_pay', 1, 103, 4.6, 'usual'), g('paypal', 'paypal', 0, 54, 4.5, 'usual')] };
+  }],
+  ['GET', '/cro/checkout-why/payments', ({ query }) => {
+    const { brand } = storeOf(query);
+    const r = (key, tries, codes) => ({ key, tries, share: round((tries / 23) * 100, 1), codes });
+    return { brand, from: '2026-11-17', to: '2026-12-16', stopped: '', missing: false, orders_read: 2569, orders_with_failed_try: 18, tries: 23,
+      reasons: [r('bank', 12, [['DO_NOT_HONOR', 8], ['INSUFFICIENT_FUNDS', 4]]), r('fraud', 7, [['FRAUD_SUSPECTED', 7]]), r('details', 3, [['INCORRECT_CVC', 2], ['INVALID_PAYMENT_METHOD', 1]]),
+        r('verification', 1, [['AUTHENTICATION_FAILED', 1]])] };
   }],
   ['GET', '/cro/checkout-extras', ({ query, db }) => {
     const { brand } = storeOf(query);

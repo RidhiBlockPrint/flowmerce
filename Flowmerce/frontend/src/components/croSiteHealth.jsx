@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { fmtDate, fmtInt } from '../lib/format';
 import { pct } from '../lib/cro';
 import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, TAP_STATE, changeText, fixText, fmtMeasure, judgeFrom, limitText, tapAnswer } from '../lib/speed';
+import { InfoMark } from './croOverview';
 import { LineChart } from './charts';
 import { Card } from './ui';
 
@@ -36,7 +37,7 @@ function SpeedCell({ k, device, m }) {
       <span className="dev">{device}</span>
       <span className="v num">{fmtMeasure(k, m.p75)}</span>
       {r ? <span className={`lane-chip ${r.lane}`}>{r.label}</span> : null}
-      {m.good_share !== null && m.good_share !== undefined ? <span className="xs muted">{pct(m.good_share, 0)} of visits good<span className="hide-sm"> · {pct(m.poor_share, 0)} poor</span></span> : null}
+      {m.good_share !== null && m.good_share !== undefined ? <span className="xs muted">{pct(m.good_share, 0)} of page loads good<span className="hide-sm"> · {pct(m.poor_share, 0)} poor</span></span> : null}
       {change ? <span className={`xs ${m.change > 0 ? 'down' : m.change < 0 ? 'up' : 'muted'}`}>{change}</span> : null}
     </div>);
 }
@@ -46,10 +47,9 @@ export function RealVisits({ devices, limits }) {
     const cells = Object.fromEntries(DEVICES.map((d) => [d.key, devices?.[d.shopify]]));
     const loads = DEVICES.map((d) => (cells[d.key] ? `${d.label.toLowerCase()} ${fmtInt(cells[d.key].page_loads)}` : null)).filter(Boolean).join(' · ');
     const medians = DEVICES.map((d) => (cells[d.key]?.lcp_median ? `${fmtMeasure('lcp', cells[d.key].lcp_median)} on ${d.label.toLowerCase()}` : null)).filter(Boolean);
-    return (<Card className="span-12" title="How fast the store is for shoppers"
-      sub={`Real visits recorded by Shopify: what 3 in 4 visits get or better${loads ? ` · page loads: ${loads}` : ''}`}>
-      {loads ? <SpeedRows keys={FIELD_KEYS} cells={cells} limits={limits}/> : <div className="muted small">Shopify has no page speed for these days yet.</div>}
-      {medians.length ? <div className="muted small mt-8 hide-sm">A typical visit (the middle one): main content shows in {medians.join(' and ')}. Google rates the 75th percentile, so this one has no mark.</div> : null}
+    const info = `Real page loads recorded by Shopify: what 3 in 4 page loads get or better.${loads ? ` Page loads: ${loads}.` : ''}${medians.length ? ` A typical page load (the middle one): main content shows in ${medians.join(' and ')}.` : ''}`;
+    return (<Card className="span-12" title={<>Store speed for shoppers <InfoMark text={info}/></>} sub="3 in 4 page loads get this or better">
+      {loads ? <SpeedRows keys={FIELD_KEYS} cells={cells} limits={limits}/> : <div className="muted small">No page speed for these days yet</div>}
     </Card>);
 }
 
@@ -59,10 +59,10 @@ export function VisitorReport({ field, limits }) {
     const cells = Object.fromEntries(DEVICES.map((d) => [d.key, field[d.key]?.status === 'ok' ? field[d.key] : null]));
     const period = DEVICES.map((d) => field[d.key]?.period).find(Boolean);
     const none = DEVICES.filter((d) => field[d.key]?.status === 'no_data').map((d) => d.label.toLowerCase());
-    return (<Card className="span-12" title="Google's report of real Chrome visits"
-      sub={`The whole store, ${period ? `${fmtDate(period.from)} – ${fmtDate(period.to)}` : 'Google’s last 28 days'}. Google's own record of real Chrome visits (the same figures as Search Console).`}>
+    return (<Card className="span-12" title={<>Google Chrome report <InfoMark text="Google's own record of real Chrome page loads on the whole store: the same figures as Search Console."/></>}
+      sub={period ? `${fmtDate(period.from)} – ${fmtDate(period.to)}` : 'Google’s last 28 days'}>
       <SpeedRows keys={FIELD_KEYS} cells={cells} limits={limits} shoppers={false}/>
-      {none.length ? <div className="muted small mt-8">Google has too few Chrome visits on {none.join(' and ')} to report.</div> : null}
+      {none.length ? <div className="muted small mt-8">Too few Chrome page loads on {none.join(' and ')}</div> : null}
     </Card>);
 }
 
@@ -88,8 +88,8 @@ function ScoreChip({ t }) {
 export function LabTests({ lab, limits }) {
     const [open, setOpen] = useState(null);
     if (!lab) return null;
-    return (<Card className="span-12" title="Google's lab test of the busiest pages" flush
-      sub={`Tested ${fmtDate(lab.tested_on)} by Google, out of 100, on a phone and a computer. Scores move a few points from day to day; the real visits above are what shoppers get. Tap a page for its details.`}>
+    return (<Card className="span-12" title={<>Google lab test, busiest pages <InfoMark text="Google's score out of 100, on a phone and a computer. Scores move a few points from day to day; the real page loads above are what shoppers get."/></>} flush
+      sub={`Tested ${fmtDate(lab.tested_on)} · tap a page for details`}>
       <div className="lab-rows">
         <div className="lab-row head" aria-hidden="true"><span className="cro-cap">Page</span>{DEVICES.map((d) => <span key={d.key} className="cro-cap">{d.label}</span>)}<span className="cro-cap">Biggest fix on phones</span></div>
         {lab.pages.map((p) => {

@@ -56,10 +56,10 @@ const overviewSrc = () => readFileSync(new URL('../src/components/croOverview.js
 
 test('Shopper journey: every step after Visited shows its share of the step before as a figure', () => {
     const src = overviewSrc();
-    assert.match(src, /label: 'Added to cart'[^\n]*prev: \(t\) => t\.sessions, of: 'of visits'/);
-    assert.match(src, /label: 'Reached checkout'[^\n]*prev: \(t\) => t\.added_to_cart, of: 'of carts'/);
-    assert.match(src, /label: 'Bought'[^\n]*prev: \(t\) => t\.reached_checkout, of: 'of checkouts'/);
-    assert.match(src, /label: 'Visited'[^\n]*prev: \(\) => null/);   // no step before it, so no share
+    assert.match(src, /label: 'Add to cart'[^\n]*prev: \(t\) => t\.sessions, of: 'of sessions'/);
+    assert.match(src, /label: 'Checkout'[^\n]*prev: \(t\) => t\.added_to_cart, of: 'of carts'/);
+    assert.match(src, /label: 'Purchases'[^\n]*prev: \(t\) => t\.reached_checkout, of: 'of checkouts'/);
+    assert.match(src, /label: 'Sessions'[^\n]*prev: \(\) => null/);   // no step before it, so no share
     assert.match(src, /export const stepShare = \(v, p\) => \(p \? pct\(Math\.max\(0, Math\.min\(1, v \/ p\)\) \* 100, 1\) : null\);/);
     assert.match(src, /\{p \? <span className="ov-step-pct"><b className="num">\{stepShare\(v, p\)\}<\/b> \{s\.of\}<\/span> : null\}/);
 });
@@ -67,12 +67,28 @@ test('Shopper journey: every step after Visited shows its share of the step befo
 test('Shopper journey: the Impressions step comes first, only when the answer is switched on', () => {
     const src = overviewSrc();
     assert.match(src, /<div className=\{`ov-steps\$\{seen\?\.on \? ' five' : ''\}`\} role="list">\r?\n\s*\{seen\?\.on \? <SeenStep s=\{seen\}\/> : null\}\r?\n\s*\{STEPS\.map/);
-    assert.match(src, /\{s\.click_rate !== null \? <span className="ov-step-pct"><b className="num">\{pct\(s\.click_rate, 1\)\}<\/b> came to the store<\/span> : null\}/);
+    assert.match(src, /\{s\.click_rate !== null \? <span className="ov-step-pct"><b className="num">\{pct\(s\.click_rate, 1\)\}<\/b> CTR<\/span> : null\}/);
     // Google comes late: on "Yesterday" it says "not in yet", never a bare 0; no date line when Google was not read
     assert.match(src, /const notInYet = \(x, s\) => x\.key === 'search' && x\.read && s\.search_to && !x\.impressions;/);
-    assert.match(src, /if \(!x\.read\) return `\$\{name\} not read`;\r?\n\s*if \(notInYet\(x, s\)\) return `\$\{name\} not in yet`;/);
-    assert.match(src, /\{s\.search_to && googleRead \? <span className="muted xs">Google comes 2-3 days late: in up to \{fmtDay\(s\.search_to\)\}<\/span> : null\}/);
-    assert.match(src, /title=\{p \? `\$\{stepShare\(v, p\)\} of the step before` : 'All visits'\}/);
+    // one short line of sources on the card (owner, 17 Dec 2026: no white space), the longer words behind its info mark
+    assert.match(src, /<span className="muted xs">\{s\.sources\.map\(\(x\) => seenSourceText\(x, s\)\)\.join\(' · '\)\} <InfoMark text=\{seenDetail\(s\)\}\/><\/span>/);
+    assert.doesNotMatch(src, /<span className="muted xs">Google comes 2-3 days late/);
+    // the card says "Google" and "late"; the info mark names blog pages and says "not in yet", then the day Google reaches
+    assert.match(src, /const name = x\.key === 'ads' \? 'Meta' : full && s\.search_pages !== 'all' \? 'Google \(blog pages\)' : 'Google';/);
+    assert.match(src, /if \(!x\.read\) return `\$\{name\} not read`;\r?\n\s*if \(notInYet\(x, s\)\) return `\$\{name\} \$\{full \? 'not in yet' : 'late'\}`;/);
+    assert.match(src, /const late = s\.search_to && googleRead \? ` Google comes 2-3 days late: in up to \$\{fmtDay\(s\.search_to\)\}\.` : '';/);
+    assert.match(src, /return `\$\{s\.sources\.map\(\(x\) => seenSourceText\(x, s, true\)\)\.join\(' · '\)\}\.\$\{late\}`;/);
+    // Best hours: small fixed boxes, the card no longer stretched to the one beside it (owner, 17 Dec 2026)
+    const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
+    assert.match(css, /\.ov-stack \{ gap: 18px; \}/);
+    // alone in its column (no Best pages card) it grows, and its day rows grow with it (reviewer, 17 Dec 2026)
+    assert.match(css, /\.ov-stack > \.ov-heat-card:last-child \.hm-row \+ \.hm-row \{ flex: 1 1 auto; align-items: stretch; \}/);
+    assert.match(css, /\.ov-stack > \.ov-heat-card:last-child \.hm-row \+ \.hm-row \.hm-c \{ height: auto; min-height: 16px; \}/);
+    assert.match(css, /\.ov-stack > \.ov-heat-card:last-child \.heatmap-wrap \{ flex: 1 1 auto; display: flex; \}/);
+    assert.doesNotMatch(css, /\.ov-heat-card \{|\.ov-two > \.ov-heat-card/);   // not stretched, not cut short
+    assert.doesNotMatch(css, /\.ov-heat-card \.hm-row \+ \.hm-row/);
+    assert.match(css, /\.hm-c \{ display: block; height: 16px;/);
+    assert.match(src, /title=\{p \? `\$\{stepShare\(v, p\)\} of the step before` : 'All sessions'\}/);
     // no figure from any source (Google not in yet, Meta not read): a dash, not a 0
     assert.match(src, /export const seenCount = \(s\) => \(s\.sources\.some\(\(x\) => x\.read && !notInYet\(x, s\)\) \? fmtInt\(s\.impressions\) : '—'\);/);
     assert.match(src, /<CountUp value=\{seenCount\(s\)\}\/>/);
@@ -80,6 +96,37 @@ test('Shopper journey: the Impressions step comes first, only when the answer is
     assert.match(page, /seen: `\/cro\/journey-seen\$\{qs\(wanted\)\}`,/);
     assert.match(page, /<JourneyCard t=\{conv\.data\?\.total\} seen=\{seen\.data\}\/>/);
     assert.match(page, /const all = \[[^\]]*, bounce, seen\];/);
+});
+
+test('Best pages now: under Best hours, from the bounce answer, five pages by the share that bought (owner, 17 Dec 2026)', async () => {
+    const src = overviewSrc();
+    assert.match(src, /if \(q\.error \|\| !d\?\.best\?\.length\) return null;/);
+    assert.match(src, /<tbody>\{d\.best\.map\(\(p\) => /);
+    // one line per page at every width (a two-column tablet wrapped long addresses into three lines)
+    assert.match(src, /<td className="ov-best-path" style=\{BEST_PATH\} title=\{p\.path\}>\{pageName\(p\.path\)\}<\/td>/);
+    // the front page reads "Homepage", here and in the bounce card above (owner: "page ka name he nhi aa raha")
+    assert.match(src, /export const pageName = \(path\) => \(path === '\/' \? 'Homepage' : path\);/);
+    assert.match(src, /overflowWrap: 'anywhere' \}\}>\{pageName\(p\.path\)\}<\/td>/);
+    const styles = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
+    assert.match(styles, /\.ov-best-path \{ width: 100%; max-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/);
+    // on a phone the address has its own line, the figures under it
+    assert.match(styles, /\.ov-best tr > :first-child \{ grid-column: 1 \/ -1; \}/);
+    assert.match(styles, /\.ov-best-path \{ max-width: none; white-space: normal; overflow-wrap: anywhere; \}/);
+    assert.match(src, /<table className="ov-best" /);
+    assert.match(src, /const BEST_NUM = \{[^}]*whiteSpace: 'nowrap' \};/);
+    assert.match(src, /\{pct\(p\.conversion_rate, 1\)\}/);
+    assert.match(src, /<ChangeText v=\{p\.conversion_change_pts\}\/>/);
+    assert.match(src, /color: v > 0 \? 'var\(--ok\)' : v < 0 \? 'var\(--crit\)' : 'var\(--muted\)'/);
+    const page = readFileSync(new URL('../src/views/Cro.jsx', import.meta.url), 'utf8');
+    // the column: Best hours first, the best pages last (the last section fills the column); no request of its own
+    assert.match(page, /<div className="col ov-stack"><HeatmapCard q=\{heat\}\/><BestPagesCard q=\{bounce\}\/><\/div>\r?\n\s*<TrendsRow q=\{trends\}\/>/);
+    assert.doesNotMatch(page, /best-pages|\/cro\/best/);
+    resetDemo();
+    const r = await demoRequest('GET', '/cro/landing-bounce?brand=ridhi');
+    assert.equal(r.best.length, 5);
+    const rates = r.best.map((x) => x.conversion_rate);
+    assert.deepEqual(rates, [...rates].sort((a, b) => b - a));
+    assert.ok(r.best.every((x) => x.conversion_rate > 0 && x.sessions >= r.min_sessions));
 });
 
 test('Impressions demo answer: the shape of service.journey_seen, Google late, clicks a share of showings', async () => {

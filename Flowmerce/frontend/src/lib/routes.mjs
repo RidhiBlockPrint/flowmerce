@@ -51,16 +51,16 @@ export const NAV = [
         { to: '/shipping', tab: 'analytics', label: 'Analytics', icon: 'analytics' },
     ] },
     { id: 'cro', kind: 'module', label: 'Conversion (CRO)', to: '/cro', icon: 'target', blurb: 'Visitors into orders', items: [
-        // Four everyday pages on top, the rest in three folded groups (owner, 16 Dec 2026: "compact, keep every tool").
+        // Three everyday lines on top, the rest in folded groups (owner, 16 Dec 2026: "compact, keep every tool").
         { to: '/cro', tab: 'overview', label: 'Overview', icon: 'overview' },
         // The action plan and its results first (2026-11-30): what Shopify's reports do not give. Team tasks folds under it
         // (owner, 16 Dec 2026: "team task ko action plan me dropdown me add karo"); with CRO_TEAM_TASKS off it is hidden and
-        // the Action plan shows as a plain page.
+        // only Action plan and Experiments are in it. Experiments moved in too (owner, 17 Dec 2026).
         { id: 'plan', label: 'Action plan', icon: 'sparkle', items: [
             { to: '/cro', tab: 'recommendations', label: 'Action plan', icon: 'sparkle' },
             { to: '/cro', tab: 'tasks', label: 'Team tasks', icon: 'users', switch: 'croTeamTasks' },
+            { to: '/cro', tab: 'experiments', label: 'Experiments', icon: 'flag' },
         ] },
-        { to: '/cro', tab: 'experiments', label: 'Experiments', icon: 'flag' },
         // Page speed in plain words (owner, 10 Dec 2026); it was under Advanced.
         { to: '/cro', tab: 'site', label: 'Site health', icon: 'monitor' },
     ], groups: [

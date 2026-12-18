@@ -18,6 +18,7 @@ import { fmtDay } from '../lib/format';
 import { NOBODY, ROLES, TASK_STATUS, TASK_TONE, canPress, doneUnfinished, filterTasks, isFinished, judgedOnTapTrend, mondayOf, moneyAtStake, peopleFor, roleLabel, statusLabel, weekDays, weekRows } from '../lib/croTasks';
 import { CroEmpty, ExplainedError } from './cro';
 import { Icon } from './Icon';
+import { InfoMark } from './croOverview';
 import { Notice } from './notices';
 import { Dialog, useToast } from './overlays';
 import { BrandTag, Button, Card, Field, LoadingBlock, Paged, Pill } from './ui';
@@ -123,7 +124,7 @@ export function TeamTasksPage({ brand }) {
         <label className="tt-filter"><span>Status</span><select className="input sm" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Any status</option>{TASK_STATUS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
         <span className="muted small tt-count">{shown.length} of {d.tasks.length} tasks · Done ones from the last 30 days</span>
       </div>
-      <Card className="span-12" title="Who does what this week" sub="Each task sits on its due day. Tasks without a due date are in the list below."
+      <Card className="span-12" title={<>Who does what this week <InfoMark text="Each task sits on its due day. Tasks without a due date are in the list below."/></>}
         actions={<div className="row" style={{ gap: 6 }}>
           <Button size="sm" variant="ghost" iconOnly icon="chevronLeft" aria-label="Week before" onClick={() => setWeeks(weeks - 1)}/>
           <Button size="sm" variant={weeks === 0 ? 'secondary' : 'ghost'} onClick={() => setWeeks(0)}>This week</Button>
@@ -131,7 +132,7 @@ export function TeamTasksPage({ brand }) {
         </div>}>
         <WeekGrid rows={rows} days={days} today={today}/>
       </Card>
-      <Card className="span-12" title="All tasks" sub="Open ones by due date, then Done. Click one for the page, the evidence and the fix.">
+      <Card className="span-12" title="All tasks" sub="Open by due date, then Done · click one for the fix">
         {shown.length ? (<Paged rows={shown} size={15} resetKey={`${role}|${person}|${status}`}>
           {(page) => <div className="col" style={{ gap: 8 }}>{page.map((t) => <TaskRow key={`${t.brand}:${t.source_key}`} task={t} brands={brand === 'all' ? me.brands : null}
             saving={change.saving === t.source_key} onStatus={canChange ? (s) => change.set(t, s) : null}/>)}</div>}
@@ -199,7 +200,7 @@ function TeamCard({ brand, people, disabled, canChange, onSaved }) {
         } catch (e) { toast.error(e); }
         finally { setSaving(false); }
     };
-    return (<Card className="span-12" title="Team" sub="Who can be given a task, and the roles each person does. First names only; both brands share this list."
+    return (<Card className="span-12" title={<>Team <InfoMark text="Who can be given a task, and the roles each person does. First names only; both brands share this list."/></>} sub="Who can be given a task"
       actions={edit ? <><Button size="sm" variant="ghost" onClick={() => setEdit(null)}>Cancel</Button><Button size="sm" variant="primary" loading={saving} disabled={saving} onClick={save}>Save team</Button></>
           : canChange ? <Button size="sm" icon="edit" disabled={disabled} onClick={start}>Edit team</Button> : null}>
       {!edit ? (active.length ? <div className="tt-team">{active.map((p) => <span key={p.name} className="lane-chip plain"><Icon name="users" size="sm"/><b>{p.name}</b>&nbsp;· {p.roles?.length ? p.roles.map(roleLabel).join(', ') : 'no role yet'}</span>)}</div>

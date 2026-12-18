@@ -300,3 +300,498 @@ def test_the_old_database_gives_a_note(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(attention, "cro_client", lambda: client(FakeDb()))
     got = attention.for_tab("ridhi", "RBP", TODAY)
     assert got["notes"] == {"clarity": "Page attention needs the new database."}
+
+
+# ----------------------------------------------------------------- got worse / got better
+# The manager's request of 17 Dec 2026 (docs/plans/cro-attention-changes.md): the week before today
+# against the week before that, per page and device, beyond chance.
+@pytest.fixture(autouse=True)
+def _nothing_kept() -> Iterator[None]:
+    attention.forget_kept()
+    yield
+    attention.forget_kept()
+
+
+def week(path: str, first: date, **kw: Any) -> list[dict[str, Any]]:
+    """One row a day for the 7 days from `first`, each with the same figures."""
+    return [row(path, day=first + timedelta(days=n), **kw) for n in range(7)]
+
+
+NOW_WEEK, OLD_WEEK = date(2026, 12, 10), date(2026, 12, 3)  # today is 17 Dec
+
+
+def test_the_weeks_are_the_7_calendar_days_before_today_and_the_7_before_those() -> None:
+    assert attention.weeks(date(2026, 12, 17)) == (
+        (date(2026, 12, 10), date(2026, 12, 16)),
+        (date(2026, 12, 3), date(2026, 12, 9)),
+    )
+    # across a month and a year end
+    assert attention.weeks(date(2027, 1, 3)) == (
+        (date(2026, 12, 27), date(2027, 1, 2)),
+        (date(2026, 12, 20), date(2026, 12, 26)),
+    )
+
+
+def test_a_week_names_its_missing_days() -> None:
+    got = attention.week_info(
+        {date(2026, 12, 10), date(2026, 12, 12)}, date(2026, 12, 10), date(2026, 12, 12)
+    )
+    assert got == {
+        "from": "2026-12-10",
+        "to": "2026-12-12",
+        "days": 2,
+        "missing": ["2026-12-11"],
+    }
+
+
+def test_the_comparison_starts_when_the_week_before_holds_5_stored_days() -> None:
+    days = {date(2026, 12, 7) + timedelta(days=n) for n in range(10)}
+    assert attention.starts_on(days, date(2026, 12, 17)) == "2026-12-19"
+    assert attention.starts_on(days, date(2026, 12, 19)) is None  # due: a gap, not a late start
+    assert attention.starts_on(set(), date(2026, 12, 17)) is None
+
+
+def test_a_second_read_on_the_same_day_is_left_out_and_the_earlier_kept() -> None:
+    early = row("/a", day=date(2026, 12, 8), quick=10)
+    late = {
+        **row("/a", day=date(2026, 12, 8), quick=90),
+        "window_start": "2026-12-08T07:07:00+00:00",
+    }
+    other = row("/a", day=date(2026, 12, 9))
+    assert attention.one_window_a_day([late, early, other]) == [early, other]
+
+
+def test_a_cut_read_drops_its_half_read_oldest_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(attention, "READ_PAGES", 1)
+    rows = [stored_shape(row(f"/p{n}", day=date(2026, 12, 10))) for n in range(990)]
+    rows += [stored_shape(row(f"/q{n}", day=date(2026, 12, 9))) for n in range(10)]
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=rows, headers={"content-range": "*/1000"})
+
+    got = attention.stored("s", TODAY, SupabaseClient(CFG, httpx.MockTransport(answer)), 14)
+    assert {r["page_path"][:2] for r in got} == {"/p"}
+
+
+def test_the_two_week_read_asks_14_days_and_the_default_stays_7() -> None:
+    seen: list[httpx.Request] = []
+    db = FakeDb()
+
+    def spy(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return db(request)
+
+    attention.stored("s", TODAY, SupabaseClient(CFG, httpx.MockTransport(spy)), 14)
+    assert dict(seen[0].url.params)["window_end"] == "gt.2026-11-27"
+
+
+def compared(now: list[dict[str, Any]], old: list[dict[str, Any]]) -> dict[str, Any]:
+    return attention.rank(now, old)
+
+
+def change(got: dict[str, Any], path: str, device: str = "all") -> dict[str, Any]:
+    page = next(p for p in got["pages"] if p["path"] == path)
+    c: dict[str, Any] = page["change"][device]
+    return c
+
+
+def test_a_clear_rise_in_quick_backs_is_worse_and_a_fall_is_better() -> None:
+    got = compared(
+        week("/up", NOW_WEEK, quick=20) + week("/down", NOW_WEEK, quick=5),
+        week("/up", OLD_WEEK, quick=10) + week("/down", OLD_WEEK, quick=15),
+    )
+    assert change(got, "/up") == {
+        "verdict": "worse",
+        "problems": {"rage_clicks": "same", "dead_clicks": "same", "quick_backs": "worse"},
+    }
+    assert change(got, "/down")["verdict"] == "better"
+    assert got["counts"]["all"] == {"worse": 1, "better": 1}
+
+
+def test_a_small_move_on_a_quiet_page_is_no_clear_change() -> None:
+    got = compared(
+        [row("/a", visits=60, quick=15, day=NOW_WEEK)],
+        [row("/a", visits=60, quick=10, day=OLD_WEEK)],
+    )
+    assert change(got, "/a")["verdict"] == "same"
+    assert got["counts"]["all"] == {"worse": 0, "better": 0}
+
+
+def test_each_figure_needs_30_in_its_own_base_in_both_weeks() -> None:
+    now = row("/a", visits=100, quick=50, day=NOW_WEEK)
+    now["metrics"]["QuickbackClick"] = block(29, 90)  # Clarity counted 29 sessions for it
+    got = compared([now], [row("/a", visits=100, quick=5, day=OLD_WEEK)])
+    assert change(got, "/a")["problems"]["quick_backs"] == "too_few"
+    assert change(got, "/a")["verdict"] == "same"  # the other two were tested
+
+
+def test_a_page_with_no_sessions_the_week_before_is_new() -> None:
+    got = compared(week("/fresh", NOW_WEEK, quick=40), week("/old", OLD_WEEK))
+    assert change(got, "/fresh")["verdict"] == "new"
+
+
+def test_a_page_too_quiet_in_both_weeks_is_too_few_on_that_device() -> None:
+    got = compared(
+        [row("/a", visits=100, day=NOW_WEEK), row("/a", device="Tablet", visits=5, day=NOW_WEEK)],
+        [row("/a", visits=100, day=OLD_WEEK), row("/a", device="Tablet", visits=5, day=OLD_WEEK)],
+    )
+    assert change(got, "/a", "tablet")["verdict"] == "too_few"
+    assert change(got, "/a", "all")["verdict"] == "same"
+
+
+def test_a_page_whose_visits_collapsed_stays_listed_after_the_others() -> None:
+    got = compared(
+        [row("/busy", visits=100, day=NOW_WEEK), row("/gone", visits=5, quick=100, day=NOW_WEEK)],
+        [row("/busy", visits=100, day=OLD_WEEK), row("/gone", visits=500, day=OLD_WEEK)],
+    )
+    assert [p["path"] for p in got["pages"]] == ["/busy", "/gone"]
+    assert [p["fewer_now"] for p in got["pages"]] == [False, True]
+    assert got["too_few"] == 0
+
+
+def test_pages_quiet_in_both_weeks_are_only_counted() -> None:
+    got = compared(
+        [row("/a", visits=100, day=NOW_WEEK), row("/q", visits=10, day=NOW_WEEK)],
+        [row("/a", visits=100, day=OLD_WEEK), row("/q", visits=10, day=OLD_WEEK)],
+    )
+    assert [p["path"] for p in got["pages"]] == ["/a"]
+    assert got["too_few"] == 1
+
+
+def test_each_device_is_judged_on_its_own() -> None:
+    got = compared(
+        [
+            row("/a", visits=2000, quick=10, day=NOW_WEEK),
+            row("/a", device="Mobile", visits=1000, quick=20, day=NOW_WEEK),
+        ],
+        [
+            row("/a", visits=2000, quick=10, day=OLD_WEEK),
+            row("/a", device="Mobile", visits=1000, quick=10, day=OLD_WEEK),
+        ],
+    )
+    assert change(got, "/a", "mobile")["verdict"] == "worse"
+    assert change(got, "/a", "all")["verdict"] == "same"
+    assert got["counts"]["mobile"]["worse"] == 1 and got["counts"]["all"]["worse"] == 0
+
+
+def test_the_chance_is_corrected_for_the_tests_in_one_device_view() -> None:
+    # 10% -> 14% of 700 is beyond chance alone (about 2%), not once corrected for 30 tests
+    alone = compared(
+        [row("/a", visits=700, quick=14, day=NOW_WEEK)],
+        [row("/a", visits=700, quick=10, day=OLD_WEEK)],
+    )
+    assert change(alone, "/a")["verdict"] == "worse"
+    quiet_now = [row(f"/z{n}", visits=700, quick=10, day=NOW_WEEK) for n in range(9)]
+    quiet_old = [row(f"/z{n}", visits=700, quick=10, day=OLD_WEEK) for n in range(9)]
+    many = compared(
+        [row("/a", visits=700, quick=14, day=NOW_WEEK), *quiet_now],
+        [row("/a", visits=700, quick=10, day=OLD_WEEK), *quiet_old],
+    )
+    assert change(many, "/a")["verdict"] == "same"
+
+
+def test_pages_that_changed_are_listed_even_past_the_first_50() -> None:
+    now = [row(f"/p{n:02d}", visits=1000, rage=30, day=NOW_WEEK) for n in range(52)]
+    old = [row(f"/p{n:02d}", visits=1000, rage=30, day=OLD_WEEK) for n in range(52)]
+    now.append(row("/calm", visits=1000, quick=8, day=NOW_WEEK))
+    old.append(row("/calm", visits=1000, quick=2, day=OLD_WEEK))
+    got = compared(now, old)
+    assert len(got["pages"]) == 51 and got["more"] == 2
+    assert got["pages"][-1]["path"] == "/calm"
+    assert got["counts"]["all"]["worse"] == 1
+
+
+def test_without_the_week_before_nothing_is_judged() -> None:
+    got = attention.rank(week("/a", NOW_WEEK))
+    assert got["counts"] is None
+    assert "change" not in got["pages"][0] and "before" not in got["pages"][0]
+
+
+def both_reads(path: str, first: date, **kw: Any) -> list[list[dict[str, Any]]]:
+    """Per day for the 7 days from `first`: the whole-page row and its phone row, as the two daily
+    Clarity reads store them."""
+    return [[r, {**r, "device": "Mobile"}] for r in week(path, first, **kw)]
+
+
+def two_weeks(db: FakeDb, now_days: int = 7, old_days: int = 7) -> None:
+    days = both_reads("/a", NOW_WEEK, quick=20)[:now_days]
+    days += both_reads("/a", OLD_WEEK, quick=10)[7 - old_days :]
+    db.tables["cro_behaviour_daily"] = [stored_shape(r) for pair in days for r in pair]
+
+
+def test_the_tab_compares_the_two_weeks(db: FakeDb) -> None:
+    two_weeks(db)
+    got = attention.for_tab("ridhi", "RBP", date(2026, 12, 17))
+    assert got["compare"]["on"] is True
+    assert got["compare"]["this"] == {
+        "from": "2026-12-10",
+        "to": "2026-12-16",
+        "days": 7,
+        "missing": [],
+    }
+    assert got["compare"]["before"]["days"] == 7
+    assert got["counts"]["all"]["worse"] == 1
+    assert (got["from"], got["to"]) == ("2026-12-10", "2026-12-16")
+
+
+def test_with_under_5_days_in_a_week_the_tab_shows_this_week_alone(db: FakeDb) -> None:
+    two_weeks(db, old_days=4)
+    got = attention.for_tab("ridhi", "RBP", date(2026, 12, 17))
+    assert got["compare"]["on"] is False and got["counts"] is None
+    assert "change" not in got["pages"][0]
+    assert got["compare"]["starts"] == "2026-12-18"  # 6 Dec + 12: the week before then has 5
+    two_weeks(db, now_days=4)
+    assert attention.for_tab("ridhi", "RBP", date(2026, 12, 17))["compare"]["on"] is False
+    two_weeks(db, old_days=5)
+    assert attention.for_tab("ridhi", "RBP", date(2026, 12, 17))["compare"]["on"] is True
+
+
+def test_the_morning_before_the_read_lands_names_the_missing_day(db: FakeDb) -> None:
+    two_weeks(db, now_days=6)
+    got = attention.for_tab("ridhi", "RBP", date(2026, 12, 17))
+    assert got["compare"]["this"]["missing"] == ["2026-12-16"]
+    assert got["compare"]["on"] is True
+
+
+def test_the_weeks_split_on_store_days_across_the_clock_change(db: FakeDb) -> None:
+    # 1 Nov 2026: New York's midnight moves from 04:00 to 05:00 UTC; each read is 24 hours from it
+    def read_of(day: date, hour: int) -> dict[str, Any]:
+        r = row("/a", day=day)
+        start = datetime(day.year, day.month, day.day, hour)
+        return {**r, "window_start": f"{start.isoformat()}+00:00"}
+
+    rows = [read_of(date(2026, 10, 25) + timedelta(days=n), 4) for n in range(7)]
+    rows += [read_of(date(2026, 11, 1) + timedelta(days=n), 5) for n in range(7)]
+    rows += [{**r, "device": "PC"} for r in rows]
+    db.tables["cro_behaviour_daily"] = [stored_shape(r) for r in rows]
+    got = attention.for_tab("ridhi", "RBP", date(2026, 11, 8))
+    assert got["compare"]["this"]["days"] == 7 and got["compare"]["before"]["days"] == 7
+
+
+def test_an_answer_is_kept_for_the_day_once_yesterday_is_read() -> None:
+    calls: list[date] = []
+    now = [0.0]
+
+    def build(brand: str, store: str, today: date) -> dict[str, Any]:
+        calls.append(today)
+        yesterday = (today - timedelta(days=1)).isoformat()
+        return {"notes": {}, "to": yesterday, "compare": {"this": {"to": yesterday, "missing": []}}}
+
+    def ask(store: str, today: date) -> None:
+        attention.kept_for_tab("ridhi", store, today, clock=lambda: now[0], build=build)
+
+    ask("RBP", date(2026, 12, 17))
+    now[0] = 10 * 3600.0  # ten hours on, the same store day
+    ask("RBP", date(2026, 12, 17))
+    assert calls == [date(2026, 12, 17)]
+    ask("RBP", date(2026, 12, 18))
+    ask("CPC", date(2026, 12, 18))
+    assert len(calls) == 3  # a new day and another store read again
+
+
+def test_before_yesterday_is_read_an_answer_is_kept_one_hour() -> None:
+    calls: list[float] = []
+    now = [0.0]
+
+    def build(brand: str, store: str, today: date) -> dict[str, Any]:
+        calls.append(now[0])
+        missing = {"to": "2026-12-16", "missing": ["2026-12-16"]}  # 16 Dec not read yet
+        return {"notes": {}, "to": "2026-12-15", "compare": {"this": missing}}
+
+    def ask() -> None:
+        attention.kept_for_tab(
+            "ridhi", "RBP", date(2026, 12, 17), clock=lambda: now[0], build=build
+        )
+
+    ask()
+    now[0] = attention.KEEP_SECONDS - 1
+    ask()
+    now[0] = attention.KEEP_SECONDS + 1
+    ask()
+    assert calls == [0.0, attention.KEEP_SECONDS + 1]
+
+
+def test_an_answer_with_a_failed_read_is_not_kept() -> None:
+    calls: list[int] = []
+
+    def build(brand: str, store: str, today: date) -> dict[str, Any]:
+        calls.append(1)
+        return {"notes": {"clarity": "could not be read"}, "to": None}
+
+    for _ in range(2):
+        attention.kept_for_tab("ridhi", "RBP", TODAY, clock=lambda: 0.0, build=build)
+    assert len(calls) == 2
+
+
+# ----------------------------------------------------------------- the service: changed pages
+def test_the_service_marks_pages_the_team_changed_in_the_two_weeks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flowmerce.modules.cro import service
+
+    kept = {"notes": {"links": "x"}, "pages": [], "to": "2026-12-16"}
+    monkeypatch.setattr(service.attention, "kept_for_tab", lambda brand, store, today: kept)
+    monkeypatch.setattr(service, "_today", lambda tz, now: date(2026, 12, 17))
+    asked: list[str] = []
+
+    def log(store: str, since: str) -> list[dict[str, Any]]:
+        asked.append(since)
+        return [
+            {"entry_date": "2026-12-12", "change": "[/collections/all] Sorted by best selling"},
+            {"entry_date": "2026-12-14", "change": "[/collections/all] New banner"},
+            {"entry_date": "2026-12-14", "change": "[/collections/all] Same day again"},
+            {"entry_date": "2026-12-02", "change": "[/products/old] Before the two weeks"},
+            {"entry_date": "2026-12-15", "change": "Theme updated"},  # names no page
+        ]
+
+    monkeypatch.setattr(service.data, "change_log", log)
+    monkeypatch.setattr(service.data, "recent", lambda key, load, *a, **k: load())
+    got = service.page_attention("ridhi")
+    assert asked == ["2026-12-03"]
+    assert got["changed"] == {
+        "/collections/all": [
+            {"date": "2026-12-14", "change": "Same day again"},
+            {"date": "2026-12-14", "change": "New banner"},
+            {"date": "2026-12-12", "change": "Sorted by best selling"},
+        ]
+    }
+    assert got["notes"] == {"links": "x"}
+    assert kept["notes"] == {"links": "x"} and "changed" not in kept  # the kept answer untouched
+
+
+def test_an_unreadable_change_log_only_adds_a_note(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flowmerce.modules.cro import service
+
+    kept: dict[str, Any] = {"notes": {}, "pages": []}
+    monkeypatch.setattr(service.attention, "kept_for_tab", lambda brand, store, today: kept)
+
+    def broken(key: Any, load: Any, *a: Any, **k: Any) -> Any:
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(service.data, "recent", broken)
+    got = service.page_attention("ridhi")
+    assert got["changed"] == {}
+    assert got["notes"]["changes"].startswith("The change log could not be read")
+    assert kept["notes"] == {}
+
+
+def test_one_figure_worse_and_another_better_is_worse() -> None:
+    got = compared(
+        week("/a", NOW_WEEK, quick=20, rage=2),
+        week("/a", OLD_WEEK, quick=10, rage=10),
+    )
+    assert change(got, "/a")["problems"]["quick_backs"] == "worse"
+    assert change(got, "/a")["problems"]["rage_clicks"] == "better"
+    assert change(got, "/a")["verdict"] == "worse"
+
+
+def test_a_quiet_page_seen_only_the_week_before_is_not_counted() -> None:
+    got = compared(
+        [row("/a", visits=100, day=NOW_WEEK)],
+        [row("/a", visits=100, day=OLD_WEEK), row("/gone", visits=10, day=OLD_WEEK)],
+    )
+    assert got["too_few"] == 0
+
+
+# ----------------------------------------------------------------- the reviewer's cases, 17 Dec
+def test_whole_page_and_device_reads_saved_at_different_times_are_both_kept() -> None:
+    # CPC, 14 Dec 2026: the device read saved at 07:03 UTC, the whole-page read at 07:22
+    devices = {
+        **row("/a", device="Mobile", day=date(2026, 12, 14)),
+        "window_start": "2026-12-14T07:03:00+00:00",
+    }
+    whole = {**row("/a", day=date(2026, 12, 14)), "window_start": "2026-12-14T07:22:00+00:00"}
+    assert attention.one_window_a_day([devices, whole]) == [devices, whole]
+
+
+def test_a_day_with_only_one_of_the_two_reads_is_not_read_yet() -> None:
+    whole_only = row("/a", day=date(2026, 12, 15))
+    devices_only = row("/a", device="PC", day=date(2026, 12, 6))  # the first, partial read
+    full = [row("/a", day=date(2026, 12, 14)), row("/a", device="Mobile", day=date(2026, 12, 14))]
+    assert attention.read_days([whole_only, devices_only, *full]) == {date(2026, 12, 14)}
+
+
+def test_until_yesterdays_device_rows_are_stored_the_answer_is_kept_one_hour(db: FakeDb) -> None:
+    two_weeks(db)
+    db.tables["cro_behaviour_daily"] = [
+        r
+        for r in db.tables["cro_behaviour_daily"]
+        if not (r["device"] == "Mobile" and r["window_start"].startswith("2026-12-16"))
+    ]
+    now = [0.0]
+    first = attention.kept_for_tab("ridhi", "RBP", date(2026, 12, 17), clock=lambda: now[0])
+    assert first["compare"]["this"]["missing"] == ["2026-12-16"]
+    two_weeks(db)  # the device read is retried and saved
+    now[0] = attention.KEEP_SECONDS + 1
+    again = attention.kept_for_tab("ridhi", "RBP", date(2026, 12, 17), clock=lambda: now[0])
+    assert again["compare"]["this"]["missing"] == []
+
+
+def test_a_device_with_no_sessions_in_either_week_is_too_few_not_new() -> None:
+    got = compared([row("/a", visits=100, day=NOW_WEEK)], [row("/a", visits=100, day=OLD_WEEK)])
+    assert change(got, "/a", "tablet")["verdict"] == "too_few"
+    assert change(got, "/a", "all")["verdict"] == "same"
+
+
+def test_a_tested_change_is_not_hidden_by_a_missing_traffic_count() -> None:
+    old = row("/a", visits=1000, quick=2, day=OLD_WEEK)
+    old["metrics"]["Traffic"] = {}  # no session count, the problem figures still there
+    got = compared([row("/a", visits=1000, quick=10, day=NOW_WEEK)], [old])
+    assert change(got, "/a")["verdict"] == "worse"
+    assert got["counts"]["all"]["worse"] == 1
+
+
+def test_two_opens_at_once_read_once() -> None:
+    import threading
+
+    started, release = threading.Event(), threading.Event()
+    calls: list[int] = []
+
+    def build(brand: str, store: str, today: date) -> dict[str, Any]:
+        calls.append(1)
+        started.set()
+        release.wait(5)
+        return {
+            "notes": {},
+            "to": "2026-12-16",
+            "compare": {"this": {"to": "2026-12-16", "missing": []}},
+        }
+
+    got: list[dict[str, Any]] = []
+
+    def ask() -> None:
+        got.append(attention.kept_for_tab("ridhi", "RBP", date(2026, 12, 17), build=build))
+
+    first = threading.Thread(target=ask)
+    first.start()
+    started.wait(5)
+    second = threading.Thread(target=ask)
+    second.start()
+    release.set()
+    first.join(5)
+    second.join(5)
+    assert len(calls) == 1 and len(got) == 2 and got[0] is got[1]
+
+
+def test_a_page_shows_its_3_newest_changes_once_each_with_the_words_cut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flowmerce.modules.cro import service
+
+    kept: dict[str, Any] = {"notes": {}, "pages": []}
+    monkeypatch.setattr(service.attention, "kept_for_tab", lambda brand, store, today: kept)
+    monkeypatch.setattr(service, "_today", lambda tz, now: date(2026, 12, 17))
+    long = "x" * 300
+    rows = [
+        {"entry_date": f"2026-12-{d:02d}", "change": f"[/collections/all] Change {d}"}
+        for d in (10, 13, 11, 16)
+    ]
+    rows += [
+        {"entry_date": "2026-12-16", "change": "[/collections/all] Change 16"},  # entered twice
+        {"entry_date": "2026-12-15", "change": f"[/products/a] {long}"},
+    ]
+    monkeypatch.setattr(service.data, "change_log", lambda store, since: rows)
+    monkeypatch.setattr(service.data, "recent", lambda key, load, *a, **k: load())
+    got = service.page_attention("ridhi")["changed"]
+    assert [i["change"] for i in got["/collections/all"]] == ["Change 16", "Change 13", "Change 11"]
+    assert got["/products/a"] == [{"date": "2026-12-15", "change": "x" * 200}]

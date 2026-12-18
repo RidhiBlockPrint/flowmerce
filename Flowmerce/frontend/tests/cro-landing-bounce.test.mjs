@@ -30,7 +30,7 @@ test('the card text is 14 px or more', () => {
 test('the card says when the days before could not be read, and shows its dates', () => {
     const start = overview.indexOf('export function LandingBounceCard');
     const card = overview.slice(start, start + 6000);
-    assert.match(card, /d\.errors\?\.pages_prev \? <p[^>]*>Shopify did not send the days before just now/);
+    assert.match(card, /d\.errors\?\.pages_prev \? <p[^>]*>No change shown: Shopify did not answer/);
     assert.match(card, /daysText\(d\.window\.from, d\.window\.to\)/);
     assert.match(overview, /const daysText = \(from, to\) => \(from === to \? fmtDay\(from\)/);
 });
