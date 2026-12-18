@@ -7,7 +7,8 @@
  * refused (it would archive an item someone added meanwhile) and the page reads the lists again. A list item taken
  * out is archived, so posts that use it keep their name.
  * New lead times change the dates of new posts and of open steps when their post next moves; nothing is re-dated now.
- * `more` is what follows on the page: the creators' lists while INSTAGRAM_CREATOR_WORK is on (instagramCreatorLists.jsx).
+ * `more` is what follows on the page: the creators' lists while INSTAGRAM_CREATOR_WORK is on (instagramCreatorLists.jsx)
+ * and the Tracked links while INSTAGRAM_SALES is on; given as a function, it receives the page's answer.
  */
 import { useState } from 'react';
 import { api, useApi } from '../lib/api';
@@ -80,7 +81,7 @@ function ListsForm({ page, onSaved, onReload, more }) {
         <Button variant="primary" icon="check" loading={saving} disabled={saving || !changed} onClick={save}>Save lists</Button>
         {changed ? <span className="muted small">Not saved yet.</span> : null}
       </div>) : null}
-      {more}
+      {typeof more === 'function' ? more(page) : more}
     </div>);
 }
 

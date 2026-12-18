@@ -1,6 +1,15 @@
 # Instagram module, part 3: Instagram sales and home-and-living creator suggestions: plan
 
-**Status (17 Dec 2026):** plan written for the owner's approval; reviewer PASS on the third read. Nothing is built. Phase A needs no new access.
+**Status (18 Dec 2026):** approved as recommended (all ten decisions) by the owner on 18 Dec 2026. **Phase A built**,
+switched off (`INSTAGRAM_SALES`), committed to `next`, not released; `instagram_sales.sql` not run yet. Phase B waits for
+the Instagram token. As built, phase A differs from the text below in these points:
+- `ig_visit_daily` also carries one "all" row per store day, for the share of all orders (no second read).
+- "Where they landed" asks for its data only when opened (a second request on demand, not on page open).
+- The weekly chart reuses the existing line chart (two lines, ads and own) instead of a new bar chart.
+- The shop line is absent until decision 4 names the channel (`sales.SHOP_CHANNELS` is empty).
+- Tracked links are built on the screen and not saved, so they need no settings or SQL.
+- Posts have no store-link field, so a post's "Copy tracked link" has an optional box for the shop page (home if empty).
+- Landing pages added across two currencies show no money, as the brand figures do.
 Phases B and C need a new Instagram token from the owner (the 17 Dec check found the two Meta tokens have only
 `ads_read` and `public_profile`, and see no Instagram account).
 

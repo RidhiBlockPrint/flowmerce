@@ -55,6 +55,11 @@ team's timings, results from each round's discount code). Rules live in two pure
 more tables (`ig_creator`, `ig_collab`); code sales are read from the Sync job's `sq_discount_sales_daily`, never from
 Shopify. Behind `INSTAGRAM_CREATOR_WORK` (off, needs the calendar switch). Phase B (numbers from Meta) is not built.
 
+Part 3, phase A (plan: `docs/plans/instagram-sales-and-creator-finder.md`): Instagram > Sales. Two read-only views
+(`ig_visit_daily`, `ig_visit_pages`) group the Sync job's stored orders by store day and first-visit source, with
+no business rule; the pure file `sales` decides which rows are Instagram ads or our own Instagram and adds them up.
+Tracked links are built on the screen and not saved. Behind `INSTAGRAM_SALES` (off, needs the calendar switch).
+
 ## Implemented: SEO & Blog module (`flowmerce.modules.seo`, migrated from blog-ops)
 
 FastAPI + SQLite app for the blog pipeline of two Shopify stores (topic research, approval, drafting, Shopify drafts, gated publishing, Search Console/GA4 reporting). Entry points: `scripts/run_flowmerce.py` (launcher for both services) or `uvicorn flowmerce.modules.seo.main:app`. Structure: `api.py` (HTTP endpoints), `app.py` (app factory and request guard; API only), `services/` (business logic), `integrations/` (Shopify, Google, Claude clients and health status), `db.py` (SQLite schema and migrations), `auth.py` / `permissions.py` / `audit.py`. The Next.js/React (JavaScript) UI is in `frontend/`. Publishing is gated by approvals and the `ALLOW_LIVE_PUBLISH` switch (off by default); see the legacy README text in `docs/architecture/legacy-blog-ops-README.md`.

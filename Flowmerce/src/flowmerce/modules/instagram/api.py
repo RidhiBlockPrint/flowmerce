@@ -14,6 +14,10 @@ Part 2, Creators and Collaborations (docs/plans/instagram-creators.md), lives un
 /api/instagram/creator-work/ behind INSTAGRAM_CREATOR_WORK (404 while it is off); its missing tables
 name instagram_creator_work.sql. Audit lines name a creator by id and the fields changed, never by
 handle or email, because Forget cannot reach the shared audit log.
+Part 3 phase A, Sales (docs/plans/instagram-sales-and-creator-finder.md), is /api/instagram/sales
+behind INSTAGRAM_SALES (404 while it is off). It only reads; missing views come back inside the
+answer (available false), so the page shows a Notice. Money is emptied on the server for anyone
+without Full access to Instagram or Home (owner's decision 5).
 """
 
 from __future__ import annotations
@@ -28,8 +32,8 @@ from ..seo.audit import audit
 from ..seo.auth import require_perm
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import collab_service, creator_frame, creator_service, service
-from .config import calendar_on, creator_work_on
+from . import collab_service, creator_frame, creator_service, sales, sales_service, service
+from .config import calendar_on, creator_work_on, sales_on
 
 instagram = APIRouter(prefix="/api/instagram")
 
@@ -152,6 +156,29 @@ def lists(request: Request) -> dict[str, Any]:
     """The team's lists, lead times and days off."""
     require_perm(request, "view")
     return _call(lambda: service.lists_page(_now()))
+
+
+@instagram.get("/sales")
+def sales_figures(request: Request, brand: str = "all", period: str = "30") -> dict[str, Any]:
+    """Instagram > Sales: orders and net sales Instagram brought, against the period before."""
+    user = require_perm(request, "view")
+    out = _sales_call(lambda: sales_service.sales_page(brand, period, _now()))
+    return out if sales.sees_money(user.get("access")) else sales.without_money(out)
+
+
+@instagram.get("/sales/pages")
+def sales_pages(request: Request, brand: str = "all", period: str = "30") -> dict[str, Any]:
+    """Where they landed: the store pages Instagram visitors first opened (read when opened)."""
+    user = require_perm(request, "view")
+    out = _sales_call(lambda: sales_service.landing_pages(brand, period, _now()))
+    return out if sales.sees_money(user.get("access")) else sales.without_money(out)
+
+
+def _sales_call[T](fn: Callable[[], T]) -> T:
+    """As _call, and switched off with INSTAGRAM_SALES too."""
+    if calendar_on() and not sales_on():
+        raise HttpError(404, "Instagram sales are switched off (INSTAGRAM_SALES).", "not_found")
+    return _call(fn)
 
 
 # ------------------------------------------------------------------------------------------ saves

@@ -6,6 +6,8 @@
  * address (?post=<id>), so a step's link lands on its own page with that post open, and Back returns.
  * Part 2 (owner, 17 Dec 2026; docs/plans/instagram-creators.md): Creators and Collaborations, with a creator (?creator=)
  * or a gift round (?collab=) opening over the page the same way; hidden while INSTAGRAM_CREATOR_WORK is off.
+ * Part 3 phase A (owner, 18 Dec 2026; docs/plans/instagram-sales-and-creator-finder.md): Sales, and the Tracked links on
+ * Lists; hidden while INSTAGRAM_SALES is off.
  * The whole module is hidden while INSTAGRAM_CALENDAR is off; the server answers "switched off" if opened anyway. */
 import { useRef, useState } from 'react';
 import { useApp, useBrandParam } from '../lib/app';
@@ -19,6 +21,7 @@ import { CreatorDrawer, CreatorsPage } from '../components/instagramCreators';
 import { IdeasPage } from '../components/instagramIdeas';
 import { ListsPage } from '../components/instagramLists';
 import { PostDrawer } from '../components/instagramPost';
+import { SalesPage, TrackedLinksCard } from '../components/instagramSales';
 import { TodayPage } from '../components/instagramToday';
 import { PostRev, WorkPage } from '../components/instagramWork';
 import { PageHead } from '../components/ui';
@@ -32,7 +35,8 @@ const SUB = {
     verification: 'Posts to check before they go out. Send one back to Script or Editing with a note.',
     creators: 'Creators to gift: the numbers you read on the profile, the four gates, the score and the decision.',
     collabs: 'Barter gift rounds, never paid: reaching out, the gift, the post and what its code sold.',
-    lists: 'Purposes, pillars, formats, lead times and days off, for both brands; and the creator lists.',
+    sales: 'Orders and net sales Instagram brought, by how the buyer first arrived: our ads or our own posts, bio and stories.',
+    lists: 'Purposes, pillars, formats, lead times and days off, for both brands; the creator lists and the tracked links.',
 };
 
 export default function Instagram() {
@@ -40,6 +44,7 @@ export default function Instagram() {
     const brand = useBrandParam();
     const { me } = useApp();
     const creatorWorkOn = !(me?.pagesOff ?? []).includes('instagramCreatorWork');
+    const salesOn = !(me?.pagesOff ?? []).includes('instagramSales');
     const tab = PAGE_TABS.includes(sp.get('tab')) ? sp.get('tab') : 'today';
     const post = sp.get('post');
     const creator = sp.get('creator');
@@ -70,7 +75,11 @@ export default function Instagram() {
         {['scripting', 'shoot', 'verification'].includes(tab) ? <WorkPage key={tab} kind={tab} brand={brand}/> : null}
         {tab === 'creators' ? <CreatorsPage brand={brand} open={open}/> : null}
         {tab === 'collabs' ? <CollabsPage brand={brand} open={open}/> : null}
-        {tab === 'lists' ? <ListsPage more={creatorWorkOn ? <CreatorListsCard/> : null}/> : null}
+        {tab === 'sales' ? <SalesPage brand={brand}/> : null}
+        {tab === 'lists' ? <ListsPage more={(page) => (<>
+          {creatorWorkOn ? <CreatorListsCard/> : null}
+          {salesOn ? <TrackedLinksCard brands={page.brands}/> : null}
+        </>)}/> : null}
       </PostRev.Provider>
       {post ? <PostDrawer key={post} postId={post} onClose={close('post')} onChanged={onChanged}/> : null}
       {creator ? <CreatorDrawer key={creator} creatorId={creator} onClose={close('creator')} onChanged={onChanged} openCollab={(id) => open('collab', id)}/> : null}

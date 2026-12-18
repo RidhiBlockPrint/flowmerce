@@ -2,6 +2,31 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Instagram > Sales and tracked links, switched off)
+
+### Added
+- **Instagram module, part 3, phase A** (owner, 18 Dec 2026: "approve the plan as recommended, build phase A";
+  `docs/plans/instagram-sales-and-creator-finder.md`), behind `INSTAGRAM_SALES` (off; works only while
+  `INSTAGRAM_CALENDAR` is on). No new access, no outside call, no background job.
+  - **Instagram > Sales** (new sidebar page, before Creators): orders and net sales Instagram brought over 7, 30 or 90
+    days against the days before, each brand on its own store day. Counted from the buyer's first visit as Shopify
+    records it: "Instagram ads" (an Instagram visit tagged as paid) and "Our own Instagram" (posts, bio, stories,
+    tagged `utm_source=instagram`/`ig`). Test, cancelled and fully refunded orders are left out; net is total minus
+    refunds. Share of all orders, 13 weeks as a chart, and creator-code sales beside the total, never added (they
+    may count later-refunded orders). On All the brands are added, with each brand's figure under it; money is
+    never added across two currencies. "Where they landed" (top store pages) loads only when opened.
+  - **Who sees money** (owner's decision 5): owners, admins and Full access to Instagram or Home. View-only roles get
+    orders and shares; the server empties the amounts.
+  - **Tracked links**: a card on Lists with each brand's bio and story links (and one with the team's own word),
+    and a "Copy tracked link" box on every post, tagged with the post's short name and format. Built on the screen,
+    nothing saved; changing the bio is done on Instagram.
+  - **Database**: two read-only grouping views, `ig_visit_daily` and `ig_visit_pages`
+    (`new-database-sql/instagram_sales.sql`, rollback drops only the views). **Not run yet**: the page says which
+    file to run until it is. One page open reads the visit view once (1 read of 1,000 rows for 7/30 days, 2 for
+    90 days, measured on the database at about 0.1 s) and the creator codes beside it.
+  - The "Facebook & Instagram shop" line stays hidden until the owner names sales channels 2329312 / 3890849
+    (decision 4).
+
 ## 2026-12-18 (Ads: fixes from the tester review)
 
 ### Fixed

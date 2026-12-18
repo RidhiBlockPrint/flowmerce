@@ -201,7 +201,7 @@ test('no CRO text tells a "view" person to press a button they do not have', () 
 
 // ---------------- Instagram at "view" (owner, 17 Dec 2026) ----------------
 
-const ig = Object.fromEntries(['Calendar', 'Ideas', 'Lists', 'Post', 'Work', 'Creators', 'Collabs', 'CreatorLists'].map((n) => [n, read(`../src/components/instagram${n}.jsx`)]));
+const ig = Object.fromEntries(['Calendar', 'Ideas', 'Lists', 'Post', 'Work', 'Creators', 'Collabs', 'CreatorLists', 'Sales'].map((n) => [n, read(`../src/components/instagram${n}.jsx`)]));
 
 test('the Instagram pieces that send changes are the ones listed here (a new one must decide about "view" too)', () => {
     assert.deepEqual(Object.fromEntries(Object.entries(ig).map(([n, src]) => [n, senders(src)])), {
@@ -209,6 +209,8 @@ test('the Instagram pieces that send changes are the ones listed here (a new one
         Post: ['MoveOffer', 'Warnings', 'Steps', 'PostFields', 'NewPostDialog'], Work: ['StepRow'],
         // Part 2 (17 Dec 2026): the creator and round panels save through useRecordSave, in Creators.
         Creators: ['AddCreatorDialog', 'useRecordSave', 'Rounds', 'Danger'], Collabs: [], CreatorLists: ['CreatorListsForm'],
+        // Part 3 (18 Dec 2026): Sales, the tracked links and the post's link only read and copy; nothing is saved.
+        Sales: [],
     });
 });
 

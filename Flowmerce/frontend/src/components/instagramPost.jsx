@@ -17,9 +17,10 @@
  */
 import { useState } from 'react';
 import { api, useApi } from '../lib/api';
-import { useChangeable } from '../lib/app';
+import { useApp, useChangeable } from '../lib/app';
 import { fmtDateTime, fmtDay } from '../lib/format';
 import { STATE_LABEL, STEP_LABEL, FLAG_LABEL, FLAG_TONE, changedFields, footageLinks, historyText, labelOf, newId, personName, postTimes, stepHref, storeDateTime } from '../lib/instagram';
+import { PostLinkButton } from './instagramSales';
 import { Dialog, Drawer, useToast } from './overlays';
 import { BrandTag, Button, ErrorState, Field, LoadingBlock, Pill } from './ui';
 
@@ -50,6 +51,8 @@ export function PostDrawer({ postId, onClose, onChanged }) {
 function PostBody({ page, onSaved, onReload }) {
     const p = page.post;
     const canChange = useChangeable('instagram');
+    const { me } = useApp();
+    const salesOn = !(me?.pagesOff ?? []).includes('instagramSales');
     const save = useSave(p, onSaved, onReload);
     const zone = page.brands?.[p.brand]?.timezone ?? 'America/New_York';
     return (<div className="col" style={{ gap: 16, padding: '16px 18px 24px' }}>
@@ -68,6 +71,7 @@ function PostBody({ page, onSaved, onReload }) {
       {/* Kept by post and date, not version: a step saved meanwhile raises the version and must not wipe unsaved
           typing; a post moved (here or with "Move to") shows its new date. */}
       <PostFields key={`${p.id}:${p.publish_at}`} page={page} zone={zone} canChange={canChange} save={save}/>
+      {salesOn ? <PostLinkButton post={p} brands={page.brands}/> : null}
       <History lines={page.history} people={page.people}/>
     </div>);
 }

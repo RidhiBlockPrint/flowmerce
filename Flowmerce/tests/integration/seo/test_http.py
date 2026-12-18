@@ -60,8 +60,19 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("CREATIVE_CREATORS", "on")
     monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
     monkeypatch.setenv("INSTAGRAM_CREATOR_WORK", "on")
+    monkeypatch.setenv("INSTAGRAM_SALES", "on")
     monkeypatch.setenv("CRO_CHECKOUT_WHY", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
+
+
+@pytest.mark.parametrize(("calendar", "sales", "hidden"), [("on", "", True), ("on", "off", True), ("", "on", True),
+                                                           ("on", "on", False)])
+def test_instagram_sales_shows_only_with_its_switch_and_the_calendar(app, monkeypatch, calendar, sales, hidden):
+    # Owner, 18 Dec 2026: Instagram > Sales waits for INSTAGRAM_SALES, and the whole module for INSTAGRAM_CALENDAR.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", calendar)
+    monkeypatch.setenv("INSTAGRAM_SALES", sales)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramSales" in pages_off) is hidden
 
 
 @pytest.mark.parametrize(("setting", "card_off"), [("", True), ("off", True), ("on", False)])

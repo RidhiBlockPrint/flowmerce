@@ -93,7 +93,7 @@ export function seed(db) { ensure(db); }
 function frame(ig) {
   const lists = ig.lists ?? Object.fromEntries(Object.entries(LISTS).map(([k, rows]) => [k, rows.map(([key, label, colour]) => ({ key, label, colour }))]));
   return {
-    today: today(), team_timezone: 'Asia/Kolkata', brands: { ridhi: { timezone: ZONES.ridhi }, cpc: { timezone: ZONES.cpc } },
+    today: today(), team_timezone: 'Asia/Kolkata', brands: { ridhi: { timezone: ZONES.ridhi, storefront: 'ridhiblockprint.com' }, cpc: { timezone: ZONES.cpc, storefront: 'cottonprintclub.com' } },
     lists, lead_times: ig.lead_times ?? clone(LEAD), days_off: ig.days_off, lists_version: ig.lists_version ?? 0, people: PEOPLE,
     steps: STEPS.map((key) => ({ key, label: STEP_LABEL[key] })),
   };

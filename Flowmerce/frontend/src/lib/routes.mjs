@@ -136,6 +136,8 @@ export const NAV = [
         { to: '/instagram', tab: 'scripting', label: 'Scripting', icon: 'edit', switch: 'instagramCalendar' },
         { to: '/instagram', tab: 'shoot', label: 'Shoot & edit', icon: 'video', switch: 'instagramCalendar' },
         { to: '/instagram', tab: 'verification', label: 'Verification', icon: 'checkCircle', switch: 'instagramCalendar' },
+        // Part 3 phase A (owner, 18 Dec 2026; docs/plans/instagram-sales-and-creator-finder.md): what Instagram sold.
+        { to: '/instagram', tab: 'sales', label: 'Sales', icon: 'trend', switch: 'instagramSales' },
         // Part 2 (owner, 17 Dec 2026; docs/plans/instagram-creators.md): influencer research and barter gifting.
         { to: '/instagram', tab: 'creators', label: 'Creators', icon: 'users', switch: 'instagramCreatorWork' },
         { to: '/instagram', tab: 'collabs', label: 'Collaborations', icon: 'send', switch: 'instagramCreatorWork' },

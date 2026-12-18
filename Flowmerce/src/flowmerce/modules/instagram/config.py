@@ -12,6 +12,7 @@ import os
 
 import httpx
 
+from ..seo.config import config as seo_config
 from ..shipping.config import shipping_config
 from ..shipping.supabase import SupabaseClient
 
@@ -43,6 +44,21 @@ def creator_work_on() -> bool:
     Creators group; everything the team wrote stays stored."""
     on = (os.environ.get("INSTAGRAM_CREATOR_WORK") or "").strip().lower() in SWITCH_ON_WORDS
     return on and calendar_on()
+
+
+def sales_on() -> bool:
+    """Instagram > Sales and the tracked links (owner, 18 Dec 2026; plan:
+    docs/plans/instagram-sales-and-creator-finder.md, phase A). Off until INSTAGRAM_SALES=on, and
+    only while INSTAGRAM_CALENDAR is on too. Run new-database-sql/instagram_sales.sql first.
+    Switching it off hides the page, the Tracked links card and the post's link button; it stores
+    nothing, so there is nothing to undo."""
+    on = (os.environ.get("INSTAGRAM_SALES") or "").strip().lower() in SWITCH_ON_WORDS
+    return on and calendar_on()
+
+
+def storefront(brand: str) -> str:
+    """The brand's shop address (ridhiblockprint.com), from SEO's brand settings: defined once."""
+    return str(seo_config.brands[brand].storefront_domain)
 
 
 _client: SupabaseClient | None = None

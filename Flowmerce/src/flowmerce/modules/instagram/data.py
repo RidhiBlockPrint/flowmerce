@@ -72,8 +72,8 @@ def now_iso() -> str:
 
 # ------------------------------------------------------------------------------------------ stores
 def store(brand: str, c: SupabaseClient | None = None) -> dict[str, Any]:
-    """The brand's flowmerce.store row (id, workspace_id, code, timezone), kept for the process's
-    life (a store's id and time zone do not change)."""
+    """The brand's flowmerce.store row (id, workspace_id, code, timezone, currency), kept for the
+    process's life (a store's id, time zone and currency do not change)."""
     code = BRAND_STORE[brand]
     hit = _stores.get(code)
     if hit is not None:
@@ -81,7 +81,9 @@ def store(brand: str, c: SupabaseClient | None = None) -> dict[str, Any]:
     rows = (
         _client(c)
         .select(
-            "store", [("select", "id,workspace_id,code,timezone"), ("code", f"eq.{code}")], limit=1
+            "store",
+            [("select", "id,workspace_id,code,timezone,currency"), ("code", f"eq.{code}")],
+            limit=1,
         )
         .rows
     )

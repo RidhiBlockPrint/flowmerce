@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo
 
 from ..shipping.supabase import SupabaseError
 from . import checks, data, workflow
-from .config import BRANDS, TEAM_TIMEZONE, creator_work_on
+from .config import BRANDS, TEAM_TIMEZONE, creator_work_on, storefront
 
 log = logging.getLogger(__name__)
 
@@ -426,7 +426,13 @@ def _frame(
     return {
         "today": workflow.team_today(now, TEAM_TIMEZONE).isoformat(),
         "team_timezone": TEAM_TIMEZONE,
-        "brands": {_brand_of(s["id"]): {"timezone": s["timezone"]} for s in stores},
+        "brands": {
+            _brand_of(s["id"]): {
+                "timezone": s["timezone"],
+                "storefront": storefront(_brand_of(s["id"])),
+            }
+            for s in stores
+        },
         **_list_parts(workspace, stored),
         "people": data.team(workspace),
         "steps": [{"key": s, "label": workflow.STEP_LABELS[s]} for s in workflow.STEPS],
