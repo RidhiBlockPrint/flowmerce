@@ -100,6 +100,12 @@ export function limitText(key, limits) {
     return `Good: ${f(l.good)} or less · poor above ${f(l.poor)}`;
 }
 
+/** Google's good limit alone ("2.50 s or less"), from the server's `limits`; '' without one. */
+export function goodIs(key, limits) {
+    const l = limits?.[key];
+    return l ? `${benchFigure(key, l.good)} or less` : '';
+}
+
 /** Google's rating as a mark: colour plus a word, so it is never told by colour alone. */
 export const RATING = {
     good: { label: 'Good', lane: 'lane-live' },
@@ -188,6 +194,67 @@ export const DEVICES = [
     { key: 'mobile', label: 'Phones', shopify: 'Mobile' },
     { key: 'desktop', label: 'Computers', shopify: 'Desktop' },
 ];
+
+/* ------------------------------------------------------------------ "Us against the benchmark"
+ * Owner, 18 Dec 2026 (docs/plans/cro-speed-benchmark.md). The best competitor, our place and what to fix first are
+ * worked out on the server (modules/cro/speed_benchmark.py); here they only get their words. */
+const ON_DEVICE = { mobile: 'on phones', desktop: 'on computers' };
+
+/** A figure on the benchmark card: a tap in whole milliseconds, as the tap section below says it ("228 ms"); no jumping
+ * as "0.00", because "none" beside a competitor's name reads as "no competitor"; the others as everywhere on Site health. */
+export function benchFigure(key, v) {
+    if (key === 'cls' && v === 0) return '0.00';
+    if (key !== 'inp' || v === null || v === undefined) return fmtMeasure(key, v);
+    return `${Math.ceil(Number(v))} ms`;
+}
+
+/** The card's answer in one line: how many main figures are good, and the one to fix first with its limit. */
+export function benchAnswer(b, limits) {
+    if (!b.of) return 'Google has too few Chrome page loads to judge the store yet.';
+    if (!b.fix) return b.of === 1 ? 'The one main figure Google has is good.' : `All ${b.of} main figures are good.`;
+    const { device, key } = b.fix;
+    const us = b.rows.find((r) => r.device === device && r.key === key)?.us;
+    const said = { lcp: 'the main content shows in', inp: 'the page reacts to a tap in', cls: 'the page jumps while loading by' }[key];
+    return `${b.good} of ${b.of} main figures ${b.good === 1 ? 'is' : 'are'} good. Fix first: ${ON_DEVICE[device]}, ${said} ${benchFigure(key, us)}; good is ${goodIs(key, limits)}.`;
+}
+
+/** 1 -> "1st", 2 -> "2nd", 11 -> "11th", 22 -> "22nd". */
+export function ordinal(n) {
+    const teen = n % 100 >= 11 && n % 100 <= 13;
+    return `${n}${teen ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'}`;
+}
+
+/** Our place among the compared competitors ("5th of 6"); '' when there is none to give. */
+export function placeText(row) {
+    return row.place ? `${ordinal(row.place)} of ${row.place_of}` : '';
+}
+
+/** Whose the best competitor figure is: "Pomegranate", or "John Robshaw and 2 more" when several share it. */
+export function bestNames(names) {
+    if (!names?.length) return '';
+    return names.length === 1 ? names[0] : `${names[0]} and ${names.length - 1} more`;
+}
+
+/** Where the competitors' figures come from, for the info mark; '' when none is compared. */
+export function rivalsText(b, day) {
+    if (!b.competitors) return '';
+    const who = b.competitors === 1 ? 'the 1 brand' : `the ${b.competitors} brands`;
+    return ` Competitors: the same record${b.competitors_to ? `, 28 days to ${day(b.competitors_to)}` : ''}, for ${who} ticked "compare speed" on Competitors. Our place counts only those with a figure.`;
+}
+
+/** What to do about a figure that is not good, in one line; null for a good or missing one. `onPage` says which
+ * sections it can point to: `tap` ("Why taps are slow on phones") and `lab` (the lab test's fixes). */
+export function benchAdvice(row, onPage = {}) {
+    if (!row.rating || row.rating === 'good') return null;
+    if (row.key === 'inp' && row.device === 'mobile' && onPage.tap) return 'See "Why taps are slow on phones" below for what to fix.';
+    return {
+        lcp: `Make the top photo smaller and let it load first.${onPage.lab ? ' The lab test below lists the biggest fix for each page.' : ''}`,
+        inp: 'Apps and tracking scripts keep the page busy. Remove the ones we do not need and load the rest later.',
+        cls: 'Give photos, banners and app blocks a fixed space, so nothing moves while they load.',
+        fcp: 'Fewer apps and scripts should load before the page shows.',
+        ttfb: 'Ask the developer which apps and theme code slow down every page.',
+    }[row.key];
+}
 
 /* ------------------------------------------------------------------ "Why taps are slow on phones"
  * CRO tap checks (owner, 16 Dec 2026; docs/plans/cro-tap-checks.md). The checks, fixes, places and people come from

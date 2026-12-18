@@ -22,10 +22,11 @@ import { BestPagesCard, DayStrip, GaugeCard, HealthTile, HeatmapCard, InfoMark, 
 import { FunnelByPage, LandingCompare, PageDive, PagesDaily } from '../components/croLanding';
 import { PageGrid, StepCards, WhyCard } from '../components/croDropPoints';
 import { DateRangePicker } from '../components/croDates';
-import { LabTests, RealVisits, TapChecks, VisitorReport } from '../components/croSiteHealth';
+import { Benchmark, LabTests, RealVisits, TapChecks } from '../components/croSiteHealth';
 import { ClarityLinks, PageAttention } from '../components/croAttention';
 import { VisitorJourney } from '../components/croJourney';
 import { BundlesCard } from '../components/croBundles';
+import { Decisions } from '../components/croDecisions';
 import { CheckoutWhy } from '../components/croCheckoutWhy';
 import { PaceRows, monthPaceText } from '../components/croGoalPace';
 import { HomepageIdeas } from '../components/croHomepage';
@@ -930,11 +931,11 @@ function GridCard({ rq }) {
 /* ------------------------------------------------------------------ Site health */
 /**
  * Site health (owner, 10 Dec 2026: next to the Overview, in plain words): real visits on phones and computers side by
- * side, Google's report of real Chrome visits and Google's daily lab test of the busiest pages (components/
+ * side, our figures against Google's benchmark and the competitors, and Google's daily lab test of the busiest pages (components/
  * croSiteHealth.jsx), then the daily loading-time chart, speed by page type and for the busiest phone pages, and site
  * search. One request; the Google figures are read once a day in the background and stored, never when the page opens.
  */
-const SPEED_NOTE_TITLE = { lab: 'Lab tests not shown.', field: 'Chrome report not shown.', tap: 'Tap checks not shown.',
+const SPEED_NOTE_TITLE = { lab: 'Lab tests not shown.', field: 'Us against the benchmark not shown.', rivals: 'Competitors not compared.', tap: 'Tap checks not shown.',
     tap_lab: 'Some tap checks not checked.', tap_home: 'Some tap checks not checked.' };
 function SiteHealthTab({ rq }) {
     const q = useApi(`/cro/site-health${qs(rq)}`);
@@ -944,11 +945,11 @@ function SiteHealthTab({ rq }) {
         {d.late_note ? <Notice tone="info" icon="clock">{d.late_note}</Notice> : null}
         {Object.entries(d.speed_notes ?? {}).map(([k, msg]) => <Notice key={k} tone="info" title={SPEED_NOTE_TITLE[k] ?? 'Google speed figures not shown.'}>{msg}</Notice>)}
         <div className="layout-grid">
+          <Benchmark b={d.benchmark} limits={d.limits} onPage={{ tap: Boolean(d.tap), lab: Boolean(d.speed?.lab) }}/>
           <RealVisits devices={d.devices} limits={d.limits}/>
           {d.trend.length > 1 ? (<Card className="span-12" title={<>Phone loading time by day <InfoMark text="When the main content shows (LCP), for 3 in 4 phone page loads. Dashed line: Google's 2.5 s limit."/></>}>
             <LineChart ariaLabel="Phone loading time by day" height={200} yFormat={(v) => `${v.toFixed(1)} s`} extremes="low"
               refLine={{ y: 2.5, label: 'Good: 2.5 s' }} series={[seriesOf(d.trend, 'lcp_s', 'lcp', 'Loading time', 'var(--info)')]}/></Card>) : null}
-          <VisitorReport field={d.speed?.field} limits={d.limits}/>
           <TapChecks tap={d.tap}/>
           <LabTests lab={d.speed?.lab} limits={d.limits}/>
           {d.speed_available ? (<Card className="span-12" title="Phone speed by page type" flush>
@@ -1806,13 +1807,14 @@ const EXP_METRIC = { conversion_rate: 'conversion_rate', added_to_cart_rate: 'ad
  * whole team sees; "Start experiment" opens the Experiments tab with the form filled in.
  */
 function RecommendationsTab({ brand, onExperiment, onTab }) {
-    // Two requests (GET /api/batch, the "Light pages" rule): the plan, the fixes' results and the morning brief (the
+    // Two requests (GET /api/batch, the "Light pages" rule): the plan, the fixes' results, the decisions and the morning brief (the
     // server keeps the recommendations 15 minutes, and the brief reuses them); and Claude's advice with the store
     // notes, which is asked again every few seconds while Claude is writing, so it stays small.
-    const { q, exps, brief } = useBatch({
+    const { q, exps, brief, decisions } = useBatch({
         q: `/cro/recommendations${qs({ brand })}`,
         exps: `/cro/experiments${qs({ brand })}`,
         brief: `/cro/brief${qs({ brand })}`,
+        decisions: `/cro/decisions${qs({ brand })}`,   // { on: false } while CRO_DECISIONS is off
     });
     const { advice, notes } = useBatch({ advice: `/cro/ai-advice${qs({ brand })}`, notes: `/cro/store-notes${qs({ brand })}` }, { remember: false });
     const toast = useToast();
@@ -1852,8 +1854,9 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
         finally { setSaving(null); }
     };
     return (<div className="col" style={{ gap: 16 }}>
-    {/* Meeting order (2026-11-30): results of fixes when there are any, Claude's plan, every action ranked by money,
+    {/* What to do now comes first (owner, 18 Dec 2026). Then the meeting order (2026-11-30): results of fixes when there are any, Claude's plan, every action ranked by money,
         then the morning brief and the store notes. */}
+    <Decisions key={brand} q={decisions} brand={brand} canChange={canChange}/>
     <FixResults brand={brand} onTab={onTab} q={exps}/>
     <AiAdvice brand={brand} onExperiment={startExperiment ? (a) => startExperiment(experimentFrom(a)) : null} q={advice}/>
     <div className="cro-sec">All actions, ranked by money</div>

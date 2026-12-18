@@ -3,7 +3,7 @@
 // a limit never rounded onto the wrong side, change and fix lines, and the demo answer the tab reads.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, TAP_STATE, changeText, fixText, fmtMeasure, fmtSeconds, fmtShift, judgeFrom, limitText, sayMeasure, tapAnswer } from '../src/lib/speed.js';
+import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, TAP_STATE, benchAdvice, benchAnswer, benchFigure, bestNames, changeText, fixText, fmtMeasure, fmtSeconds, fmtShift, goodIs, judgeFrom, limitText, ordinal, placeText, rivalsText, sayMeasure, tapAnswer } from '../src/lib/speed.js';
 import { RATING as CRO_RATING, VITALS, fmtVital } from '../src/lib/cro.js';
 import { demoRequest } from '../src/demo/index.js';
 
@@ -112,7 +112,7 @@ test('the demo Site health answer has what the tab reads: five measures, lab tes
     assert.equal(pages[0].path, '/');
     assert.equal(pages[0].devices.mobile.status, 'did_not_finish');
     assert.ok(pages.every((p) => p.devices.mobile && p.devices.desktop));
-    assert.equal(d.speed.field.desktop.status, 'no_data');
+    assert.equal(d.speed.field.desktop.status, 'ok');
     assert.deepEqual(d.speed_notes, {});
 });
 
@@ -133,6 +133,71 @@ test('the speed tile and tables speak plain words: no LCP, INP or CLS on screen 
     assert.equal(plainVital('cls', 0.3, 'poor'), 'A lot');
     assert.equal(plainVital('cls', 0.123, undefined), '0.13');
     assert.equal(plainVital('lcp', null, 'good'), '—');
+});
+
+// "Us against the benchmark" (owner, 18 Dec 2026; docs/plans/cro-speed-benchmark.md)
+const LIMITS = { lcp: { good: 2500, poor: 4000 }, inp: { good: 200, poor: 500 }, cls: { good: 0.1, poor: 0.25 }, fcp: { good: 1800, poor: 3000 }, ttfb: { good: 800, poor: 1800 } };
+const bench = (over) => ({ good: 5, of: 6, fix: { device: 'mobile', key: 'inp' }, rows: [{ device: 'desktop', key: 'inp', us: 131 }, { device: 'mobile', key: 'inp', us: 228 }], ...over });
+
+test('the benchmark answer says how many figures are good and what to fix first, with our figure and the limit', () => {
+    assert.equal(benchAnswer(bench(), LIMITS), '5 of 6 main figures are good. Fix first: on phones, the page reacts to a tap in 228 ms; good is 200 ms or less.');
+    assert.equal(benchAnswer(bench({ good: 1, of: 3, fix: { device: 'desktop', key: 'lcp' }, rows: [{ device: 'desktop', key: 'lcp', us: 2501 }] }), LIMITS),
+        '1 of 3 main figures is good. Fix first: on computers, the main content shows in 2.51 s; good is 2.50 s or less.');
+    assert.match(benchAnswer(bench({ fix: { device: 'mobile', key: 'cls' }, rows: [{ device: 'mobile', key: 'cls', us: 0.3 }] }), LIMITS), /the page jumps while loading by 0\.30; good is 0\.10 or less\.$/);
+    assert.equal(benchAnswer(bench({ good: 6, fix: null }), LIMITS), 'All 6 main figures are good.');
+    assert.equal(benchAnswer(bench({ good: 1, of: 1, fix: null }), LIMITS), 'The one main figure Google has is good.');
+    assert.equal(benchAnswer(bench({ good: 0, of: 0, fix: null, rows: [] }), LIMITS), 'Google has too few Chrome page loads to judge the store yet.');
+});
+
+test('benchmark figures: a tap in whole milliseconds and never rounded onto the good side', () => {
+    assert.equal(benchFigure('inp', 200), '200 ms');
+    assert.equal(benchFigure('inp', 200.2), '201 ms');
+    assert.equal(benchFigure('lcp', 890), '0.89 s');
+    assert.equal(benchFigure('cls', 0), '0.00');   // "none" beside a name would read as no competitor
+    assert.equal(benchFigure('cls', 0.101), '0.11');
+    assert.equal(benchFigure('inp', null), '—');
+    assert.equal(goodIs('inp', LIMITS), '200 ms or less');
+    assert.equal(goodIs('cls', LIMITS), '0.10 or less');
+    assert.equal(goodIs('lcp', undefined), '');
+});
+
+test('our place and the best competitor in words', () => {
+    assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 101, 111].map(ordinal), ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '101st', '111th']);
+    assert.equal(placeText({ place: 5, place_of: 6 }), '5th of 6');
+    assert.equal(placeText({ place: null, place_of: null }), '');
+    assert.equal(bestNames(['Pomegranate']), 'Pomegranate');
+    assert.equal(bestNames(['John Robshaw', 'Les Indiennes', 'Saffron Marigold']), 'John Robshaw and 2 more');
+    assert.equal(bestNames([]), '');
+});
+
+test('advice only for a figure that is not good; phone taps point to the section below only when it is there', () => {
+    assert.equal(benchAdvice({ key: 'inp', device: 'mobile', rating: 'good' }, { tap: true }), null);
+    assert.equal(benchAdvice({ key: 'inp', device: 'mobile', rating: null }, { tap: true }), null);
+    const tapAdvice = (device, tap) => benchAdvice({ key: 'inp', device, rating: 'needs_improvement' }, { tap });
+    assert.match(tapAdvice('mobile', true), /Why taps are slow on phones/);
+    assert.doesNotMatch(tapAdvice('mobile', false), /Why taps/);
+    assert.doesNotMatch(tapAdvice('desktop', true), /Why taps/);
+    for (const key of FIELD_KEYS) assert.ok(benchAdvice({ key, device: 'desktop', rating: 'poor' }), key);
+    const lcp = { key: 'lcp', device: 'mobile', rating: 'poor' };
+    assert.match(benchAdvice(lcp, { lab: true }), /The lab test below/);
+    assert.doesNotMatch(benchAdvice(lcp, { tap: true }), /lab test/);   // never points to a card that is not there
+});
+
+test('the info mark says whose figures and from when, also for one brand or none with a figure', () => {
+    const day = (d) => `<${d}>`;
+    assert.equal(rivalsText({ competitors: 5, competitors_to: '2026-12-12' }, day), ' Competitors: the same record, 28 days to <2026-12-12>, for the 5 brands ticked "compare speed" on Competitors. Our place counts only those with a figure.');
+    assert.match(rivalsText({ competitors: 1, competitors_to: null }, day), /^ Competitors: the same record, for the 1 brand ticked/);
+    assert.equal(rivalsText({ competitors: 0, competitors_to: null }, day), '');
+    assert.equal(rivalsText({ competitors: null, competitors_to: null }, day), '');
+});
+
+test('the demo benchmark agrees with itself and with the demo Chrome report', async () => {
+    const d = await demoRequest('GET', '/cro/site-health?brand=ridhi');
+    const b = d.benchmark;
+    const main = b.rows.filter((r) => r.main);
+    assert.deepEqual([b.good, b.of], [main.filter((r) => r.rating === 'good').length, main.length]);
+    for (const r of b.rows) assert.equal(r.us, d.speed.field[r.device][r.key].p75, `${r.device} ${r.key}`);
+    assert.match(benchAnswer(b, d.limits), /^5 of 6 .* on phones, the page reacts to a tap in 218 ms/);
 });
 
 // "Why taps are slow on phones" (owner, 16 Dec 2026; docs/plans/cro-tap-checks.md)

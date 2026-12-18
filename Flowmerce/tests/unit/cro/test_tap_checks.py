@@ -729,11 +729,12 @@ def test_competitors_beating_our_figure_are_counted_from_one_small_read(
     monkeypatch.setenv("CRO_COMPETITORS", "on")
     asked: list[str] = []
 
-    def figures(brand: str, now: datetime) -> list[int | None]:
+    def figures(brand: str, now: datetime, together: object) -> list[dict[str, Any]]:
         asked.append(brand)
-        return [179, 240, None]
+        # the desktop figure is never mistaken for the phone one
+        return [{"phone": {"inp": v}, "desktop": {"inp": 10}} for v in (179, 240, None)]
 
-    monkeypatch.setattr(tap_checks.competitor_speed, "phone_tap_figures", figures)
+    monkeypatch.setattr(tap_checks.competitor_speed, "kept_figures", figures)
     tap = tap_checks.for_tab("RBP", LOCAL_NOON)["tap"]
     assert tap["competitors"] == {"with_figure": 2, "faster": 1} and asked == ["ridhi"]
 

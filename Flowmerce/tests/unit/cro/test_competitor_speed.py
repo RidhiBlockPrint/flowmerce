@@ -271,31 +271,76 @@ def test_the_page_shows_the_latest_week_its_rating_and_the_phone_trend() -> None
     assert view["listed"] == 1 and view["last_checked"] == "2026-12-08T05:00:00+00:00"
 
 
-def test_site_healths_tap_checks_get_each_competitors_newest_phone_tap_figure() -> None:
+def week(origin: str, device: str, end: str, lcp: Any, inp: Any, cls: Any) -> dict[str, Any]:
+    return {
+        "origin": origin,
+        "device": device,
+        "period_end": end,
+        "lcp_p75_ms": lcp,
+        "inp_p75_ms": inp,
+        "cls_p75": cls,
+    }
+
+
+def test_site_health_gets_each_competitors_newest_figures_for_both_devices() -> None:
     db = FakeDb()
     db.list.append(
         {**db.list[0], "id": "c2", "name": "No figure", "website": "https://none.example"}
     )
     db.list.append({**db.list[0], "id": "c3", "name": "No website", "website": None})
-    db.weeks = [
-        {"origin": THEIRS, "period_end": "2026-11-29", "inp_p75_ms": 260},
-        {"origin": THEIRS, "period_end": "2026-12-06", "inp_p75_ms": 180},  # newest wins
+    db.list.append({**db.list[0], "id": "c4", "name": "Gone", "active": False})
+    db.list.append({**db.list[0], "id": "c5", "name": "Only CPC", "competes_with": "cpc"})
+    db.weeks = [  # newest first, as the read asks
+        week(THEIRS, "phone", "2026-12-06", 900, 180, "0.30"),
+        week(OURS, "phone", "2026-12-06", 1, 1, "0"),  # ours is not a competitor
+        week(THEIRS, "phone", "2026-11-29", 2600, 260, "0.10"),
+        week(THEIRS, "desktop", "2026-11-29", 800, None, 0),  # 0 is a figure
     ]
     asked: list[Any] = []
     select = db.select
-    db.select = lambda table, params=None, **kw: (
+    db.select = lambda table, params=None, **kw: (  # type: ignore[method-assign]
         asked.append((table, params)) or select(table, params, **kw)
-    )  # type: ignore[method-assign]
-    got = speed.phone_tap_figures("ridhi", WEDNESDAY, db)  # type: ignore[arg-type]
-    assert got == [180, None]  # in list order; a competitor without a website is left out
+    )
+    got = speed.newest_figures("ridhi", WEDNESDAY, db)  # type: ignore[arg-type]
+    nothing = {"lcp": None, "inp": None, "cls": None}
+    assert got == [
+        {
+            "name": "Theirs",
+            "to": "2026-12-06",
+            "phone": {"lcp": 900.0, "inp": 180.0, "cls": 0.3},
+            "desktop": {"lcp": 800.0, "inp": None, "cls": 0.0},
+        },
+        {"name": "No figure", "to": None, "phone": nothing, "desktop": nothing},
+    ]
+    assert sorted(t for t, _ in asked) == ["competitor", speed.WEEKS]  # two reads, however many
     (params,) = [p for t, p in asked if t == speed.WEEKS]
-    assert ("device", "eq.phone") in params and ("period_end", "gte.2026-11-19") in params
+    assert ("period_end", "gte.2026-11-19") in params  # 3 weeks: an older figure is not used
+    assert ("order", "period_end.desc") in params
 
 
-def test_no_competitor_compared_on_speed_reads_no_figures() -> None:
+def test_the_two_reads_run_at_the_same_time_and_are_shared_by_the_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db = FakeDb()
+    batches: list[int] = []
+
+    def together(*calls: Any) -> list[Any]:
+        batches.append(len(calls))
+        return [call() for call in calls]
+
+    monkeypatch.setattr(speed, "cro_client", lambda: db)
+    speed.data.forget_reads()
+    first = speed.kept_figures("ridhi", WEDNESDAY, together)
+    assert speed.kept_figures("ridhi", WEDNESDAY, together) == first and batches == [2]
+    speed.kept_figures("cpc", WEDNESDAY, together)
+    speed.data.forget_reads()
+    assert batches == [2, 2]  # each store has its own competitors
+
+
+def test_no_competitor_compared_on_speed_gives_no_figures() -> None:
     db = FakeDb()
     db.list[0]["compare_speed"] = False
-    assert speed.phone_tap_figures("ridhi", WEDNESDAY, db) == []  # type: ignore[arg-type]
+    assert speed.newest_figures("ridhi", WEDNESDAY, db) == []  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(

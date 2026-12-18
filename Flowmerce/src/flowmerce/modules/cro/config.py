@@ -186,6 +186,13 @@ def tap_checks_on() -> bool:
     return switch_on("CRO_TAP_CHECKS")
 
 
+def decisions_on() -> bool:
+    """CRO > Action plan > Decisions (owner, 18 Dec 2026; see docs/plans/cro-decisions.md). Off
+    until CRO_DECISIONS=on: switch it on locally first, then on the Droplet. Read only, nothing
+    stored: to undo, remove the setting and the part goes away."""
+    return switch_on("CRO_DECISIONS")
+
+
 def store_for(brand: str) -> str:
     """The ops.stores id for a brand id ('ridhi' -> 'RBP'). Raises ValueError for an unknown
     brand.

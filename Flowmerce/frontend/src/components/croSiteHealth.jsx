@@ -1,27 +1,30 @@
 'use client';
 /* CRO Site health in plain words (owner, 10 Dec 2026; docs/plans/cro-site-health.md): how fast the store is for real
- * visits on phones and computers side by side (phones first), Google's report of real Chrome visitors, and Google's
- * daily lab test of the busiest pages with the fixes it suggests, and (owner, 16 Dec 2026; docs/plans/cro-tap-checks.md)
+ * visits on phones and computers side by side (phones first), our figures against Google's benchmark and the
+ * competitors (owner, 18 Dec 2026; docs/plans/cro-speed-benchmark.md), and Google's daily lab test of the busiest pages with the fixes it suggests, and (owner, 16 Dec 2026; docs/plans/cro-tap-checks.md)
  * "Why taps are slow on phones". Every figure and rating comes from /api/cro/site-health (modules/cro/site_health.py,
- * speed_tests.py and tap_checks.py); the words come from lib/speed.js. */
+ * speed_tests.py, speed_benchmark.py and tap_checks.py); the words come from lib/speed.js. */
 import { useState } from 'react';
 import { fmtDate, fmtInt } from '../lib/format';
 import { pct } from '../lib/cro';
-import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, TAP_STATE, changeText, fixText, fmtMeasure, judgeFrom, limitText, tapAnswer } from '../lib/speed';
+import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, TAP_STATE, benchAdvice, benchAnswer, benchFigure, bestNames, changeText, fixText, fmtMeasure, goodIs, judgeFrom, limitText, placeText, rivalsText, tapAnswer } from '../lib/speed';
 import { InfoMark } from './croOverview';
 import { LineChart } from './charts';
 import { Card } from './ui';
 
-/** One measurement row: plain words, Google's name and what it means for shoppers, then one cell per device. On phones
- * only the plain words and the figures show (owner, 11 Dec 2026: fewer words, no LCP / CLS jargon). */
-function SpeedRows({ keys, cells, limits, shoppers = true }) {
+const TEXT = { fontSize: 15 };   // the smallest text people read here (owner: big fonts)
+
+/** One measurement row: plain words, the good limit, Google's name and what it means for shoppers, then one cell per device. On phones
+ * only the plain words, the limit and the figures show (owner, 11 Dec 2026: fewer words, no LCP / CLS jargon). */
+function SpeedRows({ keys, cells, limits }) {
     return (<div className="speed-rows">
       <div className="speed-row head" aria-hidden="true"><span/>{DEVICES.map((d) => <span key={d.key} className="cro-cap">{d.label}</span>)}</div>
       {keys.map((k) => (<div key={k} className="speed-row">
         <div className="speed-what">
           <div className="strong">{MEASURES[k].label}</div>
-          <div className="muted xs hide-sm">{MEASURES[k].name}{limitText(k, limits) ? ` · ${limitText(k, limits)}` : ''}</div>
-          {shoppers ? <div className="small hide-sm">{MEASURES[k].shoppers}</div> : null}
+          {limitText(k, limits) ? <div style={TEXT}>{limitText(k, limits)}</div> : null}
+          <div className="muted xs hide-sm">{MEASURES[k].name}</div>
+          <div className="small hide-sm">{MEASURES[k].shoppers}</div>
         </div>
         {DEVICES.map((d) => <SpeedCell key={d.key} k={k} device={d.label} m={cells[d.key]?.[k]}/>)}
       </div>))}
@@ -53,17 +56,57 @@ export function RealVisits({ devices, limits }) {
     </Card>);
 }
 
-/** Google's Chrome UX Report for the whole store: real Chrome visits over Google's last 28 days. */
-export function VisitorReport({ field, limits }) {
-    if (!field) return null;
-    const cells = Object.fromEntries(DEVICES.map((d) => [d.key, field[d.key]?.status === 'ok' ? field[d.key] : null]));
-    const period = DEVICES.map((d) => field[d.key]?.period).find(Boolean);
-    const none = DEVICES.filter((d) => field[d.key]?.status === 'no_data').map((d) => d.label.toLowerCase());
-    return (<Card className="span-12" title={<>Google Chrome report <InfoMark text="Google's own record of real Chrome page loads on the whole store: the same figures as Search Console."/></>}
-      sub={period ? `${fmtDate(period.from)} – ${fmtDate(period.to)}` : 'Google’s last 28 days'}>
-      <SpeedRows keys={FIELD_KEYS} cells={cells} limits={limits} shoppers={false}/>
-      {none.length ? <div className="muted small mt-8">Too few Chrome page loads on {none.join(' and ')}</div> : null}
+/* ------------------------------------------------------------------ "Us against the benchmark"
+ * Owner, 18 Dec 2026 (docs/plans/cro-speed-benchmark.md): our figures from Google's Chrome UX Report (real Chrome visits,
+ * the same as Search Console), Google's good limit, the best compared competitor and our place. It took the place of the
+ * "Google Chrome report" card, which had the same figures without a benchmark. */
+export function Benchmark({ b, limits, onPage }) {
+    if (!b) return null;
+    const rivals = b.competitors > 0;
+    const main = b.rows.filter((r) => r.main);
+    const extra = b.rows.filter((r) => !r.main);
+    const info = `Google's own record of real Chrome page loads on the whole store: what 3 in 4 page loads get or better.${rivalsText(b, fmtDate)} "Store speed for shoppers" below can differ a little: Shopify counts every browser.`;
+    return (<Card className="span-12" title={<>Us against the benchmark <InfoMark text={info}/></>}
+      sub={b.period ? `${fmtDate(b.period.from)} – ${fmtDate(b.period.to)}` : 'Google’s last 28 days'}>
+      <p className="strong" style={{ margin: '0 0 8px', fontSize: 17 }}>{benchAnswer(b, limits)}</p>
+      {b.rows.length ? (<table className="bench">
+        <thead><tr><th scope="col">What is measured</th><th scope="col">Us</th><th scope="col">Good is</th>
+          {rivals ? <><th scope="col">Best competitor</th><th scope="col">Our place</th></> : null}<th scope="col">Result</th></tr></thead>
+        {DEVICES.map((d) => <BenchGroup key={d.key} title={d.label} rows={main.filter((r) => r.device === d.key)} limits={limits} rivals={rivals} onPage={onPage}/>)}
+        <BenchGroup title={rivals ? 'Also measured, not compared with competitors' : 'Also measured'} rows={extra} limits={limits} rivals={rivals} named/>
+      </table>) : null}
+      {b.competitors === 0 ? <div className="muted mt-8" style={TEXT}>No competitor is ticked &ldquo;compare speed&rdquo; on Competitors, so only Google&rsquo;s benchmark shows.</div> : null}
+      {b.no_data.length && b.rows.length ? <div className="muted mt-8" style={TEXT}>Google has too few Chrome page loads on {b.no_data.map((k) => DEVICES.find((d) => d.key === k).label.toLowerCase()).join(' and ')} to show figures.</div> : null}
     </Card>);
+}
+
+/** One device's figures under its heading; `named` puts the device in each row, for the group that mixes both. */
+function BenchGroup({ title, rows, limits, rivals, onPage, named }) {
+    if (!rows.length) return null;
+    const cols = rivals ? 6 : 4;
+    return (<tbody>
+      <tr className="bench-group"><th scope="rowgroup" colSpan={cols}>{title}</th></tr>
+      {rows.map((r) => <BenchRow key={`${r.device}-${r.key}`} r={r} limits={limits} rivals={rivals} onPage={onPage}
+        name={named ? `${DEVICES.find((d) => d.key === r.device).label}: ${MEASURES[r.key].label.toLowerCase()}` : MEASURES[r.key].label}/>)}
+    </tbody>);
+}
+
+/** One figure against its benchmark. On a phone each cell shows its own heading (data-label) and the row is a block. */
+function BenchRow({ r, name, limits, rivals, onPage }) {
+    const rate = RATING[r.rating];
+    const advice = benchAdvice(r, onPage);
+    const none = <span className="muted">No figure</span>;
+    return (<tr>
+      <th scope="row"><span title={MEASURES[r.key].name}>{name}</span>{advice ? <span className="bench-do">{advice}</span> : null}</th>
+      <td data-label="Us">{r.us === null ? <span className="muted">Google has too few page loads</span> : <span className="bench-us num">{benchFigure(r.key, r.us)}</span>}
+        {r.good_share !== null ? <span className="muted">{pct(r.good_share, 0)} of page loads good</span> : null}</td>
+      <td data-label="Good is" className="num">{goodIs(r.key, limits)}</td>
+      {rivals ? (<>
+        <td data-label="Best competitor" className={r.main ? '' : 'bench-none'}>{!r.main ? <span className="muted">—</span> : r.best === null ? none : <><span className="num">{benchFigure(r.key, r.best)}</span><span className="muted">{bestNames(r.best_names)}</span></>}</td>
+        <td data-label="Our place" className={placeText(r) ? '' : 'bench-none'}>{placeText(r) || <span className="muted">—</span>}</td>
+      </>) : null}
+      <td data-label="Result" className={rate ? '' : 'bench-none'}>{rate ? <span className={`lane-chip ${rate.lane}`} style={TEXT}>{rate.label}</span> : <span className="muted">—</span>}</td>
+    </tr>);
 }
 
 /** Why a device has no fixes, in plain words; Google's own message stays in the tooltip and the server log. */

@@ -394,6 +394,25 @@ before the things to do. Frontend only (`croHomepage.jsx`, `lib/cro.js`); no ser
 - **Figures:** each with one line of meaning; `orderRateVerdict` calls homepage visits lower or higher than the store
   when they differ by more than a tenth.
 - **Limits:** the season dates are fixed rules, not a calendar of each year's sales; a theme that writes an offer in a
-  button only, or as a picture, is not counted; the checks read the newest weekly read, so a fix made today shows as
-  fixed after the next read.
+  button only, or as a picture, is not counted; the checks read the newest read of our homepage, so a fix made today shows as
+  fixed after the next weekly read, or at once with "Check again now" (section 19).
 - **Undo:** revert the change (one page and its helpers).
+
+## 19. "Last checked" and "Check again now" (owner's "Haan, jod do", 18 Dec 2026)
+
+Why: a teammate took the "3 different offers" fix for an old one. It was right (all three offers were on the site that
+day), but the card showed only the week, and after a fix it would have stayed until the next Tuesday.
+
+- **Card:** Quick fixes says when our homepage was last read, in the store's time. If it could not be read, the card
+  gives the reason instead of disappearing. "Each homepage, part by part" shows each site's own read time too.
+- **Button:** `POST /api/cro/homepage-ideas/check` (`homepage_ideas.check_now`) reads our own homepage only, at once
+  (about 2 seconds), and saves it as our row of this week. No Claude, no GA4, nothing about the watched brands, the
+  figures or the team's marks. At most once a minute per store. Not shown to a person who may only view CRO.
+- **A read that does not work** saves nothing: the person is told why, and the last good read stays.
+- **The weekly read still comes:** a check made before Tuesday noon does not stand in for it (`too_early`), and a weekly
+  read that fails does not replace a good check. The Offers calendar compares the newest week in which we and a watched
+  brand were both read.
+- **Limits:** a check replaces our earlier read of the same week, offers included, so the calendar keeps the newest one.
+  The tap checks' list of tools is renewed by the weekly read only; after a check between Tuesday noon and that read
+  (within the hour) it waits for the next week.
+- **Undo:** revert the change; nothing new is stored.

@@ -23,6 +23,12 @@ row.
 The page (GET /api/cro/homepage-ideas) reads the two tables once each and the brand list from the
 app's settings: no outside call when it opens.
 
+"Check again now" (owner, 18 Dec 2026): the team presses it after fixing the homepage (POST
+/api/cro/homepage-ideas/check, `check_now`). Only our own homepage is read, at once, and saved as
+our row of this week; a read that does not work never replaces a good one. A check made before
+Tuesday noon does not stand in for the week's own read, which still follows. The tap checks' list
+of tools (tap_facts) is renewed by the weekly read only.
+
 "Did it work?" (owner, 14 Dec 2026; docs/plans/cro-homepage-ideas.md section 16): the team marks an
 idea of "They do it, we don't", or one of Claude's ideas, "We did this" or "Not for us" (POST
 /api/cro/homepage-ideas/mark).
@@ -32,8 +38,9 @@ an idea wins across the weeks the page reads; each new week's row starts with th
 homepage in CRO > Experiments; pressing it again, or retrying after a half-saved try, finds those
 and makes no second one.
 
-Error strategy: a mark that cannot be saved fails loudly (MarkError, a 400 that says what to do;
-a database failure as SupabaseError). Nothing else fails loudly. Falls back quietly
+Error strategy: a mark that cannot be saved and a "Check again now" that cannot be done fail loudly
+(MarkError, CheckError: a 400 that says what to do; a database failure as SupabaseError). Nothing
+else fails loudly. Falls back quietly
 (logged): the switch off or the tables missing (the page says so in Updates), a site not read (its
 column says why), GA4 not read (the figures say so and are tried again), Clarity rows not read
 (left out with a note). Saving a brand list that is not valid is refused with a 400.
@@ -45,7 +52,7 @@ import logging
 import threading
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -94,6 +101,7 @@ RETRY_AFTER = timedelta(hours=6)
 READ_FROM = timedelta(days=1, hours=12)  # after the week's start: Tuesday noon, store time
 CHECK_MINUTES = 60  # how often the thread asks whether a store's week is due
 FIRST_WAIT = 180  # seconds after start before the first check
+CHECK_AGAIN = timedelta(minutes=1)  # least time between two "Check again now" for one store
 CHECK_DAYS = 14  # a homepage change is measured for two weeks (CRO > Experiments, homepage visits)
 MARK_WEEKS = 14  # stored weeks the page reads for marks and before / after figures (about 3 months)
 MARK_STATES = ("done", "not_for_us", "undone")
@@ -102,6 +110,7 @@ BACK_DAYS = 60  # a change may be dated at most this many days back
 IDEA_PREFIX = "idea-"  # the key of one of Claude's ideas that is about none of the ten signals
 _state: dict[str, dict[str, Any]] = {}  # store -> {"done": week_start} or {"wait_until": time}
 _lock = threading.Lock()
+_checked: dict[str, datetime] = {}  # brand -> when "Check again now" was last pressed
 
 
 def switched_on() -> bool:
@@ -266,6 +275,11 @@ def clarity_home(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
     }
 
 
+def round_opens(week: date, zone: tzinfo | None) -> datetime:
+    """When the week's own read may start, in the store's time (pure): Tuesday noon."""
+    return datetime.combine(week, datetime.min.time(), zone) + READ_FROM
+
+
 def sites_due(listed: list[str], stored: dict[str, str]) -> list[str]:
     """The sites to read this week (pure): those not read yet this week and those whose read failed
     for a passing reason. A site that refused, or whose page cannot be read, waits for next week."""
@@ -388,6 +402,57 @@ def read_figures(
     return out
 
 
+def save_read(
+    got: homepage_read.HomeRead,
+    site: str,
+    ours: str,
+    week: date,
+    owner: dict[str, str],
+    with_offers: bool,
+    c: SupabaseClient,
+) -> str:
+    """Store one site's read as its row of `week`, over the one there, with its offers when the
+    column for them exists (`with_offers`); returns the time kept as `read_at`. Raises
+    SupabaseError."""
+    read_at = datetime.now(UTC).isoformat()
+    row = {
+        **owner,
+        "week_start": week.isoformat(),
+        "site": site,
+        "is_ours": site == ours,
+        "url": got.url[:500],
+        "status": got.status,
+        "message": got.message[:500],
+        # only our own homepage keeps its links ("Where our homepage visitors go")
+        "sections": got.sections if site == ours else homepage_read.without_links(got.sections),
+        "read_at": read_at,
+    }
+    if with_offers:
+        row["offers"] = homepage_offers.offers(got.sections) if got.status == "read" else None
+    c.upsert(READ_TABLE, [row], "store_id,week_start,site")
+    return read_at
+
+
+def week_reads(store_id: str, week: date, c: SupabaseClient) -> list[dict[str, Any]]:
+    """Each site's status and time read in `week`. Raises SupabaseError."""
+    return c.select(
+        READ_TABLE,
+        [
+            ("select", "site,status,read_at"),
+            ("store_id", f"eq.{store_id}"),
+            ("week_start", f"eq.{week.isoformat()}"),
+        ],
+        limit=50,
+    ).rows
+
+
+def too_early(row: dict[str, Any], opens: datetime) -> bool:
+    """Whether a stored read was made before the week's round `opens` ("Check again now" on a
+    Monday), so the round still reads that site (pure). A row without a time counts as made."""
+    at = row.get("read_at")
+    return bool(at) and datetime.fromisoformat(str(at).replace("Z", "+00:00")) < opens
+
+
 def read_week(
     store: str,
     local_now: datetime,
@@ -406,54 +471,33 @@ def read_week(
     listed = ([ours] if ours else []) + [
         s for s in homepage_read.sites(brand_id)["sites"] if s != ours
     ]
-    stored_rows = c.select(
-        READ_TABLE,
-        [
-            ("select", "site,status"),
-            ("store_id", f"eq.{owner['store_id']}"),
-            ("week_start", f"eq.{week.isoformat()}"),
-        ],
-        limit=50,
-    ).rows
-    stored = {str(r["site"]): str(r["status"]) for r in stored_rows}
+    stored = {
+        str(r["site"]): str(r["status"])
+        for r in week_reads(owner["store_id"], week, c)
+        if not too_early(r, round_opens(week, local_now.tzinfo))
+    }
     out: dict[str, Any] = {"state": "ok", "week": week.isoformat(), "sites": {}}
     # The offers column comes with new-database-sql/cro_offers.sql; until it is run, reads are
     # saved without it, as before.
     with_offers = homepage_offers.column_ready(c, owner["store_id"])
     for site in sites_due(listed, stored):
         got = read(site)
-        extra = (
-            {"offers": homepage_offers.offers(got.sections) if got.status == "read" else None}
-            if with_offers
-            else {}
+        # a "Check again now" may have saved our homepage meanwhile, or on Monday: kept
+        checked = (
+            site == ours
+            and got.status != "read"
+            and any(
+                r["site"] == ours and r["status"] == "read"
+                for r in week_reads(owner["store_id"], week, c)
+            )
         )
-        c.upsert(
-            READ_TABLE,
-            [
-                {
-                    **owner,
-                    "week_start": week.isoformat(),
-                    "site": site,
-                    "is_ours": site == ours,
-                    "url": got.url[:500],
-                    "status": got.status,
-                    "message": got.message[:500],
-                    # only our own homepage keeps its links ("Where our homepage visitors go")
-                    "sections": (
-                        got.sections if site == ours else homepage_read.without_links(got.sections)
-                    ),
-                    "read_at": datetime.now(UTC).isoformat(),
-                    **extra,
-                }
-            ],
-            "store_id,week_start,site",
-        )
-        stored[site] = got.status
-        out["sites"][site] = got.status
+        if not checked:
+            save_read(got, site, ours, week, owner, with_offers, c)
         if site == ours and got.status == "read" and tap_checks_on():
             # CRO tap checks (docs/plans/cro-tap-checks.md): what our own homepage loads
-            found = tap_facts.home_found(got.text, ours)
-            tap_facts.save_home(owner, local_now.date(), found, c)
+            tap_facts.save_home(owner, local_now.date(), tap_facts.home_found(got.text, ours), c)
+        stored[site] = got.status
+        out["sites"][site] = got.status
     figures_row = c.select(
         IDEA_TABLE,
         [
@@ -517,7 +561,7 @@ def run_if_due(
         week = week_start(local_now.date())
         if state.get("done") == week:
             return {"state": "not_due"}
-        if local_now < datetime.combine(week, datetime.min.time(), local_now.tzinfo) + READ_FROM:
+        if local_now < round_opens(week, local_now.tzinfo):
             return {"state": "not_due"}
         if state.get("wait_until") and local_now < state["wait_until"]:
             return {"state": "not_due"}
@@ -551,6 +595,49 @@ def weekly_round() -> dict[str, Any]:
             continue
         out[store] = run_if_due(store, local_now)
     return out
+
+
+# ----------------------------------------------------------------------------- check again now
+class CheckError(ValueError):
+    """A "Check again now" that cannot be done; the message says what to do."""
+
+
+def check_now(
+    brand: str,
+    now: datetime,
+    read: Callable[[str], homepage_read.HomeRead] = homepage_read.read_home,
+) -> dict[str, Any]:
+    """ "Check again now" (the button): our own homepage read at once and saved as our row of this
+    week; `read_at` in the answer. At most once every CHECK_AGAIN per store. Raises
+    CheckError (what to do; nothing is saved) or SupabaseError."""
+    if not switched_on():
+        raise CheckError("The homepage read is switched off (CRO_HOMEPAGE_READ on the server).")
+    ours = clarity.web_address(config.brands[brand]).removeprefix("www.")
+    if not ours:
+        raise CheckError("This store has no website address in its settings, so nothing was read.")
+    with _lock:
+        last = _checked.get(brand)
+        if last is not None and now - last < CHECK_AGAIN:
+            raise CheckError("A check was started less than a minute ago. Try again in a minute.")
+        _checked[brand] = now
+    store = store_for(brand)
+    c = cro_client()
+    if not is_new_db(c):
+        raise CheckError("Homepage ideas needs the new database.")
+    week = week_start(store_today(data.store_row(store, c), now))
+    owner = behaviour.owner_ids(store, c)
+    with_offers = homepage_offers.column_ready(c, owner["store_id"])
+    got = read(ours)
+    if got.status != "read":
+        log.warning("CRO homepage check for %s: %s, %s", brand, got.status, got.message)
+        raise CheckError(
+            f"Our homepage could not be checked. {got.message} Nothing was changed; try again "
+            "later."
+        )
+    return {
+        "site": ours,
+        "read_at": save_read(got, ours, ours, week, owner, with_offers, c),
+    }
 
 
 # ----------------------------------------------------------------------------- did it work
