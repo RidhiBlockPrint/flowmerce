@@ -12,7 +12,8 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   dates, two new pillars (Festive and seasonal, Brand story and trust), no order-by wording (the shared list the post
   warnings use) and the blanks flagged. Rehearsal: 61 posts (Ridhi 16, CPC 45; 11 arrive with steps already late). Plan: `docs/plans/instagram-calendar.md`, section 9, with what is still
   missing (weekly series template, story plan per post, pinned comment and props boxes, format counts, daily brief).
-  Tests: `tests/unit/instagram/test_content_calendars.py`. Nothing written to the database yet. Undo: revert the
+  Tests: `tests/unit/instagram/test_content_calendars.py`. Run with `--write` on 18 Dec 2026 at the owner's
+  yes ("Write them"): 61 posts, 366 steps and the two pillars are in the calendar; a second run adds nothing. Undo: revert the
   commit; after a `--write`, the SQL in the script's header.
 
 ## 2026-12-18 (Back keeps the SEO date range)

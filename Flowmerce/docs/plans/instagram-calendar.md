@@ -299,7 +299,7 @@ The owner gave the teams' month calendars: Cotton Print Club's December 2026 and
 and take references for how we are going to use the calendar according to these sheets for both brands". The owner
 approved the recommendations below ("build it including into our previous plans").
 
-### 9.1 The import (built 18 Dec 2026; written to the database only after the owner's yes)
+### 9.1 The import (built and run 18 Dec 2026)
 
 Rules in `modules/instagram/content_calendars.py`, run by `scripts/import_content_calendars.py` (rehearsal first,
 `--write` after the owner's yes; the way back is in its header). The calendars are kept in `data/instagram_calendars/`
@@ -324,7 +324,9 @@ post warnings use (`ads/claims_guard.DATE_PROMISE`), and the post's notes say so
 "[founding story]") stay and the notes ask for them before Verification. Rehearsal on 18 Dec 2026: 61 posts (Ridhi 16,
 CPC 45: 29 Reels, 11 Carousels, 20 Stories, 1 single image), 21 shoot dates from CPC's plan; 11 posts in the next days
 arrive with 19 Shoot, Editing or Verification steps already past their date (red on Today until moved or done); one
-frame left out (Ridhi 24 Dec "Last dispatch before Christmas"); 11 posts with blanks to fill.
+frame left out (Ridhi 24 Dec "Last dispatch before Christmas"); 11 posts with blanks to fill. Written the same day at
+the owner's yes: 61 posts and 366 steps. 11 posts (10 Ridhi, 1 CPC) carry 6 or more hashtags from the sheets and show
+the "Instagram allows 5" warning until the team picks five.
 
 ### 9.2 How the teams use the calendar, after their sheets
 
