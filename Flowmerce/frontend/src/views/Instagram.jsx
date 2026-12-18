@@ -21,6 +21,7 @@ import { CreatorDrawer, CreatorsPage } from '../components/instagramCreators';
 import { IdeasPage } from '../components/instagramIdeas';
 import { ListsPage } from '../components/instagramLists';
 import { PostDrawer } from '../components/instagramPost';
+import { StagePostDrawer } from '../components/instagramPostStage';
 import { SalesPage, TrackedLinksCard } from '../components/instagramSales';
 import { TodayPage } from '../components/instagramToday';
 import { PostRev, WorkPage } from '../components/instagramWork';
@@ -45,6 +46,8 @@ export default function Instagram() {
     const { me } = useApp();
     const creatorWorkOn = !(me?.pagesOff ?? []).includes('instagramCreatorWork');
     const salesOn = !(me?.pagesOff ?? []).includes('instagramSales');
+    // The calmer post panel (owner, 18 Dec 2026; docs/plans/instagram-post-panel.md), while INSTAGRAM_STAGE_PANEL is on.
+    const stagePanelOn = !(me?.pagesOff ?? []).includes('instagramStagePanel');
     const tab = PAGE_TABS.includes(sp.get('tab')) ? sp.get('tab') : 'today';
     const post = sp.get('post');
     const creator = sp.get('creator');
@@ -82,7 +85,8 @@ export default function Instagram() {
           {salesOn ? <TrackedLinksCard brands={page.brands}/> : null}
         </>)}/> : null}
       </PostRev.Provider>
-      {post ? <PostDrawer key={post} postId={post} onClose={close('post')} onChanged={onChanged}/> : null}
+      {post && stagePanelOn ? <StagePostDrawer key={post} postId={post} brand={brand} onClose={close('post')} onChanged={onChanged}/> : null}
+      {post && !stagePanelOn ? <PostDrawer key={post} postId={post} onClose={close('post')} onChanged={onChanged}/> : null}
       {creator ? <CreatorDrawer key={creator} creatorId={creator} onClose={close('creator')} onChanged={onChanged} openCollab={(id) => open('collab', id)}/> : null}
       {collab ? <CollabDrawer key={collab} collabId={collab} onClose={close('collab')} onChanged={onChanged} openCreator={(id) => open('creator', id)}/> : null}
     </div>);

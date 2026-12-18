@@ -3376,3 +3376,19 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .t.aud-att .title-cell { min-width: 0; }
   .t.aud-att .title-cell .aud-why-sm { display: block; }
 }
+
+/* ---------- Instagram: a post opened on its current stage (owner, 18 Dec 2026; docs/plans/instagram-post-panel.md) ---------- */
+.ig-stages { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; list-style: none; margin: 0; padding: 0; }
+.ig-stage { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); text-align: center; min-width: 0; }
+.ig-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface); }
+.ig-stage.done .ig-dot { background: var(--ok); border-color: var(--ok); }
+.ig-stage.skipped .ig-dot { border-style: dashed; border-color: var(--muted); }
+.ig-stage.current { color: var(--ink); font-weight: 700; }
+.ig-stage.current .ig-dot { border-color: var(--info); background: var(--info); box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--info); }
+.ig-preview { margin: 0; white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ig-checks > summary, .ig-section > summary { cursor: pointer; }
+.ig-section { padding: 10px 14px; }
+.ig-section > summary { font-weight: 600; }
+.ig-save-bar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; justify-content: flex-end; padding: 10px 0 14px; background: var(--surface); border-top: 1px solid var(--line-2); z-index: 1; }
+.lp-dive .ig-save-bar { background: var(--surface-2); }
+.ig-save-bar > .small { margin-right: auto; }

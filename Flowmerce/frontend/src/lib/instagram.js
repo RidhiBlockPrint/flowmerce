@@ -166,3 +166,125 @@ function tooSoonLine(n) {
 export function monthName(month) {
     return new Date(`${month}-15T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
+
+/*
+ * The calmer post panel (owner, 18 Dec 2026; docs/plans/instagram-post-panel.md, phase A; behind INSTAGRAM_STAGE_PANEL).
+ * A post opens on its current stage: the panel asks only for what that stage needs, and "Open full post" shows every
+ * stage. These tables are the plan's sections 3.2 to 3.4 as plain data. The field lists come from the post as stored,
+ * plus every field typed into since the panel opened, so a field never leaves the screen while someone types. Nothing
+ * typed is ever hidden: a field a format leaves out is still drawn while it holds words.
+ */
+export const STAGE_ORDER = Object.keys(STEP_LABEL);
+export const STAGE_LABEL = { ...STEP_LABEL, posted: 'Posted', finished: 'Finished', archived: 'Archived' };
+
+/** What the panel asks for at each stage (plan 3.3). The Post stage asks for the post time, not the date. */
+const PEEK_ASKS = {
+    idea: ['title', 'publish_day', 'publish_time', 'format', 'purpose', 'pillar'],
+    script: ['hook', 'script', 'on_screen_text', 'voiceover', 'caption', 'cta', 'hashtags'],
+    shoot: ['shot_list', 'assets', 'products'],
+    editing: ['assets', 'audio', 'alt_text', 'ai_media'],
+    verification: [],
+    post: ['publish_time', 'instagram_url'],
+};
+/** What the panel shows read only, as a short preview, when it holds words. */
+const PEEK_READS = {
+    idea: ['notes'], script: ['notes'], shoot: ['hook', 'script'], editing: ['shot_list', 'on_screen_text'],
+    verification: ['assets', 'caption', 'hashtags', 'cta', 'alt_text'], post: ['caption', 'hashtags'],
+    posted: ['instagram_url'], finished: ['instagram_url'],
+};
+/** The full post's sections: every field once, in the stage where it is written. */
+export const SECTION_FIELDS = {
+    idea: ['title', 'publish_day', 'publish_time', 'format', 'purpose', 'pillar', 'products', 'notes'],
+    script: ['hook', 'script', 'on_screen_text', 'voiceover', 'caption', 'cta', 'hashtags'],
+    shoot: ['shot_list', 'assets'],
+    editing: ['audio', 'alt_text', 'ai_media'],
+    verification: [],
+    post: ['instagram_url'],
+};
+/** Fields a format leaves out (plan 3.4). Instagram facts not yet checked (music on a carousel, alt text on a Story)
+ * stay drawn. A format the team added itself leaves nothing out. */
+export const FORMAT_LEAVES_OUT = {
+    reel: [], carousel: ['voiceover'], story: ['script', 'voiceover', 'caption', 'hashtags'], image: ['script', 'voiceover', 'audio'],
+};
+/** At Editing the panel asks for audio only on moving formats and alt text only on pictures (plan 3.3). */
+const EDITING_ONLY_FOR = { audio: ['reel', 'story'], alt_text: ['carousel', 'image'] };
+/** The purpose whose posts show their products from the Idea stage on. */
+const PRODUCT_PURPOSE = 'product';
+
+/**
+ * Where a post is (plan 3.2): 'archived'; 'posted' once the Post step is done, whatever else is open; 'finished' when
+ * every step is done or skipped but Post was skipped; otherwise the first step, in order, still to do.
+ */
+export function currentStage(post) {
+    if (post.archived) return 'archived';
+    if (stepState(post, 'post') === 'done') return 'posted';
+    return STAGE_ORDER.find((step) => stepState(post, step) === 'todo') ?? 'finished';
+}
+
+/** Posted while Verification is still To do (a skipped Verification is a choice, not a miss). */
+export function postedUnchecked(post) {
+    return currentStage(post) === 'posted' && stepState(post, 'verification') === 'todo';
+}
+
+/** The six dots of the stage line: each step 'done', 'skipped', 'current' or 'later'. */
+export function stageDots(post) {
+    const now = currentStage(post);
+    return STAGE_ORDER.map((step) => {
+        const state = stepState(post, step);
+        if (step === now) return { step, mark: 'current' };
+        return { step, mark: state === 'done' || state === 'skipped' ? state : 'later' };
+    });
+}
+
+/** What the panel asks for and shows read only at `stage`: { ask: [fields], read: [fields] }. `unsaved` names the
+ * fields typed into since the panel opened: they stay asked for, so words not yet saved never leave the screen (a step
+ * marked done meanwhile moves the post on). */
+export function peekFields(stage, post, unsaved = []) {
+    const kept = unsaved.map((key) => (key === 'ai_label_on' ? 'ai_media' : key)).filter((field) => sectionOf(field));
+    const asked = [...(PEEK_ASKS[stage] ?? []), ...peekExtras(stage, post)]
+        .filter((field) => fieldShown(field, post) && fitsEditing(stage, field, post));
+    const ask = [...asked, ...kept.filter((field) => !asked.includes(field))];
+    const read = (PEEK_READS[stage] ?? []).filter((field) => !ask.includes(field) && hasWords(post[field]) && fieldShown(field, post));
+    return { ask, read };
+}
+
+/** The fields of one section of the full post, as the post's format draws them. */
+export function sectionFields(stage, post) {
+    return (SECTION_FIELDS[stage] ?? []).filter((field) => fieldShown(field, post));
+}
+
+/** The full post's section where a field is written ("Edit on full post" lands there); undefined for no field. */
+export function sectionOf(field) {
+    return STAGE_ORDER.find((stage) => SECTION_FIELDS[stage].includes(field));
+}
+
+/** False when the post's format leaves the field out and it holds no words. */
+export function fieldShown(field, post) {
+    return hasWords(post[field]) || !(FORMAT_LEAVES_OUT[post.format] ?? []).includes(field);
+}
+
+export function hasWords(value) {
+    if (Array.isArray(value)) return value.length > 0;
+    if (typeof value === 'string') return value.trim() !== '';
+    return Boolean(value);
+}
+
+function stepState(post, step) {
+    return (post.steps ?? []).find((s) => s.step === step)?.state;
+}
+
+// The few fields a stage asks for only in some posts: products on a product post's idea; a Story whose Script is
+// skipped writes its hook and on-screen text at Editing (the words the brand-rule checks read); a link once posted.
+function peekExtras(stage, post) {
+    if (stage === 'idea') return post.purpose === PRODUCT_PURPOSE || hasWords(post.products) ? ['products'] : [];
+    if (stage === 'editing') return post.format === 'story' && stepState(post, 'script') === 'skipped' ? ['hook', 'on_screen_text'] : [];
+    if (stage === 'posted' || stage === 'finished') return hasWords(post.instagram_url) ? [] : ['instagram_url'];
+    return [];
+}
+
+function fitsEditing(stage, field, post) {
+    const only = EDITING_ONLY_FOR[field];
+    if (stage !== 'editing' || !only || hasWords(post[field]) || !(post.format in FORMAT_LEAVES_OUT)) return true;
+    return only.includes(post.format);
+}
+

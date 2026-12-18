@@ -61,6 +61,7 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
     monkeypatch.setenv("INSTAGRAM_CREATOR_WORK", "on")
     monkeypatch.setenv("INSTAGRAM_SALES", "on")
+    monkeypatch.setenv("INSTAGRAM_STAGE_PANEL", "on")
     monkeypatch.setenv("CRO_CHECKOUT_WHY", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
 
@@ -73,6 +74,17 @@ def test_instagram_sales_shows_only_with_its_switch_and_the_calendar(app, monkey
     monkeypatch.setenv("INSTAGRAM_SALES", sales)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert ("instagramSales" in pages_off) is hidden
+
+
+@pytest.mark.parametrize(("calendar", "panel", "old_panel"), [("on", "", True), ("on", "off", True), ("", "on", True),
+                                                              ("on", "on", False)])
+def test_the_calmer_post_panel_shows_only_with_its_switch_and_the_calendar(app, monkeypatch, calendar, panel, old_panel):
+    # Owner, 18 Dec 2026 (docs/plans/instagram-post-panel.md): a post opens on its current stage only once
+    # INSTAGRAM_STAGE_PANEL is on; until then the screen keeps today's panel.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", calendar)
+    monkeypatch.setenv("INSTAGRAM_STAGE_PANEL", panel)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramStagePanel" in pages_off) is old_panel
 
 
 @pytest.mark.parametrize(("setting", "card_off"), [("", True), ("off", True), ("on", False)])

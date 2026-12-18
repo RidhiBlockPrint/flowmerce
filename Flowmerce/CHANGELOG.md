@@ -2,6 +2,28 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Instagram: a post opens on its current stage)
+
+### Added
+- **A calmer post panel** (owner, 18 Dec 2026: the side panel was "too much cluttered"; plan
+  `docs/plans/instagram-post-panel.md`, phase A, approved with the five recommended decisions). Behind
+  `INSTAGRAM_STAGE_PANEL` (off by default; on locally only). A post opens on its current stage: six labelled dots,
+  this step's person, due date and Done (Skip under "…", Send back at Verification), the Move to offer while at risk,
+  the checks still to read folded to one line, and only that stage's fields (at Shoot: 3 inputs and 9 buttons, against
+  34 and 26). Fields follow the format (a Story has no script, voiceover, caption or hashtags), unless they already hold
+  words. "Open full post" widens the same panel: every stage as a folding section, every step beside it, then checks
+  and history; unsaved words carry across. `components/instagramPostStage.jsx`, rules in `lib/instagram.js`.
+
+### Changed
+- `instagramPost.jsx` shares its pieces (draft, save, steps, Send back, warnings, links) with the new panel; with the
+  switch off the old panel is unchanged (checked in the browser).
+
+### Fixed
+- Send back (old and new panel) keeps the chosen step and the note when the server refuses it, instead of clearing
+  them; `useSave` now answers whether the save worked.
+
+Undo: set `INSTAGRAM_STAGE_PANEL` off (or remove it) and restart; nothing is stored differently. No SQL.
+
 ## 2026-12-18 (Instagram: replacing the influencer Excel sheets)
 
 ### Added

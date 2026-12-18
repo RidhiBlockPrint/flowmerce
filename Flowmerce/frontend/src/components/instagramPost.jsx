@@ -26,7 +26,7 @@ import { PostLinkButton } from './instagramSales';
 import { Dialog, Drawer, useToast } from './overlays';
 import { BrandTag, Button, ErrorState, Field, LoadingBlock, Pill } from './ui';
 
-const WORDS = [
+export const WORDS = [
     ['hook', 'Hook (first 3 seconds)', 1000, 2],
     ['script', 'Script', 5000, 6],
     ['shot_list', 'Shot list', 5000, 4],
@@ -78,8 +78,9 @@ function PostBody({ page, onSaved, onReload }) {
     </div>);
 }
 
-/** One save of the post or a step: sends the version read, shows the server's answer, refreshes on a refusal. */
-function useSave(post, onSaved, onReload) {
+/** One save of the post or a step: sends the version read, shows the server's answer, refreshes on a refusal. `run`
+ * answers whether it saved, so a form clears only after a save that worked. */
+export function useSave(post, onSaved, onReload) {
     const toast = useToast();
     const [busy, setBusy] = useState('');
     const run = async (what, call, okText) => {
@@ -88,9 +89,11 @@ function useSave(post, onSaved, onReload) {
             const d = await call(post.version);
             onSaved(d);
             if (okText) toast.ok(okText);
+            return true;
         } catch (e) {
             toast.error(new Error(`${post.title.slice(0, 60)}: ${e.message}`));
             if (e.status === 409) onReload();
+            return false;
         } finally { setBusy(''); }
     };
     return { busy, run };
@@ -98,7 +101,7 @@ function useSave(post, onSaved, onReload) {
 
 /** At risk (plan 2.1): a late step leaves too little time before the post. The server offers the first date that
  * gives every open step its lead time again; the post keeps its time of day. */
-function MoveOffer({ post, zone, save }) {
+export function MoveOffer({ post, zone, save }) {
     const move = () => save.run('move', (version) => api.patch(`/instagram/posts/${post.id}`,
         { publish_day: post.move_to, publish_time: storeDateTime(post.publish_at, zone).time, version }), `Moved to ${fmtDay(post.move_to)}. Open steps are dated again.`);
     return (<div className="callout crit" role="status">
@@ -110,28 +113,36 @@ function MoveOffer({ post, zone, save }) {
 }
 
 function Warnings({ page, canChange, save }) {
-    const p = page.post;
     if (!page.warnings?.length) return null;
-    const markRead = (key) => save.run(`read:${key}`, (version) => api.patch(`/instagram/posts/${p.id}`, { read_warnings: [...(p.read_warnings ?? []), key], version }));
     return (<div className="callout warn" role="status">
       <div className="col" style={{ gap: 6, flex: 1 }}>
         <b>Check before posting</b>
-        {page.warnings.map((w) => (<label key={w.key} className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
-          {canChange ? <input type="checkbox" checked={false} disabled={!!save.busy} onChange={() => markRead(w.key)} aria-label={`Read: ${w.text}`}/> : null}
-          <span>{w.text}</span>
-        </label>))}
-        <span className="muted small">Warnings never block a post. Fix the words, or tick one once it has been checked.</span>
+        <WarningItems page={page} canChange={canChange} save={save}/>
       </div>
     </div>);
 }
 
-function Steps({ page, canChange, save }) {
+/** The brand-rule warnings still unread, each with its "Read" tick. */
+export function WarningItems({ page, canChange, save }) {
     const p = page.post;
-    const [backTo, setBackTo] = useState('');
-    const [note, setNote] = useState('');
-    const setStep = (step, body, okText) => save.run(`step:${step}`, (version) => api.patch(`/instagram/posts/${p.id}/steps/${step}`, { ...body, version }), okText);
-    const sendBack = () => save.run('back', (version) => api.post(`/instagram/posts/${p.id}/send-back`, { to: backTo, note, version }),
-        `Sent back to ${STEP_LABEL[backTo]}.`).then(() => { setBackTo(''); setNote(''); });
+    const markRead = (key) => save.run(`read:${key}`, (version) => api.patch(`/instagram/posts/${p.id}`, { read_warnings: [...(p.read_warnings ?? []), key], version }));
+    return (<>
+      {page.warnings.map((w) => (<label key={w.key} className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
+        {canChange ? <input type="checkbox" checked={false} disabled={!!save.busy} onChange={() => markRead(w.key)} aria-label={`Read: ${w.text}`}/> : null}
+        <span>{w.text}</span>
+      </label>))}
+      <span className="muted small">Warnings never block a post. Fix the words, or tick one once it has been checked.</span>
+    </>);
+}
+
+/** One step's change (state, person, date or "Auto"), saved at once. */
+export function stepSaver(post, save) {
+    return (step, body, okText) => save.run(`step:${step}`, (version) => api.patch(`/instagram/posts/${post.id}/steps/${step}`, { ...body, version }), okText);
+}
+
+export function Steps({ page, canChange, save }) {
+    const p = page.post;
+    const setStep = stepSaver(p, save);
     return (<section aria-label="Work steps">
       <h3 className="card-title">Steps</h3>
       {/* One block per step, not a table: the panel is narrow (460 px) and the team also uses it on a phone. */}
@@ -145,38 +156,56 @@ function Steps({ page, canChange, save }) {
                 disabled={!canChange || !!save.busy} onClick={() => s.state !== key && setStep(s.step, { state: key })}>{label}</button>))}
             </span>
           </div>
-          {canChange ? (<div className="row-wrap" style={{ gap: 6 }}>
-            <select className="input sm" style={{ flex: '1 1 140px', width: 'auto' }} aria-label={`Who does ${STEP_LABEL[s.step]}`} value={s.owner_id ?? ''} disabled={!!save.busy}
-              onChange={(e) => setStep(s.step, { owner_id: e.target.value || null })}>
-              <option value="">Nobody yet</option>
-              {page.people.filter((x) => x.active || x.id === s.owner_id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
-            <input className="input sm" style={{ width: 'auto' }} type="date" aria-label={`${STEP_LABEL[s.step]} due`} value={s.due_on} disabled={!!save.busy}
-              onChange={(e) => e.target.value && setStep(s.step, { due_on: e.target.value })}/>
-            {s.due_by_hand ? <Button size="sm" variant="ghost" title="Back to the date counted from the post date" disabled={!!save.busy} onClick={() => setStep(s.step, { due_auto: true })}>Auto</Button> : null}
-          </div>) : <span className="muted small">{personName(page.people, s.owner_id)} · due {fmtDay(s.due_on)}</span>}
+          {canChange ? <StepWhoWhen step={s} people={page.people} setStep={setStep} busy={!!save.busy}/> : <span className="muted small">{personName(page.people, s.owner_id)} · due {fmtDay(s.due_on)}</span>}
         </li>))}</ul>
-      {canChange ? (<div className="row-wrap" style={{ gap: 8, marginTop: 8 }}>
-        <select className="input sm" aria-label="Send back to" value={backTo} onChange={(e) => setBackTo(e.target.value)}>
-          <option value="">Send back to…</option><option value="script">Script</option><option value="editing">Editing</option>
-        </select>
-        {backTo ? <><input className="input sm" style={{ flex: 1, minWidth: 180 }} maxLength={2000} placeholder="What to change" aria-label="What to change" value={note} onChange={(e) => setNote(e.target.value)}/>
-          <Button size="sm" icon="undo" loading={save.busy === 'back'} disabled={!!save.busy} onClick={sendBack}>Send back</Button></> : null}
-      </div>) : null}
+      {canChange ? <SendBack post={p} save={save}/> : null}
     </section>);
+}
+
+/** A step's person and due date (with "Auto" once dated by hand), each saved at once through `setStep`. */
+export function StepWhoWhen({ step: s, people, setStep, busy, okText, children }) {
+    return (<div className="row-wrap" style={{ gap: 6 }}>
+      <select className="input sm" style={{ flex: '1 1 140px', width: 'auto' }} aria-label={`Who does ${STEP_LABEL[s.step]}`} value={s.owner_id ?? ''} disabled={busy}
+        onChange={(e) => setStep(s.step, { owner_id: e.target.value || null }, okText)}>
+        <option value="">Nobody yet</option>
+        {people.filter((x) => x.active || x.id === s.owner_id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+      </select>
+      <input className="input sm" style={{ width: 'auto' }} type="date" aria-label={`${STEP_LABEL[s.step]} due`} value={s.due_on} disabled={busy}
+        onChange={(e) => e.target.value && setStep(s.step, { due_on: e.target.value }, okText)}/>
+      {s.due_by_hand ? <Button size="sm" variant="ghost" title="Back to the date counted from the post date" disabled={busy} onClick={() => setStep(s.step, { due_auto: true }, okText)}>Auto</Button> : null}
+      {children}
+    </div>);
+}
+
+/** Archive a post (kept, out of the calendar) or bring it back. */
+export function archiveSaver(post, save) {
+    return () => save.run('archive', (version) => api.patch(`/instagram/posts/${post.id}`, { archived: !post.archived, version }),
+        post.archived ? 'Back in the calendar.' : 'Archived: kept, out of the calendar.');
+}
+
+/** Verification sends the post back to Script or Editing, with what to change. */
+export function SendBack({ post, save }) {
+    const [backTo, setBackTo] = useState('');
+    const [note, setNote] = useState('');
+    const sendBack = () => save.run('back', (version) => api.post(`/instagram/posts/${post.id}/send-back`, { to: backTo, note, version }),
+        `Sent back to ${STEP_LABEL[backTo]}.`).then((saved) => { if (saved) { setBackTo(''); setNote(''); } });
+    return (<div className="row-wrap" style={{ gap: 8, marginTop: 8 }}>
+      <select className="input sm" aria-label="Send back to" value={backTo} onChange={(e) => setBackTo(e.target.value)}>
+        <option value="">Send back to…</option><option value="script">Script</option><option value="editing">Editing</option>
+      </select>
+      {backTo ? <><input className="input sm" style={{ flex: 1, minWidth: 180 }} maxLength={2000} placeholder="What to change" aria-label="What to change" value={note} onChange={(e) => setNote(e.target.value)}/>
+        <Button size="sm" icon="undo" loading={save.busy === 'back'} disabled={!!save.busy} onClick={sendBack}>Send back</Button></> : null}
+    </div>);
 }
 
 function PostFields({ page, zone, canChange, save }) {
     const p = page.post;
-    const start = () => ({ ...Object.fromEntries(WORDS.map(([k]) => [k, p[k] ?? ''])), title: p.title, format: p.format, purpose: p.purpose,
-        pillar: p.pillar ?? '', ...dayTime(p.publish_at, zone), ai_media: !!p.ai_media, ai_label_on: !!p.ai_label_on,
-        instagram_url: p.instagram_url ?? '', products: p.products ?? [], assets: p.assets ?? [] });
+    const start = () => postDraft(p, zone);
     const [draft, setDraft] = useState(start);
     const set = (k, v) => setDraft((d) => ({ ...d, [k]: v }));
     const changed = changedFields(start(), draft);
-    const body = () => ('assets' in changed ? { ...changed, assets: footageLinks(changed.assets) } : changed);
-    const saveAll = () => save.run('fields', (version) => api.patch(`/instagram/posts/${p.id}`, { ...body(), version }), 'Saved.');
-    const archive = () => save.run('archive', (version) => api.patch(`/instagram/posts/${p.id}`, { archived: !p.archived, version }), p.archived ? 'Back in the calendar.' : 'Archived: kept, out of the calendar.');
+    const saveAll = () => save.run('fields', (version) => api.patch(`/instagram/posts/${p.id}`, { ...wordsToSend(changed), version }), 'Saved.');
+    const archive = archiveSaver(p, save);
     const ro = !canChange;
     return (<section aria-label="The post" className="col" style={{ gap: 10 }}>
       <h3 className="card-title">The post</h3>
@@ -225,7 +254,7 @@ export function Products({ brand, value, readOnly, onChange, label = 'Products i
 
 /** Shoot & edit's links (plan 2.2): where the raw footage and the edit are kept, each with a name. Only https://
  * addresses are opened as links (the server refuses any other). */
-function Footage({ value, readOnly, onChange }) {
+export function Footage({ value, readOnly, onChange }) {
     const edit = (i, patch) => onChange(value.map((x, j) => (j === i ? { ...x, ...patch } : x)));
     if (readOnly) {
         return (<Field label="Footage and edit links">{value.length ? (<ul className="col small" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
@@ -258,7 +287,7 @@ function ProductPicker({ brand, chosen, onPick, onClose }) {
     </Dialog>);
 }
 
-function History({ lines, people }) {
+export function History({ lines, people }) {
     if (!lines?.length) return null;
     return (<section aria-label="History">
       <h3 className="card-title">History</h3>
@@ -270,7 +299,19 @@ function History({ lines, people }) {
 
 const dayTime = (at, zone) => { const t = storeDateTime(at, zone); return { publish_day: t.day, publish_time: t.time }; };
 
-function ListSelect({ label, kind, lists, value, onChange, disabled, optional }) {
+/** Everything a post's form edits, as stored (dates on the store's clock): the start of a draft. */
+export function postDraft(p, zone) {
+    return { ...Object.fromEntries(WORDS.map(([k]) => [k, p[k] ?? ''])), title: p.title, format: p.format, purpose: p.purpose,
+        pillar: p.pillar ?? '', ...dayTime(p.publish_at, zone), ai_media: !!p.ai_media, ai_label_on: !!p.ai_label_on,
+        instagram_url: p.instagram_url ?? '', products: p.products ?? [], assets: p.assets ?? [] };
+}
+
+/** The changed fields as the server takes them: links without a name or address are left out. */
+export function wordsToSend(changed) {
+    return 'assets' in changed ? { ...changed, assets: footageLinks(changed.assets) } : changed;
+}
+
+export function ListSelect({ label, kind, lists, value, onChange, disabled, optional }) {
     const items = lists?.[kind] ?? [];
     return (<Field label={label}>
       <select className="input" aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>

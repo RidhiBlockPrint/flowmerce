@@ -2,8 +2,9 @@
 
 Owner, 18 Dec 2026: "I personally didn't like the calendar system, because when I open any day's task the right side
 window is too much cluttered." Research: `reports/Content calendar and post panel design.md` (outside `Flowmerce/`),
-built from four research notes in `research_notes/Content calendar and post panel design/`. Status: **plan only,
-nothing built**. Building needs the owner's approval of this plan and answers to section 2.
+built from four research notes in `research_notes/Content calendar and post panel design/`. Status: **approved 18 Dec
+2026 with the five recommended decisions ("Approve, build A"); phase A built 18 Dec 2026** behind
+`INSTAGRAM_STAGE_PANEL` (on locally only); phases B and C not built.
 
 ## 1. What is wrong today, and what already works
 
@@ -57,7 +58,7 @@ Jira's "hide when empty", ClickUp's fields by task type and CoSchedule's per-sta
 |---|---|---|---|
 | Calendar card | Calendar month or list | Format icon, short title, stage word + colour, owner's initials, a red "late" mark only when late; on All, the brand dot | None new: the month request already carries steps and owners |
 | Post peek (the side panel) | Clicking a card, or `?post=<id>` | Only the current stage (3.2) | One, as today: `GET /api/instagram/posts/<id>` |
-| Full post | "Open full post" in the peek, or `?post=<id>&full=1` | Every stage as a section in one scroll; the current one open, the rest folded to one line | None: the same panel widened, using the answer already loaded |
+| Full post | "Open full post" in the peek, or "Edit on full post" beside a preview (built: not kept in the address) | Every stage as a section in one scroll; the current one open, the rest folded to one line | None: the same panel widened, using the answer already loaded |
 
 The peek and the full post are **one component holding one draft**: going from the peek to the full post (or back)
 keeps unsaved words. No tabs anywhere (sidebar-only rule): the full post uses folding sections.
@@ -155,7 +156,7 @@ Each phase is built, tested, browser-checked at desktop and 390 px, reviewed and
 
 | File | Change |
 |---|---|
-| `frontend/src/components/instagramPost.jsx` | The drawer chooses old or new panel by the switch; the old body stays until the switch is removed |
+| `frontend/src/components/instagramPost.jsx` | Shares its pieces with the new panel; the old body stays until the switch is removed. (Built: `views/Instagram.jsx` chooses the panel by the switch.) |
 | `frontend/src/components/instagramPostStage.jsx` (new) | The stage peek and the full post's sections, one draft (keeps `instagramPost.jsx` near its present size) |
 | `frontend/src/lib/instagram.js` | `currentStage(post)`, the per-stage field table and the per-format table, as plain data |
 | `frontend/src/components/instagramCalendar.jsx` | Cards, "+N more", List on phones (phase B) |
