@@ -341,6 +341,8 @@ the "Instagram allows 5" warning until the team picks five.
 
 ### 9.3 Still missing (each its own owner decision; items 1 and 6 built 18 Dec 2026, the rest not built)
 
+Items 2 to 5 are planned in `docs/plans/instagram-calendar-sheet-gaps.md` (18 Dec 2026, waiting for the owner).
+
 1. **Weekly series template** (built 18 Dec 2026, owner: "Build both"; section 9.4): each brand's fixed week (CPC:
    Monday Diary or Cotton Edit, Tuesday Nobody Told Me This, Wednesday Before It Was Yours, Thursday The Beauty in the
    Details, Friday Deal Drop, weekend Stories) as a starting plan for a new month, so the team fills days instead of
