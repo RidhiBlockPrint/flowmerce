@@ -28,6 +28,7 @@ from ..shipping.supabase import SupabaseError
 from . import ad_rules, check_fixes, claims_guard, data, metrics, setup_checks, store_fit
 from . import audiences as aud
 from . import diagnosis as dx
+from . import today as today_rules
 from .config import (
     BRAND_STORE,
     STORE_TIMEZONE,
@@ -353,8 +354,12 @@ def context(
     first = _day(cfrom) if cmp == "custom" else None
     if cmp == "custom" and first is None:
         cmp = "previous"  # a custom comparison without its first day: the previous period
-    if first is not None and first >= start:
-        raise InputError("The comparison must start before the chosen days.")
+    if first is not None and first + timedelta(days=(end - start).days) >= start:
+        # The comparison runs as many days as the chosen ones: it must end before they start, or
+        # shared days make every change look close to nothing (tester review, 18 Dec 2026).
+        raise InputError(
+            "The comparison must end before the chosen days start: pick an earlier first day."
+        )
     return Ctx(
         brand,
         platform,
@@ -420,9 +425,12 @@ def settings(brand: str) -> dict[str, Any]:
     today = account_today(str(row.get("timezone") or "UTC"))
     currency = str(row.get("currency") or "USD")
     expires = row.get("token_expires_at")
-    days_left = None
+    days_left, expired = None, False
     if expires:
-        days_left = max(0, (datetime.fromisoformat(str(expires)) - datetime.now(UTC)).days)
+        left = datetime.fromisoformat(str(expires)) - datetime.now(UTC)
+        # 0 days left can still mean a few hours: only a past moment is "expired" (tester review,
+        # 18 Dec 2026).
+        days_left, expired = max(0, left.days), left.total_seconds() <= 0
     meta = {
         "platform": "meta",
         "name": row.get("name") or key,
@@ -432,6 +440,7 @@ def settings(brand: str) -> dict[str, Any]:
         "last_read_at": row.get("last_run_at"),
         "last_error": row.get("last_error"),
         "token_days_left": days_left,
+        "token_expired": expired,
         "converted_at": data.fx_rate(currency, today) if currency != "USD" else None,
     }
     accounts = [meta]
@@ -448,6 +457,7 @@ def settings(brand: str) -> dict[str, Any]:
                 "last_read_at": g_row.get("last_run_at"),
                 "last_error": g_row.get("last_error"),
                 "token_days_left": None,
+                "token_expired": False,
                 "converted_at": data.fx_rate(g_currency, today) if g_currency != "USD" else None,
             }
         )
@@ -768,6 +778,9 @@ def overview(
         **_info(c),
         "metrics": out_metrics,
         "gate": g,
+        # False while a platform is not saved up to the range's last day: its spend is missing, so
+        # MER reads too high (Today's store line and Not spending cards rely on it).
+        "complete": complete,
         "platforms": platforms,
         # The table's total row: every connected platform's delivery (the store gives sales).
         "ad_total": delivery(every),
@@ -897,7 +910,7 @@ def _ads(c: Ctx) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, dict[s
                 "ad_set": (sets.get(a["ad_set_id"]) or {}).get("name", ""),
                 "ad_set_id": a["ad_set_id"],
                 "launched": launched.isoformat() if launched else None,
-                "days_live": (c.to - launched).days + 1 if launched else None,
+                "days_live": max(0, (c.to - launched).days + 1) if launched else None,
                 "is_new": bool(launched and (c.to - launched).days < 7),
                 "verdict": verdict,
                 "reason": reason,
@@ -1000,7 +1013,10 @@ def every_ad_lifetime(brand: str) -> dict[str, Any]:
                 "format": a.get("format"),
                 "campaign": camp.get("name"),
                 "campaign_type": metrics.campaign_type(
-                    str(camp.get("name") or ""), camp.get("objective"), budget
+                    str(camp.get("name") or ""),
+                    camp.get("objective"),
+                    budget,
+                    lifetime=metrics.has_lifetime_budget(camp),
                 ),
                 "product_line": metrics.product_line(str(camp.get("name") or "")),
                 "ad_set": (sets.get(a["ad_set_id"]) or {}).get("name", ""),
@@ -1123,7 +1139,12 @@ def _campaign_rows(c: Ctx, rows: list[dict[str, Any]] | None = None) -> list[dic
         budget = (
             float(camp["daily_budget"]) / rate if camp.get("daily_budget") is not None else None
         )
-        ctype = metrics.campaign_type(str(camp.get("name") or ""), camp.get("objective"), budget)
+        ctype = metrics.campaign_type(
+            str(camp.get("name") or ""),
+            camp.get("objective"),
+            budget,
+            lifetime=metrics.has_lifetime_budget(camp),
+        )
         line = metrics.product_line(str(camp.get("name") or ""))
         r_camp, used = ad_rules.numbers_for_campaign(c.rules, specific, str(camp["id"]), line)
 
@@ -1132,9 +1153,11 @@ def _campaign_rows(c: Ctx, rows: list[dict[str, Any]] | None = None) -> list[dic
 
         sp7, v7 = win("_d7", mine)
         sp3, v3 = win("_d3", mine)
+        # By the ad set's id, not its name: two copies named alike ("Broad US") stay two rows
+        # (tester review, 18 Dec 2026).
         groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for a in mine:
-            groups[a["ad_set"]].append(a)
+            groups[str(a["ad_set_id"])].append(a)
         health = None
         if ctype == "cbo":
             delivering = [a for a in mine if a["_d3"].spend > 0]
@@ -1175,13 +1198,14 @@ def _campaign_rows(c: Ctx, rows: list[dict[str, Any]] | None = None) -> list[dic
                     (
                         {
                             **_figures_of(g, c.compare),
-                            "name": n,
+                            "id": set_id,
+                            "name": g[0]["ad_set"],
                             "kind": "ad_set",
                             "ads": len(g),
                             "active_ads": sum(1 for a in g if a["status"] == "ACTIVE"),
                             "roas_3d": _roas_in(g, "_d3"),
                         }
-                        for n, g in groups.items()
+                        for set_id, g in groups.items()
                     ),
                     key=lambda g: -float(g["spend"] or 0),
                 ),
@@ -1847,7 +1871,9 @@ def _action_cards(c: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if call and call["key"] != "hold" and x["daily_budget"]:
             push(
                 {
-                    "id": f"budget:{x['id']}",
+                    # The direction is part of the name: Done on a raise must not hide a later cut
+                    # of the same campaign for a week (tester review, 18 Dec 2026).
+                    "id": f"budget:{x['id']}:{call['key']}",
                     "group": "budget",
                     "title": x["name"],
                     "where": "Campaign budget",
@@ -1884,7 +1910,9 @@ def _action_cards(c: Ctx, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "id": f"add:{r['id']}",
                     "group": "refresh",
                     "title": f"Add {r['code']} to {m['campaign']}",
-                    "where": f"{m['campaign']} (new ad from post {r['post_id']})",
+                    "where": f"{m['campaign']} (new ad from post {r['post_id']})"
+                    if r.get("post_id")
+                    else f"{m['campaign']} (a new ad: Meta gave no post for the test ad)",
                     "current": f"Only in {r['test_campaign']}",
                     "proposed": "Running in the scaling campaign; keep the test ad running",
                     "evidence": " ".join([r["why"], *_move_steps(m)]),
@@ -2015,6 +2043,10 @@ def rules(brand: str) -> dict[str, Any]:
     }
 
 
+# A new rupee rate must stay within this factor of today's: anything further is a typing slip.
+FX_JUMP = 2.0
+
+
 def save_rules(brand: str, changes: Any, by: str) -> dict[str, Any]:
     """Validate and store changed thresholds; a new rupee rate applies from today on (earlier days
     keep theirs)."""
@@ -2031,6 +2063,13 @@ def save_rules(brand: str, changes: Any, by: str) -> dict[str, Any]:
         if currency == "USD":
             raise InputError(
                 "This brand's Meta account is billed in dollars: there is no rate to set."
+            )
+        now = data.fx_rate(currency, c.today)
+        if now and not now / FX_JUMP <= fx <= now * FX_JUMP:
+            # A slip of a digit (8.8 for 88) would turn every rupee figure from today on 10x wrong
+            # (tester review, 18 Dec 2026).
+            raise InputError(
+                f"A rate of {fx:g} rupees for one US dollar is far from today's {now:g}: check it."
             )
         data.set_fx_rate(currency, c.today, fx, by)
     if ok:
@@ -2553,7 +2592,13 @@ def _ad_problems(c: Ctx, a: dict[str, Any], inputs: dict[str, Any]) -> list[dict
     if d7 and (p := setup_checks.page_load_problem(d7.clicks, d7.lpv, mine)):
         found.append({"check": "page_load", **p})
     for hit in ad_rules.condition_hits(inputs.get("ad_rules") or (), a):  # ADS_AD_RULES
-        found.append({"check": "rule", **{k: hit[k] for k in ("severity", "problem", "fix")}})
+        found.append(
+            {
+                "check": "rule",
+                "key": hit["rule_id"],
+                **{k: hit[k] for k in ("severity", "problem", "fix")},
+            }
+        )
     return [
         {
             "id": f"{p['check']}:{a['id']}:{key}",
@@ -2563,7 +2608,7 @@ def _ad_problems(c: Ctx, a: dict[str, Any], inputs: dict[str, Any]) -> list[dict
             "where": _where(a),
             "spend_7d": a["spend_7d"],
             "planned": bool(a.get("planned")),
-            **p,
+            **{k: v for k, v in p.items() if k != "key"},
         }
         for p, key in zip(found, _problem_keys(found), strict=True)
     ]
@@ -2574,10 +2619,15 @@ def _problem_keys(found: list[dict[str, Any]]) -> list[str]:
     (a "fixed" mark and Today's card hang on the id; reviewer, 17 Dec 2026). An offer or claim
     problem is named by its own words (several can sit on one ad, each about one code or claim);
     any other is counted within its own check (one landing page, one vertical version, one page
-    loads problem per ad; rule problems in the rules' order)."""
+    loads problem per ad). A problem that carries its own `key` keeps it: a rule problem is named by
+    its rule and an offer problem by its discount or code, so switching another rule off or editing
+    the live offer does not move a mark to a different problem (tester review, 18 Dec 2026)."""
     seen: dict[str, int] = defaultdict(int)
     keys = []
     for p in found:
+        if p.get("key"):
+            keys.append(str(p["key"]))
+            continue
         if p["check"] in WORDED_CHECKS:
             keys.append(hashlib.sha1(p["problem"].encode(), usedforsecurity=False).hexdigest()[:8])
             continue
@@ -2713,6 +2763,7 @@ def _campaign_kind(camp: dict[str, Any], rate: float) -> str:
         str(camp.get("name") or ""),
         camp.get("objective"),
         float(budget) / rate if budget is not None else None,
+        lifetime=metrics.has_lifetime_budget(camp),
     )
 
 
@@ -3132,7 +3183,7 @@ def _dx_findings(c: Ctx) -> dict[str, Any]:
         lambda: data.structure(c.key),
         lambda: data.account_days(c.key, b_from, c.to),
         lambda: _store(c, b_from, c.to),
-        lambda: data.action_status(c.brand),
+        lambda: data.action_marks(c.brand),
         lambda: _dx_snapshots(c),
         lambda: _rate_now(c),
     )
@@ -3189,7 +3240,7 @@ def _dx_findings(c: Ctx) -> dict[str, Any]:
                 _dx_ad(w.get("prev"), video),
                 None,  # its product line, filled in below
                 is_video=video,
-                days_live=(c.to - launched).days + 1 if launched else None,
+                days_live=max(0, (c.to - launched).days + 1) if launched else None,
                 product_line=line,
                 outbound=True,
                 **delivery("ad", ad_id),
@@ -3238,6 +3289,7 @@ def _dx_findings(c: Ctx) -> dict[str, Any]:
             str(camp.get("name") or ""),
             camp.get("objective"),
             None if budget is None else float(budget),
+            lifetime=metrics.has_lifetime_budget(camp),
         )
         e = dx.Entity(
             f"campaign:{cid}",
@@ -3273,6 +3325,7 @@ def _dx_findings(c: Ctx) -> dict[str, Any]:
             str(camp.get("name") or ""),
             camp.get("objective"),
             None if budget is None else float(budget),
+            lifetime=metrics.has_lifetime_budget(camp),
         )
         e = dx.Entity(
             f"ad_set:{sid}",
@@ -3308,7 +3361,7 @@ def _dx_findings(c: Ctx) -> dict[str, Any]:
                 "id": fid,
                 **f.as_dict(),
                 "where": info.get(f.entity_id, {}),
-                "status": marks.get(fid, "open"),
+                "status": _dx_status(marks.get(fid), c),
             }
         )
     first = c.account.get("first_day")
@@ -3407,6 +3460,19 @@ def diagnosis(
     }
 
 
+def _dx_status(mark: dict[str, Any] | None, c: Ctx) -> str:
+    """'done', 'skipped' or 'open' for a finding's saved mark. A Done or Skip holds for
+    today.MARK_HOLDS_DAYS days, as on Ads > Today; after that a leak still found is open again, so
+    the same ad leaking a month later is not filed under Done (tester review, 18 Dec 2026)."""
+    if not mark or mark.get("status") not in ("done", "skipped"):
+        return "open"
+    # Today's own rule, so the hold is written once (today.mark_state); Skip is Today's "dismissed".
+    state = today_rules.mark_state(
+        {"status": mark["status"], "marked_on": _local_day(mark.get("updated_at"), c)}, c.today
+    )
+    return "open" if state == "open" else str(mark["status"])
+
+
 def mark_diagnosis(
     brand: str,
     finding_id: str,
@@ -3461,6 +3527,8 @@ def diagnosis_store(brand: str, days: int = 7) -> dict[str, Any]:
         try:
             return fn()
         except Exception:  # noqa: BLE001 - one missing report must not hide the others
+            # A quiet fallback still says why (tester review, 18 Dec 2026).
+            log.warning("Ads Diagnosis: a store report could not be read", exc_info=True)
             return None
 
     got = dict(

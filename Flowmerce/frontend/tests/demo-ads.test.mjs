@@ -424,7 +424,7 @@ test('Ads > Checks (team feedback, 12 Dec 2026): its own page under Today, Meta 
     assert.equal(tab.only, 'meta');
     assert.ok(!tab.range, 'no range bar: the checks read the live ads now');
     const view = readFileSync(new URL('../src/views/Ads.jsx', import.meta.url), 'utf8');
-    assert.match(view, /tab === 'checks' \? <AdsChecksTab brand=\{brand\}\/>/);
+    assert.match(view, /tab === 'checks' \? <AdsChecksTab brand=\{brand\} part=\{sp\.get\('part'\)\}\/>/);
     for (const k of ['page', 'offer', 'budget', 'vertical', 'mix', 'few_ads', 'fresh', 'page_load']) assert.ok(CHECK_KIND[k], k);
     assert.deepEqual(Object.keys(CHECK_TONE), ['fix', 'look']);
 });
@@ -530,7 +530,7 @@ test('Audiences: the whole account has device, placement, combination and age li
     const tablet = account.who[0].segments.find((s) => s.segment === 'tablet');
     assert.equal(tablet.label, 'Tablets');
     assert.equal(tablet.flag?.kind, 'weak');
-    assert.match(tablet.flag.why, /for the whole account\.$/);
+    assert.match(tablet.flag.why, /for all products\.$/);
     assert.ok(account.look_at.every((s) => s.flag) && account.look_at.length <= 15);
 });
 

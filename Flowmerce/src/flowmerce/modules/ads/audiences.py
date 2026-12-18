@@ -214,15 +214,21 @@ def flag(
     kind = verdict(seg, line, r)
     if kind is None:
         return None
+    # In the page's own words: "All products" or the product line shown, not "the account"
+    # (tester review, 18 Dec 2026).
+    words = AGAINST_WORDS.get(against, against)
     if kind == "no_sale":
         cost = line.spend / line.purchases
         why = (
-            f"No sale on ${seg.spend:,.0f}: {seg.spend / cost:.1f}× the {against}'s cost per "
-            f"purchase (${cost:,.0f})."
+            f"No sale on ${seg.spend:,.0f}: {seg.spend / cost:.1f}× the cost per purchase of "
+            f"{words} (${cost:,.0f})."
         )
     else:
-        why = f"ROAS {seg.roas:.2f} against {line.roas:.2f} for the whole {against}."
+        why = f"ROAS {seg.roas:.2f} against {line.roas:.2f} for {words}."
     return {"kind": kind, "why": why, "do": WHAT_TO_DO[split]}
+
+
+AGAINST_WORDS = {"line": "this product line", "account": "all products"}
 
 
 def verdict(seg: metrics.Totals, line: metrics.Totals, r: Mapping[str, float]) -> str | None:
@@ -330,7 +336,7 @@ def highlights(
     return [
         _best("best_age", "Best age group", by.get("age_gender")),
         _best("best_placement", "Best placement", by.get("position") or by.get("placement")),
-        _biggest_waste(look_at),
+        _biggest_waste(look_at, list(by.values())),
         fourth,
     ]
 
@@ -352,9 +358,21 @@ def _best(key: str, title: str, view: Mapping[str, Any] | None) -> dict[str, Any
     }
 
 
-def _biggest_waste(look_at: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def _biggest_waste(
+    look_at: Sequence[Mapping[str, Any]], views: Sequence[Mapping[str, Any]] = ()
+) -> dict[str, Any]:
+    """The flagged group with the most spend. With none flagged, a reason when that is not good
+    news: "no_sales" (spend and not one purchase, so nothing could be judged) or "unjudged" (no
+    group has spent enough yet). Both used to read "Nothing to fix" (tester review, 18 Dec
+    2026)."""
     if not look_at:
-        return {"key": "waste", "title": "Biggest waste", "name": None}
+        out: dict[str, Any] = {"key": "waste", "title": "Biggest waste", "name": None}
+        first = views[0] if views else None
+        if first and first["spend"] > 0 and first["purchases"] <= 0:
+            return {**out, "reason": "no_sales", "spend": first["spend"]}
+        if views and not any(s["tone"] != "unjudged" for v in views for s in v["segments"]):
+            return {**out, "reason": "unjudged"}
+        return out
     s = next((s for s in look_at if s["flag"]["kind"] == "no_sale"), look_at[0])
     return {
         "key": "waste",

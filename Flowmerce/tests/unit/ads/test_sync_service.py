@@ -280,6 +280,12 @@ class FakeData:
     def action_status(self, brand: str, c: Any = None) -> dict[str, str]:
         return dict(self.marks)
 
+    def action_marks(self, brand: str, c: Any = None) -> dict[str, dict[str, Any]]:
+        # No updated_at: a mark of unknown age holds (Diagnosis and Today treat it alike).
+        return {
+            k: {"status": v, "updated_at": None, "look_again": None} for k, v in self.marks.items()
+        }
+
     def action_history(self, brand: str, limit: int = 30, c: Any = None) -> list[dict[str, Any]]:
         return list(self.history)
 
@@ -368,6 +374,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeData:
         "store_days",
         "ad_windows",
         "action_status",
+        "action_marks",
         "snapshots",
         "action_history",
         "set_action_status",
@@ -528,7 +535,15 @@ def test_the_rules_suggest_budget_add_and_stop_cards_for_today(fake: FakeData) -
     c = service._recent("ridhi")
     rows, _st, _w = service._ads(c)
     ids = [a["id"] for a in service._action_cards(c, rows)]
-    assert "budget:c_cbo" in ids and "add:a3" in ids and "stop:a4" in ids
+    assert any(i.startswith("budget:c_cbo:") for i in ids) and "add:a3" in ids and "stop:a4" in ids
+
+
+def test_a_budget_card_is_named_by_its_direction(fake: FakeData) -> None:
+    # Tester review, 18 Dec 2026: Done on "raise" must not hide a "cut" of the same campaign.
+    c = service._recent("ridhi")
+    rows, _st, _w = service._ads(c)
+    card = next(a for a in service._action_cards(c, rows) if a["group"] == "budget")
+    assert card["id"] in ("budget:c_cbo:increase", "budget:c_cbo:decrease")
 
 
 def test_rules_and_the_rupee_rate(fake: FakeData) -> None:
@@ -1115,3 +1130,110 @@ def test_overview_and_company_say_where_the_ad_figures_start(
     assert service.overview("ridhi", "all", None, None, None)["data_from"] == first
     both = service.company(None, None, None)
     assert both["data_from"] == first and [b["data_from"] for b in both["brands"]] == [first, first]
+
+
+# --- a custom comparison must end before the chosen days (tester review, 18 Dec 2026) ----------
+def _days_ago(n: int) -> str:
+    return (date.today() - timedelta(days=n)).isoformat()
+
+
+def test_a_comparison_that_shares_days_with_the_chosen_ones_is_refused(fake: FakeData) -> None:
+    # 7 chosen days; a comparison starting 2 days before them would share 5 of them.
+    with pytest.raises(service.InputError, match="end before the chosen days"):
+        service.context("ridhi", "meta", _days_ago(10), _days_ago(4), "custom", _days_ago(12))
+
+
+def test_a_comparison_ending_the_day_before_the_chosen_days_is_allowed(fake: FakeData) -> None:
+    c = service.context("ridhi", "meta", _days_ago(10), _days_ago(4), "custom", _days_ago(17))
+    assert c.prev_to.isoformat() == _days_ago(11)
+
+
+# --- Rules refuse a rupee rate that is a typing slip (tester review, 18 Dec 2026) --------------
+def test_a_rupee_rate_a_tenth_of_todays_is_refused(fake: FakeData) -> None:
+    with pytest.raises(service.InputError, match="far from today's 88"):
+        service.save_rules("ridhi", {"fx_rate": 8.8}, "owner")
+    assert "INR" not in fake.rates  # nothing saved
+
+
+def test_a_rupee_rate_at_double_todays_is_still_allowed(fake: FakeData) -> None:
+    service.save_rules("ridhi", {"fx_rate": 176}, "owner")
+    assert fake.rates["INR"] == 176
+
+
+# --- the read keeps what it knows and lets go of its lock (tester review, 18 Dec 2026) ---------
+class UnsureTokenMeta(FakeMeta):
+    def token_info(self) -> TokenInfo:
+        return TokenInfo(True, None, known=False)
+
+
+class CrashingMeta(FakeMeta):
+    def campaigns(self) -> list[dict[str, Any]]:
+        raise KeyError("unexpected shape")
+
+
+def ridhi_ready(monkeypatch: pytest.MonkeyPatch) -> SyncData:
+    monkeypatch.setenv("RIDHI_META_AD_ACCOUNT_ID", "123")
+    monkeypatch.setenv("RIDHI_META_ACCESS_TOKEN", "test-token")
+    sd = SyncData(
+        {"got_lock": True, "full_at": datetime.now(UTC).isoformat(), "loaded_from": "2026-09-01"}
+    )
+    sd.install(monkeypatch)
+    return sd
+
+
+def test_a_failed_sign_in_check_leaves_the_saved_expiry_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sd = ridhi_ready(monkeypatch)
+    sync.sync_brand("ridhi", meta=UnsureTokenMeta())  # type: ignore[arg-type]
+    row = next(r for t, r in sd.log if t == "account")
+    assert "token_expires_at" not in row
+
+
+def test_a_sure_sign_in_check_saves_its_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
+    sd = ridhi_ready(monkeypatch)
+    sync.sync_brand("ridhi", meta=FakeMeta())  # type: ignore[arg-type]
+    row = next(r for t, r in sd.log if t == "account")
+    assert row["token_expires_at"] is None  # Meta said: never expires
+
+
+def test_an_unexpected_error_still_lets_go_of_the_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    sd = ridhi_ready(monkeypatch)
+    with pytest.raises(KeyError):
+        sync.sync_brand("ridhi", meta=CrashingMeta())  # type: ignore[arg-type]
+    assert ("end", (False, "The read stopped on an unexpected error.", False, None)) in sd.log
+
+
+def test_days_live_is_never_negative_for_days_before_the_ad_started(fake: FakeData) -> None:
+    """Tester review, 18 Dec 2026: an ad made 40 days ago showed "-9 days live" on days 50 ago."""
+    frm, to = (TODAY - timedelta(days=60)).isoformat(), (TODAY - timedelta(days=50)).isoformat()
+    lives = [a["days_live"] for a in service.creatives("ridhi", frm, to)["ads"]]
+    assert lives and all(n == 0 for n in lives)
+
+
+def test_two_ad_sets_with_the_same_name_stay_two_rows(fake: FakeData) -> None:
+    """Tester review, 18 Dec 2026: ad sets were grouped by name, so two "V62 | Test" became one."""
+    fake.struct["ad_sets"].append(
+        {"id": "s3", "campaign_id": "c_abo", "name": "V62 | Test", "status": "ACTIVE"}
+    )
+    next(a for a in fake.struct["ads"] if a["id"] == "a4")["ad_set_id"] = "s3"
+    rows = {c["id"]: c for c in service.campaigns("ridhi", "all", None, None)["campaigns"]}
+    sets = {g["id"]: g["ads"] for g in rows["c_abo"]["groups"]}
+    assert sets == {"s2": 2, "s3": 1}
+
+
+def test_a_rule_problem_keeps_its_id_when_another_rule_goes() -> None:
+    both = [
+        {"check": "rule", "key": "r1", "problem": "Frequency over 3"},
+        {"check": "rule", "key": "r2", "problem": "CPM over $40"},
+    ]
+    assert service._problem_keys(both) == ["r1", "r2"]
+    assert service._problem_keys(both[1:]) == ["r2"]
+
+
+def test_a_sign_in_with_hours_left_is_not_called_expired(fake: FakeData) -> None:
+    soon = (datetime.now(UTC) + timedelta(hours=5)).isoformat()
+    assert fake.account_row is not None
+    fake.account_row["token_expires_at"] = soon
+    (meta,) = [a for a in service.settings("ridhi")["accounts"] if a["platform"] == "meta"]
+    assert (meta["token_days_left"], meta["token_expired"]) == (0, False)

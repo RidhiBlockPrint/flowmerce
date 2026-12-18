@@ -6,7 +6,7 @@
  * Read-only towards Meta and Google: Done only records that the buyer made the change in Ads Manager.
  * Errors: a part the server could not check is listed under Updates (Notice) and the rest still shows; a mark that
  * cannot be saved shows the server's reason (for example, which database file to run) and the card stays as it was. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
 import { useChangeable } from '../lib/app';
 import { TODAY_HISTORY, TODAY_PAGE, TODAY_TONES, breakEvenWord, lookAgainDefault, todayDoneLabel, usd, waitingLine, x2 } from '../lib/ads';
@@ -26,6 +26,9 @@ export function AdsTodayTab({ brand, onTab }) {
     const [busy, setBusy] = useState(null);
     const toast = useToast();
     const canChange = useChangeable('ads');   // View-only people read the cards but cannot mark them
+    // The card stays busy until the list is read again, so it cannot be marked twice while Today is worked out
+    // (tester review, 18 Dec 2026).
+    useEffect(() => setBusy(null), [q.data]);
     const mark = async (card, change) => {
         setBusy(card.id);
         try {
@@ -34,9 +37,8 @@ export function AdsTodayTab({ brand, onTab }) {
             return true;
         } catch (e) {
             toast.error(e);
-            return false;
-        } finally {
             setBusy(null);
+            return false;
         }
     };
     return (<AdsGate query={q}>
@@ -50,6 +52,7 @@ export function AdsTodayTab({ brand, onTab }) {
             {d.cards.length ? (<Paged rows={d.cards} size={TODAY_PAGE} resetKey={brand}>{(page) => page.map((c) => <TodayCard key={c.id} card={c}
               groups={d.groups} today={d.today} busy={busy === c.id} onMark={canChange ? (change) => mark(c, change) : null} onTab={onTab}/>)}</Paged>)
                 : <Line>No rule calls for a change. Ads still in their test wait below.</Line>}
+            <HeldBack counts={d.held_back} groups={d.groups}/>
           </Card>
           <NotToday d={d} busy={busy} onMark={canChange ? mark : null} className="span-12"/>
         </div>
@@ -57,11 +60,19 @@ export function AdsTodayTab({ brand, onTab }) {
     </AdsGate>);
 }
 
+/** Cards of a kind past the most shown at once: they come up as these are marked (tester review, 18 Dec 2026). */
+function HeldBack({ counts, groups }) {
+    const parts = Object.entries(counts ?? {}).map(([g, n]) => `${n} more ${groups[g] ?? g}`);
+    if (!parts.length) return null;
+    return <Line>Also waiting: {parts.join(', ')}. They show here as you mark the cards above.</Line>;
+}
+
 /** The answer first: store sales per $1 of all ad spend (bulk orders left out) against the break-even. */
 function StoreLine({ store, className }) {
     if (!store)
         return <Card className={className} title="Store sales against ad spend"><Line>Couldn't check it just now: see Updates.</Line></Card>;
-    const { tone, word } = breakEvenWord(store.state);
+    // While a platform's spend is not saved up to the last day the figure reads too high: say so instead of a verdict.
+    const { tone, word } = store.complete === false ? { tone: 'warn', word: 'not final · break-even' } : breakEvenWord(store.state);
     return (<Card className={className} title="Store sales per $1 of ads" sub={`${fmtDate(store.from)} – ${fmtDate(store.to)}, bulk orders left out`}>
       <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'baseline' }}>
         <b style={{ fontSize: 32, lineHeight: 1 }}>{x2(store.mer)}</b>
@@ -71,6 +82,7 @@ function StoreLine({ store, className }) {
         {usd(store.sales)} store sales on {usd(store.spend)} ad spend.
         {/* Each platform's claim on its own, as on Overview: both can claim the same order. */}
         {store.platforms.map((p) => ` ${p.platform === 'meta' ? 'Meta' : 'Google'} claims ${usd(p.value)} (ROAS ${x2(p.roas)}).`).join('')}
+        {store.complete === false ? ' Ad spend for the last days is not read yet, so this figure is higher than it will be.' : ''}
       </div>
     </Card>);
 }
@@ -102,7 +114,7 @@ function TodayCard({ card: c, groups, today, busy, onMark, onTab }) {
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsk(null)}>Cancel</Button>
         </div>)
         : ask === 'later' ? (<div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-          <label className="small" htmlFor={`day-${c.id}`}>Look again on</label>
+          <label className="small" htmlFor={`day-${c.id}`} title="A day in the ad account's own time zone, the same days the figures use. Cotton Print Club's day starts about half a day after India's.">Look again on (ad account's day)</label>
           <input id={`day-${c.id}`} className="input sm" type="date" style={{ width: 150 }} min={addDays(today, 1)} max={addDays(today, 60)}
             value={day} onChange={(e) => setDay(e.target.value)}/>
           <Button size="sm" loading={busy} disabled={!day} onClick={() => save({ status: 'later', look_again: day })}>Snooze</Button>
@@ -114,7 +126,7 @@ function TodayCard({ card: c, groups, today, busy, onMark, onTab }) {
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsk('dismiss')}>Dismiss</Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsk('later')}>Look again later</Button>
           </> : null}
-          {c.tab ? <Button size="sm" variant="ghost" icon="arrowRight" onClick={() => onTab(c.tab)}>Open {groups[c.group] ?? c.tab}</Button> : null}
+          {c.tab ? <Button size="sm" variant="ghost" icon="arrowRight" onClick={() => onTab(c.tab, c.part ? { part: c.part } : {})}>Open {groups[c.group] ?? c.tab}</Button> : null}
         </div>)}
     </div>);
 }

@@ -82,7 +82,7 @@ function AllProductsView({ account, weakPct }) {
         <div className="aud-col">
           {by.position ? <ListCard view={by.position}/> : null}
           {by.device ? <ListCard view={by.device}/> : null}
-          <AttentionCard rows={account.look_at} against="all products" weakPct={weakPct}/>
+          <AttentionCard rows={account.look_at} against="all products" weakPct={weakPct} waste={account.highlights.find((h) => h.key === 'waste')}/>
         </div>
       </div>
     </>);
@@ -99,7 +99,7 @@ function LineView({ line, weakPct }) {
           {by.placement ? <ListCard view={by.placement}/> : <NoFigures title="Where ads show, by device"/>}
         </div>
         <div className="aud-col">
-          <AttentionCard rows={line.look_at} against={against} weakPct={weakPct}/>
+          <AttentionCard rows={line.look_at} against={against} weakPct={weakPct} waste={line.highlights.find((h) => h.key === 'waste')}/>
           <StatesCard states={line.states}/>
         </div>
       </div>
@@ -115,14 +115,14 @@ const ANSWER_TIP = {
     waste: 'The flagged group with the most spend; a group with no sales comes before a low Meta ROAS.',
     top_state: 'The US state that bought the most of this product (store orders).',
 };
-const NO_ANSWER = { waste: 'Nothing to fix', top_state: 'No store sales yet', all_flagged: 'Every group is flagged', unjudged: 'Not enough spend to judge' };
+const NO_ANSWER = { waste: 'Nothing to fix', top_state: 'No store sales yet', all_flagged: 'Every group is flagged', unjudged: 'Not enough spend to judge', no_sales: 'No sales at all' };
 
 function Answers({ cards }) {
     return (<div className="aud-answers">
       {cards.map((c) => (<div key={c.key} className="card aud-answer" title={ANSWER_TIP[c.key]}>
         <div className="aud-answer-k">{c.title}</div>
         {c.name ? <b>{c.name}</b> : <b className="muted">{NO_ANSWER[c.reason ?? c.key]}</b>}
-        {c.name ? <AnswerLine card={c}/> : null}
+        {c.name ? <AnswerLine card={c}/> : c.reason === 'no_sales' ? <span className="small aud-t-crit">{usd(c.spend)} spent in these days</span> : null}
       </div>))}
     </div>);
 }
@@ -180,7 +180,9 @@ function RoasBar({ roas, tone, top }) {
     </span>);
 }
 
-function AttentionCard({ rows, against, weakPct }) {
+/** `waste` is the Biggest waste answer: with nothing flagged, its reason says whether that is good news or no group
+ * could be judged (no sales at all, or too little spend). */
+function AttentionCard({ rows, against, weakPct, waste }) {
     const [open, setOpen] = useState(null);
     return (<Card flush title="Needs attention" sub={`Spent enough to judge and sold nothing, or far below ${against}. Biggest spend first; tap a row for what to do.`}>
       {rows.length ? <div className="table-wrap"><table className="t compact aud-att">
@@ -189,7 +191,10 @@ function AttentionCard({ rows, against, weakPct }) {
             const id = `${s.split}:${s.segment}`;
             return (<AttentionRow key={id} row={s} open={open === id} onToggle={() => setOpen(open === id ? null : id)}/>);
         })}</tbody>
-      </table></div> : <div className="muted small" style={{ padding: '12px 16px' }}>Nothing to fix: every group that has spent enough has a Meta ROAS of at least {weakPct}% of {against}&apos;s.</div>}
+      </table></div> : <div className="muted small" style={{ padding: '12px 16px' }}>{waste?.reason === 'no_sales'
+          ? `No group can be judged: ${usd(waste.spend)} was spent on ${against} with no sales at all, so look at the ads and the product page first.`
+          : waste?.reason === 'unjudged' ? 'No group has spent enough to judge yet.'
+          : `Nothing to fix: every group that has spent enough has a Meta ROAS of at least ${weakPct}% of ${against}'s.`}</div>}
     </Card>);
 }
 

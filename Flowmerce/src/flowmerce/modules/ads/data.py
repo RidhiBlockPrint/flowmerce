@@ -107,8 +107,13 @@ def answer[T](key: Hashable, make: Callable[[], T]) -> T:
         if hit and time.monotonic() - hit[0] < ANSWER_SECONDS:
             _answers.move_to_end(key)
             return hit[1]  # type: ignore[no-any-return]
+        saves_before = _saves
     out = make()
     with _kept_lock:
+        if _saves != saves_before:
+            # A mark or a Meta read was saved while this was worked out: keeping it would show
+            # the card open again for five minutes (tester review, 18 Dec 2026).
+            return out
         _answers[key] = (time.monotonic(), out)
         _answers.move_to_end(key)
         while len(_answers) > ANSWER_MAX:
@@ -1239,7 +1244,12 @@ def _n_save_account(row: dict[str, Any], c: SupabaseClient) -> None:
                 "display_name": (str(row.get("name") or "") or str(row["external_id"]))[:200],
                 "auth_type": "oauth2",
                 "secret_name": secret,  # the name of the setting in .env, not the token
-                "token_expires_at": row.get("token_expires_at"),
+                # Not sent when the check failed: the saved expiry stays (meta.TokenInfo.known).
+                **(
+                    {"token_expires_at": row["token_expires_at"]}
+                    if "token_expires_at" in row
+                    else {}
+                ),
                 "updated_at": now,
             }
         ],
@@ -1286,7 +1296,11 @@ def _n_structure(key: str, c: SupabaseClient) -> dict[str, Any]:
         "campaigns": (
             "ads_campaign",
             [
-                ("select", "external_id,name,objective,status,daily_budget,budget_changed_at"),
+                (
+                    "select",
+                    "external_id,name,objective,status,daily_budget,lifetime_budget,"
+                    "budget_changed_at",
+                ),
                 ("ad_account_id", f"eq.{account_id}"),
             ],
         ),
@@ -1317,6 +1331,7 @@ def _n_structure(key: str, c: SupabaseClient) -> dict[str, Any]:
             "objective": r.get("objective"),
             "status": r.get("status") or "",
             "daily_budget": r.get("daily_budget"),
+            "lifetime_budget": r.get("lifetime_budget"),
             "budget_changed_at": r.get("budget_changed_at"),
         }
         for r in raw["campaigns"]

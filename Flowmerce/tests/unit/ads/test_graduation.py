@@ -137,3 +137,11 @@ def test_an_ad_paused_today_is_neither_counted_nor_named(fake: FakeData) -> None
     next(a for a in fake.struct["ads"] if a["id"] == "a1")["status"] = "PAUSED"
     (move,) = service.gap("ridhi")["moves"]
     assert move["delivering"] == 0 and move["pause"] == []
+
+
+def test_todays_card_without_a_post_says_so_instead_of_post_none(fake: FakeData) -> None:
+    """Tester review, 18 Dec 2026: the card read "(new ad from post None)"."""
+    next(a for a in fake.struct["ads"] if a["id"] == "a3")["post_id"] = None
+    assert scale_card()["where"] == (
+        "CBO | Sales | Quilt | #4 (a new ad: Meta gave no post for the test ad)"
+    )

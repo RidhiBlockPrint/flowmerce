@@ -19,7 +19,7 @@ import { PeriodTiles, UnitSwitch, changeText, periodName } from './croOverview';
 import { PlatformTag, Ratio } from './ads';
 import { conversionBand, conversionScale, groupStrip, stripReady } from '../lib/cro';
 import { GATE, PLATFORM_LABEL, TODAY_TONES, changeOf, pct1, ratioTone, usd, x2 } from '../lib/ads';
-import { fmtDay, fmtInt } from '../lib/format';
+import { fmtDate, fmtDay, fmtInt } from '../lib/format';
 
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const weekday = (iso) => WEEKDAY[new Date(`${iso}T00:00:00Z`).getUTCDay()];
@@ -110,14 +110,14 @@ const PLAN_TODOS = 3;
  * suggested one on top; the slim meter and the top to-dos of Ads > Today side by side under it. `today` is the
  * /ads/today answer (or null while it loads).
  */
-export function TodayPlan({ gate, lines, targets, today, onToday, warning }) {
+export function TodayPlan({ gate, lines, targets, today, onToday, warning, pastTo = null }) {
     const g = GATE[gate.state] ?? GATE.amber;
     const v = verdict(gate);
     const open = today?.cards ?? [];
     return (<div className="ov-halo">
       <section className={`card ads-plan s-${gate.state}`} aria-labelledby="ads-plan-title">
         <div className="ads-plan-head">
-          <h2 id="ads-plan-title" className="serif ov-serif">Today&rsquo;s plan</h2>
+          <h2 id="ads-plan-title" className="serif ov-serif">{pastTo ? `The call on ${fmtDate(pastTo)}` : <>Today&rsquo;s plan</>}</h2>
           <div className="ads-verdict" title={v.line}>
             <span className="ads-verdict-dot" style={{ background: g.color }} aria-hidden="true"/>
             <span className="ads-verdict-title">{v.title}</span>
@@ -139,7 +139,8 @@ export function TodayPlan({ gate, lines, targets, today, onToday, warning }) {
               <b>Do today{today ? <span className="muted xs"> · {open.length} to do</span> : null}</b>
               <Button size="sm" variant="ghost" onClick={onToday}>All of Today <Icon name="arrowRight" size="sm"/></Button>
             </div>
-            {!today ? <div className="muted small">Loading today&rsquo;s list…</div>
+            {pastTo ? <div className="muted small">These days are past: today&rsquo;s list is worked out from the last 7 full days.</div>
+                : !today ? <div className="muted small">Loading today&rsquo;s list…</div>
                 : open.length ? (<ol className="ads-todo">
                   {open.slice(0, PLAN_TODOS).map((a) => (<li key={a.id} title={`${a.title}: ${a.proposed}`}>
                     <Pill tone={TODAY_TONES[a.group] ?? 'neutral'}>{today.groups[a.group] ?? a.group}</Pill>

@@ -167,7 +167,12 @@ def _sync(
             "currency": str(info.get("currency") or "USD"),
             "timezone": tz,
             "account_status": info.get("account_status"),
-            "token_expires_at": token.expires_at.isoformat() if token.expires_at else None,
+            # Left out when Meta's check failed: the expiry saved before stays (TokenInfo.known).
+            **(
+                {"token_expires_at": token.expires_at.isoformat() if token.expires_at else None}
+                if token.known
+                else {}
+            ),
             "updated_at": now.isoformat(),
         },
         c,
@@ -246,6 +251,11 @@ def _sync(
         }
     except SupabaseError:
         data.end_sync(key, False, "The database could not be written.", False, None, c)
+        raise
+    except Exception:
+        # Any other failure still lets go of the lock, so the account is not shut for 45 minutes;
+        # the round logs the error itself (tester review, 18 Dec 2026).
+        data.end_sync(key, False, "The read stopped on an unexpected error.", False, None, c)
         raise
     data.end_sync(key, True, None, full, since if first_day is None else None, c)
     data.forget(key)
