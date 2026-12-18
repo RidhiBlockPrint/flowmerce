@@ -25,7 +25,7 @@ from typing import Any, Final
 from zoneinfo import ZoneInfo
 
 from ..shipping.supabase import SupabaseError
-from . import checks, data, workflow
+from . import checks, data, week_series, workflow
 from .config import BRANDS, TEAM_TIMEZONE, creator_work_on, storefront
 
 log = logging.getLogger(__name__)
@@ -66,6 +66,10 @@ IDEA_TEXT_LIMITS: Final = {
 MAX_LINKS: Final = 10
 MAX_HOOKS: Final = 5
 WORK_STEP_HORIZON_DAYS: Final = 366
+WEEK_NOT_SET_UP: Final = (
+    " A weekly series is saved only after"
+    " new-database-sql/instagram_series_best_sellers.sql is run."
+)
 LIST_KEY: Final = re.compile(r"[a-z0-9_]{1,40}")
 COLOUR: Final = re.compile(r"#[0-9a-fA-F]{6}")
 WHEN: Final = re.compile(r"\d{2}:\d{2}")
@@ -210,9 +214,61 @@ def _move_to(post: dict[str, Any], frame: dict[str, Any], today: date) -> str | 
 def create_post(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
     """A new post with its six steps, due dates counted back from the post date. Its id comes from
     the page, so the same click saved twice gives one post."""
+    frame = _frame(_stores("all"), now)
+    return _post_answer(_insert_post(body, frame, by), frame)
+
+
+def fill_month(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
+    """Fill a month from the brand's weekly series (week_series.py): one Idea-stage post per series
+    on each matching day after today that does not have it yet. With `write` false it only counts
+    (the page shows the count before the team confirms). Pressing it twice adds nothing twice."""
+    store = _one_store(body.get("brand"))
+    brand = str(body["brand"])
+    first = _month_start(str(body.get("month") or ""))
+    frame = _frame(_stores("all"), now)
+    series = frame["week_series"][brand]
+    if not series:
+        raise InputError("Set up this brand's weekly series on Instagram > Lists first.")
+    today = date.fromisoformat(frame["today"])
+    days = week_series.fill_days(first, _month_end(first), today)
+    if days is None:
+        return _filled(brand, first, [], 0, None, written=False)
+    plan = week_series.planned_posts(
+        brand, series, days, data.posts_between([store["id"]], *days), _on_time(frame, today)
+    )
+    stored = data.post_ids([p["id"] for p in plan.posts])
+    planned = [p for p in plan.posts if p["id"] not in stored]
+    written = body.get("write") is True
+    for request in planned if written else []:
+        _insert_post(request, frame, by)
+    return _filled(brand, first, planned, plan.too_soon, days[0], written)
+
+
+def _on_time(frame: dict[str, Any], today: date) -> Callable[[date, str], bool]:
+    """Whether a new post of a format on a day would have no step late at once."""
+    return lambda day, fmt: week_series.steps_on_time(
+        day, workflow.lead_times_for(fmt, frame["lead_times"]), frame["days_off"], today
+    )
+
+
+def _filled(
+    brand: str, first: date, planned: list[Any], too_soon: int, from_day: date | None, written: bool
+) -> dict[str, Any]:
+    return {
+        "brand": brand,
+        "month": first.isoformat()[:7],
+        "added": len(planned),
+        "first_day": min((p["publish_day"] for p in planned), default=None),
+        "from_day": from_day.isoformat() if from_day else None,
+        "too_soon": too_soon,
+        "written": written,
+    }
+
+
+def _insert_post(body: dict[str, Any], frame: dict[str, Any], by: str) -> str:
+    """Store a new post and its six steps (create_post and fill_month); its id."""
     post_id = _id(body.get("id"), "post")
     store = _one_store(body.get("brand"))
-    frame = _frame(_stores("all"), now)
     fields = _post_fields(body, frame, creating=True)
     moment, day = _publish(body, store)
     lead = workflow.lead_times_for(fields["format"], frame["lead_times"])
@@ -246,14 +302,14 @@ def create_post(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
         if e.state != "conflict":
             raise
         data.add_missing_steps(steps)  # the same click saved twice: finish the stored post
-        return _post_answer(post_id, frame)
+        return post_id
     _then_write(
         lambda: data.add_missing_steps(steps),
-        f"{fields['title'][:60]}: saved, but its steps could not be stored. Press Put in calendar "
+        f"{fields['title'][:60]}: saved, but its steps could not be stored. Press the same button "
         "again to add them.",
     )
     data.add_history(store["workspace_id"], "post", post_id, {"created": fields["title"]}, by)
-    return _post_answer(post_id, frame)
+    return post_id
 
 
 def update_post(post_id: str, body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
@@ -388,16 +444,20 @@ def save_lists(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
     ]
     lead = _lead_times(body["lead_times"]) if "lead_times" in body else None
     off = _days_off(body["days_off"]) if "days_off" in body else None
-    if not rows and lead is None and off is None:
-        raise InputError("Nothing to save: send a list, the lead times or the days off.")
+    week = _week(body["week_series"], _lists_after(body, frame)) if "week_series" in body else None
+    if not rows and lead is None and off is None and week is None:
+        raise InputError(
+            "Nothing to save: send a list, the lead times, the days off or the weekly series."
+        )
     if not data.claim_lists(workspace, _lists_version(body), by):
         who = data.settings(workspace).get("lists", {}).get("updated_by") or "someone"
         raise SupabaseError(
             "conflict", f"The lists were saved by {who} a moment ago: reload them, then try again."
         )
     _then_write(
-        lambda: _write_lists(workspace, rows, lead, off, by),
-        "The lists could not be stored (part may be saved). Reload them, check and save again.",
+        lambda: _write_lists(workspace, rows, _settings_sent(lead, off, week), by),
+        "The lists could not be stored (part may be saved). Reload them, check and save again."
+        + (WEEK_NOT_SET_UP if week is not None else ""),
     )
     data.add_history(
         workspace, "list", "lists", {"saved": sorted(k for k in body if k != "lists_version")}, by
@@ -406,14 +466,37 @@ def save_lists(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
 
 
 def _write_lists(
-    workspace: str, rows: list[dict[str, Any]], lead: Any, off: list[int] | None, by: str
+    workspace: str, rows: list[dict[str, Any]], settings: Mapping[str, Any], by: str
 ) -> None:
+    """Store each setting that was sent (None = not sent), then the list rows."""
+    for key, value in settings.items():
+        if value is not None:
+            data.save_setting(workspace, key, value, by)
     if rows:
         data.save_list_items(rows)
-    if lead is not None:
-        data.save_setting(workspace, "lead_times", lead, by)
-    if off is not None:
-        data.save_setting(workspace, "days_off", off, by)
+
+
+def _settings_sent(lead: Any, off: list[int] | None, week: Any) -> dict[str, Any]:
+    """The settings to store, the weekly series first: before its SQL file is run it is refused,
+    and then nothing else is half-saved."""
+    return {"week_series": week, "lead_times": lead, "days_off": off}
+
+
+def _lists_after(body: dict[str, Any], frame: dict[str, Any]) -> dict[str, Any]:
+    """The lists as they will be after this save: each kind sent replaces the stored one."""
+    return {
+        kind: body[kind] if isinstance(body.get(kind), list) else items
+        for kind, items in frame["lists"].items()
+    }
+
+
+def _week(value: Any, lists: dict[str, Any]) -> week_series.Week:
+    """The weekly series sent from Lists, checked against the lists as they will be after the save
+    (a series may use a pillar added in the same save, and not one taken out in it)."""
+    try:
+        return week_series.checked(value, lists, BRANDS)
+    except week_series.SeriesError as e:
+        raise InputError(str(e)) from None
 
 
 # ------------------------------------------------------------------------------------------ frame
@@ -440,13 +523,16 @@ def _frame(
 
 
 def _list_parts(workspace: str, stored: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """The team's lists, lead times, days off and the lists' version, as stored now."""
+    """The team's lists, lead times, days off, weekly series and lists' version, as stored now."""
     if stored is None:
         stored = data.settings(workspace)
+    lists = _lists(data.list_items(workspace))
+    week = stored.get("week_series", {}).get("value")
     return {
-        "lists": _lists(data.list_items(workspace)),
+        "lists": lists,
         "lead_times": _merged_lead_times(stored.get("lead_times", {}).get("value")),
         "days_off": _stored_days_off(stored.get("days_off", {}).get("value")),
+        "week_series": week_series.stored(week, lists, BRANDS),
         "lists_version": int(stored.get("lists", {}).get("version") or 0),
     }
 

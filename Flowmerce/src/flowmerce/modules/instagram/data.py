@@ -134,6 +134,18 @@ def post(post_id: str, c: SupabaseClient | None = None) -> dict[str, Any] | None
     return rows[0] if rows else None
 
 
+def post_ids(ids: list[str], c: SupabaseClient | None = None) -> set[str]:
+    """Which of these post ids are stored (archived posts too)."""
+    if not ids:
+        return set()
+    rows = (
+        _client(c)
+        .select(POST, [("select", "id"), ("id", f"in.({','.join(ids)})")], limit=len(ids))
+        .rows
+    )
+    return {str(r["id"]) for r in rows}
+
+
 def open_steps(
     store_ids: list[str],
     until: date,

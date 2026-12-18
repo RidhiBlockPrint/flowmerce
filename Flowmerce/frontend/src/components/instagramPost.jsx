@@ -8,7 +8,8 @@
  *                  while the post is at risk (the server's first date that gives every open step its lead time),
  *                  and the history. One request when it
  *                  opens (GET /api/instagram/posts/<id>); each save answers with the fresh post, so nothing is read twice.
- *                  The products list loads only when "Add product" is pressed.
+ *                  The products list loads only when "Add product" is pressed; "Best-sellers" (instagramBestSellers.jsx;
+ *                  owner, 18 Dec 2026) lists the brand's products by units sold, also only when pressed.
  *   NewPostDialog  "Put in calendar": brand, title, format, purpose, pillar, date and time (in the store's own zone);
  *                  the server counts the six steps' dates back from it.
  * Every save carries the version it was read at, so a change someone else made first is never overwritten: the
@@ -20,6 +21,7 @@ import { api, useApi } from '../lib/api';
 import { useApp, useChangeable } from '../lib/app';
 import { fmtDateTime, fmtDay } from '../lib/format';
 import { STATE_LABEL, STEP_LABEL, FLAG_LABEL, FLAG_TONE, changedFields, footageLinks, historyText, labelOf, newId, personName, postTimes, stepHref, storeDateTime } from '../lib/instagram';
+import { BestSellers } from './instagramBestSellers';
 import { PostLinkButton } from './instagramSales';
 import { Dialog, Drawer, useToast } from './overlays';
 import { BrandTag, Button, ErrorState, Field, LoadingBlock, Pill } from './ui';
@@ -189,7 +191,8 @@ function PostFields({ page, zone, canChange, save }) {
       {WORDS.map(([k, label, max, rows]) => (<Field key={k} label={label} counter={{ n: draft[k].length, max }}>
         <textarea className="input" aria-label={label} rows={rows} maxLength={max} value={draft[k]} readOnly={ro} onChange={(e) => set(k, e.target.value)}/>
       </Field>))}
-      <Products brand={p.brand} value={draft.products} readOnly={ro} onChange={(v) => set('products', v)}/>
+      <Products brand={p.brand} value={draft.products} readOnly={ro} onChange={(v) => set('products', v)}
+        more={<BestSellers brand={p.brand} chosen={draft.products} onAdd={(x) => set('products', [...draft.products, x])}/>}/>
       <Footage value={draft.assets} readOnly={ro} onChange={(v) => set('assets', v)}/>
       <div className="row-wrap" style={{ gap: 16 }}>
         <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={draft.ai_media} disabled={ro} onChange={(e) => set('ai_media', e.target.checked)}/>AI-made media in this post</label>
@@ -204,8 +207,9 @@ function PostFields({ page, zone, canChange, save }) {
 }
 
 /** The products a post shows (or the prints a gift round sends, with its own `label`): chosen from the brand's
- * catalogue, loaded only when "Add product" is pressed. */
-export function Products({ brand, value, readOnly, onChange, label = 'Products in this post' }) {
+ * catalogue, loaded only when "Add product" is pressed. `more` is another way to add, beside it (a post's
+ * Best-sellers). */
+export function Products({ brand, value, readOnly, onChange, label = 'Products in this post', more = null }) {
     const [picking, setPicking] = useState(false);
     return (<Field label={label}>
       <div className="row-wrap" style={{ gap: 6 }}>
@@ -213,6 +217,7 @@ export function Products({ brand, value, readOnly, onChange, label = 'Products i
           {readOnly ? null : <button type="button" className="btn ghost xs" aria-label={`Remove ${x.title}`} onClick={() => onChange(value.filter((y) => y.id !== x.id))}>×</button>}</span>))
           : <span className="muted small">None chosen.</span>}
         {readOnly || value.length >= 10 ? null : <Button size="sm" variant="ghost" icon="plus" onClick={() => setPicking(true)}>Add product</Button>}
+        {readOnly ? null : more}
       </div>
       {picking ? <ProductPicker brand={brand} chosen={value} onPick={(x) => { onChange([...value, x]); setPicking(false); }} onClose={() => setPicking(false)}/> : null}
     </Field>);

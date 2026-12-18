@@ -593,7 +593,7 @@ def test_unreadable_stored_days_off_fall_back_to_sunday_and_say_why(
 def test_a_new_post_whose_steps_failed_says_to_press_put_in_calendar_again(db: FakeDb) -> None:
     db.failing = ("ig_post_step",)
 
-    with pytest.raises(SupabaseError, match="Press Put in calendar again"):
+    with pytest.raises(SupabaseError, match="Press the same button again"):
         put_in_calendar()
 
 

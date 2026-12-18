@@ -339,17 +339,54 @@ the "Instagram allows 5" warning until the team picks five.
 | Friday deal: verify the live Amazon price before posting, never invent a saving | Verification step, and the claims and order-by checks on each post |
 | Weekend Stories-only days | Story posts on the calendar |
 
-### 9.3 Still missing (each its own owner decision; nothing built)
+### 9.3 Still missing (each its own owner decision; items 1 and 6 built 18 Dec 2026, the rest not built)
 
-1. **Weekly series template**: each brand's fixed week (CPC: Monday Diary or Cotton Edit, Tuesday Nobody Told Me This,
-   Wednesday Before It Was Yours, Thursday The Beauty in the Details, Friday Deal Drop, weekend Stories) as a starting
-   plan for a new month, so the team fills days instead of starting blank.
+1. **Weekly series template** (built 18 Dec 2026, owner: "Build both"; section 9.4): each brand's fixed week (CPC:
+   Monday Diary or Cotton Edit, Tuesday Nobody Told Me This, Wednesday Before It Was Yours, Thursday The Beauty in the
+   Details, Friday Deal Drop, weekend Stories) as a starting plan for a new month, so the team fills days instead of
+   starting blank.
 2. **A story plan with each feed post**: the frames, stickers and assets CPC plans per post, as their own list instead
    of Notes.
 3. **Pinned comment and props as their own boxes** (today in Notes).
 4. **Month counts by format** (feed posts, Reels, Carousels, Stories days, founder posts) beside the purpose mix line.
 5. **A printable daily brief** of one post.
-6. **Real figures for posts that ask for them**: Ridhi's 30 Dec "best-sellers of 2026" story needs the top five
-   products from real sales, which Flowmerce holds.
+6. **Real figures for posts that ask for them** (built 18 Dec 2026 as Best-sellers; section 9.4): Ridhi's 30 Dec
+   "best-sellers of 2026" story needs the top five products from real sales, which Flowmerce holds.
 7. **Ridhi January 2027**: no calendar given yet. A new month needs a small code change: the readers name their month
    and year, and the script names the three files.
+
+### 9.4 Weekly series and Best-sellers (built 18 Dec 2026; owner: "Build both")
+
+Both need `new-database-sql/instagram_series_best_sellers.sql` run (undo: `instagram_series_best_sellers_rollback.sql`).
+Until it is run, a Lists save without a weekly series works as before, saving a weekly series is refused with a message
+naming the file (it is written first, so nothing else is half-saved), and Best-sellers names the file to run. No new
+switch: both sit inside the Instagram module, which INSTAGRAM_CALENDAR already switches.
+
+**Weekly series** (`modules/instagram/week_series.py`, `frontend/src/components/instagramWeekSeries.jsx`):
+
+- Instagram > Lists has a **Weekly series** card for the top-bar brand (both on All). A series is a weekday, a name
+  ("The Cotton Edit"), a format, a purpose, an optional pillar and a time on the store's clock; at most 21 per brand,
+  each name once per day (with or without "The"). It is saved with Save lists, in `ig_setting` under `week_series`,
+  guarded by the lists' version like every Lists save, and sent only when changed. A series is checked against the
+  lists as they will be after the save: it may use a pillar added in the same save, not a purpose taken out in it.
+- On the calendar, for one brand with a week, Full access has **Fill month**: it first shows how many posts the month
+  would get, then adds them on the team's yes: one post per series on each matching day after today, titled with the
+  series name, with its six steps on the team's lead times (all To do; the team writes each day's topic as the Idea).
+- **No post is late the day it is made**: a series day is filled only when every step of its format can still be met
+  (a Reel's Idea is due 14 days ahead, a Story's 3). Days too soon are left out and their number shown before the
+  team says yes; on 18 Dec, CPC's December Reels are too soon and its January can be filled.
+- A day keeps what it has: a series is skipped on a day whose post of that brand already starts with the series name,
+  with or without "The" (so CPC's imported January is left alone). A filled post's id comes from brand, day and
+  series, and ids already stored are dropped, so pressing Fill twice adds nothing twice, even after the team renames
+  or moves a filled post; the count shown is the count added.
+- A saved series that no longer fits the lists (its purpose archived) is left out when read, and logged.
+
+**Best-sellers** (`modules/instagram/best_sellers.py`, `frontend/src/components/instagramBestSellers.jsx`):
+
+- Beside "Add product" on a post, **Best-sellers** lists the brand's top 10 products by units sold, this year (from
+  1 January), the last 90 or the last 30 days, on the store's own days. Test, cancelled, fully refunded and re-shipped
+  orders do not count. Units are the quantities ordered: an item later refunded on a partly refunded order still
+  counts (the Sync job keeps no current quantity per line). **Add** puts one in the post's products; the post is saved
+  with its own Save changes.
+- The database counts (`flowmerce.ig_best_sellers`, read only, measured 0.3 s for Ridhi's whole 2026); one request,
+  only when the list is opened. No money, customer or order number is shown.

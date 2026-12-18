@@ -222,7 +222,7 @@ test('every Instagram piece that leaves something out asks about Instagram itsel
 });
 
 test('Instagram leaves out New post, New idea, idea edits, list saving, step marks and post saving for "view"', () => {
-    assert.match(component(ig.Calendar, 'CalendarPage'), /actions=\{canChange \? <Button [^\n]*>New post<\/Button> : null\}/);
+    assert.match(component(ig.Calendar, 'CalendarPage'), /actions=\{canChange \? \(<div[^]*?<FillMonthButton[^]*?>New post<\/Button>\s*<\/div>\) : null\}/);
     assert.match(component(ig.Calendar, 'MonthGrid'), /\{canChange && day >= today \? <button /, 'the + on a day');
     assert.match(component(ig.Ideas, 'IdeasPage'), /\{canChange \? <Button [^\n]*>New idea<\/Button> : null\}/);
     assert.match(component(ig.Ideas, 'IdeasPage'), /\{canChange \? \(<div className="row" style=\{\{ gap: 6 \}\}>\n\s*\{!archived \? <Button [^\n]*>Put in calendar/);

@@ -77,7 +77,7 @@ export default function Instagram() {
         {tab === 'creators' ? <CreatorsPage brand={brand} open={open}/> : null}
         {tab === 'collabs' ? <CollabsPage brand={brand} open={open}/> : null}
         {tab === 'sales' ? <SalesPage brand={brand}/> : null}
-        {tab === 'lists' ? <ListsPage more={(page) => (<>
+        {tab === 'lists' ? <ListsPage brand={brand} more={(page) => (<>
           {creatorWorkOn ? <CreatorListsCard/> : null}
           {salesOn ? <TrackedLinksCard brands={page.brands}/> : null}
         </>)}/> : null}

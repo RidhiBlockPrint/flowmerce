@@ -10,7 +10,8 @@
  * Filters: purpose, format, pillar, step, person, late only. In All work, step, person and late pick steps; in Posts,
  * step keeps the posts whose step is still to do. A post moves by changing its date in the post (no dragging, by plan).
  * Under the grid: the month's purpose mix and, per brand, the share of posts with AI-made media (organic first).
- * Full access adds "New post" and a "+" on each day; View only sees the same calendar without them.
+ * Full access adds "New post" and a "+" on each day; View only sees the same calendar without them. For one brand with
+ * a weekly series, Full access also has "Fill month" (instagramWeekSeries.jsx; owner, 18 Dec 2026).
  */
 import { useState } from 'react';
 import { qs, useApi } from '../lib/api';
@@ -20,6 +21,7 @@ import { fmtDay } from '../lib/format';
 import { FLAG_LABEL, FLAG_TONE, STEP_LABEL, aiLine, dayEntries, filterPosts, labelOf, purposeMix } from '../lib/instagram';
 import { MonthNav, WEEKDAYS, monthDays } from './calendar';
 import { NewPostDialog } from './instagramPost';
+import { FillMonthButton } from './instagramWeekSeries';
 import { IgError, useReloadAfterPost } from './instagramWork';
 import { BrandTag, Button, Card, Empty, LoadingBlock, Pill } from './ui';
 
@@ -46,7 +48,10 @@ export function CalendarPage({ brand }) {
     const set = (k, v) => setFilters((f) => ({ ...f, [k]: v }));
     return (<div className="layout-grid">
       <Card className="span-12" title={<MonthNav month={month} today={d.today} onChange={(m) => go({ month: m })}/>}
-        actions={canChange ? <Button variant="primary" icon="plus" onClick={() => setAdding({ day: '' })}>New post</Button> : null}>
+        actions={canChange ? (<div className="row" style={{ gap: 8 }}>
+          {d.week_series?.[brand]?.length ? <FillMonthButton brand={brand} month={month} onFilled={q.reload}/> : null}
+          <Button variant="primary" icon="plus" onClick={() => setAdding({ day: '' })}>New post</Button>
+        </div>) : null}>
         <div className="row-wrap" style={{ gap: 8, marginBottom: 12 }}>
           <Seg label="Show" value={mode} onChange={setMode} options={[['posts', 'Posts'], ['work', 'All work']]}/>
           <Seg label="View" value={view} onChange={setView} options={[['month', 'Month'], ['list', 'List']]}/>

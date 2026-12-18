@@ -134,3 +134,35 @@ export function changedFields(before, after) {
     if ('publish_day' in out || 'publish_time' in out) Object.assign(out, { publish_day: after.publish_day, publish_time: after.publish_time });
     return out;
 }
+
+/** A post's Best-sellers list (owner, 18 Dec 2026): the periods offered, and the address that answers one. */
+export const BEST_SELLER_PERIODS = [['year', 'This year'], ['90', 'Last 90 days'], ['30', 'Last 30 days']];
+export function bestSellersPath(brand, period) {
+    return `/instagram/best-sellers?brand=${encodeURIComponent(brand)}&period=${encodeURIComponent(period)}`;
+}
+
+/** Weekly series (owner, 18 Dec 2026): Monday 1 ... Sunday 7, the brands whose week a page shows (the top bar's, or
+ * both on All), a new series as the form starts it, and the question "Fill month" asks before it adds posts. */
+export const WEEKDAY_NAMES = [[1, 'Monday'], [2, 'Tuesday'], [3, 'Wednesday'], [4, 'Thursday'], [5, 'Friday'], [6, 'Saturday'], [7, 'Sunday']];
+export function seriesBrands(brand) {
+    return brand === 'ridhi' || brand === 'cpc' ? [brand] : ['ridhi', 'cpc'];
+}
+export function newSeries(lists) {
+    return { weekday: 1, name: '', format: lists?.format?.[0]?.key ?? 'reel', purpose: lists?.purpose?.[0]?.key ?? '', pillar: null, time: '12:00' };
+}
+/** What Fill month would do, from the server's count (`added`, `first_day`, `from_day`, `too_soon`). */
+export function fillQuestion(answer, brandName, monthLabel) {
+    if (!answer.from_day) return `No days are left to fill in ${monthLabel}: only days after today are filled.`;
+    const soon = tooSoonLine(answer.too_soon);
+    if (!answer.added) return `Nothing to add for ${brandName} in ${monthLabel}: every day left already has its weekly series.${soon}`;
+    const posts = answer.added === 1 ? '1 post' : `${answer.added} posts`;
+    return `Add ${posts} to ${monthLabel} for ${brandName}, from ${fmtDay(answer.first_day)}: one Idea-stage post per weekly series, titled with the series name. Days that already have the series keep their post.${soon}`;
+}
+function tooSoonLine(n) {
+    if (!n) return '';
+    const days = n === 1 ? '1 series day is' : `${n} series days are`;
+    return ` ${days} left out: too soon for the format's lead times, so the post would be late the day it is made.`;
+}
+export function monthName(month) {
+    return new Date(`${month}-15T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}

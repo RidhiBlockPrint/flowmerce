@@ -7,6 +7,8 @@
  * refused (it would archive an item someone added meanwhile) and the page reads the lists again. A list item taken
  * out is archived, so posts that use it keep their name.
  * New lead times change the dates of new posts and of open steps when their post next moves; nothing is re-dated now.
+ * The weekly series (instagramWeekSeries.jsx; owner, 18 Dec 2026) are saved with the lists, sent only when changed, so a
+ * Lists save works before their SQL file is run.
  * `more` is what follows on the page: the creators' lists while INSTAGRAM_CREATOR_WORK is on (instagramCreatorLists.jsx)
  * and the Tracked links while INSTAGRAM_SALES is on; given as a function, it receives the page's answer.
  */
@@ -14,6 +16,7 @@ import { useState } from 'react';
 import { api, useApi } from '../lib/api';
 import { useChangeable } from '../lib/app';
 import { STEP_LABEL, keyFrom } from '../lib/instagram';
+import { WeekSeries } from './instagramWeekSeries';
 import { IgError } from './instagramWork';
 import { useToast } from './overlays';
 import { Button, Card, LoadingBlock } from './ui';
@@ -22,27 +25,30 @@ const KINDS = [['purpose', 'Purposes'], ['pillar', 'Pillars'], ['format', 'Forma
 const WORK_STEPS = ['idea', 'script', 'shoot', 'editing', 'verification'];
 const WEEK = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [7, 'Sun']];
 
-export function ListsPage({ more = null }) {
+export function ListsPage({ brand = 'all', more = null }) {
     const q = useApi('/instagram/lists');
     if (q.error) return <IgError error={q.error} onRetry={q.reload}/>;
     if (!q.data) return <LoadingBlock rows={6}/>;
-    return <ListsForm key={q.data.lists_version} page={q.data} onSaved={(d) => q.setData(d)} onReload={q.reload} more={more}/>;
+    return <ListsForm key={q.data.lists_version} brand={brand} page={q.data} onSaved={(d) => q.setData(d)} onReload={q.reload} more={more}/>;
 }
 
-function ListsForm({ page, onSaved, onReload, more }) {
+function ListsForm({ brand, page, onSaved, onReload, more }) {
     const toast = useToast();
     const canChange = useChangeable('instagram');
     const [lists, setLists] = useState(page.lists);
     const [lead, setLead] = useState(page.lead_times);
     const [off, setOff] = useState(page.days_off);
+    const [week, setWeek] = useState(page.week_series);
     const [saving, setSaving] = useState(false);
-    const changed = JSON.stringify([lists, lead, off]) !== JSON.stringify([page.lists, page.lead_times, page.days_off]);
+    const weekChanged = JSON.stringify(week) !== JSON.stringify(page.week_series);
+    const changed = weekChanged || JSON.stringify([lists, lead, off]) !== JSON.stringify([page.lists, page.lead_times, page.days_off]);
     const save = async () => {
         setSaving(true);
         try {
             const formats = new Set(lists.format.map((f) => f.key));
             const leadTimes = Object.fromEntries(Object.entries(lead).filter(([f]) => formats.has(f)));
-            onSaved(await api.put('/instagram/lists', { ...lists, lead_times: leadTimes, days_off: off, lists_version: page.lists_version }));
+            const body = { ...lists, lead_times: leadTimes, days_off: off, lists_version: page.lists_version };
+            onSaved(await api.put('/instagram/lists', weekChanged ? { ...body, week_series: week } : body));
             toast.ok('Lists saved. New posts use them; open steps follow when their post moves.');
         } catch (e) {
             toast.error(new Error(`Instagram lists: ${e.message}`));
@@ -77,6 +83,7 @@ function ListsForm({ page, onSaved, onReload, more }) {
             onChange={(e) => setOff((o) => (e.target.checked ? [...o, n].sort() : o.filter((x) => x !== n)))}/>{label}
         </label>))}</div>
       </Card>
+      <WeekSeries brand={brand} week={week} lists={lists} readOnly={!canChange} onChange={setWeek}/>
       {canChange ? (<div className="span-12 row" style={{ gap: 8 }}>
         <Button variant="primary" icon="check" loading={saving} disabled={saving || !changed} onClick={save}>Save lists</Button>
         {changed ? <span className="muted small">Not saved yet.</span> : null}

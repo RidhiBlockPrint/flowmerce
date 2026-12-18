@@ -32,7 +32,15 @@ from ..seo.audit import audit
 from ..seo.auth import require_perm
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import collab_service, creator_frame, creator_service, sales, sales_service, service
+from . import (
+    best_sellers,
+    collab_service,
+    creator_frame,
+    creator_service,
+    sales,
+    sales_service,
+    service,
+)
 from .config import calendar_on, creator_work_on, sales_on
 
 instagram = APIRouter(prefix="/api/instagram")
@@ -158,6 +166,13 @@ def lists(request: Request) -> dict[str, Any]:
     return _call(lambda: service.lists_page(_now()))
 
 
+@instagram.get("/best-sellers")
+def best_seller_list(request: Request, brand: str = "", period: str = "year") -> dict[str, Any]:
+    """A brand's products by units sold over a period, for a post's Products (read when opened)."""
+    require_perm(request, "view")
+    return _call(lambda: best_sellers.best_sellers_page(brand, period, _now()))
+
+
 @instagram.get("/sales")
 def sales_figures(request: Request, brand: str = "all", period: str = "30") -> dict[str, Any]:
     """Instagram > Sales: orders and net sales Instagram brought, against the period before."""
@@ -250,6 +265,17 @@ def update_idea(request: Request, idea_id: str, body: dict[str, Any] = _BODY) ->
     i = out["idea"]
     fields = ", ".join(sorted(k for k in body if k != "version"))[:200]
     audit(user, "instagram.idea_change", "ig_idea", i["id"], _brand(i), summary=fields)
+    return out
+
+
+@instagram.post("/calendar/fill")
+def fill_month(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Count, or with write true add, a month's posts from the brand's weekly series."""
+    user = require_perm(request, "view")
+    out = _call(lambda: service.fill_month(body, _who(user), _now()))
+    if out["written"]:
+        summary = f"{out['month']}: {out['added']} posts from the weekly series"
+        audit(user, "instagram.month_fill", "ig_post", out["month"], out["brand"], summary=summary)
     return out
 
 
