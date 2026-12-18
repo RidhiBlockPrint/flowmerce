@@ -1649,12 +1649,14 @@ def audiences(brand: str) -> dict[str, Any]:
         remake = aud.remakes(key, rows, c.rules)
         if key == "all" or not (views or states.get(key) or remake["winners"]):
             continue
+        look_at = aud.to_look_at(views)
         lines.append(
             {
                 "key": key,
                 "label": label,
                 "who": views,
-                "look_at": aud.to_look_at(views),
+                "look_at": look_at,
+                "highlights": aud.highlights(views, look_at, states.get(key, [])),
                 "states": states.get(key, []),
                 "remake": remake,
             }

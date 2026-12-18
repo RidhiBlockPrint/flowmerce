@@ -2,6 +2,32 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Ads > Audiences: clearer page)
+
+### Changed
+- **Ads > Audiences is easier to read** (owner, 18 Dec 2026: "B's layout with C's tables", B's age and gender grid,
+  clearer names). No switch; same one request when the page opens, no new database reads.
+  - Four answers first: best age group, best placement, biggest waste, and the best device (All products) or the top
+    buyer state (one product). The server picks them (`audiences.highlights`): the best is the highest Meta ROAS
+    among rows that have spent enough to judge and are not flagged; the biggest waste is the flagged row with the
+    most spend, a no-sale row before a low-ROAS one.
+  - Age and gender is a grid of women and men by age, oldest first, each box coloured against the list (`age_grid`,
+    `grid_tone`): deep green at or above its Meta ROAS, light green under it, amber under half, red no sales, grey too
+    little spend to judge, "No spend" where Meta spent nothing. Age or gender Meta could not tell is one share under
+    the grid. Every list row carries the same colour ("tone"), so a box and its flag never disagree.
+  - The other lists are tables with a Meta ROAS bar, two columns with no gap; "Needs attention" sits beside them and
+    a tap on a row shows what to do.
+  - Names: Showing "All products" (was "Whole account"), "Who buys: age and gender", "Where ads show", "Device ads
+    are seen on", "Where ads show, by device", "Needs attention" (was "To look at"), "Where buyers live (US states)",
+    "Winning ads to remake for …"; columns "% of ad spend", "Meta ROAS" (Meta's own figure, not blended), "Why it's
+    flagged", "Items sold"; the first column names the row (Age group, Placement, Device) instead of "Segment";
+    "No sales". The Ads > Today cards made from these rows now say "All products · Where ads show" and so on.
+  - Phones: two answers a row; the Purchases column hides and "Why it's flagged" moves under the group's name.
+- Files: `modules/ads/audiences.py`, `service.py`, `today.py`, `frontend/src/components/adsAudiences.jsx`,
+  `globals.css` (the `aud-` rules), the demo (`demo/modules/ads.js`) and tests (`test_audiences.py`,
+  `test_today.py`, `frontend/tests/demo-ads.test.mjs`).
+- Way back: revert this commit; nothing is stored, so no data changes.
+
 ## 2026-12-17 (Ads Checks: Mark fixed and Read again now, switched off)
 
 ### Added

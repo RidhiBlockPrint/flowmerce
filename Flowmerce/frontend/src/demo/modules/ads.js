@@ -1107,10 +1107,13 @@ const AUD_DO = { age_gender: 'Lower its bid with a value rule. A strict age or g
 // Whole account (point 6, as audiences.py): tablets together, placements without the device, then Today's cards.
 const DEVICE_GROUP = { iphone: 'phone', android_smartphone: 'phone', ipod: 'phone', ipad: 'tablet', android_tablet: 'tablet', desktop: 'desktop' };
 const DEVICE_LABEL = { phone: 'Phones', tablet: 'Tablets', desktop: 'Desktop', other: 'Other devices' };
-const ACCOUNT_LISTS = [['device', 'Device'], ['position', 'Platform and placement'], ['placement', 'Platform, placement and device'], ['age_gender', 'Age and gender']];
+const ACCOUNT_LISTS = [['device', 'Device ads are seen on'], ['position', 'Where ads show'], ['placement', 'Where ads show, by device'], ['age_gender', 'Who buys: age and gender']];
+// As audiences.SEGMENT_WORD and GRID_GENDERS (owner, 18 Dec 2026).
+const SEGMENT_WORD = { device: 'Device', position: 'Placement', placement: 'Placement and device', age_gender: 'Age group' };
+const GRID_GENDERS = ['female', 'male'];
 const CARD_LISTS = ['device', 'position', 'age_gender'];
 const audMoney = (v) => `$${Math.round(v).toLocaleString('en-US')}`;
-const AUD_SPLITS = [['age_gender', 'Age and gender', AGE_SAMPLE], ['placement', 'Platform, placement and device', PLACE_SAMPLE]];
+const AUD_SPLITS = [['age_gender', 'Who buys: age and gender', AGE_SAMPLE], ['placement', 'Where ads show, by device', PLACE_SAMPLE]];
 const relatedLines = (line) => (RELATED.find((g) => g.includes(line)) ?? [line]).filter((x) => x !== line);
 const segLabel = (split, seg) => {
   const p = seg.split('|');
@@ -1128,6 +1131,48 @@ function segFlag(split, s, line, r, against = 'line') {
   if (s.roas < (line.value / line.spend) * r.segment_weak_pct / 100) return { kind: 'weak', why: `ROAS ${s.roas.toFixed(2)} against ${(line.value / line.spend).toFixed(2)} for the whole ${against}.`, do: AUD_DO[split] };
   return null;
 }
+/** As audiences.grid_tone: a row's colour against its list (line: spend, purchases, value). */
+function segTone(split, s, line, r) {
+  if (!canChange(split, s.segment) || !(line.purchases > 0) || s.spend < r.segment_spend_x * line.spend / line.purchases) return 'unjudged';
+  const f = segFlag(split, s, line, r);
+  if (f) return f.kind;
+  return s.roas >= line.value / line.spend ? 'above' : 'below';
+}
+/** As audiences.age_grid: oldest first, a women's and a men's box each; unknown ages and genders as one share. */
+function ageGrid(segments, line, r) {
+  const inGrid = (seg) => { const [age, g] = seg.split('|'); return age !== 'unknown' && GRID_GENDERS.includes(g); };
+  const ages = [...new Set(segments.filter((x) => inGrid(x.segment)).map((x) => x.segment.split('|')[0]))].sort().reverse();
+  const share = (spend) => (line.spend ? Math.round(1000 * spend / line.spend) / 10 : 0);
+  const cell = (seg) => {
+    const x = segments.find((y) => y.segment === seg);
+    return x && x.spend > 0 ? { spend: x.spend, purchases: x.purchases, roas: x.roas, share_pct: share(x.spend), tone: segTone('age_gender', x, line, r) } : null;
+  };
+  const other = segments.filter((x) => !inGrid(x.segment)).reduce((t, x) => t + x.spend, 0);
+  return { rows: ages.map((age) => ({ age, cells: GRID_GENDERS.map((g) => cell(`${age}|${g}`)) })), other_share_pct: share(other) };
+}
+/** One list as audiences.split_view: each row's flag and colour, the list's totals, the grid for age and gender. */
+function audView(split, label, segments, line, r, against) {
+  const rows = segments.map((x) => ({ ...x, tone: segTone(split, x, line, r), flag: canChange(split, x.segment) ? segFlag(split, x, line, r, against) : null }));
+  return { split, label, segment_word: SEGMENT_WORD[split], spend: round2(line.spend), purchases: line.purchases, roas: ratio(line.value, line.spend),
+    segments: rows, more: 0, ...(split === 'age_gender' ? { grid: ageGrid(segments, line, r) } : {}) };
+}
+/** As audiences.highlights: best age group, best placement, biggest waste, then best device or top buyer state. */
+function audHighlights(who, lookAt, states) {
+  const by = Object.fromEntries(who.map((v) => [v.split, v]));
+  const best = (key, title, v) => {
+    const rows = (v?.segments ?? []).filter((x) => x.tone === 'above' || x.tone === 'below');
+    const flagged = (v?.segments ?? []).some((x) => x.tone === 'no_sale' || x.tone === 'weak');
+    if (!rows.length) return { key, title, name: null, reason: flagged ? 'all_flagged' : 'unjudged' };
+    const b = rows.reduce((m, x) => (x.roas > m.roas || (x.roas === m.roas && x.spend > m.spend) ? x : m));
+    return { key, title, name: b.label, roas: b.roas, share_pct: b.share_pct };
+  };
+  const w = lookAt.find((x) => x.flag.kind === 'no_sale') ?? lookAt[0];
+  const waste = w ? { key: 'waste', title: 'Biggest waste', name: w.label, spend: w.spend, roas: w.roas, kind: w.flag.kind } : { key: 'waste', title: 'Biggest waste', name: null };
+  const top = states?.[0];
+  const fourth = states === undefined ? best('best_device', 'Best device', by.device)
+    : top ? { key: 'top_state', title: 'Top buyer state', name: top.state, share_pct: top.share_pct, sales: top.sales } : { key: 'top_state', title: 'Top buyer state', name: null };
+  return [best('best_age', 'Best age group', by.age_gender), best('best_placement', 'Best placement', by.position ?? by.placement), waste, fourth];
+}
 function audiencesAnswer(c) {
   const to = c.to - 3;
   const ads = metaAds({ ...c, from: to - 29, to, prevFrom: to - 59, prevTo: to - 30 });
@@ -1142,10 +1187,9 @@ function audiencesAnswer(c) {
       const segments = sample.map(([segment, share, lift]) => {
         const spend = round2(line.spend * share);
         const value = round2(line.value * share * lift);
-        const s = { segment, label: segLabel(split, segment), spend, purchases: Math.round(line.purchases * share * lift), roas: ratio(value, spend) ?? 0, share_pct: Math.round(share * 1000) / 10 };
-        return { ...s, flag: canChange(split, segment) ? segFlag(split, s, line, c.rules) : null };
+        return { segment, label: segLabel(split, segment), spend, purchases: Math.round(line.purchases * share * lift), roas: ratio(value, spend) ?? 0, share_pct: Math.round(share * 1000) / 10 };
       });
-      return { split, label: splitLabel, spend: round2(line.spend), purchases: line.purchases, roas: ratio(line.value, line.spend), segments, more: 0 };
+      return audView(split, splitLabel, segments, line, c.rules, 'line');
     }) : [];
     const used = new Set(own.map((a) => a.post_id));
     const best = new Map();
@@ -1156,7 +1200,8 @@ function audiencesAnswer(c) {
     const live = own.filter((a) => a.status === 'ACTIVE' && a.lifetime.purchases >= c.rules.graduate_min_purchases).sort((x, y) => y.lifetime.roas - x.lifetime.roas);
     const states = line.purchases ? STATE_SAMPLE.map(([state, share]) => ({ state, items: Math.max(1, Math.round(line.purchases * share * 1.2)), share_pct: Math.round(share * 1000) / 10, sales: round2(line.value * share) })) : [];
     if (!who.length && !states.length && !winners.length) continue;
-    lines.push({ key, label, who, states, look_at: who.flatMap((v) => v.segments.filter((s) => s.flag).map((s) => ({ ...s, split: v.split, split_label: v.label }))).sort((x, y) => y.spend - x.spend).slice(0, 15),
+    const lookAt = who.flatMap((v) => v.segments.filter((s) => s.flag).map((s) => ({ ...s, split: v.split, split_label: v.label }))).sort((x, y) => y.spend - x.spend).slice(0, 15);
+    lines.push({ key, label, who, states, look_at: lookAt, highlights: audHighlights(who, lookAt, states),
       remake: { related: relatedLines(key).map((k) => ({ key: k, label: LINES[k] ?? k })), winners, control: live.length ? pick(live[0]) : null } });
   }
   const unnamed = ads.filter((a) => a.product_line === 'all').reduce((s, a) => s + a.spend, 0);
@@ -1166,7 +1211,7 @@ function audiencesAnswer(c) {
 /** The whole account's four lists (as audiences.whole_account): the sample shares over every campaign's 30 days. */
 function wholeAccount(ads, r) {
   const all = { spend: ads.reduce((s, a) => s + a.spend, 0), purchases: ads.reduce((s, a) => s + a.purchases, 0), value: ads.reduce((s, a) => s + a.value, 0) };
-  if (!(all.spend > 0)) return { who: [], look_at: [], cards: [] };
+  if (!(all.spend > 0)) return { who: [], look_at: [], highlights: [], cards: [] };
   const sums = { device: {}, position: {}, placement: {}, age_gender: {} };
   const add = (split, seg, share, lift) => {
     const t = sums[split][seg] ?? (sums[split][seg] = { spend: 0, purchases: 0, value: 0 });
@@ -1180,15 +1225,14 @@ function wholeAccount(ads, r) {
     add('device', DEVICE_GROUP[p[2]] ?? 'other', share, lift);
   }
   const who = ACCOUNT_LISTS.map(([split, label]) => {
-    const segments = Object.entries(sums[split]).sort((x, y) => y[1].spend - x[1].spend).slice(0, 15).map(([segment, t]) => {
-      const s = { segment, label: segLabel(split, segment), spend: round2(t.spend), purchases: Math.round(t.purchases), roas: ratio(t.value, t.spend) ?? 0, share_pct: Math.round(1000 * t.spend / all.spend) / 10 };
-      return { ...s, flag: canChange(split, segment) ? segFlag(split, { ...s, purchases: t.purchases }, all, r, 'account') : null };
-    });
-    return { split, label, spend: round2(all.spend), purchases: all.purchases, roas: ratio(all.value, all.spend), segments, more: 0 };
+    const segments = Object.entries(sums[split]).sort((x, y) => y[1].spend - x[1].spend).slice(0, 15).map(([segment, t]) => (
+      { segment, label: segLabel(split, segment), spend: round2(t.spend), purchases: Math.round(t.purchases), roas: ratio(t.value, t.spend) ?? 0, share_pct: Math.round(1000 * t.spend / all.spend) / 10 }));
+    return audView(split, label, segments, all, r, 'account');
   });
   const flagged = (views) => views.flatMap((v) => v.segments.filter((s) => s.flag).map((s) => ({ ...s, split: v.split, split_label: v.label, account_roas: v.roas })))
     .sort((x, y) => y.spend - x.spend).slice(0, 15);
-  return { who, look_at: flagged(who), cards: flagged(who.filter((v) => CARD_LISTS.includes(v.split))) };
+  const lookAt = flagged(who);
+  return { who, look_at: lookAt, highlights: audHighlights(who, lookAt), cards: flagged(who.filter((v) => CARD_LISTS.includes(v.split))) };
 }
 
 /** Today's "Placement or audience" cards (as today.audience_cards): money at stake per day over the 30 days. */
@@ -1198,8 +1242,8 @@ function audienceCards(c) {
   return account.cards.map((s) => {
     const atStake = s.flag.kind === 'weak' && s.account_roas ? s.spend * Math.max(0, 1 - s.roas / s.account_roas) : s.spend;
     const money = Math.round(atStake / 30);
-    return { id: `audience:${s.split}:${s.segment}`, group: 'audience', title: s.label, where: `Whole account · ${s.split_label}`,
-      current: s.flag.why, proposed: s.flag.do, evidence: `Meta's own estimate for ${isoOf(to - 29)} to ${isoOf(to)}; see Ads › Audiences, Whole account.`,
+    return { id: `audience:${s.split}:${s.segment}`, group: 'audience', title: s.label, where: `All products · ${s.split_label}`,
+      current: s.flag.why, proposed: s.flag.do, evidence: `Meta's own estimate for ${isoOf(to - 29)} to ${isoOf(to)}; see Ads › Audiences, All products.`,
       confidence: 'Medium', money_per_day: money, money_label: money ? `about $${money.toLocaleString('en-US')}/day at stake` : '', platform: 'meta', tab: 'audiences' };
   });
 }

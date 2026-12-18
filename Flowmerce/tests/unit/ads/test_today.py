@@ -579,7 +579,7 @@ def test_a_no_sale_device_puts_all_its_spend_at_stake() -> None:
     assert card["money_per_day"] == 10 and card["money_label"] == "about $10/day at stake"
     assert card["id"] == "audience:device:tablet" and card["group"] == "audience"
     assert card["tab"] == "audiences" and card["confidence"] == "Medium"
-    assert card["where"] == "Whole account · Device" and card["proposed"].startswith("Exclude")
+    assert card["where"] == "All products · Device" and card["proposed"].startswith("Exclude")
 
 
 def test_a_weak_device_puts_only_the_spend_that_missed_the_accounts_roas_at_stake() -> None:

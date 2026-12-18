@@ -288,11 +288,11 @@ def _audience_card(s: Mapping[str, Any], window: Mapping[str, str], days: int) -
         "id": f"audience:{s['split']}:{s['segment']}",
         "group": "audience",
         "title": s["label"],
-        "where": f"Whole account · {s['split_label']}",
+        "where": f"All products · {s['split_label']}",
         "current": s["flag"]["why"],
         "proposed": s["flag"]["do"],
         "evidence": f"Meta's own estimate for {window['from']} to {window['to']}; "
-        "see Ads › Audiences, Whole account.",
+        "see Ads › Audiences, All products.",
         "confidence": "Medium",
         "money_per_day": money,
         "money_label": f"about ${money:,}/day at stake" if money else "",

@@ -526,6 +526,46 @@ test('Audiences: the whole account has device, placement, combination and age li
     assert.ok(account.look_at.every((s) => s.flag) && account.look_at.length <= 15);
 });
 
+test('Audiences: four answers, a colour on every row and the age grid, as the server gives them (owner, 18 Dec 2026)', async () => {
+    resetDemo();
+    const { account, lines } = await get('/ads/audiences?brand=ridhi');
+    assert.deepEqual(account.highlights.map((c) => c.title), ['Best age group', 'Best placement', 'Biggest waste', 'Best device']);
+    assert.deepEqual(account.who.map((v) => v.label), ['Device ads are seen on', 'Where ads show', 'Where ads show, by device', 'Who buys: age and gender']);
+    assert.deepEqual(account.who.map((v) => v.segment_word), ['Device', 'Placement', 'Placement and device', 'Age group']);
+    for (const v of account.who) {
+        for (const s of v.segments) {
+            assert.equal(s.flag ? s.flag.kind : null, ['no_sale', 'weak'].includes(s.tone) ? s.tone : null, `${v.split} ${s.segment}: colour and flag agree`);
+        }
+    }
+    const best = account.highlights[0];
+    const judged = account.who.find((v) => v.split === 'age_gender').segments.filter((s) => s.tone === 'above' || s.tone === 'below');
+    assert.equal(best.roas, Math.max(...judged.map((s) => s.roas)), 'the best age group has the highest ROAS of the judged rows');
+    const waste = account.highlights[2];
+    assert.equal(waste.name, account.look_at.find((s) => s.flag.kind === 'no_sale').label, 'a no-sale row is the biggest waste');
+    const grid = account.who.find((v) => v.split === 'age_gender').grid;
+    assert.deepEqual(grid.rows.map((r) => r.age), ['65+', '55-64', '45-54', '35-44', '25-34', '18-24']);
+    assert.equal(grid.rows[2].cells[1], null, 'no men 45-54 in the sample: the box says No spend');
+    const quilt = lines.find((l) => l.key === 'quilt');
+    assert.deepEqual(quilt.highlights[3], { key: 'top_state', title: 'Top buyer state', name: quilt.states[0].state, share_pct: quilt.states[0].share_pct, sales: quilt.states[0].sales });
+});
+
+test('Audiences screen: answers first, age and gender as the grid, two columns, no Whole account or Segment wording', () => {
+    const view = readFileSync(new URL('../src/components/adsAudiences.jsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
+    const all = view.slice(view.indexOf('function AllProductsView'), view.indexOf('function LineView'));
+    const line = view.slice(view.indexOf('function LineView'), view.indexOf('/* ---'));
+    const order = (part, names) => names.map((n) => part.indexOf(n)).every((i, k, xs) => i > -1 && (k === 0 || i > xs[k - 1]));
+    assert.ok(order(all, ['<Answers', 'aud-col', '<AgeGridCard', 'by.placement', 'by.position', 'by.device', '<AttentionCard']), 'All products: answers; left the grid then the combination; right placements, devices, needs attention');
+    assert.ok(order(line, ['<Answers', '<AgeGridCard', 'by.placement', '<AttentionCard', '<StatesCard', '<RemakeCard']), 'a product: left the grid then the combination; right needs attention then states; remake below');
+    assert.match(line, /<\/div>\n      <\/div>\n      <RemakeCard/, 'the remake card sits under both columns, the whole width');
+    assert.match(css, /\.aud-cols \{[^}]*align-items: start/, 'columns keep their own height: no card stretched to its neighbour (owner, 18 Dec 2026)');
+    assert.doesNotMatch(view.slice(view.indexOf('import ')), /Whole account|>Segment<|To look at|Share of spend/, 'the old names are gone (the header keeps the history)');
+    assert.match(view, /<option value=\{ALL\}>All products<\/option>/);
+    assert.doesNotMatch(view, /roas >= |roas < |weak_pct \/ 100/, 'colours come from the server, not worked out here');
+    assert.doesNotMatch(view, /[Uu]nder half|half as well/, 'the weak cut-off is the Rules setting, never a fixed half (reviewer, 18 Dec 2026)');
+    assert.match(view, /NO_ANSWER\[c\.reason \?\? c\.key\]/, 'a missing best answer says why');
+});
+
 test('Today: placement or audience cards come only from device, placement and age rows and open Audiences', async () => {
     resetDemo();
     const t = await get('/ads/today?brand=ridhi');
