@@ -148,7 +148,8 @@ needs cleaning. Full undo: revert the commit.
 - **Phase B, checkout pixel:** a Shopify custom pixel (Settings > Customer events) sends the checkout steps
   (contact, shipping, payment info submitted) and refused discount codes (`alert_displayed`, see
   `cro-failed-discount-codes.md`) to a small Flowmerce endpoint. It changes the live stores and adds load on our
-  server, so it needs the owner's and Ravi's yes and a development store test first.
+  server, so it needs the owner's and Ravi's yes and a development store test first. The payment part is planned
+  in `cro-payment-failure-pixel.md` (18 Dec 2026).
 - **Phase C, checkout survey:** one question ("What stopped you today?") to shoppers who leave, or after purchase.
   Needs an app or a theme change.
 - Not planned: Indian gateways and methods (not used), a data warehouse or event streaming (not needed at our
