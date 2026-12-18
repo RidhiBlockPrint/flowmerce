@@ -357,8 +357,9 @@ the "Instagram allows 5" warning until the team picks five.
 
 ### 9.4 Weekly series and Best-sellers (built 18 Dec 2026; owner: "Build both")
 
-Both need `new-database-sql/instagram_series_best_sellers.sql` run (undo: `instagram_series_best_sellers_rollback.sql`).
-Until it is run, a Lists save without a weekly series works as before, saving a weekly series is refused with a message
+Both need `new-database-sql/instagram_series_best_sellers.sql`, **run on the ERP database 18 Dec 2026** at the owner's
+"Run the SQL" (undo: `instagram_series_best_sellers_rollback.sql`); checked through the local app the same day: Ridhi's
+year in 0.6 s, CPC's last 30 days 10 products. Before it was run, a Lists save without a weekly series works as before, saving a weekly series is refused with a message
 naming the file (it is written first, so nothing else is half-saved), and Best-sellers names the file to run. No new
 switch: both sit inside the Instagram module, which INSTAGRAM_CALENDAR already switches.
 

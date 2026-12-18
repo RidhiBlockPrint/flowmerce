@@ -13,7 +13,7 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 - **Best-sellers on a post**: beside Add product, the brand's top 10 products by units sold (this year, 90 or 30 store
   days; no test, cancelled, fully refunded or re-shipped orders), each with Add; first for Ridhi's 30 Dec story.
   `instagram/best_sellers.py`, `instagramBestSellers.jsx`.
-- `new-database-sql/instagram_series_best_sellers.sql` (not run yet): allows the `week_series` setting and adds the
+- `new-database-sql/instagram_series_best_sellers.sql` (run on the ERP database 18 Dec 2026 at the owner's "Run the SQL"): allows the `week_series` setting and adds the
   read-only `ig_best_sellers` function. Plan: `docs/plans/instagram-calendar.md` 9.4. Undo: revert the commit, and
   `instagram_series_best_sellers_rollback.sql` once the SQL is run.
 
