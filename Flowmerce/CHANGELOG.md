@@ -38,6 +38,8 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   - Diagnosis: "proven worse" now holds across the six funnel steps together (fewer false alarms), and findings
     resting on purchases Meta is still filling in are marked **Early**.
   - Checks: a vertical-video "fixed" mark shows the problem again after 30 days without "Read again now".
+  - Today's Google cards: "riddhi" counts as Ridhi's own name, so a search for it is never suggested as a negative
+    keyword (the one misspelling in a year of Ridhi's search terms; owner: "Add riddhi").
   - Audiences: groups with 1 to 4 sales are marked "few sales"; a line says the lists split the same sales.
   - Overview and the company view: a range that includes today compares its finished days with as many days of the
     comparison, so a half day is never compared with a full one; the tile shows both figures and the comparison's

@@ -414,6 +414,10 @@ def test_the_brands_own_name_is_never_made_a_negative_keyword() -> None:
     assert today.google_cards(cpc, "cpc", RULES) == []
 
 
+def test_the_misspelt_brand_name_riddhi_is_never_made_a_negative_keyword() -> None:
+    assert today.google_cards(answer(term("riddhi home", spend=500.0)), "ridhi", RULES) == []
+
+
 def test_a_winning_term_that_is_not_a_keyword_yet_becomes_one() -> None:
     win = term("kantha quilt", spend=100.0, purchases=3, roas=2.2)
     cards = today.google_cards(answer(win, keywords=("Other",)), "ridhi", RULES)

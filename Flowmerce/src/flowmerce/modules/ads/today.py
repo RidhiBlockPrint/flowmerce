@@ -58,8 +58,9 @@ MOST_GROW_CARDS = 2
 GOOGLE_DAYS = 30
 
 # Words that make a search term the brand's own name, which is never made a negative keyword.
+# "riddhi" is the one misspelling in Ridhi's Google search terms of a year (owner, 18 Dec 2026).
 BRAND_WORDS: dict[str, tuple[str, ...]] = {
-    "ridhi": ("ridhi",),
+    "ridhi": ("ridhi", "riddhi"),
     "cpc": ("cotton print", "cottonprint"),
 }
 

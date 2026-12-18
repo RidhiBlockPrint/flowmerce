@@ -238,7 +238,8 @@ same day (see CHANGELOG, "Ads: fixes from the tester review"). These wait for th
 8. The offer split stays. A vertical-video "fixed" mark shows again after 30 days without "Read again now".
 9. Audiences marks groups with 1 to 4 sales "few sales" (could be luck) and says lists split the same sales.
 10, 11, 13, 15: no change.
-12. Waits for the owner's list of brand-name misspellings.
+12. "riddhi" counts as Ridhi's brand (the one misspelling in a year of Ridhi's Google search terms, read 18 Dec;
+    owner: "Add riddhi"). CPC has no Google Ads account set in the local app, so its terms were not read.
 14. A range that includes today compares its finished days with as many days of the comparison (tiles, platform
     table, company view); the shown figure keeps today, and the tile names both ("before today …, was …"). The
     funnel and Campaigns comparisons still include today (not part of this answer).
