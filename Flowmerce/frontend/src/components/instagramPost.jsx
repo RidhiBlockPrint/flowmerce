@@ -20,7 +20,7 @@ import { useState } from 'react';
 import { api, useApi } from '../lib/api';
 import { useApp, useChangeable } from '../lib/app';
 import { fmtDateTime, fmtDay } from '../lib/format';
-import { STATE_LABEL, STEP_LABEL, FLAG_LABEL, FLAG_TONE, changedFields, footageLinks, historyText, labelOf, newId, personName, postTimes, stepHref, storeDateTime } from '../lib/instagram';
+import { STATE_LABEL, STEP_LABEL, FLAG_LABEL, FLAG_TONE, changedFields, footageLinks, historyText, labelOf, newId, personName, postTimes, stepHref, storeDateTime, storyFramesToSend } from '../lib/instagram';
 import { BestSellers } from './instagramBestSellers';
 import { PostLinkButton } from './instagramSales';
 import { Dialog, Drawer, useToast } from './overlays';
@@ -30,11 +30,13 @@ export const WORDS = [
     ['hook', 'Hook (first 3 seconds)', 1000, 2],
     ['script', 'Script', 5000, 6],
     ['shot_list', 'Shot list', 5000, 4],
+    ['props', 'Props for the shoot', 1000, 2],
     ['voiceover', 'Voiceover', 5000, 4],
     ['on_screen_text', 'On-screen text', 2000, 3],
     ['caption', 'Caption', 5000, 5],
     ['cta', 'Call to action', 300, 1],
     ['hashtags', 'Hashtags (at most 5)', 500, 1],
+    ['pinned_comment', 'Pinned comment', 1000, 2],
     ['audio', 'Audio', 300, 1],
     ['alt_text', 'Alt text', 1000, 2],
     ['notes', 'Notes for the team', 5000, 3],
@@ -224,6 +226,7 @@ function PostFields({ page, zone, canChange, save }) {
       {WORDS.map(([k, label, max, rows]) => (<Field key={k} label={label} counter={{ n: draft[k].length, max }}>
         <textarea className="input" aria-label={label} rows={rows} maxLength={max} value={draft[k]} readOnly={ro} onChange={(e) => set(k, e.target.value)}/>
       </Field>))}
+      <StoryFrames value={draft.story_frames} readOnly={ro} onChange={(v) => set('story_frames', v)}/>
       <Products brand={p.brand} value={draft.products} readOnly={ro} onChange={(v) => set('products', v)}
         more={<BestSellers brand={p.brand} chosen={draft.products} onAdd={(x) => set('products', [...draft.products, x])}/>}/>
       <Footage value={draft.assets} readOnly={ro} onChange={(v) => set('assets', v)}/>
@@ -278,6 +281,31 @@ export function Footage({ value, readOnly, onChange }) {
     </Field>);
 }
 
+/** The Story frames that go with a post (owner, 18 Dec 2026; docs/plans/instagram-calendar-sheet-gaps.md): each frame's
+ * words, its sticker (poll, question box, link) and its picture or footage, at most 10. For a Story post they are the
+ * Story; for a feed post, the Stories that send people to it. */
+export function StoryFrames({ value, readOnly, onChange }) {
+    const edit = (i, patch) => onChange(value.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+    if (readOnly) {
+        return (<Field label="Story frames">{value.length ? (<ol className="col small" style={{ paddingLeft: 18, margin: 0, gap: 4 }}>
+          {value.map((f, i) => <li key={i}>{f.text}{f.sticker ? <span className="muted"> · Sticker: {f.sticker}</span> : null}{f.asset ? <span className="muted"> · Picture: {f.asset}</span> : null}</li>)}
+        </ol>) : <span className="muted small">None planned.</span>}</Field>);
+    }
+    return (<Field label="Story frames" hint="Each frame's words, its sticker (poll, question box, link) and its picture. At most 10.">
+      <div className="col" style={{ gap: 6 }}>
+        {value.map((f, i) => (<div key={i} className="row-wrap ig-frame" style={{ gap: 6 }}>
+          <span className="muted small" aria-hidden="true">{i + 1}.</span>
+          <input className="input sm" style={{ flex: '2 1 200px' }} maxLength={500} placeholder="Words on the frame" aria-label={`Words of frame ${i + 1}`} value={f.text} onChange={(e) => edit(i, { text: e.target.value })}/>
+          <input className="input sm" style={{ flex: '1 1 120px' }} maxLength={300} placeholder="Sticker" aria-label={`Sticker of frame ${i + 1}`} value={f.sticker} onChange={(e) => edit(i, { sticker: e.target.value })}/>
+          <input className="input sm" style={{ flex: '1 1 120px' }} maxLength={300} placeholder="Picture or footage" aria-label={`Picture of frame ${i + 1}`} value={f.asset} onChange={(e) => edit(i, { asset: e.target.value })}/>
+          <Button size="sm" variant="ghost" iconOnly icon="close" aria-label={`Remove frame ${i + 1}`} onClick={() => onChange(value.filter((_, j) => j !== i))}/>
+        </div>))}
+        {value.length < MAX_FRAMES ? <span><Button size="sm" variant="ghost" icon="plus" onClick={() => onChange([...value, { text: '', sticker: '', asset: '' }])}>Add frame</Button></span> : null}
+      </div>
+    </Field>);
+}
+const MAX_FRAMES = 10; // as the server (service.MAX_FRAMES)
+
 function ProductPicker({ brand, chosen, onPick, onClose }) {
     const q = useApi(`/brands/${brand}/products`);
     const [find, setFind] = useState('');
@@ -307,12 +335,18 @@ const dayTime = (at, zone) => { const t = storeDateTime(at, zone); return { publ
 export function postDraft(p, zone) {
     return { ...Object.fromEntries(WORDS.map(([k]) => [k, p[k] ?? ''])), title: p.title, format: p.format, purpose: p.purpose,
         pillar: p.pillar ?? '', ...dayTime(p.publish_at, zone), ai_media: !!p.ai_media, ai_label_on: !!p.ai_label_on,
-        instagram_url: p.instagram_url ?? '', products: p.products ?? [], assets: p.assets ?? [] };
+        instagram_url: p.instagram_url ?? '', products: p.products ?? [], assets: p.assets ?? [],
+        story_frames: framesDraft(p.story_frames) };
 }
 
-/** The changed fields as the server takes them: links without a name or address are left out. */
+// Every frame with its three parts as text, so the frame inputs always have a value.
+const framesDraft = (frames) => (frames ?? []).map((f) => ({ text: f.text ?? '', sticker: f.sticker ?? '', asset: f.asset ?? '' }));
+
+/** The changed fields as the server takes them: links without a name or address, and blank frames, are left out. */
 export function wordsToSend(changed) {
-    return 'assets' in changed ? { ...changed, assets: footageLinks(changed.assets) } : changed;
+    const out = 'assets' in changed ? { ...changed, assets: footageLinks(changed.assets) } : { ...changed };
+    if ('story_frames' in out) out.story_frames = storyFramesToSend(out.story_frames);
+    return out;
 }
 
 export function ListSelect({ label, kind, lists, value, onChange, disabled, optional }) {

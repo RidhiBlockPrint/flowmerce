@@ -437,6 +437,16 @@ def test_the_calendar_counts_purposes_of_the_months_posts(db: FakeDb) -> None:
     assert page["mix"] == {"educational": 1, "product": 1}
 
 
+def test_the_calendar_counts_formats_of_the_months_posts_only(db: FakeDb) -> None:
+    put_in_calendar(publish_day="2027-01-05", format="reel")
+    put_in_calendar(publish_day="2027-01-06", format="story")
+    put_in_calendar(publish_day="2027-02-02", format="reel")  # loaded for its steps, not in January
+
+    page = service.calendar_page("all", "2027-01", NOW)
+
+    assert page["counts"] == {"formats": {"reel": 1, "story": 1}, "feed": 1, "story_days": 1}
+
+
 # ------------------------------------------------------------------ review fixes (17 Dec 2026)
 def test_late_work_never_pushes_todays_steps_off_today(
     db: FakeDb, monkeypatch: pytest.MonkeyPatch
@@ -635,6 +645,88 @@ def test_without_the_calmer_panel_send_back_without_a_note_still_works(
     service.send_back(post["id"], {"to": "editing", "note": "", "version": 1}, ALICE, NOW)
 
     assert states(db, post)["editing"] == "todo"
+
+
+# ------------------------------- the calendar sheets' boxes (owner, 18 Dec 2026; sheet-gaps plan)
+def frame(text: str = "Friday's hosting edit is here.", **parts: str) -> dict[str, str]:
+    return {"text": text, **parts}
+
+
+def test_props_a_pinned_comment_and_story_frames_are_saved(db: FakeDb) -> None:
+    post = put_in_calendar()
+    frames = [
+        frame(sticker="Poll: in / tell me more", asset="Wide: coordinated table"),
+        frame("Hosting edit"),
+    ]
+
+    service.update_post(
+        post["id"],
+        {
+            "props": "Linen samples",
+            "pinned_comment": "Tablecloth or napkins first?",
+            "story_frames": frames,
+            "version": 1,
+        },
+        ALICE,
+        NOW,
+    )
+
+    row = db.post_row(post["id"])
+    assert (row["props"], row["pinned_comment"]) == (
+        "Linen samples",
+        "Tablecloth or napkins first?",
+    )
+    assert row["story_frames"] == [
+        {
+            "text": "Friday's hosting edit is here.",
+            "sticker": "Poll: in / tell me more",
+            "asset": "Wide: coordinated table",
+        },
+        {"text": "Hosting edit", "sticker": "", "asset": ""},
+    ]
+
+
+def test_a_frame_left_blank_is_dropped(db: FakeDb) -> None:
+    post = put_in_calendar()
+
+    service.update_post(
+        post["id"],
+        {"story_frames": [frame(), {"text": " ", "sticker": "", "asset": ""}], "version": 1},
+        ALICE,
+        NOW,
+    )
+
+    assert len(db.post_row(post["id"])["story_frames"]) == 1
+
+
+def test_ten_frames_are_kept(db: FakeDb) -> None:
+    post = put_in_calendar()
+
+    service.update_post(post["id"], {"story_frames": [frame()] * 10, "version": 1}, ALICE, NOW)
+
+    assert len(db.post_row(post["id"])["story_frames"]) == 10
+
+
+@pytest.mark.parametrize(
+    ("change", "says"),
+    [
+        ({"story_frames": [frame()] * 11}, "at most 10"),
+        ({"story_frames": "Frame one"}, "at most 10"),
+        ({"story_frames": [frame(sticker="Poll")] + [{"sticker": "Quiz"}]}, "needs its words"),
+        ({"story_frames": [frame("x" * 501)]}, "too long"),
+        ({"props": "x" * 1001}, "props is too long"),
+        ({"pinned_comment": "x" * 1001}, "pinned comment is too long"),
+    ],
+)
+def test_frames_and_words_the_post_cannot_hold_are_refused_and_nothing_changes(
+    db: FakeDb, change: dict[str, Any], says: str
+) -> None:
+    post = put_in_calendar()
+
+    with pytest.raises(service.InputError, match=says):
+        service.update_post(post["id"], {**change, "version": 1}, ALICE, NOW)
+
+    assert db.post_row(post["id"])["version"] == 1
 
 
 def test_a_step_that_cannot_be_stored_after_its_claim_says_so_and_names_the_post(

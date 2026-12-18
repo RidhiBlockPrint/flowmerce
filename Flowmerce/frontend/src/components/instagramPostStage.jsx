@@ -10,19 +10,22 @@
  *                    (lib/instagram.js peekFields), with longer words as short previews.
  *                    "Open full post" widens the same panel to the whole screen: every stage as a folding section, every
  *                    step's person and date beside it, then checks and history. One draft for both, so words typed
- *                    and not yet saved survive the switch.
+ *                    and not yet saved survive the switch. "Print brief" prints the post on paper (owner, 18 Dec 2026;
+ *                    docs/plans/instagram-calendar-sheet-gaps.md): PostBrief is drawn straight into the page body and
+ *                    globals.css prints only it.
  * Errors, as the old panel: one request when it opens; every save carries the version read, so a change someone else
  * made first is refused and the post is read again; saves fail loudly with a toast naming the post, and typed words
  * stay on screen: a field with unsaved words stays in the panel even after its step is marked done. Step changes save at once; words wait for "Save changes". View-only people get no buttons that change
  * anything (the server refuses them anyway).
  */
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, useApi } from '../lib/api';
 import { useApp, useChangeable } from '../lib/app';
 import { fmtDay } from '../lib/format';
 import { STAGE_LABEL, STAGE_ORDER, STEP_LABEL, FLAG_LABEL, FLAG_TONE, changedFields, currentStage, labelOf, peekFields, personName, postTimes, postedUnchecked, sectionFields, sectionOf, stageDots } from '../lib/instagram';
 import { BestSellers } from './instagramBestSellers';
-import { Footage, History, ListSelect, MoveOffer, Products, SendBack, StepWhoWhen, Steps, WarningItems, WORDS, archiveSaver, postDraft, stepSaver, useSave, wordsToSend } from './instagramPost';
+import { Footage, History, ListSelect, MoveOffer, Products, SendBack, StepWhoWhen, Steps, StoryFrames, WarningItems, WORDS, archiveSaver, postDraft, stepSaver, useSave, wordsToSend } from './instagramPost';
 import { PostLinkButton } from './instagramSales';
 import { Drawer } from './overlays';
 import { BrandTag, Button, ErrorState, Field, LoadingBlock, Menu, Pill } from './ui';
@@ -34,6 +37,7 @@ const FIELD_LABEL = {
     ...Object.fromEntries(WORDS.map(([key, label]) => [key, label])),
     title: 'Title', publish_day: "Post date (store's day)", publish_time: "Time (store's time)", format: 'Format', purpose: 'Purpose',
     pillar: 'Pillar', products: 'Products in this post', assets: 'Footage and edit links', ai_media: 'AI-made media', instagram_url: 'Instagram link',
+    story_frames: 'Story frames',
 };
 
 /** The post over the page, from the address's ?post=. `brand` is the top bar's (undefined on All, where the post's
@@ -167,6 +171,7 @@ function Checks({ page, canChange, save, open }) {
 function Preview({ field, value, onEdit }) {
     return (<Field label={FIELD_LABEL[field]}>
       {field === 'assets' ? <Footage value={value} readOnly onChange={() => {}}/>
+        : field === 'story_frames' ? <StoryFrames value={value} readOnly onChange={() => {}}/>
         : field === 'instagram_url' ? <a href={value} target="_blank" rel="noopener noreferrer">{value}</a>
           : <p className="ig-preview">{value}</p>}
       {field === 'instagram_url' ? null : <span><Button size="sm" variant="ghost" icon="edit" onClick={onEdit}>Edit on full post</Button></span>}
@@ -200,9 +205,27 @@ function FullPost({ page, form, canChange, save, zone, openAt }) {
       <aside className="col" style={{ gap: 12 }}>
         {canChange && p.move_to ? <MoveOffer post={p} zone={zone} save={save}/> : null}
         <Steps page={page} canChange={canChange} save={save} noteNeeded/>
+        <span><Button variant="ghost" icon="sheet" onClick={() => window.print()}>Print brief</Button></span>
         {canChange ? <span><Button variant="ghost" icon={p.archived ? 'undo' : 'folder'} loading={save.busy === 'archive'} disabled={!!save.busy} onClick={archive}>{p.archived ? 'Bring back' : 'Archive'}</Button></span> : null}
       </aside>
+      {createPortal(<PostBrief page={page} draft={form.draft}/>, document.body)}
     </div>);
+}
+
+/** The post on paper: what the team prints and takes to the shoot (the sheets' day page). Hidden on screen; globals.css
+ * prints only this. Words as on screen, typed or saved; fields without words are left out. */
+function PostBrief({ page, draft }) {
+    const p = page.post;
+    const words = WORDS.filter(([key]) => draft[key]?.trim());
+    return (<article className="ig-brief" aria-hidden="true">
+      <h1>{draft.title}</h1>
+      <p>{fmtDay(draft.publish_day)} · {draft.publish_time} (store&rsquo;s time) · {labelOf(page.lists, 'format', draft.format)} · {labelOf(page.lists, 'purpose', draft.purpose)}</p>
+      <ul>{STAGE_ORDER.map((stage) => <li key={stage}>{sectionSummary(stage, p, page.people)}</li>)}</ul>
+      {words.map(([key, label]) => (<section key={key}><h2>{label}</h2><p>{draft[key]}</p></section>))}
+      {draft.story_frames.length ? (<section><h2>Story frames</h2><ol>{draft.story_frames.map((f, i) => (
+        <li key={i}>{f.text}{f.sticker ? ` · Sticker: ${f.sticker}` : ''}{f.asset ? ` · Picture: ${f.asset}` : ''}</li>))}</ol></section>) : null}
+      {draft.products.length ? <section><h2>Products</h2><p>{draft.products.map((x) => x.title).join(' · ')}</p></section> : null}
+    </article>);
 }
 
 /** A folded section's one line: "Script ✓ · Asha · 12 Dec", "Shoot · due 14 Dec", "Idea · skipped". */
@@ -232,6 +255,7 @@ function FieldControl({ field, form }) {
           more={<BestSellers brand={brand} chosen={draft.products} onAdd={(x) => set('products', [...draft.products, x])}/>}/>);
     }
     if (field === 'assets') return <Footage value={draft.assets} readOnly={ro} onChange={(v) => set('assets', v)}/>;
+    if (field === 'story_frames') return <StoryFrames value={draft.story_frames} readOnly={ro} onChange={(v) => set('story_frames', v)}/>;
     if (field === 'ai_media') {
         return (<div className="row-wrap" style={{ gap: 16 }}>
           <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={draft.ai_media} disabled={ro} onChange={(e) => set('ai_media', e.target.checked)}/>AI-made media in this post</label>

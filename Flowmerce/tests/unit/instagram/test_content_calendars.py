@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import date, time
 from typing import Any
 
@@ -586,3 +587,192 @@ def test_nothing_from_the_clock_is_read() -> None:
     new = stored(post, today=date(2026, 12, 20))
 
     assert step(new, "script")["done_on"] == "2026-12-20"
+
+
+# ------------------- moving the sheets' boxes out of Notes (owner, 18 Dec 2026; sheet-gaps plan)
+FRAMES = [
+    {
+        "text": "Official account only",
+        "sticker": "Question box: check; never pay.",
+        "asset": "static",
+    },
+    {"text": "Blot first", "sticker": "Poll", "asset": "Macro"},
+]
+
+
+def imported(post: cc.CalendarPost, **changes: Any) -> dict[str, Any]:
+    """The post as the import stored it, read back: no boxes filled yet, version 1."""
+    row = stored(post).row
+    base = {"props": None, "pinned_comment": None, "story_frames": [], "version": 1}
+    return {**row, **base, **changes}
+
+
+def december(**changes: Any) -> cc.CalendarPost:
+    return only(cc.read_cpc_december(cpc_december_html(december_day(20, **changes)), FIRST))
+
+
+def only_move(posts: list[cc.CalendarPost], rows: list[dict[str, Any]]) -> cc.NotesMove:
+    moves = cc.notes_moves(posts, rows)
+    assert len(moves) == 1
+    return moves[0]
+
+
+def test_props_comment_and_frames_move_into_their_boxes() -> None:
+    post = december(stories=FRAMES)
+
+    move = only_move([post], [imported(post)])
+
+    assert move.moved == ("Props", "Pinned comment", "Story frames")
+    assert move.change["props"] == "Napkin, water"
+    assert move.change["pinned_comment"] == "Which stain worries you most?"
+    assert move.change["story_frames"][0] == {
+        "text": "Official account only",
+        "sticker": "Question box: check; never pay.",
+        "asset": "static",
+    }
+
+
+def test_the_moved_lines_leave_notes_and_the_rest_stays() -> None:
+    post = december()
+
+    notes = only_move([post], [imported(post)]).change["notes"]
+
+    assert "Props:" not in notes and "Pinned comment:" not in notes
+    assert "Story frames:" not in notes
+    assert notes.startswith("Product: Napkins\n\nObjective: Saves")
+    assert notes.endswith("From: CPC December 2026 content calendar, 20 Dec 2026.")
+
+
+def test_a_line_the_team_rewrote_stays_in_notes_and_is_listed() -> None:
+    post = december()
+    row = imported(post)
+    row["notes"] = row["notes"].replace("Props: Napkin, water", "Props: Napkin, water, a jug")
+
+    move = only_move([post], [row])
+
+    assert "Props" not in move.moved
+    assert ("Props", cc.REWRITTEN) in move.kept
+    assert "Props: Napkin, water, a jug" in move.change["notes"]
+
+
+def test_a_box_the_team_already_filled_is_never_overwritten() -> None:
+    post = december()
+
+    move = only_move([post], [imported(post, pinned_comment="Our own pinned comment")])
+
+    assert "pinned_comment" not in move.change
+    assert ("Pinned comment", cc.FILLED) in move.kept
+    assert "Pinned comment: Which stain worries you most?" in move.change["notes"]
+
+
+def test_frames_whose_order_by_wording_was_left_out_on_import_stay_in_notes() -> None:
+    frames = [{"text": "Last call", "sticker": "Order by Dec 15 for Christmas", "asset": "Wide"}]
+    post = december(stories=frames)
+
+    move = only_move([post], [imported(post)])
+
+    assert "story_frames" not in move.change
+    assert ("Story frames", cc.NOT_AS_IMPORTED) in move.kept
+
+
+def test_props_too_long_for_their_box_stay_in_notes() -> None:
+    post = december(props="x" * 1001)
+
+    move = only_move([post], [imported(post)])
+
+    assert ("Props", cc.TOO_LONG) in move.kept
+    assert "props" not in move.change
+
+
+@pytest.mark.parametrize(
+    "frames",
+    [
+        [{"text": "Frame", "sticker": "Poll", "asset": "Wide"}] * 11,
+        [{"text": "x" * 501, "sticker": "", "asset": ""}],
+        [{"text": "Frame", "sticker": "y" * 301, "asset": ""}],
+        [{"text": "", "sticker": "Poll", "asset": "Wide"}],
+    ],
+)
+def test_frames_the_box_cannot_hold_stay_in_notes(frames: list[dict[str, str]]) -> None:
+    post = december(stories=frames)
+
+    move = only_move([post], [imported(post)])
+
+    assert "story_frames" not in move.change
+    assert ("Story frames", cc.FRAME_UNFIT) in move.kept
+
+
+def test_a_post_the_import_did_not_make_is_untouched() -> None:
+    post = december()
+
+    assert cc.notes_moves([post], [imported(post, created_by="asha@example.com")]) == []
+
+
+def test_a_post_whose_frames_the_files_do_not_match_is_listed_not_skipped() -> None:
+    post = december()
+    row = imported(post, id="another-post")
+
+    move = only_move([], [row])
+
+    assert move.moved == ()
+    assert move.change == {}
+    assert ("Story frames", cc.NOT_IN_FILE) in move.kept
+
+
+def test_frames_in_notes_the_file_gives_no_parts_for_stay_in_notes() -> None:
+    post = december(stories=FRAMES)
+    row = imported(post)
+
+    move = only_move([replace(post, frames=())], [row])
+
+    assert "story_frames" not in move.change
+    assert ("Story frames", cc.NOT_IN_FILE) in move.kept
+    assert "Story frames: 1. Official account only" in move.change["notes"]
+
+
+def test_run_twice_nothing_moves_the_second_time() -> None:
+    post = december()
+    first = only_move([post], [imported(post)])
+    after = imported(post, **first.change, version=2)
+
+    assert cc.notes_moves([post], [after]) == []
+
+
+def test_a_post_with_none_of_the_three_lines_is_not_listed() -> None:
+    post = december(props="", comment="", stories=[])
+
+    assert cc.notes_moves([post], [imported(post)]) == []
+
+
+def test_a_cpc_january_story_moves_its_pinned_comment_too() -> None:
+    row = january_day(
+        9, goal="Stories", format="Stories", props="Props: Mug. Pinned comment: Coffee or tea?"
+    )
+    post = only(cc.read_cpc_january(cpc_january_html([row], {}), FIRST))
+
+    move = only_move([post], [imported(post)])
+
+    assert move.change["pinned_comment"] == "Coffee or tea?"
+    assert move.format == "story"
+
+
+def test_undo_puts_notes_back_only_on_posts_unchanged_since() -> None:
+    backup = [
+        {"post_id": "p1", "title": "A", "notes": "Props: x", "fields": ["props"], "version": 2},
+        {"post_id": "p2", "title": "B", "notes": "Props: y", "fields": ["props"], "version": 2},
+    ]
+
+    undo, left = cc.notes_undo(backup, {"p1": 2, "p2": 3})
+
+    assert undo == [("p1", {"notes": "Props: x", "props": "", "version": 2})]
+    assert left == ["B"]
+
+
+def test_undo_clears_only_the_boxes_the_move_filled() -> None:
+    backup = [
+        {"post_id": "p1", "title": "A", "notes": "n", "fields": ["story_frames"], "version": 2}
+    ]
+
+    undo, _ = cc.notes_undo(backup, {"p1": 2})
+
+    assert undo == [("p1", {"notes": "n", "story_frames": [], "version": 2})]

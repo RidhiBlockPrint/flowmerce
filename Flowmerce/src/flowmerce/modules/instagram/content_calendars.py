@@ -20,6 +20,13 @@ Each planned day becomes one post on its brand's calendar, with its six steps:
   * Ids are made from the brand, date and title, so the same calendar imported twice adds nothing.
 Only days from the given first day on are read: earlier days are past.
 
+Moving Notes into the new boxes (owner, 18 Dec 2026; docs/plans/instagram-calendar-sheet-gaps.md):
+notes_moves finds, on the posts the import made, the Props, Pinned comment and Story frames lines
+still exactly as the import wrote them, and gives the boxes to fill and the Notes left. The frames
+come from the calendar file, read from the import's first day (IMPORT_FIRST_DAY): their stickers can
+hold ";", so the Notes text is not split back. A line the team rewrote, a box already filled and a
+post the files do not match are listed, never changed. notes_undo gives the way back.
+
 Errors: a calendar that cannot be read, or a post whose words are longer than a post's boxes
 allow, stops the import with the calendar and day named (CalendarError); nothing is guessed.
 Pure: no database and no clock (today, the stores, lead times and days off are passed in).
@@ -40,7 +47,7 @@ from zoneinfo import ZoneInfo
 
 from ..ads.claims_guard import DATE_PROMISE
 from . import workflow
-from .service import TEXT_LIMITS
+from .service import FRAME_LIMITS, MAX_FRAMES, TEXT_LIMITS
 
 BY: Final = "import: content calendars"
 SLOT_ZONE: Final = ZoneInfo("America/New_York")
@@ -135,6 +142,7 @@ class CalendarPost:
     notes: tuple[tuple[str, str], ...]
     source: str
     shoot_on: date | None = None
+    frames: tuple[tuple[str, str, str], ...] = ()  # Story frames as (words, sticker, picture)
 
 
 @dataclass(frozen=True)
@@ -221,6 +229,10 @@ def _cpc_december_post(r: Mapping[str, Any], source: str) -> CalendarPost:
         },
         notes=tuple((k, str(v)) for k, v in notes),
         source=source,
+        frames=tuple(
+            (str(f.get("text", "")), str(f.get("sticker", "")), str(f.get("asset", "")))
+            for f in r.get("stories") or []
+        ),
     )
 
 
@@ -524,3 +536,139 @@ def summary(posts: list[CalendarPost], adds: list[NewPost], today: date) -> dict
 def late_steps(new: NewPost, today: date) -> list[str]:
     """The post's steps that are late today, by the rule the Today page uses."""
     return [s["step"] for s in new.steps if workflow.flag(s, today) == "late"]
+
+
+# ------------------------------------------------- moving the sheets' boxes out of Notes (18 Dec)
+IMPORT_FIRST_DAY: Final = date(2026, 12, 18)  # the import's first day: the move reads from it too
+BOXES: Final = (
+    ("Props", "props"),
+    ("Pinned comment", "pinned_comment"),
+    ("Story frames", "story_frames"),
+)
+REWRITTEN: Final = "changed in Notes since the import"
+FILLED: Final = "its box already holds words"
+NOT_IN_FILE: Final = "not found in the calendar files"
+NOT_AS_IMPORTED: Final = "words were left out on import"
+TOO_LONG: Final = "too long for its box"
+FRAME_UNFIT: Final = "frames the box cannot hold (more than 10, too long, or without words)"
+
+
+@dataclass(frozen=True)
+class NotesMove:
+    """One imported post's move: the boxes to fill and the Notes left (`change`, empty when nothing
+    moves), the labels moved, and the labels left in Notes with the reason."""
+
+    post_id: str
+    title: str
+    format: str
+    version: int
+    change: dict[str, Any]
+    moved: tuple[str, ...]
+    kept: tuple[tuple[str, str], ...]
+
+
+def notes_moves(
+    posts: Iterable[CalendarPost], stored: Iterable[Mapping[str, Any]]
+) -> list[NotesMove]:
+    """The imported posts with a Props, Pinned comment or Story frames line still in Notes. Posts
+    not made by the import, and posts with none of the three lines, are not listed."""
+    by_id = {post_id(p): p for p in posts}
+    out = [_move(row, by_id.get(str(row["id"]))) for row in stored if row.get("created_by") == BY]
+    return [m for m in out if m.moved or m.kept]
+
+
+def _move(row: Mapping[str, Any], post: CalendarPost | None) -> NotesMove:
+    blocks = str(row.get("notes") or "").split("\n\n")
+    imported = dict(_cleaned_notes(post.notes)[0]) if post else {}
+    change: dict[str, Any] = {}
+    kept: list[tuple[str, str]] = []
+    for label, field in BOXES:
+        line = _line_in_notes(blocks, label, imported.get(label, ""))
+        if line is None:
+            continue
+        why = _why_kept(row, post, label, field, line)
+        if why:
+            kept.append((label, why))
+            continue
+        change[field] = _box_value(post, label, line)
+        blocks.remove(line)
+    moved = tuple(label for label, field in BOXES if field in change)
+    if moved:
+        change["notes"] = "\n\n".join(blocks)
+    return NotesMove(
+        post_id=str(row["id"]),
+        title=str(row.get("title") or ""),
+        format=str(row.get("format") or ""),
+        version=int(row.get("version") or 0),
+        change=change,
+        moved=moved,
+        kept=tuple(kept),
+    )
+
+
+def _line_in_notes(blocks: list[str], label: str, imported: str) -> str | None:
+    """The Notes block the import wrote for the label; else any block still under that label (kept,
+    with a reason); None when Notes has no such block."""
+    exact = f"{label}: {imported.strip()}"
+    if imported.strip() and exact in blocks:
+        return exact
+    return next((b for b in blocks if b.startswith(f"{label}:")), None)
+
+
+def _why_kept(
+    row: Mapping[str, Any], post: CalendarPost | None, label: str, field: str, line: str
+) -> str:
+    if post is None or (label == "Story frames" and not post.frames):
+        return NOT_IN_FILE
+    if line != f"{label}: {dict(_cleaned_notes(post.notes)[0]).get(label, '').strip()}":
+        return REWRITTEN
+    if row.get(field):
+        return FILLED
+    if label == "Story frames" and without_order_by(_story_frames_text(post))[1]:
+        return NOT_AS_IMPORTED
+    if label == "Story frames" and not _frames_fit(post.frames):
+        return FRAME_UNFIT
+    if label != "Story frames" and len(_text_of(line, label)) > TEXT_LIMITS[field]:
+        return TOO_LONG
+    return ""
+
+
+def _box_value(post: CalendarPost | None, label: str, line: str) -> Any:
+    if label != "Story frames" or post is None:
+        return _text_of(line, label)
+    return [
+        {"text": t.strip(), "sticker": s.strip(), "asset": a.strip()} for t, s, a in post.frames
+    ]
+
+
+def _frames_fit(frames: tuple[tuple[str, str, str], ...]) -> bool:
+    """The rules the post save checks (service._story_frames): at most 10, each with words, each
+    part within its length."""
+    limits = tuple(FRAME_LIMITS.values())  # text, sticker, asset
+    fits = all(len(part.strip()) <= n for f in frames for part, n in zip(f, limits, strict=True))
+    return len(frames) <= MAX_FRAMES and fits and all(f[0].strip() for f in frames)
+
+
+def _text_of(line: str, label: str) -> str:
+    return line.removeprefix(f"{label}:").strip()
+
+
+def _story_frames_text(post: CalendarPost) -> str:
+    return _story_frames({"text": t, "sticker": s, "asset": a} for t, s, a in post.frames)
+
+
+def notes_undo(
+    backup: Iterable[Mapping[str, Any]], versions: Mapping[str, int]
+) -> tuple[list[tuple[str, dict[str, Any]]], list[str]]:
+    """The way back from a move: each post's Notes as before and the boxes the move filled emptied,
+    only where the post is still at the version the move left; the titles of the others, to put
+    back by hand."""
+    undo: list[tuple[str, dict[str, Any]]] = []
+    left: list[str] = []
+    for b in backup:
+        if versions.get(str(b["post_id"])) != b["version"]:
+            left.append(str(b["title"]))
+            continue
+        empty = {f: [] if f == "story_frames" else "" for f in b["fields"]}
+        undo.append((str(b["post_id"]), {"notes": b["notes"], **empty, "version": b["version"]}))
+    return undo, left

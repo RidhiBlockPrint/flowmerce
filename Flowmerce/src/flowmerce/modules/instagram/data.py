@@ -37,14 +37,16 @@ STEP_COLUMNS = "step,owner_id,due_on,due_by_hand,state,done_on"
 POST_COLUMNS = (
     "id,store_id,idea_id,title,format,purpose,pillar,publish_at,publish_day,hook,script,shot_list,"
     "voiceover,on_screen_text,caption,cta,hashtags,audio,alt_text,notes,products,assets,ai_media,"
-    "ai_label_on,read_warnings,instagram_url,posted_at,archived,version,updated_by,updated_at"
+    "ai_label_on,read_warnings,instagram_url,posted_at,archived,version,updated_by,updated_at,"
+    "props,pinned_comment,story_frames"
 )
 POST_BRIEF = (
     "id,store_id,title,format,purpose,pillar,publish_at,publish_day,ai_media,archived,version"
 )
 # What the brand-rule warnings read (checks.py), for the lists that show a post's warnings.
 CHECKED_COLUMNS = (
-    "hook,script,voiceover,on_screen_text,caption,hashtags,ai_label_on,products,read_warnings"
+    "hook,script,voiceover,on_screen_text,caption,hashtags,ai_label_on,products,read_warnings,"
+    "pinned_comment,story_frames"
 )
 IDEA_COLUMNS = (
     "id,store_id,title,description,format,pillar,purpose,hooks,products,shoot_needs,season,source,"
@@ -132,6 +134,17 @@ def post(post_id: str, c: SupabaseClient | None = None) -> dict[str, Any] | None
         .rows
     )
     return rows[0] if rows else None
+
+
+def posts_made_by(by: str, c: SupabaseClient | None = None) -> list[dict[str, Any]]:
+    """The posts one maker put in the calendar (the content-calendar import), with the boxes the
+    Notes move fills (owner, 18 Dec 2026; docs/plans/instagram-calendar-sheet-gaps.md)."""
+    columns = "id,store_id,title,format,notes,props,pinned_comment,story_frames,version,created_by"
+    return (
+        _client(c)
+        .select(POST, [("select", columns), ("created_by", f"eq.{by}")], limit=MAX_ROWS)
+        .rows
+    )
 
 
 def post_ids(ids: list[str], c: SupabaseClient | None = None) -> set[str]:

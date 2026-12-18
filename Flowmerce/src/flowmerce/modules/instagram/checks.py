@@ -21,7 +21,9 @@ from typing import Any, Final
 
 from ..ads import claims_guard
 
-WORD_FIELDS: Final = ("hook", "script", "voiceover", "on_screen_text", "caption")
+WORD_FIELDS: Final = ("hook", "script", "voiceover", "on_screen_text", "caption", "pinned_comment")
+# Each Story frame's public words (owner, 18 Dec 2026; sheet-gaps plan); its picture note is not.
+FRAME_WORDS: Final = ("text", "sticker")
 MAX_HASHTAGS: Final = 5  # Instagram's cap (the playbook, see docs/plans/instagram-calendar.md)
 HASHTAG: Final = re.compile(r"#\w+")
 QUOTE_TEXT: Final = "Customer quote or review: make sure it is real and you have their permission."
@@ -30,7 +32,7 @@ QUOTE_TEXT: Final = "Customer quote or review: make sure it is real and you have
 def warnings(post: Mapping[str, Any], confirmed: Collection[str]) -> list[dict[str, str]]:
     """Every brand-rule warning for the post, each {key, text}; a key is stable, so a "Read" tick
     can be stored against it."""
-    words = "\n".join(str(post.get(f) or "") for f in WORD_FIELDS)
+    words = "\n".join([*(str(post.get(f) or "") for f in WORD_FIELDS), *_frame_words(post)])
     out = [_claim_warning(c) for c in claims_guard.unconfirmed(words, confirmed)]
     tags = len(HASHTAG.findall(f"{post.get('hashtags') or ''} {post.get('caption') or ''}"))
     if tags > MAX_HASHTAGS:
@@ -47,6 +49,13 @@ def warnings(post: Mapping[str, Any], confirmed: Collection[str]) -> list[dict[s
             }
         )
     return out
+
+
+def _frame_words(post: Mapping[str, Any]) -> list[str]:
+    frames = post.get("story_frames")
+    if not isinstance(frames, list):
+        return []
+    return [str(f.get(k) or "") for f in frames if isinstance(f, Mapping) for k in FRAME_WORDS]
 
 
 def text_warnings(text: str, confirmed: Collection[str]) -> list[dict[str, str]]:

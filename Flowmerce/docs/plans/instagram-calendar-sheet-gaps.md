@@ -1,8 +1,9 @@
-# Instagram: what the brands' calendar sheets track that Flowmerce cannot hold yet (plan, waiting for the owner)
+# Instagram: what the brands' calendar sheets track that Flowmerce could not hold (plan, built)
 
 Owner, 18 Dec 2026: "Write the plan", after the calmer post panel was finished. Source: `docs/plans/instagram-calendar.md`,
 section 9.3, items 2 to 5 (items 1 and 6 are built; item 7, Ridhi's January 2027 calendar, waits for the calendar).
-Status: **written 18 Dec 2026, waiting for the owner's decisions (section 3) and approval. Nothing built.**
+Status: **approved as recommended 18 Dec 2026 ("Build as recommended": all six decisions); built 18 Dec 2026, committed to
+`next`, not released. The SQL and the Notes move wait for the owner's yes.**
 
 ## 1. What the sheets have and where it sits today
 

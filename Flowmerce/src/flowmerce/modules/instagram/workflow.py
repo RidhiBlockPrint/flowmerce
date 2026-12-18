@@ -33,6 +33,7 @@ STEP_LABELS: Final = {
 STATES: Final = ("todo", "done", "skipped")
 TODO, DONE, SKIPPED = STATES
 SEND_BACK_TO: Final = ("script", "editing")
+STORY: Final = "story"  # the starting Story format: not a feed post (month counts)
 # Steps a new post of a format starts Skipped, while INSTAGRAM_STAGE_PANEL is on (owner, 18 Dec
 # 2026; decision 4 of docs/plans/instagram-post-panel.md): a Story has no script, voiceover or
 # caption to write. The team can set the step back to To do; posts already stored are not changed.
@@ -252,6 +253,22 @@ def ai_share(posts: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
 def purpose_mix(posts: Iterable[Mapping[str, Any]]) -> dict[str, int]:
     """How many of the posts (archived left out) have each purpose."""
     return dict(Counter(str(p.get("purpose") or "") for p in posts if not p.get("archived")))
+
+
+def month_counts(posts: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """The month's counts the calendar sheets keep (owner, 18 Dec 2026; sheet-gaps plan): posts per
+    format, feed posts (every format but Stories) and Story days (days with at least one Story, per
+    brand, so All adds both brands' days). Archived posts are left out, as in the purpose mix."""
+    live = [p for p in posts if not p.get("archived")]
+    formats = Counter(str(p.get("format") or "") for p in live)
+    story_days = {
+        (p.get("store_id"), p.get("publish_day")) for p in live if p.get("format") == STORY
+    }
+    return {
+        "formats": dict(formats),
+        "feed": sum(n for f, n in formats.items() if f != STORY),
+        "story_days": len(story_days),
+    }
 
 
 def _clamp(days: Any) -> int:

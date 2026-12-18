@@ -51,7 +51,7 @@ def main() -> int:
     args = _arguments()
     now = datetime.now(UTC)
     first = args.first or datetime.now(ZoneInfo(TEAM_TIMEZONE)).date()
-    posts = _calendars(first)
+    posts = read_calendars(first)
     page = service.lists_page(now)
     stores = {b: data.store(b) for b in ("ridhi", "cpc")}
     setup = cc.Setup(
@@ -84,7 +84,8 @@ def main() -> int:
     return 0
 
 
-def _calendars(first: date) -> list[cc.CalendarPost]:
+def read_calendars(first: date) -> list[cc.CalendarPost]:
+    """The three calendars' days from `first` on (also read by move_calendar_notes.py)."""
     ridhi = json.loads((FOLDER / "ridhi_2026-12_notion.json").read_text(encoding="utf-8"))
     return [
         *cc.read_ridhi_notion(ridhi, first),

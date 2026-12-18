@@ -3425,3 +3425,16 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .ig-stage-key { display: block; margin: 8px 0 0; }
   .lanecal-day .ig-card-top:not(:has(.brand-dot)) { display: none; }
 }
+
+/* Instagram "Print brief" (owner, 18 Dec 2026; docs/plans/instagram-calendar-sheet-gaps.md): the post's brief is drawn
+   into the page body, hidden on screen; printing shows only it, on as many pages as its words need. */
+.ig-brief { display: none; }
+@media print {
+  body:has(> .ig-brief) > *:not(.ig-brief) { display: none !important; }
+  .ig-brief { display: block; color: #000; background: #fff; font: 11pt/1.45 Georgia, serif; }
+  .ig-brief h1 { font-size: 16pt; margin: 0 0 4pt; }
+  .ig-brief h2 { font-size: 11pt; margin: 10pt 0 2pt; text-transform: uppercase; letter-spacing: .04em; }
+  .ig-brief p { margin: 0; white-space: pre-wrap; }
+  .ig-brief ul, .ig-brief ol { margin: 4pt 0 0; padding-left: 16pt; }
+  .ig-brief section { break-inside: avoid; }
+}

@@ -5,6 +5,7 @@ Today groups and the AI share. Pure rules: every date and moment is a test input
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
+from typing import Any
 
 import pytest
 
@@ -307,3 +308,56 @@ def test_archived_posts_do_not_count_in_the_ai_share() -> None:
     month = [*posts(4, 0), {"ai_media": True, "archived": True}]
 
     assert workflow.ai_share(month) == {"posts": 4, "ai_posts": 0, "share": 0.0, "level": ""}
+
+
+# ------------------------------ month counts by format (owner, 18 Dec 2026; sheet-gaps plan)
+def month_post(fmt: str, day: str = "2027-01-05", **more: Any) -> dict[str, Any]:
+    return {"format": fmt, "publish_day": day, "store_id": "s-cpc", **more}
+
+
+def test_an_empty_month_counts_nothing() -> None:
+    assert workflow.month_counts([]) == {"formats": {}, "feed": 0, "story_days": 0}
+
+
+def test_feed_posts_are_every_format_but_stories() -> None:
+    posts = [
+        month_post("reel"),
+        month_post("reel"),
+        month_post("carousel"),
+        month_post("image"),
+        month_post("story"),
+    ]
+
+    counts = workflow.month_counts(posts)
+
+    assert counts["formats"] == {"reel": 2, "carousel": 1, "image": 1, "story": 1}
+    assert counts["feed"] == 4
+
+
+def test_two_stories_on_one_day_are_one_story_day() -> None:
+    posts = [
+        month_post("story", "2027-01-05"),
+        month_post("story", "2027-01-05"),
+        month_post("story", "2027-01-06"),
+    ]
+
+    assert workflow.month_counts(posts)["story_days"] == 2
+
+
+def test_on_all_each_brands_story_day_is_counted() -> None:
+    posts = [
+        month_post("story", "2027-01-05"),
+        month_post("story", "2027-01-05", store_id="s-ridhi"),
+    ]
+
+    assert workflow.month_counts(posts)["story_days"] == 2
+
+
+def test_archived_posts_are_not_counted() -> None:
+    posts = [
+        month_post("reel", archived=True),
+        month_post("story", archived=True),
+        month_post("carousel"),
+    ]
+
+    assert workflow.month_counts(posts) == {"formats": {"carousel": 1}, "feed": 1, "story_days": 0}

@@ -66,6 +66,17 @@ export function purposeMix(mix, lists) {
     return [...known, ...gone].filter((p) => p.count > 0);
 }
 
+/** The month's counts the calendar sheets keep (owner, 18 Dec 2026; sheet-gaps plan), from the server's month answer:
+ * "Feed posts 21 (Reel 15 · Carousel 6 · Single image 0) · Story days 10". Every feed format on Lists is named, even at
+ * 0; a format no longer on Lists is still counted under its key. Counts only: no targets. */
+export function monthCountsLine(counts, lists) {
+    const formats = counts?.formats ?? {};
+    const listed = (lists?.format ?? []).filter((f) => f.key !== STORY_FORMAT).map((f) => `${f.label} ${formats[f.key] ?? 0}`);
+    const others = Object.entries(formats).filter(([k]) => k !== STORY_FORMAT && !(lists?.format ?? []).some((f) => f.key === k)).map(([k, n]) => `${k} ${n}`);
+    return `Feed posts ${counts?.feed ?? 0} (${[...listed, ...others].join(' · ')}) · Story days ${counts?.story_days ?? 0}`;
+}
+const STORY_FORMAT = 'story';
+
 /** The organic-first line for one brand: "1 of 20 posts use AI-made media (5%)". */
 export function aiLine(ai) {
     if (!ai?.posts) return 'No posts this month yet.';
@@ -127,6 +138,12 @@ export function footageLinks(rows) {
     return (rows ?? []).map((r) => ({ label: r.label.trim(), url: r.url.trim() })).filter((r) => r.label || r.url);
 }
 
+/** A post's Story frames as the server takes them (owner, 18 Dec 2026; sheet-gaps plan): trimmed, blank frames left out. */
+export function storyFramesToSend(frames) {
+    return (frames ?? []).map((f) => ({ text: f.text.trim(), sticker: f.sticker.trim(), asset: f.asset.trim() }))
+        .filter((f) => f.text || f.sticker || f.asset);
+}
+
 /** The fields of the form that differ from the stored post; the date and time travel together. */
 export function changedFields(before, after) {
     const out = {};
@@ -180,23 +197,24 @@ export const STAGE_LABEL = { ...STEP_LABEL, posted: 'Posted', finished: 'Finishe
 /** What the panel asks for at each stage (plan 3.3). The Post stage asks for the post time, not the date. */
 const PEEK_ASKS = {
     idea: ['title', 'publish_day', 'publish_time', 'format', 'purpose', 'pillar'],
-    script: ['hook', 'script', 'on_screen_text', 'voiceover', 'caption', 'cta', 'hashtags'],
-    shoot: ['shot_list', 'assets', 'products'],
+    script: ['hook', 'script', 'on_screen_text', 'voiceover', 'caption', 'cta', 'hashtags', 'pinned_comment', 'story_frames'],
+    shoot: ['shot_list', 'props', 'assets', 'products'],
     editing: ['assets', 'audio', 'alt_text', 'ai_media'],
     verification: [],
     post: ['publish_time', 'instagram_url'],
 };
 /** What the panel shows read only, as a short preview, when it holds words. */
 const PEEK_READS = {
-    idea: ['notes'], script: ['notes'], shoot: ['hook', 'script'], editing: ['shot_list', 'on_screen_text'],
-    verification: ['assets', 'caption', 'hashtags', 'cta', 'alt_text'], post: ['caption', 'hashtags'],
+    idea: ['notes'], script: ['notes'], shoot: ['hook', 'script'], editing: ['shot_list', 'on_screen_text', 'story_frames'],
+    verification: ['assets', 'caption', 'hashtags', 'cta', 'alt_text', 'pinned_comment', 'story_frames'],
+    post: ['caption', 'hashtags', 'pinned_comment', 'story_frames'],
     posted: ['instagram_url'], finished: ['instagram_url'],
 };
 /** The full post's sections: every field once, in the stage where it is written. */
 export const SECTION_FIELDS = {
     idea: ['title', 'publish_day', 'publish_time', 'format', 'purpose', 'pillar', 'products', 'notes'],
-    script: ['hook', 'script', 'on_screen_text', 'voiceover', 'caption', 'cta', 'hashtags'],
-    shoot: ['shot_list', 'assets'],
+    script: ['hook', 'script', 'on_screen_text', 'voiceover', 'caption', 'cta', 'hashtags', 'pinned_comment', 'story_frames'],
+    shoot: ['shot_list', 'props', 'assets'],
     editing: ['audio', 'alt_text', 'ai_media'],
     verification: [],
     post: ['instagram_url'],
@@ -204,7 +222,7 @@ export const SECTION_FIELDS = {
 /** Fields a format leaves out (plan 3.4). Instagram facts not yet checked (music on a carousel, alt text on a Story)
  * stay drawn. A format the team added itself leaves nothing out. */
 export const FORMAT_LEAVES_OUT = {
-    reel: [], carousel: ['voiceover'], story: ['script', 'voiceover', 'caption', 'hashtags'], image: ['script', 'voiceover', 'audio'],
+    reel: [], carousel: ['voiceover'], story: ['script', 'voiceover', 'caption', 'hashtags', 'pinned_comment'], image: ['script', 'voiceover', 'audio'],
 };
 /** At Editing the panel asks for audio only on moving formats and alt text only on pictures (plan 3.3). */
 const EDITING_ONLY_FOR = { audio: ['reel', 'story'], alt_text: ['carousel', 'image'] };
@@ -274,10 +292,10 @@ function stepState(post, step) {
 }
 
 // The few fields a stage asks for only in some posts: products on a product post's idea; a Story whose Script is
-// skipped writes its hook and on-screen text at Editing (the words the brand-rule checks read); a link once posted.
+// skipped writes its hook, on-screen text and frames at Editing (the words the brand-rule checks read); a link once posted.
 function peekExtras(stage, post) {
     if (stage === 'idea') return post.purpose === PRODUCT_PURPOSE || hasWords(post.products) ? ['products'] : [];
-    if (stage === 'editing') return post.format === 'story' && stepState(post, 'script') === 'skipped' ? ['hook', 'on_screen_text'] : [];
+    if (stage === 'editing') return post.format === 'story' && stepState(post, 'script') === 'skipped' ? ['hook', 'on_screen_text', 'story_frames'] : [];
     if (stage === 'posted' || stage === 'finished') return hasWords(post.instagram_url) ? [] : ['instagram_url'];
     return [];
 }

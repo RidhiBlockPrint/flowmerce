@@ -79,3 +79,28 @@ def test_a_warning_ticked_read_is_left_out() -> None:
     post = {"ai_media": True, "read_warnings": ["ai_label"]}
 
     assert [w["key"] for w in checks.open_warnings(post, ())] == ["ai_product"]
+
+
+# ---- the calendar sheets' boxes (owner, 18 Dec 2026; docs/plans/instagram-calendar-sheet-gaps.md)
+def test_a_claim_only_in_the_pinned_comment_warns() -> None:
+    assert "claim:hand_quilted" in keys({"pinned_comment": "Every quilt is hand quilted!"})
+
+
+def test_a_claim_only_in_one_story_frame_warns() -> None:
+    frames = [{"text": "New in"}, {"text": "Every quilt is hand quilted.", "sticker": "Poll"}]
+
+    assert "claim:hand_quilted" in keys({"story_frames": frames})
+
+
+def test_order_by_wording_on_a_story_sticker_warns() -> None:
+    frames = [{"text": "Last call", "sticker": "Countdown: order by Dec 15 for Christmas"}]
+
+    assert any(k.startswith("claim:") for k in keys({"story_frames": frames}))
+
+
+def test_props_are_for_the_team_and_never_checked() -> None:
+    assert keys({"props": "Every quilt is hand quilted (sample from the factory)."}) == []
+
+
+def test_story_frames_that_are_not_a_list_are_read_as_none() -> None:
+    assert keys({"story_frames": "not a list"}) == []

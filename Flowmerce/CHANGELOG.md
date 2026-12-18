@@ -2,6 +2,37 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Instagram: props, pinned comment, story frames, month counts, a printable brief)
+
+### Added
+- **Three boxes on a post** the brands' calendar sheets keep (owner, 18 Dec 2026: "Build as recommended"; plan
+  `docs/plans/instagram-calendar-sheet-gaps.md`): Props for the shoot (asked at Shoot), the Pinned comment (written at
+  Script, shown at Post; a new Story does not ask for it) and Story frames, a list of at most 10 frames, each with its
+  words, sticker and picture (written at Script, shown at Editing, Verification and Post; a Story whose Script is
+  skipped is asked for them at Editing). Both post panels show them.
+- The brand-rule checks (claims and no order-by wording) also read the pinned comment and each frame's words and
+  sticker; props are for the team and are not checked.
+- Under the calendar, "This month" adds the counts by format: feed posts, each format on Lists, and Story days (days
+  with a Story, per brand). Counted on the server with the month already read: no new request. Counts only, no targets.
+- "Print brief" on the full post (calmer panel): the browser prints only the post's brief (or saves it as a PDF).
+- `scripts/move_calendar_notes.py`: moves the imported posts' Props, Pinned comment and Story frames out of Notes into
+  the boxes. Rehearsal by default; `--write` only at the owner's yes; frames are taken from the calendar files; a line
+  the team rewrote, a box already filled or frames the files do not match stay in Notes and are listed; each post is
+  saved version-checked with one history line; each post saved is added at once to a backup in `data/undo/` with the
+  version its save left (a post refused is not in it), and `--undo` puts Notes back only where nobody changed the post
+  since, naming the rest.
+- `new-database-sql/instagram_post_extras.sql` (and its rollback): the three columns on `flowmerce.ig_post`.
+  **Release gate:** run it before this code reaches any app, the local app included: opening a post and the work lists
+  (Today, Scripting, Shoot & edit, Verification) read the new columns.
+
+### Changed
+- `scripts/import_content_calendars.py`: its calendar reader is public (`read_calendars`), so the move reads the same
+  files the same way. The CPC December reader keeps each story frame's three parts.
+
+Undo: revert the commit (the columns can stay, or `instagram_post_extras_rollback.sql` removes them once the code is
+gone); moved Notes come back with `move_calendar_notes.py --undo <backup> --write`. No switch: the module is already
+behind `INSTAGRAM_CALENDAR`.
+
 ## 2026-12-18 (Instagram: Stories start without Script; Send back says what to change)
 
 ### Added

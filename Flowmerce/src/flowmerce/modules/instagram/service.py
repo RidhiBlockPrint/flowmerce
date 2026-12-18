@@ -52,7 +52,12 @@ TEXT_LIMITS: Final = {
     "audio": 300,
     "alt_text": 1000,
     "notes": 5000,
+    "props": 1000,  # the calendar sheets' boxes (owner, 18 Dec 2026; sheet-gaps plan)
+    "pinned_comment": 1000,
 }
+# A post's Story frames (sheet-gaps plan): at most this many, each with words, sticker and picture.
+MAX_FRAMES: Final = 10
+FRAME_LIMITS: Final = {"text": 500, "sticker": 300, "asset": 300}
 IDEA_TEXT_LIMITS: Final = {
     "title": 300,
     "description": 5000,
@@ -139,6 +144,7 @@ def calendar_page(brand: str, month: str, now: datetime) -> dict[str, Any]:
         "month": first.isoformat()[:7],
         "posts": posts,
         "mix": workflow.purpose_mix(in_month),
+        "counts": workflow.month_counts(in_month),
         "ai": _ai_by_brand(in_month, stores),
     }
 
@@ -668,6 +674,8 @@ def _post_fields(body: dict[str, Any], frame: dict[str, Any], creating: bool) ->
         out["products"] = _links(body.get("products"), "products", ("id", "title"))
     if "assets" in body:
         out["assets"] = _links(body.get("assets"), "footage links", ("label", "url"))
+    if "story_frames" in body:
+        out["story_frames"] = _story_frames(body.get("story_frames"))
     if "read_warnings" in body:
         out["read_warnings"] = _keys(body.get("read_warnings"))
     if "instagram_url" in body:
@@ -833,6 +841,24 @@ def _links(value: Any, what: str, fields: tuple[str, str]) -> list[dict[str, str
             raise InputError(f"Each of the {what} needs {' and '.join(fields)}.")
         if "url" in row and not row["url"].startswith("https://"):
             raise InputError(f"Links must start with https:// ('{row['url'][:60]}').")
+        out.append(row)
+    return out
+
+
+def _story_frames(value: Any) -> list[dict[str, str]]:
+    """The post's Story frames, each {text, sticker, asset}; a frame left blank is dropped, and a
+    frame with a sticker or picture but no words is refused (the words are what the checks read)."""
+    if not isinstance(value, list) or len(value) > MAX_FRAMES:
+        raise InputError(f"Story frames: a list of at most {MAX_FRAMES}.")
+    out = []
+    for i, it in enumerate(value, 1):
+        if not isinstance(it, dict):
+            raise InputError(f"Story frame {i} needs its words.")
+        row = {f: _text(it.get(f), f"story frame {i} {f}", n) for f, n in FRAME_LIMITS.items()}
+        if not any(row.values()):
+            continue
+        if not row["text"]:
+            raise InputError(f"Story frame {i} needs its words.")
         out.append(row)
     return out
 

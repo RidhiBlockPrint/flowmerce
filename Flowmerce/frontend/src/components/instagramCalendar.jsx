@@ -22,7 +22,7 @@ import { qs, useApi } from '../lib/api';
 import { useApp, useChangeable } from '../lib/app';
 import { useQueryChoice, useSearchParams } from '../lib/nav';
 import { fmtDay } from '../lib/format';
-import { FLAG_LABEL, FLAG_TONE, STAGE_LABEL, STAGE_ORDER, STAGE_SHORT, STEP_LABEL, aiLine, cardFacts, dayCards, dayEntries, filterPosts, labelOf, personName, purposeMix } from '../lib/instagram';
+import { FLAG_LABEL, FLAG_TONE, STAGE_LABEL, STAGE_ORDER, STAGE_SHORT, STEP_LABEL, aiLine, cardFacts, dayCards, dayEntries, filterPosts, labelOf, monthCountsLine, personName, purposeMix } from '../lib/instagram';
 import { MonthNav, WEEKDAYS, monthDays } from './calendar';
 import { NewPostDialog } from './instagramPost';
 import { FillMonthButton } from './instagramWeekSeries';
@@ -83,6 +83,7 @@ export function CalendarPage({ brand }) {
       <Card className="span-12" title="This month">
         <div className="row-wrap" style={{ gap: 16 }}>
           <span className="small"><b>Purposes:</b> {purposeMix(d.mix, d.lists).map((p) => `${p.label} ${p.count}`).join(' · ') || 'no posts yet'}</span>
+          <span className="small"><b>Formats:</b> {monthCountsLine(d.counts, d.lists)}</span>
           {Object.entries(d.ai).map(([b, ai]) => (<span key={b} className="small"><b>{b === 'cpc' ? 'CPC' : 'Ridhi'}:</b> {aiLine(ai)}
             {ai.level ? <> <Pill tone={ai.level === 'red' ? 'crit' : 'warn'}>{ai.level === 'red' ? 'Above 10%' : 'Above 5%'}</Pill></> : null}</span>))}
         </div>
