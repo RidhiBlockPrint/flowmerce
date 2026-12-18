@@ -3,9 +3,12 @@
  * Thin helpers over the Next.js App Router (next/navigation) that keep the page code short:
  * `useNavigate()` pushes a route, `useSearchParams()` returns [params, setParams] where setParams
  * rewrites the query string of the current page (optionally replacing the history entry).
+ *
+ * The rules for what the address holds (brand, Back steps, depth) are in lib/address.mjs.
  */
 import { useRouter, useSearchParams as useNextSearchParams } from 'next/navigation';
 import { useCallback } from 'react';
+import { DEPTH_KEY, addressStep, depthOnArrival, keepBrand, stepKey, stepsBackTo } from './address.mjs';
 
 export { useParams, usePathname } from 'next/navigation';
 
@@ -19,15 +22,99 @@ export function useNavigate() {
  * history API, which Next.js watches (useSearchParams updates at once), instead of router.replace/push: those ask the
  * server for the page again before anything changes on screen, which made every tab or filter click wait one extra
  * round trip (~135 ms on the hosted copy) before the tab even highlighted and its data request could start.
+ *
+ * A move to another tab is always a new Back step, even when the page asks to replace (owner, 18 Dec 2026: Back used
+ * to skip the tab a person came from). The brand in the address is left as it is: only the top bar changes it.
  */
 export function useSearchParams() {
   const sp = useNextSearchParams();
   const setSp = useCallback((next, opts = {}) => {
-    const q = new URLSearchParams(next).toString();
-    // window.location.pathname keeps the base path and trailing slash of the static demo build.
-    const url = (q ? `${window.location.pathname}?${q}` : window.location.pathname) + window.location.hash;
-    if (opts.replace) window.history.replaceState(null, '', url);
-    else window.history.pushState(null, '', url);
+    const current = window.location.search;
+    const q = keepBrand(new URLSearchParams(next).toString(), current);
+    const url = addressFor(q);
+    if (addressStep(current, q, opts) === 'replace') replaceAddress(url);
+    else {
+      const from = hereKey();
+      pushAddress(url);
+      cameFrom.set(hereKey(), from);
+    }
   }, []);
   return [sp, setSp];
+}
+
+/** Each step this page load added with setSp, to the step it was added on (step keys), so closing a panel can go
+ *  Back instead of leaving a second step on the same view. */
+const cameFrom = new Map();
+
+/**
+ * Closes what is open (panels named in the address) and shows query `next`: goes Back past every panel step this page
+ * load opened on the way, so a later Back does not land on the same view again; otherwise (opened from a shared link)
+ * replaces the address.
+ */
+export function closeStep(next) {
+  const q = keepBrand(new URLSearchParams(next).toString(), window.location.search);
+  const steps = stepsBackTo(cameFrom, hereKey(), stepKey(window.location.pathname, q), depthHere());
+  if (steps > 0) {
+    // The step Back lands on may carry the brand the panel was opened on; a top-bar click since then still counts.
+    closedWithBack = true;
+    window.history.go(-steps);
+  }
+  else replaceQuery(q);
+}
+
+let closedWithBack = false;
+
+/** Whether the step now arriving was reached by closeStep going Back (answered once): lib/app.jsx then keeps the brand
+ *  on screen instead of taking the brand that step carries. */
+export function takeClosedWithBack() {
+  const closed = closedWithBack;
+  closedWithBack = false;
+  return closed;
+}
+
+/** Replaces the current step's query string with `q`, keeping the page and the step's depth. */
+export function replaceQuery(q) {
+  replaceAddress(addressFor(q));
+}
+
+function replaceAddress(url) {
+  window.history.replaceState({ [DEPTH_KEY]: depthHere() }, '', url);
+}
+
+/** Adds a step one deeper than the current one. */
+function pushAddress(url) {
+  window.history.pushState({ [DEPTH_KEY]: depthHere() + 1 }, '', url);
+}
+
+let lastDepth = null;   // the depth of the step last on screen in this page load
+let poppedTo = null;    // the address Back or Forward last went to
+
+/**
+ * Called by the frame each time a page or tab comes on screen: a step Next.js made on its own (a sidebar link) gets
+ * its depth written into its history state, without changing the address.
+ */
+export function markStepDepth() {
+  if (lastDepth === null) window.addEventListener('popstate', () => { poppedTo = window.location.href; });
+  const byBack = poppedTo === window.location.href;   // only this arrival: a later sidebar step is not a Back
+  poppedTo = null;
+  const depth = depthOnArrival(window.history.state, lastDepth, { byBack });
+  lastDepth = depth;
+  if (window.history.state?.[DEPTH_KEY] !== depth) window.history.replaceState({ [DEPTH_KEY]: depth }, '');
+}
+
+/** The current page's address with query `q`. window.location.pathname keeps the base path and trailing slash of the
+ *  static demo build. */
+function addressFor(q) {
+  return (q ? `${window.location.pathname}?${q}` : window.location.pathname) + window.location.hash;
+}
+
+function hereKey() {
+  return stepKey(window.location.pathname, window.location.search);
+}
+
+/** The current step's depth: the one it stored, else the one last marked (Next.js rewrites a step's state when a
+ *  sidebar link to the page already open is clicked). */
+function depthHere() {
+  const stored = window.history.state?.[DEPTH_KEY];
+  return Number.isInteger(stored) ? stored : lastDepth ?? 0;
 }

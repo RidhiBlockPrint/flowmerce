@@ -2,6 +2,28 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Links open the right brand; Back keeps every step)
+
+### Fixed
+- **Shared links and Back, every module** (Ads tester review 18 Dec 2026; owner approved the plan as recommended the
+  same day). Shared frame only, no Ads file changed, no new request, no switch.
+  - A link with `?brand=ridhi`, `?brand=cpc` or `?brand=all` opens that brand (and this browser remembers it, as a
+    top-bar click would). The address now always names the brand, so a copied link opens the same brand; the top bar
+    stays the only brand switch. Alert links (`/automation?brand=`) and CRO's "Open Experiments" link now work. A
+    brand the sign-in may not open is not used: the brand on screen stays and the browser console says why.
+  - Moving to another tab from inside a page (Ads Overview to Today or Campaigns, CRO Overview, Shipping "All hand
+    checks") is a Back step again; filters still replace the step. Back to a step taken on another brand shows that
+    brand again.
+  - Closing an Instagram post, creator or round panel goes Back, so the next Back no longer lands on the same list; X
+    on a creator's round goes straight to the list, and a top-bar click made while a panel was open stands.
+  - Sidebar links name the brand on screen: a click on the page already open adds no Back step, and a link opened in
+    a new browser tab keeps the brand.
+  - The top bar's Back button no longer leaves Flowmerce when the page was opened from a message or email: it goes to
+    the page's parent.
+  - Files: new `frontend/src/lib/address.mjs` and `frontend/tests/address.test.mjs` (28 tests); `lib/nav.js`,
+    `lib/app.jsx`, `components/Shell.jsx`, `views/Instagram.jsx`, `views/Articles.jsx` (its own `?brand=` tidy-up
+    removed). Undo: revert the commit.
+
 ## 2026-12-18 (Ads: the owner's answers to the tester review)
 
 ### Changed

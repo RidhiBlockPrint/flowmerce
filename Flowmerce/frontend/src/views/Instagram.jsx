@@ -11,7 +11,7 @@
  * The whole module is hidden while INSTAGRAM_CALENDAR is off; the server answers "switched off" if opened anyway. */
 import { useRef, useState } from 'react';
 import { useApp, useBrandParam } from '../lib/app';
-import { useSearchParams } from '../lib/nav';
+import { closeStep, useSearchParams } from '../lib/nav';
 import { PAGE_TABS } from '../lib/instagram';
 import { tabLabel } from '../lib/routes.mjs';
 import { CalendarPage } from '../components/instagramCalendar';
@@ -53,10 +53,11 @@ export default function Instagram() {
     const [rev, setRev] = useState(0);
     const changed = useRef(false);
     const onChanged = () => { changed.current = true; };
+    // Closing goes Back when the panel was opened here, so a later Back does not land on the same list (18 Dec 2026).
     const close = (key) => () => {
         const next = new URLSearchParams(window.location.search);
         next.delete(key);
-        setSp(next, { replace: true });
+        closeStep(next);
         if (changed.current) { changed.current = false; setRev((n) => n + 1); }
     };
     // One panel at a time: a creator's round opens in place of the creator, and Back returns to them.
