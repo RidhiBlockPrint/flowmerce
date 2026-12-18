@@ -11,7 +11,8 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   "Show weeks" is pressed, so the page opens with the same requests as before. `instagram/outreach_weeks.py`.
 - **Content file link on a gift round**: one box for the Dropbox or Drive link to the creator's content (replaces the
   CPC sheet's "dropbox uploaded" column); https only; Forget clears it. Needs
-  `new-database-sql/instagram_content_file.sql` (NOT run yet; undo `instagram_content_file_rollback.sql`).
+  `new-database-sql/instagram_content_file.sql` (run on the ERP database 18 Dec 2026 at the owner's "Run the SQL";
+  598 rounds read back with the column; undo `instagram_content_file_rollback.sql`).
 - **The pillow-cover gift sheet in the past-creators import**: "Copy of Mwc Instagram influence" (CPC) is read with
   its day-first dates (Excel's month-first misreads, such as 12 January for 01-12-2026, are turned back); a link to
   the creator's Reel makes the round Posted. Rehearsal 18 Dec 2026: 30 rounds and 2 creators to add (28 open, 2
