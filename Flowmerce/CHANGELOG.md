@@ -2,6 +2,16 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Instagram: phase B plan for suggested creators)
+
+### Added
+- **Plan for suggested home-and-living creators** (owner, 18 Dec 2026: "Write the plan", while the Instagram token
+  is awaited): `docs/plans/instagram-creator-suggestions.md`. A daily read on the Droplet of the posts that tag us
+  and the captions of brands the team watches, through Meta's official access only; at most 60 profiles read and
+  20 new suggestions a day; Approve, Not for us, Message and I sent it on Instagram > Creators. Reviewer PASS on
+  the second read. Waits for the token, a read-only token check and the owner's approval of decisions B1-B5;
+  nothing built.
+
 ## 2026-12-18 (Instagram > Sales and tracked links, switched off)
 
 ### Added

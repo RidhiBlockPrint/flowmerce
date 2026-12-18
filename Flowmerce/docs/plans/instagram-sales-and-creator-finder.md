@@ -152,6 +152,8 @@ orders (about 6,000 rows for Ridhi). Two ways to keep it light (decision 1):
 
 ## 3. Phase B: suggested home-and-living creators (needs the Instagram token)
 
+**Detailed plan:** `docs/plans/instagram-creator-suggestions.md` (18 Dec 2026), written while the token is awaited.
+
 ### 3.1 Where candidates come from: legal and ethical sources only
 
 Every source uses Meta's official access, or the creator's own choice to be found. Flowmerce looks once a day, on
