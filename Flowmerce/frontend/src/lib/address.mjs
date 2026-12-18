@@ -137,3 +137,77 @@ export function linkWithBrand(to, brand) {
 export function backStaysInApp(state) {
     return (state?.[DEPTH_KEY] ?? 0) > 0;
 }
+
+/**
+ * A choice a page keeps in the address (a filter, a sort, a view), so a shared link opens the same view (owner,
+ * 18 Dec 2026): the value the address names when it is one of `allowed` (any non-empty value when `allowed` is null),
+ * else `fallback`. A value the page no longer offers falls back quietly.
+ */
+export function choiceFrom(query, key, { allowed = null, fallback = '' } = {}) {
+    const named = new URLSearchParams(query).get(key);
+    if (!named)
+        return fallback;
+    if (allowed && !allowed.includes(named))
+        return fallback;
+    return named;
+}
+
+/** The query with `key` set to `value`; the fallback is left out, so the address stays short for the usual view. */
+export function withChoice(query, key, value, fallback = '') {
+    const next = new URLSearchParams(query);
+    if (value === fallback || value === '' || value === null || value === undefined)
+        next.delete(key);
+    else
+        next.set(key, value);
+    return next.toString();
+}
+
+/** The choice a link names, if the list on screen offers it (`offered`: its keys); else '' (all). A link may be older
+ *  than the list (a check type since renamed) or come from the other brand, and must never show an empty list under
+ *  "All". */
+export function offeredChoice(offered, chosen) {
+    return chosen && offered.includes(chosen) ? chosen : '';
+}
+
+/** The SEO pages' date range presets and how many days each covers (lib/app.jsx presetRange). In the address as
+ *  `range=28d`; a custom range is `range=custom&from=YYYY-MM-DD&to=YYYY-MM-DD`. */
+export const RANGE_DAYS = { '7d': 7, '28d': 28, '3m': 91, '6m': 182, '12m': 365 };
+const RANGE_PRESETS = Object.keys(RANGE_DAYS);
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The date range a link names: { preset } or { preset: 'custom', from, to }, or null when it names none (or a custom
+ *  range with a missing or back-to-front day). */
+export function rangeFromLink(query) {
+    const q = new URLSearchParams(query);
+    const preset = q.get('range');
+    if (RANGE_PRESETS.includes(preset))
+        return { preset };
+    const from = q.get('from');
+    const to = q.get('to');
+    if (preset === 'custom' && DAY.test(from ?? '') && DAY.test(to ?? '') && from <= to)
+        return { preset: 'custom', from, to };
+    return null;
+}
+
+/** The query naming `range` (a preset, or a custom range with its two days). */
+export function withRange(query, range) {
+    const next = new URLSearchParams(query);
+    next.set('range', range.preset);
+    if (range.preset === 'custom') {
+        next.set('from', range.from);
+        next.set('to', range.to);
+    }
+    else {
+        next.delete('from');
+        next.delete('to');
+    }
+    return next.toString();
+}
+
+/** Whether a link's range and the one on screen are the same range (a preset's days move with the calendar, so two
+ *  presets match by name). */
+export function sameRange(a, b) {
+    if (!a || !b || a.preset !== b.preset)
+        return false;
+    return a.preset !== 'custom' || (a.from === b.from && a.to === b.to);
+}

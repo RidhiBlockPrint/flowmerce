@@ -1,16 +1,15 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { brandStep, startingBrand, withBrand } from './address.mjs';
+import { RANGE_DAYS, brandStep, rangeFromLink, sameRange, startingBrand, withBrand, withRange } from './address.mjs';
 import { addDays, isoDay } from './format';
 import { replaceQuery, takeClosedWithBack } from './nav';
 import { IS_DEMO } from '../demo';
-import { moduleChangeable, settingsItems } from './routes.mjs';
+import { moduleChangeable, settingsItems, usesRange } from './routes.mjs';
 const Ctx = createContext(null);
 /* Search Console data settles ~3 days after the fact, so ranges end 3 days ago by default. */
 export function presetRange(preset) {
     const to = addDays(isoDay(new Date()), -3);
-    const days = { '7d': 7, '28d': 28, '3m': 91, '6m': 182, '12m': 365 };
-    return { preset, to, from: addDays(to, -((days[preset] ?? 28) - 1)) };
+    return { preset, to, from: addDays(to, -((RANGE_DAYS[preset] ?? 28) - 1)) };
 }
 function load(key, fallback) {
     try {
@@ -36,10 +35,16 @@ export function AppProvider({ me, refreshMe, children }) {
         return start;
     });
     const brandNow = useRef(brand);
+    // The SEO pages' date range: a link's (?range=) first, remembered as a click on the range picker would be; else the
+    // one remembered in this browser.
     const [range, setRangeState] = useState(() => {
-        const r = load('bo.range', null);
+        const linked = rangeFromLink(window.location.search);
+        if (linked)
+            save('bo.range', linked);
+        const r = linked ?? load('bo.range', null);
         return r && r.preset !== 'custom' ? presetRange(r.preset) : r ?? presetRange('28d');
     });
+    const rangeNow = useRef(range);
     // The address names the brand too, so a copied link opens it; replacing, so a brand change is not a Back step.
     const setBrand = useCallback((b) => {
         brandNow.current = b;
@@ -47,7 +52,13 @@ export function AppProvider({ me, refreshMe, children }) {
         save('bo.brand', b);
         replaceQuery(withBrand(window.location.search, b));
     }, []);
-    const setRange = useCallback((r) => { setRangeState(r); save('bo.range', r); }, []);
+    const keepRange = useCallback((r) => { rangeNow.current = r; setRangeState(r); save('bo.range', r); }, []);
+    // Only the top bar's range picker sets it, and it shows only on range pages: the address names the range there too,
+    // so a copied link opens it.
+    const setRange = useCallback((r) => {
+        keepRange(r);
+        replaceQuery(withRange(window.location.search, r));
+    }, [keepRange]);
     useEffect(() => {
         document.documentElement.dataset.brand = brand;
     }, [brand]);
@@ -60,8 +71,10 @@ export function AppProvider({ me, refreshMe, children }) {
         setBrand,
         brandOf: (id) => me.brands.find((b) => b.id === id),
         range,
+        rangeNow,
+        keepRange,
         setRange,
-    }), [me, refreshMe, brand, setBrand, range, setRange]);
+    }), [me, refreshMe, brand, setBrand, range, keepRange, setRange]);
     return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 export function useApp() {
@@ -103,7 +116,25 @@ export function useBrandInAddress(pathname, query) {
         const named = new URLSearchParams(query).get('brand');
         if (named && !step.adopt)
             console.info(`Flowmerce: the link names brand "${named}", which this sign-in cannot open; showing "${brandNow.current}" instead.`);
-        replaceQuery(withBrand(query, brandNow.current));
+        replaceQuery(withBrand(window.location.search, brandNow.current));   // the latest address: the range may be written too
+    }, [pathname, query]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+/**
+ * On the pages with the range picker (routes.mjs usesRange), keeps the date range and the address in step: an address
+ * naming another range selects it (a shared link, or Back); an address naming none gets the range on screen.
+ */
+export function useRangeInAddress(pathname, query) {
+    const { rangeNow, keepRange } = useApp();
+    useEffect(() => {
+        if (!usesRange(pathname))
+            return;
+        const named = rangeFromLink(query);
+        if (named && !sameRange(named, rangeNow.current)) {
+            keepRange(named.preset === 'custom' ? named : presetRange(named.preset));
+            return;
+        }
+        if (!named)
+            replaceQuery(withRange(window.location.search, rangeNow.current));
     }, [pathname, query]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 /** Brand query value for API calls: undefined means both. */

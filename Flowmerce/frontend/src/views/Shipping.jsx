@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react';
 import { More } from '../components/More';
 import { api } from '../lib/api';
-import { useSearchParams } from '../lib/nav';
+import { offeredChoice } from '../lib/address.mjs';
+import { closeStep, useQueryChoice, useSearchParams } from '../lib/nav';
 import { tabLabel } from '../lib/routes.mjs';
 import { useApi, partOf, qs, download } from '../lib/api';
 import { useApp, useBrandParam, useChangeable } from '../lib/app';
@@ -32,9 +33,25 @@ export default function Shipping() {
     const [sp, setSp] = useSearchParams();
     const tab = TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : 'overview';
     const brand = useBrandParam();
-    const [open, setOpen] = useState(null);
-    // an order is opened with its own brand: Ridhi and CPC both have orders with the same number (#5798, 5 Dec 2026)
-    const openOrder = (order, b) => setOpen({ order, brand: b || null });
+    // an order is opened with its own brand: Ridhi and CPC both have orders with the same number (#5798, 5 Dec 2026).
+    // The open order is in the address (?order=, ?order_brand=): a shared link opens it, Back closes it (18 Dec 2026).
+    // The order's brand comes from a link, so only a brand this sign-in has is used; otherwise the panel finds it.
+    const { brandOf } = useApp();
+    const orderBrand = brandOf(sp.get('order_brand')) ? sp.get('order_brand') : undefined;
+    const open = sp.get('order') ? { order: sp.get('order'), brand: orderBrand } : null;
+    const openOrder = (order, b) => {
+        const next = new URLSearchParams(window.location.search);
+        next.set('order', order);
+        if (b) next.set('order_brand', b);
+        else next.delete('order_brand');
+        setSp(next);
+    };
+    const closeOrder = () => {
+        const next = new URLSearchParams(window.location.search);
+        next.delete('order');
+        next.delete('order_brand');
+        closeStep(next);
+    };
     const [rev, setRev] = useState(0);
     const [refreshing, setRefreshing] = useState(false);
     const toast = useToast();
@@ -77,7 +94,7 @@ export default function Shipping() {
                 : tab === 'checks' ? <ChecksTab brand={brand} onOpen={openOrder}/>
                     : <OverviewTab brand={brand} update={update} onOpen={openOrder} onChanged={() => setRev((n) => n + 1)}/>}
       </div>
-      {open ? <OrderDrawer key={`${open.brand ?? brand}|${open.order}`} order={open.order} brand={open.brand ?? brand} onClose={() => setOpen(null)} onChanged={() => setRev((n) => n + 1)}/> : null}
+      {open ? <OrderDrawer key={`${open.brand ?? brand}|${open.order}`} order={open.order} brand={open.brand ?? brand} onClose={closeOrder} onChanged={() => setRev((n) => n + 1)}/> : null}
     </>);
 }
 
@@ -246,7 +263,7 @@ function HealthNotice({ health, brand }) {
 /** Today's hand checks, most urgent first, each with its next step. The full list lives on the Hand checks tab. `extra`
  *  is a further action for the heading (the escalation list download). */
 function Triage({ query, onOpen, update, extra }) {
-    const [kind, setKind] = useState('');
+    const [chosenKind, setKind] = useQueryChoice('check');   // in the address, so a shared link opens the same checks
     const head = <SectionHead title="Today’s triage" note="Most urgent first. Each row has its next step; open an order for its full tracking."
       action={<span className="row-wrap">{extra}<Button size="sm" onClick={() => update({ tab: 'checks' })}>All hand checks</Button></span>}/>;
     if (query.error)
@@ -255,6 +272,7 @@ function Triage({ query, onOpen, update, extra }) {
         return <>{head}<Card><LoadingBlock rows={4}/></Card></>;
     const ex = query.data.exceptions;
     const types = ex.types.filter((t) => ex.counts[t.key]);
+    const kind = offeredChoice(ex.types.map((t) => t.key), chosenKind);
     const shown = ex.rows.filter((r) => !kind || (r.types || [r.type]).includes(kind));
     return (<>
       {head}
@@ -537,7 +555,7 @@ function SegBar({ rows, format = fmtInt }) {
  * carrier table that joins the scorecard, the aging heat map and on-time delivery. One request (GET /api/shipping/analytics).
  */
 function AnalyticsTab({ brand, update }) {
-    const [period, setPeriod] = useState('30');
+    const [period, setPeriod] = useQueryChoice('period', { allowed: ['30', '90'], fallback: '30' });
     const q = useApi(`/shipping/analytics${qs({ brand, period })}`);
     return (<SourceGate query={q}>
       {(d) => {
@@ -682,11 +700,12 @@ function ReshippedCard({ rs, onOpen }) {
 /* ------------------------------------------------------------------ Checks */
 function ChecksTab({ brand, onOpen }) {
     const q = useApi(`/shipping/checks${qs({ brand })}`);
-    const [kind, setKind] = useState('');
+    const [chosenKind, setKind] = useQueryChoice('check');
     const canChange = useChangeable('shipping');   // the sheet check is sent as a change, so "view" cannot use it
     return (<SourceGate query={q}>
       {(d) => {
             const ex = d.exceptions;
+            const kind = offeredChoice(ex.types.map((t) => t.key), chosenKind);
             const shown = ex.rows.filter((r) => !kind || (r.types || [r.type]).includes(kind));
             return (<>
           <Card title="Hand checks" sub={`${fmtInt(ex.total)} orders: tracking missing, invalid tracking, a carrier problem or delay, an Amazon request not shipped, or a fix needed in Shopify. Each order is listed once, and is not in the Critical / Orange / Yellow lists. Click an order to see its tracking.`}

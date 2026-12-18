@@ -1,5 +1,7 @@
 'use client';
 import { useState } from 'react';
+import { offeredChoice } from '../lib/address.mjs';
+import { useQueryChoice } from '../lib/nav';
 import { qs, useApi } from '../lib/api';
 import { useApp } from '../lib/app';
 import { fmtDateTime } from '../lib/format';
@@ -23,14 +25,19 @@ const ROWS = 15;    // rows per page in every list (owner, 2 Dec 2026)
 
 export function ProductionTab({ brand, onOpen }) {
     const q = useApi(`/shipping/production${qs({ brand })}`);
-    const [group, setGroup] = useState('');
-    const [filter, setFilter] = useState('');
+    // Kept in the address, so a shared link opens the same group and stage (owner, 18 Dec 2026).
+    const [chosenGroup, setGroup] = useQueryChoice('group');
+    const [chosenFilter, setFilter] = useQueryChoice('stage');
     const [open, setOpen] = useState(null);
     if (q.data?.enabled === false)
         return (<Empty icon="clock" title="In production is switched off">
           This page is being tried out first. It appears once the setting SHIPPING_PRODUCTION_PAGE=on is added.</Empty>);
     return (<SourceGate query={q}>
-      {(d) => (<>
+      {(d) => {
+            // A link may name a group or stage this list does not offer (order desk off, a stage since renamed): show all.
+            const group = offeredChoice(d.groups.map((g) => g.key), chosenGroup);
+            const filter = d.desk ? offeredChoice(d.filters.map((f) => f.key), chosenFilter) : '';
+            return (<>
           <div className={d.desk ? 'kpis kpis-5' : 'kpis'}>
             {d.desk ? <NotStartedTile d={d} filter={filter} setFilter={setFilter}/> : null}
             {d.groups.map((g) => (<Tile key={g.key} label={g.label} value={g.count} tone={g.count ? PRODUCTION_GROUP_TONE[g.key] : undefined}
@@ -48,7 +55,8 @@ export function ProductionTab({ brand, onOpen }) {
             onAll={() => { setGroup(''); setFilter(''); }}/>
           {d.desk && d.closed.length ? <ClosedList rows={d.closed} brand={brand} onOpen={(r) => onOpen?.(r.order, r.brand)}/> : null}
           {open ? <JourneyDrawer order={open} shown={d.stepsShown} onClose={() => setOpen(null)}/> : null}
-        </>)}
+        </>);
+        }}
     </SourceGate>);
 }
 

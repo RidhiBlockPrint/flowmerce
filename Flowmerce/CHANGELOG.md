@@ -2,6 +2,27 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (Filters kept in links)
+
+### Changed
+- **Shared links open the same view** (step 2 of the link fix; owner said "go ahead" on the list approved the same
+  day). These choices are now in the address, so a copied link opens them and a filter click adds no Back step:
+  - Shipping: In production age group and stage (`group`, `stage`; a group or stage the list does not offer shows all),
+    the Analytics period (`period=90`), the check type on Overview and Hand checks (`check`), and the open order
+    (`order`, `order_brand`): a shared link opens the order, Back or X closes it.
+  - CRO > Landing pages: the view, week or month compare, page type and sort (`lp_view`, `lp_by`, `lp_type`, `lp_sort`).
+  - Home: the period (`period=7d`).
+  - Instagram > Calendar: Posts or All work, Month or List (`show`, `view`).
+  - SEO & traffic and the article editor: the top bar's date range (`range=28d`, or `range=custom&from=&to=`); a link's
+    range is remembered like a picker click.
+  - Files: `frontend/src/lib/address.mjs` (`choiceFrom`, `withChoice`, `rangeFromLink`, `withRange`, `sameRange`),
+    `lib/nav.js` (`useQueryChoice`), `lib/app.jsx` (`useRangeInAddress`), `components/Shell.jsx`,
+    `components/shippingProduction.jsx`, `views/Shipping.jsx`, `components/croLanding.jsx`, `views/Cro.jsx`,
+    `views/Home.jsx`, `components/instagramCalendar.jsx`; new `frontend/tests/address-choices.test.mjs` (15 tests).
+    A choice a link names that the list on screen does not offer (an old check type, a page type of the other
+    brand, an order brand this sign-in lacks) shows all instead of an empty list (`offeredChoice`).
+    No new request, no switch. Undo: revert the commit.
+
 ## 2026-12-18 (Instagram: past creators from the outreach sheets)
 
 ### Added

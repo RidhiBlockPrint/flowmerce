@@ -5,6 +5,8 @@
  * Both use their own fixed windows of complete days: the last 7 against the 7 before, the last 30 against the 30
  * before, whatever range the tab's date bar shows. */
 import { useState } from 'react';
+import { offeredChoice } from '../lib/address.mjs';
+import { useQueryChoice } from '../lib/nav';
 import { qs, useApi } from '../lib/api';
 import { fmtDay, fmtInt } from '../lib/format';
 import { money, pct, readable, seriesOf, signedPct, toCsv } from '../lib/cro';
@@ -47,9 +49,10 @@ function Cell({ now, was, change, v, down, low }) {
  * revenue per visit, each with its change and earlier value; filter by page type, sort, and "Deep dive" per page.
  */
 export function LandingCompare({ brand, onOpen }) {
-    const [mode, setMode] = useState('week');
-    const [type, setType] = useState('');
-    const [sort, setSort] = useState('sessions');
+    // Kept in the address, so a shared link opens the same comparison (owner, 18 Dec 2026).
+    const [mode, setMode] = useQueryChoice('lp_by', { allowed: MODES.map((m) => m.key), fallback: 'week' });
+    const [chosenType, setType] = useQueryChoice('lp_type');
+    const [sort, setSort] = useQueryChoice('lp_sort', { allowed: SORTS.map((s) => s.key), fallback: 'sessions' });
     const [all, setAll] = useState(false);
     const q = useApi(`/cro/landing-compare${qs({ brand, mode })}`);
     return (<Card title="Week on week & month on month" flush
@@ -58,6 +61,7 @@ export function LandingCompare({ brand, onOpen }) {
       <CroGate query={q} rows={6}>
         {(d) => {
             const types = [...new Set(d.pages.map((p) => p.page_type))].sort();
+            const type = offeredChoice(types, chosenType);   // a link from the other brand may name a type not here
             const by = SORTS.find((s) => s.key === sort) ?? SORTS[0];
             const rows = d.pages.filter((p) => !type || p.page_type === type).sort((a, b) => by.by(b) - by.by(a));
             const shown = all ? rows : rows.slice(0, 30);

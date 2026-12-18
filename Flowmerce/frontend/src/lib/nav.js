@@ -8,7 +8,7 @@
  */
 import { useRouter, useSearchParams as useNextSearchParams } from 'next/navigation';
 import { useCallback } from 'react';
-import { DEPTH_KEY, addressStep, depthOnArrival, keepBrand, stepKey, stepsBackTo } from './address.mjs';
+import { DEPTH_KEY, addressStep, choiceFrom, depthOnArrival, keepBrand, stepKey, stepsBackTo, withChoice } from './address.mjs';
 
 export { useParams, usePathname } from 'next/navigation';
 
@@ -40,6 +40,19 @@ export function useSearchParams() {
     }
   }, []);
   return [sp, setSp];
+}
+
+/**
+ * A choice kept in the address (a filter, sort or view) instead of only on screen, so a shared link opens the same view:
+ * returns [value, setValue]. Changing it replaces the current step (no Back step per click). `opts`: { allowed, fallback }
+ * (lib/address.mjs choiceFrom).
+ */
+export function useQueryChoice(key, opts = {}) {
+  const [sp, setSp] = useSearchParams();
+  const fallback = opts.fallback ?? '';
+  const value = choiceFrom(sp.toString(), key, opts);
+  const setValue = useCallback((v) => setSp(withChoice(window.location.search, key, v, fallback), { replace: true }), [setSp, key, fallback]);
+  return [value, setValue];
 }
 
 /** Each step this page load added with setSp, to the step it was added on (step keys), so closing a panel can go

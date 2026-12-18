@@ -15,7 +15,7 @@
 import { useState } from 'react';
 import { qs, useApi } from '../lib/api';
 import { useChangeable } from '../lib/app';
-import { useSearchParams } from '../lib/nav';
+import { useQueryChoice, useSearchParams } from '../lib/nav';
 import { fmtDay } from '../lib/format';
 import { FLAG_LABEL, FLAG_TONE, STEP_LABEL, aiLine, dayEntries, filterPosts, labelOf, purposeMix } from '../lib/instagram';
 import { MonthNav, WEEKDAYS, monthDays } from './calendar';
@@ -30,8 +30,9 @@ const indiaMonth = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asi
 export function CalendarPage({ brand }) {
     const [sp, setSp] = useSearchParams();
     const month = /^\d{4}-\d{2}$/.test(sp.get('month') ?? '') ? sp.get('month') : indiaMonth();
-    const [mode, setMode] = useState('posts');
-    const [view, setView] = useState('month');
+    // In the address, so a shared link opens the same calendar view (owner, 18 Dec 2026).
+    const [mode, setMode] = useQueryChoice('show', { allowed: ['posts', 'work'], fallback: 'posts' });
+    const [view, setView] = useQueryChoice('view', { allowed: ['month', 'list'], fallback: 'month' });
     const [filters, setFilters] = useState({ purpose: '', format: '', pillar: '', step: '', person: '', late: false });
     const [adding, setAdding] = useState(null);
     const canChange = useChangeable('instagram');

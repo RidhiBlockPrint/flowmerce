@@ -10,7 +10,7 @@ import { Button, Menu, BrandTag } from './ui';
 import { Dialog, Drawer, useToast } from './overlays';
 import { currentPasswordNeeded, passwordProblem } from '../lib/passwords.mjs';
 import { api, qs, useApi, useBatch } from '../lib/api';
-import { useApp, useBrandInAddress, useSettingsPages, presetRange } from '../lib/app';
+import { useApp, useBrandInAddress, useRangeInAddress, useSettingsPages, presetRange } from '../lib/app';
 import { fmtDate, timeAgo } from '../lib/format';
 import { DemoBanner } from './DemoBanner';
 import { AmbientBackground } from './AmbientBackground';
@@ -162,13 +162,14 @@ function PageArrival({ changer }) {
     useLayoutEffect(() => { changer.current?.arrived(pathname, query); }, [changer, pathname, query]);
     return null;
 }
-/** Keeps the address in step with the page on screen: each step's depth (for the Back button) and the brand
- *  (lib/address.mjs). */
+/** Keeps the address in step with the page on screen: each step's depth (for the Back button), the brand and, on the
+ *  SEO range pages, the date range (lib/address.mjs). */
 function AddressKeeper() {
     const pathname = usePathname() ?? '/';
     const query = useQuery()?.toString() ?? '';
     useLayoutEffect(() => { markStepDepth(); }, [pathname, query]);
     useBrandInAddress(pathname, query);
+    useRangeInAddress(pathname, query);
     return null;
 }
 /**
