@@ -42,6 +42,12 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   rank by code orders, then posts, then engagement (owner: who brought the most purchases and engagement). The
   period results read up to 2,000 gift rounds in pages of 1,000 (was one read of 500), since a year of past gifts is
   about 600.
+- **The past-creators import was run** on the owner's yes (18 Dec 2026: "create this data into the flowmerce schema
+  only"; Setu is being closed and its 11 creator gift orders were left there): 1,882 creators and 598 gift rounds
+  added to the flowmerce schema, matching the rehearsal; no contact details stored. The year of rounds that
+  Collaborations results and Sales read now carries only the columns they use (320 KB instead of 720 KB); the same
+  figures. Measured on this computer: Collaborations about 1.2-2.1 s, Sales about 1.2 s, nearly all of it five reads in
+  a row at about 0.3 s each from here; the database answers the rounds read in 3 ms.
 
 ## 2026-12-18 (Links open the right brand; Back keeps every step)
 

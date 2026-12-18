@@ -40,6 +40,13 @@ COLLAB_COLUMNS = (
     "reshare_post_id,rights_until,ad_code_received,close_outcome,discount_code,gift_cost_cents,notes,"
     "kept_code_orders,kept_code_net_cents,kept_currency,archived,version,updated_by,updated_at"
 )
+# What the period results and Instagram > Sales use of a round: the year of rounds is read on
+# every open of those pages, so it carries no notes or other long text (about 600 rounds since the
+# outreach sheets were imported, 18 Dec 2026).
+RESULT_COLUMNS = (
+    "id,creator_id,store_id,stages,gift_sent_on,discount_code,gift_cost_cents,"
+    "kept_code_orders,kept_code_net_cents,kept_currency"
+)
 # What a round shows of its creator (a forgotten creator leaves this empty); the numbers give the
 # results table its engagement column.
 CREATOR_ON_COLLAB = (
@@ -242,7 +249,7 @@ def collabs_gifted(
 ) -> list[dict[str, Any]]:
     """The rounds (archived too) whose gift was sent from `first` to `last`, with their creator."""
     params = [
-        ("select", f"{COLLAB_COLUMNS},{CREATOR_ON_COLLAB}"),
+        ("select", f"{RESULT_COLUMNS},{CREATOR_ON_COLLAB}"),
         ("store_id", f"in.({','.join(store_ids)})"),
         ("gift_sent_on", f"gte.{first.isoformat()}"),
         ("gift_sent_on", f"lte.{last.isoformat()}"),
