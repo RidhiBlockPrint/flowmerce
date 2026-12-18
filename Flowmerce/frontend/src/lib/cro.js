@@ -1446,3 +1446,18 @@ export function payStoppedLine(p) {
     if (p.missing) return 'Shopify could not give the orders just now. Open it again later.';
     return 'Only part of the orders could be read just now, so these counts are low. It reads them again on the next open.';
 }
+
+/* "Decisions" on the Action plan (owner, 18 Dec 2026; docs/plans/cro-decisions.md). The server decides and writes every
+ * card; these are only the lines around them. */
+
+/** How many decisions there are, in one line: "3 things to do now · 1 to look at first". With none, all five checks must
+ * have been made before it says so. */
+export function decisionsLine(d) {
+    const sure = d.decisions.filter((x) => x.sure).length;
+    const look = d.decisions.length - sure;
+    if (!d.decisions.length) return d.not_checked.length ? 'Nothing found yet, but not everything could be checked.' : 'Nothing to do now. The five checks found nothing.';
+    return [sure ? `${sure} thing${sure === 1 ? '' : 's'} to do now` : '', look ? `${look} to look at first` : ''].filter(Boolean).join(' · ');
+}
+
+/** Who the ready message is for. */
+export const copyLabel = (x) => (x.needs_yes ? 'Copy message for the manager' : 'Copy message for the team');

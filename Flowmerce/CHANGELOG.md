@@ -2,6 +2,20 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (CRO: Action plan, What to do now)
+
+### Added
+- Action plan: "What to do now" (owner, 18 Dec 2026; `docs/plans/cro-decisions.md`), the first card. Flowmerce decides
+  from the store's own figures and says what to do, why, who does it, whether the manager must say yes, and gives a
+  message to copy. Five checks: old codes still running, a spend offer far above the average order, a second store-wide
+  discount, more discount without more sales per visit, and past-season or "worldwide shipping" words on the homepage.
+  Rules only (no Claude, no cost); it never changes the store. What the figures cannot settle is marked "Not sure yet",
+  and what could not be checked is named. Switch `CRO_DECISIONS`, off by default.
+- **Route:** `GET /api/cro/decisions` (part of the Action plan's one request).
+
+### Changed
+- The list of live discount codes now also reads each code's end date from Shopify (read only).
+
 ## 2026-12-18 (CRO: Homepage ideas, Check again now)
 
 ### Added

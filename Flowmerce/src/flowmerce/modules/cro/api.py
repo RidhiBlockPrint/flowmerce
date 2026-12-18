@@ -580,6 +580,14 @@ def goal(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     return goals.goal(brand)
 
 
+@cro.get("/decisions")
+def decisions_part(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """What to do now, decided from the store's own figures (CRO_DECISIONS; {"on": false} when
+    off). Part of the Action plan's one request."""
+    require_perm(request, "view")
+    return _call(lambda: service.decisions_part(brand))
+
+
 @cro.get("/goal-pace")
 def goal_pace(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """This week's and this month's pace against the monthly goal (CRO_GOAL_PACE; {"on": false}

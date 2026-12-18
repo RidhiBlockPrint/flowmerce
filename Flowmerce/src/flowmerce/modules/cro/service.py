@@ -26,6 +26,7 @@ from . import (
     checkout_why,
     conversion,
     data,
+    decisions,
     designs,
     drop_cards,
     drop_funnel,
@@ -61,6 +62,7 @@ from .config import (
     MIN_SESSIONS_FOR_COMPARISON,
     cro_client,
     cro_config,
+    decisions_on,
     free_shipping_threshold,
     is_new_db,
     store_for,
@@ -1578,6 +1580,26 @@ def recommendation_list(brand: str) -> dict[str, Any]:
         ("recommendations", store), lambda: _build_recommendations(brand), REC_KEEP_SECONDS
     )
     return _with_tasks(brand, base, _today(tz, now)) if team_tasks_on() else base
+
+
+def decisions_part(brand: str) -> dict[str, Any]:
+    """The Action plan's Decisions (decisions.py); {"on": False} while CRO_DECISIONS is off. Kept
+    REC_KEEP_SECONDS like the plan beside it; an answer with a source missing is not kept."""
+    store, tz, now = _ctx(brand)
+    if not decisions_on():
+        return {"on": False}
+    today = _today(tz, now)
+
+    def load() -> dict[str, Any]:
+        out = decisions.decisions(store, tz, today, _together)
+        if not out["complete"]:
+            raise _PartAnswerError(out)
+        return out
+
+    try:
+        return data.recent(("decisions", store, today.isoformat()), load, REC_KEEP_SECONDS)
+    except _PartAnswerError as e:
+        return e.answer
 
 
 def _build_recommendations(brand: str) -> dict[str, Any]:

@@ -579,6 +579,27 @@ function journeySeenDemo(db, brand, query) {
     sources: [search, ads], search_pages: 'all', search_to: to > searchTo ? searchTo : null };
 }
 
+/** CRO > Action plan > Decisions: the two kinds of card, in the server's own shape. */
+function decisionsDemo(brand) {
+  const store = brand === 'cpc' ? 'Cotton Print Club' : 'Ridhi Block Print';
+  const stop = {
+    key: 'old_codes', title: 'Stop the old code CYBER20', who: 'Store team', needs_yes: true, sure: true, unsure: '',
+    why: 'Cyber Monday is over, but this code still works and has no end date. In the last 7 days 96 of 287 orders used it. Our offer now is XMAS15.',
+    steps: ['In Shopify, open Discounts, open CYBER20 and press Deactivate.', 'Look in the Omnisend emails and the ads: if one still names an old code, change it to XMAS15.'],
+    watch: 'Orders may fall a little, because some shoppers came for the bigger discount. Look at orders and sales per visit again after 7 days.',
+    facts: ['CYBER20: 96 of 287 orders, 20% off on average', 'XMAS15 (the one to keep): 73 of 287 orders, 15% off on average'],
+  };
+  const look = {
+    key: 'other_codes', title: 'Find out who uses SHOP75, then stop it if nobody needs it', who: 'Store team', needs_yes: true, sure: false,
+    unsure: 'An email or a partner may be using it on purpose. Shopify does not say.',
+    why: 'It is an older code with no end date that shoppers still use beside XMAS15.',
+    steps: ['Search the Omnisend emails and partner posts for SHOP75.', 'Found in none: stop it in Shopify > Discounts. Found in one: keep it and set an end date.'],
+    watch: '', facts: ['SHOP75: 17 of 287 orders, 20% off on average'],
+  };
+  const words = (c) => [`${store}: ${c.title}`, '', `Why: ${c.why}`, '', 'What to do:', ...c.steps.map((s, i) => `${i + 1}. ${s}`), ...(c.unsure ? ['', `Not sure yet: ${c.unsure}`] : []), '', 'Please reply yes or no before anyone changes it.'].join('\n');
+  return { on: true, today: dayAgo(0), decisions: [stop, look].map((c) => ({ ...c, message: words(c) })), not_checked: [], complete: true };
+}
+
 /** Sample goal pace (modules/cro/goal_pace.py, CRO_GOAL_PACE) from the demo's daily revenue: the same rules, kept short.
  * Each day's share of its month follows the same weekday 52 weeks back, else the last 12 weeks' weekday pattern. */
 function goalPaceDemo(db, brand) {
@@ -1810,6 +1831,8 @@ export const routes = [
   }],
   // The monthly revenue goal (modules/cro/goals.py).
   ['GET', '/cro/goal', ({ query, db }) => ({ brand: storeOf(query).brand, monthly_revenue: db.cro.goals?.[storeOf(query).brand] ?? 0, updated_at: null })],
+  // What to do now (modules/cro/decisions.py), as the server writes it: a sure one and one to look at first.
+  ['GET', '/cro/decisions', ({ query }) => decisionsDemo(storeOf(query).brand)],
   ['GET', '/cro/goal-pace', ({ query, db }) => goalPaceDemo(db, storeOf(query).brand)],
   // The journey's Impressions step, with Google 3 days late.
   ['GET', '/cro/journey-seen', ({ query, db }) => journeySeenDemo(db, storeOf(query).brand, query)],

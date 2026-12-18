@@ -318,7 +318,7 @@ def shopifyql(gql: Gql, query: str) -> list[dict[str, Any]]:
 # Live discount codes
 # The same fields on each kind of code discount (Shopify has no shared interface for them).
 LIVE_CODE_FIELDS = (
-    "title startsAt usageLimit asyncUsageCount codesCount { count } "
+    "title startsAt endsAt usageLimit asyncUsageCount codesCount { count } "
     "codes(first: 1) { nodes { code } }"
 )
 _CODE_KINDS = (
@@ -353,14 +353,15 @@ def _run_behind(store: str, read: Callable[[], None]) -> None:
 
 
 def live_discount(node: dict[str, Any]) -> dict[str, Any]:
-    """One active code discount as plain values: its first code, title, start, one-use limit,
-    lifetime uses and how many codes it holds."""
+    """One active code discount as plain values: its first code, title, start, end (None: it runs
+    until someone stops it), one-use limit, lifetime uses and how many codes it holds."""
     d = node.get("codeDiscount") or {}
     codes = (d.get("codes") or {}).get("nodes") or []
     return {
         "code": codes[0].get("code") if codes else None,
         "title": d.get("title"),
         "starts_at": d.get("startsAt"),
+        "ends_at": d.get("endsAt"),
         "usage_limit": d.get("usageLimit"),
         "uses": d.get("asyncUsageCount") or 0,
         "codes_count": (d.get("codesCount") or {}).get("count"),
@@ -459,6 +460,13 @@ def _read_live_discounts(call: Gql, store: str) -> list[dict[str, Any]]:
             LIVE_CODES_PAGES,
         )
     return out
+
+
+def ships_to(store: str, gql: Gql | None = None) -> list[str]:
+    """The countries the store's checkout ships to, as two-letter codes (read only). Raises what
+    the Admin API raises."""
+    shop = (gql or gql_for(store))("query CroShipsTo { shop { shipsToCountries } }", {})["shop"]
+    return [str(c) for c in shop.get("shipsToCountries") or []]
 
 
 def forget_live_discounts() -> None:
