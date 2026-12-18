@@ -240,7 +240,8 @@ def build(
     listed: list[str], ours: str, rows: list[dict[str, Any]], week_list: list[str]
 ) -> dict[str, Any]:
     """The calendar from stored rows (pure): one row per listed site with a cell per week that was
-    read; the comparison is for the newest week we were read in."""
+    read; the comparison is for the newest week we and a watched brand were read in (ours alone
+    may be read early in a week, with "Check again now")."""
     cells: dict[str, dict[str, Any]] = {s: {} for s in listed}
     for r in rows:
         site, week = str(r.get("site")), str(r.get("week_start"))
@@ -251,8 +252,13 @@ def build(
                 "offers": got if r.get("status") == "read" and isinstance(got, dict) else None,
             }
     sites = [{"site": s, "is_ours": s == ours, "cells": cells[s]} for s in listed]
+    has = {s: {w for w, cell in cells[s].items() if cell["offers"]} for s in listed}
     newest = next(
-        (w for w in reversed(week_list) if (cells.get(ours, {}).get(w) or {}).get("offers")),
+        (
+            w
+            for w in reversed(week_list)
+            if w in has.get(ours, set()) and any(w in has[s] for s in listed if s != ours)
+        ),
         None,
     )
     return {

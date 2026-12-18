@@ -890,6 +890,7 @@ function demoChanges(marks, to) {
 // Claude's "Ideas for this week" (cro/homepage_claude.py) for the demo homepages: two made-up ideas whose quotes are
 // the demo brands' own words. "Make new ideas" only moves the made time (no Claude in the demo).
 const DEMO_IDEAS_MADE = {};
+const DEMO_HOME_CHECKED = {};
 function demoIdeas(brand, week) {
   const items = [
     { key: 'gift_guide', signal: 'gift_guide', title: 'A gift guide by price near the top', where: 'Section 2, under the main photo',
@@ -913,7 +914,8 @@ function demoHomepage(brand, to) {
   const week = shiftDate(to, -((new Date(`${to}T00:00:00Z`).getUTCDay() + 6) % 7));
   const sec = (id, kind, headings = [], buttons = [], prices = [], images = 2, mark = null, role = 'section', text = '') => ({ id, kind, role, headings, buttons, prices, images, text, mark });
   const ours = brand === 'cpc' ? 'cpc.example' : 'ridhi.example';
-  const site = (name, isOurs, sections, removed = []) => ({ site: name, is_ours: isOurs, status: 'read', message: '', url: `https://${name}/`, week_start: week, read_at: `${week}T09:00:00Z`, sections, removed, compared_with: shiftDate(week, -7) });
+  const read = [`${shiftDate(week, 1)}T17:00:00.000Z`, new Date().toISOString()].sort()[0]; // Tuesday's read, never later than now
+  const site = (name, isOurs, sections, removed = []) => ({ site: name, is_ours: isOurs, status: 'read', message: '', url: `https://${name}/`, week_start: week, read_at: (isOurs && DEMO_HOME_CHECKED[brand]) || read, sections, removed, compared_with: shiftDate(week, -7) });
   const sites = [
     site(ours, true, [sec('bar', 'announcement-bar', [], [], ['$100'], 0, null, 'top_bar', 'Winter sale · Free US shipping over $100'), sec('t__hero', 'hero', [], [], [], 4),
       sec('t__trust', 'trust', [], [], [], 0, null, 'section', '100% cotton · 4.9/5 from 2,265 reviews · 90-day returns'), sec('t__categories', 'categories', ['Shop by Categories'], ['Quilts', 'Tablecloths', 'Napkins']),
@@ -1378,6 +1380,11 @@ export const routes = [
     else if (!marks[key] || marks[key].state !== 'done')
       marks[key] = { state: body?.state, at: new Date().toISOString(), by: 'demo@flowmerce.app', label, ...(body?.state === 'done' ? { live: body?.live, note: body?.note ?? '' } : {}) };
     return { key, mark: marks[key] ?? null, created: body?.state === 'done' };
+  }],
+  ['POST', '/cro/homepage-ideas/check', ({ query }) => {
+    const { brand } = storeOf(query);
+    DEMO_HOME_CHECKED[brand] = new Date().toISOString();
+    return { site: brand === 'cpc' ? 'cpc.example' : 'ridhi.example', read_at: DEMO_HOME_CHECKED[brand] };
   }],
   ['POST', '/cro/homepage-ideas/make', ({ query }) => {
     DEMO_IDEAS_MADE[storeOf(query).brand] = new Date().toISOString();

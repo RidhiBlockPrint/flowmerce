@@ -2,6 +2,20 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (CRO: Homepage ideas, Check again now)
+
+### Added
+- Quick fixes for our homepage: "last checked" with the date and time, and "Check again now" (owner, 18 Dec 2026;
+  `docs/plans/cro-homepage-ideas.md` section 19). It reads our own homepage at once (about 2 seconds, no Claude cost),
+  so a fix shows without waiting for Tuesday. A read that does not work keeps the last good one and says why.
+- **Route:** `POST /api/cro/homepage-ideas/check`.
+
+### Changed
+- Quick fixes gives the reason when our homepage could not be read (the card used to disappear), and "Each homepage,
+  part by part" shows when each site was read instead of the week.
+- The weekly read no longer replaces a good read of our homepage with a failed one. The Offers calendar compares the
+  newest week in which we and a watched brand were both read.
+
 ## 2026-12-18 (CRO: Site health, Us against the benchmark)
 
 ### Added

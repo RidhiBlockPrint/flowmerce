@@ -269,6 +269,25 @@ test('the demo page answers in one request with ours first, then the watched bra
     assert.ok(d.sites.every((s) => !/brooklinen|robshaw|heather/i.test(s.site))); // made-up brands in the demo
 });
 
+test('"Check again now": reads ours again, then the card shows the new time (owner, 18 Dec 2026: "is this old?")', async () => {
+    resetDemo();
+    const before = (await get('/cro/homepage-ideas?brand=ridhi')).sites;
+    const got = await demoRequest('POST', '/cro/homepage-ideas/check?brand=ridhi');
+    const after = (await get('/cro/homepage-ideas?brand=ridhi')).sites;
+    assert.equal(got.site, after[0].site);
+    assert.equal(after[0].read_at, got.read_at);
+    assert.ok(got.read_at !== before[0].read_at);
+    assert.deepEqual(after.slice(1).map((s) => s.read_at), before.slice(1).map((s) => s.read_at)); // the others wait for Tuesday
+    const page = readFileSync(new URL('../src/components/croHomepage.jsx', import.meta.url), 'utf8');
+    assert.match(page, /<QuickFixes sites=\{d\.sites\} brand=\{brand\} on=\{d\.switched_on\} onSaved=\{q\.reload\}\/>/);
+    assert.match(page, /\{on \? <CheckAgain brand=\{brand\} onSaved=\{onSaved\}\/> : null\}/);   // no button while the read is off
+    assert.match(page, /!fixes \? `\$\{HOMEPAGE_STATUS\[ours\.status\]\} \$\{ours\.message/);   // not read: the reason, with the button
+    const button = page.slice(page.indexOf('function CheckAgain('), page.indexOf('/** "They do it, we don\'t"'));
+    assert.match(button, /await api\.post\(`\/cro\/homepage-ideas\/check\$\{qs\(\{ brand \}\)\}`\);[\s\S]*onSaved\(\);[\s\S]*catch \(e\) \{\s*toast\.error\(e\);/);
+    assert.match(button, /canChange \? <Button/);
+    assert.match(page, /s\.read_at \? `Last read \$\{fmtZoned\(s\.read_at, storeTimezone\(brand\)\)\}` : 'Not read yet'/);
+});
+
 test('saving the watched brands in the demo cleans the addresses and changes the page', async () => {
     resetDemo();
     const saved = await demoRequest('PUT', '/cro/homepage-sites?brand=ridhi', { sites: ['https://www.Rival-Two.example/x', 'rival-two.example'] });

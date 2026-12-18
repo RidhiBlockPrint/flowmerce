@@ -287,10 +287,22 @@ def test_no_comparison_when_our_newest_read_failed() -> None:
 def test_a_failed_newest_read_compares_the_week_before() -> None:
     rows = [
         row(OURS, "2026-12-07", status="failed"),
+        row("a.example", "2026-12-07", pct=30),
         row(OURS, "2026-11-30", pct=50),
         row("a.example", "2026-11-30", pct=20),
     ]
     assert ho.build([OURS, "a.example"], OURS, rows, WEEKS)["compare"]["week"] == "2026-11-30"
+
+
+def test_our_own_early_check_waits_for_the_brands_before_it_is_compared() -> None:
+    rows = [
+        row(OURS, "2026-12-07", pct=10),  # "Check again now" on Monday: no brand read yet
+        row(OURS, "2026-11-30", pct=50),
+        row("a.example", "2026-11-30", pct=20),
+    ]
+    got = ho.build([OURS, "a.example"], OURS, rows, WEEKS)
+    assert got["compare"]["week"] == "2026-11-30" and got["compare"]["ours_pct"] == 50
+    assert got["sites"][0]["cells"]["2026-12-07"]["offers"]["pct"] == 10  # shown in the calendar
 
 
 def test_brands_whose_offers_are_not_filled_yet_are_not_counted() -> None:
