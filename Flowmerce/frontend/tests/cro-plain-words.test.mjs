@@ -116,7 +116,7 @@ test('Customer interest, Homepage ideas, Competitors and Team tasks: the long le
     assert.doesNotMatch(i, /fontSize: 1[0-4]\b/);   // owner: 15 px or more
     const h = comp('croHomepage');
     assert.match(h, /Each homepage, part by part <InfoMark text="Our homepage and the brands we watch/);
-    assert.match(h, /`\$\{fixes\.length\} to fix · week of \$\{fmtDate\(ours\.week_start\)\}`/);
+    assert.match(h, /'Nothing to fix'\} · last checked \$\{fmtZoned\(ours\.read_at, storeTimezone\(brand\)\)\}`/);
     assert.match(h, /\{ key: 'order', label: 'Conversion rate',/);
     assert.doesNotMatch(h, /'Visits |Of the visits /);
     assert.match(comp('croCompetitors'), /real Chrome page loads experienced over 28 days/);

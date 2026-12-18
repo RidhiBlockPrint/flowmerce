@@ -12,7 +12,8 @@
  * 14 Dec 2026; cro/homepage_claude.py) come in the same answer; "Make new ideas" posts /api/cro/homepage-ideas/make and
  * then asks the same address every 5 seconds only while Claude is writing. "Quick fixes for our homepage" and the
  * plainer page (owner, 14 Dec 2026: "user friendly karo"): what to do first, figures with what they mean, the parts of
- * each homepage folded away and named in plain words; the checks are lib/cro.js homepageChecks, from the same answer. */
+ * each homepage folded away and named in plain words; the checks are lib/cro.js homepageChecks, from the same answer.
+ * "Check again now" (owner, 18 Dec 2026) posts /api/cro/homepage-ideas/check when pressed: our own homepage only. */
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
@@ -37,13 +38,13 @@ export function HomepageIdeas({ brand }) {
     return (<CroGate query={q}>
       {(d) => (<>
         {Object.entries(d.notes ?? {}).map(([k, msg]) => <Notice key={k} tone="info" title={NOTE_TITLE[k] ?? 'Not shown.'}>{msg}</Notice>)}
-        <QuickFixes sites={d.sites} brand={brand}/>
+        <QuickFixes sites={d.sites} brand={brand} on={d.switched_on} onSaved={q.reload}/>
         <ClaudeIdeas ideas={d.ideas} marks={d.marks} brand={brand} onSaved={q.reload}/>
         <ChangesMade changes={d.changes} brand={brand} onSaved={q.reload}/>
         <TheyDoWeDont gaps={d.gaps} marks={d.marks} brand={brand} onSaved={q.reload}/>
         <VisitorsGo attention={d.attention} figures={d.figures}/>
         <OurNumbers figures={d.figures}/>
-        {d.sites.length ? <SideBySide sites={d.sites}/> : null}
+        {d.sites.length ? <SideBySide sites={d.sites} brand={brand}/> : null}
         <OffersCalendar brand={brand}/>
         <WatchList brand={brand} watch={d.watch} onSaved={q.reload}/>
       </>)}
@@ -51,15 +52,17 @@ export function HomepageIdeas({ brand }) {
 }
 
 /** "Quick fixes for our homepage" (owner, 14 Dec 2026): Flowmerce's own three checks on our newest read, first on the
- * page because each one is a small change the team can make today. Nothing shows until our homepage is read. */
-function QuickFixes({ sites, brand }) {
+ * page because each one is a small change the team can make today, with when it was read (owner, 18 Dec 2026: "is this
+ * old?"). When our homepage was not read, the reason shows with "Check again now". */
+function QuickFixes({ sites, brand, on, onSaved }) {
     const ours = sites.find((s) => s.is_ours);
     const fixes = homepageChecks(ours, todayIn(storeTimezone(brand)));
-    if (!fixes) return null;
+    if (!ours || (!fixes && !on)) return null;
     return (<Card>
       <h2 style={BIG.h2}>Quick fixes for our homepage <InfoMark text="Flowmerce checks three things every week, at no cost: words and a button on the main photo, one offer instead of several, and no words from a season that is over. The part numbers match “Each homepage, part by part” below."/></h2>
-      <p style={BIG.lead}>{fixes.length ? `${fixes.length} to fix · week of ${fmtDate(ours.week_start)}` : `Nothing to fix · week of ${fmtDate(ours.week_start)}`}</p>
-      {fixes.length ? <ol style={{ ...LIST, marginTop: 16 }}>{fixes.map((x) => (<li key={x.key} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '14px 16px', background: 'var(--warn-soft)' }}>
+      <p style={BIG.lead}>{!fixes ? `${HOMEPAGE_STATUS[ours.status]} ${ours.message ?? ''}` : `${fixes.length ? `${fixes.length} to fix` : 'Nothing to fix'} · last checked ${fmtZoned(ours.read_at, storeTimezone(brand))}`}</p>
+      {on ? <CheckAgain brand={brand} onSaved={onSaved}/> : null}
+      {fixes?.length ? <ol style={{ ...LIST, marginTop: 16 }}>{fixes.map((x) => (<li key={x.key} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '14px 16px', background: 'var(--warn-soft)' }}>
         <b style={{ fontSize: 18 }}>{x.title}</b>
         <p style={{ ...BIG.body, margin: '6px 0 0' }}><b>Page:</b> <a href={ours.url || `https://${ours.site}/`} target="_blank" rel="noopener noreferrer">Homepage · {ours.site} <Icon name="external" size="sm"/></a></p>
         <div style={{ ...BIG.body, margin: '6px 0 0' }}><b>Where:</b>
@@ -71,6 +74,29 @@ function QuickFixes({ sites, brand }) {
         <p style={{ ...BIG.body, margin: '10px 0 0', padding: '10px 14px', background: 'var(--surface)', borderRadius: 8 }}><b>What to do:</b> {x.todo}</p>
       </li>))}</ol> : null}
     </Card>);
+}
+
+/** "Check again now": reads our own homepage at once, so a fix shows without waiting for the weekly read. */
+function CheckAgain({ brand, onSaved }) {
+    const toast = useToast();
+    const canChange = useChangeable('cro');
+    const [busy, setBusy] = useState(false);
+    const press = async () => {
+        setBusy(true);
+        try {
+            await api.post(`/cro/homepage-ideas/check${qs({ brand })}`);
+            toast.ok('Homepage checked. This list is now up to date.');
+            onSaved();
+        } catch (e) {
+            toast.error(e);
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (<div className="row" style={{ gap: 12, marginTop: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+      {canChange ? <Button icon="refresh" onClick={press} loading={busy} disabled={busy} style={BTN}>{busy ? 'Checking…' : 'Check again now'}</Button> : null}
+      <span style={BIG.body}>Checked every Tuesday.{canChange ? ' Fixed something? Check again now.' : ''}</span>
+    </div>);
 }
 
 /** "They do it, we don't" (owner, 12 Dec 2026): ten things a homepage can do to sell, ours against the brands read this
@@ -441,33 +467,33 @@ function OurNumbers({ figures }) {
 
 /** Every site's parts top to bottom, folded until opened (it is the detail behind the cards above): side by side on a
  * computer, one at a time on a phone. The data is already in the page's one answer, so opening asks nothing. */
-function SideBySide({ sites }) {
+function SideBySide({ sites, brand }) {
     const [open, setOpen] = useState(false);
     const [pick, setPick] = useState(sites[0].site);
     const picked = sites.find((s) => s.site === pick) ?? sites[0];
     return (<Card>
       <h2 style={BIG.h2}>Each homepage, part by part <InfoMark text="Our homepage and the brands we watch, from top to bottom, as read this week. “New” and “Changed” compare with the week before; a part a brand keeps week after week is probably working for them."/></h2>
       {!open ? <div style={{ marginTop: 14 }}><Button icon="eye" onClick={() => setOpen(true)} style={BTN}>Show the homepages</Button></div> : (<>
-        <div className="hide-sm" style={{ ...COLUMNS, marginTop: 14 }}>{sites.map((s) => <SiteColumn key={s.site} s={s}/>)}</div>
+        <div className="hide-sm" style={{ ...COLUMNS, marginTop: 14 }}>{sites.map((s) => <SiteColumn key={s.site} s={s} brand={brand}/>)}</div>
         <div className="only-sm" style={{ marginTop: 14 }}>
           <select className="select" aria-label="Brand" value={picked.site} onChange={(e) => setPick(e.target.value)} style={{ width: '100%', marginBottom: 12, fontSize: 15 }}>
             {sites.map((s) => <option key={s.site} value={s.site}>{s.is_ours ? `${s.site} (ours)` : s.site}</option>)}
           </select>
-          <SiteColumn s={picked}/>
+          <SiteColumn s={picked} brand={brand}/>
         </div>
         <div style={{ marginTop: 10 }}><Button onClick={() => setOpen(false)} style={BTN}>Hide the homepages</Button></div>
       </>)}
     </Card>);
 }
 
-function SiteColumn({ s }) {
+function SiteColumn({ s, brand }) {
     const status = HOMEPAGE_STATUS[s.status];
     return (<div style={{ minWidth: 0 }}>
       <div className="row" style={{ gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
         <a href={s.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 17, fontWeight: 650 }}>{s.site}</a>
         {s.is_ours ? <Tag tone="ok">Ours</Tag> : null}
       </div>
-      <div style={BIG.note}>{s.week_start ? `Week of ${fmtDate(s.week_start)}` : 'Not read yet'}</div>
+      <div style={BIG.note}>{s.read_at ? `Last read ${fmtZoned(s.read_at, storeTimezone(brand))}` : 'Not read yet'}</div>
       {status ? <div style={{ ...BIG.body, marginTop: 8, color: 'var(--ink-2)' }}>{status}{s.message ? ` ${s.message}` : ''}</div> : null}
       <ol style={{ listStyle: 'none', padding: 0, margin: '10px 0 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
         {s.sections.map((x, i) => <SectionItem key={x.id} x={x} n={i + 1}/>)}

@@ -579,6 +579,51 @@ function journeySeenDemo(db, brand, query) {
     sources: [search, ads], search_pages: 'all', search_to: to > searchTo ? searchTo : null };
 }
 
+/** CRO > Action plan > Decisions: the two kinds of card, in the server's own shape. */
+function decisionsDemo(db, brand) {
+  const store = brand === 'cpc' ? 'Cotton Print Club' : 'Ridhi Block Print';
+  const stop = {
+    key: 'old_codes', title: 'Stop the old code CYBER20', who: 'Store team', needs_yes: true, sure: true, unsure: '',
+    why: 'Cyber Monday is over, but this code still works and has no end date. In the last 7 days 96 of 287 orders used it. Our offer now is XMAS15.',
+    steps: ['In Shopify, open Discounts, open CYBER20 and press Deactivate.', 'Look in the Omnisend emails and the ads: if one still names an old code, change it to XMAS15.'],
+    watch: 'Orders may fall a little, because some shoppers came for the bigger discount. Look at orders and sales per visit again after 7 days.',
+    facts: ['CYBER20: 96 of 287 orders, 20% off on average', 'XMAS15 (the one to keep): 73 of 287 orders, 15% off on average'],
+  };
+  const look = {
+    key: 'other_codes', title: 'Find out who uses SHOP75, then stop it if nobody needs it', who: 'Store team', needs_yes: true, sure: false,
+    unsure: 'An email or a partner may be using it on purpose. Shopify does not say.',
+    why: 'It is an older code with no end date that shoppers still use beside XMAS15.',
+    steps: ['Search the Omnisend emails and partner posts for SHOP75.', 'Found in none: stop it in Shopify > Discounts. Found in one: keep it and set an end date.'],
+    watch: '', facts: ['SHOP75: 17 of 287 orders, 20% off on average'],
+  };
+  // The two payment alerts (modules/cro/payment_alert.py): CPC shows the one of this moment, Ridhi yesterday's.
+  const alert = { who: 'Store team', needs_yes: false, sure: true, urgent: true, unsure: '', order: -1 };
+  const alerts = [brand === 'cpc' ? { ...alert, key: 'no_orders', title: 'Check the checkout now: no order for 5 hours', facts: [],
+    why: 'About 10 orders usually come in this time, but none has come since 10:05 AM (store time; last look 3:20 PM). The checkout or the payments may have stopped. A quiet day can look the same, so check first.',
+    steps: ['Open the store in a private window on a phone, add a product and go to the payment step. The card fields must open. Stop before paying.', 'In Shopify, open Settings > Payments. Look for a warning, or a way to pay that is switched off.'],
+    watch: 'This card goes away by itself within about half an hour of the next order.' }
+  : { ...alert, key: 'payments_failed', title: 'Find out why payments failed yesterday',
+    why: '12 payment tries failed, and 61 shoppers tried to pay: 20 for every 100. Usually it is about 4 in 100. 12 of them did not pay in the end.',
+    steps: ['In Shopify, open Settings > Payments. Look for a warning, or a setting that was changed that day.', 'Open Orders > Abandoned checkouts and look at a few from that day: the timeline can say why a payment failed.'],
+    watch: 'Shopify gives these numbers about a day late. This card goes away by itself when the next day is fine.',
+    facts: ['Shoppers who tried to pay: 61', 'Shoppers who paid: 49', 'Payment tries that failed: 12'] }];
+  const gap = (key, order, c) => ({ key: `store_gap:${key}`, who: 'Store team', needs_yes: true, sure: true, unsure: '', watch: '', facts: [], seen: dayAgo(1), order, ...c });
+  const gaps = [
+    gap('restarting_timer', 0, { title: 'Stop the sale timer that starts again', why: 'The timer starts at 24 hours for every new visitor. The sale does not end when the timer does, so it is not true.',
+      steps: ['In the theme editor, find the sale timer and turn it off.'], check: 'Open the store in a private window twice. The time left must go on, not start at 24 hours.' }),
+    gap('add_to_cart_low', 2, { title: 'Move the Add to Cart button up', why: 'On a computer a shopper must scroll before Add to Cart shows.', who: 'Developer',
+      steps: ['On the product page, use this order: price, size, Add to Cart, then the bundles.'], check: 'Open a product on a computer. You should see Add to Cart without scrolling.' }),
+    gap('delivery_date', 4, { title: 'Say when the order arrives', why: 'No product page says when the order arrives.', wait: 'Start in January',
+      steps: ['Show "Order today, arrives by ..." beside Add to Cart.'], check: 'Open a product. You should see when it arrives.' }),
+    gap('size_help', 4, { title: 'Put the size help beside the sizes', why: 'The size guide is behind a small link.', needs_yes: false, wait: 'Start in January',
+      steps: ['Open the size guide from a clear button right under the sizes.'], check: 'Open a product on a phone. The size help should be beside the sizes.' }),
+  ];
+  const words = (c) => [`${store}: ${c.title}`, '', `Why: ${c.why}`, '', 'What to do:', ...c.steps.map((s, i) => `${i + 1}. ${s}`), ...(c.unsure ? ['', `Not sure yet: ${c.unsure}`] : []), ...(c.needs_yes ? ['', 'Please reply yes or no before anyone changes it.'] : [])].join('\n');
+  const cards = [{ ...stop, order: 1 }, { ...look, order: 3 }, ...alerts, ...gaps].sort((a, b) => a.order - b.order).map((c, i) => ({ seen: null, check: '', wait: '', urgent: false, ...c, order: i, message: words(c) }));
+  const done = (c) => db.cro.recStatus[STORE[brand]]?.[c.key] === 'done';   // the team pressed "Fixed"
+  return { on: true, today: dayAgo(0), decisions: cards.filter((c) => !done(c)), fixed: cards.filter(done).map((c) => ({ ...c, fixed_on: dayAgo(0) })), not_checked: [], complete: true };
+}
+
 /** Sample goal pace (modules/cro/goal_pace.py, CRO_GOAL_PACE) from the demo's daily revenue: the same rules, kept short.
  * Each day's share of its month follows the same weekday 52 weeks back, else the last 12 weeks' weekday pattern. */
 function goalPaceDemo(db, brand) {
@@ -890,6 +935,7 @@ function demoChanges(marks, to) {
 // Claude's "Ideas for this week" (cro/homepage_claude.py) for the demo homepages: two made-up ideas whose quotes are
 // the demo brands' own words. "Make new ideas" only moves the made time (no Claude in the demo).
 const DEMO_IDEAS_MADE = {};
+const DEMO_HOME_CHECKED = {};
 function demoIdeas(brand, week) {
   const items = [
     { key: 'gift_guide', signal: 'gift_guide', title: 'A gift guide by price near the top', where: 'Section 2, under the main photo',
@@ -913,7 +959,8 @@ function demoHomepage(brand, to) {
   const week = shiftDate(to, -((new Date(`${to}T00:00:00Z`).getUTCDay() + 6) % 7));
   const sec = (id, kind, headings = [], buttons = [], prices = [], images = 2, mark = null, role = 'section', text = '') => ({ id, kind, role, headings, buttons, prices, images, text, mark });
   const ours = brand === 'cpc' ? 'cpc.example' : 'ridhi.example';
-  const site = (name, isOurs, sections, removed = []) => ({ site: name, is_ours: isOurs, status: 'read', message: '', url: `https://${name}/`, week_start: week, read_at: `${week}T09:00:00Z`, sections, removed, compared_with: shiftDate(week, -7) });
+  const read = [`${shiftDate(week, 1)}T17:00:00.000Z`, new Date().toISOString()].sort()[0]; // Tuesday's read, never later than now
+  const site = (name, isOurs, sections, removed = []) => ({ site: name, is_ours: isOurs, status: 'read', message: '', url: `https://${name}/`, week_start: week, read_at: (isOurs && DEMO_HOME_CHECKED[brand]) || read, sections, removed, compared_with: shiftDate(week, -7) });
   const sites = [
     site(ours, true, [sec('bar', 'announcement-bar', [], [], ['$100'], 0, null, 'top_bar', 'Winter sale · Free US shipping over $100'), sec('t__hero', 'hero', [], [], [], 4),
       sec('t__trust', 'trust', [], [], [], 0, null, 'section', '100% cotton · 4.9/5 from 2,265 reviews · 90-day returns'), sec('t__categories', 'categories', ['Shop by Categories'], ['Quilts', 'Tablecloths', 'Napkins']),
@@ -1379,6 +1426,11 @@ export const routes = [
       marks[key] = { state: body?.state, at: new Date().toISOString(), by: 'demo@flowmerce.app', label, ...(body?.state === 'done' ? { live: body?.live, note: body?.note ?? '' } : {}) };
     return { key, mark: marks[key] ?? null, created: body?.state === 'done' };
   }],
+  ['POST', '/cro/homepage-ideas/check', ({ query }) => {
+    const { brand } = storeOf(query);
+    DEMO_HOME_CHECKED[brand] = new Date().toISOString();
+    return { site: brand === 'cpc' ? 'cpc.example' : 'ridhi.example', read_at: DEMO_HOME_CHECKED[brand] };
+  }],
   ['POST', '/cro/homepage-ideas/make', ({ query }) => {
     DEMO_IDEAS_MADE[storeOf(query).brand] = new Date().toISOString();
     return { running: true };
@@ -1803,6 +1855,8 @@ export const routes = [
   }],
   // The monthly revenue goal (modules/cro/goals.py).
   ['GET', '/cro/goal', ({ query, db }) => ({ brand: storeOf(query).brand, monthly_revenue: db.cro.goals?.[storeOf(query).brand] ?? 0, updated_at: null })],
+  // What to do now (modules/cro/decisions.py), as the server writes it: a sure one and one to look at first.
+  ['GET', '/cro/decisions', ({ query, db }) => decisionsDemo(db, storeOf(query).brand)],
   ['GET', '/cro/goal-pace', ({ query, db }) => goalPaceDemo(db, storeOf(query).brand)],
   // The journey's Impressions step, with Google 3 days late.
   ['GET', '/cro/journey-seen', ({ query, db }) => journeySeenDemo(db, storeOf(query).brand, query)],

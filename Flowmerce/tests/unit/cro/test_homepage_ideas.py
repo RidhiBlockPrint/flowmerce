@@ -20,7 +20,7 @@ from flowmerce.modules.cro import homepage_ideas as hi
 from flowmerce.modules.cro import homepage_read as hr
 from flowmerce.modules.seo.db import run
 from flowmerce.modules.seo.util import HttpError
-from flowmerce.modules.shipping.supabase import SupabaseClient
+from flowmerce.modules.shipping.supabase import SupabaseClient, SupabaseError
 
 NY = ZoneInfo("America/New_York")
 SUNDAY_LATE = datetime(2026, 12, 13, 23, 59, tzinfo=NY)
@@ -34,6 +34,7 @@ W = (date(2026, 11, 13), date(2026, 12, 10))
 def _switch(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("CRO_HOMEPAGE_READ", "true")
     hi._state.clear()
+    hi._checked.clear()
     data._stores.clear()
     run("DELETE FROM app_settings WHERE key LIKE 'cro_homepage_sites:%'")
     yield
@@ -382,6 +383,170 @@ def test_the_week_reads_our_homepage_first_then_each_brand(figures: list[str]) -
     assert {w[2]["week_start"] for w in deletes} == {"lt.2025-11-02"}  # 400 days before the week
     assert week_run(db, sites)["state"] == "not_due"  # done for this week
     assert len(sites.asked) == 3
+
+
+# ----------------------------------------------------------------------------- check again now
+CHECKED = datetime(2026, 12, 18, 6, 0, tzinfo=UTC)  # Friday, 1 am in New York
+
+
+@pytest.fixture
+def check_db(monkeypatch: pytest.MonkeyPatch, figures: list[str]) -> FakeDb:
+    db = FakeDb()
+    monkeypatch.setenv("CRO_TAP_CHECKS", "off")
+    monkeypatch.setattr(hi, "cro_client", lambda: SupabaseClient(CFG, httpx.MockTransport(db)))
+    return db
+
+
+def test_check_again_reads_only_our_homepage_and_keeps_it_in_the_weeks_row(
+    check_db: FakeDb, figures: list[str]
+) -> None:
+    hr.set_sites("ridhi", ["a.example"], frozenset(), "x")
+    sites = Sites()
+    got = hi.check_now("ridhi", CHECKED, sites)
+    assert sites.asked == [OURS]
+    ((_, _, params, rows),) = check_db.posted(hi.READ_TABLE)
+    assert params["on_conflict"] == "store_id,week_start,site"  # over the week's row, no second
+    [row] = rows
+    assert (row["site"], row["is_ours"], row["status"]) == (OURS, True, "read")
+    assert row["week_start"] == "2026-12-14" and row["store_id"] == STORE["id"]
+    assert row["sections"][0]["links"] == ["/collections/quilts"]
+    assert "offers" not in row  # the table has no offers column here
+    assert got == {"site": OURS, "read_at": row["read_at"]}
+    assert figures == [] and check_db.posted(hi.IDEA_TABLE) == []  # no figures, marks or ideas
+
+
+def test_check_again_renews_the_offers_and_leaves_the_tap_checks_to_the_week(
+    check_db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CRO_TAP_CHECKS", "on")
+    monkeypatch.setattr(hi.homepage_offers, "column_ready", lambda c, store_id: True)
+    monkeypatch.setattr(hi.homepage_offers, "offers", lambda sections: {"codes": ["XMAS15"]})
+    hi.check_now("ridhi", CHECKED, SitesWithText(OUR_PAGE))
+    assert check_db.posted(hi.READ_TABLE)[0][3][0]["offers"] == {"codes": ["XMAS15"]}
+    assert check_db.posted("cro_site_check") == []  # its extra files would keep the person waiting
+
+
+@pytest.mark.parametrize("status", ["refused", "not_readable", "failed"])
+def test_a_check_that_does_not_work_keeps_the_stored_read(check_db: FakeDb, status: str) -> None:
+    with pytest.raises(hi.CheckError, match="could not be checked. why Nothing was changed"):
+        hi.check_now("ridhi", CHECKED, Sites({OURS: status}))
+    assert check_db.writes == []
+
+
+def test_check_again_waits_a_minute_per_store(check_db: FakeDb) -> None:
+    sites = Sites()
+    hi.check_now("ridhi", CHECKED, sites)
+    with pytest.raises(hi.CheckError, match="Try again in a minute"):
+        hi.check_now("ridhi", CHECKED + timedelta(seconds=59), sites)
+    hi.check_now("cpc", CHECKED + timedelta(seconds=59), sites)  # the other store's own minute
+    assert len(sites.asked) == 2
+    hi.check_now("ridhi", CHECKED + timedelta(seconds=60), sites)
+    assert len(sites.asked) == 3
+
+
+def test_check_again_reads_nothing_when_it_cannot_run(
+    check_db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sites = Sites()
+    monkeypatch.setattr(hi.clarity, "web_address", lambda b: "")
+    with pytest.raises(hi.CheckError, match="no website address"):
+        hi.check_now("ridhi", CHECKED, sites)
+    monkeypatch.setenv("CRO_HOMEPAGE_READ", "false")
+    with pytest.raises(hi.CheckError, match="switched off"):
+        hi.check_now("ridhi", CHECKED, sites)
+    assert sites.asked == [] and check_db.writes == []
+
+
+def test_check_again_asks_the_database_before_the_website(check_db: FakeDb) -> None:
+    check_db.fail = True
+    sites = Sites()
+    with pytest.raises(SupabaseError):
+        hi.check_now("ridhi", CHECKED, sites)
+    assert sites.asked == []
+
+
+def test_a_check_belongs_to_the_stores_own_week(check_db: FakeDb) -> None:
+    hi.check_now("ridhi", datetime(2026, 12, 14, 3, 0, tzinfo=UTC), Sites())  # Sunday in New York
+    assert check_db.posted(hi.READ_TABLE)[0][3][0]["week_start"] == "2026-12-07"
+
+
+OPENS = hi.round_opens(date(2026, 12, 14), NY)
+
+
+def test_the_week_opens_on_tuesday_noon_in_the_stores_time() -> None:
+    assert OPENS == TUESDAY_NOON
+    assert hi.too_early({"read_at": "2026-12-15T16:59:59+00:00"}, OPENS)
+    assert not hi.too_early({"read_at": "2026-12-15T17:00:00Z"}, OPENS)
+    assert not hi.too_early({"read_at": None}, OPENS)
+
+
+def our_row(read_at: str, status: str = "read") -> dict[str, Any]:
+    return {"site": OURS, "status": status, "read_at": read_at}
+
+
+def test_a_monday_check_does_not_stand_in_for_the_weeks_own_read(figures: list[str]) -> None:
+    hr.set_sites("ridhi", [], frozenset(), "x")
+    db, sites = FakeDb(), Sites()
+    db.tables[hi.READ_TABLE] = [our_row("2026-12-14T15:00:00+00:00")]
+    week_run(db, sites, TUESDAY_NOON)
+    assert sites.asked == [OURS]
+    assert db.posted(hi.READ_TABLE)[0][3][0]["week_start"] == "2026-12-14"  # over the check
+    hi._state.clear()
+    db.tables[hi.READ_TABLE] = [our_row("2026-12-15T17:00:00+00:00")]
+    week_run(db, sites, TUESDAY_NOON + timedelta(hours=1))
+    assert sites.asked == [OURS]  # checked after the week opened: not read again
+
+
+def test_a_failed_weekly_read_keeps_a_good_check_and_is_tried_again(figures: list[str]) -> None:
+    hr.set_sites("ridhi", [], frozenset(), "x")
+    db = FakeDb()
+    db.tables[hi.READ_TABLE] = [our_row("2026-12-14T15:00:00+00:00")]
+    got = week_run(db, Sites({OURS: "failed"}), TUESDAY_NOON)
+    assert db.posted(hi.READ_TABLE) == [] and got["complete"] is False
+    # no good read to keep: the failure is stored, as before
+    db.tables[hi.READ_TABLE] = [our_row("2026-12-14T15:00:00+00:00", "failed")]
+    hi._state.clear()
+    week_run(db, Sites({OURS: "failed"}), TUESDAY_NOON)
+    assert db.posted(hi.READ_TABLE)[0][3][0]["status"] == "failed"
+
+
+def test_a_failed_brand_is_stored_whatever_our_own_row_says(figures: list[str]) -> None:
+    hr.set_sites("ridhi", ["a.example"], frozenset(), "x")
+    db = FakeDb()
+    db.tables[hi.READ_TABLE] = [our_row("2026-12-15T17:30:00+00:00")]
+    week_run(db, Sites({"a.example": "failed"}), TUESDAY_NOON + timedelta(hours=1))
+    assert [w[3][0]["site"] for w in db.posted(hi.READ_TABLE)] == ["a.example"]
+
+
+def test_a_second_press_never_claims_a_check_that_did_not_happen(check_db: FakeDb) -> None:
+    check_db.fail = True
+    with pytest.raises(SupabaseError):
+        hi.check_now("ridhi", CHECKED, Sites())
+    with pytest.raises(hi.CheckError, match="A check was started less than a minute ago"):
+        hi.check_now("ridhi", CHECKED + timedelta(seconds=10), Sites())
+
+
+def test_the_check_route_needs_the_csrf_header_and_says_why_it_cannot_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.fixtures.seo import local_client
+
+    from flowmerce.modules.seo.app import create_app
+
+    monkeypatch.setenv("CRO_HOMEPAGE_READ", "false")
+    c = local_client(create_app())
+    url = "/api/cro/homepage-ideas/check?brand=ridhi"
+    header = {"X-Requested-With": "blog-ops"}
+    assert c.post(url).status_code == 403
+    r = c.post(url, headers=header)
+    assert r.status_code == 400 and "CRO_HOMEPAGE_READ" in r.json()["error"]
+    assert c.post(url.replace("ridhi", "nope"), headers=header).status_code == 400
+    done = {"site": OURS, "read_at": "2026-12-18T06:00:00+00:00"}
+    monkeypatch.setattr(hi, "check_now", lambda brand, now: done)
+    logged: list[str] = []
+    monkeypatch.setattr("flowmerce.modules.cro.api.audit", lambda *a, **k: logged.append(a[1]))
+    assert c.post(url, headers=header).json() == done
+    assert logged == ["cro.homepage_check"]
 
 
 class WeekDb(FakeDb):

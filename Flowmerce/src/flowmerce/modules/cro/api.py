@@ -328,6 +328,27 @@ def homepage_idea_mark(
     return got
 
 
+@cro.post("/homepage-ideas/check")
+def homepage_check_now(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """ "Check again now": our own homepage read at once (one public page, usually a few seconds; at
+    most once a minute per store) and saved for the page. Costs nothing."""
+    user = require_perm(request, "view")
+    _known(brand)
+    try:
+        got = _call(lambda: homepage_ideas.check_now(brand, datetime.now(UTC)))
+    except homepage_ideas.CheckError as e:
+        raise HttpError(400, str(e), "bad_request") from None
+    audit(
+        user,
+        "cro.homepage_check",
+        "cro_homepage_read",
+        None,
+        brand,
+        "CRO: checked our homepage again",
+    )
+    return got
+
+
 @cro.post("/homepage-ideas/make")
 def homepage_ideas_make(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """"Make new ideas": Claude's homepage ideas made now, in the background (at most once a day
@@ -557,6 +578,14 @@ def goal(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     require_perm(request, "view")
     _known(brand)
     return goals.goal(brand)
+
+
+@cro.get("/decisions")
+def decisions_part(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """What to do now, decided from the store's own figures (CRO_DECISIONS; {"on": false} when
+    off). Part of the Action plan's one request."""
+    require_perm(request, "view")
+    return _call(lambda: service.decisions_part(brand))
 
 
 @cro.get("/goal-pace")

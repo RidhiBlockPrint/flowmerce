@@ -2,6 +2,54 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (CRO: payment alerts in What to do now)
+
+### Added
+- Two red cards, first in "What to do now" (owner, 18 Dec 2026; `docs/plans/cro-decisions.md`, section 4): "Check the
+  checkout now" when the orders that usually come do not (12 at Ridhi, 8 at Cotton Print Club), and "Find out why payments
+  failed" when 5 or more tries, and 10 or more for every 100 shoppers, failed on one day. Shopify's payment report is about
+  a day late, so the second one is too. Same switch (`CRO_DECISIONS`, off), no SQL, no email, no new request from the page.
+
+## 2026-12-18 (CRO: What to do now, the gaps against other stores)
+
+### Added
+- "What to do now" also lists the nine gaps the competitor report found and its first checks did not cover (owner, 18 Dec
+  2026; `docs/plans/cro-decisions.md`, section 3). Flowmerce checks two from what it already stores (two chat tools,
+  product pages Google's phone test cannot finish). The team checks seven and presses **Fixed**; each says how to check it
+  in a minute and can be opened again. Five cards stand open, the rest behind "Show more"; large changes say "Start in
+  January". Same switch (`CRO_DECISIONS`, off), no SQL, no Claude, no new request from the page.
+
+### Fixed
+- An Action plan status read at the moment it was being saved could show the old status for up to two minutes.
+
+## 2026-12-18 (CRO: Action plan, What to do now)
+
+### Added
+- Action plan: "What to do now" (owner, 18 Dec 2026; `docs/plans/cro-decisions.md`), the first card. Flowmerce decides
+  from the store's own figures and says what to do, why, who does it, whether the manager must say yes, and gives a
+  message to copy. Five checks: old codes still running, a spend offer far above the average order, a second store-wide
+  discount, more discount without more sales per visit, and past-season or "worldwide shipping" words on the homepage.
+  Rules only (no Claude, no cost); it never changes the store. What the figures cannot settle is marked "Not sure yet",
+  and what could not be checked is named. Switch `CRO_DECISIONS`, off by default.
+- **Route:** `GET /api/cro/decisions` (part of the Action plan's one request).
+
+### Changed
+- The list of live discount codes now also reads each code's end date from Shopify (read only).
+
+## 2026-12-18 (CRO: Homepage ideas, Check again now)
+
+### Added
+- Quick fixes for our homepage: "last checked" with the date and time, and "Check again now" (owner, 18 Dec 2026;
+  `docs/plans/cro-homepage-ideas.md` section 19). It reads our own homepage at once (about 2 seconds, no Claude cost),
+  so a fix shows without waiting for Tuesday. A read that does not work keeps the last good one and says why.
+- **Route:** `POST /api/cro/homepage-ideas/check`.
+
+### Changed
+- Quick fixes gives the reason when our homepage could not be read (the card used to disappear), and "Each homepage,
+  part by part" shows when each site was read instead of the week.
+- The weekly read no longer replaces a good read of our homepage with a failed one. The Offers calendar compares the
+  newest week in which we and a watched brand were both read.
+
 ## 2026-12-18 (CRO: Site health, Us against the benchmark)
 
 ### Added

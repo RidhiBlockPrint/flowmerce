@@ -26,6 +26,7 @@ import { Benchmark, LabTests, RealVisits, TapChecks } from '../components/croSit
 import { ClarityLinks, PageAttention } from '../components/croAttention';
 import { VisitorJourney } from '../components/croJourney';
 import { BundlesCard } from '../components/croBundles';
+import { Decisions } from '../components/croDecisions';
 import { CheckoutWhy } from '../components/croCheckoutWhy';
 import { PaceRows, monthPaceText } from '../components/croGoalPace';
 import { HomepageIdeas } from '../components/croHomepage';
@@ -1805,13 +1806,14 @@ const EXP_METRIC = { conversion_rate: 'conversion_rate', added_to_cart_rate: 'ad
  * whole team sees; "Start experiment" opens the Experiments tab with the form filled in.
  */
 function RecommendationsTab({ brand, onExperiment, onTab }) {
-    // Two requests (GET /api/batch, the "Light pages" rule): the plan, the fixes' results and the morning brief (the
+    // Two requests (GET /api/batch, the "Light pages" rule): the plan, the fixes' results, the decisions and the morning brief (the
     // server keeps the recommendations 15 minutes, and the brief reuses them); and Claude's advice with the store
     // notes, which is asked again every few seconds while Claude is writing, so it stays small.
-    const { q, exps, brief } = useBatch({
+    const { q, exps, brief, decisions } = useBatch({
         q: `/cro/recommendations${qs({ brand })}`,
         exps: `/cro/experiments${qs({ brand })}`,
         brief: `/cro/brief${qs({ brand })}`,
+        decisions: `/cro/decisions${qs({ brand })}`,   // { on: false } while CRO_DECISIONS is off
     });
     const { advice, notes } = useBatch({ advice: `/cro/ai-advice${qs({ brand })}`, notes: `/cro/store-notes${qs({ brand })}` }, { remember: false });
     const toast = useToast();
@@ -1851,8 +1853,9 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
         finally { setSaving(null); }
     };
     return (<div className="col" style={{ gap: 16 }}>
-    {/* Meeting order (2026-11-30): results of fixes when there are any, Claude's plan, every action ranked by money,
+    {/* What to do now comes first (owner, 18 Dec 2026). Then the meeting order (2026-11-30): results of fixes when there are any, Claude's plan, every action ranked by money,
         then the morning brief and the store notes. */}
+    <Decisions key={brand} q={decisions} brand={brand} canChange={canChange}/>
     <FixResults brand={brand} onTab={onTab} q={exps}/>
     <AiAdvice brand={brand} onExperiment={startExperiment ? (a) => startExperiment(experimentFrom(a)) : null} q={advice}/>
     <div className="cro-sec">All actions, ranked by money</div>

@@ -26,6 +26,7 @@ from . import (
     checkout_why,
     conversion,
     data,
+    decisions,
     designs,
     drop_cards,
     drop_funnel,
@@ -46,6 +47,7 @@ from . import (
     shopify,
     speed_benchmark,
     speed_tests,
+    store_gaps,
     tap_checks,
     task_data,
     tasks,
@@ -61,6 +63,7 @@ from .config import (
     MIN_SESSIONS_FOR_COMPARISON,
     cro_client,
     cro_config,
+    decisions_on,
     free_shipping_threshold,
     is_new_db,
     store_for,
@@ -1580,6 +1583,35 @@ def recommendation_list(brand: str) -> dict[str, Any]:
     return _with_tasks(brand, base, _today(tz, now)) if team_tasks_on() else base
 
 
+def decisions_part(brand: str) -> dict[str, Any]:
+    """The Action plan's Decisions (decisions.py); {"on": False} while CRO_DECISIONS is off. Kept
+    REC_KEEP_SECONDS like the plan beside it; an answer with a source missing is not kept. The
+    gaps the team marked as fixed are read apart (store_gaps.split_fixed); if that fails, every gap
+    shows as open and it is named in `not_checked`."""
+    store, tz, now = _ctx(brand)
+    if not decisions_on():
+        return {"on": False}
+    today = _today(tz, now)
+
+    def load() -> dict[str, Any]:
+        out = decisions.decisions(store, tz, today, _together)
+        if not out["complete"]:
+            raise _PartAnswerError(out)
+        return out
+
+    try:
+        out = data.recent(("decisions", store, today.isoformat()), load, REC_KEEP_SECONDS)
+    except _PartAnswerError as e:
+        out = e.answer
+    try:
+        statuses = data.recent(("rec_status", store), lambda: data.rec_statuses(store))
+    except SupabaseError as e:
+        log.warning("CRO decisions: what is fixed for %s not read: %s", store, e)
+        out = {**out, "not_checked": [*out["not_checked"], "what the team marked as fixed"]}
+        statuses = {}
+    return store_gaps.split_fixed(out, statuses, tz)
+
+
 def _build_recommendations(brand: str) -> dict[str, Any]:
     """Recommendations the current figures support, ranked by estimated impact, with the team's
     status. The impact-ranked checks read the last 28 complete days (landing pages, devices, traffic
@@ -1786,6 +1818,7 @@ def set_rec_status(brand: str, body: dict[str, Any], by: str) -> dict[str, Any]:
     if status not in recommendations.STATUSES:
         raise InputError(f"status must be one of: {', '.join(recommendations.STATUSES)}.")
     data.set_rec_status(store, key, status, by)
+    data.forget_reads(store)  # again: a read during the save may have kept the old status
     out: dict[str, Any] = {"key": key, "status": status, "tracking": None}
     track = body.get("track")
     if status == "done" and isinstance(track, dict):
