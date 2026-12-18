@@ -21,7 +21,9 @@ Shopify marks completed counts only as "bought later" (its order is in the order
 Money is whole cents, rounded once at the edge; days are the store's own days; today is never
 read, and at most MAX_DAYS complete days are. When the reading stops early (MAX_PAGES, Shopify's
 allowance, an error) the card keeps only the days read in full, and asks the reports again for
-them, so left checkouts and orders always cover the same days.
+them, so left checkouts and orders always cover the same days. The one exception is the ways to
+pay: they always cover the last PAYMENT_DAYS complete days (owner, 18 Dec 2026), the same days as
+"Why payments fail" (payment_failures.py), so their first answer is kept and never asked again.
 
 Error strategy (one for the feature):
 * fails loudly: nothing (an extra card; the route answers 404 while CRO_CHECKOUT_WHY is off);
@@ -51,6 +53,9 @@ from .traffic import num, run_many, since
 log = logging.getLogger(__name__)
 
 MAX_DAYS = 30  # the card reads at most the last 30 complete days (owner, 17 Dec 2026)
+# "Why payments fail" (the ways to pay and Shopify's reasons) always covers the last 30 complete
+# days, whatever range the page shows, so its two parts count the same days (owner, 18 Dec 2026).
+PAYMENT_DAYS = 30
 RECENT_DAYS = 3  # checkouts this recent may still be bought: the card says so
 MIN_BASE = 30  # each side of a comparison needs this many checkouts + orders (or attempts)
 CHANCE = 0.05  # a corrected chance under this is "beyond chance"
@@ -399,6 +404,19 @@ def way_groups(rows: list[dict[str, Any]] | None, days: set[str]) -> list[Group]
     return [Group(k, k, max(att - ok, 0), att) for k, (att, ok) in acc.items()]
 
 
+def payment_window(today: date) -> tuple[date, date]:
+    """The days "Why payments fail" covers: the last PAYMENT_DAYS complete days (pure)."""
+    return today - timedelta(days=PAYMENT_DAYS), today - timedelta(days=1)
+
+
+def ways_answer(rows: list[dict[str, Any]] | None, days: set[str]) -> list[dict[str, Any]] | None:
+    """The ways to pay compared with each other on the days asked; None when not read (pure)."""
+    if rows is None:
+        return None
+    groups = way_groups(rows, days)
+    return judged(groups, sum(g.went for g in groups), sum(g.of for g in groups))[:TOP]
+
+
 # ------------------------------------------------------------------------------------ the answer
 def window(first: date, last: date, today: date) -> tuple[date, date, bool]:
     """The days the card reads: today and later left out, and at most the last MAX_DAYS; also
@@ -444,7 +462,6 @@ def answer(
         "codes": None,
         "card_brands": None,
         "card_countries": None,
-        "ways": None,
     }
     if reports.get("codes") is not None and reports.get("orders_total") is not None:
         total_orders = int(sum(num(r.get("orders")) for r in reports.get("orders_total") or []))
@@ -459,9 +476,6 @@ def answer(
         if reports.get(name) is not None:
             groups = card_groups(reports[name], key, days)
             out[name] = judged(groups, sum(g.went for g in groups), sum(g.of for g in groups))[:TOP]
-    if reports.get("ways") is not None:
-        groups = way_groups(reports["ways"], days)
-        out["ways"] = judged(groups, sum(g.went for g in groups), sum(g.of for g in groups))[:TOP]
     return out
 
 
@@ -474,14 +488,21 @@ def _day_set(first: date, last: date) -> set[str]:
     return {(first + timedelta(days=i)).isoformat() for i in range((last - first).days + 1)}
 
 
-def report_queries(first: date, last: date) -> dict[str, str]:
-    """The ShopifyQL reads: failed payments by card brand and card country (daily rows over a
-    slightly wider window, as the Payments card asks: one day asked directly can come back empty),
-    and orders per discount code with the total (pure)."""
-    wide = (
+def _wide(first: date, last: date) -> str:
+    """Daily rows over a slightly wider window, as the Payments card asks: one day asked directly
+    can come back empty; only the days asked are counted (pure)."""
+    return (
         f"SINCE {(first - timedelta(days=2)).isoformat()} "
         f"UNTIL {(last + timedelta(days=1)).isoformat()}"
     )
+
+
+def report_queries(first: date, last: date, today: date) -> dict[str, str]:
+    """The ShopifyQL reads: failed payments by card brand and card country on the card's days, by
+    way to pay on the last PAYMENT_DAYS complete days, and orders per discount code with the total
+    (pure)."""
+    wide = _wide(first, last)
+    ways_wide = _wide(*payment_window(today))
     show = ", ".join(payments.METRICS)
     days = since((first, last))
     return {
@@ -490,21 +511,38 @@ def report_queries(first: date, last: date) -> dict[str, str]:
         "card_countries": f"FROM payment_attempts SHOW {show} GROUP BY payment_card_bin_country "
         f"TIMESERIES day {wide}",
         "ways": f"FROM payment_attempts SHOW {show} GROUP BY payment_method, payment_card_wallet "
-        f"TIMESERIES day {wide}",
+        f"TIMESERIES day {ways_wide}",
         "codes": f"FROM sales SHOW orders GROUP BY discount_code {days} "
         "ORDER BY orders DESC LIMIT 1000",
         "orders_total": f"FROM sales SHOW orders {days}",
     }
 
 
-def checkout_why(store: str, first: date, last: date, tz: ZoneInfo) -> dict[str, Any]:
-    """The card for the store's days first..last (already complete days, at most MAX_DAYS)."""
+Reports = tuple[dict[str, list[dict[str, Any]] | None], dict[str, str]]  # answers, errors
+
+
+def _again_keeping_ways(store: str, queries: dict[str, str], read: Reports) -> Reports:
+    """The reports asked again for the days read in full, keeping the ways to pay already read:
+    their 30 days do not move, and asking again would spend Shopify's allowance just after a
+    reading stopped, perhaps for that same allowance (reviewer, 18 Dec 2026)."""
+    asked = {k: q for k, q in queries.items() if k != "ways"}
+    reports, errors = run_many(store, asked)
+    first_reports, first_errors = read
+    kept_errors = {k: v for k, v in first_errors.items() if k == "ways"}
+    return {**reports, "ways": first_reports.get("ways")}, {**errors, **kept_errors}
+
+
+def checkout_why(
+    store: str, first: date, last: date, tz: ZoneInfo, *, today: date
+) -> dict[str, Any]:
+    """The card for the store's days first..last (already complete days, at most MAX_DAYS); the
+    ways to pay cover the last PAYMENT_DAYS complete days before `today`."""
     start, end = utc_window(first, last, tz)
     missing: dict[str, str] = {}
     nodes: list[dict[str, Any]] = []
     stopped = ""
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="cro-checkout-why") as pool:
-        reports_job = pool.submit(run_many, store, report_queries(first, last))
+        reports_job = pool.submit(run_many, store, report_queries(first, last, today))
         try:
             # asks once: Shopify's allowance wait stops the reading instead of holding the page
             nodes, stopped = read_checkouts(shopify.report_gql_for(store), start, end)
@@ -523,7 +561,8 @@ def checkout_why(store: str, first: date, last: date, tz: ZoneInfo) -> dict[str,
             last = until  # left checkouts, orders and reports all cover the days read in full
             start, end = utc_window(first, last, tz)
             missing["partial"] = STOPPED[stopped]
-            reports, errors = run_many(store, report_queries(first, last))
+            queries = report_queries(first, last, today)
+            reports, errors = _again_keeping_ways(store, queries, (reports, errors))
     for name, message in errors.items():
         log.warning("CRO checkout why: %s for %s not read: %s", name, store, message)
     if errors:
@@ -541,9 +580,13 @@ def checkout_why(store: str, first: date, last: date, tz: ZoneInfo) -> dict[str,
     if "checkouts" in missing:
         out["checkouts"] = None
         out["products"] = out["bands"] = out["codes"] = None
+    ways_from, ways_to = payment_window(today)
     recent = max(first, last - timedelta(days=RECENT_DAYS - 1))
     return {
         **out,
+        "ways": ways_answer(reports.get("ways"), _day_set(ways_from, ways_to)),
+        "ways_from": ways_from.isoformat(),
+        "ways_to": ways_to.isoformat(),
         "currency": currency,
         "from": first.isoformat(),
         "to": last.isoformat(),

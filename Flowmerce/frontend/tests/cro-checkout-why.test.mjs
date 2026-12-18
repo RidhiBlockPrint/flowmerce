@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
     CHECKOUT_TABLES, PAY_FAIL_REASONS, TABLE_NAMES, VERDICT_KEY, checkoutReasons, countryName, payFailLines, payStoppedLine, shippingLine,
-    verdictWords, wayName, waysShown,
+    verdictWords, wayName, waysDays, waysShown,
 } from '../src/lib/cro.js';
 import { demoRequest } from '../src/demo/index.js';
 
@@ -121,6 +121,27 @@ test('Shopify\'s failed-try reasons read as what happened and what to do', () =>
     assert.match(payStoppedLine({ stopped: 'time', missing: false }), /counts are low/);
 });
 
+test('the ways-to-pay tiles name their own days, the same 30 days as the reasons (owner, 18 Dec 2026)', async () => {
+    const card = readFileSync(new URL('../src/components/croCheckoutWhy.jsx', import.meta.url), 'utf8');
+    assert.match(card, /by way to pay, \{fmtDay\(d\.ways_from\)\} – \{fmtDay\(d\.ways_to\)\}:/);
+    const d = await demoRequest('GET', '/cro/checkout-why?brand=ridhi');
+    const p = await demoRequest('GET', '/cro/checkout-why/payments?brand=ridhi');
+    assert.deepEqual([d.ways_from, d.ways_to], [p.from, p.to]);
+});
+
+test('a way to pay standing out names its 30 days, the other reasons keep the page\'s days (reviewer, 18 Dec 2026)', () => {
+    const d = { ways_from: '2026-11-17', ways_to: '2026-12-16', ways: [g('typed_card', 'likely')], card_brands: [g('Visa', 'likely')] };
+    assert.equal(waysDays(d), 'Last 30 complete days: 17 Nov – 16 Dec.');
+    const [card, way] = [...checkoutReasons(d)].sort((a, b) => a.key.localeCompare(b.key));
+    assert.equal(way.count, '12 of 57 payment attempts failed. Last 30 complete days: 17 Nov – 16 Dec.');
+    assert.equal(card.count, '12 of 57 payment attempts failed');
+    // an older answer without the days: the count stays as it was
+    assert.equal(waysDays({}), '');
+    assert.equal(checkoutReasons({ ways: [g('typed_card', 'likely')] })[0].count, '12 of 57 payment attempts failed');
+    const card2 = readFileSync(new URL('../src/components/croCheckoutWhy.jsx', import.meta.url), 'utf8');
+    assert.match(card2, /line=\{part === 'ways' \? `\$\{line\} \$\{waysDays\(d\)\}` : line\}/); // the All figures table too
+});
+
 test('the reasons are asked only when their button is pressed', () => {
     const card = readFileSync(new URL('../src/components/croCheckoutWhy.jsx', import.meta.url), 'utf8');
     assert.match(card, /useApi\(open \? `\/cro\/checkout-why\/payments\$\{qs\(\{ brand \}\)\}` : null\)/);
@@ -149,7 +170,7 @@ test('the card has no text under 15 px and no class that shrinks it', () => {
 
 test('the demo answers in the server shape', async () => {
     const d = await demoRequest('GET', '/cro/checkout-why?brand=ridhi');
-    for (const k of ['checkouts', 'orders', 'store_share', 'shipping', 'products', 'bands', 'codes', 'card_brands', 'card_countries', 'ways', 'missing', 'stopped', 'recent_from']) assert.ok(k in d, k);
+    for (const k of ['checkouts', 'orders', 'store_share', 'shipping', 'products', 'bands', 'codes', 'card_brands', 'card_countries', 'ways', 'missing', 'stopped', 'recent_from', 'ways_from', 'ways_to']) assert.ok(k in d, k);
     assert.ok(checkoutReasons(d).length >= 2);
     const p = await demoRequest('GET', '/cro/checkout-why/payments?brand=ridhi');
     for (const k of ['from', 'to', 'stopped', 'missing', 'orders_read', 'orders_with_failed_try', 'tries', 'reasons']) assert.ok(k in p, k);

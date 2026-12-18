@@ -2,6 +2,18 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-18 (CRO Why checkouts are left: ways to pay over 30 days)
+
+### Changed
+- **The ways-to-pay tiles in "Why payments fail" cover the last 30 complete days** (owner, 18 Dec 2026), the same
+  days as Shopify's reasons below them, and the line above them names those days. Before, they followed the page's
+  range, so with one day picked they showed 0% failed next to a month of failed tries. Same one ShopifyQL read, now
+  asked for 30 days (`checkout_why.payment_window`, shared with `payment_failures`); no new request. The kept
+  answer now carries the store's today in its key. Card brands and card countries still follow the page's days.
+  A way to pay in "What stands out" and the "Ways to pay" table under All figures say "Last 30 complete days: ...",
+  since they stand beside figures for the page's days; a reading stopped early keeps the 30-day ways answer instead
+  of asking Shopify again (reviewer).
+
 ## 2026-12-18 (Ads > Audiences: clearer page)
 
 ### Changed

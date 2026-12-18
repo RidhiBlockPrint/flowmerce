@@ -5,6 +5,7 @@
  * Units from the API: conversion and funnel rates are already percentages (2.47 means 2.47%), and every
  * `change_pct` is a percentage too (50.6 means +50.6%).
  */
+import { fmtDay } from './format.js';
 
 export const TABS = [
     { key: 'overview', label: 'Overview' },
@@ -1358,6 +1359,12 @@ export const CHECKOUT_TABLES = [
     ['ways', 'Ways to pay', 'Way to pay', 'Other ways', 'How often payments fail for each way to pay, next to the other ways.', true],
 ];
 
+/** The days the ways to pay cover: the last 30 complete days, whatever range the page shows, the same days as Shopify's
+ * reasons (owner, 18 Dec 2026). Said wherever a ways figure stands next to figures for the page's days. Pure. */
+export function waysDays(d) {
+    return d?.ways_from ? `Last 30 complete days: ${fmtDay(d.ways_from)} – ${fmtDay(d.ways_to)}.` : '';
+}
+
 /** The parts that count failed payments (no money left in checkout: the payment failed, the shopper may pay again). */
 const FAIL_PARTS = new Set(['card_brands', 'card_countries', 'ways']);
 
@@ -1388,8 +1395,9 @@ export function checkoutReasons(d) {
         for (const r of d?.[part] ?? []) {
             if (r.verdict !== 'likely') continue;
             const card = FAIL_PARTS.has(part);
+            const failed = `${r.went.toLocaleString('en-US')} of ${r.of.toLocaleString('en-US')} payment attempts failed`;
             out.push({ key: `${part}-${r.key}`, kind, title: title(r), todo: todo(r), cents: card ? null : r.extra_cents,
-                count: card ? `${r.went.toLocaleString('en-US')} of ${r.of.toLocaleString('en-US')} payment attempts failed` : `${r.went.toLocaleString('en-US')} left of ${r.of.toLocaleString('en-US')}` });
+                count: card ? (part === 'ways' && waysDays(d) ? `${failed}. ${waysDays(d)}` : failed) : `${r.went.toLocaleString('en-US')} left of ${r.of.toLocaleString('en-US')}` });
         }
     }
     const at = (x) => (x.cents === null ? -1 : x.cents);

@@ -18,6 +18,7 @@ from flowmerce.modules.cro import service as cro_service
 from flowmerce.modules.seo.util import HttpError
 
 NY = ZoneInfo("America/New_York")
+TODAY = date(2026, 12, 17)  # the store's today in these tests: 16 Dec is the last complete day
 
 
 def node(
@@ -422,7 +423,7 @@ def test_shopifys_unknown_card_rows_are_left_out_so_cards_are_not_compared_with_
 
 
 def test_card_reports_ask_a_slightly_wider_window_and_codes_the_exact_days() -> None:
-    q = cw.report_queries(date(2026, 12, 1), date(2026, 12, 16))
+    q = cw.report_queries(date(2026, 12, 1), date(2026, 12, 16), TODAY)
     assert "SINCE 2026-11-29 UNTIL 2026-12-17" in q["card_brands"]
     assert "GROUP BY payment_card_bin_country" in q["card_countries"]
     assert "SINCE 2026-12-01 UNTIL 2026-12-16" in q["codes"]
@@ -462,16 +463,52 @@ def test_ways_to_pay_count_failed_attempts_on_the_days_asked_and_typed_cards_sta
         "paypal": (0, 54),
         "apple_pay": (0, 3),
     }
-    reports: dict[str, Any] = {"ways": rows}
-    out = cw.answer([], [], [], "USD", reports, {"2026-12-10"})
-    assert out["ways"][0]["key"] == "typed_card" and out["ways"][0]["verdict"] == "likely"
-    assert cw.answer([], [], [], "USD", {}, {"2026-12-10"})["ways"] is None
+    ways = cw.ways_answer(rows, {"2026-12-10"})
+    assert ways is not None
+    assert ways[0]["key"] == "typed_card" and ways[0]["verdict"] == "likely"
+    assert cw.ways_answer(None, {"2026-12-10"}) is None  # not read: the tiles stay hidden
 
 
 def test_ways_to_pay_ask_the_wider_window_grouped_by_method_and_wallet() -> None:
-    q = cw.report_queries(date(2026, 12, 1), date(2026, 12, 16))["ways"]
+    # one day picked on the page: the ways to pay still ask the last 30 complete days (18 Dec)
+    q = cw.report_queries(date(2026, 12, 16), date(2026, 12, 16), TODAY)["ways"]
     assert "GROUP BY payment_method, payment_card_wallet" in q
-    assert "SINCE 2026-11-29 UNTIL 2026-12-17" in q
+    assert "SINCE 2026-11-15 UNTIL 2026-12-17" in q  # 17 Nov - 16 Dec, two days wider before
+
+
+def test_the_payment_days_are_the_30_complete_days_before_today() -> None:
+    assert cw.payment_window(date(2026, 12, 18)) == (date(2026, 11, 18), date(2026, 12, 17))
+    # across the end of a month and a year: today never counted
+    assert cw.payment_window(date(2027, 1, 1)) == (date(2026, 12, 2), date(2026, 12, 31))
+
+
+def test_the_ways_to_pay_cover_the_30_days_whatever_days_are_picked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def r(day: str, att: int, ok: int) -> dict[str, Any]:
+        return {
+            "day": day,
+            "payment_method": "credit_card",
+            "payment_card_wallet": "None",
+            "unique_payment_attempts": att,
+            "successful_payments": ok,
+        }
+
+    rows = [
+        r("2026-11-16", 50, 0),  # the day before the 30 days: left out
+        r("2026-11-17", 10, 6),  # the first of the 30 days
+        r("2026-12-16", 9, 9),  # the last complete day, the one picked on the page
+        r("2026-12-17", 70, 0),  # today: left out
+    ]
+    monkeypatch.setattr(cw, "run_many", lambda store, queries: ({k: rows for k in queries}, {}))
+    monkeypatch.setattr(cw.shopify, "report_gql_for", lambda store: None)
+    monkeypatch.setattr(cw, "read_checkouts", lambda gql, start, end: ([], ""))
+    monkeypatch.setattr(cw.data, "snapshot_since", lambda store, since: fake_snapshot())
+    out = cw.checkout_why("RBP", date(2026, 12, 16), date(2026, 12, 16), NY, today=TODAY)
+    assert (out["ways_from"], out["ways_to"]) == ("2026-11-17", "2026-12-16")
+    (typed,) = out["ways"]
+    assert (typed["went"], typed["of"]) == (4, 19)
+    assert (out["from"], out["to"]) == ("2026-12-16", "2026-12-16")  # the rest keeps the page's day
 
 
 def test_unreadable_checkouts_empty_their_parts_and_say_so(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -488,7 +525,7 @@ def test_unreadable_checkouts_empty_their_parts_and_say_so(monkeypatch: pytest.M
         datetime(2026, 10, 1, tzinfo=UTC),
     )
     monkeypatch.setattr(cw.data, "snapshot_since", lambda store, since: snap)
-    out = cw.checkout_why("RBP", date(2026, 12, 1), date(2026, 12, 16), NY)
+    out = cw.checkout_why("RBP", date(2026, 12, 1), date(2026, 12, 16), NY, today=TODAY)
     assert set(out["missing"]) == {"checkouts"}
     assert out["checkouts"] is None and out["products"] is None and out["bands"] is None
     assert out["orders"] == 1 and out["recent_from"] == "2026-12-14"
@@ -558,10 +595,13 @@ def test_a_reading_stopped_early_shows_only_days_read_in_full_for_everything(
         placed(2, datetime(2026, 12, 12, 15, tzinfo=UTC)),
     )
     monkeypatch.setattr(cw.data, "snapshot_since", lambda store, since: snap)
-    out = cw.checkout_why("RBP", date(2026, 12, 1), date(2026, 12, 16), NY)
+    out = cw.checkout_why("RBP", date(2026, 12, 1), date(2026, 12, 16), NY, today=TODAY)
     assert (out["to"], out["stopped"], out["orders"]) == ("2026-12-09", "pages", 1)
     assert out["checkouts"]["left"] == 1  # the 10 Dec checkout is past the days read in full
     assert "UNTIL 2026-12-09" in asked[-1]["codes"] and len(asked) == 2
+    # the ways to pay are not asked again: their 30 days do not move (reviewer, 18 Dec 2026)
+    assert "ways" in asked[0] and "ways" not in asked[-1]
+    assert out["ways"] == []  # the first answer kept (it had no rows)
     assert out["missing"] == {"partial": cw.STOPPED["pages"]}
 
 
@@ -576,7 +616,7 @@ def test_a_reading_stopped_before_any_full_day_shows_no_comparisons(
         lambda gql, start, end: ([node(created="2026-12-01T15:00:00Z")], "time"),
     )
     monkeypatch.setattr(cw.data, "snapshot_since", lambda store, since: fake_snapshot())
-    out = cw.checkout_why("RBP", date(2026, 12, 1), date(2026, 12, 16), NY)
+    out = cw.checkout_why("RBP", date(2026, 12, 1), date(2026, 12, 16), NY, today=TODAY)
     assert out["checkouts"] is None and out["products"] is None
     assert "no day was read in full" in out["missing"]["checkouts"]
 
@@ -590,7 +630,25 @@ def test_orders_are_counted_from_the_first_moment_up_to_but_not_at_the_end(
     start, end = cw.utc_window(date(2026, 12, 1), date(2026, 12, 2), NY)
     snap = fake_snapshot(placed(1, start), placed(2, end))
     monkeypatch.setattr(cw.data, "snapshot_since", lambda store, since: snap)
-    assert cw.checkout_why("RBP", date(2026, 12, 1), date(2026, 12, 2), NY)["orders"] == 1
+    out = cw.checkout_why("RBP", date(2026, 12, 1), date(2026, 12, 2), NY, today=TODAY)
+    assert out["orders"] == 1
+
+
+def test_a_ways_report_that_failed_first_is_still_named_after_a_stopped_reading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def reports(store: str, queries: dict[str, str]) -> Any:
+        failed = {k: "Shopify said no" for k in queries if k == "ways"}
+        return {k: (None if k in failed else []) for k in queries}, failed
+
+    monkeypatch.setattr(cw, "run_many", reports)
+    monkeypatch.setattr(cw.shopify, "report_gql_for", lambda store: None)
+    nodes = [node(created="2026-12-03T15:00:00Z"), node(created="2026-12-10T15:00:00Z")]
+    monkeypatch.setattr(cw, "read_checkouts", lambda gql, start, end: (nodes, "time"))
+    monkeypatch.setattr(cw.data, "snapshot_since", lambda store, since: fake_snapshot())
+    out = cw.checkout_why("RBP", date(2026, 12, 1), date(2026, 12, 16), NY, today=TODAY)
+    assert out["ways"] is None
+    assert out["missing"]["reports"] == "Shopify could not give the ways to pay just now."
 
 
 def test_failed_reports_are_named_once_each(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -605,7 +663,7 @@ def test_failed_reports_are_named_once_each(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(cw.shopify, "report_gql_for", lambda store: None)
     monkeypatch.setattr(cw, "read_checkouts", lambda gql, start, end: ([], ""))
     monkeypatch.setattr(cw.data, "snapshot_since", lambda store, since: fake_snapshot())
-    out = cw.checkout_why("RBP", date(2026, 12, 1), date(2026, 12, 2), NY)
+    out = cw.checkout_why("RBP", date(2026, 12, 1), date(2026, 12, 2), NY, today=TODAY)
     assert out["missing"] == {
         "reports": "Shopify could not give the cards, card countries, discount codes and ways to "
         "pay just now."
@@ -618,7 +676,7 @@ def test_an_answer_with_a_part_missing_is_not_kept_but_a_full_one_is(
     calls: list[int] = []
     answers = [{"missing": {"reports": "x"}}, {"missing": {}}, {"missing": {"reports": "y"}}]
 
-    def fake(store: str, first: date, last: date, tz: ZoneInfo) -> dict[str, Any]:
+    def fake(store: str, first: date, last: date, tz: ZoneInfo, *, today: date) -> dict[str, Any]:
         calls.append(1)
         return answers[len(calls) - 1]
 

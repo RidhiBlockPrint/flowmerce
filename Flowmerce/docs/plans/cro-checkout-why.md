@@ -1,6 +1,9 @@
 # Plan: CRO "Why checkouts are left" (Phase A, read only)
 
-Status: **"Why payments fail" added 17 Dec 2026** (owner: "batao kyu ho rahe hai payments failed", then "Din mein
+Status: **18 Dec 2026: the ways-to-pay tiles cover the last 30 complete days** (owner: "Yes, change tiles"), the
+same days as Shopify's reasons below them, whatever range the page shows; the line above the tiles names the days
+(`checkout_why.payment_window`, `PAYMENT_DAYS`). Card brands and card countries still follow the page's days.
+"Why payments fail" added 17 Dec 2026 (owner: "batao kyu ho rahe hai payments failed", then "Din mein
 ek baar padho"): ways to pay compared, and Shopify's error codes on failed tries grouped into plain reasons, read once
 per store day (`cro/payment_failures.py`). It covers only shoppers who paid on a later try; the reasons of shoppers who
 left after a failure need Phase B. **Phase A built 17 Dec 2026** (owner's "Haan, banao", with the bands and the 30-day cap as proposed), behind

@@ -4,8 +4,9 @@ docs/plans/cro-checkout-why.md, read only).
 Shopify's payment report counts failed attempts but gives no reason (21 column names tried on
 17 Dec 2026, all refused). The only reasons Shopify keeps are the error codes on an order's failed
 transactions: a shopper whose payment failed and who then paid on a later try. So this reads the
-last 30 complete days of orders with their transactions, and groups the failed tries' codes into
-plain reasons. Shoppers who gave up after a failure are not in it, and the card says so.
+last 30 complete days (checkout_why.PAYMENT_DAYS) of orders with their transactions, and groups
+the failed tries' codes into plain reasons. Shoppers who gave up after a failure are not in it,
+and the card says so.
 
 Reading 30 days takes about 24 s for Ridhi and 10 s for CPC (measured 17 Dec 2026), too slow for
 every open, so a full answer is kept until the store's day ends (owner: "Din mein ek baar
@@ -29,16 +30,15 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable
-from datetime import date, timedelta
+from datetime import date
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from . import shopify
-from .checkout_why import search_for, utc_window
+from .checkout_why import payment_window, search_for, utc_window
 
 log = logging.getLogger(__name__)
 
-DAYS = 30  # the last 30 complete days, whatever range the page shows
 PAGE = 100
 MAX_PAGES = 60  # 6,000 orders: Ridhi had 2,569 in 30 days (17 Dec 2026)
 TIME_LIMIT = 60.0  # seconds for all pages together
@@ -167,8 +167,9 @@ def summary(orders: Iterable[dict[str, Any]]) -> dict[str, Any]:
 
 
 def failure_reasons(store: str, today: date, tz: ZoneInfo) -> dict[str, Any]:
-    """The last DAYS complete days' failed tries for the store (today never read)."""
-    first, last = today - timedelta(days=DAYS), today - timedelta(days=1)
+    """The last PAYMENT_DAYS complete days' failed tries for the store (today never read): the same
+    days as the ways to pay above them (checkout_why.payment_window)."""
+    first, last = payment_window(today)
     start, end = utc_window(first, last, tz)
     out: dict[str, Any] = {"from": first.isoformat(), "to": last.isoformat()}
     try:
