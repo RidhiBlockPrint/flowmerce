@@ -137,7 +137,8 @@ def bounce_summary(
     both periods (now and before), so a page new this time cannot make the store look changed.
     `best` is the BEST_TOP landing pages whose visitors bought most often (owner, 17 Dec 2026: "top
     5 best pages jo abhi kafi acha kar rahe hai"), from the same read: only pages with enough visits
-    (`min_sessions`) and at least one sale, so a page with a few lucky visits does not top it."""
+    (`min_sessions`) and at least one sale, so a page with a few lucky visits does not top it. Both
+    lists have the same columns, for the Overview's one Top pages table (owner, 19 Dec 2026)."""
     queries = {"pages": _pages_query(cur)}
     if base:
         queries["pages_prev"] = _pages_prev_query(base)
@@ -171,6 +172,10 @@ def bounce_summary(
                     row["bounce_change_pts"] is not None
                     and row["bounce_change_pts"] >= BOUNCE_FLAG_PTS
                 ),
+                "added_to_cart_rate": row["added_to_cart_rate"],
+                "conversion_rate": row["conversion_rate"],
+                "previous_conversion_rate": row["previous_conversion_rate"],
+                "conversion_change_pts": row["conversion_change_pts"],
             }
         )
     rose = [p for p in pages if p["bounce_flag"]]
@@ -205,28 +210,18 @@ def bounce_summary(
             ),
         },
         "top": pages[:BOUNCE_TOP],
-        "best": best_pages(compared, page_type),
+        "best": best_pages(pages, least),
         "rose": rose[:BOUNCE_ROSE_SHOWN],
         "rose_count": len(rose),
     }
 
 
-def best_pages(compared: list[dict[str, Any]], page_type: dict[str, str]) -> list[dict[str, Any]]:
-    """The BEST_TOP pages by conversion rate among those with enough visits and a sale; ties go to
-    the busier page (pure)."""
-    able = [r for r in compared if not r["too_few_sessions"] and (r["conversion_rate"] or 0) > 0]
-    able.sort(key=lambda r: (-r["conversion_rate"], -r["sessions"]))
-    return [
-        {
-            "path": r["label"],
-            "page_type": page_type.get(r["label"], "Other"),
-            "sessions": r["sessions"],
-            "conversion_rate": r["conversion_rate"],
-            "previous_conversion_rate": r["previous_conversion_rate"],
-            "conversion_change_pts": r["conversion_change_pts"],
-        }
-        for r in able[:BEST_TOP]
-    ]
+def best_pages(pages: list[dict[str, Any]], least: int) -> list[dict[str, Any]]:
+    """The BEST_TOP pages by conversion rate among those with at least `least` visits and a sale;
+    ties go to the busier page (pure)."""
+    able = [p for p in pages if p["sessions"] >= least and (p["conversion_rate"] or 0) > 0]
+    able.sort(key=lambda p: (-p["conversion_rate"], -p["sessions"]))
+    return able[:BEST_TOP]
 
 
 def landing_pages(

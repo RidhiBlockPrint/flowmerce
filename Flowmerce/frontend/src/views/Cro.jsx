@@ -18,7 +18,7 @@ import { LineChart } from '../components/charts';
 import { CroEmpty, CroGate, ExplainedError, KpiTile, RangeBar, Seg } from '../components/cro';
 import { RingBody } from '../components/dash';
 import { Gauge } from '../components/motion';
-import { BestPagesCard, DayStrip, GaugeCard, HealthTile, HeatmapCard, InfoMark, JourneyCard, LandingBounceCard, OrdersCard, SalesTile, TrendsRow, VisitsCard } from '../components/croOverview';
+import { DayStrip, GaugeCard, HealthTile, HeatmapCard, InfoMark, JourneyCard, OrdersCard, SalesTile, TopPagesCard, TrendsRow, VisitsCard } from '../components/croOverview';
 import { FunnelByPage, LandingCompare, PageDive, PagesDaily } from '../components/croLanding';
 import { PageGrid, StepCards, WhyCard } from '../components/croDropPoints';
 import { DateRangePicker } from '../components/croDates';
@@ -152,8 +152,8 @@ function trendRange(rq) {
 
 /* ------------------------------------------------------------------ Overview */
 /**
- * Overview (design A2): the last 14 days as calendar tiles, then orders, conversion and visits side by side, the
- * shopper journey and the monthly goal. The "Net sales by day" chart was removed on 2026-12-16 at the owner's request. "Do these first" and "What moved orders" were removed on
+ * Overview (design A2): the last 14 days as calendar tiles, the shopper journey (first since 19 Dec 2026), then orders,
+ * conversion and site health side by side, the top pages and the monthly goal. The "Net sales by day" chart was removed on 2026-12-16 at the owner's request. "Do these first" and "What moved orders" were removed on
  * 2026-12-08 at the owner's request (the longer "What to do next" card went on 2026-11-24); the actions live on the
  * Action plan tab. The strip always shows the store's latest
  * 14 days; the gauge's bands and the orders blocks read the 28 days ending on the last chosen day.
@@ -207,6 +207,10 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
     const all = [q, conv, conv28, trend, stripSales, stripConv, mtd, goal, pace, heat, trends, breakdown, health, bounce, seen];
     if (!all.every((x) => x.data !== null || x.error || !x.loading))
         return <OverviewLoading/>;
+    // Under the day strip since 19 Dec 2026 (the manager's note: "journey at the top"); on its own when the sales report
+    // failed, so the visits still show.
+    const journey = (<JourneyCard t={conv.data?.total} seen={seen.data}
+      actions={<button type="button" className="link-btn" style={{ fontSize: 15 }} onClick={() => onTab('conversion')}>See full funnel →</button>}/>);
     return (<div className={`col cro-page${updating ? ' cro-stale' : ''}`} style={{ gap: 18 }} aria-busy={updating || undefined}>
       <CroGate query={q}>
         {(d) => {
@@ -216,6 +220,7 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
               <DayStrip days={stripDays} startsOn={stripSales.data?.from} from={rq.from} to={rq.to} scale={scale} onPick={onPickDay} unit={unit} today={today} onUnit={onUnit}/>
               {/* the cards sit right under their date line (owner, 16 Dec 2026: "a little higher") */}
               <div className="muted small" style={{ marginBottom: -10 }}>{d.period_label} · {d.timezone} time{d.health.last_order_at ? ` · last order ${timeAgo(d.health.last_order_at)}` : ''}</div>
+              {journey}
               <div className="ov-trio">
                 <div className="ov-side"><SalesTile q={breakdown} onOpen={() => onTab('sales')}/><OrdersCard block={d.metrics.orders} days={days}/></div>
                 <GaugeCard value={value} scale={scale} single={rq.from === rq.to} revenue={d.metrics.revenue} aov={d.metrics.aov} perVisit={d.metrics.revenue_per_session}/>
@@ -225,11 +230,11 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
             </>);
         }}
       </CroGate>
-      <JourneyCard t={conv.data?.total} seen={seen.data}/>
-      <LandingBounceCard q={bounce} onOpen={() => onTab('landing')}/>
+      {q.error ? journey : null}
+      <TopPagesCard q={bounce} onOpen={() => onTab('landing')}/>
       <div className="ov-two">
-        {/* Best hours stays small (owner, 17 Dec 2026); the best pages under it fill the column beside Average order. */}
-        <div className="col ov-stack"><HeatmapCard q={heat}/><BestPagesCard q={bounce}/></div>
+        {/* Best hours' day rows grow so the card ends level with Average order beside it. */}
+        <div className="col ov-stack"><HeatmapCard q={heat}/></div>
         <TrendsRow q={trends}/>
       </div>
       <Card title="Monthly goal" sub={pace.data?.month ? 'This month and this week against the goal, by how sales usually fall.' : "This month's revenue against the goal you set, with today's pace."}>
@@ -758,7 +763,7 @@ function AdsLandingCard({ brand }) {
       actions={d.flagged_spend ? <span className="lane-chip lane-due">{money(d.flagged_spend, 'USD', 0)} on pages to fix</span> : null}>
       {d.pages.length ? <AdsLandingPhoneCards rows={rows}/> : null}
       {d.pages.length ? (<div className="table-wrap hide-sm"><table className="t compact sticky-first">
-        <thead><tr><th>Page</th><th className="r">Ad spend</th><th className="r hide-sm">Landing page views</th><th className="r">Conv. rate</th><th className="r hide-sm">Bounce rate</th>
+        <thead><tr><th>Page</th><th className="r">Amount spent</th><th className="r hide-sm">Landing page views</th><th className="r">Conv. rate</th><th className="r hide-sm">Bounce rate</th>
           <th className="r" title="What one landing page view cost">Cost / LPV</th><th className="r" title="The page's revenue per session minus the cost of a landing page view, before product costs">Left / LPV</th><th>Verdict</th></tr></thead>
         <tbody>{rows.map((r) => {
             const v = ADS_VERDICT[r.verdict] ?? ADS_VERDICT.ok;
@@ -791,7 +796,7 @@ function AdsLandingPhoneCards({ rows }) {
         return (<div key={r.path} className="ads-lp-card">
           <div className="ads-lp-top"><b className="ads-lp-path">{r.path}</b><span className={`lane-chip ${v.lane}`}>{v.label}</span></div>
           <div className="ads-lp-figs">
-            <div><span>Ad spend</span><b className="num">{money(r.spend, 'USD', 0)}</b></div>
+            <div><span>Amount spent</span><b className="num">{money(r.spend, 'USD', 0)}</b></div>
             <div><span>Conv. rate</span><b className="num">{r.conversion_rate === null ? '—' : pct(r.conversion_rate)}</b></div>
             <div><span>Left / LPV, before product cost</span><b className={`num ${left === null ? '' : left >= 0 ? 'chg-up' : 'chg-down'}`}>{left === null ? '—' : money(left)}</b></div>
           </div>

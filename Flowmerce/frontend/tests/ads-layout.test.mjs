@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { CAMPAIGN_COLUMNS, columnName } from '../src/lib/ads.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const view = read('../src/views/Ads.jsx');
@@ -13,7 +14,7 @@ const overview = read('../src/components/adsOverview.jsx');
 const tab = view.slice(view.indexOf('function OverviewTab'), view.indexOf('/* ------------------------------------------------------------------ Campaigns'));
 const grid = tab.slice(tab.indexOf('<div className="layout-grid ads-grid">'));
 // One entry per grid cell, in page order: its size class and the component or label it holds.
-const cells = [...grid.matchAll(/<div className="(span-\d+[^"]*)">\s*(?:<section[^>]*aria-label="([^"]+)"|<(TodayPlan|KpiTile|GoalTile|PlatformTable)\b(?: label=(?:"([^"]+)"|\{one \? `\$\{PLATFORM_LABEL\[d\.platform\]\} (ad spend)` : '([^']+)'\}))?)/g)]
+const cells = [...grid.matchAll(/<div className="(span-\d+[^"]*)">\s*(?:<section[^>]*aria-label="([^"]+)"|<(TodayPlan|KpiTile|GoalTile|PlatformTable)\b(?: label=(?:"([^"]+)"|\{one \? `\$\{PLATFORM_LABEL\[d\.platform\]\} (amount spent)` : '([^']+)'\}))?)/g)]
     .map((m) => [m[1], m[2] ?? m[3], m[4] ?? m[6]]);
 
 test('the Overview sits in the shared grid', () => {
@@ -21,9 +22,9 @@ test('the Overview sits in the shared grid', () => {
     assert.doesNotMatch(tab, /ads-kpi-row/, 'the four-across row is gone from this page');
 });
 
-test('the cells run strip, plan, Store sales, Ad spend, Blended ROAS, Daily goal, Meta and Google, charts', () => {
+test('the cells run strip, plan, Store sales, Amount spent, Blended ROAS, Daily goal, Meta and Google, charts', () => {
     assert.deepEqual(cells.map((c) => c[1] === 'KpiTile' ? `KpiTile:${c[2]}` : c[1]), [
-        'Store sales by day, week or month', 'TodayPlan', 'KpiTile:Store sales', 'KpiTile:Ad spend', 'KpiTile:Blended ROAS', 'GoalTile',
+        'Store sales by day, week or month', 'TodayPlan', 'KpiTile:Store sales', 'KpiTile:Amount spent', 'KpiTile:Blended ROAS', 'GoalTile',
         'PlatformTable', 'Ad spend and ROAS by day, Meta and Google',
     ]);
 });
@@ -52,7 +53,7 @@ test('every row adds up to twelve columns, so no row has a gap', () => {
 test('Meta against Google: both platforms, a store total row, the delivery columns and the plain lines', () => {
     assert.match(overview, /d\.platforms\.map\(\(p\) =>/);
     assert.match(overview, /className="ads-cmp-total"/);
-    for (const col of ['Share of spend', 'Sales it claims', 'Cost \/ purchase', 'CTR', 'CPM', 'CPC', 'ROAS, 14 days']) assert.match(overview, new RegExp(`>${col}<`));
+    for (const col of ['Share of spend', 'Sales it claims', 'Amount spent', 'Cost per purchase', 'CTR', 'CPM', 'CPC', 'ROAS, 14 days']) assert.match(overview, new RegExp(`>${col}<`));
     assert.match(overview, /d\.platform_lines\?\.length/);
     // Every figure cell carries its label, so the phone's one-card-a-platform view can show it.
     const table = overview.slice(overview.indexOf('export function PlatformTable'));
@@ -100,9 +101,32 @@ test('each figure is named for what it counts', () => {
     assert.match(tab, /<KpiTile label="Store sales" block=\{m\.sales_ex_bulk\}/, 'store sales leave bulk orders out, like blended ROAS beside it');
     assert.match(tab, /<KpiTile label="Blended ROAS" block=\{m\.mer_ex_bulk\}/);
     assert.match(overview, /<div className="ads-kpi-label">Daily goal · last 7 days/);
-    assert.match(overview, />Ad spend a day \(7-day avg\)</);
+    assert.match(overview, />Amount spent a day \(7-day avg\)</);
     assert.match(overview, /<span className="ads-meter-name">Blended ROAS<\/span>/);
     assert.match(overview, />Platform ROAS<\/th>/);
     assert.match(overview, /<div><span>Blended ROAS<\/span>/, 'the brand cards use the same name');
     assert.doesNotMatch(overview, /<th>ROAS<\/th>|Daily ad spend now/);
+});
+
+// Owner, 19 Dec 2026 (the manager's note): the Ads screens use Ads Manager's own names, so the same figure has the same
+// name in both. Names only: no figure, target or rule changed.
+test('Campaigns: Ads Manager names; names true for both as soon as a Google campaign is shown', () => {
+    const names = (set, anyGoogle) => CAMPAIGN_COLUMNS[set].map((col) => columnName(col, anyGoogle));
+    assert.deepEqual(names('money', false).slice(0, 3), ['Sales', 'Purchases', 'Cost per purchase']);
+    assert.deepEqual(names('delivery', false), ['Impressions', 'CPM', 'Outbound clicks', 'Outbound CTR', 'Cost per outbound click', 'Hook']);
+    assert.deepEqual(names('delivery', true), ['Impressions', 'CPM', 'Clicks', 'CTR', 'CPC', 'Hook']);
+    assert.deepEqual(names('funnel', false).filter((n) => /cart$|views|initiated/.test(n)), ['Landing page views', 'Adds to cart', 'Page → cart', 'Checkouts initiated', 'Cost/cart']);
+    assert.match(view, /const anyGoogle = campaigns\.some\(\(c\) => c\.platform === 'google'\);/);
+    assert.match(view, /th\('spend', 'Amount spent'\)\}\{th\('roas', anyGoogle \? 'ROAS' : 'Purchase ROAS'\)/);
+});
+
+test('the Ads screens no longer use the short or old names', () => {
+    assert.doesNotMatch(view, /'Purch\.'|'Spend'|"CPA"|'CPA'|fig\('(ROAS|CTR)'|label="(spend|CTR)"/);
+    assert.doesNotMatch(read('../src/components/adsAudiences.jsx'), /Meta ROAS|% of ad spend|>Spend</);
+});
+
+test('Meta beside Google: each phone card uses its own platform\'s names', () => {
+    assert.match(overview, /data-label=\{p\.platform === 'meta' \? 'Outbound CTR' : 'CTR'\}/);
+    assert.match(overview, /data-label=\{p\.platform === 'meta' \? 'Cost per outbound click' : 'CPC'\}/);
+    assert.match(overview, /data-label=\{p\.platform === 'meta' \? 'Purchase ROAS' : 'ROAS'\}/);
 });

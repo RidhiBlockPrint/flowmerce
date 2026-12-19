@@ -2,6 +2,30 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-19 (CRO and Home: the shopper journey on top, one Top pages table; Ads: Meta's names)
+
+### Added
+- **Home: the shopper journey** under the day strip (owner, 19 Dec 2026: "Haan, banao"; plan
+  `docs/plans/cro-overview-home-meta.md`): impressions, sessions, add to cart, checkout and purchases for the period's
+  complete days, both stores added on All, with a full funnel link per store. Today shows one line instead, since
+  Shopify gives sessions for complete days only. Someone without Ads sees it without Impressions. `GET /api/cro/home-period` carries `journey` and `seen`.
+- CRO Overview: "See full funnel" on the journey opens the Conversion tab on the same days.
+
+### Changed
+- **CRO Overview:** the shopper journey is first, under the day strip. "Bounce rate" and "Best pages now" are one
+  "Top pages" table with Most visited and Best converting. "Revenue per visit" is "Revenue per session".
+- "CTR" beside Impressions is "came to store" (also on Drop points): it counts Search and ads together, so it is not
+  Ads Manager's CTR.
+- **Ads: Meta's names** for the columns and figures (Amount spent, Purchase ROAS, Outbound clicks, Adds to cart,
+  Checkouts initiated and the rest). Names only: no calculation, target or rule changed. With a
+  Google campaign in the table the columns say Clicks, CTR, CPC and ROAS, true for both. Long headings wrap, so the Campaigns table is no wider than before.
+
+Load: no new request and no new Shopify read. First answers on the local app, before and after: Home yesterday, both
+stores (cold) 5.3 s and 5.2 s; Home 7 days, Ridhi 0.55 s and 0.55 s; Home 30 days, both stores 0.62 s and 0.68 s;
+landing-bounce 0.61 s and 0.61 s.
+
+Undo: revert the commit. No SQL, no setting.
+
 ## 2026-12-18 (Instagram: props, pinned comment, story frames, month counts, a printable brief)
 
 ### Added

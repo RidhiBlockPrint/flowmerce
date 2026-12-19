@@ -11,7 +11,7 @@ import { fmtCompact, fmtInt, timeAgo } from '../lib/format';
 import { BrandTag, Card, Empty, ErrorState, LoadingBlock, PageHead, Paged, Pill } from '../components/ui';
 import { BRAND_COLOR } from '../components/metrics';
 import { LineChart } from '../components/charts';
-import { AdFunnelTile, AdsTile, GoalTile, HomeStrip, ListCard, ListRow, MixTile, OpsRow, SalesHero, StoreTiles, brandLabel } from '../components/home';
+import { AdFunnelTile, AdsTile, GoalTile, HomeJourney, HomeStrip, ListCard, ListRow, MixTile, OpsRow, SalesHero, StoreTiles, brandLabel } from '../components/home';
 import { ExplainedError, Seg } from '../components/cro';
 import { MiniGrid, MiniStat, RingCard, SectionHead, TodoRow } from '../components/dash';
 
@@ -44,7 +44,7 @@ const CONTENT_STAGES = [
 /**
  * Home: the CEO view, layout "A · Bento" (owner, 2026-11-27; design-mockups/home-ceo/a-bento.html). One dashboard for
  * All, Ridhi and CPC, for a period (Today, Yesterday, 7 days, 30 days, Month to date) against the one before: a large
- * Sales tile, orders, average order, conversion and visits, a wide Ads tile, the brands' (or channels') shares, the
+ * Sales tile, orders, average order, conversion and sessions, a wide Ads tile, the brands' (or channels') shares, the
  * month's goal, and a small row of operations figures. Figures only: no headline sentence and no advice. On All both
  * brands are added together on the server (GET /api/cro/home-period, GET /api/ads/company). The to-do list, content
  * pipeline, blog clicks, brand report and automation runs are folded under "Show more" (GET /api/home,
@@ -86,6 +86,7 @@ export default function Home() {
 
       {!croOpen ? null : q.error && !h ? <ExplainedError error={q.error} onRetry={q.reload}/> : !h ? <LoadingBlock rows={8}/> : (<>
         <HomeStrip q={strip} unit={unit} onUnit={setUnit} scope={scope} picked={picked} onPick={pickTile}/>
+        <HomeJourney h={h} brands={brands} adsOpen={adsOpen}/>
         <div className="hb-grid">
           <SalesHero h={h} scope={scope}/>
           <StoreTiles h={h} scale={scale}/>

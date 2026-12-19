@@ -206,3 +206,14 @@ def _row(code: str, opening: str, spent: float = 50.0) -> dict[str, Any]:
     return {"code": code, "name": code, "opening": opening, "_life": Totals(spend=spent)}
 
 
+def test_the_funnel_steps_have_ads_managers_names() -> None:
+    """Home's Ad funnel reads as Ads Manager does (owner, 19 Dec 2026)."""
+    steps = metrics.funnel_drops({"impressions": 1000.0, "link_clicks": 50.0}, 10.0)
+    assert [s["label"] for s in steps] == [
+        "Impressions",
+        "Link clicks",
+        "Landing page views",
+        "Adds to cart",
+        "Checkouts initiated",
+        "Purchases",
+    ]
