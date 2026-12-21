@@ -252,7 +252,13 @@ def pages_off() -> list[str]:
         version_briefs_on,
     )
     from ..cro.config import checkout_why_on, competitors_on, team_tasks_on
-    from ..instagram.config import calendar_on, creator_work_on, sales_on, stage_panel_on
+    from ..instagram.config import (
+        calendar_on,
+        creator_work_on,
+        new_look_on,
+        sales_on,
+        stage_panel_on,
+    )
     from ..shipping.config import order_journey_on, production_page_on
     # One row per switch: the sidebar name and its reader, which only reads the environment. A new switched
     # page is one more row.
@@ -268,6 +274,7 @@ def pages_off() -> list[str]:
         ("instagramCreatorWork", creator_work_on),  # Instagram > Creators, Collaborations (17 Dec)
         ("instagramSales", sales_on),  # Instagram > Sales and tracked links (owner, 18 Dec 2026)
         ("instagramStagePanel", stage_panel_on),  # a post opens on its current stage (owner, 18 Dec 2026)
+        ("instagramNewLook", new_look_on),  # the Flowmerce look for Instagram (owner, 21 Dec 2026)
         ("croCheckoutWhy", checkout_why_on),  # a card on Cart & checkout (owner, 17 Dec 2026)
     )
     return [name for name, is_on in switches if not is_on()]

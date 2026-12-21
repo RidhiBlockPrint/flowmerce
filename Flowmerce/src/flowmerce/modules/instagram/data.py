@@ -53,6 +53,9 @@ IDEA_COLUMNS = (
     "archived,version,created_by,updated_by,updated_at"
 )
 MAX_ROWS = 500
+# Every step of a step's post, read beside it only for the step dots of the new look
+# (docs/plans/instagram-look.md, 2.2): the due day says whether the post's current step is late.
+POST_STEP_DOTS = f"steps:{STEP}(step,state,due_on)"
 
 _stores: dict[str, dict[str, Any]] = {}
 
@@ -168,16 +171,19 @@ def open_steps(
     owner: str | None = None,
     offset: int = 0,
     limit: int = MAX_ROWS,
+    post_extra: str = "",
     c: SupabaseClient | None = None,
 ) -> Page:
     """Open (To do) steps due from `since` (any date when None) up to `until`, soonest first; only
-    the given `steps`, only `owner`'s, when named. The page's total counts every match."""
+    the given `steps`, only `owner`'s, when named. `post_extra` names more of the post to read
+    (POST_STEP_DOTS). The page's total counts every match."""
     filters = [("due_on", f"lte.{until.isoformat()}")]
     if since is not None:
         filters.append(("due_on", f"gte.{since.isoformat()}"))
     if steps:
         filters.append(("step", f"in.({','.join(steps)})"))
-    return _open_steps(store_ids, filters + _owner(owner), "due_on.asc", offset, limit, c)
+    found = filters + _owner(owner)
+    return _open_steps(store_ids, found, "due_on.asc", (offset, limit), post_extra, c)
 
 
 def late_steps(
@@ -186,31 +192,35 @@ def late_steps(
     *,
     owner: str | None = None,
     limit: int = MAX_ROWS,
+    post_extra: str = "",
     c: SupabaseClient | None = None,
 ) -> Page:
     """Open steps due before `today`, most recent first, so on a long list the oldest fall off,
     never yesterday's. The page's total counts every late step."""
     filters = [("due_on", f"lt.{today.isoformat()}"), *_owner(owner)]
-    return _open_steps(store_ids, filters, "due_on.desc", 0, limit, c)
+    return _open_steps(store_ids, filters, "due_on.desc", (0, limit), post_extra, c)
 
 
 def _open_steps(
     store_ids: list[str],
     filters: list[tuple[str, str]],
     order: str,
-    offset: int,
-    limit: int,
+    window: tuple[int, int],
+    post_extra: str,
     c: SupabaseClient | None,
 ) -> Page:
-    """Open steps of posts not archived, each with its post and the words its warnings read."""
+    """Open steps of posts not archived, each with its post and the words its warnings read;
+    `window` is (offset, limit)."""
+    post = ",".join(part for part in (POST_BRIEF, CHECKED_COLUMNS, post_extra) if part)
     params = [
-        ("select", f"post_id,{STEP_COLUMNS},post:{POST}!inner({POST_BRIEF},{CHECKED_COLUMNS})"),
+        ("select", f"post_id,{STEP_COLUMNS},post:{POST}!inner({post})"),
         ("state", "eq.todo"),
         ("post.store_id", f"in.({','.join(store_ids)})"),
         ("post.archived", "eq.false"),
         *filters,
         ("order", order),
     ]
+    offset, limit = window
     return _client(c).select(STEP, params, count=True, offset=offset, limit=limit)
 
 

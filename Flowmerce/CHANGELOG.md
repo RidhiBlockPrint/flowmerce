@@ -2,6 +2,24 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-21 (Instagram: the Flowmerce look, phase A)
+
+### Added
+- **Today's plan** on Instagram > Today (owner, 21 Dec 2026: "Build phase A"; plan `docs/plans/instagram-look.md`):
+  a plan card in the Ads style with three figures (Late, Due today, Posts this week) counted from the Today answer
+  already loaded, one plain line and a stripe (red while anything is late, amber while something is due today). Late
+  shows its 5 most recent until "Show all late".
+- Work rows on Today, Scripting, Shoot & edit and Verification show the format's icon, the title, the post's six step
+  dots (done, skipped, now, late, to come) and the person as a chip; Done and Skip work as before. A Story icon of its
+  own. Behind `INSTAGRAM_NEW_LOOK` (off; on in the local `.env` only). While on, the work lists also read each post's
+  steps (step, state, due day): timed locally, no slower than with the switch off.
+
+### Changed
+- The format icons are kept in one place (`lib/instagram.js`); the calendar's Story cards show the new Story icon.
+
+### Undo
+- Set `INSTAGRAM_NEW_LOOK` off (or remove it) and restart; to take the code out, revert the commit on `next`.
+
 ## 2026-12-21 (Instagram switched on at the Droplet)
 
 ### Changed

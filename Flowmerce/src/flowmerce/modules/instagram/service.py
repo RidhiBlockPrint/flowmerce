@@ -26,7 +26,14 @@ from zoneinfo import ZoneInfo
 
 from ..shipping.supabase import SupabaseError
 from . import checks, data, week_series, workflow
-from .config import BRANDS, TEAM_TIMEZONE, creator_work_on, stage_panel_on, storefront
+from .config import (
+    BRANDS,
+    TEAM_TIMEZONE,
+    creator_work_on,
+    new_look_on,
+    stage_panel_on,
+    storefront,
+)
 
 log = logging.getLogger(__name__)
 
@@ -98,8 +105,9 @@ def today_page(brand: str, person: str, now: datetime) -> dict[str, Any]:
     frame = _frame(stores, now, stored)
     today = date.fromisoformat(frame["today"])
     until = today + timedelta(days=workflow.TODAY_HORIZON_DAYS)
-    late = data.late_steps(store_ids, today, owner=owner, limit=LATE_SHOWN)
-    coming = data.open_steps(store_ids, until, since=today, owner=owner)
+    extra = _step_dots_read()
+    late = data.late_steps(store_ids, today, owner=owner, limit=LATE_SHOWN, post_extra=extra)
+    coming = data.open_steps(store_ids, until, since=today, owner=owner, post_extra=extra)
     item = _step_reader(today)
     items = [item(r) for r in late.rows + coming.rows]
     month_posts = data.posts_between(store_ids, today.replace(day=1), _month_end(today))
@@ -110,6 +118,11 @@ def today_page(brand: str, person: str, now: datetime) -> dict[str, Any]:
         "ai": _ai_by_brand(month_posts, stores),
         "creators": _creator_reminders(stores, owner, today, {**frame, "stored": stored}),
     }
+
+
+def _step_dots_read() -> str:
+    """While the new look is on, the work lists also read each post's steps for its step dots."""
+    return data.POST_STEP_DOTS if new_look_on() else ""
 
 
 def _creator_reminders(
@@ -159,7 +172,12 @@ def work_page(brand: str, kind: str, page: int, now: datetime) -> dict[str, Any]
     today = date.fromisoformat(frame["today"])
     until = today + timedelta(days=WORK_STEP_HORIZON_DAYS)
     found = data.open_steps(
-        [s["id"] for s in stores], until, steps, offset=page * PAGE_SIZE, limit=PAGE_SIZE
+        [s["id"] for s in stores],
+        until,
+        steps,
+        offset=page * PAGE_SIZE,
+        limit=PAGE_SIZE,
+        post_extra=_step_dots_read(),
     )
     items = [_step_reader(today)(r) for r in found.rows]
     return {**frame, "kind": kind, "items": items, "total": found.total or len(items), "page": page}
@@ -591,13 +609,18 @@ def _stored_days_off(stored: Any) -> list[int]:
 
 # ------------------------------------------------------------------------------------------ shapes
 def _post_brief(post: dict[str, Any], today: date) -> dict[str, Any]:
-    steps = sorted(post.get("steps") or [], key=lambda s: workflow.STEPS.index(s["step"]))
+    steps = _in_order(post.get("steps") or [])
     return {
         **{k: post.get(k) for k in data.POST_BRIEF.split(",")},
         "brand": _brand_of(post["store_id"]),
         "steps": [{**s, "flag": workflow.flag(s, today)} for s in steps],
         "at_risk": workflow.at_risk(steps, today) and not post.get("archived"),
     }
+
+
+def _in_order(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A post's steps in workflow order (Idea first), whatever order the database gave them."""
+    return sorted(steps, key=lambda s: workflow.STEPS.index(s["step"]))
 
 
 def _post_words(post: dict[str, Any]) -> dict[str, Any]:
@@ -619,7 +642,18 @@ def _step_reader(today: date) -> Callable[[dict[str, Any]], dict[str, Any]]:
 
 
 def _step_item(row: dict[str, Any], today: date, confirmed: frozenset[str]) -> dict[str, Any]:
+    """One open step as the work lists show it; with the post's own steps when they were read
+    (the new look's step dots), each as step, state and due day."""
     post = row["post"]
+    steps = {"steps": _in_order(post["steps"])} if "steps" in post else {}
+    if steps and len(steps["steps"]) < len(workflow.STEPS):
+        # Quiet fallback (docs/plans/instagram-look.md, 5): the dots show the steps there are.
+        log.warning(
+            "Instagram post %s has %d of its %d steps; its step dots show only those.",
+            row["post_id"],
+            len(steps["steps"]),
+            len(workflow.STEPS),
+        )
     return {
         "post_id": row["post_id"],
         "step": row["step"],
@@ -636,6 +670,7 @@ def _step_item(row: dict[str, Any], today: date, confirmed: frozenset[str]) -> d
         "version": post["version"],
         "brand": _brand_of(post["store_id"]),
         "warnings": len(checks.open_warnings(post, confirmed)),
+        **steps,
     }
 
 

@@ -11,6 +11,9 @@ export const STEP_LABEL = { idea: 'Idea', script: 'Script', shoot: 'Shoot', edit
 export const STATE_LABEL = { todo: 'To do', done: 'Done', skipped: 'Skipped' };
 export const FLAG_TONE = { late: 'crit', soon: 'warn' };
 export const FLAG_LABEL = { late: 'Late', soon: 'Due soon' };
+/** The icon each format shows wherever a post is listed (owner, 21 Dec 2026; docs/plans/instagram-look.md). A format
+ * the team added itself shows the plain picture. */
+export const FORMAT_ICON = { reel: 'video', carousel: 'copy', image: 'image', story: 'story' };
 export const PAGE_TABS = ['today', 'calendar', 'ideas', 'scripting', 'shoot', 'verification', 'sales', 'creators', 'collabs', 'lists'];
 
 /** The address that opens a step where its work is done, with the post open on top: the browser's Back returns. */
@@ -244,12 +247,15 @@ export function postedUnchecked(post) {
     return currentStage(post) === 'posted' && stepState(post, 'verification') === 'todo';
 }
 
-/** The six dots of the stage line: each step 'done', 'skipped', 'current' or 'later'. */
-export function stageDots(post) {
+/** The six dots of the stage line: each step 'done', 'skipped', 'current' or 'later'. Given `today` (India's date,
+ * YYYY-MM-DD), the current step is 'late' once its due day has passed (docs/plans/instagram-look.md, 2.1); without it
+ * there is no late mark, as on the post panel. A post with no steps has no dots. */
+export function stageDots(post, today = '') {
+    if (!post.steps?.length) return [];
     const now = currentStage(post);
     return STAGE_ORDER.map((step) => {
         const state = stepState(post, step);
-        if (step === now) return { step, mark: 'current' };
+        if (step === now) return { step, mark: isLate(post, step, today) ? 'late' : 'current' };
         return { step, mark: state === 'done' || state === 'skipped' ? state : 'later' };
     });
 }
@@ -289,6 +295,12 @@ export function hasWords(value) {
 
 function stepState(post, step) {
     return (post.steps ?? []).find((s) => s.step === step)?.state;
+}
+
+/** A step still to do whose due day is before `today` (both YYYY-MM-DD, so they compare as text). */
+function isLate(post, step, today) {
+    const due = (post.steps ?? []).find((s) => s.step === step)?.due_on;
+    return Boolean(today && due && due < today);
 }
 
 // The few fields a stage asks for only in some posts: products on a product post's idea; a Story whose Script is

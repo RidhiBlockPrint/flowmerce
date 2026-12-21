@@ -3403,9 +3403,11 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ig-stages { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; list-style: none; margin: 0; padding: 0; }
 .ig-stage { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); text-align: center; min-width: 0; }
 .ig-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface); }
-.ig-stage.done .ig-dot { background: var(--ok); border-color: var(--ok); }
-.ig-stage.skipped .ig-dot { border-style: dashed; border-color: var(--muted); }
+/* The rows' small step dots (.ig-dots, the Instagram look below) share these colours. */
+.ig-stage.done .ig-dot, .ig-dots > .done { background: var(--ok); border-color: var(--ok); }
+.ig-stage.skipped .ig-dot, .ig-dots > .skipped { border-style: dashed; border-color: var(--muted); }
 .ig-stage.current { color: var(--ink); font-weight: 700; }
+.ig-dots > .current { background: var(--info); border-color: var(--info); }
 .ig-stage.current .ig-dot { border-color: var(--info); background: var(--info); box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--info); }
 .ig-preview { margin: 0; white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .ig-checks > summary, .ig-section > summary { cursor: pointer; }
@@ -3486,4 +3488,42 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 @media (max-width: 560px) {
   .dec { grid-template-columns: minmax(0, 1fr); padding: 14px; }
   .dec-foot .btn { width: 100%; justify-content: center; }
+}
+
+/* Instagram: the Flowmerce look (owner, 21 Dec 2026; docs/plans/instagram-look.md, phase A), while INSTAGRAM_NEW_LOOK is
+   on. Today's plan card borrows the Ads plan card (.ads-plan); rows show the format, the title, the post's six step dots
+   and the person. Colours are theme colours only, never Instagram's. */
+.ig-plan-title { font-family: var(--serif); font-weight: 400; font-size: 22px; margin: 0; }
+.ig-plan-controls { margin-left: auto; white-space: nowrap; }
+.ig-plan-body { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 28px; }
+.ig-plan-figs { display: grid; grid-template-columns: repeat(3, minmax(96px, auto)); gap: 4px 28px; }
+.ig-fig { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ig-fig-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.ig-tone-low { background: var(--theme-low-strong); } .ig-tone-usual { background: var(--theme-usual-strong); }
+.ig-tone-good { background: var(--theme-good-strong); }
+.ig-plan-line { margin: 0; color: var(--ink-2); font-size: 14.5px; max-width: 52ch; }
+.ig-plan-foot { display: flex; flex-wrap: wrap; gap: 6px 18px; padding-top: 10px; border-top: 1px solid var(--line-2); }
+.ig-rows { list-style: none; margin: 0; padding: 0; }
+.ig-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line-2); }
+.ig-rows > .ig-row:first-child { border-top: 0; }
+.ig-format { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-3); color: var(--ink-2); }
+.ig-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ig-row-title { border: 0; background: none; padding: 0; font: inherit; font-weight: 650; color: var(--ink); text-align: left; cursor: pointer;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ig-row-title:hover { text-decoration: underline; }
+.ig-row-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; font-size: 12.5px; color: var(--muted); }
+.ig-row-sub b { color: var(--ink-2); font-weight: 650; }
+.ig-row-tail { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.ig-dots { display: inline-flex; align-items: center; gap: 3px; list-style: none; margin: 0; padding: 0; }
+.ig-dots > li { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--surface); }
+.ig-dots > .late { background: var(--crit); border-color: var(--crit); }
+.ig-person { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); max-width: 150px; }
+.ig-person-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ig-initials { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 700;
+  background: var(--theme-primary-soft); color: var(--theme-primary); }
+@media (max-width: 760px) {
+  .ig-plan-controls { margin-left: 0; width: 100%; }
+  .ig-plan-figs { width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 12px; }
+  .ig-row { grid-template-columns: 34px minmax(0, 1fr); }
+  .ig-row-tail { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
 }

@@ -16,8 +16,8 @@ from typing import Any
 import httpx
 import pytest
 
-from flowmerce.modules.instagram import api, checks, data, service
-from flowmerce.modules.instagram.config import set_instagram_client
+from flowmerce.modules.instagram import api, checks, data, service, workflow
+from flowmerce.modules.instagram.config import new_look_on, set_instagram_client
 from flowmerce.modules.seo.util import HttpError
 from flowmerce.modules.shipping.config import ShippingConfig
 from flowmerce.modules.shipping.supabase import SupabaseClient, SupabaseError
@@ -72,6 +72,7 @@ class FakeDb:
         self.missing = missing
         self.failing: tuple[str, ...] = ()
         self.calls: list[tuple[str, str]] = []
+        self.select = ""
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         table = request.url.path.rsplit("/", 1)[-1]
@@ -84,6 +85,7 @@ class FakeDb:
         body = json.loads(request.content) if request.content else None
         rows = self.tables.setdefault(table, [])
         if request.method == "GET":
+            self.select = dict(params).get("select", "")  # what this read asked to embed
             found = [self._shaped(table, r) for r in rows if self._matches(r, params)]
             return httpx.Response(
                 200,
@@ -135,12 +137,16 @@ class FakeDb:
 
     def _shaped(self, table: str, row: dict[str, Any]) -> dict[str, Any]:
         if table == "ig_post":
-            steps = [s for s in self.tables.get("ig_post_step", []) if s["post_id"] == row["id"]]
-            return {**row, "steps": [dict(s) for s in steps]}
+            return {**row, "steps": self._steps_of(row["id"])}
         if table == "ig_post_step":
-            post = next(p for p in self.tables["ig_post"] if p["id"] == row["post_id"])
-            return {**row, "post": dict(post)}
+            post = dict(next(p for p in self.tables["ig_post"] if p["id"] == row["post_id"]))
+            if "steps:ig_post_step(" in self.select:  # the step's post, with its own steps
+                post["steps"] = self._steps_of(post["id"])
+            return {**row, "post": post}
         return dict(row)
+
+    def _steps_of(self, post_id: str) -> list[dict[str, Any]]:
+        return [dict(s) for s in self.tables.get("ig_post_step", []) if s["post_id"] == post_id]
 
     def post_row(self, post_id: str) -> dict[str, Any]:
         return next(p for p in self.tables["ig_post"] if p["id"] == post_id)
@@ -525,6 +531,76 @@ def test_a_post_sent_back_on_saturday_is_due_again_on_monday(db: FakeDb) -> None
     service.send_back(post["id"], {"to": "script", "note": "", "version": 1}, ALICE, saturday)
 
     assert db.steps(post["id"])["script"]["due_on"] == "2026-12-21"
+
+
+# ------------------------- the new look's step dots (docs/plans/instagram-look.md, 21 Dec 2026)
+def turn_on_new_look(monkeypatch: pytest.MonkeyPatch) -> None:
+    """INSTAGRAM_NEW_LOOK on (it counts only with INSTAGRAM_CALENDAR on); conftest.py starts every
+    test with it off."""
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    monkeypatch.setenv("INSTAGRAM_NEW_LOOK", "on")
+
+
+def test_with_the_new_look_today_rows_carry_their_posts_six_steps_in_order(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn_on_new_look(monkeypatch)
+    post = put_in_calendar(publish_day="2026-12-19")
+    db.tables["ig_post_step"].reverse()  # the database gives no order
+
+    rows = [i for g in service.today_page("all", "", NOW)["groups"].values() for i in g]
+
+    assert rows, "the post has steps due this week"
+    assert data.POST_STEP_DOTS == "steps:ig_post_step(step,state,due_on)"  # the due day: late dots
+    for row in rows:
+        assert [s["step"] for s in row["steps"]] == list(workflow.STEPS)
+        assert all({"step", "state", "due_on"} <= set(s) for s in row["steps"])
+    script = next(s for s in rows[0]["steps"] if s["step"] == "script")
+    assert script["due_on"] == db.steps(post["id"])["script"]["due_on"]
+
+
+def test_with_the_new_look_the_work_lists_carry_the_steps_too(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn_on_new_look(monkeypatch)
+    put_in_calendar(publish_day="2026-12-19")
+
+    page = service.work_page("all", "verification", 0, NOW)
+
+    assert [len(i["steps"]) for i in page["items"]] == [6]
+
+
+def test_without_the_new_look_rows_do_not_read_the_posts_steps(db: FakeDb) -> None:
+    put_in_calendar(publish_day="2026-12-19")
+
+    today = service.today_page("all", "", NOW)
+    work = service.work_page("all", "verification", 0, NOW)
+
+    rows = [i for g in today["groups"].values() for i in g] + work["items"]
+    assert rows and not any("steps" in i for i in rows)
+
+
+def test_with_the_new_look_a_post_missing_a_step_still_shows_the_other_five(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    turn_on_new_look(monkeypatch)
+    post = put_in_calendar(publish_day="2026-12-19")
+    db.tables["ig_post_step"] = [
+        s for s in db.tables["ig_post_step"] if (s["post_id"], s["step"]) != (post["id"], "idea")
+    ]
+
+    rows = [i for g in service.today_page("all", "", NOW)["groups"].values() for i in g]
+
+    assert rows and all([s["step"] for s in r["steps"]] == list(workflow.STEPS[1:]) for r in rows)
+    assert f"post {post['id']} has 5 of its 6 steps" in caplog.text
+
+
+def test_the_new_look_waits_for_the_instagram_module(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INSTAGRAM_NEW_LOOK", "on")
+    monkeypatch.delenv("INSTAGRAM_CALENDAR", raising=False)
+    assert not new_look_on()
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    assert new_look_on()
 
 
 # --------------------------------- the calmer panel's two rules (plan phase C, 18 Dec 2026)

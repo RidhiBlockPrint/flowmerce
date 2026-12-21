@@ -22,7 +22,7 @@ import { qs, useApi } from '../lib/api';
 import { useApp, useChangeable } from '../lib/app';
 import { useQueryChoice, useSearchParams } from '../lib/nav';
 import { fmtDay } from '../lib/format';
-import { FLAG_LABEL, FLAG_TONE, STAGE_LABEL, STAGE_ORDER, STAGE_SHORT, STEP_LABEL, aiLine, cardFacts, dayCards, dayEntries, filterPosts, labelOf, monthCountsLine, personName, purposeMix } from '../lib/instagram';
+import { FLAG_LABEL, FLAG_TONE, FORMAT_ICON, STAGE_LABEL, STAGE_ORDER, STAGE_SHORT, STEP_LABEL, aiLine, cardFacts, dayCards, dayEntries, filterPosts, labelOf, monthCountsLine, personName, purposeMix } from '../lib/instagram';
 import { MonthNav, WEEKDAYS, monthDays } from './calendar';
 import { NewPostDialog } from './instagramPost';
 import { FillMonthButton } from './instagramWeekSeries';
@@ -36,7 +36,6 @@ const byPostTime = (a, b) => String(a.publish_at).localeCompare(String(b.publish
 const PHONE_QUERY = '(max-width: 760px)';
 // Every stage a calendar card can show (archived posts are not on the calendar).
 const CALENDAR_STAGES = [...STAGE_ORDER, 'posted', 'finished'];
-const FORMAT_ICON = { reel: 'video', carousel: 'copy', image: 'image', story: 'clock' };
 const indiaMonth = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7);
 
 export function CalendarPage({ brand }) {

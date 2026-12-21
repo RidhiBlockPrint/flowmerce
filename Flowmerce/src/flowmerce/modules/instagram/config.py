@@ -66,6 +66,15 @@ def stage_panel_on() -> bool:
     return on and calendar_on()
 
 
+def new_look_on() -> bool:
+    """The Flowmerce look for Instagram (owner, 21 Dec 2026; plan: docs/plans/instagram-look.md):
+    Today's plan card and figures, format icons and step dots on the work rows. Off until
+    INSTAGRAM_NEW_LOOK=on, and only while INSTAGRAM_CALENDAR is on too. Switched off, the pages look
+    as before and the work lists stop reading each post's steps; it stores nothing."""
+    on = (os.environ.get("INSTAGRAM_NEW_LOOK") or "").strip().lower() in SWITCH_ON_WORDS
+    return on and calendar_on()
+
+
 def storefront(brand: str) -> str:
     """The brand's shop address (ridhiblockprint.com), from SEO's brand settings: defined once."""
     return str(seo_config.brands[brand].storefront_domain)

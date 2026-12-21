@@ -62,6 +62,7 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("INSTAGRAM_CREATOR_WORK", "on")
     monkeypatch.setenv("INSTAGRAM_SALES", "on")
     monkeypatch.setenv("INSTAGRAM_STAGE_PANEL", "on")
+    monkeypatch.setenv("INSTAGRAM_NEW_LOOK", "on")
     monkeypatch.setenv("CRO_CHECKOUT_WHY", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
 
@@ -85,6 +86,17 @@ def test_the_calmer_post_panel_shows_only_with_its_switch_and_the_calendar(app, 
     monkeypatch.setenv("INSTAGRAM_STAGE_PANEL", panel)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert ("instagramStagePanel" in pages_off) is old_panel
+
+
+@pytest.mark.parametrize(("calendar", "look", "old_look"), [("on", "", True), ("on", "off", True), ("", "on", True),
+                                                             ("on", "on", False)])
+def test_the_new_instagram_look_shows_only_with_its_switch_and_the_calendar(app, monkeypatch, calendar, look, old_look):
+    # Owner, 21 Dec 2026 (docs/plans/instagram-look.md): Today's plan card, format icons and step dots wait for
+    # INSTAGRAM_NEW_LOOK; until then the pages keep today's look.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", calendar)
+    monkeypatch.setenv("INSTAGRAM_NEW_LOOK", look)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramNewLook" in pages_off) is old_look
 
 
 @pytest.mark.parametrize(("setting", "card_off"), [("", True), ("off", True), ("on", False)])

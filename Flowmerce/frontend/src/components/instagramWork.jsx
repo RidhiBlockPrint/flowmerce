@@ -6,7 +6,9 @@
  *              (GET /api/instagram/work/<kind>, one request). Each row opens its post (?post=) and can be marked Done or
  *              Skipped there and then. Skipping is allowed: the calendar reminds, it never blocks (owner, 17 Dec 2026).
  *   StepRow    one open step as Today and these lists show it, with how many brand-rule warnings its post still has
- *              (plan 2.4: shown on the post, in Verification and as a line in Today).
+ *              (plan 2.4: shown on the post, in Verification and as a line in Today). While INSTAGRAM_NEW_LOOK is on
+ *              (docs/plans/instagram-look.md, 2.2) it is drawn as LookRow: format icon, title, the post's step dots
+ *              and the person as a chip; Done and Skip work the same way in both.
  *   PostRev    goes up when a post changed in its panel and the panel closed: each page then reads its list again
  *              (useReloadAfterPost), keeping its own filters.
  *   IgError    the pages' one way to show a failed read: the missing tables as a notice under Updates with what to
@@ -19,7 +21,8 @@ import { api, qs, useApi } from '../lib/api';
 import { useChangeable } from '../lib/app';
 import { useSearchParams } from '../lib/nav';
 import { fmtDay } from '../lib/format';
-import { FLAG_LABEL, FLAG_TONE, labelOf, personName } from '../lib/instagram';
+import { FLAG_LABEL, FLAG_TONE, initials, labelOf, personName } from '../lib/instagram';
+import { FormatIcon, StepDots, useNewLook } from './instagramLook';
 import { Notice } from './notices';
 import { useToast } from './overlays';
 import { BrandTag, Button, Card, Empty, ErrorState, LoadingBlock, Pill } from './ui';
@@ -66,6 +69,7 @@ export function WorkPage({ kind, brand }) {
 
 /** One open step: what, for which post, due when, whose; opens the post; Done and Skip there and then. */
 export function StepRow({ item, page, onSaved }) {
+    const newLook = useNewLook();
     const [, setSp] = useSearchParams();
     const canChange = useChangeable('instagram');
     const toast = useToast();
@@ -86,6 +90,36 @@ export function StepRow({ item, page, onSaved }) {
             if (e.status === 409) onSaved();
         } finally { setBusy(''); }
     };
+    // Done and Skip only for people who may change Instagram (access-on-screen.test.mjs pins this line).
+    const buttons = (<>{canChange ? (<span className="row" style={{ gap: 4 }}>
+        <Button size="sm" icon="check" loading={busy === 'done'} disabled={!!busy} onClick={() => mark('done')}>Done</Button>
+        <Button size="sm" variant="ghost" loading={busy === 'skipped'} disabled={!!busy} onClick={() => mark('skipped')}>Skip</Button>
+      </span>) : null}</>);
+    const Row = newLook ? LookRow : PlainRow;
+    return <Row item={item} page={page} open={open} buttons={buttons}/>;
+}
+
+/** The new look's row: format, title, step and days, the post's step dots, flags, the person, Done / Skip. */
+function LookRow({ item, page, open, buttons }) {
+    const who = personName(page.people, item.owner_id);
+    return (<li className="ig-row">
+      <FormatIcon format={item.format} lists={page.lists}/>
+      <div className="ig-row-main">
+        <button type="button" className="ig-row-title" onClick={open} title="Open the post">{item.title}</button>
+        <span className="ig-row-sub"><BrandTag id={item.brand}/><b>{item.step_label}</b> · due {fmtDay(item.due_on)} · posts {fmtDay(item.publish_day)}</span>
+      </div>
+      <div className="ig-row-tail">
+        <StepDots post={item} today={page.today}/>
+        {item.flag ? <Pill tone={FLAG_TONE[item.flag]}>{FLAG_LABEL[item.flag]}</Pill> : null}
+        {item.warnings ? <Pill tone="warn" title="Open the post to see the warnings">{item.warnings} to check</Pill> : null}
+        <span className="ig-person" title={who}><span className="ig-initials" aria-hidden="true">{initials(page.people, item.owner_id) || '?'}</span><span className="ig-person-name">{who}</span></span>
+        {buttons}
+      </div>
+    </li>);
+}
+
+/** The row as it was before the new look. */
+function PlainRow({ item, page, open, buttons }) {
     return (<li className="row-wrap" style={{ gap: 8, padding: '10px 0', borderTop: '1px solid var(--line-2)' }}>
       <BrandTag id={item.brand}/>
       <b>{item.step_label}</b>
@@ -97,10 +131,7 @@ export function StepRow({ item, page, onSaved }) {
       {item.flag ? <Pill tone={FLAG_TONE[item.flag]}>{FLAG_LABEL[item.flag]}</Pill> : null}
       {item.warnings ? <Pill tone="warn" title="Open the post to see the warnings">{item.warnings} to check</Pill> : null}
       <span className="muted small">{personName(page.people, item.owner_id)}</span>
-      {canChange ? (<span className="row" style={{ gap: 4 }}>
-        <Button size="sm" icon="check" loading={busy === 'done'} disabled={!!busy} onClick={() => mark('done')}>Done</Button>
-        <Button size="sm" variant="ghost" loading={busy === 'skipped'} disabled={!!busy} onClick={() => mark('skipped')}>Skip</Button>
-      </span>) : null}
+      {buttons}
     </li>);
 }
 

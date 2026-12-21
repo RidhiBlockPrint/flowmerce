@@ -1,10 +1,18 @@
-# Instagram: the Flowmerce look, with small Instagram touches (plan, waiting for the owner)
+# Instagram: the Flowmerce look, with small Instagram touches (plan, phase A built)
 
 Owner, 21 Dec 2026: "i want to optimize the user experience and visual graphics of the overall instagram module as it seems
 too outdates and imperfect. match it with our whole flowmerce theme with some instagram and social media small refrences
 into the theme and usage." A sample was shown in chat the same day; the owner said "Write the plan".
-Status: **written 21 Dec 2026, reviewed (sent back twice, fixed, then PASS), waiting for the owner's decisions (section 7). Nothing
-built.**
+Status: **written 21 Dec 2026, reviewed (sent back twice, fixed, then PASS). The owner said "Build phase A" (21 Dec
+2026), taken as the decisions D1-D7 as recommended. Phase A built behind `INSTAGRAM_NEW_LOOK`, on locally only, not
+released. Phases B, C and D wait until the owner has seen phase A.**
+
+Phase A as built, beside the plan: the switch is read where it is used (`useNewLook` in `instagramLook.jsx`, as the
+calendar reads `INSTAGRAM_STAGE_PANEL`), so `views/Instagram.jsx` did not change; `CreatorRing` and the caption, feed
+and engagement helpers come with phases C and D, not before; `instagramCalendar.jsx` changed by one import because
+`FORMAT_ICON` moved, so the calendar's Story cards show the new Story icon even with the switch off; the look's phone
+rules sit in its own `@media (max-width: 760px)` at the end of `globals.css`, as the Instagram panel's do (the page's
+760 px phone width), not in the shared phone block.
 
 The module has been live for the team since 21 Dec 2026 (all four Instagram switches on at the Droplet, including
 `INSTAGRAM_STAGE_PANEL`; Insta Reels role Full, Manager role View). This plan changes how the pages look and read, not
