@@ -179,6 +179,14 @@ SQL: `new-database-sql/instagram_gift_orders.sql` was RUN on the ERP database on
 Checked after: `ig_gift_order` empty, row security on, only the server's key may use it; `ig_gift_stock` has Ridhi
 6,271 sizes (2,577 listed at Amazon, 1,414 with stock) and CPC 1,966 (1,348 and 1,013), Amazon figures read 21 Dec
 11:27 UTC. On the local app (switch on): the page opens with 1 request of its own, 0.32 s warm (0.61 s on the first
-load after a restart); the creator search 0.30-0.33 s; a round's sizes 0.32-0.34 s. Not checked: a real test order
-(it writes a row to the ERP database, which needs the owner's yes), the size picker on real stock (none of 174 open
-rounds found has prints chosen yet), and a real phone.
+load after a restart); the creator search 0.30-0.33 s; a round's sizes 0.32-0.34 s.
+
+Real test order, 21 Dec 2026 (owner: "Make a test order", "you check yourself"): no open round had prints chosen, so
+four Ridhi best sellers were put on one imported Ridhi round (stage Gift sent) and taken off again afterwards (its
+history shows both saves). Of their 34 sizes, 32 were listed at Amazon and 5 had stock; exactly those 5 could be
+picked (one with 2 at Amazon allowed up to 2). RBP-GIFT-20261221-01 was made in the form: 1 Slate Blue Stripe
+tablecloth 60" x 60" (RTCB120-6060, 152 at Amazon as of 11:27 UTC), Standard, with a made-up note and address. Checked
+after: the order and its list hold no address or note, the server log has neither, the round has one history line
+"Test gift order RBP-GIFT-20261221-01 made, not sent", and its stage and Gift sent date are unchanged. The order is
+left in place as a test (Cancel is on the page). Not checked: Cancel on the ERP database (checked on the demo only),
+and a real phone.
