@@ -2,6 +2,18 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-21 (Instagram switched on at the Droplet)
+
+### Changed
+- The owner said "Switch them on": `INSTAGRAM_CALENDAR`, `INSTAGRAM_CREATOR_WORK`, `INSTAGRAM_SALES` and
+  `INSTAGRAM_STAGE_PANEL` added to the Droplet's `/opt/flowmerce/.env` and the app restarted (same image, c143d225).
+  Checked signed in: Today, Calendar, Ideas, Scripting, Shoot & edit, Verification, Sales, Creators, Collaborations,
+  Lists and one post open with no error; nothing saved.
+
+### Undo
+- Copy `/opt/flowmerce/.env.bak-20261221-instagram` back over `.env` (or delete the four lines) and restart with
+  `sudo /opt/flowmerce/deploy-flowmerce.sh <current tag>`.
+
 ## 2026-12-18 (Instagram: props, pinned comment, story frames, month counts, a printable brief)
 
 ### Added
