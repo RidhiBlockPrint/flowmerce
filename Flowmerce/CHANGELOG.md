@@ -2,6 +2,23 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-21 (Instagram > Content and lists of 15)
+
+### Added
+- **Instagram > Content** (owner, 21 Dec 2026: "all the pipeline of the content making ... in one tab named Content",
+  approved with "Start step 1"; `docs/plans/instagram-content-board.md`), behind `INSTAGRAM_CONTENT_PAGE` (on locally
+  only): Ideas, Script, Shoot & edit and Verification as four columns of one board, with the same buttons as their old
+  pages. Opening it is one request (`GET /api/instagram/content`, the shared settings read once and the four lists side
+  by side); each column pages on its own. The four old sidebar items step aside, and their old links open Content at
+  that column. Off: everything as before.
+
+### Changed
+- **Every long Instagram list shows 15 rows a page** with Previous / Next (owner, 21 Dec 2026: "break them into 10 or
+  15 items"): ideas, work steps, creators and gift rounds are now paged 15 at a time by the server (was 50), and
+  Today's groups and creator reminders, the Calendar list view, the Collaborations creator table, a creator's rounds
+  and history and a post's history page 15 at a time on screen. No switch; the Feed grid and the Calendar's day cards
+  stay as they were.
+
 ## 2026-12-21 (Instagram > Sales: sales from our own links)
 
 ### Added

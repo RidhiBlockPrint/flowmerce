@@ -8,14 +8,18 @@
  * or a gift round (?collab=) opening over the page the same way; hidden while INSTAGRAM_CREATOR_WORK is off.
  * Part 3 phase A (owner, 18 Dec 2026; docs/plans/instagram-sales-and-creator-finder.md): Sales, and the Tracked links on
  * Lists; hidden while INSTAGRAM_SALES is off.
+ * Content (owner, 21 Dec 2026; docs/plans/instagram-content-board.md): with INSTAGRAM_CONTENT_PAGE on, Ideas,
+ * Scripting, Shoot & edit and Verification are the columns of one board; their old addresses open it at that column
+ * (the address is rewritten in place, so Back is not doubled).
  * The whole module is hidden while INSTAGRAM_CALENDAR is off; the server answers "switched off" if opened anyway. */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApp, useBrandParam } from '../lib/app';
 import { closeStep, useSearchParams } from '../lib/nav';
-import { PAGE_TABS } from '../lib/instagram';
+import { pageFor } from '../lib/instagram';
 import { tabLabel } from '../lib/routes.mjs';
 import { CalendarPage } from '../components/instagramCalendar';
 import { CollabDrawer, CollabsPage } from '../components/instagramCollabs';
+import { ContentPage } from '../components/instagramContent';
 import { CreatorListsCard } from '../components/instagramCreatorLists';
 import { CreatorDrawer, CreatorsPage } from '../components/instagramCreators';
 import { IdeasPage } from '../components/instagramIdeas';
@@ -30,6 +34,7 @@ import { PageHead } from '../components/ui';
 const SUB = {
     today: 'What is late, due today and due this week. Steps can be skipped: this reminds, it never blocks.',
     calendar: 'Every post on its post date, or every step on the day it is due (All work).',
+    content: 'The work from idea to check: ideas, scripts, shoots and edits, and posts to check before they go out.',
     ideas: 'The idea bank: write, edit, archive, and put an idea in the calendar.',
     scripting: 'Scripts to write, soonest first.',
     shoot: 'Shoots and edits to do, soonest first.',
@@ -48,7 +53,16 @@ export default function Instagram() {
     const salesOn = !(me?.pagesOff ?? []).includes('instagramSales');
     // The calmer post panel (owner, 18 Dec 2026; docs/plans/instagram-post-panel.md), while INSTAGRAM_STAGE_PANEL is on.
     const stagePanelOn = !(me?.pagesOff ?? []).includes('instagramStagePanel');
-    const tab = PAGE_TABS.includes(sp.get('tab')) ? sp.get('tab') : 'today';
+    const contentOn = !(me?.pagesOff ?? []).includes('instagramContent');
+    const { tab, column: oldPage } = pageFor(sp.get('tab'), contentOn);
+    // An old work page's address (a bookmark, a step link) becomes Content at that column, in place.
+    useEffect(() => {
+        if (!oldPage) return;
+        const next = new URLSearchParams(window.location.search);
+        next.set('tab', 'content');
+        next.set('column', oldPage);
+        setSp(next, { replace: true });
+    }, [oldPage, setSp]);
     const post = sp.get('post');
     const creator = sp.get('creator');
     const collab = sp.get('collab');
@@ -75,6 +89,7 @@ export default function Instagram() {
       <PostRev.Provider value={rev}>
         {tab === 'today' ? <TodayPage brand={brand}/> : null}
         {tab === 'calendar' ? <CalendarPage brand={brand}/> : null}
+        {tab === 'content' ? <ContentPage key={brand ?? 'all'} brand={brand} column={oldPage || sp.get('column') || ''}/> : null}
         {tab === 'ideas' ? <IdeasPage brand={brand}/> : null}
         {['scripting', 'shoot', 'verification'].includes(tab) ? <WorkPage key={tab} kind={tab} brand={brand}/> : null}
         {tab === 'creators' ? <CreatorsPage brand={brand} open={open}/> : null}

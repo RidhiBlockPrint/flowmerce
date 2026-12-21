@@ -58,7 +58,10 @@ class FakeDb:
         "ig_post_step": {"due_by_hand": False, "state": "todo"},
         "ig_setting": {"version": 0},
     }
-    FILTERED = ("id", "code", "post_id", "version", "step", "key", "owner_id", "due_on", "state")
+    FILTERED = (
+        "id", "code", "post_id", "version", "step", "key", "owner_id", "due_on", "state",
+        "archived",
+    )
     OPS = {
         "eq": operator.eq,
         "lt": operator.lt,
@@ -131,7 +134,7 @@ class FakeDb:
         for key, value in params:
             op, _, wanted = value.partition(".")
             if key in self.FILTERED and op in self.OPS:
-                if not self.OPS[op](str(row.get(key)), wanted):
+                if not self.OPS[op](_as_text(row.get(key)), wanted):
                     return False
         return True
 
@@ -153,6 +156,11 @@ class FakeDb:
 
     def steps(self, post_id: str) -> dict[str, dict[str, Any]]:
         return {s["step"]: s for s in self.tables["ig_post_step"] if s["post_id"] == post_id}
+
+
+def _as_text(value: Any) -> str:
+    """A stored value as PostgREST writes it in a filter: true/false for a flag."""
+    return str(value).lower() if isinstance(value, bool) else str(value)
 
 
 @pytest.fixture
@@ -912,6 +920,89 @@ def test_a_lead_time_stored_as_a_bare_number_falls_back_and_says_why(
 
     assert page["lead_times"]["reel"]["idea"] == 14
     assert "lead times for reel" in caplog.text
+
+
+# ------------------------------- Content and lists of 15 (docs/plans/instagram-content-board.md)
+def idea(title: str) -> str:
+    body = {"id": str(uuid.uuid4()), "brand": "ridhi", "title": title}
+    made = service.create_idea(body, ALICE, NOW)
+    return str(made["idea"]["id"])
+
+
+def test_content_answers_each_column_exactly_as_its_own_page_does(db: FakeDb) -> None:
+    put_in_calendar()
+    idea("Napkin folds for a winter table")
+    shelved = idea("Last year's gift guide")
+    version = service.content_page("all", NOW)["ideas"]["ideas"][0]["version"]
+    service.update_idea(shelved, {"archived": True, "version": version}, ALICE, NOW)
+
+    board = service.content_page("all", NOW)
+
+    assert board["ideas"] == service.ideas_page("all", False, 0, NOW)
+    titles = [i["title"] for i in board["ideas"]["ideas"]]
+    assert "Napkin folds for a winter table" in titles
+    assert "Last year's gift guide" not in titles, "open ideas only"
+    for kind in ("scripting", "shoot", "verification"):
+        assert board[kind] == service.work_page("all", kind, 0, NOW), kind
+
+
+def test_content_reads_the_lists_and_the_team_once_for_all_four_columns(db: FakeDb) -> None:
+    put_in_calendar()
+    db.calls.clear()
+
+    service.content_page("all", NOW)
+
+    assert db.calls.count(("GET", "ig_list_item")) == 1
+    assert db.calls.count(("GET", "ig_setting")) == 1
+    assert db.calls.count(("GET", "ig_idea")) == 1
+    assert db.calls.count(("GET", "ig_post_step")) == 3, "one read per work column"
+
+
+def test_lists_come_fifteen_to_a_page_and_say_so(db: FakeDb) -> None:
+    for n in range(17):
+        idea(f"Idea {n:02d}")
+
+    first = service.ideas_page("all", False, 0, NOW)
+    second = service.ideas_page("all", False, 1, NOW)
+
+    assert (len(first["ideas"]), len(second["ideas"])) == (15, 2)
+    assert first["total"] == 17 and first["page_size"] == 15
+    assert not {i["id"] for i in first["ideas"]} & {i["id"] for i in second["ideas"]}
+
+
+def test_a_work_list_comes_fifteen_to_a_page(db: FakeDb) -> None:
+    for n in range(16):
+        put_in_calendar(title=f"Post {n:02d}")
+
+    page = service.work_page("all", "scripting", 0, NOW)
+
+    assert len(page["items"]) == 15 and page["total"] == 16 and page["page_size"] == 15
+
+
+def test_the_content_route_answers_not_found_while_its_switch_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    monkeypatch.setattr(api, "require_perm", lambda request, level: {"access": "full"})
+
+    with pytest.raises(HttpError) as refused:
+        api.content(None, "all")  # type: ignore[arg-type]
+
+    assert refused.value.status == 404 and "INSTAGRAM_CONTENT_PAGE" in str(refused.value)
+
+
+def test_the_content_route_answers_the_board_while_its_switch_is_on(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    monkeypatch.setenv("INSTAGRAM_CONTENT_PAGE", "on")
+    monkeypatch.setattr(api, "require_perm", lambda request, level: {"access": "view"})
+    put_in_calendar()
+
+    board = api.content(None, "ridhi")  # type: ignore[arg-type]
+
+    assert set(board) == {"ideas", "scripting", "shoot", "verification"}
+    assert board["scripting"]["total"] == 1
 
 
 # ------------------------------------------------------------------ the switch

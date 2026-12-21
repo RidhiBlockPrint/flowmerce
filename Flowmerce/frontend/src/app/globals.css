@@ -3630,3 +3630,18 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 /* Sales from our own links (owner, 21 Dec 2026): the format table and the top links side by side, one under the other
    on a narrow screen. */
 .ig-link-sales { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+/* Instagram > Content (owner, 21 Dec 2026; docs/plans/instagram-content-board.md): four columns in the order the work
+   goes, two by two on a middle width, one under the other on a phone. Columns share a height, so the board has no
+   ragged gaps; a narrow column puts a row's dots, person and buttons under its title. */
+.ig-board-frame { container-type: inline-size; }
+.ig-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.ig-board-col { display: flex; flex-direction: column; min-width: 0; scroll-margin-top: 72px; container-type: inline-size; }
+.ig-board-col > .card { flex: 1; margin: 0; }
+.ig-board-col.is-focus > .card { box-shadow: 0 0 0 2px var(--accent); }
+@container (max-width: 1180px) { .ig-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 640px) { .ig-board { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 520px) {
+  .ig-board-col .ig-row { grid-template-columns: 34px minmax(0, 1fr); }
+  .ig-board-col .ig-row-tail { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; }
+  .ig-board-col .ig-person-name { display: none; }
+}

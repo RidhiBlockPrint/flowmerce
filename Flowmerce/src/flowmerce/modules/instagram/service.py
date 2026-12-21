@@ -34,10 +34,12 @@ from .config import (
     stage_panel_on,
     storefront,
 )
+from .side_by_side import together
 
 log = logging.getLogger(__name__)
 
-PAGE_SIZE: Final = 50
+# Every long Instagram list shows 15 rows a page (owner, 21 Dec 2026: "10 or 15 items").
+PAGE_SIZE: Final = 15
 # Today shows at most this many late steps, most recent first, and says how many there are in all.
 LATE_SHOWN: Final = 200
 WORK_PAGES: Final = {
@@ -164,29 +166,60 @@ def calendar_page(brand: str, month: str, now: datetime) -> dict[str, Any]:
 
 def work_page(brand: str, kind: str, page: int, now: datetime) -> dict[str, Any]:
     """Scripting, Shoot & edit or Verification: the open steps of that kind, soonest first."""
-    steps = WORK_PAGES.get(kind)
-    if steps is None:
-        raise InputError(f"Unknown work list '{kind}': use scripting, shoot or verification.")
+    _work_steps(kind)
     stores = _stores(brand)
     frame = _frame(stores, now)
-    today = date.fromisoformat(frame["today"])
-    until = today + timedelta(days=WORK_STEP_HORIZON_DAYS)
-    found = data.open_steps(
-        [s["id"] for s in stores],
-        until,
-        steps,
-        offset=page * PAGE_SIZE,
-        limit=PAGE_SIZE,
-        post_extra=_step_dots_read(),
-    )
-    items = [_step_reader(today)(r) for r in found.rows]
-    return {**frame, "kind": kind, "items": items, "total": found.total or len(items), "page": page}
+    return {**frame, **_work_part(stores, frame, kind, page)}
 
 
 def ideas_page(brand: str, archived: bool, page: int, now: datetime) -> dict[str, Any]:
     """A page of the idea bank: the brand's ideas and those for both brands (every idea on All)."""
     stores = _stores(brand)
     frame = _frame(stores, now)
+    return {**frame, **_ideas_part(stores, archived, page)}
+
+
+def content_page(brand: str, now: datetime) -> dict[str, Any]:
+    """Content (owner, 21 Dec 2026; docs/plans/instagram-content-board.md): the first page of the
+    idea bank and of each work list, as one answer. The frame is read once; each column comes back
+    shaped exactly as its own address answers it, so the page files it there and pages it alone."""
+    stores = _stores(brand)
+    frame = _frame(stores, now)
+    ideas, *work = together(
+        lambda: _ideas_part(stores, False, 0),
+        *(lambda k=kind: _work_part(stores, frame, k, 0) for kind in WORK_PAGES),
+    )
+    columns = {"ideas": ideas, **dict(zip(WORK_PAGES, work, strict=True))}
+    return {key: {**frame, **part} for key, part in columns.items()}
+
+
+def _work_steps(kind: str) -> tuple[str, ...]:
+    steps = WORK_PAGES.get(kind)
+    if steps is None:
+        raise InputError(f"Unknown work list '{kind}': use scripting, shoot or verification.")
+    return steps
+
+
+def _work_part(
+    stores: list[dict[str, Any]], frame: dict[str, Any], kind: str, page: int
+) -> dict[str, Any]:
+    """One page of a work list's open steps, soonest first, without the frame."""
+    today = date.fromisoformat(frame["today"])
+    found = data.open_steps(
+        [s["id"] for s in stores],
+        today + timedelta(days=WORK_STEP_HORIZON_DAYS),
+        _work_steps(kind),
+        offset=page * PAGE_SIZE,
+        limit=PAGE_SIZE,
+        post_extra=_step_dots_read(),
+    )
+    items = [_step_reader(today)(r) for r in found.rows]
+    total = found.total or len(items)
+    return {"kind": kind, "items": items, "total": total, "page": page, "page_size": PAGE_SIZE}
+
+
+def _ideas_part(stores: list[dict[str, Any]], archived: bool, page: int) -> dict[str, Any]:
+    """One page of the idea bank, newest change first, without the frame."""
     store_id = stores[0]["id"] if len(stores) == 1 else None
     found = data.ideas(
         stores[0]["workspace_id"],
@@ -196,7 +229,8 @@ def ideas_page(brand: str, archived: bool, page: int, now: datetime) -> dict[str
         limit=PAGE_SIZE,
     )
     ideas = [{**i, "brand": _brand_of(i.get("store_id"))} for i in found.rows]
-    return {**frame, "ideas": ideas, "total": found.total or len(ideas), "page": page}
+    total = found.total or len(ideas)
+    return {"ideas": ideas, "total": total, "page": page, "page_size": PAGE_SIZE}
 
 
 def post_page(post_id: str, now: datetime) -> dict[str, Any]:

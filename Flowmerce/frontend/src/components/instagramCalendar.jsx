@@ -27,7 +27,7 @@ import { qs, useApi } from '../lib/api';
 import { useApp, useChangeable } from '../lib/app';
 import { useQueryChoice, useSearchParams } from '../lib/nav';
 import { fmtDay } from '../lib/format';
-import { FLAG_LABEL, FLAG_TONE, FORMAT_ICON, STAGE_LABEL, STAGE_ORDER, STAGE_SHORT, STEP_LABEL, aiLine, cardFacts, dayCards, dayEntries, filterPosts, labelOf, monthCountsLine, monthFormats, personName, purposeMix } from '../lib/instagram';
+import { FLAG_LABEL, FLAG_TONE, FORMAT_ICON, STAGE_LABEL, STAGE_ORDER, STAGE_SHORT, STEP_LABEL, IG_ROWS, aiLine, cardFacts, dayCards, dayEntries, filterPosts, labelOf, monthCountsLine, monthFormats, personName, purposeMix } from '../lib/instagram';
 import { filterChips, foldLine, monthRows } from '../lib/instagramLook';
 import { MonthNav, WEEKDAYS, monthDays } from './calendar';
 import { FeedView } from './instagramFeed';
@@ -36,7 +36,7 @@ import { NewPostDialog } from './instagramPost';
 import { FillMonthButton } from './instagramWeekSeries';
 import { IgError, useReloadAfterPost } from './instagramWork';
 import { Icon } from './Icon';
-import { BrandTag, Button, Card, Empty, LoadingBlock, Pill } from './ui';
+import { BrandTag, Button, Card, Empty, LoadingBlock, Paged, Pill } from './ui';
 
 const SHOWN_PER_DAY = 4;
 const byPostTime = (a, b) => String(a.publish_at).localeCompare(String(b.publish_at));
@@ -220,6 +220,11 @@ function Chip({ post, step, lists, onOpen }) {
 /** `cards` (while INSTAGRAM_STAGE_PANEL is on): each row says what a card says (StageRow); null keeps today's rows. */
 function PostList({ posts, lists, cards, onOpen }) {
     if (!posts.length) return <Empty icon="calendar" title="No posts this month">Use New post, or put an idea in the calendar from Ideas.</Empty>;
+    // 15 posts a page (owner, 21 Dec 2026); a new month or filter starts again at page 1.
+    return <Paged rows={posts} size={IG_ROWS} resetKey={posts.map((p) => p.id).join()}>{(rows) => <PostRows posts={rows} lists={lists} cards={cards} onOpen={onOpen}/>}</Paged>;
+}
+
+function PostRows({ posts, lists, cards, onOpen }) {
     if (cards) return (<ul className="col" style={{ listStyle: 'none', padding: 0, margin: 0, gap: 0 }}>
       {posts.map((p) => <StageRow key={p.id} post={p} lists={lists} cards={cards} onOpen={onOpen}/>)}</ul>);
     return (<ul className="col" style={{ listStyle: 'none', padding: 0, margin: 0, gap: 0 }}>{posts.map((p) => (

@@ -75,6 +75,15 @@ def new_look_on() -> bool:
     return on and calendar_on()
 
 
+def content_page_on() -> bool:
+    """Instagram > Content (owner, 21 Dec 2026; plan: docs/plans/instagram-content-board.md): one
+    board with Ideas, Script, Shoot & edit and Verification in place of the four pages. Off until
+    INSTAGRAM_CONTENT_PAGE=on, and only while INSTAGRAM_CALENDAR is on too. Switched off, the four
+    pages are back exactly as before; it stores nothing."""
+    on = (os.environ.get("INSTAGRAM_CONTENT_PAGE") or "").strip().lower() in SWITCH_ON_WORDS
+    return on and calendar_on()
+
+
 def storefront(brand: str) -> str:
     """The brand's shop address (ridhiblockprint.com), from SEO's brand settings: defined once."""
     return str(seo_config.brands[brand].storefront_domain)

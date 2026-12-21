@@ -14,7 +14,26 @@ export const FLAG_LABEL = { late: 'Late', soon: 'Due soon' };
 /** The icon each format shows wherever a post is listed (owner, 21 Dec 2026; docs/plans/instagram-look.md). A format
  * the team added itself shows the plain picture. */
 export const FORMAT_ICON = { reel: 'video', carousel: 'copy', image: 'image', story: 'story' };
-export const PAGE_TABS = ['today', 'calendar', 'ideas', 'scripting', 'shoot', 'verification', 'sales', 'creators', 'collabs', 'lists'];
+export const PAGE_TABS = ['today', 'calendar', 'content', 'ideas', 'scripting', 'shoot', 'verification', 'sales', 'creators', 'collabs', 'lists'];
+// Content (owner, 21 Dec 2026; docs/plans/instagram-content-board.md): with INSTAGRAM_CONTENT_PAGE on, the four work
+// pages are the columns of one board, in the order the work goes.
+export const CONTENT_COLUMNS = ['ideas', 'scripting', 'shoot', 'verification'];
+// Every long Instagram list shows 15 rows a page (owner, 21 Dec 2026); the server's pages say their own size.
+export const IG_ROWS = 15;
+
+/** The page an address's ?tab= opens, and the Content column it stands for: an old work page's address opens Content
+ * at that column while Content is on; Content's address opens Today while it is off; anything unknown opens Today. */
+export function pageFor(asked, contentOn) {
+    const tab = PAGE_TABS.includes(asked) ? asked : 'today';
+    if (contentOn && CONTENT_COLUMNS.includes(tab)) return { tab: 'content', column: tab };
+    if (!contentOn && tab === 'content') return { tab: 'today', column: '' };
+    return { tab, column: '' };
+}
+
+/** The last page's number (from 0) of a list of `total` rows, `size` a page; 0 for an empty list. */
+export function lastPage(total, size) {
+    return Math.max(0, Math.ceil((total || 0) / (size || IG_ROWS)) - 1);
+}
 
 /** The address that opens a step where its work is done, with the post open on top: the browser's Back returns. */
 export function stepHref(postId, step) {

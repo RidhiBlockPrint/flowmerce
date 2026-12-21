@@ -11,17 +11,18 @@
  * late first; each opens its round or creator over Collaborations or Creators.
  * While INSTAGRAM_NEW_LOOK is on (owner, 21 Dec 2026; docs/plans/instagram-look.md, 2.2) the page opens with Today's
  * plan card (three figures counted from this same answer), and Late shows its 5 most recent until "Show all late".
+ * Every list here shows 15 rows a page, with Previous / Next (owner, 21 Dec 2026).
  */
 import { useState } from 'react';
 import { qs, useApi } from '../lib/api';
 import { fmtDay } from '../lib/format';
-import { aiLine } from '../lib/instagram';
+import { IG_ROWS, aiLine } from '../lib/instagram';
 import { handleText } from '../lib/instagramCreators';
 import { LATE_FOLDED, lateShown, todayFigures } from '../lib/instagramLook';
 import { TodayPlan, useNewLook } from './instagramLook';
 import { useSearchParams } from '../lib/nav';
 import { IgError, StepRow, useReloadAfterPost } from './instagramWork';
-import { BrandTag, Card, Empty, LoadingBlock, Pill } from './ui';
+import { BrandTag, Card, Empty, LoadingBlock, Paged, Pill } from './ui';
 
 const PERSON_KEY = 'flowmerce.instagram.person';
 const GROUPS = [
@@ -51,9 +52,9 @@ export function TodayPage({ brand }) {
       {count ? GROUPS.filter(([k]) => d.groups[k].length).map(([k, label, tone]) => (
         <Card key={k} className="span-12" title={<>{label} <Pill tone={tone}>{k === 'late' ? d.late_total : d.groups[k].length}</Pill></>}
           sub={k === 'late' && d.late_total > d.groups.late.length ? `The ${d.groups.late.length} most recent of ${d.late_total} late steps. Older ones: Calendar, All work, Late only.` : null}>
-          <ul className="col" style={{ listStyle: 'none', padding: 0, margin: 0, gap: 0 }}>
-            {d.groups[k].map((it) => <StepRow key={`${it.post_id}:${it.step}`} item={it} page={d} onSaved={q.reload}/>)}
-          </ul>
+          <Paged rows={d.groups[k]} size={IG_ROWS}>{(rows) => (<ul className="col" style={{ listStyle: 'none', padding: 0, margin: 0, gap: 0 }}>
+            {rows.map((it) => <StepRow key={`${it.post_id}:${it.step}`} item={it} page={d} onSaved={q.reload}/>)}
+          </ul>)}</Paged>
         </Card>))
         : <div className="span-12"><Empty icon="checkCircle" title="Nothing due this week">{person ? 'Nothing is late or due in the next 7 days for this person.' : 'No step is late or due in the next 7 days.'}</Empty></div>}
       {d.creators ? <CreatorReminders groups={d.creators}/> : null}
@@ -74,9 +75,9 @@ function LookToday({ d, pick, onSaved }) {
           sub={lateSub(k, d, allLate)}
           actions={k === 'late' && d.groups.late.length > LATE_FOLDED ? (
             <button type="button" className="btn ghost sm" onClick={() => setAllLate(!allLate)}>{allLate ? 'Show the 5 most recent' : `Show all ${d.groups.late.length} late`}</button>) : null}>
-          <ul className="ig-rows">
-            {shown(k).map((it) => <StepRow key={`${it.post_id}:${it.step}`} item={it} page={d} onSaved={onSaved}/>)}
-          </ul>
+          <Paged rows={shown(k)} size={IG_ROWS} resetKey={k === 'late' ? String(allLate) : ''}>{(rows) => (<ul className="ig-rows">
+            {rows.map((it) => <StepRow key={`${it.post_id}:${it.step}`} item={it} page={d} onSaved={onSaved}/>)}
+          </ul>)}</Paged>
         </Card>)) : null}
       {d.creators ? <CreatorReminders groups={d.creators}/> : null}
     </div>);
@@ -117,13 +118,13 @@ function CreatorReminders({ groups }) {
         setSp(next);
     };
     return (<Card className="span-12" title={<>Creators <Pill>{items.length}</Pill></>} sub="Follow-ups, gift checks, content reminders and re-checks.">
-      {items.length ? (<ul className="col" style={{ listStyle: 'none', padding: 0, margin: 0, gap: 0 }}>{items.map((it) => (
+      {items.length ? (<Paged rows={items} size={IG_ROWS}>{(rows) => (<ul className="col" style={{ listStyle: 'none', padding: 0, margin: 0, gap: 0 }}>{rows.map((it) => (
         <li key={`${it.collab_id ?? it.creator_id}:${it.kind}`} className="row-wrap" style={{ gap: 8, padding: '8px 0', borderTop: '1px solid var(--line-2)' }}>
           <Pill tone={it.tone}>{it.group}</Pill>
           {it.brand === 'both' ? <Pill>Both</Pill> : <BrandTag id={it.brand}/>}
           <span>{it.label} <button type="button" className="link-btn" onClick={() => open(it)}>{handleText(it.handle)}</button></span>
           <span className="muted small">{fmtDay(it.due_on)}</span>
-        </li>))}</ul>)
+        </li>))}</ul>)}</Paged>)
         : <span className="muted small">Nothing about creators is late or due in the next 7 days.</span>}
     </Card>);
 }

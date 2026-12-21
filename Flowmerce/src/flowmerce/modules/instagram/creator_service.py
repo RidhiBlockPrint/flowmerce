@@ -99,7 +99,8 @@ def creators_page(
     if look:  # the creator ring of the new look (docs/plans/instagram-look.md, 2.5)
         counts = [_gifted_rounds(c) for c in found.rows]
         rows = [{**r, "gifted_rounds": n} for r, n in zip(rows, counts, strict=True)]
-    return {**frame, "creators": rows, "total": found.total or len(rows), "page": page}
+    total = found.total or len(rows)
+    return {**frame, "creators": rows, "total": total, "page": page, "page_size": cf.PAGE_SIZE}
 
 
 def _gifted_rounds(c: Mapping[str, Any]) -> int | None:

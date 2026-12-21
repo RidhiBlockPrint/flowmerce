@@ -254,6 +254,7 @@ def pages_off() -> list[str]:
     from ..cro.config import checkout_why_on, competitors_on, team_tasks_on
     from ..instagram.config import (
         calendar_on,
+        content_page_on,
         creator_work_on,
         new_look_on,
         sales_on,
@@ -275,6 +276,7 @@ def pages_off() -> list[str]:
         ("instagramSales", sales_on),  # Instagram > Sales and tracked links (owner, 18 Dec 2026)
         ("instagramStagePanel", stage_panel_on),  # a post opens on its current stage (owner, 18 Dec 2026)
         ("instagramNewLook", new_look_on),  # the Flowmerce look for Instagram (owner, 21 Dec 2026)
+        ("instagramContent", content_page_on),  # one Content board for the work (owner, 21 Dec 2026)
         ("croCheckoutWhy", checkout_why_on),  # a card on Cart & checkout (owner, 17 Dec 2026)
     )
     return [name for name, is_on in switches if not is_on()]

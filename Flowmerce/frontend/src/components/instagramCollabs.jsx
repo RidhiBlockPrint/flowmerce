@@ -6,7 +6,7 @@
  * days off. "Gift sent" is a date the team types (owner's decision 2A: Amazon MCF is left out).
  *
  *   CollabsPage    the period's results per brand (gifts sent, posts received, code orders and net sales from the
- *                  creator's discount code, gift cost per post) and the rounds of one stage group, 50 a page: one request.
+ *                  creator's discount code, gift cost per post) and the rounds of one stage group, 15 a page (owner, 21 Dec 2026): one request.
  *   WeeklyOutreach the last eight weeks per brand (outreach, agreed, gifts sent, posted, conversion), read only when
  *                  "Show weeks" is pressed (owner, 18 Dec 2026: replaces the CPC sheet "weekly influencer status").
  *   CollabDrawer   opens over the page from ?collab=<id>: the stages, what is due next, the round's details in one
@@ -20,7 +20,7 @@ import { useState } from 'react';
 import { qs, useApi } from '../lib/api';
 import { useChangeable } from '../lib/app';
 import { fmtDay, fmtInt } from '../lib/format';
-import { personName } from '../lib/instagram';
+import { IG_ROWS, personName } from '../lib/instagram';
 import { useSearchParams } from '../lib/nav';
 import {
     CLOSE_LABEL, GROUP_LABEL, PERIODS, centsToAmount, changedOnly, costPerPost, handleText, moneyLines, moneyText, postShareText, printsText, rateText, stageLabel, stageRows,
@@ -29,11 +29,10 @@ import { collabRates } from '../lib/instagramLook';
 import { CREATOR_SQL, ItemHistory, ListSelect, Messages, useRecordSave } from './instagramCreators';
 import { EngagementRate, useNewLook } from './instagramLook';
 import { Products } from './instagramPost';
-import { IgError, useReloadAfterPost } from './instagramWork';
+import { IgError, pageFoot, useReloadAfterPost } from './instagramWork';
 import { Drawer } from './overlays';
-import { BrandTag, Button, Card, Empty, ErrorState, Field, LoadingBlock, Pill } from './ui';
+import { BrandTag, Button, Card, Empty, ErrorState, Field, LoadingBlock, Paged, Pill } from './ui';
 
-const PAGE = 50;
 const GROUPS = ['', 'reaching', 'agreed', 'gifted', 'posted', 'closed'];
 // One line per stage, also on a phone: name, date, then Today and Skip.
 const STAGE_ROW = { display: 'grid', gridTemplateColumns: 'minmax(84px, 1fr) 150px 96px', gap: 6, alignItems: 'center' };
@@ -48,18 +47,13 @@ export function CollabsPage({ brand, open }) {
     if (q.error) return <IgError error={q.error} onRetry={q.reload} file={CREATOR_SQL}/>;
     if (!q.data) return <LoadingBlock rows={6}/>;
     const d = q.data;
-    const last = Math.max(0, Math.ceil(d.total / PAGE) - 1);
     return (<div className="layout-grid">
       <Results results={d.results} period={period} setPeriod={(p) => setPeriod(p)} open={open}/>
       <WeeklyOutreach brand={brand}/>
       <Card className="span-12" title="Gift rounds" sub={`${d.total} round${d.total === 1 ? '' : 's'}${group ? ` · ${GROUP_LABEL[group]}` : ' still open'}`}
         actions={<span className="seg sm" role="group" aria-label="Stage group">{GROUPS.map((g) => (
           <button key={g} type="button" aria-pressed={group === g} onClick={() => { setGroup(g); setPage(0); }}>{g ? GROUP_LABEL[g] : 'All open'}</button>))}</span>}
-        foot={last ? (<div className="row" style={{ gap: 8 }}>
-          <Button size="sm" variant="ghost" icon="chevronLeft" disabled={page === 0} onClick={() => setPage(page - 1)}>Newer</Button>
-          <span>Page {page + 1} of {last + 1}</span>
-          <Button size="sm" variant="ghost" icon="chevronRight" disabled={page >= last} onClick={() => setPage(page + 1)}>Older</Button>
-        </div>) : null}>
+        foot={pageFoot({ page, total: d.total, size: d.page_size, onPage: setPage })}>
         {d.collabs.length ? (<div className="table-wrap"><table className="t compact">
           <thead><tr><th>Creator</th><th>For</th><th className="num">Round</th><th>Stage</th><th>Next</th><th>Owner</th></tr></thead>
           <tbody>{d.collabs.map((r) => (<tr key={r.id}>
@@ -96,16 +90,16 @@ function Results({ results: r, period, setPeriod, open }) {
           </>)}
         </section>))}
       </div>
-      {r.creators.length ? (<div className="table-wrap" style={{ marginTop: 12 }}><table className="t compact">
+      {r.creators.length ? (<Paged rows={r.creators} size={IG_ROWS}>{(rows) => (<div className="table-wrap" style={{ marginTop: 12 }}><table className="t compact">
         <thead><tr><th>Creator</th><th className="num">Rounds</th><th className="num">Posts</th><th className="num" title="Likes and comments on a typical post ÷ followers">Engagement</th><th className="num">Code orders</th><th className="num">Net sales</th><th className="num">Rights given</th></tr></thead>
-        <tbody>{r.creators.map((c) => (<tr key={c.creator_id ?? 'removed'}>
+        <tbody>{rows.map((c) => (<tr key={c.creator_id ?? 'removed'}>
           <td>{c.creator_id ? <button type="button" className="link-btn" onClick={() => open('creator', c.creator_id)}>{handleText(c.handle)}</button> : <span className="muted">{c.label}</span>}</td>
           <td className="num">{c.rounds}</td><td className="num">{c.posts}</td><td className="num">{look ? <EngagementRate rate={c.engagement}/> : rateText(c.engagement)}</td>
           <td className="num">{r.sales_available ? fmtInt(c.code_orders) : '—'}</td>
           <td className="num">{r.sales_available ? moneyText(c.net) : '—'}</td>
           <td className="num">{c.rights_given}</td>
         </tr>))}</tbody>
-      </table></div>) : null}
+      </table></div>)}</Paged>) : null}
     </Card>);
 }
 

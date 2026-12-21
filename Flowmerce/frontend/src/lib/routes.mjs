@@ -24,6 +24,8 @@
  * it comes with the SEO & Blog change).
  * `switch` hides an item while the server lists that name in `pagesOff` (/api/auth/me): a page still behind a setting
  * (owner, 7 Dec 2026: In production stays out of the sidebar until SHIPPING_PRODUCTION_PAGE is on).
+ * `retiredBy` hides an item once that switch is on: a page another one replaces (owner, 21 Dec 2026: Instagram's four
+ * work pages leave the sidebar once Content is on).
  */
 export const NAV = [
     { id: 'home', kind: 'link', label: 'Home', to: '/', icon: 'home', end: true, blurb: 'Today across every module' },
@@ -132,10 +134,12 @@ export const NAV = [
     { id: 'instagram', kind: 'module', label: 'Instagram', to: '/instagram', icon: 'calendar', blurb: 'Post calendar and the work behind it', switch: 'instagramCalendar', items: [
         { to: '/instagram', tab: 'today', label: 'Today', icon: 'tasks', switch: 'instagramCalendar' },
         { to: '/instagram', tab: 'calendar', label: 'Calendar', icon: 'calendar', switch: 'instagramCalendar' },
-        { to: '/instagram', tab: 'ideas', label: 'Ideas', icon: 'star', switch: 'instagramCalendar' },
-        { to: '/instagram', tab: 'scripting', label: 'Scripting', icon: 'edit', switch: 'instagramCalendar' },
-        { to: '/instagram', tab: 'shoot', label: 'Shoot & edit', icon: 'video', switch: 'instagramCalendar' },
-        { to: '/instagram', tab: 'verification', label: 'Verification', icon: 'checkCircle', switch: 'instagramCalendar' },
+        // Owner, 21 Dec 2026 (docs/plans/instagram-content-board.md): one Content board in place of the four below.
+        { to: '/instagram', tab: 'content', label: 'Content', icon: 'workspace', switch: 'instagramContent' },
+        { to: '/instagram', tab: 'ideas', label: 'Ideas', icon: 'star', switch: 'instagramCalendar', retiredBy: 'instagramContent' },
+        { to: '/instagram', tab: 'scripting', label: 'Scripting', icon: 'edit', switch: 'instagramCalendar', retiredBy: 'instagramContent' },
+        { to: '/instagram', tab: 'shoot', label: 'Shoot & edit', icon: 'video', switch: 'instagramCalendar', retiredBy: 'instagramContent' },
+        { to: '/instagram', tab: 'verification', label: 'Verification', icon: 'checkCircle', switch: 'instagramCalendar', retiredBy: 'instagramContent' },
         // Part 3 phase A (owner, 18 Dec 2026; docs/plans/instagram-sales-and-creator-finder.md): what Instagram sold.
         { to: '/instagram', tab: 'sales', label: 'Sales', icon: 'trend', switch: 'instagramSales' },
         // Part 2 (owner, 17 Dec 2026; docs/plans/instagram-creators.md): influencer research and barter gifting.
@@ -163,13 +167,15 @@ export function itemActive(item, pathname, tab, end = false) {
 }
 
 /**
- * Whether the sidebar shows a menu item: the role may use it (`perm`) and no setting has switched it off (`switch`
- * named in `pagesOff`). `can` is the frame's permission check; `pagesOff` the names from /api/auth/me.
+ * Whether the sidebar shows a menu item: the role may use it (`perm`), no setting has switched it off (`switch` named
+ * in `pagesOff`) and the page that replaces it is not on yet (`retiredBy` named in `pagesOff`). `can` is the frame's
+ * permission check; `pagesOff` the names from /api/auth/me.
  */
 export function navItemShown(item, can, pagesOff = []) {
     const allowed = !item.perm || can(item.perm);
     const switchedOn = !item.switch || !pagesOff.includes(item.switch);
-    return allowed && switchedOn;
+    const stillNeeded = !item.retiredBy || pagesOff.includes(item.retiredBy);
+    return allowed && switchedOn && stillNeeded;
 }
 
 /**

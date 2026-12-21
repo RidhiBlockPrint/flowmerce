@@ -41,7 +41,7 @@ from . import (
     sales_service,
     service,
 )
-from .config import calendar_on, creator_work_on, new_look_on, sales_on
+from .config import calendar_on, content_page_on, creator_work_on, new_look_on, sales_on
 
 instagram = APIRouter(prefix="/api/instagram")
 
@@ -141,6 +141,16 @@ def work(request: Request, kind: str, brand: str = "all", page: str = "0") -> di
     """Scripting, Shoot & edit or Verification: the open steps of that kind."""
     require_perm(request, "view")
     return _call(lambda: service.work_page(brand, kind, _page(page), _now()))
+
+
+@instagram.get("/content")
+def content(request: Request, brand: str = "all") -> dict[str, Any]:
+    """Content: the first page of Ideas and of each work list in one answer (one request)."""
+    require_perm(request, "view")
+    if not content_page_on():
+        off = "The Content page is switched off (INSTAGRAM_CONTENT_PAGE)."
+        raise HttpError(404, off, "not_found")
+    return _call(lambda: service.content_page(brand, _now()))
 
 
 @instagram.get("/ideas")

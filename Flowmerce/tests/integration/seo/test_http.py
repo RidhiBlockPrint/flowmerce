@@ -63,6 +63,7 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("INSTAGRAM_SALES", "on")
     monkeypatch.setenv("INSTAGRAM_STAGE_PANEL", "on")
     monkeypatch.setenv("INSTAGRAM_NEW_LOOK", "on")
+    monkeypatch.setenv("INSTAGRAM_CONTENT_PAGE", "on")
     monkeypatch.setenv("CRO_CHECKOUT_WHY", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
 
@@ -97,6 +98,17 @@ def test_the_new_instagram_look_shows_only_with_its_switch_and_the_calendar(app,
     monkeypatch.setenv("INSTAGRAM_NEW_LOOK", look)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert ("instagramNewLook" in pages_off) is old_look
+
+
+@pytest.mark.parametrize(("calendar", "content", "four_pages"), [("on", "", True), ("on", "off", True), ("", "on", True),
+                                                                  ("on", "on", False)])
+def test_the_content_board_shows_only_with_its_switch_and_the_calendar(app, monkeypatch, calendar, content, four_pages):
+    # Owner, 21 Dec 2026 (docs/plans/instagram-content-board.md): Ideas, Scripting, Shoot & edit and Verification
+    # become one Content page once INSTAGRAM_CONTENT_PAGE is on; until then the sidebar keeps the four pages.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", calendar)
+    monkeypatch.setenv("INSTAGRAM_CONTENT_PAGE", content)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramContent" in pages_off) is four_pages
 
 
 @pytest.mark.parametrize(("setting", "card_off"), [("", True), ("off", True), ("on", False)])

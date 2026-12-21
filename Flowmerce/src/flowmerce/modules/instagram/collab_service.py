@@ -67,6 +67,7 @@ def collabs_page(brand: str, group: str, period: int, page: int, now: datetime) 
         "collabs": rows,
         "total": found.total or len(rows),
         "page": page,
+        "page_size": cf.PAGE_SIZE,
         "group": group,
         "results": _results(stores, frame, period, gifted),
     }
