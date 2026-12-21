@@ -1,5 +1,7 @@
-"""Instagram > Sales: the page's one answer and its "Where they landed" part (owner, 18 Dec 2026;
-plan: docs/plans/instagram-sales-and-creator-finder.md, phase A). The rules are in sales.py.
+"""Instagram > Sales: the page's one answer, its "Where they landed" part (owner, 18 Dec 2026;
+plan: docs/plans/instagram-sales-and-creator-finder.md, phase A) and its "Sales from our own links"
+part (owner, 21 Dec 2026; docs/plans/instagram-look.md, phase D). The rules are in sales.py and
+sales_links.py.
 
 Each brand is counted on its own store's days (Ridhi New York, CPC Phoenix): the chosen period ends
 on the store's today, against the same number of days before it. All adds the brands, money only
@@ -7,8 +9,9 @@ when they share a currency.
 
 Errors (one strategy for the page):
 - Loud: nothing; this page saves nothing and moves no money or stock.
-- Quiet: the views missing (instagram_sales.sql not run) or a read failing gives
-  {"available": false, "why": ...}, which the page shows as a Notice; the rest of Instagram works.
+- Quiet: the views missing (instagram_sales.sql or instagram_sales_links.sql not run) or a read
+  failing gives {"available": false, "why": ...}, which the page shows as a Notice (the links card
+  as a line in itself); the rest of Instagram works.
   The creator-code line alone failing shows "could not be read" beside the other figures.
 - Log only: the reason for each quiet fallback, and grouped rows whose amount cannot be read (store
   id and count, never a customer).
@@ -18,11 +21,12 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Final
 
 from ..shipping.supabase import SupabaseError
-from . import collabs, creator_frame, data, sales, sales_data, service, workflow
+from . import collabs, creator_frame, data, sales, sales_data, sales_links, service, workflow
 from . import creator_data as cdata
 from .config import creator_work_on
 from .side_by_side import together
@@ -32,6 +36,10 @@ log = logging.getLogger(__name__)
 MISSING_VIEWS: Final = (
     "The Instagram sales views are not in the database yet: run "
     "new-database-sql/instagram_sales.sql in Supabase, then reload."
+)
+MISSING_LINKS_VIEW: Final = (
+    "The view for sales from our own links is not in the database yet: run "
+    "new-database-sql/instagram_sales_links.sql in Supabase, then reload."
 )
 NOT_READ: Final = "The Instagram sales could not be read just now. Reload in a minute."
 
@@ -73,21 +81,80 @@ def sales_page(brand: str, period: Any, now: datetime) -> dict[str, Any]:
 
 def landing_pages(brand: str, period: Any, now: datetime) -> dict[str, Any]:
     """Where they landed: the top store pages Instagram visitors first opened in the period."""
-    days = sales.period_days(period)
-    stores = service._stores(brand)
-    todays = [workflow.team_today(now, s["timezone"]) for s in stores]
-    first = min(sales.period(t, days)[0] for t in todays)
+    p = _store_days(brand, period, now)
     try:
-        rows = sales_data.pages([s["id"] for s in stores], first, max(todays))
+        rows = sales_data.pages(p.store_ids, p.first, p.last)
     except SupabaseError as e:
         return {"available": False, "why": _why(e, "landing pages")}
-    inside = _in_own_period(rows, stores, todays, days)
-    pages = sales.top_pages(inside)
+    pages = sales.top_pages(_in_own_period(rows, p))
+    return {"available": True, "period": p.days, **_in_one_currency(p.stores, {"pages": pages})}
+
+
+def link_sales(brand: str, period: Any, now: datetime) -> dict[str, Any]:
+    """Sales from our own links: orders and net sales by post format, and the top links, in the
+    period, each store on its own days; money only when the brands share a currency."""
+    p = _store_days(brand, period, now)
+    try:
+        rows = sales_data.links(p.store_ids, p.first, p.last)
+    except SupabaseError as e:
+        why = _why(e, "sales from our own links", missing=MISSING_LINKS_VIEW)
+        return {"available": False, "why": why}
+    counted, unreadable = sales_links.counted_links(_in_own_period(rows, p))
+    if unreadable:
+        log.warning(
+            "Instagram sales from links: %d grouped rows left out, amount unreadable "
+            "(store, day): %s",
+            len(unreadable),
+            unreadable[:5],
+        )
+    formats = sales_links.by_format(counted)
+    parts = {"formats": formats, "links": sales_links.top_links(counted)}
+    return {
+        "available": True,
+        "period": p.days,
+        "orders": sum(f["orders"] for f in formats),
+        **_in_one_currency(p.stores, parts),
+    }
+
+
+# ------------------------------------------------------------------- the parts read when opened
+@dataclass(frozen=True)
+class StoreDays:
+    """The chosen period on each store's own days (Ridhi New York, CPC Phoenix): the stores and
+    their todays, side by side."""
+
+    days: int
+    stores: list[dict[str, Any]]
+    todays: list[date]
+
+    @property
+    def store_ids(self) -> list[str]:
+        return [s["id"] for s in self.stores]
+
+    @property
+    def first(self) -> date:
+        """The earliest first day of any store's period: the read starts here."""
+        return min(sales.period(t, self.days)[0] for t in self.todays)
+
+    @property
+    def last(self) -> date:
+        """The latest store's today: the read ends here."""
+        return max(self.todays)
+
+
+def _store_days(brand: str, period: Any, now: datetime) -> StoreDays:
+    days = sales.period_days(period)
+    stores = service._stores(brand)
+    return StoreDays(days, stores, [workflow.team_today(now, s["timezone"]) for s in stores])
+
+
+def _in_one_currency(stores: list[dict[str, Any]], parts: dict[str, Any]) -> dict[str, Any]:
+    """The parts with the brands' one currency; when the brands' currencies differ, the currency is
+    None and every money figure is emptied, as money is never added across currencies."""
     currencies = {str(s.get("currency") or "").strip() for s in stores}
-    if len(currencies) > 1:  # pages add the brands: money only in one currency
-        pages = [{**p, "net_cents": None} for p in pages]
-    one = next(iter(currencies)) if len(currencies) == 1 else None
-    return {"available": True, "period": days, "currency": one, "pages": pages}
+    if len(currencies) == 1:
+        return {**parts, "currency": next(iter(currencies))}
+    return {**sales.without_money(parts), "currency": None}
 
 
 # ------------------------------------------------------------------------------------------ brands
@@ -143,16 +210,16 @@ def _visits_or_why(
         return _why(e, "sales")
 
 
-def _why(e: SupabaseError, what: str) -> str:
+def _why(e: SupabaseError, what: str, missing: str = MISSING_VIEWS) -> str:
+    """The sentence the page shows for a failed read: `missing` names the SQL file to run when the
+    view is not in the database, otherwise reload."""
     log.warning("Instagram sales: the %s could not be read (%s): %s", what, e.state, e.message)
-    return MISSING_VIEWS if e.state == "schema_missing" else NOT_READ
+    return missing if e.state == "schema_missing" else NOT_READ
 
 
-def _in_own_period(
-    rows: list[dict[str, Any]], stores: list[dict[str, Any]], todays: list[date], days: int
-) -> list[dict[str, Any]]:
+def _in_own_period(rows: list[dict[str, Any]], p: StoreDays) -> list[dict[str, Any]]:
     """The rows that lie in their own store's period (the stores' todays may differ by a day)."""
-    bounds = {s["id"]: sales.period(t, days) for s, t in zip(stores, todays, strict=True)}
+    bounds = {s["id"]: sales.period(t, p.days) for s, t in zip(p.stores, p.todays, strict=True)}
     return [r for r in rows if _within(str(r["day"])[:10], bounds.get(str(r["store_id"])))]
 
 

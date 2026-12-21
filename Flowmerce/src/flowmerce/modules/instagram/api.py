@@ -41,7 +41,7 @@ from . import (
     sales_service,
     service,
 )
-from .config import calendar_on, creator_work_on, sales_on
+from .config import calendar_on, creator_work_on, new_look_on, sales_on
 
 instagram = APIRouter(prefix="/api/instagram")
 
@@ -186,6 +186,16 @@ def sales_pages(request: Request, brand: str = "all", period: str = "30") -> dic
     """Where they landed: the store pages Instagram visitors first opened (read when opened)."""
     user = require_perm(request, "view")
     out = _sales_call(lambda: sales_service.landing_pages(brand, period, _now()))
+    return out if sales.sees_money(user.get("access")) else sales.without_money(out)
+
+
+@instagram.get("/sales/links")
+def sales_links(request: Request, brand: str = "all", period: str = "30") -> dict[str, Any]:
+    """Sales from our own links: by post format and the top links (read when opened; new look)."""
+    user = require_perm(request, "view")
+    if not new_look_on():
+        raise HttpError(404, "Sales from our own links come with INSTAGRAM_NEW_LOOK.", "not_found")
+    out = _sales_call(lambda: sales_service.link_sales(brand, period, _now()))
     return out if sales.sees_money(user.get("access")) else sales.without_money(out)
 
 

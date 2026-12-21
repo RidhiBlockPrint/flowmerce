@@ -4,7 +4,8 @@
 // test_sales.py); these pin how the page shows the figures and how the tracked links are built.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { brandSplit, centsText, shareText, shortName, trackedLink, weekSeries } from '../src/lib/instagramSales.js';
+import { readFileSync } from 'node:fs';
+import { NO_FORMAT_NAME, brandSplit, centsText, formatName, linkName, shareText, shortName, trackedLink, weekSeries } from '../src/lib/instagramSales.js';
 import { PAGE_TABS } from '../src/lib/instagram.js';
 
 test('money hidden or not addable shows as a dash, never as zero', () => {
@@ -81,4 +82,27 @@ test('no link without a shop or a campaign word', () => {
 
 test('Sales is one of the Instagram pages the address can open', () => {
     assert.ok(PAGE_TABS.includes('sales'));
+});
+
+/* -------------------------------------------- sales from our own links (owner, 21 Dec 2026; instagram-look.md, phase D) */
+const salesSource = readFileSync(new URL('../src/components/instagramSales.jsx', import.meta.url), 'utf8');
+
+test('a format tag reads as words, and links without a post format are named as such', () => {
+    assert.equal(formatName('reel'), 'Reel');
+    assert.equal(formatName('static-post'), 'Static post');
+    assert.equal(formatName(''), NO_FORMAT_NAME);
+    assert.equal(formatName(null), NO_FORMAT_NAME);
+    assert.equal(formatName('-'), NO_FORMAT_NAME);
+});
+
+test('a link is named the way the team knows it', () => {
+    assert.equal(linkName('bio'), 'Bio link');
+    assert.equal(linkName('story'), 'Story link');
+    assert.equal(linkName('spring-quilt-reel'), 'spring-quilt-reel');
+    assert.equal(linkName(''), 'Untitled link');
+});
+
+test('the links card comes only with the new look and reads nothing until it is opened', () => {
+    assert.match(salesSource, /\{look \? <FromOurLinks brand=\{brand\} period=\{d\.period\}\/> : null\}/);
+    assert.match(salesSource, /useApi\(open \? `\/instagram\/sales\/links\$\{qs\(\{ brand, period \}\)\}` : null\)/);
 });

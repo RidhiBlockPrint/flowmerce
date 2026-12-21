@@ -43,9 +43,14 @@ for 50 creators), which is its own question. The followers bar runs on a log sca
 when only that is missing. The engagement dot (good, usual, low; D6) is also on the Collaborations results table. The
 results' four tiles go two by two when a brand's half of the card is narrow (both brands side by side); a figure
 never breaks inside itself, and code sales in two currencies take one line per currency, none hidden. With sales
-unreadable the money tile says "Not available". **Sales is unchanged:**
-section 2.5 asked for format icons on its tables, but its tables (lines and pages) have no post-format column to put
-them on; adding one would be a new read, not a look.
+unreadable the money tile says "Not available". **Sales:** section 2.5 asked for format icons on its tables, but its
+tables (lines and pages) have no post-format column to put them on. The owner then asked for a format read ("Plan a
+format read", 21 Dec 2026); a read-only count the same day found no order through our own links yet, and the owner
+said "Build it now". So Sales has a card of its own, "Sales from our own links", behind the same switch and read only
+when opened: orders and net sales by post format, and the top 5 links. Our tracked links already carry the post's
+short name (utm_campaign) and format (utm_content), and the order copy keeps both, so it needs one read-only view
+(`new-database-sql/instagram_sales_links.sql`, not run until the owner says so) and no new outside read. The card
+says that caption links cannot be tapped on Instagram, so most orders will come from Stories and the bio.
 
 The module has been live for the team since 21 Dec 2026 (all four Instagram switches on at the Droplet, including
 `INSTAGRAM_STAGE_PANEL`; Insta Reels role Full, Manager role View). This plan changes how the pages look and read, not

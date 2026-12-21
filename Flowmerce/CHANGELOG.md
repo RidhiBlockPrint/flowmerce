@@ -2,6 +2,21 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-21 (Instagram > Sales: sales from our own links)
+
+### Added
+- **"Sales from our own links"** on Instagram > Sales (owner, 21 Dec 2026: "Plan a format read", then "Build it now";
+  `docs/plans/instagram-look.md`, phase D), behind `INSTAGRAM_NEW_LOOK` (on locally only), read only when opened:
+  orders and net sales from our tracked links by post format, and the top 5 links (a post's short name, the bio or
+  Story link). Counts orders whose first visit came through a Flowmerce link (utm_source=instagram, utm_medium=social);
+  test, cancelled and fully refunded orders left out; money hidden from View only and not added across currencies.
+  New read-only view `new-database-sql/instagram_sales_links.sql` (**not run yet**; until then the card names the file
+  to run). A read-only count on 21 Dec 2026 found no order through our links yet.
+
+### Undo
+- Set `INSTAGRAM_NEW_LOOK` off and restart; to remove the view, run `instagram_sales_links_rollback.sql`; to take the
+  code out, revert the commit on `next`.
+
 ## 2026-12-21 (Instagram: the Flowmerce look, phase D)
 
 ### Added

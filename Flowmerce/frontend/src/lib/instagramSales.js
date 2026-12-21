@@ -71,3 +71,22 @@ export function trackedLink(shop, { campaign, content = '', page = '' }) {
 
 /** The shop with or without "www." (Shopify sends www. to the bare address). */
 const sameShop = (host, shop) => host.replace(/^www\./, '') === shop.replace(/^www\./, '');
+
+/*
+ * Sales from our own links (owner, 21 Dec 2026; docs/plans/instagram-look.md, phase D): names for the tags the server
+ * sends, already cleaned to small letters, digits and dashes (backend sales_links.tag).
+ */
+export const LINK_NAME = { bio: 'Bio link', story: 'Story link' };
+export const NO_FORMAT_NAME = 'Bio, Story and own-word links';
+
+/** A post format tag as words ("reel" → "Reel", "static-post" → "Static post"); the links without a post format get
+ * NO_FORMAT_NAME. */
+export function formatName(tag) {
+    const words = String(tag ?? '').replace(/-/g, ' ').trim();
+    return words ? words[0].toUpperCase() + words.slice(1) : NO_FORMAT_NAME;
+}
+
+/** A link's campaign tag as the team knows it: "Bio link", "Story link", else the post's short name or the own word. */
+export function linkName(campaign) {
+    return LINK_NAME[campaign] ?? (campaign || 'Untitled link');
+}
