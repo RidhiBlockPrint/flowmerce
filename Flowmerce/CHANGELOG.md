@@ -2,6 +2,25 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-21 (Instagram: the Flowmerce look, phase B)
+
+### Added
+- **Calendar, new look** (owner, 21 Dec 2026: "Build phase B"; plan `docs/plans/instagram-look.md`, 2.3), behind
+  `INSTAGRAM_NEW_LOOK` with `INSTAGRAM_STAGE_PANEL` (on locally only): each card shows the post's six step dots and a
+  larger format icon; one "Filters" button holds purpose, format, pillar, step and person, and each chosen filter
+  shows as a chip that clears with one click; "Late only" is a chip; in the current month, past weeks that show nothing
+  still open fold into one line ("1-13 Dec: no posts"; "all done" only when every post those days is finished), which
+  opens with a click; "This month" shows the feed total and each format as small figures with their icons (a format
+  no longer on Lists still counted).
+- **Feed**, a third view beside Month and List: the month's feed posts (no Stories) as a profile grid, three across,
+  newest first, each tile in its pillar's colour from Lists, with the format icon, title, day and a Late mark; beside it
+  each pillar's count (0 included; "No pillar" and "Other pillars" when any, so the counts add up) and how often the
+  same format runs twice in a row; the Posts / All work switch is hidden there. A tile opens its post.
+  Everything comes from the calendar's one existing request; no server change.
+
+### Undo
+- Set `INSTAGRAM_NEW_LOOK` off (or remove it) and restart; to take the code out, revert the commit on `next`.
+
 ## 2026-12-21 (Instagram: the Flowmerce look, phase A)
 
 ### Added

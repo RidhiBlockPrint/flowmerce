@@ -38,9 +38,10 @@ export function StepDots({ post, today }) {
     const dots = stageDots(post, today);
     if (!dots.length) return null;
     const says = dots.map(({ step, mark }) => `${STEP_LABEL[step]} ${MARK_WORD[mark]}`).join(', ');
-    return (<ol className="ig-dots" aria-label={`Steps: ${says}`} title={says}>
-      {dots.map(({ step, mark }) => <li key={step} className={mark}/>)}
-    </ol>);
+    // Spans, not a list: the dots also sit inside calendar cards, which are buttons.
+    return (<span className="ig-dots" role="img" aria-label={`Steps: ${says}`} title={says}>
+      {dots.map(({ step, mark }) => <span key={step} className={mark}/>)}
+    </span>);
 }
 
 /** `figures` from todayFigures(); `controls` sit at the right of the head; `foot` under the figures. */

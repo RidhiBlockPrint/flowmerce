@@ -73,12 +73,21 @@ export function purposeMix(mix, lists) {
  * "Feed posts 21 (Reel 15 · Carousel 6 · Single image 0) · Story days 10". Every feed format on Lists is named, even at
  * 0; a format no longer on Lists is still counted under its key. Counts only: no targets. */
 export function monthCountsLine(counts, lists) {
-    const formats = counts?.formats ?? {};
-    const listed = (lists?.format ?? []).filter((f) => f.key !== STORY_FORMAT).map((f) => `${f.label} ${formats[f.key] ?? 0}`);
-    const others = Object.entries(formats).filter(([k]) => k !== STORY_FORMAT && !(lists?.format ?? []).some((f) => f.key === k)).map(([k, n]) => `${k} ${n}`);
-    return `Feed posts ${counts?.feed ?? 0} (${[...listed, ...others].join(' · ')}) · Story days ${counts?.story_days ?? 0}`;
+    const m = monthFormats(counts, lists);
+    return `Feed posts ${m.feed} (${m.formats.map((f) => `${f.label} ${f.count}`).join(' · ')}) · Story days ${m.storyDays}`;
 }
-const STORY_FORMAT = 'story';
+
+/** The month's counts as parts, for the line above and the new look's figures (owner, 21 Dec 2026): { formats: [{ key,
+ * label, count }] (feed formats on Lists, then any no longer listed, under their key), feed, storyDays }. */
+export function monthFormats(counts, lists) {
+    const formats = counts?.formats ?? {};
+    const listedFeed = (lists?.format ?? []).filter((f) => f.key !== STORY_FORMAT);
+    const listed = listedFeed.map((f) => ({ key: f.key, label: f.label, count: formats[f.key] ?? 0 }));
+    const others = Object.entries(formats).filter(([k]) => k !== STORY_FORMAT && !(lists?.format ?? []).some((f) => f.key === k))
+        .map(([key, count]) => ({ key, label: key, count }));
+    return { formats: [...listed, ...others], feed: counts?.feed ?? 0, storyDays: counts?.story_days ?? 0 };
+}
+export const STORY_FORMAT = 'story';
 
 /** The organic-first line for one brand: "1 of 20 posts use AI-made media (5%)". */
 export function aiLine(ai) {

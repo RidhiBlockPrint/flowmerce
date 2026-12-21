@@ -1,11 +1,12 @@
 // Run with: node --test tests/instagram-look.test.mjs   (from the frontend folder; no packages needed)
-// The Flowmerce look for Instagram (owner, 21 Dec 2026; docs/plans/instagram-look.md), phase A: the step dots' late
-// mark, Today's three figures and the plan card's stripe and line, and the pages wired to the switch.
+// The Flowmerce look for Instagram (owner, 21 Dec 2026; docs/plans/instagram-look.md). Phase A: the step dots' late
+// mark, Today's three figures and the plan card's stripe and line. Phase B: the Calendar's folded past weeks, the Feed
+// preview's tiles and pillar counts, the filter chips. And the pages wired to the switch.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { FORMAT_ICON, stageDots } from '../src/lib/instagram.js';
-import { LATE_FOLDED, lateShown, planLine, planState, todayFigures } from '../src/lib/instagramLook.js';
+import { FORMAT_ICON, dayEntries, filterPosts, monthCountsLine, monthFormats, stageDots } from '../src/lib/instagram.js';
+import { LATE_FOLDED, backToBack, feedTiles, filterChips, foldLine, lateShown, monthRows, pillarColour, pillarCounts, planLine, planState, todayFigures } from '../src/lib/instagramLook.js';
 
 const ORDER = ['idea', 'script', 'shoot', 'editing', 'verification', 'post'];
 const TODAY = '2026-12-21';
@@ -119,4 +120,146 @@ test('the rows and Today follow the switch, and the old look stays for when it i
     assert.match(work, /<StepDots post=\{item\} today=\{page\.today\}\/>/);
     assert.match(source('components/instagramToday.jsx'), /if \(newLook\) return <LookToday /);
     assert.match(source('components/instagramLook.jsx'), /includes\('instagramNewLook'\)/);
+});
+/* ---------------------------------------------------------------- phase B: the Calendar */
+const DEC = '2026-12';
+/** The month grid's 42 days for December 2026 (Mon 30 Nov to Sun 10 Jan), as calendar.jsx's monthDays gives them. */
+const DEC_DAYS = Array.from({ length: 42 }, (_, i) => new Date(Date.UTC(2026, 10, 30 + i)).toISOString().slice(0, 10));
+/** A calendar post going out on `day`; `open` lists [step, due_on] still to do, the other steps are done. */
+const calPost = (id, day, open = [], extra = {}) => ({
+    id, publish_day: day, archived: false, format: 'reel', pillar: '', ...extra,
+    steps: ORDER.map((step) => { const due = open.find(([s]) => s === step)?.[1]; return { step, state: due ? 'todo' : 'done', due_on: due ?? day }; }),
+});
+/** The grid's rows for December as the page builds them: `mode` Posts or All work, `today` India's date. */
+const rowsFor = (posts, { today = TODAY, mode = 'posts', filters = {} } = {}) => {
+    const shown = filterPosts(posts, filters);
+    return monthRows(DEC_DAYS, { month: DEC, today, posts: shown, byDay: dayEntries(shown, mode, filters) });
+};
+const shape = (rows) => rows.map((r) => (r.fold ? `fold ${r.from}..${r.to} (${r.posts})` : r.days[0]));
+const dayMonth = (iso) => `${Number(iso.slice(8))} ${{ '11': 'Nov', '12': 'Dec', '01': 'Jan' }[iso.slice(5, 7)]}`;
+
+test('past weeks with nothing open fold into one line; this week and later stay', () => {
+    const rows = rowsFor([calPost('a', '2026-12-03'), calPost('b', '2026-12-10')]);
+    assert.deepEqual(shape(rows), ['fold 2026-12-01..2026-12-20 (2)', '2026-12-21', '2026-12-28', '2027-01-04']);
+    assert.equal(rows[0].days.length, 21, 'the folded line holds all three weeks, so "Show these weeks" brings them back');
+});
+
+test('in All work a past week with a late step stays open; in Posts the step shows on its post, so the week folds', () => {
+    const posts = [calPost('a', '2026-12-03'), calPost('late', '2026-12-28', [['script', '2026-12-15']])];
+    assert.deepEqual(shape(rowsFor(posts, { mode: 'work' })), ['fold 2026-12-01..2026-12-13 (1)', '2026-12-14', '2026-12-21', '2026-12-28', '2027-01-04']);
+    assert.equal(shape(rowsFor(posts))[0], 'fold 2026-12-01..2026-12-20 (1)', 'Posts: no blank week of empty days');
+});
+
+test('a past week whose post still has a step to do does not fold, and splits the folds around it', () => {
+    const posts = [calPost('open', '2026-12-09', [['post', '2026-12-30']])];
+    assert.deepEqual(shape(rowsFor(posts)),
+        ['fold 2026-12-01..2026-12-06 (0)', '2026-12-07', 'fold 2026-12-14..2026-12-20 (0)', '2026-12-21', '2026-12-28', '2027-01-04']);
+});
+
+test('a week of finished posts folds in Posts and in All work alike', () => {
+    const posts = [calPost('a', '2026-12-09'), calPost('b', '2026-12-11')];
+    assert.equal(shape(rowsFor(posts))[0], 'fold 2026-12-01..2026-12-20 (2)');
+    assert.equal(shape(rowsFor(posts, { mode: 'work' }))[0], 'fold 2026-12-01..2026-12-20 (2)');
+});
+
+test('nothing folds in another month, nor on a Monday before the week has passed', () => {
+    const plain = DEC_DAYS.filter((_, i) => i % 7 === 0);
+    assert.deepEqual(shape(rowsFor([], { today: '2027-01-02' })), plain, 'December seen from January');
+    assert.deepEqual(shape(rowsFor([], { today: '2026-11-30' })), plain, 'today is the first day shown');
+    assert.equal(shape(rowsFor([], { today: '2026-12-07' }))[0], 'fold 2026-12-01..2026-12-06 (0)', 'Sunday 6 Dec has passed on Monday 7 Dec');
+    assert.deepEqual(shape(rowsFor([], { today: '2026-12-23' })).slice(1, 3), ['2026-12-21', '2026-12-28'], 'mid-week, this week stays open');
+});
+
+test('the folded line says the days and the posts in plain words', () => {
+    assert.equal(foldLine({ from: '2026-12-01', to: '2026-12-13', posts: 4, allDone: true }, dayMonth), '1\u201313 Dec: 4 posts, all done');
+    assert.equal(foldLine({ from: '2026-12-01', to: '2026-12-06', posts: 1, allDone: true }, dayMonth), '1\u20136 Dec: 1 post, all done');
+    assert.equal(foldLine({ from: '2026-12-01', to: '2026-12-06', posts: 2, allDone: false }, dayMonth), '1\u20136 Dec: 2 posts, nothing due these days');
+    assert.equal(foldLine({ from: '2026-12-14', to: '2026-12-20', posts: 0 }, dayMonth), '14\u201320 Dec: no posts');
+    assert.equal(foldLine({ from: '2026-12-01', to: '2026-12-01', posts: 0 }, dayMonth), '1 Dec: no posts');
+});
+
+test('the feed leaves out Stories, archived posts and other months, newest first like a profile', () => {
+    const posts = [
+        calPost('old', '2026-12-03'), calPost('story', '2026-12-20', [], { format: 'story' }),
+        calPost('gone', '2026-12-18', [], { archived: true }), calPost('jan', '2027-01-02'),
+        calPost('late-day', '2026-12-20', [], { publish_at: '2026-12-20T18:00:00Z' }), calPost('early-day', '2026-12-20', [], { publish_at: '2026-12-20T09:00:00Z' }),
+    ];
+    assert.deepEqual(feedTiles(posts, DEC).map((p) => p.id), ['late-day', 'early-day', 'old']);
+    assert.deepEqual(feedTiles([], DEC), []);
+    assert.deepEqual(feedTiles(undefined, DEC), []);
+});
+
+test('a tile takes its pillar\'s colour from Lists; no pillar or no colour is neutral', () => {
+    const lists = { pillar: [{ key: 'styling', label: 'Styling', colour: '#c0563b' }, { key: 'bts', label: 'Behind the scenes', colour: '' }] };
+    assert.equal(pillarColour(lists, 'styling'), '#c0563b');
+    assert.equal(pillarColour(lists, 'bts'), '');
+    assert.equal(pillarColour(lists, ''), '');
+    assert.equal(pillarColour(lists, 'gone'), '');
+    assert.equal(pillarColour(undefined, 'styling'), '');
+});
+
+test('the feed counts each pillar in the team\'s order, a missing pillar as 0', () => {
+    const lists = { pillar: [{ key: 'styling', label: 'Styling', colour: '#c0563b' }, { key: 'bts', label: 'BTS' }, { key: 'old', label: 'Old', archived: true }] };
+    const tiles = [{ pillar: 'styling' }, { pillar: 'styling' }, { pillar: '' }];
+    assert.deepEqual(pillarCounts(tiles, lists).map((p) => [p.key, p.count, p.colour]), [['styling', 2, '#c0563b'], ['bts', 0, ''], [':none', 1, '']]);
+});
+
+test('two feed posts in a row with the same format count once each time', () => {
+    const tiles = ['reel', 'reel', 'image', 'reel', 'carousel', 'carousel', 'carousel'].map((format) => ({ format }));
+    assert.equal(backToBack(tiles), 3);
+    assert.equal(backToBack([{ format: 'reel' }]), 0);
+    assert.equal(backToBack([]), 0);
+});
+
+test('chosen filters show as chips with their names; none chosen gives none', () => {
+    const choices = { pillar: [{ key: 'styling', label: 'Styling' }], person: [{ key: 'u1', label: 'Asha Rao' }] };
+    assert.deepEqual(filterChips({ pillar: 'styling', person: 'u1', step: '', late: true }, choices),
+        [{ kind: 'pillar', label: 'Pillar: Styling' }, { kind: 'person', label: 'Person: Asha Rao' }]);
+    assert.deepEqual(filterChips({ format: 'gone' }, {}), [{ kind: 'format', label: 'Format: gone' }], 'a choice no longer listed still clears');
+    assert.deepEqual(filterChips({}, choices), []);
+});
+
+test('the Calendar\'s new look waits for both switches and keeps the old toolbar and grid otherwise', () => {
+    const cal = source('components/instagramCalendar.jsx');
+    assert.match(cal, /const look = useNewLook\(\) && stageCards;/);
+    assert.match(cal, /allowed: look \? \['month', 'list', 'feed'\] : \['month', 'list'\]/, 'Feed only with the new look');
+    assert.match(cal, /\{look \? <LookFilters /);
+    assert.match(cal, /cards\?\.look && !unfolded \? monthRows\(/);
+    assert.match(cal, /\{cards\.look \? <StepDots post=\{post\} today=\{cards\.today\}\/> : null\}/);
+    assert.match(cal, /\{look \? <FormatFigures .*: <span className="small"><b>Formats:<\/b> \{monthCountsLine\(/);
+});
+test('in All work, a folded week whose post still has work elsewhere is never called all done', () => {
+    // Asha's Script is done; someone else's Post step on the same post is still to do and late.
+    const p = calPost('p', '2026-12-02', [['post', '2026-12-02']]);
+    p.steps.find((s) => s.step === 'script').owner_id = 'asha';
+    p.steps.find((s) => s.step === 'post').owner_id = 'ravi';
+    const fold = rowsFor([p], { mode: 'work', filters: { person: 'asha' } })[0];
+    assert.equal(fold.fold, true);
+    assert.equal(foldLine(fold, dayMonth), '1\u201320 Dec: 1 post, nothing due these days');
+    // A step due before the grid's first day (25 Nov) is not on the grid, so the week folds, but its post is not done.
+    const early = calPost('e', '2026-12-03', [['script', '2026-11-25']]);
+    assert.equal(foldLine(rowsFor([early], { mode: 'work' })[0], dayMonth), '1\u201320 Dec: 1 post, nothing due these days');
+    assert.equal(foldLine(rowsFor([calPost('d', '2026-12-03')], { mode: 'work' })[0], dayMonth), '1\u201320 Dec: 1 post, all done');
+});
+
+test('the month\'s format figures keep a format no longer on Lists and the feed total, as the Formats line does', () => {
+    const lists = { format: [{ key: 'reel', label: 'Reel' }, { key: 'carousel', label: 'Carousel' }, { key: 'story', label: 'Story' }] };
+    const counts = { formats: { reel: 2, gif: 1, story: 4 }, feed: 3, story_days: 2 };
+    assert.deepEqual(monthFormats(counts, lists), { formats: [{ key: 'reel', label: 'Reel', count: 2 }, { key: 'carousel', label: 'Carousel', count: 0 }, { key: 'gif', label: 'gif', count: 1 }], feed: 3, storyDays: 2 });
+    assert.equal(monthCountsLine(counts, lists), 'Feed posts 3 (Reel 2 \u00b7 Carousel 0 \u00b7 gif 1) \u00b7 Story days 2');
+    assert.deepEqual(monthFormats(undefined, lists).formats.map((f) => f.count), [0, 0]);
+    assert.match(source('components/instagramCalendar.jsx'), /const m = monthFormats\(counts, lists\);/);
+});
+
+test('the pillar counts add up to the feed: no pillar and pillars no longer listed get rows of their own', () => {
+    const lists = { pillar: [{ key: 'styling', label: 'Styling', colour: '#c0563b' }, { key: 'old', label: 'Old', archived: true }] };
+    const tiles = [{ pillar: 'styling' }, { pillar: '' }, { pillar: '' }, { pillar: 'old' }, { pillar: 'gone' }];
+    const rows = pillarCounts(tiles, lists);
+    assert.deepEqual(rows.map((r) => [r.label, r.count]), [['Styling', 1], ['No pillar', 2], ['Other pillars', 2]]);
+    assert.equal(rows.reduce((n, r) => n + r.count, 0), tiles.length);
+    assert.deepEqual(pillarCounts([{ pillar: 'styling' }], lists).map((r) => r.label), ['Styling'], 'no empty extra rows');
+});
+
+test('Feed hides the Posts / All work switch, which does nothing there', () => {
+    assert.match(source('components/instagramCalendar.jsx'), /\{view === 'feed' \? null : <Seg label="Show" /);
 });
