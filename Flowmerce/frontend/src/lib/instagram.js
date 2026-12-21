@@ -14,7 +14,7 @@ export const FLAG_LABEL = { late: 'Late', soon: 'Due soon' };
 /** The icon each format shows wherever a post is listed (owner, 21 Dec 2026; docs/plans/instagram-look.md). A format
  * the team added itself shows the plain picture. */
 export const FORMAT_ICON = { reel: 'video', carousel: 'copy', image: 'image', story: 'story' };
-export const PAGE_TABS = ['today', 'calendar', 'content', 'ideas', 'scripting', 'shoot', 'verification', 'sales', 'creators', 'collabs', 'lists'];
+export const PAGE_TABS = ['today', 'calendar', 'content', 'ideas', 'scripting', 'shoot', 'verification', 'sales', 'creators', 'collabs', 'gifts', 'lists'];
 // Content (owner, 21 Dec 2026; docs/plans/instagram-content-board.md): with INSTAGRAM_CONTENT_PAGE on, the four work
 // pages are the columns of one board, in the order the work goes.
 export const CONTENT_COLUMNS = ['ideas', 'scripting', 'shoot', 'verification'];

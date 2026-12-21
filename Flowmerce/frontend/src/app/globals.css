@@ -3645,3 +3645,14 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .ig-board-col .ig-row-tail { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; }
   .ig-board-col .ig-person-name { display: none; }
 }
+/* Instagram > Gift orders on phones (owner, 21 Dec 2026; docs/plans/instagram-gift-orders.md 1.6): each order and each
+   size becomes a card, its cells labelled from data-label, so Quantity and Cancel are in reach without sideways scrolling. */
+@media (max-width: 640px) {
+  .ig-gift-t thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .ig-gift-t, .ig-gift-t tbody { display: block; }
+  .ig-gift-t tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; padding: 12px 0; border-top: 1px solid var(--line-2); }
+  .ig-gift-t tbody tr:first-child { border-top: 0; }
+  .ig-gift-t td { padding: 0; border: 0; text-align: left; }
+  .ig-gift-t td.ig-gift-wide { grid-column: 1 / -1; }
+  .ig-gift-t td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); }
+}

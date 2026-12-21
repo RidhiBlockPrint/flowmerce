@@ -145,6 +145,8 @@ export const NAV = [
         // Part 2 (owner, 17 Dec 2026; docs/plans/instagram-creators.md): influencer research and barter gifting.
         { to: '/instagram', tab: 'creators', label: 'Creators', icon: 'users', switch: 'instagramCreatorWork' },
         { to: '/instagram', tab: 'collabs', label: 'Collaborations', icon: 'send', switch: 'instagramCreatorWork' },
+        // Owner, 21 Dec 2026 (docs/plans/instagram-gift-orders.md): gift orders through Amazon MCF, TEST ONLY for now.
+        { to: '/instagram', tab: 'gifts', label: 'Gift orders', icon: 'truck', switch: 'instagramGifts' },
     ], advanced: [
         { to: '/instagram', tab: 'lists', label: 'Lists', icon: 'settings', switch: 'instagramCalendar' },
     ] },

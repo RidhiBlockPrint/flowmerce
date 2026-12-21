@@ -11,6 +11,8 @@
  * Content (owner, 21 Dec 2026; docs/plans/instagram-content-board.md): with INSTAGRAM_CONTENT_PAGE on, Ideas,
  * Scripting, Shoot & edit and Verification are the columns of one board; their old addresses open it at that column
  * (the address is rewritten in place, so Back is not doubled).
+ * Gift orders (owner, 21 Dec 2026; docs/plans/instagram-gift-orders.md), TEST ONLY: hidden while INSTAGRAM_GIFT_ORDERS
+ * is off; a round's Send a gift opens it with that round's form (?tab=gifts&gift_round=<id>).
  * The whole module is hidden while INSTAGRAM_CALENDAR is off; the server answers "switched off" if opened anyway. */
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useBrandParam } from '../lib/app';
@@ -22,6 +24,7 @@ import { CollabDrawer, CollabsPage } from '../components/instagramCollabs';
 import { ContentPage } from '../components/instagramContent';
 import { CreatorListsCard } from '../components/instagramCreatorLists';
 import { CreatorDrawer, CreatorsPage } from '../components/instagramCreators';
+import { GiftOrdersPage } from '../components/instagramGifts';
 import { IdeasPage } from '../components/instagramIdeas';
 import { ListsPage } from '../components/instagramLists';
 import { PostDrawer } from '../components/instagramPost';
@@ -41,6 +44,7 @@ const SUB = {
     verification: 'Posts to check before they go out. Send one back to Script or Editing with a note.',
     creators: 'Creators to gift: the numbers you read on the profile, the four gates, the score and the decision.',
     collabs: 'Barter gift rounds, never paid: reaching out, the gift, the post and what its code sold.',
+    gifts: 'Test mode: gift orders for creators as Amazon MCF will take them. Nothing is sent to Amazon yet.',
     sales: 'Orders and net sales Instagram brought, by how the buyer first arrived: our ads or our own posts, bio and stories.',
     lists: 'Purposes, pillars, formats, lead times and days off, for both brands; the creator lists and the tracked links.',
 };
@@ -84,6 +88,13 @@ export default function Instagram() {
         next.set(key, id);
         setSp(next);
     };
+    // The round a Send a gift button opened the form for leaves the address once the form closes.
+    const clearGiftRound = () => {
+        if (!new URLSearchParams(window.location.search).has('gift_round')) return;
+        const next = new URLSearchParams(window.location.search);
+        next.delete('gift_round');
+        setSp(next, { replace: true });
+    };
     return (<div>
       <PageHead title={tab === 'today' ? 'Instagram' : `Instagram · ${tabLabel('/instagram', tab)}`} sub={SUB[tab]}/>
       <PostRev.Provider value={rev}>
@@ -95,6 +106,7 @@ export default function Instagram() {
         {tab === 'creators' ? <CreatorsPage brand={brand} open={open}/> : null}
         {tab === 'collabs' ? <CollabsPage brand={brand} open={open}/> : null}
         {tab === 'sales' ? <SalesPage brand={brand}/> : null}
+        {tab === 'gifts' ? <GiftOrdersPage brand={brand} startRound={sp.get('gift_round') ?? ''} clearStart={clearGiftRound}/> : null}
         {tab === 'lists' ? <ListsPage brand={brand} more={(page) => (<>
           {creatorWorkOn ? <CreatorListsCard/> : null}
           {salesOn ? <TrackedLinksCard brands={page.brands}/> : null}

@@ -2,6 +2,21 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-21 (Instagram > Gift orders, test only)
+
+### Added
+- **Instagram > Gift orders, TEST ONLY** (owner, 21 Dec 2026: "Make the page for MCF order ... make it for testing
+  first"; plan approved with "Approve as recommended, build it"; `docs/plans/instagram-gift-orders.md`), behind
+  `INSTAGRAM_GIFT_ORDERS` (on locally only, needs `INSTAGRAM_CREATOR_WORK`): a Gift orders page after Collaborations
+  and a "Send a gift" button on each open round (Full access only). The team picks up to 5 sizes of the round's prints
+  (3 of each at most, only sizes Amazon holds by Flowmerce's last stock read), the shipping speed, the packing-slip note
+  and a US address; everything is checked as Amazon MCF will check it, the address and the note are then dropped, and
+  the order is saved as a test with the store day's number (for example RBP-GIFT-20261221-01, never the creator's name).
+  Nothing is sent to Amazon, and the round's Gift sent date is not set; the round's history gets "Test gift order ...
+  made, not sent" (and "... cancelled"). New table `flowmerce.ig_gift_order` and view `ig_gift_stock` in
+  `new-database-sql/instagram_gift_orders.sql`, run on the ERP database on 21 Dec 2026 at the owner's yes. On a phone
+  the list and the sizes are cards. Off: the page and the button disappear and the routes answer 404.
+
 ## 2026-12-21 (Instagram > Content and lists of 15)
 
 ### Added

@@ -3,7 +3,8 @@
  * Instagram > Collaborations (owner, 17 Dec 2026; docs/plans/instagram-creators.md): barter gift rounds, never paid.
  * One round is one creator and one brand, from Shortlisted through reaching out, the gift, the post, rights and Closed.
  * Every stage can be dated or skipped by hand; the server works out what is due next from the team's timings and
- * days off. "Gift sent" is a date the team types (owner's decision 2A: Amazon MCF is left out).
+ * days off. "Gift sent" is a date the team types (owner's decision 2A: Amazon MCF is left out). Send a gift (owner, 21 Dec
+ * 2026) opens Instagram > Gift orders with the round's form, TEST ONLY: it never sets Gift sent (decision M1).
  *
  *   CollabsPage    the period's results per brand (gifts sent, posts received, code orders and net sales from the
  *                  creator's discount code, gift cost per post) and the rounds of one stage group, 15 a page (owner, 21 Dec 2026): one request.
@@ -18,13 +19,14 @@
  */
 import { useState } from 'react';
 import { qs, useApi } from '../lib/api';
-import { useChangeable } from '../lib/app';
+import { useApp, useChangeable } from '../lib/app';
 import { fmtDay, fmtInt } from '../lib/format';
 import { IG_ROWS, personName } from '../lib/instagram';
 import { useSearchParams } from '../lib/nav';
 import {
     CLOSE_LABEL, GROUP_LABEL, PERIODS, centsToAmount, changedOnly, costPerPost, handleText, moneyLines, moneyText, postShareText, printsText, rateText, stageLabel, stageRows,
 } from '../lib/instagramCreators';
+import { giftParams, giftable } from '../lib/instagramGifts';
 import { collabRates } from '../lib/instagramLook';
 import { CREATOR_SQL, ItemHistory, ListSelect, Messages, useRecordSave } from './instagramCreators';
 import { EngagementRate, useNewLook } from './instagramLook';
@@ -197,6 +199,7 @@ function CollabBody({ page, onSaved, onReload, openCreator }) {
         {r.content_due ? <span className="small">Content due {fmtDay(r.content_due)}{r.content_due_by_hand ? ' (typed)' : ''}</span> : null}
         {r.close_outcome ? <Pill>{CLOSE_LABEL[r.close_outcome]}</Pill> : null}
         {r.archived ? <Pill tone="warn">Archived</Pill> : null}
+        {canChange ? <SendGift round={r}/> : null}
       </div>
       {r.next.length ? (<ul className="col small" style={{ margin: 0, paddingLeft: 18, gap: 2 }}>
         {r.next.map((n) => <li key={n.kind}><b>{n.label} {handleText(r.handle)}</b> · {fmtDay(n.due_on)}{n.due_on < page.today ? <> <Pill tone="crit">Late</Pill></> : null}</li>)}</ul>) : null}
@@ -298,6 +301,15 @@ function CodeResults({ code, hasCode }) {
     else if (!code.available) body = 'Code sales could not be read just now; try again later.';
     else body = `${fmtInt(code.orders)} order${code.orders === 1 ? '' : 's'} · ${moneyText({ [code.currency]: code.net_cents })}${code.window ? ` · ${fmtDay(code.window[0])} to ${fmtDay(code.window[1])}` : ' · kept from before the creator was forgotten'}`;
     return (<section aria-label="Code results"><h3 className="card-title">Code results</h3><p className="small" style={{ margin: 0 }}>{body}</p></section>);
+}
+
+/** Send a gift (owner, 21 Dec 2026; docs/plans/instagram-gift-orders.md): opens Gift orders with this round's form,
+ * while INSTAGRAM_GIFT_ORDERS is on and the round is open. Test only: nothing goes to Amazon. */
+function SendGift({ round }) {
+    const { me } = useApp();
+    const [, setSp] = useSearchParams();
+    if ((me?.pagesOff ?? []).includes('instagramGifts') || !giftable(round)) return null;
+    return <Button size="xs" icon="truck" onClick={() => setSp(giftParams(window.location.search, round.id))}>Send a gift</Button>;
 }
 
 /** "Plan a reshare": a post in the calendar (purpose Community), linked to the round; pressed twice, one post. */

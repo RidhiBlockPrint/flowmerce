@@ -84,6 +84,17 @@ def content_page_on() -> bool:
     return on and calendar_on()
 
 
+def gift_orders_on() -> bool:
+    """Instagram > Gift orders, TEST ONLY (owner, 21 Dec 2026; plan:
+    docs/plans/instagram-gift-orders.md): the social media team makes a gift order for a round, as
+    Amazon MCF will take it, but nothing is sent to Amazon. Off until INSTAGRAM_GIFT_ORDERS=on, and
+    only while INSTAGRAM_CREATOR_WORK is on (gifts belong to rounds). Run
+    new-database-sql/instagram_gift_orders.sql first. Switched off, the page and the round's Send a
+    gift button disappear; the test orders stay stored."""
+    on = (os.environ.get("INSTAGRAM_GIFT_ORDERS") or "").strip().lower() in SWITCH_ON_WORDS
+    return on and creator_work_on()
+
+
 def storefront(brand: str) -> str:
     """The brand's shop address (ridhiblockprint.com), from SEO's brand settings: defined once."""
     return str(seo_config.brands[brand].storefront_domain)

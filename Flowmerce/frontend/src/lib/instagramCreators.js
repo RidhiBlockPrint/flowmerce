@@ -115,6 +115,7 @@ export function creatorHistoryText(h) {
     if (c.created === true) return 'Added';
     if (typeof c.created === 'number') return `Gift round ${c.created} started`;
     if (c.reshare) return 'Reshare planned in the calendar';
+    if (c.gift_order) return `Test gift order ${c.gift_order} ${c.cancelled ? 'cancelled' : 'made, not sent'}`;
     if (c.saved) return `Lists saved: ${c.saved.join(', ').replace(/_/g, ' ')}`;
     if (c.do_not_work === true) return 'Marked Do not work with';
     if (Array.isArray(c.stages)) return `Stages: ${c.stages.join(', ').replace(/_/g, ' ')}`;

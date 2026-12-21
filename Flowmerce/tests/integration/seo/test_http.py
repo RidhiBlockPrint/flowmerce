@@ -64,6 +64,7 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("INSTAGRAM_STAGE_PANEL", "on")
     monkeypatch.setenv("INSTAGRAM_NEW_LOOK", "on")
     monkeypatch.setenv("INSTAGRAM_CONTENT_PAGE", "on")
+    monkeypatch.setenv("INSTAGRAM_GIFT_ORDERS", "on")
     monkeypatch.setenv("CRO_CHECKOUT_WHY", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
 
@@ -109,6 +110,18 @@ def test_the_content_board_shows_only_with_its_switch_and_the_calendar(app, monk
     monkeypatch.setenv("INSTAGRAM_CONTENT_PAGE", content)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert ("instagramContent" in pages_off) is four_pages
+
+
+@pytest.mark.parametrize(("work", "gifts", "hidden"), [("on", "", True), ("on", "off", True), ("", "on", True),
+                                                       ("on", "on", False)])
+def test_gift_orders_show_only_with_their_switch_and_creator_work(app, monkeypatch, work, gifts, hidden):
+    # Owner, 21 Dec 2026 (docs/plans/instagram-gift-orders.md): Instagram > Gift orders, test only, waits for
+    # INSTAGRAM_GIFT_ORDERS, and needs INSTAGRAM_CREATOR_WORK because every gift belongs to a round.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    monkeypatch.setenv("INSTAGRAM_CREATOR_WORK", work)
+    monkeypatch.setenv("INSTAGRAM_GIFT_ORDERS", gifts)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramGifts" in pages_off) is hidden
 
 
 @pytest.mark.parametrize(("setting", "card_off"), [("", True), ("off", True), ("on", False)])

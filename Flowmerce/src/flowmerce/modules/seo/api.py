@@ -256,6 +256,7 @@ def pages_off() -> list[str]:
         calendar_on,
         content_page_on,
         creator_work_on,
+        gift_orders_on,
         new_look_on,
         sales_on,
         stage_panel_on,
@@ -277,6 +278,7 @@ def pages_off() -> list[str]:
         ("instagramStagePanel", stage_panel_on),  # a post opens on its current stage (owner, 18 Dec 2026)
         ("instagramNewLook", new_look_on),  # the Flowmerce look for Instagram (owner, 21 Dec 2026)
         ("instagramContent", content_page_on),  # one Content board for the work (owner, 21 Dec 2026)
+        ("instagramGifts", gift_orders_on),  # gift orders via Amazon MCF, test (21 Dec 2026)
         ("croCheckoutWhy", checkout_why_on),  # a card on Cart & checkout (owner, 17 Dec 2026)
     )
     return [name for name, is_on in switches if not is_on()]

@@ -18,6 +18,10 @@ Part 3 phase A, Sales (docs/plans/instagram-sales-and-creator-finder.md), is /ap
 behind INSTAGRAM_SALES (404 while it is off). It only reads; missing views come back inside the
 answer (available false), so the page shows a Notice. Money is emptied on the server for anyone
 without Full access to Instagram or Home (owner's decision 5).
+Gift orders (docs/plans/instagram-gift-orders.md), TEST ONLY, live under /api/instagram/gift-orders
+behind INSTAGRAM_GIFT_ORDERS (404 while it is off). Making and cancelling are changes, so View only
+is refused by the section lock. The body of a save carries a delivery address and a packing-slip
+note: neither is ever put in the audit line, which names the order number only.
 """
 
 from __future__ import annotations
@@ -37,11 +41,19 @@ from . import (
     collab_service,
     creator_frame,
     creator_service,
+    gift_service,
     sales,
     sales_service,
     service,
 )
-from .config import calendar_on, content_page_on, creator_work_on, new_look_on, sales_on
+from .config import (
+    calendar_on,
+    content_page_on,
+    creator_work_on,
+    gift_orders_on,
+    new_look_on,
+    sales_on,
+)
 
 instagram = APIRouter(prefix="/api/instagram")
 
@@ -58,6 +70,11 @@ _SUPABASE_STATUS = {
 MISSING_TABLES = (
     "The Instagram tables are not in the database yet: run new-database-sql/instagram_calendar.sql "
     "in Supabase, then reload."
+)
+MISSING_GIFT_TABLE = (
+    "The gift-order table is not in the database yet: run "
+    "new-database-sql/instagram_gift_orders.sql (after instagram_creator_work.sql) in Supabase, "
+    "then reload."
 )
 MISSING_CREATOR_TABLES = (
     "The Instagram creator tables are not in the database yet: run "
@@ -450,5 +467,81 @@ def save_creator_lists(request: Request, body: dict[str, Any] = _BODY) -> dict[s
     out = _creator_call(lambda: creator_frame.save_lists(body, _who(user), _now()))
     audit(
         user, "instagram.creator_lists_save", "ig_list", "creator_lists", "", summary=_fields(body)
+    )
+    return out
+
+
+# ------------------------------------------------------------------------------------ gift orders
+GIFTS = "/gift-orders"
+
+
+def _gift_call[T](fn: Callable[[], T]) -> T:
+    """As _creator_call, for Gift orders: switched off with INSTAGRAM_GIFT_ORDERS too, and a missing
+    table names its SQL file."""
+    if creator_work_on() and not gift_orders_on():
+        raise HttpError(
+            404, "Instagram gift orders are switched off (INSTAGRAM_GIFT_ORDERS).", "not_found"
+        )
+    try:
+        return _creator_call(fn)
+    except HttpError as e:
+        if e.code != "schema_missing":
+            raise
+        raise HttpError(503, MISSING_GIFT_TABLE, "schema_missing") from None
+
+
+@instagram.get(GIFTS)
+def gift_orders(request: Request, brand: str = "all", page: str = "0") -> dict[str, Any]:
+    """A page of gift orders (test only), newest first."""
+    require_perm(request, "view")
+    return _gift_call(lambda: gift_service.gift_orders_page(brand, _page(page)))
+
+
+@instagram.get(f"{GIFTS}/rounds")
+def gift_rounds(request: Request, q: str = "", brand: str = "all") -> dict[str, Any]:
+    """Open gift rounds whose creator's handle contains what was typed."""
+    require_perm(request, "view")
+    return _gift_call(lambda: gift_service.rounds_for_gift(brand, q[:40]))
+
+
+@instagram.get(f"{GIFTS}/choices")
+def gift_choices(request: Request, round: str = "") -> dict[str, Any]:
+    """The chosen round and each size of its prints with Amazon's stock."""
+    require_perm(request, "view")
+    return _gift_call(lambda: gift_service.gift_choices(round))
+
+
+@instagram.post(GIFTS)
+def create_gift_order(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Make a test gift order. The address and note are checked, then dropped."""
+    user = require_perm(request, "view")
+    out = _gift_call(lambda: gift_service.create_gift_order(body, _who(user), _now()))
+    o = out["order"]
+    audit(
+        user,
+        "instagram.gift_order_test",
+        "ig_gift_order",
+        o["id"],
+        o["brand"],
+        summary=o["order_ref"],
+    )
+    return out
+
+
+@instagram.post(f"{GIFTS}/{{order_id}}/cancel")
+def cancel_gift_order(
+    request: Request, order_id: str, body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Cancel a test gift order."""
+    user = require_perm(request, "view")
+    out = _gift_call(lambda: gift_service.cancel_gift_order(order_id, body, _who(user)))
+    o = out["order"]
+    audit(
+        user,
+        "instagram.gift_order_cancel",
+        "ig_gift_order",
+        o["id"],
+        o["brand"],
+        summary=o["order_ref"],
     )
     return out
