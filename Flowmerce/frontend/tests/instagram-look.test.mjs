@@ -2,12 +2,18 @@
 // The Flowmerce look for Instagram (owner, 21 Dec 2026; docs/plans/instagram-look.md). Phase A: the step dots' late
 // mark, Today's three figures and the plan card's stripe and line. Phase B: the Calendar's folded past weeks, the Feed
 // preview's tiles and pillar counts, the filter chips. Phase C: the post preview's caption cut, frame shape and story
-// pages. And the pages wired to the switch.
+// pages. Phase D: engagement colours, the followers bar, initials and the Collaborations rates. And the pages wired to
+// the switch.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { FORMAT_ICON, dayEntries, filterPosts, monthCountsLine, monthFormats, stageDots } from '../src/lib/instagram.js';
-import { CAPTION_SHOWN, LATE_FOLDED, backToBack, captionShown, feedTiles, filterChips, foldLine, frameShape, lateShown, monthRows, pillarColour, pillarCounts, planLine, planState, storyPageAt, todayFigures } from '../src/lib/instagramLook.js';
+import { moneyLines, moneyText } from '../src/lib/instagramCreators.js';
+import {
+    CAPTION_SHOWN, ENGAGEMENT_GOOD, ENGAGEMENT_USUAL, LATE_FOLDED, backToBack, captionShown, collabRates, creatorInitials, engagementTone, feedTiles,
+    filterChips, foldLine, followersBar, frameShape, lateShown, monthRows, perText, pillarColour, pillarCounts, planLine, planState, storyPageAt,
+    todayFigures,
+} from '../src/lib/instagramLook.js';
 
 const ORDER = ['idea', 'script', 'shoot', 'editing', 'verification', 'post'];
 const TODAY = '2026-12-21';
@@ -323,4 +329,80 @@ test('the preview reads and saves nothing, and shows Story frames as they would 
     assert.doesNotMatch(preview, /useApi|api\.(get|post|patch|put|del)/);
     assert.match(preview, /<StoryPages frames=\{storyFramesToSend\(draft\.story_frames\)\}\/>/);
     assert.match(preview, /pillarColour\(page\.lists, draft\.pillar\)/);
+});
+
+/* ---------------------------------------------------------------- phase D: Creators and Collaborations */
+test('engagement is good from 2.5%, usual from 1.2%, low under it, as the owner chose', () => {
+    assert.equal(ENGAGEMENT_GOOD, 0.025);
+    assert.equal(ENGAGEMENT_USUAL, 0.012);
+    assert.deepEqual([0.04, 0.025, 0.0249, 0.012, 0.0119, 0].map(engagementTone), ['good', 'good', 'usual', 'usual', 'low', 'low']);
+});
+
+test('no engagement figure gets no colour', () => {
+    assert.deepEqual([null, undefined, Number.NaN, Infinity, '0.03'].map(engagementTone), ['', '', '', '', '']);
+});
+
+test('the followers bar grows on a log scale from 1,000 to 1,000,000 followers', () => {
+    assert.equal(followersBar(0), 0);
+    assert.equal(followersBar(null), 0);
+    assert.equal(followersBar(undefined), 0);
+    assert.equal(followersBar(500), 0.04, 'any followers show a sliver');
+    assert.equal(followersBar(1000), 0.04);
+    assert.ok(Math.abs(followersBar(31623) - 0.5) < 0.001, 'halfway in the log scale');
+    assert.equal(followersBar(1000000), 1);
+    assert.equal(followersBar(5000000), 1, 'never longer than full');
+});
+
+test('a creator\'s initials come from the name, else the handle', () => {
+    assert.equal(creatorInitials({ display_name: 'Anna Lee', handle: 'linen.home' }), 'AL');
+    assert.equal(creatorInitials({ display_name: '', handle: 'linen.home' }), 'LH');
+    assert.equal(creatorInitials({ handle: 'cozy_corner_co' }), 'CC');
+    assert.equal(creatorInitials({ handle: 'cozy' }), 'CO');
+    assert.equal(creatorInitials({ handle: '_' }), '?');
+    assert.equal(creatorInitials({}), '?');
+    assert.equal(creatorInitials({ display_name: 'Anna \u{1F338}Lee' }), 'AL', 'an emoji is never half a letter');
+    assert.equal(creatorInitials({ display_name: '\u{1F338} \u{2728}', handle: 'zoe' }), 'ZO', 'a name of emoji only falls back to the handle');
+});
+
+test('a rate of two counts rounds once to one decimal and never shows NaN or Infinity', () => {
+    assert.equal(perText(2, 3), '0.7');
+    assert.equal(perText(4, 2), '2');
+    assert.equal(perText(1, 8), '0.1');
+    assert.equal(perText(0, 5), '0');
+    assert.equal(perText(3, 0), '\u2014');
+    assert.equal(perText(0, 0), '\u2014');
+    assert.equal(perText(undefined, 4), '\u2014');
+});
+
+test('Collaborations shows posts per gift, and code orders per post only when sales could be read', () => {
+    const f = { gifts: 10, posts: 4, code_orders: 6 };
+    assert.deepEqual(collabRates(f, true), { postsPerGift: '0.4', ordersPerPost: '1.5' });
+    assert.deepEqual(collabRates(f, false), { postsPerGift: '0.4', ordersPerPost: '\u2014' });
+    assert.deepEqual(collabRates({ gifts: 0, posts: 0, code_orders: 0 }, true), { postsPerGift: '\u2014', ordersPerPost: '\u2014' });
+});
+
+test('Creators and Collaborations follow the switch and keep the old rows and figures otherwise', () => {
+    const creators = source('components/instagramCreators.jsx');
+    assert.match(creators, /const look = useNewLook\(\);/);
+    assert.match(creators, /const Row = look \? LookCreatorRow : PlainCreatorRow;/);
+    assert.match(creators, /<CreatorRing creator=\{c\} gifted=\{c\.gifted_rounds\}\/>/);
+    assert.match(creators, /<td colSpan=\{2\} className="num">\{notRead\}<\/td>/, 'one quiet Not read yet for both numbers');
+    const collabs = source('components/instagramCollabs.jsx');
+    assert.match(collabs, /\{look \? <LookFigures f=\{f\} salesOn=\{r\.sales_available\}\/> : \(<>/);
+    assert.match(collabs, /\{look \? <EngagementRate rate=\{c\.engagement\}\/> : rateText\(c\.engagement\)\}/);
+    assert.match(collabs, /lines=\{salesOn \? moneyLines\(f\.net\) : undefined\}/, 'each currency on its own line, none hidden');
+});
+
+test('the ring is warm only once a gift was sent; no count gives a plain ring', () => {
+    const look = source('components/instagramLook.jsx');
+    assert.match(look, /const warm = gifted > 0;/);
+});
+
+test('a sales figure in two currencies gives one line per currency, the same figures as the joined text', () => {
+    const net = { USD: 123456, GBP: 5000 };
+    const lines = moneyLines(net);
+    assert.equal(lines.length, 2);
+    assert.equal(lines.join(' \u00b7 '), moneyText(net));
+    assert.deepEqual(moneyLines({}), ['\u2014']);
+    assert.deepEqual(moneyLines({ USD: 0 }), ['\u2014']);
 });

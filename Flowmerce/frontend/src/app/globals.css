@@ -3603,3 +3603,27 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .ig-full-main { grid-template-columns: minmax(0, 1fr); }
   .ig-phone { position: static; max-width: 340px; width: 100%; margin: 0 auto; max-height: none; overflow: visible; }
 }
+/* Phase D, Creators and Collaborations (owner, 21 Dec 2026): the creator ring (initials, ringed in warm theme colours
+   once a gift was sent: never the figure colours, which say how a number did), followers with a short bar on a log scale
+   (--ig-bar, 0 to 1), engagement with a dot in the figure colours, and the results as tiles with their rates under them. */
+.ig-creator-cell { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.ig-creator-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.ig-ring { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--line-2); }
+.ig-ring.warm { background: conic-gradient(from 200deg, var(--theme-peach), var(--theme-primary), var(--theme-peach)); }
+/* 32 px ring, 24 px initials, 2 px surface gap: a 2 px band of the ring shows. */
+.ig-ring .ig-initials { width: 24px; height: 24px; box-shadow: 0 0 0 2px var(--surface); }
+.ig-followers { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.ig-bar { position: relative; display: block; width: 64px; height: 4px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
+.ig-bar::after { content: ''; position: absolute; inset: 0 auto 0 0; width: calc(var(--ig-bar, 0) * 100%); border-radius: 2px; background: var(--theme-primary); }
+.ig-eng { display: inline-flex; align-items: center; gap: 6px; }
+.ig-res { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; }
+.ig-res-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@container (max-width: 620px) { .ig-res-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ig-res-figs .kpi { padding: 10px 12px; box-shadow: none; }
+/* A figure never breaks inside itself; a sales figure in two currencies takes one line per currency. */
+.ig-res-figs .kpi-value { font-size: 22px; }
+.ig-res-figs .kpi-value > span { display: block; white-space: nowrap; }
+@container (max-width: 360px) { .ig-res-figs .kpi-value { font-size: 18px; } }
+.ig-res-figs .kpi-value.na { font-size: 16px; }
+.ig-res-rates { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--ink-2); }
+.ig-res-rates b { color: var(--ink); }

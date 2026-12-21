@@ -5,6 +5,7 @@
  *   Phase B, the Calendar: which past weeks fold into one line, the Feed preview's tiles, the chosen filters as chips.
  *   All from the month answer the calendar already has.
  *   Phase C, the post preview: where a caption is cut for "… more", the frame's shape, the story page shown.
+ *   Phase D, Creators and Collaborations: engagement colour, followers bar, initials, the results' rates.
  */
 
 import { STORY_FORMAT } from './instagram.js';
@@ -178,4 +179,59 @@ export function frameShape(format) {
 /** The story page to show: the one asked for, or the last one when frames were removed while it was open. */
 export function storyPageAt(asked, count) {
     return Math.max(0, Math.min(asked, count - 1));
+}
+
+/*
+ * Phase D, Creators and Collaborations: the engagement colour, the followers bar, a creator's initials and the
+ * Collaborations rates. From the list and results answers those pages already have.
+ */
+
+/**
+ * Engagement cut-offs (owner's decision D6, 21 Dec 2026), from our own past collaborators in the 18 Dec sheets: their
+ * top quarter starts at 2.49%, their median is 1.23%. Good from ENGAGEMENT_GOOD, usual from ENGAGEMENT_USUAL, low under.
+ */
+export const ENGAGEMENT_GOOD = 0.025;
+export const ENGAGEMENT_USUAL = 0.012;
+
+/** 'good', 'usual' or 'low' for an engagement rate (a share: 0.025 is 2.5%); '' (no colour) when there is none. */
+export function engagementTone(rate) {
+    if (typeof rate !== 'number' || !Number.isFinite(rate)) return '';
+    if (rate >= ENGAGEMENT_GOOD) return 'good';
+    return rate >= ENGAGEMENT_USUAL ? 'usual' : 'low';
+}
+
+/** The followers bar runs on a log scale from BAR_FROM followers (a sliver) to BAR_TO (full), so 5,000 and 50,000 differ. */
+const BAR_FROM = 1000;
+const BAR_TO = 1000000;
+const BAR_LEAST = 0.04;
+
+/** The bar's length, 0 to 1: 0 for no followers, at least BAR_LEAST for any, 1 from BAR_TO up. */
+export function followersBar(followers) {
+    if (typeof followers !== 'number' || followers <= 0) return 0;
+    const share = Math.log10(followers / BAR_FROM) / Math.log10(BAR_TO / BAR_FROM);
+    return Math.min(1, Math.max(BAR_LEAST, share));
+}
+
+/** Two letters for a creator's ring: the first two words of the name, else of the handle (linen.home → LH). */
+export function creatorInitials(creator) {
+    // Letters and numbers only, so an emoji in a name ("Anna 🌸Lee") never gives half a character.
+    const words = (s) => String(s ?? '').split(/[\s._-]+/).map((w) => w.match(/[\p{L}\p{N}]/gu) ?? []).filter((w) => w.length);
+    const named = words(creator?.display_name);
+    const from = named.length ? named : words(creator?.handle);
+    const letters = from.length > 1 ? from[0][0] + from[1][0] : (from[0] ?? []).slice(0, 2).join('');
+    return letters.toUpperCase() || '?';
+}
+
+/** One count per another, one decimal, rounded once ("0.4", "2"); "—" when there is nothing to divide by. */
+export function perText(count, per) {
+    if (!per || typeof count !== 'number' || !Number.isFinite(count)) return '—';
+    return String(Math.round((count / per) * 10) / 10);
+}
+
+/** Collaborations' two rates for a brand's results: posts per gift, and code orders per post ("—" without sales). */
+export function collabRates(figures, salesAvailable) {
+    return {
+        postsPerGift: perText(figures?.posts, figures?.gifts),
+        ordersPerPost: salesAvailable ? perText(figures?.code_orders, figures?.posts) : '—',
+    };
 }

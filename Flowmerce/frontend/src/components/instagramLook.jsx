@@ -7,14 +7,18 @@
  *   FormatIcon   the format's icon in a soft square, with the format's name for screen readers.
  *   StepDots     six small dots, Idea → Post: done, skipped, now, late (now and past its due day), to come.
  *   TodayPlan    Today's plan card, in the Ads plan-card style: a stripe, the date, three figures and one line.
+ *   CreatorRing  a creator's initials in a circle, ringed in warm theme colours once we have sent them a gift.
+ *   EngagementRate  a creator's engagement with a small dot coloured against the owner's cut-offs (good, usual, low).
  *
  * Visual only: nothing here reads or saves. Colours come from the theme (--theme-*, --ok, --info, --crit), never from
- * Instagram's own colours or logo. A post whose steps did not come back shows no dots; an unknown format, the picture.
+ * Instagram's own colours or logo. A post whose steps did not come back shows no dots; an unknown format, the picture;
+ * a creator whose gift count did not come back, a plain ring.
  */
 import { useApp } from '../lib/app';
 import { fmtDate } from '../lib/format';
 import { FORMAT_ICON, STEP_LABEL, labelOf, stageDots } from '../lib/instagram';
-import { planLine, planState } from '../lib/instagramLook';
+import { rateText } from '../lib/instagramCreators';
+import { ENGAGEMENT_GOOD, ENGAGEMENT_USUAL, creatorInitials, engagementTone, planLine, planState } from '../lib/instagramLook';
 import { Icon } from './Icon';
 
 const MARK_WORD = { done: 'done', skipped: 'skipped', current: 'now', late: 'late', later: 'to come' };
@@ -70,4 +74,30 @@ function Figure({ label, value, tone }) {
       <span className="kpi-label">{tone ? <i className={`ig-fig-dot ig-tone-${tone}`} aria-hidden="true"/> : null}{label}</span>
       <span className="kpi-value">{value}</span>
     </div>);
+}
+
+/** `gifted` is how many of the creator's rounds had a gift sent (null when it did not come back: a plain ring). Initials
+ * only: Flowmerce keeps no profile pictures and fetches none. */
+export function CreatorRing({ creator, gifted }) {
+    const warm = gifted > 0;
+    return (<span className={`ig-ring${warm ? ' warm' : ''}`} title={warm ? 'We have sent them a gift' : undefined}>
+      <span className="ig-initials" aria-hidden="true">{creatorInitials(creator)}</span>
+      {warm ? <span className="sr-only">Gifted before</span> : null}
+    </span>);
+}
+
+const pct = (share) => `${Math.round(share * 1000) / 10}%`;
+const ENGAGEMENT_WORDS = {
+    good: `Good: ${pct(ENGAGEMENT_GOOD)} or more`,
+    usual: `Usual: ${pct(ENGAGEMENT_USUAL)} to under ${pct(ENGAGEMENT_GOOD)}`,
+    low: `Low: under ${pct(ENGAGEMENT_USUAL)}`,
+};
+
+/** `rate` is a share (0.025 is 2.5%); `empty` shows when there is none. The number stays dark; the dot carries the tone. */
+export function EngagementRate({ rate, empty = '—' }) {
+    const tone = engagementTone(rate);
+    if (!tone) return empty;
+    return (<span className="ig-eng" title={ENGAGEMENT_WORDS[tone]}>
+      <i className={`ig-fig-dot ig-tone-${tone}`} aria-hidden="true"/>{rateText(rate)}<span className="sr-only">, {tone}</span>
+    </span>);
 }

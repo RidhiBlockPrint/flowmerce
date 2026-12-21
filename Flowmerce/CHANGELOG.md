@@ -2,6 +2,23 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-21 (Instagram: the Flowmerce look, phase D)
+
+### Added
+- **Creators and Collaborations in the new look** (owner, 21 Dec 2026: "Build phase D"; plan
+  `docs/plans/instagram-look.md`, 2.5), behind `INSTAGRAM_NEW_LOOK` (on locally only). Creators: each row starts with
+  the creator's initials in a ring, warm in the theme's peach and blue once we have sent them a gift, plain otherwise;
+  followers with a short bar; engagement with a dot by the owner's cut-offs (good from 2.5%, usual from 1.2%, low
+  under); one quiet "Not read yet" where no numbers were typed. Collaborations: the four results as tiles, with posts
+  per gift, code orders per post and gift cost per post under them; the money tile says "Not available" when sales
+  could not be read; engagement dots on the results table. Sales is unchanged (its tables have no post format).
+- The creators list read counts each creator's rounds with a Gift sent date, only while the switch is on (no extra
+  request; measured 0.62-0.65 s against 0.63-0.66 s before). A count that does not come back gives a plain ring and a
+  log line.
+
+### Undo
+- Set `INSTAGRAM_NEW_LOOK` off (or remove it) and restart; to take the code out, revert the commit on `next`.
+
 ## 2026-12-21 (Instagram: the Flowmerce look, phase C)
 
 ### Added

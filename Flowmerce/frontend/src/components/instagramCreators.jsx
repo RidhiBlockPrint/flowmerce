@@ -9,6 +9,8 @@
  *   CreatorsPage    50 a page, searched by handle (after typing stops), filtered by decision (one request).
  *   CreatorDrawer   opens over the page from ?creator=<id>: every field in one form and one Save, the gift rounds,
  *                   messages to copy, Do not work with, Forget (Full access, typing the handle) and the history.
+ * With INSTAGRAM_NEW_LOOK on, the list's rows get the creator ring (warm once a gift was sent), a followers bar and the
+ * engagement coloured against the owner's cut-offs (docs/plans/instagram-look.md, 2.5).
  * Saves fail loudly (toast naming the creator); a save from an older copy is refused and the panel reads again.
  * View-only people see everything and no buttons that change it (the server refuses them anyway).
  */
@@ -21,6 +23,8 @@ import {
     DECISION_LABEL, DECISION_TONE, GATE_STATE_LABEL, TEMPLATE_LABEL, allowedDecisions, changedOnly, creatorHistoryText, fillIn,
     rateText, scoreText, stageLabel,
 } from '../lib/instagramCreators';
+import { followersBar } from '../lib/instagramLook';
+import { CreatorRing, EngagementRate, useNewLook } from './instagramLook';
 import { IgError, useReloadAfterPost } from './instagramWork';
 import { Dialog, Drawer, useToast } from './overlays';
 import { BrandTag, Button, Card, Empty, ErrorState, Field, LoadingBlock, Pill } from './ui';
@@ -40,6 +44,7 @@ export function CreatorsPage({ brand, open }) {
     const [page, setPage] = useState(0);
     const [adding, setAdding] = useState(false);
     const canChange = useChangeable('instagram');
+    const look = useNewLook();
     // The list is read once typing stops, not on every key.
     useEffect(() => { const t = setTimeout(() => { setSearch(typed.trim()); setPage(0); }, 350); return () => clearTimeout(t); }, [typed]);
     const q = useApi(`/instagram/creator-work/creators${qs({ brand, q: search || undefined, decision: decision || undefined, archived: archived ? 1 : undefined, page: page || undefined })}`);
@@ -47,6 +52,7 @@ export function CreatorsPage({ brand, open }) {
     if (q.error) return <IgError error={q.error} onRetry={q.reload} file={CREATOR_SQL}/>;
     if (!q.data) return <LoadingBlock rows={6}/>;
     const d = q.data;
+    const Row = look ? LookCreatorRow : PlainCreatorRow;
     const last = Math.max(0, Math.ceil(d.total / PAGE) - 1);
     return (<Card title={archived ? 'Archived creators' : 'Creators'} sub={`${d.total} creator${d.total === 1 ? '' : 's'}`}
       actions={<>
@@ -67,21 +73,49 @@ export function CreatorsPage({ brand, open }) {
       </div>) : null}>
       {d.creators.length ? (<div className="table-wrap"><table className="t compact">
         <thead><tr><th>Creator</th><th>For</th><th>Decision</th><th className="num">Score</th><th className="num">Followers</th><th className="num">Engagement</th><th>Warnings</th><th>Owner</th></tr></thead>
-        <tbody>{d.creators.map((c) => (<tr key={c.id}>
-          <td><button type="button" className="link-btn" onClick={() => open('creator', c.id)}>@{c.handle}</button>{c.display_name ? <span className="muted small"> {c.display_name}</span> : null}</td>
-          <td>{c.brands === 'both' ? <Pill>Both</Pill> : <BrandTag id={c.brands}/>}</td>
-          <td>{c.do_not_work ? <Pill tone="crit">Do not work with</Pill> : <Pill tone={DECISION_TONE[c.decision]}>{DECISION_LABEL[c.decision]}</Pill>}</td>
-          <td className="num">{c.score ?? '—'}</td>
-          <td className="num">{fmtInt(c.followers)}</td>
-          <td className="num">{rateText(c.engagement)}</td>
-          <td>{c.warnings.length ? <Pill tone="warn" title={c.warnings.map((w) => w.text).join(' ')}>{c.warnings.length}</Pill> : <span className="muted">None</span>}</td>
-          <td className="small">{c.owner_id ? personName(d.people, c.owner_id) : '—'}</td>
-        </tr>))}</tbody>
+        <tbody>{d.creators.map((c) => <Row key={c.id} c={c} people={d.people} open={open}/>)}</tbody>
       </table></div>)
         : <Empty icon="users" title={search || decision ? 'No creator matches' : 'No creators yet'}>{search || decision ? 'Try another handle or decision.' : 'Add the first one with Add creator.'}</Empty>}
       {adding ? <AddCreatorDialog brand={brand} lists={d.lists} onClose={() => setAdding(false)} onSaved={(c) => { setAdding(false); q.reload(); open('creator', c.id); }}/> : null}
     </Card>);
 }
+
+function PlainCreatorRow({ c, people, open }) {
+    return (<tr>
+      <td><button type="button" className="link-btn" onClick={() => open('creator', c.id)}>@{c.handle}</button>{c.display_name ? <span className="muted small"> {c.display_name}</span> : null}</td>
+      <ForCell c={c}/><DecisionCell c={c}/>
+      <td className="num">{c.score ?? '—'}</td>
+      <td className="num">{fmtInt(c.followers)}</td>
+      <td className="num">{rateText(c.engagement)}</td>
+      <WarningsCell c={c}/><OwnerCell c={c} people={people}/>
+    </tr>);
+}
+
+/** The new look (INSTAGRAM_NEW_LOOK; docs/plans/instagram-look.md, 2.5): the creator ring, followers with a short bar,
+ * engagement coloured against the owner's cut-offs (D6), and one quiet "Not read yet" where no numbers were typed. */
+function LookCreatorRow({ c, people, open }) {
+    const notRead = <span className="muted small">Not read yet</span>;
+    return (<tr>
+      <td><span className="ig-creator-cell"><CreatorRing creator={c} gifted={c.gifted_rounds}/>
+        <span className="ig-creator-name"><button type="button" className="link-btn" onClick={() => open('creator', c.id)}>@{c.handle}</button>
+          {c.display_name ? <span className="muted small">{c.display_name}</span> : null}</span></span></td>
+      <ForCell c={c}/><DecisionCell c={c}/>
+      <td className="num">{c.score ?? '—'}</td>
+      {c.followers === null || c.followers === undefined ? <td colSpan={2} className="num">{notRead}</td> : (<>
+        <td className="num"><span className="ig-followers">{fmtInt(c.followers)}
+          <i className="ig-bar" style={{ '--ig-bar': followersBar(c.followers) }} aria-hidden="true"/></span></td>
+        <td className="num"><EngagementRate rate={c.engagement} empty={notRead}/></td>
+      </>)}
+      <WarningsCell c={c}/><OwnerCell c={c} people={people}/>
+    </tr>);
+}
+
+const ForCell = ({ c }) => <td>{c.brands === 'both' ? <Pill>Both</Pill> : <BrandTag id={c.brands}/>}</td>;
+const DecisionCell = ({ c }) => (<td>{c.do_not_work ? <Pill tone="crit">Do not work with</Pill>
+  : <Pill tone={DECISION_TONE[c.decision]}>{DECISION_LABEL[c.decision]}</Pill>}</td>);
+const WarningsCell = ({ c }) => (<td>{c.warnings.length
+  ? <Pill tone="warn" title={c.warnings.map((w) => w.text).join(' ')}>{c.warnings.length}</Pill> : <span className="muted">None</span>}</td>);
+const OwnerCell = ({ c, people }) => <td className="small">{c.owner_id ? personName(people, c.owner_id) : '—'}</td>;
 
 /** Add a creator: the handle and who they are for are enough; the rest is filled in on their panel. */
 function AddCreatorDialog({ brand, lists, onSaved, onClose }) {

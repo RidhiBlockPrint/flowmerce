@@ -97,10 +97,13 @@ class CreatorDb(FakeDb):
     def __init__(self) -> None:
         super().__init__()
         self.next_line = 1
+        self.params: list[tuple[str, str]] = []
+        self.gift_count_lost = False  # the database leaves out the count of gifted rounds
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         table = request.url.path.rsplit("/", 1)[-1]
         params = list(request.url.params.multi_items())
+        self.params = params
         if table in self.missing:
             return super().__call__(request)
         if request.method == "DELETE":
@@ -164,12 +167,23 @@ class CreatorDb(FakeDb):
         return super()._page(rows, params, request)[:1000]
 
     def _shaped(self, table: str, row: dict[str, Any]) -> dict[str, Any]:
+        counted = cdata.GIFTED_ROUNDS in self.select and not self.gift_count_lost
+        if table == "ig_creator" and counted:
+            return {**row, "gifted": [{"count": self._gifted_count(row["id"])}]}
         if table != "ig_collab":
             return super()._shaped(table, row)
         found = [c for c in self.tables.get("ig_creator", []) if c["id"] == row.get("creator_id")]
         shown = cdata.CREATOR_ON_COLLAB.split("(", 1)[1].rstrip(")").split(",")
         creator = {k: found[0][k] for k in shown} if found else None
         return {**row, "creator": creator}
+
+    def _gifted_count(self, creator_id: str) -> int:
+        """As PostgREST counts an embed: the creator's rounds, only those with a Gift sent date when
+        the read asks for that (gifted.gift_sent_on=not.is.null)."""
+        rounds = [r for r in self.tables.get("ig_collab", []) if r["creator_id"] == creator_id]
+        if ("gifted.gift_sent_on", "not.is.null") in self.params:
+            rounds = [r for r in rounds if r.get("gift_sent_on")]
+        return len(rounds)
 
     def creator(self, creator_id: str) -> dict[str, Any] | None:
         return next((c for c in self.tables.get("ig_creator", []) if c["id"] == creator_id), None)
@@ -393,6 +407,66 @@ def test_the_brand_list_shows_that_brands_and_both_brands_creators(db: CreatorDb
     found = creator_service.creators_page("ridhi", "", "", False, 0, NOW)["creators"]
 
     assert sorted(c["handle"] for c in found) == ["both.brands", "ridhi.only"]
+
+
+# ------------------------- the new look's creator ring (docs/plans/instagram-look.md, 21 Dec 2026)
+def turn_on_new_look(monkeypatch: pytest.MonkeyPatch) -> None:
+    """INSTAGRAM_NEW_LOOK on (it counts only with INSTAGRAM_CALENDAR on); conftest.py starts every
+    test with it off."""
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    monkeypatch.setenv("INSTAGRAM_NEW_LOOK", "on")
+
+
+def listed(handle: str) -> dict[str, Any]:
+    found = creator_service.creators_page("all", "", "", False, 0, NOW)["creators"]
+    return next(c for c in found if c["handle"] == handle)
+
+
+def test_with_the_new_look_the_list_counts_each_creators_gifted_rounds(
+    db: CreatorDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn_on_new_look(monkeypatch)
+    gifted_round()  # linen.home: one gift sent
+    start_round(add_creator(handle="cotton.table"))  # shortlisted only
+
+    assert listed("linen.home")["gifted_rounds"] == 1
+    assert listed("cotton.table")["gifted_rounds"] == 0, "a round still at Shortlisted is no gift"
+    assert "gifted" not in listed("linen.home"), "the raw count stays on the server"
+
+
+def test_every_round_with_a_gift_sent_counts_but_not_another_creators(
+    db: CreatorDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn_on_new_look(monkeypatch)
+    first = gifted_round()
+    again = start_round(db.creator(first["creator_id"]) or {}, brand="cpc")
+    date_stages(again, agreed="2026-12-02", gift_sent="2026-12-04")
+    other = start_round(add_creator(handle="cotton.table"))
+    date_stages(other, agreed="2026-12-02", gift_sent="2026-12-05")
+
+    assert listed("linen.home")["gifted_rounds"] == 2
+    assert listed("cotton.table")["gifted_rounds"] == 1
+
+
+def test_without_the_new_look_the_list_does_not_read_the_count(db: CreatorDb) -> None:
+    gifted_round()
+
+    row = listed("linen.home")
+
+    assert cdata.GIFTED_ROUNDS not in db.select
+    assert ("gifted.gift_sent_on", "not.is.null") not in db.params
+    assert "gifted_rounds" not in row
+
+
+def test_a_count_that_did_not_come_back_gives_a_plain_ring_and_a_log_line(
+    db: CreatorDb, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    turn_on_new_look(monkeypatch)
+    c = add_creator()
+    db.gift_count_lost = True
+
+    assert listed("linen.home")["gifted_rounds"] is None
+    assert f"creator {c['id']}: the count of gifted rounds did not come back" in caplog.text
 
 
 # ------------------------------------------------------------------------------- gift rounds

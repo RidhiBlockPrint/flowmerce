@@ -1,12 +1,12 @@
-# Instagram: the Flowmerce look, with small Instagram touches (plan, phases A to C built)
+# Instagram: the Flowmerce look, with small Instagram touches (plan, phases A to D built)
 
 Owner, 21 Dec 2026: "i want to optimize the user experience and visual graphics of the overall instagram module as it seems
 too outdates and imperfect. match it with our whole flowmerce theme with some instagram and social media small refrences
 into the theme and usage." A sample was shown in chat the same day; the owner said "Write the plan".
 Status: **written 21 Dec 2026, reviewed (sent back twice, fixed, then PASS). The owner said "Build phase A" (21 Dec
 2026), taken as the decisions D1-D7 as recommended. Phase A built behind `INSTAGRAM_NEW_LOOK`, on locally only, not
-released. The owner said "Build phase B" (21 Dec 2026), then "Build phase C" (21 Dec 2026); both built behind the
-same switch, on locally only, not released. Phase D waits until the owner has seen phase C.**
+released. The owner said "Build phase B" (21 Dec 2026), then "Build phase C" and "Build phase D" (21 Dec 2026); all
+built behind the same switch, on locally only, not released. The clean-up in section 5 waits for the owner's yes.**
 
 Phase A as built, beside the plan: the switch is read where it is used (`useNewLook` in `instagramLook.jsx`, as the
 calendar reads `INSTAGRAM_STAGE_PANEL`), so `views/Instagram.jsx` did not change; `CreatorRing` and the caption, feed
@@ -31,6 +31,21 @@ the side column under the steps: there it was below the first screen and left a 
 screens under 1180 px the steps already move under the fields, and the preview stays beside them; on a phone it goes
 under them. A Story's frames are shown one page at a time with "Frame 2 of 3" and bars at the top; blank frames are
 left out, as they are when the post is saved. The caption's "more" opens the whole caption, as a follower's tap does.
+
+Phase D as built, beside the plan: the creator ring shows initials (Flowmerce keeps no profile pictures) and is warm
+once at least one of the creator's rounds has a Gift sent date. The count comes in the list's own read (PostgREST's
+`gifted:ig_collab(count)` with `gifted.gift_sent_on=not.is.null`, passed as `GIFTED_COUNT` like phase A's steps embed),
+only while the switch is on. Measured on the local
+app: the Creators list took 0.63-0.66 s before and 0.62-0.65 s after, so the count adds nothing measurable and the
+ring stays in the list; the list was already over the 0.5 s aim before this phase (it works out scores and warnings
+for 50 creators), which is its own question. The followers bar runs on a log scale from 1,000 (a sliver) to 1,000,000
+(full). "Not read yet" spans Followers and Engagement when no followers were typed, and stands alone in Engagement
+when only that is missing. The engagement dot (good, usual, low; D6) is also on the Collaborations results table. The
+results' four tiles go two by two when a brand's half of the card is narrow (both brands side by side); a figure
+never breaks inside itself, and code sales in two currencies take one line per currency, none hidden. With sales
+unreadable the money tile says "Not available". **Sales is unchanged:**
+section 2.5 asked for format icons on its tables, but its tables (lines and pages) have no post-format column to put
+them on; adding one would be a new read, not a look.
 
 The module has been live for the team since 21 Dec 2026 (all four Instagram switches on at the Droplet, including
 `INSTAGRAM_STAGE_PANEL`; Insta Reels role Full, Manager role View). This plan changes how the pages look and read, not

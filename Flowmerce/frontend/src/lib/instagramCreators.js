@@ -38,8 +38,14 @@ export function scoreText(score) {
 
 /** Money by currency, never added across currencies: "$81.50 · ₹500.00"; "—" for none; no currency, a plain amount. */
 export function moneyText(byCurrency) {
+    return moneyLines(byCurrency).join(' · ');
+}
+
+/** The same figures as moneyText, one entry per currency (["—"] when there is none), for a tile that puts each on its
+ * own line. */
+export function moneyLines(byCurrency) {
     const parts = Object.entries(byCurrency ?? {}).filter(([, cents]) => cents).map(([cur, cents]) => money(cents / 100, cur));
-    return parts.length ? parts.join(' · ') : '—';
+    return parts.length ? parts : ['—'];
 }
 
 /** Gift cost per post received, counting only rounds with a cost typed; "—" with no costed post. Costs are typed in
