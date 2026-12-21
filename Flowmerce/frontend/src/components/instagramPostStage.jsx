@@ -10,7 +10,8 @@
  *                    (lib/instagram.js peekFields), with longer words as short previews.
  *                    "Open full post" widens the same panel to the whole screen: every stage as a folding section, every
  *                    step's person and date beside it, then checks and history. One draft for both, so words typed
- *                    and not yet saved survive the switch. "Print brief" prints the post on paper (owner, 18 Dec 2026;
+ *                    and not yet saved survive the switch. With INSTAGRAM_NEW_LOOK on, the phone-shaped preview
+ *                    (instagramPreview.jsx) sits beside the full post's fields, drawn from the same draft. "Print brief" prints the post on paper (owner, 18 Dec 2026;
  *                    docs/plans/instagram-calendar-sheet-gaps.md): PostBrief is drawn straight into the page body and
  *                    globals.css prints only it.
  * Errors, as the old panel: one request when it opens; every save carries the version read, so a change someone else
@@ -26,6 +27,8 @@ import { fmtDay } from '../lib/format';
 import { STAGE_LABEL, STAGE_ORDER, STEP_LABEL, FLAG_LABEL, FLAG_TONE, changedFields, currentStage, labelOf, peekFields, personName, postTimes, postedUnchecked, sectionFields, sectionOf, stageDots } from '../lib/instagram';
 import { BestSellers } from './instagramBestSellers';
 import { Footage, History, ListSelect, MoveOffer, Products, SendBack, StepWhoWhen, Steps, StoryFrames, WarningItems, WORDS, archiveSaver, postDraft, stepSaver, useSave, wordsToSend } from './instagramPost';
+import { useNewLook } from './instagramLook';
+import { PostPreview } from './instagramPreview';
 import { PostLinkButton } from './instagramSales';
 import { Drawer } from './overlays';
 import { BrandTag, Button, ErrorState, Field, LoadingBlock, Menu, Pill } from './ui';
@@ -183,13 +186,13 @@ function FullPost({ page, form, canChange, save, zone, openAt }) {
     const p = page.post;
     const { me } = useApp();
     const salesOn = !(me?.pagesOff ?? []).includes('instagramSales');
+    const look = useNewLook();
     // "Edit on full post" lands on the section where that field is written; opened from the title bar it stays at the top.
     useEffect(() => {
         if (openAt !== currentStage(p)) document.getElementById(`ig-section-${openAt}`)?.scrollIntoView({ block: 'start' });
     }, [openAt]); // eslint-disable-line react-hooks/exhaustive-deps -- only when another section is asked for
     const archive = archiveSaver(p, save);
-    return (<div className="grid main-side">
-      <div className="col" style={{ gap: 10 }}>
+    const fields = (<div className="col" style={{ gap: 10 }}>
         <StageLine post={p} people={page.people}/>
         {STAGE_ORDER.map((stage) => (<details key={stage} id={`ig-section-${stage}`} className="card ig-section" open={stage === openAt}>
           <summary>{sectionSummary(stage, p, page.people)}</summary>
@@ -201,7 +204,9 @@ function FullPost({ page, form, canChange, save, zone, openAt }) {
         </details>))}
         <Checks page={page} canChange={canChange} save={save} open={false}/>
         {page.history?.length ? <details className="more"><summary>History</summary><History lines={page.history} people={page.people}/></details> : null}
-      </div>
+      </div>);
+    return (<div className="grid main-side">
+      {look ? <div className="ig-full-main">{fields}<div className="ig-phone-col"><PostPreview page={page} draft={form.draft}/></div></div> : fields}
       <aside className="col" style={{ gap: 12 }}>
         {canChange && p.move_to ? <MoveOffer post={p} zone={zone} save={save}/> : null}
         <Steps page={page} canChange={canChange} save={save} noteNeeded/>

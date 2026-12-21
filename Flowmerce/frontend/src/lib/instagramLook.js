@@ -4,6 +4,7 @@
  *   follow the "Whose work" choice the server already applied.
  *   Phase B, the Calendar: which past weeks fold into one line, the Feed preview's tiles, the chosen filters as chips.
  *   All from the month answer the calendar already has.
+ *   Phase C, the post preview: where a caption is cut for "… more", the frame's shape, the story page shown.
  */
 
 import { STORY_FORMAT } from './instagram.js';
@@ -144,4 +145,37 @@ export function filterChips(filters, choices) {
     return FILTER_KINDS.filter(([kind]) => filters[kind]).map(([kind, name]) => ({
         kind, label: `${name}: ${(choices[kind] ?? []).find((c) => c.key === filters[kind])?.label ?? filters[kind]}`,
     }));
+}
+
+/*
+ * Phase C, the post preview on the full post: how a follower first sees the caption, and the frame's shape. Drawn from
+ * the words on screen, typed or saved.
+ */
+
+/** How many characters of a caption a follower sees under a feed post before "… more". */
+export const CAPTION_SHOWN = 125;
+
+/**
+ * The caption as a follower first sees it, { text, cut }: whole when it fits in CAPTION_SHOWN characters, otherwise
+ * cut at the last whole word inside them. A first word longer than that is cut where it reaches the limit.
+ */
+export function captionShown(caption) {
+    const whole = (caption ?? '').trim();
+    if (whole.length <= CAPTION_SHOWN) return { text: whole, cut: false };
+    // One character more than shown: a space right after the 125th means the 125 already end on a whole word.
+    const head = whole.slice(0, CAPTION_SHOWN + 1);
+    const lastSpace = head.search(/\s\S*$/);
+    const end = lastSpace > 0 ? lastSpace : CAPTION_SHOWN;
+    return { text: whole.slice(0, end).trimEnd(), cut: true };
+}
+
+/** Stories and Reels fill a phone screen (9:16); feed pictures, carousels and any other format are 4:5. */
+const TALL_FORMATS = [STORY_FORMAT, 'reel'];
+export function frameShape(format) {
+    return TALL_FORMATS.includes(format) ? 'tall' : 'feed';
+}
+
+/** The story page to show: the one asked for, or the last one when frames were removed while it was open. */
+export function storyPageAt(asked, count) {
+    return Math.max(0, Math.min(asked, count - 1));
 }

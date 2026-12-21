@@ -1,12 +1,12 @@
-# Instagram: the Flowmerce look, with small Instagram touches (plan, phases A and B built)
+# Instagram: the Flowmerce look, with small Instagram touches (plan, phases A to C built)
 
 Owner, 21 Dec 2026: "i want to optimize the user experience and visual graphics of the overall instagram module as it seems
 too outdates and imperfect. match it with our whole flowmerce theme with some instagram and social media small refrences
 into the theme and usage." A sample was shown in chat the same day; the owner said "Write the plan".
 Status: **written 21 Dec 2026, reviewed (sent back twice, fixed, then PASS). The owner said "Build phase A" (21 Dec
 2026), taken as the decisions D1-D7 as recommended. Phase A built behind `INSTAGRAM_NEW_LOOK`, on locally only, not
-released. The owner said "Build phase B" (21 Dec 2026); built behind the same switch, on locally only, not released.
-Phases C and D wait until the owner has seen phase B.**
+released. The owner said "Build phase B" (21 Dec 2026), then "Build phase C" (21 Dec 2026); both built behind the
+same switch, on locally only, not released. Phase D waits until the owner has seen phase C.**
 
 Phase A as built, beside the plan: the switch is read where it is used (`useNewLook` in `instagramLook.jsx`, as the
 calendar reads `INSTAGRAM_STAGE_PANEL`), so `views/Instagram.jsx` did not change; `CreatorRing` and the caption, feed
@@ -24,6 +24,13 @@ on its post's card. The Feed view is its own file (`instagramFeed.jsx`) and adds
 count (0 included) and how often the same format runs twice in a row, so "two Reels in a row" is a figure, not a hunt.
 An earlier calendar test (`instagram-stage.test.mjs`) that pinned the cards line was updated to the new line, with
 the same meaning: cards only with `INSTAGRAM_STAGE_PANEL`.
+
+Phase C as built, beside the plan: the preview is its own file (`instagramPreview.jsx`, as the Feed is), so the post
+panel's file only places it. It sits in a column of its own beside the fields, held in view while they scroll, not in
+the side column under the steps: there it was below the first screen and left a blank stretch under the fields. On
+screens under 1180 px the steps already move under the fields, and the preview stays beside them; on a phone it goes
+under them. A Story's frames are shown one page at a time with "Frame 2 of 3" and bars at the top; blank frames are
+left out, as they are when the post is saved. The caption's "more" opens the whole caption, as a follower's tap does.
 
 The module has been live for the team since 21 Dec 2026 (all four Instagram switches on at the Droplet, including
 `INSTAGRAM_STAGE_PANEL`; Insta Reels role Full, Manager role View). This plan changes how the pages look and read, not

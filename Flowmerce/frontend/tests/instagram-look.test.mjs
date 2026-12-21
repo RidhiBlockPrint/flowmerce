@@ -1,12 +1,13 @@
 // Run with: node --test tests/instagram-look.test.mjs   (from the frontend folder; no packages needed)
 // The Flowmerce look for Instagram (owner, 21 Dec 2026; docs/plans/instagram-look.md). Phase A: the step dots' late
 // mark, Today's three figures and the plan card's stripe and line. Phase B: the Calendar's folded past weeks, the Feed
-// preview's tiles and pillar counts, the filter chips. And the pages wired to the switch.
+// preview's tiles and pillar counts, the filter chips. Phase C: the post preview's caption cut, frame shape and story
+// pages. And the pages wired to the switch.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { FORMAT_ICON, dayEntries, filterPosts, monthCountsLine, monthFormats, stageDots } from '../src/lib/instagram.js';
-import { LATE_FOLDED, backToBack, feedTiles, filterChips, foldLine, lateShown, monthRows, pillarColour, pillarCounts, planLine, planState, todayFigures } from '../src/lib/instagramLook.js';
+import { CAPTION_SHOWN, LATE_FOLDED, backToBack, captionShown, feedTiles, filterChips, foldLine, frameShape, lateShown, monthRows, pillarColour, pillarCounts, planLine, planState, storyPageAt, todayFigures } from '../src/lib/instagramLook.js';
 
 const ORDER = ['idea', 'script', 'shoot', 'editing', 'verification', 'post'];
 const TODAY = '2026-12-21';
@@ -262,4 +263,64 @@ test('the pillar counts add up to the feed: no pillar and pillars no longer list
 
 test('Feed hides the Posts / All work switch, which does nothing there', () => {
     assert.match(source('components/instagramCalendar.jsx'), /\{view === 'feed' \? null : <Seg label="Show" /);
+});
+
+/* ---------------------------------------------------------------- phase C: the post preview */
+test('a caption of exactly 125 characters is shown whole', () => {
+    const caption = `${'a'.repeat(60)} ${'b'.repeat(64)}`;
+    assert.equal(caption.length, CAPTION_SHOWN);
+    assert.deepEqual(captionShown(caption), { text: caption, cut: false });
+});
+
+test('a longer caption is cut at the last whole word inside 125 characters', () => {
+    assert.deepEqual(captionShown(`${'a'.repeat(120)} bcdefgh`), { text: 'a'.repeat(120), cut: true });
+});
+
+test('a word ending exactly on the 125th character is kept', () => {
+    const first = `${'a'.repeat(100)} ${'b'.repeat(24)}`;
+    assert.equal(first.length, CAPTION_SHOWN);
+    assert.deepEqual(captionShown(`${first} tail`), { text: first, cut: true });
+});
+
+test('two spaces at the cut leave no space before "more"', () => {
+    assert.deepEqual(captionShown(`${'a'.repeat(100)}  ${'b'.repeat(30)}`), { text: 'a'.repeat(100), cut: true });
+});
+
+test('a line break counts as a gap between words', () => {
+    assert.deepEqual(captionShown(`${'a'.repeat(120)}\n${'b'.repeat(10)}`), { text: 'a'.repeat(120), cut: true });
+});
+
+test('one word longer than 125 characters is cut where it reaches the limit', () => {
+    assert.deepEqual(captionShown('z'.repeat(200)), { text: 'z'.repeat(CAPTION_SHOWN), cut: true });
+});
+
+test('no caption, or only spaces, shows nothing and is not cut', () => {
+    assert.deepEqual(captionShown(''), { text: '', cut: false });
+    assert.deepEqual(captionShown(undefined), { text: '', cut: false });
+    assert.deepEqual(captionShown('   \n '), { text: '', cut: false });
+});
+
+test('Stories and Reels are drawn 9:16; pictures, carousels and any other format 4:5', () => {
+    assert.deepEqual(['story', 'reel', 'carousel', 'image', 'gif', undefined].map(frameShape), ['tall', 'tall', 'feed', 'feed', 'feed', 'feed']);
+});
+
+test('the story page stays on a frame that exists when frames are removed', () => {
+    assert.equal(storyPageAt(0, 3), 0);
+    assert.equal(storyPageAt(2, 3), 2);
+    assert.equal(storyPageAt(4, 3), 2, 'the last frame, not an empty page');
+    assert.equal(storyPageAt(-1, 3), 0);
+});
+
+test('the full post shows the preview only with the new look, drawn from the same draft as the fields', () => {
+    const stage = source('components/instagramPostStage.jsx');
+    assert.match(stage, /const look = useNewLook\(\);/);
+    assert.match(stage, /\{look \? <div className="ig-full-main">\{fields\}<div className="ig-phone-col"><PostPreview page=\{page\} draft=\{form\.draft\}\/><\/div><\/div> : fields\}/);
+    assert.equal(stage.match(/<PostPreview /g).length, 1, 'on the full post only, not the panel');
+});
+
+test('the preview reads and saves nothing, and shows Story frames as they would be saved', () => {
+    const preview = source('components/instagramPreview.jsx');
+    assert.doesNotMatch(preview, /useApi|api\.(get|post|patch|put|del)/);
+    assert.match(preview, /<StoryPages frames=\{storyFramesToSend\(draft\.story_frames\)\}\/>/);
+    assert.match(preview, /pillarColour\(page\.lists, draft\.pillar\)/);
 });

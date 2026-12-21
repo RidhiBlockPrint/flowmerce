@@ -2,6 +2,20 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-21 (Instagram: the Flowmerce look, phase C)
+
+### Added
+- **Post preview** on the full post (owner, 21 Dec 2026: "Build phase C"; plan `docs/plans/instagram-look.md`, 2.4),
+  behind `INSTAGRAM_NEW_LOOK` (on locally only): a phone-shaped card in a column beside the fields (under them on a
+  phone), held in view while they scroll. Feed pictures and carousels are drawn 4:5 and Reels 9:16, in the pillar's
+  Lists colour, with the hook and on-screen text on the frame; under it the caption as a follower first sees it (cut at
+  the last whole word inside 125 characters, then "more" to read it all), the hashtags and the pinned comment. A Story
+  shows its frames one numbered page at a time, with bars at the top. Drawn from the words on screen, typed or saved,
+  so it changes as the team types; nothing is read or saved and no picture is shown. No server change.
+
+### Undo
+- Set `INSTAGRAM_NEW_LOOK` off (or remove it) and restart; to take the code out, revert the commit on `next`.
+
 ## 2026-12-21 (Instagram: the Flowmerce look, phase B)
 
 ### Added
