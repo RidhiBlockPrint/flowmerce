@@ -10,8 +10,9 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   orders and net sales from our tracked links by post format, and the top 5 links (a post's short name, the bio or
   Story link). Counts orders whose first visit came through a Flowmerce link (utm_source=instagram, utm_medium=social);
   test, cancelled and fully refunded orders left out; money hidden from View only and not added across currencies.
-  New read-only view `new-database-sql/instagram_sales_links.sql` (**not run yet**; until then the card names the file
-  to run). A read-only count on 21 Dec 2026 found no order through our links yet.
+  New read-only view `new-database-sql/instagram_sales_links.sql`, run on the ERP database on 21 Dec 2026 at the
+  owner's request ("Run the SQL"): 0 rows, matching `shop_order`, server role only; the card reads in about 0.33 s.
+  A read-only count the same day found no order through our links yet, so the card is empty until links are used.
 
 ### Undo
 - Set `INSTAGRAM_NEW_LOOK` off and restart; to remove the view, run `instagram_sales_links_rollback.sql`; to take the

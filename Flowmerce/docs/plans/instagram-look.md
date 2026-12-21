@@ -49,7 +49,7 @@ format read", 21 Dec 2026); a read-only count the same day found no order throug
 said "Build it now". So Sales has a card of its own, "Sales from our own links", behind the same switch and read only
 when opened: orders and net sales by post format, and the top 5 links. Our tracked links already carry the post's
 short name (utm_campaign) and format (utm_content), and the order copy keeps both, so it needs one read-only view
-(`new-database-sql/instagram_sales_links.sql`, not run until the owner says so) and no new outside read. The card
+(`new-database-sql/instagram_sales_links.sql`, run on the ERP database on 21 Dec 2026 at the owner's request) and no new outside read. The card
 says that caption links cannot be tapped on Instagram, so most orders will come from Stories and the bio.
 
 The module has been live for the team since 21 Dec 2026 (all four Instagram switches on at the Droplet, including
