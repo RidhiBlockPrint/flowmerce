@@ -59,8 +59,8 @@ TOUCHES = (
           "neatly arranged on a pale wooden surface with one or two simple everyday objects near it", "seen from above"),
     Touch("in-the-room", "an eye-level view from a few steps back, with the room softly visible behind",
           "in use where it belongs in a lived-in home", "in use at home"),
-    Touch("low-angle", "a low view along the edge of the product, showing its border, edge and weave",
-          "in its usual place, lit from one side by daylight", "with its edge and weave in view"),
+    Touch("low-angle", "a low view across the product, showing its print and weave",
+          "in its usual place, lit from one side by daylight", "with its print and weave in view"),
     Touch("lamp-light", "a three-quarter view from slightly above, from the opposite side to the main light",
           "in a quiet corner of the home lit by one warm lamp in the evening", "in warm lamp light"),
     Touch("on-the-shelf", "a straight-on view at shelf height with space around the product",
@@ -69,6 +69,14 @@ TOUCHES = (
           "in its place in a calm, daylit room", "in a daylit room"),
 )
 _BY_KEY = {t.key: t for t in TOUCHES}
+# Real samples of 22 Dec 2026: 2 of 3 invented what the product photo does not show, a striped border on folded napkins and
+# a large blank patch on an opened one; a later one copied the photo's napkin ring as a tangle of wire. Sent with every
+# fresh picture, whose only guide is that one photo. "Does not show" matters: some products really have plain cloth.
+AS_PHOTOGRAPHED = ("Show only what the product photo lets you see. Keep a cloth folded, gathered or laid the way it is in that photo: "
+                   "do not open it out, turn it over or show its reverse or any part the photo does not show. The pattern covers the "
+                   "cloth exactly as far as it does in the photo: add no blank or plain area, border, stripe, band or coloured edge that "
+                   "the photo does not show. Keep the colours as deep as in the photo, whatever the light. Take only the "
+                   "product from the photo, not the props around it (rings, plates, cutlery, flowers), and lay nothing on the cloth.")
 
 
 def enabled() -> bool:
@@ -156,10 +164,12 @@ def look_line(sc: Row) -> str:
     touch = _BY_KEY.get(sc.get("touch") or "")
     if not touch:
         return ""
-    setting = f" Setting: {touch.setting}." if sc.get("replaces_url") else ""
+    fresh = bool(sc.get("replaces_url"))
+    setting = f" Setting: {touch.setting}." if fresh else ""
     return (f"Our blogs already show this product, so this picture must look clearly different from its product photo and from "
             f"earlier pictures. Camera: {touch.camera}.{setting} Change only the view, light, styling and arrangement, never the "
-            "product; where this does not fit the article's season, time of day or the scene, follow the article.")
+            "product; where this does not fit the article's season, time of day or the scene, follow the article."
+            + (f"\n{AS_PHOTOGRAPHED}" if fresh else ""))
 
 
 # ---------------------------------------------------------------- fresh pictures for repeated store photos

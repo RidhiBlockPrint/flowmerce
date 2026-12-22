@@ -13,6 +13,8 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   own camera view at no extra cost. The view given is remembered, so the next blog with that product gets another. The
   repeated photo stays in the text until its replacement passed the print check; if that fails or is late, an unused
   store photo of the same kind takes its place, else the original stays. Approved and live blogs are never changed.
+  Three real samples (22 Dec 2026): the print check passed the good one and refused two with an invented border and a blank
+  patch, so a fresh picture is now told to show only what the product photo shows (`AS_PHOTOGRAPHED`).
   Three columns are added by themselves to the local `article_scenes` table (`replaces_url`, `touch`, `shown_json`); no
   SQL to run. Nothing is paid for a picture that could not be used (the blog went to review, the photo left the text, the
   switch went off, or the print check cannot run). Code: `services/picture_variety.py`. Way back: clear `SEO_FRESH_PICTURES` and restart.

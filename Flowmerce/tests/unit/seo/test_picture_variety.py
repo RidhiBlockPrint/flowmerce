@@ -407,6 +407,20 @@ def test_a_touch_never_names_a_textile_the_picture_would_then_need():
     assert len({t.key for t in picture_variety.TOUCHES}) == len(picture_variety.TOUCHES) >= 8     # one for each picture of a blog
 
 
+def test_a_fresh_picture_is_told_not_to_make_up_what_the_product_photo_does_not_show(shop):
+    """Real samples, 22 Dec 2026: an invented striped border and a large blank patch."""
+    _one_ordered()
+    make_all()
+    assert picture_variety.AS_PHOTOGRAPHED in shop[0]
+    planned = picture_variety.look_line({"touch": "close-up", "replaces_url": ""})
+    assert planned and picture_variety.AS_PHOTOGRAPHED not in planned      # a planned scene lays the cloth as the article says
+
+
+def test_no_touch_asks_for_a_border_or_an_edge_the_photo_may_not_show():
+    for t in picture_variety.TOUCHES:
+        assert not {"border", "edge", "hem"} & set(f"{t.camera} {t.setting} {t.alt}".replace(",", "").split()), t.key
+
+
 # ---------------------------------------------------------------- inside the pipeline
 
 def test_photos_flowmerce_adds_itself_are_ones_no_other_blog_shows(shop):
