@@ -3,8 +3,8 @@ at first (Creative redesign step 2, owner 22 Dec 2026; behind CREATIVE_TAG_DETAI
 
 The team reuses its ad codes: CR491 is a quilt ad and a tablecloth ad, T59 a video and a picture. So
 ads are copies only when their code, format, the product type in their name and their headline all
-match. An ad whose headline Meta did not give is not matched to one that has it: a tag shown twice
-does less harm than a tag copied to another ad.
+match. An ad whose headline Meta did not give is a copy only of one with the very same name: a tag
+shown twice does less harm than a tag copied to another ad.
 
 Between copies, what a person chose wins over what Claude suggested, and "other" never wins over a
 real answer. When copies still disagree each keeps its own tag and the creative is put on the list.
@@ -40,8 +40,9 @@ def creative_of(name: str, ad_format: str, headline: str | None) -> str:
     """The creative an ad is a copy of; two ads are copies when this is the same."""
     code = metrics.ad_code(name)
     known = CODE.match(code) or VERSION.match(code)
-    title = code.upper() if known else _plain(name)
-    return "|".join((title, ad_format or "", metrics.product_line(name), _plain(headline)))
+    words = _plain(headline)
+    title = code.upper() if known and words else _plain(name)
+    return "|".join((title, ad_format or "", metrics.product_line(name), words))
 
 
 def _plain(text: str | None) -> str:

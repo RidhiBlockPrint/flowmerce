@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from ..seo.audit import audit
 from ..seo.auth import require_perm
 from ..seo.integrations.claude import ClaudeError
+from ..seo.section_access import refusal
 from ..seo.util import HttpError, read_limited
 from ..shipping.supabase import SupabaseError
 from . import (
@@ -36,6 +37,8 @@ from . import (
     taxonomy,
     tracking,
     versions,
+    video_details,
+    video_files,
 )
 from .config import (
     NEW_DB_SCHEMA,
@@ -46,6 +49,7 @@ from .config import (
     store_for,
     tag_details_on,
     to_make_on,
+    video_details_on,
     winners_on,
 )
 
@@ -320,7 +324,68 @@ def get_winners(request: Request, brand: str = "ridhi") -> dict[str, Any]:
         raise HttpError(404, "Winners is switched off (CREATIVE_WINNERS).", "switched_off")
     since = _date(request.query_params.get("from"))
     until = _date(request.query_params.get("to"))
-    return _call(lambda: service.winners_page(brand, since, until))
+    return _call(
+        lambda: video_details.on_winners(brand, service.winners_page(brand, since, until))
+    )
+
+
+# What happens in an ad's video (CREATIVE_VIDEO_DETAILS; video_details.py; owner 22 Dec 2026).
+def _video_on() -> None:
+    if not video_details_on():
+        raise HttpError(404, "Video notes are off (CREATIVE_VIDEO_DETAILS).", "switched_off")
+
+
+def _may_change(user: dict[str, Any]) -> bool:
+    """Whether this person has Creative at full."""
+    return refusal(user.get("access"), "POST", "/api/creative/video") is None
+
+
+def _finder(request: Request) -> None:
+    """Only people who may choose a file look through the company's Dropbox."""
+    if not _may_change(require_perm(request, "view")):
+        raise HttpError(403, "Looking through Dropbox needs full Creative access.", "forbidden")
+
+
+@creative.get("/video")
+def get_video(request: Request, ad: str, brand: str = "ridhi") -> dict[str, Any]:
+    """An ad's video: its file and notes, or the Dropbox files that may be it."""
+    may_choose = _may_change(require_perm(request, "view"))
+    _video_on()
+    return _call(lambda: video_details.page(brand, ad, may_choose))
+
+
+@creative.get("/video/files")
+def get_video_files(
+    request: Request, ad: str, q: str = "", brand: str = "ridhi"
+) -> dict[str, Any]:
+    """Dropbox videos that may be this ad's: by its code, or by a name a person typed (`q`)."""
+    _finder(request)
+    _video_on()
+    return {"files": _call(lambda: video_details.files(brand, ad, q[:200]))}
+
+
+@creative.get("/video/thumb")
+def get_video_thumb(request: Request, path: str) -> Response:
+    """A small picture of a Dropbox video, to tell versions apart."""
+    _finder(request)
+    _video_on()
+    data = _call(lambda: video_files.picture(path[:1000]))
+    headers = {"Cache-Control": "private, max-age=3600"}
+    return Response(content=data, media_type="image/jpeg", headers=headers)
+
+
+@creative.post("/video")
+def post_video(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """One step of an ad's video: {"ad", "seen"} with "file" (a Dropbox path), "read" (paid: at
+    most $0.10) or "check"."""
+    user, by = _user(request)
+    _video_on()
+    out = _call(lambda: video_details.change(brand, body, by))
+    step = next((k for k in ("file", "read", "check") if body.get(k)), "")
+    audit(user, f"creative.video.{step}", "ad", out["adId"], brand, out["file"]["name"])
+    return out
 
 
 @creative.get("/video-hooks")

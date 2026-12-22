@@ -190,6 +190,17 @@ def tag_details_on() -> bool:
     return flag in ("on", "1", "true", "yes")
 
 
+def video_details_on() -> bool:
+    """What happens in an ad's video (step 4 of the Creative redesign, part A, owner 22 Dec 2026;
+    video_details.py, docs/plans/creative-material.md): on Winners, on a brief and in Claude's
+    ideas. Off until CREATIVE_VIDEO_DETAILS=on: run new-database-sql/creative_video_details.sql
+    first, then switch it on locally, then on the Droplet. A video is read only when a person
+    presses Read, and that costs money. Removing it undoes it: the pages are as before, saved notes
+    stay stored."""
+    flag = (os.environ.get("CREATIVE_VIDEO_DETAILS") or "").strip().lower()
+    return flag in ("on", "1", "true", "yes")
+
+
 def winners_on() -> bool:
     """Creative Strategist > Winners (step 3 of the Creative redesign, owner 22 Dec 2026;
     winners.py, docs/plans/creative-winners-and-to-make.md): a picture card per creative with what

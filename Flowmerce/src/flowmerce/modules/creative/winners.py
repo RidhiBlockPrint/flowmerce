@@ -48,8 +48,12 @@ def build(
     seen = watch.by_creative(rows, creatives)
     running = watch.running_ads(rows)
     posts = {str(r.get("ad_id") or ""): r.get("post_id") for r in rows}
+    copies: dict[str, list[str]] = defaultdict(list)  # also those that did not run in these dates
+    for ad_id, creative in creatives.items():
+        copies[creative].append(ad_id)
     cards = [
         _card(group, rule, seen["videos"].get(creative), running, posts)
+        | {"adIds": copies[creative]}  # for the video's notes (video_details.py); not sent
         for creative, group in groups.items()
     ]
     judged = [c for c in cards if c["verdict"] in JUDGED]

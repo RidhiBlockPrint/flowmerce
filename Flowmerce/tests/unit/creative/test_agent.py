@@ -385,6 +385,7 @@ def test_with_the_board_on_an_approved_new_ad_is_not_left_to_finish(
     from flowmerce.modules.creative import cards
 
     monkeypatch.setattr(cards, "start_concept", lambda *_a: None)
+    monkeypatch.setenv("CREATIVE_TO_MAKE", "")  # whatever this computer's own .env says
     agent.decide("ridhi", ids()[1], "approve", "", "me")
     assert agent.waiting("ridhi")["todo"] == 1, "a brief to write on This week"
     monkeypatch.setenv("CREATIVE_TO_MAKE", "on")

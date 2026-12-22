@@ -109,6 +109,44 @@ def test_the_board_answers_only_while_its_switch_is_on(
     assert refused.status_code == 412, "nothing is started in the demo"
 
 
+def test_video_notes_answer_only_while_their_switch_is_on(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = local_client(app)
+    monkeypatch.setenv("CREATIVE_DEMO", "true")
+    write = {"X-Requested-With": "blog-ops"}
+    calls = (
+        lambda: client.get("/api/creative/video?brand=ridhi&ad=11"),
+        lambda: client.get("/api/creative/video/files?brand=ridhi&ad=11"),
+        lambda: client.get("/api/creative/video/thumb?path=/a.mp4"),
+        lambda: client.post("/api/creative/video?brand=ridhi", json={"ad": "11"}, headers=write),
+    )
+    monkeypatch.setenv("CREATIVE_VIDEO_DETAILS", "")
+    for call in calls:
+        assert (call().status_code, call().json()["code"]) == (404, "switched_off")
+    monkeypatch.setenv("CREATIVE_VIDEO_DETAILS", "on")
+    assert calls[0]().status_code == 412 and calls[3]().status_code == 412, "not in the demo"
+    assert client.get("/api/creative/video/thumb?path=/salary.pdf").status_code == 400
+
+
+@pytest.mark.parametrize(("level", "status"), [("view", 403), ("full", 200)])
+def test_only_full_creative_access_looks_through_dropbox(
+    app: Any, monkeypatch: pytest.MonkeyPatch, level: str, status: int
+) -> None:
+    from flowmerce.modules.creative import api, video_details, video_files
+
+    client = local_client(app)
+    monkeypatch.setenv("CREATIVE_VIDEO_DETAILS", "on")
+    person = {"access": {"role": "member", "levels": {"creative": level}}}
+    monkeypatch.setattr(api, "require_perm", lambda *_: person)
+    monkeypatch.setattr(video_files, "picture", lambda _p: b"jpg")
+    monkeypatch.setattr(video_details, "files", lambda *_: [])
+    monkeypatch.setattr(video_details, "page", lambda _b, _a, may: {"may": may})
+    assert client.get("/api/creative/video/thumb?path=/a.mp4").status_code == status
+    assert client.get("/api/creative/video/files?ad=1&q=payroll").status_code == status
+    assert client.get("/api/creative/video?ad=1").json() == {"may": level == "full"}
+
+
 def test_creative_insights_rejects_a_badly_formed_date(app: Any) -> None:
     response = local_client(app).get(
         "/api/creative/insights?brand=ridhi&from=not-a-date&to=2026-01-07"

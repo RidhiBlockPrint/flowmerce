@@ -8,9 +8,11 @@ import { useMemo, useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
 import { useApp } from '../lib/app';
 import { boardChangeable } from '../lib/creativeBoard';
+import { leftLine, notesButton } from '../lib/creativeVideoDetails';
 import { addDays, fmtInt } from '../lib/format';
 import { fmtMoney } from '../lib/shipping';
 import { Icon } from './Icon';
+import { VideoNotes } from './creativeVideoDetails';
 import { EditAdTags, tagLabel, tagsChanged, VerdictPill } from './creativeTags';
 import { Button, Empty, ErrorState, LoadingBlock, Paged, Pill } from './ui';
 import { Dialog, useToast } from './overlays';
@@ -73,7 +75,8 @@ function Why({ c }) {
     </div>);
 }
 
-function WinnerCard({ c, usual, money, demo, now, onEdit, onVersion }) {
+function WinnerCard({ c, usual, money, demo, now, onEdit, onVersion, onVideo }) {
+    const left = leftLine(c.notes);
     const figures = [['Purchases', fmtInt(c.purchases)], ['Spend', money(c.spend)], ['ROAS', times(c.roas)], ['Per purchase', money(c.cpa)]];
     return (<article className="card cw-card" aria-label={c.name}>
       <AdPicture src={c.thumbnailUrl} name={c.name} video={isVideo(c)}/>
@@ -84,9 +87,11 @@ function WinnerCard({ c, usual, money, demo, now, onEdit, onVersion }) {
         {c.marketplace ? <p className="small muted">Sells on {c.marketplace}: Meta does not see those sales.</p> : null}
         <Why c={c}/>
         {c.video ? <Viewers video={c.video} usual={usual}/> : isVideo(c) ? <p className="small muted">Too few viewers to say where they left.</p> : null}
+        {left ? <p className="small">{left}</p> : null}
         <div className="cw-actions">
           {onVersion ? <Button size="sm" variant="primary" icon="plus" disabled={demo} onClick={() => onVersion(c)}>Make a new version</Button> : null}
           {c.postUrl ? <a className="btn sm" href={c.postUrl} target="_blank" rel="noreferrer">Open the ad <Icon name="external" size="sm"/></a> : null}
+          {onVideo && isVideo(c) ? <Button size="sm" variant="ghost" icon="video" onClick={() => onVideo(c)}>{notesButton(c.notes)}</Button> : null}
           <Button size="sm" variant="ghost" icon="edit" disabled={demo} onClick={() => onEdit(c)}>{c.checked ? 'Edit tags' : 'Check tags'}</Button>
         </div>
       </div>
@@ -130,6 +135,7 @@ export function WinnersTab({ brand, range, today, kind, result, setFilter, dates
     const { me } = useApp();
     const [editing, setEditing] = useState(null);
     const [versioning, setVersioning] = useState(null);
+    const [watching, setWatching] = useState(null);   // the ad whose video box is open
     const boardOn = !(me.pagesOff ?? []).includes('creativeToMake');
     // Dates that ended earlier cannot say whether an ad runs now.
     const now = range.to >= addDays(today, -RUNNING_DAYS);
@@ -150,9 +156,10 @@ export function WinnersTab({ brand, range, today, kind, result, setFilter, dates
       <p className="small muted mb-12">A winner has at least {fmtInt(d.minPurchases)} purchases and a ROAS of {times(d.rule.target_roas)} or more, copies of the same ad counted together.
         {d.tooEarly ? ` ${fmtInt(d.tooEarly)} more had under ${money(d.rule.min_spend)} spend or too few views to judge.` : ''}</p>
       {shown.length ? (<Paged rows={shown} size={CARDS} resetKey={`${kind}|${result}|${range.from}|${range.to}`}>
-          {(page) => <div className="cw-grid">{page.map((c) => <WinnerCard key={c.adId} c={c} usual={d.usual} money={money} demo={d.source === 'demo'} now={now} onEdit={setEditing} onVersion={boardOn ? setVersioning : null}/>)}</div>}
+          {(page) => <div className="cw-grid">{page.map((c) => <WinnerCard key={c.adId} c={c} usual={d.usual} money={money} demo={d.source === 'demo'} now={now} onEdit={setEditing} onVersion={boardOn ? setVersioning : null} onVideo={d.videoDetails ? setWatching : null}/>)}</div>}
         </Paged>) : <div className="card"><Empty icon="image" title="No ads match">{cards.length ? 'Choose another result or kind.' : 'No ad in these dates had enough spend to judge. Try a longer period.'}</Empty></div>}
       {editing ? <EditAdTags brand={brand} ad={editing} details={d.tagDetails} onClose={() => setEditing(null)} onSaved={saved}/> : null}
+      {watching ? <VideoNotes brand={brand} ad={watching} onClose={() => setWatching(null)} onChanged={q.reload}/> : null}
       {versioning ? <NewVersion brand={brand} ad={versioning} openCard={openCard} onClose={() => setVersioning(null)}/> : null}
     </>);
 }

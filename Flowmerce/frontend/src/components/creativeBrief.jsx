@@ -8,6 +8,7 @@ import { api, qs, useApi } from '../lib/api';
 import { useApp } from '../lib/app';
 import { fmtDateTime } from '../lib/format';
 import { boardChangeable, changeOf, dueNote, moveLabel, needsLine, STAGE_NAME } from '../lib/creativeBoard';
+import { CheckedPill, ShotList } from './creativeVideoDetails';
 import { AdPicture } from './creativeWinners';
 import { Icon } from './Icon';
 import { Button, Card, ErrorState, Field, LoadingBlock, Pill } from './ui';
@@ -49,6 +50,7 @@ export function CardBrief({ brand, id, today, notes, onClose }) {
         <div className="col" style={{ gap: 16 }}>
           <WhatToMake c={c} locked={locked} save={save}/>
           <Words key={`${c.words ?? ''}`} c={c} locked={locked} busy={busy} save={save}/>
+          {c.video ? <Card title="The original, shot by shot" actions={<CheckedPill checked={c.video.checked}/>}><ShotList details={c.video}/></Card> : null}
           {c.brief.production ? <Production c={c} notes={notes}/> : null}
           <div className="cb-history-card"><History lines={c.history}/></div>
         </div>

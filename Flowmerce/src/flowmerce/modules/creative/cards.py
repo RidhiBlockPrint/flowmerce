@@ -32,7 +32,18 @@ from ..ads import claims_guard
 from ..ads.config import claims_guard_on
 from ..ads.metrics import ad_code
 from ..shipping.supabase import SupabaseError
-from . import agent, board, makers, products, service, tagging, tracking, version_words, versions
+from . import (
+    agent,
+    board,
+    makers,
+    products,
+    service,
+    tagging,
+    tracking,
+    version_words,
+    versions,
+    video_details,
+)
 from .board import BoardError
 from .config import creative_config, store_for
 from .versions import NotReadyError
@@ -264,6 +275,8 @@ def _full(
         "brief": brief,
         # Beside the brief stands the ad to work from, also once the new one is live.
         "adPicture": (seen["ads"].get(_original(card) or "") or {}).get("thumbnail_url"),
+        # The original shot by shot, while CREATIVE_VIDEO_DETAILS is on; no money in it.
+        "video": video_details.of_original(brand, _original(card)),
         "words": card.get("words"),
         "wordsBy": card.get("words_by"),
         "approvedBy": card.get("approved_by"),
