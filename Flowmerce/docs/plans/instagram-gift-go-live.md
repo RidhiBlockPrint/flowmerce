@@ -1,7 +1,7 @@
 # Instagram gift orders: sending real gifts through Amazon MCF
 
 Status: approved 22 Dec 2026 (owner: "Approve, build part 1"). **Part 1 is built** behind `INSTAGRAM_GIFT_AMAZON` and
-`INSTAGRAM_GIFT_SEND`, both off; tested against a fake Amazon only, SQL not run, not released. Parts 2 to 4 are not built.
+`INSTAGRAM_GIFT_SEND`, both off; tested against a fake Amazon only, SQL run 22 Dec 2026, not released. Parts 2 to 4 are not built.
 
 As built, part 1 differs from the text below in three points:
 - 2.1.7: an earlier gift of the round stops a send until the sender has been shown it; they can then send if they mean to.

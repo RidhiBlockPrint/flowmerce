@@ -13,7 +13,7 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   Flowmerce looks the number up every 5 minutes; only the identical gift can be sent again, under the same number.
 - The creator's address and note are encrypted while a gift is being sent, and deleted once Amazon has it, on cancel, or
   after 30 days. The round's Gift sent date is filled in, and taken back on a cancel.
-- `new-database-sql/instagram_gift_go_live.sql` and its rollback. **Not run yet.**
+- `new-database-sql/instagram_gift_go_live.sql` (run on the ERP database 22 Dec 2026, owner: "Run the SQL") and its rollback.
 
 ### Changed
 - Address lines on the gift form are limited to the lengths Amazon already takes from us (name and city 50, lines 60).
