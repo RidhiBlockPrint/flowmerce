@@ -4,8 +4,10 @@ Owner, 22 Dec 2026: "can we use this in our instagram module to actually edit th
 team", then "Run the trial", "Run the Gemini test" and "Write the plan". Then: "i dont want this computer to be involved, all the
 processes should be done without any dependency on the hardware". So nothing here runs on an office computer.
 
-**Status: plan only. Nothing is built, and decisions F1 to F8 (section 9) wait for the owner.** It adds to a
-post's Shoot and Editing stages (`instagram-post-panel.md`), the Shoot & edit column of the Content board.
+**Status: DROPPED for now (owner, 22 Dec 2026: "Drop the full reel edit plan for now").** Nothing was built and decisions F1 to F8
+are no longer needed. Instead, Claude and Gemini write a detailed frame-by-frame edit brief with music and beat drops, which the
+team gives to an editor or to Claude on their own computer. The first sample is in `data/reel-trial/edit-brief/` (not in the
+repo). The rest of this file is kept only in case the idea returns.
 
 ## 1. What it means for the team
 
