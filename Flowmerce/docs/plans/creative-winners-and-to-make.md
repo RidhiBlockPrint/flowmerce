@@ -4,8 +4,8 @@ Owner, 22 Dec 2026: "Approve as listed". Two pages, each behind its own switch, 
 
 | Part | Page | Switch | State |
 |---|---|---|---|
-| A | Winners: what sold and why, as picture cards | `CREATIVE_WINNERS` | Built 22 Dec 2026 |
-| B | To make: a board from idea to live ad, with a one-page brief | `CREATIVE_TO_MAKE` | Built 22 Dec 2026; its SQL is not run yet |
+| A | Winners: what sold and why, as picture cards | `CREATIVE_WINNERS` | Built 22 Dec 2026, on locally only |
+| B | To make: a board from idea to live ad, with a one-page brief | `CREATIVE_TO_MAKE` | Built 22 Dec 2026, SQL run, on locally only |
 
 ## The five decisions (owner, 22 Dec 2026)
 1. To make is open to everyone who has My creatives, and shows no money.
@@ -44,8 +44,8 @@ open after a restart or an Ads sync is still over the 0.5 s aim, because each da
 - No money is sent: a sentence of Claude's that names spend, sales or ROAS is left out. A price in the ad's own words stays.
 - What fails loudly: every save, with the reason (not ready, changed by somebody else, an unconfirmed claim, an unknown ad).
   What falls back quietly, logged: pictures, the history lines, an approved weekly idea whose card could not be made.
-- Tables `creative_card` and `creative_card_history`: `new-database-sql/creative_cards.sql`. NOT run yet; until then the ideas
-  show and nothing can be started.
+- Tables `creative_card` and `creative_card_history`: `new-database-sql/creative_cards.sql`. run on the live database 22 Dec 2026. Without
+  them the ideas show and nothing can be started.
 
 ### Speed
 Measured on this computer, 22 Dec 2026: the board 0.3 s (1 s the first time), its suggestions 0.7 s once kept and about 9 s on

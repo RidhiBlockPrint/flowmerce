@@ -51,8 +51,8 @@ revert this one commit; `instagram_edit_brief_rollback.sql` removes the tables.
 - **Live** by itself when an ad with the version's code is in Meta, or when a person links the new ad.
 - **Make a new version** on Winners and **Add to board** on the AI pack. An approved new ad of the weekly plan goes on the board,
   and the weekly plan's task opens the board.
-- `new-database-sql/creative_cards.sql` (tables `creative_card`, `creative_card_history`) and its rollback. NOT run yet: until
-  then the board shows ideas and nothing can be started.
+- `new-database-sql/creative_cards.sql` (tables `creative_card`, `creative_card_history`) and its rollback. Run on the live
+  database 22 Dec 2026 (owner: "Run it and switch on"); Winners and To make are on locally only.
 
 ## 2026-12-22 (Creative Strategist > Winners, redesign step 3 part A; behind CREATIVE_WINNERS, off)
 

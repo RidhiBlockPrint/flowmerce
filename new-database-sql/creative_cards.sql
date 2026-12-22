@@ -12,7 +12,7 @@
 -- Until this file is run the board shows the ideas and says that nothing can be started.
 -- Security as for the other creative_* tables: row level security on, the server (service_role) only.
 --
--- Written 2026-12-22, not yet run anywhere. Undo: creative_cards_rollback.sql
+-- Written 2026-12-22. RUN on the live database (Ridhi Apps) 2026-12-22. Undo: creative_cards_rollback.sql
 -- =====================================================================================
 
 begin;
