@@ -5,7 +5,8 @@ play and video shoot angles ... flowmerce should be able to analyse the current 
 United States and from there should be able to get ideas for our page content for both stores ... the core that we want
 to automate and reduce the human efforts of heavy research."
 
-**Status: plan only. Nothing here is built.** It builds on the Content board (`instagram-content-board.md`) and the
+**Status: E1-E8 approved as recommended (owner, 22 Dec 2026); the sample is made (section 11) and waits for the owner's
+verdict. No screen is built.** It builds on the Content board (`instagram-content-board.md`) and the
 calmer post panel (`instagram-post-panel.md`).
 
 ## 1. What it means
@@ -255,3 +256,28 @@ late answer from an older try and the cap at its last cent. The screens get a br
 | E6 | Where the main link goes | Amazon, as asked; the own-store link stays one tap away, because only that one shows sales today. Please send each brand's Amazon store page address |
 | E7 | A real sample first (one research read, one script per store, under $3) | Yes, before building any screen |
 | E8 | Copy the two stores' brand guides privately onto the live server? | Yes; needed before part B goes live, only the voice and claims files. Live blogs would then read them too: better voice, slightly higher cost per blog |
+
+## 11. What the sample showed (22 Dec 2026)
+
+One real run outside the app: one US study, 8 ideas per store, one full script and final pack per store. Kept in
+`data/instagram-content-sample/` (not in the repo). Spent $2.85 at list price, under the $3 limit.
+
+| Step | Planned | Real |
+|---|---|---|
+| Study (12 searches) | $0.75-1.50 | $2.42, and it never reached the similar brands |
+| Ideas, both stores | $0.40 | $0.13 |
+| Script with its final pack | about $0.29 | about $0.15 |
+
+- **A week at these prices:** 10 scripts and one rewrite each come to about $5.50; if the brand study costs as much as the
+  trend study, about $8. Inside the $10 cap.
+- Both scripts passed the timing, claims and hashtag checks; one out-of-season hashtag (#falltable in January) was caught.
+- 5 of the 16 ideas could be approved as written, 9 needed a fix and 2 should be rejected.
+
+What parts A and B must add because of this:
+1. The similar-brand study is its own step with its own searches, so trends cannot use them all up.
+2. Flowmerce opens every linked page itself and drops an idea whose page does not support it, or cannot be opened.
+3. The writer sees each product's photo, not only its title ("Assorted Plain Napkins" are ten printed florals).
+4. The ideas step gets the full voice and claims files. With the short version it put the daughters on camera and made up
+   a family recipe.
+5. Checks for season words, for protected event names ("Super Bowl"), for a posting date on every idea, and for two stores
+   being given nearly the same idea.
