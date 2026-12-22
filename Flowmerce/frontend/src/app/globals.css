@@ -3702,3 +3702,38 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ig-gift-check { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; }
 .ig-gift-check dt { color: var(--muted); }
 .ig-gift-check dd { margin: 0; overflow-wrap: anywhere; }
+/* The Edit brief box on a Reel (owner, 22 Dec 2026; docs/plans/instagram-edit-brief.md). Its tables become one card a row
+   where the box itself is narrow (the side panel, a phone); paper always gets tables, and only the edit brief. */
+.ig-eb { container-type: inline-size; display: flex; flex-direction: column; gap: 14px; padding: 14px; border: 1px solid var(--line-2); border-radius: 12px; font-size: 14px; }
+.ig-eb .callout, .ig-eb .small, .ig-eb .hint { font-size: 13px; }
+.ig-eb-list { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.ig-eb-confirm { display: flex; gap: 10px; align-items: flex-start; }
+.ig-eb-confirm input { margin-top: 3px; }
+.ig-eb-clips { margin: 0; padding: 0; border: 0; min-width: 0; }
+.ig-eb-clips legend { padding: 0; font-weight: 600; }
+.ig-eb-clips ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.ig-eb-clips label { display: flex; gap: 10px; align-items: center; padding: 7px 0; }
+.ig-eb-clips label > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; }
+.ig-eb-rows { display: grid; gap: 14px; min-width: 0; }
+.ig-eb-rows p { margin: 0; }
+.ig-eb-rows section > p { margin-top: 6px; }
+.ig-eb-rows h3 { margin: 0; font-size: 15px; font-weight: 650; }
+.ig-eb-t { margin-top: 6px; font-size: 13.5px; }
+.ig-eb-t td { vertical-align: top; overflow-wrap: break-word; }
+.ig-eb-moment { margin-top: 4px; }
+@container (max-width: 640px) {
+  .ig-eb-t thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .ig-eb-t, .ig-eb-t tbody { display: block; }
+  .t.ig-eb-t tbody tr { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line-2); }
+  .t.ig-eb-t tbody tr:first-child { border-top: 0; }
+  .t.ig-eb-t td { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; padding: 0; border: 0; }
+  .t.ig-eb-t td::before { content: attr(data-label); color: var(--muted); }
+}
+@media print {
+  body:has(> .ig-eb-paper) > .ig-brief:not(.ig-eb-paper) { display: none; }
+  .ig-eb-paper h3 { margin: 8pt 0 2pt; font-size: 12pt; }
+  .ig-eb-paper table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+  .ig-eb-paper th, .ig-eb-paper td { border: 1px solid #999; padding: 3pt 4pt; text-align: left; vertical-align: top; }
+  .ig-eb-paper tr { break-inside: avoid; }
+  .ig-eb-paper section { break-inside: auto; }
+}

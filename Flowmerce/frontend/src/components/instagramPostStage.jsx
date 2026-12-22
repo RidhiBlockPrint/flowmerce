@@ -16,6 +16,7 @@
  *                    globals.css prints only it.
  *                    With INSTAGRAM_CONTENT_ENGINE on, the script and shot plan Flowmerce writes (instagramScript.jsx;
  *                    owner, 22 Dec 2026) stands above the fields; the boxes it fills are not drawn while it counts.
+ *                    At Shoot and Editing, and across the top of the full post, a Reel has its Edit brief box (instagramBrief.jsx).
  * Errors, as the old panel: one request when it opens; every save carries the version read, so a change someone else
  * made first is refused and the post is read again; saves fail loudly with a toast naming the post, and typed words
  * stay on screen: a field with unsaved words stays in the panel even after its step is marked done. Step changes save at once; words wait for "Save changes". View-only people get no buttons that change
@@ -30,6 +31,8 @@ import { STAGE_LABEL, STAGE_ORDER, STEP_LABEL, FLAG_LABEL, FLAG_TONE, changedFie
 import { asSeen, closedByGoodToShoot, hiddenBoxes, planFields, splitChanges } from '../lib/instagramScript';
 import { BestSellers } from './instagramBestSellers';
 import { Footage, History, ListSelect, MoveOffer, Products, SendBack, StepWhoWhen, Steps, StoryFrames, WarningItems, WORDS, archiveSaver, postDraft, stepSaver, useSave, wordsToSend } from './instagramPost';
+import { BRIEF_STAGES, hasBriefBox } from '../lib/instagramBrief';
+import { EditBrief } from './instagramBrief';
 import { useNewLook } from './instagramLook';
 import { PostPreview } from './instagramPreview';
 import { PostLinkButton } from './instagramSales';
@@ -125,6 +128,7 @@ function Peek({ page, form, canChange, save, zone, unsaved, onEdit, script }) {
       <ScriptPart {...script}/>
       {fields.ask.map((field) => <FieldControl key={field} field={field} form={form}/>)}
       {fields.read.map((field) => <Preview key={field} field={field} value={form.draft[field]} onEdit={() => onEdit(sectionOf(field) ?? stage)}/>)}
+      {BRIEF_STAGES.includes(stage) && hasBriefBox(page) ? <EditBrief page={page} canChange={canChange}/> : null}
       {LINK_STAGES.includes(stage) && salesOn ? <PostLinkButton post={p} brands={page.brands}/> : null}
     </>);
 }
@@ -224,7 +228,9 @@ function FullPost({ page, form, canChange, save, zone, openAt, script }) {
         <Checks page={page} canChange={canChange} save={save} open={false}/>
         {page.history?.length ? <details className="more"><summary>History</summary><History lines={page.history} people={page.people}/></details> : null}
       </div>);
-    return (<div className="grid main-side">
+    return (<>
+    {hasBriefBox(page) ? <EditBrief page={page} canChange={canChange}/> : null}
+    <div className="grid main-side">
       {look ? <div className="ig-full-main">{fields}<div className="ig-phone-col"><PostPreview page={page} draft={asSeen(form.draft, page.script)}/></div></div> : fields}
       <aside className="col" style={{ gap: 12 }}>
         {canChange && p.move_to ? <MoveOffer post={p} zone={zone} save={save}/> : null}
@@ -233,7 +239,8 @@ function FullPost({ page, form, canChange, save, zone, openAt, script }) {
         {canChange ? <span><Button variant="ghost" icon={p.archived ? 'undo' : 'folder'} loading={save.busy === 'archive'} disabled={!!save.busy} onClick={archive}>{p.archived ? 'Bring back' : 'Archive'}</Button></span> : null}
       </aside>
       {createPortal(<PostBrief page={page} draft={form.draft}/>, document.body)}
-    </div>);
+    </div>
+    </>);
 }
 
 /** The post on paper: what the team prints and takes to the shoot (the sheets' day page). Hidden on screen; globals.css

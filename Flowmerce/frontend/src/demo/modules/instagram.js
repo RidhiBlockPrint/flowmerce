@@ -7,6 +7,7 @@
  */
 import { DemoError, clone, dayAgo } from '../util.js';
 import { pressScript, scriptPart, scriptsWaiting, writeScript } from './instagramScript.js';
+import { briefMark, seedBriefs } from './instagramBrief.js';
 
 const STEPS = ['idea', 'script', 'shoot', 'editing', 'verification', 'post'];
 const STEP_LABEL = { idea: 'Idea', script: 'Script', shoot: 'Shoot', editing: 'Editing', verification: 'Verification', post: 'Post' };
@@ -82,6 +83,7 @@ function ensure(db) {
     };
   });
   posts[0].hashtags = '#blockprint #quilt #handmade #bedding #homedecor #cotton #reversible'; // 7: shows a warning
+  seedBriefs(posts);
   const ideas = IDEAS.map(([title, format, purpose, hook], i) => ({
     id: uuid(100 + i), brand: 'both', store_id: null, title, description: '', format, purpose, pillar: '', hooks: hook ? [hook] : [],
     products: [], shoot_needs: '', season: '', source: 'playbook', archived: false, version: 1, updated_at: dayAgo(i),
@@ -191,7 +193,7 @@ function claim(p, version) {
 function postPage(ig, id) {
   const p = findPost(ig, id);
   const script = scriptPart(ig, p);   // first: a script just written fills the post's boxes
-  return { ...frame(ig), script, post: { ...brief(p, today()), move_to: moveTo(p, today()) }, warnings: warningsOf(p),
+  return { ...frame(ig), script, ...briefMark(p), post: { ...brief(p, today()), move_to: moveTo(p, today()) }, warnings: warningsOf(p),
     history: ig.history.filter((h) => h.entity_id === id).slice(0, 50) };
 }
 

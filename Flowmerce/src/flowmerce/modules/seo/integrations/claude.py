@@ -25,6 +25,7 @@ from typing import Any
 from ..config import BrandConfig, config
 from ..services.knowledge import brand_knowledge   # a leaf module: it only reads the brand's files
 from ..util import HttpError
+from .clock import cut_off_after
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +33,7 @@ _client = None
 _client_lock = threading.Lock()
 _usage = threading.local()
 MAX_BACKOFF_SECONDS = 30.0
+LATE = "Claude did not finish in time, so the call was closed."
 
 
 class ClaudeError(RuntimeError):
@@ -97,9 +99,10 @@ def _classify(e: Exception) -> ClaudeError:
     return ClaudeError(f"Unexpected Claude error: {type(e).__name__}", "server")
 
 
-def with_retries(send: Callable[[], Any]) -> tuple[Any, int]:
+def with_retries(send: Callable[[], Any], tries: int | None = None) -> tuple[Any, int]:
     """Send one request and return (Claude's message, the number of tries). Only what is safe to repeat is sent again
-    (see the module note). Shared by _structured and by the web search (claude_search.py)."""
+    (see the module note). Shared by _structured and by the web search (claude_search.py).
+    `tries` limits the sends for one call (1: never again)."""
     import anthropic
     attempt = 0
     while True:
@@ -108,7 +111,7 @@ def with_retries(send: Callable[[], Any]) -> tuple[Any, int]:
             return send(), attempt
         except anthropic.AnthropicError as e:
             err = _classify(e)
-            if not err.retryable or attempt > config.claude_max_retries:
+            if not err.retryable or attempt > config.claude_max_retries or attempt == tries:
                 log.warning("Claude call failed: kind=%s attempts=%d", err.kind, attempt)
                 raise err from e
             wait = min(MAX_BACKOFF_SECONDS, err.retry_after if err.retry_after is not None else 2.0 ** attempt)
@@ -116,11 +119,30 @@ def with_retries(send: Callable[[], Any]) -> tuple[Any, int]:
             time.sleep(wait)
 
 
+def _final(stream: Any, until: float | None) -> Any:
+    """The finished answer of a stream. With `until` (time.monotonic) the call is cut off then, whatever Claude still sends."""
+    if until is None:
+        return stream.get_final_message()
+    with cut_off_after(stream.response, until - time.monotonic()) as late:
+        try:
+            message = stream.get_final_message()
+        except Exception as e:
+            import anthropic
+            if isinstance(e, anthropic.AnthropicError) and not late.is_set():
+                raise   # Claude said why: with_retries puts it in words
+            raise ClaudeError(LATE if late.is_set() else f"The connection to Claude broke off ({type(e).__name__}).",
+                              "timeout", ambiguous=True) from e
+    if late.is_set():   # a connection that was shut can look like the end of the answer
+        raise ClaudeError(LATE, "timeout", ambiguous=True)
+    return message
+
+
 def _structured(system: str | list[dict], prompt: str | list[dict], schema: dict, effort: str, max_tokens: int = 32000,
-                model: str | None = None) -> tuple[dict, str]:
+                model: str | None = None, within: float | None = None) -> tuple[dict, str]:
     """`prompt` is text, or a list of content blocks (text and images) for a request that shows Claude pictures.
     `model` overrides CLAUDE_MODEL for one call (Creative's tagging uses a smaller model). Haiku has no server-side
-    refusal fallback, so the fallback parameter is only sent to the other models."""
+    refusal fallback, so the fallback parameter is only sent to the other models. `within` is a limit in seconds on the
+    clock for the whole call: it is sent once, and closed when the time is up (Instagram's edit briefs, 22 Dec 2026)."""
     client = _get_client()
     extra: dict = {"output_config": {"effort": effort, "format": {"type": "json_schema", "schema": schema}}}
     use_model = model or config.claude_model
@@ -128,16 +150,22 @@ def _structured(system: str | list[dict], prompt: str | list[dict], schema: dict
     params = dict(model=use_model, max_tokens=max_tokens, thinking={"type": "adaptive"}, system=system,
                   messages=[{"role": "user", "content": prompt}])
 
+    until = None
+    if within is not None:
+        import anthropic
+        until = time.monotonic() + within
+        params["timeout"] = anthropic.Timeout(within, connect=10.0)   # the wait for the first word
+
     def send():
         if use_fallbacks:
             extra["fallbacks"] = "default"
             with client.beta.messages.stream(**params, betas=["server-side-fallback-2026-07-01"], extra_body=extra) as stream:
-                return stream.get_final_message()
+                return _final(stream, until)
         with client.messages.stream(**params, extra_body=extra) as stream:
-            return stream.get_final_message()
+            return _final(stream, until)
 
     started = time.monotonic()
-    message, attempt = with_retries(send)
+    message, attempt = with_retries(send, None if within is None else 1)
     u = getattr(message, "usage", None)
     _usage.last = {"model": message.model, "requestId": getattr(message, "_request_id", None), "attempts": attempt,
                    "inputTokens": getattr(u, "input_tokens", None), "outputTokens": getattr(u, "output_tokens", None),

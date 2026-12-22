@@ -30,6 +30,11 @@ INSTAGRAM_CONTENT_ENGINE: /content answers them beside the board, and approve, p
 are changes, so View only is refused by the section lock. read-again spends money (engine_budget.py
 says how much at most). Part B, a post's script and shot plan: approve starts writing it, every post
 answer carries it as `script`, and /posts/{id}/script/{action} is every press on it.
+says how much at most).
+Edit briefs (docs/plans/instagram-edit-brief.md) are behind INSTAGRAM_EDIT_BRIEF. Asking for one,
+changing one and trying again spend money and are changes, so View only is refused by the section
+lock; reading is open to everyone who sees the post. A clip folder is named by its place on the
+post, so its link never appears in an address or an audit line.
 """
 
 from __future__ import annotations
@@ -42,11 +47,14 @@ from fastapi import APIRouter, Body, Request
 
 from ..seo.audit import audit
 from ..seo.auth import require_perm
+from ..seo.integrations.dropbox import DropboxError
 from ..seo.section_access import refusal
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
 from . import (
     best_sellers,
+    brief,
+    brief_data,
     collab_service,
     creator_frame,
     creator_service,
@@ -68,6 +76,7 @@ from .config import (
     content_engine_on,
     content_page_on,
     creator_work_on,
+    edit_brief_on,
     gift_amazon_on,
     gift_orders_on,
     new_look_on,
@@ -175,6 +184,22 @@ def _engine_call[T](fn: Callable[[], T]) -> T:
         raise HttpError(503, missing, "schema_missing") from None
 
 
+def _brief_call[T](fn: Callable[[], T]) -> T:
+    """As _call, for edit briefs: switched off with INSTAGRAM_EDIT_BRIEF too, missing tables name
+    their SQL file, and Dropbox's own words are shown."""
+    if calendar_on() and not edit_brief_on():
+        raise HttpError(404, "Edit briefs are switched off (INSTAGRAM_EDIT_BRIEF).", "not_found")
+    try:
+        return _call(fn)
+    except DropboxError as e:
+        raise HttpError(400 if e.kind == "path" else 502, str(e), f"dropbox_{e.kind}") from None
+    except HttpError as e:
+        if e.code != "schema_missing":
+            raise
+        missing = f"Run {brief_data.SQL_FILE} in Supabase, then reload."
+        raise HttpError(503, missing, "schema_missing") from None
+
+
 def _fields(body: dict[str, Any]) -> str:
     """The audit line's summary: the fields a save changed."""
     return ", ".join(sorted(k for k in body if k != "version"))[:200]
@@ -258,6 +283,56 @@ def post(request: Request, post_id: str) -> dict[str, Any]:
     require_perm(request, "view")
     page = script_service.post_page if content_engine_on() else service.post_page
     return _call(lambda: page(post_id, _now()))
+
+
+@instagram.get("/posts/{post_id}/edit-brief")
+def edit_brief(request: Request, post_id: str) -> dict[str, Any]:
+    """A post's edit briefs: the newest finished one in full, and what is missing for a new one."""
+    require_perm(request, "view")
+    return _brief_call(lambda: brief.page(post_id, _now()))
+
+
+@instagram.get("/posts/{post_id}/edit-brief/clips")
+def edit_brief_clips(request: Request, post_id: str, folder: int = 0) -> dict[str, Any]:
+    """The videos in one of the post's Dropbox folders, to tick and confirm."""
+    require_perm(request, "view")
+    return {"clips": _brief_call(lambda: brief.clips(post_id, folder))}
+
+
+@instagram.get("/edit-briefs/{brief_id}")
+def one_edit_brief(request: Request, brief_id: str) -> dict[str, Any]:
+    """An earlier finished version, in full."""
+    require_perm(request, "view")
+    return _brief_call(lambda: brief.shown(brief_id))
+
+
+@instagram.post("/posts/{post_id}/edit-brief")
+def ask_edit_brief(request: Request, post_id: str, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Write edit brief: sends the confirmed clips to Google and spends money."""
+    user = require_perm(request, "view")
+    out = _brief_call(lambda: brief.ask(post_id, body, _who(user), _now()))
+    audit(user, "instagram.edit_brief", "ig_post", post_id, summary="clips confirmed, brief asked")
+    return out
+
+
+@instagram.post("/edit-briefs/{brief_id}/change")
+def change_edit_brief(
+    request: Request, brief_id: str, body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Ask for a change to a finished brief: a new version."""
+    user = require_perm(request, "view")
+    out = _brief_call(lambda: brief.change(brief_id, body, _who(user), _now()))
+    audit(user, "instagram.edit_brief_change", "ig_edit_brief", out["id"])
+    return out
+
+
+@instagram.post("/edit-briefs/{brief_id}/again")
+def retry_edit_brief(request: Request, brief_id: str) -> dict[str, Any]:
+    """Try a failed brief again, from the clips already watched."""
+    user = require_perm(request, "view")
+    out = _brief_call(lambda: brief.try_again(brief_id, _now()))
+    audit(user, "instagram.edit_brief_again", "ig_edit_brief", brief_id)
+    return out
 
 
 @instagram.get("/lists")

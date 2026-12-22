@@ -102,6 +102,7 @@ def uses() -> list[dict[str, Any]]:
     rows = all_rows(
         "SELECT CASE WHEN kind LIKE 'creative_agent%' THEN 'Weekly agent' "
         "WHEN kind LIKE 'creative_%' THEN 'Creative buttons' "
+        "WHEN kind LIKE 'instagram_brief%' THEN 'Instagram edit briefs' "
         "WHEN kind LIKE 'instagram_%' THEN 'Instagram content' "
         "WHEN kind LIKE 'cro_%' THEN 'Conversion (CRO)' ELSE 'Blogs and SEO' END used_by, "
         "SUM(cost_usd) usd FROM claude_usage WHERE day >= ? GROUP BY used_by ORDER BY usd DESC",

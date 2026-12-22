@@ -25,12 +25,13 @@ from typing import Any, Final
 from zoneinfo import ZoneInfo
 
 from ..shipping.supabase import Page, SupabaseError
-from . import checks, data, engine_data, week_series, workflow
+from . import brief_data, checks, data, engine_data, week_series, workflow
 from .config import (
     BRANDS,
     TEAM_TIMEZONE,
     content_engine_on,
     creator_work_on,
+    edit_brief_on,
     new_look_on,
     stage_panel_on,
     storefront,
@@ -272,7 +273,22 @@ def _post_answer(post_id: str, frame: dict[str, Any]) -> dict[str, Any]:
         "post": {**brief, **_post_words(post), "move_to": _move_to(brief, frame, today)},
         "warnings": checks.open_warnings(post, checks.confirmed_for(brief["brand"])),
         "history": data.history([post["id"]]),
+        **_edit_brief(post),
     }
+
+
+def _edit_brief(post: dict[str, Any]) -> dict[str, Any]:
+    """Whether a Reel has an edit brief, for the box on the post (brief.py answers the rest when it
+    is opened). Nothing while the switch is off; a read that fails only leaves the state empty."""
+    if not edit_brief_on() or post["format"] != "reel":
+        return {}
+    try:
+        newest = next(iter(brief_data.versions(post["id"])), None)
+    except SupabaseError as e:
+        log.warning("Instagram: a post's edit briefs could not be read (%s)", e.state)
+        newest = None
+    keys = ("version", "state")
+    return {"edit_brief": {k: newest[k] for k in keys} if newest else {}}
 
 
 def _move_to(post: dict[str, Any], frame: dict[str, Any], today: date) -> str | None:

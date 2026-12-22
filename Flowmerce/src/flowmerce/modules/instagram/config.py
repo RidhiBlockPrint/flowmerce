@@ -96,6 +96,17 @@ def content_engine_on() -> bool:
     return on and content_page_on() and stage_panel_on()
 
 
+def edit_brief_on() -> bool:
+    """Write edit brief on a Reel (owner, 22 Dec 2026; plan: docs/plans/instagram-edit-brief.md):
+    a frame-by-frame plan for an editor, written from the raw clips with Google Gemini and Claude.
+    It spends money (at most $6 a week on each) and sends the clips a person confirmed to Google,
+    with their sound. Off until INSTAGRAM_EDIT_BRIEF=on, and only while the Content page and the
+    calmer post panel are on. Run new-database-sql/instagram_edit_brief.sql first. Switched off, the
+    box leaves the post and a brief being written stops at its next step; briefs stay stored."""
+    on = (os.environ.get("INSTAGRAM_EDIT_BRIEF") or "").strip().lower() in SWITCH_ON_WORDS
+    return on and content_page_on() and stage_panel_on()
+
+
 def gift_orders_on() -> bool:
     """Instagram > Gift orders, TEST ONLY (owner, 21 Dec 2026; plan:
     docs/plans/instagram-gift-orders.md): the social media team makes a gift order for a round, as

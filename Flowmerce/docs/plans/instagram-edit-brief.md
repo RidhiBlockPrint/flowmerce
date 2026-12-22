@@ -5,8 +5,10 @@ detailed frame by frame description for editing the reels with the background mu
 use the description to be given to their local claude and get the reel edited or can be given to editors". Then: "Plan the
 button".
 
-**Status: plan only. Nothing is built; decisions K1 to K8 (section 9; K9 is decided) wait for the owner.** It replaces the dropped plan
-`instagram-first-cut.md`. Everything runs online: no office computer and no rented computer.
+**Status: part A is built (owner, 22 Dec 2026: "Build the button"), with the recommended answers to K2 to K8, behind
+`INSTAGRAM_EDIT_BRIEF`, off everywhere.** Its SQL is not run and no real clip has been sent. Part B is not started. Two small
+differences from the plan: a clip's speed is not stored, because every time is kept in seconds; and in the full post the box
+goes across the top, so its shots fit a table. It replaces the dropped plan `instagram-first-cut.md`. Everything runs online: no office computer and no rented computer.
 
 ## 1. What it means for the team
 
@@ -149,7 +151,7 @@ Clip names, Gemini's notes and the team's note are untrusted text: shown as plai
 | Claude writes the plan (estimate) | $0.30 | $0.30 |
 | **First brief from a folder** | **about $0.65** | **about $0.85** |
 | **A rewrite, or another reel from the same clips** | **about $0.30** | **about $0.30** |
-| **The most one can cost** (10 minutes of clips, one plan sent back) | about $1.40 | **about $1.80** |
+| **The most one can cost** (10 minutes of clips, one plan sent back) | about $1.40 | **about $1.90** |
 
 - **Gemini:** its own limit of **$6 a week**. It is a new cost line beside Claude's budget.
 - **Claude:** its own limit of **$6 a week**, inside the existing $100 a month, and blogs still come first.

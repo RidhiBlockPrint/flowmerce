@@ -2,6 +2,25 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Instagram: Edit brief on a Reel, part A; behind INSTAGRAM_EDIT_BRIEF, off)
+
+### Added
+- **Edit brief** on a Reel at Shoot, Editing and in the full post (owner, 22 Dec 2026: "Build the button";
+  `docs/plans/instagram-edit-brief.md`): a person ticks the raw clips in the post's Dropbox folder, confirms everyone in
+  them agreed to be filmed, and gets a frame-by-frame plan with words, music and beat drops to copy, download or print.
+- Gemini 3.8 Flash watches the clips and looks closely at their key moments, Claude chooses the shots, Flowmerce works out
+  every frame and checks the rules in code, and Gemini Helium times the key moments again. Google's copies are deleted.
+- What is known about a clip is kept, so the same clip is not paid for again. A change is written without Google, at most
+  three times. At most about $1.90 a brief; $6 a week each for Google and Claude, and the blogs come first.
+- `new-database-sql/instagram_edit_brief.sql` (two new tables) and its rollback. **Not run yet.**
+
+### Changed
+- `claude.py` can be given a limit on the clock for one call; every existing call behaves as before.
+- `dropbox.py` can list the videos behind a folder link and pass a file on in pieces. It still changes nothing it reads.
+
+Not checked: a real clip, Google, Claude, Dropbox or the real database. Way back: switch off `INSTAGRAM_EDIT_BRIEF`, or
+revert this one commit; `instagram_edit_brief_rollback.sql` removes the tables.
+
 ## 2026-12-22 (Instagram content engine part B: script and shot plan; behind INSTAGRAM_CONTENT_ENGINE, off)
 
 ### Added
