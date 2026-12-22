@@ -14,7 +14,7 @@ from tests.unit.creative.test_tracking import day, idea, live  # noqa: F401
 
 from flowmerce.modules.ads import data as ads_data
 from flowmerce.modules.ads import sync as ads_sync
-from flowmerce.modules.creative import dollars, products, service
+from flowmerce.modules.creative import dollars, patterns, products, service
 from flowmerce.modules.shipping.supabase import SupabaseError
 
 ON = date(2026, 12, 10)
@@ -154,19 +154,15 @@ def test_sample_figures_are_never_converted(
     assert service._rows_shown("ridhi", ON, ON)[0][0]["spend"] == 880.0
 
 
-def test_the_insights_spend_floor_is_in_dollars_too(ridhi_in_rupees: SimpleNamespace) -> None:
-    assert service._spend_floor("ridhi", "live", "USD") == 11.36  # ₹1,000 at ₹88
-    assert service._spend_floor("ridhi", "live", "INR") == 1000.0  # no rate: rupees, as shown
-
-
-# ------------------------------------------------------------------ the minimum-spend rule
+# ------------------------------------------------------------------ the one winner rule
 @pytest.fixture
 def stored(ridhi_in_rupees: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
-    """Ridhi's rule as saved (₹1,000), live; returns the rows Save rules would upsert."""
+    """Ridhi's own saved rule, and $150 / ROAS 2.5 on Ads > Rules; the rows Save would upsert."""
     saved: list[Any] = []
     monkeypatch.setattr(service, "creative_config", lambda: SimpleNamespace(demo=False))
     monkeypatch.setattr(service, "stored_rule", lambda store: dict(STORED))
     monkeypatch.setattr(service, "_creative_rows", lambda table, store: [])
+    monkeypatch.setattr(ads_data, "rules", lambda brand: {"test_spend": 150, "win_roas": 2.5})
     monkeypatch.setattr(products, "require_live", lambda what: None)
     monkeypatch.setattr(
         products,
@@ -176,52 +172,80 @@ def stored(ridhi_in_rupees: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) ->
     return saved
 
 
-def test_the_rules_page_shows_the_minimum_spend_in_dollars(stored: list[Any]) -> None:
+def test_spend_and_roas_come_from_ads_rules_and_the_rest_from_the_store(stored: list[Any]) -> None:
     out = service.rules("ridhi")
-    assert out["rule"]["min_spend"] == 11.36 and out["currency"] == "USD"
-    assert out["rule"]["target_roas"] == 2.0  # ratios are not money
+    assert out["rule"] == {
+        "min_spend": 150.0,
+        "target_roas": 2.5,
+        "min_impressions": 1000.0,
+        "breakeven_roas": 1.0,
+    }
+    assert out["currency"] == "USD"
 
 
-def test_switched_off_the_rules_page_shows_rupees(
+def test_the_ads_own_starting_values_hold_until_the_team_changes_them(
+    stored: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ads_data, "rules", lambda brand: {})
+    rule = service.judging_rule("ridhi")
+    assert (rule["min_spend"], rule["target_roas"]) == (110.0, 2.2)
+
+
+def test_switched_off_the_spend_is_in_rupees_like_the_figures(
     stored: list[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CREATIVE_IN_DOLLARS", "off")
-    ridhi_in_rupees_account_down(monkeypatch)  # switched off, Rules does not read the account
     out = service.rules("ridhi")
-    assert out["rule"]["min_spend"] == 1000.0 and out["currency"] is None
+    assert out["rule"]["min_spend"] == 150 * RUPEES and out["currency"] is None
 
 
-def ridhi_in_rupees_account_down(monkeypatch: pytest.MonkeyPatch) -> None:
-    def down(key: str) -> dict[str, Any]:
-        raise SupabaseError("network", "timed out")
-
-    monkeypatch.setattr(ads_data, "account", down)
-
-
-def test_saving_other_rules_keeps_the_stored_rupees_exactly(stored: list[Any]) -> None:
-    # The form sends every field: $11.36 back at ₹88 would be ₹999.68.
-    service.save_rule(
-        "ridhi", {**dollars.rule_in_dollars(STORED, RUPEES), "target_roas": 2.5}, "Asha"
-    )
-    assert stored[0]["min_spend"] == 1000.0 and stored[0]["target_roas"] == 2.5
-
-
-def test_a_new_minimum_spend_in_dollars_is_saved_in_rupees(stored: list[Any]) -> None:
-    service.save_rule("ridhi", {"min_spend": 20}, "Asha")
-    assert stored[0]["min_spend"] == 1760.0
-
-
-def test_switched_off_a_minimum_spend_is_saved_as_typed(
-    stored: list[Any], monkeypatch: pytest.MonkeyPatch
+def test_a_dollar_account_uses_the_spend_as_it_is(
+    stored: list[Any], ridhi_in_rupees: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    ridhi_in_rupees.currency = "USD"
     monkeypatch.setenv("CREATIVE_IN_DOLLARS", "off")
-    service.save_rule("ridhi", {"min_spend": 20}, "Asha")
-    assert stored[0]["min_spend"] == 20
+    assert service.judging_rule("cpc")["min_spend"] == 150.0
 
 
-def test_a_bad_minimum_spend_still_gets_the_rules_own_message(stored: list[Any]) -> None:
-    with pytest.raises(Exception, match="min_spend"):
-        service.save_rule("ridhi", {"min_spend": "lots"}, "Asha")
+@pytest.mark.parametrize("broken", ["account_error", "rate_error"])
+def test_rupees_are_never_judged_against_dollars(
+    stored: list[Any], ridhi_in_rupees: SimpleNamespace, broken: str
+) -> None:
+    # The rows stay in rupees when the account or its rate cannot be read: so does the limit.
+    setattr(ridhi_in_rupees, broken, True)
+    assert service.judging_rule("ridhi")["min_spend"] == 1000.0
+
+
+def test_saving_keeps_the_stored_spend_and_roas_for_the_way_back(stored: list[Any]) -> None:
+    service.save_rule("ridhi", {"min_impressions": 2000, "breakeven_roas": 1.2}, "Asha")
+    assert stored[0] == {
+        "store": "RBP",
+        "min_spend": 1000.0,
+        "target_roas": 2.0,
+        "min_impressions": 2000,
+        "breakeven_roas": 1.2,
+        "updated_by": "Asha",
+    }
+
+
+def test_a_break_even_above_the_old_stored_target_can_be_saved(stored: list[Any]) -> None:
+    # 2.1 is below the winning ROAS on Ads > Rules (2.5) but above the stored 2.0, and the table
+    # refuses a row whose break-even is above its own target.
+    service.save_rule("ridhi", {"breakeven_roas": 2.1}, "Asha")
+    assert (stored[0]["breakeven_roas"], stored[0]["target_roas"]) == (2.1, 2.1)
+
+
+def test_a_store_with_no_saved_rule_is_never_judged_after_110_rupees(
+    stored: list[Any], ridhi_in_rupees: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(service, "stored_rule", lambda store: patterns.rule_from_row(None))
+    ridhi_in_rupees.rate_error = True
+    assert service.judging_rule("ridhi")["min_spend"] == 1000.0
+
+
+def test_the_shared_limits_cannot_be_saved_here(stored: list[Any]) -> None:
+    with pytest.raises(Exception, match="min_spend is set on Ads > Rules"):
+        service.save_rule("ridhi", {"min_spend": 20}, "Asha")
     assert stored == []
 
 
@@ -233,8 +257,8 @@ def test_tracking_judges_and_shows_ideas_in_dollars(
     from flowmerce.modules.creative import tracking
 
     tracking.link("ridhi", "1", ["12"], "me")
-    live.days = [day("12", 8800, 26400)]  # rupees: $100 spend, $300 back
+    live.days = [day("12", 8800, 26400, purchases=10)]  # rupees: $100 spend, $300 back
     out = tracking.overview("ridhi")
     made = idea(1, out)
-    assert out["currency"] == "USD" and out["minSpend"] == round(100 / RUPEES, 2)  # RULE: ₹100
+    assert out["currency"] == "USD" and out["minSpend"] == 100.0  # RULE is in dollars
     assert made["result"]["spend"] == 100.0 and made["result"]["verdict"] == "winner"

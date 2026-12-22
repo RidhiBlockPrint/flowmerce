@@ -89,8 +89,8 @@ CATEGORIES: Final[tuple[str, ...]] = (
     "other",
 )
 
-# The offer a competitor's ad makes (Competitor ads, owner 10 Dec 2026). Our own ads have no offer
-# tag: "offer_discount" is one of their hook types.
+# The offer an ad makes: competitors' ads (owner, 10 Dec 2026) and, since step 2 of the Creative
+# redesign (owner, 22 Dec 2026), our own.
 OFFERS: Final[tuple[str, ...]] = (
     "percent_off",
     "money_off",
@@ -99,6 +99,16 @@ OFFERS: Final[tuple[str, ...]] = (
     "buy_one_get_one",
     "no_offer",
     "other",
+)
+
+# Who one of our ads speaks to (owner, 22 Dec 2026).
+AUDIENCES: Final[tuple[str, ...]] = (
+    "host",  # sets a table for guests
+    "gift_buyer",
+    "home_decorator",
+    "new_home",  # a bride, a wedding or a new home
+    "existing_customer",
+    "everyone",  # no one in particular
 )
 
 SEASONS: Final[tuple[str, ...]] = ("winter", "spring", "summer", "fall", "holiday")
@@ -118,6 +128,17 @@ AD_TAG_FIELDS: Final[dict[str, tuple[str, ...]]] = {
     "format": FORMATS,
     "print": PRINTS,
     "color": COLORS,
+}
+
+# One of our own ads' tags that a person settles or Claude suggests; its format comes from Meta.
+OWN_AD_FIELDS: Final[dict[str, tuple[str, ...]]] = {
+    "hook_type": HOOK_TYPES,
+    "visual_style": VISUAL_STYLES,
+    "print": PRINTS,
+    "color": COLORS,
+    "category": CATEGORIES,
+    "offer": OFFERS,
+    "audience": AUDIENCES,
 }
 
 # A competitor ad's tags: the same words as our own ads, plus the offer.
@@ -151,6 +172,7 @@ def as_dict() -> dict[str, list[str]]:
         "visual_style": list(VISUAL_STYLES),
         "format": list(FORMATS),
         "offer": list(OFFERS),
+        "audience": list(AUDIENCES),
         "print": list(PRINTS),
         "color": list(COLORS),
         "category": list(CATEGORIES),

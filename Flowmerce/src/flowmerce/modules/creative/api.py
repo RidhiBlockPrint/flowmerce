@@ -18,23 +18,31 @@ from starlette.concurrency import run_in_threadpool
 from ..seo.audit import audit
 from ..seo.auth import require_perm
 from ..seo.integrations.claude import ClaudeError
+from ..seo.section_access import refusal
 from ..seo.util import HttpError, read_limited
 from ..shipping.supabase import SupabaseError
 from . import (
     about_ad,
     agent,
+    cards,
     competitor_ads,
     creators,
+    footage,
     generate,
     makers,
+    product_facts,
     products,
     review,
+    review_themes,
+    reviews,
     screenshots,
     service,
     tagging,
     taxonomy,
     tracking,
     versions,
+    video_details,
+    video_files,
 )
 from .config import (
     NEW_DB_SCHEMA,
@@ -42,7 +50,14 @@ from .config import (
     creative_client,
     creative_schema,
     creators_on,
+    faded_on,
+    footage_on,
+    reviews_on,
     store_for,
+    tag_details_on,
+    to_make_on,
+    video_details_on,
+    winners_on,
 )
 
 creative = APIRouter(prefix="/api/creative")
@@ -50,6 +65,7 @@ creative = APIRouter(prefix="/api/creative")
 # still reads them, e.g. for tagging and the AI pack).
 _PAGE_SKIPS = frozenset(
     {"note", "url", "workspace_id", "store_id", "synced_at", "tagged_at", "model"}
+    | {"facts", "facts_at"}
 )
 
 # One shared JSON-body marker for the write routes (FastAPI reads the request body into it).
@@ -307,6 +323,122 @@ def get_patterns(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     return _call(lambda: service.creative_patterns(brand, days, since, until))
 
 
+@creative.get("/winners")
+def get_winners(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """One card per creative with its results, tags and, for a video, where viewers left. Same
+    period rule as `/insights`."""
+    require_perm(request, "view")
+    if not winners_on():
+        raise HttpError(404, "Winners is switched off (CREATIVE_WINNERS).", "switched_off")
+    since = _date(request.query_params.get("from"))
+    until = _date(request.query_params.get("to"))
+    return _call(
+        lambda: video_details.on_winners(brand, service.winners_page(brand, since, until))
+    )
+
+
+@creative.get("/winners/faded")
+def get_faded(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Which losing cards of `/winners` sold well before these dates, by ad id."""
+    require_perm(request, "view")
+    if not (winners_on() and faded_on()):
+        raise HttpError(404, "Faded ads are switched off (CREATIVE_FADED).", "switched_off")
+    since = _date(request.query_params.get("from"))
+    until = _date(request.query_params.get("to"))
+    return _call(lambda: service.faded_page(brand, since, until))
+
+
+# What happens in an ad's video (CREATIVE_VIDEO_DETAILS; video_details.py; owner 22 Dec 2026).
+def _video_on() -> None:
+    if not video_details_on():
+        raise HttpError(404, "Video notes are off (CREATIVE_VIDEO_DETAILS).", "switched_off")
+
+
+def _may_change(user: dict[str, Any]) -> bool:
+    """Whether this person has Creative at full."""
+    return refusal(user.get("access"), "POST", "/api/creative/video") is None
+
+
+def _finder(request: Request) -> None:
+    """Only people who may choose a file look through the company's Dropbox."""
+    if not _may_change(require_perm(request, "view")):
+        raise HttpError(403, "Looking through Dropbox needs full Creative access.", "forbidden")
+
+
+@creative.get("/video")
+def get_video(request: Request, ad: str, brand: str = "ridhi") -> dict[str, Any]:
+    """An ad's video: its file and notes, or the Dropbox files that may be it."""
+    may_choose = _may_change(require_perm(request, "view"))
+    _video_on()
+    return _call(lambda: video_details.page(brand, ad, may_choose))
+
+
+@creative.get("/video/files")
+def get_video_files(
+    request: Request, ad: str, q: str = "", brand: str = "ridhi"
+) -> dict[str, Any]:
+    """Dropbox videos that may be this ad's: by its code, or by a name a person typed (`q`)."""
+    _finder(request)
+    _video_on()
+    return {"files": _call(lambda: video_details.files(brand, ad, q[:200]))}
+
+
+@creative.get("/video/thumb")
+def get_video_thumb(request: Request, path: str) -> Response:
+    """A small picture of a Dropbox video, to tell versions apart."""
+    _finder(request)
+    _video_on()
+    data = _call(lambda: video_files.picture(path[:1000]))
+    headers = {"Cache-Control": "private, max-age=3600"}
+    return Response(content=data, media_type="image/jpeg", headers=headers)
+
+
+@creative.post("/video")
+def post_video(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """One step of an ad's video: {"ad", "seen"} with "file" (a Dropbox path), "read" (paid: at
+    most $0.10) or "check"."""
+    user, by = _user(request)
+    _video_on()
+    out = _call(lambda: video_details.change(brand, body, by))
+    step = next((k for k in ("file", "read", "check") if body.get(k)), "")
+    audit(user, f"creative.video.{step}", "ad", out["adId"], brand, out["file"]["name"])
+    return out
+
+
+def _reviews_on() -> None:
+    if not reviews_on():
+        raise HttpError(404, "Customer words are off (CREATIVE_REVIEWS).", "switched_off")
+
+
+@creative.get("/reviews")
+def get_reviews(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Customer words: why people buy, their worries and phrases, by product type."""
+    require_perm(request, "view")
+    _reviews_on()
+    return _call(lambda: review_themes.page(brand))
+
+
+@creative.post("/reviews")
+def post_reviews(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """One step: {"read": page} reads the next reviews from Judge.me (free); {"sort": product
+    type} asks Claude for its themes (paid)."""
+    user, by = _user(request)
+    _reviews_on()
+    kind = str(body.get("sort") or "")
+    if kind:
+        out = _call(lambda: review_themes.sort(brand, kind, by))
+        audit(user, "creative.reviews.sort", "product_type", kind, brand, kind)
+        return out
+    start = _int(str(body.get("read") or ""), 1, 1, 10_000)
+    out = _call(lambda: reviews.read(brand, start))
+    audit(user, "creative.reviews.read", "page", str(start), brand, f"{out['kept']} reviews")
+    return out
+
+
 @creative.get("/video-hooks")
 def get_video_hooks(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """Every video ad's share of people who stay through each quarter, and what the editors should
@@ -404,6 +536,118 @@ def put_makers(
     return out
 
 
+# ------------------------------------------------------------------------------------------
+# To make: the board of work (CREATIVE_TO_MAKE; board.py, cards.py; owner 22 Dec 2026). /board*
+# belongs to the My creatives section (seo/section_access.py) and shows no money.
+def _board_on() -> None:
+    if not to_make_on():
+        raise HttpError(404, "To make is switched off (CREATIVE_TO_MAKE).", "switched_off")
+
+
+def _owners(user: dict[str, Any]) -> list[dict[str, Any]]:
+    return cards.owners(makers.team(_who(user)["workspace"]), user)
+
+
+@creative.get("/board")
+def get_board(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """The board: the cards by stage and the ideas."""
+    require_perm(request, "view")
+    _board_on()
+    return _call(lambda: cards.page(brand))
+
+
+@creative.get("/board/suggestions")
+def get_board_suggestions(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """One suggested next version per winning ad, for the Idea column."""
+    require_perm(request, "view")
+    _board_on()
+    return _call(lambda: cards.suggestions(brand))
+
+
+@creative.get("/board/choices")
+def get_board_choices(request: Request, ad: str, brand: str = "ridhi") -> dict[str, Any]:
+    """The versions that can be made of one ad (Winners > Make a new version)."""
+    require_perm(request, "view")
+    _board_on()
+    return _call(lambda: cards.choices(brand, ad))
+
+
+def _footage_on(user: dict[str, Any]) -> None:
+    """Only people who can change the board search Dropbox and the products (owner, 22 Dec 2026)."""
+    _board_on()
+    if not footage_on():
+        raise HttpError(404, "Footage is switched off (CREATIVE_FOOTAGE).", "switched_off")
+    if not _may_fill(user):
+        raise HttpError(403, "Your role can read the board, not change it.", "forbidden")
+
+
+def _may_fill(user: dict[str, Any]) -> bool:
+    return refusal(user.get("access"), "POST", "/api/creative/board") is None
+
+
+@creative.get("/board/footage")
+def get_board_footage(request: Request, q: str = "") -> dict[str, Any]:
+    """Pictures and videos in Dropbox whose name has these words."""
+    _footage_on(require_perm(request, "view"))
+    return {"files": _call(lambda: footage.search(q[:200]))}
+
+
+@creative.get("/board/products")
+def get_board_products(request: Request, q: str = "", brand: str = "ridhi") -> dict[str, Any]:
+    """The store's active products whose title has these words."""
+    _footage_on(require_perm(request, "view"))
+    return {"products": _call(lambda: product_facts.search(brand, q[:200]))}
+
+
+@creative.get("/board/{card_id}/thumb")
+def get_board_thumb(
+    request: Request, card_id: str, path: str, brand: str = "ridhi"
+) -> Response:
+    """A small picture of a Dropbox file: any for those who may search, else an attached one."""
+    user = require_perm(request, "view")
+    _board_on()
+    if not footage_on():
+        raise HttpError(404, "Footage is switched off (CREATIVE_FOOTAGE).", "switched_off")
+    data = _call(lambda: footage.picture(brand, card_id, path[:1000], _may_fill(user)))
+    headers = {"Cache-Control": "private, max-age=3600"}
+    return Response(content=data, media_type="image/jpeg", headers=headers)
+
+
+@creative.get("/board/{card_id}")
+def get_board_card(request: Request, card_id: str, brand: str = "ridhi") -> dict[str, Any]:
+    """The one-page brief of a card, with the people who can be given the work."""
+    user = require_perm(request, "view")
+    _board_on()
+    return _call(lambda: {**cards.one(brand, card_id), "people": _owners(user)})
+
+
+@creative.post("/board")
+def post_board(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Start an idea: {"source": version, concept, plan or pack, "id", "adId", "concept"}."""
+    user, by = _user(request)
+    _board_on()
+    out = _call(lambda: cards.start(brand, body, by))
+    audit(user, "creative.board.start", "creative_card", out["id"], brand, out["title"])
+    return out
+
+
+@creative.patch("/board/{card_id}")
+def patch_board(
+    request: Request, card_id: str, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """One change of a card: {"seen", and one of owner, due, words, note, kind, approve, move,
+    liveAd, footage or product}."""
+    user, by = _user(request)
+    _board_on()
+    owners = _owners(user)
+    out = _call(lambda: cards.change(brand, card_id, body, owners, by))
+    done = out["history"][0]["what"] if out["history"] else out["title"]
+    audit(user, "creative.board.change", "creative_card", card_id, brand, done)
+    return {**out, "people": owners}
+
+
 @creative.get("/new-ads")
 def get_new_ads(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """The ads made in the last 7 days, newest first, and how many have no tags yet."""
@@ -429,7 +673,7 @@ def get_rules(request: Request, brand: str = "ridhi") -> dict[str, Any]:
 def put_rules(
     request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
 ) -> dict[str, Any]:
-    """Change some or all thresholds: min_spend, min_impressions, target_roas, breakeven_roas."""
+    """Change min_impressions or breakeven_roas (min_spend, target_roas: set on Ads > Rules)."""
     user, who = _user(request)
     out = _call(lambda: service.save_rule(brand, body, who))
     audit(user, "creative.rules", "creative_store", None, brand, "Changed winner/loser rules")
@@ -505,7 +749,8 @@ def confirm_ad_tags(
 ) -> dict[str, Any]:
     """Confirm Claude's tags on many ads at once: {"adIds": [...]}."""
     user, _who = _user(request)
-    out = _call(lambda: review.confirm_ads(brand, body.get("adIds")))
+    confirm = tagging.confirm_creatives if tag_details_on() else review.confirm_ads
+    out = _call(lambda: confirm(brand, body.get("adIds")))
     audit(user, "creative.tags.confirm", "creative_store", None, brand,
           f"Confirmed tags of {out['confirmed']} ads")
     return out
@@ -568,8 +813,13 @@ def tag_ads(
 def patch_ad_tags(
     request: Request, ad_id: str, brand: str = "ridhi", body: dict[str, Any] = _BODY
 ) -> dict[str, Any]:
-    """Correct or confirm an ad's tags."""
+    """Correct or confirm an ad's tags; while CREATIVE_TAG_DETAILS is on, for all its copies."""
     user, _who = _user(request)
+    if tag_details_on():
+        saved = _call(lambda: tagging.settle_creative(brand, ad_id, body))
+        audit(user, "creative.tags.edit", "creative_store", None, brand,
+              f"Set the tags of ad {ad_id} and its copies ({len(saved)} ads)")
+        return {"saved": len(saved)}
     out = _call(lambda: {"tags": tagging.update_ad(brand, ad_id, body)})
     audit(user, "creative.tags.edit", "creative_store", None, brand, f"Edited tags of ad {ad_id}")
     return out

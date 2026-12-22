@@ -258,13 +258,13 @@ def has_video(fmt: str | None, watched_25: float | None) -> bool:
 
 
 # The funnel of the Daily sheet. Link clicks, not outbound clicks: outbound clicks can be below the
-# landing page views.
+# landing page views. The names are Ads Manager's (owner, 19 Dec 2026).
 FUNNEL_STEPS: tuple[tuple[str, str], ...] = (
     ("impressions", "Impressions"),
     ("link_clicks", "Link clicks"),
     ("lpv", "Landing page views"),
-    ("atc", "Add to cart"),
-    ("ic", "Checkout started"),
+    ("atc", "Adds to cart"),
+    ("ic", "Checkouts initiated"),
     ("purchases", "Purchases"),
 )
 

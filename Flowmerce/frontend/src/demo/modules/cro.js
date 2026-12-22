@@ -285,6 +285,22 @@ function homeCombineDays(stores) {
   });
 }
 
+/** The period's shopper journey and impressions (company.journey_steps and combine_seen): the complete days every store
+ *  has, added up, and the rates worked out again; nothing on a period of only today. */
+function homeJourney(trends, seen, from, to) {
+  const [first, ...rest] = trends.map((rows) => rows.filter((r) => r.date >= from && r.date <= to));
+  const dates = first.map((r) => r.date).filter((d) => rest.every((rows) => rows.some((r) => r.date === d)));
+  const add = (k) => [first, ...rest].flat().filter((r) => dates.includes(r.date)).reduce((n, r) => n + r[k], 0);
+  if (!dates.length || !add('sessions')) return { journey: null, seen: null };
+  const sources = seen[0].sources.map((x, i) => ({ key: x.key, read: true, impressions: seen.reduce((n, s) => n + s.sources[i].impressions, 0), clicks: seen.reduce((n, s) => n + s.sources[i].clicks, 0) }));
+  const shown = sources.reduce((n, x) => n + x.impressions, 0), clicked = sources.reduce((n, x) => n + x.clicks, 0);
+  return {
+    journey: { from: dates[0], to: dates.at(-1), sessions: add('sessions'), added_to_cart: add('added_to_cart'), reached_checkout: add('reached_checkout'),
+      completed_checkout: add('completed_checkout'), conversion_rate: ratio2(add('completed_checkout'), add('sessions'), 100) },
+    seen: { impressions: shown, clicks: clicked, click_rate: rate(clicked, shown), sources, search_pages: 'all', search_to: seen.map((s) => s.search_to).filter(Boolean).sort()[0] ?? null },
+  };
+}
+
 function homeCombineSeries(stores) {
   if (!stores.length || stores.some((s) => s.length !== stores[0].length)) return [];
   return stores[0].map((row, i) => ({ date: row.date, orders: stores.reduce((n, s) => n + s[i].orders, 0),
@@ -959,7 +975,7 @@ function demoHomepage(brand, to) {
   const week = shiftDate(to, -((new Date(`${to}T00:00:00Z`).getUTCDay() + 6) % 7));
   const sec = (id, kind, headings = [], buttons = [], prices = [], images = 2, mark = null, role = 'section', text = '') => ({ id, kind, role, headings, buttons, prices, images, text, mark });
   const ours = brand === 'cpc' ? 'cpc.example' : 'ridhi.example';
-  const read = [`${shiftDate(week, 1)}T17:00:00.000Z`, new Date().toISOString()].sort()[0]; // Tuesday's read, never later than now
+  const read = `${[shiftDate(week, 1), to].sort()[0]}T17:00:00.000Z`; // Tuesday's read; on a Tuesday the day before, so it is never later than now and stays the same between requests
   const site = (name, isOurs, sections, removed = []) => ({ site: name, is_ours: isOurs, status: 'read', message: '', url: `https://${name}/`, week_start: week, read_at: (isOurs && DEMO_HOME_CHECKED[brand]) || read, sections, removed, compared_with: shiftDate(week, -7) });
   const sites = [
     site(ours, true, [sec('bar', 'announcement-bar', [], [], ['$100'], 0, null, 'top_bar', 'Winter sale · Free US shipping over $100'), sec('t__hero', 'hero', [], [], [], 4),
@@ -1361,11 +1377,11 @@ export const routes = [
       by_source: rows([['social', 0.4, 58, 1.4, 1.1], ['direct', 0.3, 35, 3.1, -0.4], ['search', 0.2, 41, 2.4, 0.2], ['email', 0.06, 47, 4.2, -1.0]]),
       by_device: rows([['mobile', 0.72, 51, 1.9, 0.7], ['desktop', 0.2, 39, 3.6, -0.5], ['tablet', 0.08, 46, 2.2, 0.1]]), errors: {} };
   }],
-  // The Overview's bounce card: the Landing pages answer above, cut down as /api/cro/landing-bounce gives it.
+  // The Overview's Top pages table: the Landing pages answer above, cut down as /api/cro/landing-bounce gives it.
   ['GET', '/cro/landing-bounce', (ctx) => {
     const full = routes.find(([m, path]) => m === 'GET' && path === '/cro/landing-pages')[2](ctx);
-    const pick = ({ path, page_type, sessions, bounce_rate, previous_bounce_rate, bounce_change_pts, bounce_flag }) =>
-      ({ path, page_type, sessions, bounce_rate, previous_bounce_rate, bounce_change_pts, bounce_flag });
+    const pick = ({ path, page_type, sessions, bounce_rate, previous_bounce_rate, bounce_change_pts, bounce_flag, added_to_cart_rate, conversion_rate, previous_conversion_rate, conversion_change_pts }) =>
+      ({ path, page_type, sessions, bounce_rate, previous_bounce_rate, bounce_change_pts, bounce_flag, added_to_cart_rate, conversion_rate, previous_conversion_rate, conversion_change_pts });
     const pages = full.pages.map(pick);
     const visits = pages.reduce((a, x) => a + x.sessions, 0);
     const visitsBefore = full.pages.reduce((a, x) => a + x.previous_sessions, 0);
@@ -1375,9 +1391,8 @@ export const routes = [
     return { brand: full.brand, from: full.from, to: full.to, window: full.window, errors: {}, bounce_definition: full.bounce_definition, bounce_flag_pts: 5, min_sessions: 100,
       all: { sessions: visits, bounce_rate: round(now), previous_bounce_rate: round(before), bounce_change_pts: round(now - before) },
       top: pages.slice(0, 5), rose: rose.slice(0, 3), rose_count: rose.length,
-      // Best pages now (landing.best_pages): enough visits and a sale, highest share that bought first.
-      best: full.pages.filter((x) => !x.too_few_sessions && x.conversion_rate > 0).sort((a, b) => b.conversion_rate - a.conversion_rate || b.sessions - a.sessions).slice(0, 5)
-        .map(({ path, page_type, sessions, conversion_rate, previous_conversion_rate, conversion_change_pts }) => ({ path, page_type, sessions, conversion_rate, previous_conversion_rate, conversion_change_pts })) };
+      // Best converting (landing.best_pages): enough visits and a sale, highest share that bought first.
+      best: pages.filter((x) => x.sessions >= 100 && x.conversion_rate > 0).sort((a, b) => b.conversion_rate - a.conversion_rate || b.sessions - a.sessions).slice(0, 5) };
   }],
   ['GET', '/cro/landing-grids', ({ query, db }) => {
     const { brand } = storeOf(query);
@@ -1598,9 +1613,10 @@ export const routes = [
       const overview = call('/cro/overview', one);
       const month = period === 'mtd' ? overview : call('/cro/overview', { brand, from: monthFrom, to: today, compare: 'none' });
       const chart = call('/cro/sales-trend', { brand, from: chartFrom, to, compare: 'previous' });
+      const visits = call('/cro/conversion', { brand, from: spanFrom, to, compare: 'none' }).trend;
       return { brand, overview, breakdown: call('/cro/sales-breakdown', one), chart: { current: chart.current, previous: chart.previous },
-        days: homeStoreDays(call('/cro/sales-trend', { brand, from: spanFrom, to, compare: 'none' }).current,
-          call('/cro/conversion', { brand, from: spanFrom, to, compare: 'none' }).trend),
+        visits, seen: call('/cro/journey-seen', { brand, from, to }),
+        days: homeStoreDays(call('/cro/sales-trend', { brand, from: spanFrom, to, compare: 'none' }).current, visits),
         monthSales: month.metrics.revenue.value, goal: db.cro.goals?.[brand] ?? 0 };
     });
     const partial = to === today;
@@ -1617,7 +1633,7 @@ export const routes = [
     }
     return { brands, period, from, to, today, is_partial: partial, period_label: parts[0].overview.period_label,
       baseline_label: metrics.orders.baseline_label, timezone: parts.length === 1 ? parts[0].overview.timezone : null, metrics,
-      breakdown: { rows: breakdown.rows, baseline_label: breakdown.baseline_label, too_early: breakdown.too_early }, chart, days, by_brand: byBrand,
+      breakdown: { rows: breakdown.rows, baseline_label: breakdown.baseline_label, too_early: breakdown.too_early }, chart, days, ...homeJourney(parts.map((p) => p.visits), parts.map((p) => p.seen), from, to), by_brand: byBrand,
       goal: homeMonthGoal(parts.map((p) => p.goal), parts.map((p) => p.monthSales), today),
       last_order_at: parts.map((p) => p.overview.health.last_order_at).sort().at(-1), orders_synced_at: orderData.last_run_at, cvr_error: null };
   }],

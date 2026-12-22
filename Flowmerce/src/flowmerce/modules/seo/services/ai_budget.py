@@ -41,6 +41,8 @@ PRICES: dict[str, tuple[float, float, float]] = {
     "claude-sonnet-5": (2.0, 10.0, 0.20),
 }
 DEFAULT_PRICE = PRICES["claude-opus-5-5"]
+# One web search Claude makes ($10 per 1,000, list price 22 Dec 2026), on top of the words it reads and writes.
+SEARCH_USD = 0.01
 # What one call of each kind is expected to cost, used to refuse a call that would overshoot today's limit.
 # cro_advice: Conversion (CRO) asks Claude for an action plan from a store's figures (modules/cro/ai_advice.py). The deep
 # plan (2026-11-23) cost $0.37-0.59 a store in its first runs, so 0.60 keeps a call from overshooting today's limit.
@@ -64,7 +66,18 @@ ESTIMATE_USD = {"learning": 0.40, "content_generation": 0.80, "content_revision"
                 "creative_agent_plan": 0.30, "creative_agent_brief": 0.20, "creative_agent_tagging": 0.005,
                 # CRO Homepage ideas (2026-12-14, cro/homepage_claude.py): one call per store a week (about 12k
                 # tokens in, medium effort, up to 16k out), about $0.10-0.15; 0.20 keeps it from overshooting.
-                "cro_homepage": 0.20}
+                "cro_homepage": 0.20,
+                # Instagram content engine (2026-12-22, instagram/engine.py), once a week: two web studies of up to 6
+                # searches each, one call that checks them against the pages themselves, one idea list per store. The
+                # sample's single 12-search study cost $2.42 because every search re-reads the earlier ones; these are
+                # the most each part should cost until a real week is measured.
+                "instagram_study": 0.90, "instagram_findings": 0.45, "instagram_ideas": 0.40,
+                # One post's script and shot plan, or its rewrite (2026-12-22, instagram/script.py): about 10k tokens
+                # in, medium effort, up to 12k out. The sample's script with its final pack cost about $0.15.
+                "instagram_script": 0.22, "instagram_rewrite": 0.22,
+                # One post's final pack (2026-12-22, instagram/pack.py): caption, hashtags, alt text and reply, about 9k
+                # tokens in, medium effort, up to 6k out.
+                "instagram_pack": 0.10}
 
 
 def _local_now() -> datetime:
@@ -95,11 +108,12 @@ def update_settings(patch: dict, user_id: int | None) -> dict[str, Any]:
 
 
 def cost_usd(usage: dict[str, Any]) -> float:
-    """Estimated list-price cost of one call from its usage record (see integrations/claude.take_usage)."""
+    """Estimated list-price cost of one call from its usage record (see integrations/claude.take_usage), its web
+    searches (`webSearches`) included."""
     p_in, p_out, p_read = PRICES.get(str(usage.get("model") or ""), DEFAULT_PRICE)
     tokens = lambda k: int(usage.get(k) or 0)  # noqa: E731
     return round((tokens("inputTokens") * p_in + tokens("cacheWriteTokens") * p_in * 1.25 + tokens("cacheReadTokens") * p_read
-                  + tokens("outputTokens") * p_out) / 1_000_000, 6)
+                  + tokens("outputTokens") * p_out) / 1_000_000 + tokens("webSearches") * SEARCH_USD, 6)
 
 
 def record(usage: dict[str, Any] | None, brand_id: str, kind: str, job_id: str | None = None) -> float:

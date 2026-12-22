@@ -38,15 +38,21 @@ export function scoreText(score) {
 
 /** Money by currency, never added across currencies: "$81.50 · ₹500.00"; "—" for none; no currency, a plain amount. */
 export function moneyText(byCurrency) {
+    return moneyLines(byCurrency).join(' · ');
+}
+
+/** The same figures as moneyText, one entry per currency (["—"] when there is none), for a tile that puts each on its
+ * own line. */
+export function moneyLines(byCurrency) {
     const parts = Object.entries(byCurrency ?? {}).filter(([, cents]) => cents).map(([cur, cents]) => money(cents / 100, cur));
-    return parts.length ? parts.join(' · ') : '—';
+    return parts.length ? parts : ['—'];
 }
 
 /** Gift cost per post received, counting only rounds with a cost typed; "—" with no costed post. Costs are typed in
  * the shop's own currency, which the page knows only from that brand's code sales: with exactly one currency there
  * it is shown ("$24.50"), otherwise the plain amount ("24.50"), never a guessed currency. */
 export function costPerPost(figures) {
-    if (!figures?.costed_posts) return '—';
+    if (!figures?.costed_posts || figures.cost_cents === null) return '—'; // no cost, or this person may not see money
     const amount = figures.cost_cents / figures.costed_posts / 100;
     const currencies = Object.keys(figures.net ?? {}).filter(Boolean);
     return currencies.length === 1 ? money(amount, currencies[0]) : amount.toFixed(2);
@@ -109,6 +115,12 @@ export function creatorHistoryText(h) {
     if (c.created === true) return 'Added';
     if (typeof c.created === 'number') return `Gift round ${c.created} started`;
     if (c.reshare) return 'Reshare planned in the calendar';
+    if (c.address_link) return c.address_link === 'received' ? 'Delivery address received from the creator' : 'Private address link made';
+    if (c.amazon_link) return `Amazon link of ${c.gift_order} ${c.amazon_link}`;
+    if ('gift_cost_same' in c) return c.gift_cost_same ? 'Typed gift cost is the same gift as the order' : 'Typed gift cost is another gift than the order';
+    if (c.gift_order && c.sent) return `Gift order ${c.gift_order} sent to Amazon`;
+    if (c.gift_order && c.live) return `Gift order ${c.gift_order} cancelled`;
+    if (c.gift_order) return `Test gift order ${c.gift_order} ${c.cancelled ? 'cancelled' : 'made, not sent'}`;
     if (c.saved) return `Lists saved: ${c.saved.join(', ').replace(/_/g, ' ')}`;
     if (c.do_not_work === true) return 'Marked Do not work with';
     if (Array.isArray(c.stages)) return `Stages: ${c.stages.join(', ').replace(/_/g, ' ')}`;

@@ -12,6 +12,7 @@ Logs name a creator by id, never by handle or email (plan 7). Every function rai
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
@@ -55,6 +56,23 @@ WEEK_COLUMNS = "id,store_id,round,stages"
 CREATOR_ON_COLLAB = (
     f"creator:{CREATOR}(handle,display_name,do_not_work,followers,median_likes,median_comments)"
 )
+# How many of a creator's rounds had their gift sent, read beside each creator of the list only for
+# the creator ring of the new look (docs/plans/instagram-look.md, 2.5; owner, 21 Dec 2026): a round
+# still at Shortlisted or reaching out has no Gift sent date and does not count.
+GIFTED_ROUNDS = f"gifted:{COLLAB}(count)"
+GIFTED_ONLY = ("gifted.gift_sent_on", "not.is.null")
+
+
+@dataclass(frozen=True)
+class ListExtra:
+    """What the creators list reads beside each creator: an embed for the select, its filters."""
+
+    embed: str = ""
+    filters: tuple[tuple[str, str], ...] = ()
+
+
+NO_EXTRA = ListExtra()
+GIFTED_COUNT = ListExtra(f",{GIFTED_ROUNDS}", (GIFTED_ONLY,))
 SALES_LIMIT = 1000
 # Rounds the period results read at most, in pages of PAGE (the database answers at most 1,000 rows
 # a request): a year of the team's past gifts was about 600 rounds when the outreach sheets were
@@ -75,12 +93,14 @@ def creators(
     archived: bool,
     offset: int,
     limit: int,
+    extra: ListExtra = NO_EXTRA,
     c: SupabaseClient | None = None,
 ) -> Page:
     """A page of creators, newest change first: for the brand or both brands (any when None), the
-    handle containing `search`, with the decision named ('do_not_work' for the flagged ones)."""
+    handle containing `search`, with the decision named ('do_not_work' for the flagged ones), plus
+    what `extra` reads beside each (GIFTED_COUNT: the count of their rounds whose gift was sent)."""
     params = [
-        ("select", CREATOR_COLUMNS),
+        ("select", CREATOR_COLUMNS + extra.embed),
         ("workspace_id", f"eq.{workspace_id}"),
         ("archived", f"eq.{str(archived).lower()}"),
         ("order", "updated_at.desc"),
@@ -93,12 +113,21 @@ def creators(
         params.append(("do_not_work", "eq.true"))
     elif decision:
         params += [("decision", f"eq.{decision}"), ("do_not_work", "eq.false")]
+    params += extra.filters
     return _client(c).select(CREATOR, params, count=True, offset=offset, limit=limit)
 
 
 def creator(creator_id: str, c: SupabaseClient | None = None) -> dict[str, Any] | None:
     """One creator, read fresh."""
     return _one(CREATOR, CREATOR_COLUMNS, [("id", f"eq.{creator_id}")], c)
+
+
+def handles_reshared_in(post_id: str, c: SupabaseClient | None = None) -> list[str]:
+    """The creators whose round this post reshares, each once, without @ (a forgotten creator is
+    left out)."""
+    params = [("select", f"creator:{CREATOR}(handle)"), ("reshare_post_id", f"eq.{post_id}")]
+    rows = _client(c).select(COLLAB, params, limit=10).rows
+    return sorted({str(r["creator"]["handle"]) for r in rows if r.get("creator")})
 
 
 def creator_by_handle(

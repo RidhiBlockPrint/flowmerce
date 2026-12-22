@@ -55,13 +55,22 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("CRO_TEAM_TASKS", "on")
     monkeypatch.setenv("CRO_COMPETITORS", "on")
     monkeypatch.setenv("SHIPPING_ORDER_JOURNEY", "on")
+    monkeypatch.setenv("INSTAGRAM_GIFT_AMAZON", "on")
     monkeypatch.setenv("CREATIVE_COMPETITOR_ADS", "on")
     monkeypatch.setenv("CREATIVE_VERSION_BRIEFS", "on")
     monkeypatch.setenv("CREATIVE_CREATORS", "on")
+    monkeypatch.setenv("CREATIVE_WINNERS", "on")
+    monkeypatch.setenv("CREATIVE_TO_MAKE", "on")
+    monkeypatch.setenv("CREATIVE_REVIEWS", "on")
     monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
     monkeypatch.setenv("INSTAGRAM_CREATOR_WORK", "on")
     monkeypatch.setenv("INSTAGRAM_SALES", "on")
     monkeypatch.setenv("INSTAGRAM_STAGE_PANEL", "on")
+    monkeypatch.setenv("INSTAGRAM_NEW_LOOK", "on")
+    monkeypatch.setenv("INSTAGRAM_CONTENT_PAGE", "on")
+    monkeypatch.setenv("INSTAGRAM_CONTENT_ENGINE", "on")
+    monkeypatch.setenv("INSTAGRAM_GIFT_ORDERS", "on")
+    monkeypatch.setenv("INSTAGRAM_GIFT_RESULTS", "on")
     monkeypatch.setenv("CRO_CHECKOUT_WHY", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
 
@@ -85,6 +94,65 @@ def test_the_calmer_post_panel_shows_only_with_its_switch_and_the_calendar(app, 
     monkeypatch.setenv("INSTAGRAM_STAGE_PANEL", panel)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert ("instagramStagePanel" in pages_off) is old_panel
+
+
+@pytest.mark.parametrize(("calendar", "look", "old_look"), [("on", "", True), ("on", "off", True), ("", "on", True),
+                                                             ("on", "on", False)])
+def test_the_new_instagram_look_shows_only_with_its_switch_and_the_calendar(app, monkeypatch, calendar, look, old_look):
+    # Owner, 21 Dec 2026 (docs/plans/instagram-look.md): Today's plan card, format icons and step dots wait for
+    # INSTAGRAM_NEW_LOOK; until then the pages keep today's look.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", calendar)
+    monkeypatch.setenv("INSTAGRAM_NEW_LOOK", look)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramNewLook" in pages_off) is old_look
+
+
+@pytest.mark.parametrize(("calendar", "content", "four_pages"), [("on", "", True), ("on", "off", True), ("", "on", True),
+                                                                  ("on", "on", False)])
+def test_the_content_board_shows_only_with_its_switch_and_the_calendar(app, monkeypatch, calendar, content, four_pages):
+    # Owner, 21 Dec 2026 (docs/plans/instagram-content-board.md): Ideas, Scripting, Shoot & edit and Verification
+    # become one Content page once INSTAGRAM_CONTENT_PAGE is on; until then the sidebar keeps the four pages.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", calendar)
+    monkeypatch.setenv("INSTAGRAM_CONTENT_PAGE", content)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramContent" in pages_off) is four_pages
+
+
+@pytest.mark.parametrize(("content", "engine", "hidden"), [("on", "", True), ("on", "off", True), ("", "on", True),
+                                                           ("on", "on", False)])
+def test_shoot_days_show_only_with_the_content_engine(app, monkeypatch, content, engine, hidden):
+    # Owner, 22 Dec 2026 (docs/plans/instagram-content-planner-fixes.md, 3.4): Instagram > Shoot days has no switch of
+    # its own; it waits for INSTAGRAM_CONTENT_ENGINE, which needs the Content page and the calmer post panel.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    monkeypatch.setenv("INSTAGRAM_STAGE_PANEL", "on")
+    monkeypatch.setenv("INSTAGRAM_CONTENT_PAGE", content)
+    monkeypatch.setenv("INSTAGRAM_CONTENT_ENGINE", engine)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramShootDays" in pages_off) is hidden
+
+
+@pytest.mark.parametrize(("work", "gifts", "hidden"), [("on", "", True), ("on", "off", True), ("", "on", True),
+                                                       ("on", "on", False)])
+def test_gift_orders_show_only_with_their_switch_and_creator_work(app, monkeypatch, work, gifts, hidden):
+    # Owner, 21 Dec 2026 (docs/plans/instagram-gift-orders.md): Instagram > Gift orders, test only, waits for
+    # INSTAGRAM_GIFT_ORDERS, and needs INSTAGRAM_CREATOR_WORK because every gift belongs to a round.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    monkeypatch.setenv("INSTAGRAM_CREATOR_WORK", work)
+    monkeypatch.setenv("INSTAGRAM_GIFT_ORDERS", gifts)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramGifts" in pages_off) is hidden
+
+
+@pytest.mark.parametrize(("amazon", "results", "hidden"), [("on", "", True), ("", "on", True), ("on", "on", False)])
+def test_gift_results_show_only_with_their_switch_and_real_gifts(app, monkeypatch, amazon, results, hidden):
+    # Owner, 22 Dec 2026 (docs/plans/instagram-gift-go-live.md, part 4): what gifts cost and brought in waits for
+    # INSTAGRAM_GIFT_RESULTS, and needs INSTAGRAM_GIFT_AMAZON because only real gifts have a cost.
+    for name in ("CALENDAR", "CREATOR_WORK", "GIFT_ORDERS"):
+        monkeypatch.setenv(f"INSTAGRAM_{name}", "on")
+    monkeypatch.setenv("INSTAGRAM_GIFT_AMAZON", amazon)
+    monkeypatch.setenv("INSTAGRAM_GIFT_RESULTS", results)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramGiftResults" in pages_off) is hidden
 
 
 @pytest.mark.parametrize(("setting", "card_off"), [("", True), ("off", True), ("on", False)])
@@ -139,6 +207,15 @@ def test_the_screen_is_told_whether_the_order_desk_is_on(app, monkeypatch, setti
     monkeypatch.setenv("SHIPPING_ORDER_JOURNEY", setting)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert ("shippingJourney" in pages_off) is journey_off
+
+
+@pytest.mark.parametrize(("setting", "gifts_off"), [("", True), ("off", True), ("on", False)])
+def test_shippings_gift_items_filter_follows_the_gift_orders_amazon_switch(app, monkeypatch, setting, gifts_off):
+    # Owner, 22 Dec 2026: Shipments > Gift items shows only while real gifts can exist (INSTAGRAM_GIFT_AMAZON).
+    for name in ("CALENDAR", "CREATOR_WORK", "GIFT_ORDERS"):
+        monkeypatch.setenv(f"INSTAGRAM_{name}", "on")
+    monkeypatch.setenv("INSTAGRAM_GIFT_AMAZON", setting)
+    assert ("shippingGifts" in local_client(app).get("/api/auth/me").json()["pagesOff"]) is gifts_off
 
 
 @pytest.mark.parametrize("setting", ["", "on", "off"])

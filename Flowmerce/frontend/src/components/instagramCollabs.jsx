@@ -3,33 +3,41 @@
  * Instagram > Collaborations (owner, 17 Dec 2026; docs/plans/instagram-creators.md): barter gift rounds, never paid.
  * One round is one creator and one brand, from Shortlisted through reaching out, the gift, the post, rights and Closed.
  * Every stage can be dated or skipped by hand; the server works out what is due next from the team's timings and
- * days off. "Gift sent" is a date the team types (owner's decision 2A: Amazon MCF is left out).
+ * days off. "Gift sent" is a date the team types (owner's decision 2A: Amazon MCF is left out). Send a gift (owner, 21 Dec
+ * 2026) opens Instagram > Gift orders with the round's form, TEST ONLY: it never sets Gift sent (decision M1).
  *
  *   CollabsPage    the period's results per brand (gifts sent, posts received, code orders and net sales from the
- *                  creator's discount code, gift cost per post) and the rounds of one stage group, 50 a page: one request.
+ *                  creator's discount code, gift cost per post) and the rounds of one stage group, 15 a page (owner, 21 Dec 2026): one request.
  *   WeeklyOutreach the last eight weeks per brand (outreach, agreed, gifts sent, posted, conversion), read only when
  *                  "Show weeks" is pressed (owner, 18 Dec 2026: replaces the CPC sheet "weekly influencer status").
  *   CollabDrawer   opens over the page from ?collab=<id>: the stages, what is due next, the round's details in one
  *                  form, its code results, messages to copy, "Plan a reshare" in the calendar, and the history.
  * Code sales come from the Sync job's stored sales, never from Shopify; when they cannot be read the figures say "not
  * available" and the rest shows. Money is never added across currencies. Saves fail loudly (toast naming the creator).
+ * With INSTAGRAM_NEW_LOOK on, the results show as figure tiles with two rates under them, and engagement is coloured
+ * against the owner's cut-offs (docs/plans/instagram-look.md, 2.5).
  */
 import { useState } from 'react';
 import { qs, useApi } from '../lib/api';
-import { useChangeable } from '../lib/app';
+import { useApp, useChangeable } from '../lib/app';
 import { fmtDay, fmtInt } from '../lib/format';
-import { personName } from '../lib/instagram';
+import { IG_ROWS, personName } from '../lib/instagram';
 import { useSearchParams } from '../lib/nav';
 import {
-    CLOSE_LABEL, GROUP_LABEL, PERIODS, centsToAmount, changedOnly, costPerPost, handleText, moneyText, postShareText, printsText, rateText, stageLabel, stageRows,
+    CLOSE_LABEL, GROUP_LABEL, PERIODS, centsToAmount, changedOnly, costPerPost, handleText, moneyLines, moneyText, postShareText, printsText, rateText, stageLabel, stageRows,
 } from '../lib/instagramCreators';
+import { resultsOn } from '../lib/instagramGiftResults';
+import { giftParams, giftable } from '../lib/instagramGifts';
+import { collabRates } from '../lib/instagramLook';
+import { AddressLink } from './instagramGiftAddress';
+import { RoundGifts } from './instagramGiftResults';
 import { CREATOR_SQL, ItemHistory, ListSelect, Messages, useRecordSave } from './instagramCreators';
+import { EngagementRate, useNewLook } from './instagramLook';
 import { Products } from './instagramPost';
-import { IgError, useReloadAfterPost } from './instagramWork';
+import { IgError, pageFoot, useReloadAfterPost } from './instagramWork';
 import { Drawer } from './overlays';
-import { BrandTag, Button, Card, Empty, ErrorState, Field, LoadingBlock, Pill } from './ui';
+import { BrandTag, Button, Card, Empty, ErrorState, Field, LoadingBlock, Paged, Pill } from './ui';
 
-const PAGE = 50;
 const GROUPS = ['', 'reaching', 'agreed', 'gifted', 'posted', 'closed'];
 // One line per stage, also on a phone: name, date, then Today and Skip.
 const STAGE_ROW = { display: 'grid', gridTemplateColumns: 'minmax(84px, 1fr) 150px 96px', gap: 6, alignItems: 'center' };
@@ -44,18 +52,13 @@ export function CollabsPage({ brand, open }) {
     if (q.error) return <IgError error={q.error} onRetry={q.reload} file={CREATOR_SQL}/>;
     if (!q.data) return <LoadingBlock rows={6}/>;
     const d = q.data;
-    const last = Math.max(0, Math.ceil(d.total / PAGE) - 1);
     return (<div className="layout-grid">
       <Results results={d.results} period={period} setPeriod={(p) => setPeriod(p)} open={open}/>
       <WeeklyOutreach brand={brand}/>
       <Card className="span-12" title="Gift rounds" sub={`${d.total} round${d.total === 1 ? '' : 's'}${group ? ` · ${GROUP_LABEL[group]}` : ' still open'}`}
         actions={<span className="seg sm" role="group" aria-label="Stage group">{GROUPS.map((g) => (
           <button key={g} type="button" aria-pressed={group === g} onClick={() => { setGroup(g); setPage(0); }}>{g ? GROUP_LABEL[g] : 'All open'}</button>))}</span>}
-        foot={last ? (<div className="row" style={{ gap: 8 }}>
-          <Button size="sm" variant="ghost" icon="chevronLeft" disabled={page === 0} onClick={() => setPage(page - 1)}>Newer</Button>
-          <span>Page {page + 1} of {last + 1}</span>
-          <Button size="sm" variant="ghost" icon="chevronRight" disabled={page >= last} onClick={() => setPage(page + 1)}>Older</Button>
-        </div>) : null}>
+        foot={pageFoot({ page, total: d.total, size: d.page_size, onPage: setPage })}>
         {d.collabs.length ? (<div className="table-wrap"><table className="t compact">
           <thead><tr><th>Creator</th><th>For</th><th className="num">Round</th><th>Stage</th><th>Next</th><th>Owner</th></tr></thead>
           <tbody>{d.collabs.map((r) => (<tr key={r.id}>
@@ -73,6 +76,10 @@ export function CollabsPage({ brand, open }) {
 
 /** The period's four figures per brand, cost per post, and one line per creator. */
 function Results({ results: r, period, setPeriod, open }) {
+    const look = useNewLook();
+    const { me } = useApp();
+    const [, setSp] = useSearchParams();
+    const toGifts = () => setSp(giftParams(window.location.search, ''));
     return (<Card className="span-12" title="Results" sub={`Gifts sent ${fmtDay(r.first)} to ${fmtDay(r.last)}. Code orders count each round's code for its window after the gift.`}
       actions={<span className="seg sm" role="group" aria-label="Period">{PERIODS.map((p) => (
         <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)}>{p} days</button>))}</span>}>
@@ -80,26 +87,56 @@ function Results({ results: r, period, setPeriod, open }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
         {Object.entries(r.brands).map(([b, f]) => (<section key={b} aria-label={`${b} results`} className="col" style={{ gap: 6 }}>
           <BrandTag id={b}/>
-          <div className="row-wrap" style={{ gap: 16 }}>
-            <Figure label="Gifts sent" value={fmtInt(f.gifts)}/>
-            <Figure label="Posts received" value={fmtInt(f.posts)} sub={postShareText(f)}/>
-            <Figure label="Code orders" value={r.sales_available ? fmtInt(f.code_orders) : '—'}/>
-            <Figure label="Code net sales" value={r.sales_available ? moneyText(f.net) : '—'}/>
-          </div>
-          <span className="muted small">Gift cost per post: {costPerPost(f)}{f.costed_rounds < f.gifts ? ` (${f.costed_rounds} of ${f.gifts} gifts have a cost typed)` : ''}</span>
+          {look ? <LookFigures f={f} salesOn={r.sales_available}/> : (<>
+            <div className="row-wrap" style={{ gap: 16 }}>
+              <Figure label="Gifts sent" value={fmtInt(f.gifts)}/>
+              <Figure label="Posts received" value={fmtInt(f.posts)} sub={postShareText(f)}/>
+              <Figure label="Code orders" value={r.sales_available ? fmtInt(f.code_orders) : '—'}/>
+              <Figure label="Code net sales" value={r.sales_available ? moneyText(f.net) : '—'}/>
+            </div>
+            <span className="muted small">Gift cost per post: {costPerPost(f)}{costedNote(f)}</span>
+          </>)}
         </section>))}
       </div>
-      {r.creators.length ? (<div className="table-wrap" style={{ marginTop: 12 }}><table className="t compact">
+      {resultsOn(me) ? <p className="small" style={{ margin: '10px 0 0' }}>What gifts cost and brought in, Amazon sales included: <button type="button" className="link-btn" onClick={toGifts}>Gift orders</button></p> : null}
+      {r.creators.length ? (<Paged rows={r.creators} size={IG_ROWS}>{(rows) => (<div className="table-wrap" style={{ marginTop: 12 }}><table className="t compact">
         <thead><tr><th>Creator</th><th className="num">Rounds</th><th className="num">Posts</th><th className="num" title="Likes and comments on a typical post ÷ followers">Engagement</th><th className="num">Code orders</th><th className="num">Net sales</th><th className="num">Rights given</th></tr></thead>
-        <tbody>{r.creators.map((c) => (<tr key={c.creator_id ?? 'removed'}>
+        <tbody>{rows.map((c) => (<tr key={c.creator_id ?? 'removed'}>
           <td>{c.creator_id ? <button type="button" className="link-btn" onClick={() => open('creator', c.creator_id)}>{handleText(c.handle)}</button> : <span className="muted">{c.label}</span>}</td>
-          <td className="num">{c.rounds}</td><td className="num">{c.posts}</td><td className="num">{rateText(c.engagement)}</td>
+          <td className="num">{c.rounds}</td><td className="num">{c.posts}</td><td className="num">{look ? <EngagementRate rate={c.engagement}/> : rateText(c.engagement)}</td>
           <td className="num">{r.sales_available ? fmtInt(c.code_orders) : '—'}</td>
           <td className="num">{r.sales_available ? moneyText(c.net) : '—'}</td>
           <td className="num">{c.rights_given}</td>
         </tr>))}</tbody>
-      </table></div>) : null}
+      </table></div>)}</Paged>) : null}
     </Card>);
+}
+
+const costedNote = (f) => (f.costed_rounds < f.gifts ? ` (${f.costed_rounds} of ${f.gifts} gifts have a cost typed)` : '');
+
+/** The new look (INSTAGRAM_NEW_LOOK; docs/plans/instagram-look.md, 2.5): the four figures as tiles, as on Sales, then
+ * posts per gift, code orders per post and the gift cost per post. Code orders are not a share of posts, so no funnel. */
+function LookFigures({ f, salesOn }) {
+    const rates = collabRates(f, salesOn);
+    return (<div className="ig-res">
+      <div className="ig-res-figs">
+        <Tile label="Gifts sent" value={fmtInt(f.gifts)}/>
+        <Tile label="Posts received" value={fmtInt(f.posts)}/>
+        <Tile label="Code orders" value={salesOn ? fmtInt(f.code_orders) : '—'}/>
+        <Tile label="Code net sales" value={salesOn ? moneyText(f.net) : 'Not available'} lines={salesOn ? moneyLines(f.net) : undefined}/>
+      </div>
+      <p className="ig-res-rates">
+        <span>Posts per gift <b>{rates.postsPerGift}</b></span>
+        <span>Code orders per post <b>{rates.ordersPerPost}</b></span>
+        <span>Gift cost per post <b>{costPerPost(f)}</b>{costedNote(f)}</span>
+      </p>
+    </div>);
+}
+
+/** `lines`: a sales figure in two currencies, one line each, so neither is hidden. */
+function Tile({ label, value, lines = [value] }) {
+    return (<div className="kpi"><span className="kpi-label">{label}</span>
+      <span className={`kpi-value${value === '—' || value === 'Not available' ? ' na' : ''}`}>{lines.map((l) => <span key={l}>{l}</span>)}</span></div>);
 }
 
 /** Weekly outreach (owner, 18 Dec 2026: replaces the CPC sheet "weekly influencer status"): the last eight weeks per
@@ -169,9 +206,12 @@ function CollabBody({ page, onSaved, onReload, openCreator }) {
         {r.content_due ? <span className="small">Content due {fmtDay(r.content_due)}{r.content_due_by_hand ? ' (typed)' : ''}</span> : null}
         {r.close_outcome ? <Pill>{CLOSE_LABEL[r.close_outcome]}</Pill> : null}
         {r.archived ? <Pill tone="warn">Archived</Pill> : null}
+        {canChange ? <SendGift round={r}/> : null}
       </div>
       {r.next.length ? (<ul className="col small" style={{ margin: 0, paddingLeft: 18, gap: 2 }}>
         {r.next.map((n) => <li key={n.kind}><b>{n.label} {handleText(r.handle)}</b> · {fmtDay(n.due_on)}{n.due_on < page.today ? <> <Pill tone="crit">Late</Pill></> : null}</li>)}</ul>) : null}
+      <AddressLink key={r.id} round={r} link={page.address_link} onMade={(address_link) => onSaved({ ...page, address_link })} onFailed={onReload}/>
+      <RoundGifts round={r} gifts={page.gifts} onChanged={() => { onSaved(page); onReload(); }}/>
       <Stages page={page} canChange={canChange} save={save} saving={saving}/>
       <CollabForm key={r.version} page={page} canChange={canChange} saving={saving === 'form'} onSave={(body) => save('form', body, { ok: `${handleText(r.handle)}: round saved.` })}/>
       <CodeResults code={r.code} hasCode={!!r.discount_code}/>
@@ -270,6 +310,15 @@ function CodeResults({ code, hasCode }) {
     else if (!code.available) body = 'Code sales could not be read just now; try again later.';
     else body = `${fmtInt(code.orders)} order${code.orders === 1 ? '' : 's'} · ${moneyText({ [code.currency]: code.net_cents })}${code.window ? ` · ${fmtDay(code.window[0])} to ${fmtDay(code.window[1])}` : ' · kept from before the creator was forgotten'}`;
     return (<section aria-label="Code results"><h3 className="card-title">Code results</h3><p className="small" style={{ margin: 0 }}>{body}</p></section>);
+}
+
+/** Send a gift (owner, 21 Dec 2026; docs/plans/instagram-gift-orders.md): opens Gift orders with this round's form,
+ * while INSTAGRAM_GIFT_ORDERS is on and the round is open. Test only: nothing goes to Amazon. */
+function SendGift({ round }) {
+    const { me } = useApp();
+    const [, setSp] = useSearchParams();
+    if ((me?.pagesOff ?? []).includes('instagramGifts') || !giftable(round)) return null;
+    return <Button size="xs" icon="truck" onClick={() => setSp(giftParams(window.location.search, round.id))}>Send a gift</Button>;
 }
 
 /** "Plan a reshare": a post in the calendar (purpose Community), linked to the round; pressed twice, one post. */

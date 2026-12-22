@@ -61,6 +61,25 @@ class SalesDb(CreatorDb):
         }
         self.tables.setdefault(sales_data.VISITS, []).append(row | changes)
 
+    def link(self, store: dict[str, Any], day: str, **changes: Any) -> None:
+        """One order from our own tracked link (a Reel's, unless changed) in ig_visit_links."""
+        row = {
+            "store_id": store["id"],
+            "day": day,
+            "utm_source": "instagram",
+            "utm_medium": "social",
+            "utm_campaign": "quilt-reel",
+            "utm_content": "reel",
+            "is_test": False,
+            "cancelled": False,
+            "fully_refunded": False,
+            "currency": "USD",
+            "orders": 1,
+            "total": "50.00",
+            "refunded": "0",
+        }
+        self.tables.setdefault(sales_data.LINKS, []).append(row | changes)
+
     def every_order(self, store: dict[str, Any], day: str, orders: int) -> None:
         self.visit(store, day, kind="all", referrer_host=None, orders=orders, total="999")
 
@@ -278,6 +297,75 @@ def test_landing_pages_of_brands_in_two_currencies_show_no_money(db: SalesDb) ->
     assert out["pages"] == [{"path": "/", "orders": 2, "net_cents": None}]
 
 
+# ------------------------------------------------------------------------- sales from our own links
+def test_link_sales_count_each_store_on_its_own_days_by_format_and_link(db: SalesDb) -> None:
+    db.link(RIDHI, "2026-12-19", orders=2, total="100")
+    db.link(CPC, "2026-12-18", utm_campaign="table-story", utm_content="story")
+    db.link(CPC, "2026-12-19")  # not yet a day in Phoenix
+    db.link(RIDHI, "2026-12-12")  # before Ridhi's 7 days
+    db.link(RIDHI, "2026-12-18", utm_campaign="bio", utm_content=None, total="20")
+    out = sales_service.link_sales("all", "7", NOW)
+    assert out["available"] is True and out["currency"] == "USD"
+    assert out["orders"] == 4
+    assert out["formats"] == [
+        {"format": "reel", "orders": 2, "net_cents": 10000},
+        {"format": "story", "orders": 1, "net_cents": 5000},
+        {"format": "", "orders": 1, "net_cents": 2000},
+    ]
+    assert [(lk["campaign"], lk["format"]) for lk in out["links"]] == [
+        ("quilt-reel", "reel"),
+        ("table-story", "story"),
+        ("bio", ""),
+    ]
+
+
+def test_link_sales_read_only_our_own_links(db: SalesDb) -> None:
+    db.link(RIDHI, "2026-12-18", utm_source="ig")
+    db.link(RIDHI, "2026-12-18", utm_medium="paid")
+    out = sales_service.link_sales("ridhi", "7", NOW)
+    assert out["orders"] == 0 and out["formats"] == [] and out["links"] == []
+
+
+def test_link_sales_of_brands_in_two_currencies_show_no_money(db: SalesDb) -> None:
+    db.tables["store"][1] = CPC | {"currency": "CAD"}
+    db.link(RIDHI, "2026-12-18")
+    db.link(CPC, "2026-12-18")
+    out = sales_service.link_sales("all", "7", NOW)
+    assert out["currency"] is None
+    assert out["formats"] == [{"format": "reel", "orders": 2, "net_cents": None}]
+    assert out["links"][0]["net_cents"] is None
+
+
+def test_a_missing_links_view_names_its_own_file_and_leaves_the_page(db: SalesDb) -> None:
+    db.missing = (sales_data.LINKS,)
+    db.visit(RIDHI, "2026-12-18")
+    out = sales_service.link_sales("all", "7", NOW)
+    assert out["available"] is False
+    assert "instagram_sales_links.sql" in out["why"]
+    assert page_of()["total"]["now"]["orders"] == 1, "the rest of Sales still reads"
+
+
+def test_a_failed_links_read_asks_to_reload(
+    db: SalesDb, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def down(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        raise SupabaseError("connection_failed", "timed out")
+
+    monkeypatch.setattr(sales_data, "links", down)
+    out = sales_service.link_sales("all", "7", NOW)
+    assert out == {"available": False, "why": sales_service.NOT_READ}
+    assert "sales from our own links" in caplog.text
+
+
+def test_an_unreadable_link_amount_is_logged_without_customer_data(
+    db: SalesDb, caplog: pytest.LogCaptureFixture
+) -> None:
+    db.link(RIDHI, "2026-12-18", total="n/a")
+    out = sales_service.link_sales("ridhi", "7", NOW)
+    assert out["orders"] == 0
+    assert f"('{RIDHI['id']}', '2026-12-18')" in caplog.text
+
+
 # ------------------------------------------------------------------------------------ the routes
 def as_person(monkeypatch: pytest.MonkeyPatch, levels: dict[str, str]) -> None:
     person = {"email": "viewer@example.com", "access": {"role": "viewer", "levels": levels}}
@@ -295,6 +383,31 @@ def test_view_only_on_instagram_sees_counts_but_no_money(
     assert out["brands"]["ridhi"]["now"]["net_cents"] is None
     pages = api.sales_pages(None, "ridhi", "7")  # type: ignore[arg-type]
     assert pages["pages"][0]["net_cents"] is None
+
+
+def test_link_sales_come_only_with_the_new_look_and_hide_money_from_view_only(
+    db: SalesDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db.link(RIDHI, "2026-12-18")
+    as_person(monkeypatch, {"instagram": "view"})
+    with pytest.raises(HttpError) as e:
+        api.sales_links(None, "ridhi", "7")  # type: ignore[arg-type]
+    assert e.value.status == 404 and "INSTAGRAM_NEW_LOOK" in str(e.value)
+    monkeypatch.setenv("INSTAGRAM_NEW_LOOK", "on")
+    out = api.sales_links(None, "ridhi", "7")  # type: ignore[arg-type]
+    assert out["formats"] == [{"format": "reel", "orders": 1, "net_cents": None}]
+    assert out["links"][0]["net_cents"] is None
+
+
+def test_link_sales_are_off_with_instagram_sales(
+    db: SalesDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("INSTAGRAM_NEW_LOOK", "on")
+    monkeypatch.setenv("INSTAGRAM_SALES", "")
+    as_person(monkeypatch, {"instagram": "full"})
+    with pytest.raises(HttpError) as e:
+        api.sales_links(None, "ridhi", "7")  # type: ignore[arg-type]
+    assert "INSTAGRAM_SALES" in str(e.value)
 
 
 def test_full_access_on_instagram_sees_money(db: SalesDb, monkeypatch: pytest.MonkeyPatch) -> None:

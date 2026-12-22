@@ -26,6 +26,8 @@ seo = [
     # IANA timezone data for zoneinfo: Windows has none built in. CRO splits orders into the store's
     # local days (US Pacific, with daylight saving).
     "tzdata>=2024.1",
+    # Encrypts a creator's delivery address while a gift is being sent (instagram/gift_hold.py).
+    "cryptography>=43",
 ]
 
 [project.scripts]

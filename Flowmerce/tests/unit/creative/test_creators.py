@@ -49,8 +49,8 @@ def day_row(ad_id: str, day: str = "2026-12-10", **kw: Any) -> dict[str, Any]:
 
 
 def team_of(n: int, **kw: Any) -> list[dict[str, Any]]:
-    """n video ads whose hook rates rise from 10% to 10+n%."""
-    return [day_row(str(i), video_3s_views=1_000 + 100 * i, **kw) for i in range(n)]
+    """n video ads whose hook rates rise from 19% (a point for every five ads)."""
+    return [day_row(str(i), video_p25=1_900 + 20 * i, **kw) for i in range(n)]
 
 
 def build(rows: list[dict[str, Any]], **kw: Any) -> dict[str, Any]:
@@ -69,7 +69,7 @@ def one(rows: list[dict[str, Any]], ad_id: str = "1") -> dict[str, Any]:
 
 def test_each_figure_is_worked_out_as_the_owner_approved() -> None:
     ad = one([day_row("1")])
-    assert ad["hookRate"] == 30.0  # 3-second views ÷ impressions
+    assert ad["hookRate"] == 20.0  # watched 25% ÷ impressions, not the 30% who saw 3 seconds
     assert ad["ctr"] == 2.0  # link clicks ÷ impressions
     assert ad["conversionRate"] == 5.0  # purchases ÷ link clicks, not ÷ impressions
     assert ad["cartRate"] == 20.0
@@ -214,7 +214,7 @@ def test_an_ad_seen_too_little_is_only_told_so() -> None:
 
 
 def test_a_weak_opening_and_the_worst_drop_are_named_with_the_seconds() -> None:
-    rows = team_of(12) + [day_row("w", video_3s_views=100, video_p25=800)]
+    rows = team_of(12) + [day_row("w", video_p25=800)]
     ad = next(a for a in build(rows)["ads"] if a["adId"] == "w")
     assert ad["advice"][0].startswith("Few people stop for it")
     assert ad["advice"][1] == (
@@ -241,7 +241,7 @@ def test_low_conversion_is_said_only_with_thirty_clicks_or_more() -> None:
 
 def test_at_most_two_sentences() -> None:
     rows = team_of(12) + [
-        day_row("w", video_3s_views=100, video_p25=800, link_clicks=40, purchases=0)
+        day_row("w", video_p25=800, link_clicks=40, purchases=0)
     ]
     ad = next(a for a in build(rows)["ads"] if a["adId"] == "w")
     assert len(ad["advice"]) == 2
@@ -288,9 +288,9 @@ def test_makers_are_named_and_counted_and_a_removed_person_is_said_so() -> None:
 
 def test_sorted_highest_first_and_ads_without_the_figure_last() -> None:
     rows = [
-        day_row("a", video_3s_views=500),
+        day_row("a", video_p25=500),
         day_row("b", format="image"),
-        day_row("c", video_3s_views=4_000),
+        day_row("c", video_p25=4_000),
     ]
     assert [a["adId"] for a in build(rows, sort="hook")["ads"]] == ["c", "a", "b"]
 
@@ -324,7 +324,7 @@ def test_best_and_worst_hook_types_need_three_judged_videos() -> None:
         + [("social_proof", 3_000)] * 3
         + [("craft_story", 2_000)] * 2  # two videos: not ranked
     ):
-        rows.append(day_row(str(i), video_3s_views=hook))
+        rows.append(day_row(str(i), video_p25=hook))
         tags[str(i)] = {"hook_type": kind}
     hooks = build(rows, tags=tags)["hooks"]
     assert [g["hookType"] for g in hooks["best"]] == ["question", "social_proof", "gift_idea"]
@@ -352,7 +352,7 @@ def money_keys(value: Any, path: str = "") -> list[str]:
 
 
 def test_the_page_carries_no_money_even_when_the_rows_do() -> None:
-    rows = team_of(12) + [day_row("w", video_3s_views=100, link_clicks=40, purchases=0)]
+    rows = team_of(12) + [day_row("w", video_p25=100, link_clicks=40, purchases=0)]
     page = build(rows, tags={"w": {"hook_type": "question", "spend": 1}})
     assert money_keys(page) == []
 

@@ -641,6 +641,12 @@ EXTRA_COLUMNS: list[tuple[str, str, str]] = [
     # article_scenes.products_json: the exact catalogue product titles a lifestyle picture shows (owner rule 2026-12-02:
     # pictures show only our own products and prints), sent to the image API as reference photos.
     ("article_scenes", "products_json", "TEXT NOT NULL DEFAULT '[]'"),
+    # Fresh pictures instead of repeated ones (owner, 22 Dec 2026; services/picture_variety). replaces_url: the repeated
+    # store photo this picture takes the place of ("" for a planned scene). touch: the view it was given. shown_json: the
+    # product titles really sent to the image service, so the next blog with one of them gets another touch.
+    ("article_scenes", "replaces_url", "TEXT NOT NULL DEFAULT ''"),
+    ("article_scenes", "touch", "TEXT NOT NULL DEFAULT ''"),
+    ("article_scenes", "shown_json", "TEXT NOT NULL DEFAULT '[]'"),
     # shipping_order_marks.outcome_ref: the new tracking number of a "Reshipped" order, or the carrier's claim number
     # of a "Claim filed" one (shipping audit, 2026-12-04).
     ("shipping_order_marks", "outcome_ref", "TEXT"),

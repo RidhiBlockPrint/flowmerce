@@ -10,19 +10,22 @@ fallbacks are on by default (CLAUDE_FALLBACKS=false turns them off).
 Failures are raised as ClaudeError (a RuntimeError, so older callers keep working) with a kind, a retryable
 flag and, for rate limits, the server's Retry-After. This module retries only what is safe to retry: rate
 limits, 5xx and connection errors, a bounded number of times with exponential backoff. It never retries
-authentication or invalid-request errors, and it never retries a timeout, because the request may already
-have been processed (the error is marked ambiguous so a person decides)."""
+authentication or invalid-request errors, and it never retries a timeout or an answer that broke off half way,
+because the request may already have been processed and charged (marked ambiguous, so a person decides)."""
 from __future__ import annotations
 
 import json
 import logging
 import threading
 import time
+from collections.abc import Callable
 from datetime import date
+from typing import Any
 
 from ..config import BrandConfig, config
 from ..services.knowledge import brand_knowledge   # a leaf module: it only reads the brand's files
 from ..util import HttpError
+from .clock import cut_off_after
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +33,7 @@ _client = None
 _client_lock = threading.Lock()
 _usage = threading.local()
 MAX_BACKOFF_SECONDS = 30.0
+LATE = "Claude did not finish in time, so the call was closed."
 
 
 class ClaudeError(RuntimeError):
@@ -95,38 +99,85 @@ def _classify(e: Exception) -> ClaudeError:
     return ClaudeError(f"Unexpected Claude error: {type(e).__name__}", "server")
 
 
+def with_retries(send: Callable[[], Any], tries: int | None = None) -> tuple[Any, int]:
+    """Send one request and return (Claude's message, the number of tries). Only what is safe to repeat is sent again
+    (see the module note). Shared by _structured and by the web search (claude_search.py).
+    `tries` limits the sends for one call (1: never again)."""
+    import anthropic
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            return send(), attempt
+        except anthropic.AnthropicError as e:
+            err = _classify(e)
+            if not err.retryable or attempt > config.claude_max_retries or attempt == tries:
+                log.warning("Claude call failed: kind=%s attempts=%d", err.kind, attempt)
+                raise err from e
+            wait = min(MAX_BACKOFF_SECONDS, err.retry_after if err.retry_after is not None else 2.0 ** attempt)
+            log.info("Claude call retrying after %s: attempt %d, waiting %.1fs", err.kind, attempt, wait)
+            time.sleep(wait)
+
+
+def finished(stream: Any) -> Any:
+    """The finished answer of a stream. A line that drops while Claude is answering is never sent again: the answer may
+    already be charged. Newer versions of Claude's library call that a failed connection, which with_retries would
+    repeat, so it is told apart here (22 Dec 2026)."""
+    import anthropic
+    try:
+        return stream.get_final_message()
+    except Exception as e:
+        dropped = isinstance(e, anthropic.APIConnectionError) and not isinstance(e, anthropic.APITimeoutError)
+        if isinstance(e, anthropic.AnthropicError) and not dropped:
+            raise   # Claude said why: with_retries puts it in words
+        raise ClaudeError(f"The connection to Claude broke off ({type(e).__name__}).", "timeout", ambiguous=True) from e
+
+
+def _final(stream: Any, until: float | None) -> Any:
+    """The finished answer of a stream. With `until` (time.monotonic) the call is cut off then, whatever Claude still sends."""
+    if until is None:
+        return finished(stream)
+    with cut_off_after(stream.response, until - time.monotonic()) as late:
+        try:
+            message = finished(stream)
+        except Exception as e:
+            if not late.is_set():
+                raise
+            raise ClaudeError(LATE, "timeout", ambiguous=True) from e
+    if late.is_set():   # a connection that was shut can look like the end of the answer
+        raise ClaudeError(LATE, "timeout", ambiguous=True)
+    return message
+
+
 def _structured(system: str | list[dict], prompt: str | list[dict], schema: dict, effort: str, max_tokens: int = 32000,
-                model: str | None = None) -> tuple[dict, str]:
+                model: str | None = None, within: float | None = None) -> tuple[dict, str]:
     """`prompt` is text, or a list of content blocks (text and images) for a request that shows Claude pictures.
     `model` overrides CLAUDE_MODEL for one call (Creative's tagging uses a smaller model). Haiku has no server-side
-    refusal fallback, so the fallback parameter is only sent to the other models."""
-    import anthropic
+    refusal fallback, so the fallback parameter is only sent to the other models. `within` is a limit in seconds on the
+    clock for the whole call: it is sent once, and closed when the time is up (Instagram's edit briefs, 22 Dec 2026)."""
     client = _get_client()
     extra: dict = {"output_config": {"effort": effort, "format": {"type": "json_schema", "schema": schema}}}
     use_model = model or config.claude_model
     use_fallbacks = config.claude_fallbacks and not use_model.startswith("claude-haiku")
     params = dict(model=use_model, max_tokens=max_tokens, thinking={"type": "adaptive"}, system=system,
                   messages=[{"role": "user", "content": prompt}])
-    started, attempt, message = time.monotonic(), 0, None
-    while True:
-        attempt += 1
-        try:
-            if use_fallbacks:
-                extra["fallbacks"] = "default"
-                with client.beta.messages.stream(**params, betas=["server-side-fallback-2026-07-01"], extra_body=extra) as stream:
-                    message = stream.get_final_message()
-            else:
-                with client.messages.stream(**params, extra_body=extra) as stream:
-                    message = stream.get_final_message()
-            break
-        except anthropic.AnthropicError as e:
-            err = _classify(e)
-            if not err.retryable or attempt > config.claude_max_retries:
-                log.warning("Claude call failed: kind=%s attempts=%d", err.kind, attempt)
-                raise err from e
-            wait = min(MAX_BACKOFF_SECONDS, err.retry_after if err.retry_after is not None else 2.0 ** attempt)
-            log.info("Claude call retrying after %s: attempt %d, waiting %.1fs", err.kind, attempt, wait)
-            time.sleep(wait)
+
+    until = None
+    if within is not None:
+        import anthropic
+        until = time.monotonic() + within
+        params["timeout"] = anthropic.Timeout(within, connect=10.0)   # the wait for the first word
+
+    def send():
+        if use_fallbacks:
+            extra["fallbacks"] = "default"
+            with client.beta.messages.stream(**params, betas=["server-side-fallback-2026-07-01"], extra_body=extra) as stream:
+                return _final(stream, until)
+        with client.messages.stream(**params, extra_body=extra) as stream:
+            return _final(stream, until)
+
+    started = time.monotonic()
+    message, attempt = with_retries(send, None if within is None else 1)
     u = getattr(message, "usage", None)
     _usage.last = {"model": message.model, "requestId": getattr(message, "_request_id", None), "attempts": attempt,
                    "inputTokens": getattr(u, "input_tokens", None), "outputTokens": getattr(u, "output_tokens", None),
@@ -313,6 +364,16 @@ NOTES_RULES = f"""notes (shown to the team beside the draft, never published):
   those products by their titles, at most {SCENE_DESCRIPTION_MAX} characters; alt, one short sentence of alt text naming
   the products (a shortened product name is fine), at most {SCENE_ALT_MAX} characters."""
 
+# Added to the draft and revision rules while SEO_FRESH_PICTURES is on (owner, 22 Dec 2026; services/picture_variety).
+VARIETY_RULE = """- Every picture must look clearly different from the others in the article, even when it shows the same product: give each
+  scene its own moment, camera distance and angle, light and arrangement, and vary which products are shown. When several
+  products suit a section equally well, choose one the article has not shown yet. This never changes a product's own print."""
+
+
+def _variety_lines() -> list[str]:
+    return [VARIETY_RULE] if config.seo_fresh_pictures else []
+
+
 ARTICLE_FIELDS = ["title", "handle", "meta_title", "meta_description", "summary_html", "body_html", "tags", "image_url", "image_alt", "notes"]
 ARTICLE_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ARTICLE_FIELDS,
@@ -347,6 +408,7 @@ def generate_draft(b: BrandConfig, v: dict, topic: dict, links: list[dict]) -> t
         "- tags: 3-6 short, useful tags (categories for readers, not keyword lists).",
         "",
         NOTES_RULES,
+        *_variety_lines(),
         *_link_lines(links),
     ]
     return _structured(_brand_system(b, v), "\n".join(parts), ARTICLE_SCHEMA, "high")
@@ -376,6 +438,7 @@ def revise_draft(b: BrandConfig, v: dict, article: dict, instructions: str, link
         f"- {BODY_HTML_RULES}",
         "",
         NOTES_RULES,
+        *_variety_lines(),
         *_link_lines(links),
     ]
     return _structured(_brand_system(b, v), "\n".join(parts), ARTICLE_SCHEMA, "high")
@@ -562,11 +625,11 @@ def image_check(b: BrandConfig, v: dict, refs: list[dict], image_url: str) -> tu
 LESSONS_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["lessons"],
     "properties": {"lessons": {"type": "array", "items": {
-        "type": "object", "additionalProperties": False, "required": ["area", "lesson", "evidence", "examples", "replaces"],
+        "type": "object", "additionalProperties": False, "required": ["area", "lesson", "evidence", "examples", "same_in_every_blog", "replaces"],
         "properties": {
             "area": {"type": "string", "enum": ["topics", "writing", "pictures"]},
             "lesson": {"type": "string"}, "evidence": {"type": "string"},
-            "examples": {"type": "integer"}, "replaces": {"type": ["integer", "null"]},
+            "examples": {"type": "integer"}, "same_in_every_blog": {"type": "boolean"}, "replaces": {"type": ["integer", "null"]},
         }}}}}
 
 
@@ -585,6 +648,10 @@ def learn_lessons(b: BrandConfig, v: dict, signals: dict, current: list[dict], w
         "(scenes, styling, light, composition).",
         "- Never a lesson that would invent facts, prices or claims, or put any fabric, print or product in a picture that is not "
         "the store's own: those rules are fixed. Do not repeat what the brand documents already say.",
+        "- The lessons improve the blogs; they never change their character. Never a lesson that goes against the brand's voice, or that "
+        "gives a sentence, phrase, opening, heading pattern, fixed layout or fixed picture arrangement to use in every blog: readers "
+        "would notice the same recipe. Say what to achieve and leave the way open; quote a sentence only as one to avoid. Set same_in_every_blog to true for a lesson that "
+        "would still do this.",
         "- If a lesson in use is wrong or should be sharper, write the better one and put the old one's id in `replaces`; otherwise null.",
         "- Do not repeat lessons already in use, waiting for review, or rejected by the team. If nothing new is supported, return an empty list.",
         "- At most 8 lessons. Write in plain English.",

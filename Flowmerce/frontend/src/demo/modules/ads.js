@@ -769,7 +769,7 @@ export const routes = [
     const store = storeTotals(c.acc, c.from, c.to, c.rules), storePrev = c.compare === 'none' ? null : storeTotals(c.acc, c.prevFrom, c.prevTo, c.rules);
     return { ...info(c),
       meta: c.platform === 'google' ? null : { steps: steps(platformTotals(c.acc, 'meta', c.from, c.to, c.fx), prev('meta'),
-        [['impressions', 'Impressions'], ['clicks', 'Outbound clicks'], ['lpv', 'Landing page views'], ['atc', 'Add to cart'], ['ic', 'Checkout started'], ['purchases', 'Purchases']]) },
+        [['impressions', 'Impressions'], ['clicks', 'Outbound clicks'], ['lpv', 'Landing page views'], ['atc', 'Adds to cart'], ['ic', 'Checkouts initiated'], ['purchases', 'Purchases']]) },
       google: c.platform === 'meta' ? null : { steps: steps(platformTotals(c.acc, 'google', c.from, c.to, 1), prev('google'), [['impressions', 'Impressions'], ['clicks', 'Clicks'], ['purchases', 'Purchases']]),
         note: 'Google reports clicks and purchases only; it has no page-view or cart steps.' },
       store: { sessions: block(store.sessions, storePrev?.sessions ?? null), orders: block(store.orders, storePrev?.orders ?? null),

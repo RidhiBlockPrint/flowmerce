@@ -7,6 +7,9 @@ fixed vocabulary in taxonomy.py, which the JSON schema enforces and the answer i
 Rules that keep the team in charge:
   * Claude only fills items that have no tags yet. With `retag` it may also replace its own earlier
     tags, but never ones a person set or confirmed.
+  * While CREATIVE_TAG_DETAILS is on, one answer is saved for every copy of the creative
+    (creative_groups.py), so Claude is asked once per creative and never overwrites a copy a person
+    has settled; ads also get an offer and an audience.
   * A manual edit sets source = 'manual' and confirmed; Claude never touches that item again.
 
 It reuses SEO & Blog's Claude connection and the shared daily Claude limit: every call is checked
@@ -21,7 +24,9 @@ import logging
 import os
 import re
 import threading
+from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urlsplit
@@ -30,8 +35,8 @@ import httpx
 
 from ..seo.integrations import claude
 from ..seo.services import ai_budget
-from . import agent_budget, products, review, taxonomy
-from .config import is_new_db, store_for
+from . import agent_budget, creative_groups, products, review, taxonomy
+from .config import is_new_db, store_for, tag_details_on
 
 log = logging.getLogger(__name__)
 
@@ -84,8 +89,17 @@ AD_FIELDS: dict[str, tuple[str, ...]] = {
     "color": taxonomy.COLORS,
     "category": taxonomy.CATEGORIES,
 }
+DETAILS_PROMPT = (
+    "offer is the deal the words or picture promise; answer 'no_offer' when there is none. "
+    "audience is who the ad speaks to; answer 'everyone' when it names nobody.\n"
+)
 NO_PRODUCT = "none"
 MAX_CANDIDATES = 60
+
+
+def ad_fields() -> dict[str, tuple[str, ...]]:
+    """The tags an ad has: with offer and audience while CREATIVE_TAG_DETAILS is on."""
+    return taxonomy.OWN_AD_FIELDS if tag_details_on() else AD_FIELDS
 
 
 def ad_schema(candidates: list[str]) -> dict[str, Any]:
@@ -94,9 +108,9 @@ def ad_schema(candidates: list[str]) -> dict[str, Any]:
     return {
         "type": "object",
         "additionalProperties": False,
-        "required": [*AD_FIELDS, "product_handle", "hook_text", "note"],
+        "required": [*ad_fields(), "product_handle", "hook_text", "note"],
         "properties": {
-            **{k: _enum(v) for k, v in AD_FIELDS.items()},
+            **{k: _enum(v) for k, v in ad_fields().items()},
             "product_handle": _enum((*candidates, NO_PRODUCT)),
             "hook_text": {"type": "string"},
             "note": {"type": "string"},
@@ -299,6 +313,30 @@ def _is_old(tag: dict[str, Any] | None) -> bool:
     return (made if made.tzinfo else made.replace(tzinfo=UTC)) < SEES_ADS_SINCE
 
 
+def _lacks_details(tag: dict[str, Any] | None) -> bool:
+    """Whether this is Claude's own, unconfirmed tag from before ads had an offer and audience."""
+    if not tag_details_on() or tag is None or creative_groups.by_person(tag):
+        return False
+    return not (tag.get("offer") and tag.get("audience"))
+
+
+def _one_per_creative(
+    ad_ids: Iterable[str], ads: dict[str, dict[str, Any]], tags: dict[str, dict[str, Any]]
+) -> list[str]:
+    """The first ad of each creative, in the order given, leaving out creatives a person has
+    settled; every ad while CREATIVE_TAG_DETAILS is off."""
+    if not tag_details_on():
+        return list(ad_ids)
+    creative = creative_groups.creative_by_store_ad(ads)
+    seen = {creative[i] for i, t in tags.items() if i in creative and creative_groups.by_person(t)}
+    out = []
+    for ad_id in ad_ids:
+        if ad_id in creative and creative[ad_id] not in seen:
+            seen.add(creative[ad_id])
+            out.append(ad_id)
+    return out
+
+
 def retag_ads(brand: str, ad_ids: Any, limit: int) -> dict[str, Any]:
     """Make up to `limit` of Claude's old ad tags again, in the order of `ad_ids` (the page sends
     the highest spend first). Tags a person set or confirmed are never touched, and an ad with
@@ -310,8 +348,8 @@ def retag_ads(brand: str, ad_ids: Any, limit: int) -> dict[str, Any]:
     tags = tags_by_ad(brand)
     old = [
         i
-        for i in dict.fromkeys(ad_ids)
-        if _is_old(tags.get(i))
+        for i in _one_per_creative(dict.fromkeys(ad_ids), ads, tags)
+        if (_is_old(tags.get(i)) or _lacks_details(tags.get(i)))
         and any(ads.get(i, {}).get(k) for k in ("thumbnail_url", "headline", "primary_text"))
     ]
     out = tag_ads(brand, limit, only=old[:limit])
@@ -337,6 +375,9 @@ def tag_ads(
     tags = tags_by_ad(brand)
     product_map = products.by_handle(brand)
     collection_map = products.collections(brand)
+    creatives = creative_groups.creative_by_store_ad(ads) if tag_details_on() else {}
+    filled = _fill_from_copies(store, creatives, tags) if creatives and only is None else {}
+    tags = {**tags, **filled}
 
     skip = skip or set()
 
@@ -349,14 +390,16 @@ def tag_ads(
         again = retag or only is not None
         return again and tag.get("source") == "ai" and not tag.get("confirmed")
 
-    todo = sorted(
+    newest = sorted(
         (a for i, a in ads.items() if wanted(i)),
         key=lambda a: str(a.get("created_time") or ""),
         reverse=True,
-    )[:limit]
+    )
+    chosen_ids = set(_one_per_creative([str(a["id"]) for a in newest], ads, tags)[:limit])
+    todo = [a for a in newest if str(a["id"]) in chosen_ids]
 
-    def one(ad: dict[str, Any]) -> dict[str, str]:
-        """Tag one ad; the failure to report, or {"done": id} when it was saved."""
+    def one(ad: dict[str, Any]) -> dict[str, Any]:
+        """Tag one ad and its copies; the failure to report, or {"done": ids} when saved."""
         candidates = candidate_products(ad, product_map, collection_map)
         listed = "\n".join(
             f"- {h}: {product_map[h].get('title') or ''}" for h in candidates if h in product_map
@@ -374,51 +417,120 @@ def tag_ads(
             "the one product below that the ad clearly shows; answer 'none' when it shows a "
             "range, several products, or you are not sure. The image, if attached, is the ad's "
             "thumbnail.\n"
+            f"{DETAILS_PROMPT if tag_details_on() else ''}"
             f"Candidate products:\n{listed or '(none)'}"
         )
         try:
             raw, model = _ask(prompt, ad.get("thumbnail_url"), ad_schema(candidates), brand, kind)
-            values = _checked(raw, AD_FIELDS)
+            values = _checked(raw, ad_fields())
         except claude.ClaudeError as exc:
             return {"id": str(ad["id"]), "name": ad.get("name") or "", "error": str(exc)}
         chosen = str(raw.get("product_handle") or "")
-        _save_ad_tag(
-            {
-                "ad_id": str(ad["id"]),
-                "store": store,
-                **values,
-                "product_handle": chosen if chosen in candidates else None,
-                "hook_text": str(raw.get("hook_text") or "")[:300],
-                "source": "ai",
-                "confirmed": False,
-                "note": str(raw.get("note") or "")[:300],
-                "model": model,
-            }
-        )
-        return {"done": str(ad["id"])}
+        row = {
+            "store": store,
+            **values,
+            "product_handle": chosen if chosen in candidates else None,
+            "hook_text": str(raw.get("hook_text") or "")[:300],
+            "source": "ai",
+            "confirmed": False,
+            "note": str(raw.get("note") or "")[:300],
+            "model": model,
+        }
+        if not creatives:
+            _save_ad_tags([str(ad["id"])], row)
+            return {"done": [str(ad["id"])]}
+        copies = creative_groups.copies_of(str(ad["id"]), creatives)
+        _save_claudes_tags(copies, tags, row)
+        return {"done": copies}
 
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         results = list(pool.map(one, todo))
     failed = [r for r in results if "done" not in r]
-    done_ids = [r["done"] for r in results if "done" in r]
-    tagged = len(done_ids)
-    left = sum(1 for i in ads if i not in tags) - sum(1 for a in todo if str(a["id"]) not in tags)
+    done_ids = [i for r in results if "done" in r for i in r["done"]]
+    left = sum(1 for i in ads if i not in tags and i not in done_ids)
     return {
         "brand": brand,
-        "tagged": tagged,
-        "taggedIds": done_ids,
+        "tagged": len(results) - len(failed),
+        "taggedIds": [*done_ids, *filled],
         "failed": failed,
-        "untaggedLeft": max(0, left + len(failed)),
+        "untaggedLeft": left,
     }
 
 
-def _save_ad_tag(row: dict[str, Any]) -> None:
-    """Upsert one ad_tag row; explain when 121's columns are not there yet."""
+def _fill_from_copies(
+    store: str, creatives: dict[str, str], tags: dict[str, dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """Save the tags its copies have for every ad without any, so Claude is not asked (and paid)
+    again for a creative that is tagged; the saved rows, by ad id."""
+    shared = creative_groups.share_tags(creatives, tags)
+    kept = (*ad_fields(), "product_handle", "source", "confirmed")
+    new = {
+        i: {**{k: row.get(k) for k in kept}, "hook_text": row.get("hook_text") or ""}
+        for i, row in shared.items()
+        if i not in tags
+    }
+    if new:
+        with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+            list(pool.map(_add_ad_tag, [{"ad_id": i, "store": store, **r} for i, r in new.items()]))
+    return new
+
+
+def _save_claudes_tags(
+    ad_ids: list[str], known: dict[str, dict[str, Any]], values: dict[str, Any]
+) -> None:
+    """Save Claude's answer for the copies of a creative, never over a person's tags. The check and
+    the write are one step: somebody may have saved while Claude was answering."""
+    had_tags = [i for i in ad_ids if i in known]
+    if had_tags:
+        with _columns_explained():
+            products.client().update(
+                "ad_tag",
+                [("ad_id", f"in.({','.join(had_tags)})"), ("source", "eq.ai"),
+                 ("confirmed", "eq.false")],
+                values,
+            )
+    for i in ad_ids:
+        if i not in known:
+            _add_ad_tag({"ad_id": i, **values})
+
+
+def _add_ad_tag(row: dict[str, Any]) -> None:
+    """Save the tags of an ad that had none; when somebody saved them meanwhile, theirs stay."""
     from ..shipping.supabase import SupabaseError
 
     try:
-        products.client().upsert("ad_tag", [row], on_conflict="ad_id")
+        with _columns_explained():
+            products.client().insert("ad_tag", row)
     except SupabaseError as exc:
+        if exc.state != "conflict":
+            raise
+        log.info("Ad %s was tagged meanwhile; those tags stay.", row["ad_id"])
+
+
+def _save_ad_tags(ad_ids: list[str], values: dict[str, Any]) -> None:
+    """Save the same tags for these ads."""
+    _upsert_ad_tags([{"ad_id": i, **values} for i in ad_ids])
+
+
+def _upsert_ad_tags(rows: list[dict[str, Any]]) -> None:
+    """Upsert ad_tag rows; explain when a column is not there yet."""
+    with _columns_explained():
+        products.client().upsert("ad_tag", rows, on_conflict="ad_id")
+
+
+@contextmanager
+def _columns_explained() -> Iterator[None]:
+    """Say which SQL file to run when a column of ad_tag is not there yet."""
+    from ..shipping.supabase import SupabaseError
+
+    try:
+        yield
+    except SupabaseError as exc:
+        if exc.code == "PGRST204" and tag_details_on():
+            raise products.NotConfiguredError(
+                "The offer and audience columns are missing: run "
+                "new-database-sql/creative_tag_details.sql in Supabase."
+            ) from None
         if exc.code == "PGRST204":
             raise products.NotConfiguredError(
                 "The ad category and product columns are missing: run "
@@ -445,7 +557,7 @@ def update_ad(brand: str, ad_id: str, fields: dict[str, Any]) -> dict[str, Any]:
                 raise taxonomy.InvalidTagError(f"No product {handle!r} for {brand}.")
             changes[key] = handle or None
         else:
-            changes[key] = taxonomy.check_value(key, str(value or ""), AD_FIELDS)
+            changes[key] = taxonomy.check_value(key, str(value or ""), ad_fields())
     if not changes and not fields.get("confirmed"):
         raise taxonomy.InvalidTagError("Nothing to change: send tag values or confirmed=true.")
     c = products.client()
@@ -455,12 +567,64 @@ def update_ad(brand: str, ad_id: str, fields: dict[str, Any]) -> dict[str, Any]:
         row["source"] = "manual"
     row.update(changes)
     if existing is None:
-        _save_ad_tag(row)
+        _upsert_ad_tags([row])
     else:
         c.update(
             "ad_tag", [("ad_id", f"eq.{ad_id}")], {k: v for k, v in row.items() if k != "ad_id"}
         )
     return dict(c.select("ad_tag", [("select", "*"), ("ad_id", f"eq.{ad_id}")], limit=1).rows[0])
+
+
+def confirm_creatives(brand: str, ad_ids: Any) -> dict[str, Any]:
+    """Confirm Claude's tags on these ads and all their copies as they are (CREATIVE_TAG_DETAILS).
+    An ad may only borrow its tags from a copy, so the copies are confirmed with it."""
+    if not isinstance(ad_ids, list) or not all(isinstance(i, str) for i in ad_ids):
+        raise ValueError("adIds must be a list of ad ids.")
+    creatives = creative_groups.creative_by_store_ad(store_ads(brand))
+    chosen = {creatives[i] for i in ad_ids if i in creatives}
+    ids = [
+        i
+        for i, tag in tags_by_ad(brand).items()
+        if creatives.get(i) in chosen and not creative_groups.by_person(tag)
+    ]
+    for start in range(0, len(ids), review.MAX_IDS):
+        review.confirm_ads(brand, ids[start : start + review.MAX_IDS])
+    return {"brand": brand, "confirmed": len(ids)}
+
+
+def settle_creative(brand: str, ad_id: str, fields: dict[str, Any]) -> list[str]:
+    """Save a person's tags for an ad and all its copies (CREATIVE_TAG_DETAILS); the ids saved.
+    Every tag must be there, so copies cannot end up half settled; an empty product means the ad
+    shows a range. One write: either every copy is saved or none is."""
+    store = store_for(brand)
+    products.require_live("Editing tags")
+    creatives = creative_groups.creative_by_store_ad(store_ads(brand))
+    if ad_id not in creatives:
+        raise products.NotFoundError(f"No ad {ad_id!r} for {brand}.")
+    missing = [f.replace("_", " ") for f in creative_groups.FIELDS if not fields.get(f)]
+    if missing:
+        raise taxonomy.InvalidTagError(f"Choose these too, then save: {', '.join(missing)}.")
+    values: dict[str, Any] = {
+        f: taxonomy.check_value(f, str(fields[f]), taxonomy.OWN_AD_FIELDS)
+        for f in creative_groups.FIELDS
+    }
+    handle = str(fields.get("product_handle") or "").strip().lower()
+    if handle and handle not in products.by_handle(brand):
+        raise taxonomy.InvalidTagError(f"No product {handle!r} for {brand}.")
+    if "hook_text" in fields:
+        values["hook_text"] = str(fields["hook_text"] or "")[:300]
+    ids = creative_groups.copies_of(ad_id, creatives)
+    _save_ad_tags(
+        ids,
+        {
+            "store": store,
+            **values,
+            "product_handle": handle or None,
+            "source": "manual",
+            "confirmed": True,
+        },
+    )
+    return ids
 
 
 # ------------------------------------------------------------------------------ products

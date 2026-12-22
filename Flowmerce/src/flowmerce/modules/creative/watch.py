@@ -94,47 +94,90 @@ def post_url(post_id: Any) -> str | None:
     return f"https://www.facebook.com/{post_id}" if re.fullmatch(r"\d+_\d+", str(post_id)) else None
 
 
+def running_ads(rows: Iterable[Mapping[str, Any]]) -> set[str]:
+    """The ads shown within RUNNING_DAYS of the newest day in the rows."""
+    last = last_days(rows)
+    if not last:
+        return set()
+    recent = date.fromisoformat(max(last.values())) - timedelta(days=RUNNING_DAYS)
+    return {ad_id for ad_id, day in last.items() if day >= recent.isoformat()}
+
+
+def _sums(
+    rows: Iterable[Mapping[str, Any]], creatives: Mapping[str, str]
+) -> dict[str, dict[str, float]]:
+    """How many people reached each quarter of every video, by ad; by creative for the ads in
+    `creatives`."""
+    sums: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    for r in rows:
+        if str(r.get("ad_format") or "") == "video":
+            ad_id = str(r.get("ad_id") or "")
+            ad_sums = sums[creatives.get(ad_id, ad_id)]
+            for k in ("video_plays", "video_p25", "video_p50", "video_p75", "video_p95"):
+                ad_sums[k] += float(r.get(k) or 0)
+    return sums
+
+
+def _shares(sums: Mapping[str, float]) -> dict[str, float]:
+    return {
+        key: min(1.0, sums[end] / sums[start])
+        for key, _, start, end in PARTS
+        if sums[start] >= MIN_PEOPLE
+    }
+
+
+def _usual_parts(
+    shares: Mapping[str, Mapping[str, float]],
+) -> dict[str, dict[str, float] | None]:
+    return {key: _usual([x[key] for x in shares.values() if key in x]) for key, _, _, _ in PARTS}
+
+
+def _parts(
+    shares: Mapping[str, float],
+    sums: Mapping[str, float],
+    usual: Mapping[str, Mapping[str, float] | None],
+) -> dict[str, dict[str, Any]]:
+    return {
+        key: {"share": _pct(shares[key]), "level": _level(shares[key], sums[start], usual[key])}
+        for key, _, start, _ in PARTS
+        if key in shares
+    }
+
+
+def by_creative(
+    rows: Iterable[Mapping[str, Any]], creatives: Mapping[str, str]
+) -> dict[str, Any]:
+    """The same viewer figures per creative, its copies added up (winners.py). The usual share is
+    the one of `build`, so Winners and Video hooks compare a video with the same thing."""
+    rows = list(rows)
+    usual = _usual_parts({i: _shares(s) for i, s in _sums(rows, {}).items()})
+    videos: dict[str, dict[str, Any]] = {}
+    for creative, sums in _sums(rows, creatives).items():
+        parts = _parts(_shares(sums), sums, usual)
+        if parts:
+            videos[creative] = {"parts": parts, "gap": _gap(parts, usual)}
+    return {
+        "usual": {k: _pct(u["usual"]) if u else None for k, u in usual.items()},
+        "videos": videos,
+    }
+
+
 def build(patterns: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """The Video hooks page, from the ads of `service.creative_patterns` and the same period's
     ad-day rows (`service._rows`)."""
     rows = list(rows)
-    sums: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
-    for r in rows:
-        if str(r.get("ad_format") or "") == "video":
-            ad_sums = sums[str(r.get("ad_id") or "")]
-            for k in ("video_plays", "video_p25", "video_p50", "video_p75", "video_p95"):
-                ad_sums[k] += float(r.get(k) or 0)
+    sums = _sums(rows, {})
     posts = {str(r.get("ad_id") or ""): r.get("post_id") for r in rows}
-    last = last_days(rows)
-    newest = max(last.values(), default="")
-    recent = (
-        (date.fromisoformat(newest) - timedelta(days=RUNNING_DAYS)).isoformat() if newest else ""
-    )
-
-    shares: dict[str, dict[str, float]] = {}
-    for ad_id, s in sums.items():
-        shares[ad_id] = {
-            key: min(1.0, s[end] / s[start])
-            for key, _, start, end in PARTS
-            if s[start] >= MIN_PEOPLE
-        }
-    usual = {
-        key: _usual([x[key] for x in shares.values() if key in x]) for key, _, _, _ in PARTS
-    }
+    running = running_ads(rows)
+    shares = {ad_id: _shares(s) for ad_id, s in sums.items()}
+    usual = _usual_parts(shares)
 
     videos: list[dict[str, Any]] = []
     for ad in patterns.get("ads") or []:
         ad_id = str(ad["adId"])
         if not shares.get(ad_id) or ad["verdict"] == "insufficient_data":
             continue
-        parts = {
-            key: {
-                "share": _pct(shares[ad_id][key]),
-                "level": _level(shares[ad_id][key], sums[ad_id][start], usual[key]),
-            }
-            for key, _, start, _ in PARTS
-            if key in shares[ad_id]
-        }
+        parts = _parts(shares[ad_id], sums[ad_id], usual)
         tags = ad.get("tags") or {}
         videos.append(
             {
@@ -146,7 +189,7 @@ def build(patterns: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dic
                 "verdict": ad["verdict"],
                 "marketplace": marketplace(ad),
                 "event": _event(ad),
-                "running": bool(recent) and last.get(ad_id, "") >= recent,
+                "running": ad_id in running,
                 "spend": ad["sums"]["spend"],
                 "value": ad["sums"]["value"],
                 "roas": ad["rates"]["roas"],

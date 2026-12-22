@@ -41,10 +41,36 @@ MAX_SERIES: Final = 21
 NAME_LIMIT: Final = 120
 WHEN: Final = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 WEEKDAYS: Final = range(1, 8)  # Monday 1 ... Sunday 7, as date.isoweekday
+AS_FILLED: Final = 1  # the version a post has when Fill month made it
 _IDS: Final = uuid.UUID("6f2a1c3e-9b4d-4e8a-a7c5-2d9f0b1e3c47")
 
 Series = dict[str, Any]  # weekday, name, format, purpose, pillar (or None), time
 Week = dict[str, list[Series]]  # by brand
+
+# A week to start from, for a store that has saved none (owner, 22 Dec 2026; decision P2 of
+# docs/plans/instagram-content-planner-fixes.md). Stored only when the team presses Save lists;
+# until then the content engine plans its days by it.
+SUGGESTED: Final[list[Series]] = [
+    {
+        "weekday": n,
+        "name": name,
+        "format": fmt,
+        "purpose": purpose,
+        "pillar": None,
+        "time": "10:00",
+    }
+    for n, (name, fmt, purpose) in enumerate(
+        [
+            ("How to", "carousel", "educational"),
+            ("Print of the week", "reel", "product"),
+            ("At home", "image", "inspirational"),
+            ("How it is made", "reel", "informational"),
+            ("For your table", "reel", "conversion"),
+            ("Your homes", "story", "community"),
+        ],
+        1,
+    )
+]
 
 
 @dataclass(frozen=True)
@@ -126,6 +152,19 @@ def fill_days(month_first: date, month_last: date, today: date) -> tuple[date, d
 def post_id(brand: str, day: date, name: str) -> str:
     """The same brand, day and series always give the same post id."""
     return str(uuid.uuid5(_IDS, f"{brand}|{day.isoformat()}|{name.casefold()}"))
+
+
+def suggested(lists: Mapping[str, list[dict[str, Any]]]) -> list[Series]:
+    """The suggested week as far as it fits the team's lists."""
+    return _fitting(SUGGESTED, lists, "suggested week")
+
+
+def is_untouched(post: Mapping[str, Any], brand: str) -> bool:
+    """Whether a post is still exactly as Fill month made it: its id says which series put it on
+    which day, and its version rises with any change to the post or its steps."""
+    day = date.fromisoformat(str(post["publish_day"]))
+    made_by_fill = str(post["id"]) == post_id(brand, day, str(post["title"]))
+    return made_by_fill and int(post["version"]) == AS_FILLED and not post.get("archived")
 
 
 # ----------------------------------------------------------------------------------- helpers

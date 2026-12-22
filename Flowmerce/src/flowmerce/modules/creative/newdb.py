@@ -33,7 +33,29 @@ TABLES: dict[str, str] = {
     "concept": "creative_concept",
     "version": "creative_version",
     "version_history": "creative_version_history",
+    "card": "creative_card",  # the To make board (cards.py)
+    "card_history": "creative_card_history",
+    "review": "creative_review",  # the stores' reviews, without the customer (reviews.py)
+    "review_theme": "creative_review_theme",  # why people buy, by product type (review_themes.py)
+    "video": "creative_video",  # what happens in an ad's video (video_details.py)
 }
+# What Winners judges and labels ads by. Every save of one is counted, whoever makes it (a person on
+# any page, Claude in the background), so a page kept in memory is worked out again after it.
+JUDGED_BY = frozenset({"ad_tag", "rule", "season", "product", "collection"})
+_judging_saves = 0
+
+
+def judging_saves() -> int:
+    """How often this process saved something Winners shows: part of its kept answer's name."""
+    return _judging_saves
+
+
+def _saved(table: str) -> None:
+    global _judging_saves
+    if table in JUDGED_BY:
+        _judging_saves += 1
+
+
 # creative_brief has no store of its own (it hangs off creative_concept); concept rows are written
 # by service.save_concept with their ids already set.
 _NO_STORE = {"creative_brief"}
@@ -128,9 +150,11 @@ class NewDbCreative(SupabaseClient):
 
     def insert(self, table: str, row: dict[str, Any]) -> None:
         super().insert(self._table(table), self._row_in(table, row))
+        _saved(table)
 
     def insert_returning(self, table: str, row: dict[str, Any]) -> dict[str, Any]:
         out = super().insert_returning(self._table(table), self._row_in(table, row))
+        _saved(table)
         return dict(self._row_out(table, out))
 
     def upsert(self, table: str, rows: list[dict[str, Any]], on_conflict: str) -> None:
@@ -138,6 +162,7 @@ class NewDbCreative(SupabaseClient):
             self._table(table), [self._row_in(table, r) for r in rows],
             self._conflict(table, on_conflict),
         )
+        _saved(table)
 
     def upsert_returning(
         self, table: str, rows: list[dict[str, Any]], on_conflict: str
@@ -146,12 +171,14 @@ class NewDbCreative(SupabaseClient):
             self._table(table), [self._row_in(table, r) for r in rows],
             self._conflict(table, on_conflict),
         )
+        _saved(table)
         return [self._row_out(table, r) for r in out]
 
     def update(self, table: str, filters: list[tuple[str, str]], values: dict[str, Any]) -> None:
         super().update(
             self._table(table), self._params(table, filters), self._row_in(table, values)
         )
+        _saved(table)
 
     def update_returning(
         self, table: str, filters: list[tuple[str, str]], values: dict[str, Any]
@@ -159,8 +186,10 @@ class NewDbCreative(SupabaseClient):
         out = super().update_returning(
             self._table(table), self._params(table, filters), self._row_in(table, values)
         )
+        _saved(table)
         return [self._row_out(table, r) for r in out]
 
     def delete_returning(self, table: str, filters: list[tuple[str, str]]) -> list[dict[str, Any]]:
         out = super().delete_returning(self._table(table), self._params(table, filters))
+        _saved(table)
         return [self._row_out(table, r) for r in out]

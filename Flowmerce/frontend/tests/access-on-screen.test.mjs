@@ -219,7 +219,7 @@ test('the Instagram pieces that send changes are the ones listed here (a new one
 
 test('every Instagram piece that leaves something out asks about Instagram itself', () => {
     const askers = Object.values(ig).flatMap((src) => names(src).map((n) => [n, component(src, n)])).filter(([, s]) => /useChangeable\(/.test(s));
-    assert.deepEqual(askers.map(([n]) => n), ['CalendarPage', 'IdeasPage', 'ListsForm', 'PostBody', 'StagePost', 'StepRow', 'CreatorsPage', 'CreatorBody', 'CollabBody', 'CreatorListsForm']);
+    assert.deepEqual(askers.map(([n]) => n), ['CalendarPage', 'IdeaBank', 'ListsForm', 'PostBody', 'StagePost', 'StepRow', 'CreatorsPage', 'CreatorBody', 'CollabBody', 'CreatorListsForm']);
     for (const [n, s] of askers)
         assert.match(s, /const canChange = useChangeable\('instagram'\);/, `${n} asks about Instagram, not another section`);
 });
@@ -227,8 +227,8 @@ test('every Instagram piece that leaves something out asks about Instagram itsel
 test('Instagram leaves out New post, New idea, idea edits, list saving, step marks and post saving for "view"', () => {
     assert.match(component(ig.Calendar, 'CalendarPage'), /actions=\{canChange \? \(<div[^]*?<FillMonthButton[^]*?>New post<\/Button>\s*<\/div>\) : null\}/);
     assert.match(component(ig.Calendar, 'MonthGrid'), /\{canChange && day >= today \? <button /, 'the + on a day');
-    assert.match(component(ig.Ideas, 'IdeasPage'), /\{canChange \? <Button [^\n]*>New idea<\/Button> : null\}/);
-    assert.match(component(ig.Ideas, 'IdeasPage'), /\{canChange \? \(<div className="row" style=\{\{ gap: 6 \}\}>\n\s*\{!archived \? <Button [^\n]*>Put in calendar/);
+    assert.match(component(ig.Ideas, 'IdeaBank'), /\{canChange \? <Button [^\n]*>New idea<\/Button> : null\}/);
+    assert.match(component(ig.Ideas, 'IdeaBank'), /\{canChange \? \(<div className="row" style=\{\{ gap: 6 \}\}>\n\s*\{!archived \? <Button [^\n]*>Put in calendar/);
     assert.match(component(ig.Lists, 'ListsForm'), /\{canChange \? \(<div className="span-12 row"[^\n]*\n\s*<Button [^\n]*>Save lists<\/Button>/);
     assert.match(component(ig.Work, 'StepRow'), /\{canChange \? \(<span className="row"[^\n]*\n\s*<Button [^\n]*>Done<\/Button>/);
     assert.match(component(ig.Post, 'PostFields'), /\{canChange \? \(<div className="row"[^\n]*\n\s*<Button [^\n]*>Save changes<\/Button>/);
@@ -238,7 +238,7 @@ test('Instagram leaves out New post, New idea, idea edits, list saving, step mar
     assert.match(component(ig.Post, 'PostBody'), /\{canChange && p\.move_to \? <MoveOffer /, 'Move to, when at risk');
     assert.match(component(ig.Post, 'PostFields'), /<Footage value=\{draft\.assets\} readOnly=\{ro\}/, 'footage links');
     assert.match(component(ig.Post, 'Footage'), /if \(readOnly\) \{\n\s*return \(<Field label="Footage and edit links">/, 'links only shown');
-    assert.match(component(ig.Ideas, 'IdeasPage'), /\{canChange \? \(<div className="row"[^]*?>Copy<\/Button>\n\s*<\/div>\) : null\}/, 'Copy');
+    assert.match(component(ig.Ideas, 'IdeaBank'), /\{canChange \? \(<div className="row"[^]*?>Copy<\/Button>\n\s*<\/div>\) : null\}/, 'Copy');
 });
 
 test('Send back keeps the choice and the note when the server refuses it (18 Dec 2026)', () => {

@@ -1,4 +1,5 @@
-"""Instagram > Sales: reads of the two counting views (new-database-sql/instagram_sales.sql).
+"""Instagram > Sales: reads of the counting views (new-database-sql/instagram_sales.sql, and
+instagram_sales_links.sql for the orders our own links brought).
 
 Only grouped rows are read, never orders: the conditions of sales.candidate_filters keep the rows
 that may be Instagram (plus each day's every-order row for the share), so a 90-day page reads about
@@ -13,13 +14,15 @@ from datetime import date
 from typing import Any, Final
 
 from ..shipping.supabase import SupabaseClient
-from . import sales
+from . import sales, sales_links
 from .config import instagram_client
 
 log = logging.getLogger(__name__)
 
 VISITS: Final = "ig_visit_daily"
 PAGES: Final = "ig_visit_pages"
+LINKS: Final = "ig_visit_links"
+LINK_TAGS: Final = "utm_source,utm_medium,utm_campaign,utm_content"
 MARKS: Final = "is_test,cancelled,fully_refunded,currency,orders,total,refunded"
 WHERE_FROM: Final = "referrer_host,utm_source,utm_medium,source_name"
 # Every grouping column, so the order is total and paging never repeats or skips a row.
@@ -46,6 +49,17 @@ def pages(
     order = f"store_id,day,landing_path,{GROUPED_BY}"
     conditions = sales.candidate_filters()
     return _read(PAGES, _params(columns, store_ids, (first, last), conditions, order), c)
+
+
+def links(
+    store_ids: list[str], first: date, last: date, c: SupabaseClient | None = None
+) -> list[dict[str, Any]]:
+    """The stores' orders whose first visit came through our own Instagram links, by campaign and
+    content tag, `first` to `last` (only those are in the view; see sales_links.is_own_link)."""
+    columns = f"store_id,day,{LINK_TAGS},{MARKS}"
+    order = f"store_id,day,{LINK_TAGS},is_test,cancelled,fully_refunded,currency"
+    conditions = [f"utm_source.eq.{sales_links.OWN_SOURCE}"]
+    return _read(LINKS, _params(columns, store_ids, (first, last), conditions, order), c)
 
 
 def _params(

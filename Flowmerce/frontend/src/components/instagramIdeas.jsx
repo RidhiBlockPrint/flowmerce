@@ -1,7 +1,8 @@
 'use client';
 /*
  * Instagram > Ideas (owner, 17 Dec 2026; docs/plans/instagram-calendar.md): the idea bank the team writes, edits and
- * archives themselves. 50 a page, newest change first (GET /api/instagram/ideas, one request). An idea is for one brand
+ * archives themselves. 15 a page (owner, 21 Dec 2026), newest change first (GET /api/instagram/ideas, one request).
+ * IdeaBank draws the card, so the Content board's Ideas column shows the same one. An idea is for one brand
  * or both. The starting ideas from the Instagram playbook are marked "from playbook" and edit like any other.
  * "Put in calendar" turns an idea into a post (title, format, purpose, pillar, first hook and products carried over).
  * "Copy" starts a new idea with the same words. Ideas are archived, never deleted. Saves fail loudly (toast); an edit
@@ -13,25 +14,31 @@ import { useChangeable } from '../lib/app';
 import { useSearchParams } from '../lib/nav';
 import { ideaCopy, labelOf, newId } from '../lib/instagram';
 import { NewPostDialog } from './instagramPost';
-import { IgError, useReloadAfterPost } from './instagramWork';
+import { IgError, pageFoot, useReloadAfterPost } from './instagramWork';
 import { Dialog, useToast } from './overlays';
 import { BrandTag, Button, Card, Empty, Field, LoadingBlock, Pill } from './ui';
 
-const PAGE = 50;
+/** The address of one page of the idea bank, as the page and the Content board both ask for it. */
+export const ideasPath = (brand, archived = false, page = 0) => `/instagram/ideas${qs({ brand, archived: archived ? 1 : undefined, page: page || undefined })}`;
 
 export function IdeasPage({ brand }) {
-    const [, setSp] = useSearchParams();
     const [archived, setArchived] = useState(false);
     const [page, setPage] = useState(0);
+    const q = useApi(ideasPath(brand, archived, page));
+    useReloadAfterPost(q);
+    return <IdeaBank brand={brand} q={q} archived={archived} setArchived={setArchived} page={page} setPage={setPage}/>;
+}
+
+/** The idea bank as a card: Open or Archived ideas a page at a time, with New idea, Put in calendar, Edit and Copy. */
+export function IdeaBank({ brand, q, archived, setArchived, page, setPage, onSaved }) {
+    const saved = onSaved ?? q.reload;
+    const [, setSp] = useSearchParams();
     const [editing, setEditing] = useState(null);
     const [planning, setPlanning] = useState(null);
     const canChange = useChangeable('instagram');
-    const q = useApi(`/instagram/ideas${qs({ brand, archived: archived ? 1 : undefined, page: page || undefined })}`);
-    useReloadAfterPost(q);
     if (q.error) return <IgError error={q.error} onRetry={q.reload}/>;
     if (!q.data) return <LoadingBlock rows={6}/>;
     const d = q.data;
-    const last = Math.max(0, Math.ceil(d.total / PAGE) - 1);
     // The new post opens over the calendar, on the post's own month.
     const openPost = (p) => { const next = new URLSearchParams(window.location.search); next.set('tab', 'calendar'); next.set('month', p.publish_day.slice(0, 7)); next.set('post', p.id); setSp(next); };
     return (<Card title={archived ? 'Archived ideas' : 'Idea bank'} sub={`${d.total} idea${d.total === 1 ? '' : 's'}`}
@@ -42,11 +49,7 @@ export function IdeasPage({ brand }) {
         </span>
         {canChange ? <Button variant="primary" icon="plus" onClick={() => setEditing({})}>New idea</Button> : null}
       </>}
-      foot={last ? (<div className="row" style={{ gap: 8 }}>
-        <Button size="sm" variant="ghost" icon="chevronLeft" disabled={page === 0} onClick={() => setPage(page - 1)}>Newer</Button>
-        <span>Page {page + 1} of {last + 1}</span>
-        <Button size="sm" variant="ghost" icon="chevronRight" disabled={page >= last} onClick={() => setPage(page + 1)}>Older</Button>
-      </div>) : null}>
+      foot={pageFoot({ page, total: d.total, size: d.page_size, onPage: setPage })}>
       {d.ideas.length ? (<ul className="col" style={{ listStyle: 'none', padding: 0, margin: 0, gap: 0 }}>{d.ideas.map((i) => (
         <li key={i.id} className="col" style={{ gap: 4, padding: '12px 0', borderTop: '1px solid var(--line-2)' }}>
           <div className="row-wrap" style={{ gap: 8 }}>
@@ -55,6 +58,7 @@ export function IdeasPage({ brand }) {
             {i.format ? <Pill>{labelOf(d.lists, 'format', i.format)}</Pill> : null}
             {i.purpose ? <Pill tone="info">{labelOf(d.lists, 'purpose', i.purpose)}</Pill> : null}
             {i.source === 'playbook' ? <Pill tone="outline">From playbook</Pill> : null}
+            {i.source === 'Flowmerce' ? <Pill tone="outline">From Flowmerce</Pill> : null}
           </div>
           {i.hooks?.length ? <span className="small">Hook: &ldquo;{i.hooks[0]}&rdquo;</span> : null}
           {i.description ? <span className="muted small">{i.description}</span> : null}
@@ -65,7 +69,7 @@ export function IdeasPage({ brand }) {
           </div>) : null}
         </li>))}</ul>)
         : <Empty icon="star" title={archived ? 'No archived ideas' : 'No ideas yet'}>{archived ? 'Archived ideas show here.' : 'Write the first one with New idea.'}</Empty>}
-      {editing ? <IdeaDialog idea={editing} brand={brand} lists={d.lists} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); q.reload(); }}/> : null}
+      {editing ? <IdeaDialog idea={editing} brand={brand} lists={d.lists} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); saved(); }}/> : null}
       {planning ? <NewPostDialog brand={brand ?? 'all'} idea={planning} lists={d.lists} onClose={() => setPlanning(null)}
         onSaved={(p) => { setPlanning(null); openPost(p); }}/> : null}
     </Card>);

@@ -1,7 +1,7 @@
 'use client';
 /* Creative Strategist: what the ads show (by format and hook), saved concept ideas with a ready brief, and the
  * creative pack Claude writes from those findings. One store at a time, like CRO: when the top bar says "All",
- * the page shows its own Ridhi / CPC switch. No tab bar: the sidebar's menu opens Insights / This week / Concepts / Video hooks / AI pack /
+ * the page shows its own Ridhi / CPC switch. No tab bar: the sidebar's menu opens Winners / Insights / This week / Concepts / Video hooks / AI pack /
  * Ad tags / Product context / Video briefs / Static briefs / My creatives
  * (?tab=), and the title names the open one. Someone given only My creatives opens on it (firstOpenTab). */
 import { useEffect, useRef, useState } from 'react';
@@ -23,6 +23,10 @@ import { LinkAds, Result, STAGE_FILTERS, Steps, trackingLine } from '../componen
 import { VideoTab } from '../components/creativeVideo';
 import { VersionBriefsTab } from '../components/creativeVersions';
 import { CreatorsTab } from '../components/creativeCreators';
+import { ReviewsTab } from '../components/creativeReviews';
+import { WinnersTab } from '../components/creativeWinners';
+import { AddToBoard, BoardTab } from '../components/creativeBoard';
+import '../app/creative/creative.css';
 
 const DEFAULT_RANGE = 'last-30-days';
 /** Today in the browser's own date, YYYY-MM-DD: ad figures carry no store timezone of their own,
@@ -32,6 +36,10 @@ const browserToday = () => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 const TABS = [
+    // Picture cards of what sold and why (owner, 22 Dec 2026); hidden while CREATIVE_WINNERS is off.
+    { key: 'winners', label: 'Winners' },
+    // The board of work, idea to live ad (owner, 22 Dec 2026); hidden while CREATIVE_TO_MAKE is off.
+    { key: 'board', label: 'To make' },
     { key: 'overview', label: 'Insights' },
     { key: 'week', label: 'This week' },
     { key: 'concepts', label: 'Concepts' },
@@ -40,6 +48,8 @@ const TABS = [
     { key: 'tags', label: 'Ad tags' },
     // Competitors' ads logged by hand (owner, 10 Dec 2026); the sidebar hides it while CREATIVE_COMPETITOR_ADS is off.
     { key: 'competitor-ads', label: 'Competitor ads' },
+    // Why people buy, from the stores' reviews (owner, 22 Dec 2026); the sidebar hides it while CREATIVE_REVIEWS is off.
+    { key: 'reviews', label: 'Customer words' },
     { key: 'products', label: 'Product context' },
     { key: 'vbriefs', label: 'Video briefs' },
     { key: 'sbriefs', label: 'Static briefs' },
@@ -49,7 +59,7 @@ const TABS = [
 /** The open tab: the address's ?tab=, else the first tab this person may open. */
 function useTab(sp) {
     const { me } = useApp();
-    return TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : firstOpenTab('/creative', me.access?.sections);
+    return TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : firstOpenTab('/creative', me.access?.sections, me.pagesOff);
 }
 const FUNNEL_LABEL = { tof: 'Top of funnel', mof: 'Middle of funnel', bof: 'Bottom of funnel' };
 const FUNNEL_TONE = { tof: 'info', mof: 'neutral', bof: 'ok' };
@@ -99,17 +109,24 @@ function CreativePage({ brand }) {
         if (patch.r && patch.r !== 'custom') update({ r: patch.r === DEFAULT_RANGE ? null : patch.r, from: null, to: null });
         else update({ r: 'custom', from: patch.from, to: patch.to });
     };
+    // A card is a page of its own, so Back returns to where it was opened from.
+    const openCard = (id) => setSp(new URLSearchParams({ ...(sp.get('brand') ? { brand: sp.get('brand') } : {}), tab: 'board', card: id }));
     const title = tab === 'overview' ? 'Creative Strategist' : `Creative Strategist · ${TABS.find((t) => t.key === tab).label}`;
     return (<>
       <PageHead title={title}/>
       <div className="mt-16 creative-page">
-        {tab === 'week' ? <WeekTab key={brand} brand={brand} briefs={(id) => <DesignerBriefs brand={brand} conceptId={id}/>}/>
+        {tab === 'winners' ? <WinnersTab key={brand} brand={brand} range={range} today={today} kind={sp.get('kind') ?? ''} result={sp.get('result') ?? ''} setFilter={update} openCard={openCard}
+                dates={<DateRangePicker value={range} today={today} onChange={setRange}/>}/>
+            : tab === 'board' ? <BoardTab key={brand} brand={brand} today={today} card={sp.get('card')} stage={sp.get('stage') ?? ''} owner={sp.get('owner') ?? ''}
+                setFilter={update} openCard={openCard} closeCard={() => update({ card: null })} notes={(p) => <Formats formats={p.formats} test={p.test}/>}/>
+            : tab === 'week' ? <WeekTab key={brand} brand={brand} briefs={(id) => <DesignerBriefs brand={brand} conceptId={id}/>}/>
             : tab === 'concepts' ? <ConceptsTab key={brand} brand={brand}/>
             : tab === 'video' ? (<>
                 <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}><DateRangePicker value={range} today={today} onChange={setRange}/></div>
                 <VideoTab key={brand} brand={brand} range={range} save={(c) => <SaveConceptButton brand={brand} concept={c} variant="ghost"/>}/>
               </>)
-            : tab === 'pack' ? <PackTab brand={brand}/>
+            : tab === 'reviews' ? <ReviewsTab key={brand} brand={brand}/>
+            : tab === 'pack' ? <PackTab brand={brand} openCard={openCard}/>
                 : tab === 'tags' ? (<>
                     <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}><DateRangePicker value={range} today={today} onChange={setRange}/></div>
                     <AdTagsTab brand={brand} range={range} verdict={sp.get('verdict') ?? ''} show={sp.get('review') === '1' ? 'review' : ['new', 'untagged', 'review'].includes(sp.get('show')) ? sp.get('show') : ''} setFilter={update}/>
@@ -173,6 +190,12 @@ function totals(formats) {
     };
 }
 
+/** The best group, and the worst when there is one to compare it with (only videos have a hook rate). */
+function bestAndWorst({ best, worst }) {
+    const name = (g) => cap(g.label || g.key);
+    return best.key === worst.key ? name(best) : `${name(best)} · worst ${name(worst)} ${pct1(worst.hookRate)}`;
+}
+
 function KpiRow({ d, money }) {
     const tot = totals(d.formats);
     const cmp = d.comparisons.formatHookRate;
@@ -184,7 +207,7 @@ function KpiRow({ d, money }) {
         { label: 'CTR', value: pct1(tot.ctr), foot: `${fmtInt(tot.clicks)} clicks`, tone: 'blue' },
         { label: 'Cost per purchase', value: tot.cpa === null ? '—' : money(Math.round(tot.cpa)), foot: `${fmtInt(tot.impressions)} impressions`, tone: 'warn' },
         cmp?.usable
-            ? { label: 'Best format · hook rate', value: pct1(cmp.best.hookRate), foot: `${cap(cmp.best.label || cmp.best.key)} · worst ${cap(cmp.worst.label || cmp.worst.key)} ${pct1(cmp.worst.hookRate)}`, tone: 'violet' }
+            ? { label: 'Best format · hook rate', value: pct1(cmp.best.hookRate), foot: bestAndWorst(cmp), tone: 'violet' }
             : { label: 'Best format · hook rate', value: '—', foot: 'not enough video data yet', tone: 'violet' },
     ];
     return (<div className="layout-grid mb-16">
@@ -197,8 +220,8 @@ function KpiRow({ d, money }) {
 }
 
 const GROUP_VIEWS = [
-    { key: 'formats', label: 'Format', note: 'Image, video, carousel and search, compared on spend and results.', metricKey: 'hookRate', metricLabel: 'Hook rate' },
-    { key: 'hooks', label: 'Hook', note: "Grouped by the first words of the ad's own copy.", metricKey: 'holdRate', metricLabel: 'Hold rate' },
+    { key: 'formats', label: 'Format', note: 'Image, video, carousel and search, compared on spend and results. Hook rate: watched 25% of the video ÷ times shown.', metricKey: 'hookRate', metricLabel: 'Hook rate' },
+    { key: 'hooks', label: 'Caption opening', note: "Grouped by the first words of the ad's caption, not the video's first seconds. Hold rate: ThruPlays ÷ times shown.", metricKey: 'holdRate', metricLabel: 'Hold rate' },
     { key: 'platforms', label: 'Platform', note: 'Meta and Google, side by side.', metricKey: 'cpa', metricLabel: 'Cost per purchase', money: true },
 ];
 
@@ -255,7 +278,7 @@ function RecommendationsSection({ brand }) {
       {!d.configured ? <div className="small" style={{ color: 'var(--warn)' }}>ANTHROPIC_API_KEY is not set, so Claude cannot write recommendations yet.</div> : null}
       <div className="row-wrap" style={{ gap: 16 }}>
         <span className="small muted">Estimated cost: {usd(d.estimate_usd)}</span>
-        {d.budget ? <span className="small muted">Remaining today: {usd(d.budget.remainingTodayUsd)} of {usd(d.budget.dailyLimitUsd)}</span> : null}
+        {d.budget ? <span className="small muted">Claude budget left this week: {usd(d.budget.remainingTodayUsd)} of {usd(d.budget.dailyLimitUsd)}</span> : null}
       </div>
       {d.error ? <div className="small mt-8" style={{ color: 'var(--crit)' }}>{d.error}</div> : null}
       {running && !d.recs ? <div className="mt-12"><LoadingBlock rows={3}/></div>
@@ -263,8 +286,10 @@ function RecommendationsSection({ brand }) {
               : (<div className="mt-12">
             <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}>
               <SourceTag source={d.source}/>
-              <span className="muted small">{d.generated_at ? `Written ${d.generated_at}` : ''}{d.by ? ` by ${d.by}` : ''}</span>
+              <span className="muted small">{d.generated_at ? `Written ${fmtDateTime(d.generated_at)}, ${ageText(daysSince(d.generated_at))}` : ''}{d.by ? ` by ${d.by}` : ''}{d.currency ? ` · ${d.currency}` : ''}</span>
+              {d.outdated ? <Pill tone="warn">Out of date</Pill> : null}
             </div>
+            {d.outdated ? <div className="cc-callout warn small mb-12">The figures have changed since this advice was written. Ask Claude again before acting on it.</div> : null}
             {d.recs.summary ? <div className="small mb-12">{d.recs.summary}</div> : null}
             <div className="col" style={{ gap: 12 }}>
               {d.recs.recommendations.map((r, i) => (<Card key={i} title={r.title} flush className="pad-sm cc-prose"
@@ -547,7 +572,7 @@ function SaveConceptButton({ brand, concept, variant = 'primary' }) {
     return <Button size="sm" variant={variant} icon="star" loading={state === 'saving'} onClick={save}>Save to Concepts</Button>;
 }
 
-function PackConcept({ brand, concept, n }) {
+function PackConcept({ brand, concept, n, openCard }) {
     const [open, setOpen] = useState(false);
     return (<section className="card cc-concept">
       <div className="cc-concept-head">
@@ -569,6 +594,7 @@ function PackConcept({ brand, concept, n }) {
         {open ? <div className="mt-12"><Formats formats={concept.formats} test={concept.test}/></div> : null}
       </div>
       <div className="card-foot row-wrap" style={{ gap: 8 }}>
+        <AddToBoard brand={brand} concept={concept} openCard={openCard}/>
         <SaveConceptButton brand={brand} concept={concept}/>
         <Button size="sm" variant="ghost" icon={open ? 'arrowUp' : 'arrowDown'} onClick={() => setOpen((o) => !o)}>{open ? 'Hide production notes' : 'Production notes: copy, carousel, Reel, Story, UGC'}</Button>
       </div>
@@ -576,8 +602,9 @@ function PackConcept({ brand, concept, n }) {
 }
 
 const daysSince = (iso) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : null);
+const ageText = (days) => (days < 1 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`);
 
-function PackTab({ brand }) {
+function PackTab({ brand, openCard }) {
     const q = useApi(`/creative/pack${qs({ brand })}`);
     const toast = useToast();
     const [asking, setAsking] = useState(false);
@@ -628,11 +655,11 @@ function PackTab({ brand }) {
         </div>
         <div className="cc-pack-meta">
           <div className="cc-meter-wrap">
-            <div className="xs muted">Claude budget left today</div>
+            <div className="xs muted">Claude budget left this week</div>
             <div className="cc-meter"><span className={short ? 'low' : ''} style={{ width: `${share}%` }}/></div>
             <div className="xs"><b>{budget ? usd(left) : '—'}</b> of {budget ? usd(budget.dailyLimitUsd) : '—'} · this pack costs about {usd(d.estimate_usd)}</div>
           </div>
-          {short ? <div className="cc-callout warn small">Today&rsquo;s Claude budget is used up. It resets tomorrow; the pack below stays as it is.</div> : null}
+          {short ? <div className="cc-callout warn small">This week&rsquo;s Claude budget is used up. It resets on Monday; the pack below stays as it is.</div> : null}
           {!d.configured ? <div className="cc-callout warn small">ANTHROPIC_API_KEY is not set, so Claude cannot write a pack yet.</div> : null}
           {d.error ? <div className="cc-callout crit small">{d.error}</div> : null}
         </div>
@@ -652,7 +679,7 @@ function PackTab({ brand }) {
                 <div className="cc-summary-text">{d.pack.summary}</div>
                 {d.pack.data_caveat ? <div className="cc-caveat small"><b>Careful:</b> {d.pack.data_caveat}</div> : null}
               </section>) : null}
-            <div className="col mt-16" style={{ gap: 16 }}>{d.pack.concepts.map((c, i) => <PackConcept key={i} n={i + 1} brand={brand} concept={c}/>)}</div>
+            <div className="col mt-16" style={{ gap: 16 }}>{d.pack.concepts.map((c, i) => <PackConcept key={i} n={i + 1} brand={brand} concept={c} openCard={openCard}/>)}</div>
           </>)}
       </div>
     </>);

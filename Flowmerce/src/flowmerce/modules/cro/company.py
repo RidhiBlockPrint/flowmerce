@@ -14,6 +14,13 @@ and its monthly goal, and for both stores adds them up:
     every store has reached it, and both stores use the earlier store's "today".
 
 For one store the CRO page's own figures are returned unchanged.
+
+The shopper journey (`journey` and `seen`; owner, 19 Dec 2026, docs/plans/cro-overview-home-meta.md)
+is the CRO Overview's: sessions, add to cart, checkout and purchases of the period's complete days,
+from the conversion report already read here, and how often the store was shown in Google search and
+Meta ads. Error strategy: a source of showings that cannot be read shows as not read (logged by
+service.journey_seen) and the other steps stay; a period of only today has no journey, because
+Shopify reports sessions for complete days only.
 """
 
 from __future__ import annotations
@@ -28,6 +35,7 @@ from . import conversion, goals, service
 from .config import MIN_ORDERS_FOR_COMPARISON, MIN_SESSIONS_FOR_COMPARISON
 from .periods import metric_block
 from .shopify import AnalyticsError
+from .traffic import rate
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +43,7 @@ BRANDS = ("ridhi", "cpc")
 PERIODS = ("today", "yesterday", "7d", "30d", "mtd")
 CHART_DAYS = 14  # the sales chart shows at least 14 days, ending on the period's last day
 HISTORY_DAYS = 28  # conversion history behind the conversion tile's usual band
+STEPS = ("sessions", "added_to_cart", "reached_checkout", "completed_checkout")  # the journey
 
 
 def _num(v: Any) -> float:
@@ -168,6 +177,67 @@ def _visits(days: Sequence[dict[str, Any]], first: date, last: date) -> tuple[in
     )
 
 
+def journey_steps(
+    stores: Sequence[Sequence[dict[str, Any]]], first: date, last: date
+) -> dict[str, Any] | None:
+    """The shopper journey from `first` to `last`, from each store's daily visits (the conversion
+    report's `trend`): sessions, carts, checkouts and purchases added up, and the conversion rate
+    from the sums. Only days every store has reported count, as in combine_days. None when there is
+    no such day (a period of only today) or nobody came (pure)."""
+    span = (first.isoformat(), last.isoformat())
+    by_day = [{r["date"]: r for r in rows if span[0] <= r["date"] <= span[1]} for rows in stores]
+    days = sorted(set.intersection(*(set(d) for d in by_day)))
+    rows = [d[k] for d in by_day for k in days]
+    sums = {k: sum(int(r[k]) for r in rows) for k in STEPS}
+    if not sums["sessions"]:
+        return None
+    return {
+        "from": days[0],
+        "to": days[-1],
+        **sums,
+        "conversion_rate": _ratio(sums["completed_checkout"], sums["sessions"], 100),
+    }
+
+
+def combine_seen(stores: Sequence[dict[str, Any] | None]) -> dict[str, Any] | None:
+    """Several stores' Impressions figures (service.journey_seen) as one. A source counts only when
+    it was read for every store and, for Google, when its figures have come in for every store (none
+    yet: `search_to` is set and there are no showings), so one store's showings never pass for both;
+    Google reaches as far as the store that is furthest behind. None when a store has none
+    (a period of only today)."""
+    parts = [s for s in stores if s is not None]
+    if not parts or len(parts) != len(stores):
+        return None
+    if len(parts) == 1:
+        return parts[0]
+    sources = []
+    for same in zip(*(s["sources"] for s in parts), strict=True):
+        read = all(x["read"] for x in same)
+        late = same[0]["key"] == "search" and any(
+            s["search_to"] and not x["impressions"] for s, x in zip(parts, same, strict=True)
+        )
+        both = read and not late
+        sources.append(
+            {
+                "key": same[0]["key"],
+                "read": read,
+                "impressions": sum(x["impressions"] for x in same) if both else 0,
+                "clicks": sum(x["clicks"] for x in same) if both else 0,
+            }
+        )
+    counted = [x for x in sources if x["read"]]
+    shown = sum(x["impressions"] for x in counted)
+    clicked = sum(x["clicks"] for x in counted)
+    return {
+        "impressions": shown if counted else None,
+        "clicks": clicked if counted else None,
+        "click_rate": rate(clicked, shown),
+        "sources": sources,
+        "search_pages": "all" if all(s["search_pages"] == "all" for s in parts) else "blogs",
+        "search_to": min((s["search_to"] for s in parts if s["search_to"]), default=None),
+    }
+
+
 def combine_metrics(
     parts: Sequence[dict[str, Any]],
     days: Sequence[dict[str, Any]],
@@ -280,6 +350,16 @@ def _read(
         except AnalyticsError as e:
             return {"trend": [], "error": {"state": e.state, "message": e.message}}
 
+    def seen() -> dict[str, Any] | None:
+        reported = min(last, today - timedelta(days=1))  # complete days, as the journey's steps
+        if reported < first:
+            return None
+        try:
+            return service.journey_seen(brand, rq(first, reported, "none"))
+        except Exception as e:  # noqa: BLE001 - Home keeps its sales when showings cannot be read
+            log.warning("Home journey: impressions for %s could not be read: %s", brand, e)
+            return None
+
     month_first = today.replace(day=1)
     calls: list[Callable[[], Any]] = [
         lambda: service.overview(brand, rq(first, last, "previous")),
@@ -291,8 +371,9 @@ def _read(
             service.overview(brand, rq(month_first, today, "none")) if period != "mtd" else None
         ),
         lambda: goals.goal(brand),
+        seen,
     ]
-    overview, breakdown, chart, span, conv, month, goal = service._together(*calls)
+    overview, breakdown, chart, span, conv, month, goal, shown = service._together(*calls)
     month = month or overview
     return {
         "brand": brand,
@@ -303,6 +384,8 @@ def _read(
         "month_sales": month["metrics"]["revenue"]["value"],
         "goal": float(goal.get("monthly_revenue") or 0),
         "cvr_error": overview.get("cvr_error") or conv.get("error"),
+        "visits": conv.get("trend") or [],
+        "seen": shown,
         "range": (first, last),
     }
 
@@ -392,6 +475,8 @@ def home_period(
         },
         "chart": chart,
         "days": days,
+        "journey": journey_steps([p["visits"] for p in parts], first, last),
+        "seen": combine_seen([p["seen"] for p in parts]),
         "by_brand": by_brand,
         "goal": month_goal([p["goal"] for p in parts], [p["month_sales"] for p in parts], today),
         "last_order_at": max((x for x in last_orders if x), default=None),

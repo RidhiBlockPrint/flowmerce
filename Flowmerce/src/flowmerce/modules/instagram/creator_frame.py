@@ -25,7 +25,7 @@ from .side_by_side import together
 
 log = logging.getLogger(__name__)
 
-PAGE_SIZE: Final = 50
+PAGE_SIZE: Final = service.PAGE_SIZE  # 15 rows a page, set once (owner, 21 Dec 2026)
 LIST_KINDS: Final = ("niche", "found_via", "channel")
 STARTING_LISTS: Final[dict[str, list[tuple[str, str]]]] = {
     "niche": [

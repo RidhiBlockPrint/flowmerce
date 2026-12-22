@@ -10,7 +10,8 @@ address or a phone number.
 
 Errors (owner rule, 7 Dec 2026): a bad input, a save from an older copy and Forget fail loudly,
 naming the creator by handle and saying what to do. Logs and history name a creator by id, never by
-handle or email.
+handle or email. The new look's count of gifted rounds falls back quietly: a creator whose count did
+not come back gets a plain ring, and the log says why.
 """
 
 from __future__ import annotations
@@ -22,10 +23,10 @@ from datetime import date, datetime, timedelta
 from typing import Any, Final
 
 from ..shipping.supabase import SupabaseError
-from . import collab_service, collabs, data, service, vetting
+from . import collab_service, collabs, data, gift_send, service, vetting
 from . import creator_data as cdata
 from . import creator_frame as cf
-from .config import BRANDS
+from .config import BRANDS, new_look_on
 from .service import InputError
 
 log = logging.getLogger(__name__)
@@ -83,6 +84,7 @@ def creators_page(
         raise InputError(
             "Choose a decision: found, proceed, conditional, drop or do not work with."
         )
+    look = new_look_on()
     found = cdata.creators(
         stores[0]["workspace_id"],
         brand=None if brand == "all" else brand,
@@ -91,9 +93,24 @@ def creators_page(
         archived=archived,
         offset=page * cf.PAGE_SIZE,
         limit=cf.PAGE_SIZE,
+        extra=cdata.GIFTED_COUNT if look else cdata.NO_EXTRA,
     )
     rows = [_creator_view(c, frame) for c in found.rows]
-    return {**frame, "creators": rows, "total": found.total or len(rows), "page": page}
+    if look:  # the creator ring of the new look (docs/plans/instagram-look.md, 2.5)
+        counts = [_gifted_rounds(c) for c in found.rows]
+        rows = [{**r, "gifted_rounds": n} for r, n in zip(rows, counts, strict=True)]
+    total = found.total or len(rows)
+    return {**frame, "creators": rows, "total": total, "page": page, "page_size": cf.PAGE_SIZE}
+
+
+def _gifted_rounds(c: Mapping[str, Any]) -> int | None:
+    """How many of the creator's rounds had their gift sent; None (a plain ring) when the count did
+    not come back, which is logged: the list still shows."""
+    counted = c.get("gifted")
+    if isinstance(counted, list) and counted and isinstance(counted[0].get("count"), int):
+        return int(counted[0]["count"])
+    log.warning("creator %s: the count of gifted rounds did not come back; plain ring", c.get("id"))
+    return None
 
 
 def creator_page(creator_id: str, now: datetime) -> dict[str, Any]:
@@ -169,14 +186,16 @@ def forget_creator(creator_id: str, body: dict[str, Any], by: str, now: datetime
     """Forget a creator for good (they asked to be forgotten; Full access only, confirmed by typing
     the handle). Their record and history, and their gift rounds' history, are deleted; the rounds
     stay for the results, without the creator, contact fields, notes, post link or code (the code's
-    results are written onto the round first); a reshare post loses the handle in its title and its
-    history. One history line, with no handle, records who did it. Safe to run again after a failure
-    half-way: each step repeats without harm."""
+    results are written onto the round first); an address held for a gift is deleted first, and
+    Forget is refused while such a gift is not settled with Amazon; a reshare post loses the handle
+    in its title and its history. One history line, with no handle, records
+    who did it. Safe to run again after a failure half-way: each step repeats without harm."""
     current = cf.creator_for_change(creator_id)
     if vetting.normal_handle(body.get("handle")) != current["handle"]:
         raise InputError(f"Type the handle @{current['handle']} to confirm Forget.")
     workspace = current["workspace_id"]
     rounds = cdata.collabs_of_creator(current["id"])
+    gift_send.before_forget([r["id"] for r in rounds], current["handle"])
     kept = _results_to_keep(rounds, cf.timings_of(data.settings(workspace)))
     cdata.delete_history("creator", [current["id"]])
     cdata.delete_history("collab", [r["id"] for r in rounds])
@@ -195,7 +214,7 @@ def forget_creator(creator_id: str, body: dict[str, Any], by: str, now: datetime
 def _creator_view(c: dict[str, Any], frame: dict[str, Any]) -> dict[str, Any]:
     today = date.fromisoformat(frame["today"])
     return {
-        **{k: v for k, v in c.items() if k != "workspace_id"},
+        **{k: v for k, v in c.items() if k not in ("workspace_id", "gifted")},
         "score": vetting.score(c.get("ratings") or {}, frame["weights"]),
         "engagement": vetting.engagement_rate(c),
         "views": vetting.view_rate(c),

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import date, datetime, timedelta
 from typing import Any, Final
 from zoneinfo import ZoneInfo
@@ -82,7 +82,19 @@ STARTING_LISTS: Final[dict[str, list[tuple[str, str, str]]]] = {
         ("story", "Story", "#8a5fb0"),
     ],
 }
-LIST_KINDS: Final = tuple(STARTING_LISTS)
+# Where the team films (owner, 22 Dec 2026; section 3.4 of
+# docs/plans/instagram-content-planner-fixes.md): a list like the others, there only while the
+# content engine is on (service._starting_lists).
+STARTING_PLACES: Final[dict[str, list[tuple[str, str, str]]]] = {
+    "place": [
+        ("dining_table", "Dining table", "#b5652b"),
+        ("kitchen", "Kitchen", "#c29a2b"),
+        ("living_room", "Living room", "#5a8f7b"),
+        ("bedroom", "Bedroom", "#8a5fb0"),
+        ("outdoors", "Outdoors", "#4f7a8a"),
+        ("workshop", "Workshop", "#7a5c3e"),
+    ],
+}
 
 # Organic first (owner, 17 Dec 2026): AI-made media at most 5-10% of a brand's posts in a month.
 AI_AMBER_SHARE: Final = 0.05
@@ -154,6 +166,18 @@ def redate(
             row["due_on"] = automatic[row["step"]]
         out.append(row)
     return out
+
+
+def closed(
+    steps: Iterable[Mapping[str, Any]], which: Collection[str], today: date
+) -> list[dict[str, Any]]:
+    """The steps of `which` that are still To do, marked Done today; Skipped and Done ones are left
+    out."""
+    return [
+        {**s, "state": DONE, "done_on": today.isoformat()}
+        for s in steps
+        if s["step"] in which and s.get("state", TODO) == TODO
+    ]
 
 
 def send_back(

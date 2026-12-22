@@ -8,20 +8,23 @@
  * out is archived, so posts that use it keep their name.
  * New lead times change the dates of new posts and of open steps when their post next moves; nothing is re-dated now.
  * The weekly series (instagramWeekSeries.jsx; owner, 18 Dec 2026) are saved with the lists, sent only when changed, so a
- * Lists save works before their SQL file is run.
+ * Lists save works before their SQL file is run. So is who usually does each step (instagramPeople.jsx; owner,
+ * 22 Dec 2026).
  * `more` is what follows on the page: the creators' lists while INSTAGRAM_CREATOR_WORK is on (instagramCreatorLists.jsx)
  * and the Tracked links while INSTAGRAM_SALES is on; given as a function, it receives the page's answer.
  */
 import { useState } from 'react';
 import { api, useApi } from '../lib/api';
 import { useChangeable } from '../lib/app';
-import { STEP_LABEL, keyFrom } from '../lib/instagram';
+import { STAGE_ORDER, STEP_LABEL, keyFrom, seriesBrands } from '../lib/instagram';
+import { StepPeople } from './instagramPeople';
 import { WeekSeries } from './instagramWeekSeries';
 import { IgError } from './instagramWork';
 import { useToast } from './overlays';
 import { Button, Card, LoadingBlock } from './ui';
 
-const KINDS = [['purpose', 'Purposes'], ['pillar', 'Pillars'], ['format', 'Formats']];
+// Filming places come with the lists only while INSTAGRAM_CONTENT_ENGINE is on (owner, 22 Dec 2026).
+const KINDS = [['purpose', 'Purposes'], ['pillar', 'Pillars'], ['format', 'Formats'], ['place', 'Filming places']];
 const WORK_STEPS = ['idea', 'script', 'shoot', 'editing', 'verification'];
 const WEEK = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [7, 'Sun']];
 
@@ -39,17 +42,19 @@ function ListsForm({ brand, page, onSaved, onReload, more }) {
     const [lead, setLead] = useState(page.lead_times);
     const [off, setOff] = useState(page.days_off);
     const [week, setWeek] = useState(page.week_series);
+    const [who, setWho] = useState(page.step_people);
     const [saving, setSaving] = useState(false);
+    const whoChanged = seriesBrands('all').some((b) => STAGE_ORDER.some((s) => who[b][s] !== page.step_people[b][s]));
     const weekChanged = JSON.stringify(week) !== JSON.stringify(page.week_series);
-    const changed = weekChanged || JSON.stringify([lists, lead, off]) !== JSON.stringify([page.lists, page.lead_times, page.days_off]);
+    const changed = weekChanged || whoChanged || JSON.stringify([lists, lead, off]) !== JSON.stringify([page.lists, page.lead_times, page.days_off]);
     const save = async () => {
         setSaving(true);
         try {
             const formats = new Set(lists.format.map((f) => f.key));
             const leadTimes = Object.fromEntries(Object.entries(lead).filter(([f]) => formats.has(f)));
             const body = { ...lists, lead_times: leadTimes, days_off: off, lists_version: page.lists_version };
-            onSaved(await api.put('/instagram/lists', weekChanged ? { ...body, week_series: week } : body));
-            toast.ok('Lists saved. New posts use them; open steps follow when their post moves.');
+            onSaved(await api.put('/instagram/lists', { ...body, ...(weekChanged ? { week_series: week } : {}), ...(whoChanged ? { step_people: who } : {}) }));
+            toast.ok('Lists saved. New posts use them; open steps get new dates when their post moves.');
         } catch (e) {
             toast.error(new Error(`Instagram lists: ${e.message}`));
             if (e.status === 409) onReload();
@@ -61,7 +66,7 @@ function ListsForm({ brand, page, onSaved, onReload, more }) {
     return (<div className="layout-grid">
       <Card className="span-12" title="Lists" sub="Shared by both brands. An item taken out is archived: posts that use it keep its name.">
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
-          {KINDS.map(([kind, title]) => (<section key={kind} aria-label={title}>
+          {KINDS.filter(([kind]) => lists[kind]).map(([kind, title]) => (<section key={kind} aria-label={title}>
             <h3 className="card-title" style={{ marginBottom: 8 }}>{title}</h3>
             <ItemList items={lists[kind]} readOnly={!canChange} onChange={(items) => { setItems(kind, items); if (kind === 'format') items.forEach((i) => addFormat(i.key)); }}/>
           </section>))}
@@ -83,7 +88,8 @@ function ListsForm({ brand, page, onSaved, onReload, more }) {
             onChange={(e) => setOff((o) => (e.target.checked ? [...o, n].sort() : o.filter((x) => x !== n)))}/>{label}
         </label>))}</div>
       </Card>
-      <WeekSeries brand={brand} week={week} lists={lists} readOnly={!canChange} onChange={setWeek}/>
+      <WeekSeries brand={brand} week={week} suggested={page.suggested_week} lists={lists} readOnly={!canChange} onChange={setWeek}/>
+      <StepPeople brand={brand} chosen={who} saved={page.step_people} people={page.people} readOnly={!canChange} onChange={setWho}/>
       {canChange ? (<div className="span-12 row" style={{ gap: 8 }}>
         <Button variant="primary" icon="check" loading={saving} disabled={saving || !changed} onClick={save}>Save lists</Button>
         {changed ? <span className="muted small">Not saved yet.</span> : null}

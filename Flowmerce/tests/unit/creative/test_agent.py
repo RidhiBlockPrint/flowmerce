@@ -18,6 +18,7 @@ from flowmerce.modules.creative import (
     agent_facts,
     generate,
     products,
+    prompts,
     service,
     tagging,
 )
@@ -365,6 +366,47 @@ def test_approving_an_ad_saves_the_idea_once(planned: list[dict[str, Any]]) -> N
     assert agent.state("ridhi")["items"][1]["conceptId"] == "7"
 
 
+@pytest.mark.parametrize(("switch", "cards_made"), [("on", 1), ("", 0)])
+def test_an_approved_ad_goes_on_the_board_once_while_it_is_on(
+    planned: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, switch: str, cards_made: int
+) -> None:
+    from flowmerce.modules.creative import cards
+
+    monkeypatch.setenv("CREATIVE_TO_MAKE", switch)
+    made: list[Any] = []
+    monkeypatch.setattr(cards, "start_concept", lambda brand, c, by: made.append((c["id"], by)))
+    for _ in range(2):
+        agent.decide("ridhi", ids()[1], "approve", "", "me")
+    assert made == [(7, "me")] * cards_made
+
+
+def test_with_the_board_on_an_approved_new_ad_is_not_left_to_finish(
+    planned: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flowmerce.modules.creative import cards
+
+    monkeypatch.setattr(cards, "start_concept", lambda *_a: None)
+    monkeypatch.setenv("CREATIVE_TO_MAKE", "")  # whatever this computer's own .env says
+    agent.decide("ridhi", ids()[1], "approve", "", "me")
+    assert agent.waiting("ridhi")["todo"] == 1, "a brief to write on This week"
+    monkeypatch.setenv("CREATIVE_TO_MAKE", "on")
+    assert agent.waiting("ridhi")["todo"] == 0, "its card is the brief"
+
+
+def test_an_approval_stands_when_its_card_cannot_be_saved(
+    planned: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flowmerce.modules.creative import cards, versions
+
+    def broken(*_a: Any) -> None:
+        raise versions.NotReadyError("run the SQL")
+
+    monkeypatch.setenv("CREATIVE_TO_MAKE", "on")
+    monkeypatch.setattr(cards, "start_concept", broken)
+    agent.decide("ridhi", ids()[1], "approve", "", "me")
+    assert agent.state("ridhi")["items"][1]["status"] == "approved"
+
+
 def test_with_the_claims_guard_an_idea_that_claims_too_much_cannot_be_approved(
     planned: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -498,3 +540,48 @@ def test_routes(planned: list[dict[str, Any]]) -> None:
     assert out.json()["items"][0]["status"] == "skipped"
     assert client.patch("/api/creative/agent", json={"enabled": "yes"}).status_code == 400
     assert client.patch("/api/creative/agent", json={"enabled": True}).json()["enabled"] is True
+
+
+# ----------------------------------------------------- ads that sold well before (CREATIVE_FADED)
+def faded_facts(sold: dict[str, Any], ads: list[dict[str, Any]] | None = None) -> list[Any]:
+    patterns = {**PATTERNS, "faded": sold, "ads": ads or PATTERNS["ads"]}
+    built = agent_facts.build(patterns, LAST, [], CALENDAR, [], date(2026, 12, 3))
+    return [f for f in built if f["text"].startswith(("Losing", "Faded"))]
+
+
+def test_a_faded_ad_is_to_be_refreshed_even_when_it_is_off() -> None:
+    [losing, faded] = faded_facts({"3": {"purchases": 204, "roas": 1.94, "lead": "3"}})
+    assert (losing["adId"], faded["adId"]) == ("2", "3")
+    assert "204 purchases at ROAS 1.94" in faded["text"] and "fresh version" in faded["text"]
+    assert not faded["canStop"], "it is already off"
+
+
+def test_a_running_faded_ad_is_no_longer_called_losing_and_may_be_stopped() -> None:
+    [faded] = faded_facts({"2": {"purchases": 30, "roas": 2.0, "lead": "2"}})
+    assert faded["text"].startswith("Faded") and faded["canStop"]
+
+
+def test_copies_of_a_faded_ad_are_one_fact() -> None:
+    known = {"purchases": 30, "roas": 2.0, "lead": "2"}
+    [faded] = faded_facts({"2": known, "3": known})
+    assert faded["adId"] == "2", "the copy most was spent on"
+
+
+def test_a_prompt_says_which_losing_ad_sold_well_before() -> None:
+    patterns = {**PATTERNS, "adCount": 4, "topLosers": PATTERNS["ads"][1:3], "topWinners": []}
+    plain = prompts.patterns_for_prompt(patterns)
+    assert plain and "note" not in plain and "soldBefore" not in plain["topLosers"][0]
+    sold = {"2": {"purchases": 30, "roas": 2.0, "lead": "2"}}
+    told = prompts.patterns_for_prompt({**patterns, "faded": sold})
+    assert told and told["note"] == prompts.FADED_NOTE
+    assert told["topLosers"][0]["soldBefore"] == {"purchases": 30, "roas": 2.0}
+    assert "soldBefore" not in told["topLosers"][1]
+    asked = prompts.ad_variations_prompt(patterns["ads"][1], {**patterns, "faded": sold}, "x")
+    assert prompts.FADED_NOTE in asked.split("<patterns>")[0]
+
+
+def test_a_copy_that_wins_is_never_said_to_have_worn_out() -> None:
+    patterns = {**PATTERNS, "adCount": 4, "topLosers": [], "topWinners": PATTERNS["ads"][:1]}
+    patterns["faded"] = {"1": {"purchases": 30, "roas": 2.0, "lead": "2"}}
+    asked = prompts.ad_variations_prompt(patterns["ads"][0], patterns, "x")
+    assert prompts.FADED_NOTE not in asked and "soldBefore" not in asked

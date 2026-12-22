@@ -24,6 +24,8 @@
  * it comes with the SEO & Blog change).
  * `switch` hides an item while the server lists that name in `pagesOff` (/api/auth/me): a page still behind a setting
  * (owner, 7 Dec 2026: In production stays out of the sidebar until SHIPPING_PRODUCTION_PAGE is on).
+ * `retiredBy` hides an item once that switch is on: a page another one replaces (owner, 21 Dec 2026: Instagram's four
+ * work pages leave the sidebar once Content is on).
  */
 export const NAV = [
     { id: 'home', kind: 'link', label: 'Home', to: '/', icon: 'home', end: true, blurb: 'Today across every module' },
@@ -111,7 +113,13 @@ export const NAV = [
         { to: '/ads', tab: 'rules', label: 'Rules', icon: 'settings' },
     ] },
     { id: 'creative', kind: 'module', label: 'Creative Strategist', to: '/creative', icon: 'sparkle', blurb: 'AI creative, from the ad figures', items: [
-        { to: '/creative', tab: 'overview', label: 'Insights', icon: 'analytics' },
+        // Picture cards of what sold and why (owner, 22 Dec 2026); hidden while CREATIVE_WINNERS is off. Insights stays the
+        // page Creative opens on (`defaultTab`) until the old pages are retired.
+        { to: '/creative', tab: 'winners', label: 'Winners', icon: 'star', switch: 'creativeWinners' },
+        // The board of work, idea to live ad (owner, 22 Dec 2026); hidden while CREATIVE_TO_MAKE is off. No money, so it
+        // belongs to the My creatives section: editors and designers open it without the rest of Creative.
+        { to: '/creative', tab: 'board', label: 'To make', icon: 'workspace', switch: 'creativeToMake', section: 'creators' },
+        { to: '/creative', tab: 'overview', label: 'Insights', icon: 'analytics', defaultTab: true },
         { to: '/creative', tab: 'week', label: 'This week', icon: 'tasks' },
         { to: '/creative', tab: 'concepts', label: 'Concepts', icon: 'star' },
         { to: '/creative', tab: 'video', label: 'Video hooks', icon: 'video' },
@@ -119,6 +127,8 @@ export const NAV = [
         { to: '/creative', tab: 'tags', label: 'Ad tags', icon: 'image', badge: 'newAds' },
         // Competitors' ads logged by hand beside our own tags (owner, 10 Dec 2026); hidden while CREATIVE_COMPETITOR_ADS is off.
         { to: '/creative', tab: 'competitor-ads', label: 'Competitor ads', icon: 'eye', switch: 'creativeCompetitorAds' },
+        // Why people buy, from the stores' reviews (owner, 22 Dec 2026); hidden while CREATIVE_REVIEWS is off.
+        { to: '/creative', tab: 'reviews', label: 'Customer words', icon: 'users', switch: 'creativeReviews' },
         { to: '/creative', tab: 'products', label: 'Product context', icon: 'sheet' },
         // The media buyer's sheets, Phase 2 (owner, 9 Dec 2026): one row per new file to make.
         { to: '/creative', tab: 'vbriefs', label: 'Video briefs', icon: 'video', switch: 'creativeBriefs' },
@@ -132,15 +142,21 @@ export const NAV = [
     { id: 'instagram', kind: 'module', label: 'Instagram', to: '/instagram', icon: 'calendar', blurb: 'Post calendar and the work behind it', switch: 'instagramCalendar', items: [
         { to: '/instagram', tab: 'today', label: 'Today', icon: 'tasks', switch: 'instagramCalendar' },
         { to: '/instagram', tab: 'calendar', label: 'Calendar', icon: 'calendar', switch: 'instagramCalendar' },
-        { to: '/instagram', tab: 'ideas', label: 'Ideas', icon: 'star', switch: 'instagramCalendar' },
-        { to: '/instagram', tab: 'scripting', label: 'Scripting', icon: 'edit', switch: 'instagramCalendar' },
-        { to: '/instagram', tab: 'shoot', label: 'Shoot & edit', icon: 'video', switch: 'instagramCalendar' },
-        { to: '/instagram', tab: 'verification', label: 'Verification', icon: 'checkCircle', switch: 'instagramCalendar' },
+        // Owner, 21 Dec 2026 (docs/plans/instagram-content-board.md): one Content board in place of the four below.
+        { to: '/instagram', tab: 'content', label: 'Content', icon: 'workspace', switch: 'instagramContent' },
+        { to: '/instagram', tab: 'ideas', label: 'Ideas', icon: 'star', switch: 'instagramCalendar', retiredBy: 'instagramContent' },
+        { to: '/instagram', tab: 'scripting', label: 'Scripting', icon: 'edit', switch: 'instagramCalendar', retiredBy: 'instagramContent' },
+        { to: '/instagram', tab: 'shoot', label: 'Shoot & edit', icon: 'video', switch: 'instagramCalendar', retiredBy: 'instagramContent' },
+        { to: '/instagram', tab: 'verification', label: 'Verification', icon: 'checkCircle', switch: 'instagramCalendar', retiredBy: 'instagramContent' },
+        // Owner, 22 Dec 2026 (docs/plans/instagram-content-planner-fixes.md, 3.4): what is filmed on which day, for the phone.
+        { to: '/instagram', tab: 'shoot-days', label: 'Shoot days', icon: 'video', switch: 'instagramShootDays' },
         // Part 3 phase A (owner, 18 Dec 2026; docs/plans/instagram-sales-and-creator-finder.md): what Instagram sold.
         { to: '/instagram', tab: 'sales', label: 'Sales', icon: 'trend', switch: 'instagramSales' },
         // Part 2 (owner, 17 Dec 2026; docs/plans/instagram-creators.md): influencer research and barter gifting.
         { to: '/instagram', tab: 'creators', label: 'Creators', icon: 'users', switch: 'instagramCreatorWork' },
         { to: '/instagram', tab: 'collabs', label: 'Collaborations', icon: 'send', switch: 'instagramCreatorWork' },
+        // Owner, 21 Dec 2026 (docs/plans/instagram-gift-orders.md): gift orders through Amazon MCF, TEST ONLY for now.
+        { to: '/instagram', tab: 'gifts', label: 'Gift orders', icon: 'truck', switch: 'instagramGifts' },
     ], advanced: [
         { to: '/instagram', tab: 'lists', label: 'Lists', icon: 'settings', switch: 'instagramCalendar' },
     ] },
@@ -163,13 +179,15 @@ export function itemActive(item, pathname, tab, end = false) {
 }
 
 /**
- * Whether the sidebar shows a menu item: the role may use it (`perm`) and no setting has switched it off (`switch`
- * named in `pagesOff`). `can` is the frame's permission check; `pagesOff` the names from /api/auth/me.
+ * Whether the sidebar shows a menu item: the role may use it (`perm`), no setting has switched it off (`switch` named
+ * in `pagesOff`) and the page that replaces it is not on yet (`retiredBy` named in `pagesOff`). `can` is the frame's
+ * permission check; `pagesOff` the names from /api/auth/me.
  */
 export function navItemShown(item, can, pagesOff = []) {
     const allowed = !item.perm || can(item.perm);
     const switchedOn = !item.switch || !pagesOff.includes(item.switch);
-    return allowed && switchedOn;
+    const stillNeeded = !item.retiredBy || pagesOff.includes(item.retiredBy);
+    return allowed && switchedOn && stillNeeded;
 }
 
 /**
@@ -264,9 +282,9 @@ export function moduleAllowed(moduleId, sections) {
 }
 /** The tab a module page opens on for this person: the page's first tab when they may open it (or nobody signs in),
  * else the first tab whose section they may open. */
-export function firstOpenTab(to, sections) {
+export function firstOpenTab(to, sections, pagesOff = []) {
     const entry = NAV.find((e) => e.kind === 'module' && moduleItems(e).some((i) => i.to === to));
-    const open = entry ? moduleItems(entry).filter((i) => i.to === to && i.tab && itemSectionOpen(entry.id, i, sections)) : [];
+    const open = entry ? moduleItems(entry).filter((i) => i.to === to && i.tab && !pagesOff.includes(i.switch) && itemSectionOpen(entry.id, i, sections)) : [];
     return !open.length || open.some((i) => i.tab === defaultTab(to)) ? defaultTab(to) : open[0].tab;
 }
 /** Whether a person may change things in a module: its level is "full", or there are no levels (own computer, demo). */

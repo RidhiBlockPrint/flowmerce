@@ -3,7 +3,7 @@
 // view uses (lib/cro.js) and the demo answers in the same shape as /api/cro/homepage-ideas and /api/cro/homepage-sites.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import { HOMEPAGE_DEVICES, HOMEPAGE_STATUS, IDEA_CONFIDENCE, TABS, attentionEmpty, checkText, claudeIdeasByMark, gapCount, ideasFirst, offerPlaces, quoteWith, gapsText, homepageChecks, homepageFigures, ideaFigureText, ideaMeasureText, ideasByMark, ideasMadeText, linkedFrom, offerLines, offerTags, offersCompareText, offersSeen, orderRateVerdict, pageName, pricesText, sectionName, signalWhere, staleWords, topStripText, weeklyText } from '../src/lib/cro.js';
 import { NAV, tabLabel } from '../src/lib/routes.mjs';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
@@ -286,6 +286,26 @@ test('"Check again now": reads ours again, then the card shows the new time (own
     assert.match(button, /await api\.post\(`\/cro\/homepage-ideas\/check\$\{qs\(\{ brand \}\)\}`\);[\s\S]*onSaved\(\);[\s\S]*catch \(e\) \{\s*toast\.error\(e\);/);
     assert.match(button, /canChange \? <Button/);
     assert.match(page, /s\.read_at \? `Last read \$\{fmtZoned\(s\.read_at, storeTimezone\(brand\)\)\}` : 'Not read yet'/);
+});
+
+test('the demo read time stays the same between requests and is never later than now, on every weekday', async () => {
+    const days = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27']; // Monday to Sunday
+    const moments = [...days.map((d) => `${d}T00:00:00Z`), '2026-12-22T16:59:00Z', '2026-12-22T17:01:00Z'];
+    try {
+        for (const now of moments) {
+            mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
+            resetDemo();
+            const first = (await get('/cro/homepage-ideas?brand=cpc')).sites.map((s) => s.read_at);
+            mock.timers.tick(1000);
+            const second = (await get('/cro/homepage-ideas?brand=cpc')).sites.map((s) => s.read_at);
+            assert.deepEqual(second, first, now);
+            assert.ok(first.every((at) => Date.parse(at) <= Date.parse(now)), now);
+            mock.timers.reset();
+        }
+    } finally {
+        mock.timers.reset();
+        resetDemo();
+    }
 });
 
 test('saving the watched brands in the demo cleans the addresses and changes the page', async () => {

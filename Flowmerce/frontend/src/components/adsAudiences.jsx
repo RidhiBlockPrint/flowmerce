@@ -9,7 +9,7 @@
  * (tablets together), placement, the full combination and age and gender; its flagged device, placement and age rows
  * are also cards on Ads > Today.
  * Clearer page (owner, 18 Dec 2026): four answers first, age and gender as a grid of women and men by age, the other
- * lists as tables with a Meta ROAS bar, two columns with no gap. The server picks the answers and every colour
+ * lists as tables with a Purchase ROAS bar, two columns with no gap. The server picks the answers and every colour
  * ("tone"); this page only paints them. */
 import { useState } from 'react';
 import { qs, useApi } from '../lib/api';
@@ -21,8 +21,8 @@ import { Notice } from './notices';
 
 const FLAG = { no_sale: { tone: 'crit', label: 'No sales' }, weak: { tone: 'warn', label: 'Low ROAS' } };
 const ALL = 'account'; // the picker's first choice: every campaign together
-// What each colour means, for the legend under the age and gender grid, against the list's own Meta ROAS.
-const tones = (roas, weakPct) => [['above', `Meta ROAS ${x2(roas)} or more`], ['below', `Under ${x2(roas)}`], ['weak', `Under ${weakPct}% of it`], ['no_sale', 'No sales'], ['unjudged', 'Too little spend to judge']];
+// What each colour means, for the legend under the age and gender grid, against the list's own Purchase ROAS.
+const tones = (roas, weakPct) => [['above', `Purchase ROAS ${x2(roas)} or more`], ['below', `Under ${x2(roas)}`], ['weak', `Under ${weakPct}% of it`], ['no_sale', 'No sales'], ['unjudged', 'Too little spend to judge']];
 const PURCHASES_TIP = 'Purchases as Meta counts them (its own estimate), not store orders.';
 const LUCK_TIP = `Fewer than ${FEW_SALES} sales: this ROAS could be luck. Wait for more sales before acting on it.`;
 // Each list splits the same sales another way (owner, 18 Dec 2026), so lists never add up across each other.
@@ -63,8 +63,8 @@ function HowFlagged({ d }) {
       <summary>How a group is flagged</summary>
       <p>
         A group (an age, a placement, a device) is judged once it has spent {x2(d.rule.spend_x)}× the product&apos;s cost per
-        purchase (on All products: the cost per purchase of all ads), and flagged when it sold nothing or its Meta ROAS is under
-        {' '}{d.rule.weak_pct}% of the product&apos;s. Meta ROAS, purchases and the age, gender and placement split are Meta&apos;s own
+        purchase (on All products: the cost per purchase of all ads), and flagged when it sold nothing or its Purchase ROAS is under
+        {' '}{d.rule.weak_pct}% of the product&apos;s. Purchase ROAS, purchases and the age, gender and placement split are Meta&apos;s own
         estimates; Meta gives none by state, so states come from the store&apos;s orders (the store&apos;s own days).
         {d.no_line_spend ? ` ${usd(d.no_line_spend)} of Meta spend is in campaigns whose name names no product, so it is in no product here.` : ''}
       </p>
@@ -113,10 +113,10 @@ function LineView({ line, weakPct }) {
 
 /* ------------------------------------------------------------------ the four answers */
 const ANSWER_TIP = {
-    best_age: 'The highest Meta ROAS among age groups that have spent enough to judge and are not flagged.',
-    best_placement: 'The highest Meta ROAS among placements that have spent enough to judge and are not flagged.',
-    best_device: 'The highest Meta ROAS among devices that have spent enough to judge and are not flagged.',
-    waste: 'The flagged group with the most spend; a group with no sales comes before a low Meta ROAS.',
+    best_age: 'The highest Purchase ROAS among age groups that have spent enough to judge and are not flagged.',
+    best_placement: 'The highest Purchase ROAS among placements that have spent enough to judge and are not flagged.',
+    best_device: 'The highest Purchase ROAS among devices that have spent enough to judge and are not flagged.',
+    waste: 'The flagged group with the most spend; a group with no sales comes before a low Purchase ROAS.',
     top_state: 'The US state that bought the most of this product (store orders).',
 };
 const NO_ANSWER = { waste: 'Nothing to fix', top_state: 'No store sales yet', all_flagged: 'Every group is flagged', unjudged: 'Not enough spend to judge', no_sales: 'No sales at all' };
@@ -133,10 +133,10 @@ function Answers({ cards }) {
 
 function AnswerLine({ card: c }) {
     if (c.key === 'waste') {
-        return <span className={`small ${c.kind === 'no_sale' ? 'aud-t-crit' : 'aud-t-warn'}`}>{usd(c.spend)} spent, {c.kind === 'no_sale' ? 'no sales' : `Meta ROAS ${x2(c.roas)}`}</span>;
+        return <span className={`small ${c.kind === 'no_sale' ? 'aud-t-crit' : 'aud-t-warn'}`}>{usd(c.spend)} spent, {c.kind === 'no_sale' ? 'no sales' : `Purchase ROAS ${x2(c.roas)}`}</span>;
     }
     if (c.key === 'top_state') return <span className="small muted">{c.share_pct}% of items sold · {usd(c.sales)}</span>;
-    return <span className="small aud-t-ok">Meta ROAS {x2(c.roas)} · {c.share_pct}% of ad spend</span>;
+    return <span className="small aud-t-ok">Purchase ROAS {x2(c.roas)} · {c.share_pct}% of amount spent</span>;
 }
 
 /* ------------------------------------------------------------------ age and gender as a grid */
@@ -147,7 +147,7 @@ function AgeGridCard({ view: v, against, weakPct }) {
         <span/><span className="aud-heat-h">Women</span><span className="aud-heat-h">Men</span>
         {v.grid.rows.map((row) => (<AgeRow key={row.age} row={row}/>))}
       </div>
-      {v.grid.other_share_pct ? <div className="muted small" style={{ marginTop: 8 }}>Age or gender Meta could not tell: {v.grid.other_share_pct}% of ad spend.</div> : null}
+      {v.grid.other_share_pct ? <div className="muted small" style={{ marginTop: 8 }}>Age or gender Meta could not tell: {v.grid.other_share_pct}% of amount spent.</div> : null}
     </Card>);
 }
 
@@ -156,7 +156,7 @@ function AgeRow({ row }) {
       <span className="aud-heat-age">{row.age}</span>
       {row.cells.map((c, i) => (c
           ? <div key={i} className={`aud-cell aud-${c.tone}`} title={`${usd(c.spend)} spent`}>
-              <b>{x2(c.roas)}</b><span>{c.share_pct}% of ad spend · {fmtInt(c.purchases)} purchases{fewSales(c.purchases) ? <em title={LUCK_TIP}> · few sales</em> : null}</span>
+              <b>{x2(c.roas)}</b><span>{c.share_pct}% of amount spent · {fmtInt(c.purchases)} purchases{fewSales(c.purchases) ? <em title={LUCK_TIP}> · few sales</em> : null}</span>
             </div>
           : <div key={i} className="aud-cell aud-none">No spend</div>))}
     </>);
@@ -167,7 +167,7 @@ function ListCard({ view: v }) {
     const top = Math.max(...v.segments.map((s) => s.roas), v.roas, 0.01);
     return (<Card flush title={v.label} sub={`${totals(v)}${v.more ? ` · ${v.more} smaller not listed` : ''}`}>
       <div className="table-wrap"><table className="t compact aud-list">
-        <thead><tr><th>{v.segment_word}</th><th className="r">% of ad spend</th><th className="r hide-sm" title={PURCHASES_TIP}>Purchases</th><th>Meta ROAS</th></tr></thead>
+        <thead><tr><th>{v.segment_word}</th><th className="r">% of amount spent</th><th className="r hide-sm" title={PURCHASES_TIP}>Purchases</th><th>Purchase ROAS</th></tr></thead>
         <tbody>{v.segments.map((s) => (<tr key={s.segment}>
           <td>{s.label} {s.flag ? <Pill tone={FLAG[s.flag.kind].tone}>{FLAG[s.flag.kind].label}</Pill> : null}
             {fewSales(s.purchases) ? <span className="muted xs" title={LUCK_TIP}> few sales</span> : null}</td>
@@ -191,7 +191,7 @@ function AttentionCard({ rows, against, weakPct, waste }) {
     const [open, setOpen] = useState(null);
     return (<Card flush title="Needs attention" sub={`Spent enough to judge and sold nothing, or far below ${against}. Biggest spend first; tap a row for what to do.`}>
       {rows.length ? <div className="table-wrap"><table className="t compact aud-att">
-        <thead><tr><th>Group</th><th className="r">Spend</th><th className="r">Meta ROAS</th><th className="hide-sm">Why it&apos;s flagged</th></tr></thead>
+        <thead><tr><th>Group</th><th className="r">Amount spent</th><th className="r">Purchase ROAS</th><th className="hide-sm">Why it&apos;s flagged</th></tr></thead>
         <tbody>{rows.map((s) => {
             const id = `${s.split}:${s.segment}`;
             return (<AttentionRow key={id} row={s} open={open === id} onToggle={() => setOpen(open === id ? null : id)}/>);
@@ -199,7 +199,7 @@ function AttentionCard({ rows, against, weakPct, waste }) {
       </table></div> : <div className="muted small" style={{ padding: '12px 16px' }}>{waste?.reason === 'no_sales'
           ? `No group can be judged: ${usd(waste.spend)} was spent on ${against} with no sales at all, so look at the ads and the product page first.`
           : waste?.reason === 'unjudged' ? 'No group has spent enough to judge yet.'
-          : `Nothing to fix: every group that has spent enough has a Meta ROAS of at least ${weakPct}% of ${against}'s.`}</div>}
+          : `Nothing to fix: every group that has spent enough has a Purchase ROAS of at least ${weakPct}% of ${against}'s.`}</div>}
     </Card>);
 }
 
@@ -232,10 +232,10 @@ function RemakeCard({ line }) {
     return (<Card flush title={`Winning ads to remake for ${line.label}`}
       sub={from ? `Proven ads of ${from} not yet shown in this product's campaigns. Keep the hook, scene and format; show this product.` : 'This product stands alone: no related product to borrow winners from.'}>
       {r.winners.length ? <ol className="small" style={{ margin: 0, padding: '10px 16px 10px 32px' }}>
-        {r.winners.map((w) => <li key={w.id} style={{ overflowWrap: 'anywhere' }}><b>{w.name}</b> <span className="muted">({w.line}: Meta ROAS {x2(w.roas)}, {fmtInt(w.purchases)} purchases on {usd(w.spend)})</span></li>)}
+        {r.winners.map((w) => <li key={w.id} style={{ overflowWrap: 'anywhere' }}><b>{w.name}</b> <span className="muted">({w.line}: Purchase ROAS {x2(w.roas)}, {fmtInt(w.purchases)} purchases on {usd(w.spend)})</span></li>)}
       </ol> : <div className="muted small" style={{ padding: '12px 16px' }}>{from ? 'No proven ad of a related product to remake yet.' : 'Nothing to remake.'}</div>}
       {r.winners.length ? <div className="small" style={{ padding: '0 16px 12px', overflowWrap: 'anywhere' }}>
-        {r.control ? <>Test each remake in its own ad set against <b>{r.control.name}</b> (Meta ROAS {x2(r.control.roas)}) and judge it by the test rule on Rules.</>
+        {r.control ? <>Test each remake in its own ad set against <b>{r.control.name}</b> (Purchase ROAS {x2(r.control.roas)}) and judge it by the test rule on Rules.</>
             : <>This product has no running ad with enough purchases to compare with: judge each remake by the test rule on Rules.</>}
       </div> : null}
     </Card>);
@@ -245,4 +245,4 @@ function NoFigures({ title }) {
     return <Card title={title}><div className="muted small">No Meta figures for this yet.</div></Card>;
 }
 
-const totals = (v) => `${usd(v.spend)} spent · ${fmtInt(v.purchases)} purchases · Meta ROAS ${x2(v.roas)}`;
+const totals = (v) => `${usd(v.spend)} spent · ${fmtInt(v.purchases)} purchases · Purchase ROAS ${x2(v.roas)}`;

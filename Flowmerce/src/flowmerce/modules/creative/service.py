@@ -25,15 +25,31 @@ import logging
 import math
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from . import dollars, insights
-from .config import BRAND_STORE, MIN_SPEND, creative_config, is_new_db, store_for
+from . import creative_groups, dollars, insights
+from .brief_winners import MIN_PURCHASES
+from .config import (
+    BRAND_STORE,
+    creative_config,
+    faded_on,
+    is_new_db,
+    store_for,
+    tag_details_on,
+)
 
 log = logging.getLogger(__name__)
+
+
+def _side_by_side(*reads: Callable[[], Any]) -> list[Any]:
+    """Independent reads at the same time; their answers in order (the first error is raised). One
+    after another the 18 reads of the Creative figures took 12 s, side by side about 3 (measured
+    22 Dec 2026). Each call has its own threads, so a read may itself read side by side."""
+    with ThreadPoolExecutor(max_workers=len(reads)) as pool:
+        return [f.result() for f in [pool.submit(r) for r in reads]]
 
 
 class InputError(ValueError):
@@ -127,6 +143,7 @@ AD_BASE_COLUMNS = "id,account_key,format,name,thumbnail_url,created_time,post_id
 AD_COPY_COLUMNS = "primary_text,headline,link_url"
 
 
+PAGES_AT_ONCE = 4  # pages of one long read asked for together
 PAGE_ROWS = 1000  # Supabase (PostgREST) returns at most this many rows per request
 MAX_PAGES = 500
 
@@ -299,9 +316,7 @@ def _read_rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any
                 "video_p50": row.get("p50"),
                 "video_p75": row.get("p75"),
                 "video_p95": row.get("p95"),
-                # No distinct "thruplay" event is synced; p75 (watched at least three-quarters of
-                # the video) is the closest available signal for whether the middle held attention.
-                "video_thruplays": row.get("p75"),
+                "video_thruplays": None,  # this older database never kept ThruPlays: no hold rate
             }
         )
     return out, "live", currency
@@ -315,7 +330,22 @@ def new_db_ads(
     and link. The copy is filled by the Ads sync once new-database-sql/main_catch_up.sql has run;
     until then it is None. If the creative columns are missing the read is repeated with the format
     only.
+
+    The whole list is kept like an Ads answer (5 minutes, cleared by every Ads sync, the only writer
+    of these rows): the figures and the copies of a creative both need it. Callers only read it.
     """
+    from ..ads import data as ads_data
+
+    if since or ad_ids:
+        return _read_new_db_ads(ads, store_id, since, ad_ids)
+    return ads_data.answer(
+        ("creative_every_ad", store_id), lambda: _read_new_db_ads(ads, store_id, None, None)
+    )
+
+
+def _read_new_db_ads(
+    ads: Any, store_id: str, since: date | None, ad_ids: list[str] | None
+) -> list[dict[str, Any]]:
     from ..ads.data import read_all
     from ..shipping.supabase import SupabaseError
 
@@ -325,7 +355,9 @@ def new_db_ads(
         if ad_ids:
             made.append(("external_id", f"in.({','.join(ad_ids)})"))
         return read_all(
-            ads, "ads_ad", [("select", columns), ("store_id", f"eq.{store_id}"), *made]
+            ads,
+            "ads_ad",
+            [("select", columns), ("store_id", f"eq.{store_id}"), *made, ("order", "id.asc")],
         )
 
     try:
@@ -337,13 +369,32 @@ def new_db_ads(
         return read("format")
 
 
+def _every_page(client: Any, table: str, params: list[tuple[str, str]]) -> list[dict[str, Any]]:
+    """Every row of a select: the first page says how many there are, then the others are read
+    PAGES_AT_ONCE at a time. `params` order the rows by unique columns, so no page overlaps."""
+    from ..ads.data import read_all
+
+    def page(offset: int, count: bool = False) -> Any:
+        return client.select(table, params, offset=offset, limit=PAGE_ROWS, count=count)
+
+    first = page(0, count=True)
+    rows = list(first.rows)
+    if first.total is None and len(rows) == PAGE_ROWS:  # not told how many: ask page after page
+        return read_all(client, table, params)
+    offsets = range(PAGE_ROWS, first.total or 0, PAGE_ROWS)
+    if not offsets:
+        return rows
+    with ThreadPoolExecutor(max_workers=PAGES_AT_ONCE) as pool:
+        return rows + [row for p in pool.map(page, offsets) for row in p.rows]
+
+
 def _n_rows(
     brand: str, since: date, until: date, ads: Any
 ) -> tuple[list[dict[str, Any]], str, str]:
     """`_rows` on the new database: the brand's ad accounts (by store), its ads with their
     creative's format, and the ad-level daily figures of the period, every page of them. The
     currency is the Meta account's (the ad-level rows are Meta's), else the first account's."""
-    from ..ads.data import read_all, store_of
+    from ..ads.data import store_of
 
     store_id = str(store_of(brand, ads)["id"])
     accounts = ads.select(
@@ -355,25 +406,26 @@ def _n_rows(
         return [], "live", "USD"
     meta = next((a for a in accounts if a.get("platform") == "meta"), accounts[0])
     currency = str(meta.get("currency") or "USD").strip() or "USD"
-    ad_info = {str(a["id"]): a for a in new_db_ads(ads, store_id) if a.get("id")}
-    daily_rows = read_all(
-        ads,
-        "ads_daily",
-        [
-            (
-                "select",
-                "entity_id,day,platform,spend,impressions,clicks,purchases,purchase_value,"
-                "video_3s_views,video_plays,video_p25,video_p50,video_p75,video_p95,"
-                # For Creative > My creatives (creators.py, owner 14 Dec 2026).
-                "link_clicks,add_to_cart,video_watch_seconds",
-            ),
-            ("store_id", f"eq.{store_id}"),
-            ("level", "eq.ad"),
-            ("day", f"gte.{since.isoformat()}"),
-            ("day", f"lte.{until.isoformat()}"),
-            ("order", "day.asc,entity_id.asc"),
-        ],
+
+    figures = [
+        (
+            "select",
+            "entity_id,day,platform,spend,impressions,clicks,purchases,purchase_value,"
+            "video_3s_views,video_plays,video_p25,video_p50,video_p75,video_p95,video_thruplays,"
+            # For Creative > My creatives (creators.py, owner 14 Dec 2026).
+            "link_clicks,add_to_cart,video_watch_seconds",
+        ),
+        ("store_id", f"eq.{store_id}"),
+        ("level", "eq.ad"),
+        ("day", f"gte.{since.isoformat()}"),
+        ("day", f"lte.{until.isoformat()}"),
+        ("order", "day.asc,entity_id.asc"),
+    ]
+    every_ad, daily_rows = _side_by_side(
+        lambda: new_db_ads(ads, store_id),
+        lambda: _every_page(ads, "ads_daily", figures),
     )
+    ad_info = {str(a["id"]): a for a in every_ad if a.get("id")}
     out: list[dict[str, Any]] = []
     for row in daily_rows:
         info = ad_info.get(str(row.get("entity_id") or ""), {})
@@ -401,7 +453,7 @@ def _n_rows(
                 "video_p50": row.get("video_p50"),
                 "video_p75": row.get("video_p75"),
                 "video_p95": row.get("video_p95"),
-                "video_thruplays": row.get("video_p75"),  # the same stand-in as before (see _rows)
+                "video_thruplays": row.get("video_thruplays"),  # None: not read for that day
                 # My creatives (creators.py): no money, and only on the new database.
                 "link_clicks": row.get("link_clicks"),
                 "add_to_cart": row.get("add_to_cart"),
@@ -439,7 +491,8 @@ def findings(
     by_format = insights.by_format(rows)
     by_hook = insights.by_hook(rows)
     by_platform = insights.by_platform(rows)
-    low, spend_floor = cfg.min_impressions, _spend_floor(brand, source, currency)
+    rule = judging_rule(brand)
+    low, spend_floor = round(rule["min_impressions"]), rule["min_spend"]
     return {
         "brand": brand,
         "source": source,
@@ -459,18 +512,9 @@ def findings(
         "thresholds": {"minImpressions": low, "minSpend": spend_floor},
         "note": (
             "Purchases and value are what the platform reports, not Shopify orders. A group marked "
-            "sampleOk = false has too little behind it to act on yet."
+            "“Not yet” has too little behind it to act on."
         ),
     }
-
-
-def _spend_floor(brand: str, source: str, currency: str) -> float:
-    """MIN_SPEND in the account's currency, or in dollars when the figures were turned into them
-    (at the same rate: dollars.rate has one rate a day)."""
-    if source != "live" or currency != dollars.USD:
-        return MIN_SPEND
-    per_dollar = dollars.rate(brand)
-    return MIN_SPEND if per_dollar is None else round(MIN_SPEND / per_dollar, 2)
 
 
 def _day_point(day: str, acc: dict[str, float]) -> dict[str, Any]:
@@ -827,19 +871,44 @@ def rules(brand: str) -> dict[str, Any]:
         return {"brand": brand, "source": "demo", "rule": dict(p.DEFAULT_RULE),
                 "seasons": list(p.DEFAULT_SEASONS)}
     store = store_for(brand)
-    rule = stored_rule(store)
-    per_dollar = dollars.rate(brand)
+    rule, per_dollar, seasons = _side_by_side(
+        lambda: judging_rule(brand),
+        lambda: dollars.rate(brand),
+        lambda: _creative_rows("season", store),
+    )
     return {
         "brand": brand,
         "source": "live",
-        "rule": dollars.rule_in_dollars(rule, per_dollar) if per_dollar else rule,
+        "rule": rule,
         "currency": dollars.USD if per_dollar else None,  # None: "the ad account currency"
-        "seasons": p.ordered_calendar(_creative_rows("season", store)),
+        "seasons": p.ordered_calendar(seasons),
+    }
+
+
+def judging_rule(brand: str) -> dict[str, float]:
+    """The one winner / loser rule of every Creative page (owner, 22 Dec 2026): the test spend and
+    winning ROAS of Ads > Rules, with the store's own minimum impressions and break-even ROAS. When
+    the ad account or its dollar rate cannot be read, the store's saved minimum spend (in the
+    account's currency) stands in, logged by dollars.py."""
+    from ..ads import data as ads_data
+    from ..ads import metrics
+    from . import patterns as p
+
+    if creative_config().demo:
+        return dict(p.DEFAULT_RULE)
+    stored = stored_rule(store_for(brand))
+    ads_rules = metrics.rules_for(brand, ads_data.rules(brand))
+    spend = dollars.judging_spend(brand, float(ads_rules["test_spend"]))
+    return {
+        **stored,
+        "min_spend": stored["min_spend"] if spend is None else spend,
+        "target_roas": float(ads_rules["win_roas"]),
     }
 
 
 def stored_rule(store: str) -> dict[str, float]:
-    """The store's winner / loser rule as saved, its minimum spend in the account's currency."""
+    """The store's row of creative.rule. Its minimum spend and winning ROAS are kept but no longer
+    judge anything (see judging_rule), so undoing this change brings them back."""
     from . import patterns as p
 
     rule_rows = _creative_rows("rule", store)
@@ -847,17 +916,17 @@ def stored_rule(store: str) -> dict[str, float]:
 
 
 def save_rule(brand: str, values: dict[str, Any], by: str) -> dict[str, Any]:
-    """Change some or all of the store's thresholds."""
+    """Change the store's minimum impressions or break-even ROAS (the rest is on Ads > Rules)."""
     from . import patterns as p
     from . import products
 
     products.require_live("Saving the rules")
     store = store_for(brand)
-    # Dollars typed while CREATIVE_IN_DOLLARS is on are kept in the account's currency (dollars.py).
-    per_dollar = dollars.rate(brand)
+    checked = p.check_rule(values, judging_rule(brand))
     stored = stored_rule(store)
-    typed = dollars.rule_from_dollars(values, stored, per_dollar) if per_dollar else values
-    merged = p.check_rule(typed, stored)
+    merged = {**stored, **{k: checked[k] for k in p.SAVED_HERE}}
+    # The table refuses a break-even above its own, no longer shown, winning ROAS: that one follows.
+    merged["target_roas"] = max(stored["target_roas"], merged["breakeven_roas"])
     row: dict[str, Any] = {"store": store, **merged, "updated_by": by}
     # creative.rule.min_impressions is an integer column: PostgREST refuses "1000.0".
     row["min_impressions"] = round(merged["min_impressions"])
@@ -900,37 +969,177 @@ def creative_patterns(
     brand: str, days: int | None = None, since: date | None = None, until: date | None = None
 ) -> dict[str, Any]:
     """Every ad's verdict and tags, and results grouped by hook, visual, format, print, color,
-    category, season and product, for the period (same period rule as `findings`)."""
+    category, season and product, for the period (same period rule as `findings`). While
+    CREATIVE_TAG_DETAILS is on, also what creative_groups.py adds. Asked without a period, as
+    Claude's work does, also which losing ads only faded (CREATIVE_FADED)."""
     from . import patterns as p
-    from . import products, tagging
 
-    cfg = creative_config()
+    for_claude = days is None and since is None and until is None
     if since is not None and until is not None:
         since, until = _explicit_range(since, until)
     else:
-        since, until = _range(cfg.insight_days if days is None else days)
-    rows, source, currency = _rows(brand, since, until)
-    setup = rules(brand)
-    if source == "demo":
-        tags: dict[str, dict[str, Any]] = {}
-        product_map: dict[str, dict[str, Any]] = {}
-        collection_map: dict[str, dict[str, Any]] = {}
-    else:
-        tags, product_map = tagging.tags_by_ad(brand), products.by_handle(brand)
-        collection_map = _collections_or_empty(brand)
-    ads = p.ad_performance(
-        rows, tags, product_map, setup["seasons"], setup["rule"], collection_map
+        since, until = _range(creative_config().insight_days if days is None else days)
+    judged = _judged(brand, since, until)
+    ads, rule = judged["ads"], judged["period"]["rule"]
+    details: dict[str, Any] = {}
+    if tag_details_on():
+        details = {
+            "dimensions": creative_groups.what_wins(ads, rule),
+            "fixFirst": creative_groups.fix_first(
+                ads, judged["creatives"], judged["tags"], judged["shared"]
+            ),
+        }
+    if for_claude and faded_on():
+        details["faded"] = _faded_or_none_known(brand, since, until)
+    return {**judged["period"], "ads": ads, **p.summary(ads, rule), **details}
+
+
+def _judged(brand: str, since: date, until: date) -> dict[str, Any]:
+    """The period's ads with their verdict and tags, and what they were worked out from: the ad-day
+    `rows`, the `creatives` (empty while CREATIVE_TAG_DETAILS is off) and the stored and `shared`
+    tags. `period` has the fields every page's answer starts with."""
+    from . import patterns as p
+    from . import products, tagging
+
+    store_for(brand)
+    demo = creative_config().demo
+    (rows, source, currency), setup, tags, product_map, collection_map = _side_by_side(
+        lambda: _rows(brand, since, until),
+        lambda: rules(brand),
+        lambda: {} if demo else tagging.tags_by_ad(brand),
+        lambda: {} if demo else products.by_handle(brand),
+        lambda: {} if demo else _collections_or_empty(brand),
     )
+    creatives = _creatives(brand, rows, source) if tag_details_on() else {}
+    shared = creative_groups.share_tags(creatives, tags) if creatives else tags
+    ads = p.ad_performance(
+        rows, shared, product_map, setup["seasons"], setup["rule"], collection_map
+    )
+    if tag_details_on():
+        ads = creative_groups.add_details(ads, rows, shared, setup["seasons"])
     return {
-        "brand": brand,
-        "source": source,
-        "currency": currency,
-        "from": since.isoformat(),
-        "to": until.isoformat(),
-        "rule": setup["rule"],
+        "period": {
+            "brand": brand,
+            "source": source,
+            "currency": currency,
+            "from": since.isoformat(),
+            "to": until.isoformat(),
+            "rule": setup["rule"],
+            "minPurchases": MIN_PURCHASES,
+        },
         "ads": ads,
-        **p.summary(ads, setup["rule"]),
+        "rows": rows,
+        "creatives": creatives,
+        "tags": tags,
+        "shared": shared,
     }
+
+
+def winners_page(
+    brand: str, since: date | None = None, until: date | None = None
+) -> dict[str, Any]:
+    """Creative > Winners (winners.py). Kept like an Ads answer: 5 minutes, cleared by every Ads
+    sync, and worked out again after any save of tags, products, seasons or the rule (the edit box
+    is filled from this answer, so an old one would put old tags back)."""
+    from ..ads import data as ads_data
+    from .newdb import judging_saves
+
+    if since is not None and until is not None:
+        since, until = _explicit_range(since, until)
+    else:
+        since, until = _range(creative_config().insight_days)
+    first, last = since, until
+    return ads_data.answer(
+        ("creative_winners", brand, first.isoformat(), last.isoformat(), judging_saves()),
+        lambda: _build_winners(brand, first, last),
+    )
+
+
+def faded_page(
+    brand: str, since: date | None = None, until: date | None = None
+) -> dict[str, Any]:
+    """Which losing cards of `winners_page` sold well before its dates (winners.faded). Asked after
+    the cards are on screen: it reads the whole history of the losing ads. A read that fails is
+    said on the page; the cards stay."""
+    page = winners_page(brand, since, until)
+    dates = {k: page[k] for k in ("brand", "from", "to")}
+    return {**dates, "faded": _faded(page)}
+
+
+def _faded(page: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    from . import tracking, winners
+
+    ad_ids = sorted({i for c in winners.losing(page["cards"]) for i in c["adIds"]})
+    if page["source"] == "demo" or not ad_ids:
+        return {}
+    history = tracking._figures(page["brand"], ad_ids)
+    return winners.faded(page["cards"], history, page["from"], page["rule"])
+
+
+def _faded_or_none_known(brand: str, since: date, until: date) -> dict[str, dict[str, Any]]:
+    """The faded ads by the id of every copy, each with its card's ad (`lead`), for Claude. Extra
+    context: when it cannot be read, the work goes on without it and the log says why."""
+    try:
+        page = winners_page(brand, since, until)
+        sold = _faded(page)
+    except Exception:  # noqa: BLE001 - optional context, never a reason to fail Claude's work
+        log.warning("Creative: the faded ads of %s could not be read", brand, exc_info=True)
+        return {}
+    return {
+        ad_id: {**sold[card["adId"]], "lead": card["adId"]}
+        for card in page["cards"]
+        if card["adId"] in sold
+        for ad_id in card["adIds"]
+    }
+
+
+def _build_winners(brand: str, since: date, until: date) -> dict[str, Any]:
+    from . import winners
+
+    judged = _judged(brand, since, until)
+    creatives = judged["creatives"] or _alone_when_nameless(
+        creative_groups.creative_by_ad(judged["rows"])
+    )
+    rule = judged["period"]["rule"]
+    return {
+        **judged["period"],
+        "tagDetails": tag_details_on(),
+        "fadedMarks": faded_on(),
+        **winners.build(judged["ads"], judged["rows"], creatives, rule),
+    }
+
+
+def _creatives(brand: str, rows: list[dict[str, Any]], source: str) -> dict[str, str]:
+    """The creative of every ad of the store, by ad id. All of them, not only the ads in `rows`: a
+    person may have tagged a copy that did not run in these dates. Kept like an Ads answer (5
+    minutes, cleared by every Ads sync); an ad the store list does not have comes from `rows`."""
+    from ..ads import data as ads_data
+    from . import tagging
+
+    in_rows = creative_groups.creative_by_ad(rows)
+    if source == "demo":
+        return _alone_when_nameless(in_rows)
+    store = ads_data.answer(
+        ("creative_copies", brand),
+        lambda: creative_groups.creative_by_store_ad(tagging.store_ads(brand)),
+    )
+    return _alone_when_nameless({**in_rows, **store})
+
+
+def _alone_when_nameless(creatives: dict[str, str]) -> dict[str, str]:
+    """An ad without a name (archived in Meta, or not in the ad list yet) is a copy of nothing: its
+    creative would start with an empty title, the same for all of them."""
+    return {i: i if creative.startswith("|") else creative for i, creative in creatives.items()}
+
+
+def _shown_tags(
+    brand: str, rows: list[dict[str, Any]], tags: dict[str, dict[str, Any]], source: str
+) -> dict[str, dict[str, Any]]:
+    """The tags to show for the ads in `rows`: shared between copies of a creative while
+    CREATIVE_TAG_DETAILS is on, else each ad's own."""
+    if not tag_details_on():
+        return tags
+    return creative_groups.share_tags(_creatives(brand, rows, source), tags)
 
 
 def video_hooks(
@@ -948,7 +1157,8 @@ def video_hooks(
         since, until = _range(cfg.insight_days if days is None else days)
     rows, source, currency = _rows(brand, since, until)
     tags = {} if source == "demo" else tagging.tags_by_ad(brand)
-    ads = p.ad_performance(rows, tags, {}, [], rules(brand)["rule"])
+    shown = _shown_tags(brand, rows, tags, source)
+    ads = p.ad_performance(rows, shown, {}, [], rules(brand)["rule"])
     return {
         "brand": brand,
         "source": source,
@@ -997,7 +1207,7 @@ def creators_page(
         "teamListed": bool(people),
         **creators.build(
             rows,
-            tagging.tags_by_ad(brand) if live else {},
+            _shown_tags(brand, rows, tagging.tags_by_ad(brand), source) if live else {},
             makers.by_ad(brand) if live else {},
             people,
             who.get("me"),
@@ -1084,8 +1294,13 @@ def new_ads(brand: str) -> dict[str, Any]:
         {**a, "ad_id": i, "ad_name": a.get("name"), "ad_format": a.get("format")}
         for i, a in made.items()
     ]
-    tags = tagging.tags_by_ad(brand, list(made)) if made else {}
+    details = tag_details_on() and bool(made)  # a new copy has the tags of its older copies
+    tags = tagging.tags_by_ad(brand, None if details else list(made)) if made else {}
+    if details:
+        tags = _shown_tags(brand, rows, tags, "live")
     ads = p.ad_performance(rows, tags, {}, [], p.DEFAULT_RULE, keep_idle=True)
+    if details:
+        ads = creative_groups.add_details(ads, rows, tags, [])
     for ad in ads:
         ad["createdAt"] = made[ad["adId"]].get("created_time")
     ads.sort(key=lambda a: str(a["createdAt"]), reverse=True)

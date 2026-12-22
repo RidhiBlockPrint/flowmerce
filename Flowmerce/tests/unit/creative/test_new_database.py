@@ -115,6 +115,7 @@ def test_live_rows_come_from_the_new_ads_tables(fake: FakeDb) -> None:
                     "video_p50": 900,
                     "video_p75": 400,
                     "video_p95": 250,
+                    "video_thruplays": 300,
                 },
             ],
         }
@@ -144,7 +145,7 @@ def test_live_rows_come_from_the_new_ads_tables(fake: FakeDb) -> None:
             "video_p50": 900,
             "video_p75": 400,
             "video_p95": 250,
-            "video_thruplays": 400,
+            "video_thruplays": 300,
             # For My creatives (14 Dec 2026); not in this row, so None.
             "link_clicks": None,
             "add_to_cart": None,
@@ -162,6 +163,21 @@ def test_live_rows_come_from_the_new_ads_tables(fake: FakeDb) -> None:
 
 def test_no_ad_account_yet_means_no_rows(fake: FakeDb) -> None:
     assert service._rows("ridhi", date(2026, 11, 1), date(2026, 11, 26)) == ([], "live", "USD")
+
+
+def test_the_boards_cards_and_history_have_their_own_tables(fake: FakeDb) -> None:
+    from flowmerce.modules.creative import cards
+    from flowmerce.modules.creative.newdb import NewDbCreative
+
+    set_creative_client(NewDbCreative(CFG, transport=httpx.MockTransport(fake)))
+    card = {"id": CONCEPT_ID, "title": "Stripes", "stage": "brief", "words_status": "none"}
+    fake.tables["creative_card"] = [
+        {**card, "source": "concept", "source_id": "1", "brief": {}, "updated_at": "2026-12-22"}
+    ]
+    cards._history("ridhi", CONCEPT_ID)
+    assert cards._cards("ridhi")[0]["title"] == "Stripes"
+    for table in ("creative_card", "creative_card_history"):
+        assert ("store_id", f"eq.{STORE_ID}") in fake.sent("GET", table)[0][0]
 
 
 def test_concepts_are_kept_in_creative_concept(fake: FakeDb) -> None:

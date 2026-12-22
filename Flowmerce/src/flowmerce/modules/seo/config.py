@@ -164,6 +164,9 @@ class Config:
     # sent to Shopify with no person authorizing it (services/auto_blog.publishes_itself). ALLOW_LIVE_PUBLISH must be on
     # too. Off by default, switched on locally first, then on the Droplet. Off again = blogs wait for a reviewer.
     seo_auto_publish = flag("SEO_AUTO_PUBLISH", False)
+    # Fresh pictures instead of repeated ones (owner, 22 Dec 2026; services/picture_variety): a store photo another blog
+    # already shows is replaced by a new picture of the same product, at most 3 a blog (about $0.13 each). Off by default.
+    seo_fresh_pictures = flag("SEO_FRESH_PICTURES", False)
     admin_email = env("ADMIN_EMAIL")
     admin_password = env("ADMIN_PASSWORD")
 

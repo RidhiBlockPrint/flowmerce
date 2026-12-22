@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from datetime import date
 from typing import Any
 
 from ..seo.db import get, now, run
@@ -42,7 +43,8 @@ AD_VARIATIONS_KIND = "creative_ad_variations"
 BRIEF_KIND = "creative_designer_brief"
 RECS_KIND = "creative_recommendations"
 PACK_VERSION = 2  # 2: reads the tag patterns and writes a Story per concept
-RECS_VERSION = 1
+RECS_VERSION = 2  # 2: dollars, the one winner rule and plain words (owner, 22 Dec 2026)
+RECS_STALE_DAYS = 7  # advice older than a week is marked out of date
 MAX_CONCEPTS = 5
 MAX_VARIATIONS = 5
 MAX_RECOMMENDATIONS = 5
@@ -431,6 +433,7 @@ def _work_recs(brand: str, by: str) -> None:
                 "model": model,
                 "cost_usd": cost,
                 "source": findings.get("source"),
+                "currency": findings.get("currency"),
                 "from": findings.get("from"),
                 "to": findings.get("to"),
                 "recs": clean_recs(data),
@@ -463,6 +466,16 @@ def _fail_recs(brand: str, message: str) -> None:
     )
 
 
+def recs_outdated(saved: dict[str, Any], today: str) -> bool:
+    """Whether kept advice should no longer be acted on: written before the figures it rests on
+    were worked out as they are now, or more than RECS_STALE_DAYS days ago."""
+    if not saved.get("recs"):
+        return False
+    if saved.get("version", 0) < RECS_VERSION or not saved.get("day"):
+        return True
+    return (date.fromisoformat(today) - date.fromisoformat(saved["day"])).days > RECS_STALE_DAYS
+
+
 def state_recs(brand: str) -> dict[str, Any]:
     """The kept recommendations for a store, whether new ones are being written, and the limit."""
     store_for(brand)
@@ -476,6 +489,8 @@ def state_recs(brand: str) -> dict[str, Any]:
         "day": saved.get("day"),
         "fresh": saved.get("day") == ai_budget.today()
         and saved.get("version", 0) >= RECS_VERSION,
+        "outdated": recs_outdated(saved, ai_budget.today()),
+        "currency": saved.get("currency"),
         "generated_at": saved.get("generated_at"),
         "by": saved.get("by"),
         "model": saved.get("model"),

@@ -201,7 +201,8 @@ test('the calendar shows the stage cards only with the switch, and opens as the 
     const src = readFileSync(new URL('../src/components/instagramCalendar.jsx', import.meta.url), 'utf8');
     assert.match(src, /const stageCards = !\(me\?\.pagesOff \?\? \[\]\)\.includes\('instagramStagePanel'\);/);
     assert.match(src, /fallback: stageCards && phone \? 'list' : 'month'/, 'a phone opens the list only with the switch');
-    assert.match(src, /cards=\{stageCards \? \{ people: d\.people, brandDot: !brand \} : null\} onOpen/, 'the month grid');
+    assert.match(src, /const cards = stageCards \? \{ people: d\.people, brandDot: !brand, look, today: d\.today \} : null;/, 'cards only with the switch');
+    assert.match(src, /<MonthGrid [^>]*?cards=\{cards\} onOpen/, 'the month grid');
     assert.match(src, /cards \? <DayCards [^]*?: <>\s*\{items\.slice\(0, SHOWN_PER_DAY\)/, 'off: today\'s chips');
     assert.match(src, /if \(cards\) return \(<ul/, 'the list keeps today\'s rows when off');
 });

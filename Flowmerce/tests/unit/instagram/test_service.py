@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import operator
+import threading
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -16,8 +17,8 @@ from typing import Any
 import httpx
 import pytest
 
-from flowmerce.modules.instagram import api, checks, data, service
-from flowmerce.modules.instagram.config import set_instagram_client
+from flowmerce.modules.instagram import api, checks, data, service, workflow
+from flowmerce.modules.instagram.config import new_look_on, set_instagram_client
 from flowmerce.modules.seo.util import HttpError
 from flowmerce.modules.shipping.config import ShippingConfig
 from flowmerce.modules.shipping.supabase import SupabaseClient, SupabaseError
@@ -58,7 +59,10 @@ class FakeDb:
         "ig_post_step": {"due_by_hand": False, "state": "todo"},
         "ig_setting": {"version": 0},
     }
-    FILTERED = ("id", "code", "post_id", "version", "step", "key", "owner_id", "due_on", "state")
+    FILTERED = (
+        "id", "code", "post_id", "version", "step", "key", "owner_id", "due_on", "state",
+        "archived",
+    )
     OPS = {
         "eq": operator.eq,
         "lt": operator.lt,
@@ -72,8 +76,14 @@ class FakeDb:
         self.missing = missing
         self.failing: tuple[str, ...] = ()
         self.calls: list[tuple[str, str]] = []
+        self.select = ""
+        self.one_at_a_time = threading.RLock()  # pages read side by side; `select` is one read's
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        with self.one_at_a_time:
+            return self._answer(request)
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
         table = request.url.path.rsplit("/", 1)[-1]
         self.calls.append((request.method, table))
         if table in self.missing:
@@ -84,6 +94,7 @@ class FakeDb:
         body = json.loads(request.content) if request.content else None
         rows = self.tables.setdefault(table, [])
         if request.method == "GET":
+            self.select = dict(params).get("select", "")  # what this read asked to embed
             found = [self._shaped(table, r) for r in rows if self._matches(r, params)]
             return httpx.Response(
                 200,
@@ -129,24 +140,33 @@ class FakeDb:
         for key, value in params:
             op, _, wanted = value.partition(".")
             if key in self.FILTERED and op in self.OPS:
-                if not self.OPS[op](str(row.get(key)), wanted):
+                if not self.OPS[op](_as_text(row.get(key)), wanted):
                     return False
         return True
 
     def _shaped(self, table: str, row: dict[str, Any]) -> dict[str, Any]:
         if table == "ig_post":
-            steps = [s for s in self.tables.get("ig_post_step", []) if s["post_id"] == row["id"]]
-            return {**row, "steps": [dict(s) for s in steps]}
+            return {**row, "steps": self._steps_of(row["id"])}
         if table == "ig_post_step":
-            post = next(p for p in self.tables["ig_post"] if p["id"] == row["post_id"])
-            return {**row, "post": dict(post)}
+            post = dict(next(p for p in self.tables["ig_post"] if p["id"] == row["post_id"]))
+            if "steps:ig_post_step(" in self.select:  # the step's post, with its own steps
+                post["steps"] = self._steps_of(post["id"])
+            return {**row, "post": post}
         return dict(row)
+
+    def _steps_of(self, post_id: str) -> list[dict[str, Any]]:
+        return [dict(s) for s in self.tables.get("ig_post_step", []) if s["post_id"] == post_id]
 
     def post_row(self, post_id: str) -> dict[str, Any]:
         return next(p for p in self.tables["ig_post"] if p["id"] == post_id)
 
     def steps(self, post_id: str) -> dict[str, dict[str, Any]]:
         return {s["step"]: s for s in self.tables["ig_post_step"] if s["post_id"] == post_id}
+
+
+def _as_text(value: Any) -> str:
+    """A stored value as PostgREST writes it in a filter: true/false for a flag."""
+    return str(value).lower() if isinstance(value, bool) else str(value)
 
 
 @pytest.fixture
@@ -527,6 +547,76 @@ def test_a_post_sent_back_on_saturday_is_due_again_on_monday(db: FakeDb) -> None
     assert db.steps(post["id"])["script"]["due_on"] == "2026-12-21"
 
 
+# ------------------------- the new look's step dots (docs/plans/instagram-look.md, 21 Dec 2026)
+def turn_on_new_look(monkeypatch: pytest.MonkeyPatch) -> None:
+    """INSTAGRAM_NEW_LOOK on (it counts only with INSTAGRAM_CALENDAR on); conftest.py starts every
+    test with it off."""
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    monkeypatch.setenv("INSTAGRAM_NEW_LOOK", "on")
+
+
+def test_with_the_new_look_today_rows_carry_their_posts_six_steps_in_order(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn_on_new_look(monkeypatch)
+    post = put_in_calendar(publish_day="2026-12-19")
+    db.tables["ig_post_step"].reverse()  # the database gives no order
+
+    rows = [i for g in service.today_page("all", "", NOW)["groups"].values() for i in g]
+
+    assert rows, "the post has steps due this week"
+    assert data.POST_STEP_DOTS == "steps:ig_post_step(step,state,due_on)"  # the due day: late dots
+    for row in rows:
+        assert [s["step"] for s in row["steps"]] == list(workflow.STEPS)
+        assert all({"step", "state", "due_on"} <= set(s) for s in row["steps"])
+    script = next(s for s in rows[0]["steps"] if s["step"] == "script")
+    assert script["due_on"] == db.steps(post["id"])["script"]["due_on"]
+
+
+def test_with_the_new_look_the_work_lists_carry_the_steps_too(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn_on_new_look(monkeypatch)
+    put_in_calendar(publish_day="2026-12-19")
+
+    page = service.work_page("all", "verification", 0, NOW)
+
+    assert [len(i["steps"]) for i in page["items"]] == [6]
+
+
+def test_without_the_new_look_rows_do_not_read_the_posts_steps(db: FakeDb) -> None:
+    put_in_calendar(publish_day="2026-12-19")
+
+    today = service.today_page("all", "", NOW)
+    work = service.work_page("all", "verification", 0, NOW)
+
+    rows = [i for g in today["groups"].values() for i in g] + work["items"]
+    assert rows and not any("steps" in i for i in rows)
+
+
+def test_with_the_new_look_a_post_missing_a_step_still_shows_the_other_five(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    turn_on_new_look(monkeypatch)
+    post = put_in_calendar(publish_day="2026-12-19")
+    db.tables["ig_post_step"] = [
+        s for s in db.tables["ig_post_step"] if (s["post_id"], s["step"]) != (post["id"], "idea")
+    ]
+
+    rows = [i for g in service.today_page("all", "", NOW)["groups"].values() for i in g]
+
+    assert rows and all([s["step"] for s in r["steps"]] == list(workflow.STEPS[1:]) for r in rows)
+    assert f"post {post['id']} has 5 of its 6 steps" in caplog.text
+
+
+def test_the_new_look_waits_for_the_instagram_module(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INSTAGRAM_NEW_LOOK", "on")
+    monkeypatch.delenv("INSTAGRAM_CALENDAR", raising=False)
+    assert not new_look_on()
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    assert new_look_on()
+
+
 # --------------------------------- the calmer panel's two rules (plan phase C, 18 Dec 2026)
 def turn_on_calmer_panel(monkeypatch: pytest.MonkeyPatch) -> None:
     """INSTAGRAM_STAGE_PANEL on (it counts only with INSTAGRAM_CALENDAR on); conftest.py starts
@@ -836,6 +926,89 @@ def test_a_lead_time_stored_as_a_bare_number_falls_back_and_says_why(
 
     assert page["lead_times"]["reel"]["idea"] == 14
     assert "lead times for reel" in caplog.text
+
+
+# ------------------------------- Content and lists of 15 (docs/plans/instagram-content-board.md)
+def idea(title: str) -> str:
+    body = {"id": str(uuid.uuid4()), "brand": "ridhi", "title": title}
+    made = service.create_idea(body, ALICE, NOW)
+    return str(made["idea"]["id"])
+
+
+def test_content_answers_each_column_exactly_as_its_own_page_does(db: FakeDb) -> None:
+    put_in_calendar()
+    idea("Napkin folds for a winter table")
+    shelved = idea("Last year's gift guide")
+    version = service.content_page("all", NOW)["ideas"]["ideas"][0]["version"]
+    service.update_idea(shelved, {"archived": True, "version": version}, ALICE, NOW)
+
+    board = service.content_page("all", NOW)
+
+    assert board["ideas"] == service.ideas_page("all", False, 0, NOW)
+    titles = [i["title"] for i in board["ideas"]["ideas"]]
+    assert "Napkin folds for a winter table" in titles
+    assert "Last year's gift guide" not in titles, "open ideas only"
+    for kind in ("scripting", "shoot", "verification"):
+        assert board[kind] == service.work_page("all", kind, 0, NOW), kind
+
+
+def test_content_reads_the_lists_and_the_team_once_for_all_four_columns(db: FakeDb) -> None:
+    put_in_calendar()
+    db.calls.clear()
+
+    service.content_page("all", NOW)
+
+    assert db.calls.count(("GET", "ig_list_item")) == 1
+    assert db.calls.count(("GET", "ig_setting")) == 1
+    assert db.calls.count(("GET", "ig_idea")) == 1
+    assert db.calls.count(("GET", "ig_post_step")) == 3, "one read per work column"
+
+
+def test_lists_come_fifteen_to_a_page_and_say_so(db: FakeDb) -> None:
+    for n in range(17):
+        idea(f"Idea {n:02d}")
+
+    first = service.ideas_page("all", False, 0, NOW)
+    second = service.ideas_page("all", False, 1, NOW)
+
+    assert (len(first["ideas"]), len(second["ideas"])) == (15, 2)
+    assert first["total"] == 17 and first["page_size"] == 15
+    assert not {i["id"] for i in first["ideas"]} & {i["id"] for i in second["ideas"]}
+
+
+def test_a_work_list_comes_fifteen_to_a_page(db: FakeDb) -> None:
+    for n in range(16):
+        put_in_calendar(title=f"Post {n:02d}")
+
+    page = service.work_page("all", "scripting", 0, NOW)
+
+    assert len(page["items"]) == 15 and page["total"] == 16 and page["page_size"] == 15
+
+
+def test_the_content_route_answers_not_found_while_its_switch_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    monkeypatch.setattr(api, "require_perm", lambda request, level: {"access": "full"})
+
+    with pytest.raises(HttpError) as refused:
+        api.content(None, "all")  # type: ignore[arg-type]
+
+    assert refused.value.status == 404 and "INSTAGRAM_CONTENT_PAGE" in str(refused.value)
+
+
+def test_the_content_route_answers_the_board_while_its_switch_is_on(
+    db: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    monkeypatch.setenv("INSTAGRAM_CONTENT_PAGE", "on")
+    monkeypatch.setattr(api, "require_perm", lambda request, level: {"access": "view"})
+    put_in_calendar()
+
+    board = api.content(None, "ridhi")  # type: ignore[arg-type]
+
+    assert set(board) == {"ideas", "scripting", "shoot", "verification"}
+    assert board["scripting"]["total"] == 1
 
 
 # ------------------------------------------------------------------ the switch

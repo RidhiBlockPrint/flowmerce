@@ -38,7 +38,15 @@ from ..seo.integrations import claude
 from ..seo.services import ai_budget
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import agent_budget, brief_winners, products, version_briefs, version_words
+from . import (
+    agent_budget,
+    brief_winners,
+    creative_groups,
+    newdb,
+    products,
+    version_briefs,
+    version_words,
+)
 from .config import in_dollars_on, store_for, version_briefs_on
 from .service import InputError
 
@@ -134,12 +142,27 @@ def _check_kind(kind: str) -> None:
 
 def _sheet(brand: str, kind: str, today: date) -> dict[str, Any]:
     """The rule-built sheet from the live ad figures (the Ads answers are kept 5 minutes)."""
+    ads, extras, context = _facts(brand, today)
+    picked = _picked_quietly(brand, kind)
+    return version_briefs.build(kind, ads, extras, context | {"picked": picked})
+
+
+def _facts(
+    brand: str, today: date
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], dict[str, Any]]:
+    """What both kinds' sheets are built from: the ads, Creative's facts per ad and the rest of
+    version_briefs.build's context, without the hand picks. Read side by side."""
     from ..ads import service as ads_service
+    from . import service
 
     frm = (today - timedelta(days=PERIOD_DAYS)).isoformat()
-    ads = ads_service.creatives(brand, frm, None)["ads"]
-    where = ads_service.launch_map(brand)
-    every = ads_service.every_ad_lifetime(brand)
+    found, where, every, offer = service._side_by_side(
+        lambda: ads_service.creatives(brand, frm, None),
+        lambda: ads_service.launch_map(brand),
+        lambda: ads_service.every_ad_lifetime(brand),
+        lambda: _live_offer_quietly(brand),
+    )
+    ads = found["ads"]
     launch: dict[str, dict[str, Any]] = {}
     for x in where["launch"]:
         launch.setdefault(x["product_line"], x)
@@ -150,10 +173,117 @@ def _sheet(brand: str, kind: str, today: date) -> dict[str, Any]:
         "every_ad": every["ads"],
         "links": every["links"],
         "account_id": every["account_id"],
-        "picked": _picked_quietly(brand, kind),
-        "live_offer": _live_offer_quietly(brand),
+        "live_offer": offer,
     }
-    return version_briefs.build(kind, ads, _extras(brand, ads, today), context)
+    return ads, _extras(brand, ads, today), context
+
+
+# ------------------------------------------------------------------ for the To make board
+def winners_to_version(brand: str) -> list[dict[str, Any]]:
+    """Every winner of both kinds with its versions, for the board's suggestions (cards.py). Kept
+    like an Ads answer; callers must not change it."""
+    from ..ads import data as ads_data
+
+    today = _today(brand)
+    return ads_data.answer(
+        ("winners_to_version", brand, today, newdb.judging_saves()),
+        lambda: _blocks(brand, today, None),
+    )
+
+
+def blocks_of(brand: str, ad_id: str) -> list[dict[str, Any]]:
+    """What can be made from one ad, whether or not it is on the briefs today: its own kind's
+    versions, and the one the other kind makes from it. Empty for a catalogue ad."""
+    if not re.fullmatch(r"\d{1,30}", ad_id):
+        raise InputError(f"Unknown ad {ad_id!r}: reload the page.")
+    return [b for b in _blocks(brand, _today(brand), ad_id) if b["ad_id"] == ad_id]
+
+
+def one_version(brand: str, item_id: str, ad_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """One version of an ad: the winner's block and the row, with what the team saved for it."""
+    for block in blocks_of(brand, ad_id):
+        for row in block["rows"]:
+            if row["item_id"] == item_id:
+                found, _state = _saved_quietly(brand, [item_id])
+                saved = found.get(item_id)
+                if saved and not _saved_for(brand, item_id, ad_id):
+                    saved = None
+                _merge(row, saved, block, _today(brand))
+                return block, row
+    raise InputError("That version cannot be made from this ad any more: reload the page.")
+
+
+def _saved_for(brand: str, item_id: str, ad_id: str) -> bool:
+    """Whether what the team saved for this version is about this ad. It is kept by code only, and
+    two ads can share a code (CR13), so words written for one video must not start the card of
+    another (reviewer, 22 Dec 2026). It is this ad's when every ad of the code is a copy of it, or
+    when the brief page makes the version from it or a copy."""
+    kind, version = item_id.split(":", 1)
+    code = version.rsplit("-", 1)[0].upper()
+    copies = _copies(ad_id, _creatives(brand))
+    context = _facts(brand, _today(brand))[2]
+    same_code = {a["id"] for a in context["every_ad"] if str(a.get("code") or "").upper() == code}
+    if same_code <= copies:
+        return True
+    return any(
+        block["ad_id"] in copies and any(r["item_id"] == item_id for r in block["rows"])
+        for block in _sheet(brand, kind, _today(brand))["winners"]
+    )
+
+
+def _creatives(brand: str) -> dict[str, str]:
+    """The creative each of the store's ads is a copy of, as Winners counts copies."""
+    from . import service, tagging
+
+    return service._alone_when_nameless(
+        creative_groups.creative_by_store_ad(tagging.store_ads(brand))
+    )
+
+
+def _copies(ad_id: str, creatives: dict[str, str]) -> set[str]:
+    """The ids of an ad and its copies; an ad the store list does not have stands alone."""
+    return set(creative_groups.copies_of(ad_id, creatives)) if ad_id in creatives else {ad_id}
+
+
+def _blocks(brand: str, today: date, ad_id: str | None) -> list[dict[str, Any]]:
+    """The winner blocks of both kinds (`ad_id`: with that ad among them; else a code shows its ad
+    that won), without Christmas versions (owner, 22 Dec 2026), each with whether its ad won, its
+    picture, product and the live offer."""
+    from . import tagging
+
+    ads, extras, context = _facts(brand, today)
+    pictures = tagging.store_ads(brand)
+    creatives = _creatives(brand)
+    every, win_roas = context["every_ad"], context["win_roas"]
+
+    def won(ad: str) -> bool:
+        return brief_winners.has_won(_copies(ad, creatives), every, ads, win_roas)
+
+    out = []
+    for kind in version_briefs.KINDS:
+        picked = {ad_id} if ad_id else _picked_quietly(brand, kind)
+        if not ad_id:
+            picked = picked | brief_winners.winners_not_shown(every, win_roas, picked, won)
+        for block in version_briefs.build(kind, ads, extras, context | {"picked": picked})[
+            "winners"
+        ]:
+            rows = [r for r in block["rows"] if r["type"] != "christmas"]
+            if not rows:
+                continue
+            ad = block["ad_id"]
+            out.append(
+                block
+                | {
+                    "rows": rows,
+                    "won": won(ad),
+                    "picture": (pictures.get(ad) or {}).get("thumbnail_url"),
+                    "product_handle": extras.get(ad, {}).get("product_handle"),
+                    "live_offer": context["live_offer"],
+                    "confirmed_claims": sorted(_confirmed_claims(brand)),
+                    "claims_live_offer": context["live_offer"] or "",
+                }
+            )
+    return out
 
 
 def _confirmed_claims(brand: str) -> frozenset[str]:
@@ -185,7 +315,8 @@ def _extras(brand: str, ads: list[dict[str, Any]], today: date) -> dict[str, dic
 
     lines = tuple(sorted((a["id"], a.get("product_line") or "") for a in ads))
     return ads_data.answer(
-        ("version_extras", brand, today, lines), lambda: _build_extras(brand, dict(lines), today)
+        ("version_extras", brand, today, lines, newdb.judging_saves()),
+        lambda: _build_extras(brand, dict(lines), today),
     )
 
 
@@ -196,11 +327,14 @@ def _build_extras(brand: str, lines: dict[str, str], today: date) -> dict[str, d
     rows, source, _currency = service._rows(brand, today - timedelta(days=PERIOD_DAYS), today)
     if source == "demo":
         return {}
-    by_handle = products.by_handle(brand)
-    collections = products.collections(brand)
-    found = p.ad_performance(
-        rows, tagging.tags_by_ad(brand), by_handle, [], service.rules(brand)["rule"], collections
+    by_handle, collections, tags, setup = service._side_by_side(
+        lambda: products.by_handle(brand),
+        lambda: products.collections(brand),
+        lambda: tagging.tags_by_ad(brand),
+        lambda: service.rules(brand),
     )
+    shown = service._shown_tags(brand, rows, tags, source)  # copies share theirs (22 Dec 2026)
+    found = p.ad_performance(rows, shown, by_handle, [], setup["rule"], collections)
     out: dict[str, dict[str, Any]] = {}
     for ad in found:
         handle = ad["tags"].get("product")

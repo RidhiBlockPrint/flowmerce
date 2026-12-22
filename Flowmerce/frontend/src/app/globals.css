@@ -338,6 +338,8 @@ h1, h2, h3, h4 { margin: 0; font-weight: 400; }
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
 .t th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11.5px; letter-spacing: 0.02em; padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); white-space: nowrap; position: sticky; top: 0; z-index: 1; }
+/* Ads Manager's longer names (19 Dec 2026) take two lines instead of widening the table. */
+.t.ads-names th { white-space: normal; vertical-align: bottom; }
 .t th.sortable { cursor: pointer; user-select: none; }
 .t th.sortable:hover { color: var(--ink); }
 .t td { padding: 10px 12px; border-bottom: 1px solid var(--line-2); vertical-align: middle; }
@@ -1524,6 +1526,8 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 @media (max-width: 1000px) { .ov-two { grid-template-columns: minmax(0, 1fr); } }
 .ov-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 @media (max-width: 640px) { .ov-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Five steps on a phone: the last one takes the whole row, so no half row is left empty. */
+@media (max-width: 640px) { .ov-steps.five > :last-child { grid-column: 1 / -1; } }
 @media (min-width: 641px) { .ov-steps.five { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 .ov-step-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .ov-step-pct { font-size: 15px; color: var(--muted); }
@@ -1644,19 +1648,28 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .hm-c[class*=" h"] { border-color: transparent; }
 .hm-legend { display: flex; align-items: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
 .hm-legend .hm-c { width: 14px; height: 12px; display: inline-block; }
-/* Best hours card: its own height with small fixed boxes (owner, 17 Dec 2026: "thoda small karo"); it no longer
- * stretches to the taller card beside it. "Best pages now" sits under it and, as the column's last section, fills the
- * rest of the height, so the column still ends level with the card beside it (owner rule of 24 Nov 2026). */
-.ov-stack { gap: 18px; }
-.ov-best-path { width: 100%; max-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Top pages (owner, 19 Dec 2026): one line per page, a long address ending in "…" (the full one on hover); on a phone
+ * the address has its own line and its five figures sit under it. */
+.ov-pages { width: 100%; border-collapse: collapse; }
+.ov-pages th { padding: 6px 8px; }
+.ov-pages td { padding: 8px; }
+@media (min-width: 1001px) { .ov-pages th { white-space: nowrap; } }
+.ov-pages tbody tr { border-top: 1px solid var(--line); }
+.ov-page-path { width: 100%; max-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 640px) {
-  .ov-best tr { display: grid; grid-template-columns: minmax(0, 1fr) 60px 68px 108px; }
-  .ov-best tr > :first-child { grid-column: 1 / -1; }
-  .ov-best tr > :nth-child(2) { grid-column: 2; }
-  .ov-best-path { max-width: none; white-space: normal; overflow-wrap: anywhere; }
+  .ov-pages tr { display: grid; grid-template-columns: 64fr 62fr 48fr 48fr 58fr; column-gap: 4px; }
+  .ov-pages .ov-pts { display: none; }
+  .ov-pages tr > :first-child { grid-column: 1 / -1; }
+  .ov-pages th, .ov-pages td { padding-left: 0; padding-right: 0; }
+  .ov-pages thead tr { align-items: end; }
+  .ov-pages td:first-child { padding-bottom: 0; }
+  .ov-page-path { max-width: none; white-space: normal; overflow-wrap: anywhere; }
 }
-/* With no Best pages card (no page has enough visits and a sale, an error, an older server) Best hours is the column's
- * last section and grows: then its day rows grow with it, as before, instead of leaving blank space in the card. */
+.ov-journey-sub { font-size: 15px; margin: 0 0 10px; }
+.hb-journey { margin: 0 0 14px; }
+/* Best hours is its column's only card since "Best pages now" moved into Top pages (19 Dec 2026): it fills the column, its
+ * day rows growing with it, so it ends level with the card beside it (owner rule of 24 Nov 2026) without blank space. */
+.ov-stack { gap: 18px; }
 .ov-stack > .ov-heat-card:last-child { display: flex; flex-direction: column; }
 .ov-stack > .ov-heat-card:last-child .heatmap-wrap { flex: 1 1 auto; display: flex; }
 .ov-stack > .ov-heat-card:last-child .heatmap { flex: 1 1 auto; }
@@ -2387,7 +2400,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
     font-size: 13px; white-space: normal; }
   .ads-cmp-table td:first-child { grid-column: 1 / -1; flex-direction: row; justify-content: flex-start; max-width: none; }
   .ads-cmp-sub { display: none; }
-  .ads-cmp-table td:not(:first-child)::before { content: attr(data-label); font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .ads-cmp-table td:not(:first-child)::before { content: attr(data-label); text-align: left; font-size: 11.5px; font-weight: 600; color: var(--muted); }
   .ads-cmp-table .ads-cmp-total { background: var(--surface-2); }
   .ads-cmp-table .ads-cmp-total td { background: none; }
   .ads-cmp-table .ads-cmp-off td:last-child { grid-column: 1 / -1; }
@@ -2779,6 +2792,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .learn-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; }
 .learn-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .learn-text { flex: 1; min-width: 0; }
+.learn-caution { display: block; }
 .learn-add { display: flex; gap: 8px; align-items: center; }
 .learn-add .input { flex: 1; min-width: 0; width: auto; }
 .learn-add .select { flex: none; width: 170px; }
@@ -3339,8 +3353,8 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .tt-team-row > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
 }
 
-/* ---------- Ads > Audiences (owner, 18 Dec 2026): four answers, an age and gender grid, lists with a Meta ROAS bar.
-   The server names each row's colour ("tone"): above / below the list's Meta ROAS, weak, no_sale, unjudged. ---------- */
+/* ---------- Ads > Audiences (owner, 18 Dec 2026): four answers, an age and gender grid, lists with a Purchase ROAS bar.
+   The server names each row's colour ("tone"): above / below the list's Purchase ROAS, weak, no_sale, unjudged. ---------- */
 .aud-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
 .aud-top .select { min-width: 200px; font-weight: 600; }
 .aud-how { flex-basis: 100%; color: var(--muted); }
@@ -3403,9 +3417,11 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ig-stages { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; list-style: none; margin: 0; padding: 0; }
 .ig-stage { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); text-align: center; min-width: 0; }
 .ig-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface); }
-.ig-stage.done .ig-dot { background: var(--ok); border-color: var(--ok); }
-.ig-stage.skipped .ig-dot { border-style: dashed; border-color: var(--muted); }
+/* The rows' small step dots (.ig-dots, the Instagram look below) share these colours. */
+.ig-stage.done .ig-dot, .ig-dots > .done { background: var(--ok); border-color: var(--ok); }
+.ig-stage.skipped .ig-dot, .ig-dots > .skipped { border-style: dashed; border-color: var(--muted); }
 .ig-stage.current { color: var(--ink); font-weight: 700; }
+.ig-dots > .current { background: var(--info); border-color: var(--info); }
 .ig-stage.current .ig-dot { border-color: var(--info); background: var(--info); box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--info); }
 .ig-preview { margin: 0; white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .ig-checks > summary, .ig-section > summary { cursor: pointer; }
@@ -3486,4 +3502,305 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 @media (max-width: 560px) {
   .dec { grid-template-columns: minmax(0, 1fr); padding: 14px; }
   .dec-foot .btn { width: 100%; justify-content: center; }
+}
+
+/* Instagram: the Flowmerce look (owner, 21 Dec 2026; docs/plans/instagram-look.md, phase A), while INSTAGRAM_NEW_LOOK is
+   on. Today's plan card borrows the Ads plan card (.ads-plan); rows show the format, the title, the post's six step dots
+   and the person. Colours are theme colours only, never Instagram's. */
+.ig-plan-title { font-family: var(--serif); font-weight: 400; font-size: 22px; margin: 0; }
+.ig-plan-controls { margin-left: auto; white-space: nowrap; }
+.ig-plan-body { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 28px; }
+.ig-plan-figs { display: grid; grid-template-columns: repeat(3, minmax(96px, auto)); gap: 4px 28px; }
+.ig-fig { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ig-fig-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.ig-tone-low { background: var(--theme-low-strong); } .ig-tone-usual { background: var(--theme-usual-strong); }
+.ig-tone-good { background: var(--theme-good-strong); }
+.ig-plan-line { margin: 0; color: var(--ink-2); font-size: 14.5px; max-width: 52ch; }
+.ig-plan-foot { display: flex; flex-wrap: wrap; gap: 6px 18px; padding-top: 10px; border-top: 1px solid var(--line-2); }
+.ig-rows { list-style: none; margin: 0; padding: 0; }
+.ig-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line-2); }
+.ig-rows > .ig-row:first-child { border-top: 0; }
+.ig-format { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-3); color: var(--ink-2); }
+.ig-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ig-row-title { border: 0; background: none; padding: 0; font: inherit; font-weight: 650; color: var(--ink); text-align: left; cursor: pointer;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ig-row-title:hover { text-decoration: underline; }
+.ig-row-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; font-size: 12.5px; color: var(--muted); }
+.ig-row-sub b { color: var(--ink-2); font-weight: 650; }
+.ig-row-tail { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.ig-dots { display: inline-flex; align-items: center; gap: 3px; list-style: none; margin: 0; padding: 0; }
+.ig-dots > * { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--surface); }
+.ig-dots > .late { background: var(--crit); border-color: var(--crit); }
+.ig-person { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); max-width: 150px; }
+.ig-person-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ig-initials { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 700;
+  background: var(--theme-primary-soft); color: var(--theme-primary); }
+@media (max-width: 760px) {
+  .ig-plan-controls { margin-left: 0; width: 100%; }
+  .ig-plan-figs { width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 12px; }
+  .ig-row { grid-template-columns: 34px minmax(0, 1fr); }
+  .ig-row-tail { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
+}
+/* Phase B, the Calendar (owner, 21 Dec 2026): the Filters chips, folded past weeks, step dots on cards, format figures
+   and the Feed preview (a profile grid in the pillars' own Lists colours, --ig-pillar; none = --theme-neutral). */
+.ig-filter-box { padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface-2); }
+.ig-fold { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border: 1px dashed var(--line);
+  border-radius: 12px; background: var(--surface-2); font: inherit; font-size: 13px; font-weight: 600; color: var(--ink-2); cursor: pointer; text-align: left; }
+.ig-fold:hover { border-color: var(--muted); }
+/* The dots sit at the end of the card's foot, and drop to a line of their own in a narrow day. */
+.ig-card-foot:has(> .ig-dots) { flex-wrap: wrap; row-gap: 2px; }
+.ig-card .ig-dots { margin-left: auto; gap: 2px; } .ig-card .ig-dots > * { width: 7px; height: 7px; border-width: 1px; }
+.ig-format-figs { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.ig-format-fig { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; }
+.ig-format-fig .ig-format { width: 24px; height: 24px; border-radius: 7px; }
+.ig-feed-wrap { display: grid; grid-template-columns: minmax(0, 620px) minmax(200px, 1fr); gap: 20px; }
+.ig-feed { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; list-style: none; margin: 0; padding: 0; }
+.ig-tile { width: 100%; aspect-ratio: 4 / 5; display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 0; border-top: 4px solid var(--ig-pillar, var(--theme-neutral));
+  border-radius: 4px; background: color-mix(in srgb, var(--ig-pillar, var(--theme-neutral)) 22%, var(--surface)); color: var(--ink); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.ig-tile:hover { background: color-mix(in srgb, var(--ig-pillar, var(--theme-neutral)) 34%, var(--surface)); }
+.ig-tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.ig-tile-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ig-tile .ig-format { width: 28px; height: 28px; background: var(--surface); }
+.ig-tile-title { font-size: 13px; font-weight: 650; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+.ig-tile-day { margin-top: auto; font-size: 11.5px; color: var(--ink-2); }
+.ig-feed-side { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface-2); }
+.ig-feed-key { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ig-feed-key li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.ig-swatch { width: 12px; height: 12px; border-radius: 3px; background: var(--ig-pillar, var(--theme-neutral)); display: inline-block; }
+@media (max-width: 900px) {
+  .ig-feed-wrap { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .ig-tile { padding: 6px; gap: 4px; }
+  .ig-tile .ig-format { width: 22px; height: 22px; }
+  .ig-tile-title { font-size: 11px; -webkit-line-clamp: 3; }
+  .ig-fold { flex-direction: column; align-items: flex-start; gap: 2px; }
+}
+/* Phase C, the post preview on the full post (owner, 21 Dec 2026): a phone-shaped card in a column beside the fields,
+   held in view while they scroll (its column runs the fields' height, the card stays its own); under them on a phone.
+   The frame is the pillar's own Lists colour (--ig-pillar; none = --theme-neutral); a Story's bars show how far through. */
+.ig-full-main { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: stretch; min-width: 0; }
+.ig-phone-col { min-width: 0; }   /* the card's column: as tall as the fields, so the card can stay in view */
+.ig-phone { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line);
+  border-radius: 22px; background: var(--surface); box-shadow: var(--shadow-1);
+  max-height: calc(100vh - 150px); overflow-y: auto; }   /* a long caption scrolls inside the card, clear of the title and the save bar */
+.ig-phone-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ig-phone-avatar { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--surface); box-shadow: 0 0 0 2px var(--theme-peach), 0 0 0 4px var(--theme-primary-soft); }
+.ig-phone-avatar .brand-dot { width: 14px; height: 14px; }
+.ig-phone-name { flex: 1 1 auto; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ig-phone-head .ig-format { width: 26px; height: 26px; }
+/* The shape is the frame's least size: long words make it taller rather than being cut off. */
+.ig-phone-frame { position: relative; flex: none; display: flex; flex-direction: column; justify-content: safe center; gap: 10px; padding: 26px 16px 18px; border-radius: 10px;
+  background: color-mix(in srgb, var(--ig-pillar, var(--theme-neutral)) 30%, var(--surface)); overflow-wrap: anywhere; }
+.ig-phone-frame.feed { aspect-ratio: 4 / 5; }
+.ig-phone-frame.tall { aspect-ratio: 9 / 16; width: 82%; margin: 0 auto; }
+.ig-phone-hook { margin: 0; font-family: var(--serif); font-size: 18px; font-weight: 650; line-height: 1.25; color: var(--ink); white-space: pre-line; }
+.ig-phone-text { margin: 0; align-self: flex-start; max-width: 100%; padding: 4px 8px; border-radius: 6px; background: var(--surface); font-size: 13px; line-height: 1.35;
+  color: var(--ink); white-space: pre-line; }
+.ig-phone-empty { margin: 0; font-size: 13px; color: var(--muted); text-align: center; }
+.ig-phone-sticker { align-self: center; padding: 6px 12px; border-radius: 999px; background: var(--surface); font-size: 12.5px; font-weight: 650; }
+.ig-phone-asset { font-size: 11.5px; color: var(--ink-2); }
+.ig-story-bars { position: absolute; top: 8px; left: 10px; right: 10px; display: flex; gap: 3px; }
+.ig-story-bars i { flex: 1 1 0; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 18%, transparent); }
+.ig-story-bars i.seen { background: var(--ink); }
+.ig-story-nav { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.ig-phone-under { display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.ig-phone-under p { margin: 0; }
+.ig-phone-caption { white-space: pre-line; }
+.ig-phone-more { padding: 0; border: 0; background: none; font: inherit; color: var(--muted); cursor: pointer; }
+.ig-phone-more:hover { color: var(--ink); text-decoration: underline; }
+.ig-phone-tags { color: var(--theme-primary); }
+.ig-phone-pinned { padding-top: 6px; border-top: 1px solid var(--line-2); color: var(--ink-2); }
+.ig-phone-note { margin: 0; font-size: 11.5px; color: var(--muted); }
+@media (max-width: 760px) {
+  .ig-full-main { grid-template-columns: minmax(0, 1fr); }
+  .ig-phone { position: static; max-width: 340px; width: 100%; margin: 0 auto; max-height: none; overflow: visible; }
+}
+/* Phase D, Creators and Collaborations (owner, 21 Dec 2026): the creator ring (initials, ringed in warm theme colours
+   once a gift was sent: never the figure colours, which say how a number did), followers with a short bar on a log scale
+   (--ig-bar, 0 to 1), engagement with a dot in the figure colours, and the results as tiles with their rates under them. */
+.ig-creator-cell { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.ig-creator-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.ig-ring { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--line-2); }
+.ig-ring.warm { background: conic-gradient(from 200deg, var(--theme-peach), var(--theme-primary), var(--theme-peach)); }
+/* 32 px ring, 24 px initials, 2 px surface gap: a 2 px band of the ring shows. */
+.ig-ring .ig-initials { width: 24px; height: 24px; box-shadow: 0 0 0 2px var(--surface); }
+.ig-followers { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.ig-bar { position: relative; display: block; width: 64px; height: 4px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
+.ig-bar::after { content: ''; position: absolute; inset: 0 auto 0 0; width: calc(var(--ig-bar, 0) * 100%); border-radius: 2px; background: var(--theme-primary); }
+.ig-eng { display: inline-flex; align-items: center; gap: 6px; }
+.ig-res { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; }
+.ig-res-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@container (max-width: 620px) { .ig-res-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ig-res-figs .kpi { padding: 10px 12px; box-shadow: none; }
+/* A figure never breaks inside itself; a sales figure in two currencies takes one line per currency. */
+.ig-res-figs .kpi-value { font-size: 22px; }
+.ig-res-figs .kpi-value > span { display: block; white-space: nowrap; }
+@container (max-width: 360px) { .ig-res-figs .kpi-value { font-size: 18px; } }
+.ig-res-figs .kpi-value.na { font-size: 16px; }
+.ig-res-rates { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--ink-2); }
+.ig-res-rates b { color: var(--ink); }
+/* Sales from our own links (owner, 21 Dec 2026): the format table and the top links side by side, one under the other
+   on a narrow screen. */
+.ig-link-sales { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+/* Instagram > Content (owner, 21 Dec 2026; docs/plans/instagram-content-board.md): four columns in the order the work
+   goes, two by two on a middle width, one under the other on a phone. Columns share a height, so the board has no
+   ragged gaps; a narrow column puts a row's dots, person and buttons under its title. */
+.ig-board-frame { container-type: inline-size; }
+/* Lists: who usually does each step (owner, 22 Dec 2026; the same plan, 3.3). */
+.ig-people { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px 14px; }
+.ig-people-note { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--line-2); }
+/* The month's focus above the ideas (owner, 22 Dec 2026; docs/plans/instagram-content-planner-fixes.md, 3.1). */
+.ig-focus { margin: 0 0 16px; }
+.ig-focus-stores { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px 28px; }
+.ig-focus section { display: grid; gap: 10px; align-content: start; min-width: 0; font-size: 13px; line-height: 1.45; }
+.ig-focus p { margin: 0; }
+.ig-focus-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ig-focus-head h3 { margin: 0; font-size: 15px; }
+.ig-focus dl { margin: 0; display: grid; gap: 8px; }
+.ig-focus dt { color: var(--muted); font-size: 12px; }
+.ig-focus dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.ig-focus-hint { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--line-2); font-size: 13px; line-height: 1.45; }
+.ig-week-late { color: var(--crit); }
+/* Shoot days (owner, 22 Dec 2026; the same plan, 3.4): full-width cards, soonest day first; what to have ready beside the
+   day's posts, above them on a phone. */
+.ig-days { display: grid; gap: 16px; font-size: 13px; line-height: 1.45; }
+.ig-days > .card { margin: 0; }
+.ig-days ul { list-style: none; margin: 0; padding: 0; }
+.ig-days h3 { margin: 0 0 8px; font-size: 14px; }
+.ig-day { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px 28px; }
+.ig-day-ready { padding: 12px 14px; border-radius: 10px; background: var(--line-2); overflow-wrap: anywhere; }
+.ig-day-ready dl { margin: 0; display: grid; gap: 10px; }
+.ig-day-ready dt { color: var(--muted); font-size: 12px; }
+.ig-day-ready dd { margin: 0; }
+.ig-day-places { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px 28px; align-content: start; }
+.ig-day-posts > li { display: grid; gap: 4px; justify-items: start; padding: 10px 0; border-top: 1px solid var(--line-2); }
+.ig-day-posts > li:first-child { border-top: 0; padding-top: 0; }
+.ig-day-posts .is-waiting .ig-row-title { color: var(--muted); font-weight: 500; }
+.ig-day-posts select { width: min(100%, 260px); }
+.ig-day-why, .ig-day-late { color: var(--crit); }
+.ig-day-late { display: block; }
+.ig-day-offers { display: grid; gap: 14px; }
+.ig-day-offers > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px 16px; }
+.ig-day-offers > li + li { padding-top: 14px; border-top: 1px solid var(--line-2); }
+.ig-day-offers > li > div { flex: 1 1 260px; display: grid; gap: 4px; }
+.ig-day-ticks, .ig-day-stayed { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
+.ig-day-ticks label { display: flex; gap: 10px; align-items: baseline; cursor: pointer; }
+@media (max-width: 760px) { .ig-day { grid-template-columns: minmax(0, 1fr); } }
+@media print { .ig-day-post { break-before: page; } }
+/* This week's ideas above the board (owner, 22 Dec 2026; docs/plans/instagram-content-engine.md). */
+.ig-week { margin: 0 0 16px; }
+.ig-week-grid { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 16px; }
+.ig-week-idea { flex: 1 1 320px; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; border: 1px solid var(--line-2); border-radius: 12px; }
+.ig-week-idea h3 { margin: 0; font-size: 15px; line-height: 1.35; }
+.ig-week-idea p { margin: 0; font-size: 13px; line-height: 1.5; }
+.ig-week-idea dl { margin: 0; display: grid; gap: 8px; font-size: 13px; line-height: 1.45; }
+.ig-week-idea dt { color: var(--muted); font-size: 12px; }
+.ig-week-idea dd { margin: 0; overflow-wrap: anywhere; }
+.ig-week-source { margin-right: 8px; text-decoration: underline; }
+.ig-week-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line-2); display: grid; gap: 8px; }
+/* A post's script and shot plan (owner, 22 Dec 2026; docs/plans/instagram-content-engine.md, part B). */
+.ig-scripts { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 8px; }
+.ig-scripts button { width: 100%; height: 100%; display: grid; gap: 6px; padding: 10px 12px; text-align: left; font: inherit; font-size: 13px; line-height: 1.35;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); border-radius: 10px; cursor: pointer; }
+.ig-scripts button:hover { border-color: var(--accent); }
+.ig-script { display: grid; gap: 12px; min-width: 0; }
+.ig-script p { margin: 0; }
+.ig-script-idea { display: grid; gap: 4px; font-size: 13px; line-height: 1.45; }
+.ig-script-openings { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.ig-script-openings legend { padding: 0; margin-bottom: 6px; color: var(--muted); font-size: 12px; }
+.ig-script-openings label { display: flex; gap: 8px; align-items: baseline; line-height: 1.4; }
+.ig-script-rows { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line-2); font-size: 13px; line-height: 1.45; }
+.ig-script-rows > li { border-top: 1px solid var(--line-2); }
+.ig-script-rows details { padding: 10px 0; }
+.ig-script-rows summary, .ig-script-before summary { cursor: pointer; }
+.ig-script-n { display: inline-block; margin-right: 8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ig-script dl, .ig-shoot dl { margin: 8px 0; display: grid; gap: 8px; overflow-wrap: anywhere; }
+.ig-script dt, .ig-shoot dt { color: var(--muted); font-size: 12px; }
+.ig-script dd, .ig-shoot dd { margin: 0; }
+.ig-script-before { font-size: 13px; line-height: 1.45; }
+.ig-script-wrong { margin: 6px 0; padding-left: 18px; color: var(--crit); font-size: 13px; line-height: 1.4; }
+.ig-script-earlier { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; font-size: 13px; }
+.ig-script-earlier > li { display: grid; gap: 6px; }
+.ig-script-earlier p { white-space: pre-wrap; margin: 6px 0; }
+/* A post's final pack (owner, 22 Dec 2026; docs/plans/instagram-content-engine.md, part C). */
+.ig-pack, .ig-pack-box, .ig-pack-links { display: grid; gap: 8px; min-width: 0; }
+.ig-pack { gap: 14px; }
+.ig-pack p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ig-pack h4 { margin: 0; font-size: 13px; }
+.ig-pack .counter { font-size: 12px; }
+/* As tall as its words (browsers without field-sizing show the box's usual rows). */
+.ig-pack-box textarea.input { field-sizing: content; height: auto; min-height: 60px; max-height: 420px; }
+.ig-pack-box details { font-size: 13px; line-height: 1.45; }
+.ig-pack-box summary { cursor: pointer; }
+.ig-pack-box details p { margin: 6px 0; }
+.ig-pack-links { padding-top: 12px; border-top: 1px solid var(--line-2); font-size: 13px; line-height: 1.45; }
+.ig-pack-wrong { color: var(--crit); }
+/* One shot at a time, read from a phone standing beside the camera. */
+.ig-shoot { min-height: 46vh; font-size: 17px; line-height: 1.45; }
+.ig-shoot-action { margin: 0 0 14px; font-size: 21px; font-weight: 600; line-height: 1.3; }
+.ig-shoot-nav { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ig-shoot-nav .btn { min-height: 44px; min-width: 96px; justify-content: center; }
+.ig-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.ig-board-col { display: flex; flex-direction: column; min-width: 0; scroll-margin-top: 72px; container-type: inline-size; }
+.ig-board-col > .card { flex: 1; margin: 0; }
+.ig-board-col.is-focus > .card { box-shadow: 0 0 0 2px var(--accent); }
+@container (max-width: 1180px) { .ig-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 640px) { .ig-board { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 520px) {
+  .ig-board-col .ig-row { grid-template-columns: 34px minmax(0, 1fr); }
+  .ig-board-col .ig-row-tail { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; }
+  .ig-board-col .ig-person-name { display: none; }
+}
+/* Instagram > Gift orders on phones (owner, 21 Dec 2026; docs/plans/instagram-gift-orders.md 1.6): each order and each
+   size becomes a card, its cells labelled from data-label, so Quantity and Cancel are in reach without sideways scrolling. */
+@media (max-width: 640px) {
+  .ig-gift-t thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .ig-gift-t, .ig-gift-t tbody { display: block; }
+  .ig-gift-t tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; padding: 12px 0; border-top: 1px solid var(--line-2); }
+  .ig-gift-t tbody tr:first-child { border-top: 0; }
+  .ig-gift-t td { padding: 0; border: 0; text-align: left; }
+  .ig-gift-t td.ig-gift-wide { grid-column: 1 / -1; }
+  .ig-gift-t td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); }
+}
+@media (min-width: 641px) { .ig-gift-t .ig-gift-items { min-width: 190px; } }
+/* The last check before a real gift is sent (owner, 22 Dec 2026; docs/plans/instagram-gift-go-live.md). */
+.ig-gift-check { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; }
+.ig-gift-check dt { color: var(--muted); }
+.ig-gift-check dd { margin: 0; overflow-wrap: anywhere; }
+/* The Edit brief box on a Reel (owner, 22 Dec 2026; docs/plans/instagram-edit-brief.md). Its tables become one card a row
+   where the box itself is narrow (the side panel, a phone); paper always gets tables, and only the edit brief. */
+.ig-eb { container-type: inline-size; display: flex; flex-direction: column; gap: 14px; padding: 14px; border: 1px solid var(--line-2); border-radius: 12px; font-size: 14px; }
+.ig-eb .callout, .ig-eb .small, .ig-eb .hint { font-size: 13px; }
+.ig-eb-list { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.ig-eb-confirm { display: flex; gap: 10px; align-items: flex-start; }
+.ig-eb-confirm input { margin-top: 3px; }
+.ig-eb-clips { margin: 0; padding: 0; border: 0; min-width: 0; }
+.ig-eb-clips legend { padding: 0; font-weight: 600; }
+.ig-eb-clips ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.ig-eb-clips label { display: flex; gap: 10px; align-items: center; padding: 7px 0; }
+.ig-eb-clips label > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; }
+.ig-eb-rows { display: grid; gap: 14px; min-width: 0; }
+.ig-eb-rows p { margin: 0; }
+.ig-eb-rows section > p { margin-top: 6px; }
+.ig-eb-rows h3 { margin: 0; font-size: 15px; font-weight: 650; }
+.ig-eb-t { margin-top: 6px; font-size: 13.5px; }
+.ig-eb-t td { vertical-align: top; overflow-wrap: break-word; }
+.ig-eb-moment { margin-top: 4px; }
+@container (max-width: 640px) {
+  .ig-eb-t thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .ig-eb-t, .ig-eb-t tbody { display: block; }
+  .t.ig-eb-t tbody tr { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line-2); }
+  .t.ig-eb-t tbody tr:first-child { border-top: 0; }
+  .t.ig-eb-t td { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; padding: 0; border: 0; }
+  .t.ig-eb-t td::before { content: attr(data-label); color: var(--muted); }
+}
+@media print {
+  body:has(> .ig-eb-paper) > .ig-brief:not(.ig-eb-paper) { display: none; }
+  .ig-eb-paper h3 { margin: 8pt 0 2pt; font-size: 12pt; }
+  .ig-eb-paper table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+  .ig-eb-paper th, .ig-eb-paper td { border: 1px solid #999; padding: 3pt 4pt; text-align: left; vertical-align: top; }
+  .ig-eb-paper tr { break-inside: avoid; }
+  .ig-eb-paper section { break-inside: auto; }
 }

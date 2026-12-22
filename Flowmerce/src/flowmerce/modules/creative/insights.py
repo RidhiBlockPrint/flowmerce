@@ -6,7 +6,7 @@ step later writes *words* about these findings; it never produces the numbers.
 
 Two groupings matter for creatives:
   * by format (image, video, carousel): which kind of creative earns its spend
-  * by hook, meaning the first words of the ad's own copy: which opening line holds attention
+  * by hook, meaning the first words of the ad's own caption (the page calls it "Caption opening")
 
 Every group carries `sample_ok`: whether there is enough spend and impressions behind it to be worth
 acting on. A group below that is still returned, marked, rather than hidden.
@@ -19,9 +19,14 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..ads import metrics
+
 # How many words of the ad's copy count as "the hook". The opening line is what a viewer reads or
 # hears first, so ads sharing an opening are compared as one idea.
 HOOK_WORDS = 6
+# A catalogue ad's caption can be Meta's own template ("{{product.name}}"): nobody wrote it.
+TEMPLATE_MARK = "{{"
+UNKNOWN = "unknown"
 
 
 @dataclass
@@ -35,8 +40,10 @@ class Group:
     clicks: int = 0
     purchases: float = 0.0
     purchase_value: float = 0.0
-    video_3s: int = 0
+    video_impressions: int = 0  # of video ads only: a picture has no hook or hold rate
+    video_p25: int = 0
     thruplays: int = 0
+    thruplay_impressions: int = 0  # the video impressions of the days ThruPlays were read for
     ads: int = 0
     examples: list[str] = field(default_factory=list)
 
@@ -58,20 +65,18 @@ class Group:
 
     @property
     def hook_rate(self) -> float | None:
-        """Share of impressions that watched three seconds: did the opening stop the scroll.
+        """Watched 25% of the video ÷ times shown (the media buyer's sheet, as on the Briefs).
 
-        None for a group with no video views at all, which is what an image or a search ad is.
-        A flat 0% there is not a bad hook, it is a metric the format does not have, and returning
-        the number would let a still image come last in a comparison of video openings.
+        None for a group with no video ads. A flat 0% there is not a bad hook, it is a metric the
+        format does not have, and returning the number would let a still image come last in a
+        comparison of video openings.
         """
-        if not self.impressions or not self.video_3s:
-            return None
-        return round(self.video_3s / self.impressions * 100, 2)
+        return metrics.hook_rate(self.video_p25, self.video_impressions)
 
     @property
     def hold_rate(self) -> float | None:
-        """Share of three-second views that reached a thruplay: did the middle hold them."""
-        return round(self.thruplays / self.video_3s * 100, 2) if self.video_3s else None
+        """ThruPlays ÷ times shown: did the video hold them (see `hold_rate`)."""
+        return hold_rate(self.thruplays, self.thruplay_impressions, self.video_impressions)
 
     def sample_ok(self, min_impressions: int, min_spend: float) -> bool:
         """Whether there is enough behind this group to act on it."""
@@ -97,6 +102,16 @@ class Group:
         }
 
 
+def hold_rate(
+    thruplays: float, thruplay_impressions: float, video_impressions: float
+) -> float | None:
+    """ThruPlays ÷ times shown, in percent. None when ThruPlays were not read for some of the days:
+    a share of half the period would read as a figure for all of it (owner, 22 Dec 2026)."""
+    if thruplay_impressions != video_impressions:
+        return None
+    return metrics.hold_rate(thruplays, video_impressions)
+
+
 def hook_of(text: str | None, fallback: str = "") -> tuple[str, str]:
     """The first few words of an ad's copy, as (key, label).
 
@@ -104,7 +119,7 @@ def hook_of(text: str | None, fallback: str = "") -> tuple[str, str]:
     emoji or capitals groups together; the label keeps the original words for the page to show.
     """
     raw = (text or fallback or "").strip()
-    if not raw:
+    if not raw or raw.startswith(TEMPLATE_MARK):
         return "", ""
     # Split on the first sentence end, then take at most HOOK_WORDS words of it.
     first = re.split(r"[.!?\n]", raw, maxsplit=1)[0].strip()
@@ -128,8 +143,21 @@ def _add(group: Group, row: dict[str, Any]) -> None:
     group.clicks += int(row.get("clicks") or 0)
     group.purchases += float(row.get("purchases") or 0)
     group.purchase_value += float(row.get("purchase_value") or row.get("purchaseValue") or 0)
-    group.video_3s += int(row.get("video_3s_views") or 0)
-    group.thruplays += int(row.get("video_thruplays") or 0)
+    if str(row.get("ad_format") or row.get("adFormat") or "").strip().lower() == "video":
+        _add_video(group, row)
+
+
+def _add_video(group: Group, row: dict[str, Any]) -> None:
+    """The video figures of one ad-day; Meta also counts a few plays on pictures, left out here.
+    A day without a 25% count (the sample ads) was not measured, so it adds nothing."""
+    if row.get("video_p25") is None:
+        return
+    impressions = int(row.get("impressions") or 0)
+    group.video_impressions += impressions
+    group.video_p25 += int(row["video_p25"])
+    if row.get("video_thruplays") is not None:
+        group.thruplays += int(row["video_thruplays"])
+        group.thruplay_impressions += impressions
 
 
 def _collect(rows: list[dict[str, Any]], key_of) -> list[Group]:  # type: ignore[no-untyped-def]
@@ -160,7 +188,7 @@ def by_format(rows: list[dict[str, Any]]) -> list[Group]:
 
     def key_of(row: dict[str, Any]) -> tuple[str, str]:
         raw = str(row.get("ad_format") or row.get("adFormat") or "").strip().lower()
-        return (raw, raw) if raw else ("unknown", "unknown format")
+        return (raw, raw) if raw else (UNKNOWN, "unknown format")
 
     return _collect(rows, key_of)
 
@@ -182,7 +210,7 @@ def by_platform(rows: list[dict[str, Any]]) -> list[Group]:
 
     def key_of(row: dict[str, Any]) -> tuple[str, str]:
         raw = str(row.get("platform") or "").strip().lower()
-        return (raw, raw) if raw else ("unknown", "unknown platform")
+        return (raw, raw) if raw else (UNKNOWN, "unknown platform")
 
     return _collect(rows, key_of)
 
@@ -190,7 +218,8 @@ def by_platform(rows: list[dict[str, Any]]) -> list[Group]:
 def compare(
     groups: list[Group], metric: str, min_impressions: int, min_spend: float
 ) -> dict[str, Any]:
-    """Best and worst group on one metric, counting only groups with enough data behind them.
+    """Best and worst group on one metric, counting only groups with enough data behind them (and
+    a name: "unknown format" is never the best or worst).
 
     Returns the two groups and the median, so the page can say "this is 40% above the middle"
     rather than only naming a winner. An empty answer means nothing had enough data yet.
@@ -200,7 +229,9 @@ def compare(
     usable = [
         g
         for g in groups
-        if g.sample_ok(min_impressions, min_spend) and getattr(g, metric) is not None
+        if g.key != UNKNOWN
+        and g.sample_ok(min_impressions, min_spend)
+        and getattr(g, metric) is not None
     ]
     if not usable:
         return {"metric": metric, "best": None, "worst": None, "median": None, "usable": 0}

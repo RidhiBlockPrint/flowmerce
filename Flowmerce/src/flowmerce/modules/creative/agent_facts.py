@@ -24,7 +24,11 @@ GROUP_MIN_ADS = 3  # fewer ads say something about those ads, not about the prin
 MARKETPLACES = {"Amazon": ("amazon", "amzn", "a.co"), "Etsy": ("etsy",)}
 RUNNING_DAYS = 3  # an ad that delivered this recently counts as running
 SEASON_AHEAD_DAYS = 60
-DIMENSIONS = ("hook_type", "visual_style", "format", "print", "color", "category")
+# The last three are known only while CREATIVE_TAG_DETAILS is on (creative_groups.py).
+DIMENSIONS = (
+    "hook_type", "visual_style", "format", "print", "color", "category",
+    "product_type", "offer", "audience",
+)
 CONCEPT_FIELDS = {"hook": 500, "angle": 500, "message": 1000, "offer": 500, "persona": 300}
 
 Fact = dict[str, Any]
@@ -171,13 +175,28 @@ def build(
         key=lambda a: (a.get("sums") or {}).get("value") or 0,
         reverse=True,
     )
-    # A losing ad that is already off needs nothing done.
-    losers = [a for a in ads if a["verdict"] == "loser" and a["adId"] in running]
-    losers.sort(key=lambda a: (a.get("sums") or {}).get("spend") or 0, reverse=True)
+    sold = patterns.get("faded") or {}  # only while CREATIVE_FADED is on
+    lost = [a for a in ads if a["verdict"] == "loser"]
+    lost.sort(key=lambda a: (a.get("sums") or {}).get("spend") or 0, reverse=True)
+    # A losing ad that is already off needs nothing done, unless its idea sold well before.
+    losers = [a for a in lost if a["adId"] in running and a["adId"] not in sold]
+    faded: dict[str, Mapping[str, Any]] = {}  # one per creative: of its copies, the most spent on
+    for a in lost:
+        if a["adId"] in sold:
+            faded.setdefault(sold[a["adId"]]["lead"], a)
     for a in winners[:ADS_EACH]:
         add(f"Winning ad {describe(a)}", a)
     for a in losers[:ADS_EACH]:
         add(f"Losing ad {describe(a)}", a, can_stop=marketplace(a) is None)
+    for a in list(faded.values())[:ADS_EACH]:
+        before = sold[a["adId"]]
+        add(
+            f"Faded ad {describe(a)}. Before these dates it sold well: {before['purchases']} "
+            f"purchases at ROAS {before['roas']}. The idea worked and the ad wore out: suggest a "
+            "fresh version, do not drop the idea",
+            a,
+            can_stop=a["adId"] in running and marketplace(a) is None,
+        )
 
     by_id = {a["adId"]: a for a in patterns.get("ads") or []}
     shown = 0

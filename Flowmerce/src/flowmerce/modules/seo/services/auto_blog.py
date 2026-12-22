@@ -295,6 +295,8 @@ def add_inline_images(article_id: int, count: int = 3) -> int:
     a = get("SELECT * FROM articles WHERE id = ?", article_id)
     if not a or a["status"] not in ("draft", "changes_requested"):
         return 0
+    from . import picture_variety
+    from .scorecard import picture_key
     body = a["body_html"] or ""
     have = len(re.findall(r"<img\b", body, re.I))
     want = max(0, count - have)
@@ -304,8 +306,12 @@ def add_inline_images(article_id: int, count: int = 3) -> int:
     used = {a["image_url"], *re.findall(r'<img\b[^>]*src="([^"]+)"', body, re.I)}
     linked = [p for p in products if p["url"] and (p["url"] in body or (urlparse(p["url"]).path and urlparse(p["url"]).path in body))]
     ranked = sorted(products, key=lambda p: -similarity(p["title"], f"{a['primary_keyword']} {a['title']}"))
+    candidates = linked + ranked
+    if picture_variety.enabled():     # photos no other blog shows first (owner, 2026-12-22); the order is otherwise kept
+        elsewhere = picture_variety.photos_elsewhere(a["brand_id"], article_id)
+        candidates.sort(key=lambda p: picture_key(p["image_url"]) in elsewhere)
     picks: list[Row] = []
-    for p in linked + ranked:
+    for p in candidates:
         if p["image_url"] in used or any(p["image_url"] == q["image_url"] for q in picks):
             continue
         picks.append(p)

@@ -21,6 +21,7 @@ export function Dialog({ title, sub, children, footer, onClose, wide, labelledBy
                 return;   // a dialog opened from this one is on top: the keys are its own
             if (e.key === 'Escape') {
                 e.stopPropagation();
+                e.preventDefault();   // answered: a panel under this dialog stays open
                 closeRef.current();
             }
             if (e.key === 'Tab' && el) {
@@ -59,9 +60,9 @@ export function Dialog({ title, sub, children, footer, onClose, wide, labelledBy
     </div>, document.body);
 }
 /** Confirmation for actions with consequences. With `phrase`, the user must type it exactly. */
-export function ConfirmDialog({ title, children, confirmLabel, danger, phrase, onConfirm, onClose, busy, extra }) {
+export function ConfirmDialog({ title, children, confirmLabel, danger, phrase, onConfirm, onClose, busy, blocked = false, extra }) {
     const [typed, setTyped] = useState('');
-    const ok = !phrase || typed.trim() === phrase;
+    const ok = !blocked && (!phrase || typed.trim() === phrase); // blocked: a question in the dialog has no answer yet
     return (<Dialog title={title} onClose={onClose} footer={<>
         <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
         <Button variant={danger ? 'danger' : 'primary'} onClick={() => onConfirm(typed.trim())} disabled={!ok} loading={busy}>{confirmLabel}</Button>
@@ -80,7 +81,8 @@ export function ConfirmDialog({ title, children, confirmLabel, danger, phrase, o
 /* ---------- Drawer ---------- */
 export function Drawer({ title, children, onClose }) {
     useEffect(() => {
-        const onKey = (e) => { if (e.key === 'Escape')
+        // Escape belongs to a dialog open over the panel, whichever of the two hears the key first (22 Dec 2026).
+        const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.dialog'))
             onClose(); };
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);

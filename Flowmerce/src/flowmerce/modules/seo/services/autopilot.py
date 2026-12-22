@@ -265,7 +265,8 @@ def _image_then_finish(r: Row, aid: int, note: str) -> None:
     """Before a blog Flowmerce wrote is approved, give it its AI pictures when automatic images are switched on: the AI
     featured image and the lifestyle scenes (services/blog_scenes.py, queued when the draft was stored). They are part of the
     approved content, so they must be in place first. The wait is bounded (ai_images.WAIT_MINUTES)."""
-    from . import ai_images, image_prompts
+    from . import ai_images, image_prompts, picture_variety
+    picture_variety.plan_fresh(aid)
     if ai_images.active():
         p = get("SELECT status, image_status FROM image_prompts WHERE article_id = ?", aid)
         if not p or p["status"] == "failed":
@@ -283,8 +284,9 @@ def _image_then_finish(r: Row, aid: int, note: str) -> None:
 def _finish_auto(r: Row, aid: int, note: str) -> None:
     """The end of a run, once its pictures are in: an automatic blog is approved and its publish request put on the calendar
     (auto_blog.finish); Write a blog and a calendar drafting task are approved and kept in Flowmerce."""
-    from . import auto_blog, blog_scenes
+    from . import auto_blog, blog_scenes, picture_variety
     blog_scenes.insert_ready(aid)
+    picture_variety.settle(aid)
     blog_scenes.fill_gaps(aid)   # a picture that could not be made in time: a product photo takes its place (7-8 in all)
     if r.get("source") != "auto":
         approved = approve_article(aid, "written by Write a blog" if r.get("source") == "button" else "written by a calendar task")

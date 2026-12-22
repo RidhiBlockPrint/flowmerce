@@ -54,3 +54,50 @@ test('on a tablet or small laptop (up to 1280 px) small boxes pair up; on a phon
     assert.match(grid, /@media \(max-width: 640px\) \{ \.layout-grid > \.span-6 \{ grid-column: span 12; \}/);
     assert.doesNotMatch(grid.slice(grid.indexOf('max-width: 640px')), /\.span-3 \{ grid-column: span 12/, 'small boxes stay two across');
 });
+
+const tags = read('../src/components/creativeTags.jsx');
+
+test('old advice says it is out of date, and the Claude budget is the week\'s', () => {
+    assert.match(view, /d\.outdated \? <Pill tone="warn">Out of date/);
+    assert.doesNotMatch(view + tags, /left today|Remaining today|resets tomorrow|today’s limit|Start again tomorrow/);
+});
+
+test('the spend and ROAS an ad is judged by are read here and changed on Ads > Rules only', () => {
+    const fields = tags.slice(tags.indexOf('const RULE_FIELDS'), tags.indexOf('];', tags.indexOf('const RULE_FIELDS')));
+    assert.deepEqual([...fields.matchAll(/\['(\w+)'/g)].map((m) => m[1]), ['min_impressions', 'breakeven_roas']);
+    assert.match(tags, /RULE_FIELDS\.map\(\(\[k\]\) => \[k, Number\(rule\[k\]\)\]\)/, 'Save sends only what this form edits');
+    assert.match(tags, /tab: 'rules', brand/);
+});
+
+test('a format is not named best and worst at once', () => {
+    assert.match(view, /best\.key === worst\.key \? name\(best\)/);
+});
+
+test('the caption grouping is not called a hook', () => {
+    assert.match(view, /key: 'hooks', label: 'Caption opening'/);
+});
+
+test('Fix first shows only while the tag details are on, and its form asks for every tag the server needs', () => {
+    assert.match(tags, /details && !demo && tax\.data \? <FixFirstCard/);
+    const settle = tags.slice(tags.indexOf('const SETTLE'), tags.indexOf('];', tags.indexOf('const SETTLE')));
+    const python = read('../../src/flowmerce/modules/creative/taxonomy.py');
+    const own = python.slice(python.indexOf('OWN_AD_FIELDS'), python.indexOf('}', python.indexOf('OWN_AD_FIELDS')));
+    const needed = [...own.matchAll(/"(\w+)":/g)].map((m) => m[1]);
+    assert.ok(needed.length >= 7);
+    assert.deepEqual([...settle.matchAll(/\['(\w+)'/g)].map((m) => m[1]), needed);
+});
+
+test('while the tag details are on, the edit box sends every tag it shows, so the copies end up the same', () => {
+    assert.match(tags, /details \? all : body/);
+    // It starts from the product somebody tagged: the one the link points to would be saved as a person's choice.
+    assert.match(tags, /details \? editing\.tags\.product_handle : editing\.tags\.product\)/);
+});
+
+test('when the products cannot be read, the page says why tags cannot be saved', () => {
+    assert.match(tags, /details && productList\.error \? <div className="callout warn/);
+});
+
+test('ads tagged "other" are called not tagged clearly, and get no verdict', () => {
+    assert.match(tags, /g\.verdict === 'unclear' && g\.value === 'other' \? 'Not tagged clearly'/);
+    assert.match(tags, /g\.verdict === 'unclear' \? <span className="faint">—/);
+});

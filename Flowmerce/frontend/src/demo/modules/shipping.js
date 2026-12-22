@@ -25,6 +25,7 @@
  *     yellow > on track; reshipped and resolved parcels are kept apart.
  */
 import { DemoError, csvDownload, rng } from '../util.js';
+import { giftItems } from './instagramGifts.js';
 
 const H = 3600 * 1000;
 const D = 24 * H;
@@ -873,10 +874,18 @@ function production(d) {
 /* ------------------------------------------------------------------ routes */
 const fileStamp = () => new Date().toISOString().slice(0, 10);
 
+const GIFT_ROWS = 15;
+
 export const routes = [
   ['GET', '/shipping/summary', ({ query, db }) => { const d = ds(db, query); return envelope(d, summary(d)); }],
   ['GET', '/shipping/shipments', ({ query, db }) => listRows(ds(db, query), query)],
   ['GET', '/shipping/shipments/:order', ({ params, query, db }) => { const d = ds(db, query); return envelope(d, orderDetail(d, params.order)); }],
+  // Gift items (owner, 22 Dec 2026): the gifts sent in the demo's Instagram > Gift orders, never among the shipments
+  ['GET', '/shipping/gifts', ({ query, db }) => {
+    const listed = giftItems(db, query.brand, query.q).filter((g) => g.listed);
+    const page = Number(query.page) || 0;
+    return { enabled: true, gifts: listed.slice(page * GIFT_ROWS, (page + 1) * GIFT_ROWS), total: listed.length, page, page_size: GIFT_ROWS };
+  }],
   ['POST', '/shipping/shipments/:order/note', (ctx) => envelope(ds(ctx.db, ctx.query), annotate(ctx))],
   // a team mark on one parcel (the order drawer's "Team mark"): delivered moves the whole order out, lost / failed to Resolved
   ['POST', '/shipping/shipments/:id/mark', ({ params, body, db }) => {

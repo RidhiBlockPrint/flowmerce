@@ -17,11 +17,12 @@ Only the new database has these tables; elsewhere every function raises Supabase
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from typing import Any
 
 from ..shipping.supabase import Page, SupabaseClient, SupabaseError
-from .config import BRAND_STORE, NEW_DB_SCHEMA, instagram_client
+from .config import BRAND_STORE, NEW_DB_SCHEMA, content_engine_on, instagram_client
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +41,8 @@ POST_COLUMNS = (
     "ai_label_on,read_warnings,instagram_url,posted_at,archived,version,updated_by,updated_at,"
     "props,pinned_comment,story_frames"
 )
+# Where the post is filmed: a column of instagram_month_plan.sql, read only while the engine is on.
+PLACE_COLUMN = "place"
 POST_BRIEF = (
     "id,store_id,title,format,purpose,pillar,publish_at,publish_day,ai_media,archived,version"
 )
@@ -52,7 +55,18 @@ IDEA_COLUMNS = (
     "id,store_id,title,description,format,pillar,purpose,hooks,products,shoot_needs,season,source,"
     "archived,version,created_by,updated_by,updated_at"
 )
+# Only what says who has a day (days_held, post_of_idea).
+HELD_COLUMNS = "id,store_id,idea_id,title,format,publish_day,version,archived"
 MAX_ROWS = 500
+# Every step of a step's post, read beside it only for the step dots of the new look
+# (docs/plans/instagram-look.md, 2.2): the due day says whether the post's current step is late.
+POST_STEP_DOTS = f"steps:{STEP}(step,state,due_on)"
+# What Shoot days (shoot_days.py) reads of a step's post on top: the rest of the words its shot plan
+# fills, and the plan itself as `written`.
+POST_SHOT_PLAN = (
+    f"{PLACE_COLUMN},shot_list,props,{POST_STEP_DOTS},"
+    "written:ig_script(state,kind,plan,filled,good_at,started_at)"
+)
 
 _stores: dict[str, dict[str, Any]] = {}
 
@@ -124,16 +138,36 @@ def posts_between(
 
 def post(post_id: str, c: SupabaseClient | None = None) -> dict[str, Any] | None:
     """One post with all its fields and steps, read fresh."""
-    rows = (
-        _client(c)
-        .select(
-            POST,
-            [("select", f"{POST_COLUMNS},steps:{STEP}({STEP_COLUMNS})"), ("id", f"eq.{post_id}")],
-            limit=1,
-        )
-        .rows
-    )
+    params = [("select", f"{post_columns()},steps:{STEP}({STEP_COLUMNS})"), ("id", f"eq.{post_id}")]
+    rows = _client(c).select(POST, params, limit=1).rows
     return rows[0] if rows else None
+
+
+def post_columns() -> str:
+    """The columns of a whole post; its filming place only while the content engine is on."""
+    return f"{POST_COLUMNS},{PLACE_COLUMN}" if content_engine_on() else POST_COLUMNS
+
+
+def days_held(
+    store_ids: list[str], first: date, last: date, c: SupabaseClient | None = None
+) -> list[dict[str, Any]]:
+    """The posts not archived from `first` to `last`, only as far as it matters who has which day:
+    for the content engine, which looks four months ahead (week_plan.py)."""
+    params = [
+        ("select", HELD_COLUMNS),
+        ("store_id", f"in.({','.join(store_ids)})"),
+        ("archived", "eq.false"),
+        ("publish_day", f"gte.{first.isoformat()}"),
+        ("publish_day", f"lte.{last.isoformat()}"),
+        ("order", "publish_day.asc"),
+    ]
+    return _client(c).select(POST, params, limit=MAX_ROWS).rows
+
+
+def post_of_idea(idea_id: str, c: SupabaseClient | None = None) -> dict[str, Any] | None:
+    """The post an idea became, as days_held answers it; None when there is none yet."""
+    params = [("select", HELD_COLUMNS), ("idea_id", f"eq.{idea_id}"), ("archived", "eq.false")]
+    return next(iter(_client(c).select(POST, params, limit=1).rows), None)
 
 
 def posts_made_by(by: str, c: SupabaseClient | None = None) -> list[dict[str, Any]]:
@@ -168,50 +202,95 @@ def open_steps(
     owner: str | None = None,
     offset: int = 0,
     limit: int = MAX_ROWS,
+    post_extra: str = "",
     c: SupabaseClient | None = None,
 ) -> Page:
     """Open (To do) steps due from `since` (any date when None) up to `until`, soonest first; only
-    the given `steps`, only `owner`'s, when named. The page's total counts every match."""
+    the given `steps`, only `owner`'s, when named. `post_extra` names more of the post to read
+    (POST_STEP_DOTS). The page's total counts every match."""
     filters = [("due_on", f"lte.{until.isoformat()}")]
     if since is not None:
         filters.append(("due_on", f"gte.{since.isoformat()}"))
-    if steps:
-        filters.append(("step", f"in.({','.join(steps)})"))
-    return _open_steps(store_ids, filters + _owner(owner), "due_on.asc", offset, limit, c)
+    found = [*filters, *_named(steps), *_owner(owner)]
+    return _open_steps(store_ids, found, "due_on.asc", (offset, limit), post_extra, c)
 
 
 def late_steps(
     store_ids: list[str],
     today: date,
+    steps: tuple[str, ...] | None = None,
     *,
     owner: str | None = None,
     limit: int = MAX_ROWS,
+    post_extra: str = "",
     c: SupabaseClient | None = None,
 ) -> Page:
-    """Open steps due before `today`, most recent first, so on a long list the oldest fall off,
-    never yesterday's. The page's total counts every late step."""
-    filters = [("due_on", f"lt.{today.isoformat()}"), *_owner(owner)]
-    return _open_steps(store_ids, filters, "due_on.desc", 0, limit, c)
+    """Open steps due before `today` (only the given `steps`, when named), most recent first, so on
+    a long list the oldest fall off, never yesterday's. The page's total counts every late step."""
+    filters = [("due_on", f"lt.{today.isoformat()}"), *_named(steps), *_owner(owner)]
+    return _open_steps(store_ids, filters, "due_on.desc", (0, limit), post_extra, c)
+
+
+def steps_without_person(store_id: str, c: SupabaseClient | None = None) -> list[dict[str, Any]]:
+    """Every open step of the store's posts not archived that has nobody: {post_id, step}, read to
+    the last page (people.py gives them to the usual people)."""
+    params = [
+        ("select", f"post_id,step,post:{POST}!inner(id)"),
+        ("state", "eq.todo"),
+        ("owner_id", "is.null"),
+        ("post.store_id", f"eq.{store_id}"),
+        ("post.archived", "eq.false"),
+        ("order", "post_id.asc,step.asc"),
+    ]
+    cl = _client(c)
+    out: list[dict[str, Any]] = []
+    while True:
+        rows = cl.select(STEP, params, offset=len(out), limit=MAX_ROWS).rows
+        out += [{"post_id": r["post_id"], "step": r["step"]} for r in rows]
+        if len(rows) < MAX_ROWS:
+            return out
+
+
+def give_steps(
+    post_ids: list[str], steps: list[str], owner: str, by: str, c: SupabaseClient | None = None
+) -> list[dict[str, Any]]:
+    """Give these steps of these posts to `owner`, in one step and only where a step is still To do
+    and still has nobody; the steps that were given."""
+    still_free = [
+        ("post_id", f"in.({','.join(post_ids)})"),
+        ("step", f"in.({','.join(steps)})"),
+        ("state", "eq.todo"),
+        ("owner_id", "is.null"),
+    ]
+    values = {"owner_id": owner, "updated_by": by, "updated_at": now_iso()}
+    return _client(c).update_returning(STEP, still_free, values)
 
 
 def _open_steps(
     store_ids: list[str],
     filters: list[tuple[str, str]],
     order: str,
-    offset: int,
-    limit: int,
+    window: tuple[int, int],
+    post_extra: str,
     c: SupabaseClient | None,
 ) -> Page:
-    """Open steps of posts not archived, each with its post and the words its warnings read."""
+    """Open steps of posts not archived, each with its post and the words its warnings read;
+    `window` is (offset, limit)."""
+    post = ",".join(part for part in (POST_BRIEF, CHECKED_COLUMNS, post_extra) if part)
     params = [
-        ("select", f"post_id,{STEP_COLUMNS},post:{POST}!inner({POST_BRIEF},{CHECKED_COLUMNS})"),
+        ("select", f"post_id,{STEP_COLUMNS},post:{POST}!inner({post})"),
         ("state", "eq.todo"),
         ("post.store_id", f"in.({','.join(store_ids)})"),
         ("post.archived", "eq.false"),
         *filters,
         ("order", order),
     ]
+    offset, limit = window
     return _client(c).select(STEP, params, count=True, offset=offset, limit=limit)
+
+
+def _named(steps: tuple[str, ...] | None) -> list[tuple[str, str]]:
+    return [("step", f"in.({','.join(steps)})")] if steps else []
 
 
 def _owner(owner: str | None) -> list[tuple[str, str]]:
@@ -263,14 +342,16 @@ def ideas(
     archived: bool,
     offset: int,
     limit: int,
+    also: Sequence[tuple[str, str]] = (),
     c: SupabaseClient | None = None,
 ) -> Page:
     """A page of ideas, newest change first: the brand's own and those for both brands (all of them
-    when `store_id` is None)."""
+    when `store_id` is None). `also` narrows it further (engine_data.BANK_ONLY)."""
     params = [
         ("select", IDEA_COLUMNS),
         ("workspace_id", f"eq.{workspace_id}"),
         ("archived", f"eq.{str(archived).lower()}"),
+        *also,
         ("order", "updated_at.desc"),
     ]
     if store_id:
@@ -382,6 +463,23 @@ def save_setting(
         "updated_at": now_iso(),
     }
     _client(c).upsert(SETTING, [row], "workspace_id,key")
+
+
+def save_setting_once(workspace_id: str, key: str, value: Any, version: int, by: str) -> bool:
+    """Store one setting only while nobody saved it since `version` was read (0 = never saved), in
+    one step. False when someone was first."""
+    row = {"value": value, "version": version + 1, "updated_by": by, "updated_at": now_iso()}
+    mine = {"workspace_id": workspace_id, "key": key}
+    if version:
+        filters = [(k, f"eq.{v}") for k, v in {**mine, "version": version}.items()]
+        return bool(_client(None).update_returning(SETTING, filters, row))
+    try:
+        _client(None).insert(SETTING, {**mine, **row})
+    except SupabaseError as e:
+        if e.state != "conflict":
+            raise
+        return False
+    return True
 
 
 # ------------------------------------------------------------------------------------------ history

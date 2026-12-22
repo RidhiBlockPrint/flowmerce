@@ -2,11 +2,16 @@
 /*
  * Instagram work lists (owner, 17 Dec 2026; docs/plans/instagram-calendar.md):
  *
- *   WorkPage   Scripting, Shoot & edit and Verification: the open steps of that kind, soonest first, 50 a page
- *              (GET /api/instagram/work/<kind>, one request). Each row opens its post (?post=) and can be marked Done or
- *              Skipped there and then. Skipping is allowed: the calendar reminds, it never blocks (owner, 17 Dec 2026).
+ *   WorkPage   Scripting, Shoot & edit and Verification: the open steps of that kind, soonest first, 15 a page
+ *              (owner, 21 Dec 2026; GET /api/instagram/work/<kind>, one request). Each row opens its post (?post=) and
+ *              can be marked Done or Skipped there and then. Skipping is allowed: the calendar reminds, it never blocks
+ *              (owner, 17 Dec 2026). WorkList draws the card, so the Content board's columns show the same one.
+ *   pageFoot   Previous / Next under a list the server pages, with "Page 2 of 4"; null for a single page, so the
+ *              card draws no empty footer.
  *   StepRow    one open step as Today and these lists show it, with how many brand-rule warnings its post still has
- *              (plan 2.4: shown on the post, in Verification and as a line in Today).
+ *              (plan 2.4: shown on the post, in Verification and as a line in Today). While INSTAGRAM_NEW_LOOK is on
+ *              (docs/plans/instagram-look.md, 2.2) it is drawn as LookRow: format icon, title, the post's step dots
+ *              and the person as a chip; Done and Skip work the same way in both.
  *   PostRev    goes up when a post changed in its panel and the panel closed: each page then reads its list again
  *              (useReloadAfterPost), keeping its own filters.
  *   IgError    the pages' one way to show a failed read: the missing tables as a notice under Updates with what to
@@ -19,12 +24,12 @@ import { api, qs, useApi } from '../lib/api';
 import { useChangeable } from '../lib/app';
 import { useSearchParams } from '../lib/nav';
 import { fmtDay } from '../lib/format';
-import { FLAG_LABEL, FLAG_TONE, labelOf, personName } from '../lib/instagram';
+import { FLAG_LABEL, FLAG_TONE, initials, labelOf, lastPage, personName } from '../lib/instagram';
+import { FormatIcon, StepDots, useNewLook } from './instagramLook';
 import { Notice } from './notices';
 import { useToast } from './overlays';
 import { BrandTag, Button, Card, Empty, ErrorState, LoadingBlock, Pill } from './ui';
 
-const PAGE = 50;
 const WORK = {
     scripting: { title: 'Scripting', empty: 'No script is waiting. Scripts due for posts further ahead show here too.' },
     shoot: { title: 'Shoot & edit', empty: 'Nothing to shoot or edit right now.' },
@@ -44,28 +49,45 @@ export function useReloadAfterPost(q) {
     }, [rev, q]);
 }
 
+/** The address of one page of a work list, as the page and the Content board both ask for it. */
+export const workPath = (kind, brand, page = 0) => `/instagram/work/${kind}${qs({ brand, page: page || undefined })}`;
+
 export function WorkPage({ kind, brand }) {
     const [page, setPage] = useState(0);
-    const q = useApi(`/instagram/work/${kind}${qs({ brand, page: page || undefined })}`);
+    const q = useApi(workPath(kind, brand, page));
     useReloadAfterPost(q);
+    return <WorkList kind={kind} q={q} page={page} setPage={setPage}/>;
+}
+
+/** One work list as a card: its open steps soonest first, a page at a time. */
+export function WorkList({ kind, q, page, setPage, onSaved }) {
+    const saved = onSaved ?? q.reload;
     if (q.error) return <IgError error={q.error} onRetry={q.reload}/>;
     if (!q.data) return <LoadingBlock rows={6}/>;
     const d = q.data;
-    const last = Math.max(0, Math.ceil(d.total / PAGE) - 1);
     return (<Card title={WORK[kind].title} sub={`${d.total} open step${d.total === 1 ? '' : 's'}, soonest first`}
-      foot={last ? (<div className="row" style={{ gap: 8 }}>
-        <Button size="sm" variant="ghost" icon="chevronLeft" disabled={page === 0} onClick={() => setPage(page - 1)}>Earlier</Button>
-        <span>Page {page + 1} of {last + 1}</span>
-        <Button size="sm" variant="ghost" icon="chevronRight" disabled={page >= last} onClick={() => setPage(page + 1)}>Later</Button>
-      </div>) : null}>
+      foot={pageFoot({ page, total: d.total, size: d.page_size, onPage: setPage })}>
       {d.items.length ? (<ul className="col" style={{ listStyle: 'none', padding: 0, margin: 0, gap: 0 }}>
-        {d.items.map((it) => <StepRow key={`${it.post_id}:${it.step}`} item={it} page={d} onSaved={q.reload}/>)}
+        {d.items.map((it) => <StepRow key={`${it.post_id}:${it.step}`} item={it} page={d} onSaved={saved}/>)}
       </ul>) : <Empty icon="checkCircle" title="All clear">{WORK[kind].empty}</Empty>}
     </Card>);
 }
 
+/** Previous / Next under a list the server pages (`size` rows a page, as the server says); null for one page, so a
+ * card given it as its foot draws no empty footer. */
+export function pageFoot({ page, total, size, onPage }) {
+    const last = lastPage(total, size);
+    if (!last) return null;
+    return (<div className="row" style={{ gap: 8 }}>
+      <Button size="sm" variant="ghost" icon="chevronLeft" disabled={page === 0} onClick={() => onPage(page - 1)}>Previous</Button>
+      <span className="small muted">Page {page + 1} of {last + 1}</span>
+      <Button size="sm" variant="ghost" icon="chevronRight" disabled={page >= last} onClick={() => onPage(page + 1)}>Next</Button>
+    </div>);
+}
+
 /** One open step: what, for which post, due when, whose; opens the post; Done and Skip there and then. */
 export function StepRow({ item, page, onSaved }) {
+    const newLook = useNewLook();
     const [, setSp] = useSearchParams();
     const canChange = useChangeable('instagram');
     const toast = useToast();
@@ -86,6 +108,36 @@ export function StepRow({ item, page, onSaved }) {
             if (e.status === 409) onSaved();
         } finally { setBusy(''); }
     };
+    // Done and Skip only for people who may change Instagram (access-on-screen.test.mjs pins this line).
+    const buttons = (<>{canChange ? (<span className="row" style={{ gap: 4 }}>
+        <Button size="sm" icon="check" loading={busy === 'done'} disabled={!!busy} onClick={() => mark('done')}>Done</Button>
+        <Button size="sm" variant="ghost" loading={busy === 'skipped'} disabled={!!busy} onClick={() => mark('skipped')}>Skip</Button>
+      </span>) : null}</>);
+    const Row = newLook ? LookRow : PlainRow;
+    return <Row item={item} page={page} open={open} buttons={buttons}/>;
+}
+
+/** The new look's row: format, title, step and days, the post's step dots, flags, the person, Done / Skip. */
+function LookRow({ item, page, open, buttons }) {
+    const who = personName(page.people, item.owner_id);
+    return (<li className="ig-row">
+      <FormatIcon format={item.format} lists={page.lists}/>
+      <div className="ig-row-main">
+        <button type="button" className="ig-row-title" onClick={open} title="Open the post">{item.title}</button>
+        <span className="ig-row-sub"><BrandTag id={item.brand}/><b>{item.step_label}</b> · due {fmtDay(item.due_on)} · posts {fmtDay(item.publish_day)}</span>
+      </div>
+      <div className="ig-row-tail">
+        <StepDots post={item} today={page.today}/>
+        {item.flag ? <Pill tone={FLAG_TONE[item.flag]}>{FLAG_LABEL[item.flag]}</Pill> : null}
+        {item.warnings ? <Pill tone="warn" title="Open the post to see the warnings">{item.warnings} to check</Pill> : null}
+        <span className="ig-person" title={who}><span className="ig-initials" aria-hidden="true">{initials(page.people, item.owner_id) || '?'}</span><span className="ig-person-name">{who}</span></span>
+        {buttons}
+      </div>
+    </li>);
+}
+
+/** The row as it was before the new look. */
+function PlainRow({ item, page, open, buttons }) {
     return (<li className="row-wrap" style={{ gap: 8, padding: '10px 0', borderTop: '1px solid var(--line-2)' }}>
       <BrandTag id={item.brand}/>
       <b>{item.step_label}</b>
@@ -97,10 +149,7 @@ export function StepRow({ item, page, onSaved }) {
       {item.flag ? <Pill tone={FLAG_TONE[item.flag]}>{FLAG_LABEL[item.flag]}</Pill> : null}
       {item.warnings ? <Pill tone="warn" title="Open the post to see the warnings">{item.warnings} to check</Pill> : null}
       <span className="muted small">{personName(page.people, item.owner_id)}</span>
-      {canChange ? (<span className="row" style={{ gap: 4 }}>
-        <Button size="sm" icon="check" loading={busy === 'done'} disabled={!!busy} onClick={() => mark('done')}>Done</Button>
-        <Button size="sm" variant="ghost" loading={busy === 'skipped'} disabled={!!busy} onClick={() => mark('skipped')}>Skip</Button>
-      </span>) : null}
+      {buttons}
     </li>);
 }
 

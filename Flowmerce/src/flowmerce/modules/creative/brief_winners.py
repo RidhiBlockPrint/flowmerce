@@ -75,6 +75,28 @@ def is_creative_winner(total: dict[str, Any], win_roas: float) -> bool:
     return total["purchases"] >= MIN_PURCHASES and (total["roas"] or 0) >= win_roas
 
 
+def has_won(
+    copies: set[str],
+    every_ad: Iterable[dict[str, Any]],
+    recent: Iterable[dict[str, Any]],
+    win_roas: float,
+) -> bool:
+    """Whether an ad has won, its copies (their ids) added up: over their life, or over the last 30
+    days (`recent`). An ad picked by hand, or opened from Winners, may have done neither."""
+    life = [a["lifetime"] for a in every_ad if a["id"] in copies]
+    last_30 = [a for a in recent if a["id"] in copies]
+    return any(is_creative_winner(_added_up(found), win_roas) for found in (life, last_30))
+
+
+def _added_up(figures: list[dict[str, Any]]) -> dict[str, Any]:
+    spend = sum(float(f.get("spend") or 0) for f in figures)
+    value = sum(float(f.get("roas") or 0) * float(f.get("spend") or 0) for f in figures)
+    return {
+        "purchases": sum(float(f.get("purchases") or 0) for f in figures),
+        "roas": round(value / spend, 2) if spend else None,
+    }
+
+
 def pick(
     kind: str,
     every_ad: list[dict[str, Any]],
@@ -90,16 +112,11 @@ def pick(
     totals = creative_totals(every_ad)
     hand = [a for a in every_ad if a["id"] in picked and pick_refusal(kind, a) is None]
     hand_keys = {creative_key(a) for a in hand}
-    by_key: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for a in every_ad:
-        if a.get("campaign_type") == "catalog" or VERSION.match(str(a.get("code") or "")):
-            continue
-        by_key[creative_key(a)].append(a)
     won = []
-    for key, copies in by_key.items():
+    for key, copies in _ads_by_creative(every_ad).items():
         if key in hand_keys or not is_creative_winner(totals[key], win_roas):
             continue
-        best = max(copies, key=lambda a: (a.get("status") == "ACTIVE", a["lifetime"]["purchases"]))
+        best = _best(copies)
         if kind_of(best) == kind:
             won.append(_shown(best, recent, totals[key], picked=False))
     won.sort(key=lambda a: -a["creative_total"]["purchases"])
@@ -107,6 +124,38 @@ def pick(
     return won[:MOST_WINNERS] + [
         _shown(a, recent, totals.get(creative_key(a), empty), picked=True) for a in hand
     ]
+
+
+def _ads_by_creative(every_ad: Iterable[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """The ads a brief can show, by creative: no catalogue ad and no version made from a brief."""
+    by_key: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for a in every_ad:
+        if a.get("campaign_type") == "catalog" or VERSION.match(str(a.get("code") or "")):
+            continue
+        by_key[creative_key(a)].append(a)
+    return by_key
+
+
+def _best(ads: list[dict[str, Any]]) -> dict[str, Any]:
+    """The live ad with the most purchases, else any ad with the most."""
+    return max(ads, key=lambda a: (a.get("status") == "ACTIVE", a["lifetime"]["purchases"]))
+
+
+def winners_not_shown(
+    every_ad: list[dict[str, Any]], win_roas: float, picked: set[str], won: Callable[[str], bool]
+) -> set[str]:
+    """The ads to show instead where `pick` shows an ad that did not win itself (`won`, by ad id)
+    but another ad of its code did: the team reuses its codes (CR13 is two videos; owner, 22 Dec
+    2026). An ad picked by hand is never replaced."""
+    totals = creative_totals(every_ad)
+    hand_keys = {creative_key(a) for a in every_ad if a["id"] in picked}
+    out = set()
+    for key, ads in _ads_by_creative(every_ad).items():
+        if key in hand_keys or not is_creative_winner(totals[key], win_roas):
+            continue
+        if not won(_best(ads)["id"]) and (winners := [a for a in ads if won(a["id"])]):
+            out.add(_best(winners)["id"])
+    return out
 
 
 def pick_refusal(kind: str, a: dict[str, Any]) -> str | None:

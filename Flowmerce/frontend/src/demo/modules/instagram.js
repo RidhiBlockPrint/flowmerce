@@ -6,6 +6,10 @@
  * older browser snapshot keeps working without a version bump.
  */
 import { DemoError, clone, dayAgo } from '../util.js';
+import { closeSteps, packPart, pressPack } from './instagramPack.js';
+import { pressScript, scriptPart, scriptsWaiting, writeScript } from './instagramScript.js';
+import { briefMark, seedBriefs } from './instagramBrief.js';
+import { moveShoots, shootDayPaper, shootDaysPage } from './instagramShootDays.js';
 
 const STEPS = ['idea', 'script', 'shoot', 'editing', 'verification', 'post'];
 const STEP_LABEL = { idea: 'Idea', script: 'Script', shoot: 'Shoot', editing: 'Editing', verification: 'Verification', post: 'Post' };
@@ -21,12 +25,20 @@ const LISTS = {
   pillar: [['craft', 'Craft and process', '#7a5c3e'], ['styling', 'Styling', '#4f7a8a'], ['product_offer', 'Product and offer', '#b5652b'],
     ['education_care', 'Education and care', '#2f6fb0'], ['customers', 'Customers and creators', '#c29a2b']],
   format: [['reel', 'Reel', '#b23a48'], ['carousel', 'Carousel', '#2f6fb0'], ['image', 'Single image', '#5a8f7b'], ['story', 'Story', '#8a5fb0']],
+  place: [['dining_table', 'Dining table', '#b5652b'], ['kitchen', 'Kitchen', '#c29a2b'], ['living_room', 'Living room', '#5a8f7b'], ['bedroom', 'Bedroom', '#8a5fb0'],
+    ['outdoors', 'Outdoors', '#4f7a8a'], ['workshop', 'Workshop', '#7a5c3e']],
 };
 const PEOPLE = [
   { id: 'a1111111-1111-4111-8111-111111111111', name: 'Asha (demo)', active: true },
   { id: 'b2222222-2222-4222-8222-222222222222', name: 'Ravi (demo)', active: true },
   { id: 'c3333333-3333-4333-8333-333333333333', name: 'Meera (demo)', active: true },
+  { id: 'd4444444-4444-4444-8444-444444444444', name: 'Kabir (demo)', active: false },
 ];
+const WORKING = PEOPLE.filter((p) => p.active);
+/** Who usually does each step: one person on Ridhi's Verification has left the team, so Lists asks for another. */
+const usualPeople = (ig) => ig.step_people ?? { ridhi: { idea: WORKING[0].id, shoot: WORKING[1].id, verification: PEOPLE[3].id }, cpc: {} };
+const onTeam = (chosen) => Object.fromEntries(Object.entries(chosen).filter(([, id]) => WORKING.some((p) => p.id === id)));
+const WORK_STEPS = { scripting: ['script'], shoot: ['shoot', 'editing'], verification: ['verification'] };
 const ZONES = { ridhi: 'America/New_York', cpc: 'America/Phoenix' };
 // [brand, title, format, purpose, pillar, post day from today, steps done, owner index, ai]
 const POSTS = [
@@ -74,18 +86,90 @@ function ensure(db) {
     return {
       id: uuid(i + 1), brand, title, format, purpose, pillar, publish_day, publish_at: `${publish_day}T15:00:00.000Z`, ai_media: ai,
       ai_label_on: ai, archived: false, version: 1, hook: '', script: '', shot_list: '', voiceover: '', on_screen_text: '', caption: '', cta: '',
-      hashtags: '', audio: '', alt_text: '', notes: '', products: [], assets: [], read_warnings: [], instagram_url: '', posted_at: null,
-      steps: STEPS.map((s, k) => ({ step: s, owner_id: PEOPLE[(owner + k) % PEOPLE.length].id, due_on: due[s], due_by_hand: false,
+      hashtags: '', audio: '', alt_text: '', notes: '', products: [], assets: [], read_warnings: [], instagram_url: '', posted_at: null, place: null, props: '',
+      steps: STEPS.map((s, k) => ({ step: s, owner_id: i === 2 ? null : WORKING[(owner + k) % WORKING.length].id, due_on: due[s], due_by_hand: false,
         state: k < done ? 'done' : 'todo', done_on: k < done ? due[s] : null })),
     };
   });
+  posts.push(...toFilm(posts[0]));
   posts[0].hashtags = '#blockprint #quilt #handmade #bedding #homedecor #cotton #reversible'; // 7: shows a warning
+  seedBriefs(posts);
   const ideas = IDEAS.map(([title, format, purpose, hook], i) => ({
     id: uuid(100 + i), brand: 'both', store_id: null, title, description: '', format, purpose, pillar: '', hooks: hook ? [hook] : [],
     products: [], shoot_needs: '', season: '', source: 'playbook', archived: false, version: 1, updated_at: dayAgo(i),
   }));
+  ideas.push(...weekIdeas());
   db.instagram = { posts, ideas, history: [], lists: null, lead_times: null, days_off: [7], lists_version: 0 };
   return db.instagram;
+}
+
+// Posts for Shoot days: three in one place within a week, one late, one without a place.
+// [brand, title, format, place, shoot day from today, script done]
+const TO_FILM = [
+  ['ridhi', 'Bread, jam and a striped cloth', 'reel', 'kitchen', 2, true],
+  ['cpc', 'Napkins folded three ways', 'carousel', 'kitchen', 5, true],
+  ['ridhi', 'Tea towel, first wash', 'reel', 'kitchen', 5, true],
+  ['cpc', 'Quilt on a line, one minute of wind', 'reel', 'outdoors', 2, false],
+  ['ridhi', 'The block before the ink', 'reel', 'workshop', -2, true],
+  ['cpc', 'Morning light on the bed', 'image', '', 2, true],
+];
+function toFilm(like) {
+  return TO_FILM.map(([brand, title, format, place, offset, written], i) => {
+    const publish_day = day(offset + 9);
+    const due = { ...dueDates(publish_day, format), idea: day(offset - 6), script: day(offset - 1), shoot: day(offset) };
+    return { ...clone(like), id: uuid(200 + i), brand, title, format, purpose: 'inspirational', pillar: 'styling', place, publish_day, publish_at: `${publish_day}T15:00:00.000Z`,
+      products: [{ id: `demo-film-${i}`, title: ['Marigold Vine Tablecloth (demo)', 'Fern Napkins, set of 4 (demo)', 'Olive Stripe Tea Towel (demo)', 'Indigo Fern Quilt (demo)', 'Rose Bud Tablecloth (demo)', 'Sage Leaf Quilt (demo)'][i] }],
+      props: ['A loaf, a jar of jam', 'Six plates', '', 'Clothes line, pegs', 'Block, ink tray', ''][i],
+      steps: STEPS.map((s, k) => ({ step: s, owner_id: WORKING[k % WORKING.length].id, due_on: due[s], due_by_hand: false,
+        state: s === 'idea' || (s === 'script' && written) ? 'done' : 'todo', done_on: s === 'idea' || (s === 'script' && written) ? due[s] : null })) };
+  });
+}
+
+// This week's ideas as the content engine writes them (backend instagram/engine_ideas.py). Made-up trends and pages.
+const WEEK_IDEAS = [
+  ['ridhi', 'One tablecloth, three January suppers', 'reel', 'inspirational', 'The same cloth on a Tuesday soup night, a birthday and a Sunday lunch, cut on the table edge.',
+    'A US home cook who hosts small dinners in winter', 'Magazines report smaller suppers at home this winter.', 'Brands open on the finished table, then show it being laid.', 'We never clear the crumbs: the cloth is used, not staged.'],
+  ['cpc', 'Napkins you fold wrong on purpose', 'reel', 'educational', 'Hands fold a napkin badly, then show the one fold that hides it.',
+    'Someone setting a first table for guests', 'Table setting guides are being read again after the holidays.', '', 'We start with the mistake, not the perfect fold.'],
+  ['ridhi', 'The quilt side nobody shows', 'image', 'product', 'A quilt turned back at the corner so both prints show.',
+    'A shopper changing one thing in the bedroom', 'Our quilts are what US shoppers searched for most this month.', '', 'The back is the subject.'],
+];
+function weekIdeas() {
+  return WEEK_IDEAS.map(([brand, title, format, purpose, description, who_for, why_now, pattern, difference], i) => ({
+    id: uuid(300 + i), brand, store_id: null, title, description, format, purpose, pillar: '', hooks: [], products: [{ id: `demo-${i}`, title: 'Marigold Vine Tablecloth (demo)' }],
+    shoot_needs: '', season: '', source: 'Flowmerce', archived: false, version: 1, updated_at: dayAgo(0), engine_state: 'proposed', who_for, why_now, pattern, difference,
+    own_figure: i === 2 ? 'Marigold Reversible Quilt: 41 sold in the last 90 days' : '', suggestion: '', proposed_day: day(18 + i), post_id: null,
+    ...(i === 1 ? { too_late: true } : {}),
+    sources: [...(i === 0 ? [{ kind: 'plan', title: 'Your plan for next month', url: '', site: '' }] : []), { kind: 'trend', title: 'Small suppers are back (demo)', url: 'https://example.com/small-suppers', site: 'example.com' },
+      ...(pattern ? [{ kind: 'pattern', title: 'How home brands open a video (demo)', url: 'https://example.org/opening', site: 'example.org' }] : [])],
+  }));
+}
+const bankIdeas = (ig, brand, archived) => ig.ideas.filter((i) => i.archived === archived && (!i.engine_state || i.engine_state === 'passed')
+  && (i.brand === 'both' || forBrand(brand)(i)));
+const SUGGESTED_WEEK = [['How to', 'carousel', 'educational'], ['Print of the week', 'reel', 'product'], ['At home', 'image', 'inspirational'],
+  ['How it is made', 'reel', 'informational'], ['For your table', 'reel', 'conversion'], ['Your homes', 'story', 'community'],
+].map(([name, format, purpose], i) => ({ weekday: i + 1, name, format, purpose, pillar: null, time: '10:00' }));
+// The month's focus of each store (backend instagram/focus.py): this month and the two after it.
+const demoMonths = () => [0, 1, 2].map((n) => { const [y, m] = today().split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7); });
+const focusOf = (ig, brand, month) => ig.focus?.[`${brand}|${month}`] ?? { brand, month, coming: '', products: [], posts_a_week: null, version: 0, updated_by: null };
+const storeNext = (ig, brand) => {
+  const months = demoMonths();
+  const full = brand === 'cpc';
+  return { reading: day(5), days: full ? [] : [day(19), day(20), day(21), day(23), day(26), day(27)], month: months[1], focus: months.map((m) => focusOf(ig, brand, m)),
+    why_not: full ? 'Cotton Print Club is planned for the coming weeks (demo). New ideas start when a week has an open day.' : '' };
+};
+const enginePart = (ig, brand) => ({
+  available: true, week: today(), running: false, rewriting: false, studied: true, no_focus: '', ready: true,
+  stores: Object.fromEntries(['ridhi', 'cpc'].filter((b) => !brand || brand === 'all' || b === brand).map((b) => [b, storeNext(ig, b)])), finished_at: dayAgo(0), error: null, left_out: 4, notes: [], cannot_read: 'The demo does not read the web.',
+  budget: { spent_usd: 2.4, limit_usd: 10, read_usd: 3.05, ideas_usd: 0.4 }, ideas: clone(ig.ideas.filter((i) => i.engine_state === 'proposed' && forBrand(brand)(i))),
+  scripts: scriptsWaiting(ig, forBrand(brand)),
+});
+function findWeekIdea(ig, id, version) {
+  const idea = ig.ideas.find((i) => i.id === id);
+  if (!idea) throw new DemoError(404, 'No such idea; reload the page.', 'not_found');
+  if (Number(version) !== idea.version) throw new DemoError(409, 'This idea was changed by someone else a moment ago: reload to see it, then try again.', 'conflict');
+  idea.version += 1;
+  return idea;
 }
 
 export function seed(db) { ensure(db); }
@@ -95,6 +179,7 @@ function frame(ig) {
   return {
     today: today(), team_timezone: 'Asia/Kolkata', brands: { ridhi: { timezone: ZONES.ridhi, storefront: 'ridhiblockprint.com' }, cpc: { timezone: ZONES.cpc, storefront: 'cottonprintclub.com' } },
     lists, lead_times: ig.lead_times ?? clone(LEAD), days_off: ig.days_off, lists_version: ig.lists_version ?? 0, people: PEOPLE,
+    week_series: ig.week_series ?? { ridhi: [], cpc: [] }, suggested_week: SUGGESTED_WEEK, step_people: usualPeople(ig),
     steps: STEPS.map((key) => ({ key, label: STEP_LABEL[key] })),
   };
 }
@@ -154,7 +239,9 @@ function claim(p, version) {
 
 function postPage(ig, id) {
   const p = findPost(ig, id);
-  return { ...frame(ig), post: { ...brief(p, today()), move_to: moveTo(p, today()) }, warnings: warningsOf(p),
+  const script = scriptPart(ig, p);   // first: a script just written fills the post's boxes
+  const pack = packPart(ig, p);
+  return { ...frame(ig), script, pack, ...briefMark(p), post: { ...brief(p, today()), move_to: moveTo(p, today()) }, warnings: warningsOf(p),
     history: ig.history.filter((h) => h.entity_id === id).slice(0, 50) };
 }
 
@@ -178,8 +265,11 @@ export const routes = [
     inMonth.filter((p) => !p.archived).forEach((p) => { mix[p.purpose] = (mix[p.purpose] ?? 0) + 1; });
     return { ...frame(ig), month: query.month, posts, mix, ai: aiByBrand(inMonth, query.brand) };
   }],
+  ['GET', '/instagram/shoot-days', ({ query, db }) => { const ig = ensure(db); return shootDaysPage(ig, frame(ig), forBrand(query.brand), addDays(today(), 27)); }],
+  ['GET', '/instagram/shoot-days/:day/print', ({ params, query, db }) => { const ig = ensure(db); return shootDayPaper(ig, frame(ig), forBrand(query.brand), params.day); }],
+  ['POST', '/instagram/shoot-days/move', ({ body, db }) => moveShoots(ensure(db), body)],
   ['GET', '/instagram/work/:kind', ({ params, query, db }) => {
-    const steps = { scripting: ['script'], shoot: ['shoot', 'editing'], verification: ['verification'] }[params.kind];
+    const steps = WORK_STEPS[params.kind];
     if (!steps) throw new DemoError(400, `Unknown work list '${params.kind}'.`, 'bad_request');
     const ig = ensure(db);
     const items = stepItems(ig, query.brand, steps, addDays(today(), 366));
@@ -187,8 +277,39 @@ export const routes = [
   }],
   ['GET', '/instagram/ideas', ({ query, db }) => {
     const ig = ensure(db);
-    const ideas = ig.ideas.filter((i) => i.archived === (query.archived === '1') && (i.brand === 'both' || forBrand(query.brand)(i)));
-    return { ...frame(ig), ideas: clone(ideas), total: ideas.length, page: 0 };
+    const ideas = bankIdeas(ig, query.brand, query.archived === '1');
+    // The engine's ideas come with the open ones, as on the server's Content answer.
+    return { ...frame(ig), ideas: clone(ideas), total: ideas.length, page: 0, ...(query.archived === '1' ? {} : { engine: enginePart(ig, query.brand) }) };
+  }],
+  ['POST', '/instagram/ideas/:id/approve', ({ params, body, db }) => {
+    const ig = ensure(db);
+    const idea = findWeekIdea(ig, params.id, body.version);
+    const due = dueDates(body.publish_day, idea.format);
+    const post = { id: uuid(400 + ig.posts.length), brand: idea.brand, title: idea.title, format: idea.format, purpose: idea.purpose, pillar: '',
+      publish_day: body.publish_day, publish_at: `${body.publish_day}T15:00:00.000Z`, ai_media: false, ai_label_on: false, archived: false, version: 1,
+      hook: '', script: '', shot_list: '', voiceover: '', on_screen_text: '', caption: '', cta: '', hashtags: '', audio: '', alt_text: '',
+      notes: `What happens: ${idea.description}\n\nWhy now: ${idea.why_now}`, products: idea.products, assets: [], read_warnings: [], instagram_url: '', posted_at: null,
+      steps: STEPS.map((s) => ({ step: s, owner_id: onTeam(usualPeople(ig)[idea.brand])[s] ?? null, due_on: due[s], due_by_hand: false, state: s === 'idea' ? 'done' : 'todo', done_on: s === 'idea' ? today() : null })) };
+    ig.posts.push(post);
+    Object.assign(idea, { engine_state: 'approved', post_id: post.id });
+    writeScript(ig, post);
+    return { post_id: post.id, brand: idea.brand, title: idea.title, publish_day: body.publish_day, no_script: '' };
+  }],
+  ['POST', '/instagram/ideas/:id/pass', ({ params, body, db }) => {
+    const idea = findWeekIdea(ensure(db), params.id, body.version);
+    Object.assign(idea, { engine_state: 'passed', archived: true, pass_reason: body.reason ?? '' });
+    return { id: idea.id, brand: idea.brand };
+  }],
+  ['POST', '/instagram/content/write-again', () => { throw new DemoError(409, 'The demo does not write ideas.', 'nothing_needed'); }],
+  ['PUT', '/instagram/focus', ({ body, db }) => {
+    const ig = ensure(db);
+    const was = focusOf(ig, body.brand, body.month);
+    if (Number(body.version) !== was.version) throw new DemoError(409, 'Someone saved this focus a moment ago: copy what you typed, reload, then save again.', 'conflict');
+    const perWeek = body.posts_a_week === '' || body.posts_a_week === null ? null : Number(body.posts_a_week);
+    if (perWeek !== null && !(Number.isInteger(perWeek) && perWeek >= 0 && perWeek <= 7)) throw new DemoError(400, 'Posts to film a week: a whole number from 0 to 7, or empty.', 'bad_request');
+    const saved = { ...was, coming: body.coming.trim(), products: body.products, posts_a_week: perWeek, version: was.version + 1, updated_by: 'demo' };
+    ig.focus = { ...ig.focus, [`${body.brand}|${body.month}`]: saved };
+    return saved;
   }],
   ['GET', '/instagram/posts/:id', ({ params, db }) => postPage(ensure(db), params.id)],
   ['GET', '/instagram/lists', ({ db }) => frame(ensure(db))],
@@ -201,7 +322,7 @@ export const routes = [
       publish_day: body.publish_day, publish_at: `${body.publish_day}T15:00:00.000Z`, ai_media: false, ai_label_on: false, archived: false,
       version: 1, hook: body.hook ?? '', script: '', shot_list: '', voiceover: '', on_screen_text: '', caption: '', cta: '', hashtags: '',
       audio: '', alt_text: '', notes: '', products: body.products ?? [], assets: [], read_warnings: [], instagram_url: '', posted_at: null,
-      steps: STEPS.map((s) => ({ step: s, owner_id: null, due_on: due[s], due_by_hand: false, state: 'todo', done_on: null })) });
+      steps: STEPS.map((s) => ({ step: s, owner_id: onTeam(usualPeople(ig)[body.brand])[s] ?? null, due_on: due[s], due_by_hand: false, state: 'todo', done_on: null })) });
     note(ig, body.id, { created: body.title });
     return postPage(ig, body.id);
   }],
@@ -211,6 +332,7 @@ export const routes = [
     claim(p, body.version);
     const { version, publish_time, ...fields } = body; // eslint-disable-line no-unused-vars
     Object.assign(p, fields);
+    if (fields.instagram_url) closeSteps(p, STEPS.filter((s) => s !== 'verification'));
     if (fields.publish_day) {
       p.publish_at = `${fields.publish_day}T15:00:00.000Z`;
       const due = dueDates(fields.publish_day, p.format);
@@ -230,6 +352,16 @@ export const routes = [
     if (body.due_auto) Object.assign(s, { due_on: dueDates(p.publish_day, p.format)[s.step], due_by_hand: false });
     note(ig, p.id, { step: s.step, ...(body.state ? { state: body.state } : {}) });
     return postPage(ig, p.id);
+  }],
+  ['POST', '/instagram/posts/:id/script/:action', ({ params, body, db }) => {
+    const ig = ensure(db);
+    pressScript(ig, findPost(ig, params.id), params.action, body);
+    return postPage(ig, params.id);
+  }],
+  ['POST', '/instagram/posts/:id/pack/:action', ({ params, body, db }) => {
+    const ig = ensure(db);
+    pressPack(ig, findPost(ig, params.id), params.action, body);
+    return postPage(ig, params.id);
   }],
   ['POST', '/instagram/posts/:id/send-back', ({ params, body, db }) => {
     const ig = ensure(db);
@@ -255,6 +387,7 @@ export const routes = [
     if (!idea) throw new DemoError(404, 'No such idea; reload the page.', 'not_found');
     if (Number(body.version) !== idea.version) throw new DemoError(409, 'This idea was changed by someone else a moment ago: reload to see it, then try again.', 'conflict');
     const { version, ...fields } = body; // eslint-disable-line no-unused-vars
+    if (fields.archived === false && idea.engine_state === 'passed') fields.engine_state = null;
     Object.assign(idea, fields, { version: idea.version + 1, updated_at: new Date().toISOString() });
     return { idea: clone(idea), history: [] };
   }],
@@ -266,6 +399,18 @@ export const routes = [
     ig.lists = Object.fromEntries(Object.keys(LISTS).map((k) => [k, body[k] ?? current[k]]));
     if (body.lead_times) ig.lead_times = body.lead_times;
     if (body.days_off) ig.days_off = body.days_off;
+    if (body.week_series) ig.week_series = body.week_series;
+    if (body.step_people) ig.step_people = { ...usualPeople(ig), ...body.step_people };
     return frame(ig);
+  }],
+  ['POST', '/instagram/lists/open-steps', ({ body, db }) => {
+    const ig = ensure(db);
+    const chosen = onTeam(usualPeople(ig)[body.brand]);
+    if (!Object.keys(chosen).length) throw new DemoError(400, 'Choose who usually does each step and press Save lists first.', 'bad_request');
+    const waiting = ig.posts.filter((p) => p.brand === body.brand && !p.archived)
+      .flatMap((p) => p.steps.filter((s) => s.state === 'todo' && !s.owner_id).map((s) => ({ post: p.id, s })));
+    const mine = waiting.filter(({ s }) => chosen[s.step]);
+    if (body.write) mine.forEach(({ s }) => { s.owner_id = chosen[s.step]; });
+    return { brand: body.brand, steps: mine.length, posts: new Set(mine.map((m) => m.post)).size, others: waiting.length - mine.length, written: !!body.write };
   }],
 ];

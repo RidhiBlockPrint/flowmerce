@@ -3,7 +3,7 @@
  * calls Claude. "Look now" proposes one more sample lesson instead of a real run.
  *
  * Collection `db.learning`: { runs: { ridhi: run|null, cpc: run|null }, lessons: [{ id, brand_id, area, lesson, evidence,
- *   examples, status ('proposed'|'approved'|'rejected'|'retired'), replaces_id, decided_at, created_at }] }
+ *   examples, status ('proposed'|'approved'|'rejected'|'retired'), replaces_id, decided_at, created_at, caution }] }
  */
 import { BRAND_IDS } from '../brands.js';
 import { DemoError, daysAgo, hoursAgo, nextId } from '../util.js';
@@ -16,7 +16,8 @@ const SAMPLE = {
     ['approved', 'writing', 'Open with the practical answer in the first paragraph; the team cut long history introductions.', 'Intro cut in 5 of 7 approved drafts', 5],
     ['approved', 'pictures', 'Show bedding in daylight bedrooms with plain walls; candle-lit scenes were remade.', '3 pictures remade, 6 kept', 9],
     ['proposed', 'topics', 'Prefer topics about sizes and fit (bedspread, tablecloth sizes); these brought the most search clicks.', 'Top 3 articles by clicks were size guides', 3],
-    ['proposed', 'writing', 'Keep drafts between 900 and 1,200 words; longer drafts were shortened before approval.', '4 drafts cut by 300+ words', 4],
+    ['proposed', 'writing', 'Keep drafts between 900 and 1,200 words; longer drafts were shortened before approval.', '4 drafts cut by 300+ words', 4,
+      "Flowmerce's own automatic changes were counted as the team's when this was suggested, so it may not be what your team wants."],
     ['rejected', 'pictures', 'Use only flat-lay product pictures.', '2 flat-lays kept', 2],
   ],
   cpc: [
@@ -29,8 +30,8 @@ const EXTRA = { area: 'writing', lesson: 'Add a short "How to wash it" section t
 export function seed(db) {
   const lessons = [];
   for (const b of BRAND_IDS) {
-    (SAMPLE[b] ?? []).forEach(([status, area, lesson, evidence, examples], i) => lessons.push({
-      id: nextId(), brand_id: b, area, lesson, evidence, examples, status, replaces_id: null,
+    (SAMPLE[b] ?? []).forEach(([status, area, lesson, evidence, examples, caution = ''], i) => lessons.push({
+      id: nextId(), brand_id: b, area, lesson, evidence, examples, status, replaces_id: null, caution,
       decided_at: status === 'proposed' ? null : daysAgo(6 - i * 0.5), created_at: daysAgo(14 - i),
     }));
   }
@@ -39,7 +40,7 @@ export function seed(db) {
 }
 
 const nextRun = (r) => (r ? new Date(Date.parse(r.started_at) + EVERY_DAYS * 86400_000).toISOString() : new Date().toISOString());
-const pick = (x) => ({ id: x.id, area: x.area, lesson: x.lesson, evidence: x.evidence, examples: x.examples, status: x.status, replaces_id: x.replaces_id, decided_at: x.decided_at, created_at: x.created_at });
+const pick = (x) => ({ id: x.id, area: x.area, lesson: x.lesson, evidence: x.evidence, examples: x.examples, status: x.status, replaces_id: x.replaces_id, decided_at: x.decided_at, created_at: x.created_at, caution: x.caution ?? '' });
 
 function overview(db, brands) {
   return {

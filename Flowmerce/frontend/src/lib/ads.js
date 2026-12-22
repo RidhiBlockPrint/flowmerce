@@ -243,35 +243,40 @@ export function ratioTone(value, target) {
 /**
  * The Campaigns table's column sets (team feedback, 12 Dec 2026: more figures per campaign and ad set to judge its
  * health). Campaign, Spend and ROAS always show; each set adds its columns. `good: 'down'` marks a cost, where a
- * rise is bad; `hide` hides a column on a phone.
+ * rise is bad; `hide` hides a column on a phone. The names are Ads Manager's (owner, 19 Dec 2026), so the team reads the
+ * same words in both; `google` is the name used as soon as a Google campaign is on screen (columnName): Google's figure
+ * is plain clicks, so "Outbound" over it would be wrong.
  */
 export const CAMPAIGN_COLUMN_SETS = [{ key: 'money', label: 'Money' }, { key: 'delivery', label: 'Delivery' }, { key: 'funnel', label: 'Funnel' }];
 export const CAMPAIGN_COLUMNS = {
     money: [
         { key: 'value', label: 'Sales', format: 'usd', title: 'Purchase value Meta or Google reports' },
-        { key: 'purchases', label: 'Purch.', format: 'int' },
-        { key: 'cpa', label: 'Cost/purch.', format: 'usd2', good: 'down', title: 'Spend ÷ purchases' },
+        { key: 'purchases', label: 'Purchases', format: 'int' },
+        { key: 'cpa', label: 'Cost per purchase', format: 'usd2', good: 'down', title: 'Amount spent ÷ purchases' },
         { key: 'aov', label: 'Avg order', format: 'usd', title: 'Sales ÷ purchases', hide: true },
         { key: 'roas_3d', label: '3-day ROAS', format: 'x2', title: 'ROAS of the last 3 days', hide: true, noChange: true },
     ],
     delivery: [
-        { key: 'impressions', label: 'Impr.', format: 'int', title: 'Impressions' },
+        { key: 'impressions', label: 'Impressions', format: 'int' },
         { key: 'cpm', label: 'CPM', format: 'usd2', good: 'down', title: 'Cost per 1,000 impressions' },
-        { key: 'clicks', label: 'Clicks', format: 'int', title: 'Outbound clicks: people who left Meta for the site (Google: clicks)' },
-        { key: 'ctr', label: 'CTR', format: 'pct', title: 'Clicks ÷ impressions' },
-        { key: 'cpc', label: 'CPC', format: 'usd2', good: 'down', title: 'Spend ÷ clicks' },
+        { key: 'clicks', label: 'Outbound clicks', google: 'Clicks', format: 'int', title: 'Outbound clicks: people who left Meta for the site (Google: clicks)' },
+        { key: 'ctr', label: 'Outbound CTR', google: 'CTR', format: 'pct', title: 'Outbound clicks ÷ impressions (Google: clicks ÷ impressions)' },
+        { key: 'cpc', label: 'Cost per outbound click', google: 'CPC', format: 'usd2', good: 'down', title: 'Amount spent ÷ outbound clicks (Google: ÷ clicks)' },
         { key: 'hook_rate', label: 'Hook', format: 'pct', title: 'Video ads only: 3-second views ÷ impressions', hide: true },
     ],
     funnel: [
-        { key: 'lpv', label: 'Page views', format: 'int', title: 'Landing page views (Meta only)' },
-        { key: 'atc', label: 'Add to cart', format: 'int' },
-        { key: 'atc_rate', label: 'Page → cart', format: 'pct', title: 'Add to cart ÷ page views' },
-        { key: 'ic', label: 'Checkout', format: 'int', title: 'Checkouts started', hide: true },
-        { key: 'ic_rate', label: 'Cart → checkout', format: 'pct', title: 'Checkouts ÷ add to cart', hide: true },
-        { key: 'checkout_buy_rate', label: 'Checkout → buy', format: 'pct', title: 'Purchases ÷ checkouts', hide: true },
-        { key: 'cost_per_atc', label: 'Cost/cart', format: 'usd2', good: 'down', title: 'Spend ÷ add to cart' },
+        { key: 'lpv', label: 'Landing page views', format: 'int', title: 'Meta only' },
+        { key: 'atc', label: 'Adds to cart', format: 'int' },
+        { key: 'atc_rate', label: 'Page → cart', format: 'pct', title: 'Adds to cart ÷ landing page views' },
+        { key: 'ic', label: 'Checkouts initiated', format: 'int', hide: true },
+        { key: 'ic_rate', label: 'Cart → checkout', format: 'pct', title: 'Checkouts initiated ÷ adds to cart', hide: true },
+        { key: 'checkout_buy_rate', label: 'Checkout → buy', format: 'pct', title: 'Purchases ÷ checkouts initiated', hide: true },
+        { key: 'cost_per_atc', label: 'Cost/cart', format: 'usd2', good: 'down', title: 'Amount spent ÷ adds to cart' },
     ],
 };
+
+/** A column's heading: Ads Manager's name, or the one that is true for both when a Google campaign is shown. */
+export const columnName = (col, anyGoogle) => (anyGoogle && col.google) || col.label;
 
 /** The settings a Rules draft really changes: only fields the person typed in, compared with the rules as last read. */
 export function ruleChanges(saved, draft, defaults) {

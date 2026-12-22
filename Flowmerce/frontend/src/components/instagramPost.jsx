@@ -20,11 +20,11 @@ import { useState } from 'react';
 import { api, useApi } from '../lib/api';
 import { useApp, useChangeable } from '../lib/app';
 import { fmtDateTime, fmtDay } from '../lib/format';
-import { STATE_LABEL, STEP_LABEL, FLAG_LABEL, FLAG_TONE, changedFields, footageLinks, historyText, labelOf, newId, personName, postTimes, stepHref, storeDateTime, storyFramesToSend } from '../lib/instagram';
+import { STATE_LABEL, STEP_LABEL, FLAG_LABEL, FLAG_TONE, IG_ROWS, changedFields, footageLinks, historyText, labelOf, newId, personName, postTimes, stepHref, storeDateTime, storyFramesToSend } from '../lib/instagram';
 import { BestSellers } from './instagramBestSellers';
 import { PostLinkButton } from './instagramSales';
 import { Dialog, Drawer, useToast } from './overlays';
-import { BrandTag, Button, ErrorState, Field, LoadingBlock, Pill } from './ui';
+import { BrandTag, Button, ErrorState, Field, LoadingBlock, Paged, Pill } from './ui';
 
 export const WORDS = [
     ['hook', 'Hook (first 3 seconds)', 1000, 2],
@@ -323,9 +323,9 @@ export function History({ lines, people }) {
     if (!lines?.length) return null;
     return (<section aria-label="History">
       <h3 className="card-title">History</h3>
-      <ul className="col small" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{lines.map((h, i) => (<li key={i}>
+      <Paged rows={lines} size={IG_ROWS}>{(rows) => (<ul className="col small" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{rows.map((h, i) => (<li key={i}>
         <span className="muted">{fmtDateTime(h.at)} · {h.by_user}</span> {historyText(h, people)}{h.note ? <> — <i>{h.note}</i></> : null}
-      </li>))}</ul>
+      </li>))}</ul>)}</Paged>
     </section>);
 }
 
@@ -335,7 +335,7 @@ const dayTime = (at, zone) => { const t = storeDateTime(at, zone); return { publ
 export function postDraft(p, zone) {
     return { ...Object.fromEntries(WORDS.map(([k]) => [k, p[k] ?? ''])), title: p.title, format: p.format, purpose: p.purpose,
         pillar: p.pillar ?? '', ...dayTime(p.publish_at, zone), ai_media: !!p.ai_media, ai_label_on: !!p.ai_label_on,
-        instagram_url: p.instagram_url ?? '', products: p.products ?? [], assets: p.assets ?? [],
+        instagram_url: p.instagram_url ?? '', products: p.products ?? [], assets: p.assets ?? [], place: p.place ?? '',
         story_frames: framesDraft(p.story_frames) };
 }
 

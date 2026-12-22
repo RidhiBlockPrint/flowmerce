@@ -24,13 +24,24 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Final
 from zoneinfo import ZoneInfo
 
-from ..shipping.supabase import SupabaseError
-from . import checks, data, week_series, workflow
-from .config import BRANDS, TEAM_TIMEZONE, creator_work_on, stage_panel_on, storefront
+from ..shipping.supabase import Page, SupabaseError
+from . import brief_data, checks, data, engine_data, people, week_series, workflow
+from .config import (
+    BRANDS,
+    TEAM_TIMEZONE,
+    content_engine_on,
+    creator_work_on,
+    edit_brief_on,
+    new_look_on,
+    stage_panel_on,
+    storefront,
+)
+from .side_by_side import together
 
 log = logging.getLogger(__name__)
 
-PAGE_SIZE: Final = 50
+# Every long Instagram list shows 15 rows a page (owner, 21 Dec 2026: "10 or 15 items").
+PAGE_SIZE: Final = 15
 # Today shows at most this many late steps, most recent first, and says how many there are in all.
 LATE_SHOWN: Final = 200
 WORK_PAGES: Final = {
@@ -71,6 +82,7 @@ IDEA_TEXT_LIMITS: Final = {
 MAX_LINKS: Final = 10
 MAX_HOOKS: Final = 5
 WORK_STEP_HORIZON_DAYS: Final = 366
+BIO_LINK: Final = "bio_link"  # ig_setting: what each store's bio link was last set to
 WEEK_NOT_SET_UP: Final = (
     " A weekly series is saved only after"
     " new-database-sql/instagram_series_best_sellers.sql is run."
@@ -98,8 +110,9 @@ def today_page(brand: str, person: str, now: datetime) -> dict[str, Any]:
     frame = _frame(stores, now, stored)
     today = date.fromisoformat(frame["today"])
     until = today + timedelta(days=workflow.TODAY_HORIZON_DAYS)
-    late = data.late_steps(store_ids, today, owner=owner, limit=LATE_SHOWN)
-    coming = data.open_steps(store_ids, until, since=today, owner=owner)
+    extra = _step_dots_read()
+    late = data.late_steps(store_ids, today, owner=owner, limit=LATE_SHOWN, post_extra=extra)
+    coming = data.open_steps(store_ids, until, since=today, owner=owner, post_extra=extra)
     item = _step_reader(today)
     items = [item(r) for r in late.rows + coming.rows]
     month_posts = data.posts_between(store_ids, today.replace(day=1), _month_end(today))
@@ -110,6 +123,11 @@ def today_page(brand: str, person: str, now: datetime) -> dict[str, Any]:
         "ai": _ai_by_brand(month_posts, stores),
         "creators": _creator_reminders(stores, owner, today, {**frame, "stored": stored}),
     }
+
+
+def _step_dots_read() -> str:
+    """While the new look is on, the work lists also read each post's steps for its step dots."""
+    return data.POST_STEP_DOTS if new_look_on() else ""
 
 
 def _creator_reminders(
@@ -151,34 +169,89 @@ def calendar_page(brand: str, month: str, now: datetime) -> dict[str, Any]:
 
 def work_page(brand: str, kind: str, page: int, now: datetime) -> dict[str, Any]:
     """Scripting, Shoot & edit or Verification: the open steps of that kind, soonest first."""
-    steps = WORK_PAGES.get(kind)
-    if steps is None:
-        raise InputError(f"Unknown work list '{kind}': use scripting, shoot or verification.")
+    _work_steps(kind)
     stores = _stores(brand)
     frame = _frame(stores, now)
-    today = date.fromisoformat(frame["today"])
-    until = today + timedelta(days=WORK_STEP_HORIZON_DAYS)
-    found = data.open_steps(
-        [s["id"] for s in stores], until, steps, offset=page * PAGE_SIZE, limit=PAGE_SIZE
-    )
-    items = [_step_reader(today)(r) for r in found.rows]
-    return {**frame, "kind": kind, "items": items, "total": found.total or len(items), "page": page}
+    return {**frame, **_work_part(stores, frame, kind, page)}
 
 
 def ideas_page(brand: str, archived: bool, page: int, now: datetime) -> dict[str, Any]:
     """A page of the idea bank: the brand's ideas and those for both brands (every idea on All)."""
     stores = _stores(brand)
     frame = _frame(stores, now)
-    store_id = stores[0]["id"] if len(stores) == 1 else None
-    found = data.ideas(
-        stores[0]["workspace_id"],
-        store_id,
-        archived=archived,
+    return {**frame, **_ideas_part(stores, archived, page)}
+
+
+def content_page(brand: str, now: datetime) -> dict[str, Any]:
+    """Content (owner, 21 Dec 2026; docs/plans/instagram-content-board.md): the first page of the
+    idea bank and of each work list, as one answer. The frame is read once; each column comes back
+    shaped exactly as its own address answers it, so the page files it there and pages it alone."""
+    stores = _stores(brand)
+    frame = _frame(stores, now)
+    ideas, *work = together(
+        lambda: _ideas_part(stores, False, 0),
+        *(lambda k=kind: _work_part(stores, frame, k, 0) for kind in WORK_PAGES),
+    )
+    columns = {"ideas": ideas, **dict(zip(WORK_PAGES, work, strict=True))}
+    return {key: {**frame, **part} for key, part in columns.items()}
+
+
+def _work_steps(kind: str) -> tuple[str, ...]:
+    steps = WORK_PAGES.get(kind)
+    if steps is None:
+        raise InputError(f"Unknown work list '{kind}': use scripting, shoot or verification.")
+    return steps
+
+
+def _work_part(
+    stores: list[dict[str, Any]], frame: dict[str, Any], kind: str, page: int
+) -> dict[str, Any]:
+    """One page of a work list's open steps, soonest first, without the frame."""
+    today = date.fromisoformat(frame["today"])
+    found = data.open_steps(
+        [s["id"] for s in stores],
+        today + timedelta(days=WORK_STEP_HORIZON_DAYS),
+        _work_steps(kind),
         offset=page * PAGE_SIZE,
         limit=PAGE_SIZE,
+        post_extra=_step_dots_read(),
     )
+    items = [_step_reader(today)(r) for r in found.rows]
+    total = found.total or len(items)
+    return {"kind": kind, "items": items, "total": total, "page": page, "page_size": PAGE_SIZE}
+
+
+def _ideas_part(stores: list[dict[str, Any]], archived: bool, page: int) -> dict[str, Any]:
+    """One page of the idea bank, newest change first, without the frame."""
+    found = _bank(stores, archived, page)
     ideas = [{**i, "brand": _brand_of(i.get("store_id"))} for i in found.rows]
-    return {**frame, "ideas": ideas, "total": found.total or len(ideas), "page": page}
+    total = found.total or len(ideas)
+    return {"ideas": ideas, "total": total, "page": page, "page_size": PAGE_SIZE}
+
+
+def _bank(stores: list[dict[str, Any]], archived: bool, page: int) -> Page:
+    """The idea bank's rows. The content engine's own ideas are shown above the board instead
+    (engine_ideas.py): off, none of them is in the bank; on, the passed ones are in the archive."""
+
+    def read(also: list[tuple[str, str]]) -> Page:
+        return data.ideas(
+            stores[0]["workspace_id"],
+            stores[0]["id"] if len(stores) == 1 else None,
+            archived=archived,
+            offset=page * PAGE_SIZE,
+            limit=PAGE_SIZE,
+            also=also,
+        )
+
+    if not content_engine_on():
+        return read(engine_data.TEAMS_ONLY)
+    try:
+        return read(engine_data.ARCHIVE_ONLY if archived else engine_data.BANK_ONLY)
+    except SupabaseError as e:
+        if not engine_data.not_set_up(e):
+            raise
+        log.warning("Instagram: %s is not run yet; Content works without it.", engine_data.SQL_FILE)
+        return read(engine_data.TEAMS_ONLY)
 
 
 def post_page(post_id: str, now: datetime) -> dict[str, Any]:
@@ -201,7 +274,22 @@ def _post_answer(post_id: str, frame: dict[str, Any]) -> dict[str, Any]:
         "post": {**brief, **_post_words(post), "move_to": _move_to(brief, frame, today)},
         "warnings": checks.open_warnings(post, checks.confirmed_for(brief["brand"])),
         "history": data.history([post["id"]]),
+        **_edit_brief(post),
     }
+
+
+def _edit_brief(post: dict[str, Any]) -> dict[str, Any]:
+    """Whether a Reel has an edit brief, for the box on the post (brief.py answers the rest when it
+    is opened). Nothing while the switch is off; a read that fails only leaves the state empty."""
+    if not edit_brief_on() or post["format"] != "reel":
+        return {}
+    try:
+        newest = next(iter(brief_data.versions(post["id"])), None)
+    except SupabaseError as e:
+        log.warning("Instagram: a post's edit briefs could not be read (%s)", e.state)
+        newest = None
+    keys = ("version", "state")
+    return {"edit_brief": {k: newest[k] for k in keys} if newest else {}}
 
 
 def _move_to(post: dict[str, Any], frame: dict[str, Any], today: date) -> str | None:
@@ -257,6 +345,16 @@ def _on_time(frame: dict[str, Any], today: date) -> Callable[[date, str], bool]:
     )
 
 
+def script_on_time(frame: dict[str, Any]) -> Callable[[date, str, date], bool]:
+    """Whether the script of a new post of a format on a day would be due `today` or later."""
+
+    def on_time(day: date, fmt: str, today: date) -> bool:
+        lead = workflow.lead_times_for(fmt, frame["lead_times"])
+        return workflow.due_dates(day, lead, frame["days_off"])["script"] >= today
+
+    return on_time
+
+
 def _filled(
     brand: str, first: date, planned: list[Any], too_soon: int, from_day: date | None, written: bool
 ) -> dict[str, Any]:
@@ -271,17 +369,22 @@ def _filled(
     }
 
 
-def _insert_post(body: dict[str, Any], frame: dict[str, Any], by: str) -> str:
-    """Store a new post and its six steps (create_post and fill_month); its id. With the calmer
-    panel on, a Story's Script starts Skipped (workflow.SKIPPED_AT_START)."""
+def _insert_post(
+    body: dict[str, Any], frame: dict[str, Any], by: str, done: tuple[str, ...] = ()
+) -> str:
+    """Store a new post and its six steps (create_post, fill_month and an approved idea, whose Idea
+    step is already `done`); its id. Each step starts with the person sent for it, else with the one
+    who usually does it (people.py). With the calmer panel on, a Story's Script starts Skipped
+    (workflow.SKIPPED_AT_START)."""
     post_id = _id(body.get("id"), "post")
     store = _one_store(body.get("brand"))
     fields = _post_fields(body, frame, creating=True)
     moment, day = _publish(body, store)
     lead = workflow.lead_times_for(fields["format"], frame["lead_times"])
     due = workflow.due_dates(day, lead, frame["days_off"])
-    given = body.get("owners")
-    owners: dict[str, Any] = given if isinstance(given, dict) else {}
+    sent = body.get("owners")
+    usual = people.usual(str(body["brand"]), frame)
+    owners = {**usual, **(sent if isinstance(sent, dict) else {})}
     calmer = stage_panel_on()
     row = {
         **fields,
@@ -300,7 +403,8 @@ def _insert_post(body: dict[str, Any], frame: dict[str, Any], by: str) -> str:
             "step": s,
             "due_on": due[s].isoformat(),
             "owner_id": _optional_id(owners.get(s), "person"),
-            "state": workflow.starting_state(fields["format"], s) if calmer else workflow.TODO,
+            "state": _starting_state(fields["format"], s, calmer, done),
+            "done_on": frame["today"] if s in done else None,
             "updated_by": by,
         }
         for s in workflow.STEPS
@@ -321,6 +425,53 @@ def _insert_post(body: dict[str, Any], frame: dict[str, Any], by: str) -> str:
     return post_id
 
 
+def fill_in_post(
+    post_id: str, body: dict[str, Any], frame: dict[str, Any], by: str, done: tuple[str, ...]
+) -> bool:
+    """Put an approved idea in a post Fill month made and nobody touched since: its words, format
+    and purpose, with steps dated for that format. Its day, time, pillar and people stay; a step
+    without a person gets the usual one. False when somebody changed the post meanwhile; pressed
+    again it only finishes the steps."""
+    fields = _post_fields(body, frame, creating=True)
+    values = {
+        **fields,
+        "idea_id": _optional_id(body.get("idea_id"), "idea"),
+        "updated_by": by,
+        "updated_at": data.now_iso(),
+    }
+    post = data.post(post_id)
+    if post is None:
+        return False
+    if post["idea_id"] != values["idea_id"]:
+        if data.claim_post(post_id, week_series.AS_FILLED, values) is None:
+            return False
+        change = {"filled_in": fields["title"]}
+        data.add_history(post["workspace_id"], "post", post_id, change, by)
+    lead = workflow.lead_times_for(fields["format"], frame["lead_times"])
+    due = workflow.due_dates(
+        date.fromisoformat(str(post["publish_day"])), lead, frame["days_off"]
+    )
+    calmer = stage_panel_on()
+    usual = people.usual(str(body["brand"]), frame)
+    rows = [
+        {
+            **_step_row(post_id, {**s, "due_on": due[s["step"]]}, by),
+            "owner_id": s.get("owner_id") or usual.get(s["step"]),
+            "state": _starting_state(fields["format"], s["step"], calmer, done),
+            "done_on": frame["today"] if s["step"] in done else None,
+        }
+        for s in _with_all_steps(post, frame)["steps"]
+    ]
+    data.save_steps(rows)
+    return True
+
+
+def _starting_state(fmt: str, step: str, calmer: bool, done: tuple[str, ...]) -> str:
+    if step in done:
+        return workflow.DONE
+    return workflow.starting_state(fmt, step) if calmer else workflow.TODO
+
+
 def update_post(post_id: str, body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
     """Change a post's fields (title, words, purpose, products, AI flags, "Read" ticks, archive). A
     new post date re-dates the open steps that were not set by hand."""
@@ -336,16 +487,33 @@ def update_post(post_id: str, body: dict[str, Any], by: str, now: datetime) -> d
         fmt = values.get("format") or post["format"]
         lead = workflow.lead_times_for(fmt, frame["lead_times"])
         steps = workflow.redate(post["steps"], workflow.due_dates(day, lead, frame["days_off"]))
+    if content_engine_on() and values.get("instagram_url"):
+        steps = _closed_by_the_link(steps or post["steps"], date.fromisoformat(frame["today"]))
+        if _goes_out_now(post, steps):
+            values["posted_at"] = now.astimezone(UTC).isoformat()
     if not values:
         raise InputError("Nothing to change: send at least one field of the post.")
     _claim(post, _version(body), {**values, "updated_by": by, "updated_at": data.now_iso()})
     if steps:
         rows = [_step_row(post["id"], s, by) for s in steps]
-        _then_write(
-            lambda: data.save_steps(rows), _steps_failed(post["title"], "its steps' new dates")
-        )
+        _then_write(lambda: data.save_steps(rows), _steps_failed(post["title"], "its steps"))
     data.add_history(store["workspace_id"], "post", post["id"], _changed(values), by)
     return _post_answer(post["id"], frame)
+
+
+def _closed_by_the_link(steps: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
+    """The post is on Instagram: the Post step and every making step still open are Done (owner, 22
+    Dec 2026; content engine, part C). Verification is not: nobody checked it. Skipped stays."""
+    open_still = [s for s in workflow.STEPS if s != "verification"]
+    closed = {s["step"]: s for s in workflow.closed(steps, open_still, today)}
+    return [closed.get(s["step"], s) for s in steps]
+
+
+def _goes_out_now(post: dict[str, Any], steps: list[dict[str, Any]]) -> bool:
+    """Whether these steps close the post's Post step, which was open."""
+    before = next(s for s in post["steps"] if s["step"] == workflow.POST_STEP)
+    after = next(s for s in steps if s["step"] == workflow.POST_STEP)
+    return bool(before["state"] != after["state"])
 
 
 def save_step(
@@ -427,11 +595,18 @@ def create_idea(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
     return _idea_answer(idea_id)
 
 
-def update_idea(idea_id: str, body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
-    """Change an idea's fields, its brand, or archive / bring it back."""
+def update_idea(
+    idea_id: str,
+    body: dict[str, Any],
+    by: str,
+    now: datetime,
+    extra: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Change an idea's fields, its brand, or archive / bring it back. `extra` holds the content
+    engine's own fields, already checked (engine_ideas.change_idea)."""
     stores = _stores("all")
     idea = data.idea(_id(idea_id, "idea")) or _missing("idea", idea_id)
-    values = _idea_fields(body, creating=False)
+    values = {**_idea_fields(body, creating=False), **(extra or {})}
     if "brand" in body:
         values["store_id"] = _idea_store(body.get("brand"))
     if not values:
@@ -446,24 +621,32 @@ def update_idea(idea_id: str, body: dict[str, Any], by: str, now: datetime) -> d
 
 
 def save_lists(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
-    """Save the team's lists (each kind given in full: a row left out is archived), lead times and
-    days off. Anyone with Full access to Instagram may (owner's decision 6). The save carries the
-    lists' version it was read at, so a save from an older copy never archives a newer item."""
+    """Save the team's lists (each kind given in full: a row left out is archived), lead times, days
+    off, weekly series and who usually does each step. Anyone with Full access to Instagram may
+    (owner's decision 6). The save carries the lists' version it was read at, so a save from an
+    older copy never archives a newer item."""
     stores = _stores("all")
     workspace = stores[0]["workspace_id"]
     frame = _frame(stores, now)
     rows = [
         r
-        for kind in workflow.LIST_KINDS
+        for kind in _starting_lists()
         if kind in body
         for r in _list_rows(kind, body[kind], frame, workspace, by)
     ]
     lead = _lead_times(body["lead_times"]) if "lead_times" in body else None
     off = _days_off(body["days_off"]) if "days_off" in body else None
     week = _week(body["week_series"], _lists_after(body, frame)) if "week_series" in body else None
-    if not rows and lead is None and off is None and week is None:
+    usual = (
+        people.checked(body[people.SETTING], frame[people.SETTING], frame["people"])
+        if people.SETTING in body
+        else None
+    )
+    settings = _settings_sent(lead, off, week, usual)
+    if not rows and not settings:
         raise InputError(
-            "Nothing to save: send a list, the lead times, the days off or the weekly series."
+            "Nothing to save: send a list, the lead times, the days off, the weekly series or who "
+            "usually does each step."
         )
     if not data.claim_lists(workspace, _lists_version(body), by):
         who = data.settings(workspace).get("lists", {}).get("updated_by") or "someone"
@@ -471,7 +654,7 @@ def save_lists(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
             "conflict", f"The lists were saved by {who} a moment ago: reload them, then try again."
         )
     _then_write(
-        lambda: _write_lists(workspace, rows, _settings_sent(lead, off, week), by),
+        lambda: _write_lists(workspace, rows, settings, by),
         "The lists could not be stored (part may be saved). Reload them, check and save again."
         + (WEEK_NOT_SET_UP if week is not None else ""),
     )
@@ -484,18 +667,18 @@ def save_lists(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
 def _write_lists(
     workspace: str, rows: list[dict[str, Any]], settings: Mapping[str, Any], by: str
 ) -> None:
-    """Store each setting that was sent (None = not sent), then the list rows."""
+    """Store each setting that was sent, then the list rows."""
     for key, value in settings.items():
-        if value is not None:
-            data.save_setting(workspace, key, value, by)
+        data.save_setting(workspace, key, value, by)
     if rows:
         data.save_list_items(rows)
 
 
-def _settings_sent(lead: Any, off: list[int] | None, week: Any) -> dict[str, Any]:
-    """The settings to store, the weekly series first: before its SQL file is run it is refused,
-    and then nothing else is half-saved."""
-    return {"week_series": week, "lead_times": lead, "days_off": off}
+def _settings_sent(lead: Any, off: list[int] | None, week: Any, usual: Any) -> dict[str, Any]:
+    """The settings that were sent (None = not sent), first those the database refuses until their
+    SQL file is run: then nothing else is half-saved."""
+    sent = {people.SETTING: usual, "week_series": week, "lead_times": lead, "days_off": off}
+    return {key: value for key, value in sent.items() if value is not None}
 
 
 def _lists_after(body: dict[str, Any], frame: dict[str, Any]) -> dict[str, Any]:
@@ -539,24 +722,37 @@ def _frame(
 
 
 def _list_parts(workspace: str, stored: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """The team's lists, lead times, days off, weekly series and lists' version, as stored now."""
+    """The team's lists, lead times, days off, weekly series, usual people and lists' version, as
+    stored now."""
     if stored is None:
-        stored = data.settings(workspace)
-    lists = _lists(data.list_items(workspace))
+        stored, items = together(
+            lambda: data.settings(workspace), lambda: data.list_items(workspace)
+        )
+    else:
+        items = data.list_items(workspace)
+    lists = _lists(items)
     week = stored.get("week_series", {}).get("value")
     return {
         "lists": lists,
         "lead_times": _merged_lead_times(stored.get("lead_times", {}).get("value")),
         "days_off": _stored_days_off(stored.get("days_off", {}).get("value")),
         "week_series": week_series.stored(week, lists, BRANDS),
+        people.SETTING: people.stored(stored.get(people.SETTING, {}).get("value")),
+        **(_engine_parts(stored, lists) if content_engine_on() else {}),
         "lists_version": int(stored.get("lists", {}).get("version") or 0),
     }
+
+
+def _engine_parts(stored: Mapping[str, Any], lists: dict[str, Any]) -> dict[str, Any]:
+    """What the pages need besides while the content engine is on: a week to start a series from,
+    and what each store's bio link was last set to (pack_service.py)."""
+    return {"suggested_week": week_series.suggested(lists), BIO_LINK: stored.get(BIO_LINK, {})}
 
 
 def _lists(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     """Each kind's live items: the team's own rows, or the starting list while it has none."""
     out: dict[str, list[dict[str, Any]]] = {}
-    for kind, starting in workflow.STARTING_LISTS.items():
+    for kind, starting in _starting_lists().items():
         own = [r for r in rows if r["kind"] == kind]
         if own:
             out[kind] = [
@@ -567,6 +763,17 @@ def _lists(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
         else:
             out[kind] = [{"key": k, "label": label, "colour": c} for k, label, c in starting]
     return out
+
+
+def _starting_lists() -> dict[str, list[tuple[str, str, str]]]:
+    """Every kind of list with its starting items; the filming places while the engine is on."""
+    places = workflow.STARTING_PLACES if content_engine_on() else {}
+    return {**workflow.STARTING_LISTS, **places}
+
+
+def filming_places(workspace: str) -> dict[str, str]:
+    """The team's filming places, key to name, as they are now (while the engine is on)."""
+    return {p["key"]: p["label"] for p in _lists(data.list_items(workspace))["place"]}
 
 
 def _merged_lead_times(stored: Any) -> dict[str, dict[str, int]]:
@@ -591,7 +798,7 @@ def _stored_days_off(stored: Any) -> list[int]:
 
 # ------------------------------------------------------------------------------------------ shapes
 def _post_brief(post: dict[str, Any], today: date) -> dict[str, Any]:
-    steps = sorted(post.get("steps") or [], key=lambda s: workflow.STEPS.index(s["step"]))
+    steps = _in_order(post.get("steps") or [])
     return {
         **{k: post.get(k) for k in data.POST_BRIEF.split(",")},
         "brand": _brand_of(post["store_id"]),
@@ -600,8 +807,13 @@ def _post_brief(post: dict[str, Any], today: date) -> dict[str, Any]:
     }
 
 
+def _in_order(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A post's steps in workflow order (Idea first), whatever order the database gave them."""
+    return sorted(steps, key=lambda s: workflow.STEPS.index(s["step"]))
+
+
 def _post_words(post: dict[str, Any]) -> dict[str, Any]:
-    keep = set(data.POST_COLUMNS.split(",")) - set(data.POST_BRIEF.split(","))
+    keep = set(data.post_columns().split(",")) - set(data.POST_BRIEF.split(","))
     return {k: post.get(k) for k in sorted(keep)}
 
 
@@ -619,7 +831,18 @@ def _step_reader(today: date) -> Callable[[dict[str, Any]], dict[str, Any]]:
 
 
 def _step_item(row: dict[str, Any], today: date, confirmed: frozenset[str]) -> dict[str, Any]:
+    """One open step as the work lists show it; with the post's own steps when they were read
+    (the new look's step dots), each as step, state and due day."""
     post = row["post"]
+    steps = {"steps": _in_order(post["steps"])} if "steps" in post else {}
+    if steps and len(steps["steps"]) < len(workflow.STEPS):
+        # Quiet fallback (docs/plans/instagram-look.md, 5): the dots show the steps there are.
+        log.warning(
+            "Instagram post %s has %d of its %d steps; its step dots show only those.",
+            row["post_id"],
+            len(steps["steps"]),
+            len(workflow.STEPS),
+        )
     return {
         "post_id": row["post_id"],
         "step": row["step"],
@@ -636,6 +859,7 @@ def _step_item(row: dict[str, Any], today: date, confirmed: frozenset[str]) -> d
         "version": post["version"],
         "brand": _brand_of(post["store_id"]),
         "warnings": len(checks.open_warnings(post, confirmed)),
+        **steps,
     }
 
 
@@ -663,6 +887,9 @@ def _post_fields(body: dict[str, Any], frame: dict[str, Any], creating: bool) ->
     for kind in ("format", "purpose"):
         if creating or kind in body:
             out[kind] = _list_key(body.get(kind), kind, frame)
+    if "place" in body and content_engine_on():
+        place = body.get("place")
+        out["place"] = _list_key(place, "place", frame) if place else None
     if creating and not out.get("title"):
         raise InputError("Give the post a title.")
     if "title" in out and not out["title"]:
@@ -966,8 +1193,17 @@ def _with_all_steps(post: dict[str, Any], frame: dict[str, Any]) -> dict[str, An
     )
     lead = workflow.lead_times_for(post["format"], frame["lead_times"])
     due = workflow.due_dates(date.fromisoformat(post["publish_day"]), lead, frame["days_off"])
+    usual = people.usual(_brand_of(post["store_id"]), frame)
     data.add_missing_steps(
-        [{"post_id": post["id"], "step": s, "due_on": due[s].isoformat()} for s in workflow.STEPS]
+        [
+            {
+                "post_id": post["id"],
+                "step": s,
+                "due_on": due[s].isoformat(),
+                "owner_id": usual.get(s),
+            }
+            for s in workflow.STEPS
+        ]
     )
     return _post_for_change(post["id"])
 
@@ -976,15 +1212,22 @@ def _post_for_change(post_id: str) -> dict[str, Any]:
     return data.post(_id(post_id, "post")) or _missing("post", post_id)
 
 
-def _then_write(write: Callable[[], None], failed: str) -> None:
+def _then_write[T](write: Callable[[], T], failed: str) -> T:
     """A write that follows a claimed version. If it fails, the person reads `failed` (what was
     saved and what to do); saving again repeats the write, as steps and list rows are stored by
     key."""
     try:
-        write()
+        return write()
     except SupabaseError as e:
         log.error("Instagram: a write after a claim failed (%s): %s", e.state, failed)
         raise SupabaseError(e.state, failed) from e
+
+
+def _close(post: dict[str, Any], steps: tuple[str, ...], by: str, today: date) -> None:
+    """Mark these steps of the post Done where they are still To do; a Skipped one stays Skipped."""
+    rows = [_step_row(post["id"], s, by) for s in workflow.closed(post["steps"], steps, today)]
+    if rows:
+        data.save_steps(rows)
 
 
 def _steps_failed(title: str, what: str) -> str:

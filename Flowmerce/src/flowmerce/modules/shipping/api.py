@@ -3,7 +3,11 @@ Flowmerce; writes (refresh, team mark) are recorded in the shared audit log.
 
 Supabase problems become HTTP 503 with a `code` (not_configured, schema_missing, permission_denied,
 connection_failed) so the page can explain what to do. /summary never fails: it reports the state instead,
-so a Shipping outage cannot break Home."""
+so a Shipping outage cannot break Home.
+
+Gifts to creators (owner, 22 Dec 2026) are read apart from customers' orders (instagram/gift_shipping.py) and only
+while INSTAGRAM_GIFT_AMAZON is on: /gifts fails loudly, and /find keeps the customers' orders it found and answers
+`gifts: null` when the gifts cannot be read, with the reason in the log."""
 
 from __future__ import annotations
 
@@ -15,6 +19,8 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Request, Response
 
+from ..instagram import gift_shipping
+from ..instagram.config import gift_amazon_on
 from ..seo.audit import audit
 from ..seo.auth import require_perm
 from ..seo.util import HttpError
@@ -216,7 +222,36 @@ def find(request: Request, q: str = "", brand: str = "all") -> dict[str, Any]:
         ds = _dataset(brand)
     except SupabaseError as e:
         return {**_unavailable(brand, e), "enabled": True, "orders": None}
-    return board.envelope(ds, enabled=True, orders=board.find_orders(ds, q[:60]))
+    return board.envelope(
+        ds, enabled=True, orders=board.find_orders(ds, q[:60]), gifts=_found_gifts(brand, q[:60])
+    )
+
+
+def _found_gifts(brand: str, q: str) -> list[dict[str, Any]] | None:
+    """The gifts to creators the order search finds, apart from customers' orders; None when they cannot be read."""
+    if not gift_amazon_on() or sum(c.isalnum() for c in q) < board.FIND_MIN_CHARS:
+        return []
+    try:
+        return gift_shipping.find_gifts(brand, q, board.FIND_LIMIT)
+    except SupabaseError as e:
+        logging.getLogger(__name__).warning("shipping: gifts not searched (%s)", e.state)
+        return None
+
+
+@shipping.get("/gifts")
+def gift_items(
+    request: Request, brand: str = "all", q: str = "", page: str = "0"
+) -> dict[str, Any]:
+    """Shipments > Gift items (owner, 22 Dec 2026): the gifts to creators Amazon is sending, never mixed with
+    customers' orders. Answers enabled=false while INSTAGRAM_GIFT_AMAZON is off."""
+    require_perm(request, "view")
+    if not gift_amazon_on():
+        return {"enabled": False, "gifts": [], "total": 0}
+    board.brand_stores(brand)  # refuses an unknown brand
+    try:
+        return {"enabled": True, **gift_shipping.gift_items_page(brand, q[:100], _int(page, 0))}
+    except SupabaseError as e:
+        raise _fail(e) from None
 
 
 @shipping.post("/shipments/{order}/note")

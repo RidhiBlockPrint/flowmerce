@@ -179,11 +179,11 @@ export function VideoTab({ brand, range, save }) {
         <input className="input sm" style={{ width: 220 }} placeholder="Search name or CR number" aria-label="Search videos" value={search} onChange={(e) => setSearch(e.target.value)}/>
       </div>
       <div className="card flush"><div className="table-wrap"><table className="t compact cv-table">
-        <thead><tr><th>Video ad</th><th className="r">3-second hook<Info about="3-second hook"><p>Of 100 times the ad was shown, how often somebody watched at least 3 seconds. It says whether the first moment stops people.</p></Info></th>
+        <thead><tr><th>Video ad</th><th className="r">Hook rate<Info about="Hook rate"><p>Of 100 times the ad was shown, how often somebody watched the first quarter of the video. It says whether the opening stops people. The Briefs use the same figure.</p></Info></th>
           {PARTS.map(([k, l, w]) => <th key={k} className="r">{l}<PartInfo k={k} label={l} word={w} usual={d.usual[k]}/></th>)}
           <th className="r">Spend<Info about="Spend"><p>What the ad cost on Meta in the chosen dates.</p></Info></th>
           <th className="r">ROAS<Info about="ROAS"><p>Sales for each 1 spent, as Meta counts them. 2x means 100 spent brought 200 of sales.</p></Info></th>
-          <th>Verdict<Info about="Verdict"><p><b>Winner</b> reaches this store&rsquo;s target ROAS. <b>Average</b> earns its money back but is below the target. <b>Loser</b> does not earn its money back.</p><p><b>Amazon</b> or <b>Etsy</b>: the ad sells there and Meta misses those sales, so check them there.</p></Info></th></tr></thead>
+          <th>Verdict<Info about="Verdict"><p><b>Winner</b> reaches the winning ROAS on Ads &gt; Rules with at least 10 purchases. <b>Average</b> earns its money back but does not win yet. <b>Loser</b> does not earn its money back.</p><p><b>Amazon</b> or <b>Etsy</b>: the ad sells there and Meta misses those sales, so check them there.</p></Info></th></tr></thead>
         <tbody>
           <tr className="cv-usual"><td><b>Usual for this store</b><Info about="Usual for this store"><p>The middle of all this store&rsquo;s video ads in the chosen dates: half do better, half do worse. Compare each ad below with it.</p></Info></td><td/>{PARTS.map(([k]) => <td key={k} className="r"><b>{pct(d.usual[k])}</b></td>)}<td/><td/><td/></tr>
           {pg.items.map((v) => (<Fragment key={v.adId}><tr>

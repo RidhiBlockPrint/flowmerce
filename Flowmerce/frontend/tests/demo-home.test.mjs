@@ -4,6 +4,7 @@
 // both stores are added up (orders, sales, visits, checkouts, goals) and rates are worked out again from the sums,
 // never averaged. The ads answers Home reads for the same days carry every field the page uses.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
@@ -73,4 +74,42 @@ test('the ads answers for the same days have every field Home reads', async () =
     const o = await get(`/ads/overview?brand=cpc&platform=all&from=${h.from}&to=${h.to}`);
     assert.ok(o.gate && !Array.isArray(o.brands), 'a brand overview is told apart from the company answer by its gate');
     for (const p of o.platforms) for (const k of ['spend', 'roas', 'share_of_spend']) assert.ok(k in p, `${p.platform} ${k}`);
+});
+
+// ------------------------------------------------- the shopper journey on Home (owner, 19 Dec 2026)
+test('the journey: the period\'s complete days, both stores added, rates worked out again', async () => {
+    resetDemo();
+    const [h, r, c] = await Promise.all(['', 'brand=ridhi&', 'cpc'].map((b) => get(`/cro/home-period?${b === 'cpc' ? 'brand=cpc&' : b}period=7d`)));
+    const keys = ['sessions', 'added_to_cart', 'reached_checkout', 'completed_checkout'];
+    for (const k of keys) assert.equal(h.journey[k], r.journey[k] + c.journey[k], k);
+    assert.ok(close(h.journey.conversion_rate, (h.journey.completed_checkout / h.journey.sessions) * 100));
+    assert.ok(h.journey.sessions > h.journey.added_to_cart && h.journey.added_to_cart > h.journey.reached_checkout && h.journey.reached_checkout > h.journey.completed_checkout);
+    assert.equal(h.seen.impressions, r.seen.impressions + c.seen.impressions);
+    assert.ok(close(h.seen.click_rate, (h.seen.clicks / h.seen.impressions) * 100));
+    // one store: the CRO page's own figures for the same days
+    const conv = await get(`/cro/conversion?brand=ridhi&from=${r.from}&to=${r.to}&compare=none`);
+    for (const k of keys) assert.equal(r.journey[k], conv.total[k], k);
+    assert.deepEqual([r.journey.from, r.journey.to], [r.from, r.to]);
+});
+
+test('the journey: none on Today; the month so far leaves today out', async () => {
+    const t = await get('/cro/home-period?period=today');
+    assert.deepEqual([t.journey, t.seen], [null, null]);
+    const m = await get('/cro/home-period?period=mtd');
+    if (m.today.endsWith('-01')) assert.equal(m.journey, null);
+    else assert.ok(m.journey.from.endsWith('-01') && m.journey.to < m.today);
+});
+
+test('Home draws it under the strip, with a full funnel link per store on the same days', () => {
+    const read = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
+    assert.match(read('views/Home.jsx'), /onPick=\{pickTile\}\/>\r?\n\s*<HomeJourney h=\{h\} brands=\{brands\} adsOpen=\{adsOpen\}\/>\r?\n\s*<div className="hb-grid">/);
+    const src = read('components/home.jsx');
+    assert.match(src, /new URLSearchParams\(\{ tab: 'conversion', r: 'custom', from: t\.from, to: t\.to \}\)/);
+    assert.match(src, /\{h\.brands\.map\(\(b\) => \(\r?\n\s*<Link key=\{b\} className="link-btn" href=\{linkWithBrand\(funnel, b\)\}>/);
+    assert.match(src, /no finished day in this period yet\. Shopify gives a day&apos;s sessions once it is over\./);
+    assert.match(src, /seen=\{adsOpen && h\.seen \?/); // no ad figures without Ads (owner, 11 Dec 2026)
+    // the same words as the CRO page and Ads Manager
+    assert.match(src, /<Tile label="Sessions"/);
+    assert.match(src, /'Amount spent so far' : 'Amount spent'/);
+    assert.doesNotMatch(src, /label="Visits"|\} visits`/);
 });

@@ -27,7 +27,7 @@ from ..audit import audit
 from ..db import Row, all_rows, get, now, run
 from ..integrations import image_gen, shopify
 from ..util import HttpError, s, slugify
-from . import dropbox_archive, learning
+from . import dropbox_archive, learning, picture_variety
 from .brands import brand
 
 log = logging.getLogger(__name__)
@@ -247,6 +247,7 @@ def prompt_for(a: Row, sc: Row, refs: list[dict] | None = None) -> str:
         f"textiles. The article: “{a['title']}”." + (f" What it is about: {a['meta_description'].strip()}" if a["meta_description"] else ""),
         f"This picture sits in the section “{sc['after_heading']}”." if sc["after_heading"] else "",
         f"The scene: {description}",
+        picture_variety.look_line(sc),
         ("None of our product photos shows these, so leave them out of the picture: " + "; ".join(absent) + ".") if absent else "",
         "Follow the article's theme and setting strictly: the same occasion, season, time of day, type of room, country and mood that "
         "the article and the scene describe. Add nothing from another occasion, holiday, season or culture, and no props the scene "
@@ -278,9 +279,13 @@ def process_next() -> str:
     a = get("SELECT * FROM articles WHERE id = ?", sc["article_id"])
     if not a:
         return "done"
-    refs = references_for(a, sc)
+    unwanted = picture_variety.not_wanted(a, sc) if sc["replaces_url"] else ""
+    if unwanted:       # nothing is paid for a picture the blog could not use
+        return _error(sc, unwanted, False)
+    refs = picture_variety.own_photo(sc) if sc["replaces_url"] else references_for(a, sc)
     if not refs:       # strict rule: never a picture without our own products
         return _error(sc, NO_PRODUCT, False)
+    sc = picture_variety.give_touch(a, sc, refs)
     try:
         photos = [ai_images._download(r["url"]) for r in refs]
     except Exception as e:  # noqa: BLE001 - never make the picture without its products
@@ -298,11 +303,15 @@ def process_next() -> str:
     except shopify.MissingScope:
         return _error(sc, ai_images.SCOPE_HELP, False)
     except RuntimeError as e:
-        return _error(sc, f"Shopify did not store the picture: {e}", True)
+        # A fresh picture is paid for once only: another try would go past what a blog may cost (owner, 2026-12-22).
+        return _error(sc, f"Shopify did not store the picture: {e}", not sc["replaces_url"])
     else:
         dropbox_archive.archive(a["brand_id"], name, data)     # the team's copy in Dropbox; never stops the blog
     finally:
         del data
+    problem = picture_variety.print_problem(a, refs, url) if sc["replaces_url"] else ""
+    if problem:
+        return _error(sc, problem, False)
     _set(sc["id"], status="ready", image_url=url, error=None, next_at=None)
     insert_ready(a["id"])
     return "done"
@@ -313,7 +322,11 @@ def _error(sc: Row, message: str, retryable: bool) -> str:
         _set(sc["id"], status="queued", error=s(message, 500), next_at=_in(RETRY_MINUTES))
         return "retry"
     _set(sc["id"], status="failed", error=s(message, 500), next_at=None)
-    fill_gaps(sc["article_id"])
+    if sc["replaces_url"]:
+        log.info("Fresh picture for article %s not used: %s", sc["article_id"], message)
+        picture_variety.use_spare_photo(sc["article_id"], sc["replaces_url"], sc["after_heading"])
+    else:
+        fill_gaps(sc["article_id"])
     return "failed"
 
 
@@ -352,6 +365,17 @@ def place(body: str, after_heading: str, fig: str) -> str:
     return body[:cut] + fig + body[cut:]
 
 
+def _put_in(body: str, sc: Row, force: bool) -> str:
+    """The text with a made picture in it: in place of the photo it replaces, else under its heading. A replacement whose
+    photo left the text before it was ready is not needed any more, unless a person asks for it (`force`); one that was in
+    the text and was dropped by a revision goes back under its heading like any other."""
+    if sc["replaces_url"]:
+        swapped = picture_variety.swap_photo(body, sc)
+        if swapped is not None or not (force or sc["inserted"]):
+            return swapped or body
+    return place(body, sc["after_heading"], figure(sc["image_url"], sc["alt_text"]))
+
+
 def insert_ready(article_id: int, user: Row | None = None, force: bool = False) -> int:
     """Put every made scene that is not in the article yet into it, in one new version. Only while the article is being
     written, unless `force` (a person pressed "Add to the article", which sends an approved article back for review).
@@ -363,10 +387,11 @@ def insert_ready(article_id: int, user: Row | None = None, force: bool = False) 
         return 0
     body = a["body_html"] or ""
     todo = [sc for sc in scenes_of(article_id) if sc["status"] == "ready" and sc["image_url"] and sc["image_url"] not in body]
+    for sc in todo:
+        body = _put_in(body, sc, force)
+    todo = [sc for sc in todo if sc["image_url"] in body]
     if not todo:
         return 0
-    for sc in todo:
-        body = place(body, sc["after_heading"], figure(sc["image_url"], sc["alt_text"]))
     try:
         articles.save_article(user, article_id, {"body_html": body}, note=f"{len(todo)} lifestyle picture{'s' if len(todo) > 1 else ''} made by AI ({image_gen.model()})")
     except HttpError as e:

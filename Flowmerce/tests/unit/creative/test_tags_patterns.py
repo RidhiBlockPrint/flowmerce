@@ -10,7 +10,7 @@ from tests.fixtures.seo import local_client
 
 from flowmerce.modules.ads import data as ads_data
 from flowmerce.modules.ads.meta import ad_copy
-from flowmerce.modules.creative import patterns, products, service, tagging, taxonomy
+from flowmerce.modules.creative import dollars, patterns, products, service, tagging, taxonomy
 from flowmerce.modules.creative.config import set_creative_client
 from flowmerce.modules.shipping.supabase import Page, SupabaseError
 
@@ -222,7 +222,9 @@ def row(
     fmt: str = "image",
     link: str | None = None,
     v3: int = 0,
-    thru: int = 0,
+    thru: int | None = 0,
+    p25: int = 0,
+    purchases: int = 10,
 ) -> dict[str, Any]:
     return {
         "ad_id": ad,
@@ -232,9 +234,10 @@ def row(
         "spend": spend,
         "impressions": imp,
         "clicks": imp // 100,
-        "purchases": 1,
+        "purchases": purchases,
         "purchase_value": value,
         "video_3s_views": v3,
+        "video_p25": p25,
         "video_thruplays": thru,
         "link_url": link,
     }
@@ -250,6 +253,7 @@ ROWS = [
         "video",
         "https://r.com/products/indigo-quilt",
         v3=1500,
+        p25=900,
         thru=300,
     ),
     row("w", "2026-11-21", 100, 5000, 300, "video", "https://r.com/products/indigo-quilt"),
@@ -289,12 +293,61 @@ def test_verdicts_rates_and_context_per_ad() -> None:
     }
     w = ads["w"]
     assert w["sums"]["spend"] == 300 and w["rates"]["roas"] == 3.0
-    assert w["rates"]["hookRate"] == 15.0  # 1500 three-second views / 10000 video impressions
+    assert w["rates"]["hookRate"] == 9.0  # 900 watched 25% / 10000 times shown
+    assert w["rates"]["holdRate"] == 3.0  # 300 ThruPlays / 10000 times shown
     assert w["tags"]["print"] == "floral"  # from the linked product
     assert w["tags"]["category"] == "quilts" and w["productTitle"] == "Indigo Quilt"
     assert w["tags"]["season"] == "holiday"
     assert ads["l"]["tags"]["season"] == "summer" and ads["l"]["tags"]["color"] == "red"
     assert ads["l"]["rates"]["hookRate"] is None  # an image has no hook rate
+
+
+@pytest.mark.parametrize(
+    ("spend", "roas", "purchases", "verdict"),
+    [
+        (110.0, 2.2, 10, "winner"),  # each limit exactly met
+        (110.0, 2.2, 9, "average"),  # sells well, on too few sales to call it a winner
+        (110.0, 2.19, 10, "average"),
+        (109.99, 5.0, 10, "insufficient_data"),
+        (110.0, 1.0, 0, "average"),  # breaks even
+        (110.0, 0.99, 10, "loser"),
+    ],
+)
+def test_a_winner_meets_spend_roas_and_purchases(
+    spend: float, roas: float, purchases: int, verdict: str
+) -> None:
+    sums = {"spend": spend, "impressions": 1000, "value": spend * roas, "purchases": purchases}
+    assert patterns.verdict(sums, patterns.DEFAULT_RULE) == verdict
+
+
+def test_top_winners_lead_with_the_best_seller_and_show_a_creative_once() -> None:
+    def ad(name: str, purchases: int, value: float) -> dict[str, Any]:
+        return row(name, "2026-11-20", 200, 5000, value, purchases=purchases) | {"ad_name": name}
+
+    rows = [
+        ad("CR53 | Static", 10, 1900),  # the best ROAS on the fewest sales
+        ad("CR420 | Reel", 74, 500),
+        ad("CR420 | V6 Copy 4", 169, 460),
+        ad("CR396 | Scallop", 166, 520),
+        ad("CR1 | Lucky", 3, 5000),
+    ]
+    ads = patterns.ad_performance(rows, {}, {}, [], RULE)
+    assert [a["name"] for a in patterns.summary(ads, RULE)["topWinners"]] == [
+        "CR420 | V6 Copy 4",
+        "CR396 | Scallop",
+        "CR53 | Static",
+    ]
+
+
+def test_video_figures_are_for_videos_and_whole_periods_only() -> None:
+    rows = [
+        row("pic", "2026-11-20", 200, 5000, 600, "image", v3=40, p25=30, thru=9),
+        row("half", "2026-11-20", 200, 5000, 600, "video", p25=500, thru=100),
+        row("half", "2026-11-21", 200, 5000, 600, "video", p25=500, thru=None),
+    ]
+    ads = {a["adId"]: a["rates"] for a in patterns.ad_performance(rows, {}, {}, [], RULE)}
+    assert ads["pic"]["hookRate"] is None and ads["pic"]["holdRate"] is None
+    assert ads["half"]["hookRate"] == 10.0 and ads["half"]["holdRate"] is None
 
 
 def test_summary_groups_by_every_tag() -> None:
@@ -316,8 +369,15 @@ def test_season_ranges_can_wrap_past_new_year() -> None:
 
 
 def test_rules_and_seasons_are_checked() -> None:
-    assert patterns.check_rule({"target_roas": 3}, RULE)["target_roas"] == 3.0
-    for bad in ({"breakeven_roas": 5}, {"min_spend": "lots"}, {"min_spend": -1}, {"x": 1}):
+    assert patterns.check_rule({"min_impressions": 500}, RULE)["min_impressions"] == 500.0
+    for bad in (
+        {"breakeven_roas": 5},
+        {"min_impressions": "lots"},
+        {"min_impressions": -1},
+        {"x": 1},
+        {"min_spend": 50},  # set on Ads > Rules since 22 Dec 2026
+        {"target_roas": 3},
+    ):
         with pytest.raises(patterns.RuleError):
             patterns.check_rule(bad, RULE)
     with pytest.raises(patterns.RuleError):
@@ -356,7 +416,9 @@ def test_retag_redoes_only_claudes_old_unconfirmed_tags_in_the_order_sent(
     saved: list[str] = []
     monkeypatch.setattr(tagging, "store_ads", lambda brand: ads)
     monkeypatch.setattr(tagging, "tags_by_ad", lambda brand: tags)
-    monkeypatch.setattr(tagging, "_save_ad_tag", lambda row: saved.append(row["ad_id"]))
+    monkeypatch.setattr(
+        tagging, "_upsert_ad_tags", lambda rows: saved.extend(r["ad_id"] for r in rows)
+    )
     monkeypatch.setattr(tagging, "_ask", StubClaude())
 
     out = tagging.retag_ads("ridhi", ["top", "low", *ids, "unknown"], 1)
@@ -406,17 +468,27 @@ def test_products_sync_keeps_tags_and_marks_gone_products(
     assert [p["handle"] for p in products.listing("ridhi")] == ["rose-sheet"]
 
 
-def test_rules_are_saved_per_store(live: FakeCreative) -> None:
-    out = service.save_rule("ridhi", {"target_roas": 3}, "tester")
-    assert out["rule"]["target_roas"] == 3.0
+@pytest.fixture
+def ads_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ads > Rules at its starting values, for a dollar account."""
+    monkeypatch.setattr(ads_data, "rules", lambda brand: {})
+    monkeypatch.setattr(dollars, "judging_spend", lambda brand, usd: usd)
+    monkeypatch.setattr(dollars, "rate", lambda brand: None)
+
+
+def test_rules_are_saved_per_store(live: FakeCreative, ads_rules: None) -> None:
+    out = service.save_rule("ridhi", {"breakeven_roas": 1.4}, "tester")
+    assert out["rule"]["breakeven_roas"] == 1.4
     out = service.save_seasons("ridhi", [{"season": "summer", "start": "05-15", "end": "08-31"}])
     assert {"season": "summer", "start": "05-15", "end": "08-31"} in out["seasons"]
-    assert service.rules("cpc")["rule"]["target_roas"] == patterns.DEFAULT_RULE["target_roas"]
+    assert service.rules("cpc")["rule"]["breakeven_roas"] == 1.0
 
 
-def test_saved_rule_sends_impressions_as_a_whole_number(live: FakeCreative) -> None:
+def test_saved_rule_sends_impressions_as_a_whole_number(
+    live: FakeCreative, ads_rules: None
+) -> None:
     """creative.rule.min_impressions is an integer column; Supabase refuses "1000.0"."""
-    service.save_rule("ridhi", {"min_spend": "1000", "min_impressions": "1000.0"}, "tester")
+    service.save_rule("ridhi", {"min_impressions": "1000.0"}, "tester")
     row = live.tables["rule"][-1]
     assert row["min_impressions"] == 1000 and isinstance(row["min_impressions"], int)
 

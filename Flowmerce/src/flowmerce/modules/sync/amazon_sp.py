@@ -1,5 +1,8 @@
-"""Asking Amazon's Selling Partner API for the sync jobs (MCF orders, FBA stock). READS ONLY:
-nothing here changes anything at Amazon.
+"""Asking Amazon's Selling Partner API: reads for the sync jobs (MCF orders, FBA stock), and three
+writes for Instagram > Gift orders only (owner, 22 Dec 2026; docs/plans/instagram-gift-go-live.md,
+L1): ask for a fee quote, create a gift order, cancel a gift order. `check_write` refuses every
+other write before anything is sent, so Flowmerce can never create or cancel a customer's MCF
+order: a gift's number always reads RBP-GIFT-... or CPC-GIFT-....
 
 Login: each store's Login-with-Amazon keys, AMAZON_RBP_CLIENT_ID / _CLIENT_SECRET / _REFRESH_TOKEN
 for Ridhi and AMAZON_CPC_... for Cotton Print Club. The Firebase backend kept the same keys as
@@ -10,17 +13,20 @@ Gentle on Amazon's limits (MCF and FBA allow about 2 calls a second): GAP_SECOND
 of one store. "Too many calls" (429) waits Amazon's Retry-After; that, a server error (5xx) or a
 network failure is asked again, TRIES times in all, waiting a little longer each time, as the
 Firebase backend did. Every call has a time limit. Amazon has no daily call limit for these.
+Creating an order is the exception: it is sent ONCE, because a lost answer may hide a placed order.
 
 Errors: a refusal raises AmazonError, which names what was asked and Amazon's own reason (never a
-key); 400 and 404 mean "Amazon has nothing for this" (`gone`).
+key); 400 and 404 mean "Amazon has nothing for this" (`gone`). Amazon's reason for a refused gift
+can repeat its delivery address, so callers show it to the sender but never log or store it.
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -41,6 +47,10 @@ REASON_CHARS = 200
 WORTH_ASKING_AGAIN = {429, 500, 502, 503, 504}
 GONE = {400, 404}
 KEY_NAMES = ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN")
+MCF_ORDERS = "/fba/outbound/2020-07-01/fulfillmentOrders"
+MCF_PREVIEW = f"{MCF_ORDERS}/preview"
+# A gift order's number (instagram/gifts.order_ref). Customers' MCF orders never look like this.
+GIFT_NUMBER = re.compile(r"(RBP|CPC)-GIFT-[0-9]{8}-[0-9]{2,3}")
 
 _tokens: dict[str, tuple[str, float]] = {}  # login -> (token, valid until), shared by all runs
 
@@ -64,12 +74,38 @@ def warn_missing_amazon_keys(job: str, store: str) -> None:
     log.warning("%s %s skipped: set %s (the store's Amazon login)", job, store, names)
 
 
+class WriteNotAllowedError(RuntimeError):
+    """Flowmerce tried a write at Amazon other than a gift's quote, order or cancel."""
+
+
+def is_gift_number(value: object) -> bool:
+    """Whether this MCF order number is one of Flowmerce's gift orders."""
+    return isinstance(value, str) and bool(GIFT_NUMBER.fullmatch(value))
+
+
+def check_write(method: str, path: str, body: Mapping[str, Any]) -> None:
+    """Refuse every write but the three a gift needs, before anything is sent."""
+    if (method, path) == ("POST", MCF_PREVIEW):
+        return
+    if (method, path) == ("POST", MCF_ORDERS):
+        numbers = (body.get("sellerFulfillmentOrderId"), body.get("displayableOrderId"))
+        if all(is_gift_number(n) for n in numbers):
+            return
+    parts = path.removeprefix(f"{MCF_ORDERS}/").split("/")
+    if method == "PUT" and path.startswith(f"{MCF_ORDERS}/") and len(parts) == 2:
+        if is_gift_number(parts[0]) and parts[1] == "cancel":
+            return
+    raise WriteNotAllowedError(f"Flowmerce may not {method} {path} at Amazon for this order.")
+
+
 class AmazonError(RuntimeError):
     """Amazon refused or never answered; status 0 means no answer at all."""
 
-    def __init__(self, what: str, status: int, reason: str) -> None:
+    def __init__(self, what: str, status: int, reason: str, code: str = "") -> None:
         super().__init__(f"{what}: Amazon {status or 'no answer'}: {reason[:REASON_CHARS]}")
         self.status = status
+        self.reason = reason[:REASON_CHARS]
+        self.code = code  # Amazon's own error code, e.g. InvalidInput: never holds an address
 
     def gone(self) -> bool:
         """Amazon has nothing for this order or parcel (too old, or never existed)."""
@@ -86,25 +122,54 @@ class SellingPartner:
         *,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
+        timeout: float = TIMEOUT_SECONDS,
+        tries: int = TRIES,
     ) -> None:
         self._login = login
         self._http = http or httpx.Client()
         self._sleep = sleep
         self._clock = clock
+        self._timeout = timeout
+        self._tries = tries
         self._last = -GAP_SECONDS
         self.calls = 0
 
     def get(self, what: str, path: str, query: dict[str, str] | None = None) -> dict[str, Any]:
         """One GET's JSON answer, keeping GAP_SECONDS after this store's previous call."""
+        headers = self._ready()
+        answer = self._send(what, "GET", SP_HOST + path, params=query or {}, headers=headers)
+        return json_body(what, answer)
+
+    def quote(self, body: dict[str, Any]) -> dict[str, Any]:
+        """What Amazon would charge for a gift and when it would arrive. Places nothing."""
+        what = "Amazon gift quote"
+        return json_body(what, self._write(what, "POST", MCF_PREVIEW, body, self._tries))
+
+    def create_gift_order(self, body: dict[str, Any]) -> None:
+        """Place a gift order: sent once, never repeated by itself."""
+        self._write("Amazon gift order", "POST", MCF_ORDERS, body, tries=1)
+
+    def cancel_gift_order(self, number: str) -> None:
+        """Ask Amazon to stop a gift order (asking twice changes nothing)."""
+        path = f"{MCF_ORDERS}/{number}/cancel"
+        self._write("Amazon gift cancel", "PUT", path, {}, self._tries)
+
+    def _write(
+        self, what: str, method: str, path: str, body: dict[str, Any], tries: int
+    ) -> httpx.Response:
+        check_write(method, path, body)
+        headers = self._ready()
+        return self._send(what, method, SP_HOST + path, tries, json=body, headers=headers)
+
+    def _ready(self) -> dict[str, str]:
+        """Waits for this store's turn, counts the call and gives the headers it needs."""
         wait = self._last + GAP_SECONDS - self._clock()
         if wait > 0:
             self._sleep(wait)
         self._last = self._clock()
         token = self._token()
         self.calls += 1
-        headers = {"x-amz-access-token": token, "Accept": "application/json"}
-        answer = self._send(what, "GET", SP_HOST + path, params=query or {}, headers=headers)
-        return json_body(what, answer)
+        return {"x-amz-access-token": token, "Accept": "application/json"}
 
     def _token(self) -> str:
         """An access token, kept until TOKEN_SPARE_SECONDS before it runs out."""
@@ -127,12 +192,15 @@ class SellingPartner:
         _tokens[key] = (token, time.time() + life)
         return token
 
-    def _send(self, what: str, method: str, url: str, **kw: Any) -> httpx.Response:
+    def _send(
+        self, what: str, method: str, url: str, tries: int | None = None, **kw: Any
+    ) -> httpx.Response:
         """One request, asked again on 429, 5xx or no answer; AmazonError when it gives up."""
-        for attempt in range(1, TRIES + 1):
-            last_try = attempt == TRIES
+        tries = tries or self._tries
+        for attempt in range(1, tries + 1):
+            last_try = attempt == tries
             try:
-                answer = self._http.request(method, url, timeout=TIMEOUT_SECONDS, **kw)
+                answer = self._http.request(method, url, timeout=self._timeout, **kw)
             except httpx.TransportError as e:
                 if last_try:
                     raise AmazonError(what, 0, str(e)) from e
@@ -141,7 +209,8 @@ class SellingPartner:
             if answer.status_code < 400:
                 return answer
             if answer.status_code not in WORTH_ASKING_AGAIN or last_try:
-                raise AmazonError(what, answer.status_code, amazon_reason(answer))
+                reason, code = amazon_reason(answer), amazon_code(answer)
+                raise AmazonError(what, answer.status_code, reason, code)
             log.info("%s: Amazon %d, asking again", what, answer.status_code)
             self._sleep(wait_seconds(answer, attempt))
         raise AssertionError("unreachable: the last try returns or raises")
@@ -181,3 +250,12 @@ def amazon_reason(answer: httpx.Response) -> str:
         return " - ".join(str(first.get(k)) for k in ("code", "message") if first.get(k))
     parts = [str(body.get(k)) for k in ("error", "error_description") if body.get(k)]
     return " - ".join(parts) or answer.text[:REASON_CHARS]
+
+
+def amazon_code(answer: httpx.Response) -> str:
+    """Amazon's error code alone (letters, digits, . and _), or '' when it gives none."""
+    try:
+        code = answer.json()["errors"][0]["code"]
+    except ValueError, KeyError, IndexError, TypeError:
+        return ""
+    return code if isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9_.]{1,60}", code) else ""

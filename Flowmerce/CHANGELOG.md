@@ -2,6 +2,603 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Claude: an answer that breaks off is never asked for twice)
+
+### Fixed
+- Newer versions of Claude's library report a line that drops while Claude is answering as a failed connection, which
+  Flowmerce sends again: a blog or web-search request could have been paid for twice, and the message was wrong. Found by
+  GitHub's check of the release (library 2.24; this computer has 2.9). `claude.finished` now tells it apart for every call:
+  "The connection to Claude broke off", never sent again by itself. No switch, no SQL. Undo: revert the commit.
+- One type named in `creative/video_details.py` for the newer type checker (mypy 2.5). Nothing runs differently.
+
+## 2026-12-22 (Instagram posts: bio reminder, link advice, fewer boxes at Script; INSTAGRAM_CONTENT_ENGINE, off)
+
+### Added
+- **Bio link** at the Post step (owner, 22 Dec 2026: "Build phase D"; `docs/plans/instagram-content-planner-fixes.md`, 3.5): what the
+  store's bio link was last set to, when and by whom, and the link this post needs, with Copy and **Bio changed**. Shown only
+  while the two differ. Flowmerce cannot see or change the bio itself.
+- A second ready reply without a link, for the public comment: "We have just sent you the link."
+
+### Changed
+- The link advice says private message, not "a reply": a link in a caption or a public comment cannot be tapped.
+- While a post has a Flowmerce plan, the Script step keeps the caption open, folds the empty call to action, pinned comment and
+  Story frames under "More words (optional)", and leaves the hashtags to the final pack. A box with words is always on screen.
+  Posts without a plan are as before.
+
+No SQL (`bio_link` in `ig_setting` is allowed since `instagram_month_plan.sql`, run 22 Dec 2026), no new paid call, no request
+more. Not checked: that a link can be tapped in a private message and not in a comment (try one of each from a phone before
+switching on), Bio changed on the live database, a real phone. Way back: switch the engine off (it is off everywhere) or revert
+the commit.
+
+## 2026-12-22 (Instagram > Shoot days and filming places; INSTAGRAM_CONTENT_ENGINE, off)
+
+### Added
+- **Instagram > Shoot days** (owner, 22 Dec 2026: "Build phase C"; `docs/plans/instagram-content-planner-fixes.md`, 3.4): late
+  shoots first, then one card a day for the next four weeks with one list of what to have ready (each store's products apart)
+  and the posts place by place. The day is the date of the post's Shoot step, so nothing new is kept up to date. A post whose
+  script is not ready is grey with the reason.
+- **Could be filmed together**: posts of one place at most 7 days apart, with the earliest of their days. Moving posts says
+  which would become late, and names every post that could not be moved.
+- **Print the day**: the list and every shot plan.
+- **Filming places** on Lists, six to start with. The place is chosen on the post, on Shoot days, or by Flowmerce with the script
+  while it is empty.
+
+### Changed
+- The settings and the lists of the Instagram pages are read at the same time instead of one after the other.
+
+One request when the page opens: 0.33 to 0.60 s from this computer, of which one trip to the database is 0.31 s. No SQL, no new
+paid call. Not checked: a move on live posts, a real printer, a real phone. Way back: switch the engine off (it is off
+everywhere) or revert the commit; moved shoot dates and chosen places stay on the posts.
+
+## 2026-12-22 (Instagram > Lists: who usually does each step)
+
+### Added
+- **Who usually does it** on Instagram > Lists (owner, 22 Dec 2026: "Build phase B";
+  `docs/plans/instagram-content-planner-fixes.md`, 3.3): one person for each of the six steps, per store, saved with Save lists.
+- Every new post starts with them: from New post, Fill month and an approved idea. The person can be changed on the post as before.
+- **Give open steps to these people** counts first, then asks. It only gives steps that are To do, have nobody and belong to
+  a post that is not archived. A second press changes nothing, and a person chosen meanwhile is never replaced.
+- Someone who left the team is named on Lists and gets no new work. If the team list cannot be read, new posts are made without
+  people and Updates says so.
+
+No switch: it does nothing until somebody is chosen. Stored in `ig_setting` (`step_people`), allowed since
+`instagram_month_plan.sql` was run on 22 Dec 2026. No page makes another request when it opens.
+Not checked: the real team list (this computer cannot read it), a real phone, the button on live posts. Way back: set every
+step to "Nobody yet" and save; people already given to steps stay.
+
+## 2026-12-22 (Creative Strategist > To make: the Idea column suggests only ads that won themselves)
+
+### Fixed
+- The Idea column picked winners by adding up every ad with the same code, so it suggested ads that had not won (owner,
+  22 Dec 2026, seen on CR13 and CR58). It now shows the ad of that code that did win (CR13), or suggests nothing when none
+  did (CR58). An ad the media buyer picked by hand stays. The Video and Static briefs are unchanged.
+- A card no longer starts with words the team saved for another ad of the same code: it takes them only when
+  every ad of the code is a copy of that ad, or the brief page shows it or a copy. Way back: revert the commit; no stored data changes.
+
+## 2026-12-22 (Creative Strategist > To make: an ad that has not won is no longer called a winner)
+
+### Fixed
+- A new version of an ad always said "A winning ad: change one thing and keep the rest", also when the ad had lost (owner,
+  22 Dec 2026, seen on CR94). It now says "This ad has not won: change one thing and see if it sells better" unless the
+  ad won over its life or over the last 30 days (10 or more purchases at the winning ROAS), its copies added up as on
+  Winners. The first seconds say "the ad's", not "the winner's". A card already on the board keeps the brief it was started
+  with. Way back: revert the commit; no stored data changes.
+
+## 2026-12-22 (Creative Strategist > Winners: faded ads; CREATIVE_FADED, off)
+
+### Added
+- **Faded** on Winners (owner, 22 Dec 2026: "Approve as listed"): a losing ad that had 10 or more purchases before the chosen
+  dates, at break-even or better with its copies counted together, is marked Faded instead of Loser, says what it sold before,
+  and has its own filter. Measured on the last 30 days: 4 of Ridhi's 35 losers and 2 of CPC's 19 had faded.
+- The idea prompts and the weekly agent are told which losing ads faded, to suggest a fresh version instead of avoiding the
+  idea. When the earlier sales cannot be read, Claude's work goes on without them and the log says why.
+
+The winner and loser rule is unchanged. The earlier sales are a second request, sent once the cards show: 1.0 to 1.5 s for
+Ridhi and 0.7 s for CPC the first time, then kept 5 minutes; the page makes 2 requests of its own. No paid call, no table.
+
+### Fixed
+- The Creative tests no longer read `CREATIVE_VIDEO_DETAILS`, `CREATIVE_FOOTAGE` or `CREATIVE_REVIEWS` from this computer's `.env`.
+
+Not checked: a real phone, a real Claude answer. Way back: switch `CREATIVE_FADED` off; nothing is stored.
+
+## 2026-12-22 (Instagram content engine: the month's focus and balanced days; behind INSTAGRAM_CONTENT_ENGINE, off)
+
+### Added
+- **Month's focus** on Instagram > Content (owner, 22 Dec 2026: "Approve as recommended, build phase A";
+  `docs/plans/instagram-content-planner-fixes.md`, 3.1): what each store has coming, up to 10 products to push and how many
+  posts the team films a week. An idea may rest on it only when it shows one of those products.
+- **Write ideas again** for one store, from the study already paid for that week: about $0.40, asked first. Ideas somebody
+  changed stay, and so do the other store's.
+- **Start with a suggested week** on Lists, for a store without a weekly series. Stored only by Save lists.
+- `new-database-sql/instagram_month_plan.sql` (table `ig_focus`; it also prepares phases B to D) and its rollback. Run
+  on the ERP database 22 Dec 2026 (owner): 61 posts unchanged.
+
+### Changed
+- Ideas are written for named days of the store's weekly series, two to four weeks ahead, as many as the team can film,
+  instead of a loose list of 8. A store that is fully planned gets none and the page says why; if neither needs any, nothing is
+  read or spent.
+- A waiting idea keeps its day while its script can be on time, then moves to the next open day of its format. Without one its
+  card says "Too late for this day".
+- Approving an idea on a day where Fill month put a post nobody touched fills that post in; no second post.
+- An idea with a price or discount in it is dropped, and marked in a script or caption: offers stay with people.
+
+Not checked: a real read with Claude, a real phone. Way back: switch `INSTAGRAM_CONTENT_ENGINE` off.
+
+## 2026-12-22 (Instagram: what gifts cost and brought in, part 4 of real gifts; INSTAGRAM_GIFT_RESULTS, off)
+
+### Added
+- **Totals on Gift orders** (owner, 22 Dec 2026: "build part 4, the totals and Attribution";
+  `docs/plans/instagram-gift-go-live.md`, 2.5 and 2.6): gifts sent in 30, 90 or 365 days, products, Amazon's fees and the worth.
+  Costs typed by hand on older rounds stand beside them. A cancelled or never shipped gift counts as nothing; a lost one counts.
+- **Each gift's Amazon link.** The round's panel keeps the tagged Attribution link, with Copy Amazon link and Copy number, and
+  says when a gift shipped without one.
+- **Amazon sales report.** The weekly Attribution file is uploaded for its brand and days. The same days replace the earlier
+  report; overlapping days are refused. A name without a gift number can be linked by hand and stays linked.
+- **Results by creator**: Amazon sales and own-store code sales apart, minus what the gifts were worth. It says "not yet profit";
+  with the owner's percentage per brand it also shows an estimated profit.
+- `new-database-sql/instagram_gift_results.sql` and its rollback. Run on the ERP database 22 Dec 2026 (owner).
+
+### Changed
+- With the switch on, a round with a gift cost typed by hand asks once, before its gift is sent, whether that is the same gift.
+- Forget a creator also deletes their Amazon links and empties their names in the reports; the figures stay.
+
+### Fixed
+- People with View access to Instagram, and no Full access to Instagram or Home, still got code sales and typed gift costs on
+  Collaborations, a round and a creator. The server now empties them there too, as the owner decided for Instagram money. This
+  part has no switch.
+
+Not checked: a real Attribution file (the column names come from the earlier creator app), the SQL on any database, a real phone.
+Way back: switch `INSTAGRAM_GIFT_RESULTS` off.
+
+## 2026-12-22 (Instagram content engine part C: final pack, Amazon links, fewer clicks; behind INSTAGRAM_CONTENT_ENGINE, off)
+
+### Added
+- **Flowmerce writes the final pack** (owner, 22 Dec 2026: "Build part C"; `docs/plans/instagram-content-engine.md`, section 14):
+  caption, at most 5 hashtags, alt text, the mood of the music and a ready reply, each with a Copy button. It never replaces words
+  a person wrote; its own stand beside them. About $0.10, at most three a post.
+- **Two links instead of five boxes** at Shoot and Editing: the raw clips' folder and the final cut.
+- **The Amazon link of a post**: the product's own listing while Amazon has stock, a tagged link somebody pasted, or the brand's
+  Amazon store page with the reason.
+- `new-database-sql/instagram_final_pack.sql` (tables `ig_pack`, `ig_amazon_link`, view `ig_amazon_listing`) and its rollback. Run
+  22 Dec 2026 at the owner's yes: 61 posts unchanged.
+
+### Changed
+- With the switch on: saving the final cut closes Idea, Script, Shoot and Editing, and saving the Instagram link closes Post and any
+  making step still open. Verification closes only when a person approves or skips it.
+- With the switch on: ideas and scripts keep back the money of final packs still owed.
+
+### Fixed
+- When one of an Instagram page's side-by-side reads failed, the others went on after the page had answered; the page now waits for them.
+  (Found by a test that failed now and then.) No switch.
+
+### Architecture
+- `claude_run.py` (one paid Claude write in the background) and `written_row.py` (the row that locks it) are shared by scripts
+  and packs; the script works as before.
+
+Not checked: a real Claude pack, a real phone, the SQL on the real database, that each Amazon link opens the right product.
+Way back: switch off `INSTAGRAM_CONTENT_ENGINE`; the words stay in the post's boxes.
+
+## 2026-12-22 (Creative > Customer words, redesign step 4 part C; CREATIVE_REVIEWS, off)
+
+### Added
+- **Customer words** (owner, 22 Dec 2026: "Approve as listed"; `docs/plans/creative-material.md`). Why people buy, what worries them
+  and how they say it, by product type, with how many reviews say it and how many of those were imported.
+- Reviews are read from Judge.me when a person asks, at no cost, and kept without the customer's name, email or phone. Claude
+  sorts one product type at a time for at most $1, inside the shared Claude limit.
+- A To make brief shows the few that fit its product, and Claude's plans and packs get the themes.
+- `new-database-sql/creative_reviews.sql` and its rollback: two new tables. Not run yet.
+
+Not checked: Judge.me's real answers (no key yet, and its field names are not documented), a real phone, the SQL on the real
+database, a real Claude sorting. Way back: switch `CREATIVE_REVIEWS` off.
+
+## 2026-12-22 (Creative: footage and product facts on a brief, redesign step 4 part B; CREATIVE_FOOTAGE, off)
+
+### Added
+- **Footage** (owner, 22 Dec 2026: "Approve as listed"; `docs/plans/creative-material.md`). A To make brief finds pictures and
+  videos in Dropbox by name and keeps up to 30 of them as links. The files stay in Dropbox.
+- **Product.** A brief can be given a product, and shows its price, sizes, up to 6 store photos and how many were sold in the last
+  90 store days. Price, sizes and photos are read from Shopify when a person asks, with the date shown. No spend, no revenue.
+- `new-database-sql/creative_footage.sql` and its rollback: four optional columns. Not run yet.
+
+Opening a brief with a product takes about 0.64 s on the local app (0.31 s without): the units are counted from the orders each
+time. Not checked: a real phone, the SQL on the real database. Way back: switch `CREATIVE_FOOTAGE` off.
+
+## 2026-12-22 (Creative: what happens in a winner's video, redesign step 4 part A; CREATIVE_VIDEO_DETAILS, off)
+
+### Added
+- **What happens in the video** (owner, 22 Dec 2026: "Approve as listed"; `docs/plans/creative-material.md`). From a Winners card
+  a person confirms the ad's finished file in Dropbox and presses Read; Google Gemini notes each shot, the words on screen, what
+  is said, the music and the opening. At most $0.10 a video and $3 a week. The notes say "not checked" until a person checks them.
+- Winners shows the shots on screen where viewers left; a brief shows the original shot by shot; Claude's plans and packs get
+  the notes a person checked.
+- `new-database-sql/creative_video_details.sql` and its rollback. Run on 22 Dec 2026 (owner: "Run it and switch on"); on locally only.
+
+### Fixed
+- Two ads with the same code, but no headline from Meta, no longer share tags unless their names are the same. No switch.
+
+First real video read on 22 Dec 2026 (Ridhi CR420, 23 seconds, 51 s wait, $0.03); its notes were confirmed by the owner. Then Ridhi CR396 ($0.03) and CR493 ($0.02), also confirmed by the owner.
+Not checked: a real phone. Way back: switch `CREATIVE_VIDEO_DETAILS` off.
+
+## 2026-12-22 (Shipping: Gift items, part 3 of real gifts; shown with INSTAGRAM_GIFT_AMAZON, off)
+
+### Added
+- **Shipping > Shipments > Gift items** (owner, 22 Dec 2026: "build part 3, the Shipping gift items filter";
+  `docs/plans/instagram-gift-go-live.md`, 2.4): gifts to creators on their way, with creator, items, state, and each
+  parcel's carrier, tracking and last scan. Delivered gifts leave the list. No money and no address is shown.
+- Overview > Find an order finds gifts by gift or tracking number, in a table of their own.
+
+### Changed
+- Tests now pin that a gift changes no customer list, count, data-source line or analytics figure.
+
+Not checked: a real gift, the real database, a real phone. Way back: switch off `INSTAGRAM_GIFT_AMAZON` (this also stops
+Gift orders asking Amazon), or revert this one commit. No SQL.
+
+## 2026-12-22 (Instagram: Edit brief on a Reel, part A; behind INSTAGRAM_EDIT_BRIEF, off)
+
+### Added
+- **Edit brief** on a Reel at Shoot, Editing and in the full post (owner, 22 Dec 2026: "Build the button";
+  `docs/plans/instagram-edit-brief.md`): a person ticks the raw clips in the post's Dropbox folder, confirms everyone in
+  them agreed to be filmed, and gets a frame-by-frame plan with words, music and beat drops to copy, download or print.
+- Gemini 3.8 Flash watches the clips and looks closely at their key moments, Claude chooses the shots, Flowmerce works out
+  every frame and checks the rules in code. Google's copies are deleted. (A second timing of the key moments by Gemini
+  Helium was built and taken out the same day, at the owner's word: the brief asks whoever edits to check them by eye.)
+- What is known about a clip is kept, so the same clip is not paid for again. A change is written without Google, at most
+  three times. At most about $1.65 a brief; $6 a week each for Google and Claude, and the blogs come first.
+- `new-database-sql/instagram_edit_brief.sql` (two new tables) and its rollback. **Run 22 Dec 2026** (owner: "Set it up");
+  the switch is on for the owner's computer only, off on the live server.
+
+### Changed
+- `claude.py` can be given a limit on the clock for one call; every existing call behaves as before.
+- `dropbox.py` can list the videos behind a folder link and pass a file on in pieces. It still changes nothing it reads.
+
+Not checked: a real clip, Google or Claude. The box was opened against the real database. Way back: switch off `INSTAGRAM_EDIT_BRIEF`, or
+revert this one commit; `instagram_edit_brief_rollback.sql` removes the tables.
+
+## 2026-12-22 (Instagram content engine part B: script and shot plan; behind INSTAGRAM_CONTENT_ENGINE, off)
+
+### Added
+- **Flowmerce writes the script** (owner, 22 Dec 2026: "Build part B"; `docs/plans/instagram-content-engine.md`, section 13): approving
+  an idea starts it, or "Write the script" on any post at Idea or Script. Big Idea, theme, three opening lines, and one row a
+  shot with seconds, camera, movement, action, product, light, words, voice and sound; what to have ready; a draft caption.
+- **Checked before anybody sees it** (seconds, products in that store's catalogue, claims, season, protected names, lengths). A failed
+  check goes back once; what is still wrong is marked beside its shot.
+- **On the post:** change a shot by hand, ask for a change (two rewrites a post), Good to shoot, earlier versions, a Shoot view for the
+  phone, a cut list at Editing, and the plan on Print brief. Content lists the scripts waiting for somebody.
+- `new-database-sql/instagram_script.sql` (table `ig_script`; run on the ERP database 22 Dec 2026, owner: "Run the SQL") and its rollback.
+
+### Changed
+- While a shot plan counts, the post's Script, Shot list, Voiceover, On-screen text, Props and Story frames boxes are filled from it.
+- "Read again" for ideas keeps back the money of scripts still owed; the Claude usage line is called "Instagram content".
+
+### Fixed
+- Escape in a dialog over a side panel closed the panel too, on every page; it now closes the dialog only.
+- The Instagram tests' made-up database mixed up two reads made at the same moment, so a test failed now and then.
+
+## 2026-12-22 (Creative Strategist > To make, redesign step 3 part B; behind CREATIVE_TO_MAKE, off)
+
+### Added
+- **To make** (owner, 22 Dec 2026: "Approve as listed"; `docs/plans/creative-winners-and-to-make.md`): a board from Idea to
+  Brief, Making, Review and Live. Idea shows the weekly plan, saved ideas and one next version of each winner; only what
+  somebody starts goes further. Open to everyone with My creatives; no money on it.
+- **One-page brief** per card: the ad to work from, the one change, the first 3 seconds, words, what they may claim, product
+  photos, sizes, owner, due date, note and what was done. Making starts only with an owner, a due date and approved words.
+- **Live** by itself when an ad with the version's code is in Meta, or when a person links the new ad.
+- **Make a new version** on Winners and **Add to board** on the AI pack. An approved new ad of the weekly plan goes on the board,
+  and the weekly plan's task opens the board.
+- `new-database-sql/creative_cards.sql` (tables `creative_card`, `creative_card_history`) and its rollback. Run on the live
+  database 22 Dec 2026 (owner: "Run it and switch on"); Winners and To make are on locally only.
+
+## 2026-12-22 (Creative Strategist > Winners, redesign step 3 part A; behind CREATIVE_WINNERS, off)
+
+### Added
+- **Winners** (owner, 22 Dec 2026: "Approve as listed"; `docs/plans/creative-winners-and-to-make.md`): a picture card per
+  creative with purchases, spend, ROAS and cost per purchase, its tags and who checked them, and for videos the quarter
+  where viewers left and what to fix. Copies count together. Filters for video or static, and winners, average or losers.
+
+### Changed
+- The Creative figures are read from the database side by side instead of one after another (12.6 s to about 3 s on the first
+  open for Ridhi), and the list of ads once instead of twice. The figures themselves are the same.
+
+## 2026-12-22 (Instagram > Gift orders: the creator's private address link, part 2; behind INSTAGRAM_GIFT_ADDRESS_LINK, off)
+
+### Added
+- **Copy address link** on a gift round (owner, 22 Dec 2026: "build part 2, the private address link";
+  `docs/plans/instagram-gift-go-live.md` 2.2): the creator opens a private link, without signing in, and types their own
+  delivery address. The round then says Address received and the gift form fills itself. A link works once, for 14 days; New
+  link replaces it.
+- The received address is encrypted, given only to people who may send gifts, and deleted once Amazon has the gift, on
+  Forget, on a new link, or after 30 days.
+- `new-database-sql/instagram_gift_address.sql` (run on the ERP database 22 Dec 2026, owner: "Run the SQL") and its rollback.
+
+### Architecture
+- ADR 0016: Flowmerce's first page for people outside the team, `/gift-address`, and its two calls.
+
+## 2026-12-22 (Instagram > Gift orders: real gifts through Amazon, part 1; behind two switches, off)
+
+### Added
+- **Send gift to Amazon** (owner, 22 Dec 2026: "Approve, build part 1"; `docs/plans/instagram-gift-go-live.md`), behind
+  `INSTAGRAM_GIFT_AMAZON` and `INSTAGRAM_GIFT_SEND`: Amazon's stock now, Compare speeds (fee and arrival per speed), a last
+  check with the full cost, then one order at Amazon under the gift's own number. The list shows its state, tracking and
+  worth (Amazon's listed price plus Amazon's fee); a gift can be cancelled until Amazon packs it.
+- **Never sent twice:** a send is claimed first, placed once and never repeated by itself. When Amazon does not answer,
+  Flowmerce looks the number up every 5 minutes; only the identical gift can be sent again, under the same number.
+- The creator's address and note are encrypted while a gift is being sent, and deleted once Amazon has it, on cancel, or
+  after 30 days. The round's Gift sent date is filled in, and taken back on a cancel.
+- `new-database-sql/instagram_gift_go_live.sql` (run on the ERP database 22 Dec 2026, owner: "Run the SQL") and its rollback.
+
+### Changed
+- Address lines on the gift form are limited to the lengths Amazon already takes from us (name and city 50, lines 60).
+- Gift parcels are left out of customers' Amazon parcels in Shipping.
+- `cryptography` is now named in the `[seo]` extras.
+
+### Architecture
+- ADR 0015: Flowmerce's first writes to Amazon, limited in code to gift numbers.
+
+## 2026-12-22 (Creative Strategist: fix the tags, step 2; behind CREATIVE_TAG_DETAILS, off)
+
+### Added
+- **Fix first on Ad tags** (owner, 22 Dec 2026: "Approve as listed"): the 25 creatives with the most spend in the dates
+  viewed that no person has checked, then any whose copies have different tags, each with its picture, product search and
+  one Save for all copies. The top 25 are about two thirds of each brand's ad spend.
+- **Offer and audience** on our own ads, and a **product type** read from the ad's product, name and link in the words of
+  Ads; "Not known" when none of them says. Claude is asked for offer and audience too.
+- `new-database-sql/creative_tag_details.sql` (two optional columns) and its rollback. Run on 22 Dec 2026 (owner).
+
+### Changed (only while the switch is on)
+- **Copies share their tags.** Ads are copies when code, format, product type in the name and headline all match; the code
+  alone is not enough, because codes are reused (CR491 is a quilt ad and a tablecloth ad). A person's choice wins over
+  Claude's, and a real answer over "other". Claude is asked once per creative, and never for a new copy of a tagged one.
+  Claude's answer is never saved over tags a person saved meanwhile. Confirming ads confirms their copies too.
+- Known limit: the version briefs (`versions.py`) still read each ad's own tags.
+- The season is the day the ad was made in Meta, not the first day in the dates viewed.
+- "Other" and untagged ads come last on Insights and get no verdict.
+- Way back: remove `CREATIVE_TAG_DETAILS` and restart. Saved tags stay.
+
+## 2026-12-22 (Instagram > Content: this week's ideas, content engine part A)
+
+### Added
+- **This week's ideas on Instagram > Content** (owner, 22 Dec 2026: "Yes, build part A"; plan
+  `docs/plans/instagram-content-engine.md`), behind `INSTAGRAM_CONTENT_ENGINE`, off everywhere. Every Monday from 8:00
+  India time Flowmerce studies US trends and similar brands with Claude's web search and writes 8 ideas a store, each
+  with who it is for, why now with its links, our own figure, what similar brands do, how ours differs, real products and
+  a free posting day. One press on Approve makes the post, its Idea step done and the reasons in its notes. Change, Add a
+  suggestion and Pass (with an optional reason the next read is told) are the other choices. "Read again" asks first,
+  with its cost.
+- **Nothing unproven reaches the team.** Flowmerce opens every linked page itself; a finding stays only when an exact
+  quote and its figures are on that page. An idea is left out when it has no confirmed source or figure of ours, uses a
+  product the store does not sell, makes an unconfirmed claim, puts our own sales or search figures in the words to
+  film, does not fit the season it posts in, names a protected event or another brand, or repeats an idea or post of
+  the last 90 days or of the other store.
+- **A failed read does not pay twice.** The confirmed study is stored at once and the next try that week starts from it;
+  a read that lost the week to a newer one stops before it writes another idea list.
+- `seo/integrations/claude_search.py`: Claude's web search as a helper, limited per call, US location.
+- SQL `new-database-sql/instagram_content_engine.sql` (one new table, 12 optional columns on `ig_idea`) and its rollback.
+  Run on the live database on 22 Dec 2026 at the owner's yes; the 22 ideas there were unchanged.
+
+### Changed
+- The Claude budget counts the web search fee ($0.01 a search) and shows Instagram ideas as a line of its own. The rule
+  that keeps money for the blogs is now shared by the Creative agent and Instagram (`agent_budget.check_blogs_first`).
+- The retry loop of a Claude call is one helper used by both kinds of call (`claude.with_retries`); it behaves as before.
+
+Way back: switch off `INSTAGRAM_CONTENT_ENGINE` (Content is as before; approved posts stay), or revert this one commit.
+
+## 2026-12-22 (CRO > Homepage ideas: the demo's last read time stands still)
+
+### Fixed
+- The demo's "Last read" time moved with the clock on a Tuesday before 17:00 UTC, so the "Check again now" test failed
+  on those days only. It is now Tuesday 17:00 UTC, or the day before while Tuesday is not over: the same on every
+  request and never later than now. A new test checks every weekday. Demo data only; live CRO figures are unchanged.
+  Way back: revert this one commit.
+
+## 2026-12-22 (Creative Strategist: figures you can trust, step 1)
+
+### Changed
+- **One winner rule on every Creative page** (owner, 22 Dec 2026: "Approve as listed"; no switch). An ad is judged after
+  the test spend on Ads > Rules ($110) and 1,000 impressions; it wins at the winning ROAS on Ads > Rules (2.2) **and** 10
+  or more purchases, the number the Briefs ask for; it loses below break-even. Over 30 days Ridhi goes from 43 winners
+  to 16 and CPC from 19 to 3. The rules form keeps only minimum impressions and break-even, and links to Ads > Rules for
+  the other two; the old saved values stay in `creative_rule`, unused. Code: `service.judging_rule`. The setting
+  `CREATIVE_MIN_IMPRESSIONS` is removed: Insights now uses the store's own minimum impressions too.
+- **Top winners** lead with the best seller and show each creative once, with its purchases.
+- **Hook and hold rate are the media buyer's sheet's everywhere in Creative**, as on the Briefs: hook = watched 25% ÷
+  times shown (was 3-second views), hold = real ThruPlays ÷ times shown (was a stand-in: watched 75% ÷ 3-second views).
+  Hold shows "—" when ThruPlays were not read for every day. The figures are lower than before; the ads are the same.
+- "Hook" on Performance by group is now "Caption opening": it groups the ad's text, not the video's first seconds.
+
+### Fixed
+- Picture ads no longer get a hook rate, "Unknown format" is never named best, and a catalogue template
+  (`{{product.name}}`) is not an opening.
+- Claude's older advice shows its age and is marked out of date (written on the old figures, or over a week old). New
+  advice is told to use the figures' currency and no field names. The Claude budget reads "this week", not "today".
+
+No SQL, no stored data changed. Way back: revert this one commit.
+
+## 2026-12-22 (SEO & Blog: Learning improves the blogs without changing their character)
+
+### Fixed
+- **Learning reads only what people did** (owner, 22 Dec 2026). Flowmerce's automatic approvals, its quality check and
+  Claude's own revisions were counted as the team's choices; they no longer are. A draft's lesson is now what a person
+  changed, saved version by saved version.
+- **The weekly look recovers from a restart.** A run cut off in the middle blocked that brand's look for good; it is now
+  closed as failed and tried again after an hour. Any other unexpected error waits 6 hours, with its cost recorded.
+- **Quiet weeks add up:** a week with too few choices is no longer forgotten; its choices count at the next look.
+- **Topic ideas nobody picked** are read in the week they turn two weeks old; before, they were never read after the first look.
+
+### Changed
+- **The brand's voice wins over every lesson**, and a lesson is guidance, never a template. Lessons that would put the same
+  sentence or layout in every blog, or that rest on a single example, are not proposed.
+- Learning shows "Check carefully" on lessons suggested before this change and on those quoting set wording.
+- A person still approves every lesson. No switch, no SQL. Way back: revert this commit.
+
+## 2026-12-22 (SEO & Blog: fresh pictures instead of repeated ones)
+
+### Added
+- **Repeated blog pictures get a different touch** (owner, 22 Dec 2026: keep 7-8 pictures a blog, but Flowmerce should
+  notice a repeat and change its look; plan approved with "Build it"), behind `SEO_FRESH_PICTURES` (off everywhere).
+  While a blog is being written, a store photo another blog of the brand already shows (or this one shows twice) is replaced by a new picture of
+  the same product, made from its real photo with another view, light and setting (at most 3 a blog, each paid for once,
+  about $0.13 each plus about $0.04 for Claude's print check). A planned lifestyle scene that repeats a product gets its
+  own camera view at no extra cost. The view given is remembered, so the next blog with that product gets another. The
+  repeated photo stays in the text until its replacement passed the print check; if that fails or is late, an unused
+  store photo of the same kind takes its place, else the original stays. Approved and live blogs are never changed.
+  Three real samples (22 Dec 2026): the print check passed the good one and refused two with an invented border and a blank
+  patch, so a fresh picture is now told to show only what the product photo shows (`AS_PHOTOGRAPHED`).
+  Three columns are added by themselves to the local `article_scenes` table (`replaces_url`, `touch`, `shown_json`); no
+  SQL to run. Nothing is paid for a picture that could not be used (the blog went to review, the photo left the text, the
+  switch went off, or the print check cannot run). Code: `services/picture_variety.py`. Way back: clear `SEO_FRESH_PICTURES` and restart.
+
+## 2026-12-21 (Instagram > Gift orders, test only)
+
+### Added
+- **Instagram > Gift orders, TEST ONLY** (owner, 21 Dec 2026: "Make the page for MCF order ... make it for testing
+  first"; plan approved with "Approve as recommended, build it"; `docs/plans/instagram-gift-orders.md`), behind
+  `INSTAGRAM_GIFT_ORDERS` (on locally only, needs `INSTAGRAM_CREATOR_WORK`): a Gift orders page after Collaborations
+  and a "Send a gift" button on each open round (Full access only). The team picks up to 5 sizes of the round's prints
+  (3 of each at most, only sizes Amazon holds by Flowmerce's last stock read), the shipping speed, the packing-slip note
+  and a US address; everything is checked as Amazon MCF will check it, the address and the note are then dropped, and
+  the order is saved as a test with the store day's number (for example RBP-GIFT-20261221-01, never the creator's name).
+  Nothing is sent to Amazon, and the round's Gift sent date is not set; the round's history gets "Test gift order ...
+  made, not sent" (and "... cancelled"). New table `flowmerce.ig_gift_order` and view `ig_gift_stock` in
+  `new-database-sql/instagram_gift_orders.sql`, run on the ERP database on 21 Dec 2026 at the owner's yes. On a phone
+  the list and the sizes are cards. Off: the page and the button disappear and the routes answer 404.
+
+## 2026-12-21 (Instagram > Content and lists of 15)
+
+### Added
+- **Instagram > Content** (owner, 21 Dec 2026: "all the pipeline of the content making ... in one tab named Content",
+  approved with "Start step 1"; `docs/plans/instagram-content-board.md`), behind `INSTAGRAM_CONTENT_PAGE` (on locally
+  only): Ideas, Script, Shoot & edit and Verification as four columns of one board, with the same buttons as their old
+  pages. Opening it is one request (`GET /api/instagram/content`, the shared settings read once and the four lists side
+  by side); each column pages on its own. The four old sidebar items step aside, and their old links open Content at
+  that column. Off: everything as before.
+
+### Changed
+- **Every long Instagram list shows 15 rows a page** with Previous / Next (owner, 21 Dec 2026: "break them into 10 or
+  15 items"): ideas, work steps, creators and gift rounds are now paged 15 at a time by the server (was 50), and
+  Today's groups and creator reminders, the Calendar list view, the Collaborations creator table, a creator's rounds
+  and history and a post's history page 15 at a time on screen. No switch; the Feed grid and the Calendar's day cards
+  stay as they were.
+
+## 2026-12-21 (Instagram > Sales: sales from our own links)
+
+### Added
+- **"Sales from our own links"** on Instagram > Sales (owner, 21 Dec 2026: "Plan a format read", then "Build it now";
+  `docs/plans/instagram-look.md`, phase D), behind `INSTAGRAM_NEW_LOOK` (on locally only), read only when opened:
+  orders and net sales from our tracked links by post format, and the top 5 links (a post's short name, the bio or
+  Story link). Counts orders whose first visit came through a Flowmerce link (utm_source=instagram, utm_medium=social);
+  test, cancelled and fully refunded orders left out; money hidden from View only and not added across currencies.
+  New read-only view `new-database-sql/instagram_sales_links.sql`, run on the ERP database on 21 Dec 2026 at the
+  owner's request ("Run the SQL"): 0 rows, matching `shop_order`, server role only; the card reads in about 0.33 s.
+  A read-only count the same day found no order through our links yet, so the card is empty until links are used.
+
+### Undo
+- Set `INSTAGRAM_NEW_LOOK` off and restart; to remove the view, run `instagram_sales_links_rollback.sql`; to take the
+  code out, revert the commit on `next`.
+
+## 2026-12-21 (Instagram: the Flowmerce look, phase D)
+
+### Added
+- **Creators and Collaborations in the new look** (owner, 21 Dec 2026: "Build phase D"; plan
+  `docs/plans/instagram-look.md`, 2.5), behind `INSTAGRAM_NEW_LOOK` (on locally only). Creators: each row starts with
+  the creator's initials in a ring, warm in the theme's peach and blue once we have sent them a gift, plain otherwise;
+  followers with a short bar; engagement with a dot by the owner's cut-offs (good from 2.5%, usual from 1.2%, low
+  under); one quiet "Not read yet" where no numbers were typed. Collaborations: the four results as tiles, with posts
+  per gift, code orders per post and gift cost per post under them; the money tile says "Not available" when sales
+  could not be read; engagement dots on the results table. Sales is unchanged (its tables have no post format).
+- The creators list read counts each creator's rounds with a Gift sent date, only while the switch is on (no extra
+  request; measured 0.62-0.65 s against 0.63-0.66 s before). A count that does not come back gives a plain ring and a
+  log line.
+
+### Undo
+- Set `INSTAGRAM_NEW_LOOK` off (or remove it) and restart; to take the code out, revert the commit on `next`.
+
+## 2026-12-21 (Instagram: the Flowmerce look, phase C)
+
+### Added
+- **Post preview** on the full post (owner, 21 Dec 2026: "Build phase C"; plan `docs/plans/instagram-look.md`, 2.4),
+  behind `INSTAGRAM_NEW_LOOK` (on locally only): a phone-shaped card in a column beside the fields (under them on a
+  phone), held in view while they scroll. Feed pictures and carousels are drawn 4:5 and Reels 9:16, in the pillar's
+  Lists colour, with the hook and on-screen text on the frame; under it the caption as a follower first sees it (cut at
+  the last whole word inside 125 characters, then "more" to read it all), the hashtags and the pinned comment. A Story
+  shows its frames one numbered page at a time, with bars at the top. Drawn from the words on screen, typed or saved,
+  so it changes as the team types; nothing is read or saved and no picture is shown. No server change.
+
+### Undo
+- Set `INSTAGRAM_NEW_LOOK` off (or remove it) and restart; to take the code out, revert the commit on `next`.
+
+## 2026-12-21 (Instagram: the Flowmerce look, phase B)
+
+### Added
+- **Calendar, new look** (owner, 21 Dec 2026: "Build phase B"; plan `docs/plans/instagram-look.md`, 2.3), behind
+  `INSTAGRAM_NEW_LOOK` with `INSTAGRAM_STAGE_PANEL` (on locally only): each card shows the post's six step dots and a
+  larger format icon; one "Filters" button holds purpose, format, pillar, step and person, and each chosen filter
+  shows as a chip that clears with one click; "Late only" is a chip; in the current month, past weeks that show nothing
+  still open fold into one line ("1-13 Dec: no posts"; "all done" only when every post those days is finished), which
+  opens with a click; "This month" shows the feed total and each format as small figures with their icons (a format
+  no longer on Lists still counted).
+- **Feed**, a third view beside Month and List: the month's feed posts (no Stories) as a profile grid, three across,
+  newest first, each tile in its pillar's colour from Lists, with the format icon, title, day and a Late mark; beside it
+  each pillar's count (0 included; "No pillar" and "Other pillars" when any, so the counts add up) and how often the
+  same format runs twice in a row; the Posts / All work switch is hidden there. A tile opens its post.
+  Everything comes from the calendar's one existing request; no server change.
+
+### Undo
+- Set `INSTAGRAM_NEW_LOOK` off (or remove it) and restart; to take the code out, revert the commit on `next`.
+
+## 2026-12-21 (Instagram: the Flowmerce look, phase A)
+
+### Added
+- **Today's plan** on Instagram > Today (owner, 21 Dec 2026: "Build phase A"; plan `docs/plans/instagram-look.md`):
+  a plan card in the Ads style with three figures (Late, Due today, Posts this week) counted from the Today answer
+  already loaded, one plain line and a stripe (red while anything is late, amber while something is due today). Late
+  shows its 5 most recent until "Show all late".
+- Work rows on Today, Scripting, Shoot & edit and Verification show the format's icon, the title, the post's six step
+  dots (done, skipped, now, late, to come) and the person as a chip; Done and Skip work as before. A Story icon of its
+  own. Behind `INSTAGRAM_NEW_LOOK` (off; on in the local `.env` only). While on, the work lists also read each post's
+  steps (step, state, due day): timed locally, no slower than with the switch off.
+
+### Changed
+- The format icons are kept in one place (`lib/instagram.js`); the calendar's Story cards show the new Story icon.
+
+### Undo
+- Set `INSTAGRAM_NEW_LOOK` off (or remove it) and restart; to take the code out, revert the commit on `next`.
+
+## 2026-12-21 (Instagram switched on at the Droplet)
+
+### Changed
+- The owner said "Switch them on": `INSTAGRAM_CALENDAR`, `INSTAGRAM_CREATOR_WORK`, `INSTAGRAM_SALES` and
+  `INSTAGRAM_STAGE_PANEL` added to the Droplet's `/opt/flowmerce/.env` and the app restarted (same image, c143d225).
+  Checked signed in: Today, Calendar, Ideas, Scripting, Shoot & edit, Verification, Sales, Creators, Collaborations,
+  Lists and one post open with no error; nothing saved.
+
+### Undo
+- Copy `/opt/flowmerce/.env.bak-20261221-instagram` back over `.env` (or delete the four lines) and restart with
+  `sudo /opt/flowmerce/deploy-flowmerce.sh <current tag>`.
+
+## 2026-12-19 (CRO and Home: the shopper journey on top, one Top pages table; Ads: Meta's names)
+
+### Added
+- **Home: the shopper journey** under the day strip (owner, 19 Dec 2026: "Haan, banao"; plan
+  `docs/plans/cro-overview-home-meta.md`): impressions, sessions, add to cart, checkout and purchases for the period's
+  complete days, both stores added on All, with a full funnel link per store. Today shows one line instead, since
+  Shopify gives sessions for complete days only. Someone without Ads sees it without Impressions. `GET /api/cro/home-period` carries `journey` and `seen`.
+- CRO Overview: "See full funnel" on the journey opens the Conversion tab on the same days.
+
+### Changed
+- **CRO Overview:** the shopper journey is first, under the day strip. "Bounce rate" and "Best pages now" are one
+  "Top pages" table with Most visited and Best converting. "Revenue per visit" is "Revenue per session".
+- "CTR" beside Impressions is "came to store" (also on Drop points): it counts Search and ads together, so it is not
+  Ads Manager's CTR.
+- **Ads: Meta's names** for the columns and figures (Amount spent, Purchase ROAS, Outbound clicks, Adds to cart,
+  Checkouts initiated and the rest). Names only: no calculation, target or rule changed. With a
+  Google campaign in the table the columns say Clicks, CTR, CPC and ROAS, true for both. Long headings wrap, so the Campaigns table is no wider than before.
+
+Load: no new request and no new Shopify read. First answers on the local app, before and after: Home yesterday, both
+stores (cold) 5.3 s and 5.2 s; Home 7 days, Ridhi 0.55 s and 0.55 s; Home 30 days, both stores 0.62 s and 0.68 s;
+landing-bounce 0.61 s and 0.61 s.
+
+Undo: revert the commit. No SQL, no setting.
+
 ## 2026-12-18 (Instagram: props, pinned comment, story frames, month counts, a printable brief)
 
 ### Added

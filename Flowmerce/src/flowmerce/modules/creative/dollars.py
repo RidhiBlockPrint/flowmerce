@@ -5,8 +5,8 @@ figure Creative shows or gives Claude (spend, revenue, and so cost per purchase)
 floors are in US dollars, at the rupee rate the team sets on Ads > Rules (ads fx_rates), so Ads and
 Creative show the same dollars. Off by default: each account's own currency, as before.
 
-The minimum-spend rule stays stored in the account's currency, so switching off restores today's
-figures exactly; dollars typed on Rules are turned back into it when saved.
+The spend an ad needs before it is judged is set in dollars on Ads > Rules (22 Dec 2026):
+`judging_spend` gives it in the money the figures are shown in.
 
 One rate for everything: the one for today in the ad account's time zone, as the Ads pages use, so
 figures and the rule are always turned at the same rate, whatever period is picked.
@@ -44,12 +44,32 @@ def rate(brand: str) -> float | None:
     if not in_dollars_on():
         return None
     meta = _account_quietly(brand)
-    currency = _currency_of(meta or {})
-    if meta is None or currency == USD:
+    if meta is None or _currency_of(meta) == USD:
         return None
+    return _rate_of(brand, meta)
+
+
+def judging_spend(brand: str, usd: float) -> float | None:
+    """A spend limit set in dollars, in the money the brand's figures are shown in: dollars, or the
+    account's own currency while CREATIVE_IN_DOLLARS is off. None when the account or its rate
+    cannot be read, because rupees must never be judged against dollars."""
+    meta = _account_quietly(brand)
+    if meta is None:
+        return None
+    if _currency_of(meta) == USD:
+        return usd
+    per_dollar = _rate_of(brand, meta)
+    if per_dollar is None:
+        return None
+    return usd if in_dollars_on() else round(usd * per_dollar, 2)
+
+
+def _rate_of(brand: str, meta: Mapping[str, Any]) -> float | None:
+    """Units of the account's currency for one US dollar today; None, logged, when never set."""
     from ..ads import data as ads_data
     from ..ads.sync import account_today
 
+    currency = _currency_of(meta)
     found = ads_data.per_dollar(currency, account_today(str(meta.get("timezone") or "UTC")))
     if found is None:
         log.warning(
@@ -82,25 +102,3 @@ def rows_in_dollars(rows: list[dict[str, Any]], per_dollar: float) -> list[dict[
 def to_dollars(amount: Any, per_dollar: float) -> float | None:
     """An amount in the account's currency, in dollars (None stays None)."""
     return None if amount is None else float(amount) / per_dollar
-
-
-def rule_in_dollars(rule: Mapping[str, Any], per_dollar: float) -> dict[str, Any]:
-    """The winner / loser rule with its minimum spend in dollars, to the cent."""
-    return {**rule, "min_spend": round(float(rule["min_spend"]) / per_dollar, 2)}
-
-
-def rule_from_dollars(
-    values: Mapping[str, Any], stored: Mapping[str, Any], per_dollar: float
-) -> dict[str, Any]:
-    """Rule changes typed in dollars, with the minimum spend back in the account's currency. The
-    Rules form sends every field, so a minimum spend still equal to the stored one in dollars
-    keeps the stored amount exactly (₹1,000 shown as $11.36 must not come back as ₹999.68)."""
-    if values.get("min_spend") is None:
-        return dict(values)
-    try:
-        typed = float(values["min_spend"])
-    except TypeError, ValueError:
-        return dict(values)  # check_rule names the bad value to the person
-    if typed == rule_in_dollars(stored, per_dollar)["min_spend"]:
-        return {**values, "min_spend": stored["min_spend"]}
-    return {**values, "min_spend": round(typed * per_dollar, 2)}

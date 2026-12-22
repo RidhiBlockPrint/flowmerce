@@ -78,6 +78,13 @@ def check(kind: str, brand: str) -> None:
         )
     if kind == TAG_KIND and spent((TAG_KIND,), brand) + need > TAG_WEEKLY_USD:
         raise HttpError(429, "This week's share for tagging is used.", "daily_limit")
+    check_blogs_first(need, "The agent")
+
+
+def check_blogs_first(need: float, who: str) -> None:
+    """Refuse (HTTP 429) work costing `need` dollars that would leave too little of the week's
+    shared limit for the blogs still to write. `who` is what tries again on Monday (the agent;
+    Instagram's ideas, 22 Dec 2026)."""
     blogs = blogs_due()
     keep = blogs * auto_blog.BLOG_ESTIMATE_USD + RESERVE_USD
     left = ai_budget.status()["remainingTodayUsd"]  # what is left of the week
@@ -85,7 +92,7 @@ def check(kind: str, brand: str) -> None:
         raise HttpError(
             429,
             f"This week's Claude budget is kept for the blogs: ${left:.2f} is left and ${keep:.2f} "
-            f"of it is reserved ({blogs} still to write). The agent tries again on Monday.",
+            f"of it is reserved ({blogs} still to write). {who} tries again on Monday.",
             "daily_limit",
         )
 
@@ -95,6 +102,8 @@ def uses() -> list[dict[str, Any]]:
     rows = all_rows(
         "SELECT CASE WHEN kind LIKE 'creative_agent%' THEN 'Weekly agent' "
         "WHEN kind LIKE 'creative_%' THEN 'Creative buttons' "
+        "WHEN kind LIKE 'instagram_brief%' THEN 'Instagram edit briefs' "
+        "WHEN kind LIKE 'instagram_%' THEN 'Instagram content' "
         "WHEN kind LIKE 'cro_%' THEN 'Conversion (CRO)' ELSE 'Blogs and SEO' END used_by, "
         "SUM(cost_usd) usd FROM claude_usage WHERE day >= ? GROUP BY used_by ORDER BY usd DESC",
         ai_budget.status()["weekStart"],

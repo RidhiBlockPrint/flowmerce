@@ -6,6 +6,8 @@
  *
  *   SalesPage        one request when it opens (/instagram/sales); "Where they landed" asks for its own data only when
  *                    opened. On All the brands are added (money only in one currency) with each brand's own figure under it.
+ *                    With INSTAGRAM_NEW_LOOK on, "Sales from our own links" (by post format and the top links) also asks
+ *                    for its own data only when opened (/instagram/sales/links; owner, 21 Dec 2026).
  *   TrackedLinksCard on Lists: the bio and story links per brand, tagged as our own Instagram, ready to copy.
  *   PostLinkButton   on a post: a link to the shop tagged with the post's short name and format.
  * Nothing here saves. A missing database view or a failed read shows as a Notice (Updates) and an empty page; money is
@@ -14,8 +16,9 @@
 import { useState } from 'react';
 import { qs, useApi } from '../lib/api';
 import { fmtDay, fmtInt } from '../lib/format';
-import { BRAND_SHORT, LINE_LABEL, brandSplit, centsText, shareText, shortName, trackedLink, weekSeries } from '../lib/instagramSales';
+import { BRAND_SHORT, LINE_LABEL, brandSplit, centsText, formatName, linkName, shareText, shortName, trackedLink, weekSeries } from '../lib/instagramSales';
 import { LineChart } from './charts';
+import { FormatIcon, useNewLook } from './instagramLook';
 import { IgError } from './instagramWork';
 import { Notice } from './notices';
 import { useToast } from './overlays';
@@ -31,6 +34,7 @@ const NOTES = [
 
 export function SalesPage({ brand }) {
     const [period, setPeriod] = useState(30);
+    const look = useNewLook();
     const q = useApi(`/instagram/sales${qs({ brand, period })}`);
     if (q.error) return <IgError error={q.error} onRetry={q.reload}/>;
     if (!q.data) return <LoadingBlock rows={6}/>;
@@ -61,6 +65,7 @@ export function SalesPage({ brand }) {
         <LineChart series={weekSeries(d.weeks)} height={150} ariaLabel="Instagram orders per week"/>
       </Card>
       <Landed brand={brand} period={d.period}/>
+      {look ? <FromOurLinks brand={brand} period={d.period}/> : null}
       <Card className="span-12" title="How these are counted">
         <ul className="small muted" style={{ margin: 0, paddingLeft: 18 }}>{NOTES.map((n) => <li key={n}>{n}</li>)}</ul>
       </Card>
@@ -121,6 +126,43 @@ function Landed({ brand, period }) {
               <td className="num">{centsText(p.net_cents, d.currency)}</td></tr>))}</tbody>
           </table></div>) : <p className="small muted" style={{ margin: 0 }}>No Instagram orders in these days.</p>}
     </Card>);
+}
+
+/** Sales from our own links: by post format and the top 5 links, read only when opened (light pages rule). Only links
+ * made in Flowmerce count, and a caption's link cannot be tapped on Instagram, so the card says so. */
+function FromOurLinks({ brand, period }) {
+    const [open, setOpen] = useState(false);
+    const q = useApi(open ? `/instagram/sales/links${qs({ brand, period })}` : null);
+    const d = q.data;
+    return (<Card className="span-12" title="Sales from our own links"
+      sub="Orders whose first visit came through a tracked link from Flowmerce: a post's link, the bio or a Story sticker. Links in Reel and post captions cannot be tapped on Instagram, so most come from Stories and the bio."
+      actions={open ? null : <Button size="sm" icon="chevronDown" onClick={() => setOpen(true)}>Show sales from our links</Button>}>
+      {!open ? null : q.error ? <IgError error={q.error} onRetry={q.reload}/> : !d ? <LoadingBlock rows={4}/>
+        : !d.available ? <p className="small muted" style={{ margin: 0 }}>{d.why}</p>
+          : d.orders ? <LinkTables d={d}/>
+            : <p className="small muted" style={{ margin: 0 }}>No orders came through our tracked links in these days. Copy a post&apos;s tracked link (on the post) or the bio and Story links (Lists) into Instagram to start counting.</p>}
+    </Card>);
+}
+
+function LinkTables({ d }) {
+    return (<div className="ig-link-sales">
+      <div className="table-wrap"><table className="t compact">
+        <caption className="sr-only">By post format</caption>
+        <thead><tr><th>Format</th><th className="num">Orders</th><th className="num">Net sales</th></tr></thead>
+        <tbody>{d.formats.map((f) => (<tr key={f.format || 'none'}>
+          <td><span className="row" style={{ gap: 6 }}>{f.format ? <FormatIcon format={f.format}/> : null}{formatName(f.format)}</span></td>
+          <td className="num">{fmtInt(f.orders)}</td><td className="num">{centsText(f.net_cents, d.currency)}</td>
+        </tr>))}</tbody>
+      </table></div>
+      <div className="table-wrap"><table className="t compact">
+        <caption className="sr-only">Top links</caption>
+        <thead><tr><th>Link</th><th>Format</th><th className="num">Orders</th><th className="num">Net sales</th></tr></thead>
+        <tbody>{d.links.map((l) => (<tr key={`${l.campaign}|${l.format}`}>
+          <td className="mono small">{linkName(l.campaign)}</td><td className="small">{l.format ? formatName(l.format) : '—'}</td>
+          <td className="num">{fmtInt(l.orders)}</td><td className="num">{centsText(l.net_cents, d.currency)}</td>
+        </tr>))}</tbody>
+      </table></div>
+    </div>);
 }
 
 /** Lists: the bio and story links per brand, tagged as our own Instagram, plus one with the team's own word. */

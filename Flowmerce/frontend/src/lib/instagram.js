@@ -11,7 +11,74 @@ export const STEP_LABEL = { idea: 'Idea', script: 'Script', shoot: 'Shoot', edit
 export const STATE_LABEL = { todo: 'To do', done: 'Done', skipped: 'Skipped' };
 export const FLAG_TONE = { late: 'crit', soon: 'warn' };
 export const FLAG_LABEL = { late: 'Late', soon: 'Due soon' };
-export const PAGE_TABS = ['today', 'calendar', 'ideas', 'scripting', 'shoot', 'verification', 'sales', 'creators', 'collabs', 'lists'];
+/** The icon each format shows wherever a post is listed (owner, 21 Dec 2026; docs/plans/instagram-look.md). A format
+ * the team added itself shows the plain picture. */
+export const FORMAT_ICON = { reel: 'video', carousel: 'copy', image: 'image', story: 'story' };
+export const PAGE_TABS = ['today', 'calendar', 'content', 'ideas', 'scripting', 'shoot', 'shoot-days', 'verification', 'sales', 'creators', 'collabs', 'gifts', 'lists'];
+// Content (owner, 21 Dec 2026; docs/plans/instagram-content-board.md): with INSTAGRAM_CONTENT_PAGE on, the four work
+// pages are the columns of one board, in the order the work goes.
+export const CONTENT_COLUMNS = ['ideas', 'scripting', 'shoot', 'verification'];
+// Every long Instagram list shows 15 rows a page (owner, 21 Dec 2026); the server's pages say their own size.
+export const IG_ROWS = 15;
+
+/** How many of this week's ideas show at once (owner, 22 Dec 2026): a store's whole week. */
+export const ENGINE_ROWS = 8;
+
+/** The line under "This week's ideas": how many wait, when they were read and how many the checks left out. */
+export function engineStatus(engine) {
+    if (engine.rewriting) return 'Writing one store\u2019s ideas again: about 3 minutes. You can leave this page.';
+    if (engine.running) return 'Reading US trends and writing ideas now: about 10 minutes. You can leave this page.';
+    if (engine.error && engine.ready) return 'The ideas were not written again. The reason is under Updates.';
+    if (engine.error) return 'This week\u2019s read did not finish. The reason is under Updates.';
+    if (!engine.ready && engine.cannot_read) return 'This week\u2019s read is waiting. The reason is under Updates.';
+    if (!engine.ready) return 'Flowmerce reads US trends every Monday at 8:00, India time.';
+    if (engine.studied === false && !engine.ideas.length) return 'No new ideas were needed this week. The reason is under Updates.';
+    const waiting = engine.ideas.length;
+    const left = engine.left_out ? ` \u00b7 ${engine.left_out} left out by the checks` : '';
+    return `${waiting} to decide \u00b7 read ${fmtDay(engine.finished_at)}${left}`;
+}
+
+/** The month's focus (owner, 22 Dec 2026; docs/plans/instagram-content-planner-fixes.md, 3.1): what is filled in, each
+ * [label, words]; nothing for a month nobody has set. */
+export function focusFacts(focus) {
+    const perWeek = focus.posts_a_week;
+    return [
+        ['What is coming', focus.coming],
+        ['Products to push', focus.products.map((p) => p.title).join(' \u00b7 ')],
+        ['Posts to film a week', perWeek === null || perWeek === undefined ? '' : String(perWeek)],
+    ].filter(([, words]) => words);
+}
+
+/** Words without a product are not used: Flowmerce could show an older cloth as the new one. */
+export function needsProducts(focus) {
+    return Boolean(focus.coming.trim()) && !focus.products.length;
+}
+
+/** When a store's next ideas come and for which days, or why there are none. */
+export function nextIdeas({ reading, days, why_not: whyNot }) {
+    if (!days.length) return whyNot;
+    const [first, last] = [days[0], days[days.length - 1]];
+    return `The next ideas are written in the week of ${fmtDay(reading)}, for ${days.length} ${days.length === 1 ? 'day' : 'days'}: ${first === last ? fmtDay(first) : `${fmtDay(first)} to ${fmtDay(last)}`}.`;
+}
+
+/** The team's plan an idea rests on, by name; '' when it rests on none. It has no page to link to. */
+export function planOf(sources) {
+    return (sources ?? []).find((s) => s.kind === 'plan')?.title ?? '';
+}
+
+/** The page an address's ?tab= opens, and the Content column it stands for: an old work page's address opens Content
+ * at that column while Content is on; Content's address opens Today while it is off; anything unknown opens Today. */
+export function pageFor(asked, contentOn) {
+    const tab = PAGE_TABS.includes(asked) ? asked : 'today';
+    if (contentOn && CONTENT_COLUMNS.includes(tab)) return { tab: 'content', column: tab };
+    if (!contentOn && tab === 'content') return { tab: 'today', column: '' };
+    return { tab, column: '' };
+}
+
+/** The last page's number (from 0) of a list of `total` rows, `size` a page; 0 for an empty list. */
+export function lastPage(total, size) {
+    return Math.max(0, Math.ceil((total || 0) / (size || IG_ROWS)) - 1);
+}
 
 /** The address that opens a step where its work is done, with the post open on top: the browser's Back returns. */
 export function stepHref(postId, step) {
@@ -70,12 +137,21 @@ export function purposeMix(mix, lists) {
  * "Feed posts 21 (Reel 15 · Carousel 6 · Single image 0) · Story days 10". Every feed format on Lists is named, even at
  * 0; a format no longer on Lists is still counted under its key. Counts only: no targets. */
 export function monthCountsLine(counts, lists) {
-    const formats = counts?.formats ?? {};
-    const listed = (lists?.format ?? []).filter((f) => f.key !== STORY_FORMAT).map((f) => `${f.label} ${formats[f.key] ?? 0}`);
-    const others = Object.entries(formats).filter(([k]) => k !== STORY_FORMAT && !(lists?.format ?? []).some((f) => f.key === k)).map(([k, n]) => `${k} ${n}`);
-    return `Feed posts ${counts?.feed ?? 0} (${[...listed, ...others].join(' · ')}) · Story days ${counts?.story_days ?? 0}`;
+    const m = monthFormats(counts, lists);
+    return `Feed posts ${m.feed} (${m.formats.map((f) => `${f.label} ${f.count}`).join(' · ')}) · Story days ${m.storyDays}`;
 }
-const STORY_FORMAT = 'story';
+
+/** The month's counts as parts, for the line above and the new look's figures (owner, 21 Dec 2026): { formats: [{ key,
+ * label, count }] (feed formats on Lists, then any no longer listed, under their key), feed, storyDays }. */
+export function monthFormats(counts, lists) {
+    const formats = counts?.formats ?? {};
+    const listedFeed = (lists?.format ?? []).filter((f) => f.key !== STORY_FORMAT);
+    const listed = listedFeed.map((f) => ({ key: f.key, label: f.label, count: formats[f.key] ?? 0 }));
+    const others = Object.entries(formats).filter(([k]) => k !== STORY_FORMAT && !(lists?.format ?? []).some((f) => f.key === k))
+        .map(([key, count]) => ({ key, label: key, count }));
+    return { formats: [...listed, ...others], feed: counts?.feed ?? 0, storyDays: counts?.story_days ?? 0 };
+}
+export const STORY_FORMAT = 'story';
 
 /** The organic-first line for one brand: "1 of 20 posts use AI-made media (5%)". */
 export function aiLine(ai) {
@@ -113,6 +189,9 @@ export function keyFrom(label) {
 export function historyText(h, people) {
     const c = h.change ?? {};
     if (c.created) return 'Put in the calendar';
+    if (c.plan) return c.plan === 'good to shoot' ? 'Good to shoot' : `Shot plan: ${c.plan}`;
+    if (c.pack) return `Final pack ${c.pack}`;
+    if (c.link) return `${c.link}: link saved`;
     if (c.sent_back_to) return `Sent back to ${STEP_LABEL[c.sent_back_to] ?? c.sent_back_to}`;
     if (c.step) {
         const what = c.state ? STATE_LABEL[c.state] : c.owner_id !== undefined ? `given to ${personName(people, c.owner_id)}` : c.due_on ? `due ${fmtDay(c.due_on)}` : 'changed';
@@ -184,6 +263,35 @@ export function monthName(month) {
     return new Date(`${month}-15T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 
+// Who usually does each step, on Lists (owner, 22 Dec 2026; docs/plans/instagram-content-planner-fixes.md, 3.3).
+/** Who can be chosen for a step on Lists: the people on the team now, and the one chosen before who has left it. */
+export function peopleChoices(people, chosen) {
+    const now = people.filter((p) => p.active).map((p) => ({ id: p.id, label: p.name }));
+    if (!chosen || now.some((p) => p.id === chosen)) return now;
+    const name = people.find((p) => p.id === chosen)?.name;
+    return [...now, { id: chosen, label: !people.length ? 'Chosen before' : name ? `${name} (left the team)` : personName(people, chosen) }];
+}
+/** The steps whose usual person has left the team; none while the team list could not be read (empty). */
+export function leftSteps(chosen, people) {
+    if (!people.length) return [];
+    return STAGE_ORDER.filter((s) => chosen[s] && !people.some((p) => p.active && p.id === chosen[s]));
+}
+/** A store's usual people with this step's person changed ('' = nobody). */
+export function withStepPerson(chosen, step, person) {
+    const { [step]: before, ...others } = chosen; // eslint-disable-line no-unused-vars
+    return person ? { ...others, [step]: person } : others;
+}
+/** What "Give open steps" would do, from the server's count (`steps`, `posts`, `others`). */
+export function openStepsQuestion({ steps, posts, others }) {
+    const rest = others ? ` ${others} more open ${others === 1 ? 'step has' : 'steps have'} nobody, and nobody on the team is chosen for ${others === 1 ? 'it' : 'them'}.` : '';
+    if (!steps) return `No open step is waiting for these people.${rest}`;
+    return `${steps} open ${steps === 1 ? 'step' : 'steps'} of ${posts} ${posts === 1 ? 'post has' : 'posts have'} nobody. Give ${steps === 1 ? 'it' : 'them'} to the people who usually do ${steps === 1 ? 'it' : 'them'}? Steps that already have a person stay as they are.${rest}`;
+}
+/** Whether a new post would be made without the people chosen on Lists: the team list could not be read (empty). */
+export function withoutPeople(page) {
+    return !page.people?.length && Object.values(page.step_people ?? {}).some((chosen) => Object.keys(chosen).length > 0);
+}
+
 /*
  * The calmer post panel (owner, 18 Dec 2026; docs/plans/instagram-post-panel.md, phase A; behind INSTAGRAM_STAGE_PANEL).
  * A post opens on its current stage: the panel asks only for what that stage needs, and "Open full post" shows every
@@ -198,7 +306,7 @@ export const STAGE_LABEL = { ...STEP_LABEL, posted: 'Posted', finished: 'Finishe
 const PEEK_ASKS = {
     idea: ['title', 'publish_day', 'publish_time', 'format', 'purpose', 'pillar'],
     script: ['hook', 'script', 'on_screen_text', 'voiceover', 'caption', 'cta', 'hashtags', 'pinned_comment', 'story_frames'],
-    shoot: ['shot_list', 'props', 'assets', 'products'],
+    shoot: ['place', 'shot_list', 'props', 'assets', 'products'],
     editing: ['assets', 'audio', 'alt_text', 'ai_media'],
     verification: [],
     post: ['publish_time', 'instagram_url'],
@@ -214,7 +322,7 @@ const PEEK_READS = {
 export const SECTION_FIELDS = {
     idea: ['title', 'publish_day', 'publish_time', 'format', 'purpose', 'pillar', 'products', 'notes'],
     script: ['hook', 'script', 'on_screen_text', 'voiceover', 'caption', 'cta', 'hashtags', 'pinned_comment', 'story_frames'],
-    shoot: ['shot_list', 'props', 'assets'],
+    shoot: ['place', 'shot_list', 'props', 'assets'],
     editing: ['audio', 'alt_text', 'ai_media'],
     verification: [],
     post: ['instagram_url'],
@@ -244,12 +352,15 @@ export function postedUnchecked(post) {
     return currentStage(post) === 'posted' && stepState(post, 'verification') === 'todo';
 }
 
-/** The six dots of the stage line: each step 'done', 'skipped', 'current' or 'later'. */
-export function stageDots(post) {
+/** The six dots of the stage line: each step 'done', 'skipped', 'current' or 'later'. Given `today` (India's date,
+ * YYYY-MM-DD), the current step is 'late' once its due day has passed (docs/plans/instagram-look.md, 2.1); without it
+ * there is no late mark, as on the post panel. A post with no steps has no dots. */
+export function stageDots(post, today = '') {
+    if (!post.steps?.length) return [];
     const now = currentStage(post);
     return STAGE_ORDER.map((step) => {
         const state = stepState(post, step);
-        if (step === now) return { step, mark: 'current' };
+        if (step === now) return { step, mark: isLate(post, step, today) ? 'late' : 'current' };
         return { step, mark: state === 'done' || state === 'skipped' ? state : 'later' };
     });
 }
@@ -276,8 +387,10 @@ export function sectionOf(field) {
     return STAGE_ORDER.find((stage) => SECTION_FIELDS[stage].includes(field));
 }
 
-/** False when the post's format leaves the field out and it holds no words. */
+/** False when the post's format leaves the field out and it holds no words; the filming place is shown only while the
+ * server sends one with the post (INSTAGRAM_CONTENT_ENGINE on). */
 export function fieldShown(field, post) {
+    if (field === 'place') return 'place' in post;
     return hasWords(post[field]) || !(FORMAT_LEAVES_OUT[post.format] ?? []).includes(field);
 }
 
@@ -289,6 +402,12 @@ export function hasWords(value) {
 
 function stepState(post, step) {
     return (post.steps ?? []).find((s) => s.step === step)?.state;
+}
+
+/** A step still to do whose due day is before `today` (both YYYY-MM-DD, so they compare as text). */
+function isLate(post, step, today) {
+    const due = (post.steps ?? []).find((s) => s.step === step)?.due_on;
+    return Boolean(today && due && due < today);
 }
 
 // The few fields a stage asks for only in some posts: products on a product post's idea; a Story whose Script is

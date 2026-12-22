@@ -4,11 +4,14 @@ The arithmetic part (`ad_performance`, `group_by`, `verdict`, `season_for`) is p
 ad-day rows `service._rows` already builds plus the tags, products, season calendar and rules, so it
 can be unit tested without Supabase. The reading and saving of rules and seasons is at the bottom.
 
-Verdicts use the store's rules (creative.rule):
+Verdicts use one rule for every Creative page (owner, 22 Dec 2026; service.judging_rule): the test
+spend and winning ROAS of Ads > Rules, with the store's own minimum impressions and break-even ROAS
+(creative.rule):
   * insufficient_data: spend below min_spend or impressions below min_impressions
-  * winner: enough data and ROAS at or above target_roas
+  * winner: enough data, ROAS at or above target_roas and MIN_PURCHASES or more purchases, the
+    number the Briefs ask for
   * loser:  enough data and ROAS below breakeven_roas
-  * average: everything in between
+  * average: everything in between, a good ROAS on too few purchases included
 """
 
 from __future__ import annotations
@@ -17,7 +20,10 @@ import re
 from collections import defaultdict
 from typing import Any
 
+from ..ads import metrics
 from . import taxonomy
+from .brief_winners import MIN_PURCHASES, creative_key
+from .insights import hold_rate
 
 DIMENSIONS = (
     "hook_type",
@@ -30,22 +36,27 @@ DIMENSIONS = (
     "collection",
     "product",
 )
+# Also grouped by while CREATIVE_TAG_DETAILS is on (creative_groups.py).
+DETAIL_DIMENSIONS = ("product_type", "offer", "audience")
 SUM_FIELDS = (
     "spend",
     "impressions",
     "video_impressions",
     "clicks",
-    "video_3s",
+    "video_p25",
     "thruplays",
+    "thruplay_impressions",
     "purchases",
     "value",
 )
 UNTAGGED = "untagged"
 RULE_KEYS = ("min_spend", "min_impressions", "target_roas", "breakeven_roas")
+SAVED_HERE = ("min_impressions", "breakeven_roas")  # the other two are set on Ads > Rules
+TOP_ADS = 5
 DEFAULT_RULE = {
-    "min_spend": 1000.0,
+    "min_spend": float(metrics.DEFAULT_RULES["test_spend"]),
     "min_impressions": 1000.0,
-    "target_roas": 2.0,
+    "target_roas": float(metrics.DEFAULT_RULES["win_roas"]),
     "breakeven_roas": 1.0,
 }
 DEFAULT_SEASONS = [
@@ -111,13 +122,14 @@ def _ratio(top: float, bottom: float, scale: float = 1.0) -> float | None:
 
 
 def rates(sums: dict[str, float]) -> dict[str, float | None]:
-    """Rates in the units the rest of the Creative page uses: CTR, hook and hold rate in percent."""
+    """Rates in the units the rest of the Creative page uses: CTR, hook and hold rate in percent.
+    Hook and hold are the media buyer's sheet's, as on the Briefs (ads/metrics.py)."""
     return {
         "ctr": _ratio(sums["clicks"], sums["impressions"], 100),
-        "hookRate": _ratio(sums["video_3s"], sums["video_impressions"], 100)
-        if sums["video_3s"]
-        else None,
-        "holdRate": _ratio(sums["thruplays"], sums["video_3s"], 100),
+        "hookRate": metrics.hook_rate(sums["video_p25"], sums["video_impressions"]),
+        "holdRate": hold_rate(
+            sums["thruplays"], sums["thruplay_impressions"], sums["video_impressions"]
+        ),
         "cpa": _ratio(sums["spend"], sums["purchases"]),
         "roas": _ratio(sums["value"], sums["spend"]),
     }
@@ -128,7 +140,7 @@ def verdict(sums: dict[str, float], rule: dict[str, float]) -> str:
     if sums["spend"] < rule["min_spend"] or sums["impressions"] < rule["min_impressions"]:
         return "insufficient_data"
     roas = sums["value"] / sums["spend"] if sums["spend"] else 0.0
-    if roas >= rule["target_roas"]:
+    if roas >= rule["target_roas"] and sums["purchases"] >= MIN_PURCHASES:
         return "winner"
     if roas < rule["breakeven_roas"]:
         return "loser"
@@ -173,10 +185,8 @@ def ad_performance(
         s["clicks"] += float(row.get("clicks") or 0)
         s["purchases"] += float(row.get("purchases") or 0)
         s["value"] += float(row.get("purchase_value") or 0)
-        s["video_3s"] += float(row.get("video_3s_views") or 0)
-        s["thruplays"] += float(row.get("video_thruplays") or 0)
         if str(row.get("ad_format") or "") == "video":
-            s["video_impressions"] += impressions
+            _add_video(s, row, impressions)
         day = row.get("day")
         if day and impressions > 0 and (ad["first_day"] is None or str(day) < ad["first_day"]):
             ad["first_day"] = str(day)
@@ -228,12 +238,26 @@ def ad_performance(
     return out
 
 
+def _add_video(sums: dict[str, float], row: dict[str, Any], impressions: float) -> None:
+    """The video figures of one ad-day into an ad's sums (its days without ThruPlays are counted
+    apart, so a hold rate is never worked out of half a period). A day without a 25% count (the
+    sample ads) was not measured, so it adds nothing."""
+    if row.get("video_p25") is None:
+        return
+    sums["video_impressions"] += impressions
+    sums["video_p25"] += float(row["video_p25"])
+    if row.get("video_thruplays") is not None:
+        sums["thruplays"] += float(row["video_thruplays"])
+        sums["thruplay_impressions"] += impressions
+
+
 def group_by(
     ads: list[dict[str, Any]], dimension: str, rule: dict[str, float]
 ) -> list[dict[str, Any]]:
     """Ads grouped by one tag: summed figures, rates, verdict counts and the group's own verdict."""
-    if dimension not in DIMENSIONS:
-        raise ValueError(f"Unknown dimension {dimension!r}. Allowed: {', '.join(DIMENSIONS)}.")
+    allowed = (*DIMENSIONS, *DETAIL_DIMENSIONS)
+    if dimension not in allowed:
+        raise ValueError(f"Unknown dimension {dimension!r}. Allowed: {', '.join(allowed)}.")
     sums: dict[str, dict[str, float]] = defaultdict(lambda: dict.fromkeys(SUM_FIELDS, 0.0))
     counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for ad in ads:
@@ -261,13 +285,17 @@ def group_by(
     return groups
 
 
+def top_winners(ads: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The winning ads with the most purchases, one per creative: of its copies, the best seller."""
+    best: dict[str, dict[str, Any]] = {}
+    winners = [a for a in ads if a["verdict"] == "winner"]
+    for ad in sorted(winners, key=lambda a: a["sums"]["purchases"], reverse=True):
+        best.setdefault(creative_key({"code": metrics.ad_code(ad["name"]), "name": ad["name"]}), ad)
+    return list(best.values())[:TOP_ADS]
+
+
 def summary(ads: list[dict[str, Any]], rule: dict[str, float]) -> dict[str, Any]:
     """Verdict counts, top winners and losers, and every grouping, for the Insights tab."""
-    winners = sorted(
-        (a for a in ads if a["verdict"] == "winner"),
-        key=lambda a: a["rates"]["roas"] or 0,
-        reverse=True,
-    )
     losers = sorted(
         (a for a in ads if a["verdict"] == "loser"), key=lambda a: a["sums"]["spend"], reverse=True
     )
@@ -278,8 +306,8 @@ def summary(ads: list[dict[str, Any]], rule: dict[str, float]) -> dict[str, Any]
             v: sum(1 for a in ads if a["verdict"] == v)
             for v in ("winner", "average", "loser", "insufficient_data")
         },
-        "topWinners": winners[:5],
-        "topLosers": losers[:5],
+        "topWinners": top_winners(ads),
+        "topLosers": losers[:TOP_ADS],
         "dimensions": {d: group_by(ads, d, rule) for d in DIMENSIONS},
     }
 
@@ -289,8 +317,10 @@ def check_rule(values: dict[str, Any], current: dict[str, float]) -> dict[str, f
     """The rule after applying `values`, checked; raises RuleError."""
     checked: dict[str, float] = {}
     for key, value in values.items():
-        if key not in RULE_KEYS:
-            raise RuleError(f"Unknown rule {key!r}. Allowed: {', '.join(RULE_KEYS)}.")
+        if key in RULE_KEYS and key not in SAVED_HERE:
+            raise RuleError(f"{key} is set on Ads > Rules, for Ads and Creative together.")
+        if key not in SAVED_HERE:
+            raise RuleError(f"Unknown rule {key!r}. Allowed: {', '.join(SAVED_HERE)}.")
         try:
             number = float(value)
         except TypeError, ValueError:
@@ -300,7 +330,7 @@ def check_rule(values: dict[str, Any], current: dict[str, float]) -> dict[str, f
         checked[key] = number
     merged = {**current, **checked}
     if merged["breakeven_roas"] > merged["target_roas"]:
-        raise RuleError("Break-even ROAS cannot be higher than the target ROAS.")
+        raise RuleError("Break-even ROAS cannot be higher than the winning ROAS on Ads > Rules.")
     return merged
 
 
@@ -338,12 +368,17 @@ def ordered_calendar(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
     return out
 
 
+# What the SQL gives a new store's row; its minimum spend is in the ad account's currency (never the
+# dollar test spend: ₹110 would judge an ad after about a dollar).
+STORED_DEFAULTS = {**DEFAULT_RULE, "min_spend": 1000.0, "target_roas": 2.0}
+
+
 def rule_from_row(row: dict[str, Any] | None) -> dict[str, float]:
     """A creative.rule row as floats, defaults when the store has none."""
     if not row:
-        return dict(DEFAULT_RULE)
+        return dict(STORED_DEFAULTS)
     out: dict[str, float] = {}
     for k in RULE_KEYS:
         value = row.get(k)
-        out[k] = float(value) if value is not None else DEFAULT_RULE[k]
+        out[k] = float(value) if value is not None else STORED_DEFAULTS[k]
     return out

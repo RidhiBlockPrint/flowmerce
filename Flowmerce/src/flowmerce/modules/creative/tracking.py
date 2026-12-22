@@ -23,7 +23,7 @@ from ..seo.db import now
 from . import dollars, generate, products, service, tagging
 from . import patterns as p
 from .agent_facts import marketplace
-from .config import creative_config, is_new_db, store_for
+from .config import creative_config, is_new_db
 
 STAGES = ("to_brief", "to_make", "live", "result", "dropped")
 MAX_ADS = 20  # linked to one idea: the same ad is often copied into several ad sets
@@ -196,12 +196,11 @@ def overview(brand: str) -> dict[str, Any]:
     with ThreadPoolExecutor(max_workers=3) as pool:
         briefs = pool.submit(_briefed, ids)
         figures = pool.submit(_figures, brand, linked)
-        rules = pool.submit(service.stored_rule, store_for(brand))
+        rules = pool.submit(service.judging_rule, brand)
         briefed, rows, rule = briefs.result(), figures.result(), rules.result()
     per_dollar = dollars.rate(brand)
     if per_dollar is not None:  # CREATIVE_IN_DOLLARS (dollars.py)
         rows = dollars.rows_in_dollars(rows, per_dollar)
-        rule = dollars.rule_in_dollars(rule, per_dollar)
     by_id = {a["adId"]: a for a in p.ad_performance(rows, {}, {}, [], rule, keep_idle=True)}
     out = []
     for c in concepts:

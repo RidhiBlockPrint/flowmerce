@@ -13,7 +13,10 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 import httpx
 
@@ -214,6 +217,65 @@ def download(path: str) -> bytes:
     if r.status_code == 409:
         raise DropboxError(f"Dropbox has no file {path}.", "path")
     return r.content
+
+
+# ---------------------------------------------------------------- a folder of raw clips (Instagram's edit briefs, 22 Dec 2026)
+
+def is_folder_link(url: str) -> bool:
+    """Whether a pasted link is a Dropbox folder: its address in the Dropbox website, or a shared folder link."""
+    parts = urlsplit(url or "")
+    host = (parts.hostname or "").lower()
+    return parts.scheme == "https" and (host == "dropbox.com" or host.endswith(".dropbox.com")) and \
+        parts.path.startswith(("/home/", "/scl/fo/", "/sh/"))
+
+
+def videos_in(url: str) -> list[dict[str, Any]]:
+    """The videos directly in a linked folder, by name: {id, name, size, hash}. `hash` is Dropbox's own fingerprint of the
+    file, so a replaced clip is told from the one a person confirmed. Our own Dropbox account must be able to open it."""
+    if not is_folder_link(url):
+        raise DropboxError("That link is not a Dropbox folder.", "path")
+    path = unquote(urlsplit(url).path)
+    where: dict[str, Any] = {"path": path.removeprefix("/home").rstrip("/")} if path.startswith("/home/") else \
+        {"path": "", "shared_link": {"url": url}}
+    r = _send(f"{RPC}/files/list_folder", body={**where, "recursive": False, "limit": 500})
+    if r.status_code == 409:
+        raise DropboxError("Dropbox could not open that folder: check that the link still works and that the folder is in the company's Dropbox.", "path")
+    d = r.json()
+    found = list(d.get("entries", []))
+    while d.get("has_more") and len(found) < MAX_LIST:
+        d = _send(f"{RPC}/files/list_folder/continue", body={"cursor": d["cursor"]}).json()
+        found += d.get("entries", [])
+    return sorted(({"id": m["id"], "name": m["name"], "size": int(m.get("size") or 0), "hash": m["content_hash"]}
+                   for m in found if m.get(".tag") == "file" and kind_of(m.get("name", "")) == "video" and m.get("content_hash")),
+                  key=lambda v: v["name"].lower())
+
+
+def video_details(file_id: str) -> dict[str, Any]:
+    """A video as it is now: {hash, seconds}. `seconds` is None when Dropbox does not know it (a new or unusual file)."""
+    r = _send(f"{RPC}/files/get_metadata", body={"path": file_id, "include_media_info": True})
+    if r.status_code == 409:
+        raise DropboxError("Dropbox cannot open one of the clips from the company's account. Put the clips in a company folder and link that.", "path")
+    d = r.json()
+    ms = ((d.get("media_info") or {}).get("metadata") or {}).get("duration")
+    return {"hash": d.get("content_hash", ""), "seconds": float(ms) / 1000 if ms else None}
+
+
+@contextmanager
+def pieces(file_id: str, piece: int, fingerprint: str) -> Iterator[Iterator[bytes]]:
+    """A file in pieces of `piece` bytes, never whole in memory (a raw clip can be hundreds of MB). Dropbox names the
+    fingerprint of what it is about to send: nothing is passed on when it is not the file a person confirmed."""
+    head = {"Authorization": f"Bearer {_access_token()}", "Dropbox-API-Arg": json.dumps({"path": file_id})}
+    try:
+        with httpx.stream("POST", f"{CONTENT}/files/download", headers=head, timeout=float(config.dropbox_timeout)) as r:
+            if r.status_code != 200:
+                r.read()
+                raise DropboxError(f"Dropbox could not send a clip ({r.status_code}: {_summary(r) or 'refused'}).",
+                                   "server" if r.status_code >= 500 else "path", retryable=r.status_code >= 500)
+            if json.loads(r.headers.get("dropbox-api-result") or "{}").get("content_hash") != fingerprint:
+                raise DropboxError("A clip was replaced after the clips were confirmed. Write a new brief and confirm the clips again.", "path")
+            yield r.iter_bytes(piece)
+    except httpx.HTTPError as e:
+        raise _fail(e) from e
 
 
 def upload(path: str, data: bytes) -> str:

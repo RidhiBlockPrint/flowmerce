@@ -42,10 +42,10 @@ function VisitsCard({ v, industry }) {
     </div>);
 }
 
-/** Impressions: Google search and Meta ad showings and their CTR (the share that came to the store: search clicks, ad
+/** Impressions: Google search and Meta ad showings and the share that came to the store (search clicks, ad
  *  landing page views); a source without figures gets one short line (seenGaps in lib/cro.js). */
 function SeenCard({ seen, lines, notes }) {
-    const info = 'Impressions count showings, not people. CTR: Google search clicks out of impressions; for Meta, landing page views out of impressions (lower than the link CTR in Ads Manager, which counts clicks).'
+    const info = 'Impressions count showings, not people. Came to store: Google search clicks out of impressions; for Meta, landing page views out of impressions (lower than the CTR in Ads Manager, which counts clicks).'
         + (lines.length ? ` Same days last year: ${lines.map((l) => `${l.label} ${pct(seen[l.key].last_year_rate, 2)}`).join(', ')}.` : '');
     return (<div className="cro-vital drop-step drop-seen">
       <div className="top"><span>Impressions <InfoMark text={info}/></span></div>
@@ -54,7 +54,7 @@ function SeenCard({ seen, lines, notes }) {
           const state = DROP_STATE[s.state] ?? DROP_STATE.usual;
           return (<div key={l.key} className="drop-seen-line">
             <span className="s strong">{l.label}</span>
-            <span className="num drop-seen-rate">{pct(s.rate, 2)} <span className="s">CTR</span></span>
+            <span className="num drop-seen-rate">{pct(s.rate, 2)} <span className="s">came to store</span></span>
             <span className="s">{fmtInt(s.before)} impressions · Usual {pct(s.usual_rate, 2)}</span>
             <span className={`s strong${s.state === 'worse' ? ' down' : s.state === 'better' ? ' up' : ''}`}>{lostText(s.lost, 'sessions') ?? state.label}</span>
           </div>);

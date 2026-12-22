@@ -8,6 +8,8 @@
  */
 import { DemoError, clone, dayAgo } from '../util.js';
 import { routes as postRoutes } from './instagram.js';
+import { codeSales, roundGiftsOf } from './instagramGiftResults.js';
+import { addressLinkOf } from './instagramGifts.js';
 
 const GATES = [['public_account', 'Public account'], ['us_audience', 'Mostly US audience'], ['no_fake_growth', 'No bought followers'], ['recent_post', 'Posted in the last 30 days']];
 const CRITERIA = [['look_fit', 'Look fits our prints', 25], ['audience_fit', 'Audience fits', 20], ['engagement', 'Real engagement', 20], ['reels', 'Reels that get seen', 15],
@@ -117,7 +119,7 @@ function codeOf(r, f) {
   if (!r.discount_code) return null;
   const sent = r.stages.gift_sent?.on;
   if (!sent) return null;
-  return { orders: r.discount_code === 'MAYA15' ? 3 : 0, net_cents: r.discount_code === 'MAYA15' ? 15400 : 0, currency: 'USD', available: true,
+  return { ...codeSales(r), currency: 'USD', available: true,
     window: [sent, addDays(sent, f.timings.code_window_days - 1)] };
 }
 
@@ -138,7 +140,7 @@ function collabPage(db, id) {
   const f = frame(db);
   const r = cw.collabs.find((x) => x.id === id);
   if (!r) throw new DemoError(404, 'No such gift round; reload the page.', 'not_found');
-  return { ...f, collab: { ...collabView(r, cw, f), code: codeOf(r, f) }, history: historyOf(cw, id) };
+  return { ...f, collab: { ...collabView(r, cw, f), code: codeOf(r, f) }, address_link: addressLinkOf(db, id), gifts: roundGiftsOf(db, r), history: historyOf(cw, id) };
 }
 
 function claim(record, version, who) {
