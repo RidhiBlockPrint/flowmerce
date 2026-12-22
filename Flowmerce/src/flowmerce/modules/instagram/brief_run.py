@@ -2,16 +2,14 @@
 docs/plans/instagram-edit-brief.md, section 5). brief.py decides when; this does one run.
 
   1 copy the clips Google has not watched, one at a time   2 watch them   3 look closely
-  4 Claude writes the plan   5 the rules check it, one send-back   5b another model times the key
-  moments again   6 the plan is stored; the page lays it out
+  4 Claude writes the plan   5 the rules check it, one send-back
+  6 the plan is stored; the page lays it out
 
 Google's copies are deleted when the run ends, however it ends. What is learnt about a clip is
 stored at once, so Try again and the next reel do not pay for it twice.
 
 Error strategy
   * loud: StoppedError with plain words, stored on the brief and shown on the post;
-  * the recheck never stops a brief: without it every key moment says "not rechecked". The checked
-    plan is stored before it, so a restart meanwhile does not pay Claude twice;
   * before every paid call the run checks, in the database, that the brief is still its own, and
     sets the call's estimate aside there. The real cost replaces it; a call that never answered
     keeps its estimate. A brief taken over (TakenOverError) spends and stores nothing more;
@@ -42,12 +40,11 @@ log = logging.getLogger(__name__)
 Row = dict[str, Any]
 MAX_SECONDS: Final = 600.0
 SAY_EVERY: Final = timedelta(minutes=1)
-COPYING, WATCHING, LOOKING, WRITING, RECHECKING = (
+COPYING, WATCHING, LOOKING, WRITING = (
     "copying clips",
     "watching clips",
     "checking key moments",
     "writing the brief",
-    "timing key moments again",
 )
 NOT_PAID: Final = ("rate_limit", "auth", "invalid_request", "connection")
 
@@ -85,12 +82,9 @@ def write_brief(claimed: Row, brand: str) -> None:
     over."""
     run = Run(claimed, brand, {})
     try:
-        _know(run)
-        if not _is_planned(run):
-            _learn(run)
-            choice, plan = _planned(run)
-            _save(run, {"choice": choice, "plan": plan})  # Try again goes on from here, unpaid
-        _save(run, {"state": brief_data.READY, "plan": _rechecked(run), **_ended()})
+        _learn(run)
+        choice, plan = _planned(run)
+        _save(run, {"state": brief_data.READY, "choice": choice, "plan": plan, **_ended()})
         log.info("Edit brief %s is ready.", claimed["id"])
     except TakenOverError:
         log.info("Edit brief %s was taken over; this run stopped.", claimed["id"])
@@ -182,22 +176,12 @@ def _ask_google(run: Run, q: brief_log.Question) -> Any:
 
 
 # ------------------------------------------------------------------------ 1 to 3: know the clips
-def _know(run: Run) -> None:
-    """Fill `logs` and `lengths` with what earlier briefs learnt about the clips."""
+def _learn(run: Run) -> None:
+    """Fill `logs` and `lengths` for every confirmed clip, paying only for what is not known."""
     by_hash = {c["hash"]: code for code, c in run.files.items()}
     known = brief_data.logs(run.workspace, list(by_hash))
     run.logs = {by_hash[h]: r for h, r in known.items()}
     run.lengths = {code: float(r["seconds"]) for code, r in run.logs.items()}
-
-
-def _is_planned(run: Run) -> bool:
-    """Whether an earlier try already got a checked plan and only the recheck is left."""
-    plan = run.row.get("plan")
-    return plan is not None and brief_rules.still_fits(plan, _clips(run))
-
-
-def _learn(run: Run) -> None:
-    """Watch and look at every confirmed clip that is not known, paying only for those."""
     unwatched = [c for c in run.files if c not in run.logs]
     unlooked = [c for c in run.files if c not in run.logs or not run.logs[c]["looked"]]
     if not unlooked:
@@ -241,8 +225,6 @@ def _as_confirmed(run: Run, code: str) -> float | None:
 def _copy(run: Run, codes: Sequence[str]) -> None:
     """Pass clips on to Google, one at a time."""
     for n, code in enumerate(codes, 1):
-        if code in run.copies:
-            continue
         _step(run, f"{COPYING}, {n} of {len(codes)}")
         clip = run.files[code]
         _as_confirmed(run, code)
@@ -377,41 +359,3 @@ def _ask_claude(
         return out, money.count_plan(run.brand, answered=True)
 
     return _paid(run, money.CLAUDE, money.plan_usd(), call)
-
-
-# --------------------------------------------------------------------------------- 5b the recheck
-def _rechecked(run: Run) -> Row:
-    """The stored plan after another model timed its key moments; unchanged when that cannot be
-    done."""
-    plan: Row = run.row["plan"]
-    asked = [
-        (m["clip_code"], int(m["code"].split("M")[1]) - 1) for m in brief_rules.to_recheck(plan)
-    ]
-    keys = [(c, i) for c, i in asked if not run.logs[c]["moments"][i].get("checked")]
-    if not keys:
-        return brief_rules.retimed(plan, _clips(run))
-    try:
-        times = _second_times(run, keys)
-    except (
-        StoppedError,
-        DropboxError,
-        GeminiVideoError,
-        brief_log.LogError,
-        HttpError,
-    ) as e:
-        log.warning("Edit brief %s: the recheck was not done (%s)", run.row["id"], type(e).__name__)
-        return {**plan, "unsure": [*plan["unsure"], f"The key moments were not rechecked: {e}"]}
-    for (code, i), second in times.items():
-        first = float(run.logs[code]["moments"][i]["t"])
-        t, how = brief_rules.settled(first, second["t"])
-        other = {"first_t": first} if how == "second" else {}
-        _set_moment(run, code, i, {"t": t, "checked": how, **other})
-    _keep(run, list({code for code, _ in times}))
-    return brief_rules.retimed(plan, _clips(run))
-
-
-def _second_times(run: Run, keys: Sequence[tuple[str, int]]) -> dict[tuple[str, int], Row]:
-    _step(run, RECHECKING)
-    _copy(run, list(dict.fromkeys(code for code, _ in keys)))
-    question, found = brief_log.recheck_question(keys, run.logs, run.copies)
-    return brief_log.read_times(_ask_google(run, question), found, run.logs)

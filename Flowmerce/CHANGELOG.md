@@ -9,9 +9,10 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   `docs/plans/instagram-edit-brief.md`): a person ticks the raw clips in the post's Dropbox folder, confirms everyone in
   them agreed to be filmed, and gets a frame-by-frame plan with words, music and beat drops to copy, download or print.
 - Gemini 3.8 Flash watches the clips and looks closely at their key moments, Claude chooses the shots, Flowmerce works out
-  every frame and checks the rules in code, and Gemini Helium times the key moments again. Google's copies are deleted.
+  every frame and checks the rules in code. Google's copies are deleted. (A second timing of the key moments by Gemini
+  Helium was built and taken out the same day, at the owner's word: the brief asks whoever edits to check them by eye.)
 - What is known about a clip is kept, so the same clip is not paid for again. A change is written without Google, at most
-  three times. At most about $1.90 a brief; $6 a week each for Google and Claude, and the blogs come first.
+  three times. At most about $1.65 a brief; $6 a week each for Google and Claude, and the blogs come first.
 - `new-database-sql/instagram_edit_brief.sql` (two new tables) and its rollback. **Not run yet.**
 
 ### Changed

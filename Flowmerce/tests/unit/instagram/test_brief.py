@@ -117,7 +117,6 @@ class World:
         self.prompts: list[str] = []
         self.recorded: list[tuple[str, int]] = []
         self.usage: dict[str, Any] = {}
-        self.second: dict[str, float] = {}  # the other model's clip frames where they differ
         self.on_ask: Any = lambda kind: None
         self.avoid: dict[str, list[dict[str, Any]]] = {}
 
@@ -147,7 +146,7 @@ class World:
         return Copied(name, f"uri:{name}", "video/quicktime", 0.0)
 
     def ask(self, model: str, looks: Any, question: str, most_out: int) -> tuple[Any, float]:
-        kind = "watch" if "logging raw" in question else "recheck" if "helium" in model else "close"
+        kind = "watch" if "logging raw" in question else "close"
         self.asked.append(kind)
         self.on_ask(kind)
         if kind in self.fails:
@@ -156,7 +155,7 @@ class World:
             codes = [x.title.removeprefix("Clip ") for x in looks]
             return {"clips": [self._watched(c) for c in codes]}, 0.14
         events = json.loads(question.split("Events: ")[1].split("\nJSON only")[0])
-        return {"events": [self._timed(e, looks, kind) for e in events]}, 0.05
+        return {"events": [self._timed(e) for e in events]}, 0.05
 
     def _watched(self, code: str) -> dict[str, Any]:
         """The first watch is up to 0.2 s off, as it was in the test of 22 Dec 2026."""
@@ -167,11 +166,9 @@ class World:
             "problems": "", "score": 8,
         }  # fmt: skip
 
-    def _timed(self, event: dict[str, Any], looks: Any, kind: str) -> dict[str, Any]:
+    def _timed(self, event: dict[str, Any]) -> dict[str, Any]:
         code = event["id"].split("M")[0]
         t = CLIPS[code].moments[event["id"]]["t"]
-        if kind == "recheck":
-            t = self.second.get(event["id"], t * 30) / 30
         return {"id": event["id"], "times": [t], "sharp": True, "print": True}
 
     # Claude
@@ -279,10 +276,9 @@ def test_the_button_gives_the_sample_brief(db: BriefDb, world: World) -> None:
     assert (row["state"], row["error"]) == ("ready", None)
     shots = [(s["at"], s["frames"], s["clip"], s.get("in")) for s in row["plan"]["shots"]]
     assert shots == SHOTS
-    assert world.asked == ["watch", "close", "plan", "recheck"]
+    assert world.asked == ["watch", "close", "plan"]
     page = brief.page(post["id"], NOW)
     assert "| 1 | 0-53 |" in page["brief"]["text"]
-    assert "checked twice" in page["brief"]["text"]
     assert page["outdated"] is False
 
 
@@ -295,103 +291,6 @@ def test_who_confirmed_what_is_kept_and_every_copy_at_google_is_deleted(
     assert [c["hash"] for c in row["clips"]] == [f["hash"] for f in world.files]
     assert len(world.sent) == 8
     assert sorted(world.removed) == sorted(f"files/{n}" for n in world.sent)
-
-
-def test_a_second_timing_that_differs_moves_the_shot_and_is_shown(
-    db: BriefDb, world: World
-) -> None:
-    world.second = {"C5M2": 63.0}
-    row = write(a_reel())
-
-    assert row["plan"]["shots"][4]["in"] == 27
-    assert "clip frame 63 or 58" in brief.shown(row["id"])["text"]
-
-
-def test_a_failed_recheck_still_shows_the_brief(db: BriefDb, world: World) -> None:
-    world.fails["recheck"] = GeminiVideoError("Google Gemini did not answer.", paid=True)
-    row = write(a_reel())
-
-    assert row["state"] == "ready"
-    text = brief.shown(row["id"])["text"]
-    assert "The key moments were not rechecked" in text
-    assert "not rechecked: check it" in text
-
-
-def test_a_restart_during_the_recheck_does_not_pay_claude_again(db: BriefDb, world: World) -> None:
-    world.fails["recheck"] = SupabaseError("unavailable", "The database is away.")
-    row = write(a_reel())
-    assert (row["state"], len(row["plan"]["shots"])) == ("failed", 10)
-    world.fails.clear()
-    world.asked.clear()
-
-    brief.try_again(row["id"], NOW)
-    assert world.asked == ["recheck"]
-    assert "checked twice" in brief.shown(row["id"])["text"]
-
-
-@pytest.mark.parametrize("since", ["another moment", "no moments", "a face"])
-def test_a_stored_plan_is_written_again_when_its_clips_are_known_differently(
-    db: BriefDb, world: World, since: str
-) -> None:
-    world.fails["recheck"] = SupabaseError("unavailable", "The database is away.")
-    row = write(a_reel())
-    world.fails.clear()
-    world.asked.clear()
-    log = next(r for r in db.tables["ig_clip_log"] if r["hash"].endswith("0C3"))
-    if since == "a face":
-        log["avoid"] = [{"from": 4.0, "to": 5.0, "why": "face"}]  # not in the shot: still fits
-    elif since == "no moments":
-        log["moments"] = []
-    else:
-        log["moments"] = [{**m, "event": "a hand waves"} for m in log["moments"]]
-    brief.try_again(row["id"], NOW)
-    assert ("plan" in world.asked) is (since != "a face")
-
-
-def test_a_face_found_since_then_is_not_in_a_resumed_plan(db: BriefDb, world: World) -> None:
-    world.fails["recheck"] = SupabaseError("unavailable", "The database is away.")
-    row = write(a_reel())
-    world.fails.clear()
-    log = next(r for r in db.tables["ig_clip_log"] if r["hash"].endswith("0C3"))
-    log["avoid"] = [{"from": 0.0, "to": 5.0, "why": "face"}]
-    brief.try_again(row["id"], NOW)
-    assert db.briefs[0]["state"] == "failed"  # the stand-in plans the same shot again
-    assert "may not be used (face)" in db.briefs[0]["error"]
-
-
-def test_with_only_the_recheck_left_no_money_for_claude_is_asked(
-    db: BriefDb, world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    world.fails["recheck"] = SupabaseError("unavailable", "The database is away.")
-    row = write(a_reel())
-    world.fails.clear()
-
-    def blogs_need_it(need: float, who: str) -> None:
-        if need > 0:
-            raise HttpError(429, "kept for blogs", "budget")
-
-    monkeypatch.setattr(agent_budget, "check_blogs_first", blogs_need_it)
-    brief.try_again(row["id"], NOW)
-    assert db.briefs[0]["state"] == "ready"
-
-
-def test_the_second_model_is_not_told_the_first_answer(db: BriefDb, world: World) -> None:
-    asked: list[str] = []
-    real = world.ask
-
-    def listen(model: str, looks: Any, question: str, most_out: int) -> tuple[Any, float]:
-        if "helium" in model:
-            asked.append(question)
-        return real(model, looks, question, most_out)
-
-    gemini_video.ask = listen
-    try:
-        write(a_reel())
-    finally:
-        gemini_video.ask = real
-    assert '"window": 1' in asked[0]
-    assert "1.93" not in asked[0]
-    assert '"t"' not in asked[0]
 
 
 def test_known_clips_are_not_sent_or_paid_for_again(db: BriefDb, world: World) -> None:
@@ -590,8 +489,7 @@ def test_try_again_goes_on_from_the_clips_already_watched(db: BriefDb, world: Wo
 
     brief.try_again(row["id"], NOW)
     assert db.briefs[0]["state"] == "ready"
-    assert world.asked == ["plan", "recheck"]
-    assert set(world.sent) == {"IMG_1155.mov", "IMG_1229.mov", "IMG_1158.mov", "IMG_1143.mov"}
+    assert (world.asked, world.sent) == (["plan"], [])
 
 
 def test_after_a_failed_close_look_the_clips_are_not_watched_again(
@@ -602,7 +500,7 @@ def test_after_a_failed_close_look_the_clips_are_not_watched_again(
     world.fails.clear()
     world.asked.clear()
     brief.try_again(row["id"], NOW)
-    assert world.asked == ["close", "plan", "recheck"]
+    assert world.asked == ["close", "plan"]
 
 
 def test_switching_off_stops_a_run_at_its_next_step(
@@ -621,7 +519,7 @@ def spent(row: dict[str, Any]) -> dict[str, float]:
 
 def test_every_call_is_counted_at_its_real_cost(db: BriefDb, world: World) -> None:
     row = write(a_reel())
-    assert spent(row) == {"gemini": pytest.approx(0.24), "claude": pytest.approx(0.14)}
+    assert spent(row) == {"gemini": pytest.approx(0.19), "claude": pytest.approx(0.14)}
     assert all(c["answered"] for c in row["calls"])
     assert world.recorded == [("instagram_brief", 5_000)]
 
@@ -655,7 +553,7 @@ def test_the_estimate_is_on_the_row_before_the_call_is_sent(db: BriefDb, world: 
     seen: list[Any] = []
     world.on_ask = lambda kind: seen.append(db.briefs[0]["calls"][-1])
     write(a_reel())
-    assert [c["answered"] for c in seen] == [False] * 4
+    assert [c["answered"] for c in seen] == [False] * 3
     assert all(c["usd"] > 0 for c in seen)
 
 
@@ -663,7 +561,7 @@ def test_a_waiting_brief_counts_at_the_most_it_can_cost(db: BriefDb, held_back: 
     brief.ask(a_reel()["id"], pressed(), ALICE, NOW)
     used = brief_budget.used(brief_data.since(NOW - timedelta(days=1)), NOW - timedelta(days=1))
     assert used == brief_budget.most(600)
-    assert 1.7 < sum(used.values()) < 1.9  # the plan's "about $1.80"
+    assert 1.5 < sum(used.values()) < 1.7  # the plan's "about $1.65"
 
 
 def test_the_last_cent_of_the_week() -> None:
@@ -728,6 +626,22 @@ def test_another_try_holds_what_was_spent_and_what_it_may_still_cost(
     brief.try_again(db.briefs[0]["id"], NOW)
     most = brief_budget.most(600)["gemini"]
     assert db.briefs[0]["held"]["gemini"] == pytest.approx(most + 0.6)
+
+
+def test_another_try_asks_only_for_money_not_spent_yet(
+    db: BriefDb, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.fails["plan"] = claude.ClaudeError("No answer.", "timeout", ambiguous=True)
+    row = write(a_reel())
+    world.fails.clear()
+    asked: list[float] = []
+    monkeypatch.setattr(agent_budget, "check_blogs_first", lambda need, who: asked.append(need))
+    brief.try_again(row["id"], NOW)
+    assert asked[0] == pytest.approx(brief_budget.most(0)["claude"])
+
+
+def test_a_rewrite_sets_no_money_aside_for_google() -> None:
+    assert brief_budget.most(0)["gemini"] == 0
 
 
 # ------------------------------------------------------------------------------- a changed brief

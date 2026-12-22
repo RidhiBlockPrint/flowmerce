@@ -37,7 +37,6 @@ ASK_SECONDS: Final = 300.0
 # 3.8 Flash's price from 1 Jan 2027, so an estimate is never too low.
 PRICES: Final[Mapping[str, tuple[float, float]]] = {
     "gemini-3.8-flash": (1.50, 7.50),
-    "gemini-helium": (1.50, 7.50),
 }
 
 
@@ -237,7 +236,7 @@ def _part(look: Look) -> dict[str, Any]:
 
 
 def _data(answer: Mapping[str, Any]) -> Any:
-    """The JSON in an answer, None when it was cut off or is not JSON. Helium may add stray marks
+    """The JSON in an answer, None when it was cut off or is not JSON. A model may add stray marks
     around it (seen in the test of 22 Dec 2026)."""
     first = (answer.get("candidates") or [{}])[0]
     if first.get("finishReason") not in (None, "STOP"):

@@ -258,7 +258,7 @@ function Shots({ shots }) {
 
 function Seen({ shot }) {
     return (<>{shot.see}{shot.moments.map((m, i) => (<div key={i} className="ig-eb-moment">
-      {m.sure ? <b>{m.text}</b> : m.text}{m.drop ? <> <Pill tone="warn">The drop</Pill></> : null}{m.sure ? <span className="muted"> {m.sure}</span> : null}
+      {m.beat ? <b>{m.text}</b> : m.text}{m.drop ? <> <Pill tone="warn">The drop</Pill></> : null}
     </div>))}</>);
 }
 

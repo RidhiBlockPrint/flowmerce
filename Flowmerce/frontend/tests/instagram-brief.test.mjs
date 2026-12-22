@@ -101,6 +101,10 @@ test('paper shows the edit brief alone, a narrow box shows cards', () => {
     assert.match(box, /data-label=\{head\[k\]\}><div>/);
 });
 
+test('only an action that lands on a beat is bold on the screen', () => {
+    assert.match(box, /\{m\.beat \? <b>\{m\.text\}<\/b> : m\.text\}/);
+});
+
 test('the demo writes a brief in two looks, in the server\'s shape', () => {
     const posts = Array.from({ length: 6 }, (_, i) => ({ id: `p${i}`, title: `T${i}`, format: 'reel', assets: [] }));
     seedBriefs(posts);
@@ -117,6 +121,6 @@ test('the demo writes a brief in two looks, in the server\'s shape', () => {
     assert.deepEqual([page.versions.length, page.brief.version], [1, 1]);
     // Every row the screen draws is one the server sends (backend brief_layout.rows).
     const layout = read('../../src/flowmerce/modules/instagram/brief_layout.py');
-    for (const key of [...Object.keys(page.brief.rows), ...Object.keys(page.brief.rows.shots[0]), ...Object.keys(page.brief.rows.music)])
+    for (const key of [...Object.keys(page.brief.rows), ...Object.keys(page.brief.rows.shots[0]), ...Object.keys(page.brief.rows.shots[0].moments[0]), ...Object.keys(page.brief.rows.music)])
         assert.ok(layout.includes(`"${key}"`), key);
 });

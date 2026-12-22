@@ -13,14 +13,14 @@ const OPTIONS = {
   lengths: [15, 20, 30].flatMap((seconds) => [90, 100, 120].map((bpm) => ({ seconds, bpm, real_seconds: REAL[bpm][seconds] }))),
   start: { seconds: 20, bpm: 100 }, note_max: 500,
 };
-const MOMENT = (text, sure = 'checked twice', drop = false) => ({ text, sure, drop });
+const MOMENT = (text, drop = false) => ({ text, beat: true, drop });
 const ROWS = {
   idea: 'Quiet craft, one knock, silence, then colour.', seconds: 19.2, frames: 576, bpm: 100,
-  settings: ['1 beat = 18 frames = 0.60 s; 1 bar = 4 beats; 8 bars.', '1080 x 1920 (9:16), 30 frames a second. Fill the frame, crop the centre.', 'Hard cuts only. No fades, spins, flashes, filters or speed changes.'],
+  settings: ['Before cutting, look up to 6 frames either side of every action in bold. The times come from an AI and can be a few frames off: move the cut so the action is exactly there.', '1 beat = 18 frames = 0.60 s; 1 bar = 4 beats; 8 bars.', '1080 x 1920 (9:16), 30 frames a second. Fill the frame, crop the centre.', 'Hard cuts only. No fades, spins, flashes, filters or speed changes.'],
   shots: [
     { n: 1, reel: '0-89', time: '0.00-3.00 s', clip: 'IMG_2001.mov', frames: '18-107', see: 'A carved block turns to the light.', moments: [MOMENT('The carved face is fully visible at reel frame 18 (clip frame 36)')] },
     { n: 2, reel: '90-215', time: '3.00-7.20 s', clip: 'IMG_2003.mov', frames: '10-135', see: 'The block is dipped, then set down.', moments: [MOMENT('The block touches the colour at reel frame 108 (clip frame 28)')] },
-    { n: 3, reel: '216-287', time: '7.20-9.60 s', clip: 'IMG_2004.mov', frames: '0-71', see: 'The block lifts off the cloth. Zoom to 130%.', moments: [MOMENT('The print is uncovered at reel frame 216 (clip frame 0)', 'the two timings differed: check it, clip frame 0 or 5', true)] },
+    { n: 3, reel: '216-287', time: '7.20-9.60 s', clip: 'IMG_2004.mov', frames: '0-71', see: 'The block lifts off the cloth. Zoom to 130%.', moments: [MOMENT('The print is uncovered at reel frame 216 (clip frame 0)', true)] },
     { n: 4, reel: '288-359', time: '9.60-12.00 s', clip: 'Plain card', frames: '-', see: 'Flat cream #F6EFE3, words only.', moments: [] },
     { n: 5, reel: '360-575', time: '12.00-19.20 s', clip: 'IMG_2006.mov', frames: '149-364', see: 'The finished cloth on a table by a window.', moments: [] },
   ],
@@ -34,7 +34,7 @@ const ROWS = {
       .map((music, i) => ({ bar: i + 1, reel: `${i * 72}-${i * 72 + 71}`, music })),
   },
   leave_out: ['IMG_2002.mov, 1.0 to 2.5 s: face'], spare: ['IMG_2005.mov from clip frame 30: Folded cloths in a stack'],
-  to_check: ['Shot 3, the print is uncovered: the two timings differed: check it, clip frame 0 or 5.'],
+  to_check: ['Whether the third clip shows the same cloth as the first two.'],
   checks: ['The action on the main drop happens exactly when the music comes in. Watch it three times with sound.', 'No face, phone screen or readable paper can be seen, and nobody who may be a child.', 'The music is cleared for a business account.'],
 };
 
@@ -102,7 +102,7 @@ export const routes = [
     moveOn(p);
     const done = p.briefs.find((v) => v.state === 'ready');
     return { missing: missing(p), folders: folders(p), versions: clone(p.briefs), brief: done ? inFull(p, done) : null, outdated: false, options: OPTIONS,
-      limits: { clips: [3, 40], minutes: 10, gigabytes: 3 }, usd: { most: 1.86, rewrite_most: 1.15 } };
+      limits: { clips: [3, 40], minutes: 10, gigabytes: 3 }, usd: { most: 1.63, rewrite_most: 0.8 } };
   }],
   ['GET', '/instagram/posts/:id/edit-brief/clips', () => ({ clips: clone(CLIPS) })],
   ['POST', '/instagram/posts/:id/edit-brief', ({ params, body, db }) => {

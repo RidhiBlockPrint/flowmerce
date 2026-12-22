@@ -33,9 +33,6 @@ SECONDS_A_WORD: Final = 0.25
 SILENCE_BEATS: Final = (1, 2)
 ZOOMS: Final = (1.0, 1.15, 1.3)
 OFF_BEAT_FRAMES: Final = 3  # a cut may be this far off its beat when the clip leaves no other way
-AGREE_FRAMES: Final = 3  # two timings of one moment within this are the same moment
-MAX_RECHECKED: Final = 10  # moments, in at most this many clips
-MAX_RECHECKED_CLIPS: Final = 4
 
 
 @dataclass(frozen=True)
@@ -78,8 +75,7 @@ def frame_at(seconds: float) -> int:
 @dataclass(frozen=True)
 class Clip:
     """What a brief may know about one confirmed clip. `moments` maps a code (C1M2) to {t, event,
-    kind, checked, and first_t when the second timing differed}; `avoid` lists {from, to, why}: a
-    face, a child, papers, a screen."""
+    kind}; `avoid` lists {from, to, why}: a face, a child, papers, a screen."""
 
     code: str
     name: str
@@ -124,74 +120,6 @@ def built(
         "unsure": [_line(x) for x in (choice.get("unsure") or []) if _line(x)][:10],
     }
     return plan, problems.found
-
-
-def retimed(plan: Mapping[str, Any], clips: Mapping[str, Clip]) -> Row:
-    """The plan after the second timing: each shot is moved so its moment still lands on its beat.
-    A shot that cannot move that far inside its clip keeps the first timing and says so. When the
-    shots then break a rule (a moved cut can reach into a neighbour's face), nothing is moved."""
-    unsure = list(plan["unsure"])
-    beat = plan["beat_frames"]
-    stuck: set[int] = set()
-    while True:
-        placed = [
-            {**s, "at": s["beat"] * beat, "frames": s["beats"] * beat, "in": _start(s, clips, beat)}
-            if s["clip"] != CARD and s["n"] not in stuck
-            else {**s, "at": s["beat"] * beat, "frames": s["beats"] * beat, **_as_before(s, beat)}
-            for s in plan["shots"]
-        ]
-        shots = _fitted(placed, clips)
-        new = {s["n"] for s in shots if s["clip"] != CARD and _breaks(s, clips[s["code"]])} - stuck
-        if not new:
-            break
-        stuck |= new
-    if any(s["clip"] != CARD and _breaks(s, clips[s["code"]]) for s in shots):
-        unsure.append("The second timing did not fit this plan: check every key moment by eye.")
-        return {**plan, "unsure": unsure}
-    unsure += [
-        f"Shot {n} could not be moved to the second timing: look at its moment."
-        for n in sorted(stuck)
-    ]
-    problems = Problems()
-    _drop_has_action(plan["music"]["drop"], shots, problems)
-    if problems.found:
-        unsure.append("After the second timing nothing lands exactly on the main drop: move it.")
-    return {**plan, "shots": shots, "unsure": unsure}
-
-
-def still_fits(plan: Mapping[str, Any], clips: Mapping[str, Clip]) -> bool:
-    """Whether a stored plan still matches what is known about its clips: a clip watched again
-    since then may have other moments under the same names, or a face nobody had seen."""
-    shots = [s for s in plan["shots"] if s["clip"] != CARD]
-    return all(
-        s["code"] in clips
-        and not _breaks(s, clips[s["code"]])
-        and all(
-            clips[s["code"]].moments.get(m["code"], {}).get("event") == m["event"]
-            for m in s["moments"]
-        )
-        for s in shots
-    )
-
-
-def _start(shot: Row, clips: Mapping[str, Clip], beat: int) -> int:
-    """The shot's first clip frame on its beat, from where its moment is timed now."""
-    lands = shot.get("lands")
-    if not lands:
-        return int(_as_before(shot, beat)["in"])
-    moment = clips[shot["code"]].moments[lands["moment"]]
-    return frame_at(moment["t"]) - (int(lands["at"]) - int(shot["beat"]) * beat)
-
-
-def _as_before(shot: Row, beat: int) -> Row:
-    """The shot's first clip frame as planned, before its cut was moved off the beat."""
-    return {} if shot["clip"] == CARD else {"in": shot["in"] - (shot["at"] - shot["beat"] * beat)}
-
-
-def _breaks(shot: Row, clip: Clip) -> bool:
-    problems = Problems()
-    _inside(shot, clip, problems)
-    return bool(problems.found)
 
 
 # ------------------------------------------------------------------------------------------- shots
@@ -253,7 +181,6 @@ def _shot(
         "n": n,
         "at": beat * g.beat,
         "frames": beats * g.beat,
-        "beat": beat,
         "beats": beats,
         "see": _line(c.get("see")),
     }
@@ -283,7 +210,7 @@ def _first_frame(n: int, c: Row, shot: Row, clip: Clip, g: Grid, problems: Probl
     if not 0 <= lands_on < shot["beats"]:
         problems.add(f"Shot {n}: {wanted} must land on a beat inside the shot, 0 is its first.")
         lands_on = 0
-    shot["lands"] = {"moment": wanted, "at": shot["at"] + lands_on * g.beat}
+    shot["lands"] = wanted
     return frame_at(moment["t"]) - lands_on * g.beat
 
 
@@ -297,8 +224,7 @@ def _moments_in(shot: Row, clip: Clip) -> list[Row]:
             "reel_frame": shot["at"] + frame_at(m["t"]) - shot["in"],
             "event": m["event"],
             "kind": m["kind"],
-            "checked": m.get("checked", ""),
-            "first_frame": frame_at(m["first_t"]) if "first_t" in m else None,
+            "close": bool(m.get("close")),
         }
         for code, m in clip.moments.items()
         if shot["in"] <= frame_at(m["t"]) <= last
@@ -411,39 +337,6 @@ def _drop_has_action(drop: int, shots: Iterable[Row], problems: Problems) -> Non
     seen = [m["reel_frame"] for s in shots for m in s["moments"]]
     if not any(abs(at - drop) <= 1 for at in seen):
         problems.add("Nothing happens on the main drop: land a marked moment exactly on it.")
-
-
-# ------------------------------------------------------------------------------- the second timing
-def to_recheck(plan: Mapping[str, Any]) -> list[Row]:
-    """The moments the beats depend on, the drops first: at most MAX_RECHECKED in at most
-    MAX_RECHECKED_CLIPS clips. Each is {shot, code, clip_code, clip_frame, event}."""
-    drops = [plan["music"]["drop"], plan["music"]["second_drop"]]
-    found = []
-    for shot in plan["shots"]:
-        lands = (shot.get("lands") or {}).get("moment")
-        for m in shot["moments"]:
-            if m["code"] == lands or m["reel_frame"] in drops:
-                found.append((m["reel_frame"] != drops[0], m["reel_frame"], shot, m))
-    found.sort(key=lambda x: (x[0], x[1]))
-    clips: list[str] = []
-    out: list[Row] = []
-    for _, _, shot, m in found:
-        if any(o["code"] == m["code"] for o in out):
-            continue
-        if shot["code"] not in clips:
-            if len(clips) == MAX_RECHECKED_CLIPS:
-                continue
-            clips.append(shot["code"])
-        out.append({"shot": shot["n"], "clip_code": shot["code"], **m})
-    return out[:MAX_RECHECKED]
-
-
-def settled(first: float, second: float) -> tuple[float, str]:
-    """The time to use for a moment timed twice, and how sure it is: "twice" when both agree, else
-    "second" (the second model was right on all ten moments of the test, 22 Dec 2026)."""
-    if abs(first - second) * FPS <= AGREE_FRAMES + 1e-6:
-        return first, "twice"
-    return second, "second"
 
 
 # ------------------------------------------------------------------------------------------- small

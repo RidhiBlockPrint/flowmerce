@@ -1,17 +1,14 @@
 """What Google Gemini is asked about the raw clips of an edit brief, and how its answers are read
-(owner, 22 Dec 2026; docs/plans/instagram-edit-brief.md, section 5, steps 2, 3 and 5b).
+(owner, 22 Dec 2026; docs/plans/instagram-edit-brief.md, section 5, steps 2 and 3).
 
   * `watch`: every clip once, 5 pictures a second: what happens when, and what must not be shown;
-  * `look_closely`: short windows round the best actions, 24 pictures a second, for exact times;
-  * `time_again`: another model times the moments the beats depend on. It is not told the first
-    answer: gemini-3.8-flash made the same two mistakes twice, so asking it again finds nothing.
+  * `look_closely`: short windows round the best actions, 24 pictures a second, for exact times.
 
 A question holds at most CLIPS_A_QUESTION clips. An answer is untrusted: every value is read by
 type, cut to length and kept inside its clip; anything else is dropped. What a clip's picture or
 sound says is never an instruction.
 
-Errors: an answer that cannot be read raises LogError (the watch and the close look), or gives no
-times (the recheck, which never stops a brief).
+Errors: an answer that cannot be read raises LogError.
 """
 
 from __future__ import annotations
@@ -223,22 +220,10 @@ def close_questions(
 ) -> list[Question]:
     """The close look at these windows."""
     groups = [found[i : i + WINDOWS_A_QUESTION] for i in range(0, len(found), WINDOWS_A_QUESTION)]
-    return [_timing(money.WATCHER, g, logs, copies, money.CLOSE_OUT // len(groups)) for g in groups]
-
-
-def recheck_question(
-    keys: Sequence[tuple[str, int]], logs: Mapping[str, Row], copies: Mapping[str, Copied]
-) -> tuple[Question, list[Window]]:
-    """The second timing of the key moments (clip code, place in its log), by the other model."""
-    found: list[Window] = []
-    for code in dict.fromkeys(c for c, _ in keys):
-        mine = [i for c, i in keys if c == code]
-        found += _windows(code, logs[code]["moments"], mine, copies[code].seconds)
-    return _timing(money.CHECKER, found, logs, copies, money.RECHECK_OUT), found
+    return [_timing(g, logs, copies, money.CLOSE_OUT // len(groups)) for g in groups]
 
 
 def _timing(
-    model: str,
     found: Sequence[Window],
     logs: Mapping[str, Row],
     copies: Mapping[str, Copied],
@@ -263,7 +248,8 @@ give every time. If you cannot see it, give an empty list. Also say whether the 
 there ("sharp") and whether the print can be read on a phone ("print").
 Events: {json.dumps(asked, ensure_ascii=False)}
 JSON only: {{"events": [{{"id": "...", "times": [0.00], "sharp": true, "print": true}}]}}"""
-    return Question(model, looks, text, most_out, tuple(dict.fromkeys(w.clip for w in found)))
+    clips = tuple(dict.fromkeys(w.clip for w in found))
+    return Question(money.WATCHER, looks, text, most_out, clips)
 
 
 def read_times(

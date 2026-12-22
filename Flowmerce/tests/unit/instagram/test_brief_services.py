@@ -112,7 +112,7 @@ def ask(monkeypatch: pytest.MonkeyPatch, answer: Answering) -> tuple[Any, float]
 def test_a_question_names_the_stretch_and_counts_the_thinking(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    answer = Answering(200, answered('{"clips": []}\n```'))  # stray marks, as Helium adds
+    answer = Answering(200, answered('{"clips": []}\n```'))  # stray marks after the answer
     data, usd = ask(monkeypatch, answer)
     assert (data, usd) == ({"clips": []}, pytest.approx(0.15 + 0.075))
     body = answer.sent[0]["json"]

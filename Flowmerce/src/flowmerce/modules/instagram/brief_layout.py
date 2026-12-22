@@ -18,16 +18,13 @@ from .brief_rules import CARD, FPS
 Row = dict[str, Any]
 CREAM, BROWN = "#F6EFE3", "#423021"
 LOOK_AROUND: Final = 6  # frames either side of a marked moment that whoever edits looks at
-CHECKED: Final = {
-    "twice": "checked twice",
-    "second": "the two timings differed: check it",
-    "": "not rechecked: check it",
-}
 
 HOW_TO: Final = f"""## How to use this brief
 
 - **Editor (CapCut, Premiere, any app):** put the music on the timeline first, with its drop where \
-section 4 says. Add the shots from section 2, then the words.
+section 4 says. Add the shots from section 2, then the words. Before each cut, look up to \
+{LOOK_AROUND} frames either side of every action in bold, and move the cut if the action is not \
+exactly there.
 - **Claude on your computer** (it needs this file, the clips, the music and FFmpeg, which is \
 free). Say:
   > Edit this reel exactly as this brief says, using FFmpeg. Use the JSON at the end for the \
@@ -37,6 +34,9 @@ side of each marked moment, and move the cut if the action is not exactly there.
 check the length, show me one still from every shot, and tell me anything you could not follow."""
 
 SETTINGS: Final = (
+    f"Before cutting, look up to {LOOK_AROUND} frames either side of every action in bold. The "
+    "times come from an AI and can be a few frames off: move the cut so the action is exactly "
+    "there.",
     f"1080 x 1920 (9:16), {FPS} frames a second. Fill the frame, crop the centre.",
     "Hard cuts only. No fades, spins, flashes, filters or speed changes.",
     "Small brightness and white-balance matching only. The print must keep its true colours.",
@@ -67,18 +67,6 @@ CHECKS: Final = (
     "Everyone who can be seen agreed to be filmed.",
     "The music is cleared for a business account.",
 )
-
-
-def to_check(plan: Mapping[str, Any]) -> list[str]:
-    """What a person must look at in this brief: the moments not timed twice alike, then what
-    Claude was unsure of."""
-    out = []
-    for shot in plan["shots"]:
-        for m in shot["moments"]:
-            if m["checked"] == "twice" or m["code"] not in _on_the_beat(plan):
-                continue
-            out.append(f"Shot {shot['n']}, {m['event']}: {_how_sure(m)}.")
-    return out + list(plan["unsure"])
 
 
 def text(title: str, brand: str, plan: Mapping[str, Any]) -> str:
@@ -142,7 +130,7 @@ def rows(plan: Mapping[str, Any]) -> Row:
         "spare": [
             f"{_one_line(x['clip'])} from clip frame {x['from']}: {x['see']}" for x in plan["spare"]
         ],
-        "to_check": to_check(plan),
+        "to_check": list(plan["unsure"]),
         "checks": list(CHECKS),
     }
 
@@ -173,24 +161,17 @@ def _shot(s: Row, plan: Mapping[str, Any]) -> Row:
 
 
 def _moment(m: Row, plan: Mapping[str, Any]) -> Row:
-    """One marked action; `sure` says how it was timed, for the ones the beat depends on."""
+    """One marked action; `beat` when it lands on a beat, so its frame has to be exact."""
     text = f"{m['event']} at reel frame {m['reel_frame']} (clip frame {m['clip_frame']})"
     if m["code"] not in _on_the_beat(plan):
-        return {"text": text, "drop": False, "sure": ""}
+        return {"text": text, "drop": False, "beat": False}
     drop = abs(m["reel_frame"] - plan["music"]["drop"]) <= 1
-    return {"text": text, "drop": drop, "sure": _how_sure(m)}
-
-
-def _how_sure(m: Row) -> str:
-    """How a moment on the beat was timed; both timings when the two models differed."""
-    words = CHECKED.get(m["checked"], CHECKED[""])
-    if m["checked"] == "second" and m.get("first_frame") is not None:
-        return f"{words}, clip frame {m['clip_frame']} or {m['first_frame']}"
-    return words
+    rough = "" if m["close"] else ", timed roughly: check it first"
+    return {"text": f"{text}{rough}", "drop": drop, "beat": True}
 
 
 def _on_the_beat(plan: Mapping[str, Any]) -> set[str]:
-    return {s["lands"]["moment"] for s in plan["shots"] if s.get("lands")}
+    return {s["lands"] for s in plan["shots"] if s.get("lands")}
 
 
 def _caption(w: Row) -> Row:
@@ -251,7 +232,7 @@ def _seen_text(shot: Row) -> str:
     out = [shot["see"]]
     for m in shot["moments"]:
         drop = ": THE DROP" if m["drop"] else ""
-        out.append(f"**{m['text']}{drop}** ({m['sure']})." if m["sure"] else f"{m['text']}.")
+        out.append(f"**{m['text']}{drop}**." if m["beat"] else f"{m['text']}.")
     return " ".join(out)
 
 
@@ -276,7 +257,7 @@ def _not_used_text(leave_out: list[str], spare: list[str]) -> str:
     none = "- Nothing marked. Look for faces and papers yourself."
     return (
         f"## 5. Do not use, and spare shots\n\n**Do not use**\n\n{_bullets(leave_out, none)}\n\n"
-        f"**Spare shots** (their timing was not rechecked)\n\n{_bullets(spare, '- None.')}"
+        f"**Spare shots** (nobody timed these exactly)\n\n{_bullets(spare, '- None.')}"
     )
 
 

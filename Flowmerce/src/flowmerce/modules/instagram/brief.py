@@ -242,12 +242,10 @@ def _in_line(row: Row, now: datetime) -> Row:
 
 
 def _held(row: Row) -> dict[str, float]:
-    """The most this brief can cost: Google is only paid for clips it has not watched, Claude only
-    while there is no checked plan. Each call is checked against the week again when it is made."""
+    """The most this brief can cost: Google is only paid for clips it has not watched."""
     known = brief_data.logs(row["workspace_id"], [c["hash"] for c in row["clips"]])
     done = all(c["hash"] in known and known[c["hash"]]["looked"] for c in row["clips"])
-    most = money.most(0 if done else brief_run.MAX_SECONDS)
-    return {**most, money.CLAUDE: 0.0} if done and row.get("plan") else most
+    return money.most(0 if done else brief_run.MAX_SECONDS)
 
 
 def _held_again(row: Row, now: datetime) -> dict[str, float]:

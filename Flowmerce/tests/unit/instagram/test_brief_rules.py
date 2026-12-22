@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from tests.unit.instagram.brief_sample import CLIPS, HOOK, SCREEN, SHOTS, choice
 
-from flowmerce.modules.instagram import brief_layout, brief_rules
+from flowmerce.modules.instagram import brief_layout
 from flowmerce.modules.instagram.brief_rules import CARD, Clip, Grid, built, grid
 
 GRID = grid(20, 100)
@@ -210,80 +210,6 @@ def test_a_plain_card_needs_words() -> None:
     assert "Shot 7 is a plain card without words" in problems(answer)
 
 
-# ------------------------------------------------------------------------------ the second timing
-def timed(plan: Any, times: dict[str, float]) -> Any:
-    """The plan after a second model gave these clip frames."""
-    clips = dict(CLIPS)
-    for code, frame in times.items():
-        c = clips[code.split("M")[0]]
-        first = c.moments[code]["t"]
-        t, how = brief_rules.settled(first, frame / 30)
-        moment = {**c.moments[code], "t": t, "checked": how}
-        if how == "second":
-            moment["first_t"] = first
-        clips[c.code] = dataclasses.replace(c, moments={**c.moments, code: moment})
-    return brief_rules.retimed(plan, clips)
-
-
-def test_the_moments_on_the_beat_are_rechecked_the_drop_first() -> None:
-    plan, _ = plan_of(choice())
-    asked = [m["code"] for m in brief_rules.to_recheck(plan)]
-    assert asked == ["C5M2", "C1M1", "C3M1", "C4M1", "C5M3"]
-
-
-def test_at_most_four_clips_are_rechecked() -> None:
-    extra = with_clip("C6", moments={"C6M1": {"t": 5.6, "event": "a hand lifts", "kind": "lift"}})
-    plan, wrong = plan_of(with_shot(8, moment="C6M1", lands_on=1), extra)
-    assert wrong == []
-    asked = {m["clip_code"] for m in brief_rules.to_recheck(plan)}
-    assert asked == {"C5", "C1", "C3", "C4"}
-
-
-@pytest.mark.parametrize(("apart", "how"), [(3, "twice"), (4, "second")])
-def test_three_frames_apart_is_the_same_moment(apart: int, how: str) -> None:
-    t, said = brief_rules.settled(2.0, 2.0 + apart / 30)
-    assert said == how
-    assert t == (2.0 if how == "twice" else pytest.approx(2.0 + apart / 30))
-
-
-def test_the_shot_moves_so_its_moment_stays_on_the_drop() -> None:
-    plan, _ = plan_of(choice())
-    after = timed(plan, {"C5M2": 63})  # 5 frames later than the first timing
-
-    shot = after["shots"][4]
-    assert (shot["at"], shot["frames"], shot["in"]) == (180, 72, 27)
-    drop = next(m for m in shot["moments"] if m["code"] == "C5M2")
-    assert (drop["reel_frame"], drop["clip_frame"], drop["first_frame"]) == (216, 63, 58)
-    assert "clip frame 63 or 58" in " ".join(brief_layout.to_check(after))
-
-
-def test_agreeing_timings_change_nothing_and_ask_for_no_look() -> None:
-    plan, _ = plan_of(choice())
-    after = timed(plan, {"C5M2": 60, "C1M1": 36, "C3M1": 29, "C4M1": 16, "C5M3": 109})
-    assert [s.get("in") for s in after["shots"]] == [s.get("in") for s in plan["shots"]]
-    assert brief_layout.to_check(after) == plan["unsure"]
-
-
-def test_a_shot_that_cannot_move_stays_and_says_so() -> None:
-    plan, _ = plan_of(choice())
-    after = timed(plan, {"C4M1": 11})  # its knock would need 7 frames before the clip starts
-
-    assert (after["shots"][3]["at"], after["shots"][3]["in"]) == (128, 0)
-    assert any("Shot 4 could not be moved" in u for u in after["unsure"])
-
-
-def test_a_moved_cut_never_reaches_into_a_neighbours_face() -> None:
-    face = with_clip("C2", avoid=({"from": 1.4, "to": 2.0, "why": "face"},))  # from frame 42
-    plan, wrong = plan_of(choice(), face)
-    assert (wrong, plan["shots"][1]["in"] + plan["shots"][1]["frames"]) == ([], 42)
-    knock = {"t": 16 / 30, "event": "the block touches the colour", "kind": "impact"}
-    moved = {**face, "C3": dataclasses.replace(face["C3"], moments={"C3M1": knock})}
-
-    after = brief_rules.retimed(plan, moved)  # shot 3 now starts 2 frames later, shot 2 fills in
-    assert after["shots"] == plan["shots"]
-    assert "did not fit this plan" in after["unsure"][-1]
-
-
 # -------------------------------------------------------------------------------------- the text
 def test_the_tables_and_the_numbers_say_the_same() -> None:
     plan, _ = plan_of(choice())
@@ -294,9 +220,35 @@ def test_the_tables_and_the_numbers_say_the_same() -> None:
     assert sum(s["frames"] for s in numbers["shots"]) == numbers["frames"] == 576
     for s in plan["shots"]:
         assert f"| {s['n']} | {s['at']}-{s['at'] + s['frames'] - 1} |" in text
-    assert "THE DROP** (not rechecked: check it)" in text
+    assert "THE DROP**." in text
+    assert "can be a few frames off" in text
     assert "# Edit brief: Hand block / digital" in text
     assert text.index("## 1.") < text.index("## 4.") < text.index("## 7.")
+
+
+def test_only_an_action_that_lands_on_a_beat_is_bold() -> None:
+    plan, _ = plan_of(choice())
+    moments = brief_layout.rows(plan)["shots"][4]["moments"]
+    marked = [("reel frame 216" in m["text"], m["beat"], m["drop"]) for m in moments]
+    assert marked == [(False, False, False), (True, True, True)]
+    text = brief_layout.text("T", "B", plan)
+    assert "**the fist hits the block at reel frame 198" not in text
+    assert "**the pink flowers are fully uncovered at reel frame 216" in text
+
+
+@pytest.mark.parametrize("close", [True, False])
+def test_an_action_nobody_looked_at_closely_says_so(close: bool) -> None:
+    moment = {**CLIPS["C1"].moments["C1M1"], "close": close}
+    plan, _ = plan_of(choice(), with_clip("C1", moments={"C1M1": moment}))
+    told = brief_layout.rows(plan)["shots"][0]["moments"][0]["text"]
+    assert ("timed roughly" in told) is not close
+
+
+def test_the_screen_and_the_text_ask_to_look_before_cutting() -> None:
+    plan, _ = plan_of(choice())
+    asked = "look up to 6 frames either side of every action in bold"
+    assert any(asked in s for s in brief_layout.rows(plan)["settings"])
+    assert asked in brief_layout.text("T", "B", plan)
 
 
 def test_a_clip_name_cannot_break_the_brief() -> None:

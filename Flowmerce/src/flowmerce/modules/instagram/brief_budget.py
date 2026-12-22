@@ -28,14 +28,14 @@ GEMINI, CLAUDE = "gemini", "claude"
 WEEKLY_USD: Final[Mapping[str, float]] = {GEMINI: 6.0, CLAUDE: 6.0}
 NAMES: Final[Mapping[str, str]] = {GEMINI: "Google", CLAUDE: "Claude"}
 KIND: Final = "instagram_brief"
-WATCHER, CHECKER = "gemini-3.8-flash", "gemini-helium"
+WATCHER: Final = "gemini-3.8-flash"
 # The most tokens an answer may have; one that is cut off counts as failed.
-WATCH_OUT, CLOSE_OUT, RECHECK_OUT, PLAN_OUT = 40_000, 10_000, 20_000, 14_000
+WATCH_OUT, CLOSE_OUT, PLAN_OUT = 40_000, 10_000, 14_000
 # What Google reads: tokens a picture and a second of sound (101,773 for 299 silent seconds at 5
 # pictures a second, measured 22 Dec 2026), and the words of a question.
 PICTURE_TOKENS, SOUND_TOKENS, QUESTION_TOKENS = 70, 35, 4_000
 PLAN_IN: Final = 30_000  # a full clip log, the post's words and the form
-CLOSE_SECONDS, RECHECK_SECONDS = 12 * 3.0, 10 * 3.0
+CLOSE_SECONDS: Final = 12 * 3.0
 
 
 def video_usd(model: str, seconds: float, fps: int, most_out: int) -> float:
@@ -59,9 +59,9 @@ def _most_plan() -> Row:
 
 def most(new_seconds: float) -> dict[str, float]:
     """The most a brief can cost, with this much video Google has not watched before."""
-    google = video_usd(CHECKER, RECHECK_SECONDS, 24, RECHECK_OUT)
+    google = 0.0
     if new_seconds:
-        google += video_usd(WATCHER, new_seconds, 5, WATCH_OUT)
+        google = video_usd(WATCHER, new_seconds, 5, WATCH_OUT)
         google += video_usd(WATCHER, CLOSE_SECONDS, 24, CLOSE_OUT)
     return {GEMINI: round(google, 4), CLAUDE: round(2 * plan_usd(), 4)}
 
