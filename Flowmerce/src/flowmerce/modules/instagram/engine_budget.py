@@ -20,7 +20,9 @@ FINDINGS: Final = "instagram_findings"
 IDEAS: Final = "instagram_ideas"
 SCRIPT: Final = "instagram_script"
 REWRITE: Final = "instagram_rewrite"
-KINDS: Final = (STUDY, FINDINGS, IDEAS, SCRIPT, REWRITE)
+# A final pack counts in the engine's own week but waits only for the shared limit (pack.py).
+PACK: Final = "instagram_pack"
+KINDS: Final = (STUDY, FINDINGS, IDEAS, SCRIPT, REWRITE, PACK)
 # One Monday read: US trends, similar brands, the check against the pages, one idea list a store.
 READ: Final = (STUDY, STUDY, FINDINGS, IDEAS, IDEAS)
 ENGINE_WEEKLY_USD: Final = 10.0
@@ -33,12 +35,12 @@ def read_usd() -> float:
 
 def check(kinds: tuple[str, ...], promised: float = 0.0) -> None:
     """Refuse (HTTP 429) these calls together when they do not fit the engine's own week beside what
-    is `promised` to other work (script_data.promised_usd), or would take the money kept for
-    blogs."""
+    is `promised` to other work (scripts and final packs still to write), or would take the money
+    kept for blogs."""
     need = sum(ai_budget.ESTIMATE_USD[k] for k in kinds)
     used = agent_budget.spent(KINDS)
     if used + need + promised > ENGINE_WEEKLY_USD:
-        kept = f", ${promised:.2f} is kept for scripts still to write" if promised else ""
+        kept = f", ${promised:.2f} is kept for scripts and final packs" if promised else ""
         raise HttpError(
             429,
             f"Instagram's own Claude limit for this week is used (${used:.2f} of "
@@ -46,7 +48,7 @@ def check(kinds: tuple[str, ...], promised: float = 0.0) -> None:
             "Monday.",
             "daily_limit",
         )
-    agent_budget.check_blogs_first(need, "Instagram")
+    agent_budget.check_blogs_first(need + promised, "Instagram")
 
 
 def record(brand: str, kind: str) -> float:

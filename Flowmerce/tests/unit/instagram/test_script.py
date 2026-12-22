@@ -19,6 +19,7 @@ from flowmerce.modules.creative import agent_budget
 from flowmerce.modules.instagram import (
     api,
     checks,
+    claude_run,
     data,
     engine,
     engine_budget,
@@ -29,6 +30,7 @@ from flowmerce.modules.instagram import (
     script_rules,
     script_service,
     service,
+    written_row,
 )
 from flowmerce.modules.instagram.config import set_instagram_client
 from flowmerce.modules.instagram.service import InputError
@@ -165,7 +167,8 @@ def money(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     m = SimpleNamespace(engine=0.0, blogs=0, left=100.0, kinds=[])
     monkeypatch.setattr(agent_budget, "spent", lambda kinds, brand=None: m.engine)
     monkeypatch.setattr(agent_budget, "blogs_due", lambda: m.blogs)
-    monkeypatch.setattr(ai_budget, "status", lambda: {"remainingTodayUsd": m.left})
+    monkeypatch.setattr(ai_budget, "status", lambda: {
+        "remainingTodayUsd": m.left, "todayUsd": 23.0 - m.left, "dailyLimitUsd": 23.0})  # fmt: skip
     monkeypatch.setattr(engine_budget, "record", lambda brand, kind: m.kinds.append(kind) or 0.25)
     return m
 
@@ -330,7 +333,7 @@ def test_a_script_cut_off_becomes_try_again_after_35_minutes(
     almost = NOW + timedelta(minutes=34, seconds=59)
     assert shown(almost)["state"] == "writing"
     late = shown(NOW + timedelta(minutes=35))
-    assert (late["state"], late["error"]) == ("failed", script.CUT_OFF)
+    assert (late["state"], late["error"]) == ("failed", claude_run.CUT_OFF)
 
 
 def test_a_late_answer_from_an_older_try_changes_nothing(db: ScriptDb, writer: Writer) -> None:
@@ -363,14 +366,14 @@ def test_a_persons_change_after_the_cut_off_outlives_a_very_late_answer(
 def test_a_save_made_while_the_words_go_in_is_read_again_first(
     db: ScriptDb, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fill, saved = script_data.fill_post, []
+    fill, saved = written_row.fill_post, []
 
     def somebody_first(post: dict[str, Any], values: dict[str, Any]) -> bool:
         if not saved:
             saved.append(change_post(caption="Mine, a second earlier"))
         return fill(post, values)
 
-    monkeypatch.setattr(script_data, "fill_post", somebody_first)
+    monkeypatch.setattr(written_row, "fill_post", somebody_first)
     add_post()
     press("write")
     assert db.post["caption"] == "Mine, a second earlier" and db.post["hook"] == "One cloth"
@@ -651,7 +654,7 @@ def test_read_again_and_rewrites_leave_the_money_of_owed_scripts(
     db.tables["ig_script"].append({**owed, **open_row(other)})
     rewrite = ai_budget.ESTIMATE_USD["instagram_rewrite"]
     money.engine = engine_budget.ENGINE_WEEKLY_USD - rewrite - 0.1
-    with pytest.raises(HttpError, match="is kept for scripts"):
+    with pytest.raises(HttpError, match="is kept for scripts and final packs"):
         press("write", ask="Shorter")
     money.engine = engine_budget.ENGINE_WEEKLY_USD - engine_budget.read_usd()
     with pytest.raises(HttpError, match="is kept for scripts"):
@@ -761,7 +764,7 @@ def test_a_paid_answer_is_stored_again_when_the_database_did_not_answer(
         return save(claimed, values)
 
     monkeypatch.setattr(script_data, "save_try", shaky)
-    monkeypatch.setattr(script, "STORE_WAITS", (0, 0, 0))
+    monkeypatch.setattr(claude_run, "STORE_WAITS", (0, 0, 0))
     add_post()
     assert press("write")["state"] == "ready"
     assert len(writer.asked) == 1 and db.script["version"] == 2

@@ -433,16 +433,33 @@ def update_post(post_id: str, body: dict[str, Any], by: str, now: datetime) -> d
         fmt = values.get("format") or post["format"]
         lead = workflow.lead_times_for(fmt, frame["lead_times"])
         steps = workflow.redate(post["steps"], workflow.due_dates(day, lead, frame["days_off"]))
+    if content_engine_on() and values.get("instagram_url"):
+        steps = _closed_by_the_link(steps or post["steps"], date.fromisoformat(frame["today"]))
+        if _goes_out_now(post, steps):
+            values["posted_at"] = now.astimezone(UTC).isoformat()
     if not values:
         raise InputError("Nothing to change: send at least one field of the post.")
     _claim(post, _version(body), {**values, "updated_by": by, "updated_at": data.now_iso()})
     if steps:
         rows = [_step_row(post["id"], s, by) for s in steps]
-        _then_write(
-            lambda: data.save_steps(rows), _steps_failed(post["title"], "its steps' new dates")
-        )
+        _then_write(lambda: data.save_steps(rows), _steps_failed(post["title"], "its steps"))
     data.add_history(store["workspace_id"], "post", post["id"], _changed(values), by)
     return _post_answer(post["id"], frame)
+
+
+def _closed_by_the_link(steps: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
+    """The post is on Instagram: the Post step and every making step still open are Done (owner, 22
+    Dec 2026; content engine, part C). Verification is not: nobody checked it. Skipped stays."""
+    open_still = [s for s in workflow.STEPS if s != "verification"]
+    closed = {s["step"]: s for s in workflow.closed(steps, open_still, today)}
+    return [closed.get(s["step"], s) for s in steps]
+
+
+def _goes_out_now(post: dict[str, Any], steps: list[dict[str, Any]]) -> bool:
+    """Whether these steps close the post's Post step, which was open."""
+    before = next(s for s in post["steps"] if s["step"] == workflow.POST_STEP)
+    after = next(s for s in steps if s["step"] == workflow.POST_STEP)
+    return bool(before["state"] != after["state"])
 
 
 def save_step(
@@ -1106,6 +1123,13 @@ def _then_write(write: Callable[[], None], failed: str) -> None:
     except SupabaseError as e:
         log.error("Instagram: a write after a claim failed (%s): %s", e.state, failed)
         raise SupabaseError(e.state, failed) from e
+
+
+def _close(post: dict[str, Any], steps: tuple[str, ...], by: str, today: date) -> None:
+    """Mark these steps of the post Done where they are still To do; a Skipped one stays Skipped."""
+    rows = [_step_row(post["id"], s, by) for s in workflow.closed(post["steps"], steps, today)]
+    if rows:
+        data.save_steps(rows)
 
 
 def _steps_failed(title: str, what: str) -> str:

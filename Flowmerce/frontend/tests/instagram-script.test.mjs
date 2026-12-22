@@ -93,8 +93,9 @@ test('earlier versions and history read as sentences', () => {
 });
 
 test('the panel draws the plan once and leaves out the boxes it fills, on screen and on paper', () => {
-    assert.match(panel, /all\.ask\.filter\(\(f\) => !inPlan\.includes\(f\)\)/);
-    assert.match(panel, /sectionFields\(stage, p\)\.filter\(\(f\) => !inPlan\.includes\(f\)\)/);
+    assert.match(panel, /besidePack\(list\.filter\(\(f\) => !inPlan\.includes\(f\)\)/);
+    assert.match(panel, /const drawnApart = \[\.\.\.inPlan, /);
+    assert.match(panel, /sectionFields\(stage, p\)\.filter\(\(f\) => !drawnApart\.includes\(f\)\)/);
     assert.match(panel, /!inPlan\.includes\(key\) && draft\[key\]/);
     assert.match(panel, /stage === 'script' \? <ScriptPart/);
 });

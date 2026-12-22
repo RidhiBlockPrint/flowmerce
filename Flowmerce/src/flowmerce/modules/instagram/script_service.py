@@ -21,13 +21,24 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import datetime
 from typing import Any, Final
 
 from ..seo.services import ai_budget
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import data, engine_data, script, script_checks, script_data, script_rules, service, workflow
+from . import (
+    claude_run,
+    data,
+    engine_data,
+    script,
+    script_checks,
+    script_data,
+    script_rules,
+    service,
+    workflow,
+    written_row,
+)
 from .config import TEAM_TIMEZONE
 from .service import InputError
 from .side_by_side import together
@@ -72,7 +83,7 @@ def _joined(answer: Row, stored: Row | None, why: str, now: datetime) -> Row:
 
 
 def _part(post: Row, stored: Row | None, now: datetime) -> Row:
-    writing = script_data.is_writing(stored, now)
+    writing = written_row.is_writing(stored, now)
     row = stored or {}
     plan = row.get("plan")
     counts = _counts(post, stored)
@@ -80,7 +91,7 @@ def _part(post: Row, stored: Row | None, now: datetime) -> Row:
     return {
         "available": True,
         "version": row.get("version", 0),
-        "state": script_data.WRITING if writing else _settled(row),
+        "state": written_row.state_now(row, now),
         "error": None if writing else _failure(row),
         "ask": row.get("ask"),
         "plan": plan,
@@ -103,16 +114,10 @@ def _part(post: Row, stored: Row | None, now: datetime) -> Row:
     }
 
 
-def _settled(row: Row) -> str:
-    """The row's state when nothing is being written: a try that was cut off has failed."""
-    state = str(row.get("state") or script_data.NONE)
-    return script_data.FAILED if state == script_data.WRITING else state
-
-
 def _failure(row: Row) -> str | None:
-    if _settled(row) != script_data.FAILED:
+    if written_row.settled(row) != written_row.FAILED:
         return None
-    return str(row.get("error") or script.CUT_OFF)
+    return str(row.get("error") or claude_run.CUT_OFF)
 
 
 def _form(post: Row, plan: Row | None) -> Row:
@@ -164,12 +169,12 @@ def open_part(open_scripts: list[Row], stores: list[Row], now: datetime) -> list
             "format": r["post"]["format"],
             "publish_day": r["post"]["publish_day"],
             "brand": service._brand_of(r["post"]["store_id"]),
-            "state": script_data.WRITING if script_data.is_writing(r, now) else _settled(r),
+            "state": written_row.state_now(r, now),
         }
         for r in open_scripts
         if str(r["post"]["store_id"]) in ids
     ]
-    order = (script_data.FAILED, script_data.READY, script_data.WRITING)
+    order = (written_row.FAILED, written_row.READY, written_row.WRITING)
 
     def place(r: Row) -> tuple[bool, int, str]:
         return r["publish_day"] < today, order.index(r["state"]), r["publish_day"]
@@ -220,12 +225,12 @@ def _write(post: Row, stored: Row | None, body: Row, by: str, now: datetime) -> 
     kind = _order(post, stored)
     if kind == script_data.REWRITE:
         _check_rewrites(post, stored or {})
-        if not ask and stored and _settled(stored) == script_data.FAILED:
+        if not ask and stored and written_row.settled(stored) == written_row.FAILED:
             ask = str(stored["ask"] or "")
     typed = script.persons_words(post, stored)
     if kind == script_data.REWRITE and _counts(post, stored) and not ask:
         raise InputError(f"{post['title'][:60]}: say what to change in the shot plan.")
-    if typed and not body.get("use_my_words") and not script_data.is_writing(stored, now):
+    if typed and not body.get("use_my_words") and not written_row.is_writing(stored, now):
         raise InputError(
             f"{post['title'][:60]}: somebody already wrote words for it. Say that Flowmerce may "
             "build the shot plan from them; the words are kept under Earlier versions."
@@ -279,22 +284,11 @@ def _good(post: Row, stored: Row | None, body: Row, by: str, now: datetime) -> N
         _change(stored, body, {"good_at": data.now_iso(), "good_by": by}, by)
     today = workflow.team_today(now, TEAM_TIMEZONE)
     service._then_write(
-        lambda: _close(post, ("idea", "script"), by, today),
+        lambda: service._close(post, ("idea", "script"), by, today),
         f"{post['title'][:60]}: marked good to shoot, but its Idea and Script steps could not be "
         "closed. Mark them Done on the post.",
     )
     _history(post, {"plan": "good to shoot"}, by)
-
-
-def _close(post: Row, steps: tuple[str, ...], by: str, today: date) -> None:
-    done = {"state": workflow.DONE, "done_on": today.isoformat()}
-    rows = [
-        service._step_row(post["id"], {**s, **done}, by)
-        for s in post["steps"]
-        if s["step"] in steps and s["state"] == workflow.TODO
-    ]
-    if rows:
-        data.save_steps(rows)
 
 
 def _use_plan(post: Row, stored: Row | None, body: Row, by: str, now: datetime) -> None:
@@ -310,7 +304,7 @@ def _put_away(post: Row, stored: Row | None, body: Row, by: str, now: datetime) 
     stored = _with_plan(post, stored, now)
     entry = {"at": data.now_iso(), "by": by, "plan": stored["plan"]}
     values = {
-        "state": script_data.NONE,
+        "state": written_row.NONE,
         "plan": None,
         "filled": None,
         "error": None,
@@ -334,7 +328,7 @@ def _bring_back(post: Row, stored: Row | None, body: Row, by: str, now: datetime
         raise InputError("That earlier version is not there any more: reload the page.")
     rest = {**stored, "earlier": [e for e in stored["earlier"] if e is not wanted]}
     values = {
-        "state": script_data.READY,
+        "state": written_row.READY,
         "plan": wanted["plan"],
         "earlier": script.set_aside(rest, post),
         "error": None,
@@ -365,7 +359,7 @@ def _with_plan(post: Row, stored: Row | None, now: datetime) -> Row:
 
 
 def _not_while_writing(post: Row, stored: Row, now: datetime) -> None:
-    if script_data.is_writing(stored, now):
+    if written_row.is_writing(stored, now):
         raise InputError(
             f"{post['title'][:60]}: Flowmerce is writing its script. Wait a minute or two, then "
             "change it."
@@ -385,8 +379,8 @@ def _version(body: Row) -> int:
 def _change(stored: Row, body: Row, values: Row, by: str) -> Row:
     """Save the row from the copy the person saw. A plan in the values settles a failed try."""
     if "state" not in values:
-        values = {**values, "state": script_data.READY, "error": None}
-    saved = script_data.change(stored, _version(body), {**values, **script_data.by_person(by)})
+        values = {**values, "state": written_row.READY, "error": None}
+    saved = script_data.change(stored, _version(body), {**values, **written_row.by_person(by)})
     if saved is None:
         raise service._conflict("script", script_data.script(stored["post_id"]) or stored)
     return saved

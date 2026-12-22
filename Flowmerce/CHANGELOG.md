@@ -2,6 +2,33 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Instagram content engine part C: final pack, Amazon links, fewer clicks; behind INSTAGRAM_CONTENT_ENGINE, off)
+
+### Added
+- **Flowmerce writes the final pack** (owner, 22 Dec 2026: "Build part C"; `docs/plans/instagram-content-engine.md`, section 14):
+  caption, at most 5 hashtags, alt text, the mood of the music and a ready reply, each with a Copy button. It never replaces words
+  a person wrote; its own stand beside them. About $0.10, at most three a post.
+- **Two links instead of five boxes** at Shoot and Editing: the raw clips' folder and the final cut.
+- **The Amazon link of a post**: the product's own listing while Amazon has stock, a tagged link somebody pasted, or the brand's
+  Amazon store page with the reason.
+- `new-database-sql/instagram_final_pack.sql` (tables `ig_pack`, `ig_amazon_link`, view `ig_amazon_listing`) and its rollback. Not run yet.
+
+### Changed
+- With the switch on: saving the final cut closes Idea, Script, Shoot and Editing, and saving the Instagram link closes Post and any
+  making step still open. Verification closes only when a person approves or skips it.
+- With the switch on: ideas and scripts keep back the money of final packs still owed.
+
+### Fixed
+- When one of an Instagram page's side-by-side reads failed, the others went on after the page had answered; the page now waits for them.
+  (Found by a test that failed now and then.) No switch.
+
+### Architecture
+- `claude_run.py` (one paid Claude write in the background) and `written_row.py` (the row that locks it) are shared by scripts
+  and packs; the script works as before.
+
+Not checked: a real Claude pack, a real phone, the SQL on the real database, that each Amazon link opens the right product.
+Way back: switch off `INSTAGRAM_CONTENT_ENGINE`; the words stay in the post's boxes.
+
 ## 2026-12-22 (Creative: footage and product facts on a brief, redesign step 4 part B; CREATIVE_FOOTAGE, off)
 
 ### Added

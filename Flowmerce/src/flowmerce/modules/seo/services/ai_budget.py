@@ -74,7 +74,10 @@ ESTIMATE_USD = {"learning": 0.40, "content_generation": 0.80, "content_revision"
                 "instagram_study": 0.90, "instagram_findings": 0.45, "instagram_ideas": 0.40,
                 # One post's script and shot plan, or its rewrite (2026-12-22, instagram/script.py): about 10k tokens
                 # in, medium effort, up to 12k out. The sample's script with its final pack cost about $0.15.
-                "instagram_script": 0.22, "instagram_rewrite": 0.22}
+                "instagram_script": 0.22, "instagram_rewrite": 0.22,
+                # One post's final pack (2026-12-22, instagram/pack.py): caption, hashtags, alt text and reply, about 9k
+                # tokens in, medium effort, up to 6k out.
+                "instagram_pack": 0.10}
 
 
 def _local_now() -> datetime:

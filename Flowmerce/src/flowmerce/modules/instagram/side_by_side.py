@@ -6,13 +6,14 @@ seconds. Sales and Collaborations use this; the owner asked for the faster Colla
 2026 after the past creators were imported.
 
 Errors: the first failing read's error is raised to the page, exactly as when the reads ran one
-after another; nothing is swallowed here.
+after another; nothing is swallowed here. The page then waits for the reads already on their way, so
+none of them outlives the request that asked for it (22 Dec 2026).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Any
 
 # Six reads at once at most, across the Instagram pages: small threads, no memory held between
@@ -25,4 +26,9 @@ def together(*calls: Callable[[], Any]) -> list[Any]:
     worker has started yet is taken back and run by the waiting thread, so a call that itself waits
     on others never waits on one queued behind it (CRO's lesson, 11 Dec 2026)."""
     futures = [_pool.submit(f) for f in calls]
-    return [f() if fut.cancel() else fut.result() for fut, f in zip(futures, calls, strict=True)]
+    try:
+        return [
+            f() if fut.cancel() else fut.result() for fut, f in zip(futures, calls, strict=True)
+        ]
+    finally:
+        wait([fut for fut in futures if not fut.cancel()])

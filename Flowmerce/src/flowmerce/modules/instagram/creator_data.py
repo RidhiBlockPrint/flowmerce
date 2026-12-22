@@ -122,6 +122,14 @@ def creator(creator_id: str, c: SupabaseClient | None = None) -> dict[str, Any] 
     return _one(CREATOR, CREATOR_COLUMNS, [("id", f"eq.{creator_id}")], c)
 
 
+def handles_reshared_in(post_id: str, c: SupabaseClient | None = None) -> list[str]:
+    """The creators whose round this post reshares, each once, without @ (a forgotten creator is
+    left out)."""
+    params = [("select", f"creator:{CREATOR}(handle)"), ("reshare_post_id", f"eq.{post_id}")]
+    rows = _client(c).select(COLLAB, params, limit=10).rows
+    return sorted({str(r["creator"]["handle"]) for r in rows if r.get("creator")})
+
+
 def creator_by_handle(
     workspace_id: str, handle: str, c: SupabaseClient | None = None
 ) -> dict[str, Any] | None:

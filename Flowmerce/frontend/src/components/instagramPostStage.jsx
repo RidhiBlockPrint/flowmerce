@@ -16,6 +16,8 @@
  *                    globals.css prints only it.
  *                    With INSTAGRAM_CONTENT_ENGINE on, the script and shot plan Flowmerce writes (instagramScript.jsx;
  *                    owner, 22 Dec 2026) stands above the fields; the boxes it fills are not drawn while it counts.
+ *                    The final pack (instagramPack.jsx, part C) takes the footage links at Shoot and Editing, and at
+ *                    Verification and Post draws the caption, hashtags, alt text and audio itself, with the Amazon link.
  *                    At Shoot and Editing, and across the top of the full post, a Reel has its Edit brief box (instagramBrief.jsx).
  * Errors, as the old panel: one request when it opens; every save carries the version read, so a change someone else
  * made first is refused and the post is read again; saves fail loudly with a toast naming the post, and typed words
@@ -29,11 +31,13 @@ import { useApp, useChangeable } from '../lib/app';
 import { fmtDay } from '../lib/format';
 import { STAGE_LABEL, STAGE_ORDER, STEP_LABEL, FLAG_LABEL, FLAG_TONE, changedFields, currentStage, labelOf, peekFields, personName, postTimes, postedUnchecked, sectionFields, sectionOf, stageDots } from '../lib/instagram';
 import { asSeen, closedByGoodToShoot, hiddenBoxes, planFields, splitChanges } from '../lib/instagramScript';
+import { besidePack, packBoxes, packSection, showsPack, showsWords, takesLinks } from '../lib/instagramPack';
 import { BestSellers } from './instagramBestSellers';
 import { Footage, History, ListSelect, MoveOffer, Products, SendBack, StepWhoWhen, Steps, StoryFrames, WarningItems, WORDS, archiveSaver, postDraft, stepSaver, useSave, wordsToSend } from './instagramPost';
 import { BRIEF_STAGES, hasBriefBox } from '../lib/instagramBrief';
 import { EditBrief } from './instagramBrief';
 import { useNewLook } from './instagramLook';
+import { PackMissing, PackPart, PostLinks } from './instagramPack';
 import { PostPreview } from './instagramPreview';
 import { PostLinkButton } from './instagramSales';
 import { PlanOnPaper, ScriptPart } from './instagramScript';
@@ -117,7 +121,8 @@ function Peek({ page, form, canChange, save, zone, unsaved, onEdit, script }) {
     const stage = currentStage(p);
     const inPlan = hiddenBoxes(page.script, script.unsaved);
     const all = peekFields(stage, p, unsaved);
-    const fields = { ask: all.ask.filter((f) => !inPlan.includes(f)), read: all.read.filter((f) => !inPlan.includes(f)) };
+    const drawn = (list) => besidePack(list.filter((f) => !inPlan.includes(f)), page.pack, stage, unsaved);
+    const fields = { ask: drawn(all.ask), read: drawn(all.read) };
     const { me } = useApp();
     const salesOn = !(me?.pagesOff ?? []).includes('instagramSales');
     return (<>
@@ -125,12 +130,22 @@ function Peek({ page, form, canChange, save, zone, unsaved, onEdit, script }) {
       <StepNow page={page} stage={stage} canChange={canChange} save={save}/>
       {canChange && p.move_to ? <MoveOffer post={p} zone={zone} save={save}/> : null}
       <Checks page={page} canChange={canChange} save={save} open={stage === 'verification' || stage === 'post'}/>
-      <ScriptPart {...script}/>
+      <PackOf page={page} form={form} script={script}/>
+      {showsWords(page.pack, stage) && page.script?.plan ? <details className="more"><summary>Shot plan</summary><ScriptPart {...script}/></details> : <ScriptPart {...script}/>}
+      {takesLinks(page.pack, stage) ? <PostLinks page={page} canChange={canChange} save={save} waiting={script.unsaved.includes('assets')}/> : null}
       {fields.ask.map((field) => <FieldControl key={field} field={field} form={form}/>)}
       {fields.read.map((field) => <Preview key={field} field={field} value={form.draft[field]} onEdit={() => onEdit(sectionOf(field) ?? stage)}/>)}
       {BRIEF_STAGES.includes(stage) && hasBriefBox(page) ? <EditBrief page={page} canChange={canChange}/> : null}
       {LINK_STAGES.includes(stage) && salesOn ? <PostLinkButton post={p} brands={page.brands}/> : null}
     </>);
+}
+
+/** The final pack, or why it cannot be shown; nothing before the check, or while the content engine is off. */
+function PackOf({ page, form, script }) {
+    const { stage, canChange, save, onReload, unsaved } = script;
+    if (page.pack && !page.pack.available) return <PackMissing pack={page.pack}/>;
+    if (!showsPack(page.pack, stage)) return null;
+    return <PackPart page={page} stage={stage} canChange={canChange} save={save} onReload={onReload} unsaved={unsaved} form={form} field={(box) => <FieldControl field={box} form={form}/>}/>;
 }
 
 /** Six labelled dots: done, skipped, the current step, later ones. It shows where the post is; it is not a menu. */
@@ -156,14 +171,16 @@ function StepNow({ page, stage, canChange, save }) {
     }
     const s = p.steps.find((x) => x.step === stage);
     const setStep = stepSaver(p, save);
+    const approves = showsWords(page.pack, stage) && stage === 'verification';
+    const unread = approves && page.pack.state === 'writing';   // the words to approve are not there yet
     if (!canChange) return <span className="muted small">{personName(page.people, s.owner_id)} · due {fmtDay(s.due_on)}</span>;
     return (<div className="col" style={{ gap: 6 }}>
       <StepWhoWhen step={s} people={page.people} setStep={setStep} busy={!!save.busy} okText="Saved.">
         {s.flag ? <Pill tone={FLAG_TONE[s.flag]}>{FLAG_LABEL[s.flag]}</Pill> : null}
       </StepWhoWhen>
       <div className="row" style={{ gap: 6 }}>
-        {closedByGoodToShoot(stage, page.script) ? null : <Button variant="primary" size="sm" icon="check" loading={save.busy === `step:${stage}`} disabled={!!save.busy}
-          onClick={() => setStep(stage, { state: 'done' }, `${STEP_LABEL[stage]} done.`)}>{STEP_LABEL[stage]} done</Button>}
+        {closedByGoodToShoot(stage, page.script) ? null : <Button variant="primary" size="sm" icon="check" loading={save.busy === `step:${stage}`} disabled={!!save.busy || unread} title={unread ? 'Flowmerce is still writing the words to check' : undefined}
+          onClick={() => setStep(stage, { state: 'done' }, approves ? 'Approved.' : `${STEP_LABEL[stage]} done.`)}>{approves ? 'Approve' : `${STEP_LABEL[stage]} done`}</Button>}
         <Menu trigger={(toggle) => <Button size="sm" variant="ghost" iconOnly icon="more" aria-label={`More for ${STEP_LABEL[stage]}`} disabled={!!save.busy} onClick={toggle}/>}>
           {(close) => (<button type="button" className="menu-item" role="menuitem"
             onClick={() => { close(); setStep(stage, { state: 'skipped' }, `${STEP_LABEL[stage]} skipped.`); }}>Skip this step</button>)}
@@ -214,13 +231,16 @@ function FullPost({ page, form, canChange, save, zone, openAt, script }) {
         if (openAt !== currentStage(p)) document.getElementById(`ig-section-${openAt}`)?.scrollIntoView({ block: 'start' });
     }, [openAt]); // eslint-disable-line react-hooks/exhaustive-deps -- only when another section is asked for
     const archive = archiveSaver(p, save);
+    const drawnApart = [...inPlan, ...packBoxes(page.pack, script.stage)];
+    const packHere = (stage) => stage === packSection(script.stage);
     const fields = (<div className="col" style={{ gap: 10 }}>
         <StageLine post={p} people={page.people}/>
         {STAGE_ORDER.map((stage) => (<details key={stage} id={`ig-section-${stage}`} className="card ig-section" open={stage === openAt}>
           <summary>{sectionSummary(stage, p, page.people)}</summary>
           <div className="col" style={{ gap: 10, marginTop: 10 }}>
             {stage === 'script' ? <ScriptPart {...script}/> : null}
-            {sectionFields(stage, p).filter((f) => !inPlan.includes(f)).map((field) => <FieldControl key={field} field={field} form={form}/>)}
+            {packHere(stage) ? <PackOf page={page} form={form} script={script}/> : null}
+            {sectionFields(stage, p).filter((f) => !drawnApart.includes(f)).map((field) => <FieldControl key={field} field={field} form={form}/>)}
             {stage === 'verification' ? <span className="muted small">Checked with Done, or sent back with a note, in the steps beside this.</span> : null}
             {stage === 'post' && salesOn ? <PostLinkButton post={p} brands={page.brands}/> : null}
           </div>

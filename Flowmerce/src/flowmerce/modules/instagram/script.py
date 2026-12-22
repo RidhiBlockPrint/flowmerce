@@ -7,34 +7,25 @@ One run: gather the post, its brief, products and guide; ask Claude; check the a
 (script_checks.py); send it back once with what was wrong; store the plan and only then put its
 words in the post's older boxes. Nothing is filmed, posted or changed in a shop.
 
-It runs on its own thread, so the person can leave. The row in ig_script is the lock
-(script_data.py): one try a post, and two copies of Flowmerce never pay twice for one press. At most
-AT_ONCE runs talk to Claude at the same time; the rest wait their turn.
+How it runs in the background, tries again and stores is claude_run.py.
 
 Error strategy
-  * loud, before a cent is spent: no Claude key, no brand guide on this computer, or not enough of
-    the week's money (`check_can_write`);
-  * a run that fails says why on the post, with Try again; the plan before it stays. One cut off by
-    a restart becomes Try again after 35 minutes;
+  * claude_run.py's: loud before a cent is spent, a failed run says why with Try again, one second
+    try after a failed check, and an answer already paid for is stored again;
+  * loud too: not enough of the week's money (`check_can_write`);
   * a plan whose second try still fails a check is shown with the problem marked, never hidden;
   * words that could not be put in the older boxes: the plan is stored, and the post offers to copy
     them (script_service.py);
-  * an answer already paid for is stored again a few times when the database does not answer;
   * quiet and noted: product photos Claude could not open.
-Memory: text only, nothing kept after a run.
 """
 
 from __future__ import annotations
 
 import logging
-import threading
-import time
-from collections.abc import Collection, Iterable
+from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from typing import Any, Final
 
-from ..seo.config import config as seo_config
-from ..seo.integrations import claude
 from ..seo.services import ai_budget
 from ..seo.services.image_prompts import small
 from ..seo.services.sync import products_for
@@ -42,48 +33,37 @@ from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
 from . import (
     checks,
+    claude_run,
     data,
     engine_budget,
     engine_data,
     engine_inputs,
+    pack_data,
     script_checks,
     script_data,
     script_rules,
     script_write,
     service,
+    written_row,
 )
 
 log = logging.getLogger(__name__)
 
 Row = dict[str, Any]
-AT_ONCE: Final = 2
 PRODUCTS_SHOWN: Final = 12  # the post's own first, then one of each kind
 MAX_EARLIER: Final = 6  # versions kept
 PROMISED_DAYS: Final = 7  # money is held a week for a first script that failed
 FILL_TRIES: Final = 3
-STORE_WAITS: Final = (2, 10, 30)  # seconds between tries to store an answer already paid for
-CUT_OFF: Final = "Writing stopped half-way (Flowmerce was restarted, or Claude took too long)."
 MONEY: Final = {
     script_data.FIRST: engine_budget.SCRIPT,
     script_data.REWRITE: engine_budget.REWRITE,
 }
 
-_slots = threading.BoundedSemaphore(AT_ONCE)
-
 
 # ------------------------------------------------------------------------------- may it run now?
 def check_can_write(brand: str, kind: str, promised: float) -> None:
     """Raise HttpError with what to do when a script cannot be paid for or written properly."""
-    if not claude.configured():
-        raise HttpError(412, "Claude is not connected on this server.", "pending_setup")
-    if not engine_inputs.guide(brand):
-        name = seo_config.brands[brand].name
-        raise HttpError(
-            412,
-            f"The brand guide of {name} is not on this server, so no script is written: without it "
-            "it would not sound like the brand.",
-            "pending_setup",
-        )
+    claude_run.check_set_up(brand, "script")
     engine_budget.check((MONEY[kind],), promised)
 
 
@@ -99,24 +79,22 @@ def promised_usd(
         for r in rows
         if r["post_id"] != besides
         and (
-            script_data.is_writing(r, now)
+            written_row.is_writing(r, now)
             or (not first and _waits_for_its_first(r) and _moment(r["started_at"]) > since)
         )
     ]
     return round(sum(ai_budget.ESTIMATE_USD[MONEY[r["kind"]]] for r in owed), 2)
 
 
-def _promised_to_others(script: Row, now: datetime) -> float:
-    return promised_usd(
-        script_data.open_scripts(script["workspace_id"]),
-        now,
-        besides=script["post_id"],
-        first=script["kind"] == script_data.FIRST,
-    )
+def _promised_to_others(post: Row, kind: str, now: datetime) -> float:
+    workspace = service._store_by_id(post["store_id"])["workspace_id"]
+    rows = script_data.open_scripts(workspace)
+    scripts = promised_usd(rows, now, besides=post["id"], first=kind == script_data.FIRST)
+    return round(scripts + pack_data.owed_usd(now), 2)
 
 
 def _waits_for_its_first(row: Row) -> bool:
-    return bool(row["kind"] == script_data.FIRST and row["state"] != script_data.READY)
+    return bool(row["kind"] == script_data.FIRST and row["state"] != written_row.READY)
 
 
 def _moment(value: Any) -> datetime:
@@ -128,26 +106,20 @@ def start(post: Row, stored: Row | None, order: Row, by: str, now: datetime, ver
     """Check, claim the post's row and write in the background. `order` is {kind, ask}; `version` is
     the one the person saw (0 when there was no script). While somebody's try is running this does
     nothing: theirs is the one."""
-    if script_data.is_writing(stored, now):
-        return
-    if (stored or {}).get("version", 0) != version:
-        raise service._conflict("script", stored or {})
-    workspace = service._store_by_id(post["store_id"])["workspace_id"]
-    new = {"post_id": post["id"], "workspace_id": workspace}
-    promised = _promised_to_others({**new, "kind": order["kind"]}, now)
-    check_can_write(service._brand_of(post["store_id"]), order["kind"], promised)
-    claimed = script_data.claim(stored, new, order, by, now)
-    if claimed is None:
-        fresh = script_data.script(post["id"])
-        if script_data.is_writing(fresh, now):
-            return
-        raise service._conflict("script", fresh or {})
-    _in_background(claimed)
+    brand, kind = service._brand_of(post["store_id"]), order["kind"]
+    claimed = claude_run.claim(
+        script_data.TABLE,
+        post,
+        claude_run.Press(stored, version, by, now),
+        order,
+        lambda: check_can_write(brand, kind, _promised_to_others(post, kind, now)),
+    )
+    if claimed is not None:
+        _in_background(claimed)
 
 
 def _in_background(claimed: Row) -> None:
-    name = f"instagram-script-{claimed['post_id'][:8]}"
-    threading.Thread(target=run, args=(claimed,), name=name, daemon=True).start()
+    claude_run.in_background(run, claimed, "script")
 
 
 def start_for_new_post(post_id: str, by: str, now: datetime) -> str:
@@ -173,19 +145,7 @@ def start_for_new_post(post_id: str, by: str, now: datetime) -> str:
 # -------------------------------------------------------------------------------------- one run
 def run(claimed: Row) -> None:
     """Write one claimed script. Never raises: the post shows the outcome."""
-    with _slots:
-        spent: list[float] = []
-        try:
-            _write(claimed, spent)
-        except claude.ClaudeError as e:
-            _fail(claimed, str(e), spent)
-        except HttpError as e:
-            _fail(claimed, str(e.message), spent)
-        except SupabaseError as e:
-            _fail(claimed, f"The database did not answer: {e.message}", spent)
-        except Exception as e:  # noqa: BLE001 - background thread boundary; shown on the post
-            log.exception("Instagram script: writing post %s crashed", claimed["post_id"])
-            _fail(claimed, f"Unexpected error: {type(e).__name__}", spent)
+    claude_run.run(claimed, "script", _write, script_data.save_try)
 
 
 def _write(claimed: Row, spent: list[float]) -> None:
@@ -194,44 +154,25 @@ def _write(claimed: Row, spent: list[float]) -> None:
     post = data.post(claimed["post_id"]) or service._missing("post", claimed["post_id"])
     material = _material(post, claimed)
     kind = MONEY[claimed["kind"]]
-    plan, seen, cost = script_write.write(material, kind, [], None)
-    spent.append(cost)
-    if wrong := _wrong(plan, post):
-        plan, seen = _second_try(claimed, material, kind, plan, wrong, seen, spent, post)
-    notes = [] if seen else ["Written without seeing the product photos: check the prints."]
-    _keep(claimed, plan, notes, spent)
+
+    def write(before: claude_run.Written | None) -> claude_run.Written:
+        told, last = (_told(before.wrong), before.words) if before else ([], None)
+        plan, seen, cost = script_write.write(material, kind, told, last)
+        spent.append(cost)
+        return claude_run.Written(plan, seen, _wrong(plan, post))
+
+    def may_try_again() -> bool:
+        now = _moment(data.now_iso())
+        engine_budget.check((kind,), _promised_to_others(post, claimed["kind"], now))
+        return _goes_on(claimed)
+
+    best = claude_run.best_of_two(write, may_try_again, f"script of post {post['id']}")
+    notes = [] if best.seen else ["Written without seeing the product photos: check the prints."]
+    _keep(claimed, best.words, notes, spent)
 
 
 def _goes_on(claimed: Row) -> bool:
-    """Start the 35 minutes now; False when a newer try or a person has the row."""
-    if script_data.save_try(claimed, {"started_at": data.now_iso()}):
-        return True
-    log.warning("Instagram script: an older try for post %s stopped.", claimed["post_id"])
-    return False
-
-
-def _second_try(
-    claimed: Row,
-    material: script_write.Material,
-    kind: str,
-    plan: Row,
-    wrong: list[Row],
-    seen: bool,
-    spent: list[float],
-    post: Row,
-) -> tuple[Row, bool]:
-    """Send the plan back once with what was wrong; the better of the two. The first one stays when
-    the second cannot be paid for or does not arrive."""
-    try:
-        engine_budget.check((kind,), _promised_to_others(claimed, _moment(data.now_iso())))
-        if not _goes_on(claimed):
-            return plan, seen
-        again, saw, cost = script_write.write(material, kind, _told(wrong), plan)
-    except (HttpError, claude.ClaudeError, SupabaseError) as e:
-        log.warning("Instagram script: no second try for post %s (%s)", claimed["post_id"], e)
-        return plan, seen
-    spent.append(cost)
-    return (plan, seen) if len(_wrong(again, post)) > len(wrong) else (again, saw)
+    return claude_run.goes_on(claimed, "script", script_data.save_try)
 
 
 def _told(wrong: list[Row]) -> list[str]:
@@ -267,7 +208,7 @@ def _material(post: Row, claimed: Row) -> script_write.Material:
         fmt=post["format"],
         title=post["title"],
         day=date.fromisoformat(str(post["publish_day"])),
-        brief=_brief(post),
+        brief=brief_of(post),
         products=products,
         chosen=[code for code, p in products.items() if p["id"] in chosen],
         confirmed_claims=checks.confirmed_for(brand),
@@ -293,7 +234,7 @@ def plan_state(post: Row, stored: Row) -> str:
     return script_rules.box_state(post, wanted, stored["filled"])
 
 
-def _brief(post: Row) -> str:
+def brief_of(post: Row) -> str:
     """What the post is about: its notes without what is for the team only, and the team's own idea
     when the notes do not carry it already."""
     private = (engine_data.OUR_FIGURE, engine_data.SOURCES)
@@ -327,7 +268,7 @@ def _keep(claimed: Row, plan: Row, notes: list[str], spent: list[float]) -> None
     post = data.post(claimed["post_id"]) or service._missing("post", claimed["post_id"])
     rewritten = claimed["kind"] == script_data.REWRITE
     values = {
-        "state": script_data.READY,
+        "state": written_row.READY,
         "plan": plan,
         "notes": notes,
         "earlier": set_aside(claimed, post),
@@ -336,11 +277,10 @@ def _keep(claimed: Row, plan: Row, notes: list[str], spent: list[float]) -> None
         "updated_at": data.now_iso(),
         "good_at": None,
         "good_by": None,
-        "cost_usd": _cost(claimed, spent),
+        "cost_usd": claude_run.cost(claimed, spent),
         "version": claimed["version"] + 1,
     }
-    if not _stored(claimed, values):
-        log.warning("Instagram script: a late answer for post %s was ignored.", claimed["post_id"])
+    if not claude_run.store(claimed, values, "script", script_data.save_try):
         return
     change = {"plan": "rewritten" if rewritten else "written"}
     try:
@@ -355,19 +295,6 @@ def _keep(claimed: Row, plan: Row, notes: list[str], spent: list[float]) -> None
         )
     except SupabaseError as e:  # the plan is stored; the post offers to put its words in the boxes
         log.error("Instagram script: post %s, after its plan: %s", claimed["post_id"], e.message)
-
-
-def _stored(claimed: Row, values: Row) -> bool:
-    """Store an answer already paid for, trying again while the database does not answer: writing
-    the same try twice changes nothing."""
-    for wait in STORE_WAITS:
-        try:
-            return script_data.save_try(claimed, values)
-        except SupabaseError as e:
-            post_id = claimed["post_id"]
-            log.warning("Instagram script: post %s not stored yet (%s)", post_id, e.message)
-            time.sleep(wait)
-    return script_data.save_try(claimed, values)
 
 
 def set_aside(stored: Row, post: Row) -> list[Row]:
@@ -393,7 +320,7 @@ def fill_boxes(stored: Row, plan: Row) -> None:
         extra: Row = {"caption": caption} if caption else {}
         if not post.get("products") and (shown := _shown_in(plan)):
             extra["products"] = shown
-        if script_data.fill_post(post, {**boxes, **extra}):
+        if written_row.fill_post(post, {**boxes, **extra}):
             kept = (stored["filled"] or {}).get("caption", "")
             script_data.save_try(stored, {"filled": {**boxes, "caption": caption or kept}})
             return
@@ -411,22 +338,3 @@ def _caption(post: Row, plan: Row, filled: Row | None) -> str:
 def _shown_in(plan: Row) -> list[Row]:
     found = {p["id"]: p for r in plan["rows"] for p in r["products"] if p["id"]}
     return list(found.values())[: service.MAX_LINKS]
-
-
-def _cost(claimed: Row, spent: Collection[float]) -> float:
-    return round(float(claimed["cost_usd"] or 0) + sum(spent), 4)
-
-
-def _fail(claimed: Row, message: str, spent: list[float]) -> None:
-    """Say on the post why nothing was written; the plan before it stays."""
-    log.warning("Instagram script: post %s was not written: %s", claimed["post_id"], message)
-    values = {
-        "state": script_data.FAILED,
-        "error": message[:1000],
-        "cost_usd": _cost(claimed, spent),
-        "version": claimed["version"] + 1,
-    }
-    try:
-        script_data.save_try(claimed, values)
-    except SupabaseError as e:  # the row stays "writing" and counts as cut off after 35 minutes
-        log.error("Instagram script: the failure could not be stored (%s)", e.message)

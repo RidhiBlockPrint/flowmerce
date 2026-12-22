@@ -129,12 +129,12 @@ def _wrong_words(plan: Row, known: Known) -> list[_Found]:
         for n, r in enumerate(plan["rows"])
     ]
     rest = " ".join([*plan["openings"], known.caption])
-    whole = f"{rest} {plan['big_idea']} {plan['theme']} {_spelled_out(known)}"
+    whole = f"{rest} {plan['big_idea']} {plan['theme']} {spelled_out(" ".join(_tags(known)))}"
     places: list[tuple[int | None, str, str]] = [*shots, (None, rest, whole)]
     return [
         (key, n, text)
         for n, public, everything in places
-        for key, text in _words_problems(public, everything, known)
+        for key, text in words_problems(public, everything, known)
     ]
 
 
@@ -143,7 +143,9 @@ def _said(row: Row) -> str:
     return " ".join(str(row.get(f) or "") for f in ("words", "voice", "sticker"))
 
 
-def _words_problems(public: str, everything: str, known: Known) -> list[tuple[str, str]]:
+def words_problems(public: str, everything: str, known: Known) -> list[tuple[str, str]]:
+    """What must not be said: claims, words, sales talk and protected names the public would read,
+    and a season `everything` (which may hold more) is not posted in."""
     out = [
         (f"claim:{c.key}", f"{c.label}: {_why_not(c)}.")
         for c in claims_guard.unconfirmed(public, known.confirmed_claims)
@@ -167,9 +169,9 @@ def _tags(known: Known) -> list[str]:
     return HASHTAG.findall(f"{known.hashtags} {known.caption}")
 
 
-def _spelled_out(known: Known) -> str:
-    """The hashtags with a season's name set apart, so "#falltable" reads "fall table"."""
-    apart = SEASON_IN_TAG.sub(r" \1 ", " ".join(t.lstrip("#") for t in _tags(known)))
+def spelled_out(tags: str) -> str:
+    """Hashtags with a season's name set apart, so "#falltable" reads "fall table"."""
+    apart = SEASON_IN_TAG.sub(r" \1 ", tags.replace("#", ""))
     return re.sub(r"\s+", " ", TAG_DAYS.sub(r"\1 \2", apart))
 
 

@@ -3670,6 +3670,19 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ig-script-earlier { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; font-size: 13px; }
 .ig-script-earlier > li { display: grid; gap: 6px; }
 .ig-script-earlier p { white-space: pre-wrap; margin: 6px 0; }
+/* A post's final pack (owner, 22 Dec 2026; docs/plans/instagram-content-engine.md, part C). */
+.ig-pack, .ig-pack-box, .ig-pack-links { display: grid; gap: 8px; min-width: 0; }
+.ig-pack { gap: 14px; }
+.ig-pack p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ig-pack h4 { margin: 0; font-size: 13px; }
+.ig-pack .counter { font-size: 12px; }
+/* As tall as its words (browsers without field-sizing show the box's usual rows). */
+.ig-pack-box textarea.input { field-sizing: content; height: auto; min-height: 60px; max-height: 420px; }
+.ig-pack-box details { font-size: 13px; line-height: 1.45; }
+.ig-pack-box summary { cursor: pointer; }
+.ig-pack-box details p { margin: 6px 0; }
+.ig-pack-links { padding-top: 12px; border-top: 1px solid var(--line-2); font-size: 13px; line-height: 1.45; }
+.ig-pack-wrong { color: var(--crit); }
 /* One shot at a time, read from a phone standing beside the camera. */
 .ig-shoot { min-height: 46vh; font-size: 17px; line-height: 1.45; }
 .ig-shoot-action { margin: 0 0 14px; font-size: 21px; font-weight: 600; line-height: 1.3; }

@@ -337,3 +337,41 @@ To use it: as in section 12 (`instagram_script.sql` was run on 22 Dec 2026, owne
 Not tried yet: a real Claude script through the app.
 **Way back:** switch off (the boxes keep the words and can be typed in again), or `instagram_script_rollback.sql`, which deletes the
 plans and leaves the posts.
+
+## 14. Part C as built (22 Dec 2026)
+
+**What the team does.** At Shoot and Editing the post asks for two links: the folder with the raw clips, and the final cut.
+Saving the final cut closes Idea, Script, Shoot and Editing where they are still open and starts the final pack: caption,
+hashtags, alt text, music and a ready reply. At Verification a person reads them, changes what they like and presses Approve.
+At Post each part has a Copy button; saving the Instagram link closes Post and any making step still open.
+**Verification closes only by Approve or Skip**, and a Skipped step stays Skipped.
+
+One pack is one Claude call, about $0.10 (section 7 guessed $0.07), and a second one only when a check fails. At most three a post.
+
+**The Amazon count** (22 Dec 2026, read through our own app): Ridhi Block Print has 696 products in the shop, 498 with an
+Amazon number and 427 of those with stock at Amazon; Cotton Print Club has 387, 338 and 292. Nobody has checked that
+each number opens the right listing, so the post asks the person to open the link once.
+
+Different from the plan above, or decided while building:
+- **The same switch as parts A and B**, and new tables of its own (`ig_pack`, one row a post; `ig_amazon_link`).
+- **The post's own boxes are what goes out.** The pack fills a box only while it is empty or still holds Flowmerce's own words.
+  Where a person wrote something, theirs stays and Flowmerce's stands beside it with "Use these words". A box somebody
+  emptied stays empty.
+- **Approved or posted words are never replaced.** The panel's Approve waits until the pack is written (the full post's Steps list does not); a change asked for later stands
+  beside the boxes, unread, until a person uses it.
+- **A final cut saved again does not write a second pack**; "Change it" does, with a request.
+- **The brand's Amazon store page is pasted on a post, once per brand**, and can be changed there. Until then a post without
+  a product link says that it is missing.
+- **Which number, when a product has several:** the one Amazon holds most of. None in stock, or no reading for 3 days: the
+  store page, with the reason. A pasted tagged link is kept meanwhile, and used again when Amazon can sell it.
+- **Only a creator tied to the post may be named**, and is asked for when missing. Another name is marked, never removed.
+- **A Story has no pack**: Instagram shows it no caption. It keeps its links.
+- **The Audio box holds the mood of the music**, not a track: the person picks one in Instagram's Sound Collection.
+- **Checks mark, they never block**, as in part B.
+- **Money for packs still owed is kept before ideas and scripts are written:** $0.10 for each post with a Flowmerce script that goes
+  out within the next 7 days and has no pack yet (not for a Story, or a post already approved or posted).
+
+To use it: as in section 12, and first run `new-database-sql/instagram_final_pack.sql` (**not run yet**; until then the post
+names the file, writes no pack, and still closes its steps from the two links). Not tried yet: a real Claude pack, and a real Amazon link opened from a post.
+**Way back:** switch off (the words stay in the usual boxes), or `instagram_final_pack_rollback.sql`, which deletes the packs and
+the pasted Amazon addresses and leaves the posts.

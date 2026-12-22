@@ -47,6 +47,7 @@ from . import (
     engine_inputs,
     engine_study,
     engine_write,
+    pack_data,
     script,
     script_data,
     service,
@@ -88,7 +89,7 @@ def _local(now: datetime) -> datetime:
 # ------------------------------------------------------------------------------- may it run now?
 def check_can_read(promised: float) -> None:
     """Raise HttpError with what to do when a read cannot be paid for or written properly.
-    `promised` is the money kept for scripts still to write (script.promised_usd)."""
+    `promised` is the money kept for final packs and scripts still to write."""
     if not claude.configured():
         raise HttpError(412, "Claude is not connected on this server.", "pending_setup")
     without = [str(seo_config.brands[b].name) for b in BRANDS if not engine_inputs.guide(b)]
@@ -103,15 +104,16 @@ def check_can_read(promised: float) -> None:
 
 
 def _promised(now: datetime) -> float:
-    """The week's money kept for scripts still to write: a new read never takes it (owner, 22 Dec
-    2026). Nothing is promised before part B's table is in the database."""
+    """The week's money kept for final packs and scripts still to write: a new read never takes it
+    (owner, 22 Dec 2026). Nothing is promised before their tables are in the database."""
+    packs = pack_data.owed_usd(now)
     try:
         rows = script_data.open_scripts(data.store(BRANDS[0])["workspace_id"])
     except SupabaseError as e:
         if not engine_data.not_set_up(e):
             raise
-        return 0.0
-    return script.promised_usd(rows, now)
+        return packs
+    return round(packs + script.promised_usd(rows, now), 2)
 
 
 def is_running(week: Row | None, now: datetime) -> bool:

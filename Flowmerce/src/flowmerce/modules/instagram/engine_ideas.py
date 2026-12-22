@@ -28,6 +28,7 @@ from . import (
     engine,
     engine_budget,
     engine_data,
+    pack_data,
     script,
     script_data,
     script_service,
@@ -62,10 +63,11 @@ def _engine_part(brand: str, now: datetime) -> dict[str, Any]:
     stores = service._stores(brand)
     monday = engine.monday_of(now)
     try:
-        week, ideas, open_scripts = together(
+        week, ideas, open_scripts, packs = together(
             lambda: engine_data.week(stores[0]["workspace_id"], monday),
             lambda: engine_data.open_ideas([s["id"] for s in stores]),
             lambda: _open_scripts(stores[0]["workspace_id"]),
+            lambda: _owed_packs(now),
         )
     except SupabaseError as e:
         if not engine_data.not_set_up(e):
@@ -82,7 +84,7 @@ def _engine_part(brand: str, now: datetime) -> dict[str, Any]:
         "error": None if running else _failure(week),
         "left_out": len((week or {}).get("dropped") or []),
         "notes": (week or {}).get("notes") or [],
-        "cannot_read": _why_not(script.promised_usd(open_scripts, now)),
+        "cannot_read": _why_not(packs + script.promised_usd(open_scripts, now)),
         "budget": engine_budget.state(),
         "ideas": [{**i, "brand": service._brand_of(i["store_id"])} for i in ideas],
         "scripts": script_service.open_part(open_scripts, stores, now),
@@ -96,6 +98,16 @@ def _open_scripts(workspace_id: str) -> list[Row]:
     except SupabaseError as e:
         log.warning("Instagram ideas: the scripts were not read (%s)", e.message)
         return []
+
+
+def _owed_packs(now: datetime) -> float:
+    """The money kept for final packs; 0, and logged, when it cannot be read (the press asks
+    again)."""
+    try:
+        return pack_data.owed_usd(now)
+    except SupabaseError as e:
+        log.warning("Instagram ideas: the final packs were not read (%s)", e.message)
+        return 0.0
 
 
 def _failure(week: Row | None) -> str | None:

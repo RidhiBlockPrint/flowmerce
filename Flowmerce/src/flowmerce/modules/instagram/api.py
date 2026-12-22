@@ -29,8 +29,9 @@ This week's ideas (docs/plans/instagram-content-engine.md, part A) are behind
 INSTAGRAM_CONTENT_ENGINE: /content answers them beside the board, and approve, pass and read-again
 are changes, so View only is refused by the section lock. read-again spends money (engine_budget.py
 says how much at most). Part B, a post's script and shot plan: approve starts writing it, every post
-answer carries it as `script`, and /posts/{id}/script/{action} is every press on it.
-says how much at most).
+answer carries it as `script`, and /posts/{id}/script/{action} is every press on it. Part C, the
+final pack and its Amazon links: every post answer carries it as `pack`, /posts/{id}/pack/{action}
+is every press on it, and saving the Instagram link closes the steps still open but Verification.
 Edit briefs (docs/plans/instagram-edit-brief.md) are behind INSTAGRAM_EDIT_BRIEF. Asking for one,
 changing one and trying again spend money and are changes, so View only is refused by the section
 lock; reading is open to everyone who sees the post. A clip folder is named by its place on the
@@ -65,6 +66,8 @@ from . import (
     gift_data,
     gift_send,
     gift_service,
+    pack_data,
+    pack_service,
     sales,
     sales_service,
     script_data,
@@ -137,20 +140,30 @@ def _call[T](fn: Callable[[], T]) -> T:
 
 
 def _post_call(fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
-    """As _call, for a post's answer: with its script while the content engine is on."""
+    """As _call, for a post's answer: with its script and final pack while the content engine is
+    on."""
     if not content_engine_on():
         return _call(fn)
-    return _call(lambda: script_service.with_script(fn(), _now()))
+    return _call(lambda: pack_service.with_engine(fn(), _now()))
 
 
 def _script_call[T](fn: Callable[[], T]) -> T:
     """As _engine_call; missing tables name part B's SQL file."""
+    return _naming(script_data.SQL_FILE, fn)
+
+
+def _pack_call[T](fn: Callable[[], T]) -> T:
+    """As _engine_call; missing tables name part C's SQL file."""
+    return _naming(pack_data.SQL_FILE, fn)
+
+
+def _naming[T](sql_file: str, fn: Callable[[], T]) -> T:
     try:
         return _engine_call(fn)
     except HttpError as e:
         if e.code != "schema_missing":
             raise
-        missing = f"Run {script_data.SQL_FILE} in Supabase, then reload."
+        missing = f"Run {sql_file} in Supabase, then reload."
         raise HttpError(503, missing, "schema_missing") from None
 
 
@@ -278,10 +291,10 @@ def ideas(
 
 @instagram.get("/posts/{post_id}")
 def post(request: Request, post_id: str) -> dict[str, Any]:
-    """One post with its words, steps, warnings and history, and its script while the content engine
-    is on."""
+    """One post with its words, steps, warnings and history, and its script and final pack while the
+    content engine is on."""
     require_perm(request, "view")
-    page = script_service.post_page if content_engine_on() else service.post_page
+    page = pack_service.post_page if content_engine_on() else service.post_page
     return _call(lambda: page(post_id, _now()))
 
 
@@ -474,8 +487,22 @@ def change_script(
     """A press on a post's script and shot plan (script_service.ACTIONS); write spends money."""
     user = require_perm(request, "view")
     out = _script_call(lambda: script_service.act(post_id, action, body, _who(user), _now()))
+    out = pack_service.with_pack(out, _now())
     p = out["post"]
     audit(user, "instagram.script_change", "ig_post", p["id"], p["brand"], summary=action)
+    return out
+
+
+@instagram.post("/posts/{post_id}/pack/{action}")
+def change_pack(
+    request: Request, post_id: str, action: str, body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """A press on a post's final pack and links (pack_service.ACTIONS); write spends money, and so
+    may final-cut."""
+    user = require_perm(request, "view")
+    out = _pack_call(lambda: pack_service.act(post_id, action, body, _who(user), _now()))
+    p = out["post"]
+    audit(user, "instagram.pack_change", "ig_post", p["id"], p["brand"], summary=action)
     return out
 
 

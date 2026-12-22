@@ -82,11 +82,27 @@ class EngineDb(FakeDb):
     def _shaped(self, table: str, row: dict[str, Any]) -> dict[str, Any]:
         if self.reading and table in ("ig_idea", "ig_research"):
             return {c: row.get(c) for c in self.select.split(",")}
-        return super()._shaped(table, row)
+        shaped = super()._shaped(table, row)
+        if self._reads_owed_packs:
+            shaped["pack"] = self.row_of("ig_pack", row["id"])
+        return shaped
+
+    @property
+    def _reads_owed_packs(self) -> bool:
+        return self.reading and "pack:ig_pack(" in self.select
+
+    def row_of(self, table: str, post_id: str) -> dict[str, Any] | None:
+        """The one row a post has in a table; None when it has none."""
+        return next((r for r in self.tables.get(table, []) if r["post_id"] == post_id), None)
 
     def _matches(self, row: dict[str, Any], params: list[tuple[str, str]]) -> bool:
         trees = [f"{k}{v}" if k == "or" else v[1:-1] for k, v in params if k in ("or", "and")]
         plain = [f"{k}.{v}" for k, v in params if k in self.PLAIN or v.startswith("not.in")]
+        if self._reads_owed_packs:
+            days = [v.split(".", 1) for k, v in params if k == "publish_day"]
+            in_time = all(self.OPS[op](row["publish_day"], day) for op, day in days)
+            if not in_time or not self.row_of("ig_script", row["id"]):
+                return False
         return super()._matches(row, params) and all(self._holds(row, t) for t in trees + plain)
 
     def _holds(self, row: dict[str, Any], tree: str) -> bool:

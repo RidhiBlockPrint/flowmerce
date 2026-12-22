@@ -6,6 +6,7 @@
  * older browser snapshot keeps working without a version bump.
  */
 import { DemoError, clone, dayAgo } from '../util.js';
+import { closeSteps, packPart, pressPack } from './instagramPack.js';
 import { pressScript, scriptPart, scriptsWaiting, writeScript } from './instagramScript.js';
 import { briefMark, seedBriefs } from './instagramBrief.js';
 
@@ -193,7 +194,8 @@ function claim(p, version) {
 function postPage(ig, id) {
   const p = findPost(ig, id);
   const script = scriptPart(ig, p);   // first: a script just written fills the post's boxes
-  return { ...frame(ig), script, ...briefMark(p), post: { ...brief(p, today()), move_to: moveTo(p, today()) }, warnings: warningsOf(p),
+  const pack = packPart(ig, p);
+  return { ...frame(ig), script, pack, ...briefMark(p), post: { ...brief(p, today()), move_to: moveTo(p, today()) }, warnings: warningsOf(p),
     history: ig.history.filter((h) => h.entity_id === id).slice(0, 50) };
 }
 
@@ -270,6 +272,7 @@ export const routes = [
     claim(p, body.version);
     const { version, publish_time, ...fields } = body; // eslint-disable-line no-unused-vars
     Object.assign(p, fields);
+    if (fields.instagram_url) closeSteps(p, STEPS.filter((s) => s !== 'verification'));
     if (fields.publish_day) {
       p.publish_at = `${fields.publish_day}T15:00:00.000Z`;
       const due = dueDates(fields.publish_day, p.format);
@@ -293,6 +296,11 @@ export const routes = [
   ['POST', '/instagram/posts/:id/script/:action', ({ params, body, db }) => {
     const ig = ensure(db);
     pressScript(ig, findPost(ig, params.id), params.action, body);
+    return postPage(ig, params.id);
+  }],
+  ['POST', '/instagram/posts/:id/pack/:action', ({ params, body, db }) => {
+    const ig = ensure(db);
+    pressPack(ig, findPost(ig, params.id), params.action, body);
     return postPage(ig, params.id);
   }],
   ['POST', '/instagram/posts/:id/send-back', ({ params, body, db }) => {
