@@ -2,6 +2,23 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Creative Strategist > Winners: faded ads; CREATIVE_FADED, off)
+
+### Added
+- **Faded** on Winners (owner, 22 Dec 2026: "Approve as listed"): a losing ad that had 10 or more purchases before the chosen
+  dates, at break-even or better with its copies counted together, is marked Faded instead of Loser, says what it sold before,
+  and has its own filter. Measured on the last 30 days: 4 of Ridhi's 35 losers and 2 of CPC's 19 had faded.
+- The idea prompts and the weekly agent are told which losing ads faded, to suggest a fresh version instead of avoiding the
+  idea. When the earlier sales cannot be read, Claude's work goes on without them and the log says why.
+
+The winner and loser rule is unchanged. The earlier sales are a second request, sent once the cards show: 1.0 to 1.5 s for
+Ridhi and 0.7 s for CPC the first time, then kept 5 minutes; the page makes 2 requests of its own. No paid call, no table.
+
+### Fixed
+- The Creative tests no longer read `CREATIVE_VIDEO_DETAILS`, `CREATIVE_FOOTAGE` or `CREATIVE_REVIEWS` from this computer's `.env`.
+
+Not checked: a real phone, a real Claude answer. Way back: switch `CREATIVE_FADED` off; nothing is stored.
+
 ## 2026-12-22 (Instagram content engine: the month's focus and balanced days; behind INSTAGRAM_CONTENT_ENGINE, off)
 
 ### Added

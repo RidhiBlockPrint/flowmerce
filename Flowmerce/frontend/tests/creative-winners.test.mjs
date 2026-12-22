@@ -28,8 +28,9 @@ test('without a weak part the strong ones are kept, and an ordinary video says s
 });
 
 test('the page opens with one request; the tag lists wait for Edit tags', () => {
-    // The second read belongs to Make a new version, and is asked only once that box is open.
-    assert.equal((page.match(/useApi\(/g) ?? []).length, 2);
+    // The others wait: Faded for the cards and its switch, Make a new version for its box.
+    assert.equal((page.match(/useApi\(/g) ?? []).length, 3);
+    assert.match(page, /useApi\(d\.fadedMarks \? `\/creative\/winners\/faded/);
     assert.match(page, /\{versioning \? <NewVersion/);
     assert.doesNotMatch(page, /taxonomy|creative\/products/);
     assert.match(page, /\{editing \? <EditAdTags/);
@@ -56,4 +57,32 @@ test('three cards across, two on a small laptop, one on a phone', () => {
     assert.match(css, /\.cw-grid \{[^}]*repeat\(3, minmax\(0, 1fr\)\)/);
     assert.match(css, /max-width: 1100px\) \{ \.cw-grid \{ grid-template-columns: repeat\(2/);
     assert.match(css, /max-width: 680px\) \{ \.cw-grid \{ grid-template-columns: minmax\(0, 1fr\)/);
+});
+
+const results = new Function(`${piece('const RESULTS', '\n')}\n${piece('const resultOf', '\n')}\n${piece('const resultsWith', '\n')}\nreturn { resultOf, resultsWith };`)();
+
+test('a loser that sold well before is Faded, and nothing else is', () => {
+    const faded = { 1: { purchases: 200, roas: 1.97 } };
+    assert.equal(results.resultOf({ adId: '1', verdict: 'loser' }, faded), 'faded');
+    assert.equal(results.resultOf({ adId: '2', verdict: 'loser' }, faded), 'loser');
+    assert.equal(results.resultOf({ adId: '1', verdict: 'winner' }, faded), 'winner');
+});
+
+test('the Faded choice shows only once it is known which ads faded', () => {
+    assert.ok(!results.resultsWith(null).some(([k]) => k === 'faded'));
+    assert.deepEqual(results.resultsWith({}).at(-1), ['faded', 'Faded']);
+    assert.match(page, /before\.data\.from === d\.from && before\.data\.to === d\.to/);
+});
+
+test('a faded card says what it sold before, and a failed read is said', () => {
+    assert.match(page, /Sold well before these dates:<\/b> \{fmtInt\(sold\.purchases\)\} purchases, ROAS \{times\(sold\.roas\)\}/);
+    assert.match(page, /before\.error \? .*show as losers.*onClick=\{before\.reload\}/);
+    assert.match(tags, /faded: \{ label: 'Faded', tone: 'warn' \}/);
+});
+
+test('the cards never wait for the earlier sales: that read is outside the page load gate', () => {
+    const [tab, cards] = [page.slice(page.indexOf('export function WinnersTab'), page.indexOf('function Winners({')), page.slice(page.indexOf('function Winners({'))];
+    assert.match(tab, /<LoadGateContext\.Provider value=\{null\}><Winners /);
+    assert.doesNotMatch(tab, /winners\/faded/);
+    assert.match(cards, /winners\/faded/);
 });

@@ -278,3 +278,122 @@ def test_the_switch_is_off_until_it_says_on(
 ) -> None:
     monkeypatch.setenv("CREATIVE_WINNERS", value)
     assert config.winners_on() is on
+
+
+# --------------------------------------------------- a loser that sold well before (CREATIVE_FADED)
+START = "2026-11-22"
+
+
+def sold(ad_id: str, purchases: float, value: float, on: str = "2026-11-21") -> dict[str, Any]:
+    return {
+        "ad_id": ad_id,
+        "day": on,
+        "spend": 100.0,
+        "purchases": purchases,
+        "purchase_value": value,
+    }
+
+
+def lost(*ad_ids: str) -> dict[str, Any]:
+    """The card of one losing creative with these copies."""
+    return {"adId": ad_ids[0], "adIds": list(ad_ids), "verdict": "loser"}
+
+
+def marks(history: list[dict[str, Any]], *cards_: dict[str, Any]) -> dict[str, Any]:
+    return winners.faded(cards_ or (lost("1"),), history, START, RULE)
+
+
+@pytest.mark.parametrize(
+    ("purchases", "value", "faded"),
+    [(10, 100, True), (9, 900, False), (10, 99, False), (0, 0, False)],
+)
+def test_faded_needs_ten_purchases_at_break_even(
+    purchases: int, value: float, faded: bool
+) -> None:
+    expected = {"1": {"purchases": purchases, "roas": 1.0}} if faded else {}
+    assert marks([sold("1", purchases, value)]) == expected
+
+
+def test_only_the_days_before_the_chosen_dates_count() -> None:
+    assert marks([sold("1", 12, 300, on=START)]) == {}
+    assert marks([sold("1", 5, 300), sold("1", 5, 300, on=START)]) == {}
+    assert marks([sold("1", 12, 300, on="2026-11-21")])["1"]["roas"] == 3.0
+
+
+def test_what_every_copy_sold_before_is_added_up() -> None:
+    history = [sold("old", 6, 150), sold("1", 5, 150), sold("other", 50, 900)]
+    assert marks(history, lost("1", "old")) == {"1": {"purchases": 11, "roas": 1.5}}
+
+
+def test_only_losers_fade_and_no_history_is_no_mark() -> None:
+    average = {**lost("1"), "verdict": "average"}
+    assert marks([sold("1", 50, 900)], average) == {}
+    assert marks([]) == {}
+    # The list of the ads themselves comes with the figures, without a day or an amount.
+    assert marks([{"ad_id": "1", "ad_name": "Ad 1"}]) == {}
+    free = {**sold("1", 50, 900), "spend": None}
+    assert marks([free]) == {}, "no spend has no ROAS"
+
+
+@pytest.fixture
+def losing_page(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    from flowmerce.modules.creative import tracking
+
+    page = {
+        "brand": "ridhi",
+        "source": "live",
+        "from": START,
+        "to": "2026-12-21",
+        "rule": RULE,
+        "cards": [lost("1", "copy"), {**lost("2"), "verdict": "winner"}, lost("3")],
+        "asked": [],
+    }
+
+    def figures(brand: str, ad_ids: list[str]) -> list[dict[str, Any]]:
+        page["asked"].append((brand, ad_ids))
+        return [sold("copy", 20, 200), sold("3", 1, 5)]
+
+    monkeypatch.setattr(service, "winners_page", lambda *_: page)
+    monkeypatch.setattr(tracking, "_figures", figures)
+    return page
+
+
+def test_only_the_history_of_the_losers_is_read(losing_page: dict[str, Any]) -> None:
+    assert service.faded_page("ridhi") == {
+        "brand": "ridhi",
+        "from": START,
+        "to": "2026-12-21",
+        "faded": {"1": {"purchases": 20, "roas": 2.0}},
+    }
+    assert losing_page["asked"] == [("ridhi", ["1", "3", "copy"])]
+
+
+def test_sample_ads_and_a_page_without_losers_read_nothing(losing_page: dict[str, Any]) -> None:
+    losing_page["source"] = "demo"
+    assert service.faded_page("ridhi")["faded"] == {}
+    losing_page.update(source="live", cards=[])
+    assert service.faded_page("ridhi")["faded"] == {}
+    assert losing_page["asked"] == []
+
+
+def test_claude_hears_of_a_faded_ad_under_every_copy(
+    monkeypatch: pytest.MonkeyPatch, losing_page: dict[str, Any]
+) -> None:
+    from flowmerce.modules.creative import tracking
+
+    monkeypatch.setenv("CREATIVE_DEMO", "true")
+    monkeypatch.setenv("CREATIVE_FADED", "on")
+    known = {"purchases": 20, "roas": 2.0, "lead": "1"}
+    assert service.creative_patterns("ridhi")["faded"] == {"1": known, "copy": known}
+    assert "faded" not in service.creative_patterns("ridhi", 28), "the page does not wait for it"
+    monkeypatch.setenv("CREATIVE_FADED", "")
+    assert "faded" not in service.creative_patterns("ridhi")
+
+    def fails(*_: Any) -> None:
+        raise ValueError("no figures")
+
+    monkeypatch.setenv("CREATIVE_FADED", "on")
+    monkeypatch.setattr(tracking, "_figures", fails)
+    assert service.creative_patterns("ridhi")["faded"] == {}, "Claude's work goes on without it"
+    with pytest.raises(ValueError, match="no figures"):
+        service.faded_page("ridhi")

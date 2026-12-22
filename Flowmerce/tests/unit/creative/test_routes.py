@@ -79,6 +79,28 @@ def test_winners_answers_only_while_its_switch_is_on(
     assert "creativeWinners" not in pages_off()
 
 
+def test_faded_ads_answer_only_while_both_switches_are_on(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = local_client(app)
+    monkeypatch.setenv("CREATIVE_DEMO", "true")
+    ask = "/api/creative/winners/faded?brand=ridhi&from=2026-01-01&to=2026-01-07"
+    for winners, faded in (("on", ""), ("", "on")):
+        monkeypatch.setenv("CREATIVE_WINNERS", winners)
+        monkeypatch.setenv("CREATIVE_FADED", faded)
+        off = client.get(ask)
+        assert (off.status_code, off.json()["code"]) == (404, "switched_off")
+    monkeypatch.setenv("CREATIVE_WINNERS", "on")
+    page = "/api/creative/winners?brand=ridhi&from=2026-01-{}&to=2026-01-07"
+    assert client.get(page.format("01")).json()["fadedMarks"] is True, "the page asks for them"
+    monkeypatch.setenv("CREATIVE_FADED", "")
+    assert client.get(page.format("02")).json()["fadedMarks"] is False
+    monkeypatch.setenv("CREATIVE_FADED", "on")
+    on = client.get(ask)
+    assert on.status_code == 200
+    assert on.json() == {"brand": "ridhi", "from": "2026-01-01", "to": "2026-01-07", "faded": {}}
+
+
 def test_the_board_answers_only_while_its_switch_is_on(
     app: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -229,6 +229,15 @@ def winners_on() -> bool:
     return flag in ("on", "1", "true", "yes")
 
 
+def faded_on() -> bool:
+    """Winners marks a losing ad that sold well before the chosen dates as Faded, and Claude is told
+    to refresh it rather than drop the idea (owner, 22 Dec 2026; winners.faded). Off until
+    CREATIVE_FADED=on: switch it on locally first, then on the Droplet. Removing it undoes it:
+    nothing is stored."""
+    flag = (os.environ.get("CREATIVE_FADED") or "").strip().lower()
+    return flag in ("on", "1", "true", "yes")
+
+
 def competitor_ads_on() -> bool:
     """Creative Strategist > Competitor ads (owner, 10 Dec 2026; docs/plans/competitors.md): the
     team logs competitors' ads by hand, tagged like our own. Off until CREATIVE_COMPETITOR_ADS=on:

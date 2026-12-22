@@ -2,10 +2,12 @@
 /* Creative Strategist > Winners (step 3 of the Creative redesign, owner 22 Dec 2026; CREATIVE_WINNERS): one picture
  * card per creative, copies counted together: what it sold, why (its tags) and, for a video, where viewers left. One
  * request when the page opens (/api/creative/winners); the tag lists are read only when Edit tags is pressed.
+ * Faded (owner, 22 Dec 2026; CREATIVE_FADED): a second request, once the cards show, says which losers sold well before
+ * these dates; when it fails they stay Losers and the page says so.
  * Errors: a page that cannot be read says so with Retry; a tag that cannot be saved keeps the box open and says why;
  * a picture Meta no longer serves shows as "No picture". Nothing is ever changed in Meta. */
 import { useMemo, useState } from 'react';
-import { api, qs, useApi } from '../lib/api';
+import { api, LoadGateContext, qs, useApi } from '../lib/api';
 import { useApp } from '../lib/app';
 import { boardChangeable } from '../lib/creativeBoard';
 import { leftLine, notesButton } from '../lib/creativeVideoDetails';
@@ -25,6 +27,11 @@ const WHY = [['hook_type', 'Hook'], ['visual_style', 'Look'], ['offer', 'Offer']
     ['print', 'Print'], ['color', 'Color']];
 /** The four parts of a video: its share of viewers who stay, and how an editor calls it. */
 const PARTS = [['p1', '0–25%', 'opening'], ['p2', '25–50%', 'second quarter'], ['p3', '50–75%', 'middle'], ['p4', '75–95%', 'ending']];
+
+/** The result a card shows: a loser that sold well before these dates has faded. */
+export const resultOf = (c, faded) => (c.verdict === 'loser' && faded[c.adId] ? 'faded' : c.verdict);
+/** The results to choose from; Faded only once it is known which ads faded. */
+export const resultsWith = (known) => (known ? [...RESULTS, ['faded', 'Faded']] : RESULTS);
 
 const isVideo = (c) => c.format === 'video';
 const kindOf = (c) => (isVideo(c) ? 'video' : 'static');
@@ -75,15 +82,16 @@ function Why({ c }) {
     </div>);
 }
 
-function WinnerCard({ c, usual, money, demo, now, onEdit, onVersion, onVideo }) {
+function WinnerCard({ c, sold, usual, money, demo, now, onEdit, onVersion, onVideo }) {
     const left = leftLine(c.notes);
     const figures = [['Purchases', fmtInt(c.purchases)], ['Spend', money(c.spend)], ['ROAS', times(c.roas)], ['Per purchase', money(c.cpa)]];
     return (<article className="card cw-card" aria-label={c.name}>
       <AdPicture src={c.thumbnailUrl} name={c.name} video={isVideo(c)}/>
       <div className="cw-body">
-        <div className="row-wrap cw-pills"><VerdictPill verdict={c.verdict}/>{now ? <Pill tone={c.running ? 'info' : 'neutral'}>{c.running ? 'Running' : 'Not running'}</Pill> : null}{c.copies > 1 ? <Pill>{fmtInt(c.copies)} copies</Pill> : null}</div>
+        <div className="row-wrap cw-pills"><VerdictPill verdict={sold ? 'faded' : c.verdict}/>{now ? <Pill tone={c.running ? 'info' : 'neutral'}>{c.running ? 'Running' : 'Not running'}</Pill> : null}{c.copies > 1 ? <Pill>{fmtInt(c.copies)} copies</Pill> : null}</div>
         <h3 className="cw-name" title={c.name}>{c.name}</h3>
         <dl className="cw-figures">{figures.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        {sold ? <p className="small"><b>Sold well before these dates:</b> {fmtInt(sold.purchases)} purchases, ROAS {times(sold.roas)}. Refresh it, don&rsquo;t drop the idea.</p> : null}
         {c.marketplace ? <p className="small muted">Sells on {c.marketplace}: Meta does not see those sales.</p> : null}
         <Why c={c}/>
         {c.video ? <Viewers video={c.video} usual={usual}/> : isVideo(c) ? <p className="small muted">Too few viewers to say where they left.</p> : null}
@@ -130,8 +138,22 @@ function Choice({ label, options, value, onChange, countOf }) {
 }
 
 /** `kind` and `result` are kept in the address, so Back returns to the same cards. */
-export function WinnersTab({ brand, range, today, kind, result, setFilter, dates, openCard }) {
+export function WinnersTab(props) {
+    const { brand, range, dates } = props;
     const q = useApi(`/creative/winners${qs({ brand, from: range.from, to: range.to })}`);
+    if (q.error) return <>{dates}<ErrorState error={q.error} onRetry={q.reload}/></>;
+    if (!q.data) return <>{dates}<LoadingBlock rows={6}/></>;
+    // Outside the page's load gate: the cards show at once and never wait for the earlier sales.
+    return <LoadGateContext.Provider value={null}><Winners {...props} q={q}/></LoadGateContext.Provider>;
+}
+
+/** The cards once they are read (`q`), marked as Faded when the earlier sales arrive. */
+function Winners({ q, brand, range, today, kind, result, setFilter, dates, openCard }) {
+    const d = q.data;
+    // Of the dates on screen, so a mark never belongs to other cards.
+    const before = useApi(d.fadedMarks ? `/creative/winners/faded${qs({ brand, from: d.from, to: d.to })}` : null);
+    const marks = before.data && before.data.from === d.from && before.data.to === d.to ? before.data.faded : null;
+    const faded = useMemo(() => marks ?? {}, [marks]);
     const { me } = useApp();
     const [editing, setEditing] = useState(null);
     const [versioning, setVersioning] = useState(null);
@@ -139,24 +161,24 @@ export function WinnersTab({ brand, range, today, kind, result, setFilter, dates
     const boardOn = !(me.pagesOff ?? []).includes('creativeToMake');
     // Dates that ended earlier cannot say whether an ad runs now.
     const now = range.to >= addDays(today, -RUNNING_DAYS);
-    const cards = useMemo(() => q.data?.cards ?? [], [q.data]);
+    const { cards } = d;
     const ofKind = useMemo(() => cards.filter((c) => !kind || kindOf(c) === kind), [cards, kind]);
-    const shown = useMemo(() => ofKind.filter((c) => !result || c.verdict === result), [ofKind, result]);
-    const money = (v) => (v === null || v === undefined ? '—' : fmtMoney(v, q.data?.currency || 'USD'));
+    const shown = useMemo(() => ofKind.filter((c) => !result || resultOf(c, faded) === result), [ofKind, result, faded]);
+    const money = (v) => (v === null || v === undefined ? '—' : fmtMoney(v, d.currency || 'USD'));
     const saved = () => { tagsChanged(); q.reload(); };
-    if (q.error) return <>{dates}<ErrorState error={q.error} onRetry={q.reload}/></>;
-    if (!q.data) return <>{dates}<LoadingBlock rows={6}/></>;
-    const d = q.data;
+    const waiting = result === 'faded' && d.fadedMarks && !marks && !before.error;
     return (<>
       <div className="cc-toolbar mb-16">
         {dates}
         <Choice label="Video or static" options={KINDS} value={kind} onChange={(k) => setFilter({ kind: k })} countOf={(k) => cards.filter((c) => !k || kindOf(c) === k).length}/>
-        <Choice label="Result" options={RESULTS} value={result} onChange={(k) => setFilter({ result: k })} countOf={(k) => ofKind.filter((c) => !k || c.verdict === k).length}/>
+        <Choice label="Result" options={resultsWith(marks)} value={result} onChange={(k) => setFilter({ result: k })} countOf={(k) => ofKind.filter((c) => !k || resultOf(c, faded) === k).length}/>
       </div>
       <p className="small muted mb-12">A winner has at least {fmtInt(d.minPurchases)} purchases and a ROAS of {times(d.rule.target_roas)} or more, copies of the same ad counted together.
-        {d.tooEarly ? ` ${fmtInt(d.tooEarly)} more had under ${money(d.rule.min_spend)} spend or too few views to judge.` : ''}</p>
-      {shown.length ? (<Paged rows={shown} size={CARDS} resetKey={`${kind}|${result}|${range.from}|${range.to}`}>
-          {(page) => <div className="cw-grid">{page.map((c) => <WinnerCard key={c.adId} c={c} usual={d.usual} money={money} demo={d.source === 'demo'} now={now} onEdit={setEditing} onVersion={boardOn ? setVersioning : null} onVideo={d.videoDetails ? setWatching : null}/>)}</div>}
+        {d.tooEarly ? ` ${fmtInt(d.tooEarly)} more had under ${money(d.rule.min_spend)} spend or too few views to judge.` : ''}
+        {marks ? ` Faded ads lost in these dates but had ${fmtInt(d.minPurchases)} or more purchases before them, at break-even or better.` : ''}</p>
+      {before.error ? <p className="small mb-12">The earlier sales could not be read, so ads that faded show as losers. <Button size="sm" onClick={before.reload} icon="refresh">Retry</Button></p> : null}
+      {waiting ? <LoadingBlock rows={6}/> : shown.length ? (<Paged rows={shown} size={CARDS} resetKey={`${kind}|${result}|${range.from}|${range.to}`}>
+          {(page) => <div className="cw-grid">{page.map((c) => <WinnerCard key={c.adId} c={c} sold={c.verdict === 'loser' ? faded[c.adId] : null} usual={d.usual} money={money} demo={d.source === 'demo'} now={now} onEdit={setEditing} onVersion={boardOn ? setVersioning : null} onVideo={d.videoDetails ? setWatching : null}/>)}</div>}
         </Paged>) : <div className="card"><Empty icon="image" title="No ads match">{cards.length ? 'Choose another result or kind.' : 'No ad in these dates had enough spend to judge. Try a longer period.'}</Empty></div>}
       {editing ? <EditAdTags brand={brand} ad={editing} details={d.tagDetails} onClose={() => setEditing(null)} onSaved={saved}/> : null}
       {watching ? <VideoNotes brand={brand} ad={watching} onClose={() => setWatching(null)} onChanged={q.reload}/> : null}

@@ -32,7 +32,14 @@ from typing import Any
 
 from . import creative_groups, dollars, insights
 from .brief_winners import MIN_PURCHASES
-from .config import BRAND_STORE, creative_config, is_new_db, store_for, tag_details_on
+from .config import (
+    BRAND_STORE,
+    creative_config,
+    faded_on,
+    is_new_db,
+    store_for,
+    tag_details_on,
+)
 
 log = logging.getLogger(__name__)
 
@@ -963,9 +970,11 @@ def creative_patterns(
 ) -> dict[str, Any]:
     """Every ad's verdict and tags, and results grouped by hook, visual, format, print, color,
     category, season and product, for the period (same period rule as `findings`). While
-    CREATIVE_TAG_DETAILS is on, also what creative_groups.py adds."""
+    CREATIVE_TAG_DETAILS is on, also what creative_groups.py adds. Asked without a period, as
+    Claude's work does, also which losing ads only faded (CREATIVE_FADED)."""
     from . import patterns as p
 
+    for_claude = days is None and since is None and until is None
     if since is not None and until is not None:
         since, until = _explicit_range(since, until)
     else:
@@ -980,6 +989,8 @@ def creative_patterns(
                 ads, judged["creatives"], judged["tags"], judged["shared"]
             ),
         }
+    if for_claude and faded_on():
+        details["faded"] = _faded_or_none_known(brand, since, until)
     return {**judged["period"], "ads": ads, **p.summary(ads, rule), **details}
 
 
@@ -1044,6 +1055,44 @@ def winners_page(
     )
 
 
+def faded_page(
+    brand: str, since: date | None = None, until: date | None = None
+) -> dict[str, Any]:
+    """Which losing cards of `winners_page` sold well before its dates (winners.faded). Asked after
+    the cards are on screen: it reads the whole history of the losing ads. A read that fails is
+    said on the page; the cards stay."""
+    page = winners_page(brand, since, until)
+    dates = {k: page[k] for k in ("brand", "from", "to")}
+    return {**dates, "faded": _faded(page)}
+
+
+def _faded(page: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    from . import tracking, winners
+
+    ad_ids = sorted({i for c in winners.losing(page["cards"]) for i in c["adIds"]})
+    if page["source"] == "demo" or not ad_ids:
+        return {}
+    history = tracking._figures(page["brand"], ad_ids)
+    return winners.faded(page["cards"], history, page["from"], page["rule"])
+
+
+def _faded_or_none_known(brand: str, since: date, until: date) -> dict[str, dict[str, Any]]:
+    """The faded ads by the id of every copy, each with its card's ad (`lead`), for Claude. Extra
+    context: when it cannot be read, the work goes on without it and the log says why."""
+    try:
+        page = winners_page(brand, since, until)
+        sold = _faded(page)
+    except Exception:  # noqa: BLE001 - optional context, never a reason to fail Claude's work
+        log.warning("Creative: the faded ads of %s could not be read", brand, exc_info=True)
+        return {}
+    return {
+        ad_id: {**sold[card["adId"]], "lead": card["adId"]}
+        for card in page["cards"]
+        if card["adId"] in sold
+        for ad_id in card["adIds"]
+    }
+
+
 def _build_winners(brand: str, since: date, until: date) -> dict[str, Any]:
     from . import winners
 
@@ -1055,6 +1104,7 @@ def _build_winners(brand: str, since: date, until: date) -> dict[str, Any]:
     return {
         **judged["period"],
         "tagDetails": tag_details_on(),
+        "fadedMarks": faded_on(),
         **winners.build(judged["ads"], judged["rows"], creatives, rule),
     }
 

@@ -175,13 +175,28 @@ def build(
         key=lambda a: (a.get("sums") or {}).get("value") or 0,
         reverse=True,
     )
-    # A losing ad that is already off needs nothing done.
-    losers = [a for a in ads if a["verdict"] == "loser" and a["adId"] in running]
-    losers.sort(key=lambda a: (a.get("sums") or {}).get("spend") or 0, reverse=True)
+    sold = patterns.get("faded") or {}  # only while CREATIVE_FADED is on
+    lost = [a for a in ads if a["verdict"] == "loser"]
+    lost.sort(key=lambda a: (a.get("sums") or {}).get("spend") or 0, reverse=True)
+    # A losing ad that is already off needs nothing done, unless its idea sold well before.
+    losers = [a for a in lost if a["adId"] in running and a["adId"] not in sold]
+    faded: dict[str, Mapping[str, Any]] = {}  # one per creative: of its copies, the most spent on
+    for a in lost:
+        if a["adId"] in sold:
+            faded.setdefault(sold[a["adId"]]["lead"], a)
     for a in winners[:ADS_EACH]:
         add(f"Winning ad {describe(a)}", a)
     for a in losers[:ADS_EACH]:
         add(f"Losing ad {describe(a)}", a, can_stop=marketplace(a) is None)
+    for a in list(faded.values())[:ADS_EACH]:
+        before = sold[a["adId"]]
+        add(
+            f"Faded ad {describe(a)}. Before these dates it sold well: {before['purchases']} "
+            f"purchases at ROAS {before['roas']}. The idea worked and the ad wore out: suggest a "
+            "fresh version, do not drop the idea",
+            a,
+            can_stop=a["adId"] in running and marketplace(a) is None,
+        )
 
     by_id = {a["adId"]: a for a in patterns.get("ads") or []}
     shown = 0

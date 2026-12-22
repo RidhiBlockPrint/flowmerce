@@ -47,6 +47,7 @@ const VERDICT = {
     winner: { label: 'Winner', tone: 'ok' },
     average: { label: 'Average', tone: 'info' },
     loser: { label: 'Loser', tone: 'crit' },
+    faded: { label: 'Faded', tone: 'warn' },   // Winners only: lost in these dates, sold well before them
     insufficient_data: { label: 'Not enough data', tone: 'neutral' },
 };
 /** A group's name. Ads tagged "other" are not a finding, so while the tag details are on they are called unclear. */

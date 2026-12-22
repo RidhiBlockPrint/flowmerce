@@ -343,8 +343,21 @@ def _compact(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
 
 
-def _ad_brief(ad: dict[str, Any]) -> dict[str, Any]:
-    """One ad from the patterns, cut to what a prompt needs."""
+FADED_NOTE = (
+    "An ad with soldBefore sold well before this period and then wore out: its idea "
+    "works, so suggest a fresh version of it instead of avoiding the idea."
+)
+
+
+def _sold_before(ad: dict[str, Any], faded: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What a losing ad sold before the period. A copy that wins on its own did not wear out."""
+    return (faded or {}).get(str(ad.get("adId"))) if ad.get("verdict") == "loser" else None
+
+
+def _ad_brief(ad: dict[str, Any], faded: dict[str, Any] | None = None) -> dict[str, Any]:
+    """One ad from the patterns, cut to what a prompt needs. `faded`: the ads that sold well before
+    the period (service.creative_patterns)."""
+    sold = _sold_before(ad, faded)
     tags = ad.get("tags") or {}
     sums = ad.get("sums") or {}
     rates = ad.get("rates") or {}
@@ -364,6 +377,7 @@ def _ad_brief(ad: dict[str, Any]) -> dict[str, Any]:
         "roas": rates.get("roas"),
         "ctr": rates.get("ctr"),
         "hookRate": rates.get("hookRate"),
+        **({"soldBefore": {k: sold[k] for k in ("purchases", "roas")}} if sold else {}),
     }
 
 
@@ -388,17 +402,23 @@ def patterns_for_prompt(
             }
             for g in (rows or [])[:groups]
         ]
+    faded = patterns.get("faded") or {}  # only while CREATIVE_FADED is on
+    losers = [_ad_brief(a, faded) for a in patterns.get("topLosers") or []]
+    # Only while CREATIVE_TAG_DETAILS is on is a group called unclear.
     unclear = any(g["verdict"] == "unclear" for rows in dims.values() for g in rows)
+    notes = [
+        *(["A group marked unclear proves nothing."] if unclear else []),
+        *([FADED_NOTE] if any("soldBefore" in a for a in losers) else []),
+    ]
     return {
-        # Only while CREATIVE_TAG_DETAILS is on is a group called unclear.
-        **({"note": "A group marked unclear proves nothing."} if unclear else {}),
+        **({"note": " ".join(notes)} if notes else {}),
         "currency": patterns.get("currency"),
         "rule": patterns.get("rule"),
         "verdicts": patterns.get("verdicts"),
         "untaggedAds": patterns.get("untagged"),
         "groups": dims,
         "topWinners": [_ad_brief(a) for a in patterns.get("topWinners") or []],
-        "topLosers": [_ad_brief(a) for a in patterns.get("topLosers") or []],
+        "topLosers": losers,
     }
 
 
@@ -610,8 +630,10 @@ def ad_variations_prompt(ad: dict[str, Any], patterns: dict[str, Any] | None, br
     parts = [
         "This is one of the store's own ads, with its copy, tags and figures. Produce variations "
         "of it for the next test round. Treat its copy as the current version to keep or change.",
-        f"<ad>\n{_compact(_ad_brief(ad))}\n</ad>",
+        f"<ad>\n{_compact(_ad_brief(ad, (patterns or {}).get('faded')))}\n</ad>",
     ]
+    if _sold_before(ad, (patterns or {}).get("faded")):
+        parts.append(FADED_NOTE)
     trimmed = patterns_for_prompt(patterns, groups=5)
     if trimmed:
         parts.append(

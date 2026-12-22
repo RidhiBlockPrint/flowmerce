@@ -50,6 +50,7 @@ from .config import (
     creative_client,
     creative_schema,
     creators_on,
+    faded_on,
     footage_on,
     reviews_on,
     store_for,
@@ -334,6 +335,17 @@ def get_winners(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     return _call(
         lambda: video_details.on_winners(brand, service.winners_page(brand, since, until))
     )
+
+
+@creative.get("/winners/faded")
+def get_faded(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Which losing cards of `/winners` sold well before these dates, by ad id."""
+    require_perm(request, "view")
+    if not (winners_on() and faded_on()):
+        raise HttpError(404, "Faded ads are switched off (CREATIVE_FADED).", "switched_off")
+    since = _date(request.query_params.get("from"))
+    until = _date(request.query_params.get("to"))
+    return _call(lambda: service.faded_page(brand, since, until))
 
 
 # What happens in an ad's video (CREATIVE_VIDEO_DETAILS; video_details.py; owner 22 Dec 2026).
