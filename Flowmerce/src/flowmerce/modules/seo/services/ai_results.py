@@ -25,6 +25,7 @@ from ..config import config
 from ..db import all_rows, get, now, run
 from ..integrations.claude import SCENE_ALT_MAX, SCENE_DESCRIPTION_MAX
 from ..util import HttpError, norm_keyword, s, strip_html
+from . import picture_variety
 from .articles import create_article, save_article
 from .brands import brand_settings
 from .knowledge import brand_knowledge
@@ -296,6 +297,9 @@ def _store_draft(job: Job, clean: Job) -> Job:
     run("UPDATE topics SET status='in_production', updated_at=? WHERE id=?", now(), topic["id"])
     run("UPDATE article_revisions SET note=? WHERE article_id=? AND version=1", f"First draft by an AI job ({job['id']})", a["id"])
     _picture_led(a["id"], job["brand_id"], notes.get("scenes") or [])
+    # A blog the autopilot writes may still be revised by Claude; its repeated photos are looked for after that (autopilot).
+    if not get("SELECT 1 FROM autopilot_runs WHERE draft_job_id = ? AND status = 'running'", job["id"]):
+        picture_variety.plan_fresh(a["id"])
     return {"kind": "article", "articleId": a["id"], "topicId": topic["id"], "summary": f"Draft saved: {a['title']}"}
 
 
@@ -339,4 +343,6 @@ def _store_revision(job: Job, clean: Job) -> Job:
     if not blog_scenes.scenes_of(a["id"]) and notes.get("scenes"):
         blog_scenes.plan(a["id"], job["brand_id"], notes["scenes"])
     blog_scenes.insert_ready(a["id"])
+    if picture_variety.being_written(a):     # as it was before the revision: an approved or live blog keeps its pictures
+        picture_variety.plan_fresh(a["id"])
     return {"kind": "article", "articleId": a["id"], "version": saved["version"], "summary": f"Revised: {saved['title']} (v{saved['version']})"}

@@ -313,6 +313,16 @@ NOTES_RULES = f"""notes (shown to the team beside the draft, never published):
   those products by their titles, at most {SCENE_DESCRIPTION_MAX} characters; alt, one short sentence of alt text naming
   the products (a shortened product name is fine), at most {SCENE_ALT_MAX} characters."""
 
+# Added to the draft and revision rules while SEO_FRESH_PICTURES is on (owner, 22 Dec 2026; services/picture_variety).
+VARIETY_RULE = """- Every picture must look clearly different from the others in the article, even when it shows the same product: give each
+  scene its own moment, camera distance and angle, light and arrangement, and vary which products are shown. When several
+  products suit a section equally well, choose one the article has not shown yet. This never changes a product's own print."""
+
+
+def _variety_lines() -> list[str]:
+    return [VARIETY_RULE] if config.seo_fresh_pictures else []
+
+
 ARTICLE_FIELDS = ["title", "handle", "meta_title", "meta_description", "summary_html", "body_html", "tags", "image_url", "image_alt", "notes"]
 ARTICLE_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ARTICLE_FIELDS,
@@ -347,6 +357,7 @@ def generate_draft(b: BrandConfig, v: dict, topic: dict, links: list[dict]) -> t
         "- tags: 3-6 short, useful tags (categories for readers, not keyword lists).",
         "",
         NOTES_RULES,
+        *_variety_lines(),
         *_link_lines(links),
     ]
     return _structured(_brand_system(b, v), "\n".join(parts), ARTICLE_SCHEMA, "high")
@@ -376,6 +387,7 @@ def revise_draft(b: BrandConfig, v: dict, article: dict, instructions: str, link
         f"- {BODY_HTML_RULES}",
         "",
         NOTES_RULES,
+        *_variety_lines(),
         *_link_lines(links),
     ]
     return _structured(_brand_system(b, v), "\n".join(parts), ARTICLE_SCHEMA, "high")

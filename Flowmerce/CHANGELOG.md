@@ -2,6 +2,21 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (SEO & Blog: fresh pictures instead of repeated ones)
+
+### Added
+- **Repeated blog pictures get a different touch** (owner, 22 Dec 2026: keep 7-8 pictures a blog, but Flowmerce should
+  notice a repeat and change its look; plan approved with "Build it"), behind `SEO_FRESH_PICTURES` (off everywhere).
+  While a blog is being written, a store photo another blog of the brand already shows (or this one shows twice) is replaced by a new picture of
+  the same product, made from its real photo with another view, light and setting (at most 3 a blog, each paid for once,
+  about $0.13 each plus about $0.04 for Claude's print check). A planned lifestyle scene that repeats a product gets its
+  own camera view at no extra cost. The view given is remembered, so the next blog with that product gets another. The
+  repeated photo stays in the text until its replacement passed the print check; if that fails or is late, an unused
+  store photo of the same kind takes its place, else the original stays. Approved and live blogs are never changed.
+  Three columns are added by themselves to the local `article_scenes` table (`replaces_url`, `touch`, `shown_json`); no
+  SQL to run. Nothing is paid for a picture that could not be used (the blog went to review, the photo left the text, the
+  switch went off, or the print check cannot run). Code: `services/picture_variety.py`. Way back: clear `SEO_FRESH_PICTURES` and restart.
+
 ## 2026-12-21 (Instagram > Gift orders, test only)
 
 ### Added

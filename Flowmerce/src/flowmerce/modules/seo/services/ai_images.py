@@ -185,6 +185,17 @@ def _error(p: Row, message: str, retryable: bool) -> str:
     return "failed"
 
 
+def check_unavailable() -> str:
+    """Why Claude's print check could not run right now, or "". Asked before paying for a picture that needs it."""
+    if not settings()["check"]:
+        return "The print check is switched off."
+    try:
+        ai_budget.check("image_check")
+    except HttpError as e:
+        return f"The print check could not run: {e.message}"
+    return ""
+
+
 def _check(a: Row, refs: list[dict], url: str) -> dict[str, Any]:
     """Claude's print check. Returns {faithful, looks_real, problems} or {skipped: reason}."""
     from .image_prompts import small
