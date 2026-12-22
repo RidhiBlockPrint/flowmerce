@@ -23,6 +23,7 @@ import { LinkAds, Result, STAGE_FILTERS, Steps, trackingLine } from '../componen
 import { VideoTab } from '../components/creativeVideo';
 import { VersionBriefsTab } from '../components/creativeVersions';
 import { CreatorsTab } from '../components/creativeCreators';
+import { ReviewsTab } from '../components/creativeReviews';
 import { WinnersTab } from '../components/creativeWinners';
 import { AddToBoard, BoardTab } from '../components/creativeBoard';
 import '../app/creative/creative.css';
@@ -47,6 +48,8 @@ const TABS = [
     { key: 'tags', label: 'Ad tags' },
     // Competitors' ads logged by hand (owner, 10 Dec 2026); the sidebar hides it while CREATIVE_COMPETITOR_ADS is off.
     { key: 'competitor-ads', label: 'Competitor ads' },
+    // Why people buy, from the stores' reviews (owner, 22 Dec 2026); the sidebar hides it while CREATIVE_REVIEWS is off.
+    { key: 'reviews', label: 'Customer words' },
     { key: 'products', label: 'Product context' },
     { key: 'vbriefs', label: 'Video briefs' },
     { key: 'sbriefs', label: 'Static briefs' },
@@ -122,6 +125,7 @@ function CreativePage({ brand }) {
                 <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}><DateRangePicker value={range} today={today} onChange={setRange}/></div>
                 <VideoTab key={brand} brand={brand} range={range} save={(c) => <SaveConceptButton brand={brand} concept={c} variant="ghost"/>}/>
               </>)
+            : tab === 'reviews' ? <ReviewsTab key={brand} brand={brand}/>
             : tab === 'pack' ? <PackTab brand={brand} openCard={openCard}/>
                 : tab === 'tags' ? (<>
                     <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}><DateRangePicker value={range} today={today} onChange={setRange}/></div>

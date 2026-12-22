@@ -38,6 +38,7 @@ from . import (
     footage,
     makers,
     products,
+    review_themes,
     service,
     tagging,
     tracking,
@@ -266,12 +267,14 @@ def _full(
     offer: str,
     today: date,
 ) -> dict[str, Any]:
-    seen, video, material = service._side_by_side(
+    seen, video, material, customer = service._side_by_side(
         lambda: _in_meta(brand, [card]),
         # The original shot by shot, while CREATIVE_VIDEO_DETAILS is on; no money in it.
         lambda: video_details.of_original(brand, _original(card)),
         # Its footage and product, while CREATIVE_FOOTAGE is on: a price, never spend.
         lambda: footage.shown(brand, card),
+        # What its buyers say, while CREATIVE_REVIEWS is on.
+        lambda: review_themes.of_brief(brand, footage.product_of(card)),
     )
     brief = card["brief"]
     live = seen["ads"].get(board.live_ad(card, seen["made"]) or "") or {}
@@ -284,6 +287,7 @@ def _full(
         "adPicture": (seen["ads"].get(_original(card) or "") or {}).get("thumbnail_url"),
         "video": video,
         "material": material,
+        "customer": customer,
         "words": card.get("words"),
         "wordsBy": card.get("words_by"),
         "approvedBy": card.get("approved_by"),

@@ -56,6 +56,19 @@ Way back: switch `INSTAGRAM_GIFT_RESULTS` off.
 Not checked: a real Claude pack, a real phone, the SQL on the real database, that each Amazon link opens the right product.
 Way back: switch off `INSTAGRAM_CONTENT_ENGINE`; the words stay in the post's boxes.
 
+## 2026-12-22 (Creative > Customer words, redesign step 4 part C; CREATIVE_REVIEWS, off)
+
+### Added
+- **Customer words** (owner, 22 Dec 2026: "Approve as listed"; `docs/plans/creative-material.md`). Why people buy, what worries them
+  and how they say it, by product type, with how many reviews say it and how many of those were imported.
+- Reviews are read from Judge.me when a person asks, at no cost, and kept without the customer's name, email or phone. Claude
+  sorts one product type at a time for at most $1, inside the shared Claude limit.
+- A To make brief shows the few that fit its product, and Claude's plans and packs get the themes.
+- `new-database-sql/creative_reviews.sql` and its rollback: two new tables. Not run yet.
+
+Not checked: Judge.me's real answers (no key yet, and its field names are not documented), a real phone, the SQL on the real
+database, a real Claude sorting. Way back: switch `CREATIVE_REVIEWS` off.
+
 ## 2026-12-22 (Creative: footage and product facts on a brief, redesign step 4 part B; CREATIVE_FOOTAGE, off)
 
 ### Added

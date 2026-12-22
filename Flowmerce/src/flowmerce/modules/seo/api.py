@@ -251,6 +251,7 @@ def pages_off() -> list[str]:
         creators_on,
         version_briefs_on,
         to_make_on,
+        reviews_on,
         winners_on,
     )
     from ..cro.config import checkout_why_on, competitors_on, team_tasks_on
@@ -275,6 +276,7 @@ def pages_off() -> list[str]:
         ("croCompetitors", competitors_on),
         ("creativeCompetitorAds", competitor_ads_on),
         ("creativeBriefs", version_briefs_on),  # Video and Static briefs (owner, 14 Dec 2026)
+        ("creativeReviews", reviews_on),  # Customer words (owner, 22 Dec 2026)
         ("creativeWinners", winners_on),  # Winners, picture cards (owner, 22 Dec 2026)
         ("creativeToMake", to_make_on),  # To make, the board (owner, 22 Dec 2026)
         ("creativeCreators", creators_on),  # My creatives (owner, 14 Dec 2026)

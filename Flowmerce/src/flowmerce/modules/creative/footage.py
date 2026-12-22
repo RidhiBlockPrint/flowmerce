@@ -61,12 +61,16 @@ def shown(brand: str, card: Mapping[str, Any]) -> Row | None:
     file has added the columns."""
     if not footage_on():
         return None
-    handle = card.get("product_handle") or (card.get("brief") or {}).get("productHandle")
     return {
         "ready": "footage" in card,
         "files": card.get("footage") or [],
-        "product": product_facts.of_brief(brand, handle),
+        "product": product_facts.of_brief(brand, product_of(card)),
     }
+
+
+def product_of(card: Mapping[str, Any]) -> str | None:
+    """The product a person chose for this card, else the one its idea came with."""
+    return card.get("product_handle") or (card.get("brief") or {}).get("productHandle")
 
 
 def changed(card: Mapping[str, Any], value: Any, by: str) -> Change:

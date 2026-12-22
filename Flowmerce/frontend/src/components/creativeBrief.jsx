@@ -9,6 +9,7 @@ import { useApp } from '../lib/app';
 import { fmtDateTime } from '../lib/format';
 import { boardChangeable, changeOf, dueNote, moveLabel, needsLine, STAGE_NAME } from '../lib/creativeBoard';
 import { Footage, ProductFacts } from './creativeFootage';
+import { CustomerWords } from './creativeReviews';
 import { CheckedPill, ShotList } from './creativeVideoDetails';
 import { AdPicture } from './creativeWinners';
 import { Icon } from './Icon';
@@ -61,6 +62,7 @@ export function CardBrief({ brand, id, today, notes, onClose }) {
         <div className="col" style={{ gap: 16 }}>
           <Work c={c} today={today} locked={locked} busy={busy} save={save}/>
           <Card title="What the words may claim"><ul className="cc-list ok" style={{ margin: 0 }}>{c.claims.map((x) => <li key={x}>{x}</li>)}</ul></Card>
+          {c.customer ? <CustomerWords w={c.customer}/> : null}
           {c.material ? <div className="cb-history-card"><History lines={c.history}/></div> : <Material c={c}/>}
         </div>
       </div>

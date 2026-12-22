@@ -33,6 +33,8 @@ from . import (
     product_facts,
     products,
     review,
+    review_themes,
+    reviews,
     screenshots,
     service,
     tagging,
@@ -49,6 +51,7 @@ from .config import (
     creative_schema,
     creators_on,
     footage_on,
+    reviews_on,
     store_for,
     tag_details_on,
     to_make_on,
@@ -389,6 +392,38 @@ def post_video(
     out = _call(lambda: video_details.change(brand, body, by))
     step = next((k for k in ("file", "read", "check") if body.get(k)), "")
     audit(user, f"creative.video.{step}", "ad", out["adId"], brand, out["file"]["name"])
+    return out
+
+
+def _reviews_on() -> None:
+    if not reviews_on():
+        raise HttpError(404, "Customer words are off (CREATIVE_REVIEWS).", "switched_off")
+
+
+@creative.get("/reviews")
+def get_reviews(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Customer words: why people buy, their worries and phrases, by product type."""
+    require_perm(request, "view")
+    _reviews_on()
+    return _call(lambda: review_themes.page(brand))
+
+
+@creative.post("/reviews")
+def post_reviews(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """One step: {"read": page} reads the next reviews from Judge.me (free); {"sort": product
+    type} asks Claude for its themes (paid)."""
+    user, by = _user(request)
+    _reviews_on()
+    kind = str(body.get("sort") or "")
+    if kind:
+        out = _call(lambda: review_themes.sort(brand, kind, by))
+        audit(user, "creative.reviews.sort", "product_type", kind, brand, kind)
+        return out
+    start = _int(str(body.get("read") or ""), 1, 1, 10_000)
+    out = _call(lambda: reviews.read(brand, start))
+    audit(user, "creative.reviews.read", "page", str(start), brand, f"{out['kept']} reviews")
     return out
 
 

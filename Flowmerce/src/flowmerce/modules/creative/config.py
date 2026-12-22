@@ -210,6 +210,16 @@ def footage_on() -> bool:
     return flag in ("on", "1", "true", "yes")
 
 
+def reviews_on() -> bool:
+    """Customer words: the stores' reviews from Judge.me, sorted by product type (step 4 of the
+    Creative redesign, part C, owner 22 Dec 2026; reviews.py, review_themes.py). Off until
+    CREATIVE_REVIEWS=on: run new-database-sql/creative_reviews.sql and add RIDHI_JUDGEME_TOKEN and
+    CPC_JUDGEME_TOKEN first, then switch it on locally, then on the Droplet. Removing it undoes
+    it: the reviews and themes stay stored."""
+    flag = (os.environ.get("CREATIVE_REVIEWS") or "").strip().lower()
+    return flag in ("on", "1", "true", "yes")
+
+
 def winners_on() -> bool:
     """Creative Strategist > Winners (step 3 of the Creative redesign, owner 22 Dec 2026;
     winners.py, docs/plans/creative-winners-and-to-make.md): a picture card per creative with what

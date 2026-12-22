@@ -170,6 +170,31 @@ def test_only_who_may_change_the_board_searches_footage_and_products(
     assert client.get("/api/creative/board/c1/thumb?path=/a.jpg").status_code == 404
 
 
+def test_customer_words_answer_only_while_their_switch_is_on(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flowmerce.modules.creative import review_themes, reviews
+    from flowmerce.modules.seo.api import pages_off
+
+    client = local_client(app)
+    monkeypatch.setenv("CREATIVE_REVIEWS", "")
+    head = {"X-Requested-With": "blog-ops"}
+    at = "/api/creative/reviews?brand=cpc"
+    off = client.get("/api/creative/reviews?brand=ridhi")
+    assert (off.status_code, off.json()["code"]) == (404, "switched_off")
+    assert client.post(at, json={"sort": "Quilt"}, headers=head).status_code == 404
+    assert "creativeReviews" in pages_off()
+
+    monkeypatch.setenv("CREATIVE_REVIEWS", "on")
+    asked: list[Any] = []
+    monkeypatch.setattr(reviews, "read", lambda b, n: asked.append((b, n)) or {"kept": 2})
+    monkeypatch.setattr(review_themes, "sort", lambda b, k, _by: asked.append((b, k)) or {})
+    assert client.post(at, json={"read": 4}, headers=head).status_code == 200
+    assert client.post(at, json={"sort": "Quilt"}, headers=head).status_code == 200
+    assert asked == [("cpc", 4), ("cpc", "Quilt")]
+    assert "creativeReviews" not in pages_off()
+
+
 def test_creative_insights_rejects_a_badly_formed_date(app: Any) -> None:
     response = local_client(app).get(
         "/api/creative/insights?brand=ridhi&from=not-a-date&to=2026-01-07"

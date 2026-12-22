@@ -7,7 +7,7 @@ Meta, Shopify, Dropbox or Judge.me.
 |---|---|---|---|---|
 | A | What happens in a winner's video | `CREATIVE_VIDEO_DETAILS` | `creative_video_details.sql` | Built 22 Dec 2026, off everywhere, SQL not run |
 | B | Footage and product facts on a brief | `CREATIVE_FOOTAGE` | `creative_footage.sql` | Built 22 Dec 2026, off everywhere, SQL not run |
-| C | Customer words from reviews | `CREATIVE_REVIEWS` | `creative_reviews.sql` | Being built |
+| C | Customer words from reviews | `CREATIVE_REVIEWS` | `creative_reviews.sql` | Built 22 Dec 2026, off everywhere, SQL not run, waits for the Judge.me keys |
 
 ## The five decisions (owner, 22 Dec 2026)
 1. Finished ad videos may go to Google, with sound.
@@ -44,6 +44,26 @@ Meta, Shopify, Dropbox or Judge.me.
   without test, cancelled, fully refunded and re-shipped orders. A part refund still counts, as on Instagram's best-sellers.
 - **Who.** Searching and changing need full access to the board. Others see what is attached.
 - **Speed.** A brief with a product opens in about 0.64 s on the local app, over the 0.5 s aim, because the units are counted fresh.
+
+## Part C: customer words
+- **Reading.** A person presses "Read reviews" on Creative Strategist > Customer words. Every review of the store is read from
+  Judge.me, at no cost, and kept once: stars, text, product and date. Names, emails, phone numbers and links are taken out first.
+  A full read also removes the reviews the store has since hidden or deleted. A phrase already sorted from one stays until the
+  product type is sorted again.
+- **Whose reviews.** Only a review Judge.me marks as from a verified buyer counts as the store's own. Every other one is counted as
+  imported. Both give themes; the short phrases come from the store's own reviews only.
+- **Sorting.** Claude groups one product type at a time into why people buy and what worries them, from its last 250 reviews at
+  most. Flowmerce counts the reviews itself, and drops a theme that only one review says and a phrase no review holds.
+  One sorting runs at a time.
+- **Where it shows.** The page, by product type; a To make brief, the first three of its product's type; and Claude's plans and
+  packs, as themes without the phrases. Using a customer's words in an ad still needs that customer's permission.
+- **Who.** People with full Creative access read and sort. People who can view Creative see the page.
+- **Not checked yet.** Judge.me's real answers: its public pages do not list the field names, so the first real read is the test.
+  A read without text or stars stops with a message and keeps nothing. A name a customer signs with that is not the name on their
+  Judge.me account cannot be recognised and stays in the text, and so does a two-letter name written in small letters. The page was timed with 640 made-up reviews (about 0.5 s); with
+  thousands it will be slower.
+- **To start.** Run the SQL, put `RIDHI_JUDGEME_TOKEN` and `CPC_JUDGEME_TOKEN` (each store's private Judge.me key) in `.env`, set
+  `CREATIVE_REVIEWS=on` and restart.
 
 ## Going back
 Switch the part off: the pages are as before and what was saved stays stored. The `_rollback.sql` files remove the new tables and
