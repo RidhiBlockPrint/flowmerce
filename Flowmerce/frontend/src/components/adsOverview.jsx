@@ -123,7 +123,7 @@ export function TodayPlan({ gate, lines, targets, today, onToday, warning, pastT
             <span className="ads-verdict-title">{v.title}</span>
           </div>
           <div className="ads-budget" title="Total ad spend a day: the average of the last 7 days, and what the rule suggests for the next 3 days">
-            <span className="muted small">Ad spend a day (7-day avg)</span><b>{usd(gate.avg_daily_spend_7d)}</b>
+            <span className="muted small">Amount spent a day (7-day avg)</span><b>{usd(gate.avg_daily_spend_7d)}</b>
             {gate.state === 'unknown' ? null : (<>
               <Icon name="arrowRight" size="sm"/>
               <span className="muted small">Suggested</span><b style={{ color: g.ink }}>{usd(gate.recommended_daily_spend)}</b>
@@ -225,9 +225,9 @@ export function PlatformTable({ d, vs }) {
         <span className="muted xs" title={`${d.notes.join(' ')} Each platform counts the sales it claims; the store's own sales are the total.`}>{vs} <Icon name="info" size="sm"/></span></div>
       <table className="ads-cmp-table">
         <thead><tr>
-          <th>Platform</th><th>Share of spend</th><th>Spend</th><th title="Sales the platform claims for its ads">Sales it claims</th><th title="Sales the platform claims for every $1 it spent">Platform ROAS</th>
-          <th>Purchases</th><th>Cost / purchase</th><th title="Clicks per 100 impressions">CTR</th><th title="Cost per 1,000 impressions">CPM</th>
-          <th title="Cost per click">CPC</th><th>ROAS, 14 days</th>
+          <th>Platform</th><th>Share of spend</th><th>Amount spent</th><th title="Sales the platform claims for its ads">Sales it claims</th><th title="Sales the platform claims for every $1 it spent">Platform ROAS</th>
+          <th>Purchases</th><th>Cost per purchase</th><th title="Meta: Outbound CTR (outbound clicks per 100 impressions). Google: clicks per 100 impressions">CTR</th><th title="Cost per 1,000 impressions">CPM</th>
+          <th title="Meta: Cost per outbound click. Google: cost per click">CPC</th><th>ROAS, 14 days</th>
         </tr></thead>
         <tbody>
           {d.platforms.map((p) => (p.spend === null ? (<tr key={p.platform} className="ads-cmp-off">
@@ -238,20 +238,20 @@ export function PlatformTable({ d, vs }) {
             <td data-label="Share of spend"><span className="ads-cmp-share">
               <span className="ads-goal-bar" aria-hidden="true"><span style={{ width: `${p.share_of_spend ?? 0}%`, background: PLATFORM_COLOR[p.platform] }}/></span>
               {p.share_of_spend === null ? DASH : `${Math.round(p.share_of_spend)}%`}</span></td>
-            <td data-label="Spend"><Fig value={usd(p.spend)} change={changeOf((p.compared ?? p).spend, p.prev_spend)} good="none"/></td>
+            <td data-label="Amount spent"><Fig value={usd(p.spend)} change={changeOf((p.compared ?? p).spend, p.prev_spend)} good="none"/></td>
             <td data-label="Sales it claims">{usd(p.value)}</td>
-            <td data-label="Platform ROAS"><Fig value={<Ratio value={p.roas} target={p.platform === 'meta' ? d.targets.roas : null} strong/>} change={changeOf((p.compared ?? p).roas, p.prev_roas)}/></td>
+            <td data-label={p.platform === 'meta' ? 'Purchase ROAS' : 'ROAS'}><Fig value={<Ratio value={p.roas} target={p.platform === 'meta' ? d.targets.roas : null} strong/>} change={changeOf((p.compared ?? p).roas, p.prev_roas)}/></td>
             <td data-label="Purchases"><Fig value={count(p.purchases)} change={changeOf((p.compared ?? p).purchases, p.prev_purchases)}/></td>
-            <td data-label="Cost / purchase"><Fig value={money2(p.cpa)} change={changeOf((p.compared ?? p).cpa, p.prev_cpa)} good="down"/></td>
-            <td data-label="CTR">{pct1(p.ctr)}</td>
+            <td data-label="Cost per purchase"><Fig value={money2(p.cpa)} change={changeOf((p.compared ?? p).cpa, p.prev_cpa)} good="down"/></td>
+            <td data-label={p.platform === 'meta' ? 'Outbound CTR' : 'CTR'}>{pct1(p.ctr)}</td>
             <td data-label="CPM">{money2(p.cpm)}</td>
-            <td data-label="CPC">{money2(p.cpc)}</td>
+            <td data-label={p.platform === 'meta' ? 'Cost per outbound click' : 'CPC'}>{money2(p.cpc)}</td>
             <td data-label="ROAS, 14 days">{spark(SPARK_FIELD[p.platform], PLATFORM_COLOR[p.platform])}</td>
           </tr>)))}
           <tr className="ads-cmp-total">
             <td data-label="Platform" title="The store's own count, each order once: store sales and blended ROAS leave bulk orders out; orders and ad cost per order count every order">All ads (store&rsquo;s count)</td>
             <td data-label="Share of spend">100%</td>
-            <td data-label="Spend"><Fig value={usd(m.total_spend.value)} change={m.total_spend.change_pct} good="none"/></td>
+            <td data-label="Amount spent"><Fig value={usd(m.total_spend.value)} change={m.total_spend.change_pct} good="none"/></td>
             <td data-label="Store sales excl. bulk"><Fig value={usd(m.sales_ex_bulk.value)} sub="store, excl. bulk"/></td>
             <td data-label="Blended ROAS"><Fig value={<Ratio value={m.mer_ex_bulk.value} target={d.targets.mer}/>} change={m.mer_ex_bulk.change_pct} sub="blended ROAS"/></td>
             <td data-label="Store orders"><Fig value={count(m.orders.value)} change={m.orders.change_pct} sub="store orders"/></td>
@@ -357,7 +357,7 @@ export function BrandCard({ b, onOpen }) {
         <div><div className="ads-verdict-title">{v.title}</div><div className="ads-verdict-line">{v.line}</div></div>
       </div>
       <div className="ads-brand-figs">
-        <div><span>Ad spend</span><b>{usd(m.total_spend.value)}</b><ChangeChip value={m.total_spend.change_pct} good="none"/></div>
+        <div><span>Amount spent</span><b>{usd(m.total_spend.value)}</b><ChangeChip value={m.total_spend.change_pct} good="none"/></div>
         <div><span>Store sales</span><b>{usd(m.sales_ex_bulk.value)}</b><ChangeChip value={m.sales_ex_bulk.change_pct}/></div>
         <div><span>Blended ROAS</span><b className={merTone ? `t-${merTone}` : ''}>{x2(m.mer_ex_bulk.value)}</b><ChangeChip value={m.mer_ex_bulk.change_pct}/></div>
         <div title="Average store sales a day over the last 7 days, against the brand's daily goal"><span>Daily goal</span><b>{b.goal.pct_of_goal}%</b>

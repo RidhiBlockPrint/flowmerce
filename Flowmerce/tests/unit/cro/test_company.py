@@ -198,6 +198,30 @@ def span(rq: service.RangeQuery) -> list[str]:
     return [(first + timedelta(days=i)).isoformat() for i in range((last - first).days + 1)]
 
 
+def shown(
+    search: tuple[int, int] | None,
+    ads: tuple[int, int] | None,
+    pages: str = "all",
+    search_to: str | None = None,
+) -> dict[str, Any]:
+    """One store's Impressions answer in service.journey_seen's shape; None: source not read."""
+    figures = {"search": search, "ads": ads}
+    read = [f for f in figures.values() if f]
+    return {
+        "impressions": sum(f[0] for f in read) if read else None,
+        "clicks": sum(f[1] for f in read) if read else None,
+        "click_rate": None,
+        "sources": [
+            {"key": k, "read": f is not None, "impressions": f[0], "clicks": f[1]}
+            if f
+            else {"key": k, "read": False, "impressions": 0, "clicks": 0}
+            for k, f in figures.items()
+        ],
+        "search_pages": pages,
+        "search_to": search_to,
+    }
+
+
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch) -> Calls:
     calls: Calls = []
@@ -236,11 +260,23 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> Calls:
         k = size[brand]
         return {
             "trend": [
-                {"date": d, "sessions": 100 * k, "completed_checkout": k, "conversion_rate": 1.0}
+                {
+                    "date": d,
+                    "sessions": 100 * k,
+                    "added_to_cart": 8 * k,
+                    "reached_checkout": 5 * k,
+                    "completed_checkout": k,
+                    "conversion_rate": 1.0,
+                }
                 for d in span(rq)
                 if d < STORE_TODAY[brand]  # today is not reported yet
             ]
         }
+
+    def journey_seen(brand: str, rq: service.RangeQuery) -> dict[str, Any]:
+        calls.append(("seen", brand, rq))
+        k = size[brand] * len(span(rq))
+        return shown((1000 * k, 20 * k), (3000 * k, 30 * k))
 
     def goal(brand: str) -> dict[str, Any]:
         return {"brand": brand, "monthly_revenue": 30_000.0 * size[brand]}
@@ -250,6 +286,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> Calls:
     monkeypatch.setattr(service, "sales_breakdown", breakdown)
     monkeypatch.setattr(service, "sales_trend", trend)
     monkeypatch.setattr(service, "conversion_trend", conversion)
+    monkeypatch.setattr(service, "journey_seen", journey_seen)
     monkeypatch.setattr(goals, "goal", goal)
     return calls
 
@@ -385,3 +422,122 @@ def test_the_strip_keeps_its_sales_when_shopify_visits_cannot_be_read(
     assert strip["days"] and all(d["sessions"] is None for d in strip["days"])
     assert all(d["orders"] == 3 for d in strip["days"])
     assert "visits for RIDHI could not be read" in caplog.text  # the quiet fallback says why
+
+
+# ------------------------------------------------- Home's shopper journey (owner, 19 Dec 2026)
+def visits(d: str, sessions: int, cart: int, checkout: int, done: int) -> dict[str, Any]:
+    return {
+        "date": d,
+        "sessions": sessions,
+        "added_to_cart": cart,
+        "reached_checkout": checkout,
+        "completed_checkout": done,
+    }
+
+
+def test_the_journey_adds_the_periods_days_and_works_the_rate_out_again() -> None:
+    ridhi = [
+        visits("2026-11-18", 9999, 999, 99, 9),  # the day before the period
+        visits("2026-11-19", 3000, 200, 100, 66),
+        visits("2026-11-25", 1000, 50, 30, 14),
+        visits("2026-11-26", 9999, 999, 99, 9),  # the day after it
+    ]
+    j = company.journey_steps([ridhi], *WEEK)
+    assert j == {
+        "from": "2026-11-19",
+        "to": "2026-11-25",
+        "sessions": 4000,
+        "added_to_cart": 250,
+        "reached_checkout": 130,
+        "completed_checkout": 80,
+        "conversion_rate": 2.0,
+    }
+
+
+def test_the_journey_counts_only_days_both_stores_have_reported() -> None:
+    ridhi = [visits("2026-11-24", 100, 8, 5, 1), visits("2026-11-25", 700, 70, 50, 20)]
+    cpc = [visits("2026-11-24", 300, 12, 9, 3)]
+    j = company.journey_steps([ridhi, cpc], *WEEK)
+    assert j is not None
+    assert (j["from"], j["to"], j["sessions"], j["added_to_cart"]) == (
+        "2026-11-24",
+        "2026-11-24",
+        400,
+        20,
+    )
+    assert company.journey_steps([ridhi, []], *WEEK) is None
+    assert company.journey_steps([[visits("2026-11-24", 0, 0, 0, 0)]], *WEEK) is None
+
+
+def test_both_stores_impressions_are_added_and_the_share_worked_out_again() -> None:
+    a = shown((1000, 50), (3000, 30), search_to="2026-11-24")
+    b = shown((500, 10), (500, 10), pages="blogs", search_to="2026-11-23")
+    s = company.combine_seen([a, b])
+    assert s is not None
+    assert (s["impressions"], s["clicks"], s["click_rate"]) == (5000, 100, 2.0)
+    assert [(x["key"], x["impressions"], x["clicks"]) for x in s["sources"]] == [
+        ("search", 1500, 60),
+        ("ads", 3500, 40),
+    ]
+    # the more limited store speaks for both
+    assert (s["search_pages"], s["search_to"]) == ("blogs", "2026-11-23")
+
+
+def test_a_source_one_store_could_not_read_counts_for_neither() -> None:
+    s = company.combine_seen([shown((1000, 50), (3000, 30)), shown((500, 10), None)])
+    assert s is not None
+    assert (s["impressions"], s["clicks"], s["click_rate"]) == (1500, 60, 4.0)
+    assert [x["read"] for x in s["sources"]] == [True, False]
+    none = company.combine_seen([shown(None, None), shown((5, 1), (5, 1))])
+    assert none is not None and none["impressions"] is None and none["click_rate"] is None
+    assert company.combine_seen([shown((5, 1), None), None]) is None
+
+
+def test_google_late_for_one_store_is_late_for_both() -> None:
+    late = shown((0, 0), (500, 10), search_to="2026-11-16")
+    s = company.combine_seen([shown((8000, 80), (3000, 30)), late])
+    assert s is not None
+    assert (s["impressions"], s["clicks"], s["search_to"]) == (3500, 40, "2026-11-16")
+    google = s["sources"][0]
+    assert (google["read"], google["impressions"], google["clicks"]) == (True, 0, 0)
+    # no showings on days that have come in is a real 0, not a late one
+    s = company.combine_seen([shown((8000, 80), (3000, 30)), shown((0, 0), (500, 10))])
+    assert s is not None and s["sources"][0]["impressions"] == 8000
+
+
+def test_home_has_the_journey_of_its_period(fake: Calls) -> None:
+    both = company.home_period(None, "7d")
+    assert (both["from"], both["to"]) == ("2026-11-19", "2026-11-25")
+    assert both["journey"]["sessions"] == 7 * 400 and both["journey"]["added_to_cart"] == 7 * 32
+    assert both["journey"]["completed_checkout"] == 28 and both["journey"]["conversion_rate"] == 1.0
+    assert both["seen"]["impressions"] == 7 * 4 * 4000 and both["seen"]["click_rate"] == 1.25
+    asked = {(b, rq.frm, rq.to, rq.compare) for name, b, rq in fake if name == "seen"}
+    assert asked == {(b, "2026-11-19", "2026-11-25", "none") for b in ("ridhi", "cpc")}
+
+
+def test_the_month_so_far_leaves_today_out_of_the_journey(fake: Calls) -> None:
+    m = company.home_period("ridhi", "mtd")  # 1 to 27 November, the 27th still running
+    assert (m["journey"]["from"], m["journey"]["to"]) == ("2026-11-01", "2026-11-26")
+    assert m["journey"]["sessions"] == 26 * 300
+    assert [(rq.frm, rq.to) for name, _, rq in fake if name == "seen"] == [
+        ("2026-11-01", "2026-11-26")
+    ]
+
+
+def test_only_today_has_no_journey_and_reads_no_impressions(fake: Calls) -> None:
+    h = company.home_period(None, "today")
+    assert h["journey"] is None and h["seen"] is None
+    assert not [1 for name, _, _ in fake if name == "seen"]
+
+
+def test_home_keeps_its_figures_when_impressions_cannot_be_read(
+    fake: Calls, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(*_: Any) -> dict[str, Any]:
+        raise RuntimeError("database away")
+
+    monkeypatch.setattr(service, "journey_seen", broken)
+    h = company.home_period("ridhi", "7d")
+    assert h["seen"] is None and h["journey"]["sessions"] == 2100
+    assert h["metrics"]["orders"]["value"] == 420
+    assert "impressions for ridhi could not be read: database away" in caplog.text

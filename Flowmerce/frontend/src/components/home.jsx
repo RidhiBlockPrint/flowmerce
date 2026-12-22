@@ -9,7 +9,8 @@ import { LineChart } from './charts';
 import { CountUp } from './motion';
 import { PLATFORM_LABEL, adsCoverage, explainAdsError, ratioTone, usd, x2 } from '../lib/ads';
 import { conversionBand, conversionScale, groupStrip, money, stripReady, tileDays, pct } from '../lib/cro';
-import { PeriodTiles, UnitSwitch, changeText, periodName } from './croOverview';
+import { JourneyCard, PeriodTiles, UnitSwitch, changeText, periodName } from './croOverview';
+import { linkWithBrand } from '../lib/address.mjs';
 import { ExplainedError } from './cro';
 import { fmtDate, fmtDay, fmtInt, timeAgo } from '../lib/format';
 
@@ -54,7 +55,7 @@ export function brandLabel(filter, brands) {
 /* ------------------------------------------------------------------ the CEO view, layout "A · Bento" (owner, 2026-11-27)
  * Chosen from design-mockups/home-ceo/a-bento.html. One dashboard for All, Ridhi and CPC, for a period against the one
  * before: a large Sales tile (the days drawn against the days before), four smaller tiles (orders, average order,
- * conversion, visits), a wide Ads tile, the brands' (or channels') shares, the month's goal, and a small row of
+ * conversion, sessions), a wide Ads tile, the brands' (or channels') shares, the month's goal, and a small row of
  * operations figures. Figures only: no headline sentence and no advice; definitions in tooltips. Size shows importance.
  * Colours are the dashboard theme (--theme-* in globals.css). On All both brands are added on the server. */
 
@@ -147,9 +148,9 @@ const HELP = {
     sales: 'Total sales: Shopify’s total sales for the period, in each store’s own time zone, against the period just before.',
     orders: 'Orders placed in the period (cancelled and test orders left out).',
     aov: 'Average order: total sales divided by orders.',
-    conversion: 'Share of store visits that ended in an order (complete days only: Shopify reports visits a day late). Band: the last 28 days’ usual range.',
-    visits: 'Store visits from every channel (complete days only). Columns: visits by day, coloured by how the day converted.',
-    spend: 'What Meta and Google charged for the period, against the period before.',
+    conversion: 'Share of store sessions that ended in an order (complete days only: Shopify reports sessions a day late). Band: the last 28 days’ usual range.',
+    visits: 'Store sessions from every channel (complete days only). Columns: sessions by day, coloured by how the day converted.',
+    spend: 'Amount spent: what Meta and Google charged for the period, against the period before.',
     mer: 'Store sales (order totals, bulk orders left out) for every $1 of ad spend: MER. Zones: cut back, hold, grow, as on the Ads page.',
     cpo: 'Ad spend divided by every store order.',
 };
@@ -185,6 +186,26 @@ export function SalesHero({ h, scope }) {
     </section>);
 }
 
+/**
+ * The period's shopper journey, small (owner, 19 Dec 2026: the manager asked for it on Home): impressions, sessions, add
+ * to cart, checkout and purchases, both stores added on All, with a link to each store's full funnel on the same days
+ * (CRO > Conversion; the link's brand becomes the top bar's). From /cro/home-period's `journey` and `seen`.
+ * Error strategy: no journey yet (only today picked) shows one line that says why; visits that could not be read are
+ * already explained by the page's own note, so nothing is shown here; unread impressions leave the other four steps.
+ * Someone without Ads sees those four steps too: the impressions are mostly Meta's (no ad figures without Ads, owner,
+ * 11 Dec 2026).
+ */
+export function HomeJourney({ h, brands, adsOpen }) {
+    const t = h.journey;
+    if (!t) return h.cvr_error ? null : <p className="muted ov-journey-sub hb-journey">Shopper journey: no finished day in this period yet. Shopify gives a day&apos;s sessions once it is over.</p>;
+    const funnel = `/cro?${new URLSearchParams({ tab: 'conversion', r: 'custom', from: t.from, to: t.to })}`;
+    const short = (id) => brands.find((b) => b.id === id)?.short ?? id;
+    return (<div className="hb-journey"><JourneyCard t={t} seen={adsOpen && h.seen ? { ...h.seen, on: true } : null}
+      sub={t.from === t.to ? fmtDay(t.from) : `${fmtDay(t.from)} – ${fmtDay(t.to)}`}
+      actions={<span className="row" style={{ gap: 14, flexWrap: 'wrap', fontSize: 15 }}>{h.brands.map((b) => (
+        <Link key={b} className="link-btn" href={linkWithBrand(funnel, b)}>{h.brands.length > 1 ? `${short(b)} full funnel` : 'See full funnel'} →</Link>))}</span>}/></div>);
+}
+
 /** A smaller tile: label, the figure, its change, what it was, and a small chart at the bottom. */
 function Tile({ label, help, block, format, good = 'up', foot, children }) {
     return (<section className="card hb-tile hb-small" title={help}>
@@ -195,7 +216,7 @@ function Tile({ label, help, block, format, good = 'up', foot, children }) {
     </section>);
 }
 
-/** Orders, average order, conversion and visits, each with its small chart. `scale` is conversionScale() of the last 28
+/** Orders, average order, conversion and sessions, each with its small chart. `scale` is conversionScale() of the last 28
  *  days. */
 export function StoreTiles({ h, scale }) {
     const m = h.metrics;
@@ -213,10 +234,10 @@ export function StoreTiles({ h, scale }) {
         <Spark values={tileDays(days, h, Math.max(14, chart.length)).map((d) => d.aov)}/>
       </Tile>
       <Tile label="Conversion" help={HELP.conversion} block={cvr} format={(v) => pct(v)}
-        foot={<div className="hb-was">{has(cvr?.sessions) ? `from ${fmtInt(cvr.sessions)} visits` : 'complete days only'}</div>}>
+        foot={<div className="hb-was">{has(cvr?.sessions) ? `from ${fmtInt(cvr.sessions)} sessions` : 'complete days only'}</div>}>
         {scale ? <Bullet value={cvr?.value} lo={scale.lo} hi={scale.hi} low={scale.low} high={scale.high} mark={scale.avg} markLabel="usual" format={(v) => pct(v)}/> : null}
       </Tile>
-      <Tile label="Visits" help={HELP.visits} block={m.sessions} format={fmtInt}
+      <Tile label="Sessions" help={HELP.visits} block={m.sessions} format={fmtInt}
         foot={has(m.sessions?.value) ? undefined : <div className="hb-was">complete days only</div>}>
         {lastVisits.length ? <Columns days={lastVisits} value={(d) => d.sessions} letters={false}
           colors={lastVisits.map((d) => BAND_COLOR[conversionBand(d.conversion_rate, scale)] ?? 'var(--line)')}/> : null}
@@ -229,7 +250,7 @@ export function StoreTiles({ h, scale }) {
 export function AdsTile({ ads, error, scope, h, today = false }) {
     // Today the ad accounts' day runs ahead of the stores' day (seen live 27 Nov: $1,711 spent by 03:30 store time,
     // $199 of sales), so the two ratios and every change against the full day before would be false alarms. Today
-    // shows the spend so far only; the ratios are for complete days, like Conversion and Visits.
+    // shows the spend so far only; the ratios are for complete days, like Conversion and Sessions.
     const partNote = 'Today the ad accounts’ day and the stores’ day do not cover the same hours yet, so this is shown for complete days only.';
     const note = error ? explainAdsError(error) : null;
     const m = ads?.metrics;
@@ -250,7 +271,7 @@ export function AdsTile({ ads, error, scope, h, today = false }) {
         : !m ? <div className="muted small">Reading the ad accounts…</div>
         : cover.state === 'none' ? <div className="hb-was">{noAdData(cover.from)}</div> : (<div className="hb-ads-grid">
           <div title={HELP.spend}>
-            <div className="hb-label">{today ? 'Ad spend so far' : 'Ad spend'}</div>
+            <div className="hb-label">{today ? 'Amount spent so far' : 'Amount spent'}</div>
             <div className="hb-fig"><span className="hb-num num">{has(m.spend?.value) ? <CountUp value={usd(m.spend.value)}/> : '—'}</span>{today ? null : <Chip v={change(m.spend)} good="none"/>}</div>
             {split.length ? (<>
               <div className="hb-split">{split.map((p, i) => <span key={p.platform} style={{ width: `${p.share_of_spend ?? 0}%`, background: colors[i % 2] }}/>)}</div>
@@ -279,7 +300,7 @@ export function AdsTile({ ads, error, scope, h, today = false }) {
               <div className="hb-label">Ad cost per order</div>
               <div className="hb-fig"><span className="hb-mid num">{has(m.cost_per_order?.value) ? usd(m.cost_per_order.value, 2) : '—'}</span><Chip v={change(m.cost_per_order)} good="down"/></div>
               <Spark values={tileDays(ads.trend ?? [], h, (ads.trend ?? []).length).map((d) => d.spend)} color="var(--theme-usual-strong)" height={28}/>
-              <div className="hb-mini">ad spend by day</div>
+              <div className="hb-mini">amount spent by day</div>
             </div>
           </>)}
         </div>)}
@@ -316,12 +337,12 @@ export function MixTile({ h, ads, brands, oneBrand, today = false }) {
     const lead = rows[0];
     const cover = adsCoverage(ads);
     return (<section className="card hb-tile">
-      <div className="hb-label">Channels · share of ad spend</div>
+      <div className="hb-label">Channels · share of amount spent</div>
       {cover.state === 'none' ? <div className="hb-was">{noAdData(cover.from)}</div> : rows.length ? (<div className="hb-mix">
         <Ring parts={rows.map((r, i) => ({ value: r.spend, color: colors[i % 2] }))} center={lead ? `${Math.round(lead.share_of_spend ?? 0)}%` : '—'} sub={lead ? PLATFORM_LABEL[lead.platform] : ''}/>
         <div className="hb-mix-list">{rows.map((r, i) => (<div key={r.platform}>
           <div className="hb-kv"><span><i style={{ background: colors[i % 2] }}/>{PLATFORM_LABEL[r.platform] ?? r.platform}</span><b>{usd(r.spend)}</b></div>
-          <div className="hb-mini">ROAS {x2(r.roas)} (the platform's own count)</div>
+          <div className="hb-mini">{r.platform === 'meta' ? 'Purchase ROAS' : 'ROAS'} {x2(r.roas)} (the platform's own count)</div>
         </div>))}</div>
       </div>) : <div className="hb-was">No ad spend in these days.</div>}
     </section>);

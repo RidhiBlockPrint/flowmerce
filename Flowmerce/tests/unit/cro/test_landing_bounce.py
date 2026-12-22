@@ -265,3 +265,18 @@ def test_no_page_with_a_sale_gives_no_best_pages() -> None:
     rows = [selling("/x", 5000, 0.0), selling("/y", 10, 0.5)]
     d = landing.bounce_summary("RBP", FOUR_WEEKS, None, shopify_answering(rows, [], []))
     assert d["best"] == []
+
+
+def test_top_and_best_rows_have_the_same_figures_for_the_one_table() -> None:
+    """The Overview's Top pages table (owner, 19 Dec 2026) shows the same columns under Most
+    visited and Best converting, so both lists carry every figure."""
+    now = [{**selling("/a", 5000, 0.02), "added_to_cart_rate": 0.08}, selling("/b", 3000, 0.05)]
+    before = [{**selling("/a", 4000, 0.025), "bounce_rate": 0.4}]
+    d = landing.bounce_summary("RBP", FOUR_WEEKS, BEFORE, shopify_answering(now, before, []))
+    top = {p["path"]: p for p in d["top"]}
+    best = {p["path"]: p for p in d["best"]}
+    assert top == best
+    a = top["/a"]
+    assert (a["sessions"], a["added_to_cart_rate"], a["conversion_rate"]) == (5000, 8.0, 2.0)
+    assert (a["bounce_rate"], a["bounce_change_pts"]) == (50.0, 10.0)
+    assert (a["previous_conversion_rate"], a["conversion_change_pts"]) == (2.5, -0.5)

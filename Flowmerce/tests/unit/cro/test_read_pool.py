@@ -164,7 +164,7 @@ def test_the_first_error_is_raised_when_no_worker_is_free(
 @pytest.fixture
 def slow_home(fake: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     """Home's store reports (test_company's fakes), each taking a round trip."""
-    for name in ("overview", "sales_breakdown", "sales_trend", "conversion_trend"):
+    for name in ("overview", "sales_breakdown", "sales_trend", "conversion_trend", "journey_seen"):
         monkeypatch.setattr(service, name, slowed(getattr(service, name)))
     monkeypatch.setattr(goals, "goal", slowed(goals.goal))
 

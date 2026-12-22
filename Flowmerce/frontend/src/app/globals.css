@@ -338,6 +338,8 @@ h1, h2, h3, h4 { margin: 0; font-weight: 400; }
 .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
 .t th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11.5px; letter-spacing: 0.02em; padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); white-space: nowrap; position: sticky; top: 0; z-index: 1; }
+/* Ads Manager's longer names (19 Dec 2026) take two lines instead of widening the table. */
+.t.ads-names th { white-space: normal; vertical-align: bottom; }
 .t th.sortable { cursor: pointer; user-select: none; }
 .t th.sortable:hover { color: var(--ink); }
 .t td { padding: 10px 12px; border-bottom: 1px solid var(--line-2); vertical-align: middle; }
@@ -1524,6 +1526,8 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 @media (max-width: 1000px) { .ov-two { grid-template-columns: minmax(0, 1fr); } }
 .ov-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 @media (max-width: 640px) { .ov-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Five steps on a phone: the last one takes the whole row, so no half row is left empty. */
+@media (max-width: 640px) { .ov-steps.five > :last-child { grid-column: 1 / -1; } }
 @media (min-width: 641px) { .ov-steps.five { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 .ov-step-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .ov-step-pct { font-size: 15px; color: var(--muted); }
@@ -1644,19 +1648,28 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .hm-c[class*=" h"] { border-color: transparent; }
 .hm-legend { display: flex; align-items: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
 .hm-legend .hm-c { width: 14px; height: 12px; display: inline-block; }
-/* Best hours card: its own height with small fixed boxes (owner, 17 Dec 2026: "thoda small karo"); it no longer
- * stretches to the taller card beside it. "Best pages now" sits under it and, as the column's last section, fills the
- * rest of the height, so the column still ends level with the card beside it (owner rule of 24 Nov 2026). */
-.ov-stack { gap: 18px; }
-.ov-best-path { width: 100%; max-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Top pages (owner, 19 Dec 2026): one line per page, a long address ending in "…" (the full one on hover); on a phone
+ * the address has its own line and its five figures sit under it. */
+.ov-pages { width: 100%; border-collapse: collapse; }
+.ov-pages th { padding: 6px 8px; }
+.ov-pages td { padding: 8px; }
+@media (min-width: 1001px) { .ov-pages th { white-space: nowrap; } }
+.ov-pages tbody tr { border-top: 1px solid var(--line); }
+.ov-page-path { width: 100%; max-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 640px) {
-  .ov-best tr { display: grid; grid-template-columns: minmax(0, 1fr) 60px 68px 108px; }
-  .ov-best tr > :first-child { grid-column: 1 / -1; }
-  .ov-best tr > :nth-child(2) { grid-column: 2; }
-  .ov-best-path { max-width: none; white-space: normal; overflow-wrap: anywhere; }
+  .ov-pages tr { display: grid; grid-template-columns: 64fr 62fr 48fr 48fr 58fr; column-gap: 4px; }
+  .ov-pages .ov-pts { display: none; }
+  .ov-pages tr > :first-child { grid-column: 1 / -1; }
+  .ov-pages th, .ov-pages td { padding-left: 0; padding-right: 0; }
+  .ov-pages thead tr { align-items: end; }
+  .ov-pages td:first-child { padding-bottom: 0; }
+  .ov-page-path { max-width: none; white-space: normal; overflow-wrap: anywhere; }
 }
-/* With no Best pages card (no page has enough visits and a sale, an error, an older server) Best hours is the column's
- * last section and grows: then its day rows grow with it, as before, instead of leaving blank space in the card. */
+.ov-journey-sub { font-size: 15px; margin: 0 0 10px; }
+.hb-journey { margin: 0 0 14px; }
+/* Best hours is its column's only card since "Best pages now" moved into Top pages (19 Dec 2026): it fills the column, its
+ * day rows growing with it, so it ends level with the card beside it (owner rule of 24 Nov 2026) without blank space. */
+.ov-stack { gap: 18px; }
 .ov-stack > .ov-heat-card:last-child { display: flex; flex-direction: column; }
 .ov-stack > .ov-heat-card:last-child .heatmap-wrap { flex: 1 1 auto; display: flex; }
 .ov-stack > .ov-heat-card:last-child .heatmap { flex: 1 1 auto; }
@@ -2387,7 +2400,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
     font-size: 13px; white-space: normal; }
   .ads-cmp-table td:first-child { grid-column: 1 / -1; flex-direction: row; justify-content: flex-start; max-width: none; }
   .ads-cmp-sub { display: none; }
-  .ads-cmp-table td:not(:first-child)::before { content: attr(data-label); font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .ads-cmp-table td:not(:first-child)::before { content: attr(data-label); text-align: left; font-size: 11.5px; font-weight: 600; color: var(--muted); }
   .ads-cmp-table .ads-cmp-total { background: var(--surface-2); }
   .ads-cmp-table .ads-cmp-total td { background: none; }
   .ads-cmp-table .ads-cmp-off td:last-child { grid-column: 1 / -1; }
@@ -3340,8 +3353,8 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .tt-team-row > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
 }
 
-/* ---------- Ads > Audiences (owner, 18 Dec 2026): four answers, an age and gender grid, lists with a Meta ROAS bar.
-   The server names each row's colour ("tone"): above / below the list's Meta ROAS, weak, no_sale, unjudged. ---------- */
+/* ---------- Ads > Audiences (owner, 18 Dec 2026): four answers, an age and gender grid, lists with a Purchase ROAS bar.
+   The server names each row's colour ("tone"): above / below the list's Purchase ROAS, weak, no_sale, unjudged. ---------- */
 .aud-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
 .aud-top .select { min-width: 200px; font-weight: 600; }
 .aud-how { flex-basis: 100%; color: var(--muted); }
