@@ -58,6 +58,7 @@ export function IdeaBank({ brand, q, archived, setArchived, page, setPage, onSav
             {i.format ? <Pill>{labelOf(d.lists, 'format', i.format)}</Pill> : null}
             {i.purpose ? <Pill tone="info">{labelOf(d.lists, 'purpose', i.purpose)}</Pill> : null}
             {i.source === 'playbook' ? <Pill tone="outline">From playbook</Pill> : null}
+            {i.source === 'Flowmerce' ? <Pill tone="outline">From Flowmerce</Pill> : null}
           </div>
           {i.hooks?.length ? <span className="small">Hook: &ldquo;{i.hooks[0]}&rdquo;</span> : null}
           {i.description ? <span className="muted small">{i.description}</span> : null}

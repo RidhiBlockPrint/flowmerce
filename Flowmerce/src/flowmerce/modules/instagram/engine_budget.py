@@ -1,0 +1,58 @@
+"""What the Instagram content engine may spend on Claude (owner, 22 Dec 2026, decision E2;
+docs/plans/instagram-content-engine.md, section 7): its own $10 a week inside the shared weekly
+limit, and only while the week's blogs still fit.
+
+Error strategy: a refusal is loud (HttpError 429 'daily_limit' with the figures), and it comes
+before any money is spent: `check` is asked for the whole Monday read first, then for each call.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Final
+
+from ..creative import agent_budget
+from ..seo.integrations import claude
+from ..seo.services import ai_budget
+from ..seo.util import HttpError
+
+STUDY: Final = "instagram_study"
+FINDINGS: Final = "instagram_findings"
+IDEAS: Final = "instagram_ideas"
+KINDS: Final = (STUDY, FINDINGS, IDEAS)
+# One Monday read: US trends, similar brands, the check against the pages, one idea list a store.
+READ: Final = (STUDY, STUDY, FINDINGS, IDEAS, IDEAS)
+ENGINE_WEEKLY_USD: Final = 10.0
+
+
+def read_usd() -> float:
+    """What one Monday read may cost at most, in US dollars."""
+    return round(sum(ai_budget.ESTIMATE_USD[k] for k in READ), 2)
+
+
+def check(kinds: tuple[str, ...]) -> None:
+    """Refuse (HTTP 429) these calls together when they do not fit the engine's own week or would
+    take the money kept for blogs."""
+    need = sum(ai_budget.ESTIMATE_USD[k] for k in kinds)
+    used = agent_budget.spent(KINDS)
+    if used + need > ENGINE_WEEKLY_USD:
+        raise HttpError(
+            429,
+            f"Instagram's own Claude limit for this week is used (${used:.2f} of "
+            f"${ENGINE_WEEKLY_USD:.2f}; this needs about ${need:.2f}). It starts again on Monday.",
+            "daily_limit",
+        )
+    agent_budget.check_blogs_first(need, "Instagram")
+
+
+def record(brand: str, kind: str) -> float:
+    """Count the Claude call that just ran on this thread; what it cost."""
+    return float(ai_budget.record(claude.take_usage(), brand, kind))
+
+
+def state() -> dict[str, Any]:
+    """The engine's spending this week, for the page."""
+    return {
+        "spent_usd": round(agent_budget.spent(KINDS), 2),
+        "limit_usd": ENGINE_WEEKLY_USD,
+        "read_usd": read_usd(),
+    }

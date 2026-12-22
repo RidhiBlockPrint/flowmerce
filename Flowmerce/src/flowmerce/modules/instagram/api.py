@@ -22,6 +22,10 @@ Gift orders (docs/plans/instagram-gift-orders.md), TEST ONLY, live under /api/in
 behind INSTAGRAM_GIFT_ORDERS (404 while it is off). Making and cancelling are changes, so View only
 is refused by the section lock. The body of a save carries a delivery address and a packing-slip
 note: neither is ever put in the audit line, which names the order number only.
+This week's ideas (docs/plans/instagram-content-engine.md, part A) are behind
+INSTAGRAM_CONTENT_ENGINE: /content answers them beside the board, and approve, pass and read-again
+are changes, so View only is refused by the section lock. read-again spends money (engine_budget.py
+says how much at most).
 """
 
 from __future__ import annotations
@@ -41,6 +45,9 @@ from . import (
     collab_service,
     creator_frame,
     creator_service,
+    engine,
+    engine_data,
+    engine_ideas,
     gift_service,
     sales,
     sales_service,
@@ -48,6 +55,7 @@ from . import (
 )
 from .config import (
     calendar_on,
+    content_engine_on,
     content_page_on,
     creator_work_on,
     gift_orders_on,
@@ -113,6 +121,21 @@ def _creator_call[T](fn: Callable[[], T]) -> T:
         raise HttpError(503, MISSING_CREATOR_TABLES, "schema_missing") from None
 
 
+def _engine_call[T](fn: Callable[[], T]) -> T:
+    """As _call, for this week's ideas: switched off with INSTAGRAM_CONTENT_ENGINE too, and missing
+    tables or columns name its SQL file."""
+    if calendar_on() and not content_engine_on():
+        off = "This week's ideas are switched off (INSTAGRAM_CONTENT_ENGINE)."
+        raise HttpError(404, off, "not_found")
+    try:
+        return _call(fn)
+    except HttpError as e:
+        if e.code != "schema_missing":
+            raise
+        missing = f"Run {engine_data.SQL_FILE} in Supabase, then reload."
+        raise HttpError(503, missing, "schema_missing") from None
+
+
 def _fields(body: dict[str, Any]) -> str:
     """The audit line's summary: the fields a save changed."""
     return ", ".join(sorted(k for k in body if k != "version"))[:200]
@@ -167,7 +190,17 @@ def content(request: Request, brand: str = "all") -> dict[str, Any]:
     if not content_page_on():
         off = "The Content page is switched off (INSTAGRAM_CONTENT_PAGE)."
         raise HttpError(404, off, "not_found")
-    return _call(lambda: service.content_page(brand, _now()))
+    page = engine_ideas.content_page if content_engine_on() else service.content_page
+    return _call(lambda: page(brand, _now()))
+
+
+@instagram.post("/content/read-again")
+def read_ideas_again(request: Request) -> dict[str, Any]:
+    """Read the web and write this week's ideas now, in the background."""
+    user = require_perm(request, "view")
+    _engine_call(lambda: engine.start(_who(user), _now()))
+    audit(user, "instagram.ideas_read", "ig_research", "week")
+    return {"running": True}
 
 
 @instagram.get("/ideas")
@@ -298,10 +331,30 @@ def create_idea(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any
 def update_idea(request: Request, idea_id: str, body: dict[str, Any] = _BODY) -> dict[str, Any]:
     """Change an idea, or archive / bring it back."""
     user = require_perm(request, "view")
-    out = _call(lambda: service.update_idea(idea_id, body, _who(user), _now()))
+    change = engine_ideas.change_idea if content_engine_on() else service.update_idea
+    out = _call(lambda: change(idea_id, body, _who(user), _now()))
     i = out["idea"]
     fields = ", ".join(sorted(k for k in body if k != "version"))[:200]
     audit(user, "instagram.idea_change", "ig_idea", i["id"], _brand(i), summary=fields)
+    return out
+
+
+@instagram.post("/ideas/{idea_id}/approve")
+def approve_idea(request: Request, idea_id: str, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Approve one of this week's ideas: it becomes a post in the calendar."""
+    user = require_perm(request, "view")
+    out = _engine_call(lambda: engine_ideas.approve(idea_id, body, _who(user), _now()))
+    summary = f"{out['title'][:100]}: {out['publish_day']}"
+    audit(user, "instagram.idea_approve", "ig_idea", idea_id, out["brand"], summary=summary)
+    return out
+
+
+@instagram.post("/ideas/{idea_id}/pass")
+def pass_idea(request: Request, idea_id: str, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Pass on one of this week's ideas, with an optional reason."""
+    user = require_perm(request, "view")
+    out = _engine_call(lambda: engine_ideas.pass_on(idea_id, body, _who(user)))
+    audit(user, "instagram.idea_pass", "ig_idea", out["id"], out["brand"])
     return out
 
 

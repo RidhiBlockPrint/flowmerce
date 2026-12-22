@@ -22,6 +22,34 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 - "Other" and untagged ads come last on Insights and get no verdict.
 - Way back: remove `CREATIVE_TAG_DETAILS` and restart. Saved tags stay.
 
+## 2026-12-22 (Instagram > Content: this week's ideas, content engine part A)
+
+### Added
+- **This week's ideas on Instagram > Content** (owner, 22 Dec 2026: "Yes, build part A"; plan
+  `docs/plans/instagram-content-engine.md`), behind `INSTAGRAM_CONTENT_ENGINE`, off everywhere. Every Monday from 8:00
+  India time Flowmerce studies US trends and similar brands with Claude's web search and writes 8 ideas a store, each
+  with who it is for, why now with its links, our own figure, what similar brands do, how ours differs, real products and
+  a free posting day. One press on Approve makes the post, its Idea step done and the reasons in its notes. Change, Add a
+  suggestion and Pass (with an optional reason the next read is told) are the other choices. "Read again" asks first,
+  with its cost.
+- **Nothing unproven reaches the team.** Flowmerce opens every linked page itself; a finding stays only when an exact
+  quote and its figures are on that page. An idea is left out when it has no confirmed source or figure of ours, uses a
+  product the store does not sell, makes an unconfirmed claim, puts our own sales or search figures in the words to
+  film, does not fit the season it posts in, names a protected event or another brand, or repeats an idea or post of
+  the last 90 days or of the other store.
+- **A failed read does not pay twice.** The confirmed study is stored at once and the next try that week starts from it;
+  a read that lost the week to a newer one stops before it writes another idea list.
+- `seo/integrations/claude_search.py`: Claude's web search as a helper, limited per call, US location.
+- SQL `new-database-sql/instagram_content_engine.sql` (one new table, 12 optional columns on `ig_idea`) and its rollback.
+  Not run yet.
+
+### Changed
+- The Claude budget counts the web search fee ($0.01 a search) and shows Instagram ideas as a line of its own. The rule
+  that keeps money for the blogs is now shared by the Creative agent and Instagram (`agent_budget.check_blogs_first`).
+- The retry loop of a Claude call is one helper used by both kinds of call (`claude.with_retries`); it behaves as before.
+
+Way back: switch off `INSTAGRAM_CONTENT_ENGINE` (Content is as before; approved posts stay), or revert this one commit.
+
 ## 2026-12-22 (CRO > Homepage ideas: the demo's last read time stands still)
 
 ### Fixed

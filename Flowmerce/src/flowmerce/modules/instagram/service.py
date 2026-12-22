@@ -24,11 +24,12 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Final
 from zoneinfo import ZoneInfo
 
-from ..shipping.supabase import SupabaseError
-from . import checks, data, week_series, workflow
+from ..shipping.supabase import Page, SupabaseError
+from . import checks, data, engine_data, week_series, workflow
 from .config import (
     BRANDS,
     TEAM_TIMEZONE,
+    content_engine_on,
     creator_work_on,
     new_look_on,
     stage_panel_on,
@@ -220,17 +221,35 @@ def _work_part(
 
 def _ideas_part(stores: list[dict[str, Any]], archived: bool, page: int) -> dict[str, Any]:
     """One page of the idea bank, newest change first, without the frame."""
-    store_id = stores[0]["id"] if len(stores) == 1 else None
-    found = data.ideas(
-        stores[0]["workspace_id"],
-        store_id,
-        archived=archived,
-        offset=page * PAGE_SIZE,
-        limit=PAGE_SIZE,
-    )
+    found = _bank(stores, archived, page)
     ideas = [{**i, "brand": _brand_of(i.get("store_id"))} for i in found.rows]
     total = found.total or len(ideas)
     return {"ideas": ideas, "total": total, "page": page, "page_size": PAGE_SIZE}
+
+
+def _bank(stores: list[dict[str, Any]], archived: bool, page: int) -> Page:
+    """The idea bank's rows. The content engine's own ideas are shown above the board instead
+    (engine_ideas.py): off, none of them is in the bank; on, the passed ones are in the archive."""
+
+    def read(also: list[tuple[str, str]]) -> Page:
+        return data.ideas(
+            stores[0]["workspace_id"],
+            stores[0]["id"] if len(stores) == 1 else None,
+            archived=archived,
+            offset=page * PAGE_SIZE,
+            limit=PAGE_SIZE,
+            also=also,
+        )
+
+    if not content_engine_on():
+        return read(engine_data.TEAMS_ONLY)
+    try:
+        return read(engine_data.ARCHIVE_ONLY if archived else engine_data.BANK_ONLY)
+    except SupabaseError as e:
+        if not engine_data.not_set_up(e):
+            raise
+        log.warning("Instagram: %s is not run yet; Content works without it.", engine_data.SQL_FILE)
+        return read(engine_data.TEAMS_ONLY)
 
 
 def post_page(post_id: str, now: datetime) -> dict[str, Any]:
@@ -323,9 +342,12 @@ def _filled(
     }
 
 
-def _insert_post(body: dict[str, Any], frame: dict[str, Any], by: str) -> str:
-    """Store a new post and its six steps (create_post and fill_month); its id. With the calmer
-    panel on, a Story's Script starts Skipped (workflow.SKIPPED_AT_START)."""
+def _insert_post(
+    body: dict[str, Any], frame: dict[str, Any], by: str, done: tuple[str, ...] = ()
+) -> str:
+    """Store a new post and its six steps (create_post, fill_month and an approved idea, whose Idea
+    step is already `done`); its id. With the calmer panel on, a Story's Script starts Skipped
+    (workflow.SKIPPED_AT_START)."""
     post_id = _id(body.get("id"), "post")
     store = _one_store(body.get("brand"))
     fields = _post_fields(body, frame, creating=True)
@@ -352,7 +374,8 @@ def _insert_post(body: dict[str, Any], frame: dict[str, Any], by: str) -> str:
             "step": s,
             "due_on": due[s].isoformat(),
             "owner_id": _optional_id(owners.get(s), "person"),
-            "state": workflow.starting_state(fields["format"], s) if calmer else workflow.TODO,
+            "state": _starting_state(fields["format"], s, calmer, done),
+            "done_on": frame["today"] if s in done else None,
             "updated_by": by,
         }
         for s in workflow.STEPS
@@ -371,6 +394,12 @@ def _insert_post(body: dict[str, Any], frame: dict[str, Any], by: str) -> str:
     )
     data.add_history(store["workspace_id"], "post", post_id, {"created": fields["title"]}, by)
     return post_id
+
+
+def _starting_state(fmt: str, step: str, calmer: bool, done: tuple[str, ...]) -> str:
+    if step in done:
+        return workflow.DONE
+    return workflow.starting_state(fmt, step) if calmer else workflow.TODO
 
 
 def update_post(post_id: str, body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
@@ -479,11 +508,18 @@ def create_idea(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
     return _idea_answer(idea_id)
 
 
-def update_idea(idea_id: str, body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
-    """Change an idea's fields, its brand, or archive / bring it back."""
+def update_idea(
+    idea_id: str,
+    body: dict[str, Any],
+    by: str,
+    now: datetime,
+    extra: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Change an idea's fields, its brand, or archive / bring it back. `extra` holds the content
+    engine's own fields, already checked (engine_ideas.change_idea)."""
     stores = _stores("all")
     idea = data.idea(_id(idea_id, "idea")) or _missing("idea", idea_id)
-    values = _idea_fields(body, creating=False)
+    values = {**_idea_fields(body, creating=False), **(extra or {})}
     if "brand" in body:
         values["store_id"] = _idea_store(body.get("brand"))
     if not values:

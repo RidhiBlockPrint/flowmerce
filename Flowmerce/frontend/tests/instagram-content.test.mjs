@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { CONTENT_COLUMNS, IG_ROWS, PAGE_TABS, lastPage, pageFor, stepHref } from '../src/lib/instagram.js';
+import { CONTENT_COLUMNS, IG_ROWS, PAGE_TABS, engineStatus, lastPage, pageFor, stepHref } from '../src/lib/instagram.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const board = read('../src/components/instagramContent.jsx');
@@ -110,4 +110,51 @@ test('the long lists read whole show 15 rows a page', () => {
     assert.equal(paged('Collabs'), 1, "the results' creator table");
     assert.equal(paged('Creators'), 2, "a creator's gift rounds and history");
     assert.equal(paged('Post'), 1, "a post's history");
+});
+
+// This week's ideas (owner, 22 Dec 2026; docs/plans/instagram-content-engine.md, part A).
+const engine = read('../src/components/instagramEngine.jsx');
+const week = (over) => ({ running: false, ready: true, error: null, left_out: 0, finished_at: '2026-12-21T03:00:00Z', ideas: [], ...over });
+
+test("the ideas' line says what a person should know next", () => {
+    assert.match(engineStatus(week({ running: true, error: 'x' })), /Reading US trends/);
+    assert.match(engineStatus(week({ ready: false, error: 'No money' })), /did not finish.*Updates/);
+    assert.match(engineStatus(week({ ready: false, cannot_read: 'No brand guide' })), /is waiting.*Updates/);
+    assert.match(engineStatus(week({ cannot_read: 'No money' })), /to decide/, 'a finished week is not waiting');
+    assert.match(engineStatus(week({ ready: false })), /every Monday at 8:00, India time/);
+    assert.match(engineStatus(week({ ideas: [1, 2], left_out: 3 })), /^2 to decide .* 3 left out by the checks$/);
+    assert.doesNotMatch(engineStatus(week()), /left out/, 'nothing left out is not mentioned');
+});
+
+test("this week's ideas come with the board's one request and only when the server sends them", () => {
+    assert.match(board, /ideas\.data\?\.engine \? <WeekIdeas /);
+    assert.doesNotMatch(engine, /useApi\(/);
+    assert.match(engine, /if \(!running\) return undefined;/, 'nothing is asked again while no read runs');
+});
+
+test('spending asks first with the cost, and approving sends the day and version the person saw', () => {
+    assert.match(engine, /costs up to \$\{cost\.toFixed\(2\)\}/);
+    assert.match(engine, /\/approve`, \{ publish_day: idea\.proposed_day, version: idea\.version \}/);
+    assert.match(engine, /\{ suggestion: text, proposed_day: idea\.proposed_day, version: idea\.version \}/, 'a suggestion keeps the day shown');
+    assert.match(engine, /\/pass`, \{ reason: text, version: idea\.version \}/);
+});
+
+test('a person who cannot press Read now is still told why the read waits', () => {
+    assert.match(engine, /!engine\.ready && !engine\.error \? engine\.cannot_read/);
+    assert.match(engine, /\{waiting \? <Notice [^>]*>\{waiting\}/);
+});
+
+test('new ideas arriving do not close a dialog somebody is typing in', () => {
+    const card = engine.slice(engine.indexOf('function WeekIdea('), engine.indexOf('function IdeaDialog('));
+    assert.doesNotMatch(card, /<(ChangeIdea|OneBox|IdeaDialog)/, 'the dialogs belong to the list, not to a card');
+    assert.match(board, /if \(board\.error && !ideas\.data\?\.engine\) return <IgError/, 'nor does one lost refresh');
+    assert.match(board, /const lastRead = \{ \.\.\.board, error: null \};/);
+    assert.doesNotMatch(board, /partOf\(board/, 'no column takes over the error of a lost refresh');
+    assert.match(engine, /\{open \? <IdeaDialog open=\{open\}/);
+});
+
+test('a source is only ever a link to an https page, opened without handing over this one', () => {
+    assert.match(engine, /s\.url\?\.startsWith\('https:\/\/'\)/);
+    assert.match(engine, /rel="noopener noreferrer nofollow"/);
+    assert.doesNotMatch(engine, /dangerouslySetInnerHTML/);
 });

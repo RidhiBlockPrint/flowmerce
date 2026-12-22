@@ -3635,6 +3635,17 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
    goes, two by two on a middle width, one under the other on a phone. Columns share a height, so the board has no
    ragged gaps; a narrow column puts a row's dots, person and buttons under its title. */
 .ig-board-frame { container-type: inline-size; }
+/* This week's ideas above the board (owner, 22 Dec 2026; docs/plans/instagram-content-engine.md). */
+.ig-week { margin: 0 0 16px; }
+.ig-week-grid { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 16px; }
+.ig-week-idea { flex: 1 1 320px; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; border: 1px solid var(--line-2); border-radius: 12px; }
+.ig-week-idea h3 { margin: 0; font-size: 15px; line-height: 1.35; }
+.ig-week-idea p { margin: 0; font-size: 13px; line-height: 1.5; }
+.ig-week-idea dl { margin: 0; display: grid; gap: 8px; font-size: 13px; line-height: 1.45; }
+.ig-week-idea dt { color: var(--muted); font-size: 12px; }
+.ig-week-idea dd { margin: 0; overflow-wrap: anywhere; }
+.ig-week-source { margin-right: 8px; text-decoration: underline; }
+.ig-week-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line-2); display: grid; gap: 8px; }
 .ig-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
 .ig-board-col { display: flex; flex-direction: column; min-width: 0; scroll-margin-top: 72px; container-type: inline-size; }
 .ig-board-col > .card { flex: 1; margin: 0; }

@@ -18,7 +18,9 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Callable
 from datetime import date
+from typing import Any
 
 from ..config import BrandConfig, config
 from ..services.knowledge import brand_knowledge   # a leaf module: it only reads the brand's files
@@ -95,30 +97,15 @@ def _classify(e: Exception) -> ClaudeError:
     return ClaudeError(f"Unexpected Claude error: {type(e).__name__}", "server")
 
 
-def _structured(system: str | list[dict], prompt: str | list[dict], schema: dict, effort: str, max_tokens: int = 32000,
-                model: str | None = None) -> tuple[dict, str]:
-    """`prompt` is text, or a list of content blocks (text and images) for a request that shows Claude pictures.
-    `model` overrides CLAUDE_MODEL for one call (Creative's tagging uses a smaller model). Haiku has no server-side
-    refusal fallback, so the fallback parameter is only sent to the other models."""
+def with_retries(send: Callable[[], Any]) -> tuple[Any, int]:
+    """Send one request and return (Claude's message, the number of tries). Only what is safe to repeat is sent again
+    (see the module note). Shared by _structured and by the web search (claude_search.py)."""
     import anthropic
-    client = _get_client()
-    extra: dict = {"output_config": {"effort": effort, "format": {"type": "json_schema", "schema": schema}}}
-    use_model = model or config.claude_model
-    use_fallbacks = config.claude_fallbacks and not use_model.startswith("claude-haiku")
-    params = dict(model=use_model, max_tokens=max_tokens, thinking={"type": "adaptive"}, system=system,
-                  messages=[{"role": "user", "content": prompt}])
-    started, attempt, message = time.monotonic(), 0, None
+    attempt = 0
     while True:
         attempt += 1
         try:
-            if use_fallbacks:
-                extra["fallbacks"] = "default"
-                with client.beta.messages.stream(**params, betas=["server-side-fallback-2026-07-01"], extra_body=extra) as stream:
-                    message = stream.get_final_message()
-            else:
-                with client.messages.stream(**params, extra_body=extra) as stream:
-                    message = stream.get_final_message()
-            break
+            return send(), attempt
         except anthropic.AnthropicError as e:
             err = _classify(e)
             if not err.retryable or attempt > config.claude_max_retries:
@@ -127,6 +114,30 @@ def _structured(system: str | list[dict], prompt: str | list[dict], schema: dict
             wait = min(MAX_BACKOFF_SECONDS, err.retry_after if err.retry_after is not None else 2.0 ** attempt)
             log.info("Claude call retrying after %s: attempt %d, waiting %.1fs", err.kind, attempt, wait)
             time.sleep(wait)
+
+
+def _structured(system: str | list[dict], prompt: str | list[dict], schema: dict, effort: str, max_tokens: int = 32000,
+                model: str | None = None) -> tuple[dict, str]:
+    """`prompt` is text, or a list of content blocks (text and images) for a request that shows Claude pictures.
+    `model` overrides CLAUDE_MODEL for one call (Creative's tagging uses a smaller model). Haiku has no server-side
+    refusal fallback, so the fallback parameter is only sent to the other models."""
+    client = _get_client()
+    extra: dict = {"output_config": {"effort": effort, "format": {"type": "json_schema", "schema": schema}}}
+    use_model = model or config.claude_model
+    use_fallbacks = config.claude_fallbacks and not use_model.startswith("claude-haiku")
+    params = dict(model=use_model, max_tokens=max_tokens, thinking={"type": "adaptive"}, system=system,
+                  messages=[{"role": "user", "content": prompt}])
+
+    def send():
+        if use_fallbacks:
+            extra["fallbacks"] = "default"
+            with client.beta.messages.stream(**params, betas=["server-side-fallback-2026-07-01"], extra_body=extra) as stream:
+                return stream.get_final_message()
+        with client.messages.stream(**params, extra_body=extra) as stream:
+            return stream.get_final_message()
+
+    started = time.monotonic()
+    message, attempt = with_retries(send)
     u = getattr(message, "usage", None)
     _usage.last = {"model": message.model, "requestId": getattr(message, "_request_id", None), "attempts": attempt,
                    "inputTokens": getattr(u, "input_tokens", None), "outputTokens": getattr(u, "output_tokens", None),

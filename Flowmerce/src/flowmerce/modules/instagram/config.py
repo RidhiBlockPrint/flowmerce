@@ -84,6 +84,18 @@ def content_page_on() -> bool:
     return on and calendar_on()
 
 
+def content_engine_on() -> bool:
+    """This week's ideas on Instagram > Content (owner, 22 Dec 2026; plan:
+    docs/plans/instagram-content-engine.md, part A): once a week Flowmerce reads what is current in
+    the United States with Claude and proposes ideas, which a person approves. It spends money (at
+    most $10 a week) and sends the brand guides to Claude. Off until INSTAGRAM_CONTENT_ENGINE=on,
+    and only while the Content page and the calmer post panel are on. Run
+    new-database-sql/instagram_content_engine.sql first. Switched off, the ideas leave Content and
+    the weekly job stops; they and the posts made from them stay stored."""
+    on = (os.environ.get("INSTAGRAM_CONTENT_ENGINE") or "").strip().lower() in SWITCH_ON_WORDS
+    return on and content_page_on() and stage_panel_on()
+
+
 def gift_orders_on() -> bool:
     """Instagram > Gift orders, TEST ONLY (owner, 21 Dec 2026; plan:
     docs/plans/instagram-gift-orders.md): the social media team makes a gift order for a round, as

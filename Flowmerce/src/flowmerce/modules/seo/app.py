@@ -204,6 +204,15 @@ def _start_ads_scheduler() -> None:
         print(f"Ads background job not started:\n{traceback.format_exc()}")
 
 
+def _start_instagram_ideas() -> None:
+    """The weekly Instagram ideas read (owner, 22 Dec 2026); does nothing while INSTAGRAM_CONTENT_ENGINE is off."""
+    try:
+        from ..instagram import engine
+        engine.start_background()
+    except Exception:  # noqa: BLE001 - a broken optional module must never stop SEO
+        print(f"Instagram weekly ideas not started:\n{traceback.format_exc()}")
+
+
 def _start_creative_agent() -> None:
     try:
         from ..creative import agent
@@ -303,5 +312,6 @@ def startup(with_scheduler: bool = True) -> FastAPI:
         _start_cro_scheduler()
         _start_ads_scheduler()
         _start_creative_agent()
+        _start_instagram_ideas()
         _start_sync_jobs()
     return app

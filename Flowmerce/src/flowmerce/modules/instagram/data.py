@@ -17,6 +17,7 @@ Only the new database has these tables; elsewhere every function raises Supabase
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -273,14 +274,16 @@ def ideas(
     archived: bool,
     offset: int,
     limit: int,
+    also: Sequence[tuple[str, str]] = (),
     c: SupabaseClient | None = None,
 ) -> Page:
     """A page of ideas, newest change first: the brand's own and those for both brands (all of them
-    when `store_id` is None)."""
+    when `store_id` is None). `also` narrows it further (engine_data.BANK_ONLY)."""
     params = [
         ("select", IDEA_COLUMNS),
         ("workspace_id", f"eq.{workspace_id}"),
         ("archived", f"eq.{str(archived).lower()}"),
+        *also,
         ("order", "updated_at.desc"),
     ]
     if store_id:

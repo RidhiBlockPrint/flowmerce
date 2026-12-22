@@ -7,6 +7,8 @@
  *                 Opening it is one request (GET /api/instagram/content): the first page of every column, each part
  *                 filed under its own address, so a column's Previous / Next asks only for that column.
  *                 `column` (from an old page's address) brings that column into view.
+ *   WeekIdeas     above the board while INSTAGRAM_CONTENT_ENGINE is on (owner, 22 Dec 2026): the ideas Flowmerce wrote
+ *                 this week, waiting for a decision; they come with the same request.
  *   Each column is the same card as its old page (IdeaBank, WorkList), with the same buttons, 15 rows a page.
  * A save in any column reloads the whole board, since a step marked Done moves to the next column.
  * Errors as on those pages: a failed read shows the shared error box with Retry, the tables missing go to Updates;
@@ -15,8 +17,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { partOf, qs, useApi } from '../lib/api';
 import { CONTENT_COLUMNS } from '../lib/instagram';
+import { WeekIdeas } from './instagramEngine';
 import { IdeaBank, ideasPath } from './instagramIdeas';
 import { IgError, WorkList, useReloadAfterPost, workPath } from './instagramWork';
+import { Notice } from './notices';
 import { LoadingBlock } from './ui';
 
 const WORK_COLUMNS = CONTENT_COLUMNS.filter((c) => c !== 'ideas');
@@ -28,13 +32,20 @@ export function ContentPage({ brand, column }) {
     const focused = useRef(null);
     const ready = !!board.data;
     useEffect(() => { if (ready) focused.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, [ready]);
-    if (board.error) return <IgError error={board.error} onRetry={board.reload}/>;
+    // While this week's ideas are shown the board refreshes itself, so one lost refresh keeps what is on screen: the
+    // columns get the last good read without its error (a column's own error still shows in that column).
+    const lastRead = { ...board, error: null };
+    const ideas = partOf(lastRead, 'ideas');
+    if (board.error && !ideas.data?.engine) return <IgError error={board.error} onRetry={board.reload}/>;
     if (!ready) return <LoadingBlock rows={8}/>;
     const place = (c) => ({ className: `ig-board-col${c === column ? ' is-focus' : ''}`, ref: c === column ? focused : null });
-    return (<div className="ig-board-frame"><div className="ig-board">
-      <section {...place('ideas')}><IdeasColumn brand={brand} first={partOf(board, 'ideas')} reloadBoard={board.reload}/></section>
+    return (<div className="ig-board-frame">
+      {board.error ? <Notice tone="warn" title="Content could not be refreshed.">{board.error.message} It shows what was read before.</Notice> : null}
+      {ideas.data?.engine ? <WeekIdeas page={ideas.data} reload={board.reload}/> : null}
+      <div className="ig-board">
+      <section {...place('ideas')}><IdeasColumn brand={brand} first={ideas} reloadBoard={board.reload}/></section>
       {WORK_COLUMNS.map((kind) => (<section key={kind} {...place(kind)}>
-        <WorkColumn kind={kind} brand={brand} first={partOf(board, kind)} reloadBoard={board.reload}/>
+        <WorkColumn kind={kind} brand={brand} first={partOf(lastRead, kind)} reloadBoard={board.reload}/>
       </section>))}
     </div></div>);
 }

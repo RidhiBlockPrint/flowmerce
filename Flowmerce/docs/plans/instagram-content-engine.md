@@ -5,9 +5,10 @@ play and video shoot angles ... flowmerce should be able to analyse the current 
 United States and from there should be able to get ideas for our page content for both stores ... the core that we want
 to automate and reduce the human efforts of heavy research."
 
-**Status: E1-E8 approved as recommended (owner, 22 Dec 2026); the sample is made (section 11) and waits for the owner's
-verdict. No screen is built.** It builds on the Content board (`instagram-content-board.md`) and the
-calmer post panel (`instagram-post-panel.md`).
+**Status: E1-E8 approved as recommended (owner, 22 Dec 2026); the sample was made (section 11); part A is built (owner,
+22 Dec 2026: "Yes, build part A"; section 12), off everywhere, its SQL not run. Parts B, C and D wait for the owner's
+yes.** It builds on the Content board (`instagram-content-board.md`) and the calmer post panel
+(`instagram-post-panel.md`).
 
 ## 1. What it means
 
@@ -281,3 +282,27 @@ What parts A and B must add because of this:
    a family recipe.
 5. Checks for season words, for protected event names ("Super Bowl"), for a posting date on every idea, and for two stores
    being given nearly the same idea.
+
+## 12. Part A as built (22 Dec 2026)
+
+One read is five Claude calls: US trends (6 searches at most), similar brands (6 of its own), one call that checks both
+against the pages Flowmerce opened, and one idea list per store. It is refused before anything is spent when Claude, a
+brand guide or the money is missing. At most $3.05 a read by the estimates in `ai_budget.py`; the first real read
+replaces them.
+
+Different from the plan above:
+- The study is four steps, not two calls, because of the sample (section 11, points 1 and 2).
+- A finding needs an exact quote that is on the page. The quote is only for the check and is never shown.
+- US Google searches are asked from Search Console for the US only; the saved ones are worldwide.
+- Left out until they have something to read: the Instagram name on the competitor list (part D) and logged competitor
+  ads (the log is empty).
+- Without a brand guide **no ideas are written at all**, so E8 is needed before part A is switched on at the live
+  server, not only before part B.
+- An untouched idea is put aside when new ones come; an idea somebody changed or commented on stays, on the day its
+  card showed then, however short the notice, until that day has passed.
+- Our own sales and search figures may be the reason for an idea but never its words to film.
+- A try after a failed read starts from the study already paid for; "Read again" after a finished week studies afresh.
+- With the switch off, none of Flowmerce's ideas is in the Idea bank. A passed idea brought back is the team's own.
+
+To switch it on: run `instagram_content_engine.sql`, set `INSTAGRAM_CONTENT_ENGINE=on`, then press "Read now" on
+Content for the first read (about $2 to $3), or wait for Monday where the jobs run.

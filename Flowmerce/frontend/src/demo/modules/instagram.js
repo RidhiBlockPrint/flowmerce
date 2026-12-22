@@ -27,6 +27,7 @@ const PEOPLE = [
   { id: 'b2222222-2222-4222-8222-222222222222', name: 'Ravi (demo)', active: true },
   { id: 'c3333333-3333-4333-8333-333333333333', name: 'Meera (demo)', active: true },
 ];
+const WORK_STEPS = { scripting: ['script'], shoot: ['shoot', 'editing'], verification: ['verification'] };
 const ZONES = { ridhi: 'America/New_York', cpc: 'America/Phoenix' };
 // [brand, title, format, purpose, pillar, post day from today, steps done, owner index, ai]
 const POSTS = [
@@ -84,8 +85,41 @@ function ensure(db) {
     id: uuid(100 + i), brand: 'both', store_id: null, title, description: '', format, purpose, pillar: '', hooks: hook ? [hook] : [],
     products: [], shoot_needs: '', season: '', source: 'playbook', archived: false, version: 1, updated_at: dayAgo(i),
   }));
+  ideas.push(...weekIdeas());
   db.instagram = { posts, ideas, history: [], lists: null, lead_times: null, days_off: [7], lists_version: 0 };
   return db.instagram;
+}
+
+// This week's ideas as the content engine writes them (backend instagram/engine_ideas.py). Made-up trends and pages.
+const WEEK_IDEAS = [
+  ['ridhi', 'One tablecloth, three January suppers', 'reel', 'inspirational', 'The same cloth on a Tuesday soup night, a birthday and a Sunday lunch, cut on the table edge.',
+    'A US home cook who hosts small dinners in winter', 'Magazines report smaller suppers at home this winter.', 'Brands open on the finished table, then show it being laid.', 'We never clear the crumbs: the cloth is used, not staged.'],
+  ['cpc', 'Napkins you fold wrong on purpose', 'reel', 'educational', 'Hands fold a napkin badly, then show the one fold that hides it.',
+    'Someone setting a first table for guests', 'Table setting guides are being read again after the holidays.', '', 'We start with the mistake, not the perfect fold.'],
+  ['ridhi', 'The quilt side nobody shows', 'image', 'product', 'A quilt turned back at the corner so both prints show.',
+    'A shopper changing one thing in the bedroom', 'Our quilts are what US shoppers searched for most this month.', '', 'The back is the subject.'],
+];
+function weekIdeas() {
+  return WEEK_IDEAS.map(([brand, title, format, purpose, description, who_for, why_now, pattern, difference], i) => ({
+    id: uuid(300 + i), brand, store_id: null, title, description, format, purpose, pillar: '', hooks: [], products: [{ id: `demo-${i}`, title: 'Marigold Vine Tablecloth (demo)' }],
+    shoot_needs: '', season: '', source: 'Flowmerce', archived: false, version: 1, updated_at: dayAgo(0), engine_state: 'proposed', who_for, why_now, pattern, difference,
+    own_figure: i === 2 ? 'Marigold Reversible Quilt: 41 sold in the last 90 days' : '', suggestion: '', proposed_day: day(18 + i), post_id: null,
+    sources: [{ kind: 'trend', title: 'Small suppers are back (demo)', url: 'https://example.com/small-suppers', site: 'example.com' },
+      ...(pattern ? [{ kind: 'pattern', title: 'How home brands open a video (demo)', url: 'https://example.org/opening', site: 'example.org' }] : [])],
+  }));
+}
+const bankIdeas = (ig, brand, archived) => ig.ideas.filter((i) => i.archived === archived && (!i.engine_state || i.engine_state === 'passed')
+  && (i.brand === 'both' || forBrand(brand)(i)));
+const enginePart = (ig, brand) => ({
+  available: true, week: today(), running: false, ready: true, finished_at: dayAgo(0), error: null, left_out: 4, notes: [], cannot_read: 'The demo does not read the web.',
+  budget: { spent_usd: 2.4, limit_usd: 10, read_usd: 3.05 }, ideas: clone(ig.ideas.filter((i) => i.engine_state === 'proposed' && forBrand(brand)(i))),
+});
+function findWeekIdea(ig, id, version) {
+  const idea = ig.ideas.find((i) => i.id === id);
+  if (!idea) throw new DemoError(404, 'No such idea; reload the page.', 'not_found');
+  if (Number(version) !== idea.version) throw new DemoError(409, 'This idea was changed by someone else a moment ago: reload to see it, then try again.', 'conflict');
+  idea.version += 1;
+  return idea;
 }
 
 export function seed(db) { ensure(db); }
@@ -179,7 +213,7 @@ export const routes = [
     return { ...frame(ig), month: query.month, posts, mix, ai: aiByBrand(inMonth, query.brand) };
   }],
   ['GET', '/instagram/work/:kind', ({ params, query, db }) => {
-    const steps = { scripting: ['script'], shoot: ['shoot', 'editing'], verification: ['verification'] }[params.kind];
+    const steps = WORK_STEPS[params.kind];
     if (!steps) throw new DemoError(400, `Unknown work list '${params.kind}'.`, 'bad_request');
     const ig = ensure(db);
     const items = stepItems(ig, query.brand, steps, addDays(today(), 366));
@@ -187,8 +221,27 @@ export const routes = [
   }],
   ['GET', '/instagram/ideas', ({ query, db }) => {
     const ig = ensure(db);
-    const ideas = ig.ideas.filter((i) => i.archived === (query.archived === '1') && (i.brand === 'both' || forBrand(query.brand)(i)));
-    return { ...frame(ig), ideas: clone(ideas), total: ideas.length, page: 0 };
+    const ideas = bankIdeas(ig, query.brand, query.archived === '1');
+    // The engine's ideas come with the open ones, as on the server's Content answer.
+    return { ...frame(ig), ideas: clone(ideas), total: ideas.length, page: 0, ...(query.archived === '1' ? {} : { engine: enginePart(ig, query.brand) }) };
+  }],
+  ['POST', '/instagram/ideas/:id/approve', ({ params, body, db }) => {
+    const ig = ensure(db);
+    const idea = findWeekIdea(ig, params.id, body.version);
+    const due = dueDates(body.publish_day, idea.format);
+    const post = { id: uuid(400 + ig.posts.length), brand: idea.brand, title: idea.title, format: idea.format, purpose: idea.purpose, pillar: '',
+      publish_day: body.publish_day, publish_at: `${body.publish_day}T15:00:00.000Z`, ai_media: false, ai_label_on: false, archived: false, version: 1,
+      hook: '', script: '', shot_list: '', voiceover: '', on_screen_text: '', caption: '', cta: '', hashtags: '', audio: '', alt_text: '',
+      notes: `What happens: ${idea.description}\n\nWhy now: ${idea.why_now}`, products: idea.products, assets: [], read_warnings: [], instagram_url: '', posted_at: null,
+      steps: STEPS.map((s) => ({ step: s, owner_id: null, due_on: due[s], due_by_hand: false, state: s === 'idea' ? 'done' : 'todo', done_on: s === 'idea' ? today() : null })) };
+    ig.posts.push(post);
+    Object.assign(idea, { engine_state: 'approved', post_id: post.id });
+    return { post_id: post.id, brand: idea.brand, title: idea.title, publish_day: body.publish_day };
+  }],
+  ['POST', '/instagram/ideas/:id/pass', ({ params, body, db }) => {
+    const idea = findWeekIdea(ensure(db), params.id, body.version);
+    Object.assign(idea, { engine_state: 'passed', archived: true, pass_reason: body.reason ?? '' });
+    return { id: idea.id, brand: idea.brand };
   }],
   ['GET', '/instagram/posts/:id', ({ params, db }) => postPage(ensure(db), params.id)],
   ['GET', '/instagram/lists', ({ db }) => frame(ensure(db))],
@@ -255,6 +308,7 @@ export const routes = [
     if (!idea) throw new DemoError(404, 'No such idea; reload the page.', 'not_found');
     if (Number(body.version) !== idea.version) throw new DemoError(409, 'This idea was changed by someone else a moment ago: reload to see it, then try again.', 'conflict');
     const { version, ...fields } = body; // eslint-disable-line no-unused-vars
+    if (fields.archived === false && idea.engine_state === 'passed') fields.engine_state = null;
     Object.assign(idea, fields, { version: idea.version + 1, updated_at: new Date().toISOString() });
     return { idea: clone(idea), history: [] };
   }],

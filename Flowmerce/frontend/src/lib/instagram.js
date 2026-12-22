@@ -21,6 +21,20 @@ export const CONTENT_COLUMNS = ['ideas', 'scripting', 'shoot', 'verification'];
 // Every long Instagram list shows 15 rows a page (owner, 21 Dec 2026); the server's pages say their own size.
 export const IG_ROWS = 15;
 
+/** How many of this week's ideas show at once (owner, 22 Dec 2026): a store's whole week. */
+export const ENGINE_ROWS = 8;
+
+/** The line under "This week's ideas": how many wait, when they were read and how many the checks left out. */
+export function engineStatus(engine) {
+    if (engine.running) return 'Reading US trends and writing ideas now: about 10 minutes. You can leave this page.';
+    if (engine.error) return 'This week\u2019s read did not finish. The reason is under Updates.';
+    if (!engine.ready && engine.cannot_read) return 'This week\u2019s read is waiting. The reason is under Updates.';
+    if (!engine.ready) return 'Flowmerce reads US trends every Monday at 8:00, India time.';
+    const waiting = engine.ideas.length;
+    const left = engine.left_out ? ` \u00b7 ${engine.left_out} left out by the checks` : '';
+    return `${waiting} to decide \u00b7 read ${fmtDay(engine.finished_at)}${left}`;
+}
+
 /** The page an address's ?tab= opens, and the Content column it stands for: an old work page's address opens Content
  * at that column while Content is on; Content's address opens Today while it is off; anything unknown opens Today. */
 export function pageFor(asked, contentOn) {
