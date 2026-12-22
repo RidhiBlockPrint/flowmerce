@@ -2,6 +2,15 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Claude: an answer that breaks off is never asked for twice)
+
+### Fixed
+- Newer versions of Claude's library report a line that drops while Claude is answering as a failed connection, which
+  Flowmerce sends again: a blog or web-search request could have been paid for twice, and the message was wrong. Found by
+  GitHub's check of the release (library 2.24; this computer has 2.9). `claude.finished` now tells it apart for every call:
+  "The connection to Claude broke off", never sent again by itself. No switch, no SQL. Undo: revert the commit.
+- One type named in `creative/video_details.py` for the newer type checker (mypy 2.5). Nothing runs differently.
+
 ## 2026-12-22 (Instagram posts: bio reminder, link advice, fewer boxes at Script; INSTAGRAM_CONTENT_ENGINE, off)
 
 ### Added

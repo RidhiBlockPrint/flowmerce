@@ -296,7 +296,8 @@ def _choose(brand: str, row: Row | None, ad_id: str, path: str, by: str) -> Row:
         return _keep(row, values)
     new = {"store": store_for(brand), "ad_id": ad_id, "calls": [], **values}
     try:
-        return _saving(lambda: products.client().insert_returning(VIDEO, new))
+        made: Row = _saving(lambda: products.client().insert_returning(VIDEO, new))
+        return made
     except SupabaseError as e:
         if e.state != "conflict":
             raise

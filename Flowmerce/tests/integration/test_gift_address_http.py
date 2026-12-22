@@ -32,6 +32,12 @@ def app() -> Any:
     return create_app()
 
 
+@pytest.fixture(autouse=True)
+def results_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests are about the address, whatever this computer's own .env switches on."""
+    monkeypatch.setenv("INSTAGRAM_GIFT_RESULTS", "")
+
+
 @pytest.fixture
 def hosted(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(config, "hosted", True)

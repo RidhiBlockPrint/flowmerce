@@ -71,7 +71,7 @@ def search_us(prompt: str, searches: int, max_tokens: int = 16000) -> SearchAnsw
             messages=messages,
             extra_body=extra,
         ) as stream:
-            return stream.get_final_message()
+            return claude.finished(stream)
 
     for _ in range(1 + MAX_CONTINUATIONS):
         message, attempts = claude.with_retries(send)

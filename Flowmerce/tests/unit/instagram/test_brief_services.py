@@ -339,10 +339,15 @@ def test_claude_is_cut_off_on_the_clock_while_it_still_says_it_is_there(
     assert len(asked) == 1
 
 
-def test_a_line_that_drops_is_told_in_words_and_may_have_been_charged(claude_says: Any) -> None:
+@pytest.mark.parametrize("within", [None, 30.0])
+def test_a_line_that_drops_is_told_in_words_and_never_asked_twice(
+    claude_says: Any, monkeypatch: pytest.MonkeyPatch, within: float | None
+) -> None:
+    # None is every blog and tagging call: repeating a half-given answer could be charged twice.
+    monkeypatch.setattr(claude.time, "sleep", lambda _: None)
     asked = claude_says([START], "breaks off")
     with pytest.raises(claude.ClaudeError, match="broke off") as e:
-        claude._structured("s", "p", {}, "medium", within=30.0)
+        claude._structured("s", "p", {}, "medium", within=within)
     assert (e.value.kind, e.value.ambiguous, len(asked)) == ("timeout", True, 1)
 
 

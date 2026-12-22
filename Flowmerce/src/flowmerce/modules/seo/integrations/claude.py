@@ -10,8 +10,8 @@ fallbacks are on by default (CLAUDE_FALLBACKS=false turns them off).
 Failures are raised as ClaudeError (a RuntimeError, so older callers keep working) with a kind, a retryable
 flag and, for rate limits, the server's Retry-After. This module retries only what is safe to retry: rate
 limits, 5xx and connection errors, a bounded number of times with exponential backoff. It never retries
-authentication or invalid-request errors, and it never retries a timeout, because the request may already
-have been processed (the error is marked ambiguous so a person decides)."""
+authentication or invalid-request errors, and it never retries a timeout or an answer that broke off half way,
+because the request may already have been processed and charged (marked ambiguous, so a person decides)."""
 from __future__ import annotations
 
 import json
@@ -119,19 +119,31 @@ def with_retries(send: Callable[[], Any], tries: int | None = None) -> tuple[Any
             time.sleep(wait)
 
 
+def finished(stream: Any) -> Any:
+    """The finished answer of a stream. A line that drops while Claude is answering is never sent again: the answer may
+    already be charged. Newer versions of Claude's library call that a failed connection, which with_retries would
+    repeat, so it is told apart here (22 Dec 2026)."""
+    import anthropic
+    try:
+        return stream.get_final_message()
+    except Exception as e:
+        dropped = isinstance(e, anthropic.APIConnectionError) and not isinstance(e, anthropic.APITimeoutError)
+        if isinstance(e, anthropic.AnthropicError) and not dropped:
+            raise   # Claude said why: with_retries puts it in words
+        raise ClaudeError(f"The connection to Claude broke off ({type(e).__name__}).", "timeout", ambiguous=True) from e
+
+
 def _final(stream: Any, until: float | None) -> Any:
     """The finished answer of a stream. With `until` (time.monotonic) the call is cut off then, whatever Claude still sends."""
     if until is None:
-        return stream.get_final_message()
+        return finished(stream)
     with cut_off_after(stream.response, until - time.monotonic()) as late:
         try:
-            message = stream.get_final_message()
+            message = finished(stream)
         except Exception as e:
-            import anthropic
-            if isinstance(e, anthropic.AnthropicError) and not late.is_set():
-                raise   # Claude said why: with_retries puts it in words
-            raise ClaudeError(LATE if late.is_set() else f"The connection to Claude broke off ({type(e).__name__}).",
-                              "timeout", ambiguous=True) from e
+            if not late.is_set():
+                raise
+            raise ClaudeError(LATE, "timeout", ambiguous=True) from e
     if late.is_set():   # a connection that was shut can look like the end of the answer
         raise ClaudeError(LATE, "timeout", ambiguous=True)
     return message
