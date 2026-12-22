@@ -94,7 +94,7 @@ time. Not checked: a real phone, the SQL on the real database. Way back: switch 
 ### Fixed
 - Two ads with the same code, but no headline from Meta, no longer share tags unless their names are the same. No switch.
 
-First real video read on 22 Dec 2026 (Ridhi CR420, 23 seconds, 51 s wait, $0.03); its notes wait for a person's check.
+First real video read on 22 Dec 2026 (Ridhi CR420, 23 seconds, 51 s wait, $0.03); its notes were confirmed by the owner. Second: Ridhi CR396, $0.03, waiting for a check.
 Not checked: a real phone. Way back: switch `CREATIVE_VIDEO_DETAILS` off.
 
 ## 2026-12-22 (Shipping: Gift items, part 3 of real gifts; shown with INSTAGRAM_GIFT_AMAZON, off)
