@@ -113,7 +113,10 @@ export const NAV = [
         { to: '/ads', tab: 'rules', label: 'Rules', icon: 'settings' },
     ] },
     { id: 'creative', kind: 'module', label: 'Creative Strategist', to: '/creative', icon: 'sparkle', blurb: 'AI creative, from the ad figures', items: [
-        { to: '/creative', tab: 'overview', label: 'Insights', icon: 'analytics' },
+        // Picture cards of what sold and why (owner, 22 Dec 2026); hidden while CREATIVE_WINNERS is off. Insights stays the
+        // page Creative opens on (`defaultTab`) until the old pages are retired.
+        { to: '/creative', tab: 'winners', label: 'Winners', icon: 'star', switch: 'creativeWinners' },
+        { to: '/creative', tab: 'overview', label: 'Insights', icon: 'analytics', defaultTab: true },
         { to: '/creative', tab: 'week', label: 'This week', icon: 'tasks' },
         { to: '/creative', tab: 'concepts', label: 'Concepts', icon: 'star' },
         { to: '/creative', tab: 'video', label: 'Video hooks', icon: 'video' },

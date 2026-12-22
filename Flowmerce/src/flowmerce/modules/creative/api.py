@@ -44,6 +44,7 @@ from .config import (
     creators_on,
     store_for,
     tag_details_on,
+    winners_on,
 )
 
 creative = APIRouter(prefix="/api/creative")
@@ -306,6 +307,18 @@ def get_patterns(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     since = _date(request.query_params.get("from"))
     until = _date(request.query_params.get("to"))
     return _call(lambda: service.creative_patterns(brand, days, since, until))
+
+
+@creative.get("/winners")
+def get_winners(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """One card per creative with its results, tags and, for a video, where viewers left. Same
+    period rule as `/insights`."""
+    require_perm(request, "view")
+    if not winners_on():
+        raise HttpError(404, "Winners is switched off (CREATIVE_WINNERS).", "switched_off")
+    since = _date(request.query_params.get("from"))
+    until = _date(request.query_params.get("to"))
+    return _call(lambda: service.winners_page(brand, since, until))
 
 
 @creative.get("/video-hooks")

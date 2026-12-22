@@ -250,6 +250,7 @@ def pages_off() -> list[str]:
         competitor_ads_on,
         creators_on,
         version_briefs_on,
+        winners_on,
     )
     from ..cro.config import checkout_why_on, competitors_on, team_tasks_on
     from ..instagram.config import (
@@ -270,6 +271,7 @@ def pages_off() -> list[str]:
         ("croCompetitors", competitors_on),
         ("creativeCompetitorAds", competitor_ads_on),
         ("creativeBriefs", version_briefs_on),  # Video and Static briefs (owner, 14 Dec 2026)
+        ("creativeWinners", winners_on),  # Winners, picture cards (owner, 22 Dec 2026)
         ("creativeCreators", creators_on),  # My creatives (owner, 14 Dec 2026)
         ("croTeamTasks", team_tasks_on),
         ("instagramCalendar", calendar_on),  # the Instagram module (owner, 17 Dec 2026)

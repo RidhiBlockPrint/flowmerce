@@ -1,0 +1,125 @@
+'use client';
+/* Creative Strategist > Winners (step 3 of the Creative redesign, owner 22 Dec 2026; CREATIVE_WINNERS): one picture
+ * card per creative, copies counted together: what it sold, why (its tags) and, for a video, where viewers left. One
+ * request when the page opens (/api/creative/winners); the tag lists are read only when Edit tags is pressed.
+ * Errors: a page that cannot be read says so with Retry; a tag that cannot be saved keeps the box open and says why;
+ * a picture Meta no longer serves shows as "No picture". Nothing is ever changed in Meta. */
+import { useMemo, useState } from 'react';
+import { qs, useApi } from '../lib/api';
+import { addDays, fmtInt } from '../lib/format';
+import { fmtMoney } from '../lib/shipping';
+import { Icon } from './Icon';
+import { EditAdTags, tagLabel, tagsChanged, VerdictPill } from './creativeTags';
+import { Button, Empty, ErrorState, LoadingBlock, Paged, Pill } from './ui';
+
+const CARDS = 15;   // a page (owner, 2 Dec 2026)
+const RUNNING_DAYS = 3;   // as the server's: an ad shown within so many days of the newest figures is running
+const KINDS = [['', 'All'], ['video', 'Video'], ['static', 'Static']];
+const RESULTS = [['', 'All results'], ['winner', 'Winners'], ['average', 'Average'], ['loser', 'Losers']];
+const WHY = [['hook_type', 'Hook'], ['visual_style', 'Look'], ['offer', 'Offer'], ['audience', 'For'], ['product_type', 'Product'],
+    ['print', 'Print'], ['color', 'Color']];
+/** The four parts of a video: its share of viewers who stay, and how an editor calls it. */
+const PARTS = [['p1', '0–25%', 'opening'], ['p2', '25–50%', 'second quarter'], ['p3', '50–75%', 'middle'], ['p4', '75–95%', 'ending']];
+
+const isVideo = (c) => c.format === 'video';
+const kindOf = (c) => (isVideo(c) ? 'video' : 'static');
+const times = (v) => (v === null || v === undefined ? '—' : `${v}x`);
+const percent = (v) => `${Math.round(v)}%`;
+
+export function AdPicture({ src, name, video }) {
+    const [gone, setGone] = useState(false);
+    // eslint-disable-next-line @next/next/no-img-element
+    const picture = src && !gone ? <img src={src} alt={`Ad: ${name}`} loading="lazy" referrerPolicy="no-referrer" onError={() => setGone(true)}/>
+        : <span className="cw-nopic"><Icon name="image"/> No picture from Meta</span>;
+    return <div className="cw-picture">{picture}{video ? <span className="cw-kind"><Icon name="video" size="sm"/> Video</span> : null}</div>;
+}
+
+/** What to fix in a video, said from its weakest part; from its strong ones when none is weak. */
+export function viewersLine(video, usual) {
+    const word = Object.fromEntries(PARTS.map(([k, , w]) => [k, w]));
+    if (video.gap) {
+        const { part } = video.gap;
+        return `Fix the ${word[part]}: ${percent(video.parts[part].share)} stay through it, ${percent(usual[part])} is usual here.`;
+    }
+    const strong = PARTS.filter(([k]) => video.parts[k]?.level === 'strong').map(([k]) => word[k]);
+    if (strong.length) return `Keep the ${strong.join(' and the ')}: better than your other videos.`;
+    return 'No part is clearly weaker than your other videos.';
+}
+
+function Viewers({ video, usual }) {
+    return (<div className="cw-viewers">
+      <span className="cw-label">Where viewers left</span>
+      <div className="cw-parts">{PARTS.map(([k, label, word]) => {
+          const p = video.parts[k];
+          return (<div key={k} className={`cw-part ${video.gap?.part === k ? 'weakest' : p?.level ?? 'none'}`}
+              title={p ? `${percent(p.share)} of viewers stay through the ${word}${usual[k] === null ? '' : `; ${percent(usual[k])} is usual here`}` : `Too few viewers reached the ${word}`}>
+              <b>{p ? percent(p.share) : '—'}</b><span>{label}</span></div>);
+      })}</div>
+      <p className="small">{viewersLine(video, usual)}</p>
+    </div>);
+}
+
+/** The tags that say why it sold, and whether a person has checked them. */
+function Why({ c }) {
+    const known = WHY.filter(([k]) => c.why[k]);
+    return (<div className="cw-why">
+      <span className="cw-label">Why <Pill tone={c.checked ? 'ok' : 'warn'}>{c.checked ? 'Checked by a person' : c.tagged ? 'Claude\u2019s tags, not checked' : 'Not tagged yet'}</Pill></span>
+      {c.tags.hook_text ? <p className="cw-hook">&ldquo;{c.tags.hook_text}&rdquo;</p> : null}
+      {known.length ? <dl>{known.map(([k, label]) => <div key={k}><dt>{label}</dt><dd>{tagLabel(c.why[k])}</dd></div>)}</dl> : null}
+      {c.productTitle ? <p className="small muted">{c.productTitle}</p> : null}
+    </div>);
+}
+
+function WinnerCard({ c, usual, money, demo, now, onEdit }) {
+    const figures = [['Purchases', fmtInt(c.purchases)], ['Spend', money(c.spend)], ['ROAS', times(c.roas)], ['Per purchase', money(c.cpa)]];
+    return (<article className="card cw-card" aria-label={c.name}>
+      <AdPicture src={c.thumbnailUrl} name={c.name} video={isVideo(c)}/>
+      <div className="cw-body">
+        <div className="row-wrap cw-pills"><VerdictPill verdict={c.verdict}/>{now ? <Pill tone={c.running ? 'info' : 'neutral'}>{c.running ? 'Running' : 'Not running'}</Pill> : null}{c.copies > 1 ? <Pill>{fmtInt(c.copies)} copies</Pill> : null}</div>
+        <h3 className="cw-name" title={c.name}>{c.name}</h3>
+        <dl className="cw-figures">{figures.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        {c.marketplace ? <p className="small muted">Sells on {c.marketplace}: Meta does not see those sales.</p> : null}
+        <Why c={c}/>
+        {c.video ? <Viewers video={c.video} usual={usual}/> : isVideo(c) ? <p className="small muted">Too few viewers to say where they left.</p> : null}
+        <div className="cw-actions">
+          {c.postUrl ? <a className="btn sm" href={c.postUrl} target="_blank" rel="noreferrer">Open the ad <Icon name="external" size="sm"/></a> : null}
+          <Button size="sm" variant="ghost" icon="edit" disabled={demo} onClick={() => onEdit(c)}>{c.checked ? 'Edit tags' : 'Check tags'}</Button>
+        </div>
+      </div>
+    </article>);
+}
+
+function Choice({ label, options, value, onChange, countOf }) {
+    return (<div className="seg sm" role="group" aria-label={label}>
+      {options.map(([k, l]) => <button key={k} type="button" aria-pressed={k === value} onClick={() => onChange(k)}>{l} · {fmtInt(countOf(k))}</button>)}
+    </div>);
+}
+
+/** `kind` and `result` are kept in the address, so Back returns to the same cards. */
+export function WinnersTab({ brand, range, today, kind, result, setFilter, dates }) {
+    const q = useApi(`/creative/winners${qs({ brand, from: range.from, to: range.to })}`);
+    const [editing, setEditing] = useState(null);
+    // Dates that ended earlier cannot say whether an ad runs now.
+    const now = range.to >= addDays(today, -RUNNING_DAYS);
+    const cards = useMemo(() => q.data?.cards ?? [], [q.data]);
+    const ofKind = useMemo(() => cards.filter((c) => !kind || kindOf(c) === kind), [cards, kind]);
+    const shown = useMemo(() => ofKind.filter((c) => !result || c.verdict === result), [ofKind, result]);
+    const money = (v) => (v === null || v === undefined ? '—' : fmtMoney(v, q.data?.currency || 'USD'));
+    const saved = () => { tagsChanged(); q.reload(); };
+    if (q.error) return <>{dates}<ErrorState error={q.error} onRetry={q.reload}/></>;
+    if (!q.data) return <>{dates}<LoadingBlock rows={6}/></>;
+    const d = q.data;
+    return (<>
+      <div className="cc-toolbar mb-16">
+        {dates}
+        <Choice label="Video or static" options={KINDS} value={kind} onChange={(k) => setFilter({ kind: k })} countOf={(k) => cards.filter((c) => !k || kindOf(c) === k).length}/>
+        <Choice label="Result" options={RESULTS} value={result} onChange={(k) => setFilter({ result: k })} countOf={(k) => ofKind.filter((c) => !k || c.verdict === k).length}/>
+      </div>
+      <p className="small muted mb-12">A winner has at least {fmtInt(d.minPurchases)} purchases and a ROAS of {times(d.rule.target_roas)} or more, copies of the same ad counted together.
+        {d.tooEarly ? ` ${fmtInt(d.tooEarly)} more had under ${money(d.rule.min_spend)} spend or too few views to judge.` : ''}</p>
+      {shown.length ? (<Paged rows={shown} size={CARDS} resetKey={`${kind}|${result}|${range.from}|${range.to}`}>
+          {(page) => <div className="cw-grid">{page.map((c) => <WinnerCard key={c.adId} c={c} usual={d.usual} money={money} demo={d.source === 'demo'} now={now} onEdit={setEditing}/>)}</div>}
+        </Paged>) : <div className="card"><Empty icon="image" title="No ads match">{cards.length ? 'Choose another result or kind.' : 'No ad in these dates had enough spend to judge. Try a longer period.'}</Empty></div>}
+      {editing ? <EditAdTags brand={brand} ad={editing} details={d.tagDetails} onClose={() => setEditing(null)} onSaved={saved}/> : null}
+    </>);
+}

@@ -22,7 +22,7 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['Shipping', ['Overview', 'In production', 'Shipments', 'Hand checks'], ['Analytics']],
         ['Conversion (CRO)', ['Overview', 'Action plan', 'Site health'], ['Alarms', 'Change log']],
         ['Ads', ['Today', 'Checks', 'Overview', 'Campaigns', 'Creatives', 'ABO → CBO', 'Audiences'], ['Diagnosis', 'Rules']],
-        ['Creative Strategist', ['Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Product context', 'Video briefs', 'Static briefs', 'My creatives'], []],
+        ['Creative Strategist', ['Winners', 'Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Product context', 'Video briefs', 'Static briefs', 'My creatives'], []],
         ['Instagram', ['Today', 'Calendar', 'Content', 'Ideas', 'Scripting', 'Shoot & edit', 'Verification', 'Sales', 'Creators', 'Collaborations', 'Gift orders'], ['Lists']],
     ]);
     assert.deepEqual(SETTINGS.items.map((i) => i.label), ['Integrations', 'Brands', 'Data management', 'Team', 'Audit log']);
@@ -225,6 +225,15 @@ test('Video and Static briefs show only while CREATIVE_VERSION_BRIEFS is on', ()
     const on = creativeMenu([]);
     assert.ok(on.includes('Video briefs') && on.includes('Static briefs'));
     assert.ok(creativeMenu(['creativeCompetitorAds']).includes('Video briefs'), 'the other Creative switch leaves briefs alone');
+});
+
+test('Winners shows only while CREATIVE_WINNERS is on, and Creative still opens on Insights', () => {
+    // Owner, 22 Dec 2026: the server lists creativeWinners in pagesOff while the switch is off.
+    const creativeMenu = (off) => moduleLists(NAV.find((e) => e.id === 'creative'), () => true, off).items.map((i) => i.label);
+    assert.equal(creativeMenu(['creativeWinners']).includes('Winners'), false);
+    assert.equal(creativeMenu([])[0], 'Winners');
+    assert.equal(hrefOf({ to: '/creative', tab: 'overview' }), '/creative');
+    assert.equal(hrefOf({ to: '/creative', tab: 'winners' }), '/creative?tab=winners');
 });
 
 test('My creatives shows only while CREATIVE_CREATORS is on', () => {

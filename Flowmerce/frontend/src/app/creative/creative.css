@@ -1,0 +1,32 @@
+/* Creative Strategist, the pages of the 22 Dec 2026 redesign (Winners; To make). Their own file, so they do not wait on
+ * globals.css; colours, spacing and dark mode come from its variables. */
+.cw-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.cw-card { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.cw-picture { position: relative; aspect-ratio: 1; background: var(--surface-3); }
+.cw-picture img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.cw-nopic { height: 100%; display: grid; place-content: center; justify-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.cw-kind { position: absolute; left: 10px; bottom: 10px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 99px; background: rgba(20, 16, 13, 0.78); color: #fff; font-size: 12px; font-weight: 600; }
+.cw-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 16px; flex: 1; min-width: 0; }
+.cw-body p { margin: 0; }
+.cw-pills { gap: 6px; }
+.cw-name { margin: 0; font-family: var(--sans); font-size: 14.5px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cw-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.cw-figures > div { display: flex; flex-direction: column; justify-content: flex-end; }
+.cw-figures dt, .cw-label { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.cw-figures dd { margin: 2px 0 0; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.cw-label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cw-why, .cw-viewers { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line-2); }
+.cw-why dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; margin: 0; font-size: 13px; }
+.cw-why dl > div { display: flex; gap: 6px; min-width: 0; }
+.cw-why dt { color: var(--muted); }
+.cw-why dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.cw-hook { font-size: 13.5px; line-height: 1.45; }
+.cw-parts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.cw-part { display: flex; flex-direction: column; align-items: center; padding: 6px 2px; border-radius: 8px; background: var(--surface-3); font-size: 11.5px; color: var(--muted); }
+.cw-part b { font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.cw-part.strong { background: var(--ok-soft); }
+.cw-part.weak, .cw-part.weakest { background: var(--crit-soft); }
+.cw-part.weakest { outline: 2px solid var(--crit); outline-offset: -2px; }
+.cw-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
+@media (max-width: 1100px) { .cw-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 680px) { .cw-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; } .cw-actions .btn { min-height: 40px; } }

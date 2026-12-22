@@ -58,6 +58,27 @@ def test_creative_insights_and_trend_honour_an_explicit_date_range(app: Any) -> 
     assert len(trend.json()["days"]) == 7
 
 
+def test_winners_answers_only_while_its_switch_is_on(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flowmerce.modules.seo.api import pages_off
+
+    client = local_client(app)
+    monkeypatch.setenv("CREATIVE_DEMO", "true")
+    monkeypatch.setenv("CREATIVE_WINNERS", "")
+    off = client.get("/api/creative/winners?brand=ridhi")
+    assert (off.status_code, off.json()["code"]) == (404, "switched_off")
+    assert "creativeWinners" in pages_off()
+
+    monkeypatch.setenv("CREATIVE_WINNERS", "on")
+    on = client.get("/api/creative/winners?brand=ridhi&from=2026-01-01&to=2026-01-07")
+    assert on.status_code == 200
+    body = on.json()
+    assert (body["source"], body["from"], body["to"]) == ("demo", "2026-01-01", "2026-01-07")
+    assert body["cards"] and body["minPurchases"] == 10
+    assert "creativeWinners" not in pages_off()
+
+
 def test_creative_insights_rejects_a_badly_formed_date(app: Any) -> None:
     response = local_client(app).get(
         "/api/creative/insights?brand=ridhi&from=not-a-date&to=2026-01-07"

@@ -58,6 +58,7 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("CREATIVE_COMPETITOR_ADS", "on")
     monkeypatch.setenv("CREATIVE_VERSION_BRIEFS", "on")
     monkeypatch.setenv("CREATIVE_CREATORS", "on")
+    monkeypatch.setenv("CREATIVE_WINNERS", "on")
     monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
     monkeypatch.setenv("INSTAGRAM_CREATOR_WORK", "on")
     monkeypatch.setenv("INSTAGRAM_SALES", "on")

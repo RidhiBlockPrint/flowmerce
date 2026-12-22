@@ -504,20 +504,39 @@ export function AdTagsTab({ brand, range, verdict, show, setFilter }) {
       {!rows.length ? <Empty icon="image" title="No ads match">{all.length ? 'Change the filters or the period.' : 'No ads delivered in this period.'}</Empty> : null}
       <Pager pg={pg} noun="ads"/>
       </div>
-      {editing && tax.data && (!details || productList.data) ? (<TagDialog title="Ad tags" sub={details ? `${editing.name} · saved for all its copies` : editing.name} initial={{ ...editing.tags, product_handle: (details ? editing.tags.product_handle : editing.tags.product) ?? '' }} onClose={() => setEditing(null)}
-          onSave={async (body, all) => { await api.patch(`/creative/tags/${encodeURIComponent(editing.adId)}${qs({ brand })}`, details ? all : body); changed(); }}
-          fields={[
-            { key: 'hook_type', label: 'Hook type', options: tax.data.hook_type },
-            { key: 'visual_style', label: 'Visual style', options: tax.data.visual_style },
-            { key: 'print', label: 'Print', options: tax.data.print },
-            { key: 'color', label: 'Color', options: tax.data.color },
-            { key: 'category', label: 'Category', options: tax.data.category },
-            ...(details ? [{ key: 'offer', label: 'Offer', options: tax.data.offer }, { key: 'audience', label: 'Audience', options: tax.data.audience }] : []),
-            { key: 'product_handle', label: 'Product (only if the ad shows one)', options: (productList.data?.products ?? []).map((x) => [x.handle, x.title]) },
-            { key: 'hook_text', label: 'Hook (opening line)' },
-          ]}/>) : null}
+      {editing && tax.data && (!details || productList.data) ? (<AdTagDialog brand={brand} editing={editing} details={details} tax={tax.data} products={productList.data?.products ?? []}
+          onClose={() => setEditing(null)} onSaved={changed}/>) : null}
       {varying ? <AdVariationsDialog brand={brand} ad={varying} onClose={() => setVarying(null)}/> : null}
     </>);
+}
+
+/** The box that edits one ad's tags. `details` (CREATIVE_TAG_DETAILS): every tag is sent, and saved for all copies, so
+ *  the product is only the one a person or Claude stored, never the guess from the ad's link: empty can mean "a range". */
+function AdTagDialog({ brand, editing, details, tax, products, onClose, onSaved }) {
+    const initial = { ...editing.tags, product_handle: (details ? editing.tags.product_handle : editing.tags.product) ?? '' };
+    return (<TagDialog title="Ad tags" sub={details ? `${editing.name} · saved for all its copies` : editing.name} initial={initial} onClose={onClose}
+      onSave={async (body, all) => { await api.patch(`/creative/tags/${encodeURIComponent(editing.adId)}${qs({ brand })}`, details ? all : body); onSaved(); }}
+      fields={[
+        { key: 'hook_type', label: 'Hook type', options: tax.hook_type },
+        { key: 'visual_style', label: 'Visual style', options: tax.visual_style },
+        { key: 'print', label: 'Print', options: tax.print },
+        { key: 'color', label: 'Color', options: tax.color },
+        { key: 'category', label: 'Category', options: tax.category },
+        ...(details ? [{ key: 'offer', label: 'Offer', options: tax.offer }, { key: 'audience', label: 'Audience', options: tax.audience }] : []),
+        { key: 'product_handle', label: 'Product (only if the ad shows one)', options: products.map((x) => [x.handle, x.title]) },
+        { key: 'hook_text', label: 'Hook (opening line)' },
+      ]}/>);
+}
+
+/** The same box for a page that has not read the tag lists and products (Winners): read when it opens. */
+export function EditAdTags({ brand, ad, details, onClose, onSaved }) {
+    const { tax, productList } = useBatch({ tax: '/creative/taxonomy', productList: `/creative/products${qs({ brand })}` });
+    const error = tax.error ?? productList.error;
+    if (tax.data && productList.data)
+        return <AdTagDialog brand={brand} editing={ad} details={details} tax={tax.data} products={productList.data.products ?? []} onClose={onClose} onSaved={onSaved}/>;
+    return (<Dialog title="Ad tags" sub={ad.name} onClose={onClose}>
+      {error ? <ErrorState error={error} onRetry={tax.reload}/> : <LoadingBlock rows={4}/>}
+    </Dialog>);
 }
 
 /** Claude's variations of one winning ad: one variable changes, the rest is kept. Each can be saved

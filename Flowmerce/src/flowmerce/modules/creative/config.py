@@ -181,6 +181,15 @@ def tag_details_on() -> bool:
     return flag in ("on", "1", "true", "yes")
 
 
+def winners_on() -> bool:
+    """Creative Strategist > Winners (step 3 of the Creative redesign, owner 22 Dec 2026;
+    winners.py, docs/plans/creative-winners-and-to-make.md): a picture card per creative with what
+    sold, why, and where viewers left. Off until CREATIVE_WINNERS=on: switch it on locally first,
+    then on the Droplet. Removing it undoes it: the page leaves the sidebar, nothing is stored."""
+    flag = (os.environ.get("CREATIVE_WINNERS") or "").strip().lower()
+    return flag in ("on", "1", "true", "yes")
+
+
 def competitor_ads_on() -> bool:
     """Creative Strategist > Competitor ads (owner, 10 Dec 2026; docs/plans/competitors.md): the
     team logs competitors' ads by hand, tagged like our own. Off until CREATIVE_COMPETITOR_ADS=on:

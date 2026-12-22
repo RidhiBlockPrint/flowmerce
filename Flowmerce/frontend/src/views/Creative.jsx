@@ -1,7 +1,7 @@
 'use client';
 /* Creative Strategist: what the ads show (by format and hook), saved concept ideas with a ready brief, and the
  * creative pack Claude writes from those findings. One store at a time, like CRO: when the top bar says "All",
- * the page shows its own Ridhi / CPC switch. No tab bar: the sidebar's menu opens Insights / This week / Concepts / Video hooks / AI pack /
+ * the page shows its own Ridhi / CPC switch. No tab bar: the sidebar's menu opens Winners / Insights / This week / Concepts / Video hooks / AI pack /
  * Ad tags / Product context / Video briefs / Static briefs / My creatives
  * (?tab=), and the title names the open one. Someone given only My creatives opens on it (firstOpenTab). */
 import { useEffect, useRef, useState } from 'react';
@@ -23,6 +23,8 @@ import { LinkAds, Result, STAGE_FILTERS, Steps, trackingLine } from '../componen
 import { VideoTab } from '../components/creativeVideo';
 import { VersionBriefsTab } from '../components/creativeVersions';
 import { CreatorsTab } from '../components/creativeCreators';
+import { WinnersTab } from '../components/creativeWinners';
+import '../app/creative/creative.css';
 
 const DEFAULT_RANGE = 'last-30-days';
 /** Today in the browser's own date, YYYY-MM-DD: ad figures carry no store timezone of their own,
@@ -32,6 +34,8 @@ const browserToday = () => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 const TABS = [
+    // Picture cards of what sold and why (owner, 22 Dec 2026); hidden while CREATIVE_WINNERS is off.
+    { key: 'winners', label: 'Winners' },
     { key: 'overview', label: 'Insights' },
     { key: 'week', label: 'This week' },
     { key: 'concepts', label: 'Concepts' },
@@ -103,7 +107,9 @@ function CreativePage({ brand }) {
     return (<>
       <PageHead title={title}/>
       <div className="mt-16 creative-page">
-        {tab === 'week' ? <WeekTab key={brand} brand={brand} briefs={(id) => <DesignerBriefs brand={brand} conceptId={id}/>}/>
+        {tab === 'winners' ? <WinnersTab key={brand} brand={brand} range={range} today={today} kind={sp.get('kind') ?? ''} result={sp.get('result') ?? ''} setFilter={update}
+                dates={<DateRangePicker value={range} today={today} onChange={setRange}/>}/>
+            : tab === 'week' ? <WeekTab key={brand} brand={brand} briefs={(id) => <DesignerBriefs brand={brand} conceptId={id}/>}/>
             : tab === 'concepts' ? <ConceptsTab key={brand} brand={brand}/>
             : tab === 'video' ? (<>
                 <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}><DateRangePicker value={range} today={today} onChange={setRange}/></div>

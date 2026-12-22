@@ -231,6 +231,8 @@ def period(
     monkeypatch: pytest.MonkeyPatch, tags: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     """The page for dates in which "a" and "b" ran; "old" is a copy that did not."""
+    monkeypatch.setenv("CREATIVE_DEMO", "false")  # live rows, whatever this computer's keys are
+    monkeypatch.setenv("DEMO_MODE", "false")
     rows = [ad_day("a"), ad_day("b")]
     store = {i: {**ad, "name": "CR1 | Quilt"} for i, ad in STORE_ADS.items() if i != "c"}
     monkeypatch.setattr(tagging, "store_ads", lambda _: {**store, "old": store["a"]})

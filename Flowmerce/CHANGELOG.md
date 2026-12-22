@@ -2,6 +2,17 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Creative Strategist > Winners, redesign step 3 part A; behind CREATIVE_WINNERS, off)
+
+### Added
+- **Winners** (owner, 22 Dec 2026: "Approve as listed"; `docs/plans/creative-winners-and-to-make.md`): a picture card per
+  creative with purchases, spend, ROAS and cost per purchase, its tags and who checked them, and for videos the quarter
+  where viewers left and what to fix. Copies count together. Filters for video or static, and winners, average or losers.
+
+### Changed
+- The Creative figures are read from the database side by side instead of one after another (12.6 s to about 3 s on the first
+  open for Ridhi), and the list of ads once instead of twice. The figures themselves are the same.
+
 ## 2026-12-22 (Instagram > Gift orders: real gifts through Amazon, part 1; behind two switches, off)
 
 ### Added
