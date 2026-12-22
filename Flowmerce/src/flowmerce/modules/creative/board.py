@@ -197,6 +197,8 @@ def why_version(w: Row, vtype: str) -> str:
     if vtype in HOLD_TYPES and "hold" in weak:
         leave = (w.get("leave") or {}).get("words")
         return f"Viewers leave earlier than usual. {leave}." if leave else "Viewers leave early."
+    if not w["won"]:
+        return "This ad has not won: change one thing and see if it sells better."
     return "A winning ad: change one thing and keep the rest."
 
 
@@ -205,7 +207,7 @@ FIRST_SECONDS = {
     "hook_text": "New on-screen text (the words below). Keep the picture and the voice.",
     "hook_voiceover": "New first spoken line and the same words on screen (below).",
     "hook_first_shot": "New opening shot (below). Keep everything after it.",
-    "short_cut": "Keep the winner's opening, then cut to the best parts.",
+    "short_cut": "Keep the ad's opening, then cut to the best parts.",
     "motion_static": "The photo with a slow push-in, headline on screen from the first frame.",
 }
 
@@ -228,7 +230,7 @@ def version_brief(w: Row, row: Row, photos: list[dict[str, Any]]) -> dict[str, A
         "changes": change,
         "keep": [name for name, cell in cells.items() if not cell["change"]],
         "firstSeconds": FIRST_SECONDS.get(
-            str(row["type"]), "Keep the winner's first 3 seconds exactly."
+            str(row["type"]), "Keep the ad's first 3 seconds exactly."
         )
         if kind == "video"
         else None,

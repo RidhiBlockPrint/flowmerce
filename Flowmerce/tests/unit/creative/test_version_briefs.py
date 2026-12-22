@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from flowmerce.modules.ads import service as ads_service
-from flowmerce.modules.creative import brief_winners, versions
+from flowmerce.modules.creative import brief_winners, tagging, versions
 from flowmerce.modules.creative import version_briefs as vb
 from flowmerce.modules.creative import version_words as vw
 from flowmerce.modules.creative.service import InputError
@@ -777,6 +777,82 @@ def test_copies_that_lose_added_up_get_no_brief_unless_picked_by_hand() -> None:
     picked = sheet_with(vb.VIDEO, [ad("CR420", 704, 1.71)], every_ad=every, picked={"id-CR420"})
     (block,) = picked["winners"]
     assert block["picked"] is True
+
+
+def figures(ad_id: str, purchases: float, roas: float | None, spend: float = 100) -> dict[str, Any]:
+    """An ad's last 30 days and, the same, its life."""
+    sold = {"purchases": purchases, "roas": roas, "spend": spend}
+    return {"id": ad_id, "lifetime": sold, **sold}
+
+
+@pytest.mark.parametrize(
+    ("life", "last_30", "won"),
+    [
+        ([(10, WIN)], [], True),
+        ([(9, WIN)], [], False),
+        ([(10, WIN - 0.01)], [], False),
+        ([(244, WIN - 0.01)], [(169, WIN)], True),  # CR420: under the target over its life
+        ([(40, 1.5)], [(8, 3.0), (8, 3.0)], True),  # its copies win added up
+        ([(10, 0.86)], [(1, 9.0)], False),  # one lucky sale is not a win
+        ([(0, None)], [], False),
+        ([], [], False),
+    ],
+)
+def test_an_ad_has_won_over_its_life_or_the_last_30_days(
+    life: list[Any], last_30: list[Any], won: bool
+) -> None:
+    every = [figures(str(n), *f) for n, f in enumerate(life)]
+    recent = [figures(str(n), *f) for n, f in enumerate(last_30)]
+    copies = {"0", "1"}
+    others = [figures("other", 500, 9.0)]
+    assert brief_winners.has_won(copies, every + others, recent + others, WIN) is won
+
+
+def test_the_board_judges_an_ad_with_its_copies_as_winners_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sold = {  # id: the ad's name, its headline, purchases, ROAS
+        "parent": ("CR396 | Stripe Tablecloth", "Stripes", 300, 3.0),
+        "remake": ("CR396-C | Stripe Tablecloth", "Stripes", 12, 0.5),
+        "copy1": ("CR9 | Round Tablecloth", "Round", 8, 3.0),
+        "copy2": ("CR9 | Round Tablecloth | 01-Dec-26", "Round", 8, 3.0),
+        "quilt": ("CR491 | Quilt", "Warm", 50, 4.0),
+        "cloth": ("CR491 | Tablecloth", "Table", 12, 0.6),
+        "gone": ("CR77 | Tablecloth", "Not in the store's list", 12, 3.0),
+        "nameless": ("", "", 200, 4.0),
+        "nameless2": ("", "", 12, 0.5),
+    }
+    ads = [
+        ad(name.split(" ")[0], purchases, roas)
+        | {"id": i, "name": name, "purchases": purchases, "roas": roas, "spend": 100.0}
+        for i, (name, _, purchases, roas) in sold.items()
+    ]
+    store = {
+        i: {"name": name, "format": "video", "headline": headline}
+        for i, (name, headline, _, _) in sold.items()
+        if i != "gone"
+    }
+    context = CONTEXT | {"every_ad": ads, "win_roas": WIN, "live_offer": None}
+    monkeypatch.setattr(versions, "_facts", lambda *_: (ads, {}, context))
+    monkeypatch.setattr(versions, "_confirmed_claims", lambda _: frozenset())
+    monkeypatch.setattr(tagging, "store_ads", lambda _: store)
+    won = {
+        i: b["won"]
+        for i in sold
+        for b in versions._blocks("ridhi", date(2026, 12, 22), i)
+        if b["ad_id"] == i
+    }
+    assert won == {
+        "parent": True,
+        "remake": False,  # a remake that loses is not saved by the ad it was made from
+        "copy1": True,  # 8 + 8 purchases
+        "copy2": True,
+        "quilt": True,
+        "cloth": False,  # the same code, another product
+        "gone": True,
+        "nameless": True,
+        "nameless2": False,  # two ads without a name are not copies
+    }
 
 
 def test_every_static_row_changes_its_offer_to_the_live_offer() -> None:

@@ -75,6 +75,28 @@ def is_creative_winner(total: dict[str, Any], win_roas: float) -> bool:
     return total["purchases"] >= MIN_PURCHASES and (total["roas"] or 0) >= win_roas
 
 
+def has_won(
+    copies: set[str],
+    every_ad: Iterable[dict[str, Any]],
+    recent: Iterable[dict[str, Any]],
+    win_roas: float,
+) -> bool:
+    """Whether an ad has won, its copies (their ids) added up: over their life, or over the last 30
+    days (`recent`). An ad picked by hand, or opened from Winners, may have done neither."""
+    life = [a["lifetime"] for a in every_ad if a["id"] in copies]
+    last_30 = [a for a in recent if a["id"] in copies]
+    return any(is_creative_winner(_added_up(found), win_roas) for found in (life, last_30))
+
+
+def _added_up(figures: list[dict[str, Any]]) -> dict[str, Any]:
+    spend = sum(float(f.get("spend") or 0) for f in figures)
+    value = sum(float(f.get("roas") or 0) * float(f.get("spend") or 0) for f in figures)
+    return {
+        "purchases": sum(float(f.get("purchases") or 0) for f in figures),
+        "roas": round(value / spend, 2) if spend else None,
+    }
+
+
 def pick(
     kind: str,
     every_ad: list[dict[str, Any]],

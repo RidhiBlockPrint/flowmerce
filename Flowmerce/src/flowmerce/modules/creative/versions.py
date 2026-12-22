@@ -38,7 +38,15 @@ from ..seo.integrations import claude
 from ..seo.services import ai_budget
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import agent_budget, brief_winners, newdb, products, version_briefs, version_words
+from . import (
+    agent_budget,
+    brief_winners,
+    creative_groups,
+    newdb,
+    products,
+    version_briefs,
+    version_words,
+)
 from .config import in_dollars_on, store_for, version_briefs_on
 from .service import InputError
 
@@ -205,10 +213,12 @@ def one_version(brand: str, item_id: str, ad_id: str) -> tuple[dict[str, Any], d
 def _blocks(brand: str, today: date, ad_id: str | None) -> list[dict[str, Any]]:
     """The winner blocks of both kinds (`ad_id`: with that ad among them), without Christmas
     versions (owner, 22 Dec 2026), each with its picture, product and the live offer."""
-    from . import tagging
+    from . import service, tagging
 
     ads, extras, context = _facts(brand, today)
     pictures = tagging.store_ads(brand)
+    # Copies as Winners counts them.
+    creatives = service._alone_when_nameless(creative_groups.creative_by_store_ad(pictures))
     out = []
     for kind in version_briefs.KINDS:
         picked = {ad_id} if ad_id else _picked_quietly(brand, kind)
@@ -219,10 +229,14 @@ def _blocks(brand: str, today: date, ad_id: str | None) -> list[dict[str, Any]]:
             if not rows:
                 continue
             ad = block["ad_id"]
+            copies = set(creative_groups.copies_of(ad, creatives)) if ad in creatives else {ad}
             out.append(
                 block
                 | {
                     "rows": rows,
+                    "won": brief_winners.has_won(
+                        copies, context["every_ad"], ads, context["win_roas"]
+                    ),
                     "picture": (pictures.get(ad) or {}).get("thumbnail_url"),
                     "product_handle": extras.get(ad, {}).get("product_handle"),
                     "live_offer": context["live_offer"],

@@ -49,6 +49,7 @@ def winner(code: str = "CR396", priority: int = 1, **more: Any) -> dict[str, Any
         "name": f"{code} | Tablecloth",
         "priority": priority,
         "weak": ["hook"],
+        "won": True,
         "leave": None,
         "rows": [row()],
         "headline": "Guests?",
@@ -157,9 +158,21 @@ def test_a_brief_names_no_result_and_keeps_the_ads_own_words() -> None:
 
 def test_a_brief_without_a_new_opening_keeps_the_first_seconds() -> None:
     brief = board.version_brief(winner(), row("A", "print_swap"), [])
-    assert brief["firstSeconds"] == "Keep the winner's first 3 seconds exactly."
+    assert brief["firstSeconds"] == "Keep the ad's first 3 seconds exactly."
     static = board.version_brief(winner(), {**row(), "item_id": "static:CR396-C"}, [])
     assert static["firstSeconds"] is None
+
+
+def test_only_an_ad_that_won_is_called_a_winner() -> None:
+    def why(**more: Any) -> str:
+        w, r = winner(**more), row("A", "print_swap")
+        said = board.version_brief(w, r, [])["why"]
+        assert board.suggestion(w, r)["why"] == said, "the idea and its card say the same"
+        return str(said)
+
+    assert why() == "A winning ad: change one thing and keep the rest."
+    lost = "This ad has not won: change one thing and see if it sells better."
+    assert why(won=False) == lost
 
 
 # ------------------------------------------------------------------------------------- ideas

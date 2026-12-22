@@ -228,10 +228,11 @@ BLOCK = {
     "name": "CR396 | Tablecloth",
     "priority": 1,
     "weak": [],
+    "won": True,
     "leave": None,
     "product_handle": "floral",
     "live_offer": None,
-    "results": {"last_30": {"roas": 4.4}},
+    "results": {"last_30": {"roas": 987.65}},
 }
 
 
@@ -483,7 +484,8 @@ def test_dropped_work_leaves_the_board_after_sixty_days(
 def test_nothing_on_the_board_names_money(table: Table, monkeypatch: pytest.MonkeyPatch) -> None:
     card_id = start_version(monkeypatch)
     words = json.dumps([cards.page("ridhi"), cards.one("ridhi", card_id)]).lower()
-    for name in ("roas", "spend", "purchases", "revenue", "4.4"):
+    # 987.65 is the ad's ROAS above: a figure no save time ("10:15:04.4") can look like.
+    for name in ("roas", "spend", "purchases", "revenue", "987.65"):
         assert name not in words
 
 

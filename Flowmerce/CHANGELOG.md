@@ -18,6 +18,15 @@ No switch: it does nothing until somebody is chosen. Stored in `ig_setting` (`st
 Not checked: the real team list (this computer cannot read it), a real phone, the button on live posts. Way back: set every
 step to "Nobody yet" and save; people already given to steps stay.
 
+## 2026-12-22 (Creative Strategist > To make: an ad that has not won is no longer called a winner)
+
+### Fixed
+- A new version of an ad always said "A winning ad: change one thing and keep the rest", also when the ad had lost (owner,
+  22 Dec 2026, seen on CR94). It now says "This ad has not won: change one thing and see if it sells better" unless the
+  ad won over its life or over the last 30 days (10 or more purchases at the winning ROAS), its copies added up as on
+  Winners. The first seconds say "the ad's", not "the winner's". A card already on the board keeps the brief it was started
+  with. Way back: revert the commit; no stored data changes.
+
 ## 2026-12-22 (Creative Strategist > Winners: faded ads; CREATIVE_FADED, off)
 
 ### Added
