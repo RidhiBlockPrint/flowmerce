@@ -5,7 +5,7 @@ Meta, Shopify, Dropbox or Judge.me.
 
 | Part | What | Switch | SQL file (run it first) | State |
 |---|---|---|---|---|
-| A | What happens in a winner's video | `CREATIVE_VIDEO_DETAILS` | `creative_video_details.sql` | Built 22 Dec 2026, off everywhere, SQL not run |
+| A | What happens in a winner's video | `CREATIVE_VIDEO_DETAILS` | `creative_video_details.sql` | Built 22 Dec 2026, SQL run 22 Dec 2026, on locally only, no video read yet |
 | B | Footage and product facts on a brief | `CREATIVE_FOOTAGE` | `creative_footage.sql` | Built 22 Dec 2026, off everywhere, SQL not run |
 | C | Customer words from reviews | `CREATIVE_REVIEWS` | `creative_reviews.sql` | Built 22 Dec 2026, off everywhere, SQL not run, waits for the Judge.me keys |
 

@@ -10,7 +10,7 @@
 -- Until this file is run the box says that notes cannot be kept, and nothing is sent to Google.
 -- Security as for the other creative_* tables: row level security on, the server (service_role) only.
 --
--- Written 2026-12-22. NOT run yet. Undo: creative_video_details_rollback.sql
+-- Written 2026-12-22. Run on 2026-12-22 (owner). Undo: creative_video_details_rollback.sql
 -- =====================================================================================
 
 begin;

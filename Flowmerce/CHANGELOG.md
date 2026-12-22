@@ -89,12 +89,12 @@ time. Not checked: a real phone, the SQL on the real database. Way back: switch 
   is said, the music and the opening. At most $0.10 a video and $3 a week. The notes say "not checked" until a person checks them.
 - Winners shows the shots on screen where viewers left; a brief shows the original shot by shot; Claude's plans and packs get
   the notes a person checked.
-- `new-database-sql/creative_video_details.sql` and its rollback. Not run yet.
+- `new-database-sql/creative_video_details.sql` and its rollback. Run on 22 Dec 2026 (owner: "Run it and switch on"); on locally only.
 
 ### Fixed
 - Two ads with the same code, but no headline from Meta, no longer share tags unless their names are the same. No switch.
 
-Not checked: a real video, a real phone, the SQL on the real database. Way back: switch `CREATIVE_VIDEO_DETAILS` off.
+Not checked: a real video, a real phone. Way back: switch `CREATIVE_VIDEO_DETAILS` off.
 
 ## 2026-12-22 (Shipping: Gift items, part 3 of real gifts; shown with INSTAGRAM_GIFT_AMAZON, off)
 
