@@ -31,6 +31,23 @@ One Cotton Print Club reel, 26 clips, about 5 minutes. The sample is in `data/re
 - **Not known yet:** whether an editor, and Claude on a team member's computer, get the wanted reel from it. The team is
   asked to try the sample first (part 0).
 
+**Which Gemini model (tested 22 Dec 2026, $0.91): Gemini Helium (`gemini-helium`).** Three models got the same 26 silent clips. For
+the close look they got four short clips at 24 pictures a second, twice, and were scored on the ten moments checked by hand.
+
+| Model | Moments within 3 frames | Largest miss | Faces reported in the first watch | Gemini cost from 1 Jan: watch + close look |
+|---|---|---|---|---|
+| Gemini 3.5 Flash-Lite | 6 and 6 of 10 | 11 frames | None, though several clips show one | $0.05 + $0.01 |
+| Gemini 3.8 Flash | 8 and 8 of 10 | 5.5 frames | Yes | $0.28 + $0.05 |
+| **Gemini Helium** | **10 and 10 of 10** | **2.3 frames** | Yes | $0.31 + $0.15 |
+
+- The rule set beforehand was "the cheapest with 8 of 10", which 3.8 Flash just meets. Helium is still recommended: it costs about 13 cents
+  more a brief, and 3.8 Flash was 4 to 5 frames out on the dip and on the key knock, the moments the beat depends on.
+- Limits of this test: one workshop, ten moments, and the first watch had each clip's name and time printed on the picture, which the button
+  cannot do. The close look had no such labels.
+- Helium did not mention the possible child in IMG_1188 that 3.8 Flash did. The person's confirmation in section 3 stays the real check.
+- Helium thinks longer, so its close look needs an answer cap of at least 20,000 tokens. It may also add stray marks after its answer, which
+  the reader must accept.
+
 ## 3. What the screen shows
 
 A box called **Edit brief**, for Reels only, in the post's **Shoot** and **Editing** stages and in the full post.
@@ -115,18 +132,17 @@ Clip names, Gemini's notes and the team's note are untrusted text: shown as plai
 
 | One brief, about 5 minutes of clips | Until 31 Dec 2026 | From 1 Jan 2027 |
 |---|---|---|
-| Gemini watches the clips (measured) | $0.14 | $0.28 |
-| Gemini looks closely (estimate) | $0.05 | $0.10 |
+| Gemini Helium watches the clips (measured) | $0.31 | $0.31 |
+| Gemini Helium looks closely ($0.15 measured on 4 clips; estimate for 12 windows) | $0.20 | $0.20 |
 | Claude writes the plan (estimate) | $0.30 | $0.30 |
-| **First brief from a folder** | **about $0.50** | **about $0.70** |
+| **First brief from a folder** | **about $0.80** | **about $0.80** |
 | **A rewrite, or another reel from the same clips** | **about $0.30** | **about $0.30** |
-| **The most one can cost** (10 minutes of clips, one plan sent back) | about $1.20 | **about $1.60** |
+| **The most one can cost** (10 minutes of clips, one plan sent back) | about $1.70 | **about $1.70** |
 
-- **Gemini:** its own limit of **$5 a week**. It is a new cost line beside Claude's budget.
+- **Gemini:** its own limit of **$6 a week**. It is a new cost line beside Claude's budget.
 - **Claude:** its own limit of **$6 a week**, inside the existing $100 a month, and blogs still come first.
-- **Ten briefs a week, each rewritten once:** about $4 of Gemini from January (about $2 before) and $6 of Claude.
-- The maximum is held by a cap on every answer: at most 14,000 tokens from Claude, and 40,000 and 10,000 from Gemini's two
-  looks. An answer that is cut off counts as failed.
+- **Ten briefs a week, each rewritten once:** about $5 of Gemini and $6 of Claude.
+- The maximum is held by a cap on every answer: at most 14,000 tokens from Claude, and 40,000 and 20,000 from Gemini's two looks. An answer that is cut off counts as failed.
 - **To build, because today's budget code does not do it:** the most a brief can cost is kept on the brief's own row from
   the start and counts against these two limits until the real figure replaces it. A call that never answered stays
   counted at its full estimate, also in the shared Claude record. Gemini's week is added up from these rows, Monday to
@@ -193,7 +209,7 @@ are untouched, because briefs live in their own table. Briefs already copied kee
 
 | Part | What the owner gets | Waits for | My own working time |
 |---|---|---|---|
-| **0. Proof** | (a) The team tries the sample: one editor, one person with Claude. (b) Clips sent straight to Gemini, without my hand-made labels, compared with the frames I checked by hand. (c) One new brief for a second reel, written the way the button would. **Under $3** | K1, K2; a second folder of clips | under an hour, apart from the team's trial |
+| **0. Proof** | (a) The team tries the sample: one editor, one person with Claude. (b) The first watch sent straight to Gemini Helium, without my hand-made labels (the close look already passed: 10 of 10). (c) One new brief for a second reel, written the way the button would. **Under $3** | K1, K2; a second folder of clips | under an hour, apart from the team's trial |
 | **A. The button** | Sections 3 to 7 without the guide track and the "We already have a track" option, on this computer first | Part 0 passes; K3 to K8; the SQL run | one to two hours, with tests and review |
 | **B. Guide track and rewrites from a real track** | The guide sound, and fitting a brief to a chosen track's tempo and drop | A | under an hour |
 | **C. Live** | The button for the team | A used on 2 or 3 real reels; a release | under an hour, plus the release |
@@ -212,7 +228,7 @@ so part A starts after that is committed to `next`.
 |---|---|---|---|
 | K1 | Do the proof before building? | Yes, under $3 | Spends money |
 | K2 | May clips go to Google **with their sound**? | Yes, after the confirmation in section 3. Gemini is told to use only the pictures | Until now the sound was removed first, on this computer. The live server has no video program to do that, so workshop talk would reach Google's storage until it is deleted |
-| K3 | Weekly limit for Gemini | $5 | A new cost line |
+| K3 | Weekly limit for Gemini | $6 | A new cost line |
 | K4 | Weekly limit for Claude, inside the $100 a month | $6, blogs first | Shares the same budget as blogs and Instagram ideas |
 | K5 | Who may press it | People with Full access; View only may read and copy | Each press spends money |
 | K6 | May the clips pass through the live server? | Yes, in small pieces, one brief at a time | Uses its traffic and a little memory |
