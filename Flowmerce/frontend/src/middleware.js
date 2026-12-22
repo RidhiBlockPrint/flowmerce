@@ -16,12 +16,16 @@
  * Exceptions: /healthz (the host's uptime probe; returns "ok" only), POST /api/hooks/workflow, which
  * carries its own secret (X-Workflow-Secret) checked by the API, and POST /api/hooks/shopify (Shopify's
  * instant messages; the API checks Shopify's signature and answers 404 while it is switched off).
+ * And, while INSTAGRAM_GIFT_ADDRESS_LINK is on, a creator's private address link: the page /gift-address and its two
+ * calls (lib/giftAddress.mjs), which this gate passes on itself: at most 4 KB, with the visitor's network address
+ * for the limit on wrong tries. Switched off, those addresses are treated like any other.
  * The Python API listens only inside the
  * container, so this gate is the one way in.
  */
 import { NextResponse } from 'next/server';
 import { LEGACY_NAME_COOKIE, SESSION_COOKIE, createToken, verifyToken } from './lib/session.mjs';
 import { clientAddress } from './lib/clientIp.mjs';
+import { apiBody, isAddressCall, isAddressPage, linksOn, smallBody } from './lib/giftAddress.mjs';
 
 // The only addresses reachable without signing in; matched exactly.
 const HOOK_PATHS = ['/api/hooks/workflow', '/api/hooks/shopify'];
@@ -128,6 +132,18 @@ async function handleLogout(request) {
   return noStore(clearCookies(redirectTo(request, where)));
 }
 
+/** A creator's private address link: one of its two calls, passed on to the API without a session. */
+async function handleAddressCall(request, pathname) {
+  const body = await smallBody(request);
+  if (!body) return noStore(NextResponse.json({ error: 'That did not arrive as we expected. Please reload the page and try again.', code: 'bad_request' }, { status: 400 }));
+  try {
+    const answer = await callApi(pathname.slice('/api'.length), { internal: true, body: apiBody(body, clientAddress(request.headers)) });
+    return noStore(NextResponse.json(await answer.json(), { status: answer.status }));
+  } catch {
+    return noStore(NextResponse.json({ error: 'We could not save this right now. Please try again in a few minutes.', code: 'unavailable' }, { status: 503 }));
+  }
+}
+
 export async function middleware(request) {
   const password = process.env.FLOWMERCE_LOGIN_PASSWORD || '';
   const hosted = process.env.FLOWMERCE_HOSTED === '1';
@@ -138,11 +154,13 @@ export async function middleware(request) {
     // Fail closed: a hosted copy without a password must never serve the app.
     if (hosted) return new NextResponse('Sign-in is not configured (FLOWMERCE_LOGIN_PASSWORD).', { status: 503 });
     // Local operator mode has no sign-in: next.config.mjs sends /login straight to Home (non-hosted builds).
-    return NextResponse.next();
+    return isAddressCall(request.method, pathname) ? handleAddressCall(request, pathname) : NextResponse.next();
   }
   // Only this server may mark a call as its own; a browser that tries is refused before anything is forwarded.
   if (request.headers.has(INTERNAL_HEADER)) return noStore(new NextResponse('Not allowed.', { status: 403 }));
   if (HOOK_PATHS.includes(pathname) && request.method === 'POST') return NextResponse.next();
+  if (linksOn() && isAddressPage(request.method, pathname)) return NextResponse.next();
+  if (linksOn() && isAddressCall(request.method, pathname)) return handleAddressCall(request, pathname);
 
   const user = process.env.FLOWMERCE_LOGIN_USER || 'admin';
   if (pathname === '/auth/login' && request.method === 'POST') return handleLogin(request, user, password);

@@ -1,5 +1,6 @@
-"""A gift's delivery address and packing-slip note while it is being sent (owner, 22 Dec 2026, L2;
-plan: docs/plans/instagram-gift-go-live.md 4.4).
+"""Encrypting a creator's delivery address (owner, 22 Dec 2026, L2; plan:
+docs/plans/instagram-gift-go-live.md 4.4): with its packing-slip note while a gift is being sent,
+and as the creator sent it through their private link (gift_address.py, which stores it itself).
 
 If Amazon's answer to a new order is lost, the identical order must be sent again, so both are kept
 until Amazon has it: encrypted here with GIFT_ADDRESS_KEY (only in the server's .env), stored as
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta
+from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -23,9 +25,13 @@ from .gifts import HOLD_DAYS
 from .service import InputError
 
 _NO_KEY = (
-    "Gifts cannot be sent yet: GIFT_ADDRESS_KEY on the server is missing or not valid. "
-    "Ask for it to be set (docs/development/setup.md)."
+    "Creators' addresses cannot be kept yet: GIFT_ADDRESS_KEY on the server is missing or not "
+    "valid. Ask for it to be set (docs/development/setup.md)."
 )
+
+
+class UnreadableError(Exception):
+    """Kept too long, or encrypted with another key."""
 
 
 def check_key() -> None:
@@ -35,9 +41,7 @@ def check_key() -> None:
 
 def keep(order_id: str, address: dict[str, str], note: str, now: datetime) -> None:
     """Hold the order's address and note, encrypted."""
-    text = json.dumps({"address": address, "note": note}).encode()
-    secret = _box().encrypt_at_time(text, int(now.timestamp())).decode()
-    gdata.hold(order_id, secret, now.isoformat())
+    gdata.hold(order_id, seal({"address": address, "note": note}, now), now.isoformat())
 
 
 def read(order_id: str, now: datetime) -> tuple[dict[str, str], str]:
@@ -45,16 +49,30 @@ def read(order_id: str, now: datetime) -> tuple[dict[str, str], str]:
     secret = gdata.held(order_id)
     if secret is None:
         raise InputError("Its address is no longer kept. Cancel this gift and make a new one.")
-    longest = int(timedelta(days=HOLD_DAYS).total_seconds())
     try:
-        text = _box().decrypt_at_time(secret.encode(), longest, int(now.timestamp()))
-    except InvalidToken:
+        kept = unseal(secret, now)
+    except UnreadableError:
         raise InputError(
             "Its address can no longer be read (too old, or the server's key changed). "
             "Cancel this gift and make a new one."
         ) from None
-    kept = json.loads(text)
     return kept["address"], kept["note"]
+
+
+def seal(kept: dict[str, Any], now: datetime) -> str:
+    """This as unreadable text, stamped with the time it was kept."""
+    return _box().encrypt_at_time(json.dumps(kept).encode(), int(now.timestamp())).decode()
+
+
+def unseal(secret: str, now: datetime) -> dict[str, Any]:
+    """What was sealed; UnreadableError after HOLD_DAYS or with another key."""
+    longest = int(timedelta(days=HOLD_DAYS).total_seconds())
+    try:
+        text = _box().decrypt_at_time(secret.encode(), longest, int(now.timestamp()))
+    except InvalidToken:
+        raise UnreadableError from None
+    kept: dict[str, Any] = json.loads(text)
+    return kept
 
 
 def _box() -> Fernet:

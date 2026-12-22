@@ -62,6 +62,8 @@ ADDRESS_SECTIONS: tuple[tuple[str, str], ...] = (
     ("/api/brands", OPEN),
     # The workflow webhook checks its own secret and acts as no person.
     ("/api/hooks", OPEN),
+    # A creator's private address link: called by the frontend gate only, acts as no person.
+    ("/api/gift-address", OPEN),
     # Home's figures; Home leaves out the sections a person cannot open (api.py home_data).
     ("/api/home", "home"),
     ("/api/shipping", "shipping"),

@@ -66,6 +66,10 @@ function checkedLines(r, body) {
 const needNote = (body) => { if (!String(body.note ?? '').trim()) throw new DemoError(400, 'Write the note for the packing slip.', 'bad_request'); };
 const amazonPrice = (item) => (item.size === 'King' ? null : PRICE_CENTS);
 
+const LINK_DAYS = 14;
+/** The round's private address link. The demo has no creator's page, so a link is made but never answered. */
+export const addressLinkOf = (db, roundId) => gifts(db).links?.[roundId] ?? { state: 'none' };
+
 export function seed() {}
 
 export const routes = [
@@ -80,11 +84,17 @@ export const routes = [
   }],
   ['GET', '/instagram/gift-orders/choices', ({ query, db }) => {
     const r = roundFor(db, query.round);
-    return { round: roundView(db, r), choices: choices(r), ...LIMITS,
+    return { round: roundView(db, r), choices: choices(r), ...LIMITS, address_link: addressLinkOf(db, r.id),
         earlier: gifts(db).orders.filter((o) => o.collab_id === r.id && o.state === 'with_amazon').map((o) => o.order_ref) };
   }],
   ['GET', '/instagram/gift-orders/stock', ({ query, db }) => ({
     stock: Object.fromEntries(choices(roundFor(db, query.round)).filter((c) => c.seller_sku).map((c) => [c.seller_sku, c.fulfillable])), why: null })],
+  ['POST', '/instagram/gift-orders/address-link', ({ body, db }) => {
+    const r = roundFor(db, body.collab_id);
+    const address_link = { state: 'waiting', at: new Date(Date.now() + LINK_DAYS * 86400e3).toISOString() };
+    gifts(db).links = { ...gifts(db).links, [r.id]: address_link };
+    return { secret: 'demo-link-that-opens-nothing', round: `round ${r.round}`, address_link };
+  }],
   ['POST', '/instagram/gift-orders/speeds', ({ body, db }) => {
     const items = checkedLines(roundFor(db, body.collab_id), body);
     return { speeds: FEES.map(([speed, fee_cents, from, by]) => ({ speed, ok: true, fee_cents, currency: 'USD', arrive_from: inDays(from), arrive_by: inDays(by), why: null })),

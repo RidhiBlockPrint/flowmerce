@@ -1,7 +1,8 @@
 """Reads and writes of Instagram > Gift orders (new-database-sql/instagram_gift_orders.sql): the
 ig_gift_order table, the read-only ig_gift_stock view (each live size with Amazon's stock per seller
 SKU) and the open rounds a gift can go to. For real orders (instagram_gift_go_live.sql) also the
-held address (encrypted before it gets here, gift_hold.py) and the ig_gift_parcel view. Plans:
+held address (encrypted before it gets here, gift_hold.py) and the ig_gift_parcel view, and the
+creators' address links (instagram_gift_address.sql). Plans:
 docs/plans/instagram-gift-orders.md, instagram-gift-go-live.md.
 
 Safe to repeat as everywhere in Instagram (data.py): a gift order carries an id the page made, and
@@ -22,6 +23,7 @@ from .gifts import ENDED_STAGES
 
 GIFT, STOCK = "ig_gift_order", "ig_gift_stock"
 HELD, PARCEL = "ig_gift_held", "ig_gift_parcel"
+ADDRESS = "ig_gift_address"
 GIFT_COLUMNS: Final = (
     "id,workspace_id,store_id,collab_id,order_ref,mode,state,items,speed,checked,version,"
     "created_by,created_at,cancelled_by,cancelled_at"
@@ -226,3 +228,73 @@ def drop_held(order_ids: list[str], c: SupabaseClient | None = None) -> None:
 def drop_held_before(moment: str, c: SupabaseClient | None = None) -> int:
     """Delete every held address and note older than `moment`; how many there were."""
     return len(_client(c).delete_returning(HELD, [("created_at", f"lt.{moment}")]))
+
+
+# --------------------------------------------------------------------------------- address links
+def address_link(collab_id: str, c: SupabaseClient | None = None) -> dict[str, Any] | None:
+    """The round's address link, its received address still encrypted."""
+    return _address_row(("collab_id", f"eq.{collab_id}"), c)
+
+
+def address_link_by(fingerprint: str, c: SupabaseClient | None = None) -> dict[str, Any] | None:
+    """The link with this fingerprint."""
+    return _address_row(("fingerprint", f"eq.{fingerprint}"), c)
+
+
+def _address_row(which: tuple[str, str], c: SupabaseClient | None) -> dict[str, Any] | None:
+    rows = _client(c).select(ADDRESS, [("select", "*"), which], limit=1).rows
+    return rows[0] if rows else None
+
+
+def address_links(c: SupabaseClient | None = None) -> list[dict[str, Any]]:
+    """Every round with a link, and when it was made."""
+    return _client(c).select(ADDRESS, [("select", "collab_id,created_at")]).rows
+
+
+def insert_address_link(row: dict[str, Any], c: SupabaseClient | None = None) -> None:
+    """Add a round's link; a conflict when it has one."""
+    _client(c).insert(ADDRESS, row)
+
+
+def fill_address_link(
+    fingerprint: str, secret: str, now_iso: str, c: SupabaseClient | None = None
+) -> bool:
+    """Keep the encrypted address, only while the link is unused and has not run out."""
+    still_open = [
+        ("fingerprint", f"eq.{fingerprint}"),
+        ("used_at", "is.null"),
+        ("expires_at", f"gt.{now_iso}"),
+    ]
+    values = {"secret": secret, "used_at": now_iso}
+    return bool(_client(c).update_returning(ADDRESS, still_open, values))
+
+
+def drop_address_link(
+    collab_id: str, *, received_too: bool, c: SupabaseClient | None = None
+) -> None:
+    """Delete the round's link; one that already brought an address only with `received_too`."""
+    unused = [] if received_too else [("used_at", "is.null")]
+    _client(c).delete_returning(ADDRESS, [("collab_id", f"eq.{collab_id}"), *unused])
+
+
+def drop_address_links(collab_ids: list[str], c: SupabaseClient | None = None) -> None:
+    """Delete these rounds' links and addresses for good."""
+    if collab_ids:
+        filters = [("collab_id", f"in.({','.join(collab_ids)})")]
+        _client(c).delete_returning(ADDRESS, filters)
+
+
+def drop_address_link_made_before(
+    collab_id: str, moment: str, c: SupabaseClient | None = None
+) -> None:
+    """Delete the round's link and address unless the link was made after `moment`."""
+    filters = [("collab_id", f"eq.{collab_id}"), ("created_at", f"lt.{moment}")]
+    _client(c).delete_returning(ADDRESS, filters)
+
+
+def drop_old_address_links(now_iso: str, received_before: str) -> int:
+    """Delete unused links that ran out and addresses received too long ago; how many."""
+    ran_out = [("used_at", "is.null"), ("expires_at", f"lte.{now_iso}")]
+    too_old = [("used_at", f"lt.{received_before}")]
+    client = _client(None)
+    return sum(len(client.delete_returning(ADDRESS, f)) for f in (ran_out, too_old))

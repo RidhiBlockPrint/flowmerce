@@ -127,6 +127,16 @@ def gift_send_on() -> bool:
     return on and gift_amazon_on()
 
 
+def gift_address_link_on() -> bool:
+    """A creator's private address link: the public page /gift-address and its two calls (owner,
+    22 Dec 2026, part 2 of docs/plans/instagram-gift-go-live.md). Off until
+    INSTAGRAM_GIFT_ADDRESS_LINK=on, and only while INSTAGRAM_GIFT_ORDERS is on; it also needs
+    GIFT_ADDRESS_KEY. Run new-database-sql/instagram_gift_address.sql first. Switched off, every
+    link stops working; addresses already received are still deleted on time."""
+    on = (os.environ.get("INSTAGRAM_GIFT_ADDRESS_LINK") or "").strip().lower() in SWITCH_ON_WORDS
+    return on and gift_orders_on()
+
+
 def gift_address_key() -> str:
     """The key that encrypts a creator's held address (GIFT_ADDRESS_KEY); '' when it is not set."""
     return (os.environ.get("GIFT_ADDRESS_KEY") or "").strip()

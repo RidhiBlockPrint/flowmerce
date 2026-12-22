@@ -203,21 +203,24 @@ THROTTLE_SECONDS = 15 * 60
 _failures: dict[str, list[float]] = {}
 
 
-def login_throttle(key: str, limit: int = 8) -> None:
+def login_throttle(key: str, limit: int = 8, failures: dict[str, list[float]] | None = None) -> None:
+    """`failures`: another door's own count (instagram/gift_address_api.py), so that a flood there never clears this one."""
+    failures = _failures if failures is None else failures
     cutoff = time.time() - THROTTLE_SECONDS
-    lst = [t for t in _failures.get(key, []) if t > cutoff]
+    lst = [t for t in failures.get(key, []) if t > cutoff]
     if lst:
-        _failures[key] = lst
+        failures[key] = lst
     else:
-        _failures.pop(key, None)
+        failures.pop(key, None)
     if len(lst) >= limit:
         raise HttpError(429, "Too many failed sign-in attempts. Try again in 15 minutes.", "throttled")
 
 
-def login_failed(key: str) -> None:
-    if len(_failures) > 5000:        # bounded: under a flood, forget rather than grow
-        _failures.clear()
-    _failures.setdefault(key, []).append(time.time())
+def login_failed(key: str, failures: dict[str, list[float]] | None = None) -> None:
+    failures = _failures if failures is None else failures
+    if len(failures) > 5000:        # bounded: under a flood, forget rather than grow
+        failures.clear()
+    failures.setdefault(key, []).append(time.time())
 
 
 def login_succeeded(key: str) -> None:

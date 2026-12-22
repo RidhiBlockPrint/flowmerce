@@ -1,7 +1,19 @@
 # Instagram gift orders: sending real gifts through Amazon MCF
 
 Status: approved 22 Dec 2026 (owner: "Approve, build part 1"). **Part 1 is built** behind `INSTAGRAM_GIFT_AMAZON` and
-`INSTAGRAM_GIFT_SEND`, both off; tested against a fake Amazon only, SQL run 22 Dec 2026, not released. Parts 2 to 4 are not built.
+`INSTAGRAM_GIFT_SEND`, both off; tested against a fake Amazon only, SQL run 22 Dec 2026, not released. **Part 2 is built**
+(owner, 22 Dec 2026: "build part 2, the private address link") behind `INSTAGRAM_GIFT_ADDRESS_LINK`, off; its SQL file is
+not run, not released. Parts 3 and 4 are not built.
+
+As built, part 2 differs from the text below in these points:
+- `ig_gift_address` holds one row per round, its current link: a new link, a delivered gift or the clean-up deletes the row,
+  so there is no "deleted time" column. The round's history says when a link was made and when an address came.
+- The address link is shown once, when it is made (only its fingerprint is stored). Lost it: New link.
+- A received address is deleted after 29 days, so the daily clean-up keeps the page's "within 30 days".
+- Check before the switch goes on at the Droplet: that its proxy passes on each visitor's own network address
+  (`CLIENT_IP_HEADER`, `lib/clientIp.mjs`; otherwise 10 wrong links by anyone pause every creator for 15 minutes), and that
+  the link opens under `/flowmerce`.
+- A new link asks first when one is already out, or when an address has already come (that address is deleted).
 
 As built, part 1 differs from the text below in three points:
 - 2.1.7: an earlier gift of the round stops a send until the sender has been shown it; they can then send if they mean to.

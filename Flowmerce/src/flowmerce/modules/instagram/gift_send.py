@@ -31,7 +31,7 @@ from zoneinfo import ZoneInfo
 
 from ..shipping.supabase import SupabaseError
 from ..sync.amazon_sp import AmazonError, SellingPartner
-from . import collab_service, collabs, data, gift_amazon, gift_hold, gifts, service
+from . import collab_service, collabs, data, gift_address, gift_amazon, gift_hold, gifts, service
 from . import creator_data as cdata
 from . import creator_frame as cf
 from . import gift_data as gdata
@@ -42,7 +42,7 @@ from .service import InputError
 log = logging.getLogger(__name__)
 
 OPEN_STATES: Final = ("checking", "cancelling")
-AT_AMAZON: Final = ("with_amazon", "problem")
+AT_AMAZON: Final = gifts.AT_AMAZON
 ROUND_TRIES: Final = 3
 # How long after Amazon took a gift the check still fills a round date a restart left out.
 REPAIR_HOURS: Final = 24
@@ -288,6 +288,7 @@ def _problem(order: dict[str, Any], what: str) -> dict[str, Any]:
     reason = f"{what}: look at it in Seller Central"
     saved = gdata.claim_gift(order, {"state": "problem", "reason": reason})
     _forget_address(order)
+    _forget_received(order)
     return _answer(saved or _live_order(order["id"]), f"{reason}.")
 
 
@@ -306,6 +307,7 @@ def _accept(order: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
         fresh = _live_order(order["id"])
         return _answer(fresh, _already_text(fresh))
     _forget_address(saved)
+    _forget_received(saved)
     dated = _date_round(saved, by)
     gs.history(saved, {"gift_order": saved["order_ref"], "sent": True}, by)
     text = f"{saved['order_ref']} is with Amazon. Amazon will pack and ship it."
@@ -583,7 +585,8 @@ def _still_needed(order: Mapping[str, Any] | None) -> bool:
 
 def before_forget(collab_ids: list[str], handle: str) -> None:
     """Forget a creator: refused while Amazon may still hold an unconfirmed gift of theirs; then
-    every address still held for them is deleted. Without the gift tables there is nothing to do."""
+    every address held for or received from them is deleted. Without the gift tables there is
+    nothing to do."""
     try:
         orders = gdata.live_orders_of_rounds(collab_ids)
         waiting = [o for o in orders if o["state"] in OPEN_STATES or gifts.may_be_at_amazon(o)]
@@ -596,6 +599,7 @@ def before_forget(collab_ids: list[str], handle: str) -> None:
     except SupabaseError as e:
         if not gdata.not_set_up(e):
             raise
+    gift_address.forget(collab_ids)
 
 
 # -------------------------------------------------------------------------------------- helpers
@@ -718,6 +722,20 @@ def _forget_address(order: Mapping[str, Any]) -> None:
         log.warning(
             "Instagram gift %s: held address not deleted (%s).", order["order_ref"], e.state
         )
+
+
+def _forget_received(order: Mapping[str, Any]) -> None:
+    """Amazon has the gift: the address the creator sent for it goes too. A link made after this
+    gift was sent is for another gift and stays."""
+    try:
+        gdata.drop_address_link_made_before(order["collab_id"], str(order["posted_at"]))
+    except SupabaseError as e:
+        if not gdata.not_set_up(e):
+            log.warning(
+                "Instagram gift %s: received address not deleted (%s).",
+                order["order_ref"],
+                e.state,
+            )
 
 
 def _already_text(order: Mapping[str, Any]) -> str:

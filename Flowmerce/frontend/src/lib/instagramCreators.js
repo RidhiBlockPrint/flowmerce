@@ -115,6 +115,7 @@ export function creatorHistoryText(h) {
     if (c.created === true) return 'Added';
     if (typeof c.created === 'number') return `Gift round ${c.created} started`;
     if (c.reshare) return 'Reshare planned in the calendar';
+    if (c.address_link) return c.address_link === 'received' ? 'Delivery address received from the creator' : 'Private address link made';
     if (c.gift_order && c.sent) return `Gift order ${c.gift_order} sent to Amazon`;
     if (c.gift_order && c.live) return `Gift order ${c.gift_order} cancelled`;
     if (c.gift_order) return `Test gift order ${c.gift_order} ${c.cancelled ? 'cancelled' : 'made, not sent'}`;

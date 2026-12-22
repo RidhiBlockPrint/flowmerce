@@ -28,6 +28,7 @@ import {
 } from '../lib/instagramCreators';
 import { giftParams, giftable } from '../lib/instagramGifts';
 import { collabRates } from '../lib/instagramLook';
+import { AddressLink } from './instagramGiftAddress';
 import { CREATOR_SQL, ItemHistory, ListSelect, Messages, useRecordSave } from './instagramCreators';
 import { EngagementRate, useNewLook } from './instagramLook';
 import { Products } from './instagramPost';
@@ -203,6 +204,7 @@ function CollabBody({ page, onSaved, onReload, openCreator }) {
       </div>
       {r.next.length ? (<ul className="col small" style={{ margin: 0, paddingLeft: 18, gap: 2 }}>
         {r.next.map((n) => <li key={n.kind}><b>{n.label} {handleText(r.handle)}</b> · {fmtDay(n.due_on)}{n.due_on < page.today ? <> <Pill tone="crit">Late</Pill></> : null}</li>)}</ul>) : null}
+      <AddressLink key={r.id} round={r} link={page.address_link} onMade={(address_link) => onSaved({ ...page, address_link })} onFailed={onReload}/>
       <Stages page={page} canChange={canChange} save={save} saving={saving}/>
       <CollabForm key={r.version} page={page} canChange={canChange} saving={saving === 'form'} onSave={(body) => save('form', body, { ok: `${handleText(r.handle)}: round saved.` })}/>
       <CodeResults code={r.code} hasCode={!!r.discount_code}/>

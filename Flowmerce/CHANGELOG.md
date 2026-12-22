@@ -13,6 +13,20 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 - The Creative figures are read from the database side by side instead of one after another (12.6 s to about 3 s on the first
   open for Ridhi), and the list of ads once instead of twice. The figures themselves are the same.
 
+## 2026-12-22 (Instagram > Gift orders: the creator's private address link, part 2; behind INSTAGRAM_GIFT_ADDRESS_LINK, off)
+
+### Added
+- **Copy address link** on a gift round (owner, 22 Dec 2026: "build part 2, the private address link";
+  `docs/plans/instagram-gift-go-live.md` 2.2): the creator opens a private link, without signing in, and types their own
+  delivery address. The round then says Address received and the gift form fills itself. A link works once, for 14 days; New
+  link replaces it.
+- The received address is encrypted, given only to people who may send gifts, and deleted once Amazon has the gift, on
+  Forget, on a new link, or after 30 days.
+- `new-database-sql/instagram_gift_address.sql` and its rollback. NOT run yet; run before the switch.
+
+### Architecture
+- ADR 0016: Flowmerce's first page for people outside the team, `/gift-address`, and its two calls.
+
 ## 2026-12-22 (Instagram > Gift orders: real gifts through Amazon, part 1; behind two switches, off)
 
 ### Added

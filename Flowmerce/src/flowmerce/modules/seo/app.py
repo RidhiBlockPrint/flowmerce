@@ -8,7 +8,8 @@ which checks Shopify's signature (modules/sync/webhooks.py) and answers 404 whil
 
 Local operator mode (your own computer): requests that pass act as the local administrator record; there is no sign-in.
 Hosted mode (config.hosted): the loopback caller is the Next.js frontend, and each /api call acts as the person whose
-session cookie it carries (401 without one). Only the frontend's own sign-in call, POST /api/auth/login, runs without a session."""
+session cookie it carries (401 without one). Only the frontend's own calls (INTERNAL_PATHS: sign-in, and a creator's
+private address link) run without a session."""
 from __future__ import annotations
 
 import secrets
@@ -43,6 +44,9 @@ from .util import HttpError
 CSP = "default-src 'none'; frame-ancestors 'none'"
 # Reachable without signing in (POST only, exact paths); each checks its own secret or signature.
 HOOK_PATHS = ("/api/hooks/workflow", "/api/hooks/shopify")
+# Hosted, without a session (POST only, exact paths): only the frontend gate may call them, proving it with the internal
+# secret. Sign-in, and a creator's private address link (owner, 22 Dec 2026; instagram/gift_address_api.py).
+INTERNAL_PATHS = ("/api/auth/login", "/api/gift-address/check", "/api/gift-address")
 
 def access_refusal(user: dict, method: str, path: str) -> str | None:
     """Why this person's access (Flowmerce's own sign-in, accounts.py) rules the call out,
@@ -69,8 +73,7 @@ def create_app() -> FastAPI:
                 request.state.user = None
             elif not config.hosted:
                 request.state.user = local_operator()
-            elif request.method == "POST" and path == "/api/auth/login":
-                # Hosted sign-in: only the frontend gate may call it, and it proves that with the internal secret.
+            elif request.method == "POST" and path in INTERNAL_PATHS:
                 request.state.user = None
                 if not is_internal_call(request):
                     denied = JSONResponse({"error": "Not allowed.", "code": "forbidden"}, status_code=403)
@@ -183,6 +186,17 @@ def _include_instagram(app: FastAPI) -> None:
         print(f"Instagram module not loaded:\n{traceback.format_exc()}")
         return
     app.include_router(instagram)
+    _include_gift_address(app)
+
+
+def _include_gift_address(app: FastAPI) -> None:
+    """Mount /api/gift-address, a creator's private address link (owner, 22 Dec 2026)."""
+    try:
+        from ..instagram.gift_address_api import gift_address_public
+    except Exception:  # noqa: BLE001 - a broken optional module must never stop SEO
+        print(f"Instagram address links not loaded:\n{traceback.format_exc()}")
+        return
+    app.include_router(gift_address_public)
 
 
 def _include_sync_hooks(app: FastAPI) -> None:

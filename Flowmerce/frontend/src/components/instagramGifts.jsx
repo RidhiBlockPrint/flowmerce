@@ -11,7 +11,8 @@
  *   GiftForm        opens over the page, from New gift order, from a round's Send a gift (?gift_round=<id>), or from
  *                   Correct and send: the round (found by part of the handle, asked once typing stops), each size of
  *                   its prints with Amazon's stock, the quantity, the packing-slip note, a US address and the speed.
- * The address and the note stay in the open form only. Saves fail loudly (a toast naming the round or the order
+ * The address and the note stay in the open form only. An address the creator sent through their private link
+ * (instagramGiftAddress.jsx) fills the boxes. Saves fail loudly (a toast naming the round or the order
  * number); the button is disabled while saving. Stock that cannot be read now falls back to the stored figure.
  */
 import { useEffect, useState } from 'react';
@@ -21,8 +22,8 @@ import { fmtDateTime } from '../lib/format';
 import { newId } from '../lib/instagram';
 import { handleText } from '../lib/instagramCreators';
 import {
-    ADDRESS_FIELDS, GIFT_SQL, SEARCH_WAIT_MS, STATES, canCorrect, choiceKey, emptyAddress, giftBody, handleSearch, itemsText, moneyText, mostOf, pickedLines,
-    quoteKey, stateOf, stockText, withStockNow,
+    ADDRESS_FIELDS, GIFT_SQL, SEARCH_WAIT_MS, STATES, canCorrect, choiceKey, giftBody, handleSearch, itemsText, linkText, moneyText, mostOf, pickedLines,
+    quoteKey, startAddress, stateOf, stockText, withStockNow,
 } from '../lib/instagramGifts';
 import { GiftActions, SendGift, Speeds, Tracking } from './instagramGiftSend';
 import { IgError, pageFoot, useReloadAfterPost } from './instagramWork';
@@ -127,7 +128,7 @@ function GiftFields({ id, correct, data, limits, onOtherRound, onMade }) {
     const stock = useApi(limits.ask_amazon ? `/instagram/gift-orders/stock${qs({ round: r.id })}` : null, { remember: false });
     const choices = withStockNow(data.choices, stock.data?.stock);
     const [note, setNote] = useState('');
-    const [address, setAddress] = useState(emptyAddress);
+    const [address, setAddress] = useState(() => startAddress(data.address_link));
     const [saving, setSaving] = useState(false);
     const lines = pickedLines(choices, picked).map((x) => ({ ...x, quantity: Math.min(x.quantity, mostOf(choices.find((c) => choiceKey(c) === choiceKey(x)), limits.max_each)) }))
         .filter((x) => x.quantity > 0);
@@ -159,6 +160,7 @@ function GiftFields({ id, correct, data, limits, onOtherRound, onMade }) {
       </div>
       <fieldset className="form-grid" style={{ border: 0, padding: 0, margin: 0 }}>
         <legend className="label" style={{ marginBottom: 8 }}>Delivery address, United States only{limits.test_mode ? ' (checked, then not kept)' : ''}</legend>
+        {linkText(data.address_link) ? <p className="small muted" style={{ margin: 0, gridColumn: '1 / -1' }}>{linkText(data.address_link)}</p> : null}
         {ADDRESS_FIELDS.map(([k, label]) => (<Field key={k} label={label} full={k === 'line1' || k === 'line2'}>
           <input className="input" aria-label={label} autoComplete="off" maxLength={limits.field_limits[k]} value={address[k]}
             onChange={(e) => setAddress((a) => ({ ...a, [k]: e.target.value }))}/></Field>))}

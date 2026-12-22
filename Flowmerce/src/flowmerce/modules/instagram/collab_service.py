@@ -17,12 +17,12 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable, Mapping
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Final
 
 from ..shipping.supabase import SupabaseError
-from . import collabs, data, outreach_weeks, service, vetting, workflow
+from . import collabs, data, gift_address, outreach_weeks, service, vetting, workflow
 from . import creator_data as cdata
 from . import creator_frame as cf
 from .config import TEAM_TIMEZONE
@@ -254,7 +254,12 @@ def _collab_answer(collab_id: str, frame: dict[str, Any]) -> dict[str, Any]:
     r = cdata.collab(collab_id) or cf.missing("gift round", collab_id)
     view = collab_view(r, frame)
     sales = _round_sales(r, frame)
-    return {**frame, "collab": {**view, "code": sales}, "history": data.history([collab_id])}
+    return {
+        **frame,
+        "collab": {**view, "code": sales},
+        "address_link": gift_address.link_view(collab_id, datetime.now(UTC)),
+        "history": data.history([collab_id]),
+    }
 
 
 def _round_sales(r: dict[str, Any], frame: dict[str, Any]) -> dict[str, Any] | None:

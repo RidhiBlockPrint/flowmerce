@@ -43,6 +43,18 @@ export function giftParams(search, roundId) {
 
 export const emptyAddress = () => Object.fromEntries(ADDRESS_FIELDS.map(([k]) => [k, '']));
 
+/** The form's address when it opens: what the creator sent through their private link, else empty boxes. */
+export const startAddress = (link) => Object.fromEntries(ADDRESS_FIELDS.map(([k]) => [k, link?.address?.[k] ?? '']));
+
+/** What the form says about the creator's private link, or '' when there is nothing to say. */
+export function linkText(link) {
+    if (link?.state === 'received') return `Filled in with the address the creator sent on ${fmtDay(link.at)}. Check it before you send.`;
+    if (link?.state === 'waiting') return 'The creator has a private address link and has not sent their address yet.';
+    if (link?.state === 'expired') return 'The creator\u2019s address link ran out before an address came. Make a new one on the round, or type the address.';
+    if (link?.state === 'unreadable') return 'The creator sent an address, but it can no longer be read. Make a new link on the round, or type the address.';
+    return '';
+}
+
 /** The search text as the server takes it, or '' while it is too short to ask (at least 2 letters of a handle). */
 export function handleSearch(typed) {
     const h = String(typed ?? '').trim().replace(/^@/, '').toLowerCase();

@@ -1,6 +1,7 @@
 """The small background job of Gift orders (owner, 22 Dec 2026; plan:
 docs/plans/instagram-gift-go-live.md 4.2 and 4.4). Every 5 minutes it settles gifts Amazon left
-unclear, and once a day it deletes held addresses that are too old or no longer needed.
+unclear, and once a day it deletes addresses (held for a gift, or received through a creator's link)
+that are too old or no longer needed, and links that ran out.
 
 Load: three small reads every 5 minutes, and Amazon is asked only about gifts still open (normally
 none). Nothing is kept in memory but the day of the last clean-up. It runs only where the jobs run
@@ -8,20 +9,21 @@ none). Nothing is kept in memory but the day of the last clean-up. It runs only 
 deleted on time even when gifts are switched off.
 
 Errors: nothing here is shown to a person; a failure is logged and the next round tries again.
-Before instagram_gift_go_live.sql is run there is nothing to do.
+Before instagram_gift_go_live.sql or instagram_gift_address.sql is run, that part has nothing to do.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 
 from ..seo.config import config as seo_config
 from ..shipping.config import shipping_config
 from ..shipping.supabase import SupabaseError
 from ..sync.job_runs import BackgroundJob
+from . import gift_address, gift_send
 from . import gift_data as gdata
-from . import gift_send
 from .config import calendar_on, gift_amazon_on
 
 log = logging.getLogger(__name__)
@@ -41,15 +43,22 @@ def run_round(now: datetime | None = None) -> None:
         _say(e, "settling gifts")
     if _cleaned_on == now.date():
         return
-    try:
-        gone = gift_send.clean_held(now)
+    held = _cleaned("held addresses", gift_send.clean_held, now)
+    received = _cleaned("address links", gift_address.clean, now)
+    if held and received:
         _cleaned_on = now.date()
-        if gone:
-            log.info("Instagram gifts: %d held address(es) deleted.", gone)
+
+
+def _cleaned(what: str, clean: Callable[[datetime], int], now: datetime) -> bool:
+    """Whether today's clean-up of these is done: also when their table is not there yet."""
+    try:
+        gone = clean(now)
     except SupabaseError as e:
-        if gdata.not_set_up(e):
-            _cleaned_on = now.date()  # no table yet, so nothing is held: look again tomorrow
-        _say(e, "deleting held addresses")
+        _say(e, f"deleting {what}")
+        return gdata.not_set_up(e)
+    if gone:
+        log.info("Instagram gifts: %d of the %s deleted.", gone, what)
+    return True
 
 
 def _say(e: SupabaseError, what: str) -> None:

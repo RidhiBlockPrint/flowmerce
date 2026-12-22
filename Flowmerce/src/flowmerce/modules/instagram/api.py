@@ -21,7 +21,8 @@ without Full access to Instagram or Home (owner's decision 5).
 Gift orders (docs/plans/instagram-gift-orders.md, instagram-gift-go-live.md) live under
 /api/instagram/gift-orders behind INSTAGRAM_GIFT_ORDERS (404 while it is off). Asking Amazon needs
 INSTAGRAM_GIFT_AMAZON too, and sending a real gift INSTAGRAM_GIFT_SEND. Making, asking for speeds,
-sending and cancelling are changes, so View only is refused by the section lock.
+sending, making an address link and cancelling are changes, so View only is refused by the section
+lock. A creator's received address is given only to a person who may change Instagram.
 The body carries a delivery address and a packing-slip note: neither is ever put in the audit line,
 which names the order number only.
 This week's ideas (docs/plans/instagram-content-engine.md, part A) are behind
@@ -40,6 +41,7 @@ from fastapi import APIRouter, Body, Request
 
 from ..seo.audit import audit
 from ..seo.auth import require_perm
+from ..seo.section_access import refusal
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
 from . import (
@@ -50,6 +52,7 @@ from . import (
     engine,
     engine_data,
     engine_ideas,
+    gift_address,
     gift_data,
     gift_send,
     gift_service,
@@ -93,6 +96,11 @@ MISSING_GO_LIVE = (
     "The database is not ready for real gift orders yet: run "
     "new-database-sql/instagram_gift_go_live.sql (after instagram_gift_orders.sql) in Supabase, "
     "then reload."
+)
+MISSING_ADDRESS_TABLE = (
+    "The address-link table is not in the database yet: run "
+    "new-database-sql/instagram_gift_address.sql (after instagram_creator_work.sql) in Supabase, "
+    "then press the button again."
 )
 MISSING_CREATOR_TABLES = (
     "The Instagram creator tables are not in the database yet: run "
@@ -584,9 +592,34 @@ def gift_rounds(request: Request, q: str = "", brand: str = "all") -> dict[str, 
 
 @instagram.get(f"{GIFTS}/choices")
 def gift_choices(request: Request, round: str = "") -> dict[str, Any]:
-    """The chosen round and each size of its prints with Amazon's stock."""
-    require_perm(request, "view")
-    return _gift_call(lambda: gift_service.gift_choices(round))
+    """The chosen round and each size of its prints with Amazon's stock; for a person who may send,
+    also the address the creator sent."""
+    user = require_perm(request, "view")
+    out = _gift_call(lambda: gift_service.gift_choices(round))
+    if refusal(user.get("access"), "POST", f"/api/instagram{GIFTS}") is None:
+        out["address_link"] = gift_address.received_for(out["round"]["id"], _now())
+    return out
+
+
+@instagram.post(f"{GIFTS}/address-link")
+def make_address_link(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Make a creator's private address link for a round, replacing an earlier one."""
+    user = require_perm(request, "view")
+    out = _gift_call(
+        lambda: _with_address_table(lambda: gift_address.make_link(body, _who(user), _now()))
+    )
+    collab_id = str(body.get("collab_id"))
+    audit(user, "instagram.gift_address_link", "ig_collab", collab_id, "", summary=out["round"])
+    return out
+
+
+def _with_address_table[T](fn: Callable[[], T]) -> T:
+    try:
+        return fn()
+    except SupabaseError as e:
+        if e.state != "schema_missing":
+            raise
+        raise HttpError(503, MISSING_ADDRESS_TABLE, "address_table_missing") from None
 
 
 def _ask_amazon_call[T](fn: Callable[[], T]) -> T:

@@ -70,6 +70,8 @@ ADDRESS_FIELDS: Final = {
     "zip": "ZIP code",
     "phone": "Phone",
 }
+# States of a gift Amazon has under its number.
+AT_AMAZON: Final = ("with_amazon", "problem")
 REQUIRED_FIELDS: Final = ("name", "line1", "city", "state", "zip")
 
 
@@ -174,6 +176,8 @@ def _check_line(value: Any, label: str, limit: int, *, required: bool) -> None:
         raise InputError(f"{label}: fill this in.")
     if len(value.strip()) > limit:
         raise InputError(f"{label}: keep it to {limit} characters.")
+    if any("\ud800" <= ch <= "\udfff" for ch in value):  # half a character
+        raise InputError(f"{label}: one of the characters did not arrive properly; type it again.")
 
 
 def items(asked: Any, choices: list[dict[str, Any]], who: str) -> list[dict[str, Any]]:

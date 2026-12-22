@@ -8,6 +8,7 @@
  */
 import { DemoError, clone, dayAgo } from '../util.js';
 import { routes as postRoutes } from './instagram.js';
+import { addressLinkOf } from './instagramGifts.js';
 
 const GATES = [['public_account', 'Public account'], ['us_audience', 'Mostly US audience'], ['no_fake_growth', 'No bought followers'], ['recent_post', 'Posted in the last 30 days']];
 const CRITERIA = [['look_fit', 'Look fits our prints', 25], ['audience_fit', 'Audience fits', 20], ['engagement', 'Real engagement', 20], ['reels', 'Reels that get seen', 15],
@@ -138,7 +139,7 @@ function collabPage(db, id) {
   const f = frame(db);
   const r = cw.collabs.find((x) => x.id === id);
   if (!r) throw new DemoError(404, 'No such gift round; reload the page.', 'not_found');
-  return { ...f, collab: { ...collabView(r, cw, f), code: codeOf(r, f) }, history: historyOf(cw, id) };
+  return { ...f, collab: { ...collabView(r, cw, f), code: codeOf(r, f) }, address_link: addressLinkOf(db, id), history: historyOf(cw, id) };
 }
 
 function claim(record, version, who) {
