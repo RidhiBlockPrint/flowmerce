@@ -74,7 +74,7 @@ revert this one commit; `instagram_edit_brief_rollback.sql` removes the tables.
   link replaces it.
 - The received address is encrypted, given only to people who may send gifts, and deleted once Amazon has the gift, on
   Forget, on a new link, or after 30 days.
-- `new-database-sql/instagram_gift_address.sql` and its rollback. NOT run yet; run before the switch.
+- `new-database-sql/instagram_gift_address.sql` (run on the ERP database 22 Dec 2026, owner: "Run the SQL") and its rollback.
 
 ### Architecture
 - ADR 0016: Flowmerce's first page for people outside the team, `/gift-address`, and its two calls.

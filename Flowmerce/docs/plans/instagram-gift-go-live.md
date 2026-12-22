@@ -2,8 +2,8 @@
 
 Status: approved 22 Dec 2026 (owner: "Approve, build part 1"). **Part 1 is built** behind `INSTAGRAM_GIFT_AMAZON` and
 `INSTAGRAM_GIFT_SEND`, both off; tested against a fake Amazon only, SQL run 22 Dec 2026, not released. **Part 2 is built**
-(owner, 22 Dec 2026: "build part 2, the private address link") behind `INSTAGRAM_GIFT_ADDRESS_LINK`, off; its SQL file is
-not run, not released. Parts 3 and 4 are not built.
+(owner, 22 Dec 2026: "build part 2, the private address link") behind `INSTAGRAM_GIFT_ADDRESS_LINK`, off; its SQL file
+was run 22 Dec 2026; not released. Parts 3 and 4 are not built.
 
 As built, part 2 differs from the text below in these points:
 - `ig_gift_address` holds one row per round, its current link: a new link, a delivered gift or the clean-up deletes the row,
