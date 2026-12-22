@@ -176,7 +176,7 @@ def test_a_value_that_is_not_text_is_refused_by_field_without_a_crash(odd: Any) 
 def test_a_very_long_line_is_refused_without_repeating_it() -> None:
     long_line = "Sample Street " * 10
 
-    with pytest.raises(InputError, match="Address line 1: keep it to 100") as e:
+    with pytest.raises(InputError, match="Address line 1: keep it to 60") as e:
         gifts.check_address(address(line1=long_line))
 
     assert "Sample" not in str(e.value)

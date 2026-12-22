@@ -2,6 +2,27 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Instagram > Gift orders: real gifts through Amazon, part 1; behind two switches, off)
+
+### Added
+- **Send gift to Amazon** (owner, 22 Dec 2026: "Approve, build part 1"; `docs/plans/instagram-gift-go-live.md`), behind
+  `INSTAGRAM_GIFT_AMAZON` and `INSTAGRAM_GIFT_SEND`: Amazon's stock now, Compare speeds (fee and arrival per speed), a last
+  check with the full cost, then one order at Amazon under the gift's own number. The list shows its state, tracking and
+  worth (Amazon's listed price plus Amazon's fee); a gift can be cancelled until Amazon packs it.
+- **Never sent twice:** a send is claimed first, placed once and never repeated by itself. When Amazon does not answer,
+  Flowmerce looks the number up every 5 minutes; only the identical gift can be sent again, under the same number.
+- The creator's address and note are encrypted while a gift is being sent, and deleted once Amazon has it, on cancel, or
+  after 30 days. The round's Gift sent date is filled in, and taken back on a cancel.
+- `new-database-sql/instagram_gift_go_live.sql` and its rollback. **Not run yet.**
+
+### Changed
+- Address lines on the gift form are limited to the lengths Amazon already takes from us (name and city 50, lines 60).
+- Gift parcels are left out of customers' Amazon parcels in Shipping.
+- `cryptography` is now named in the `[seo]` extras.
+
+### Architecture
+- ADR 0015: Flowmerce's first writes to Amazon, limited in code to gift numbers.
+
 ## 2026-12-22 (Creative Strategist: fix the tags, step 2; behind CREATIVE_TAG_DETAILS, off)
 
 ### Added

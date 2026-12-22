@@ -18,10 +18,12 @@ Part 3 phase A, Sales (docs/plans/instagram-sales-and-creator-finder.md), is /ap
 behind INSTAGRAM_SALES (404 while it is off). It only reads; missing views come back inside the
 answer (available false), so the page shows a Notice. Money is emptied on the server for anyone
 without Full access to Instagram or Home (owner's decision 5).
-Gift orders (docs/plans/instagram-gift-orders.md), TEST ONLY, live under /api/instagram/gift-orders
-behind INSTAGRAM_GIFT_ORDERS (404 while it is off). Making and cancelling are changes, so View only
-is refused by the section lock. The body of a save carries a delivery address and a packing-slip
-note: neither is ever put in the audit line, which names the order number only.
+Gift orders (docs/plans/instagram-gift-orders.md, instagram-gift-go-live.md) live under
+/api/instagram/gift-orders behind INSTAGRAM_GIFT_ORDERS (404 while it is off). Asking Amazon needs
+INSTAGRAM_GIFT_AMAZON too, and sending a real gift INSTAGRAM_GIFT_SEND. Making, asking for speeds,
+sending and cancelling are changes, so View only is refused by the section lock.
+The body carries a delivery address and a packing-slip note: neither is ever put in the audit line,
+which names the order number only.
 This week's ideas (docs/plans/instagram-content-engine.md, part A) are behind
 INSTAGRAM_CONTENT_ENGINE: /content answers them beside the board, and approve, pass and read-again
 are changes, so View only is refused by the section lock. read-again spends money (engine_budget.py
@@ -48,6 +50,8 @@ from . import (
     engine,
     engine_data,
     engine_ideas,
+    gift_data,
+    gift_send,
     gift_service,
     sales,
     sales_service,
@@ -58,6 +62,7 @@ from .config import (
     content_engine_on,
     content_page_on,
     creator_work_on,
+    gift_amazon_on,
     gift_orders_on,
     new_look_on,
     sales_on,
@@ -82,6 +87,11 @@ MISSING_TABLES = (
 MISSING_GIFT_TABLE = (
     "The gift-order table is not in the database yet: run "
     "new-database-sql/instagram_gift_orders.sql (after instagram_creator_work.sql) in Supabase, "
+    "then reload."
+)
+MISSING_GO_LIVE = (
+    "The database is not ready for real gift orders yet: run "
+    "new-database-sql/instagram_gift_go_live.sql (after instagram_gift_orders.sql) in Supabase, "
     "then reload."
 )
 MISSING_CREATOR_TABLES = (
@@ -536,18 +546,33 @@ def _gift_call[T](fn: Callable[[], T]) -> T:
             404, "Instagram gift orders are switched off (INSTAGRAM_GIFT_ORDERS).", "not_found"
         )
     try:
-        return _creator_call(fn)
+        return _creator_call(lambda: _with_gift_columns(fn))
     except HttpError as e:
-        if e.code != "schema_missing":
+        if e.code != "schema_missing" or e.message == MISSING_GO_LIVE:
             raise
-        raise HttpError(503, MISSING_GIFT_TABLE, "schema_missing") from None
+        missing = MISSING_GO_LIVE if gift_amazon_on() else MISSING_GIFT_TABLE
+        raise HttpError(503, missing, "schema_missing") from None
+
+
+def _with_gift_columns[T](fn: Callable[[], T]) -> T:
+    try:
+        return fn()
+    except SupabaseError as e:
+        if e.code != gift_data.UNDEFINED_COLUMN:
+            raise
+        raise HttpError(503, MISSING_GO_LIVE, "schema_missing") from None
+
+
+def _gift_money(user: dict[str, Any], out: dict[str, Any]) -> dict[str, Any]:
+    return out if sales.sees_money(user.get("access")) else sales.without_money(out)
 
 
 @instagram.get(GIFTS)
 def gift_orders(request: Request, brand: str = "all", page: str = "0") -> dict[str, Any]:
-    """A page of gift orders (test only), newest first."""
-    require_perm(request, "view")
-    return _gift_call(lambda: gift_service.gift_orders_page(brand, _page(page)))
+    """A page of gift orders, newest first."""
+    user = require_perm(request, "view")
+    out = _gift_call(lambda: gift_service.gift_orders_page(brand, _page(page)))
+    return _gift_money(user, out)
 
 
 @instagram.get(f"{GIFTS}/rounds")
@@ -562,6 +587,54 @@ def gift_choices(request: Request, round: str = "") -> dict[str, Any]:
     """The chosen round and each size of its prints with Amazon's stock."""
     require_perm(request, "view")
     return _gift_call(lambda: gift_service.gift_choices(round))
+
+
+def _ask_amazon_call[T](fn: Callable[[], T]) -> T:
+    """As _gift_call, for what asks Amazon: switched off with INSTAGRAM_GIFT_AMAZON too."""
+    if gift_orders_on() and not gift_amazon_on():
+        off = "Asking Amazon about gifts is switched off (INSTAGRAM_GIFT_AMAZON)."
+        raise HttpError(404, off, "not_found")
+    return _gift_call(fn)
+
+
+@instagram.get(f"{GIFTS}/stock")
+def gift_stock(request: Request, round: str = "") -> dict[str, Any]:
+    """Amazon's stock now for the sizes of the chosen round's prints."""
+    require_perm(request, "view")
+    return _ask_amazon_call(lambda: gift_send.stock_for_round(round))
+
+
+@instagram.post(f"{GIFTS}/speeds")
+def gift_speeds(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Amazon's fee and arrival dates per speed. Places nothing and stores nothing."""
+    require_perm(request, "view")
+    return _ask_amazon_call(lambda: gift_send.speeds_for_gift(body))
+
+
+def _audit_gift(user: dict[str, Any], what: str, out: dict[str, Any]) -> dict[str, Any]:
+    """One audit line: the order's number and state, never the address, the note or money."""
+    o = out["order"]
+    summary = f"{o['order_ref']}: {o['state']}"
+    audit(user, f"instagram.{what}", "ig_gift_order", o["id"], o["brand"], summary=summary)
+    return out
+
+
+@instagram.post(f"{GIFTS}/send")
+def send_gift(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Send a REAL gift: Amazon packs, ships and charges for it."""
+    user = require_perm(request, "view")
+    out = _ask_amazon_call(lambda: gift_send.send_gift(body, _who(user), _now()))
+    return _audit_gift(user, "gift_order_send", out)
+
+
+@instagram.post(f"{GIFTS}/{{order_id}}/send-again")
+def send_gift_again(
+    request: Request, order_id: str, body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Send the identical order again after Amazon left it unclear."""
+    user = require_perm(request, "view")
+    out = _ask_amazon_call(lambda: gift_send.send_again(order_id, body, _who(user), _now()))
+    return _audit_gift(user, "gift_order_send", out)
 
 
 @instagram.post(GIFTS)
@@ -585,9 +658,9 @@ def create_gift_order(request: Request, body: dict[str, Any] = _BODY) -> dict[st
 def cancel_gift_order(
     request: Request, order_id: str, body: dict[str, Any] = _BODY
 ) -> dict[str, Any]:
-    """Cancel a test gift order."""
+    """Cancel a gift order: a real one at Amazon, while Amazon still allows it."""
     user = require_perm(request, "view")
-    out = _gift_call(lambda: gift_service.cancel_gift_order(order_id, body, _who(user)))
+    out = _gift_call(lambda: gift_send.cancel(order_id, body, _who(user), _now()))
     o = out["order"]
     audit(
         user,

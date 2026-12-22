@@ -17,4 +17,7 @@ def _calmer_panel_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("INSTAGRAM_NEW_LOOK", raising=False)
     monkeypatch.delenv("INSTAGRAM_CONTENT_PAGE", raising=False)
     monkeypatch.delenv("INSTAGRAM_GIFT_ORDERS", raising=False)
+    monkeypatch.delenv("INSTAGRAM_GIFT_AMAZON", raising=False)
+    monkeypatch.delenv("INSTAGRAM_GIFT_SEND", raising=False)
+    monkeypatch.delenv("GIFT_ADDRESS_KEY", raising=False)
     monkeypatch.delenv("INSTAGRAM_CONTENT_ENGINE", raising=False)

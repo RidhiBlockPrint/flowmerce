@@ -29,6 +29,7 @@ import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from ..sync.amazon_sp import is_gift_number
 from .supabase import SupabaseError, client
 
 COLUMNS = (
@@ -76,7 +77,13 @@ def load() -> list[dict[str, Any]] | None:
             rows = _read(COLUMNS)  # 111 not run yet
         except SupabaseError:
             return None
-    return with_aftn(rows, _aftn_links())
+    return with_aftn(without_gifts(rows), _aftn_links())
+
+
+def without_gifts(packages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The packages of customers' orders: gifts to creators (Instagram > Gift orders, owner, 22 Dec
+    2026) are never counted, linked or shown among them."""
+    return [p for p in packages if not is_gift_number(p.get("sfo_id"))]
 
 
 def _aftn_links() -> list[dict[str, Any]]:

@@ -213,6 +213,15 @@ def _start_instagram_ideas() -> None:
         print(f"Instagram weekly ideas not started:\n{traceback.format_exc()}")
 
 
+def _start_instagram_gifts() -> None:
+    """Settles gifts Amazon left unclear and deletes held addresses (owner, 22 Dec 2026)."""
+    try:
+        from ..instagram import gift_jobs
+        gift_jobs.start()
+    except Exception:  # noqa: BLE001 - a broken optional module must never stop SEO
+        print(f"Instagram gift check not started:\n{traceback.format_exc()}")
+
+
 def _start_creative_agent() -> None:
     try:
         from ..creative import agent
@@ -313,5 +322,6 @@ def startup(with_scheduler: bool = True) -> FastAPI:
         _start_ads_scheduler()
         _start_creative_agent()
         _start_instagram_ideas()
+        _start_instagram_gifts()
         _start_sync_jobs()
     return app

@@ -1,27 +1,44 @@
 """Reads and writes of Instagram > Gift orders (new-database-sql/instagram_gift_orders.sql): the
 ig_gift_order table, the read-only ig_gift_stock view (each live size with Amazon's stock per seller
-SKU) and the open rounds a gift can go to. Plan: docs/plans/instagram-gift-orders.md.
+SKU) and the open rounds a gift can go to. For real orders (instagram_gift_go_live.sql) also the
+held address (encrypted before it gets here, gift_hold.py) and the ig_gift_parcel view. Plans:
+docs/plans/instagram-gift-orders.md, instagram-gift-go-live.md.
 
 Safe to repeat as everywhere in Instagram (data.py): a gift order carries an id the page made, and
-cancelling first claims the order's version in one database step. No function here ever receives an
-address or a packing-slip note. Every function raises SupabaseError 'schema_missing' while the table
-is not there; the service decides what is loud.
+every change first claims the order's version and state in one database step. No function here ever
+receives a readable address or packing-slip note. Every function raises SupabaseError
+'schema_missing' while the table is not there; the service decides what is loud.
 """
 
 from __future__ import annotations
 
 from typing import Any, Final
 
-from ..shipping.supabase import Page, SupabaseClient
+from ..shipping.supabase import Page, SupabaseClient, SupabaseError
+from .config import gift_amazon_on
 from .creator_data import COLLAB, COLLAB_COLUMNS, CREATOR, CREATOR_ON_COLLAB
 from .data import _client
 from .gifts import ENDED_STAGES
 
 GIFT, STOCK = "ig_gift_order", "ig_gift_stock"
+HELD, PARCEL = "ig_gift_held", "ig_gift_parcel"
 GIFT_COLUMNS: Final = (
     "id,workspace_id,store_id,collab_id,order_ref,mode,state,items,speed,checked,version,"
     "created_by,created_at,cancelled_by,cancelled_at"
 )
+# Real orders' columns, read only while INSTAGRAM_GIFT_AMAZON is on: the test page goes on working
+# before instagram_gift_go_live.sql is run.
+LIVE_COLUMNS: Final = (
+    "fee_cents,currency,arrive_from,arrive_by,sent_by,claimed_at,posted_at,accepted_at,reason,"
+    "filled_sent_on"
+)
+PARCEL_COLUMNS: Final = (
+    "order_id,order_status,package_number,shipped_at,tracking_number,carrier_code,tracking_status,"
+    "estimated_arrival_at,delivered_at,last_scan_at,synced_at"
+)
+UNDEFINED_COLUMN: Final = "42703"  # Postgres: no such column
+# More open sends or gifts of one round than this never happen (one person presses one button).
+FEW_ORDERS: Final = 100
 ROUND_ON_GIFT: Final = f"collab:{COLLAB}(round,creator:{CREATOR}(handle))"
 STOCK_COLUMNS: Final = "handle,product_title,variant_id,size,sku,seller_sku,fulfillable,as_of"
 # Enough for every size of a round's prints (a round has a few prints, a print a few sizes).
@@ -33,7 +50,7 @@ def gift_orders(
 ) -> Page:
     """A page of gift orders, newest first, each with its round's number and creator's handle."""
     params = [
-        ("select", f"{GIFT_COLUMNS},{ROUND_ON_GIFT}"),
+        ("select", _columns()),
         ("store_id", f"in.({','.join(store_ids)})"),
         ("order", "created_at.desc,id.desc"),
     ]
@@ -42,14 +59,14 @@ def gift_orders(
 
 def gift_order(order_id: str, c: SupabaseClient | None = None) -> dict[str, Any] | None:
     """One gift order with its round, read fresh."""
-    rows = (
-        _client(c)
-        .select(
-            GIFT, [("select", f"{GIFT_COLUMNS},{ROUND_ON_GIFT}"), ("id", f"eq.{order_id}")], limit=1
-        )
-        .rows
-    )
+    params = [("select", _columns()), ("id", f"eq.{order_id}")]
+    rows = _client(c).select(GIFT, params, limit=1).rows
     return rows[0] if rows else None
+
+
+def _columns() -> str:
+    live = f",{LIVE_COLUMNS}" if gift_amazon_on() else ""
+    return f"{GIFT_COLUMNS}{live},{ROUND_ON_GIFT}"
 
 
 def refs_starting(prefix: str, c: SupabaseClient | None = None) -> list[str]:
@@ -116,3 +133,96 @@ def sizes(
         ("order", "product_title.asc,size.asc,seller_sku.asc"),
     ]
     return _client(c).select(STOCK, params, limit=STOCK_ROWS).rows
+
+
+# ------------------------------------------------------------------------------------ real orders
+def not_set_up(e: SupabaseError) -> bool:
+    """Whether instagram_gift_go_live.sql has not been run: a table or a column is not there."""
+    return e.state == "schema_missing" or e.code == UNDEFINED_COLUMN
+
+
+def claim_gift(
+    order: dict[str, Any], values: dict[str, Any], c: SupabaseClient | None = None
+) -> dict[str, Any] | None:
+    """Change a real order only while its state and version are still those of `order`; None when
+    someone (or the 5-minute check) was first."""
+    filters = [
+        ("id", f"eq.{order['id']}"),
+        ("version", f"eq.{order['version']}"),
+        ("state", f"eq.{order['state']}"),
+    ]
+    rows = _client(c).update_returning(GIFT, filters, {**values, "version": order["version"] + 1})
+    return {**order, **rows[0]} if rows else None
+
+
+def orders_in(states: tuple[str, ...], c: SupabaseClient | None = None) -> list[dict[str, Any]]:
+    """Real orders in these states, oldest first."""
+    return _live_orders([("state", f"in.({','.join(states)})")], c)
+
+
+def unclear_since(moment: str, c: SupabaseClient | None = None) -> list[dict[str, Any]]:
+    """Not sent orders that left for Amazon since `moment`, so may still turn up there."""
+    return _live_orders([("state", "eq.not_sent"), ("posted_at", f"gte.{moment}")], c)
+
+
+def undated_since(moment: str, c: SupabaseClient | None = None) -> list[dict[str, Any]]:
+    """Orders Amazon took since `moment` for which no Gift sent date was filled."""
+    no_date = [("filled_sent_on", "is.null"), ("accepted_at", f"gte.{moment}")]
+    return _live_orders([("state", "eq.with_amazon"), *no_date], c)
+
+
+def _live_orders(filters: list[tuple[str, str]], c: SupabaseClient | None) -> list[dict[str, Any]]:
+    params = [("select", _columns()), ("mode", "eq.live"), *filters, ("order", "created_at.asc")]
+    return _client(c).select(GIFT, params, limit=FEW_ORDERS).rows
+
+
+def live_orders_of_rounds(
+    collab_ids: list[str], c: SupabaseClient | None = None
+) -> list[dict[str, Any]]:
+    """The real orders of these rounds, oldest first."""
+    if not collab_ids:
+        return []
+    params = [
+        ("select", f"{GIFT_COLUMNS},{LIVE_COLUMNS}"),
+        ("mode", "eq.live"),
+        ("collab_id", f"in.({','.join(collab_ids)})"),
+        ("order", "created_at.asc"),
+    ]
+    return _client(c).select(GIFT, params, limit=FEW_ORDERS).rows
+
+
+def parcels(order_ids: list[str], c: SupabaseClient | None = None) -> list[dict[str, Any]]:
+    """Amazon's order status and parcels of these gifts, as the MCF job last read them."""
+    if not order_ids:
+        return []
+    params = [("select", PARCEL_COLUMNS), ("order_id", f"in.({','.join(order_ids)})")]
+    return _client(c).select(PARCEL, [*params, ("order", "package_number.asc")], limit=1000).rows
+
+
+def hold(order_id: str, secret: str, now_iso: str, c: SupabaseClient | None = None) -> None:
+    """Keep the order's encrypted address and note (replacing an earlier one)."""
+    row = {"order_id": order_id, "secret": secret, "created_at": now_iso}
+    _client(c).upsert(HELD, [row], "order_id")
+
+
+def held(order_id: str, c: SupabaseClient | None = None) -> str | None:
+    """The order's encrypted address and note, or None once deleted."""
+    params = [("select", "secret"), ("order_id", f"eq.{order_id}")]
+    rows = _client(c).select(HELD, params, limit=1).rows
+    return str(rows[0]["secret"]) if rows else None
+
+
+def held_orders(c: SupabaseClient | None = None) -> list[str]:
+    """The orders whose address is still held."""
+    return [r["order_id"] for r in _client(c).select(HELD, [("select", "order_id")]).rows]
+
+
+def drop_held(order_ids: list[str], c: SupabaseClient | None = None) -> None:
+    """Delete these orders' held address and note for good."""
+    if order_ids:
+        _client(c).delete_returning(HELD, [("order_id", f"in.({','.join(order_ids)})")])
+
+
+def drop_held_before(moment: str, c: SupabaseClient | None = None) -> int:
+    """Delete every held address and note older than `moment`; how many there were."""
+    return len(_client(c).delete_returning(HELD, [("created_at", f"lt.{moment}")]))

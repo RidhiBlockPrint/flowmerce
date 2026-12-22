@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Final
 
 from ..shipping.supabase import SupabaseError
-from . import collab_service, collabs, data, service, vetting
+from . import collab_service, collabs, data, gift_send, service, vetting
 from . import creator_data as cdata
 from . import creator_frame as cf
 from .config import BRANDS, new_look_on
@@ -186,14 +186,16 @@ def forget_creator(creator_id: str, body: dict[str, Any], by: str, now: datetime
     """Forget a creator for good (they asked to be forgotten; Full access only, confirmed by typing
     the handle). Their record and history, and their gift rounds' history, are deleted; the rounds
     stay for the results, without the creator, contact fields, notes, post link or code (the code's
-    results are written onto the round first); a reshare post loses the handle in its title and its
-    history. One history line, with no handle, records who did it. Safe to run again after a failure
-    half-way: each step repeats without harm."""
+    results are written onto the round first); an address held for a gift is deleted first, and
+    Forget is refused while such a gift is not settled with Amazon; a reshare post loses the handle
+    in its title and its history. One history line, with no handle, records
+    who did it. Safe to run again after a failure half-way: each step repeats without harm."""
     current = cf.creator_for_change(creator_id)
     if vetting.normal_handle(body.get("handle")) != current["handle"]:
         raise InputError(f"Type the handle @{current['handle']} to confirm Forget.")
     workspace = current["workspace_id"]
     rounds = cdata.collabs_of_creator(current["id"])
+    gift_send.before_forget([r["id"] for r in rounds], current["handle"])
     kept = _results_to_keep(rounds, cf.timings_of(data.settings(workspace)))
     cdata.delete_history("creator", [current["id"]])
     cdata.delete_history("collab", [r["id"] for r in rounds])

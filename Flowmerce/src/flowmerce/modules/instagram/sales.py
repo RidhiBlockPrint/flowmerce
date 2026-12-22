@@ -315,10 +315,16 @@ def sees_money(access: Mapping[str, Any] | None) -> bool:
     return any(levels.get(section) == FULL for section in MONEY_SECTIONS)
 
 
+MONEY_FIELDS: Final = frozenset(
+    ("net_cents", "price_cents", "value_cents", "fee_cents", "worth_cents")
+)
+
+
 def without_money(answer: Any) -> Any:
-    """The answer with every net_cents emptied (a new copy), for people who may not see money."""
+    """The answer with every amount of money emptied (a new copy), for people who may not see it:
+    code sales, and a gift's price, value, fee and worth."""
     if isinstance(answer, dict):
-        return {k: None if k == "net_cents" else without_money(v) for k, v in answer.items()}
+        return {k: None if k in MONEY_FIELDS else without_money(v) for k, v in answer.items()}
     if isinstance(answer, list):
         return [without_money(v) for v in answer]
     return answer

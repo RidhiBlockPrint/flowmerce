@@ -1,12 +1,20 @@
 /*
- * Instagram > Gift orders, TEST ONLY (owner, 21 Dec 2026; docs/plans/instagram-gift-orders.md): the pure parts of the
- * screen. The delivery address and the packing-slip note live only in the open form: they go to the server in the save
- * and nowhere else (never the address bar, the browser's storage or a log), and the server checks then drops them.
+ * Instagram > Gift orders (owner, 21 and 22 Dec 2026; docs/plans/instagram-gift-orders.md, instagram-gift-go-live.md):
+ * the pure parts of the screen. The delivery address and the packing-slip note live only in the open form: they go to
+ * the server when speeds are compared or the gift is sent and nowhere else (never the address bar, the browser's
+ * storage or a log). The server drops a test's; a real gift's it holds encrypted until Amazon has the order.
  */
-import { fmtDateTime } from './format.js';
+import { money } from './cro.js';
+import { fmtDateTime, fmtDay } from './format.js';
 
 export const GIFT_SQL = 'instagram_gift_orders.sql';
-export const STATE_LABEL = { test: 'Test, not sent', cancelled: 'Cancelled' };
+// What the State column says, and its colour: the stored state moved on by Amazon's own figures (gifts.shown_state).
+export const STATES = {
+    test: ['Test, not sent', 'info'], checking: ['Checking with Amazon', 'warn'], not_sent: ['Not sent', 'crit'],
+    with_amazon: ['With Amazon', 'info'], shipped: ['Shipped', 'info'], delivered: ['Delivered', 'ok'],
+    problem: ['Problem', 'crit'], cancelling: ['Cancelling', 'warn'], cancelled: ['Cancelled', 'neutral'],
+};
+export const stateOf = (order) => order.shown_state ?? order.state;
 // The address lines in order, as the server names them in its messages. The boxes ask the browser not to keep what
 // is typed (autocomplete off), so a creator's address is not offered again on the team's computers.
 export const ADDRESS_FIELDS = [
@@ -74,3 +82,51 @@ export function giftBody({ id, roundId, lines, speed, note, address }) {
 export function itemsText(items) {
     return (items ?? []).map((x) => `${x.product} ${x.size} × ${x.quantity}`).join(', ') || '—';
 }
+
+/** Cents as money: "$129.99"; '—' when it is not known or hidden from this person. */
+export function moneyText(cents, currency) {
+    if (cents === null || cents === undefined) return '—';
+    return money(cents / 100, currency || 'USD');
+}
+
+/** The sizes with Amazon's stock now ({seller SKU: units}) instead of the stored figure; unchanged when it was not read. */
+export function withStockNow(choices, stock) {
+    if (!stock) return choices;
+    return choices.map((c) => (c.at_amazon && c.seller_sku in stock ? { ...c, fulfillable: stock[c.seller_sku], as_of: null, now: true } : c));
+}
+
+/** What a comparison of speeds was made for: another size, quantity or address needs a new one. */
+export const quoteKey = (lines, address) => JSON.stringify([lines, address]);
+
+/** "21 Dec to 23 Dec", one day when both are the same, '—' when Amazon gives none. */
+export function arrivalText({ arrive_from: from, arrive_by: by }) {
+    if (!from && !by) return '—';
+    return !from || !by || from === by ? fmtDay(by ?? from) : `${fmtDay(from)} to ${fmtDay(by)}`;
+}
+
+/** The chosen seller SKUs Amazon gave no price for: their price is typed. */
+export const unpriced = (lines, prices) => [...new Set(lines.map((x) => x.seller_sku))].filter((sku) => !prices?.[sku]);
+
+/** A typed amount in cents, or null when it is not an amount above 0. */
+export function typedCents(text) {
+    const m = /^\$?(\d{1,6})(?:\.(\d{1,2}))?$/.exec(String(text ?? '').trim());
+    const cents = m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : 0;
+    return cents > 0 ? cents : null;
+}
+
+/** What the gift's products are worth at Amazon's price (typed where Amazon gives none); null while one is missing. */
+export function valueCents(lines, prices, typed) {
+    let sum = 0;
+    for (const x of lines) {
+        const cents = prices?.[x.seller_sku]?.price_cents ?? typedCents(typed?.[x.seller_sku]);
+        if (!cents) return null;
+        sum += cents * x.quantity;
+    }
+    return sum;
+}
+
+/** Whether the server's answer leaves the form open: not sent, and it may be corrected and sent again. */
+export const canCorrect = (order) => order.state === 'not_sent' && !order.locked;
+
+/** Whether Cancel is offered: the server and Amazon have the last word on a gift already with Amazon. */
+export const canCancel = (order) => ['test', 'not_sent', 'with_amazon'].includes(stateOf(order));

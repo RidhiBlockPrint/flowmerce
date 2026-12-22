@@ -1,9 +1,10 @@
 """Instagram > Gift orders: the social media team makes a gift order for a creator's gift round,
 as Amazon MCF will take it (owner, 21 Dec 2026; plan: docs/plans/instagram-gift-orders.md, approved
-"as recommended"). TEST ONLY: there is no Amazon call here; an order is saved as a test and the
-round's Gift sent stays empty (decision M1).
+"as recommended"). This file holds the list, the form's choices and TEST orders: there is no Amazon
+call here; a test order is saved as a test and the round's Gift sent stays empty (decision M1).
+Real gifts are sent by gift_send.py, which uses the round, number and history helpers here.
 
-The delivery address and the packing-slip note are checked (gifts.py), then dropped: they are never
+A test order's delivery address and packing-slip note are checked (gifts.py), then dropped: never
 stored, logged, put in history or in the audit log. The order number is the store code, GIFT, the
 store's date and that day's count, never a creator's name.
 
@@ -12,7 +13,8 @@ round or the order number. As everywhere in Instagram, the order is saved first 
 history line just after; if that line fails the order stands, the answer says so and the log says
 why (naming the order number only). Saving again with the same order id gives the same order. A
 round's sizes and Amazon stock come from one read (the ig_gift_stock view), so a failed read also
-fails loudly, with Try again: with no sizes there is nothing to pick. There is no quiet fallback.
+fails loudly, with Try again: with no sizes there is nothing to pick. The one quiet fallback: when
+Amazon's parcels cannot be read, the list shows each real gift's stored state, and the log says why.
 """
 
 from __future__ import annotations
@@ -23,11 +25,13 @@ from datetime import datetime
 from typing import Any, Final
 from zoneinfo import ZoneInfo
 
+from ..shipping.amazon_mcf import track_url
 from ..shipping.supabase import SupabaseError
 from . import creator_frame as cf
 from . import data, gifts, service
 from . import gift_data as gdata
 from .collabs import STAGE_LABELS
+from .config import gift_amazon_on, gift_send_on
 from .service import InputError
 
 log = logging.getLogger(__name__)
@@ -44,9 +48,11 @@ def gift_orders_page(brand: str, page: int) -> dict[str, Any]:
     found = gdata.gift_orders(
         [s["id"] for s in stores], offset=page * service.PAGE_SIZE, limit=service.PAGE_SIZE
     )
+    parcels = _parcels(found.rows)
     return {
-        "test_mode": True,
-        "orders": [_order_view(r) for r in found.rows],
+        "test_mode": not gift_send_on(),
+        "ask_amazon": gift_amazon_on(),
+        "orders": [order_view(r, parcels.get(r["id"], [])) for r in found.rows],
         "total": found.total or 0,
         "page": page,
         "page_size": service.PAGE_SIZE,
@@ -67,8 +73,35 @@ def rounds_for_gift(brand: str, typed: str) -> dict[str, Any]:
 def gift_choices(collab_id: str) -> dict[str, Any]:
     """What the form needs once a round is chosen: the round, and each size of its prints with
     Amazon's stock per seller SKU. A round that cannot get a gift says why."""
-    collab = _round(service._id(collab_id, "gift round"))
-    return {"round": _round_view(collab), "choices": _choices(collab), **_limits()}
+    collab = round_for_gift(collab_id)
+    return {
+        "round": _round_view(collab),
+        "choices": choices_of(collab),
+        "earlier": _earlier_gifts(collab["id"]),
+        **_limits(),
+    }
+
+
+def _earlier_gifts(collab_id: str) -> list[str]:
+    """The numbers of real gifts already going to this round, so the last check can say so."""
+    if not gift_amazon_on():
+        return []
+    orders = gdata.live_orders_of_rounds([collab_id])
+    return [o["order_ref"] for o in orders if gifts.on_its_way(o)]
+
+
+def _parcels(orders: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """Amazon's status and parcels of the real gifts listed, by order id."""
+    live = [o["id"] for o in orders if o["mode"] == "live"]
+    if not live or not gift_amazon_on():
+        return {}
+    out: dict[str, list[dict[str, Any]]] = {}
+    try:
+        for p in gdata.parcels(live):
+            out.setdefault(p["order_id"], []).append(p)
+    except SupabaseError as e:
+        log.warning("Instagram gifts: parcels not read (%s); stored states shown.", e.state)
+    return out
 
 
 def create_gift_order(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
@@ -78,9 +111,10 @@ def create_gift_order(body: dict[str, Any], by: str, now: datetime) -> dict[str,
     order_id = service._id(body.get("id"), "gift order")
     same = gdata.gift_order(order_id)
     if same is not None:
-        return {"order": _order_view(same)}
-    collab = _round(service._id(body.get("collab_id"), "gift round"))
-    who = _who(collab)
+        return {"order": order_view(same)}
+    if gift_send_on():
+        raise InputError("Gifts are sent for real now: reload the page, then Send gift to Amazon.")
+    collab = round_for_gift(body.get("collab_id"))
     gifts.check_address(body.get("address"))
     gifts.check_note(body.get("note"))
     row = {
@@ -90,16 +124,16 @@ def create_gift_order(body: dict[str, Any], by: str, now: datetime) -> dict[str,
         "collab_id": collab["id"],
         "mode": "test",
         "state": "test",
-        "items": gifts.items(body.get("items"), _choices(collab), who),
+        "items": gifts.items(body.get("items"), choices_of(collab), who(collab)),
         "speed": gifts.speed(body.get("speed")),
         "checked": True,
         "created_by": by,
     }
-    saved, made_now = _insert_numbered(row, _store_day(collab["store_id"], now))
+    saved, made_now = insert_numbered(row, store_day(collab["store_id"], now))
     if not made_now:
-        return {"order": _order_view(saved)}
-    history_written = _history(saved, {"gift_order": saved["order_ref"], "test": True}, by)
-    return {"order": _order_view(saved), "history_written": history_written}
+        return {"order": order_view(saved)}
+    history_written = history(saved, {"gift_order": saved["order_ref"], "test": True}, by)
+    return {"order": order_view(saved), "history_written": history_written}
 
 
 def cancel_gift_order(order_id: str, body: dict[str, Any], by: str) -> dict[str, Any]:
@@ -109,7 +143,7 @@ def cancel_gift_order(order_id: str, body: dict[str, Any], by: str) -> dict[str,
     if current is None:
         cf.missing("gift order", order_id)
     if current["state"] == "cancelled":
-        return {"order": _order_view(current)}
+        return {"order": order_view(current)}
     saved = gdata.cancel_gift_order(
         current["id"],
         service._version(body),
@@ -118,20 +152,21 @@ def cancel_gift_order(order_id: str, body: dict[str, Any], by: str) -> dict[str,
     if saved is None:
         raise cf.conflict(current["order_ref"], gdata.gift_order(current["id"]) or current)
     fresh = gdata.gift_order(current["id"]) or {**current, **saved}
-    history_written = _history(fresh, {"gift_order": fresh["order_ref"], "cancelled": True}, by)
-    return {"order": _order_view(fresh), "history_written": history_written}
+    history_written = history(fresh, {"gift_order": fresh["order_ref"], "cancelled": True}, by)
+    return {"order": order_view(fresh), "history_written": history_written}
 
 
-def _round(collab_id: str) -> dict[str, Any]:
-    """The round, refused when it cannot get a gift."""
+def round_for_gift(value: Any) -> dict[str, Any]:
+    """The round, read fresh; refused when it cannot get a gift."""
+    collab_id = service._id(value, "gift round")
     collab = gdata.collab_for_gift(collab_id) or cf.missing("gift round", collab_id)
     why = gifts.why_no_gift(collab)
     if why:
-        raise InputError(f"{_who(collab)}: no gift order, because {why}.")
+        raise InputError(f"{who(collab)}: no gift order, because {why}.")
     return collab
 
 
-def _choices(collab: dict[str, Any]) -> list[dict[str, Any]]:
+def choices_of(collab: dict[str, Any]) -> list[dict[str, Any]]:
     """Each size of the round's prints, one per Amazon seller SKU; prints no longer in the store
     come once, marked so."""
     prints = [p for p in collab.get("products") or [] if isinstance(p, dict) and p.get("id")]
@@ -145,9 +180,7 @@ def _choices(collab: dict[str, Any]) -> list[dict[str, Any]]:
     return [{**r, "at_amazon": bool(r.get("seller_sku"))} for r in rows] + gone
 
 
-def _insert_numbered(
-    row: dict[str, Any], store_day: tuple[str, Any]
-) -> tuple[dict[str, Any], bool]:
+def insert_numbered(row: dict[str, Any], store_day: tuple[str, Any]) -> tuple[dict[str, Any], bool]:
     """Save the order with the day's next number; when someone took that number meanwhile, take
     the next (three tries). Returns the saved order and whether this call made it (False when the
     same id was saved meanwhile, by a second click)."""
@@ -166,17 +199,17 @@ def _insert_numbered(
             continue
         return gdata.gift_order(row["id"]) or {**row, "order_ref": ref, "version": 1}, True
     raise SupabaseError(
-        "conflict", f"{code}: another gift order took the next number; press Make test order again."
+        "conflict", f"{code}: another gift order took the next number; press the button again."
     )
 
 
-def _store_day(store_id: str, now: datetime) -> tuple[str, Any]:
+def store_day(store_id: str, now: datetime) -> tuple[str, Any]:
     """The store's code and today's date on the store's own clock."""
     store = service._store_by_id(store_id)
     return str(store["code"]), now.astimezone(ZoneInfo(store["timezone"])).date()
 
 
-def _history(order: dict[str, Any], change: dict[str, Any], by: str) -> bool:
+def history(order: dict[str, Any], change: dict[str, Any], by: str) -> bool:
     """The round's history line for a gift order; False (logged) when it could not be written."""
     try:
         data.add_history(order["workspace_id"], "collab", order["collab_id"], change, by)
@@ -190,7 +223,7 @@ def _history(order: dict[str, Any], change: dict[str, Any], by: str) -> bool:
     return True
 
 
-def _who(collab: dict[str, Any]) -> str:
+def who(collab: dict[str, Any]) -> str:
     handle = (collab.get("creator") or {}).get("handle")
     return (
         f"Round {collab.get('round')} with @{handle}" if handle else f"Round {collab.get('round')}"
@@ -208,7 +241,9 @@ def _round_view(r: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _order_view(r: dict[str, Any]) -> dict[str, Any]:
+def order_view(r: dict[str, Any], parcels: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """The order as the page shows it: its round, its state moved on by Amazon's parcels, and what
+    it is worth. `locked`: Amazon may have it, so it can only be sent again unchanged."""
     collab = r.get("collab") or {}
     lines = r.get("items") or []
     return {
@@ -217,6 +252,26 @@ def _order_view(r: dict[str, Any]) -> dict[str, Any]:
         "round": collab.get("round"),
         "handle": (collab.get("creator") or {}).get("handle"),
         "units": sum(int(x.get("quantity") or 0) for x in lines),
+        **(_live_view(r, parcels or []) if r["mode"] == "live" else {}),
+    }
+
+
+def _live_view(r: dict[str, Any], parcels: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "shown_state": gifts.shown_state(r, parcels),
+        "locked": gifts.may_be_at_amazon(r),
+        "parcels": [
+            {
+                "carrier": p.get("carrier_code"),
+                "tracking_number": p["tracking_number"],
+                "url": track_url(p["tracking_number"]),
+                "delivered_at": p.get("delivered_at"),
+                "last_scan_at": p.get("last_scan_at"),
+            }
+            for p in parcels
+            if p.get("tracking_number")
+        ],
+        **gifts.worth(r),
     }
 
 
@@ -227,5 +282,5 @@ def _limits() -> dict[str, Any]:
         "max_lines": gifts.MAX_LINES,
         "max_each": gifts.MAX_EACH,
         "note_limit": gifts.NOTE_LIMIT,
-        "line_limit": gifts.LINE_LIMIT,
+        "field_limits": gifts.FIELD_LIMITS,
     }

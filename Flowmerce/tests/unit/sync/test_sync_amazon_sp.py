@@ -165,3 +165,65 @@ def test_an_unreadable_answer_names_the_call() -> None:
 
 def test_an_empty_answer_is_an_empty_page() -> None:
     assert amazon(FakeAmazon(httpx.Response(200)), []).get("a", STOCK) == {}
+
+
+# ---- the three gift writes, and nothing else (owner, 22 Dec 2026, L1)
+GIFT = "RBP-GIFT-20261222-01"
+ORDERS = amazon_sp.MCF_ORDERS
+
+
+def order_body(number: str, shown: str | None = None) -> dict[str, str]:
+    return {"sellerFulfillmentOrderId": number, "displayableOrderId": shown or number}
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("POST", ORDERS, order_body("#7254")),
+        ("POST", ORDERS, order_body(GIFT, "#7254")),
+        ("POST", ORDERS, order_body(f"{GIFT}\n")),
+        ("POST", ORDERS, order_body(f"X{GIFT}")),
+        ("POST", ORDERS, {}),
+        ("PUT", f"{ORDERS}/7254/cancel", {}),
+        ("PUT", f"{ORDERS}/{GIFT}/../7254/cancel", {}),
+        ("PUT", f"{ORDERS}/{GIFT}", {}),
+        ("PUT", f"{ORDERS}/{GIFT}/return", {}),
+        ("PUT", f"/other/{GIFT}/cancel", {}),
+        ("DELETE", f"{ORDERS}/{GIFT}/cancel", {}),
+        ("PATCH", "/listings/2021-08-01/items/x/IQ-Q", {}),
+    ],
+)
+def test_every_other_write_is_refused_before_anything_is_sent(
+    method: str, path: str, body: dict[str, str]
+) -> None:
+    fake = FakeAmazon()
+    with pytest.raises(amazon_sp.WriteNotAllowedError):
+        amazon(fake, [])._write("try", method, path, body, 1)
+    assert fake.gets == [] and fake.logins == 0
+
+
+def test_a_gift_is_placed_once_even_when_amazon_does_not_answer() -> None:
+    fake = FakeAmazon(httpx.ReadTimeout("lost"), httpx.Response(200))
+    with pytest.raises(AmazonError) as e:
+        amazon(fake, []).create_gift_order(order_body(GIFT))
+    assert e.value.status == 0 and len(fake.gets) == 1
+
+
+def test_a_gift_quote_and_a_gift_cancel_are_allowed() -> None:
+    fake = FakeAmazon()
+    sp = amazon(fake, [])
+    sp.quote({"items": []})
+    sp.cancel_gift_order(GIFT)
+    assert [(r.method, r.url.path) for r in fake.gets] == [
+        ("POST", f"{ORDERS}/preview"),
+        ("PUT", f"{ORDERS}/{GIFT}/cancel"),
+    ]
+
+
+def test_a_refusal_carries_amazons_code_and_only_a_plain_one() -> None:
+    def said(code: object) -> httpx.Response:
+        return httpx.Response(400, json={"errors": [{"code": code, "message": "m"}]})
+
+    assert amazon_sp.amazon_code(said("InvalidInput")) == "InvalidInput"
+    assert amazon_sp.amazon_code(said("1 Sample Street")) == ""
+    assert amazon_sp.amazon_code(httpx.Response(500, text="oops")) == ""

@@ -44,7 +44,7 @@ const SUB = {
     verification: 'Posts to check before they go out. Send one back to Script or Editing with a note.',
     creators: 'Creators to gift: the numbers you read on the profile, the four gates, the score and the decision.',
     collabs: 'Barter gift rounds, never paid: reaching out, the gift, the post and what its code sold.',
-    gifts: 'Test mode: gift orders for creators as Amazon MCF will take them. Nothing is sent to Amazon yet.',
+    gifts: 'Gifts for creators, packed and shipped by Amazon (MCF) from our stock there.',
     sales: 'Orders and net sales Instagram brought, by how the buyer first arrived: our ads or our own posts, bio and stories.',
     lists: 'Purposes, pillars, formats, lead times and days off, for both brands; the creator lists and the tracked links.',
 };

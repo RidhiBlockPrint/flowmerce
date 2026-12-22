@@ -1,19 +1,19 @@
 """The rules of Instagram > Gift orders, a gift to a creator through Amazon MCF (owner, 21 Dec 2026;
-plan: docs/plans/instagram-gift-orders.md). TEST ONLY: nothing here talks to Amazon.
+plans: docs/plans/instagram-gift-orders.md, instagram-gift-go-live.md).
 
-Pure functions, no reads: the order number, which rounds may get a gift, the items, the shipping
-speed, the packing-slip note and the delivery address. The address and the note are checked the way
-Amazon's model file (fulfillmentOutbound_2020-07-01) will check them, then thrown away by the
-caller: never stored, logged or put in history. So every check here uses text rules only and every
-failure is an InputError that names the field and never repeats what was typed (a failed number
-conversion could carry the value into the crash handler's message).
+Pure functions, no reads and no Amazon: the order number, which rounds may get a gift, the items
+and what they are worth, the shipping speed, the packing-slip note, the delivery address, and the
+state a person sees. The address and the note are never logged or put in history; a test order
+drops them, a real one holds them encrypted until Amazon has it (gift_hold.py). So every check here
+uses text rules only and every failure is an InputError that names the field and never repeats what
+was typed (a failed number conversion could carry the value into the crash handler's message).
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any, Final
 
 from .collabs import done
@@ -31,8 +31,28 @@ MAX_EACH: Final = 3
 # A round that has ended gets no gift (plan 1.3, from the review): archived, Declined, No reply or
 # Closed, or a creator marked "Do not work with" or forgotten.
 ENDED_STAGES: Final = ("declined", "no_reply", "closed")
-# Address lines: Amazon states no maximum; this keeps a typed line to a sensible length.
-LINE_LIMIT: Final = 100
+# Address lines: Amazon's model states no maximum. These are the lengths the live operations app
+# already sends to Amazon; a longer line is refused here by name, never cut short.
+FIELD_LIMITS: Final = {
+    "name": 50,
+    "line1": 60,
+    "line2": 60,
+    "city": 50,
+    "state": 2,
+    "zip": 10,
+    "phone": 20,
+}
+# An order Amazon did not answer for, and still does not know after this long, counts as Not sent.
+UNCLEAR_MINUTES: Final = 30
+# A held address and note are never kept longer (owner, 22 Dec 2026, L2). An order still unknown to
+# Amazon by then will not turn up any more.
+HOLD_DAYS: Final = 30
+# The same, for one that can no longer be sent again: a day without it at Amazon is enough.
+DROP_DAYS: Final = 1
+# Amazon still stops an order in these states; from Processing on it is being packed.
+CANCELLABLE: Final = ("NEW", "RECEIVED", "PLANNING")
+NEVER_SHIPS: Final = ("UNFULFILLABLE", "INVALID", "COMPLETEPARTIALLED")
+PARCEL_LOST: Final = ("UNDELIVERABLE", "RETURNING", "RETURNED", "LOST")
 # ASCII digits only: Python's \d also takes other scripts' digits, which Amazon refuses.
 ZIP: Final = re.compile(r"[0-9]{5}(-?[0-9]{4})?")
 PHONE: Final = re.compile(r"[0-9+().\- ]{7,20}")
@@ -99,6 +119,12 @@ def speed(value: Any) -> str:
     return str(value)
 
 
+def clean_note(value: Any) -> str:
+    """The packing-slip note as Amazon gets it."""
+    check_note(value)
+    return _plain(value)
+
+
 def check_note(value: Any) -> None:
     """The packing-slip note: required by Amazon, at most 750 characters."""
     if not isinstance(value, str) or not value.strip():
@@ -107,13 +133,25 @@ def check_note(value: Any) -> None:
         raise InputError(f"Keep the packing-slip note to {NOTE_LIMIT} characters.")
 
 
+def clean_address(value: Any) -> dict[str, str]:
+    """The delivery address checked and tidied, ready for Amazon: {name, line1, ...}."""
+    check_address(value)
+    tidy = {key: _plain(value.get(key) or "") for key in ADDRESS_FIELDS}
+    return {**tidy, "state": tidy["state"].upper()}
+
+
+def _plain(text: str) -> str:
+    """Text without line breaks or other control characters, which Amazon refuses."""
+    return re.sub(r"[\x00-\x1f\x7f]+", " ", text).strip()
+
+
 def check_address(value: Any) -> None:
     """A United States delivery address: name, line 1, city, state and ZIP code are required, line 2
     and phone are optional. Raises an InputError naming the first field that is not right."""
     if not isinstance(value, Mapping):
         raise InputError("Fill in the delivery address.")
     for key, label in ADDRESS_FIELDS.items():
-        _check_line(value.get(key), label, required=key in REQUIRED_FIELDS)
+        _check_line(value.get(key), label, FIELD_LIMITS[key], required=key in REQUIRED_FIELDS)
     if str(value.get("country") or "US") != "US":
         raise InputError("Gifts go to addresses in the United States only.")
     if str(value["state"]).strip().upper() not in US_STATES:
@@ -125,7 +163,7 @@ def check_address(value: Any) -> None:
         raise InputError("Phone: use digits, spaces and + ( ) - only, 7 to 20 characters.")
 
 
-def _check_line(value: Any, label: str, *, required: bool) -> None:
+def _check_line(value: Any, label: str, limit: int, *, required: bool) -> None:
     if value in (None, ""):
         if required:
             raise InputError(f"{label}: fill this in.")
@@ -134,8 +172,8 @@ def _check_line(value: Any, label: str, *, required: bool) -> None:
         raise InputError(f"{label}: type it as text.")
     if required and not value.strip():
         raise InputError(f"{label}: fill this in.")
-    if len(value) > LINE_LIMIT:
-        raise InputError(f"{label}: keep it to {LINE_LIMIT} characters.")
+    if len(value.strip()) > limit:
+        raise InputError(f"{label}: keep it to {limit} characters.")
 
 
 def items(asked: Any, choices: list[dict[str, Any]], who: str) -> list[dict[str, Any]]:
@@ -194,3 +232,94 @@ def _line(choice: Mapping[str, Any], quantity: int, who: str) -> dict[str, Any]:
         "seller_sku": choice["seller_sku"],
         "quantity": quantity,
     }
+
+
+# ------------------------------------------------------------------------------------ real orders
+def short_of(lines: list[dict[str, Any]], stock: Mapping[str, int]) -> str | None:
+    """Why Amazon's stock is too little for these lines, or None when there is enough. Two lines
+    can name one seller SKU, so its quantities are added."""
+    wanted: dict[str, int] = {}
+    for line in lines:
+        wanted[line["seller_sku"]] = wanted.get(line["seller_sku"], 0) + line["quantity"]
+    for line in lines:
+        held = stock.get(line["seller_sku"], 0)
+        if held < wanted[line["seller_sku"]]:
+            return f"Amazon now has {held} of {line['size']} of {line['product']}"
+    return None
+
+
+def priced(
+    lines: list[dict[str, Any]],
+    amazon: Mapping[str, tuple[int, str]],
+    typed: Mapping[str, int],
+    currency: str,
+) -> list[dict[str, Any]]:
+    """The lines with the price of one unit on Amazon now ({sku: (cents, currency)}); where Amazon
+    gives none, the price the sender typed, marked so. Neither: price_cents stays empty."""
+    out = []
+    for line in lines:
+        sku = line["seller_sku"]
+        by_hand = sku not in amazon and sku in typed
+        cents, money = amazon.get(sku) or (typed.get(sku), currency)
+        out.append({**line, "price_cents": cents, "currency": money, "price_typed": by_hand})
+    return out
+
+
+def worth(order: Mapping[str, Any]) -> dict[str, int | None]:
+    """What the gift is worth: its products at Amazon's price, and that plus Amazon's fee. Empty
+    when a price or the fee is missing, or when they are not all in one currency."""
+    lines = order.get("items") or []
+    prices = [x.get("price_cents") for x in lines]
+    money = {x.get("currency") for x in lines} | {order.get("currency")}
+    if not lines or None in prices or len(money) != 1 or order.get("fee_cents") is None:
+        return {"value_cents": None, "worth_cents": None}
+    value = sum(int(x["price_cents"]) * int(x["quantity"]) for x in lines)
+    return {"value_cents": value, "worth_cents": value + int(order["fee_cents"])}
+
+
+def may_be_at_amazon(order: Mapping[str, Any]) -> bool:
+    """Whether Amazon may have the order although it is not confirmed: then only the identical
+    order may be sent again, and it cannot simply be dropped."""
+    return order.get("state") in ("checking", "not_sent") and bool(order.get("posted_at"))
+
+
+def on_its_way(order: Mapping[str, Any]) -> bool:
+    """Whether this gift reached, or may still reach, the creator."""
+    sent = ("checking", "with_amazon", "problem", "cancelling")
+    return order.get("state") in sent or may_be_at_amazon(order)
+
+
+def waited(since: Any, now: datetime, span: timedelta) -> bool:
+    """Whether at least `span` has passed since that stored moment."""
+    return now - datetime.fromisoformat(str(since)) >= span
+
+
+def same_items(lines: list[dict[str, Any]], at_amazon: Mapping[str, int]) -> bool:
+    """Whether the order Amazon holds under this number has exactly these seller SKUs."""
+    ours: dict[str, int] = {}
+    for line in lines:
+        ours[line["seller_sku"]] = ours.get(line["seller_sku"], 0) + int(line["quantity"])
+    return ours == dict(at_amazon)
+
+
+def shown_state(order: Mapping[str, Any], parcels: list[dict[str, Any]]) -> str:
+    """The state a person sees: a gift with Amazon moves on by itself with Amazon's own figures."""
+    if order["state"] != "with_amazon" or not parcels:
+        return str(order["state"])
+    status = str(parcels[0].get("order_status") or "").upper()
+    if status == "CANCELLED":
+        return "cancelled"
+    if status in NEVER_SHIPS or any(_tracking(p) in PARCEL_LOST for p in parcels):
+        return "problem"
+    if all(_arrived(p) for p in parcels) and status == "COMPLETE":
+        return "delivered"
+    left = any(p.get("shipped_at") or p.get("tracking_number") or _arrived(p) for p in parcels)
+    return "shipped" if left else "with_amazon"
+
+
+def _tracking(parcel: Mapping[str, Any]) -> str:
+    return str(parcel.get("tracking_status") or "").upper()
+
+
+def _arrived(parcel: Mapping[str, Any]) -> bool:
+    return bool(parcel.get("delivered_at")) or _tracking(parcel) == "DELIVERED"

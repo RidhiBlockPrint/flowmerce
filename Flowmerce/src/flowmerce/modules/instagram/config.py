@@ -107,6 +107,31 @@ def gift_orders_on() -> bool:
     return on and creator_work_on()
 
 
+def gift_amazon_on() -> bool:
+    """Amazon's stock now, prices and fee quotes on Gift orders (owner, 22 Dec 2026; plan:
+    docs/plans/instagram-gift-go-live.md). Off until INSTAGRAM_GIFT_AMAZON=on, and only while
+    INSTAGRAM_GIFT_ORDERS is on. Run new-database-sql/instagram_gift_go_live.sql first. It only
+    reads and asks; keep it on once a real gift was sent, because the list reads those gifts'
+    states with it. Switched off, the page is the plain test page again."""
+    on = (os.environ.get("INSTAGRAM_GIFT_AMAZON") or "").strip().lower() in SWITCH_ON_WORDS
+    return on and gift_orders_on()
+
+
+def gift_send_on() -> bool:
+    """REAL gift orders: Send gift to Amazon places an order that Amazon packs, ships and charges
+    for (owner, 22 Dec 2026, L1). Off until INSTAGRAM_GIFT_SEND=on, and only while
+    INSTAGRAM_GIFT_AMAZON is on; it also needs GIFT_ADDRESS_KEY and the store's Amazon keys.
+    Switched off, nothing new is sent; gifts already with Amazon stay listed and can still be
+    cancelled."""
+    on = (os.environ.get("INSTAGRAM_GIFT_SEND") or "").strip().lower() in SWITCH_ON_WORDS
+    return on and gift_amazon_on()
+
+
+def gift_address_key() -> str:
+    """The key that encrypts a creator's held address (GIFT_ADDRESS_KEY); '' when it is not set."""
+    return (os.environ.get("GIFT_ADDRESS_KEY") or "").strip()
+
+
 def storefront(brand: str) -> str:
     """The brand's shop address (ridhiblockprint.com), from SEO's brand settings: defined once."""
     return str(seo_config.brands[brand].storefront_domain)
