@@ -6,7 +6,7 @@ Status: approved 22 Dec 2026 (owner: "Approve, build part 1"). **Part 1 is built
 was run 22 Dec 2026; not released. **Part 3 is built** (owner, 22 Dec 2026: "build part 3, the Shipping gift items
 filter"); it needs no SQL, shows while `INSTAGRAM_GIFT_AMAZON` is on, and is not released. **Part 4 is built** (owner,
 22 Dec 2026: "build part 4, the totals and Attribution") behind one more switch, `INSTAGRAM_GIFT_RESULTS`, off; its SQL file
-`instagram_gift_results.sql` is not run yet, and no real Attribution file has been tried. Not released.
+`instagram_gift_results.sql` was run 22 Dec 2026; no real Attribution file has been tried. Not released.
 
 As built, part 4 (2.5, 2.6, 4.6) says these points more exactly:
 - A gift counts once Amazon has it, on its store's own day it was sent. Cancelled, refused and unfulfillable gifts count as

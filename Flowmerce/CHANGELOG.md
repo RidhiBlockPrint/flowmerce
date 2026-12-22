@@ -14,7 +14,7 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   report; overlapping days are refused. A name without a gift number can be linked by hand and stays linked.
 - **Results by creator**: Amazon sales and own-store code sales apart, minus what the gifts were worth. It says "not yet profit";
   with the owner's percentage per brand it also shows an estimated profit.
-- `new-database-sql/instagram_gift_results.sql` and its rollback. Not run yet.
+- `new-database-sql/instagram_gift_results.sql` and its rollback. Run on the ERP database 22 Dec 2026 (owner).
 
 ### Changed
 - With the switch on, a round with a gift cost typed by hand asks once, before its gift is sent, whether that is the same gift.
