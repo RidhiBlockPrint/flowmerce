@@ -12,11 +12,11 @@
  * was typed, and carry an id made once per form, so a double click makes one brief. View-only people read, copy and print.
  */
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { api, useApi } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
 import { newId } from '../lib/instagram';
 import { LOOK_AGAIN_SECONDS, askBody, briefFileName, briefLine, changeBody, chosenClips, clipsProblem, isOpen, progressText, realSeconds, sizeText } from '../lib/instagramBrief';
+import { OnPaper } from './instagramPaper';
 import { useToast } from './overlays';
 import { Button, ErrorState, Field, LoadingBlock, Pill } from './ui';
 
@@ -197,13 +197,6 @@ const versionText = (v) => `Version ${v.version}, ${fmtDateTime(v.finished_at)}$
 function Take({ title, brief }) {
     const toast = useToast();
     const [printing, setPrinting] = useState(false);
-    useEffect(() => {
-        if (!printing) return undefined;
-        const done = () => setPrinting(false);
-        window.addEventListener('afterprint', done);
-        window.print();
-        return () => window.removeEventListener('afterprint', done);
-    }, [printing]);
     const copy = async () => {
         try { await navigator.clipboard.writeText(brief.text); toast.ok('Brief copied. Paste it to Claude, with the clips in its folder.'); }
         catch { toast.error(new Error('The browser did not allow copying. Use Download instead.')); }
@@ -212,7 +205,7 @@ function Take({ title, brief }) {
       <Button size="sm" variant="primary" icon="copy" onClick={copy}>Copy for Claude</Button>
       <Button size="sm" icon="download" onClick={() => saveText(briefFileName(title, brief.version), brief.text)}>Download</Button>
       <Button size="sm" icon="sheet" onClick={() => setPrinting(true)}>Print</Button>
-      {printing ? createPortal(<article className="ig-brief ig-eb-paper" aria-hidden="true"><h1>Edit brief: {title}</h1><Rows rows={brief.rows}/></article>, document.body) : null}
+      {printing ? <OnPaper className="ig-eb-paper" onDone={() => setPrinting(false)}><h1>Edit brief: {title}</h1><Rows rows={brief.rows}/></OnPaper> : null}
     </div>);
 }
 

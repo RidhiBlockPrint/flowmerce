@@ -201,6 +201,8 @@ def known(post: Row, caption: str | None = None) -> script_checks.Known:
 def _material(post: Row, claimed: Row) -> script_write.Material:
     brand = service._brand_of(post["store_id"])
     products = shown_products(brand, post)
+    places = service.filming_places(claimed["workspace_id"])
+    place = _teams_place(post, claimed["filled"])
     chosen = {str(p["id"]) for p in post.get("products") or []}
     return script_write.Material(
         brand=brand,
@@ -212,6 +214,7 @@ def _material(post: Row, claimed: Row) -> script_write.Material:
         products=products,
         chosen=[code for code, p in products.items() if p["id"] in chosen],
         confirmed_claims=checks.confirmed_for(brand),
+        places={place: places.get(place, place)} if place else places,
         typed=persons_words(post, claimed),
         plan=claimed["plan"],
         ask=claimed["ask"] or "",
@@ -310,9 +313,9 @@ def set_aside(stored: Row, post: Row) -> list[Row]:
 
 
 def fill_boxes(stored: Row, plan: Row) -> None:
-    """Put the plan's words in the post's older boxes, and its draft caption and products where the
-    team has none of their own; then note what was put there. A person's save at the same moment is
-    read again first, never overwritten."""
+    """Put the plan's words in the post's older boxes, and its draft caption, products and filming
+    place where the team has none of their own; then note what was put there. A person's save at the
+    same moment is read again first, never overwritten."""
     boxes = script_rules.fitting(script_rules.boxes(plan), service.TEXT_LIMITS)
     for _ in range(FILL_TRIES):
         post = data.post(stored["post_id"]) or service._missing("post", stored["post_id"])
@@ -320,9 +323,13 @@ def fill_boxes(stored: Row, plan: Row) -> None:
         extra: Row = {"caption": caption} if caption else {}
         if not post.get("products") and (shown := _shown_in(plan)):
             extra["products"] = shown
+        teams = _teams_place(post, stored["filled"])
+        if not teams and (place := _place_of(plan, stored["workspace_id"])):
+            extra["place"] = place
         if written_row.fill_post(post, {**boxes, **extra}):
-            kept = (stored["filled"] or {}).get("caption", "")
-            script_data.save_try(stored, {"filled": {**boxes, "caption": caption or kept}})
+            ours = {k: v for k, v in (stored["filled"] or {}).items() if k in ("caption", "place")}
+            put = {k: v for k, v in extra.items() if k in ("caption", "place")}
+            script_data.save_try(stored, {"filled": {**boxes, "caption": "", **ours, **put}})
             return
     raise SupabaseError(
         "conflict", f"{post['title'][:60]}: somebody else is saving it; copy the words again."
@@ -333,6 +340,18 @@ def _caption(post: Row, plan: Row, filled: Row | None) -> str:
     """The draft caption, only while the post has none or still has Flowmerce's own."""
     now = str(post.get("caption") or "")
     return str(plan["caption"]) if now in ("", (filled or {}).get("caption")) else ""
+
+
+def _teams_place(post: Row, filled: Row | None) -> str:
+    """The filming place a person chose; '' while there is none or it is the one Flowmerce put."""
+    place = str(post.get("place") or "")
+    return "" if place == (filled or {}).get("place") else place
+
+
+def _place_of(plan: Row, workspace: str) -> str:
+    """The plan's filming place while the team still has it on its list; else ''."""
+    place = str(plan.get("filming_place") or "")
+    return place if place and place in service.filming_places(workspace) else ""
 
 
 def _shown_in(plan: Row) -> list[Row]:

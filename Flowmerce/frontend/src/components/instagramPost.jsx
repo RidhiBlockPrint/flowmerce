@@ -335,7 +335,7 @@ const dayTime = (at, zone) => { const t = storeDateTime(at, zone); return { publ
 export function postDraft(p, zone) {
     return { ...Object.fromEntries(WORDS.map(([k]) => [k, p[k] ?? ''])), title: p.title, format: p.format, purpose: p.purpose,
         pillar: p.pillar ?? '', ...dayTime(p.publish_at, zone), ai_media: !!p.ai_media, ai_label_on: !!p.ai_label_on,
-        instagram_url: p.instagram_url ?? '', products: p.products ?? [], assets: p.assets ?? [],
+        instagram_url: p.instagram_url ?? '', products: p.products ?? [], assets: p.assets ?? [], place: p.place ?? '',
         story_frames: framesDraft(p.story_frames) };
 }
 

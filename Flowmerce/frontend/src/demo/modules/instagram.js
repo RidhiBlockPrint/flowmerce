@@ -9,6 +9,7 @@ import { DemoError, clone, dayAgo } from '../util.js';
 import { closeSteps, packPart, pressPack } from './instagramPack.js';
 import { pressScript, scriptPart, scriptsWaiting, writeScript } from './instagramScript.js';
 import { briefMark, seedBriefs } from './instagramBrief.js';
+import { moveShoots, shootDayPaper, shootDaysPage } from './instagramShootDays.js';
 
 const STEPS = ['idea', 'script', 'shoot', 'editing', 'verification', 'post'];
 const STEP_LABEL = { idea: 'Idea', script: 'Script', shoot: 'Shoot', editing: 'Editing', verification: 'Verification', post: 'Post' };
@@ -24,6 +25,8 @@ const LISTS = {
   pillar: [['craft', 'Craft and process', '#7a5c3e'], ['styling', 'Styling', '#4f7a8a'], ['product_offer', 'Product and offer', '#b5652b'],
     ['education_care', 'Education and care', '#2f6fb0'], ['customers', 'Customers and creators', '#c29a2b']],
   format: [['reel', 'Reel', '#b23a48'], ['carousel', 'Carousel', '#2f6fb0'], ['image', 'Single image', '#5a8f7b'], ['story', 'Story', '#8a5fb0']],
+  place: [['dining_table', 'Dining table', '#b5652b'], ['kitchen', 'Kitchen', '#c29a2b'], ['living_room', 'Living room', '#5a8f7b'], ['bedroom', 'Bedroom', '#8a5fb0'],
+    ['outdoors', 'Outdoors', '#4f7a8a'], ['workshop', 'Workshop', '#7a5c3e']],
 };
 const PEOPLE = [
   { id: 'a1111111-1111-4111-8111-111111111111', name: 'Asha (demo)', active: true },
@@ -83,11 +86,12 @@ function ensure(db) {
     return {
       id: uuid(i + 1), brand, title, format, purpose, pillar, publish_day, publish_at: `${publish_day}T15:00:00.000Z`, ai_media: ai,
       ai_label_on: ai, archived: false, version: 1, hook: '', script: '', shot_list: '', voiceover: '', on_screen_text: '', caption: '', cta: '',
-      hashtags: '', audio: '', alt_text: '', notes: '', products: [], assets: [], read_warnings: [], instagram_url: '', posted_at: null,
+      hashtags: '', audio: '', alt_text: '', notes: '', products: [], assets: [], read_warnings: [], instagram_url: '', posted_at: null, place: null, props: '',
       steps: STEPS.map((s, k) => ({ step: s, owner_id: i === 2 ? null : WORKING[(owner + k) % WORKING.length].id, due_on: due[s], due_by_hand: false,
         state: k < done ? 'done' : 'todo', done_on: k < done ? due[s] : null })),
     };
   });
+  posts.push(...toFilm(posts[0]));
   posts[0].hashtags = '#blockprint #quilt #handmade #bedding #homedecor #cotton #reversible'; // 7: shows a warning
   seedBriefs(posts);
   const ideas = IDEAS.map(([title, format, purpose, hook], i) => ({
@@ -97,6 +101,28 @@ function ensure(db) {
   ideas.push(...weekIdeas());
   db.instagram = { posts, ideas, history: [], lists: null, lead_times: null, days_off: [7], lists_version: 0 };
   return db.instagram;
+}
+
+// Posts for Shoot days: three in one place within a week, one late, one without a place.
+// [brand, title, format, place, shoot day from today, script done]
+const TO_FILM = [
+  ['ridhi', 'Bread, jam and a striped cloth', 'reel', 'kitchen', 2, true],
+  ['cpc', 'Napkins folded three ways', 'carousel', 'kitchen', 5, true],
+  ['ridhi', 'Tea towel, first wash', 'reel', 'kitchen', 5, true],
+  ['cpc', 'Quilt on a line, one minute of wind', 'reel', 'outdoors', 2, false],
+  ['ridhi', 'The block before the ink', 'reel', 'workshop', -2, true],
+  ['cpc', 'Morning light on the bed', 'image', '', 2, true],
+];
+function toFilm(like) {
+  return TO_FILM.map(([brand, title, format, place, offset, written], i) => {
+    const publish_day = day(offset + 9);
+    const due = { ...dueDates(publish_day, format), idea: day(offset - 6), script: day(offset - 1), shoot: day(offset) };
+    return { ...clone(like), id: uuid(200 + i), brand, title, format, purpose: 'inspirational', pillar: 'styling', place, publish_day, publish_at: `${publish_day}T15:00:00.000Z`,
+      products: [{ id: `demo-film-${i}`, title: ['Marigold Vine Tablecloth (demo)', 'Fern Napkins, set of 4 (demo)', 'Olive Stripe Tea Towel (demo)', 'Indigo Fern Quilt (demo)', 'Rose Bud Tablecloth (demo)', 'Sage Leaf Quilt (demo)'][i] }],
+      props: ['A loaf, a jar of jam', 'Six plates', '', 'Clothes line, pegs', 'Block, ink tray', ''][i],
+      steps: STEPS.map((s, k) => ({ step: s, owner_id: WORKING[k % WORKING.length].id, due_on: due[s], due_by_hand: false,
+        state: s === 'idea' || (s === 'script' && written) ? 'done' : 'todo', done_on: s === 'idea' || (s === 'script' && written) ? due[s] : null })) };
+  });
 }
 
 // This week's ideas as the content engine writes them (backend instagram/engine_ideas.py). Made-up trends and pages.
@@ -239,6 +265,9 @@ export const routes = [
     inMonth.filter((p) => !p.archived).forEach((p) => { mix[p.purpose] = (mix[p.purpose] ?? 0) + 1; });
     return { ...frame(ig), month: query.month, posts, mix, ai: aiByBrand(inMonth, query.brand) };
   }],
+  ['GET', '/instagram/shoot-days', ({ query, db }) => { const ig = ensure(db); return shootDaysPage(ig, frame(ig), forBrand(query.brand), addDays(today(), 27)); }],
+  ['GET', '/instagram/shoot-days/:day/print', ({ params, query, db }) => { const ig = ensure(db); return shootDayPaper(ig, frame(ig), forBrand(query.brand), params.day); }],
+  ['POST', '/instagram/shoot-days/move', ({ body, db }) => moveShoots(ensure(db), body)],
   ['GET', '/instagram/work/:kind', ({ params, query, db }) => {
     const steps = WORK_STEPS[params.kind];
     if (!steps) throw new DemoError(400, `Unknown work list '${params.kind}'.`, 'bad_request');

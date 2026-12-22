@@ -11,6 +11,8 @@
  * Content (owner, 21 Dec 2026; docs/plans/instagram-content-board.md): with INSTAGRAM_CONTENT_PAGE on, Ideas,
  * Scripting, Shoot & edit and Verification are the columns of one board; their old addresses open it at that column
  * (the address is rewritten in place, so Back is not doubled).
+ * Shoot days (owner, 22 Dec 2026; docs/plans/instagram-content-planner-fixes.md, 3.4): hidden while
+ * INSTAGRAM_CONTENT_ENGINE is off.
  * Gift orders (owner, 21 Dec 2026; docs/plans/instagram-gift-orders.md), TEST ONLY: hidden while INSTAGRAM_GIFT_ORDERS
  * is off; a round's Send a gift opens it with that round's form (?tab=gifts&gift_round=<id>).
  * The whole module is hidden while INSTAGRAM_CALENDAR is off; the server answers "switched off" if opened anyway. */
@@ -29,6 +31,7 @@ import { IdeasPage } from '../components/instagramIdeas';
 import { ListsPage } from '../components/instagramLists';
 import { PostDrawer } from '../components/instagramPost';
 import { StagePostDrawer } from '../components/instagramPostStage';
+import { ShootDaysPage } from '../components/instagramShootDays';
 import { SalesPage, TrackedLinksCard } from '../components/instagramSales';
 import { TodayPage } from '../components/instagramToday';
 import { PostRev, WorkPage } from '../components/instagramWork';
@@ -42,6 +45,7 @@ const SUB = {
     scripting: 'Scripts to write, soonest first.',
     shoot: 'Shoots and edits to do, soonest first.',
     verification: 'Posts to check before they go out. Send one back to Script or Editing with a note.',
+    'shoot-days': 'What to film on each day of the next four weeks, place by place, with one list of what to have ready.',
     creators: 'Creators to gift: the numbers you read on the profile, the four gates, the score and the decision.',
     collabs: 'Barter gift rounds, never paid: reaching out, the gift, the post and what its code sold.',
     gifts: 'Gifts for creators, packed and shipped by Amazon (MCF) from our stock there.',
@@ -103,6 +107,7 @@ export default function Instagram() {
         {tab === 'content' ? <ContentPage key={brand ?? 'all'} brand={brand} column={oldPage || sp.get('column') || ''}/> : null}
         {tab === 'ideas' ? <IdeasPage brand={brand}/> : null}
         {['scripting', 'shoot', 'verification'].includes(tab) ? <WorkPage key={tab} kind={tab} brand={brand}/> : null}
+        {tab === 'shoot-days' ? <ShootDaysPage key={brand ?? 'all'} brand={brand}/> : null}
         {tab === 'creators' ? <CreatorsPage brand={brand} open={open}/> : null}
         {tab === 'collabs' ? <CollabsPage brand={brand} open={open}/> : null}
         {tab === 'sales' ? <SalesPage brand={brand}/> : null}

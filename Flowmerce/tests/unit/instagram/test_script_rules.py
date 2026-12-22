@@ -225,6 +225,13 @@ def test_a_plan_that_cannot_be_stored_is_refused_by_name(change: dict[str, Any],
         script_rules.checked_plan({**plan(), **change}, plan())
 
 
+def test_changing_a_plan_keeps_the_filming_place_it_was_written_for() -> None:
+    sent = {**plan(), "filming_place": "made_up"}
+    kept = script_rules.checked_plan(sent, {**plan(), "filming_place": "kitchen"})
+    assert kept["filming_place"] == "kitchen"
+    assert script_rules.checked_plan(plan(), plan())["filming_place"] == ""  # written before places
+
+
 def test_a_checked_plan_leaves_the_one_it_was_given_alone() -> None:
     sent = plan()
     before = deepcopy(sent)

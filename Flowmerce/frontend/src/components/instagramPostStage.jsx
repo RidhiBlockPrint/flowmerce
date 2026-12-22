@@ -38,6 +38,7 @@ import { BRIEF_STAGES, hasBriefBox } from '../lib/instagramBrief';
 import { EditBrief } from './instagramBrief';
 import { useNewLook } from './instagramLook';
 import { PackMissing, PackPart, PostLinks } from './instagramPack';
+import { FramesOnPaper } from './instagramPaper';
 import { PostPreview } from './instagramPreview';
 import { PostLinkButton } from './instagramSales';
 import { PlanOnPaper, ScriptPart } from './instagramScript';
@@ -50,7 +51,7 @@ const WORD_FIELDS = Object.fromEntries(WORDS.map(([key, label, max, rows]) => [k
 const FIELD_LABEL = {
     ...Object.fromEntries(WORDS.map(([key, label]) => [key, label])),
     title: 'Title', publish_day: "Post date (store's day)", publish_time: "Time (store's time)", format: 'Format', purpose: 'Purpose',
-    pillar: 'Pillar', products: 'Products in this post', assets: 'Footage and edit links', ai_media: 'AI-made media', instagram_url: 'Instagram link',
+    pillar: 'Pillar', place: 'Filming place', products: 'Products in this post', assets: 'Footage and edit links', ai_media: 'AI-made media', instagram_url: 'Instagram link',
     story_frames: 'Story frames',
 };
 
@@ -275,8 +276,7 @@ function PostBrief({ page, draft }) {
       <ul>{STAGE_ORDER.map((stage) => <li key={stage}>{sectionSummary(stage, p, page.people)}</li>)}</ul>
       {inPlan.length && page.script.plan ? <PlanOnPaper script={page.script}/> : null}
       {words.map(([key, label]) => (<section key={key}><h2>{label}</h2><p>{draft[key]}</p></section>))}
-      {draft.story_frames.length && !inPlan.includes('story_frames') ? (<section><h2>Story frames</h2><ol>{draft.story_frames.map((f, i) => (
-        <li key={i}>{f.text}{f.sticker ? ` · Sticker: ${f.sticker}` : ''}{f.asset ? ` · Picture: ${f.asset}` : ''}</li>))}</ol></section>) : null}
+      {draft.story_frames.length && !inPlan.includes('story_frames') ? <FramesOnPaper frames={draft.story_frames}/> : null}
       {draft.products.length ? <section><h2>Products</h2><p>{draft.products.map((x) => x.title).join(' · ')}</p></section> : null}
     </article>);
 }
@@ -299,8 +299,8 @@ function FieldControl({ field, form }) {
           <textarea className="input" aria-label={words.label} rows={words.rows} maxLength={words.max} value={draft[field]} readOnly={ro} onChange={(e) => set(field, e.target.value)}/>
         </Field>);
     }
-    if (['format', 'purpose', 'pillar'].includes(field)) {
-        return <ListSelect label={FIELD_LABEL[field]} kind={field} lists={page.lists} value={draft[field]} disabled={ro} optional={field === 'pillar'} onChange={(v) => set(field, v)}/>;
+    if (['format', 'purpose', 'pillar', 'place'].includes(field)) {
+        return <ListSelect label={FIELD_LABEL[field]} kind={field} lists={page.lists} value={draft[field]} disabled={ro} optional={['pillar', 'place'].includes(field)} onChange={(v) => set(field, v)}/>;
     }
     if (field === 'products') {
         const brand = page.post.brand;

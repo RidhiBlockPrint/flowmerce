@@ -96,10 +96,12 @@ class Writer:
     def __init__(self) -> None:
         self.answers: list[Any] = [answer()]
         self.asked: list[tuple[str, str]] = []
+        self.forms: list[Any] = []  # the shape each answer had to have
         self.during: Any = None
 
-    def __call__(self, system: Any, content: Any, *_: Any, **__: Any) -> tuple[Any, str]:
+    def __call__(self, system: Any, content: Any, *rest: Any, **named: Any) -> tuple[Any, str]:
         self.asked.append((str(system), str(content)))
+        self.forms.append([*rest, *named.values()])
         if self.during:
             self.during()
         given = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
@@ -250,6 +252,76 @@ def test_an_approval_stands_without_its_script(
     out = approve(db)
     assert ("limit" if why == "money" else "instagram_script.sql") in out["no_script"]
     assert len(db.tables["ig_post"]) == 1 and writer.asked == []
+
+
+def places_to_choose(writer: Writer) -> list[str]:
+    """The filming places the last writing could answer with."""
+    (form,) = [f for f in writer.forms[-1] if isinstance(f, dict) and "properties" in f]
+    places: list[str] = form["properties"]["filming_place"]["enum"]
+    return places
+
+
+def test_the_script_is_written_for_one_of_the_teams_filming_places(
+    db: ScriptDb, writer: Writer
+) -> None:
+    writer.answers = [answer(filming_place="kitchen")]
+    add_post()
+    press("write")
+    assert "dining_table" in places_to_choose(writer) and "kitchen: Kitchen" in writer.asked[0][1]
+    assert db.post["place"] == "kitchen" and db.script["plan"]["filming_place"] == "kitchen"
+
+
+def test_a_place_the_team_chose_is_the_only_one_the_script_may_use(
+    db: ScriptDb, writer: Writer
+) -> None:
+    add_post(place="workshop")
+    press("write")
+    assert places_to_choose(writer) == ["workshop"] and db.post["place"] == "workshop"
+
+
+def test_a_rewrite_may_change_the_place_flowmerce_chose(db: ScriptDb, writer: Writer) -> None:
+    writer.answers = [answer(filming_place="kitchen"), answer(filming_place="outdoors")]
+    add_post()
+    press("write")
+    press("write", ask="Film it outdoors")
+    assert "outdoors" in places_to_choose(writer) and db.post["place"] == "outdoors"
+    writer.answers = [answer(filming_place="bedroom")]
+    press("write", ask="Now in the bedroom")
+    assert db.post["place"] == "bedroom"
+
+
+def test_a_place_kept_from_an_earlier_script_is_still_flowmerces(
+    db: ScriptDb, writer: Writer
+) -> None:
+    writer.answers = [answer(filming_place="kitchen"), answer(filming_place="attic")]
+    add_post()
+    press("write")
+    press("write", ask="Somewhere else")  # no such place on the list: the kitchen stays
+    assert db.post["place"] == "kitchen"
+    writer.answers = [answer(filming_place="outdoors")]
+    press("write", ask="Film it outdoors")
+    assert db.post["place"] == "outdoors"
+
+
+@pytest.mark.parametrize("chosen", ["before", "after"])
+def test_a_rewrite_never_changes_the_place_a_person_chose(
+    db: ScriptDb, writer: Writer, chosen: str
+) -> None:
+    writer.answers = [answer(filming_place="workshop" if chosen == "before" else "kitchen")]
+    add_post(**({"place": "workshop"} if chosen == "before" else {}))
+    press("write")
+    if chosen == "after":
+        change_post(place="workshop")
+    writer.answers = [answer(filming_place="outdoors")]
+    press("write", ask="Film it outdoors")
+    assert places_to_choose(writer) == ["workshop"] and db.post["place"] == "workshop"
+
+
+def test_a_place_no_longer_on_the_list_is_not_put_on_the_post(db: ScriptDb, writer: Writer) -> None:
+    writer.answers = [answer(filming_place="attic")]
+    add_post()
+    press("write")
+    assert db.post.get("place") is None
 
 
 def test_the_teams_private_figures_and_sources_never_reach_the_writer(
@@ -718,7 +790,7 @@ def test_switched_off_a_post_has_no_script_and_its_buttons_are_gone(
 def script_waits(kind: str, state: str = "ready", fmt: str = "reel", **steps: str) -> bool:
     post = {"format": fmt, "archived": False,
             "steps": [{"step": k, "state": v} for k, v in steps.items()]}  # fmt: skip
-    return script_data._waits({"kind": kind, "state": state, "post": post})
+    return script_data.waits({"kind": kind, "state": state, "post": post})
 
 
 def test_a_script_leaves_the_list_once_the_team_went_on_without_it() -> None:

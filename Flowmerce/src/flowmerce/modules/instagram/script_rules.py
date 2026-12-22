@@ -123,6 +123,7 @@ def written_plan(answer: Row, fmt: str, products: Mapping[str, Mapping[str, str]
         "format": fmt,
         **{f: str(answer.get(f) or "").strip() for f in PLAN_TEXTS},
         "before": {f: str(answer["before"].get(f) or "").strip() for f in BEFORE_TEXTS},
+        "filming_place": str(answer.get("filming_place") or ""),  # a key of the team's list
         "length": int(answer.get("length") or 0),
         "openings": openings,
         "opening": max(0, int(answer.get("opening") or 1) - 1),
@@ -169,6 +170,7 @@ def checked_plan(sent: Any, stored: Row) -> Row:
         "format": stored["format"],
         **{f: _words(sent.get(f)) for f in PLAN_TEXTS},
         "before": {f: _words(before.get(f)) for f in BEFORE_TEXTS},
+        "filming_place": stored.get("filming_place", ""),  # changed on the post, not here
         "length": rows[-1]["to"] if shape.timed else 0,
         "openings": openings,
         "opening": chosen if isinstance(chosen, int) and 0 <= chosen < len(openings) else 0,

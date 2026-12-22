@@ -23,7 +23,8 @@ import { IgError } from './instagramWork';
 import { useToast } from './overlays';
 import { Button, Card, LoadingBlock } from './ui';
 
-const KINDS = [['purpose', 'Purposes'], ['pillar', 'Pillars'], ['format', 'Formats']];
+// Filming places come with the lists only while INSTAGRAM_CONTENT_ENGINE is on (owner, 22 Dec 2026).
+const KINDS = [['purpose', 'Purposes'], ['pillar', 'Pillars'], ['format', 'Formats'], ['place', 'Filming places']];
 const WORK_STEPS = ['idea', 'script', 'shoot', 'editing', 'verification'];
 const WEEK = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [7, 'Sun']];
 
@@ -65,7 +66,7 @@ function ListsForm({ brand, page, onSaved, onReload, more }) {
     return (<div className="layout-grid">
       <Card className="span-12" title="Lists" sub="Shared by both brands. An item taken out is archived: posts that use it keep its name.">
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
-          {KINDS.map(([kind, title]) => (<section key={kind} aria-label={title}>
+          {KINDS.filter(([kind]) => lists[kind]).map(([kind, title]) => (<section key={kind} aria-label={title}>
             <h3 className="card-title" style={{ marginBottom: 8 }}>{title}</h3>
             <ItemList items={lists[kind]} readOnly={!canChange} onChange={(items) => { setItems(kind, items); if (kind === 'format') items.forEach((i) => addFormat(i.key)); }}/>
           </section>))}

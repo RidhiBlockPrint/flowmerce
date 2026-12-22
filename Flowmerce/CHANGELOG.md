@@ -2,6 +2,26 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Instagram > Shoot days and filming places; INSTAGRAM_CONTENT_ENGINE, off)
+
+### Added
+- **Instagram > Shoot days** (owner, 22 Dec 2026: "Build phase C"; `docs/plans/instagram-content-planner-fixes.md`, 3.4): late
+  shoots first, then one card a day for the next four weeks with one list of what to have ready (each store's products apart)
+  and the posts place by place. The day is the date of the post's Shoot step, so nothing new is kept up to date. A post whose
+  script is not ready is grey with the reason.
+- **Could be filmed together**: posts of one place at most 7 days apart, with the earliest of their days. Moving posts says
+  which would become late, and names every post that could not be moved.
+- **Print the day**: the list and every shot plan.
+- **Filming places** on Lists, six to start with. The place is chosen on the post, on Shoot days, or by Flowmerce with the script
+  while it is empty.
+
+### Changed
+- The settings and the lists of the Instagram pages are read at the same time instead of one after the other.
+
+One request when the page opens: 0.33 to 0.60 s from this computer, of which one trip to the database is 0.31 s. No SQL, no new
+paid call. Not checked: a move on live posts, a real printer, a real phone. Way back: switch the engine off (it is off
+everywhere) or revert the commit; moved shoot dates and chosen places stay on the posts.
+
 ## 2026-12-22 (Instagram > Lists: who usually does each step)
 
 ### Added

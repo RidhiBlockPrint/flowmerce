@@ -4,7 +4,7 @@ Owner, 22 Dec 2026: "give the walkthrough of the content section to a profession
 same person judgeing the same walkthrough", then "Write the plan" for the five fixes that came out of it.
 Status: **approved 22 Dec 2026 ("Approve as recommended, build phase A"), all eight recommendations.** Phase A is
 **built** (22 Dec 2026, section 11), off everywhere, its SQL run the same day. Phase B is **built** (22 Dec 2026, section 12),
-not released. C and D wait for the owner's word. It adds to `instagram-content-engine.md` (parts A to
+not released. Phase C is **built** (22 Dec 2026, section 13), off everywhere. D waits for the owner's word. It adds to `instagram-content-engine.md` (parts A to
 C, built 22 Dec 2026, off everywhere), `instagram-content-board.md` and `instagram-post-panel.md`.
 
 **In short:** the team fills one box a month and one list of people once. After that Flowmerce's ideas follow the month's
@@ -293,3 +293,27 @@ The "Who usually does it" card on Lists, with no switch: it does nothing until s
   empty team list. The review found that Content used the note without importing it; a test now checks that for every
   Instagram screen.
 - **Not checked:** the real team list (this computer cannot read it), the button on live posts, a real phone.
+
+## 13. Phase C as built (22 Dec 2026)
+
+Instagram > Shoot days and the filming places, behind `INSTAGRAM_CONTENT_ENGINE`, off everywhere. No SQL: the file run on
+22 Dec 2026 already covers it.
+
+- **Rules:** `shoot_days.py`. **Screen:** `instagramShootDays.jsx`, one request on open. Up to 200 late shoots are listed, 15 at
+  a time. "Could be filmed together", the late card and every day card use the same Move box, which says beforehand which post
+  would become late.
+- **Filming places** are the six starting ones until the team saves its own list on Lists. A post's place is asked at the Shoot
+  step. Flowmerce sets it with the script only while it is empty; a place a person chose stays, and is what the script is
+  written for. A place Flowmerce itself put there is remembered with the script, so "Change it: film it outdoors" can still move it (after "Put the plan away" it counts as the team's; None on the post frees it).
+- **Move** gives posts a Shoot date by hand (Auto on the post undoes it) and changes nothing else. Each post is saved by itself:
+  one that somebody changed meanwhile stays and is named.
+- **Print the day** reads the full shot plans only when it is pressed. A post without a Flowmerce script prints the team's own words.
+- **Measured on the live calendar, read only (22 Dec):** 18 late, 31 in the next four weeks, 3 pages, no offers yet because no post
+  has a place. The page takes 0.33 to 0.60 s and the print 0.30 s from this computer, where one trip to the database alone takes
+  0.31 s; the larger answer sometimes needs a second trip. Not measured on the Droplet, which is closer to it.
+- **Checked:** unit tests with made-up posts, deliberate faults in the rules and the screen that each made a test fail, and the
+  screens in the browser demo at 1440 and 390 px.
+- **The review found, now fixed:** a rewrite was held to the place Flowmerce had picked; a hand-written Story printed without its
+  frames; the names of posts that could not move could disappear when the page was read again.
+- **Not checked:** a move or a place on live posts, paper from a real printer, a real phone, a place chosen by Claude.
+- **Before the rollback file is run,** switch the content engine off: the place column is read only while it is on.

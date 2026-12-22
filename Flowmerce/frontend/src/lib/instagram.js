@@ -14,7 +14,7 @@ export const FLAG_LABEL = { late: 'Late', soon: 'Due soon' };
 /** The icon each format shows wherever a post is listed (owner, 21 Dec 2026; docs/plans/instagram-look.md). A format
  * the team added itself shows the plain picture. */
 export const FORMAT_ICON = { reel: 'video', carousel: 'copy', image: 'image', story: 'story' };
-export const PAGE_TABS = ['today', 'calendar', 'content', 'ideas', 'scripting', 'shoot', 'verification', 'sales', 'creators', 'collabs', 'gifts', 'lists'];
+export const PAGE_TABS = ['today', 'calendar', 'content', 'ideas', 'scripting', 'shoot', 'shoot-days', 'verification', 'sales', 'creators', 'collabs', 'gifts', 'lists'];
 // Content (owner, 21 Dec 2026; docs/plans/instagram-content-board.md): with INSTAGRAM_CONTENT_PAGE on, the four work
 // pages are the columns of one board, in the order the work goes.
 export const CONTENT_COLUMNS = ['ideas', 'scripting', 'shoot', 'verification'];
@@ -306,7 +306,7 @@ export const STAGE_LABEL = { ...STEP_LABEL, posted: 'Posted', finished: 'Finishe
 const PEEK_ASKS = {
     idea: ['title', 'publish_day', 'publish_time', 'format', 'purpose', 'pillar'],
     script: ['hook', 'script', 'on_screen_text', 'voiceover', 'caption', 'cta', 'hashtags', 'pinned_comment', 'story_frames'],
-    shoot: ['shot_list', 'props', 'assets', 'products'],
+    shoot: ['place', 'shot_list', 'props', 'assets', 'products'],
     editing: ['assets', 'audio', 'alt_text', 'ai_media'],
     verification: [],
     post: ['publish_time', 'instagram_url'],
@@ -322,7 +322,7 @@ const PEEK_READS = {
 export const SECTION_FIELDS = {
     idea: ['title', 'publish_day', 'publish_time', 'format', 'purpose', 'pillar', 'products', 'notes'],
     script: ['hook', 'script', 'on_screen_text', 'voiceover', 'caption', 'cta', 'hashtags', 'pinned_comment', 'story_frames'],
-    shoot: ['shot_list', 'props', 'assets'],
+    shoot: ['place', 'shot_list', 'props', 'assets'],
     editing: ['audio', 'alt_text', 'ai_media'],
     verification: [],
     post: ['instagram_url'],
@@ -387,8 +387,10 @@ export function sectionOf(field) {
     return STAGE_ORDER.find((stage) => SECTION_FIELDS[stage].includes(field));
 }
 
-/** False when the post's format leaves the field out and it holds no words. */
+/** False when the post's format leaves the field out and it holds no words; the filming place is shown only while the
+ * server sends one with the post (INSTAGRAM_CONTENT_ENGINE on). */
 export function fieldShown(field, post) {
+    if (field === 'place') return 'place' in post;
     return hasWords(post[field]) || !(FORMAT_LEAVES_OUT[post.format] ?? []).includes(field);
 }
 

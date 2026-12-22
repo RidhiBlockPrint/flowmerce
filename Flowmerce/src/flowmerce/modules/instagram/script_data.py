@@ -56,10 +56,10 @@ def open_scripts(workspace_id: str) -> list[Row]:
         )
         .rows
     )
-    return [r for r in rows if _waits(r)]
+    return [r for r in rows if waits(r)]
 
 
-def _waits(row: Row) -> bool:
+def waits(row: Row) -> bool:
     """Whether the script still waits for Flowmerce or for somebody: not once the post is archived,
     filmed or posted, nor when the team closed the Script step itself. A rewrite is to be read
     again although the step was closed before it; a Story's Script is skipped from the start."""

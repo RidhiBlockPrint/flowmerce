@@ -22,7 +22,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from ..shipping.supabase import Page, SupabaseClient, SupabaseError
-from .config import BRAND_STORE, NEW_DB_SCHEMA, instagram_client
+from .config import BRAND_STORE, NEW_DB_SCHEMA, content_engine_on, instagram_client
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +41,8 @@ POST_COLUMNS = (
     "ai_label_on,read_warnings,instagram_url,posted_at,archived,version,updated_by,updated_at,"
     "props,pinned_comment,story_frames"
 )
+# Where the post is filmed: a column of instagram_month_plan.sql, read only while the engine is on.
+PLACE_COLUMN = "place"
 POST_BRIEF = (
     "id,store_id,title,format,purpose,pillar,publish_at,publish_day,ai_media,archived,version"
 )
@@ -59,6 +61,12 @@ MAX_ROWS = 500
 # Every step of a step's post, read beside it only for the step dots of the new look
 # (docs/plans/instagram-look.md, 2.2): the due day says whether the post's current step is late.
 POST_STEP_DOTS = f"steps:{STEP}(step,state,due_on)"
+# What Shoot days (shoot_days.py) reads of a step's post on top: the rest of the words its shot plan
+# fills, and the plan itself as `written`.
+POST_SHOT_PLAN = (
+    f"{PLACE_COLUMN},shot_list,props,{POST_STEP_DOTS},"
+    "written:ig_script(state,kind,plan,filled,good_at,started_at)"
+)
 
 _stores: dict[str, dict[str, Any]] = {}
 
@@ -130,16 +138,14 @@ def posts_between(
 
 def post(post_id: str, c: SupabaseClient | None = None) -> dict[str, Any] | None:
     """One post with all its fields and steps, read fresh."""
-    rows = (
-        _client(c)
-        .select(
-            POST,
-            [("select", f"{POST_COLUMNS},steps:{STEP}({STEP_COLUMNS})"), ("id", f"eq.{post_id}")],
-            limit=1,
-        )
-        .rows
-    )
+    params = [("select", f"{post_columns()},steps:{STEP}({STEP_COLUMNS})"), ("id", f"eq.{post_id}")]
+    rows = _client(c).select(POST, params, limit=1).rows
     return rows[0] if rows else None
+
+
+def post_columns() -> str:
+    """The columns of a whole post; its filming place only while the content engine is on."""
+    return f"{POST_COLUMNS},{PLACE_COLUMN}" if content_engine_on() else POST_COLUMNS
 
 
 def days_held(
@@ -205,24 +211,23 @@ def open_steps(
     filters = [("due_on", f"lte.{until.isoformat()}")]
     if since is not None:
         filters.append(("due_on", f"gte.{since.isoformat()}"))
-    if steps:
-        filters.append(("step", f"in.({','.join(steps)})"))
-    found = filters + _owner(owner)
+    found = [*filters, *_named(steps), *_owner(owner)]
     return _open_steps(store_ids, found, "due_on.asc", (offset, limit), post_extra, c)
 
 
 def late_steps(
     store_ids: list[str],
     today: date,
+    steps: tuple[str, ...] | None = None,
     *,
     owner: str | None = None,
     limit: int = MAX_ROWS,
     post_extra: str = "",
     c: SupabaseClient | None = None,
 ) -> Page:
-    """Open steps due before `today`, most recent first, so on a long list the oldest fall off,
-    never yesterday's. The page's total counts every late step."""
-    filters = [("due_on", f"lt.{today.isoformat()}"), *_owner(owner)]
+    """Open steps due before `today` (only the given `steps`, when named), most recent first, so on
+    a long list the oldest fall off, never yesterday's. The page's total counts every late step."""
+    filters = [("due_on", f"lt.{today.isoformat()}"), *_named(steps), *_owner(owner)]
     return _open_steps(store_ids, filters, "due_on.desc", (0, limit), post_extra, c)
 
 
@@ -282,6 +287,10 @@ def _open_steps(
     ]
     offset, limit = window
     return _client(c).select(STEP, params, count=True, offset=offset, limit=limit)
+
+
+def _named(steps: tuple[str, ...] | None) -> list[tuple[str, str]]:
+    return [("step", f"in.({','.join(steps)})")] if steps else []
 
 
 def _owner(owner: str | None) -> list[tuple[str, str]]:

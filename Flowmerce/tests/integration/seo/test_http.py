@@ -68,6 +68,7 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("INSTAGRAM_STAGE_PANEL", "on")
     monkeypatch.setenv("INSTAGRAM_NEW_LOOK", "on")
     monkeypatch.setenv("INSTAGRAM_CONTENT_PAGE", "on")
+    monkeypatch.setenv("INSTAGRAM_CONTENT_ENGINE", "on")
     monkeypatch.setenv("INSTAGRAM_GIFT_ORDERS", "on")
     monkeypatch.setenv("INSTAGRAM_GIFT_RESULTS", "on")
     monkeypatch.setenv("CRO_CHECKOUT_WHY", "on")
@@ -115,6 +116,19 @@ def test_the_content_board_shows_only_with_its_switch_and_the_calendar(app, monk
     monkeypatch.setenv("INSTAGRAM_CONTENT_PAGE", content)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert ("instagramContent" in pages_off) is four_pages
+
+
+@pytest.mark.parametrize(("content", "engine", "hidden"), [("on", "", True), ("on", "off", True), ("", "on", True),
+                                                           ("on", "on", False)])
+def test_shoot_days_show_only_with_the_content_engine(app, monkeypatch, content, engine, hidden):
+    # Owner, 22 Dec 2026 (docs/plans/instagram-content-planner-fixes.md, 3.4): Instagram > Shoot days has no switch of
+    # its own; it waits for INSTAGRAM_CONTENT_ENGINE, which needs the Content page and the calmer post panel.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
+    monkeypatch.setenv("INSTAGRAM_STAGE_PANEL", "on")
+    monkeypatch.setenv("INSTAGRAM_CONTENT_PAGE", content)
+    monkeypatch.setenv("INSTAGRAM_CONTENT_ENGINE", engine)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramShootDays" in pages_off) is hidden
 
 
 @pytest.mark.parametrize(("work", "gifts", "hidden"), [("on", "", True), ("on", "off", True), ("", "on", True),

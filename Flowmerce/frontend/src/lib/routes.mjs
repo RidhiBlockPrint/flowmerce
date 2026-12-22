@@ -148,6 +148,8 @@ export const NAV = [
         { to: '/instagram', tab: 'scripting', label: 'Scripting', icon: 'edit', switch: 'instagramCalendar', retiredBy: 'instagramContent' },
         { to: '/instagram', tab: 'shoot', label: 'Shoot & edit', icon: 'video', switch: 'instagramCalendar', retiredBy: 'instagramContent' },
         { to: '/instagram', tab: 'verification', label: 'Verification', icon: 'checkCircle', switch: 'instagramCalendar', retiredBy: 'instagramContent' },
+        // Owner, 22 Dec 2026 (docs/plans/instagram-content-planner-fixes.md, 3.4): what is filmed on which day, for the phone.
+        { to: '/instagram', tab: 'shoot-days', label: 'Shoot days', icon: 'video', switch: 'instagramShootDays' },
         // Part 3 phase A (owner, 18 Dec 2026; docs/plans/instagram-sales-and-creator-finder.md): what Instagram sold.
         { to: '/instagram', tab: 'sales', label: 'Sales', icon: 'trend', switch: 'instagramSales' },
         // Part 2 (owner, 17 Dec 2026; docs/plans/instagram-creators.md): influencer research and barter gifting.

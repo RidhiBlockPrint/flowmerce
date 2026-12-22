@@ -23,7 +23,7 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['Conversion (CRO)', ['Overview', 'Action plan', 'Site health'], ['Alarms', 'Change log']],
         ['Ads', ['Today', 'Checks', 'Overview', 'Campaigns', 'Creatives', 'ABO → CBO', 'Audiences'], ['Diagnosis', 'Rules']],
         ['Creative Strategist', ['Winners', 'To make', 'Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Customer words', 'Product context', 'Video briefs', 'Static briefs', 'My creatives'], []],
-        ['Instagram', ['Today', 'Calendar', 'Content', 'Ideas', 'Scripting', 'Shoot & edit', 'Verification', 'Sales', 'Creators', 'Collaborations', 'Gift orders'], ['Lists']],
+        ['Instagram', ['Today', 'Calendar', 'Content', 'Ideas', 'Scripting', 'Shoot & edit', 'Verification', 'Shoot days', 'Sales', 'Creators', 'Collaborations', 'Gift orders'], ['Lists']],
     ]);
     assert.deepEqual(SETTINGS.items.map((i) => i.label), ['Integrations', 'Brands', 'Data management', 'Team', 'Audit log']);
     // CRO's other pages sit in three folded groups (owner, 16 Dec 2026: "compact, keep every tool"); no other module has groups.
@@ -259,12 +259,12 @@ test('Instagram, its entry and every page, shows only while INSTAGRAM_CALENDAR i
     const instagram = NAV.find((e) => e.id === 'instagram');
     const all = (off) => { const l = moduleLists(instagram, () => true, off); return [...l.items, ...l.advanced]; };
     // With INSTAGRAM_CALENDAR off the server lists every Instagram switch as off (the others need the calendar).
-    const off = ['instagramCalendar', 'instagramCreatorWork', 'instagramSales', 'instagramContent', 'instagramGifts'];
+    const off = ['instagramCalendar', 'instagramCreatorWork', 'instagramSales', 'instagramContent', 'instagramShootDays', 'instagramGifts'];
     assert.equal(navItemShown(instagram, () => true, off), false);
     assert.deepEqual(all(off), []);
     assert.ok(navItemShown(instagram, () => true, []));
-    assert.equal(all(['instagramContent']).length, 11, 'Content off: the four work pages');
-    assert.equal(all([]).length, 8, 'Content on: one board in place of the four work pages');
+    assert.equal(all(['instagramContent', 'instagramShootDays']).length, 11, 'Content off: the four work pages');
+    assert.equal(all([]).length, 9, 'Content on: one board in place of the four work pages, and Shoot days');
     assert.equal(defaultTab('/instagram'), 'today');
 });
 
@@ -291,10 +291,18 @@ test('Instagram > Sales shows only while INSTAGRAM_SALES is on (owner, 18 Dec 20
     const labels = (off) => moduleLists(instagram, () => true, off).items.map((i) => i.label);
     assert.equal(labels(['instagramSales']).includes('Sales'), false);
     assert.ok(labels(['instagramSales', 'instagramContent']).includes('Verification'), 'the calendar pages stay');
-    const on = labels(['instagramContent']);
+    const on = labels(['instagramContent', 'instagramShootDays']);
     assert.equal(on[on.indexOf('Verification') + 1], 'Sales', 'Sales follows the calendar work, before the creators');
-    const board = labels([]);
+    const board = labels(['instagramShootDays']);
     assert.equal(board[board.indexOf('Content') + 1], 'Sales', 'with Content on, Sales follows Content');
+});
+
+test('Shoot days shows right after Content, only while INSTAGRAM_CONTENT_ENGINE is on (owner, 22 Dec 2026)', () => {
+    const instagram = NAV.find((e) => e.id === 'instagram');
+    const labels = (off) => moduleLists(instagram, () => true, off).items.map((i) => i.label);
+    assert.equal(labels(['instagramShootDays']).includes('Shoot days'), false);
+    const on = labels([]);
+    assert.equal(on[on.indexOf('Content') + 1], 'Shoot days');
 });
 
 test('Content replaces Ideas, Scripting, Shoot & edit and Verification only while INSTAGRAM_CONTENT_PAGE is on (owner, 21 Dec 2026)', () => {

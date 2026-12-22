@@ -3650,6 +3650,32 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ig-focus dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .ig-focus-hint { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--line-2); font-size: 13px; line-height: 1.45; }
 .ig-week-late { color: var(--crit); }
+/* Shoot days (owner, 22 Dec 2026; the same plan, 3.4): full-width cards, soonest day first; what to have ready beside the
+   day's posts, above them on a phone. */
+.ig-days { display: grid; gap: 16px; font-size: 13px; line-height: 1.45; }
+.ig-days > .card { margin: 0; }
+.ig-days ul { list-style: none; margin: 0; padding: 0; }
+.ig-days h3 { margin: 0 0 8px; font-size: 14px; }
+.ig-day { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px 28px; }
+.ig-day-ready { padding: 12px 14px; border-radius: 10px; background: var(--line-2); overflow-wrap: anywhere; }
+.ig-day-ready dl { margin: 0; display: grid; gap: 10px; }
+.ig-day-ready dt { color: var(--muted); font-size: 12px; }
+.ig-day-ready dd { margin: 0; }
+.ig-day-places { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px 28px; align-content: start; }
+.ig-day-posts > li { display: grid; gap: 4px; justify-items: start; padding: 10px 0; border-top: 1px solid var(--line-2); }
+.ig-day-posts > li:first-child { border-top: 0; padding-top: 0; }
+.ig-day-posts .is-waiting .ig-row-title { color: var(--muted); font-weight: 500; }
+.ig-day-posts select { width: min(100%, 260px); }
+.ig-day-why, .ig-day-late { color: var(--crit); }
+.ig-day-late { display: block; }
+.ig-day-offers { display: grid; gap: 14px; }
+.ig-day-offers > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px 16px; }
+.ig-day-offers > li + li { padding-top: 14px; border-top: 1px solid var(--line-2); }
+.ig-day-offers > li > div { flex: 1 1 260px; display: grid; gap: 4px; }
+.ig-day-ticks, .ig-day-stayed { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
+.ig-day-ticks label { display: flex; gap: 10px; align-items: baseline; cursor: pointer; }
+@media (max-width: 760px) { .ig-day { grid-template-columns: minmax(0, 1fr); } }
+@media print { .ig-day-post { break-before: page; } }
 /* This week's ideas above the board (owner, 22 Dec 2026; docs/plans/instagram-content-engine.md). */
 .ig-week { margin: 0 0 16px; }
 .ig-week-grid { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 16px; }

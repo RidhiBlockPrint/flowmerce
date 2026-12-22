@@ -629,7 +629,7 @@ def save_lists(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
     frame = _frame(stores, now)
     rows = [
         r
-        for kind in workflow.LIST_KINDS
+        for kind in _starting_lists()
         if kind in body
         for r in _list_rows(kind, body[kind], frame, workspace, by)
     ]
@@ -724,8 +724,12 @@ def _list_parts(workspace: str, stored: Mapping[str, Any] | None = None) -> dict
     """The team's lists, lead times, days off, weekly series, usual people and lists' version, as
     stored now."""
     if stored is None:
-        stored = data.settings(workspace)
-    lists = _lists(data.list_items(workspace))
+        stored, items = together(
+            lambda: data.settings(workspace), lambda: data.list_items(workspace)
+        )
+    else:
+        items = data.list_items(workspace)
+    lists = _lists(items)
     week = stored.get("week_series", {}).get("value")
     return {
         "lists": lists,
@@ -741,7 +745,7 @@ def _list_parts(workspace: str, stored: Mapping[str, Any] | None = None) -> dict
 def _lists(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     """Each kind's live items: the team's own rows, or the starting list while it has none."""
     out: dict[str, list[dict[str, Any]]] = {}
-    for kind, starting in workflow.STARTING_LISTS.items():
+    for kind, starting in _starting_lists().items():
         own = [r for r in rows if r["kind"] == kind]
         if own:
             out[kind] = [
@@ -752,6 +756,17 @@ def _lists(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
         else:
             out[kind] = [{"key": k, "label": label, "colour": c} for k, label, c in starting]
     return out
+
+
+def _starting_lists() -> dict[str, list[tuple[str, str, str]]]:
+    """Every kind of list with its starting items; the filming places while the engine is on."""
+    places = workflow.STARTING_PLACES if content_engine_on() else {}
+    return {**workflow.STARTING_LISTS, **places}
+
+
+def filming_places(workspace: str) -> dict[str, str]:
+    """The team's filming places, key to name, as they are now (while the engine is on)."""
+    return {p["key"]: p["label"] for p in _lists(data.list_items(workspace))["place"]}
 
 
 def _merged_lead_times(stored: Any) -> dict[str, dict[str, int]]:
@@ -791,7 +806,7 @@ def _in_order(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _post_words(post: dict[str, Any]) -> dict[str, Any]:
-    keep = set(data.POST_COLUMNS.split(",")) - set(data.POST_BRIEF.split(","))
+    keep = set(data.post_columns().split(",")) - set(data.POST_BRIEF.split(","))
     return {k: post.get(k) for k in sorted(keep)}
 
 
@@ -865,6 +880,9 @@ def _post_fields(body: dict[str, Any], frame: dict[str, Any], creating: bool) ->
     for kind in ("format", "purpose"):
         if creating or kind in body:
             out[kind] = _list_key(body.get(kind), kind, frame)
+    if "place" in body and content_engine_on():
+        place = body.get("place")
+        out["place"] = _list_key(place, "place", frame) if place else None
     if creating and not out.get("title"):
         raise InputError("Give the post a title.")
     if "title" in out and not out["title"]:

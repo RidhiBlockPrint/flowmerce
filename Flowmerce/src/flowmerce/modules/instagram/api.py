@@ -32,6 +32,8 @@ says how much at most). Part B, a post's script and shot plan: approve starts wr
 answer carries it as `script`, and /posts/{id}/script/{action} is every press on it. Part C, the
 final pack and its Amazon links: every post answer carries it as `pack`, /posts/{id}/pack/{action}
 is every press on it, and saving the Instagram link closes the steps still open but Verification.
+Shoot days (docs/plans/instagram-content-planner-fixes.md, 3.4) are /shoot-days, behind
+INSTAGRAM_CONTENT_ENGINE too; moving posts to a day is a change, so View only is refused.
 Edit briefs (docs/plans/instagram-edit-brief.md) are behind INSTAGRAM_EDIT_BRIEF. Asking for one,
 changing one and trying again spend money and are changes, so View only is refused by the section
 lock; reading is open to everyone who sees the post. A clip folder is named by its place on the
@@ -79,6 +81,7 @@ from . import (
     script_data,
     script_service,
     service,
+    shoot_days,
 )
 from .config import (
     calendar_on,
@@ -162,6 +165,11 @@ def _script_call[T](fn: Callable[[], T]) -> T:
 def _pack_call[T](fn: Callable[[], T]) -> T:
     """As _engine_call; missing tables name part C's SQL file."""
     return _naming(pack_data.SQL_FILE, fn)
+
+
+def _shoot_call[T](fn: Callable[[], T]) -> T:
+    """As _engine_call; missing tables name the SQL file with the filming places."""
+    return _naming(focus.SQL_FILE, fn)
 
 
 def _naming[T](sql_file: str, fn: Callable[[], T]) -> T:
@@ -318,6 +326,30 @@ def save_focus(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]
     user = require_perm(request, "view")
     out = _focus_call(lambda: focus.save(body, _who(user), _now()))
     audit(user, "instagram.focus_save", "ig_focus", out["month"], out["brand"])
+    return out
+
+
+@instagram.get("/shoot-days")
+def shoots_by_day(request: Request, brand: str = "all", page: str = "0") -> dict[str, Any]:
+    """Shoot days: late shoots, then each day of the next four weeks with its list and posts."""
+    require_perm(request, "view")
+    return _shoot_call(lambda: shoot_days.page(brand, _page(page), _now()))
+
+
+@instagram.get("/shoot-days/{day}/print")
+def shoot_day_on_paper(request: Request, day: str, brand: str = "all") -> dict[str, Any]:
+    """One day's list and all its shot plans, for the printer (read when Print is pressed)."""
+    require_perm(request, "view")
+    return _shoot_call(lambda: shoot_days.paper(brand, day, _now()))
+
+
+@instagram.post("/shoot-days/move")
+def move_shoots(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Give the ticked posts one shoot day; the answer names those that could not move."""
+    user = require_perm(request, "view")
+    out = _shoot_call(lambda: shoot_days.move(body, _who(user), _now()))
+    summary = f"{out['moved']} moved, {len(out['not_moved'])} not"
+    audit(user, "instagram.shoots_move", "ig_post", out["day"], summary=summary)
     return out
 
 

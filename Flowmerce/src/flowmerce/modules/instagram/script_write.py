@@ -43,6 +43,7 @@ class Material:
     products: Mapping[str, Mapping[str, str]]  # by code: P1...
     chosen: Collection[str]  # the codes of the products the team chose for the post
     confirmed_claims: Collection[str]
+    places: Mapping[str, str]  # where it may be filmed, key to name; one when the team chose it
     typed: Mapping[str, Any] = field(default_factory=dict)  # words the team wrote, by box
     plan: Row | None = None  # the plan to change
     ask: str = ""  # what the team asks to change
@@ -82,6 +83,7 @@ def _schema(m: Material) -> Row:
             **({"openings": _list(_TEXT), "opening": _WHOLE} if shape.timed else {}),
             "rows": _list(_object(row)),
             "before": _object(dict.fromkeys(script_rules.BEFORE_TEXTS, _TEXT)),
+            "filming_place": {"type": "string", "enum": [*m.places]},
             **({"caption": _TEXT} if shape.captioned else {}),
         }
     )
@@ -120,6 +122,7 @@ def _prompt(m: Material, wrong: list[str], before: Row | None) -> str:
         _part("idea_and_notes", m.brief),
         _part("words_the_team_already_wrote", _typed(m)),
         _part("products", _product_lines(m)),
+        _part("filming_places", "\n".join(f"{key}: {name}" for key, name in m.places.items())),
         _part("current_plan", json.dumps(m.plan, ensure_ascii=False) if m.plan else ""),
         _part("the_team_asks", m.ask),
         _RULES[_kind(m)],
@@ -204,6 +207,8 @@ you see.
 - before: what to have ready. sizes: which products, and "the size that fits your table" (or bed) \
 unless the title gives a size. props: only things a home has. place, time_of_day, people: who \
 films and whose hands.
+- filming_place: the one of the filming_places where all of it is filmed. Write the whole plan for \
+that place; before.place says where in it.
 - Say each thing once and briefly: at most 40 words in camera, 50 in action, 25 elsewhere.
 - Never more characters than this: {_LIMITS}, an opening line {script_rules.OPENING_LIMIT}. \
 At most {script_rules.PRODUCTS_AT_MOST} product_codes in a row.
