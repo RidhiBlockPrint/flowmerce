@@ -6,7 +6,7 @@ use the description to be given to their local claude and get the reel edited or
 button".
 
 **Status: part A is built (owner, 22 Dec 2026: "Build the button"), with the recommended answers to K2 to K8, behind
-`INSTAGRAM_EDIT_BRIEF`, off everywhere.** Its SQL is not run and no real clip has been sent. Part B is not started. Two small
+`INSTAGRAM_EDIT_BRIEF`.** Its SQL was run on 22 Dec 2026 (owner: "Set it up") and it is on for the owner's computer only, off on the live server. No real clip has been sent. Part B is not started. Two small
 differences from the plan: a clip's speed is not stored, because every time is kept in seconds; and in the full post the box
 goes across the top, so its shots fit a table. **The recheck by Gemini Helium was taken out again
 (owner, 22 Dec 2026: "remove the helium recheck thing from the steps"):** Gemini 3.8 Flash and Claude do the whole job, and whoever edits

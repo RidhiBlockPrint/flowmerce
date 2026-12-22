@@ -13,13 +13,14 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   Helium was built and taken out the same day, at the owner's word: the brief asks whoever edits to check them by eye.)
 - What is known about a clip is kept, so the same clip is not paid for again. A change is written without Google, at most
   three times. At most about $1.65 a brief; $6 a week each for Google and Claude, and the blogs come first.
-- `new-database-sql/instagram_edit_brief.sql` (two new tables) and its rollback. **Not run yet.**
+- `new-database-sql/instagram_edit_brief.sql` (two new tables) and its rollback. **Run 22 Dec 2026** (owner: "Set it up");
+  the switch is on for the owner's computer only, off on the live server.
 
 ### Changed
 - `claude.py` can be given a limit on the clock for one call; every existing call behaves as before.
 - `dropbox.py` can list the videos behind a folder link and pass a file on in pieces. It still changes nothing it reads.
 
-Not checked: a real clip, Google, Claude, Dropbox or the real database. Way back: switch off `INSTAGRAM_EDIT_BRIEF`, or
+Not checked: a real clip, Google or Claude. The box was opened against the real database. Way back: switch off `INSTAGRAM_EDIT_BRIEF`, or
 revert this one commit; `instagram_edit_brief_rollback.sql` removes the tables.
 
 ## 2026-12-22 (Instagram content engine part B: script and shot plan; behind INSTAGRAM_CONTENT_ENGINE, off)
