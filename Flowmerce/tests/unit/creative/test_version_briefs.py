@@ -855,6 +855,88 @@ def test_the_board_judges_an_ad_with_its_copies_as_winners_does(
     }
 
 
+def board_of(
+    monkeypatch: pytest.MonkeyPatch, sold: dict[str, tuple[str, int, float]], picked: set[str]
+) -> dict[str, tuple[str, bool]]:
+    """The ad the board shows per code, and whether it won. `sold`: id -> name, purchases, ROAS."""
+    ads = [
+        ad(name.split(" ")[0], n, roas)
+        | {"id": i, "name": name, "purchases": 0, "roas": None, "spend": 0.0}
+        for i, (name, n, roas) in sold.items()
+    ]
+    for a in ads:
+        a["lifetime"]["spend"] = 100.0 * a["lifetime"]["purchases"]
+    store = {i: {"name": s[0], "format": "video", "headline": "Same"} for i, s in sold.items()}
+    context = CONTEXT | {"every_ad": ads, "win_roas": WIN, "live_offer": None}
+    monkeypatch.setattr(versions, "_facts", lambda *_: (ads, {}, context))
+    monkeypatch.setattr(versions, "_confirmed_claims", lambda _: frozenset())
+    monkeypatch.setattr(versions, "_picked_quietly", lambda *_: picked)
+    monkeypatch.setattr(tagging, "store_ads", lambda _: store)
+    found = [b for b in versions._blocks("ridhi", TODAY, None) if not b.get("cross")]
+    assert len({b["creative"] for b in found}) == len(found), "one ad per code"
+    return {b["creative"]: (b["ad_id"], b["won"]) for b in found}
+
+
+# As on Ridhi, 22 Dec 2026: the ad of CR13 with the most sales is under the target, another won.
+CR13 = {
+    "blue": ("CR13 | Mix Blue Reel", 44, 2.07),
+    "review": ("CR13 | Review | Rectangle Tablecloth", 39, 2.78),
+    "small": ("CR13 | Square Tablecloth", 12, 2.9),
+}
+
+
+def test_the_board_shows_the_ad_of_a_code_that_won(monkeypatch: pytest.MonkeyPatch) -> None:
+    good = {"best": ("CR5 | Quilt", 50, 3.0), "less": ("CR5 | Tablecloth", 20, 4.0)}
+    found = board_of(monkeypatch, CR13 | good, set())
+    assert found == {"CR13": ("review", True), "CR5": ("best", True)}
+
+
+def test_a_code_that_wins_only_added_up_shows_no_winner(monkeypatch: pytest.MonkeyPatch) -> None:
+    sold = {"round": ("CR58 | Round Tablecloth", 9, 2.79), "other": ("CR58 | Quilt", 3, 2.8)}
+    assert board_of(monkeypatch, sold, set()) == {"CR58": ("round", False)}
+
+
+def test_an_ad_picked_by_hand_is_not_replaced(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert board_of(monkeypatch, CR13, {"blue"}) == {"CR13": ("blue", False)}
+
+
+@pytest.mark.parametrize(
+    ("ad_id", "words"),
+    [
+        ("blue", "For the blue reel"),  # the ad the brief page shows
+        ("copy", "For the blue reel"),  # the same video, another ad
+        ("review", None),  # the same code, another video
+    ],
+)
+def test_words_saved_for_one_ad_do_not_start_the_card_of_another(
+    monkeypatch: pytest.MonkeyPatch, ad_id: str, words: str | None
+) -> None:
+    copy = {"copy": ("CR13 | Mix Blue Reel | 29-July-26", 1, 1.0)}
+    ids = {"blue": "1", "copy": "2", "review": "3", "small": "4"}
+    board_of(monkeypatch, {ids[k]: v for k, v in (CR13 | copy).items()}, set())
+    monkeypatch.setattr(versions, "_today", lambda _: TODAY)
+    saved = {"words": "For the blue reel", "words_status": "approved", "words_by": "asha"}
+    monkeypatch.setattr(versions, "_saved_quietly", lambda _b, i: ({i[0]: saved}, "ready"))
+    (block,) = [b for b in versions.blocks_of("ridhi", ids[ad_id]) if not b.get("cross")]
+    item = next(r["item_id"] for r in block["rows"] if r["type"] == "hook_text")
+    _block, row = versions.one_version("ridhi", item, ids[ad_id])
+    assert row["words"] == words
+    assert row["words_status"] == ("approved" if words else "none")
+
+
+def test_the_only_ad_of_a_code_keeps_its_words_once_it_left_the_briefs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sold = {"1": ("CR700 | Quilt", 20, 1.9), "2": ("CR700 | Quilt | Copy of 1", 1, 1.0)}
+    sold["9"] = ("CR701 | Quilt", 50, 3.0)
+    assert "CR700" not in board_of(monkeypatch, sold, set()), "not on the briefs"
+    monkeypatch.setattr(versions, "_today", lambda _: TODAY)
+    saved = {"words": "For the quilt", "words_status": "approved", "words_by": "asha"}
+    monkeypatch.setattr(versions, "_saved_quietly", lambda _b, i: ({i[0]: saved}, "ready"))
+    _block, row = versions.one_version("ridhi", "video:CR700-C", "1")
+    assert row["words"] == "For the quilt"
+
+
 def test_every_static_row_changes_its_offer_to_the_live_offer() -> None:
     rows = [ad("CR7", format="image", video=None)]
     out = sheet_with(vb.STATIC, rows, live_offer="Up to 50% off with code XMAS")
@@ -1058,6 +1140,8 @@ def facts(db: FakeDb, monkeypatch: pytest.MonkeyPatch) -> FakeDb:
     context = CONTEXT | {"live_offer": "45% off", "links": {}, "account_id": None}
     context["every_ad"] = [every_ad("CR396", 40, 2.8, id="11"), every_ad("CR7", 1, 0.4, id="12")]
     monkeypatch.setattr(versions, "_facts", lambda brand, today: (ads, extras, dict(context)))
+    # The brief page is built from the same ads as the board.
+    monkeypatch.setattr(versions, "_sheet", lambda b, k, t: vb.build(k, ads, extras, context))
     monkeypatch.setattr(versions, "_confirmed_claims", lambda brand: frozenset())
     monkeypatch.setattr(versions, "_picked_quietly", lambda brand, kind: set())
     monkeypatch.setattr(tagging, "store_ads", lambda brand: {"11": {"thumbnail_url": "p11"}})

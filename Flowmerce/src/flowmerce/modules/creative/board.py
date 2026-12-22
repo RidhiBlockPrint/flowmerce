@@ -139,7 +139,8 @@ def next_versions(
     """One suggested next version per winning creative, the most urgent winner first: the first
     file of its brief that is not in Meta, not begun on the brief pages and not on the board. No
     Christmas version and no new version of a Christmas ad (decision 4; Winners can still start
-    one), and nothing for a creative with a version in work."""
+    one), nothing for a creative with a version in work, and nothing for an ad that did not win
+    itself, unless the media buyer picked it by hand (owner, 22 Dec 2026: CR58)."""
     cards = list(cards)
     on_board = {str(c["source_id"]) for c in cards}
     busy = {
@@ -150,6 +151,8 @@ def next_versions(
     out: list[dict[str, Any]] = []
     for w in sorted(winners, key=lambda w: w["priority"]):
         if w.get("cross") or w.get("sale_only") or w["creative"] in busy or _for_christmas(w):
+            continue
+        if not (w["won"] or w.get("picked")):
             continue
         row = next((r for r in w["rows"] if _free(r, on_board, saved)), None)
         if row is not None:

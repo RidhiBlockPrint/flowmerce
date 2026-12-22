@@ -38,6 +38,15 @@ No switch: it does nothing until somebody is chosen. Stored in `ig_setting` (`st
 Not checked: the real team list (this computer cannot read it), a real phone, the button on live posts. Way back: set every
 step to "Nobody yet" and save; people already given to steps stay.
 
+## 2026-12-22 (Creative Strategist > To make: the Idea column suggests only ads that won themselves)
+
+### Fixed
+- The Idea column picked winners by adding up every ad with the same code, so it suggested ads that had not won (owner,
+  22 Dec 2026, seen on CR13 and CR58). It now shows the ad of that code that did win (CR13), or suggests nothing when none
+  did (CR58). An ad the media buyer picked by hand stays. The Video and Static briefs are unchanged.
+- A card no longer starts with words the team saved for another ad of the same code: it takes them only when
+  every ad of the code is a copy of that ad, or the brief page shows it or a copy. Way back: revert the commit; no stored data changes.
+
 ## 2026-12-22 (Creative Strategist > To make: an ad that has not won is no longer called a winner)
 
 ### Fixed

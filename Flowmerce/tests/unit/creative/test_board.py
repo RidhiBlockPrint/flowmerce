@@ -163,6 +163,16 @@ def test_a_brief_without_a_new_opening_keeps_the_first_seconds() -> None:
     assert static["firstSeconds"] is None
 
 
+@pytest.mark.parametrize(
+    ("won", "picked", "offered"), [(True, False, 1), (False, False, 0), (False, True, 1)]
+)
+def test_only_an_ad_that_won_or_was_picked_by_hand_is_an_idea(
+    won: bool, picked: bool, offered: int
+) -> None:
+    found = board.next_versions([winner(won=won, picked=picked)], [], {})
+    assert len(found) == offered
+
+
 def test_only_an_ad_that_won_is_called_a_winner() -> None:
     def why(**more: Any) -> str:
         w, r = winner(**more), row("A", "print_swap")

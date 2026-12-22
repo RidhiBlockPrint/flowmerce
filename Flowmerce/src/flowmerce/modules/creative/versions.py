@@ -204,24 +204,66 @@ def one_version(brand: str, item_id: str, ad_id: str) -> tuple[dict[str, Any], d
     for block in blocks_of(brand, ad_id):
         for row in block["rows"]:
             if row["item_id"] == item_id:
-                saved, _state = _saved_quietly(brand, [item_id])
-                _merge(row, saved.get(item_id), block, _today(brand))
+                found, _state = _saved_quietly(brand, [item_id])
+                saved = found.get(item_id)
+                if saved and not _saved_for(brand, item_id, ad_id):
+                    saved = None
+                _merge(row, saved, block, _today(brand))
                 return block, row
     raise InputError("That version cannot be made from this ad any more: reload the page.")
 
 
-def _blocks(brand: str, today: date, ad_id: str | None) -> list[dict[str, Any]]:
-    """The winner blocks of both kinds (`ad_id`: with that ad among them), without Christmas
-    versions (owner, 22 Dec 2026), each with its picture, product and the live offer."""
+def _saved_for(brand: str, item_id: str, ad_id: str) -> bool:
+    """Whether what the team saved for this version is about this ad. It is kept by code only, and
+    two ads can share a code (CR13), so words written for one video must not start the card of
+    another (reviewer, 22 Dec 2026). It is this ad's when every ad of the code is a copy of it, or
+    when the brief page makes the version from it or a copy."""
+    kind, version = item_id.split(":", 1)
+    code = version.rsplit("-", 1)[0].upper()
+    copies = _copies(ad_id, _creatives(brand))
+    context = _facts(brand, _today(brand))[2]
+    same_code = {a["id"] for a in context["every_ad"] if str(a.get("code") or "").upper() == code}
+    if same_code <= copies:
+        return True
+    return any(
+        block["ad_id"] in copies and any(r["item_id"] == item_id for r in block["rows"])
+        for block in _sheet(brand, kind, _today(brand))["winners"]
+    )
+
+
+def _creatives(brand: str) -> dict[str, str]:
+    """The creative each of the store's ads is a copy of, as Winners counts copies."""
     from . import service, tagging
+
+    return service._alone_when_nameless(
+        creative_groups.creative_by_store_ad(tagging.store_ads(brand))
+    )
+
+
+def _copies(ad_id: str, creatives: dict[str, str]) -> set[str]:
+    """The ids of an ad and its copies; an ad the store list does not have stands alone."""
+    return set(creative_groups.copies_of(ad_id, creatives)) if ad_id in creatives else {ad_id}
+
+
+def _blocks(brand: str, today: date, ad_id: str | None) -> list[dict[str, Any]]:
+    """The winner blocks of both kinds (`ad_id`: with that ad among them; else a code shows its ad
+    that won), without Christmas versions (owner, 22 Dec 2026), each with whether its ad won, its
+    picture, product and the live offer."""
+    from . import tagging
 
     ads, extras, context = _facts(brand, today)
     pictures = tagging.store_ads(brand)
-    # Copies as Winners counts them.
-    creatives = service._alone_when_nameless(creative_groups.creative_by_store_ad(pictures))
+    creatives = _creatives(brand)
+    every, win_roas = context["every_ad"], context["win_roas"]
+
+    def won(ad: str) -> bool:
+        return brief_winners.has_won(_copies(ad, creatives), every, ads, win_roas)
+
     out = []
     for kind in version_briefs.KINDS:
         picked = {ad_id} if ad_id else _picked_quietly(brand, kind)
+        if not ad_id:
+            picked = picked | brief_winners.winners_not_shown(every, win_roas, picked, won)
         for block in version_briefs.build(kind, ads, extras, context | {"picked": picked})[
             "winners"
         ]:
@@ -229,14 +271,11 @@ def _blocks(brand: str, today: date, ad_id: str | None) -> list[dict[str, Any]]:
             if not rows:
                 continue
             ad = block["ad_id"]
-            copies = set(creative_groups.copies_of(ad, creatives)) if ad in creatives else {ad}
             out.append(
                 block
                 | {
                     "rows": rows,
-                    "won": brief_winners.has_won(
-                        copies, context["every_ad"], ads, context["win_roas"]
-                    ),
+                    "won": won(ad),
                     "picture": (pictures.get(ad) or {}).get("thumbnail_url"),
                     "product_handle": extras.get(ad, {}).get("product_handle"),
                     "live_offer": context["live_offer"],
