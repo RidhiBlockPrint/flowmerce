@@ -2,6 +2,20 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Shipping: Gift items, part 3 of real gifts; shown with INSTAGRAM_GIFT_AMAZON, off)
+
+### Added
+- **Shipping > Shipments > Gift items** (owner, 22 Dec 2026: "build part 3, the Shipping gift items filter";
+  `docs/plans/instagram-gift-go-live.md`, 2.4): gifts to creators on their way, with creator, items, state, and each
+  parcel's carrier, tracking and last scan. Delivered gifts leave the list. No money and no address is shown.
+- Overview > Find an order finds gifts by gift or tracking number, in a table of their own.
+
+### Changed
+- Tests now pin that a gift changes no customer list, count, data-source line or analytics figure.
+
+Not checked: a real gift, the real database, a real phone. Way back: switch off `INSTAGRAM_GIFT_AMAZON` (this also stops
+Gift orders asking Amazon), or revert this one commit. No SQL.
+
 ## 2026-12-22 (Instagram: Edit brief on a Reel, part A; behind INSTAGRAM_EDIT_BRIEF, off)
 
 ### Added
@@ -42,6 +56,7 @@ revert this one commit; `instagram_edit_brief_rollback.sql` removes the tables.
 ### Fixed
 - Escape in a dialog over a side panel closed the panel too, on every page; it now closes the dialog only.
 - The Instagram tests' made-up database mixed up two reads made at the same moment, so a test failed now and then.
+
 ## 2026-12-22 (Creative Strategist > To make, redesign step 3 part B; behind CREATIVE_TO_MAKE, off)
 
 ### Added

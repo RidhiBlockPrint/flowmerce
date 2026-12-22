@@ -13,6 +13,7 @@ receives a readable address or packing-slip note. Every function raises Supabase
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Final
 
 from ..shipping.supabase import Page, SupabaseClient, SupabaseError
@@ -199,6 +200,36 @@ def parcels(order_ids: list[str], c: SupabaseClient | None = None) -> list[dict[
         return []
     params = [("select", PARCEL_COLUMNS), ("order_id", f"in.({','.join(order_ids)})")]
     return _client(c).select(PARCEL, [*params, ("order", "package_number.asc")], limit=1000).rows
+
+
+PAGE_ROWS: Final = 1000  # Supabase answers at most this many rows a read
+
+
+def real_gifts(store_ids: list[str], c: SupabaseClient | None = None) -> list[dict[str, Any]]:
+    """Every real gift of these stores, oldest first, with its round's number and creator's
+    handle."""
+    params = [
+        ("select", f"id,store_id,order_ref,state,items,reason,accepted_at,{ROUND_ON_GIFT}"),
+        ("mode", "eq.live"),
+        ("store_id", f"in.({','.join(store_ids)})"),
+        ("order", "created_at.asc,id.asc"),
+    ]
+    return _every_row(lambda at: _client(c).select(GIFT, params, offset=at, limit=PAGE_ROWS))
+
+
+def all_parcels(c: SupabaseClient | None = None) -> list[dict[str, Any]]:
+    """Amazon's order status and parcels of every real gift."""
+    params = [("select", PARCEL_COLUMNS), ("order", "order_id.asc,package_number.asc")]
+    return _every_row(lambda at: _client(c).select(PARCEL, params, offset=at, limit=PAGE_ROWS))
+
+
+def _every_row(read: Callable[[int], Page]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    while True:
+        page = read(len(rows)).rows
+        rows += page
+        if len(page) < PAGE_ROWS:
+            return rows
 
 
 def hold(order_id: str, secret: str, now_iso: str, c: SupabaseClient | None = None) -> None:

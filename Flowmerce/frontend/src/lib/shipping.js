@@ -1,5 +1,7 @@
 /* Shipping page helpers: category names and tones, filter chips, and plain-words text for the data source. */
 import { fmtDate } from './format.js';
+import { handleText } from './instagramCreators.js';
+import { STATES as GIFT_STATES } from './instagramGifts.js';
 
 /** Category -> label and pill tone. The server computes the category; the browser only displays it. */
 export const CAT = {
@@ -54,6 +56,7 @@ export const CHIPS = [
     { key: 'lost', label: 'Lost' },
     { key: 'flagged', label: 'Flagged by team' },
     { key: 'delivered', label: 'Delivered', journey: true },   // owner, 12 Dec 2026: only here and in the search; the window comes from the server
+    { key: 'gifts', label: 'Gift items', gifts: true },   // owner, 22 Dec 2026: gifts to creators, a list of their own (components/shippingGifts.jsx)
 ];
 
 export const SORTS = [
@@ -186,6 +189,16 @@ export const PRODUCTION_ASK = { moved: 'Where did it go? For example: sent from 
 
 /** Whether the order desk (unsent orders' panel, Delivered, order search) is on: SHIPPING_ORDER_JOURNEY on the server. */
 export const journeyOn = (me) => !(me?.pagesOff ?? []).includes('shippingJourney');
+/** Whether Gift items is on: INSTAGRAM_GIFT_AMAZON on the server. */
+export const giftItemsOn = (me) => !(me?.pagesOff ?? []).includes('shippingGifts');
+/** The quick filters this server offers. */
+export const chipsShown = (me) => CHIPS.filter((c) => (!c.journey || journeyOn(me)) && (!c.gifts || giftItemsOn(me)));
+
+/** What the order search says about a gift: "Gift to @linen.home: Shipped · USPS". */
+export function giftWhere(gift) {
+    const carriers = [...new Set((gift.parcels ?? []).map((p) => p.carrier).filter(Boolean))].join(', ');
+    return `Gift to ${gift.handle ? handleText(gift.handle) : 'a removed creator'}: ${GIFT_STATES[gift.state]?.[0] ?? gift.state}${carriers ? ` · ${carriers}` : ''}`;
+}
 
 /** An order item's stock in India, in plain words with the date of the copy (owner, 12 Dec 2026: the India list is
  *  not live, so every figure says how old it is). "Not in the India stock list" is not the same as none in stock. */

@@ -55,6 +55,7 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("CRO_TEAM_TASKS", "on")
     monkeypatch.setenv("CRO_COMPETITORS", "on")
     monkeypatch.setenv("SHIPPING_ORDER_JOURNEY", "on")
+    monkeypatch.setenv("INSTAGRAM_GIFT_AMAZON", "on")
     monkeypatch.setenv("CREATIVE_COMPETITOR_ADS", "on")
     monkeypatch.setenv("CREATIVE_VERSION_BRIEFS", "on")
     monkeypatch.setenv("CREATIVE_CREATORS", "on")
@@ -178,6 +179,15 @@ def test_the_screen_is_told_whether_the_order_desk_is_on(app, monkeypatch, setti
     monkeypatch.setenv("SHIPPING_ORDER_JOURNEY", setting)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert ("shippingJourney" in pages_off) is journey_off
+
+
+@pytest.mark.parametrize(("setting", "gifts_off"), [("", True), ("off", True), ("on", False)])
+def test_shippings_gift_items_filter_follows_the_gift_orders_amazon_switch(app, monkeypatch, setting, gifts_off):
+    # Owner, 22 Dec 2026: Shipments > Gift items shows only while real gifts can exist (INSTAGRAM_GIFT_AMAZON).
+    for name in ("CALENDAR", "CREATOR_WORK", "GIFT_ORDERS"):
+        monkeypatch.setenv(f"INSTAGRAM_{name}", "on")
+    monkeypatch.setenv("INSTAGRAM_GIFT_AMAZON", setting)
+    assert ("shippingGifts" in local_client(app).get("/api/auth/me").json()["pagesOff"]) is gifts_off
 
 
 @pytest.mark.parametrize("setting", ["", "on", "off"])

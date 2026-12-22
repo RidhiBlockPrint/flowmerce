@@ -30,7 +30,7 @@ class SheetParseTest(unittest.TestCase):
         self.assertEqual((p["delivered_at"], p["last_event_city"], p["last_event_state"]), ("2026-11-13T20:40:00Z", "Austin", "TX"))
         self.assertEqual(p["fetched_at"], "2026-11-17T22:18:00+00:00")       # 18 Nov 03:48 IST
         self.assertEqual((p["shipped_at"], p["estimated_arrival"], p["_source"]), ("2026-11-11", "2026-11-14", "sheet"))
-        self.assertEqual(amazon_mcf._carrier(p["carrier_code"]), "Amazon Logistics US")
+        self.assertEqual(amazon_mcf.carrier_name(p["carrier_code"]), "Amazon Logistics US")
 
     def test_order_numbers_never_names(self):
         on = mcf_sheet.order_number

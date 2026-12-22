@@ -258,6 +258,7 @@ def pages_off() -> list[str]:
         calendar_on,
         content_page_on,
         creator_work_on,
+        gift_amazon_on,
         gift_orders_on,
         new_look_on,
         sales_on,
@@ -269,6 +270,7 @@ def pages_off() -> list[str]:
     switches = (
         ("shippingProduction", production_page_on),
         ("shippingJourney", order_journey_on),
+        ("shippingGifts", gift_amazon_on),  # Shipments > Gift items (owner, 22 Dec 2026)
         ("croCompetitors", competitors_on),
         ("creativeCompetitorAds", competitor_ads_on),
         ("creativeBriefs", version_briefs_on),  # Video and Static briefs (owner, 14 Dec 2026)

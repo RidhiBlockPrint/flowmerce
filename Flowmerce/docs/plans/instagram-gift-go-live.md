@@ -3,7 +3,17 @@
 Status: approved 22 Dec 2026 (owner: "Approve, build part 1"). **Part 1 is built** behind `INSTAGRAM_GIFT_AMAZON` and
 `INSTAGRAM_GIFT_SEND`, both off; tested against a fake Amazon only, SQL run 22 Dec 2026, not released. **Part 2 is built**
 (owner, 22 Dec 2026: "build part 2, the private address link") behind `INSTAGRAM_GIFT_ADDRESS_LINK`, off; its SQL file
-was run 22 Dec 2026; not released. Parts 3 and 4 are not built.
+was run 22 Dec 2026; not released. **Part 3 is built** (owner, 22 Dec 2026: "build part 3, the Shipping gift items
+filter"); it needs no SQL, shows while `INSTAGRAM_GIFT_AMAZON` is on, and is not released. Part 4 is not built.
+
+As built, part 3 (2.4) says these points more exactly:
+- The list holds gifts Amazon has: problems first, then the one sent longest ago, 15 a page. Tests, gifts still being
+  checked and gifts not sent stay in Instagram > Gift orders. A gift with one of two parcels delivered stays listed.
+- Overview > Find an order shows gifts in a table of their own, delivered ones too. In the Shipments search, when no customer
+  order matches, "Look in Gift items" carries the text over.
+- No price, fee, note or address is sent to Shipping.
+- Known limit: a gift with a problem (lost, returned, part-filled) stays at the top of the list; nothing closes it yet.
+- A failed read shows an error on the list; in Find an order the customer orders still show, with a line about the gifts.
 
 As built, part 2 differs from the text below in these points:
 - `ig_gift_address` holds one row per round, its current link: a new link, a delivered gift or the clean-up deletes the row,

@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
 import { useApp, useChangeable } from '../lib/app';
 import { fmtDate, fmtDateTime, fmtInt, timeAgo } from '../lib/format';
-import { CAT, OUTCOME, SOURCE_TITLE, TEAM_LABEL, amazonStockText, carrierWord, dayText, fmtMoney, indiaStockText, missingParts, OUTCOMES, OUTCOME_REF, PRODUCTION_ASK, PRODUCTION_OUTCOMES, parcelStatus, SCANS_SHOWN, newestFirst } from '../lib/shipping';
+import { CAT, OUTCOME, SOURCE_TITLE, TEAM_LABEL, amazonStockText, carrierWord, dayText, fmtMoney, giftWhere, indiaStockText, missingParts, OUTCOMES, OUTCOME_REF, PRODUCTION_ASK, PRODUCTION_OUTCOMES, parcelStatus, SCANS_SHOWN, newestFirst } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, Kv, LoadingBlock, Pill } from './ui';
 import { Drawer, useToast } from './overlays';
 import { Icon } from './Icon';
@@ -357,7 +357,7 @@ function ProductionOutcome({ a, busy, run }) {
 /** The Overview's order search (owner, 12 Dec 2026): an order or tracking number, wherever the order is now (in
  *  production, shipping, delivered, closed). Asks the server only once typing stops and 3 letters or digits are in;
  *  a result opens the order's panel with its whole journey. */
-export function OrderSearch({ brand, onOpen }) {
+export function OrderSearch({ brand, onOpen, onOpenGift }) {
     const [text, setText] = useState('');
     const [q, setQ] = useState('');
     useEffect(() => {
@@ -367,6 +367,7 @@ export function OrderSearch({ brand, onOpen }) {
     const ready = q.replace(/[^a-z0-9]/gi, '').length >= 3;
     const res = useApi(ready ? `/shipping/find${qs({ q, brand })}` : null);
     const found = ready ? res.data?.orders : null;
+    const gifts = found ? res.data.gifts ?? null : [];
     const { brandOf } = useApp();
     return (<Card title="Find an order" sub="Order or tracking number. Finds it in production, on its way, delivered or closed.">
       <div className="input-icon" style={{ maxWidth: 420 }}><Icon name="search"/>
@@ -380,8 +381,26 @@ export function OrderSearch({ brand, onOpen }) {
             <td className="small">{o.where}</td>
             <td className="hide-sm small">{o.placedAt ? fmtDate(o.placedAt) : <span className="faint">No date</span>}</td>
           </tr>))}</tbody>
-        </table></div>) : <div className="muted small mt-8">No order or tracking number holds “{q}”.</div>) : null}
+        </table></div>) : gifts?.length ? null : <div className="muted small mt-8">No order or tracking number holds “{q}”.</div>) : null}
+      <FoundGifts gifts={gifts} brand={brand} onOpen={onOpenGift}/>
     </Card>);
+}
+
+/** The gifts to creators the order search found (owner, 22 Dec 2026), apart from customers' orders. One still on its way
+ *  opens in Gift items; `gifts` null: the server could not read them, and the customers' orders above still count. */
+function FoundGifts({ gifts, brand, onOpen }) {
+    const { brandOf } = useApp();
+    if (gifts === null)
+        return <div className="muted small mt-8">Gifts to creators could not be searched just now.</div>;
+    if (!gifts.length) return null;
+    return (<div className="table-wrap mt-8"><table className="t compact">
+      <thead><tr><th>Gift to a creator</th><th>Where it is now</th></tr></thead>
+      <tbody>{gifts.map((g) => (<tr key={g.number}>
+        <td className="nowrap">{g.listed ? <button type="button" className="link-btn small" onClick={() => onOpen(g.number)} title="Open in Gift items">{g.number}</button> : <span className="small">{g.number}</span>}
+          {brand ? null : <span className="muted xs"> {brandOf(g.brand)?.short ?? g.brand}</span>}</td>
+        <td className="small">{giftWhere(g)}</td>
+      </tr>))}</tbody>
+    </table></div>);
 }
 
 /** The order's whole journey (owner, 12 Dec 2026): placed, production step, Amazon, each parcel, and what it waits for.

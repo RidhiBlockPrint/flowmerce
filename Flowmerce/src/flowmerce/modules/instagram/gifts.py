@@ -317,8 +317,12 @@ def shown_state(order: Mapping[str, Any], parcels: list[dict[str, Any]]) -> str:
         return "problem"
     if all(_arrived(p) for p in parcels) and status == "COMPLETE":
         return "delivered"
-    left = any(p.get("shipped_at") or p.get("tracking_number") or _arrived(p) for p in parcels)
-    return "shipped" if left else "with_amazon"
+    return "shipped" if any(has_left(p) for p in parcels) else "with_amazon"
+
+
+def has_left(parcel: Mapping[str, Any]) -> bool:
+    """Whether Amazon has sent this parcel, also before it gives a tracking number."""
+    return bool(parcel.get("shipped_at") or parcel.get("tracking_number") or _arrived(parcel))
 
 
 def _tracking(parcel: Mapping[str, Any]) -> str:

@@ -157,7 +157,7 @@ def _store_of(p: dict[str, Any]) -> str | None:
     return "RBP" if re.search(r"RBP|SHOP-R", text) else None
 
 
-def _carrier(code: str | None) -> str:
+def carrier_name(code: str | None) -> str:
     c = (code or "").strip().upper()
     return CARRIER.get(c, code or "Amazon Logistics US")
 
@@ -227,7 +227,7 @@ def overlay(
                 row["_mcf_superseded"] = {
                     "order": base.get("order_name"),
                     "tracking": later.get("tracking_number"),
-                    "carrier": _carrier(later.get("carrier_code")),
+                    "carrier": carrier_name(later.get("carrier_code")),
                     "at": later.get("received_at"),
                     "ref": later.get("sfo_id"),
                 }
@@ -284,7 +284,7 @@ def overlay(
                 row["_mcf_superseded"] = {
                     "order": base.get("order_name"),
                     "tracking": later.get("tracking_number"),
-                    "carrier": _carrier(later.get("carrier_code")),
+                    "carrier": carrier_name(later.get("carrier_code")),
                     "at": later.get("received_at"),
                     "ref": later.get("sfo_id"),
                 }
@@ -350,7 +350,7 @@ def _same_parcel(
     shipped = _when(p.get("shipped_at"))
     if shipped is None:
         return None
-    carrier = _carrier(p.get("carrier_code"))
+    carrier = carrier_name(p.get("carrier_code"))
     best: tuple[float, dict[str, Any]] | None = None
     for r in shop_rows:
         own = str(r.get("tracking_number") or "").strip().upper()
@@ -403,7 +403,7 @@ _NO_CARRIER = ("other", "unknown", "unknown carrier")
 def _is_hand_off(p: dict[str, Any], shop_row: dict[str, Any]) -> bool:
     """Whether a paired Amazon package and Shopify parcel name different carriers: a box handed to a partner."""
     return (
-        _carrier(p.get("carrier_code")).strip().lower()
+        carrier_name(p.get("carrier_code")).strip().lower()
         != (shop_row.get("carrier_name") or "").strip().lower()
     )
 
@@ -419,7 +419,7 @@ def _one_tracking(r: dict[str, Any], p: dict[str, Any]) -> None:
     if _is_amazon_own(r.get("carrier_name") or ""):
         _apply(r, p)
         r["tracking_number"] = p.get("tracking_number")
-        r["carrier_name"] = _carrier(p.get("carrier_code"))
+        r["carrier_name"] = carrier_name(p.get("carrier_code"))
         r["track_url"] = track_url(p.get("tracking_number"))
         r["amazon_tracking"] = shopify_number
         # Amazon named the partner: its scans belong to the number shown
@@ -525,7 +525,7 @@ def _amazon_row(base: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
             "tracking_id": None,
             "shipment_id": None,
             "kind": "mcf",
-            "carrier_name": _carrier(p.get("carrier_code"))
+            "carrier_name": carrier_name(p.get("carrier_code"))
             if p.get("tracking_number") or p.get("carrier_code")
             else "Amazon Logistics US",
             "tracking_number": p.get("tracking_number"),

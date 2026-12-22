@@ -72,6 +72,15 @@ export const addressLinkOf = (db, roundId) => gifts(db).links?.[roundId] ?? { st
 
 export function seed() {}
 
+/** The demo's gifts as Shipping > Gift items shows them, oldest first (backend modules/instagram/gift_shipping.py). */
+export function giftItems(db, brand, typed) {
+    const wanted = String(typed ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    return gifts(db).orders.filter(forBrand(brand)).map((o) => orderView(db, o))
+        .map((o) => ({ number: o.order_ref, brand: o.brand, handle: o.handle, round: o.round, items: o.items.map(({ product, size, quantity }) => ({ product, size, quantity })),
+            state: o.shown_state, listed: o.shown_state !== 'cancelled', reason: o.reason, sent_at: o.created_at, parcels: [] }))
+        .filter((g) => g.number.toLowerCase().replace(/[^a-z0-9]/g, '').includes(wanted));
+}
+
 export const routes = [
   ['GET', '/instagram/gift-orders', ({ query, db }) => {
     const page = Number(query.page) || 0;

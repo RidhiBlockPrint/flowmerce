@@ -8,7 +8,7 @@ import { tabLabel } from '../lib/routes.mjs';
 import { useApi, partOf, qs, download } from '../lib/api';
 import { useApp, useBrandParam, useChangeable } from '../lib/app';
 import { fmtDateTime, fmtInt, timeAgo } from '../lib/format';
-import { AGE_FILTERS, CAT, CHIPS, SORTS, activeFilterCount, ageSegments, dayText, fmtMoney, journeyOn } from '../lib/shipping';
+import { AGE_FILTERS, CAT, CHIPS, SORTS, activeFilterCount, ageSegments, chipsShown, dayText, fmtMoney, giftItemsOn, journeyOn } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, LoadingBlock, PAGE_SIZE, PageHead, Paged, Pill } from '../components/ui';
 import { useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
@@ -17,6 +17,7 @@ import { LineChart } from '../components/charts';
 import { Journey, MiniGrid, MiniStat, RingCard, SectionHead } from '../components/dash';
 import { ImportPreview, OrderDrawer, OrderSearch, ShipmentsTable, ShopifyOrderLink, SourceGate } from '../components/shipping';
 import { ProductionTab } from '../components/shippingProduction';
+import { GiftItems, GiftItemsOff } from '../components/shippingGifts';
 
 /* The sections of the page. No tab bar: the sidebar's Shipping menu opens them (?tab=); the title names the open one. */
 const TABS = [
@@ -119,7 +120,7 @@ function OverviewTab({ brand, update, onOpen, onChanged }) {
           <JourneyStrip steps={d.journey ?? []} update={update}/>
           <HealthNotice health={ck.data?.health} brand={brand}/>
           {/* owner, 12 Dec 2026: the search sits just above Today's triage, not at the top of the page */}
-          {journeyOn(me) ? <OrderSearch brand={brand} onOpen={onOpen}/> : null}
+          {journeyOn(me) ? <OrderSearch brand={brand} onOpen={onOpen} onOpenGift={(number) => update({ tab: 'shipments', cat: 'gifts', q: number, page: null })}/> : null}
           <Triage query={ck} onOpen={onOpen} update={update}
             extra={d.critical ? <Button size="sm" icon="download" onClick={() => download(`/shipping/export/escalation${qs({ brand })}`).catch(toast.error)}
               title="Download the critical orders to send to the carriers">Escalation list (CSV)</Button> : null}/>
@@ -461,7 +462,26 @@ function DhlSource({ d, onChanged }) {
 /* ------------------------------------------------------------------ Shipments */
 const PAGE = PAGE_SIZE;
 
-function ShipmentsTab({ brand, sp, update, onOpen }) {
+/** The quick filters. Gift items is one of them, but opens a list of its own: gifts never mix with customers' orders. */
+function StatusChips({ cat, update }) {
+    const { me } = useApp();
+    return (<div className="chips" role="group" aria-label="Quick filters">
+      {chipsShown(me).map((c) => <button key={c.key || 'all'} className="chip" aria-pressed={cat === c.key} onClick={() => update({ cat: c.key || null, page: null })}>{c.label}</button>)}
+      {cat && !CHIPS.some((c) => c.key === cat) ? <button className="chip" aria-pressed onClick={() => update({ cat: null, page: null })}>{CAT[cat]?.label ?? cat} ✕</button> : null}
+    </div>);
+}
+
+function ShipmentsTab(props) {
+    const { me } = useApp();
+    const { sp, brand, update } = props;
+    if (sp.get('cat') !== 'gifts') return <OrderShipments {...props}/>;
+    return (<div className="col" style={{ gap: 16 }}>
+      <StatusChips cat="gifts" update={update}/>
+      {giftItemsOn(me) ? <GiftItems brand={brand} sp={sp} update={update}/> : <GiftItemsOff/>}
+    </div>);
+}
+
+function OrderShipments({ brand, sp, update, onOpen }) {
     const cat = sp.get('cat') ?? '';
     const carrier = sp.get('carrier') ?? '';
     const channel = sp.get('channel') ?? '';
@@ -482,10 +502,7 @@ function ShipmentsTab({ brand, sp, update, onOpen }) {
     const q = useApi(`/shipping/shipments${qs({ ...filters, page, size: PAGE })}`);
     return (<SourceGate query={q}>
       {(d) => (<>
-          <div className="chips" role="group" aria-label="Quick filters">
-            {CHIPS.filter((c) => !c.journey || journeyOn(me)).map((c) => <button key={c.key || 'all'} className="chip" aria-pressed={cat === c.key} onClick={() => update({ cat: c.key || null, page: null })}>{c.label}</button>)}
-            {cat && !CHIPS.some((c) => c.key === cat) ? <button className="chip" aria-pressed onClick={() => update({ cat: null, page: null })}>{CAT[cat]?.label ?? cat} ✕</button> : null}
-          </div>
+          <StatusChips cat={cat} update={update}/>
           <div className="toolbar ship-toolbar" style={{ marginBottom: 0 }}>
             <div className="input-icon" style={{ width: 240, maxWidth: '100%' }}><Icon name="search"/>
               <input className="input sm" placeholder="Order or tracking number" value={text} onChange={(e) => setText(e.target.value)} aria-label="Search orders and tracking numbers"/></div>
@@ -513,7 +530,8 @@ function ShipmentsTab({ brand, sp, update, onOpen }) {
               <span className="small muted">Page {d.page + 1} of {d.pages}</span>
               <Button size="sm" disabled={d.page >= d.pages - 1} onClick={() => update({ page: String(d.page + 1) })}>Next <Icon name="chevronRight" size="sm"/></Button>
             </div>)}>
-            <ShipmentsTable rows={d.rows} onOpen={onOpen} delivered={cat === 'delivered'}/>
+            <ShipmentsTable rows={d.rows} onOpen={onOpen} delivered={cat === 'delivered'}
+              empty={text && giftItemsOn(me) ? <>No customer order matches. <button type="button" className="link-btn" onClick={() => update({ cat: 'gifts', page: null })}>Look in Gift items</button></> : undefined}/>
           </Card>
           {cat === 'delivered' ? <div className="muted xs">Parcels delivered in the last {d.deliveredDays} days (India calendar days, today included), newest first. They are shown only here and in the order search, never in the active lists or figures.</div> : <div className="muted xs">Only dispatched parcels are listed. Delivered orders (by any source), orders not sent yet, and cancelled or refunded orders are not shown. Days count from the last carrier scan (from dispatch while there is none). Every order is in one section only.</div>}
         </>)}
