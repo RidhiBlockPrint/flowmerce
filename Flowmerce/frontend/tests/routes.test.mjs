@@ -19,7 +19,7 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
     assert.deepEqual(NAV.map((e) => [e.label, e.kind === 'module' ? labels(e.items) : null, e.kind === 'module' ? labels(e.advanced) : null]), [
         ['Home', null, null],
         ['SEO & Blog', ['Overview', 'Blog pipeline', 'Content calendar', 'Publishing', 'Articles', 'Article scorecard'], ['Topics', 'Keywords', 'Search Console', 'GA4 traffic', 'Automation', 'Learning']],
-        ['Shipping', ['Overview', 'In production', 'Shipments', 'Hand checks'], ['Analytics']],
+        ['Shipping', ['Overview', 'In production', 'Shipments', 'Send to Amazon', 'Hand checks'], ['Analytics']],
         ['Conversion (CRO)', ['Overview', 'Action plan', 'Site health'], ['Alarms', 'Change log']],
         ['Ads', ['Today', 'Checks', 'Overview', 'Campaigns', 'Creatives', 'ABO → CBO', 'Audiences'], ['Diagnosis', 'Rules']],
         ['Creative Strategist', ['Winners', 'To make', 'Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Customer words', 'Product context', 'Video briefs', 'Static briefs', 'My creatives'], []],
@@ -68,6 +68,12 @@ test('a page in a CRO group keeps its address, its name and its place in every l
         () => true, ['croCompetitors']);
     assert.deepEqual(lists.groups, []);
     assert.deepEqual(moduleLists(cro, () => true, ['croCompetitors']).groups.map((g) => g.items.length), [6, 4, 1]);
+});
+
+test('a folded group keeps only the pages of sections the person may open, and is dropped when none is left', () => {
+    const entry = { id: 'creative', items: [], groups: [{ id: 'g', label: 'G', items: [{ to: '/creative', tab: 'creators', section: 'creators' }] }] };
+    assert.equal(moduleLists(entry, () => true, [], ['creators']).groups.length, 1);
+    assert.deepEqual(moduleLists(entry, () => true, [], ['home']).groups, []);
 });
 
 test('Team is for administrators and only where people sign in (the online workspace)', () => {

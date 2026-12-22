@@ -11,6 +11,10 @@ COPY frontend/ ./
 # The /api forwarding target is fixed at build time: the API listens inside the container on 18787.
 # FLOWMERCE_HOSTED=1 at build time keeps the local-only /login -> Home redirect out of this build.
 ENV FLOWMERCE_API_ORIGIN=http://127.0.0.1:18787 NEXT_TELEMETRY_DISABLED=1 FLOWMERCE_HOSTED=1
+# The sub-path the app is served under, fixed at build time. Empty (the default) = served at the root of its own address,
+# exactly as on Render and App Platform. The shared Droplet builds it with --build-arg NEXT_PUBLIC_BASE_PATH=/flowmerce.
+ARG NEXT_PUBLIC_BASE_PATH=""
+ENV NEXT_PUBLIC_BASE_PATH=${NEXT_PUBLIC_BASE_PATH}
 RUN npm run build && npm prune --omit=dev
 
 # ---- 2. Runtime ----
@@ -25,6 +29,12 @@ ARG LITESTREAM_SHA256=cfb371176d164437ae869f8351cfde49bd1804ae71c61923f75c9cba9c
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 FLOWMERCE_ROOT=/app NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 FLOWMERCE_HOSTED=1 PORT=10000 \
     CRO_WARM_VIEWS=false CRO_CACHE_MAX=500 MALLOC_ARENA_MAX=2 CRO_READ_WORKERS=3
+# The sub-path must also be known when the app RUNS, not only when it is built: `next start` reads next.config.mjs again, and
+# src/middleware.js then sees "/flowmerce/healthz" instead of "/healthz", so the open health address is sent to the sign-in page
+# (a redirect loop) and the container never turns healthy. Found on the Droplet on 2026-12-02. Empty by default = served at the
+# root, as on Render and App Platform. The Droplet build passes --build-arg NEXT_PUBLIC_BASE_PATH=/flowmerce.
+ARG NEXT_PUBLIC_BASE_PATH=""
+ENV NEXT_PUBLIC_BASE_PATH=${NEXT_PUBLIC_BASE_PATH}
 
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
  && curl -fsSL -o /tmp/litestream.tgz \

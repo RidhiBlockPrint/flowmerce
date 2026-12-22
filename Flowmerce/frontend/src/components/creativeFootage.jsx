@@ -10,6 +10,7 @@ import { dropboxLink, ideaPhotos, price, priceRange, searchIdeas, soldLine } fro
 import { Icon } from './Icon';
 import { Button, Card, Empty, ErrorState, Field, LoadingBlock } from './ui';
 import { Dialog } from './overlays';
+import { withBase } from '../lib/base';
 
 const NOT_READY = 'Material cannot be kept yet: new-database-sql/creative_footage.sql has not been run in Supabase.';
 const closed = (c) => c.stage === 'live' || c.stage === 'dropped';
@@ -18,7 +19,7 @@ function Thumb({ brand, id, file }) {
     const [gone, setGone] = useState(false);
     if (gone) return <span className="cv-nopic" title="Moved or renamed in Dropbox, or no preview"><Icon name={file.type}/></span>;
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={`/api/creative/board/${encodeURIComponent(id)}/thumb${qs({ brand, path: file.path })}`} alt={`Preview of ${file.name}`} loading="lazy" onError={() => setGone(true)}/>;
+    return <img src={withBase(`/api/creative/board/${encodeURIComponent(id)}/thumb${qs({ brand, path: file.path })}`)} alt={`Preview of ${file.name}`} loading="lazy" onError={() => setGone(true)}/>;
 }
 
 export function Footage({ brand, c, locked, busy, save }) {

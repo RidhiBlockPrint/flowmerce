@@ -72,6 +72,7 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("INSTAGRAM_GIFT_ORDERS", "on")
     monkeypatch.setenv("INSTAGRAM_GIFT_RESULTS", "on")
     monkeypatch.setenv("CRO_CHECKOUT_WHY", "on")
+    monkeypatch.setenv("SHIPPING_MCF_PAGE", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
 
 
@@ -153,6 +154,29 @@ def test_gift_results_show_only_with_their_switch_and_real_gifts(app, monkeypatc
     monkeypatch.setenv("INSTAGRAM_GIFT_RESULTS", results)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert ("instagramGiftResults" in pages_off) is hidden
+
+
+@pytest.mark.parametrize(("setting", "mcf_off"), [("", False), ("on", False), ("off", True), ("OFF", True), ("0", True)])
+def test_send_to_amazon_is_in_the_sidebar_unless_switched_off(app, monkeypatch, setting, mcf_off):
+    # Owner, 18 Dec 2026: Shipping > Send to Amazon (MCF) is on by default; SHIPPING_MCF_PAGE=off takes it out.
+    monkeypatch.setenv("SHIPPING_MCF_PAGE", setting)
+    assert ("shippingMcf" in local_client(app).get("/api/auth/me").json()["pagesOff"]) is mcf_off
+
+
+def test_send_to_amazon_refuses_when_switched_off_or_unconfirmed(app, monkeypatch):
+    # A real MCF order costs money: the page switched off says so, the send refuses with SHIPPING_MCF_SEND=off, and
+    # refuses without confirm while on (the default). None of these reach Amazon, Shopify or the database.
+    monkeypatch.setenv("SHIPPING_MCF_PAGE", "off")
+    c = local_client(app)
+    assert c.get("/api/shipping/mcf").json() == {"enabled": False}
+    monkeypatch.delenv("SHIPPING_MCF_PAGE", raising=False)
+    monkeypatch.setenv("SHIPPING_MCF_SEND", "off")
+    body = {"store": "RBP", "order": "#1", "speed": "Standard", "confirm": True}
+    off = c.post("/api/shipping/mcf/send", json=body, headers=H)
+    assert (off.status_code, off.json()["code"]) == (403, "switched_off")
+    monkeypatch.delenv("SHIPPING_MCF_SEND", raising=False)
+    unconfirmed = c.post("/api/shipping/mcf/send", json={**body, "confirm": False}, headers=H)
+    assert (unconfirmed.status_code, unconfirmed.json()["code"]) == (400, "confirm_needed")
 
 
 @pytest.mark.parametrize(("setting", "card_off"), [("", True), ("off", True), ("on", False)])

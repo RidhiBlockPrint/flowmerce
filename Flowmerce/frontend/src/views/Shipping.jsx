@@ -18,6 +18,7 @@ import { Journey, MiniGrid, MiniStat, RingCard, SectionHead } from '../component
 import { ImportPreview, OrderDrawer, OrderSearch, ShipmentsTable, ShopifyOrderLink, SourceGate } from '../components/shipping';
 import { ProductionTab } from '../components/shippingProduction';
 import { GiftItems, GiftItemsOff } from '../components/shippingGifts';
+import { McfTab } from '../components/shippingMcf';
 
 /* The sections of the page. No tab bar: the sidebar's Shipping menu opens them (?tab=); the title names the open one. */
 const TABS = [
@@ -25,6 +26,8 @@ const TABS = [
     // Orders placed but not dispatched yet, by days waiting (owner, 7 Dec 2026)
     { key: 'production', label: 'In production' },
     { key: 'shipments', label: 'Shipments' },
+    // Shopify orders Amazon's stock can ship, sent to Amazon (MCF) and tracked (Dec 2026, SHIPPING_MCF_PAGE)
+    { key: 'mcf', label: 'Send to Amazon' },
     { key: 'checks', label: 'Hand checks' },
     // Read now and then, not every day: in the sidebar's Advanced group.
     { key: 'analytics', label: 'Analytics', advanced: true },
@@ -91,6 +94,7 @@ export default function Shipping() {
       <div className="mt-12 ship-page" key={rev}>
         {tab === 'production' ? <ProductionTab brand={brand} onOpen={openOrder}/>
             : tab === 'shipments' ? <ShipmentsTab brand={brand} sp={sp} update={update} onOpen={openOrder}/>
+            : tab === 'mcf' ? <McfTab brand={brand}/>
             : tab === 'analytics' ? <AnalyticsTab brand={brand} update={update}/>
                 : tab === 'checks' ? <ChecksTab brand={brand} onOpen={openOrder}/>
                     : <OverviewTab brand={brand} update={update} onOpen={openOrder} onChanged={() => setRev((n) => n + 1)}/>}

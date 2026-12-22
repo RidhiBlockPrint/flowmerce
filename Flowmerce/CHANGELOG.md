@@ -2,6 +2,27 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (The live copy's own code comes into this repository)
+
+### Added
+- `frontend/src/lib/base.js` (`withBase`, `stripBase`) and its use in every hand-written address, with `NEXT_PUBLIC_BASE_PATH`
+  in `next.config.mjs` and the `Dockerfile`. The live app is served under `/flowmerce`; until now this was only in
+  ravikumar7357/ridhi-apps, so links written here broke on live and every release was merged by hand. Not set (this
+  computer): nothing changes.
+- Shipping > Send to Amazon, as live since 18 Dec 2026 (its own entry below, ridhi-apps PR 446). **A send is a real order with
+  Amazon's fee.** On by default in the code, because the same code goes live; `SHIPPING_MCF_SEND=off` is set in this
+  computer's `.env`. The Gift orders guard (`check_write`) is unchanged. The tests blank both stores' Amazon logins.
+- `frontend/tests/base-path.test.mjs`: fails when an address is written by hand without `withBase` (not one
+  that arrives in data).
+
+### Fixed
+- The top search's results and My tasks open the right page with "open in new tab" on live (they left out `/flowmerce`).
+- Small text on phones is 13 px again and table headings 12.5 px (owner, 11 Dec 2026): an older 12 px rule further down
+  `globals.css` won here, not on live.
+
+Stays only in ridhi-apps: `droplet/` and `docs/operations/hosting-droplet-path.md`. Its leftovers of the removed GitHub Pages demo go
+at the next release. No SQL. Way back: revert the commit; remove `SHIPPING_MCF_SEND=off` from `.env` only if sending from here is wanted.
+
 ## 2026-12-22 (Claude: an answer that breaks off is never asked for twice)
 
 ### Fixed
@@ -710,6 +731,33 @@ Undo: set `INSTAGRAM_STAGE_PANEL` off (or remove it) and restart; nothing is sto
 Owner decisions the same day ("Keep out, archive"): addresses, phone numbers and emails stay out of Flowmerce; the
 Amazon Creator Connections, partnership-ads and GoAffPro sheets are archived, not built. Undo: revert the commit; run
 the content-file rollback SQL only after the revert is live.
+
+## 2026-12-18 (Shipping: Send to Amazon, MCF)
+
+### Added
+- Shipping > **Send to Amazon** (owner's request, 18 Dec 2026): open Shopify orders of the last 60 days that Amazon's
+  own stock (FBA) can ship, Amazon's price and arrival dates for Standard / Expedited / Priority, sending an order to
+  Amazon as a Multi-Channel Fulfillment order, and the tracking of every MCF order. Same rules as the team's Apps
+  Script (`Mcf.gs` / `McfTrack.gs`) and the R1 ERP screen: the MCF id is `SHOP-<order>` (`SHOP-<order>-2` after a
+  cancelled try), an order ships only from its own store's Amazon account, Amazon's MCF list decides what was sent,
+  and late is judged on the US calendar day.
+  - Backend `shipping/mcf_send.py`; routes `GET /api/shipping/mcf`, `POST /api/shipping/mcf/preview`,
+    `POST /api/shipping/mcf/send`, `GET /api/shipping/mcf/track`. The page makes one request when it opens; prices and
+    live tracking load only when asked.
+  - Sending creates a real order at Amazon, which charges its fee. It needs `SHIPPING_MCF_SEND` not set to off, the new permission
+    `shipping:mcf_send` (administrators only), the order number typed to confirm, and a second tick for an order Amazon
+    can ship only part of. One send at a time per order; a repeat, or an open MCF order, is answered "already sent".
+    Every send, repeat and failure is audited.
+  - The customer's address is read live from Shopify for the send and never stored, logged or shown (only city, state
+    and country). Nothing is written to Shopify.
+  - `amazon_sp.py` gained `post()` (its only caller is the send).
+- Switches, both **ON by default** (owner, 18 Dec 2026: "everything on for now"): `SHIPPING_MCF_PAGE=off` hides the
+  page; `SHIPPING_MCF_SEND=off` stops sending (prices and tracking stay). Works on the new database (`flowmerce` schema)
+  only.
+- Undo: set `SHIPPING_MCF_SEND=off` (no more sends) and `SHIPPING_MCF_PAGE=off` (page leaves the sidebar, reads
+  nothing) in the Droplet's `.env` and restart. To
+  remove the code, delete `shipping/mcf_send.py`, `frontend/src/components/shippingMcf.jsx`, `frontend/src/lib/mcf.js`
+  and their tests, and revert the small edits listed in the file registry.
 
 ## 2026-12-18 (Instagram: weekly series and best-sellers)
 

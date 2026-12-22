@@ -1,6 +1,7 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IS_DEMO, demoDownload, demoRequest } from '../demo';
+import { stripBase, withBase } from './base';
 
 /**
  * The page load gate (components/LoadGate.jsx, logic in lib/loadGate.js). useApi reports a page's first requests to
@@ -42,7 +43,7 @@ async function request(method, path, body, init = {}) {
     }
     let res;
     try {
-        res = await fetch('/api' + path, { method, headers: { ...headers, ...init.headers }, body: payload, credentials: 'same-origin', signal: init.signal });
+        res = await fetch(withBase('/api' + path), { method, headers: { ...headers, ...init.headers }, body: payload, credentials: 'same-origin', signal: init.signal });
     }
     catch (e) {
         if (e.name === 'AbortError')
@@ -68,11 +69,13 @@ async function request(method, path, body, init = {}) {
  */
 let leaving = false;
 function toSignIn() {
-    if (typeof window === 'undefined' || leaving || window.location.pathname === '/login')
+    if (typeof window === 'undefined' || leaving || window.location.pathname === withBase('/login'))
         return;
     leaving = true;
-    const here = window.location.pathname + window.location.search;
-    window.location.assign(`/auth/logout?expired=1${here === '/' ? '' : `&next=${encodeURIComponent(here)}`}`);
+    // The browser's path includes the base path (e.g. /flowmerce); "next" must be the app's own path without it,
+    // because the sign-in gate adds the base path again when it sends the person back.
+    const here = stripBase(window.location.pathname + window.location.search);
+    window.location.assign(withBase(`/auth/logout?expired=1${here === '/' ? '' : `&next=${encodeURIComponent(here)}`}`));
 }
 /**
  * Answers already shown in this tab, by path, so going back to a tab, filter or page shows its last answer at once
@@ -267,7 +270,7 @@ export async function download(path) {
             throw new ApiError(e.status ?? 500, e.message, e.code);
         }
     }
-    const res = await fetch('/api' + path, { credentials: 'same-origin', headers: { 'X-Requested-With': 'blog-ops' } });
+    const res = await fetch(withBase('/api' + path), { credentials: 'same-origin', headers: { 'X-Requested-With': 'blog-ops' } });
     if (!res.ok) {
         const j = await res.json().catch(() => null);
         if (res.status === 401 && j?.code === 'signed_out')

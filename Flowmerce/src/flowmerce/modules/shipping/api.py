@@ -15,6 +15,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Body, Request, Response
@@ -23,9 +24,10 @@ from ..instagram import gift_shipping
 from ..instagram.config import gift_amazon_on
 from ..seo.audit import audit
 from ..seo.auth import require_perm
+from ..seo.permissions import can
 from ..seo.util import HttpError
-from . import board, dhl, fedex, mcf_sync, order_stock, production, service
-from .config import order_journey_on, production_page_on
+from . import board, dhl, fedex, mcf_send, mcf_sync, order_stock, production, service
+from .config import is_new_db, mcf_page_on, mcf_send_on, order_journey_on, production_page_on
 from .supabase import SupabaseError, client
 
 _BODY: Any = Body(default={})
@@ -568,6 +570,90 @@ def refresh(request: Request) -> dict[str, Any]:
         details=res.get("result"),
     )
     return res
+
+
+# ------------------------------------------------------------------------------- Send to Amazon (MCF), mcf_send.py
+# The page and its reads are behind SHIPPING_MCF_PAGE; the Send (a real order, Amazon charges its fee) is also behind
+# SHIPPING_MCF_SEND and the admin-only "shipping:mcf_send" permission, with confirm: true in the body.
+def _mcf_client() -> Any:
+    if not mcf_page_on():
+        raise HttpError(404, "Send to Amazon is switched off (SHIPPING_MCF_PAGE).", "switched_off")
+    c = client()
+    if not is_new_db(c):
+        raise HttpError(409, "Send to Amazon needs the new database (SHIPPING_SCHEMA=flowmerce).", "old_database")
+    return c
+
+
+def _text(body: dict[str, Any], key: str) -> str:
+    v = body.get(key)
+    return v if isinstance(v, str) else ""
+
+
+def _mcf_target(body: dict[str, Any]) -> tuple[str, str]:
+    store, order = _text(body, "store"), _text(body, "order")
+    if store not in board.STORE_BRAND or not order.strip():
+        raise HttpError(400, "Choose a store and an order.", "bad_request")
+    return store, order.strip()[:40]
+
+
+@shipping.get("/mcf")
+def mcf_list(request: Request, brand: str = "all") -> dict[str, Any]:
+    """Open Shopify orders with what Amazon's stock can ship, and every recent MCF order with its tracking flag."""
+    user = require_perm(request, "view")
+    if not mcf_page_on():
+        return {"enabled": False}
+    try:
+        c = _mcf_client()
+        src = mcf_send.read_sources(c, brand, datetime.now(UTC))
+    except SupabaseError as e:
+        raise _fail(e) from None
+    out = mcf_send.build_list(src, datetime.now(UTC), mcf_send.accounts(), mcf_send.recent_sends())
+    return {**out, "enabled": True, "brand": brand, "sendOn": mcf_send_on(),
+            "canSend": mcf_send_on() and can(user["role"], "shipping:mcf_send")}
+
+
+@shipping.post("/mcf/preview")
+def mcf_preview(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Amazon's fee and arrival dates for each speed. Creates nothing at Amazon and changes nothing in Shopify."""
+    require_perm(request, "view")
+    store, order = _mcf_target(body)
+    try:
+        return mcf_send.preview(_mcf_client(), store, order)
+    except SupabaseError as e:
+        raise _fail(e) from None
+
+
+@shipping.post("/mcf/send")
+def mcf_create(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Creates the MCF order at Amazon. Admin only, switch on, typed confirm."""
+    user = require_perm(request, "shipping:mcf_send")
+    if not mcf_send_on():
+        raise HttpError(403, "Sending to Amazon is switched off (SHIPPING_MCF_SEND).", "switched_off")
+    if body.get("confirm") is not True:
+        raise HttpError(400, "Confirm the send first.", "confirm_needed")
+    store, order = _mcf_target(body)
+    speed, comment = _text(body, "speed"), _text(body, "comment")
+    try:
+        res = mcf_send.send(_mcf_client(), store, order, speed, comment, allow_part=body.get("allowPart") is True)
+    except HttpError as e:
+        audit(user, "shipping.mcf_send_failed", "order", order, board.STORE_BRAND.get(store, ""),
+              summary=f"MCF send of {order} refused: {e.message[:160]}")
+        raise
+    except SupabaseError as e:
+        raise _fail(e) from None
+    audit(user, "shipping.mcf_send" if res["state"] == "sent" else "shipping.mcf_send_repeat", "order", order,
+          board.STORE_BRAND.get(store, ""),
+          summary=f"MCF {res['state'].replace('_', ' ')}: {order} as {res['mcfId']} ({res.get('speed') or '-'})",
+          details={"mcf_id": res["mcfId"], "speed": res.get("speed"), "items": res.get("items"), "of": res.get("of")})
+    return res
+
+
+@shipping.get("/mcf/track")
+def mcf_track(request: Request, store: str = "", id: str = "") -> dict[str, Any]:  # noqa: A002 - the query name
+    """Amazon's live status and scans for one MCF order."""
+    require_perm(request, "view")
+    _mcf_client()
+    return mcf_send.track(store, id)
 
 
 @shipping.post("/amazon-mcf/sync")

@@ -25,6 +25,7 @@ import { BestSellers } from './instagramBestSellers';
 import { PostLinkButton } from './instagramSales';
 import { Dialog, Drawer, useToast } from './overlays';
 import { BrandTag, Button, ErrorState, Field, LoadingBlock, Paged, Pill } from './ui';
+import { withBase } from '../lib/base';
 
 export const WORDS = [
     ['hook', 'Hook (first 3 seconds)', 1000, 2],
@@ -152,7 +153,7 @@ export function Steps({ page, canChange, save, noteNeeded = false }) {
       <ul className="col" style={{ listStyle: 'none', padding: 0, margin: 0, gap: 0 }}>{p.steps.map((s) => (
         <li key={s.step} className="col" style={{ gap: 6, padding: '8px 0', borderTop: '1px solid var(--line-2)' }}>
           <div className="row-wrap" style={{ gap: 8 }}>
-            <a href={stepHref(p.id, s.step)} style={{ fontWeight: 600 }}>{STEP_LABEL[s.step]}</a>
+            <a href={withBase(stepHref(p.id, s.step))} style={{ fontWeight: 600 }}>{STEP_LABEL[s.step]}</a>
             {s.flag ? <Pill tone={FLAG_TONE[s.flag]}>{FLAG_LABEL[s.flag]}</Pill> : null}
             <span className="seg sm" role="group" aria-label={`State of ${STEP_LABEL[s.step]}`} style={{ marginLeft: 'auto' }}>
               {Object.entries(STATE_LABEL).map(([key, label]) => (<button key={key} type="button" aria-pressed={s.state === key}

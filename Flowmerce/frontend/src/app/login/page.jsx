@@ -10,6 +10,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Logo } from '../../components/Logo';
 import { Icon } from '../../components/Icon';
 import { IS_DEMO } from '../../demo';
+import { withBase } from '../../lib/base';
 
 /** A repeating block-print motif drawn in SVG for the sign-in panel. */
 function Pattern() {
@@ -51,7 +52,7 @@ function SignInForm() {
   const next = params.get('next') || '/';
 
   return (
-    <form className="login-card col gap-16" method="post" action="/auth/login" onSubmit={() => setBusy(true)}>
+    <form className="login-card col gap-16" method="post" action={withBase('/auth/login')} onSubmit={() => setBusy(true)}>
       <div className="login-mobile-logo"><Logo size={24} tagline /></div>
       <div>
         <h1 className="page-title">Welcome back</h1>
