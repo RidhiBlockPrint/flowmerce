@@ -2,6 +2,14 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (CRO > Homepage ideas: the demo's last read time stands still)
+
+### Fixed
+- The demo's "Last read" time moved with the clock on a Tuesday before 17:00 UTC, so the "Check again now" test failed
+  on those days only. It is now Tuesday 17:00 UTC, or the day before while Tuesday is not over: the same on every
+  request and never later than now. A new test checks every weekday. Demo data only; live CRO figures are unchanged.
+  Way back: revert this one commit.
+
 ## 2026-12-22 (SEO & Blog: fresh pictures instead of repeated ones)
 
 ### Added

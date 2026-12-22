@@ -959,7 +959,7 @@ function demoHomepage(brand, to) {
   const week = shiftDate(to, -((new Date(`${to}T00:00:00Z`).getUTCDay() + 6) % 7));
   const sec = (id, kind, headings = [], buttons = [], prices = [], images = 2, mark = null, role = 'section', text = '') => ({ id, kind, role, headings, buttons, prices, images, text, mark });
   const ours = brand === 'cpc' ? 'cpc.example' : 'ridhi.example';
-  const read = [`${shiftDate(week, 1)}T17:00:00.000Z`, new Date().toISOString()].sort()[0]; // Tuesday's read, never later than now
+  const read = `${[shiftDate(week, 1), to].sort()[0]}T17:00:00.000Z`; // Tuesday's read; on a Tuesday the day before, so it is never later than now and stays the same between requests
   const site = (name, isOurs, sections, removed = []) => ({ site: name, is_ours: isOurs, status: 'read', message: '', url: `https://${name}/`, week_start: week, read_at: (isOurs && DEMO_HOME_CHECKED[brand]) || read, sections, removed, compared_with: shiftDate(week, -7) });
   const sites = [
     site(ours, true, [sec('bar', 'announcement-bar', [], [], ['$100'], 0, null, 'top_bar', 'Winter sale · Free US shipping over $100'), sec('t__hero', 'hero', [], [], [], 4),
