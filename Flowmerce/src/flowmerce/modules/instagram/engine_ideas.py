@@ -1,8 +1,9 @@
 """This week's ideas on Instagram > Content: showing them, and what a person does with one (owner,
 22 Dec 2026; docs/plans/instagram-content-engine.md, section 3).
 
-  * Approve makes the post in one press: its Idea step is Done and its notes carry why, for whom and
-    the links. The post's id comes from the idea's, so a double press, or two people, make one post;
+  * Approve makes the post in one press: its Idea step is Done, its notes carry why, for whom and
+    the links, and Flowmerce starts writing its script (script.py). The post's id comes from the
+    idea's, so a double press, or two people, make one post;
   * Change and "Add a suggestion" are saves of the idea itself; a changed idea stays when new ones
     come, with the day it was given, even when new ones came while it was being changed;
   * Pass puts it away with an optional reason, which the next read is told. "Bring back" in the
@@ -22,7 +23,17 @@ from typing import Any, Final
 
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
-from . import data, engine, engine_budget, engine_data, service, workflow
+from . import (
+    data,
+    engine,
+    engine_budget,
+    engine_data,
+    script,
+    script_data,
+    script_service,
+    service,
+    workflow,
+)
 from .config import BRANDS, TEAM_TIMEZONE
 from .service import InputError
 from .side_by_side import together
@@ -51,9 +62,10 @@ def _engine_part(brand: str, now: datetime) -> dict[str, Any]:
     stores = service._stores(brand)
     monday = engine.monday_of(now)
     try:
-        week, ideas = together(
+        week, ideas, open_scripts = together(
             lambda: engine_data.week(stores[0]["workspace_id"], monday),
             lambda: engine_data.open_ideas([s["id"] for s in stores]),
+            lambda: _open_scripts(stores[0]["workspace_id"]),
         )
     except SupabaseError as e:
         if not engine_data.not_set_up(e):
@@ -70,10 +82,20 @@ def _engine_part(brand: str, now: datetime) -> dict[str, Any]:
         "error": None if running else _failure(week),
         "left_out": len((week or {}).get("dropped") or []),
         "notes": (week or {}).get("notes") or [],
-        "cannot_read": _why_not(),
+        "cannot_read": _why_not(script.promised_usd(open_scripts, now)),
         "budget": engine_budget.state(),
         "ideas": [{**i, "brand": service._brand_of(i["store_id"])} for i in ideas],
+        "scripts": script_service.open_part(open_scripts, stores, now),
     }
+
+
+def _open_scripts(workspace_id: str) -> list[Row]:
+    """The posts whose script waits for somebody; none, and logged, when they cannot be read."""
+    try:
+        return script_data.open_scripts(workspace_id)
+    except SupabaseError as e:
+        log.warning("Instagram ideas: the scripts were not read (%s)", e.message)
+        return []
 
 
 def _failure(week: Row | None) -> str | None:
@@ -82,10 +104,10 @@ def _failure(week: Row | None) -> str | None:
     return str(week.get("error") or engine.CUT_OFF)
 
 
-def _why_not() -> str:
+def _why_not(promised: float) -> str:
     """Why a read cannot be started now, for the button; '' when it can."""
     try:
-        engine.check_can_read()
+        engine.check_can_read(promised)
     except HttpError as e:
         return str(e.message)
     return ""
@@ -165,6 +187,13 @@ def approve(idea_id: str, body: Row, by: str, now: datetime) -> dict[str, Any]:
             f"{title}: approved and in the calendar; only its history line could not be stored.",
         )
     return _approved({**idea, "proposed_day": post["publish_day"]}, post["id"])
+
+
+def approve_and_write(idea_id: str, body: Row, by: str, now: datetime) -> dict[str, Any]:
+    """Approve, then have the post's script written in the background (part B). `no_script` says why
+    it was not started ('' when it was): the approval stands, and the post offers it again."""
+    out = approve(idea_id, body, by, now)
+    return {**out, "no_script": script.start_for_new_post(out["post_id"], by, now)}
 
 
 def _add_post(post: Row, frame: Row, by: str) -> None:
@@ -274,11 +303,11 @@ def _notes(idea: Row) -> str:
         ("What happens", idea.get("description")),
         ("Who it is for", idea.get("who_for")),
         ("Why now", idea.get("why_now")),
-        ("Our own figure (for the team, not for the post)", idea.get("own_figure")),
+        (engine_data.OUR_FIGURE, idea.get("own_figure")),
         ("What similar brands do", idea.get("pattern")),
         ("What we do differently", idea.get("difference")),
         ("The team's suggestion", idea.get("suggestion")),
-        ("Sources", "\n".join(s["url"] for s in idea.get("sources") or [])),
+        (engine_data.SOURCES, "\n".join(s["url"] for s in idea.get("sources") or [])),
     )
     text = "\n\n".join(f"{label}: {words}" for label, words in said if words)
     return text[: service.TEXT_LIMITS["notes"]]

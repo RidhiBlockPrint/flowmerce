@@ -6,6 +6,7 @@
  * older browser snapshot keeps working without a version bump.
  */
 import { DemoError, clone, dayAgo } from '../util.js';
+import { pressScript, scriptPart, scriptsWaiting, writeScript } from './instagramScript.js';
 
 const STEPS = ['idea', 'script', 'shoot', 'editing', 'verification', 'post'];
 const STEP_LABEL = { idea: 'Idea', script: 'Script', shoot: 'Shoot', editing: 'Editing', verification: 'Verification', post: 'Post' };
@@ -113,6 +114,7 @@ const bankIdeas = (ig, brand, archived) => ig.ideas.filter((i) => i.archived ===
 const enginePart = (ig, brand) => ({
   available: true, week: today(), running: false, ready: true, finished_at: dayAgo(0), error: null, left_out: 4, notes: [], cannot_read: 'The demo does not read the web.',
   budget: { spent_usd: 2.4, limit_usd: 10, read_usd: 3.05 }, ideas: clone(ig.ideas.filter((i) => i.engine_state === 'proposed' && forBrand(brand)(i))),
+  scripts: scriptsWaiting(ig, forBrand(brand)),
 });
 function findWeekIdea(ig, id, version) {
   const idea = ig.ideas.find((i) => i.id === id);
@@ -188,7 +190,8 @@ function claim(p, version) {
 
 function postPage(ig, id) {
   const p = findPost(ig, id);
-  return { ...frame(ig), post: { ...brief(p, today()), move_to: moveTo(p, today()) }, warnings: warningsOf(p),
+  const script = scriptPart(ig, p);   // first: a script just written fills the post's boxes
+  return { ...frame(ig), script, post: { ...brief(p, today()), move_to: moveTo(p, today()) }, warnings: warningsOf(p),
     history: ig.history.filter((h) => h.entity_id === id).slice(0, 50) };
 }
 
@@ -236,7 +239,8 @@ export const routes = [
       steps: STEPS.map((s) => ({ step: s, owner_id: null, due_on: due[s], due_by_hand: false, state: s === 'idea' ? 'done' : 'todo', done_on: s === 'idea' ? today() : null })) };
     ig.posts.push(post);
     Object.assign(idea, { engine_state: 'approved', post_id: post.id });
-    return { post_id: post.id, brand: idea.brand, title: idea.title, publish_day: body.publish_day };
+    writeScript(ig, post);
+    return { post_id: post.id, brand: idea.brand, title: idea.title, publish_day: body.publish_day, no_script: '' };
   }],
   ['POST', '/instagram/ideas/:id/pass', ({ params, body, db }) => {
     const idea = findWeekIdea(ensure(db), params.id, body.version);
@@ -283,6 +287,11 @@ export const routes = [
     if (body.due_auto) Object.assign(s, { due_on: dueDates(p.publish_day, p.format)[s.step], due_by_hand: false });
     note(ig, p.id, { step: s.step, ...(body.state ? { state: body.state } : {}) });
     return postPage(ig, p.id);
+  }],
+  ['POST', '/instagram/posts/:id/script/:action', ({ params, body, db }) => {
+    const ig = ensure(db);
+    pressScript(ig, findPost(ig, params.id), params.action, body);
+    return postPage(ig, params.id);
   }],
   ['POST', '/instagram/posts/:id/send-back', ({ params, body, db }) => {
     const ig = ensure(db);

@@ -158,6 +158,7 @@ export function keyFrom(label) {
 export function historyText(h, people) {
     const c = h.change ?? {};
     if (c.created) return 'Put in the calendar';
+    if (c.plan) return c.plan === 'good to shoot' ? 'Good to shoot' : `Shot plan: ${c.plan}`;
     if (c.sent_back_to) return `Sent back to ${STEP_LABEL[c.sent_back_to] ?? c.sent_back_to}`;
     if (c.step) {
         const what = c.state ? STATE_LABEL[c.state] : c.owner_id !== undefined ? `given to ${personName(people, c.owner_id)}` : c.due_on ? `due ${fmtDay(c.due_on)}` : 'changed';

@@ -18,7 +18,9 @@ from ..seo.util import HttpError
 STUDY: Final = "instagram_study"
 FINDINGS: Final = "instagram_findings"
 IDEAS: Final = "instagram_ideas"
-KINDS: Final = (STUDY, FINDINGS, IDEAS)
+SCRIPT: Final = "instagram_script"
+REWRITE: Final = "instagram_rewrite"
+KINDS: Final = (STUDY, FINDINGS, IDEAS, SCRIPT, REWRITE)
 # One Monday read: US trends, similar brands, the check against the pages, one idea list a store.
 READ: Final = (STUDY, STUDY, FINDINGS, IDEAS, IDEAS)
 ENGINE_WEEKLY_USD: Final = 10.0
@@ -29,16 +31,19 @@ def read_usd() -> float:
     return round(sum(ai_budget.ESTIMATE_USD[k] for k in READ), 2)
 
 
-def check(kinds: tuple[str, ...]) -> None:
-    """Refuse (HTTP 429) these calls together when they do not fit the engine's own week or would
-    take the money kept for blogs."""
+def check(kinds: tuple[str, ...], promised: float = 0.0) -> None:
+    """Refuse (HTTP 429) these calls together when they do not fit the engine's own week beside what
+    is `promised` to other work (script_data.promised_usd), or would take the money kept for
+    blogs."""
     need = sum(ai_budget.ESTIMATE_USD[k] for k in kinds)
     used = agent_budget.spent(KINDS)
-    if used + need > ENGINE_WEEKLY_USD:
+    if used + need + promised > ENGINE_WEEKLY_USD:
+        kept = f", ${promised:.2f} is kept for scripts still to write" if promised else ""
         raise HttpError(
             429,
             f"Instagram's own Claude limit for this week is used (${used:.2f} of "
-            f"${ENGINE_WEEKLY_USD:.2f}; this needs about ${need:.2f}). It starts again on Monday.",
+            f"${ENGINE_WEEKLY_USD:.2f}{kept}; this needs about ${need:.2f}). It starts again on "
+            "Monday.",
             "daily_limit",
         )
     agent_budget.check_blogs_first(need, "Instagram")

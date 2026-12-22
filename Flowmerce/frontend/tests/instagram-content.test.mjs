@@ -129,7 +129,7 @@ test("the ideas' line says what a person should know next", () => {
 test("this week's ideas come with the board's one request and only when the server sends them", () => {
     assert.match(board, /ideas\.data\?\.engine \? <WeekIdeas /);
     assert.doesNotMatch(engine, /useApi\(/);
-    assert.match(engine, /if \(!running\) return undefined;/, 'nothing is asked again while no read runs');
+    assert.match(engine, /if \(!watching\) return undefined;/, 'nothing is asked again while no read runs and no script is being written');
 });
 
 test('spending asks first with the cost, and approving sends the day and version the person saw', () => {

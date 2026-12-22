@@ -239,11 +239,14 @@ def _own_figure_in(public: str, known: Known) -> str:
 
 
 def _why_off_season(idea: Row, day: date) -> str:
-    words = f"{idea['title']} {idea['what_happens']} {idea['who_for']}"
-    for season, months in SEASONS:
-        if (m := season.search(words)) and day.month not in months:
-            return f'"{m.group()}" does not fit a post on {day.isoformat()}'
-    return ""
+    word = off_season(f"{idea['title']} {idea['what_happens']} {idea['who_for']}", day)
+    return f'"{word}" does not fit a post on {day.isoformat()}' if word else ""
+
+
+def off_season(words: str, day: date) -> str:
+    """The first word of a season that a post on `day` is not in; '' when there is none."""
+    found = ((season.search(words), months) for season, months in SEASONS)
+    return next((m.group() for m, months in found if m and day.month not in months), "")
 
 
 def _why_repeated(idea: Row, earlier: list[str]) -> str:

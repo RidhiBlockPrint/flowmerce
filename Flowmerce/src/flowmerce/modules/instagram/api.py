@@ -28,7 +28,8 @@ which names the order number only.
 This week's ideas (docs/plans/instagram-content-engine.md, part A) are behind
 INSTAGRAM_CONTENT_ENGINE: /content answers them beside the board, and approve, pass and read-again
 are changes, so View only is refused by the section lock. read-again spends money (engine_budget.py
-says how much at most).
+says how much at most). Part B, a post's script and shot plan: approve starts writing it, every post
+answer carries it as `script`, and /posts/{id}/script/{action} is every press on it.
 """
 
 from __future__ import annotations
@@ -58,6 +59,8 @@ from . import (
     gift_service,
     sales,
     sales_service,
+    script_data,
+    script_service,
     service,
 )
 from .config import (
@@ -122,6 +125,24 @@ def _call[T](fn: Callable[[], T]) -> T:
     except SupabaseError as e:
         message = MISSING_TABLES if e.state == "schema_missing" else e.message
         raise HttpError(_SUPABASE_STATUS.get(e.state, 502), message, e.state) from None
+
+
+def _post_call(fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """As _call, for a post's answer: with its script while the content engine is on."""
+    if not content_engine_on():
+        return _call(fn)
+    return _call(lambda: script_service.with_script(fn(), _now()))
+
+
+def _script_call[T](fn: Callable[[], T]) -> T:
+    """As _engine_call; missing tables name part B's SQL file."""
+    try:
+        return _engine_call(fn)
+    except HttpError as e:
+        if e.code != "schema_missing":
+            raise
+        missing = f"Run {script_data.SQL_FILE} in Supabase, then reload."
+        raise HttpError(503, missing, "schema_missing") from None
 
 
 def _creator_call[T](fn: Callable[[], T]) -> T:
@@ -232,9 +253,11 @@ def ideas(
 
 @instagram.get("/posts/{post_id}")
 def post(request: Request, post_id: str) -> dict[str, Any]:
-    """One post with its words, steps, warnings and history."""
+    """One post with its words, steps, warnings and history, and its script while the content engine
+    is on."""
     require_perm(request, "view")
-    return _call(lambda: service.post_page(post_id, _now()))
+    page = script_service.post_page if content_engine_on() else service.post_page
+    return _call(lambda: page(post_id, _now()))
 
 
 @instagram.get("/lists")
@@ -289,7 +312,7 @@ def _sales_call[T](fn: Callable[[], T]) -> T:
 def create_post(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
     """Put a post in the calendar with its six steps."""
     user = require_perm(request, "view")
-    out = _call(lambda: service.create_post(body, _who(user), _now()))
+    out = _post_call(lambda: service.create_post(body, _who(user), _now()))
     p = out["post"]
     audit(user, "instagram.post_create", "ig_post", p["id"], p["brand"], summary=p["title"][:120])
     return out
@@ -299,7 +322,9 @@ def create_post(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any
 def update_post(request: Request, post_id: str, body: dict[str, Any] = _BODY) -> dict[str, Any]:
     """Change a post's fields or date, tick a warning as read, or archive it."""
     user = require_perm(request, "view")
-    out = _call(lambda: service.update_post(post_id, body, _who(user), _now()))
+    if content_engine_on():
+        _call(lambda: script_service.check_boxes_free(post_id, body, _now()))
+    out = _post_call(lambda: service.update_post(post_id, body, _who(user), _now()))
     p = out["post"]
     fields = ", ".join(sorted(k for k in body if k != "version"))[:200]
     audit(user, "instagram.post_change", "ig_post", p["id"], p["brand"], summary=fields)
@@ -312,7 +337,7 @@ def save_step(
 ) -> dict[str, Any]:
     """Mark a step Done, Skipped or To do, give it an owner or a date."""
     user = require_perm(request, "view")
-    out = _call(lambda: service.save_step(post_id, step, body, _who(user), _now()))
+    out = _post_call(lambda: service.save_step(post_id, step, body, _who(user), _now()))
     p = out["post"]
     audit(user, "instagram.step_change", "ig_post", p["id"], p["brand"], summary=step)
     return out
@@ -322,7 +347,7 @@ def save_step(
 def send_back(request: Request, post_id: str, body: dict[str, Any] = _BODY) -> dict[str, Any]:
     """Verification sends the post back to Script or Editing with a note."""
     user = require_perm(request, "view")
-    out = _call(lambda: service.send_back(post_id, body, _who(user), _now()))
+    out = _post_call(lambda: service.send_back(post_id, body, _who(user), _now()))
     p = out["post"]
     audit(
         user,
@@ -361,9 +386,21 @@ def update_idea(request: Request, idea_id: str, body: dict[str, Any] = _BODY) ->
 def approve_idea(request: Request, idea_id: str, body: dict[str, Any] = _BODY) -> dict[str, Any]:
     """Approve one of this week's ideas: it becomes a post in the calendar."""
     user = require_perm(request, "view")
-    out = _engine_call(lambda: engine_ideas.approve(idea_id, body, _who(user), _now()))
+    out = _engine_call(lambda: engine_ideas.approve_and_write(idea_id, body, _who(user), _now()))
     summary = f"{out['title'][:100]}: {out['publish_day']}"
     audit(user, "instagram.idea_approve", "ig_idea", idea_id, out["brand"], summary=summary)
+    return out
+
+
+@instagram.post("/posts/{post_id}/script/{action}")
+def change_script(
+    request: Request, post_id: str, action: str, body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """A press on a post's script and shot plan (script_service.ACTIONS); write spends money."""
+    user = require_perm(request, "view")
+    out = _script_call(lambda: script_service.act(post_id, action, body, _who(user), _now()))
+    p = out["post"]
+    audit(user, "instagram.script_change", "ig_post", p["id"], p["brand"], summary=action)
     return out
 
 

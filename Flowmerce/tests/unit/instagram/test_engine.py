@@ -70,14 +70,14 @@ class EngineDb(FakeDb):
     PLAIN = ("engine_state", "store_id", "try_id", "week")
     reading = False
 
-    def __call__(self, request: httpx.Request) -> httpx.Response:
+    def _answer(self, request: httpx.Request) -> httpx.Response:
         self.reading = request.method == "GET"
         if request.method == "POST" and request.url.path.endswith("/ig_research"):
             weeks = {r["week"] for r in self.tables.get("ig_research", [])}
             if f'"{next(iter(weeks), "none")}"'.encode() in request.content:
                 self.calls.append(("POST", "ig_research"))
                 return httpx.Response(409, json={"code": "23505", "message": "duplicate"})
-        return super().__call__(request)
+        return super()._answer(request)
 
     def _shaped(self, table: str, row: dict[str, Any]) -> dict[str, Any]:
         if self.reading and table in ("ig_idea", "ig_research"):
@@ -190,7 +190,7 @@ def ai(monkeypatch: pytest.MonkeyPatch) -> FakeClaude:
     monkeypatch.setattr(
         engine_study, "read_file", lambda url: FileRead("read", url, "", f"<p>{PAGES[url]}</p>")
     )
-    monkeypatch.setattr(engine_budget, "check", lambda kinds: None)
+    monkeypatch.setattr(engine_budget, "check", lambda kinds, promised=0.0: None)
     monkeypatch.setattr(engine_budget, "record", lambda brand, kind: 0.25)
     monkeypatch.setattr(engine_budget, "state", dict)
     monkeypatch.setattr(engine_inputs, "guide", lambda brand: f"The guide of {brand}")

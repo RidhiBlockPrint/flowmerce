@@ -320,7 +320,7 @@ test('the story page stays on a frame that exists when frames are removed', () =
 test('the full post shows the preview only with the new look, drawn from the same draft as the fields', () => {
     const stage = source('components/instagramPostStage.jsx');
     assert.match(stage, /const look = useNewLook\(\);/);
-    assert.match(stage, /\{look \? <div className="ig-full-main">\{fields\}<div className="ig-phone-col"><PostPreview page=\{page\} draft=\{form\.draft\}\/><\/div><\/div> : fields\}/);
+    assert.match(stage, /\{look \? <div className="ig-full-main">\{fields\}<div className="ig-phone-col"><PostPreview page=\{page\} draft=\{asSeen\(form\.draft, page\.script\)\}\/><\/div><\/div> : fields\}/);
     assert.equal(stage.match(/<PostPreview /g).length, 1, 'on the full post only, not the panel');
 });
 

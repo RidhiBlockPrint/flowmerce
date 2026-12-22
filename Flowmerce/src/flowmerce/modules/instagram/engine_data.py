@@ -27,6 +27,10 @@ RESEARCH: Final = "ig_research"
 RUNNING, READY, FAILED = "running", "ready", "failed"
 PROPOSED, APPROVED, PASSED, RETIRED = "proposed", "approved", "passed", "retired"
 BY: Final = "Flowmerce"
+# The labels in an approved post's notes that are for the team only (engine_ideas.py writes them,
+# script.py leaves them out of what the script is written from).
+OUR_FIGURE: Final = "Our own figure (for the team, not for the post)"
+SOURCES: Final = "Sources"
 MAX_IDEAS: Final = 60  # two stores' new ideas plus the ones the team changed and left open
 IDEA_EXTRA: Final = (
     "engine_state,week,who_for,why_now,pattern,difference,own_figure,sources,suggestion,"

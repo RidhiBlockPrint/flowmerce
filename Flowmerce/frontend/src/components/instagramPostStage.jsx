@@ -14,6 +14,8 @@
  *                    (instagramPreview.jsx) sits beside the full post's fields, drawn from the same draft. "Print brief" prints the post on paper (owner, 18 Dec 2026;
  *                    docs/plans/instagram-calendar-sheet-gaps.md): PostBrief is drawn straight into the page body and
  *                    globals.css prints only it.
+ *                    With INSTAGRAM_CONTENT_ENGINE on, the script and shot plan Flowmerce writes (instagramScript.jsx;
+ *                    owner, 22 Dec 2026) stands above the fields; the boxes it fills are not drawn while it counts.
  * Errors, as the old panel: one request when it opens; every save carries the version read, so a change someone else
  * made first is refused and the post is read again; saves fail loudly with a toast naming the post, and typed words
  * stay on screen: a field with unsaved words stays in the panel even after its step is marked done. Step changes save at once; words wait for "Save changes". View-only people get no buttons that change
@@ -25,11 +27,13 @@ import { api, useApi } from '../lib/api';
 import { useApp, useChangeable } from '../lib/app';
 import { fmtDay } from '../lib/format';
 import { STAGE_LABEL, STAGE_ORDER, STEP_LABEL, FLAG_LABEL, FLAG_TONE, changedFields, currentStage, labelOf, peekFields, personName, postTimes, postedUnchecked, sectionFields, sectionOf, stageDots } from '../lib/instagram';
+import { asSeen, closedByGoodToShoot, hiddenBoxes, planFields, splitChanges } from '../lib/instagramScript';
 import { BestSellers } from './instagramBestSellers';
 import { Footage, History, ListSelect, MoveOffer, Products, SendBack, StepWhoWhen, Steps, StoryFrames, WarningItems, WORDS, archiveSaver, postDraft, stepSaver, useSave, wordsToSend } from './instagramPost';
 import { useNewLook } from './instagramLook';
 import { PostPreview } from './instagramPreview';
 import { PostLinkButton } from './instagramSales';
+import { PlanOnPaper, ScriptPart } from './instagramScript';
 import { Drawer } from './overlays';
 import { BrandTag, Button, ErrorState, Field, LoadingBlock, Menu, Pill } from './ui';
 
@@ -47,38 +51,48 @@ const FIELD_LABEL = {
  * brand is named). */
 export function StagePostDrawer({ postId, brand, onClose, onChanged }) {
     const q = useApi(`/instagram/posts/${encodeURIComponent(postId)}`, { remember: false });
-    // Held here, outside the post's keyed form, so a new date (Move to) keeps the full post open.
+    // Held here, outside the post's keyed form, so another post keeps the full view open.
     const [full, setFull] = useState(null); // null: the panel; otherwise the full post, opened at this section
     const title = q.data?.post?.title ?? 'Post';
     return (<Drawer title={title} onClose={onClose}>
-      {q.error ? <ErrorState error={q.error} onRetry={q.reload}/> : !q.data ? <LoadingBlock rows={6}/>
-        : <StagePost key={`${q.data.post.id}:${q.data.post.publish_at}`} page={q.data} brand={brand} full={full} setFull={setFull}
-            onSaved={(d) => { q.setData(d); onChanged?.(); }} onReload={q.reload}/>}
+      {q.error && q.data?.post?.id !== postId ? <ErrorState error={q.error} onRetry={q.reload}/> : !q.data ? <LoadingBlock rows={6}/>
+        : <StagePost key={q.data.post.id} page={q.data} brand={brand} full={full} setFull={setFull}
+            onSaved={(d) => { q.setData(d); onChanged?.(); }} onReload={q.reload} readError={q.error}/>}
     </Drawer>);
 }
 
-// Kept by post and date, not version (as the old panel): a step saved meanwhile raises the version and must not wipe
-// unsaved words; a post moved shows its new date.
-function StagePost({ page, brand, full, setFull, onSaved, onReload }) {
+// Kept by post, not by version or date: a step saved or a new date meanwhile must not wipe unsaved words.
+// Only what somebody typed is held (`typed`); every other field follows the stored post, so the words a finished script
+// puts in the boxes show up by themselves.
+function StagePost({ page, brand, full, setFull, onSaved, onReload, readError }) {
     const p = page.post;
     const canChange = useChangeable('instagram');
     const save = useSave(p, onSaved, onReload);
     const zone = page.brands?.[p.brand]?.timezone ?? 'America/New_York';
-    const [draft, setDraft] = useState(() => postDraft(p, zone));
+    const [typed, setTyped] = useState({});
+    const draft = { ...postDraft(p, zone), ...typed };
     // Every field typed into since the panel opened stays in it, even once its words match the stored ones again.
     const [touched, setTouched] = useState([]);
     const changed = changedFields(postDraft(p, zone), draft);
-    const set = (k, v) => { setDraft((d) => ({ ...d, [k]: v })); setTouched((t) => (t.includes(k) ? t : [...t, k])); };
+    const set = (k, v) => { setTyped((d) => ({ ...d, [k]: v })); setTouched((t) => (t.includes(k) ? t : [...t, k])); };
     const form = { page, draft, zone, ro: !canChange, set };
-    const saveWords = () => save.run('fields', (version) => api.patch(`/instagram/posts/${p.id}`, { ...wordsToSend(changed), version }), 'Saved.');
-    const shared = { page, form, canChange, save, zone };
+    // Words typed in a box the shot plan has filled since stay on screen; the rest of the post can still be saved.
+    const { free, held } = splitChanges(changed, page.script);
+    const saveWords = async () => {
+        const sent = typed;
+        const saved = await save.run('fields', (version) => api.patch(`/instagram/posts/${p.id}`, { ...wordsToSend(free), version }), 'Saved.');
+        if (saved) setTyped((now) => Object.fromEntries(Object.entries(now).filter(([k, v]) => held.includes(k) || v !== sent[k])));   // typed meanwhile stays
+    };
+    const script = { page, canChange, save, stage: currentStage(p), onReload, unsaved: Object.keys(changed) };
+    const shared = { page, form, canChange, save, zone, script };
     return (<div className={full ? 'col lp-dive' : 'col'} style={{ gap: 14, padding: full ? undefined : '14px 18px 0' }}>
       <TitleBar page={page} brand={brand} zone={zone} full={!!full} onFull={() => setFull(full ? null : currentStage(p))}/>
+      {readError ? <div className="callout warn" role="status"><span>This post could not be refreshed: {readError.message} It shows what was read before. <Button size="sm" onClick={onReload}>Read again</Button></span></div> : null}
       {full ? <FullPost {...shared} openAt={full}/> : <Peek {...shared} unsaved={touched} onEdit={(stage) => setFull(stage)}/>}
       {canChange && Object.keys(changed).length ? (<div className="ig-save-bar">
-        <span className="small">Unsaved changes</span>
-        <Button variant="ghost" size="sm" disabled={!!save.busy} onClick={() => { setDraft(postDraft(p, zone)); setTouched([]); }}>Undo</Button>
-        <Button variant="primary" size="sm" icon="check" loading={save.busy === 'fields'} disabled={!!save.busy} onClick={saveWords}>Save changes</Button>
+        <span className="small">{held.length ? `The shot plan now fills ${held.map((k) => FIELD_LABEL[k]).join(', ')}. Copy the words you want to keep into the plan, then press Undo.` : 'Unsaved changes'}</span>
+        <Button variant="ghost" size="sm" disabled={!!save.busy} onClick={() => { setTyped({}); setTouched([]); }}>Undo</Button>
+        <Button variant="primary" size="sm" icon="check" loading={save.busy === 'fields'} disabled={!!save.busy || !Object.keys(free).length} onClick={saveWords}>Save changes</Button>
       </div>) : null}
     </div>);
 }
@@ -95,10 +109,12 @@ function TitleBar({ page, brand, zone, full, onFull }) {
 }
 
 /** The panel: the stage line, this step, and only what this stage needs. */
-function Peek({ page, form, canChange, save, zone, unsaved, onEdit }) {
+function Peek({ page, form, canChange, save, zone, unsaved, onEdit, script }) {
     const p = page.post;
     const stage = currentStage(p);
-    const fields = peekFields(stage, p, unsaved);
+    const inPlan = hiddenBoxes(page.script, script.unsaved);
+    const all = peekFields(stage, p, unsaved);
+    const fields = { ask: all.ask.filter((f) => !inPlan.includes(f)), read: all.read.filter((f) => !inPlan.includes(f)) };
     const { me } = useApp();
     const salesOn = !(me?.pagesOff ?? []).includes('instagramSales');
     return (<>
@@ -106,6 +122,7 @@ function Peek({ page, form, canChange, save, zone, unsaved, onEdit }) {
       <StepNow page={page} stage={stage} canChange={canChange} save={save}/>
       {canChange && p.move_to ? <MoveOffer post={p} zone={zone} save={save}/> : null}
       <Checks page={page} canChange={canChange} save={save} open={stage === 'verification' || stage === 'post'}/>
+      <ScriptPart {...script}/>
       {fields.ask.map((field) => <FieldControl key={field} field={field} form={form}/>)}
       {fields.read.map((field) => <Preview key={field} field={field} value={form.draft[field]} onEdit={() => onEdit(sectionOf(field) ?? stage)}/>)}
       {LINK_STAGES.includes(stage) && salesOn ? <PostLinkButton post={p} brands={page.brands}/> : null}
@@ -141,8 +158,8 @@ function StepNow({ page, stage, canChange, save }) {
         {s.flag ? <Pill tone={FLAG_TONE[s.flag]}>{FLAG_LABEL[s.flag]}</Pill> : null}
       </StepWhoWhen>
       <div className="row" style={{ gap: 6 }}>
-        <Button variant="primary" size="sm" icon="check" loading={save.busy === `step:${stage}`} disabled={!!save.busy}
-          onClick={() => setStep(stage, { state: 'done' }, `${STEP_LABEL[stage]} done.`)}>{STEP_LABEL[stage]} done</Button>
+        {closedByGoodToShoot(stage, page.script) ? null : <Button variant="primary" size="sm" icon="check" loading={save.busy === `step:${stage}`} disabled={!!save.busy}
+          onClick={() => setStep(stage, { state: 'done' }, `${STEP_LABEL[stage]} done.`)}>{STEP_LABEL[stage]} done</Button>}
         <Menu trigger={(toggle) => <Button size="sm" variant="ghost" iconOnly icon="more" aria-label={`More for ${STEP_LABEL[stage]}`} disabled={!!save.busy} onClick={toggle}/>}>
           {(close) => (<button type="button" className="menu-item" role="menuitem"
             onClick={() => { close(); setStep(stage, { state: 'skipped' }, `${STEP_LABEL[stage]} skipped.`); }}>Skip this step</button>)}
@@ -182,8 +199,9 @@ function Preview({ field, value, onEdit }) {
 }
 
 /** The whole post: every stage as a folding section (the one asked for open), every step's person and date beside it. */
-function FullPost({ page, form, canChange, save, zone, openAt }) {
+function FullPost({ page, form, canChange, save, zone, openAt, script }) {
     const p = page.post;
+    const inPlan = hiddenBoxes(page.script, script.unsaved);
     const { me } = useApp();
     const salesOn = !(me?.pagesOff ?? []).includes('instagramSales');
     const look = useNewLook();
@@ -197,7 +215,8 @@ function FullPost({ page, form, canChange, save, zone, openAt }) {
         {STAGE_ORDER.map((stage) => (<details key={stage} id={`ig-section-${stage}`} className="card ig-section" open={stage === openAt}>
           <summary>{sectionSummary(stage, p, page.people)}</summary>
           <div className="col" style={{ gap: 10, marginTop: 10 }}>
-            {sectionFields(stage, p).map((field) => <FieldControl key={field} field={field} form={form}/>)}
+            {stage === 'script' ? <ScriptPart {...script}/> : null}
+            {sectionFields(stage, p).filter((f) => !inPlan.includes(f)).map((field) => <FieldControl key={field} field={field} form={form}/>)}
             {stage === 'verification' ? <span className="muted small">Checked with Done, or sent back with a note, in the steps beside this.</span> : null}
             {stage === 'post' && salesOn ? <PostLinkButton post={p} brands={page.brands}/> : null}
           </div>
@@ -206,7 +225,7 @@ function FullPost({ page, form, canChange, save, zone, openAt }) {
         {page.history?.length ? <details className="more"><summary>History</summary><History lines={page.history} people={page.people}/></details> : null}
       </div>);
     return (<div className="grid main-side">
-      {look ? <div className="ig-full-main">{fields}<div className="ig-phone-col"><PostPreview page={page} draft={form.draft}/></div></div> : fields}
+      {look ? <div className="ig-full-main">{fields}<div className="ig-phone-col"><PostPreview page={page} draft={asSeen(form.draft, page.script)}/></div></div> : fields}
       <aside className="col" style={{ gap: 12 }}>
         {canChange && p.move_to ? <MoveOffer post={p} zone={zone} save={save}/> : null}
         <Steps page={page} canChange={canChange} save={save} noteNeeded/>
@@ -221,13 +240,15 @@ function FullPost({ page, form, canChange, save, zone, openAt }) {
  * prints only this. Words as on screen, typed or saved; fields without words are left out. */
 function PostBrief({ page, draft }) {
     const p = page.post;
-    const words = WORDS.filter(([key]) => draft[key]?.trim());
+    const inPlan = planFields(page.script);
+    const words = WORDS.filter(([key]) => !inPlan.includes(key) && draft[key]?.trim());
     return (<article className="ig-brief" aria-hidden="true">
       <h1>{draft.title}</h1>
       <p>{fmtDay(draft.publish_day)} · {draft.publish_time} (store&rsquo;s time) · {labelOf(page.lists, 'format', draft.format)} · {labelOf(page.lists, 'purpose', draft.purpose)}</p>
       <ul>{STAGE_ORDER.map((stage) => <li key={stage}>{sectionSummary(stage, p, page.people)}</li>)}</ul>
+      {inPlan.length && page.script.plan ? <PlanOnPaper script={page.script}/> : null}
       {words.map(([key, label]) => (<section key={key}><h2>{label}</h2><p>{draft[key]}</p></section>))}
-      {draft.story_frames.length ? (<section><h2>Story frames</h2><ol>{draft.story_frames.map((f, i) => (
+      {draft.story_frames.length && !inPlan.includes('story_frames') ? (<section><h2>Story frames</h2><ol>{draft.story_frames.map((f, i) => (
         <li key={i}>{f.text}{f.sticker ? ` · Sticker: ${f.sticker}` : ''}{f.asset ? ` · Picture: ${f.asset}` : ''}</li>))}</ol></section>) : null}
       {draft.products.length ? <section><h2>Products</h2><p>{draft.products.map((x) => x.title).join(' · ')}</p></section> : null}
     </article>);

@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import operator
+import threading
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -76,8 +77,13 @@ class FakeDb:
         self.failing: tuple[str, ...] = ()
         self.calls: list[tuple[str, str]] = []
         self.select = ""
+        self.one_at_a_time = threading.RLock()  # pages read side by side; `select` is one read's
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        with self.one_at_a_time:
+            return self._answer(request)
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
         table = request.url.path.rsplit("/", 1)[-1]
         self.calls.append((request.method, table))
         if table in self.missing:

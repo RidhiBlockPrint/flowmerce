@@ -2,6 +2,26 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Instagram content engine part B: script and shot plan; behind INSTAGRAM_CONTENT_ENGINE, off)
+
+### Added
+- **Flowmerce writes the script** (owner, 22 Dec 2026: "Build part B"; `docs/plans/instagram-content-engine.md`, section 13): approving
+  an idea starts it, or "Write the script" on any post at Idea or Script. Big Idea, theme, three opening lines, and one row a
+  shot with seconds, camera, movement, action, product, light, words, voice and sound; what to have ready; a draft caption.
+- **Checked before anybody sees it** (seconds, products in that store's catalogue, claims, season, protected names, lengths). A failed
+  check goes back once; what is still wrong is marked beside its shot.
+- **On the post:** change a shot by hand, ask for a change (two rewrites a post), Good to shoot, earlier versions, a Shoot view for the
+  phone, a cut list at Editing, and the plan on Print brief. Content lists the scripts waiting for somebody.
+- `new-database-sql/instagram_script.sql` (table `ig_script`) and its rollback. NOT run yet.
+
+### Changed
+- While a shot plan counts, the post's Script, Shot list, Voiceover, On-screen text, Props and Story frames boxes are filled from it.
+- "Read again" for ideas keeps back the money of scripts still owed; the Claude usage line is called "Instagram content".
+
+### Fixed
+- Escape in a dialog over a side panel closed the panel too, on every page; it now closes the dialog only.
+- The Instagram tests' made-up database mixed up two reads made at the same moment, so a test failed now and then.
+
 ## 2026-12-22 (Creative Strategist > Winners, redesign step 3 part A; behind CREATIVE_WINNERS, off)
 
 ### Added

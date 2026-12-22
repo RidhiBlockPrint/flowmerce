@@ -6,8 +6,8 @@ United States and from there should be able to get ideas for our page content fo
 to automate and reduce the human efforts of heavy research."
 
 **Status: E1-E8 approved as recommended (owner, 22 Dec 2026); the sample was made (section 11); part A is built (owner,
-22 Dec 2026: "Yes, build part A"; section 12), off everywhere, its SQL run the same day. Parts B, C and D wait for the owner's
-yes.** It builds on the Content board (`instagram-content-board.md`) and the calmer post panel
+22 Dec 2026: "Yes, build part A"; section 12), off everywhere, its SQL run the same day; part B is built (owner, 22 Dec 2026:
+"Build part B"; section 13), off everywhere, its SQL not run yet. Parts C and D wait for the owner's yes.** It builds on the Content board (`instagram-content-board.md`) and the calmer post panel
 (`instagram-post-panel.md`).
 
 ## 1. What it means
@@ -306,3 +306,34 @@ Different from the plan above:
 
 To switch it on (`instagram_content_engine.sql` was run on 22 Dec 2026): set `INSTAGRAM_CONTENT_ENGINE=on`, then press "Read now" on
 Content for the first read (about $2 to $3), or wait for Monday where the jobs run.
+
+## 13. Part B as built (22 Dec 2026)
+
+Approve writes the script in the background; on any other post at Idea or Script somebody presses "Write the script".
+The post's panel shows the plan row by row, "Change it" with one request, "Good to shoot", Earlier versions, and a Shoot
+view with one shot at a time for the phone. At Editing the same rows read as a cut list, and Print brief prints them.
+Content lists the scripts to try again, to read and being written, each opening its post.
+
+One script is one Claude call with the product photos, about $0.22, and a second one only when a check fails.
+
+Different from the plan above, or decided while building:
+- **The same switch as part A**, and one new table of its own (`ig_script`, one row a post). Nothing in the older tables changed.
+- **Caption:** the draft goes in the post's Caption box and is edited there. A caption somebody wrote is never replaced.
+- **"Good to shoot" replaces "Script done"** while a plan waits, so one press closes the step. After a rewrite it is asked again.
+- **A rewrite counts for the post, not for the plan:** putting the plan away and writing anew is one of the two rewrites.
+- **Seconds are typed as a length.** Later shots move along; a gap or overlap can only come from Claude and is marked.
+- **Checks mark, they never block.** Claims are found by their wording, so an invented claim in new words can pass: the person
+  at Verification still reads for that.
+- **While the plan counts, the boxes it fills are not drawn** (and the server refuses to change them); the plan stands there.
+- **"Read again" for ideas leaves the money of scripts still owed**, and so does a second try.
+- **Two people on one plan:** a shot saves only on the plan it was opened from. When somebody changed the plan meanwhile it
+  says so and keeps the typed words to copy. Words typed in a box just before a plan fills it stay on screen, unsaved.
+- **Words over a box's limit are marked**, and never stop another shot from being saved.
+- **Content's list** drops a script once the post is good to shoot, filmed or posted, or its Script step is closed by hand
+  (a rewrite stays until read). Posts whose day has passed come last.
+- Escape in a dialog over a side panel now closes the dialog only, on every page.
+
+To use it: run `new-database-sql/instagram_script.sql`, then as in section 12. Not tried yet: a real Claude script through the app,
+and the real database.
+**Way back:** switch off (the boxes keep the words and can be typed in again), or `instagram_script_rollback.sql`, which deletes the
+plans and leaves the posts.

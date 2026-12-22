@@ -3,7 +3,9 @@
  * This week's ideas, on top of Instagram > Content while INSTAGRAM_CONTENT_ENGINE is on (owner, 22 Dec 2026;
  * docs/plans/instagram-content-engine.md, part A). Flowmerce studies US trends once a week and writes the ideas; a
  * person decides on each with one press:
- *   Approve           the idea becomes a post on the day shown, its Idea step done, its reasons in the post's notes
+ *   Approve           the idea becomes a post on the day shown, its Idea step done, its reasons in the post's notes,
+ *                     and Flowmerce starts writing its script (part B); the scripts waiting for somebody are listed
+ *                     on top, each opening its post
  *   Change            its words, format, purpose, who it is for and its date
  *   Add a suggestion  a note the script is written with later; the day the card shows is saved with it
  *   Pass              put away with an optional reason, which the next read is told (Archived ideas brings it back)
@@ -18,6 +20,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useChangeable } from '../lib/app';
 import { fmtDay } from '../lib/format';
+import { ScriptsWaiting } from './instagramScript';
 import { ENGINE_ROWS, engineStatus, labelOf, lastPage } from '../lib/instagram';
 import { pageFoot } from './instagramWork';
 import { Notice } from './notices';
@@ -34,12 +37,14 @@ export function WeekIdeas({ page: { engine, lists, today }, reload }) {
     const done = () => { close(); reload(); };
     const canChange = useChangeable('instagram');
     const running = !!engine.running;
+    const scripts = engine.scripts ?? [];
+    const watching = running || scripts.some((s) => s.state === 'writing');
     const waiting = !running && !engine.ready && !engine.error ? engine.cannot_read : '';   // why Monday's read does not come
     useEffect(() => {
-        if (!running) return undefined;
+        if (!watching) return undefined;
         const t = setInterval(reload, RUNNING_MS);
         return () => clearInterval(t);
-    }, [running, reload]);
+    }, [watching, reload]);
     if (!engine.available) return <Notice tone="warn" title="This week's ideas are not set up yet.">{engine.why}</Notice>;
     const shown = Math.min(page, lastPage(engine.ideas.length, ENGINE_ROWS));   // the last page empties as ideas are decided
     const ideas = engine.ideas.slice(shown * ENGINE_ROWS, (shown + 1) * ENGINE_ROWS);
@@ -49,6 +54,7 @@ export function WeekIdeas({ page: { engine, lists, today }, reload }) {
       {engine.error ? <Notice tone="warn" title="This week's ideas were not written.">{engine.error} The earlier ideas stay.</Notice> : null}
       {waiting ? <Notice tone="warn" title="This week's ideas are waiting.">{waiting}</Notice> : null}
       {engine.notes.length ? <Notice tone="info" title="This week's ideas were written without everything.">{engine.notes.join(' ')}</Notice> : null}
+      <ScriptsWaiting scripts={scripts}/>
       {ideas.length ? (<ul className="ig-week-grid">{ideas.map((i) => (
         <WeekIdea key={i.id} idea={i} lists={lists} canChange={canChange} onSaved={reload} onOpen={(kind) => setOpen({ kind, idea: i })}/>))}</ul>)
         : <Empty icon="star" title={running ? 'Reading the web' : 'No ideas waiting'}>{running ? 'The ideas appear here when they are ready.' : waiting ? 'The reason is under Updates.' : 'New ideas come on Monday morning.'}</Empty>}
@@ -64,7 +70,9 @@ function WeekIdea({ idea, lists, canChange, onSaved, onOpen }) {
         setSaving(true);
         try {
             const post = await api.post(`/instagram/ideas/${idea.id}/approve`, { publish_day: idea.proposed_day, version: idea.version });
-            toast.ok(`In the calendar for ${fmtDay(post.publish_day)}. Its script is next.`);
+            const day = fmtDay(post.publish_day);
+            if (post.no_script) toast.error(new Error(`In the calendar for ${day}, but its script was not started: ${post.no_script} Open the post to try again.`));
+            else toast.ok(`In the calendar for ${day}. Flowmerce is writing its script: about two minutes.`);
             onSaved();
         }
         catch (e) { toast.error(new Error(`${idea.title.slice(0, 60)}: ${e.message}`)); }
