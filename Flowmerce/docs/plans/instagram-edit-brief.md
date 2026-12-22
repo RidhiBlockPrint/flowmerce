@@ -5,7 +5,7 @@ detailed frame by frame description for editing the reels with the background mu
 use the description to be given to their local claude and get the reel edited or can be given to editors". Then: "Plan the
 button".
 
-**Status: plan only. Nothing is built; decisions K1 to K9 (section 9) wait for the owner.** It replaces the dropped plan
+**Status: plan only. Nothing is built; decisions K1 to K8 (section 9; K9 is decided) wait for the owner.** It replaces the dropped plan
 `instagram-first-cut.md`. Everything runs online: no office computer and no rented computer.
 
 ## 1. What it means for the team
@@ -222,7 +222,7 @@ are untouched, because briefs live in their own table. Briefs already copied kee
 | Part | What the owner gets | Waits for | My own working time |
 |---|---|---|---|
 | **0. Proof** | (a) The team tries the sample: one editor, one person with Claude. (b) The first watch sent straight to Gemini 3.8 Flash, without my hand-made labels, and the recheck run on its key moments. (c) One new brief for a second reel, written the way the button would. **Under $3** | K1, K2; a second folder of clips | under an hour, apart from the team's trial |
-| **A. The button** | Sections 3 to 7 without the guide track and the "We already have a track" option, on this computer first | Part 0 passes; K3 to K9; the SQL run | one to two hours, with tests and review |
+| **A. The button** | Sections 3 to 7 without the guide track and the "We already have a track" option, on this computer first | Part 0 passes; K3 to K8; the SQL run | one to two hours, with tests and review |
 | **B. Guide track and rewrites from a real track** | The guide sound, and fitting a brief to a chosen track's tempo and drop | A | under an hour |
 | **C. Live** | The button for the team | A used on 2 or 3 real reels; a release | under an hour, plus the release |
 
@@ -246,7 +246,7 @@ so part A starts after that is committed to `next`.
 | K6 | May the clips pass through the live server? | Yes, in small pieces, one brief at a time | Uses its traffic and a little memory |
 | K7 | Starting length and tempo | 20 seconds, 100 beats a minute | Your brands' style; changeable per brief |
 | K8 | Caption style | Georgia on a cream box, until each brand's own font and colours are given | It appears in every reel |
-| K9 | Who rechecks 3.8 Flash's key moments? | Gemini Helium, about $0.15 a brief | 3.8 Flash repeats its own mistakes, so a second model has to do it |
+| K9 | Who rechecks 3.8 Flash's key moments? | **Decided: Gemini Helium** (owner, 22 Dec 2026), about $0.15 a brief | 3.8 Flash repeats its own mistakes, so a second model has to do it |
 
 **Needed from the team:** their verdict on the sample; one more folder of clips, Ridhi if possible; each brand's caption
 font, colours and logo.
