@@ -3,7 +3,8 @@
 Owner, 22 Dec 2026: "give the walkthrough of the content section to a professional content planning person and you are the
 same person judgeing the same walkthrough", then "Write the plan" for the five fixes that came out of it.
 Status: **approved 22 Dec 2026 ("Approve as recommended, build phase A"), all eight recommendations.** Phase A is
-**built** (22 Dec 2026, section 11), off everywhere, its SQL run the same day; B, C and D wait for the owner's word. It adds to `instagram-content-engine.md` (parts A to
+**built** (22 Dec 2026, section 11), off everywhere, its SQL run the same day. Phase B is **built** (22 Dec 2026, section 12),
+not released. C and D wait for the owner's word. It adds to `instagram-content-engine.md` (parts A to
 C, built 22 Dec 2026, off everywhere), `instagram-content-board.md` and `instagram-post-panel.md`.
 
 **In short:** the team fills one box a month and one list of people once. After that Flowmerce's ideas follow the month's
@@ -274,3 +275,21 @@ Behind `INSTAGRAM_CONTENT_ENGINE`, off everywhere. Its SQL, `new-database-sql/in
 - **Checked:** unit tests with made-up answers from Claude, 30 deliberate faults that each made a test fail, and the screens in
   the browser demo at 1440 and 375 px.
 - **Not checked:** a real read with Claude, a real phone, two people on the live page at once.
+
+## 12. Phase B as built (22 Dec 2026)
+
+The "Who usually does it" card on Lists, with no switch: it does nothing until somebody is chosen.
+
+- **Rules:** `people.py`. The choice is one setting (`step_people`) for both stores, saved with Save lists and its version.
+  New post, Fill month and an approved idea all make their post in one place, so all three start with the usual people. An idea
+  that fills in a Fill-month post keeps the people already there.
+- **Give open steps** (`POST /api/instagram/lists/open-steps`) works for one store at a time and waits until the choice is
+  saved. It does not count as a change to the post, so a Fill-month post nobody touched can still take an approved idea. One history
+  line per press says how many steps went to whom. If it stops half-way it says how many were given; press again for the rest.
+- **Known limit:** when somebody saves a step, or moves a post, in the same second as the button is pressed, that post's step can
+  end up with nobody again. Pressing the button again gives it.
+- **Checked:** unit tests with made-up people, 21 deliberate faults that each made a test fail, the two reads against the
+  live calendar (244 open steps with nobody on 22 Dec), and the screens in the browser demo at 1440 and 390 px, also with an
+  empty team list. The review found that Content used the note without importing it; a test now checks that for every
+  Instagram screen.
+- **Not checked:** the real team list (this computer cannot read it), the button on live posts, a real phone.

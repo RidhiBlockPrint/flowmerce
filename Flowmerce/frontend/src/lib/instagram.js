@@ -263,6 +263,35 @@ export function monthName(month) {
     return new Date(`${month}-15T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 
+// Who usually does each step, on Lists (owner, 22 Dec 2026; docs/plans/instagram-content-planner-fixes.md, 3.3).
+/** Who can be chosen for a step on Lists: the people on the team now, and the one chosen before who has left it. */
+export function peopleChoices(people, chosen) {
+    const now = people.filter((p) => p.active).map((p) => ({ id: p.id, label: p.name }));
+    if (!chosen || now.some((p) => p.id === chosen)) return now;
+    const name = people.find((p) => p.id === chosen)?.name;
+    return [...now, { id: chosen, label: !people.length ? 'Chosen before' : name ? `${name} (left the team)` : personName(people, chosen) }];
+}
+/** The steps whose usual person has left the team; none while the team list could not be read (empty). */
+export function leftSteps(chosen, people) {
+    if (!people.length) return [];
+    return STAGE_ORDER.filter((s) => chosen[s] && !people.some((p) => p.active && p.id === chosen[s]));
+}
+/** A store's usual people with this step's person changed ('' = nobody). */
+export function withStepPerson(chosen, step, person) {
+    const { [step]: before, ...others } = chosen; // eslint-disable-line no-unused-vars
+    return person ? { ...others, [step]: person } : others;
+}
+/** What "Give open steps" would do, from the server's count (`steps`, `posts`, `others`). */
+export function openStepsQuestion({ steps, posts, others }) {
+    const rest = others ? ` ${others} more open ${others === 1 ? 'step has' : 'steps have'} nobody, and nobody on the team is chosen for ${others === 1 ? 'it' : 'them'}.` : '';
+    if (!steps) return `No open step is waiting for these people.${rest}`;
+    return `${steps} open ${steps === 1 ? 'step' : 'steps'} of ${posts} ${posts === 1 ? 'post has' : 'posts have'} nobody. Give ${steps === 1 ? 'it' : 'them'} to the people who usually do ${steps === 1 ? 'it' : 'them'}? Steps that already have a person stay as they are.${rest}`;
+}
+/** Whether a new post would be made without the people chosen on Lists: the team list could not be read (empty). */
+export function withoutPeople(page) {
+    return !page.people?.length && Object.values(page.step_people ?? {}).some((chosen) => Object.keys(chosen).length > 0);
+}
+
 /*
  * The calmer post panel (owner, 18 Dec 2026; docs/plans/instagram-post-panel.md, phase A; behind INSTAGRAM_STAGE_PANEL).
  * A post opens on its current stage: the panel asks only for what that stage needs, and "Open full post" shows every

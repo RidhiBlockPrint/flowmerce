@@ -25,7 +25,7 @@ from typing import Any, Final
 from zoneinfo import ZoneInfo
 
 from ..shipping.supabase import Page, SupabaseError
-from . import brief_data, checks, data, engine_data, week_series, workflow
+from . import brief_data, checks, data, engine_data, people, week_series, workflow
 from .config import (
     BRANDS,
     TEAM_TIMEZONE,
@@ -372,7 +372,8 @@ def _insert_post(
     body: dict[str, Any], frame: dict[str, Any], by: str, done: tuple[str, ...] = ()
 ) -> str:
     """Store a new post and its six steps (create_post, fill_month and an approved idea, whose Idea
-    step is already `done`); its id. With the calmer panel on, a Story's Script starts Skipped
+    step is already `done`); its id. Each step starts with the person sent for it, else with the one
+    who usually does it (people.py). With the calmer panel on, a Story's Script starts Skipped
     (workflow.SKIPPED_AT_START)."""
     post_id = _id(body.get("id"), "post")
     store = _one_store(body.get("brand"))
@@ -380,8 +381,9 @@ def _insert_post(
     moment, day = _publish(body, store)
     lead = workflow.lead_times_for(fields["format"], frame["lead_times"])
     due = workflow.due_dates(day, lead, frame["days_off"])
-    given = body.get("owners")
-    owners: dict[str, Any] = given if isinstance(given, dict) else {}
+    sent = body.get("owners")
+    usual = people.usual(str(body["brand"]), frame)
+    owners = {**usual, **(sent if isinstance(sent, dict) else {})}
     calmer = stage_panel_on()
     row = {
         **fields,
@@ -426,8 +428,9 @@ def fill_in_post(
     post_id: str, body: dict[str, Any], frame: dict[str, Any], by: str, done: tuple[str, ...]
 ) -> bool:
     """Put an approved idea in a post Fill month made and nobody touched since: its words, format
-    and purpose, with steps dated for that format. Its day, time and pillar stay. False when
-    somebody changed the post meanwhile; pressed again it only finishes the steps."""
+    and purpose, with steps dated for that format. Its day, time, pillar and people stay; a step
+    without a person gets the usual one. False when somebody changed the post meanwhile; pressed
+    again it only finishes the steps."""
     fields = _post_fields(body, frame, creating=True)
     values = {
         **fields,
@@ -448,9 +451,11 @@ def fill_in_post(
         date.fromisoformat(str(post["publish_day"])), lead, frame["days_off"]
     )
     calmer = stage_panel_on()
+    usual = people.usual(str(body["brand"]), frame)
     rows = [
         {
             **_step_row(post_id, {**s, "due_on": due[s["step"]]}, by),
+            "owner_id": s.get("owner_id") or usual.get(s["step"]),
             "state": _starting_state(fields["format"], s["step"], calmer, done),
             "done_on": frame["today"] if s["step"] in done else None,
         }
@@ -615,9 +620,10 @@ def update_idea(
 
 
 def save_lists(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
-    """Save the team's lists (each kind given in full: a row left out is archived), lead times and
-    days off. Anyone with Full access to Instagram may (owner's decision 6). The save carries the
-    lists' version it was read at, so a save from an older copy never archives a newer item."""
+    """Save the team's lists (each kind given in full: a row left out is archived), lead times, days
+    off, weekly series and who usually does each step. Anyone with Full access to Instagram may
+    (owner's decision 6). The save carries the lists' version it was read at, so a save from an
+    older copy never archives a newer item."""
     stores = _stores("all")
     workspace = stores[0]["workspace_id"]
     frame = _frame(stores, now)
@@ -630,9 +636,16 @@ def save_lists(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
     lead = _lead_times(body["lead_times"]) if "lead_times" in body else None
     off = _days_off(body["days_off"]) if "days_off" in body else None
     week = _week(body["week_series"], _lists_after(body, frame)) if "week_series" in body else None
-    if not rows and lead is None and off is None and week is None:
+    usual = (
+        people.checked(body[people.SETTING], frame[people.SETTING], frame["people"])
+        if people.SETTING in body
+        else None
+    )
+    settings = _settings_sent(lead, off, week, usual)
+    if not rows and not settings:
         raise InputError(
-            "Nothing to save: send a list, the lead times, the days off or the weekly series."
+            "Nothing to save: send a list, the lead times, the days off, the weekly series or who "
+            "usually does each step."
         )
     if not data.claim_lists(workspace, _lists_version(body), by):
         who = data.settings(workspace).get("lists", {}).get("updated_by") or "someone"
@@ -640,7 +653,7 @@ def save_lists(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
             "conflict", f"The lists were saved by {who} a moment ago: reload them, then try again."
         )
     _then_write(
-        lambda: _write_lists(workspace, rows, _settings_sent(lead, off, week), by),
+        lambda: _write_lists(workspace, rows, settings, by),
         "The lists could not be stored (part may be saved). Reload them, check and save again."
         + (WEEK_NOT_SET_UP if week is not None else ""),
     )
@@ -653,18 +666,18 @@ def save_lists(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
 def _write_lists(
     workspace: str, rows: list[dict[str, Any]], settings: Mapping[str, Any], by: str
 ) -> None:
-    """Store each setting that was sent (None = not sent), then the list rows."""
+    """Store each setting that was sent, then the list rows."""
     for key, value in settings.items():
-        if value is not None:
-            data.save_setting(workspace, key, value, by)
+        data.save_setting(workspace, key, value, by)
     if rows:
         data.save_list_items(rows)
 
 
-def _settings_sent(lead: Any, off: list[int] | None, week: Any) -> dict[str, Any]:
-    """The settings to store, the weekly series first: before its SQL file is run it is refused,
-    and then nothing else is half-saved."""
-    return {"week_series": week, "lead_times": lead, "days_off": off}
+def _settings_sent(lead: Any, off: list[int] | None, week: Any, usual: Any) -> dict[str, Any]:
+    """The settings that were sent (None = not sent), first those the database refuses until their
+    SQL file is run: then nothing else is half-saved."""
+    sent = {people.SETTING: usual, "week_series": week, "lead_times": lead, "days_off": off}
+    return {key: value for key, value in sent.items() if value is not None}
 
 
 def _lists_after(body: dict[str, Any], frame: dict[str, Any]) -> dict[str, Any]:
@@ -708,7 +721,8 @@ def _frame(
 
 
 def _list_parts(workspace: str, stored: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """The team's lists, lead times, days off, weekly series and lists' version, as stored now."""
+    """The team's lists, lead times, days off, weekly series, usual people and lists' version, as
+    stored now."""
     if stored is None:
         stored = data.settings(workspace)
     lists = _lists(data.list_items(workspace))
@@ -718,6 +732,7 @@ def _list_parts(workspace: str, stored: Mapping[str, Any] | None = None) -> dict
         "lead_times": _merged_lead_times(stored.get("lead_times", {}).get("value")),
         "days_off": _stored_days_off(stored.get("days_off", {}).get("value")),
         "week_series": week_series.stored(week, lists, BRANDS),
+        people.SETTING: people.stored(stored.get(people.SETTING, {}).get("value")),
         **({"suggested_week": week_series.suggested(lists)} if content_engine_on() else {}),
         "lists_version": int(stored.get("lists", {}).get("version") or 0),
     }
@@ -1153,8 +1168,17 @@ def _with_all_steps(post: dict[str, Any], frame: dict[str, Any]) -> dict[str, An
     )
     lead = workflow.lead_times_for(post["format"], frame["lead_times"])
     due = workflow.due_dates(date.fromisoformat(post["publish_day"]), lead, frame["days_off"])
+    usual = people.usual(_brand_of(post["store_id"]), frame)
     data.add_missing_steps(
-        [{"post_id": post["id"], "step": s, "due_on": due[s].isoformat()} for s in workflow.STEPS]
+        [
+            {
+                "post_id": post["id"],
+                "step": s,
+                "due_on": due[s].isoformat(),
+                "owner_id": usual.get(s),
+            }
+            for s in workflow.STEPS
+        ]
     )
     return _post_for_change(post["id"])
 

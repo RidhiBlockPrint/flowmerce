@@ -226,6 +226,41 @@ def late_steps(
     return _open_steps(store_ids, filters, "due_on.desc", (0, limit), post_extra, c)
 
 
+def steps_without_person(store_id: str, c: SupabaseClient | None = None) -> list[dict[str, Any]]:
+    """Every open step of the store's posts not archived that has nobody: {post_id, step}, read to
+    the last page (people.py gives them to the usual people)."""
+    params = [
+        ("select", f"post_id,step,post:{POST}!inner(id)"),
+        ("state", "eq.todo"),
+        ("owner_id", "is.null"),
+        ("post.store_id", f"eq.{store_id}"),
+        ("post.archived", "eq.false"),
+        ("order", "post_id.asc,step.asc"),
+    ]
+    cl = _client(c)
+    out: list[dict[str, Any]] = []
+    while True:
+        rows = cl.select(STEP, params, offset=len(out), limit=MAX_ROWS).rows
+        out += [{"post_id": r["post_id"], "step": r["step"]} for r in rows]
+        if len(rows) < MAX_ROWS:
+            return out
+
+
+def give_steps(
+    post_ids: list[str], steps: list[str], owner: str, by: str, c: SupabaseClient | None = None
+) -> list[dict[str, Any]]:
+    """Give these steps of these posts to `owner`, in one step and only where a step is still To do
+    and still has nobody; the steps that were given."""
+    still_free = [
+        ("post_id", f"in.({','.join(post_ids)})"),
+        ("step", f"in.({','.join(steps)})"),
+        ("state", "eq.todo"),
+        ("owner_id", "is.null"),
+    ]
+    values = {"owner_id": owner, "updated_by": by, "updated_at": now_iso()}
+    return _client(c).update_returning(STEP, still_free, values)
+
+
 def _open_steps(
     store_ids: list[str],
     filters: list[tuple[str, str]],

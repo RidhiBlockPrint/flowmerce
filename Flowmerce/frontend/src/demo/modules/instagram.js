@@ -29,7 +29,12 @@ const PEOPLE = [
   { id: 'a1111111-1111-4111-8111-111111111111', name: 'Asha (demo)', active: true },
   { id: 'b2222222-2222-4222-8222-222222222222', name: 'Ravi (demo)', active: true },
   { id: 'c3333333-3333-4333-8333-333333333333', name: 'Meera (demo)', active: true },
+  { id: 'd4444444-4444-4444-8444-444444444444', name: 'Kabir (demo)', active: false },
 ];
+const WORKING = PEOPLE.filter((p) => p.active);
+/** Who usually does each step: one person on Ridhi's Verification has left the team, so Lists asks for another. */
+const usualPeople = (ig) => ig.step_people ?? { ridhi: { idea: WORKING[0].id, shoot: WORKING[1].id, verification: PEOPLE[3].id }, cpc: {} };
+const onTeam = (chosen) => Object.fromEntries(Object.entries(chosen).filter(([, id]) => WORKING.some((p) => p.id === id)));
 const WORK_STEPS = { scripting: ['script'], shoot: ['shoot', 'editing'], verification: ['verification'] };
 const ZONES = { ridhi: 'America/New_York', cpc: 'America/Phoenix' };
 // [brand, title, format, purpose, pillar, post day from today, steps done, owner index, ai]
@@ -79,7 +84,7 @@ function ensure(db) {
       id: uuid(i + 1), brand, title, format, purpose, pillar, publish_day, publish_at: `${publish_day}T15:00:00.000Z`, ai_media: ai,
       ai_label_on: ai, archived: false, version: 1, hook: '', script: '', shot_list: '', voiceover: '', on_screen_text: '', caption: '', cta: '',
       hashtags: '', audio: '', alt_text: '', notes: '', products: [], assets: [], read_warnings: [], instagram_url: '', posted_at: null,
-      steps: STEPS.map((s, k) => ({ step: s, owner_id: PEOPLE[(owner + k) % PEOPLE.length].id, due_on: due[s], due_by_hand: false,
+      steps: STEPS.map((s, k) => ({ step: s, owner_id: i === 2 ? null : WORKING[(owner + k) % WORKING.length].id, due_on: due[s], due_by_hand: false,
         state: k < done ? 'done' : 'todo', done_on: k < done ? due[s] : null })),
     };
   });
@@ -148,7 +153,7 @@ function frame(ig) {
   return {
     today: today(), team_timezone: 'Asia/Kolkata', brands: { ridhi: { timezone: ZONES.ridhi, storefront: 'ridhiblockprint.com' }, cpc: { timezone: ZONES.cpc, storefront: 'cottonprintclub.com' } },
     lists, lead_times: ig.lead_times ?? clone(LEAD), days_off: ig.days_off, lists_version: ig.lists_version ?? 0, people: PEOPLE,
-    week_series: ig.week_series ?? { ridhi: [], cpc: [] }, suggested_week: SUGGESTED_WEEK,
+    week_series: ig.week_series ?? { ridhi: [], cpc: [] }, suggested_week: SUGGESTED_WEEK, step_people: usualPeople(ig),
     steps: STEPS.map((key) => ({ key, label: STEP_LABEL[key] })),
   };
 }
@@ -255,7 +260,7 @@ export const routes = [
       publish_day: body.publish_day, publish_at: `${body.publish_day}T15:00:00.000Z`, ai_media: false, ai_label_on: false, archived: false, version: 1,
       hook: '', script: '', shot_list: '', voiceover: '', on_screen_text: '', caption: '', cta: '', hashtags: '', audio: '', alt_text: '',
       notes: `What happens: ${idea.description}\n\nWhy now: ${idea.why_now}`, products: idea.products, assets: [], read_warnings: [], instagram_url: '', posted_at: null,
-      steps: STEPS.map((s) => ({ step: s, owner_id: null, due_on: due[s], due_by_hand: false, state: s === 'idea' ? 'done' : 'todo', done_on: s === 'idea' ? today() : null })) };
+      steps: STEPS.map((s) => ({ step: s, owner_id: onTeam(usualPeople(ig)[idea.brand])[s] ?? null, due_on: due[s], due_by_hand: false, state: s === 'idea' ? 'done' : 'todo', done_on: s === 'idea' ? today() : null })) };
     ig.posts.push(post);
     Object.assign(idea, { engine_state: 'approved', post_id: post.id });
     writeScript(ig, post);
@@ -288,7 +293,7 @@ export const routes = [
       publish_day: body.publish_day, publish_at: `${body.publish_day}T15:00:00.000Z`, ai_media: false, ai_label_on: false, archived: false,
       version: 1, hook: body.hook ?? '', script: '', shot_list: '', voiceover: '', on_screen_text: '', caption: '', cta: '', hashtags: '',
       audio: '', alt_text: '', notes: '', products: body.products ?? [], assets: [], read_warnings: [], instagram_url: '', posted_at: null,
-      steps: STEPS.map((s) => ({ step: s, owner_id: null, due_on: due[s], due_by_hand: false, state: 'todo', done_on: null })) });
+      steps: STEPS.map((s) => ({ step: s, owner_id: onTeam(usualPeople(ig)[body.brand])[s] ?? null, due_on: due[s], due_by_hand: false, state: 'todo', done_on: null })) });
     note(ig, body.id, { created: body.title });
     return postPage(ig, body.id);
   }],
@@ -366,6 +371,17 @@ export const routes = [
     if (body.lead_times) ig.lead_times = body.lead_times;
     if (body.days_off) ig.days_off = body.days_off;
     if (body.week_series) ig.week_series = body.week_series;
+    if (body.step_people) ig.step_people = { ...usualPeople(ig), ...body.step_people };
     return frame(ig);
+  }],
+  ['POST', '/instagram/lists/open-steps', ({ body, db }) => {
+    const ig = ensure(db);
+    const chosen = onTeam(usualPeople(ig)[body.brand]);
+    if (!Object.keys(chosen).length) throw new DemoError(400, 'Choose who usually does each step and press Save lists first.', 'bad_request');
+    const waiting = ig.posts.filter((p) => p.brand === body.brand && !p.archived)
+      .flatMap((p) => p.steps.filter((s) => s.state === 'todo' && !s.owner_id).map((s) => ({ post: p.id, s })));
+    const mine = waiting.filter(({ s }) => chosen[s.step]);
+    if (body.write) mine.forEach(({ s }) => { s.owner_id = chosen[s.step]; });
+    return { brand: body.brand, steps: mine.length, posts: new Set(mine.map((m) => m.post)).size, others: waiting.length - mine.length, written: !!body.write };
   }],
 ];

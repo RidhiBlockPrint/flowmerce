@@ -33,6 +33,7 @@ import { MonthNav, WEEKDAYS, monthDays } from './calendar';
 import { FeedView } from './instagramFeed';
 import { FormatIcon, StepDots, useNewLook } from './instagramLook';
 import { NewPostDialog } from './instagramPost';
+import { NoPeopleNote } from './instagramPeople';
 import { FillMonthButton } from './instagramWeekSeries';
 import { IgError, useReloadAfterPost } from './instagramWork';
 import { Icon } from './Icon';
@@ -73,6 +74,7 @@ export function CalendarPage({ brand }) {
     const cards = stageCards ? { people: d.people, brandDot: !brand, look, today: d.today } : null;
     const open = (id) => go({ post: id });
     return (<div className="layout-grid">
+      <NoPeopleNote page={d}/>
       <Card className="span-12" title={<MonthNav month={month} today={d.today} onChange={(m) => go({ month: m })}/>}
         actions={canChange ? (<div className="row" style={{ gap: 8 }}>
           {d.week_series?.[brand]?.length ? <FillMonthButton brand={brand} month={month} onFilled={q.reload}/> : null}

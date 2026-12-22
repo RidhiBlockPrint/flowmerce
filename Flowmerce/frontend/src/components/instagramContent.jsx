@@ -21,6 +21,7 @@ import { CONTENT_COLUMNS } from '../lib/instagram';
 import { WeekIdeas } from './instagramEngine';
 import { MonthFocus } from './instagramFocus';
 import { IdeaBank, ideasPath } from './instagramIdeas';
+import { NoPeopleNote } from './instagramPeople';
 import { IgError, WorkList, useReloadAfterPost, workPath } from './instagramWork';
 import { Notice } from './notices';
 import { LoadingBlock } from './ui';
@@ -43,6 +44,7 @@ export function ContentPage({ brand, column }) {
     const place = (c) => ({ className: `ig-board-col${c === column ? ' is-focus' : ''}`, ref: c === column ? focused : null });
     return (<div className="ig-board-frame">
       {board.error ? <Notice tone="warn" title="Content could not be refreshed.">{board.error.message} It shows what was read before.</Notice> : null}
+      {ideas.data ? <NoPeopleNote page={ideas.data}/> : null}
       {ideas.data?.engine?.available ? <MonthFocus engine={ideas.data.engine} reload={board.reload}/> : null}
       {ideas.data?.engine ? <WeekIdeas page={ideas.data} reload={board.reload}/> : null}
       <div className="ig-board">

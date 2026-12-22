@@ -2,6 +2,22 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Instagram > Lists: who usually does each step)
+
+### Added
+- **Who usually does it** on Instagram > Lists (owner, 22 Dec 2026: "Build phase B";
+  `docs/plans/instagram-content-planner-fixes.md`, 3.3): one person for each of the six steps, per store, saved with Save lists.
+- Every new post starts with them: from New post, Fill month and an approved idea. The person can be changed on the post as before.
+- **Give open steps to these people** counts first, then asks. It only gives steps that are To do, have nobody and belong to
+  a post that is not archived. A second press changes nothing, and a person chosen meanwhile is never replaced.
+- Someone who left the team is named on Lists and gets no new work. If the team list cannot be read, new posts are made without
+  people and Updates says so.
+
+No switch: it does nothing until somebody is chosen. Stored in `ig_setting` (`step_people`), allowed since
+`instagram_month_plan.sql` was run on 22 Dec 2026. No page makes another request when it opens.
+Not checked: the real team list (this computer cannot read it), a real phone, the button on live posts. Way back: set every
+step to "Nobody yet" and save; people already given to steps stay.
+
 ## 2026-12-22 (Creative Strategist > Winners: faded ads; CREATIVE_FADED, off)
 
 ### Added

@@ -284,6 +284,7 @@ def test_view_only_on_instagram_reads_but_cannot_change_a_post() -> None:
         ("PATCH", "/api/instagram/posts/1/steps/script"),
         ("POST", "/api/instagram/ideas"),
         ("PUT", "/api/instagram/lists"),
+        ("POST", "/api/instagram/lists/open-steps"),
         ("POST", "/api/instagram/posts/1/edit-brief"),  # these three spend money
         ("POST", "/api/instagram/edit-briefs/1/change"),
         ("POST", "/api/instagram/edit-briefs/1/again"),

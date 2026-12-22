@@ -73,6 +73,7 @@ from . import (
     link_report,
     pack_data,
     pack_service,
+    people,
     sales,
     sales_service,
     script_data,
@@ -138,7 +139,7 @@ def _call[T](fn: Callable[[], T]) -> T:
         )
     try:
         return fn()
-    except service.InputError as e:
+    except (service.InputError, people.PeopleError) as e:
         raise HttpError(400, str(e), "bad_request") from None
     except SupabaseError as e:
         message = MISSING_TABLES if e.state == "schema_missing" else e.message
@@ -568,12 +569,24 @@ def fill_month(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]
 
 @instagram.put("/lists")
 def save_lists(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
-    """Save the team's purposes, pillars, formats, lead times or days off."""
+    """Save the team's purposes, pillars, formats, lead times, days off, weekly series or who
+    usually does each step."""
     user = require_perm(request, "view")
     out = _call(lambda: service.save_lists(body, _who(user), _now()))
     audit(
         user, "instagram.lists_save", "ig_list", "lists", "", summary=", ".join(sorted(body))[:200]
     )
+    return out
+
+
+@instagram.post("/lists/open-steps")
+def give_open_steps(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Count, or with write true give, a brand's open steps without a person to its usual people."""
+    user = require_perm(request, "view")
+    out = _call(lambda: people.give_open_steps(body, _who(user)))
+    if out["written"]:
+        summary = f"{out['steps']} open steps of {out['posts']} posts given to the usual people"
+        audit(user, "instagram.open_steps", "ig_post", "", out["brand"], summary=summary)
     return out
 
 
