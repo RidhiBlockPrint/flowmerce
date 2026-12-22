@@ -32,12 +32,12 @@ export function giftable(round) {
     return !!round.creator_id && !round.creator?.do_not_work && !round.archived && !ENDED_STAGES.includes(round.stage);
 }
 
-/** The address that opens Gift orders with the form for this round, the round's own panel closed. */
+/** The address that opens Gift orders, with the form for this round when one is given; the round's own panel closed. */
 export function giftParams(search, roundId) {
     const next = new URLSearchParams(search);
     ['post', 'creator', 'collab', 'column'].forEach((k) => next.delete(k));
     next.set('tab', 'gifts');
-    next.set('gift_round', roundId);
+    if (roundId) next.set('gift_round', roundId);
     return next;
 }
 

@@ -64,7 +64,7 @@ export function AddressLink({ round, link, onMade, onFailed }) {
     </section>);
 }
 
-async function copy(text, toast) {
-    try { await navigator.clipboard.writeText(text); toast.ok('Link copied. Send it to the creator yourself.'); }
+export async function copy(text, toast, done = 'Link copied. Send it to the creator yourself.') {
+    try { await navigator.clipboard.writeText(text); toast.ok(done); }
     catch { toast.info('The link is ready, but the browser did not copy it. Copy it from the box.'); }
 }

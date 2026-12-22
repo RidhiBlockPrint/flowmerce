@@ -68,6 +68,7 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("INSTAGRAM_NEW_LOOK", "on")
     monkeypatch.setenv("INSTAGRAM_CONTENT_PAGE", "on")
     monkeypatch.setenv("INSTAGRAM_GIFT_ORDERS", "on")
+    monkeypatch.setenv("INSTAGRAM_GIFT_RESULTS", "on")
     monkeypatch.setenv("CRO_CHECKOUT_WHY", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
 
@@ -125,6 +126,18 @@ def test_gift_orders_show_only_with_their_switch_and_creator_work(app, monkeypat
     monkeypatch.setenv("INSTAGRAM_GIFT_ORDERS", gifts)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert ("instagramGifts" in pages_off) is hidden
+
+
+@pytest.mark.parametrize(("amazon", "results", "hidden"), [("on", "", True), ("", "on", True), ("on", "on", False)])
+def test_gift_results_show_only_with_their_switch_and_real_gifts(app, monkeypatch, amazon, results, hidden):
+    # Owner, 22 Dec 2026 (docs/plans/instagram-gift-go-live.md, part 4): what gifts cost and brought in waits for
+    # INSTAGRAM_GIFT_RESULTS, and needs INSTAGRAM_GIFT_AMAZON because only real gifts have a cost.
+    for name in ("CALENDAR", "CREATOR_WORK", "GIFT_ORDERS"):
+        monkeypatch.setenv(f"INSTAGRAM_{name}", "on")
+    monkeypatch.setenv("INSTAGRAM_GIFT_AMAZON", amazon)
+    monkeypatch.setenv("INSTAGRAM_GIFT_RESULTS", results)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramGiftResults" in pages_off) is hidden
 
 
 @pytest.mark.parametrize(("setting", "card_off"), [("", True), ("off", True), ("on", False)])

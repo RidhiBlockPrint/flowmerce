@@ -8,6 +8,7 @@
  *
  *   GiftOrdersPage  the brand's gift orders (both on All), 15 a page: one request on open. Full access sees
  *                   "New gift order" and what can still be done with an order.
+ *                   With INSTAGRAM_GIFT_RESULTS on, the period's totals stand on top (instagramGiftResults.jsx).
  *   GiftForm        opens over the page, from New gift order, from a round's Send a gift (?gift_round=<id>), or from
  *                   Correct and send: the round (found by part of the handle, asked once typing stops), each size of
  *                   its prints with Amazon's stock, the quantity, the packing-slip note, a US address and the speed.
@@ -21,10 +22,12 @@ import { useChangeable } from '../lib/app';
 import { fmtDateTime } from '../lib/format';
 import { newId } from '../lib/instagram';
 import { handleText } from '../lib/instagramCreators';
+import { DEFAULT_PERIOD } from '../lib/instagramGiftResults';
 import {
     ADDRESS_FIELDS, GIFT_SQL, SEARCH_WAIT_MS, STATES, canCorrect, choiceKey, giftBody, handleSearch, itemsText, linkText, moneyText, mostOf, pickedLines,
     quoteKey, startAddress, stateOf, stockText, withStockNow,
 } from '../lib/instagramGifts';
+import { GiftTotals, NoLink } from './instagramGiftResults';
 import { GiftActions, SendGift, Speeds, Tracking } from './instagramGiftSend';
 import { IgError, pageFoot, useReloadAfterPost } from './instagramWork';
 import { Drawer, useToast } from './overlays';
@@ -34,7 +37,8 @@ export function GiftOrdersPage({ brand, startRound, clearStart }) {
     const [page, setPage] = useState(0);
     const [form, setForm] = useState(startRound ? { round: startRound } : null);
     const canChange = useChangeable('instagram');
-    const q = useApi(`/instagram/gift-orders${qs({ brand, page: page || undefined })}`);
+    const [period, setPeriod] = useState(DEFAULT_PERIOD);
+    const q = useApi(`/instagram/gift-orders${qs({ brand, page: page || undefined, days: period === DEFAULT_PERIOD ? undefined : period })}`);
     useReloadAfterPost(q);
     useEffect(() => { if (startRound) setForm({ round: startRound }); }, [startRound]);
     const close = () => { setForm(null); clearStart(); };
@@ -42,6 +46,7 @@ export function GiftOrdersPage({ brand, startRound, clearStart }) {
     if (!q.data) return <LoadingBlock rows={6}/>;
     const d = q.data;
     return (<div className="layout-grid">
+      {d.totals ? <GiftTotals totals={d.totals} period={period} setPeriod={setPeriod} brand={brand} onChanged={q.reload}/> : null}
       <Card className="span-12" title="Gift orders" sub={`${d.total} ${d.test_mode ? 'test ' : ''}order${d.total === 1 ? '' : 's'} · ${d.test_mode ? 'nothing is sent to Amazon' : 'sent by Amazon from our stock there'}`}
         actions={canChange ? <Button variant="primary" size="sm" icon="plus" onClick={() => setForm({ round: '' })}>New gift order</Button> : null}
         foot={pageFoot({ page, total: d.total, size: d.page_size, onPage: setPage })}>
@@ -61,7 +66,7 @@ function OrdersTable({ orders, canChange, onChanged, onCorrect }) {
         <td className="ig-gift-wide" data-label="Creator">{o.handle ? `${handleText(o.handle)} · round ${o.round}` : <span className="muted">Removed creator</span>}</td>
         <td className="small ig-gift-wide ig-gift-items" data-label="Items">{itemsText(o.items)}</td>
         <td className="small" data-label="Speed">{o.speed}</td>
-        <td className="small" data-label="State"><StatePill order={o}/>{o.reason ? <div className="muted">{o.reason}</div> : null}<Tracking order={o}/></td>
+        <td className="small" data-label="State"><StatePill order={o}/>{o.reason ? <div className="muted">{o.reason}</div> : null}<Tracking order={o}/>{o.link_missing ? <NoLink order={o}/> : null}</td>
         <td className="num small" data-label="Worth" title="Products at Amazon's price, plus Amazon's fee">{moneyText(o.worth_cents, o.currency)}</td>
         <td className="small" data-label="Made">{fmtDateTime(o.created_at)}<br/><span className="muted">{o.created_by}</span></td>
         {canChange ? <td className="ig-gift-wide"><GiftActions order={o} onChanged={onChanged} onCorrect={onCorrect}/></td> : null}
@@ -170,7 +175,7 @@ function GiftFields({ id, correct, data, limits, onOtherRound, onMade }) {
       {limits.test_mode ? (<div className="row-wrap" style={{ gap: 8 }}>
         <Button variant="primary" loading={saving} disabled={!lines.length || lines.length > limits.max_lines} onClick={make}>Make test order</Button>
         <span className="small muted">{lines.length ? `${lines.length} size${lines.length === 1 ? '' : 's'} chosen` : 'Choose at least one size.'}</span>
-      </div>) : <SendGift body={body} who={who} choices={choices} quote={shownQuote} earlier={data.earlier}
+      </div>) : <SendGift body={body} who={who} choices={choices} quote={shownQuote} earlier={data.earlier} typedCost={data.ask_same_gift ? { cents: data.typed_cents } : null}
         onAnswer={(order) => { if (canCorrect(order)) setQuote(null); else onMade(); }}/>}
     </div>);
 }

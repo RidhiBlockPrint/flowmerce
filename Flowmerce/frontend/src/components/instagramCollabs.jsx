@@ -26,9 +26,11 @@ import { useSearchParams } from '../lib/nav';
 import {
     CLOSE_LABEL, GROUP_LABEL, PERIODS, centsToAmount, changedOnly, costPerPost, handleText, moneyLines, moneyText, postShareText, printsText, rateText, stageLabel, stageRows,
 } from '../lib/instagramCreators';
+import { resultsOn } from '../lib/instagramGiftResults';
 import { giftParams, giftable } from '../lib/instagramGifts';
 import { collabRates } from '../lib/instagramLook';
 import { AddressLink } from './instagramGiftAddress';
+import { RoundGifts } from './instagramGiftResults';
 import { CREATOR_SQL, ItemHistory, ListSelect, Messages, useRecordSave } from './instagramCreators';
 import { EngagementRate, useNewLook } from './instagramLook';
 import { Products } from './instagramPost';
@@ -75,6 +77,9 @@ export function CollabsPage({ brand, open }) {
 /** The period's four figures per brand, cost per post, and one line per creator. */
 function Results({ results: r, period, setPeriod, open }) {
     const look = useNewLook();
+    const { me } = useApp();
+    const [, setSp] = useSearchParams();
+    const toGifts = () => setSp(giftParams(window.location.search, ''));
     return (<Card className="span-12" title="Results" sub={`Gifts sent ${fmtDay(r.first)} to ${fmtDay(r.last)}. Code orders count each round's code for its window after the gift.`}
       actions={<span className="seg sm" role="group" aria-label="Period">{PERIODS.map((p) => (
         <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)}>{p} days</button>))}</span>}>
@@ -93,6 +98,7 @@ function Results({ results: r, period, setPeriod, open }) {
           </>)}
         </section>))}
       </div>
+      {resultsOn(me) ? <p className="small" style={{ margin: '10px 0 0' }}>What gifts cost and brought in, Amazon sales included: <button type="button" className="link-btn" onClick={toGifts}>Gift orders</button></p> : null}
       {r.creators.length ? (<Paged rows={r.creators} size={IG_ROWS}>{(rows) => (<div className="table-wrap" style={{ marginTop: 12 }}><table className="t compact">
         <thead><tr><th>Creator</th><th className="num">Rounds</th><th className="num">Posts</th><th className="num" title="Likes and comments on a typical post ÷ followers">Engagement</th><th className="num">Code orders</th><th className="num">Net sales</th><th className="num">Rights given</th></tr></thead>
         <tbody>{rows.map((c) => (<tr key={c.creator_id ?? 'removed'}>
@@ -205,6 +211,7 @@ function CollabBody({ page, onSaved, onReload, openCreator }) {
       {r.next.length ? (<ul className="col small" style={{ margin: 0, paddingLeft: 18, gap: 2 }}>
         {r.next.map((n) => <li key={n.kind}><b>{n.label} {handleText(r.handle)}</b> · {fmtDay(n.due_on)}{n.due_on < page.today ? <> <Pill tone="crit">Late</Pill></> : null}</li>)}</ul>) : null}
       <AddressLink key={r.id} round={r} link={page.address_link} onMade={(address_link) => onSaved({ ...page, address_link })} onFailed={onReload}/>
+      <RoundGifts round={r} gifts={page.gifts} onChanged={() => { onSaved(page); onReload(); }}/>
       <Stages page={page} canChange={canChange} save={save} saving={saving}/>
       <CollabForm key={r.version} page={page} canChange={canChange} saving={saving === 'form'} onSave={(body) => save('form', body, { ok: `${handleText(r.handle)}: round saved.` })}/>
       <CodeResults code={r.code} hasCode={!!r.discount_code}/>

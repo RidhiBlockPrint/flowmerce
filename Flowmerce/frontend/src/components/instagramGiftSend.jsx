@@ -12,6 +12,7 @@
 import { useState } from 'react';
 import { api } from '../lib/api';
 import { arrivalText, canCancel, canCorrect, choiceKey, itemsText, moneyText, typedCents, unpriced, valueCents } from '../lib/instagramGifts';
+import { SameGift } from './instagramGiftResults';
 import { ConfirmDialog, useToast } from './overlays';
 import { Button, Field } from './ui';
 
@@ -41,8 +42,9 @@ export function Speeds({ body, who, quote, speed, setSpeed, onQuote }) {
     </section>);
 }
 
-export function SendGift({ body, who, choices, quote, earlier, onAnswer }) {
+export function SendGift({ body, who, choices, quote, earlier, typedCost, onAnswer }) {
     const toast = useToast();
+    const [same, setSame] = useState(null); // whether the round's typed gift cost is this gift; asked once, before sending
     const [typed, setTyped] = useState({});
     const [checking, setChecking] = useState(false);
     const [sending, setSending] = useState(false);
@@ -56,7 +58,7 @@ export function SendGift({ body, who, choices, quote, earlier, onAnswer }) {
         setSending(true);
         try {
             const prices = Object.fromEntries(missing.map((sku) => [sku, (typedCents(typed[sku]) / 100).toFixed(2)]));
-            const out = await api.post('/instagram/gift-orders/send', { ...body, shown_fee_cents: offer.fee_cents, typed_prices: prices, seen_gifts: seen });
+            const out = await api.post('/instagram/gift-orders/send', { ...body, shown_fee_cents: offer.fee_cents, typed_prices: prices, seen_gifts: seen, ...(typedCost ? { typed_cost_same: same } : {}) });
             setOthers((o) => [...o, ...(out.other_gifts ?? [])]);
             sayAnswer(toast, out);
             onAnswer(out.order);
@@ -74,7 +76,7 @@ export function SendGift({ body, who, choices, quote, earlier, onAnswer }) {
         <Button variant="primary" disabled={!!why} onClick={() => setChecking(true)}>Check and send</Button>
         <span className="small muted">{why || `Worth ${moneyText(value + offer.fee_cents, offer.currency)} with Amazon’s fee`}</span>
       </div>
-      {checking ? (<ConfirmDialog title="Send this gift?" confirmLabel="Send gift to Amazon" busy={sending} onConfirm={send} onClose={() => setChecking(false)}>
+      {checking ? (<ConfirmDialog title="Send this gift?" confirmLabel="Send gift to Amazon" busy={sending} blocked={!!typedCost && same === null} onConfirm={send} onClose={() => setChecking(false)}>
         <p style={{ margin: 0 }}><b>Amazon will pack and ship this, and charge its fee.</b></p>
         <OtherGifts seen={seen}/>
         <dl className="ig-gift-check">
@@ -86,6 +88,7 @@ export function SendGift({ body, who, choices, quote, earlier, onAnswer }) {
           <dt>Amazon&rsquo;s fee</dt><dd>{moneyText(offer.fee_cents, offer.currency)}</dd>
           <dt>Worth</dt><dd><b>{moneyText(value + offer.fee_cents, offer.currency)}</b></dd>
         </dl>
+        {typedCost ? <SameGift cents={typedCost.cents} value={same} onAnswer={setSame}/> : null}
       </ConfirmDialog>) : null}
     </section>);
 }
@@ -140,7 +143,7 @@ export function GiftActions({ order: o, onChanged, onCorrect }) {
 }
 
 export function Tracking({ order }) {
-    return (order.parcels ?? []).map((p) => (<div key={p.tracking_number} className="mono">
-      {p.url ? <a href={p.url} target="_blank" rel="noreferrer">{p.tracking_number}</a> : `${p.carrier ?? ''} ${p.tracking_number}`}
+    return (order.parcels ?? []).map((p) => (<div key={p.tracking_number ?? 'none'} className="mono">
+      {p.url ? <a href={p.url} target="_blank" rel="noreferrer">{p.tracking_number}</a> : `${p.carrier ?? ''} ${p.tracking_number ?? 'no tracking number yet'}`}
     </div>));
 }

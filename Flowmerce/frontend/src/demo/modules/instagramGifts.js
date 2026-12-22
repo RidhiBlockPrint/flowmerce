@@ -6,6 +6,7 @@
  * save keeps no address and no packing-slip note: the demo saves its changes in this browser, so they never reach it.
  */
 import { DemoError } from '../util.js';
+import { answerTypedCost, totalsOf, typedCostAsked } from './instagramGiftResults.js';
 
 const LIMITS = { speeds: ['Standard', 'Expedited', 'Priority'], default_speed: 'Standard', max_lines: 5, max_each: 3, note_limit: 750,
     field_limits: { name: 50, line1: 60, line2: 60, city: 50, state: 2, zip: 10, phone: 20 } };
@@ -85,7 +86,8 @@ export const routes = [
   ['GET', '/instagram/gift-orders', ({ query, db }) => {
     const page = Number(query.page) || 0;
     const all = gifts(db).orders.filter(forBrand(query.brand)).slice().reverse();
-    return { test_mode: false, ask_amazon: true, orders: all.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((o) => orderView(db, o)), total: all.length, page, page_size: PAGE_SIZE, ...LIMITS };
+    return { test_mode: false, ask_amazon: true, orders: all.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((o) => orderView(db, o)), total: all.length, page, page_size: PAGE_SIZE, ...LIMITS,
+        totals: totalsOf(db, query.brand, Number(query.days) || 90) };
   }],
   ['GET', '/instagram/gift-orders/rounds', ({ query, db }) => {
     const typed = String(query.q ?? '').toLowerCase();
@@ -93,7 +95,7 @@ export const routes = [
   }],
   ['GET', '/instagram/gift-orders/choices', ({ query, db }) => {
     const r = roundFor(db, query.round);
-    return { round: roundView(db, r), choices: choices(r), ...LIMITS, address_link: addressLinkOf(db, r.id),
+    return { round: roundView(db, r), choices: choices(r), ...LIMITS, ...typedCostAsked(db, r.id), address_link: addressLinkOf(db, r.id),
         earlier: gifts(db).orders.filter((o) => o.collab_id === r.id && o.state === 'with_amazon').map((o) => o.order_ref) };
   }],
   ['GET', '/instagram/gift-orders/stock', ({ query, db }) => ({
@@ -115,6 +117,7 @@ export const routes = [
     if (same) return { order: orderView(db, same), sent: false, message: `${same.order_ref} is already with Amazon. Nothing more was sent.` };
     const r = roundFor(db, body.collab_id);
     needNote(body);
+    answerTypedCost(db, r.id, body.typed_cost_same);
     const items = checkedLines(r, body).map((x) => ({ ...x, currency: 'USD', price_typed: !amazonPrice(x),
         price_cents: amazonPrice(x) ?? Math.round(Number(body.typed_prices?.[x.seller_sku]) * 100) }));
     const [speed, fee, from, by] = FEES.find(([s]) => s === body.speed) ?? FEES[0];

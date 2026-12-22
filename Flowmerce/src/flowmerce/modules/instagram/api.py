@@ -45,6 +45,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Body, Request
+from starlette.concurrency import run_in_threadpool
 
 from ..seo.audit import audit
 from ..seo.auth import require_perm
@@ -64,8 +65,11 @@ from . import (
     engine_ideas,
     gift_address,
     gift_data,
+    gift_links,
+    gift_results,
     gift_send,
     gift_service,
+    link_report,
     pack_data,
     pack_service,
     sales,
@@ -82,6 +86,7 @@ from .config import (
     edit_brief_on,
     gift_amazon_on,
     gift_orders_on,
+    gift_results_on,
     new_look_on,
     sales_on,
 )
@@ -562,8 +567,10 @@ def creators(
 @instagram.get(f"{CW}/creators/{{creator_id}}")
 def creator(request: Request, creator_id: str) -> dict[str, Any]:
     """One creator with their gift rounds and history."""
-    require_perm(request, "view")
-    return _creator_call(lambda: creator_service.creator_page(creator_id, _now()))
+    user = require_perm(request, "view")
+    return _gift_money(
+        user, _creator_call(lambda: creator_service.creator_page(creator_id, _now()))
+    )
 
 
 @instagram.post(f"{CW}/creators")
@@ -612,10 +619,11 @@ def collabs(
     page: str = "0",
 ) -> dict[str, Any]:
     """The period's results and a page of gift rounds in one stage group."""
-    require_perm(request, "view")
-    return _creator_call(
+    user = require_perm(request, "view")
+    out = _creator_call(
         lambda: collab_service.collabs_page(brand, group[:20], _page(period), _page(page), _now())
     )
+    return _gift_money(user, out)
 
 
 @instagram.get(f"{CW}/collabs/weeks")
@@ -629,8 +637,9 @@ def outreach_weeks(request: Request, brand: str = "all") -> dict[str, Any]:
 @instagram.get(f"{CW}/collabs/{{collab_id}}")
 def collab(request: Request, collab_id: str) -> dict[str, Any]:
     """One gift round with its stages, what is due, its code's results and history."""
-    require_perm(request, "view")
-    return _creator_call(lambda: collab_service.collab_page(collab_id, _now()))
+    user = require_perm(request, "view")
+    out = _creator_call(lambda: collab_service.collab_page(collab_id, _now()))
+    return _gift_money(user, out)
 
 
 @instagram.post(f"{CW}/collabs")
@@ -715,11 +724,134 @@ def _gift_money(user: dict[str, Any], out: dict[str, Any]) -> dict[str, Any]:
 
 
 @instagram.get(GIFTS)
-def gift_orders(request: Request, brand: str = "all", page: str = "0") -> dict[str, Any]:
-    """A page of gift orders, newest first."""
+def gift_orders(
+    request: Request, brand: str = "all", page: str = "0", days: str = "90"
+) -> dict[str, Any]:
+    """A page of gift orders, newest first, with the period's totals."""
     user = require_perm(request, "view")
-    out = _gift_call(lambda: gift_service.gift_orders_page(brand, _page(page)))
+    period = _whole_days(days)
+    out = _gift_call(lambda: gift_results.orders_page(brand, period, _page(page), _now()))
     return _gift_money(user, out)
+
+
+def _whole_days(days: str) -> int:
+    return int(days) if days.isascii() and days.isdigit() and len(days) < 5 else 0
+
+
+def _results_call[T](fn: Callable[[], T]) -> T:
+    """As _gift_call, for gift results: switched off with INSTAGRAM_GIFT_RESULTS too, and missing
+    tables name their SQL file."""
+    if gift_orders_on() and not gift_results_on():
+        off = "Gift results are switched off (INSTAGRAM_GIFT_RESULTS)."
+        raise HttpError(404, off, "not_found")
+    return _gift_call(lambda: _with_results_tables(fn))
+
+
+def _with_results_tables[T](fn: Callable[[], T]) -> T:
+    try:
+        return fn()
+    except SupabaseError as e:
+        if not gift_data.not_set_up(e):
+            raise
+        raise HttpError(503, gift_links.MISSING_SQL, "results_tables_missing") from None
+
+
+@instagram.get(f"{GIFTS}/results")
+def gift_results_by_creator(
+    request: Request, brand: str = "all", days: str = "90"
+) -> dict[str, Any]:
+    """What the gifts sent in the period brought in against their worth, by creator."""
+    user = require_perm(request, "view")
+    period = _whole_days(days)
+    return _gift_money(user, _results_call(lambda: gift_results.results(brand, period, _now())))
+
+
+@instagram.get(f"{GIFTS}/reports")
+def gift_reports(request: Request, brand: str = "all", page: str = "0") -> dict[str, Any]:
+    """The saved Amazon Attribution reports and the names in them without a gift."""
+    user = require_perm(request, "view")
+    return _gift_money(user, _results_call(lambda: gift_links.reports_page(brand, _page(page))))
+
+
+@instagram.post(f"{GIFTS}/reports")
+async def upload_gift_report(
+    request: Request, brand: str = "", first: str = "", last: str = ""
+) -> dict[str, Any]:
+    """Save Amazon's Attribution report (the file is the body) for the days first to last."""
+    user = require_perm(request, "view")
+    content = await _file_of(request)
+    out = await run_in_threadpool(
+        lambda: _results_call(
+            lambda: gift_links.upload_report(brand, (first, last), content, _who(user), _now())
+        )
+    )
+    return _audit_report(user, "gift_report_upload", out)
+
+
+async def _file_of(request: Request) -> bytes:
+    """The uploaded file, read only up to its limit, whatever length the browser announced."""
+    content = bytearray()
+    async for part in request.stream():
+        content += part
+        if len(content) > link_report.MAX_BYTES:
+            raise HttpError(413, "The file is larger than 5 MB. Choose a shorter period in Amazon.")
+    return bytes(content)
+
+
+@instagram.post(f"{GIFTS}/reports/remove")
+def remove_gift_report(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Remove one saved report."""
+    user = require_perm(request, "view")
+    brand, days = str(body.get("brand") or ""), (str(body.get("first")), str(body.get("last")))
+    out = _results_call(lambda: gift_links.remove_report(brand, days, _now()))
+    return _audit_report(user, "gift_report_remove", out)
+
+
+def _audit_report(user: dict[str, Any], what: str, out: dict[str, Any]) -> dict[str, Any]:
+    days = f"{out['first_day']} to {out['last_day']}"
+    audit(user, f"instagram.{what}", "ig_gift_link_sales", days, out["brand"], summary=days)
+    return out
+
+
+@instagram.post(f"{GIFTS}/reports/name")
+def link_gift_report_name(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Link a name of the reports to a gift, or to none again."""
+    user = require_perm(request, "view")
+    out = _results_call(lambda: gift_links.link_name(body))
+    number = out["gift"] or "no gift"
+    audit(user, "instagram.gift_report_name", "ig_gift_link_sales", number, out["brand"])
+    return out
+
+
+@instagram.post(f"{GIFTS}/margins")
+def save_gift_margins(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Save what is left of each $100 sold, per brand."""
+    user = require_perm(request, "view")
+    out = _results_call(lambda: gift_links.save_margins(body, _who(user)))
+    audit(user, "instagram.gift_margins", "ig_setting", gift_links.MARGINS, "all")
+    return out
+
+
+@instagram.post(f"{GIFTS}/typed-cost")
+def answer_typed_gift_cost(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Whether a round's typed gift cost is the same gift as its real order."""
+    user = require_perm(request, "view")
+    collab_id = str(body.get("collab_id") or "")
+    out = _results_call(lambda: gift_links.answer_typed_cost(collab_id, body, _who(user)))
+    audit(user, "instagram.gift_typed_cost", "ig_collab", out["collab_id"], out["brand"])
+    return out
+
+
+@instagram.post(f"{GIFTS}/{{order_id}}/link")
+def save_gift_link(
+    request: Request, order_id: str, body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Save a gift's Amazon Attribution link; an empty one takes it away."""
+    user = require_perm(request, "view")
+    out = _results_call(lambda: gift_links.save_link(order_id, body, _who(user)))
+    ref = out["order_ref"]
+    audit(user, "instagram.gift_link", "ig_gift_order", order_id, out["brand"], summary=ref)
+    return out
 
 
 @instagram.get(f"{GIFTS}/rounds")
@@ -734,10 +866,10 @@ def gift_choices(request: Request, round: str = "") -> dict[str, Any]:
     """The chosen round and each size of its prints with Amazon's stock; for a person who may send,
     also the address the creator sent."""
     user = require_perm(request, "view")
-    out = _gift_call(lambda: gift_service.gift_choices(round))
+    out = _gift_call(lambda: gift_links.with_typed_cost(gift_service.gift_choices(round)))
     if refusal(user.get("access"), "POST", f"/api/instagram{GIFTS}") is None:
         out["address_link"] = gift_address.received_for(out["round"]["id"], _now())
-    return out
+    return _gift_money(user, out)
 
 
 @instagram.post(f"{GIFTS}/address-link")

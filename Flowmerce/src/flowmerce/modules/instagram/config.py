@@ -138,6 +138,16 @@ def gift_send_on() -> bool:
     return on and gift_amazon_on()
 
 
+def gift_results_on() -> bool:
+    """Gift totals, each gift's Amazon Attribution link, the weekly report and the results by
+    creator (owner, 22 Dec 2026, part 4 of docs/plans/instagram-gift-go-live.md). Off until
+    INSTAGRAM_GIFT_RESULTS=on, and only while INSTAGRAM_GIFT_AMAZON is on. Run
+    new-database-sql/instagram_gift_results.sql first. Switched off, the figures and the question
+    about a typed gift cost disappear; saved links and reports stay stored."""
+    on = (os.environ.get("INSTAGRAM_GIFT_RESULTS") or "").strip().lower() in SWITCH_ON_WORDS
+    return on and gift_amazon_on()
+
+
 def gift_address_link_on() -> bool:
     """A creator's private address link: the public page /gift-address and its two calls (owner,
     22 Dec 2026, part 2 of docs/plans/instagram-gift-go-live.md). Off until

@@ -4,7 +4,27 @@ Status: approved 22 Dec 2026 (owner: "Approve, build part 1"). **Part 1 is built
 `INSTAGRAM_GIFT_SEND`, both off; tested against a fake Amazon only, SQL run 22 Dec 2026, not released. **Part 2 is built**
 (owner, 22 Dec 2026: "build part 2, the private address link") behind `INSTAGRAM_GIFT_ADDRESS_LINK`, off; its SQL file
 was run 22 Dec 2026; not released. **Part 3 is built** (owner, 22 Dec 2026: "build part 3, the Shipping gift items
-filter"); it needs no SQL, shows while `INSTAGRAM_GIFT_AMAZON` is on, and is not released. Part 4 is not built.
+filter"); it needs no SQL, shows while `INSTAGRAM_GIFT_AMAZON` is on, and is not released. **Part 4 is built** (owner,
+22 Dec 2026: "build part 4, the totals and Attribution") behind one more switch, `INSTAGRAM_GIFT_RESULTS`, off; its SQL file
+`instagram_gift_results.sql` is not run yet, and no real Attribution file has been tried. Not released.
+
+As built, part 4 (2.5, 2.6, 4.6) says these points more exactly:
+- A gift counts once Amazon has it, on its store's own day it was sent. Cancelled, refused and unfulfillable gifts count as
+  nothing; one that left and was lost or returned still counts. A gift without a price, a fee or US dollars is counted, left out
+  of the money, and named.
+- The results follow the gifts **sent** in the period and count everything they brought in so far, also later. A typed cost
+  nobody has explained counts beside the order; the round asks.
+- Changing a typed cost forgets the answer "it is the same gift", so the round asks again.
+- A round goes with its order: dated on the other side of the period's first day, its code sales still stand beside its order.
+- A creator without a link and without a code is "Not tracked"; what their gifts were worth still counts as cost.
+- The report's columns are found by name: campaign or ad group; clicks (click-throughs); purchases; units sold; product sales;
+  and, in a daily report, the date. The names come from the files the earlier creator app read in December 2026. The
+  period is typed, because the usual files hold no dates. Rows without any figure are skipped and counted; a file without one
+  of these figure columns, or with a cell that cannot be read (an Excel formula too), is refused whole, naming the column or row; other currencies are not added and are named.
+- The gift number may stand in the ad group or the campaign name. Links must be full amazon.com links with their `maas=` tag.
+- Known limit: a round with two gifts on either side of the period's first day shows all its code sales beside the second gift
+  only, because a code does not say which gift it belongs to. A longer period shows both.
+- Known limit: a forgotten creator's name comes back if somebody uploads an old report again.
 
 As built, part 3 (2.4) says these points more exactly:
 - The list holds gifts Amazon has: problems first, then the one sent longest ago, 15 a page. Tests, gifts still being
@@ -268,8 +288,8 @@ It replaces the earlier plan's `instagram_gift_amazon.sql`, which was never writ
 - Whole cents, rounded once. The product value is the price Amazon returned to the server, never one the browser sent, unless
   the person typed it; a typed price is marked.
 - Attribution reports: the same period uploaded again replaces the old figures; a period that partly overlaps one already
-  saved is refused with both dates, so no sale is counted twice. The file is read as data only, with a size limit. Its exact
-  columns are **not confirmed**: one real report from the owner is needed before part 4.
+  saved is refused with both dates, so no sale is counted twice. The file is read as data only, with a size limit. Its columns
+  come from the earlier creator app; one real report from the owner is still needed to confirm them.
 - Costs in a currency other than the quote's are not added; the order says so.
 - Money follows the existing Instagram rule: owners, admins and Full access see it. Others get the answer without it. The
   existing filter empties only net sales, so it is extended to every new fee, cost, worth and result field.
@@ -282,6 +302,7 @@ It replaces the earlier plan's `instagram_gift_amazon.sql`, which was never writ
 | `INSTAGRAM_GIFT_AMAZON` | Stock now and quotes | off |
 | `INSTAGRAM_GIFT_SEND` | Real orders and cancelling; needs the one above and the store's Amazon keys | off |
 | `INSTAGRAM_GIFT_ADDRESS_LINK` | The creator's page; needs `GIFT_ADDRESS_KEY` | off |
+| `INSTAGRAM_GIFT_RESULTS` (added with part 4) | Totals, Amazon links, the report, results by creator; needs `INSTAGRAM_GIFT_AMAZON` | off |
 
 With `INSTAGRAM_GIFT_SEND` off, the page is the test page. With it on, the page says so plainly, and the button reads "Send
 gift to Amazon". Turning it off stops new sends; orders already with Amazon keep their tracking and can still be cancelled.

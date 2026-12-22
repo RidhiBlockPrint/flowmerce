@@ -31,10 +31,21 @@ from zoneinfo import ZoneInfo
 
 from ..shipping.supabase import SupabaseError
 from ..sync.amazon_sp import AmazonError, SellingPartner
-from . import collab_service, collabs, data, gift_address, gift_amazon, gift_hold, gifts, service
+from . import (
+    collab_service,
+    collabs,
+    data,
+    gift_address,
+    gift_amazon,
+    gift_hold,
+    gift_links,
+    gifts,
+    service,
+)
 from . import creator_data as cdata
 from . import creator_frame as cf
 from . import gift_data as gdata
+from . import gift_result_data as rdata
 from . import gift_service as gs
 from .config import gift_send_on
 from .service import InputError
@@ -118,6 +129,7 @@ def send_gift(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
     agreed = _agreed(body, (address, note), _typed_prices(body))
     wanted = {"items": _lines(body, collab), "speed": gifts.speed(body.get("speed"))}
     amazon = _amazon(collab["store_id"])
+    gift_links.keep_answer_before_sending(collab, body, by)
     order, claimed = _claim(same, order_id, collab, wanted, by, now)
     if not claimed:
         return _answer(order, _already_text(order))
@@ -599,6 +611,8 @@ def before_forget(collab_ids: list[str], handle: str) -> None:
     except SupabaseError as e:
         if not gdata.not_set_up(e):
             raise
+        orders = []
+    rdata.forget([o["id"] for o in orders], handle)
     gift_address.forget(collab_ids)
 
 

@@ -22,7 +22,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Final
 
 from ..shipping.supabase import SupabaseError
-from . import collabs, data, gift_address, outreach_weeks, service, vetting, workflow
+from . import collabs, data, gift_address, gift_links, outreach_weeks, service, vetting, workflow
 from . import creator_data as cdata
 from . import creator_frame as cf
 from .config import TEAM_TIMEZONE
@@ -186,6 +186,8 @@ def update_collab(collab_id: str, body: dict[str, Any], by: str, now: datetime) 
     values = _collab_fields(body, frame, current)
     if not values:
         raise InputError(f"{_who_in(current)}: nothing to change.")
+    change = _collab_change(values)
+    values |= gift_links.answer_to_forget(current, values)
     saved = cdata.claim_collab(
         current["id"],
         service._version(body),
@@ -193,7 +195,7 @@ def update_collab(collab_id: str, body: dict[str, Any], by: str, now: datetime) 
     )
     if saved is None:
         raise cf.conflict(_who_in(current), cdata.collab(current["id"]) or current)
-    data.add_history(current["workspace_id"], "collab", current["id"], _collab_change(values), by)
+    data.add_history(current["workspace_id"], "collab", current["id"], change, by)
     return _collab_answer(current["id"], frame)
 
 
@@ -258,6 +260,7 @@ def _collab_answer(collab_id: str, frame: dict[str, Any]) -> dict[str, Any]:
         **frame,
         "collab": {**view, "code": sales},
         "address_link": gift_address.link_view(collab_id, datetime.now(UTC)),
+        "gifts": gift_links.round_section(r, sales),
         "history": data.history([collab_id]),
     }
 
@@ -302,10 +305,7 @@ def _results(
     sent in the period (`rounds`: the rounds of `_results_span`, read up to today)."""
     today = date.fromisoformat(frame["today"])
     first = today - timedelta(days=days - 1)
-    window_days = frame["timings"]["code_window_days"]
-    windows = collabs.code_windows(rounds, window_days)
-    sales, available = _period_sales(stores, rounds, windows, frame)
-    code = collabs.code_results(rounds, windows, sales)
+    code, available = period_code_results(stores, frame, rounds)
     return {
         "days": days,
         "first": first.isoformat(),
@@ -319,6 +319,16 @@ def _results(
         },
         "creators": _per_creator(rounds, code),
     }
+
+
+def period_code_results(
+    stores: list[dict[str, Any]], frame: dict[str, Any], rounds: list[dict[str, Any]]
+) -> tuple[dict[str, dict[str, Any]], bool]:
+    """Each round's code orders and net sales inside its window, by round id, and whether every
+    store's sales could be read. Also used by the results on Gift orders, so both pages agree."""
+    windows = collabs.code_windows(rounds, frame["timings"]["code_window_days"])
+    sales, available = _period_sales(stores, rounds, windows, frame)
+    return collabs.code_results(rounds, windows, sales), available
 
 
 def _period_sales(

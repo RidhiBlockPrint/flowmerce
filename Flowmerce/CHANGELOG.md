@@ -2,6 +2,32 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Instagram: what gifts cost and brought in, part 4 of real gifts; INSTAGRAM_GIFT_RESULTS, off)
+
+### Added
+- **Totals on Gift orders** (owner, 22 Dec 2026: "build part 4, the totals and Attribution";
+  `docs/plans/instagram-gift-go-live.md`, 2.5 and 2.6): gifts sent in 30, 90 or 365 days, products, Amazon's fees and the worth.
+  Costs typed by hand on older rounds stand beside them. A cancelled or never shipped gift counts as nothing; a lost one counts.
+- **Each gift's Amazon link.** The round's panel keeps the tagged Attribution link, with Copy Amazon link and Copy number, and
+  says when a gift shipped without one.
+- **Amazon sales report.** The weekly Attribution file is uploaded for its brand and days. The same days replace the earlier
+  report; overlapping days are refused. A name without a gift number can be linked by hand and stays linked.
+- **Results by creator**: Amazon sales and own-store code sales apart, minus what the gifts were worth. It says "not yet profit";
+  with the owner's percentage per brand it also shows an estimated profit.
+- `new-database-sql/instagram_gift_results.sql` and its rollback. Not run yet.
+
+### Changed
+- With the switch on, a round with a gift cost typed by hand asks once, before its gift is sent, whether that is the same gift.
+- Forget a creator also deletes their Amazon links and empties their names in the reports; the figures stay.
+
+### Fixed
+- People with View access to Instagram, and no Full access to Instagram or Home, still got code sales and typed gift costs on
+  Collaborations, a round and a creator. The server now empties them there too, as the owner decided for Instagram money. This
+  part has no switch.
+
+Not checked: a real Attribution file (the column names come from the earlier creator app), the SQL on any database, a real phone.
+Way back: switch `INSTAGRAM_GIFT_RESULTS` off.
+
 ## 2026-12-22 (Instagram content engine part C: final pack, Amazon links, fewer clicks; behind INSTAGRAM_CONTENT_ENGINE, off)
 
 ### Added

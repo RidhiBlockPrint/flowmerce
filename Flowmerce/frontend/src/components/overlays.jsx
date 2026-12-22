@@ -60,9 +60,9 @@ export function Dialog({ title, sub, children, footer, onClose, wide, labelledBy
     </div>, document.body);
 }
 /** Confirmation for actions with consequences. With `phrase`, the user must type it exactly. */
-export function ConfirmDialog({ title, children, confirmLabel, danger, phrase, onConfirm, onClose, busy, extra }) {
+export function ConfirmDialog({ title, children, confirmLabel, danger, phrase, onConfirm, onClose, busy, blocked = false, extra }) {
     const [typed, setTyped] = useState('');
-    const ok = !phrase || typed.trim() === phrase;
+    const ok = !blocked && (!phrase || typed.trim() === phrase); // blocked: a question in the dialog has no answer yet
     return (<Dialog title={title} onClose={onClose} footer={<>
         <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
         <Button variant={danger ? 'danger' : 'primary'} onClick={() => onConfirm(typed.trim())} disabled={!ok} loading={busy}>{confirmLabel}</Button>
