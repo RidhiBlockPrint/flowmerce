@@ -147,6 +147,29 @@ def test_only_full_creative_access_looks_through_dropbox(
     assert client.get("/api/creative/video?ad=1").json() == {"may": level == "full"}
 
 
+@pytest.mark.parametrize(("level", "status"), [("view", 403), ("full", 200)])
+def test_only_who_may_change_the_board_searches_footage_and_products(
+    app: Any, monkeypatch: pytest.MonkeyPatch, level: str, status: int
+) -> None:
+    from flowmerce.modules.creative import api, footage, product_facts
+
+    client = local_client(app)
+    monkeypatch.setenv("CREATIVE_TO_MAKE", "on")
+    monkeypatch.setenv("CREATIVE_FOOTAGE", "on")
+    person = {"access": {"role": "member", "levels": {"creators": level}}}
+    monkeypatch.setattr(api, "require_perm", lambda *_: person)
+    monkeypatch.setattr(footage, "search", lambda _q: [])
+    monkeypatch.setattr(product_facts, "search", lambda _b, _q: [])
+    monkeypatch.setattr(footage, "picture", lambda *a: str(a[3]).encode())
+    assert client.get("/api/creative/board/footage?q=hem").status_code == status
+    assert client.get("/api/creative/board/products?q=floral").status_code == status
+    thumb = client.get("/api/creative/board/c1/thumb?path=/a.jpg")
+    assert thumb.text == str(level == "full")
+    monkeypatch.setenv("CREATIVE_FOOTAGE", "")
+    assert client.get("/api/creative/board/footage?q=hem").status_code == 404
+    assert client.get("/api/creative/board/c1/thumb?path=/a.jpg").status_code == 404
+
+
 def test_creative_insights_rejects_a_badly_formed_date(app: Any) -> None:
     response = local_client(app).get(
         "/api/creative/insights?brand=ridhi&from=not-a-date&to=2026-01-07"

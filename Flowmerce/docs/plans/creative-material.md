@@ -6,7 +6,7 @@ Meta, Shopify, Dropbox or Judge.me.
 | Part | What | Switch | SQL file (run it first) | State |
 |---|---|---|---|---|
 | A | What happens in a winner's video | `CREATIVE_VIDEO_DETAILS` | `creative_video_details.sql` | Built 22 Dec 2026, off everywhere, SQL not run |
-| B | Footage and product facts on a brief | `CREATIVE_FOOTAGE` | `creative_footage.sql` | Being built |
+| B | Footage and product facts on a brief | `CREATIVE_FOOTAGE` | `creative_footage.sql` | Built 22 Dec 2026, off everywhere, SQL not run |
 | C | Customer words from reviews | `CREATIVE_REVIEWS` | `creative_reviews.sql` | Being built |
 
 ## The five decisions (owner, 22 Dec 2026)
@@ -35,6 +35,15 @@ Meta, Shopify, Dropbox or Judge.me.
 - **Too long.** A video of about 4 minutes or more, or a file over 500 MB, is refused.
 - **Failures.** A failed reading says why and can be started again. Money is set aside before Google is asked, and given back when
   nothing was charged.
+
+## Part B: footage and product facts
+- **Footage.** The brief searches the names of pictures and videos in Dropbox, inside the folder the blog's picker may read. It keeps
+  the place and the name, at most 30 files a brief. A file moved or renamed later has to be attached again.
+- **Product.** A person chooses it; a version of an ad brings the ad's own product. Price, sizes and photos come from Shopify when
+  the person presses the button, and are kept with their date. Units sold are counted from the orders of the last 90 store days,
+  without test, cancelled, fully refunded and re-shipped orders. A part refund still counts, as on Instagram's best-sellers.
+- **Who.** Searching and changing need full access to the board. Others see what is attached.
+- **Speed.** A brief with a product opens in about 0.64 s on the local app, over the 0.5 s aim, because the units are counted fresh.
 
 ## Going back
 Switch the part off: the pages are as before and what was saved stays stored. The `_rollback.sql` files remove the new tables and

@@ -35,6 +35,7 @@ from ..shipping.supabase import SupabaseError
 from . import (
     agent,
     board,
+    footage,
     makers,
     products,
     service,
@@ -265,7 +266,13 @@ def _full(
     offer: str,
     today: date,
 ) -> dict[str, Any]:
-    seen = _in_meta(brand, [card])
+    seen, video, material = service._side_by_side(
+        lambda: _in_meta(brand, [card]),
+        # The original shot by shot, while CREATIVE_VIDEO_DETAILS is on; no money in it.
+        lambda: video_details.of_original(brand, _original(card)),
+        # Its footage and product, while CREATIVE_FOOTAGE is on: a price, never spend.
+        lambda: footage.shown(brand, card),
+    )
     brief = card["brief"]
     live = seen["ads"].get(board.live_ad(card, seen["made"]) or "") or {}
     block = {"confirmed_claims": sorted(confirmed), "claims_live_offer": offer}
@@ -275,8 +282,8 @@ def _full(
         "brief": brief,
         # Beside the brief stands the ad to work from, also once the new one is live.
         "adPicture": (seen["ads"].get(_original(card) or "") or {}).get("thumbnail_url"),
-        # The original shot by shot, while CREATIVE_VIDEO_DETAILS is on; no money in it.
-        "video": video_details.of_original(brand, _original(card)),
+        "video": video,
+        "material": material,
         "words": card.get("words"),
         "wordsBy": card.get("words_by"),
         "approvedBy": card.get("approved_by"),
@@ -350,7 +357,9 @@ def _start_version(brand: str, item_id: str, ad_id: str, by: str) -> Card:
     block, row = versions.one_version(brand, item_id, ad_id)
     if row["in_meta"]:
         raise BoardError(f"{row['version_id']} is already in Meta: choose another version.")
-    photos = _photos(brand, block, row)
+    by_handle = products.by_handle(brand)
+    handles = _handles(by_handle, block, row)
+    photos = _photos(by_handle, handles)
     words = {k: row.get(k) for k in ("words", "words_status", "approved_by", "approved_at")}
     words["words_by"] = row.get("words_from")
     if row["words_by"] == "rule":  # Flowmerce's own fixed words need nobody's approval
@@ -360,19 +369,30 @@ def _start_version(brand: str, item_id: str, ad_id: str, by: str) -> Card:
         board.VERSION,
         item_id,
         f"{row['version_id']}: {row['label']}",
-        board.version_brief(block, row, photos),
+        # The product to show too, so its price and sizes can stand on the brief (footage.py).
+        board.version_brief(block, row, photos) | {"productHandle": handles[0]},
         words,
         by,
     )
 
 
-def _photos(brand: str, block: Mapping[str, Any], row: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The store's own photos of the winner's product, and of the other print of a print swap."""
-    by_handle = products.by_handle(brand)
-    wanted = [by_handle.get(str(block.get("product_handle") or ""))]
-    if row["type"] == "print_swap":
-        title = str(row.get("words") or "").removeprefix("Print to use: ")
-        wanted.insert(0, next((p for p in by_handle.values() if p.get("title") == title), None))
+def _handles(
+    by_handle: Mapping[str, dict[str, Any]], block: Mapping[str, Any], row: Mapping[str, Any]
+) -> list[str | None]:
+    """The products of a version, the one to show first: the winner's own; of a print swap the
+    other print (None when it is not in the store's list) and then the winner's."""
+    own = block.get("product_handle")
+    if row["type"] != "print_swap":
+        return [own]
+    title = str(row.get("words") or "").removeprefix("Print to use: ")
+    return [next((h for h, p in by_handle.items() if p.get("title") == title), None), own]
+
+
+def _photos(
+    by_handle: Mapping[str, dict[str, Any]], handles: list[str | None]
+) -> list[dict[str, Any]]:
+    """The store's own photo of each product."""
+    wanted = [by_handle.get(h or "") for h in handles]
     return [
         {"title": p.get("title"), "url": p["image_url"], "page": p.get("url")}
         for p in wanted
@@ -495,7 +515,8 @@ def change(
     brand: str, card_id: str, body: Mapping[str, Any], people: list[dict[str, Any]], by: str
 ) -> dict[str, Any]:
     """One change of a card, made from the state the person saw (`seen`): `owner`, `due`, `words`,
-    `note`, `kind`, `approve`, `move` or `liveAd`. Returns the card's page again."""
+    `note`, `kind`, `approve`, `move`, `liveAd`, `footage` or `product`. Returns the card's page
+    again."""
     products.require_live("Changing a card")
     card = _card(brand, card_id)
     if str(body.get("seen") or "") != str(card["updated_at"]):
@@ -608,6 +629,21 @@ def _live(brand: str, card: Card, value: Any, people: list[dict[str, Any]], by: 
     return {"live_ad_id": ad_id}, f"Live: ad {ad_id} linked"
 
 
+def _footage(brand: str, card: Card, value: Any, people: list[dict[str, Any]], by: str) -> Change:
+    _not_finished(brand, card)
+    return footage.changed(card, value, by)
+
+
+def _product(brand: str, card: Card, value: Any, people: list[dict[str, Any]], by: str) -> Change:
+    _not_finished(brand, card)
+    return footage.product_chosen(brand, card, value)
+
+
+def _not_finished(brand: str, card: Card) -> None:
+    if _stage(card, _in_meta(brand, [card])) in (board.LIVE, board.DROPPED):
+        raise BoardError(f'"{card["title"]}" is finished, so its material stays as it is.')
+
+
 _CHANGES: dict[str, Callable[[str, Card, Any, list[dict[str, Any]], str], Change]] = {
     "owner": _owner,
     "due": _due,
@@ -617,6 +653,8 @@ _CHANGES: dict[str, Callable[[str, Card, Any, list[dict[str, Any]], str], Change
     "approve": _approve,
     "move": _move,
     "liveAd": _live,
+    "footage": _footage,
+    "product": _product,
 }
 
 

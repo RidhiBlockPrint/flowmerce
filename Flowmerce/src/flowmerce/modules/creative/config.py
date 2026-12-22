@@ -201,6 +201,15 @@ def video_details_on() -> bool:
     return flag in ("on", "1", "true", "yes")
 
 
+def footage_on() -> bool:
+    """Footage from Dropbox and the product's price, sizes, photos and units sold on a brief (step 4
+    of the Creative redesign, part B, owner 22 Dec 2026; footage.py, product_facts.py). Off until
+    CREATIVE_FOOTAGE=on: run new-database-sql/creative_footage.sql first, then switch it on locally,
+    then on the Droplet. Removing it undoes it: what was attached stays stored."""
+    flag = (os.environ.get("CREATIVE_FOOTAGE") or "").strip().lower()
+    return flag in ("on", "1", "true", "yes")
+
+
 def winners_on() -> bool:
     """Creative Strategist > Winners (step 3 of the Creative redesign, owner 22 Dec 2026;
     winners.py, docs/plans/creative-winners-and-to-make.md): a picture card per creative with what

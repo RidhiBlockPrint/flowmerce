@@ -270,6 +270,33 @@ def list_products(b: BrandConfig) -> Listing:
     return out
 
 
+PRODUCT_DETAILS = """query($handle: String!) {
+  shop { currencyCode }
+  productByIdentifier(identifier: {handle: $handle}) {
+    id
+    priceRangeV2 { minVariantPrice { amount } maxVariantPrice { amount } }
+    variants(first: 100) { pageInfo { hasNextPage } nodes { title price selectedOptions { name value } } }
+    media(first: 6) { nodes { preview { image { url } } } }
+  }
+}"""
+
+
+def product_details(b: BrandConfig, handle: str) -> dict[str, Any] | None:
+    """One product's price, sizes and first photos, for Creative's briefs (owner, 22 Dec 2026). Read-only. None when
+    the store has no such product. The price range is of the whole product; the variants are the first 100, and `more`
+    says there are others."""
+    d = _gql(b, PRODUCT_DETAILS, {"handle": handle})
+    p = d["productByIdentifier"]
+    if not p:
+        return None
+    photos = [((m.get("preview") or {}).get("image") or {}).get("url") for m in p["media"]["nodes"]]
+    prices = p["priceRangeV2"]
+    return {"id": p["id"], "currency": d["shop"]["currencyCode"], "photos": [u for u in photos if u],
+            "priceFrom": prices["minVariantPrice"]["amount"], "priceTo": prices["maxVariantPrice"]["amount"],
+            "more": p["variants"]["pageInfo"]["hasNextPage"],
+            "variants": [{"title": v["title"], "price": v["price"], "options": v["selectedOptions"]} for v in p["variants"]["nodes"]]}
+
+
 # Blog revenue (owner, 7 Dec 2026): which orders came from customers who visited a blog article first. Read-only.
 # A journey lists the customer's visits before the order; the first 10 are enough (the check of 7 Dec found blog
 # visits at most 8 days before the order). Needs read_orders; without read_all_orders Shopify shows only 60 days.

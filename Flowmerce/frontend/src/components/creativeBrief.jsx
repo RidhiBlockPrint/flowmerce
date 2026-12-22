@@ -8,6 +8,7 @@ import { api, qs, useApi } from '../lib/api';
 import { useApp } from '../lib/app';
 import { fmtDateTime } from '../lib/format';
 import { boardChangeable, changeOf, dueNote, moveLabel, needsLine, STAGE_NAME } from '../lib/creativeBoard';
+import { Footage, ProductFacts } from './creativeFootage';
 import { CheckedPill, ShotList } from './creativeVideoDetails';
 import { AdPicture } from './creativeWinners';
 import { Icon } from './Icon';
@@ -51,13 +52,16 @@ export function CardBrief({ brand, id, today, notes, onClose }) {
           <WhatToMake c={c} locked={locked} save={save}/>
           <Words key={`${c.words ?? ''}`} c={c} locked={locked} busy={busy} save={save}/>
           {c.video ? <Card title="The original, shot by shot" actions={<CheckedPill checked={c.video.checked}/>}><ShotList details={c.video}/></Card> : null}
+          {c.material ? (<>
+              <Footage brand={brand} c={c} locked={locked} busy={busy} save={save}/>
+              <ProductFacts brand={brand} c={c} locked={locked} busy={busy} save={save}/></>) : null}
           {c.brief.production ? <Production c={c} notes={notes}/> : null}
-          <div className="cb-history-card"><History lines={c.history}/></div>
+          {c.material ? null : <div className="cb-history-card"><History lines={c.history}/></div>}
         </div>
         <div className="col" style={{ gap: 16 }}>
           <Work c={c} today={today} locked={locked} busy={busy} save={save}/>
           <Card title="What the words may claim"><ul className="cc-list ok" style={{ margin: 0 }}>{c.claims.map((x) => <li key={x}>{x}</li>)}</ul></Card>
-          <Material c={c}/>
+          {c.material ? <div className="cb-history-card"><History lines={c.history}/></div> : <Material c={c}/>}
         </div>
       </div>
     </>);

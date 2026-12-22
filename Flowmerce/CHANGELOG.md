@@ -2,6 +2,18 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Creative: footage and product facts on a brief, redesign step 4 part B; CREATIVE_FOOTAGE, off)
+
+### Added
+- **Footage** (owner, 22 Dec 2026: "Approve as listed"; `docs/plans/creative-material.md`). A To make brief finds pictures and
+  videos in Dropbox by name and keeps up to 30 of them as links. The files stay in Dropbox.
+- **Product.** A brief can be given a product, and shows its price, sizes, up to 6 store photos and how many were sold in the last
+  90 store days. Price, sizes and photos are read from Shopify when a person asks, with the date shown. No spend, no revenue.
+- `new-database-sql/creative_footage.sql` and its rollback: four optional columns. Not run yet.
+
+Opening a brief with a product takes about 0.64 s on the local app (0.31 s without): the units are counted from the orders each
+time. Not checked: a real phone, the SQL on the real database. Way back: switch `CREATIVE_FOOTAGE` off.
+
 ## 2026-12-22 (Creative: what happens in a winner's video, redesign step 4 part A; CREATIVE_VIDEO_DETAILS, off)
 
 ### Added

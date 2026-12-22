@@ -27,8 +27,10 @@ from . import (
     cards,
     competitor_ads,
     creators,
+    footage,
     generate,
     makers,
+    product_facts,
     products,
     review,
     screenshots,
@@ -46,6 +48,7 @@ from .config import (
     creative_client,
     creative_schema,
     creators_on,
+    footage_on,
     store_for,
     tag_details_on,
     to_make_on,
@@ -58,6 +61,7 @@ creative = APIRouter(prefix="/api/creative")
 # still reads them, e.g. for tagging and the AI pack).
 _PAGE_SKIPS = frozenset(
     {"note", "url", "workspace_id", "store_id", "synced_at", "tagged_at", "model"}
+    | {"facts", "facts_at"}
 )
 
 # One shared JSON-body marker for the write routes (FastAPI reads the request body into it).
@@ -521,6 +525,47 @@ def get_board_choices(request: Request, ad: str, brand: str = "ridhi") -> dict[s
     return _call(lambda: cards.choices(brand, ad))
 
 
+def _footage_on(user: dict[str, Any]) -> None:
+    """Only people who can change the board search Dropbox and the products (owner, 22 Dec 2026)."""
+    _board_on()
+    if not footage_on():
+        raise HttpError(404, "Footage is switched off (CREATIVE_FOOTAGE).", "switched_off")
+    if not _may_fill(user):
+        raise HttpError(403, "Your role can read the board, not change it.", "forbidden")
+
+
+def _may_fill(user: dict[str, Any]) -> bool:
+    return refusal(user.get("access"), "POST", "/api/creative/board") is None
+
+
+@creative.get("/board/footage")
+def get_board_footage(request: Request, q: str = "") -> dict[str, Any]:
+    """Pictures and videos in Dropbox whose name has these words."""
+    _footage_on(require_perm(request, "view"))
+    return {"files": _call(lambda: footage.search(q[:200]))}
+
+
+@creative.get("/board/products")
+def get_board_products(request: Request, q: str = "", brand: str = "ridhi") -> dict[str, Any]:
+    """The store's active products whose title has these words."""
+    _footage_on(require_perm(request, "view"))
+    return {"products": _call(lambda: product_facts.search(brand, q[:200]))}
+
+
+@creative.get("/board/{card_id}/thumb")
+def get_board_thumb(
+    request: Request, card_id: str, path: str, brand: str = "ridhi"
+) -> Response:
+    """A small picture of a Dropbox file: any for those who may search, else an attached one."""
+    user = require_perm(request, "view")
+    _board_on()
+    if not footage_on():
+        raise HttpError(404, "Footage is switched off (CREATIVE_FOOTAGE).", "switched_off")
+    data = _call(lambda: footage.picture(brand, card_id, path[:1000], _may_fill(user)))
+    headers = {"Cache-Control": "private, max-age=3600"}
+    return Response(content=data, media_type="image/jpeg", headers=headers)
+
+
 @creative.get("/board/{card_id}")
 def get_board_card(request: Request, card_id: str, brand: str = "ridhi") -> dict[str, Any]:
     """The one-page brief of a card, with the people who can be given the work."""
@@ -545,8 +590,8 @@ def post_board(
 def patch_board(
     request: Request, card_id: str, brand: str = "ridhi", body: dict[str, Any] = _BODY
 ) -> dict[str, Any]:
-    """One change of a card: {"seen", and one of owner, due, words, note, kind, approve, move or
-    liveAd}."""
+    """One change of a card: {"seen", and one of owner, due, words, note, kind, approve, move,
+    liveAd, footage or product}."""
     user, by = _user(request)
     _board_on()
     owners = _owners(user)

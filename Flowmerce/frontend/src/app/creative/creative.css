@@ -66,3 +66,14 @@
 .cv-files li > span:not(.cv-nopic), .cv-file > span:not(.cv-nopic) { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; font-size: 13.5px; }
 .cv-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
 @media (max-width: 680px) { .cv-shots li { grid-template-columns: minmax(0, 1fr); gap: 2px; } .cv-files li, .cv-file { grid-template-columns: 72px minmax(0, 1fr); } .cv-files li .btn, .cv-file .btn { grid-column: 1 / -1; min-height: 40px; } }
+/* Footage and product facts on a brief (step 4, part B) */
+.cf-clips { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.cf-clips li { display: grid; grid-template-rows: auto 1fr auto; gap: 6px; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.cf-clips img, .cf-clips .cv-nopic { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: contain; border-radius: 10px; background: var(--surface-3); }
+.cf-sizes { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); column-gap: 20px; font-size: 13.5px; }
+.cf-photos { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.cf-sizes > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid var(--line-2); }
+.cf-sizes dd { margin: 0; font-variant-numeric: tabular-nums; }
+.cf-found { list-style: none; margin: 0; padding: 0; display: grid; }
+.cf-found button { width: 100%; min-height: 40px; padding: 8px 0; border: 0; border-top: 1px solid var(--line-2); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cf-found button:hover, .cf-found button:focus-visible { text-decoration: underline; }
