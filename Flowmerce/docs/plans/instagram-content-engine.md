@@ -6,7 +6,7 @@ United States and from there should be able to get ideas for our page content fo
 to automate and reduce the human efforts of heavy research."
 
 **Status: E1-E8 approved as recommended (owner, 22 Dec 2026); the sample was made (section 11); part A is built (owner,
-22 Dec 2026: "Yes, build part A"; section 12), off everywhere, its SQL not run. Parts B, C and D wait for the owner's
+22 Dec 2026: "Yes, build part A"; section 12), off everywhere, its SQL run the same day. Parts B, C and D wait for the owner's
 yes.** It builds on the Content board (`instagram-content-board.md`) and the calmer post panel
 (`instagram-post-panel.md`).
 
@@ -304,5 +304,5 @@ Different from the plan above:
 - A try after a failed read starts from the study already paid for; "Read again" after a finished week studies afresh.
 - With the switch off, none of Flowmerce's ideas is in the Idea bank. A passed idea brought back is the team's own.
 
-To switch it on: run `instagram_content_engine.sql`, set `INSTAGRAM_CONTENT_ENGINE=on`, then press "Read now" on
+To switch it on (`instagram_content_engine.sql` was run on 22 Dec 2026): set `INSTAGRAM_CONTENT_ENGINE=on`, then press "Read now" on
 Content for the first read (about $2 to $3), or wait for Monday where the jobs run.

@@ -41,7 +41,7 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   a read that lost the week to a newer one stops before it writes another idea list.
 - `seo/integrations/claude_search.py`: Claude's web search as a helper, limited per call, US location.
 - SQL `new-database-sql/instagram_content_engine.sql` (one new table, 12 optional columns on `ig_idea`) and its rollback.
-  Not run yet.
+  Run on the live database on 22 Dec 2026 at the owner's yes; the 22 ideas there were unchanged.
 
 ### Changed
 - The Claude budget counts the web search fee ($0.01 a search) and shows Instagram ideas as a line of its own. The rule
