@@ -7,7 +7,8 @@ to automate and reduce the human efforts of heavy research."
 
 **Status: E1-E8 approved as recommended (owner, 22 Dec 2026); the sample was made (section 11); part A is built (owner,
 22 Dec 2026: "Yes, build part A"; section 12), off everywhere, its SQL run the same day; part B is built (owner, 22 Dec 2026:
-"Build part B"; section 13), off everywhere, its SQL run the same day. Parts C and D wait for the owner's yes.** It builds on the Content board (`instagram-content-board.md`) and the calmer post panel
+"Build part B"; section 13), off everywhere, its SQL run the same day. Part C is
+built (22 Dec 2026, section 14), off everywhere, its SQL run the same day. Part D waits for the Instagram token.** It builds on the Content board (`instagram-content-board.md`) and the calmer post panel
 (`instagram-post-panel.md`).
 
 ## 1. What it means
@@ -348,9 +349,10 @@ At Post each part has a Copy button; saving the Instagram link closes Post and a
 
 One pack is one Claude call, about $0.10 (section 7 guessed $0.07), and a second one only when a check fails. At most three a post.
 
-**The Amazon count** (22 Dec 2026, read through our own app): Ridhi Block Print has 696 products in the shop, 498 with an
-Amazon number and 427 of those with stock at Amazon; Cotton Print Club has 387, 338 and 292. Nobody has checked that
-each number opens the right listing, so the post asks the person to open the link once.
+**The Amazon count** (22 Dec 2026, active products in the ERP): Ridhi Block Print has 672, 500 of them with an Amazon number
+and 431 of those with stock at Amazon; Cotton Print Club has 312, 306 and 287. (A first count said 696, 498 and 427, and 387,
+338 and 292: it used the office computer's product list of 9 Dec, which still held products that are drafts now.) Nobody has
+checked that each number opens the right listing, so the post asks the person to open the link once.
 
 Different from the plan above, or decided while building:
 - **The same switch as parts A and B**, and new tables of its own (`ig_pack`, one row a post; `ig_amazon_link`).
@@ -371,7 +373,7 @@ Different from the plan above, or decided while building:
 - **Money for packs still owed is kept before ideas and scripts are written:** $0.10 for each post with a Flowmerce script that goes
   out within the next 7 days and has no pack yet (not for a Story, or a post already approved or posted).
 
-To use it: as in section 12, and first run `new-database-sql/instagram_final_pack.sql` (**not run yet**; until then the post
-names the file, writes no pack, and still closes its steps from the two links). Not tried yet: a real Claude pack, and a real Amazon link opened from a post.
+To use it: as in section 12, with `new-database-sql/instagram_final_pack.sql` (**run 22 Dec 2026**: two empty tables, one view, 61 posts
+unchanged; both links read through our own code in under 0.4 s). Not tried yet: a real Claude pack, and a real Amazon link opened from a post.
 **Way back:** switch off (the words stay in the usual boxes), or `instagram_final_pack_rollback.sql`, which deletes the packs and
 the pasted Amazon addresses and leaves the posts.

@@ -37,7 +37,8 @@ Way back: switch `INSTAGRAM_GIFT_RESULTS` off.
 - **Two links instead of five boxes** at Shoot and Editing: the raw clips' folder and the final cut.
 - **The Amazon link of a post**: the product's own listing while Amazon has stock, a tagged link somebody pasted, or the brand's
   Amazon store page with the reason.
-- `new-database-sql/instagram_final_pack.sql` (tables `ig_pack`, `ig_amazon_link`, view `ig_amazon_listing`) and its rollback. Not run yet.
+- `new-database-sql/instagram_final_pack.sql` (tables `ig_pack`, `ig_amazon_link`, view `ig_amazon_listing`) and its rollback. Run
+  22 Dec 2026 at the owner's yes: 61 posts unchanged.
 
 ### Changed
 - With the switch on: saving the final cut closes Idea, Script, Shoot and Editing, and saving the Instagram link closes Post and any
