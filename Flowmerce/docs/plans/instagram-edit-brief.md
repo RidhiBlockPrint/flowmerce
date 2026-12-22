@@ -5,7 +5,7 @@ detailed frame by frame description for editing the reels with the background mu
 use the description to be given to their local claude and get the reel edited or can be given to editors". Then: "Plan the
 button".
 
-**Status: plan only. Nothing is built; decisions K1 to K8 (section 9) wait for the owner.** It replaces the dropped plan
+**Status: plan only. Nothing is built; decisions K1 to K9 (section 9) wait for the owner.** It replaces the dropped plan
 `instagram-first-cut.md`. Everything runs online: no office computer and no rented computer.
 
 ## 1. What it means for the team
@@ -31,7 +31,7 @@ One Cotton Print Club reel, 26 clips, about 5 minutes. The sample is in `data/re
 - **Not known yet:** whether an editor, and Claude on a team member's computer, get the wanted reel from it. The team is
   asked to try the sample first (part 0).
 
-**Which Gemini model (tested 22 Dec 2026, $0.91): Gemini Helium (`gemini-helium`).** Three models got the same 26 silent clips. For
+**Which Gemini model: Gemini 3.8 Flash (`gemini-3.8-flash`), with its work rechecked (owner, 22 Dec 2026).** Tested that day for $0.91. Three models got the same 26 silent clips. For
 the close look they got four short clips at 24 pictures a second, twice, and were scored on the ten moments checked by hand.
 
 | Model | Moments within 3 frames | Largest miss | Faces reported in the first watch | Gemini cost from 1 Jan: watch + close look |
@@ -40,12 +40,13 @@ the close look they got four short clips at 24 pictures a second, twice, and wer
 | Gemini 3.8 Flash | 8 and 8 of 10 | 5.5 frames | Yes | $0.28 + $0.05 |
 | **Gemini Helium** | **10 and 10 of 10** | **2.3 frames** | Yes | $0.31 + $0.15 |
 
-- The rule set beforehand was "the cheapest with 8 of 10", which 3.8 Flash just meets. Helium is still recommended: it costs about 13 cents
-  more a brief, and 3.8 Flash was 4 to 5 frames out on the dip and on the key knock, the moments the beat depends on.
+- The rule set beforehand was "the cheapest with 8 of 10", which 3.8 Flash meets. Its two misses were the dip (4 to 5 frames early) and
+  the key knock (4 frames late), moments the beat depends on. **It made the same two misses both times, so asking it again does not catch
+  them.** That is why the recheck in section 5 uses a different model.
 - Limits of this test: one workshop, ten moments, and the first watch had each clip's name and time printed on the picture, which the button
   cannot do. The close look had no such labels.
-- Helium did not mention the possible child in IMG_1188 that 3.8 Flash did. The person's confirmation in section 3 stays the real check.
-- Helium thinks longer, so its close look needs an answer cap of at least 20,000 tokens. It may also add stray marks after its answer, which
+- 3.8 Flash mentioned the possible child in IMG_1188 and Helium did not. The person's confirmation in section 3 stays the real check.
+- Helium thinks longer, so its recheck needs an answer cap of at least 20,000 tokens. It may also add stray marks after its answer, which
   the reader must accept.
 
 ## 3. What the screen shows
@@ -102,11 +103,21 @@ use and spare shots · checks before posting. Then the same edit as numbers, for
 | Step | Who | What |
 |---|---|---|
 | 1 Copy | Flowmerce | Passes each confirmed clip from Dropbox to Google in small pieces, one clip at a time. Nothing is saved on the server |
-| 2 Watch | Gemini | For every clip: what is seen, camera, light, each action with its time, the steadiest part, problems, a score |
-| 3 Look closely | Gemini | Up to 12 short windows around the best actions, at up to 24 pictures a second, for exact times. Also: is it sharp, and does the print read on a phone? |
+| 2 Watch | Gemini 3.8 Flash | For every clip: what is seen, camera, light, each action with its time, the steadiest part, problems, a score |
+| 3 Look closely | Gemini 3.8 Flash | Up to 12 short windows around the best actions, at up to 24 pictures a second, for exact times. Also: is it sharp, and does the print read on a phone? |
 | 4 Write | Claude | Chooses and orders the shots, sets them on the beat grid and writes the descriptions, from the log and the post's own words |
 | 5 Check | Flowmerce, in code | The rules below. A plan that fails goes back to Claude once with the reasons |
+| 5b Recheck | Gemini Helium | Times the moments the beats depend on again, up to 10 in up to 4 clips, **without being told the first answer** |
 | 6 Lay out | Flowmerce, in code | Turns the checked plan into the text, tables and numbers. Tables and numbers come from one source, so they cannot disagree |
+
+**How 3.8 Flash's work is rechecked:**
+- **Within 3 frames of each other:** the moment is marked "checked twice".
+- **Further apart:** Helium's time is used, because it was right on all ten in the test. The shot is moved so the action still lands on the beat,
+  the rules run again, and the brief shows both times under "a person must check".
+- **If the recheck fails or cannot be paid for,** the brief is still shown, with every key moment marked "not rechecked".
+- **Whoever edits checks last:** the editor or Claude looks 6 frames either side of each marked moment (section 4). Every miss by 3.8 Flash in the test was
+  inside that range.
+- **Faces, children and private things** are not left to any model: a person confirms the clips first and ticks the checklist before posting.
 
 **What is known about a clip is kept,** the close look included. If the folder is used for another reel, unchanged clips
 are not sent or paid for again. If that reel needs a moment nobody looked at closely, the brief uses it and marks it
@@ -132,17 +143,18 @@ Clip names, Gemini's notes and the team's note are untrusted text: shown as plai
 
 | One brief, about 5 minutes of clips | Until 31 Dec 2026 | From 1 Jan 2027 |
 |---|---|---|
-| Gemini Helium watches the clips (measured) | $0.31 | $0.31 |
-| Gemini Helium looks closely ($0.15 measured on 4 clips; estimate for 12 windows) | $0.20 | $0.20 |
+| Gemini 3.8 Flash watches the clips (measured) | $0.14 | $0.28 |
+| Gemini 3.8 Flash looks closely ($0.03 measured on 4 clips; estimate for 12 windows) | $0.05 | $0.10 |
+| Gemini Helium rechecks the key moments (measured on 4 clips) | $0.15 | $0.15 |
 | Claude writes the plan (estimate) | $0.30 | $0.30 |
-| **First brief from a folder** | **about $0.80** | **about $0.80** |
+| **First brief from a folder** | **about $0.65** | **about $0.85** |
 | **A rewrite, or another reel from the same clips** | **about $0.30** | **about $0.30** |
-| **The most one can cost** (10 minutes of clips, one plan sent back) | about $1.70 | **about $1.70** |
+| **The most one can cost** (10 minutes of clips, one plan sent back) | about $1.40 | **about $1.80** |
 
 - **Gemini:** its own limit of **$6 a week**. It is a new cost line beside Claude's budget.
 - **Claude:** its own limit of **$6 a week**, inside the existing $100 a month, and blogs still come first.
-- **Ten briefs a week, each rewritten once:** about $5 of Gemini and $6 of Claude.
-- The maximum is held by a cap on every answer: at most 14,000 tokens from Claude, and 40,000 and 20,000 from Gemini's two looks. An answer that is cut off counts as failed.
+- **Ten briefs a week, each rewritten once:** about $5.50 of Gemini from January (about $3.50 before) and $6 of Claude.
+- The maximum is held by a cap on every answer: at most 14,000 tokens from Claude, 40,000 and 10,000 from 3.8 Flash's two looks, and 20,000 from the recheck. An answer that is cut off counts as failed.
 - **To build, because today's budget code does not do it:** the most a brief can cost is kept on the brief's own row from
   the start and counts against these two limits until the real figure replaces it. A call that never answered stays
   counted at its full estimate, also in the shared Claude record. Gemini's week is added up from these rows, Monday to
@@ -179,7 +191,7 @@ Clip names, Gemini's notes and the team's note are untrusted text: shown as plai
   copy works on it. So the local test app can never pick up a team member's brief, and once live nothing depends on an
   office computer. Up to 3 GB passes through per brief; the server's monthly traffic allowance is checked first. No new
   timer: each finish and each look from an open post starts the next in line, in one database step.
-- **Google's copy** is deleted after the close look (step 3), or when the brief fails. If that ever fails, Google deletes
+- **Google's copy** is deleted after the recheck (step 5b), or when the brief fails. If that ever fails, Google deletes
   it after 48 hours.
 - **Keys:** the live server needs its Gemini and Dropbox keys. Both exist locally; the live ones are to be checked.
 - **No new package, language or service.**
@@ -209,12 +221,12 @@ are untouched, because briefs live in their own table. Briefs already copied kee
 
 | Part | What the owner gets | Waits for | My own working time |
 |---|---|---|---|
-| **0. Proof** | (a) The team tries the sample: one editor, one person with Claude. (b) The first watch sent straight to Gemini Helium, without my hand-made labels (the close look already passed: 10 of 10). (c) One new brief for a second reel, written the way the button would. **Under $3** | K1, K2; a second folder of clips | under an hour, apart from the team's trial |
-| **A. The button** | Sections 3 to 7 without the guide track and the "We already have a track" option, on this computer first | Part 0 passes; K3 to K8; the SQL run | one to two hours, with tests and review |
+| **0. Proof** | (a) The team tries the sample: one editor, one person with Claude. (b) The first watch sent straight to Gemini 3.8 Flash, without my hand-made labels, and the recheck run on its key moments. (c) One new brief for a second reel, written the way the button would. **Under $3** | K1, K2; a second folder of clips | under an hour, apart from the team's trial |
+| **A. The button** | Sections 3 to 7 without the guide track and the "We already have a track" option, on this computer first | Part 0 passes; K3 to K9; the SQL run | one to two hours, with tests and review |
 | **B. Guide track and rewrites from a real track** | The guide sound, and fitting a brief to a chosen track's tempo and drop | A | under an hour |
 | **C. Live** | The button for the team | A used on 2 or 3 real reels; a release | under an hour, plus the release |
 
-**Part 0 passes if** the editor and the Claude user both get a usable reel from the sample with only small fixes, and
+**Rewrites** are rechecked only for key moments not checked before. **Part 0 passes if** the editor and the Claude user both get a usable reel from the sample with only small fixes, and
 Gemini places at least 8 of the 10 hand-checked moments within 3 frames. **If only the timing fails,** the brief can still
 work, because the person or Claude lines up the described moment (section 4); the owner then decides with that known.
 
@@ -234,6 +246,7 @@ so part A starts after that is committed to `next`.
 | K6 | May the clips pass through the live server? | Yes, in small pieces, one brief at a time | Uses its traffic and a little memory |
 | K7 | Starting length and tempo | 20 seconds, 100 beats a minute | Your brands' style; changeable per brief |
 | K8 | Caption style | Georgia on a cream box, until each brand's own font and colours are given | It appears in every reel |
+| K9 | Who rechecks 3.8 Flash's key moments? | Gemini Helium, about $0.15 a brief | 3.8 Flash repeats its own mistakes, so a second model has to do it |
 
 **Needed from the team:** their verdict on the sample; one more folder of clips, Ridhi if possible; each brand's caption
 font, colours and logo.
