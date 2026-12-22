@@ -4,7 +4,8 @@ Owner, 22 Dec 2026: "give the walkthrough of the content section to a profession
 same person judgeing the same walkthrough", then "Write the plan" for the five fixes that came out of it.
 Status: **approved 22 Dec 2026 ("Approve as recommended, build phase A"), all eight recommendations.** Phase A is
 **built** (22 Dec 2026, section 11), off everywhere, its SQL run the same day. Phase B is **built** (22 Dec 2026, section 12),
-not released. Phase C is **built** (22 Dec 2026, section 13), off everywhere. D waits for the owner's word. It adds to `instagram-content-engine.md` (parts A to
+not released. Phase C is **built** (22 Dec 2026, section 13), off everywhere. Phase D is **built** (22 Dec 2026, section 14), off
+everywhere: all five fixes are now built. It adds to `instagram-content-engine.md` (parts A to
 C, built 22 Dec 2026, off everywhere), `instagram-content-board.md` and `instagram-post-panel.md`.
 
 **In short:** the team fills one box a month and one list of people once. After that Flowmerce's ideas follow the month's
@@ -317,3 +318,28 @@ Instagram > Shoot days and the filming places, behind `INSTAGRAM_CONTENT_ENGINE`
   frames; the names of posts that could not move could disappear when the page was read again.
 - **Not checked:** a move or a place on live posts, paper from a real printer, a real phone, a place chosen by Claude.
 - **Before the rollback file is run,** switch the content engine off: the place column is read only while it is on.
+
+## 14. Phase D as built (22 Dec 2026)
+
+Link advice, the bio reminder and fewer boxes at Script, behind `INSTAGRAM_CONTENT_ENGINE`, off everywhere. No SQL: the file
+run on 22 Dec 2026 already allows the setting `bio_link`.
+
+- **Link advice and replies:** the wording of 3.5. The private reply carries the link; the line for the public comment is always
+  "We have just sent you the link." and is offered only when the ready reply is written and there is a link to send.
+- **Bio link:** at the Post step only, for posts with a caption and an Amazon link, and only while that link differs from the one last
+  noted for the store. **Bio changed** notes the link shown, who and when (the date where the team works), and writes a line in
+  the post's history. Flowmerce cannot see or change the bio: it knows what people note. Two people pressing at once: the
+  second is asked to read the first one's note. Both stores share one saved row, so that can also happen across stores.
+- **Script step with a Flowmerce plan:** the caption stays open. Call to action, pinned comment and Story frames fold under
+  "More words (optional)" while they are empty. Hashtags wait for the pack, and one line says so; on the full post they stand in
+  the fold, so somebody can still write them early. A box with saved words is open. A box somebody types in stays where it is
+  until the post is closed or Undo is pressed, and the fold cannot be closed over it. Posts without a plan, or whose plan was put aside, are as before. If the final pack cannot be shown,
+  hashtags stay on screen.
+- **The review found, now fixed:** on the full post the fold closed when somebody emptied a box while typing, and a box could jump
+  (and lose the cursor) when the script failed or a save came back.
+- **Who** noted the bio link is shown by sign-in address, as in the post's history, not by first name.
+- **No more requests:** the bio link comes with the settings the post already reads.
+- **Checked:** unit tests with made-up posts, deliberate faults that each made a test fail, and the browser demo at 1440 and 390 px.
+- **Not checked: that a link can be tapped in a private message and not in a public comment.** Somebody should send one of each
+  from a phone before the switch goes on for the team. Also not checked: Bio changed on the live database, a real phone.
+

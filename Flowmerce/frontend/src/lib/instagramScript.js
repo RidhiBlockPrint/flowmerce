@@ -3,6 +3,7 @@
  * section 4). The server writes, checks and stores the plan (instagram/script_service.py); here are only the words the
  * panel shows and the plan as a person changed it, sent back whole. Nothing here changes the object it is given.
  */
+import { hasWords } from './instagram.js';
 
 /** The post's older boxes that hold the plan's words (or are about to): the panel draws the plan instead of them. */
 export function planFields(script) {
@@ -12,6 +13,28 @@ export function planFields(script) {
 
 /** The boxes left out of the panel: all the plan fills but those with words somebody typed and has not saved. */
 export const hiddenBoxes = (script, unsaved) => planFields(script).filter((box) => !unsaved.includes(box));
+
+/** Boxes Flowmerce does not write for every format: optional once a post has a plan. */
+const MORE_WORDS = ['cta', 'pinned_comment', 'story_frames'];
+/**
+ * The Script stage's boxes while the post has a plan (owner, 22 Dec 2026; instagram-content-planner-fixes.md, 3.5):
+ * `open` stay on screen, `more` fold under "More words (optional)", `later` wait for the final pack, which writes them. A
+ * box with stored words is open. One somebody typed in (`touched`: where it stood then, placeOf) stays there whatever is
+ * saved or written meanwhile, so nobody loses it, or the cursor, while typing. Other stages keep all boxes open.
+ */
+export function earlyBoxes(stage, fields, page, touched) {
+    if (stage !== 'script') return { open: fields, more: [], later: [] };
+    const planned = planFields(page.script).length > 0;
+    const place = (f) => touched[f] ?? (planned && !hasWords(page.post[f]) ? emptyPlace(f, page) : 'open');
+    const at = (where) => fields.filter((f) => place(f) === where);
+    return { open: at('open'), more: at('more'), later: at('later') };
+}
+function emptyPlace(field, page) {
+    if (MORE_WORDS.includes(field)) return 'more';
+    return field === 'hashtags' && page.pack?.boxes?.hashtags ? 'later' : 'open';
+}
+/** Where a box stands when somebody starts typing in it: open or in the fold (the full post folds early hashtags too). */
+export const placeOf = (field, page) => (earlyBoxes('script', [field], page, {}).open.length ? 'open' : 'more');
 
 /** Unsaved changes split in two: what can be saved, and the boxes the plan took over while somebody typed in them. */
 export function splitChanges(changed, script) {

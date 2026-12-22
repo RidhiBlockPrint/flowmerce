@@ -59,7 +59,19 @@ export function packPart(ig, post) {
     beside: Object.entries(boxes).filter(([part, box]) => s.words?.[part] && s.words[part] !== post[box]).map(([part]) => part),
     problems: filmed && post.caption && boxes.caption && !/\bbio\b/i.test(post.caption) && post.steps[5].state !== 'done' ? [{ key: 'bio', part: 'caption', text: 'It does not say that the link is in the bio.' }] : [],
     writes_left: Math.max(0, WRITES - s.writes), write_usd: 0.1, cannot_write: '', cost_usd: s.writes * 0.1,
-    footage: linkOf(post, 'Raw footage'), final_cut: linkOf(post, 'Final cut'), credit: [], links: filmed ? linksOf(ig, post) : null });
+    footage: linkOf(post, 'Raw footage'), final_cut: linkOf(post, 'Final cut'), credit: [], ...linkParts(ig, post, filmed) });
+}
+function linkParts(ig, post, filmed) {
+  const links = filmed ? linksOf(ig, post) : null;
+  return { links, bio: bioPart(ig, post, links), public_reply: links?.main ? 'We have just sent you the link.' : '' };
+}
+/** The demo's bio links: Ridhi's was set eight days ago to another cloth, nobody noted Cotton Print Club's. */
+const bios = (ig) => ig.bio_link ?? { version: 1, value: { ridhi: { url: 'https://www.amazon.com/dp/B000000001', by: 'asha@flowmerce.invalid', set_on: dayAgo(8) } } };
+function bioPart(ig, post, links) {
+  const saved = bios(ig);
+  const last = saved.value[post.brand] ?? null;
+  if (!links?.main || post.format === 'story' || last?.url === links.main.url) return null;
+  return { version: saved.version, needs: links.main.url, last };
 }
 function linksOf(ig, post) {
   const pasted = ig.amazon[post.brand];
@@ -87,6 +99,11 @@ export function closeSteps(post, steps) {
 }
 
 const ACTIONS = {
+  'bio-changed': (ig, post, body) => {
+    const saved = bios(ig);
+    if (Number(body.version) !== saved.version) throw new DemoError(409, 'Someone noted a bio link a moment ago: read it, then press again if needed.', 'conflict');
+    ig.bio_link = { version: saved.version + 1, value: { ...saved.value, [post.brand]: { url: body.url, by: 'demo@flowmerce.invalid', set_on: dayAgo(0) } } };
+  },
   write: (ig, post, body) => {
     if (Number(body.version) !== (all(ig)[post.id]?.version ?? 0)) throw new DemoError(409, 'This pack was changed by someone else a moment ago: reload to see it, then try again.', 'conflict');
     write(ig, post, body.ask);

@@ -465,6 +465,23 @@ def save_setting(
     _client(c).upsert(SETTING, [row], "workspace_id,key")
 
 
+def save_setting_once(workspace_id: str, key: str, value: Any, version: int, by: str) -> bool:
+    """Store one setting only while nobody saved it since `version` was read (0 = never saved), in
+    one step. False when someone was first."""
+    row = {"value": value, "version": version + 1, "updated_by": by, "updated_at": now_iso()}
+    mine = {"workspace_id": workspace_id, "key": key}
+    if version:
+        filters = [(k, f"eq.{v}") for k, v in {**mine, "version": version}.items()]
+        return bool(_client(None).update_returning(SETTING, filters, row))
+    try:
+        _client(None).insert(SETTING, {**mine, **row})
+    except SupabaseError as e:
+        if e.state != "conflict":
+            raise
+        return False
+    return True
+
+
 # ------------------------------------------------------------------------------------------ history
 def add_history(
     workspace_id: str,

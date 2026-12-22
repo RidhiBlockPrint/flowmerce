@@ -135,6 +135,6 @@ as in the photo, what the hands do. One to three plain sentences, no selling. On
 above.
 - music: the mood, pace and instruments to look for in Instagram's royalty-free Sound Collection, \
 in one line; or that our own voice or the room's sound carries it. Never a song or an artist.
-- reply: one friendly sentence a person sends when somebody asks where to buy it; the link is \
-added after it.
+- reply: one friendly sentence a person sends in a private message when somebody asks where to \
+buy it; the link is added after it.
 - Leave out a part's name in its words. Never more characters than this: {_LIMITS}."""

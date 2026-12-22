@@ -7,14 +7,16 @@
  *              closes the making steps still open and starts the pack; the box says so, and what it costs, before.
  *   PackPart   at Verification and Post: caption, hashtags, alt text and music in the post's own boxes, each with Copy
  *              and what is wrong beside it. Where a person wrote the words, Flowmerce's stand under them with "Use these
- *              words". Then who to mention, the Amazon link, and the ready reply. Once posted, only the last three.
+ *              words". Then who to mention, the bio link while the one last noted is another (at Post, "Bio changed"
+ *              notes it), the Amazon link, and the two ready replies: one with the link for a private message, one without
+ *              for a public comment (instagram-content-planner-fixes.md, 3.5). Once posted, only mention, link and replies.
  * Every press sends the version read, so a change someone else made first is refused and the post read again; a press
  * that failed is a toast naming the post, and what was typed stays. Nothing here posts to Instagram: a person copies and
  * pastes. Writing again spends money, so it asks first and says how much.
  */
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
-import { amazonChoices, captionToPaste, isChecked, packProblems, packStatus, replyToPaste, showsWords } from '../lib/instagramPack';
+import { amazonChoices, bioLast, bioToChange, captionToPaste, isChecked, packProblems, packStatus, replyToPaste, showsWords } from '../lib/instagramPack';
 import { Notice } from './notices';
 import { Dialog, useToast } from './overlays';
 import { Button, Field, Pill } from './ui';
@@ -84,6 +86,7 @@ export function PackPart({ page, stage, canChange, save, onReload, form, unsaved
       </div>
       {words ? <Words {...part} form={form} field={field} writing={writing}/> : null}
       {pack.credit.length ? <div className="row-wrap" style={{ gap: 8 }}><span>Mention {pack.credit.map((h) => `@${h}`).join(', ')}</span><CopyButton text={pack.credit.map((h) => `@${h}`).join(' ')}/></div> : null}
+      {bioToChange(pack, stage) ? <BioLink {...part}/> : null}
       {pack.links ? <AmazonLinks {...part}/> : null}
       {dialog === 'write' ? <WriteDialog {...part} onClose={() => setDialog('')}/> : null}
       {dialog === 'amazon' ? <AmazonDialog {...part} onClose={() => setDialog('')}/> : null}
@@ -128,7 +131,22 @@ function PackBox({ name, box, pack, form, canChange, children }) {
     </div>);
 }
 
-/* ---------- The Amazon link and the ready reply ---------- */
+/* ---------- The bio link, the Amazon link and the ready replies ---------- */
+/** The caption says the link is in the bio: change it there by hand, then note it here. */
+function BioLink({ page, pack, canChange, save }) {
+    const { last, needs, version } = pack.bio;
+    const noted = () => pressPack(page, save, 'bio-changed', { version, url: needs }, 'Bio link noted.');
+    return (<div className="ig-pack-links">
+      <h4>Bio link</h4>
+      <p>{bioLast(last)}</p>
+      <p>This post needs <SafeLink url={needs}/></p>
+      <div className="row-wrap" style={{ gap: 8 }}>
+        <CopyButton text={needs} label="Copy bio link"/>
+        {canChange ? <Button size="sm" icon="check" loading={save.busy === 'pack:bio-changed'} disabled={!!save.busy} onClick={noted}>Bio changed</Button> : null}
+      </div>
+    </div>);
+}
+
 function AmazonLinks({ page, pack, canChange, setDialog }) {
     const { links } = pack;
     const others = links.products.filter((p) => p.url && p.url !== links.main?.url);
@@ -138,13 +156,18 @@ function AmazonLinks({ page, pack, canChange, setDialog }) {
       {links.main ? <LinkLine {...links.main}/> : null}
       {links.why ? <p className="small muted">{links.why}</p> : null}
       {others.map((p) => <LinkLine key={p.id} {...p}/>)}
-      {links.main ? <p className="small muted">{story ? 'Put it on a link sticker.' : 'Put it in the bio, on a Story link sticker, or in a reply: a link in a caption cannot be tapped.'} Open it once to see that it shows the right product.</p> : null}
+      {links.main ? <p className="small muted">{story ? 'Put it on a link sticker.' : 'Put it in the bio, on a Story link sticker, or in a private message. A link in a caption or a public comment cannot be tapped.'} Open it once to see that it shows the right product.</p> : null}
       {canChange ? <span><Button size="sm" variant={links.main ? 'ghost' : 'primary'} icon="edit" onClick={() => setDialog('amazon')}>{links.store_page ? 'Change the Amazon links' : 'Add the Amazon store page'}</Button></span> : null}
       {pack.words?.reply ? (<>
-        <h4>Ready reply</h4>
+        <h4>Ready reply for a private message</h4>
         <p>{replyToPaste(pack)}</p>
         {packProblems(pack, 'reply').map((p) => <p key={p.text} className="small ig-pack-wrong">{p.text}</p>)}
         <span><CopyButton text={replyToPaste(pack)} label="Copy reply"/></span>
+        {pack.public_reply ? (<>
+          <h4>Then, for their public comment</h4>
+          <p>{pack.public_reply}</p>
+          <span><CopyButton text={pack.public_reply} label="Copy comment"/></span>
+        </>) : null}
       </>) : null}
     </div>);
 }

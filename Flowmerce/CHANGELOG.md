@@ -2,6 +2,25 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Instagram posts: bio reminder, link advice, fewer boxes at Script; INSTAGRAM_CONTENT_ENGINE, off)
+
+### Added
+- **Bio link** at the Post step (owner, 22 Dec 2026: "Build phase D"; `docs/plans/instagram-content-planner-fixes.md`, 3.5): what the
+  store's bio link was last set to, when and by whom, and the link this post needs, with Copy and **Bio changed**. Shown only
+  while the two differ. Flowmerce cannot see or change the bio itself.
+- A second ready reply without a link, for the public comment: "We have just sent you the link."
+
+### Changed
+- The link advice says private message, not "a reply": a link in a caption or a public comment cannot be tapped.
+- While a post has a Flowmerce plan, the Script step keeps the caption open, folds the empty call to action, pinned comment and
+  Story frames under "More words (optional)", and leaves the hashtags to the final pack. A box with words is always on screen.
+  Posts without a plan are as before.
+
+No SQL (`bio_link` in `ig_setting` is allowed since `instagram_month_plan.sql`, run 22 Dec 2026), no new paid call, no request
+more. Not checked: that a link can be tapped in a private message and not in a comment (try one of each from a phone before
+switching on), Bio changed on the live database, a real phone. Way back: switch the engine off (it is off everywhere) or revert
+the commit.
+
 ## 2026-12-22 (Instagram > Shoot days and filming places; INSTAGRAM_CONTENT_ENGINE, off)
 
 ### Added

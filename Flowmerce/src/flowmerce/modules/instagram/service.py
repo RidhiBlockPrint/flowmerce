@@ -82,6 +82,7 @@ IDEA_TEXT_LIMITS: Final = {
 MAX_LINKS: Final = 10
 MAX_HOOKS: Final = 5
 WORK_STEP_HORIZON_DAYS: Final = 366
+BIO_LINK: Final = "bio_link"  # ig_setting: what each store's bio link was last set to
 WEEK_NOT_SET_UP: Final = (
     " A weekly series is saved only after"
     " new-database-sql/instagram_series_best_sellers.sql is run."
@@ -737,9 +738,15 @@ def _list_parts(workspace: str, stored: Mapping[str, Any] | None = None) -> dict
         "days_off": _stored_days_off(stored.get("days_off", {}).get("value")),
         "week_series": week_series.stored(week, lists, BRANDS),
         people.SETTING: people.stored(stored.get(people.SETTING, {}).get("value")),
-        **({"suggested_week": week_series.suggested(lists)} if content_engine_on() else {}),
+        **(_engine_parts(stored, lists) if content_engine_on() else {}),
         "lists_version": int(stored.get("lists", {}).get("version") or 0),
     }
+
+
+def _engine_parts(stored: Mapping[str, Any], lists: dict[str, Any]) -> dict[str, Any]:
+    """What the pages need besides while the content engine is on: a week to start a series from,
+    and what each store's bio link was last set to (pack_service.py)."""
+    return {"suggested_week": week_series.suggested(lists), BIO_LINK: stored.get(BIO_LINK, {})}
 
 
 def _lists(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:

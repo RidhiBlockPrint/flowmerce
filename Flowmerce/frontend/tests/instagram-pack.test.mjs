@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { historyText, peekFields } from '../src/lib/instagram.js';
-import { amazonChoices, besidePack, captionToPaste, isChecked, packBoxes, packProblems, packSection, packStatus, replyToPaste, showsPack, showsWords, takesLinks } from '../src/lib/instagramPack.js';
+import { amazonChoices, besidePack, bioLast, bioToChange, captionToPaste, isChecked, packBoxes, packProblems, packSection, packStatus, replyToPaste, showsPack, showsWords, takesLinks } from '../src/lib/instagramPack.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const panel = read('../src/components/instagramPostStage.jsx');
@@ -56,6 +56,31 @@ test('the ready reply carries the link when there is one', () => {
     assert.equal(replyToPaste({ ...PACK, links: { main: { url: 'https://amzn.to/x' } } }), 'Here it is: https://amzn.to/x');
     assert.equal(replyToPaste({ ...PACK, links: { main: null } }), 'Here it is:');
     assert.equal(replyToPaste({ ...PACK, words: null }), '');
+});
+
+const BIO = { version: 1, needs: 'https://amzn.to/x', last: { url: 'https://amzn.to/y', by: 'Asha', set_on: '2027-01-12' } };
+
+test('the bio link is asked for at Post, and only while the server says it is another', () => {
+    assert.ok(bioToChange({ ...PACK, bio: BIO }, 'post'));
+    for (const stage of ['shoot', 'verification', 'posted', 'finished']) assert.ok(!bioToChange({ ...PACK, bio: BIO }, stage), stage);
+    assert.ok(!bioToChange({ ...PACK, bio: null }, 'post'));
+    assert.ok(!bioToChange(undefined, 'post') && !bioToChange({ available: false }, 'post'), 'nothing while the engine is off');
+});
+
+test('it says what the bio link was last set to, when and by whom, or that nobody noted it', () => {
+    assert.equal(bioLast(BIO.last), 'The bio link was last set to https://amzn.to/y on 12 Jan by Asha.');
+    assert.equal(bioLast(null), 'Nobody has noted yet what the bio link is.');
+});
+
+test('Bio changed sends the link and the version the person saw, and only a person who may change things presses it', () => {
+    assert.match(part, /pressPack\(page, save, 'bio-changed', \{ version, url: needs \}/);
+    assert.match(part, /canChange \? <Button [^>]*onClick=\{noted\}>Bio changed/);
+});
+
+test('a link is offered for a private message, never for a caption or a public comment', () => {
+    assert.match(part, /in a private message\. A link in a caption or a public comment cannot be tapped\./);
+    assert.match(part, /Ready reply for a private message/);
+    assert.match(part, /CopyButton text=\{pack\.public_reply\}/, 'the public line is copied without the link');
 });
 
 test('the status says what is left to look at', () => {

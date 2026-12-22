@@ -3,6 +3,7 @@
  * sections 1, 5 and 6). The server writes, checks and stores the pack (instagram/pack_service.py); here is only what the
  * panel draws where. Nothing here changes the object it is given.
  */
+import { fmtDay } from './format.js';
 
 /** Where the two links are pasted: the clips' folder and the final cut. */
 const LINK_STAGES = ['shoot', 'editing'];
@@ -42,6 +43,12 @@ export function replyToPaste(pack) {
     const url = pack.links?.main?.url;
     return [pack.words?.reply, url].filter(Boolean).join(' ');
 }
+
+/** At Post only: the bio link is changed when the post goes out, and only while the one last noted is another. */
+export const bioToChange = (pack, stage) => isOn(pack) && stage === 'post' && Boolean(pack.bio);
+
+/** What the store's bio link was last set to, when and by whom. */
+export const bioLast = (last) => (last ? `The bio link was last set to ${last.url} on ${fmtDay(last.set_on)} by ${last.by}.` : 'Nobody has noted yet what the bio link is.');
 
 /** What the panel says over the pack: { word, tone }. */
 export function packStatus(pack) {

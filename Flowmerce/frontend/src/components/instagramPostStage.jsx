@@ -15,7 +15,8 @@
  *                    docs/plans/instagram-calendar-sheet-gaps.md): PostBrief is drawn straight into the page body and
  *                    globals.css prints only it.
  *                    With INSTAGRAM_CONTENT_ENGINE on, the script and shot plan Flowmerce writes (instagramScript.jsx;
- *                    owner, 22 Dec 2026) stands above the fields; the boxes it fills are not drawn while it counts.
+ *                    owner, 22 Dec 2026) stands above the fields; the boxes it fills are not drawn while it counts,
+ *                    and at Script the optional ones without words fold under "More words" (instagram-content-planner-fixes.md, 3.5).
  *                    The final pack (instagramPack.jsx, part C) takes the footage links at Shoot and Editing, and at
  *                    Verification and Post draws the caption, hashtags, alt text and audio itself, with the Amazon link.
  *                    At Shoot and Editing, and across the top of the full post, a Reel has its Edit brief box (instagramBrief.jsx).
@@ -30,13 +31,14 @@ import { api, useApi } from '../lib/api';
 import { useApp, useChangeable } from '../lib/app';
 import { fmtDay } from '../lib/format';
 import { STAGE_LABEL, STAGE_ORDER, STEP_LABEL, FLAG_LABEL, FLAG_TONE, changedFields, currentStage, labelOf, peekFields, personName, postTimes, postedUnchecked, sectionFields, sectionOf, stageDots } from '../lib/instagram';
-import { asSeen, closedByGoodToShoot, hiddenBoxes, planFields, splitChanges } from '../lib/instagramScript';
+import { asSeen, closedByGoodToShoot, earlyBoxes, hiddenBoxes, placeOf, planFields, splitChanges } from '../lib/instagramScript';
 import { besidePack, packBoxes, packSection, showsPack, showsWords, takesLinks } from '../lib/instagramPack';
 import { BestSellers } from './instagramBestSellers';
 import { Footage, History, ListSelect, MoveOffer, Products, SendBack, StepWhoWhen, Steps, StoryFrames, WarningItems, WORDS, archiveSaver, postDraft, stepSaver, useSave, wordsToSend } from './instagramPost';
 import { BRIEF_STAGES, hasBriefBox } from '../lib/instagramBrief';
 import { EditBrief } from './instagramBrief';
 import { useNewLook } from './instagramLook';
+import { Icon } from './Icon';
 import { PackMissing, PackPart, PostLinks } from './instagramPack';
 import { FramesOnPaper } from './instagramPaper';
 import { PostPreview } from './instagramPreview';
@@ -79,10 +81,11 @@ function StagePost({ page, brand, full, setFull, onSaved, onReload, readError })
     const zone = page.brands?.[p.brand]?.timezone ?? 'America/New_York';
     const [typed, setTyped] = useState({});
     const draft = { ...postDraft(p, zone), ...typed };
-    // Every field typed into since the panel opened stays in it, even once its words match the stored ones again.
-    const [touched, setTouched] = useState([]);
+    // Every field typed into since the panel opened stays in it, even once its words match the stored ones again: the
+    // field and where it stood, open or folded (placeOf).
+    const [touched, setTouched] = useState({});
     const changed = changedFields(postDraft(p, zone), draft);
-    const set = (k, v) => { setTyped((d) => ({ ...d, [k]: v })); setTouched((t) => (t.includes(k) ? t : [...t, k])); };
+    const set = (k, v) => { setTyped((d) => ({ ...d, [k]: v })); setTouched((t) => (k in t ? t : { ...t, [k]: placeOf(k, page) })); };
     const form = { page, draft, zone, ro: !canChange, set };
     // Words typed in a box the shot plan has filled since stay on screen; the rest of the post can still be saved.
     const { free, held } = splitChanges(changed, page.script);
@@ -92,14 +95,14 @@ function StagePost({ page, brand, full, setFull, onSaved, onReload, readError })
         if (saved) setTyped((now) => Object.fromEntries(Object.entries(now).filter(([k, v]) => held.includes(k) || v !== sent[k])));   // typed meanwhile stays
     };
     const script = { page, canChange, save, stage: currentStage(p), onReload, unsaved: Object.keys(changed) };
-    const shared = { page, form, canChange, save, zone, script };
+    const shared = { page, form, canChange, save, zone, script, touched };
     return (<div className={full ? 'col lp-dive' : 'col'} style={{ gap: 14, padding: full ? undefined : '14px 18px 0' }}>
       <TitleBar page={page} brand={brand} zone={zone} full={!!full} onFull={() => setFull(full ? null : currentStage(p))}/>
       {readError ? <div className="callout warn" role="status"><span>This post could not be refreshed: {readError.message} It shows what was read before. <Button size="sm" onClick={onReload}>Read again</Button></span></div> : null}
-      {full ? <FullPost {...shared} openAt={full}/> : <Peek {...shared} unsaved={touched} onEdit={(stage) => setFull(stage)}/>}
+      {full ? <FullPost {...shared} openAt={full}/> : <Peek {...shared} onEdit={(stage) => setFull(stage)}/>}
       {canChange && Object.keys(changed).length ? (<div className="ig-save-bar">
         <span className="small">{held.length ? `The shot plan now fills ${held.map((k) => FIELD_LABEL[k]).join(', ')}. Copy the words you want to keep into the plan, then press Undo.` : 'Unsaved changes'}</span>
-        <Button variant="ghost" size="sm" disabled={!!save.busy} onClick={() => { setTyped({}); setTouched([]); }}>Undo</Button>
+        <Button variant="ghost" size="sm" disabled={!!save.busy} onClick={() => { setTyped({}); setTouched({}); }}>Undo</Button>
         <Button variant="primary" size="sm" icon="check" loading={save.busy === 'fields'} disabled={!!save.busy || !Object.keys(free).length} onClick={saveWords}>Save changes</Button>
       </div>) : null}
     </div>);
@@ -117,13 +120,15 @@ function TitleBar({ page, brand, zone, full, onFull }) {
 }
 
 /** The panel: the stage line, this step, and only what this stage needs. */
-function Peek({ page, form, canChange, save, zone, unsaved, onEdit, script }) {
+function Peek({ page, form, canChange, save, zone, touched, onEdit, script }) {
     const p = page.post;
+    const unsaved = Object.keys(touched);
     const stage = currentStage(p);
     const inPlan = hiddenBoxes(page.script, script.unsaved);
     const all = peekFields(stage, p, unsaved);
     const drawn = (list) => besidePack(list.filter((f) => !inPlan.includes(f)), page.pack, stage, unsaved);
     const fields = { ask: drawn(all.ask), read: drawn(all.read) };
+    const early = earlyBoxes(stage, fields.ask, page, touched);
     const { me } = useApp();
     const salesOn = !(me?.pagesOff ?? []).includes('instagramSales');
     return (<>
@@ -134,11 +139,24 @@ function Peek({ page, form, canChange, save, zone, unsaved, onEdit, script }) {
       <PackOf page={page} form={form} script={script}/>
       {showsWords(page.pack, stage) && page.script?.plan ? <details className="more"><summary>Shot plan</summary><ScriptPart {...script}/></details> : <ScriptPart {...script}/>}
       {takesLinks(page.pack, stage) ? <PostLinks page={page} canChange={canChange} save={save} waiting={script.unsaved.includes('assets')}/> : null}
-      {fields.ask.map((field) => <FieldControl key={field} field={field} form={form}/>)}
+      {early.open.map((field) => <FieldControl key={field} field={field} form={form}/>)}
+      {early.later.length ? <p className="small muted" style={{ margin: 0 }}>The hashtags come with the final pack.</p> : null}
+      <MoreWords fields={early.more} touched={touched} form={form}/>
       {fields.read.map((field) => <Preview key={field} field={field} value={form.draft[field]} onEdit={() => onEdit(sectionOf(field) ?? stage)}/>)}
       {BRIEF_STAGES.includes(stage) && hasBriefBox(page) ? <EditBrief page={page} canChange={canChange}/> : null}
       {LINK_STAGES.includes(stage) && salesOn ? <PostLinkButton post={p} brands={page.brands}/> : null}
     </>);
+}
+
+/** The optional Script boxes, folded. Once somebody has typed in one, the fold is open and cannot be closed over it
+ * (the shared More can, so it is not used here). */
+function MoreWords({ fields, touched, form }) {
+    if (!fields.length) return null;
+    const holds = fields.some((field) => field in touched);
+    return (<details className="more" open={holds || undefined} style={{ marginTop: 0 }}>
+      <summary onClick={holds ? (e) => e.preventDefault() : undefined}><Icon name="chevronRight" size="sm"/>More words (optional)</summary>
+      <div className="more-body">{fields.map((field) => <FieldControl key={field} field={field} form={form}/>)}</div>
+    </details>);
 }
 
 /** The final pack, or why it cannot be shown; nothing before the check, or while the content engine is off. */
@@ -221,7 +239,7 @@ function Preview({ field, value, onEdit }) {
 }
 
 /** The whole post: every stage as a folding section (the one asked for open), every step's person and date beside it. */
-function FullPost({ page, form, canChange, save, zone, openAt, script }) {
+function FullPost({ page, form, canChange, save, zone, openAt, script, touched }) {
     const p = page.post;
     const inPlan = hiddenBoxes(page.script, script.unsaved);
     const { me } = useApp();
@@ -241,7 +259,7 @@ function FullPost({ page, form, canChange, save, zone, openAt, script }) {
           <div className="col" style={{ gap: 10, marginTop: 10 }}>
             {stage === 'script' ? <ScriptPart {...script}/> : null}
             {packHere(stage) ? <PackOf page={page} form={form} script={script}/> : null}
-            {sectionFields(stage, p).filter((f) => !drawnApart.includes(f)).map((field) => <FieldControl key={field} field={field} form={form}/>)}
+            <SectionBoxes stage={stage} page={page} form={form} touched={touched} fields={sectionFields(stage, p).filter((f) => !drawnApart.includes(f))}/>
             {stage === 'verification' ? <span className="muted small">Checked with Done, or sent back with a note, in the steps beside this.</span> : null}
             {stage === 'post' && salesOn ? <PostLinkButton post={p} brands={page.brands}/> : null}
           </div>
@@ -261,6 +279,15 @@ function FullPost({ page, form, canChange, save, zone, openAt, script }) {
       </aside>
       {createPortal(<PostBrief page={page} draft={form.draft}/>, document.body)}
     </div>
+    </>);
+}
+
+/** A section's boxes; at Script the optional ones are folded, the early hashtags among them: the full post has every box. */
+function SectionBoxes({ stage, page, form, touched, fields }) {
+    const { open } = earlyBoxes(stage, fields, page, touched);
+    return (<>
+      {open.map((field) => <FieldControl key={field} field={field} form={form}/>)}
+      <MoreWords fields={fields.filter((f) => !open.includes(f))} touched={touched} form={form}/>
     </>);
 }
 

@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { historyText } from '../src/lib/instagram.js';
-import { addRow, asSeen, changeRow, closedByGoodToShoot, earlierText, emptyRow, hiddenBoxes, moveRow, planFields, planSize, planStatus, problemsOf, removeRow, rowLines, rowTitle, secondsOf, splitChanges, withSeconds } from '../src/lib/instagramScript.js';
+import { historyText, peekFields, sectionFields } from '../src/lib/instagram.js';
+import { addRow, asSeen, changeRow, closedByGoodToShoot, earlierText, earlyBoxes, emptyRow, hiddenBoxes, moveRow, placeOf, planFields, planSize, planStatus, problemsOf, removeRow, rowLines, rowTitle, secondsOf, splitChanges, withSeconds } from '../src/lib/instagramScript.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const panel = read('../src/components/instagramPostStage.jsx');
@@ -27,6 +27,73 @@ test('the plan stands in for the boxes it fills only while it counts or is being
     assert.deepEqual(planFields({ ...script, counts: false, state: 'writing' }), ['hook', 'script']);
     assert.deepEqual(planFields({ available: false }), []);
     assert.deepEqual(planFields(undefined), [], 'content engine off: the panel is as before');
+});
+
+const PLANNED = { available: true, state: 'ready', counts: true, boxes: ['hook', 'script', 'shot_list', 'voiceover', 'on_screen_text', 'props'] };
+const PACK = { available: true, boxes: { caption: 'caption', hashtags: 'hashtags' } };
+/** The Script stage of a Reel as the panel draws it: the plan's boxes are gone, these are asked for. */
+const atScript = (post = {}, page = {}) => {
+    const p = { format: 'reel', ...post };
+    const asked = peekFields('script', p).ask.filter((f) => !PLANNED.boxes.includes(f));
+    return earlyBoxes('script', asked, { post: p, script: PLANNED, pack: PACK, ...page }, {});
+};
+
+test('with a plan the Script step keeps the caption open, folds the optional boxes and leaves hashtags to the pack', () => {
+    assert.deepEqual(atScript(), { open: ['caption'], more: ['cta', 'pinned_comment', 'story_frames'], later: ['hashtags'] });
+    assert.deepEqual(atScript({}, { script: { ...PLANNED, counts: false, state: 'writing' } }).open, ['caption'], 'already while it is written');
+});
+
+test('a box with words never disappears', () => {
+    const words = { cta: 'Tap the link', hashtags: '#ours', pinned_comment: 'Which print?', story_frames: [{ text: 'One' }] };
+    assert.deepEqual(atScript(words), { open: ['caption', 'cta', 'hashtags', 'pinned_comment', 'story_frames'], more: [], later: [] });
+    assert.deepEqual(atScript({ cta: 'Tap the link' }).more, ['pinned_comment', 'story_frames'], 'the empty ones stay folded');
+    assert.deepEqual(atScript({ cta: '  ', story_frames: [] }).more, ['cta', 'pinned_comment', 'story_frames'], 'blanks are no words');
+});
+
+test('no box is lost: what is asked for is open, folded or waits for the pack', () => {
+    for (const format of ['reel', 'carousel', 'image', 'story']) {
+        const post = { format };
+        const fields = sectionFields('script', post);
+        const { open, more, later } = earlyBoxes('script', fields, { post, script: PLANNED, pack: PACK }, {});
+        assert.deepEqual([...open, ...more, ...later].sort(), [...fields].sort(), format);
+    }
+});
+
+test('without a plan, at another step, or while the engine is off, every box stays open', () => {
+    const fields = ['caption', 'cta', 'hashtags', 'pinned_comment', 'story_frames'];
+    const all = { open: fields, more: [], later: [] };
+    const post = { format: 'reel' };
+    for (const script of [undefined, { available: false }, { ...PLANNED, counts: false }]) assert.deepEqual(earlyBoxes('script', fields, { post, script, pack: PACK }, {}), all);
+    assert.deepEqual(earlyBoxes('editing', fields, { post, script: PLANNED, pack: PACK }, {}), all);
+});
+
+test('hashtags stay on screen when no pack will write them', () => {
+    for (const pack of [undefined, { available: false }]) assert.ok(atScript({}, { pack }).open.includes('hashtags'));
+});
+
+test('a box somebody typed in stays where it stood, whatever is saved, written or withdrawn meanwhile', () => {
+    const fields = ['caption', 'cta', 'hashtags'];
+    const page = { post: { format: 'reel' }, script: PLANNED, pack: PACK };
+    const none = { ...page, script: { ...PLANNED, counts: false, state: 'failed' } };
+    const saved = { ...page, post: { format: 'reel', cta: 'Tap', hashtags: '#ours' } };
+    assert.equal(placeOf('cta', page), 'more');
+    assert.equal(placeOf('hashtags', page), 'more', 'typed on the full post, where early hashtags are in the fold');
+    assert.equal(placeOf('cta', none), 'open');
+    assert.equal(placeOf('cta', saved), 'open');
+    const inFold = { cta: placeOf('cta', page), hashtags: placeOf('hashtags', page) };
+    for (const now of [page, none, saved]) assert.deepEqual(earlyBoxes('script', fields, now, inFold).more, ['cta', 'hashtags']);
+    const outside = { cta: placeOf('cta', none), hashtags: placeOf('hashtags', none) };
+    for (const now of [page, none, saved]) assert.deepEqual(earlyBoxes('script', fields, now, outside).open, fields);
+});
+
+test('the panel and the full post both go by every box typed in, not by what differs right now', () => {
+    assert.match(panel, /const holds = fields\.some\(\(field\) => field in touched\)/);
+    assert.match(panel, /open=\{holds \|\| undefined\}/);
+    assert.match(panel, /onClick=\{holds \? \(e\) => e\.preventDefault\(\)/);
+    assert.match(panel, /const shared = \{[^}]*touched \}/);
+    assert.match(panel, /<SectionBoxes [^>]*touched=\{touched\}/);
+    assert.match(panel, /k in t \? t : \{ \.\.\.t, \[k\]: placeOf\(k, page\) \}/, 'kept from the first letter on');
+    assert.equal([...panel.matchAll(/<MoreWords [^\n]*touched=\{touched\}/g)].length, 2);
 });
 
 test("a Story's frames ask to be read, a Reel's script, until somebody says it is good to shoot", () => {

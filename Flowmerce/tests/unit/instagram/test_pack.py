@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -65,6 +65,11 @@ class PackDb(ScriptDb):
 
     def _answer(self, request: httpx.Request) -> httpx.Response:
         table = request.url.path.rsplit("/", 1)[-1]
+        merges = "merge-duplicates" in request.headers.get("Prefer", "")
+        if request.method == "POST" and table == "ig_setting" and not merges:
+            new = json.loads(request.content)
+            if any(r["key"] == new["key"] for r in self.tables.get(table, [])):
+                return httpx.Response(409, json={"code": "23505", "message": "duplicate"})
         if request.method == "POST" and table == "ig_pack" and table not in self.missing:
             self.calls.append(("POST", table))
             blank = {"error": None, "ask": None, **pack_data._blank()}
@@ -667,6 +672,109 @@ def test_a_post_not_filmed_yet_reads_no_links(db: PackDb) -> None:
     part = pack_service.post_page(POST, NOW)["pack"]
     assert part["links"] is None and part["problems"] == []
     assert not [t for _, t in db.calls if t.startswith("ig_amazon")]
+
+
+# ----------------------------------------------------------------------------------- the bio link
+def filmed(**post: Any) -> dict[str, Any]:
+    """A filmed post of Ridhi with the store's Amazon page to link to; its pack."""
+    add_post(**post)
+    act("amazon-link", url=PAGE)
+    out: dict[str, Any] = cut()["pack"]
+    return out
+
+
+def bio_changed(url: str, version: int = 0, by: str = BEN, now: datetime = NOW) -> Any:
+    body = {"url": url, "version": version}
+    return pack_service.act(POST, "bio-changed", body, by, now)["pack"]["bio"]
+
+
+def bios(db: PackDb) -> Any:
+    rows = [r for r in db.tables.get("ig_setting", []) if r["key"] == "bio_link"]
+    return rows[0]["value"] if rows else None
+
+
+VINE_LINK = "https://www.amazon.com/dp/B000000001"
+
+
+def test_a_post_asks_for_its_bio_link_until_somebody_noted_it(db: PackDb) -> None:
+    assert filmed()["bio"] == {"version": 0, "needs": PAGE, "last": None}
+    assert bio_changed(PAGE) is None
+    assert bios(db) == {"ridhi": {"url": PAGE, "by": BEN, "at": NOW.isoformat()}}
+    assert {"bio_link": PAGE} in [h["change"] for h in db.tables["ig_history"]]
+
+
+def test_a_post_that_needs_another_link_says_what_was_set_when_and_by_whom(db: PackDb) -> None:
+    filmed()
+    late = datetime(2027, 1, 11, 20, 0, tzinfo=UTC)  # already the 12th where the team works
+    assert bio_changed(VINE_LINK, now=late) == {
+        "version": 1,
+        "needs": PAGE,
+        "last": {"url": VINE_LINK, "by": BEN, "set_on": "2027-01-12"},
+    }
+
+
+def test_two_people_cannot_note_over_each_other(db: PackDb) -> None:
+    filmed()
+    bio_changed(VINE_LINK, version=0)
+    with pytest.raises(SupabaseError, match=f"{BEN} noted a bio link") as first:
+        bio_changed(PAGE, version=0, by=ALICE)
+    assert first.value.state == "conflict"
+    bio_changed(PAGE, version=1)
+    with pytest.raises(SupabaseError, match="noted a bio link"):
+        bio_changed(VINE_LINK, version=1, by=ALICE)
+    assert bios(db)["ridhi"]["url"] == PAGE
+
+
+def test_each_store_keeps_its_own_bio_link(db: PackDb) -> None:
+    theirs = {"url": VINE_LINK, "by": ALICE, "at": NOW.isoformat()}
+    db.tables["ig_setting"] = [
+        {"workspace_id": WORKSPACE, "key": "bio_link", "value": {"cpc": theirs}, "version": 4}
+    ]
+    assert filmed()["bio"] == {"version": 4, "needs": PAGE, "last": None}
+    bio_changed(PAGE, version=4)
+    assert bios(db)["cpc"] == theirs and bios(db)["ridhi"]["url"] == PAGE
+
+
+@pytest.mark.parametrize("url", ["", "http://www.amazon.com/x", "https://amazon.evil.example/"])
+def test_a_bio_link_that_is_not_amazons_is_not_noted(db: PackDb, url: str) -> None:
+    filmed()
+    with pytest.raises(InputError):
+        bio_changed(url)
+    assert bios(db) is None
+
+
+def test_a_note_that_was_not_saved_names_the_post(db: PackDb) -> None:
+    filmed(title="Vine reel")
+    db.failing = ("ig_setting",)
+    with pytest.raises(SupabaseError, match="Vine reel: the new bio link was not noted"):
+        bio_changed(PAGE)
+
+
+def test_a_story_or_a_post_without_a_link_asks_for_no_bio_link(db: PackDb) -> None:
+    add_post()
+    part = cut()["pack"]
+    assert part["links"]["main"] is None and part["bio"] is None and part["public_reply"] == ""
+
+
+def test_a_storys_link_goes_on_a_sticker_not_in_the_bio(db: PackDb) -> None:
+    part = filmed(format="story")
+    assert part["links"]["main"]["url"] == PAGE and part["bio"] is None
+
+
+def test_the_public_reply_promises_the_link_and_carries_none(db: PackDb) -> None:
+    assert filmed()["public_reply"] == "We have just sent you the link."
+    assert "private message" in pack_write._RULES
+
+
+def test_no_page_carries_the_bio_link_while_the_engine_is_off(
+    db: PackDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    filmed()
+    bio_changed(PAGE)
+    assert service.lists_page(NOW)["bio_link"]["version"] == 1
+    monkeypatch.setenv("INSTAGRAM_CONTENT_ENGINE", "off")
+    assert "bio_link" not in service.lists_page(NOW)
+    assert "bio_link" not in service.post_page(POST, NOW)
 
 
 # ------------------------------------------------------------------------- steps that close alone

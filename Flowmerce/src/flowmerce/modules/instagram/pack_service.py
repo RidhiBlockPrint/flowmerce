@@ -7,9 +7,13 @@ where no person wrote anything; where somebody did, their words stay and Flowmer
 them.
 
 Buttons (`ACTIONS`): write (the first pack, Try again, or once more with a request), the shoot's
-folder, the final cut (which closes the making steps before it and starts the pack), and an Amazon
-address (the store's page, or a product's tagged link). Approve is the Verification step's own Done;
-the Instagram link closes the rest (service.update_post).
+folder, the final cut (which closes the making steps before it and starts the pack), an Amazon
+address (the store's page, or a product's tagged link), and Bio changed. Approve is the Verification
+step's own Done; the Instagram link closes the rest (service.update_post).
+
+The bio link (docs/plans/instagram-content-planner-fixes.md, 3.5): every caption says the link is in
+the bio, so a post says when the one last noted for its store is another. A person changes it on
+Instagram and presses Bio changed; Flowmerce cannot see or change the bio itself.
 
 Error strategy
   * loud: every save that did not happen (naming the post and what to do), a save from an older
@@ -22,7 +26,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Final
 
 from ..seo.services import ai_budget
@@ -53,6 +57,8 @@ log = logging.getLogger(__name__)
 Row = dict[str, Any]
 MAX_WRITES: Final = 3  # a post: the first pack and two more
 FOOTAGE, FINAL_CUT = "Raw footage", "Final cut"  # the names of the two links on the post
+# Under a public comment, where a link cannot be tapped; the link itself goes in a private message.
+PUBLIC_REPLY: Final = "We have just sent you the link."
 BEFORE_THE_CHECK: Final = workflow.STEPS[: workflow.STEPS.index("verification")]
 
 
@@ -98,7 +104,9 @@ def _joined(answer: Row, stored: Row | None, why: str, now: datetime) -> Row:
     post = answer["post"]
     if not why:
         try:
-            return {**answer, "pack": _part(post, stored, now)}
+            part = _part(post, stored, now)
+            bio = _bio(post, part["links"], answer[service.BIO_LINK])
+            return {**answer, "pack": {**part, "bio": bio}}
         except SupabaseError as e:
             why = _why_unread(post["id"], e)
     return {**answer, "pack": {"available": False, "why": why}}
@@ -131,7 +139,29 @@ def _part(post: Row, stored: Row | None, now: datetime) -> Row:
         "final_cut": _link(post, FINAL_CUT),
         "credit": credit,
         "links": links,
+        "public_reply": PUBLIC_REPLY if links and links["main"] else "",
     }
+
+
+def _bio(post: Row, links: Row | None, saved: Row) -> Row | None:
+    """The bio link this post needs beside the one last noted for its store (None when nobody noted
+    one). Nothing when they are the same, and for a Story: its link goes on a sticker."""
+    if not links or not links["main"] or not pack.is_captioned(post):
+        return None
+    needs = links["main"]["url"]
+    last = _bios(saved).get(service._brand_of(post["store_id"]))
+    if last is None:
+        return {"version": saved.get("version", 0), "needs": needs, "last": None}
+    if last["url"] == needs:
+        return None
+    set_on = workflow.team_today(datetime.fromisoformat(last["at"]), TEAM_TIMEZONE)
+    shown = {"url": last["url"], "by": last["by"], "set_on": set_on.isoformat()}
+    return {"version": saved["version"], "needs": needs, "last": shown}
+
+
+def _bios(saved: Row) -> dict[str, dict[str, str]]:
+    """Each store's bio link as last noted: {url, by, at (UTC)}."""
+    return dict(saved.get("value") or {})
 
 
 def _is_filmed(post: Row, stored: Row | None) -> bool:
@@ -272,10 +302,33 @@ def _amazon_link(post: Row, body: Row, by: str, now: datetime) -> None:
     amazon_links.save(post["store_id"], handle, url, by)
 
 
+def _bio_changed(post: Row, body: Row, by: str, now: datetime) -> None:
+    """Note that this person has set the store's bio link to the address they were shown."""
+    title = post["title"][:60]
+    url = service._https_url(body.get("url"), "bio link")
+    if not url or not amazon_links.is_amazon(url):
+        raise InputError(f"{title}: no Amazon link came with it, so nothing was noted. Reload.")
+    version = script_service._version(body)
+    workspace = service._store_by_id(post["store_id"])["workspace_id"]
+    saved = data.settings(workspace).get(service.BIO_LINK, {})
+    note = {"url": url, "by": by, "at": now.astimezone(UTC).isoformat()}
+    bios = {**_bios(saved), service._brand_of(post["store_id"]): note}
+    if not service._then_write(
+        lambda: data.save_setting_once(workspace, service.BIO_LINK, bios, version, by),
+        f"{title}: the new bio link was not noted. Press Bio changed again.",
+    ):
+        who = data.settings(workspace).get(service.BIO_LINK, {}).get("updated_by") or "someone"
+        raise SupabaseError(
+            "conflict", f"{who} noted a bio link a moment ago: read it, then press again if needed."
+        )
+    script_service._history(post, {"bio_link": url}, by)
+
+
 Action = Callable[[Row, Row, str, datetime], None]
 ACTIONS: Final[dict[str, Action]] = {
     "write": _write,
     "footage": _footage,
     "final-cut": _final_cut,
     "amazon-link": _amazon_link,
+    "bio-changed": _bio_changed,
 }
