@@ -28,7 +28,9 @@ test('without a weak part the strong ones are kept, and an ordinary video says s
 });
 
 test('the page opens with one request; the tag lists wait for Edit tags', () => {
-    assert.equal((page.match(/useApi\(/g) ?? []).length, 1);
+    // The second read belongs to Make a new version, and is asked only once that box is open.
+    assert.equal((page.match(/useApi\(/g) ?? []).length, 2);
+    assert.match(page, /\{versioning \? <NewVersion/);
     assert.doesNotMatch(page, /taxonomy|creative\/products/);
     assert.match(page, /\{editing \? <EditAdTags/);
     assert.match(tags, /export function EditAdTags[\s\S]{0,400}\/creative\/taxonomy/);

@@ -71,6 +71,8 @@ ADDRESS_SECTIONS: tuple[tuple[str, str], ...] = (
     ("/api/ads", "ads"),
     # Before /api/creative: the first matching prefix wins.
     ("/api/creative/creators", "creators"),
+    # To make shows no money either (owner, 22 Dec 2026): open to everyone with My creatives.
+    ("/api/creative/board", "creators"),
     ("/api/creative", "creative"),
     ("/api/instagram", "instagram"),
     ("/api/admin", SETTINGS),

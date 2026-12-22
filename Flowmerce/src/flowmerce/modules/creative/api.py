@@ -23,6 +23,7 @@ from ..shipping.supabase import SupabaseError
 from . import (
     about_ad,
     agent,
+    cards,
     competitor_ads,
     creators,
     generate,
@@ -44,6 +45,7 @@ from .config import (
     creators_on,
     store_for,
     tag_details_on,
+    to_make_on,
     winners_on,
 )
 
@@ -416,6 +418,77 @@ def put_makers(
         f"Made by {name} on {len(out['adIds'])} ads",
     )
     return out
+
+
+# ------------------------------------------------------------------------------------------
+# To make: the board of work (CREATIVE_TO_MAKE; board.py, cards.py; owner 22 Dec 2026). /board*
+# belongs to the My creatives section (seo/section_access.py) and shows no money.
+def _board_on() -> None:
+    if not to_make_on():
+        raise HttpError(404, "To make is switched off (CREATIVE_TO_MAKE).", "switched_off")
+
+
+def _owners(user: dict[str, Any]) -> list[dict[str, Any]]:
+    return cards.owners(makers.team(_who(user)["workspace"]), user)
+
+
+@creative.get("/board")
+def get_board(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """The board: the cards by stage and the ideas."""
+    require_perm(request, "view")
+    _board_on()
+    return _call(lambda: cards.page(brand))
+
+
+@creative.get("/board/suggestions")
+def get_board_suggestions(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """One suggested next version per winning ad, for the Idea column."""
+    require_perm(request, "view")
+    _board_on()
+    return _call(lambda: cards.suggestions(brand))
+
+
+@creative.get("/board/choices")
+def get_board_choices(request: Request, ad: str, brand: str = "ridhi") -> dict[str, Any]:
+    """The versions that can be made of one ad (Winners > Make a new version)."""
+    require_perm(request, "view")
+    _board_on()
+    return _call(lambda: cards.choices(brand, ad))
+
+
+@creative.get("/board/{card_id}")
+def get_board_card(request: Request, card_id: str, brand: str = "ridhi") -> dict[str, Any]:
+    """The one-page brief of a card, with the people who can be given the work."""
+    user = require_perm(request, "view")
+    _board_on()
+    return _call(lambda: {**cards.one(brand, card_id), "people": _owners(user)})
+
+
+@creative.post("/board")
+def post_board(
+    request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """Start an idea: {"source": version, concept, plan or pack, "id", "adId", "concept"}."""
+    user, by = _user(request)
+    _board_on()
+    out = _call(lambda: cards.start(brand, body, by))
+    audit(user, "creative.board.start", "creative_card", out["id"], brand, out["title"])
+    return out
+
+
+@creative.patch("/board/{card_id}")
+def patch_board(
+    request: Request, card_id: str, brand: str = "ridhi", body: dict[str, Any] = _BODY
+) -> dict[str, Any]:
+    """One change of a card: {"seen", and one of owner, due, words, note, kind, approve, move or
+    liveAd}."""
+    user, by = _user(request)
+    _board_on()
+    owners = _owners(user)
+    out = _call(lambda: cards.change(brand, card_id, body, owners, by))
+    done = out["history"][0]["what"] if out["history"] else out["title"]
+    audit(user, "creative.board.change", "creative_card", card_id, brand, done)
+    return {**out, "people": owners}
 
 
 @creative.get("/new-ads")

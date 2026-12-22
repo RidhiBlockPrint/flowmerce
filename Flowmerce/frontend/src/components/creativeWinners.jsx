@@ -5,12 +5,15 @@
  * Errors: a page that cannot be read says so with Retry; a tag that cannot be saved keeps the box open and says why;
  * a picture Meta no longer serves shows as "No picture". Nothing is ever changed in Meta. */
 import { useMemo, useState } from 'react';
-import { qs, useApi } from '../lib/api';
+import { api, qs, useApi } from '../lib/api';
+import { useApp } from '../lib/app';
+import { boardChangeable } from '../lib/creativeBoard';
 import { addDays, fmtInt } from '../lib/format';
 import { fmtMoney } from '../lib/shipping';
 import { Icon } from './Icon';
 import { EditAdTags, tagLabel, tagsChanged, VerdictPill } from './creativeTags';
 import { Button, Empty, ErrorState, LoadingBlock, Paged, Pill } from './ui';
+import { Dialog, useToast } from './overlays';
 
 const CARDS = 15;   // a page (owner, 2 Dec 2026)
 const RUNNING_DAYS = 3;   // as the server's: an ad shown within so many days of the newest figures is running
@@ -70,7 +73,7 @@ function Why({ c }) {
     </div>);
 }
 
-function WinnerCard({ c, usual, money, demo, now, onEdit }) {
+function WinnerCard({ c, usual, money, demo, now, onEdit, onVersion }) {
     const figures = [['Purchases', fmtInt(c.purchases)], ['Spend', money(c.spend)], ['ROAS', times(c.roas)], ['Per purchase', money(c.cpa)]];
     return (<article className="card cw-card" aria-label={c.name}>
       <AdPicture src={c.thumbnailUrl} name={c.name} video={isVideo(c)}/>
@@ -82,11 +85,37 @@ function WinnerCard({ c, usual, money, demo, now, onEdit }) {
         <Why c={c}/>
         {c.video ? <Viewers video={c.video} usual={usual}/> : isVideo(c) ? <p className="small muted">Too few viewers to say where they left.</p> : null}
         <div className="cw-actions">
+          {onVersion ? <Button size="sm" variant="primary" icon="plus" disabled={demo} onClick={() => onVersion(c)}>Make a new version</Button> : null}
           {c.postUrl ? <a className="btn sm" href={c.postUrl} target="_blank" rel="noreferrer">Open the ad <Icon name="external" size="sm"/></a> : null}
           <Button size="sm" variant="ghost" icon="edit" disabled={demo} onClick={() => onEdit(c)}>{c.checked ? 'Edit tags' : 'Check tags'}</Button>
         </div>
       </div>
     </article>);
+}
+
+/** The versions that can be made of one ad; the one chosen becomes a card on To make. */
+function NewVersion({ brand, ad, openCard, onClose }) {
+    const { me } = useApp();
+    const q = useApi(`/creative/board/choices${qs({ brand, ad: ad.adId })}`, { remember: false });
+    const toast = useToast();
+    const [busy, setBusy] = useState(null);
+    const start = async (v) => {
+        setBusy(v.id);
+        try {
+            openCard((await api.post(`/creative/board${qs({ brand })}`, { source: 'version', id: v.id, adId: ad.adId })).id);
+        }
+        catch (e) {
+            toast.error(e);
+            setBusy(null);
+        }
+    };
+    return (<Dialog title="Make a new version" sub={ad.name} onClose={onClose}>
+      {q.error ? <ErrorState error={q.error} onRetry={q.reload}/> : !q.data ? <LoadingBlock rows={4}/> : q.data.choices.length ? (<div className="cb-choices">
+          {q.data.choices.map((v) => (<div key={v.id}><span><b>{v.title}</b><span className="small muted" style={{ display: 'block' }}>{v.id.startsWith('video:') ? 'Video' : 'Static'}</span></span>
+              {v.cardId ? <Button size="sm" onClick={() => openCard(v.cardId)}>Open</Button>
+                  : <Button size="sm" variant="primary" loading={busy === v.id} disabled={Boolean(busy) || !boardChangeable(me.access?.levels)} onClick={() => start(v)}>Start</Button>}</div>))}
+        </div>) : <Empty icon="image" title="No version to make">A catalogue ad shows the store&rsquo;s own product pictures, and versions already in Meta are not offered again.</Empty>}
+    </Dialog>);
 }
 
 function Choice({ label, options, value, onChange, countOf }) {
@@ -96,9 +125,12 @@ function Choice({ label, options, value, onChange, countOf }) {
 }
 
 /** `kind` and `result` are kept in the address, so Back returns to the same cards. */
-export function WinnersTab({ brand, range, today, kind, result, setFilter, dates }) {
+export function WinnersTab({ brand, range, today, kind, result, setFilter, dates, openCard }) {
     const q = useApi(`/creative/winners${qs({ brand, from: range.from, to: range.to })}`);
+    const { me } = useApp();
     const [editing, setEditing] = useState(null);
+    const [versioning, setVersioning] = useState(null);
+    const boardOn = !(me.pagesOff ?? []).includes('creativeToMake');
     // Dates that ended earlier cannot say whether an ad runs now.
     const now = range.to >= addDays(today, -RUNNING_DAYS);
     const cards = useMemo(() => q.data?.cards ?? [], [q.data]);
@@ -118,8 +150,9 @@ export function WinnersTab({ brand, range, today, kind, result, setFilter, dates
       <p className="small muted mb-12">A winner has at least {fmtInt(d.minPurchases)} purchases and a ROAS of {times(d.rule.target_roas)} or more, copies of the same ad counted together.
         {d.tooEarly ? ` ${fmtInt(d.tooEarly)} more had under ${money(d.rule.min_spend)} spend or too few views to judge.` : ''}</p>
       {shown.length ? (<Paged rows={shown} size={CARDS} resetKey={`${kind}|${result}|${range.from}|${range.to}`}>
-          {(page) => <div className="cw-grid">{page.map((c) => <WinnerCard key={c.adId} c={c} usual={d.usual} money={money} demo={d.source === 'demo'} now={now} onEdit={setEditing}/>)}</div>}
+          {(page) => <div className="cw-grid">{page.map((c) => <WinnerCard key={c.adId} c={c} usual={d.usual} money={money} demo={d.source === 'demo'} now={now} onEdit={setEditing} onVersion={boardOn ? setVersioning : null}/>)}</div>}
         </Paged>) : <div className="card"><Empty icon="image" title="No ads match">{cards.length ? 'Choose another result or kind.' : 'No ad in these dates had enough spend to judge. Try a longer period.'}</Empty></div>}
       {editing ? <EditAdTags brand={brand} ad={editing} details={d.tagDetails} onClose={() => setEditing(null)} onSaved={saved}/> : null}
+      {versioning ? <NewVersion brand={brand} ad={versioning} openCard={openCard} onClose={() => setVersioning(null)}/> : null}
     </>);
 }

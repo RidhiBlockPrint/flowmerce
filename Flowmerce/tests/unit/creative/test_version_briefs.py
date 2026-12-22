@@ -966,3 +966,54 @@ def test_with_creative_in_dollars_the_briefs_show_no_rupee_bracket(
     assert versions.briefs("ridhi", "video", TODAY)["inr_rate"] is None
     monkeypatch.setenv("CREATIVE_IN_DOLLARS", "off")
     assert versions.briefs("ridhi", "video", TODAY)["inr_rate"] == 88.0
+
+
+# ------------------------------------------------------------------ for the To make board
+@pytest.fixture
+def facts(db: FakeDb, monkeypatch: pytest.MonkeyPatch) -> FakeDb:
+    from flowmerce.modules.creative import tagging
+
+    ads = [
+        ad("CR396", id="11", name="CR396 | Black Friday | Tablecloth"),
+        ad("CR7", 1, 0.4, id="12"),
+        ad("CR396", id="13"),
+    ]
+    extras = {a["id"]: EXTRA | {"product_handle": "scallop"} for a in ads}
+    context = CONTEXT | {"live_offer": "45% off", "links": {}, "account_id": None}
+    context["every_ad"] = [every_ad("CR396", 40, 2.8, id="11"), every_ad("CR7", 1, 0.4, id="12")]
+    monkeypatch.setattr(versions, "_facts", lambda brand, today: (ads, extras, dict(context)))
+    monkeypatch.setattr(versions, "_confirmed_claims", lambda brand: frozenset())
+    monkeypatch.setattr(versions, "_picked_quietly", lambda brand, kind: set())
+    monkeypatch.setattr(tagging, "store_ads", lambda brand: {"11": {"thumbnail_url": "p11"}})
+    return db
+
+
+def test_the_board_gets_every_winner_with_its_picture_and_no_christmas(facts: FakeDb) -> None:
+    ads, extras, context = versions._facts("ridhi", TODAY)
+    offered = vb.build(vb.VIDEO, ads, extras, context | {"picked": set()})["winners"]
+    assert any(r["type"] == "christmas" for b in offered for r in b["rows"]), "on the brief page"
+    blocks = versions._blocks("ridhi", TODAY, None)
+    assert "CR396" in {b["creative"] for b in blocks}
+    assert "CR7" not in {b["creative"] for b in blocks}, "not a winner"
+    assert all(r["type"] != "christmas" for b in blocks for r in b["rows"])
+    own = next(b for b in blocks if b["ad_id"] == "11")
+    assert (own["picture"], own["product_handle"], own["live_offer"]) == (
+        "p11",
+        "scallop",
+        "45% off",
+    )
+
+
+def test_a_version_can_be_made_of_any_ad_somebody_chooses(facts: FakeDb) -> None:
+    blocks = versions.blocks_of("ridhi", "12")
+    assert blocks and {b["ad_id"] for b in blocks} == {"12"}
+    with pytest.raises(versions.InputError, match="Unknown ad"):
+        versions.blocks_of("ridhi", "12;drop")
+
+
+def test_a_chosen_version_brings_the_words_the_team_saved(facts: FakeDb) -> None:
+    versions.save("ridhi", "video:CR396-C", {"words": "Typed by Asha"}, "asha")
+    block, row = versions.one_version("ridhi", "video:CR396-C", "11")
+    assert (block["ad_id"], row["words"], row["words_status"]) == ("11", "Typed by Asha", "draft")
+    with pytest.raises(versions.InputError, match="cannot be made"):
+        versions.one_version("ridhi", "video:CR999-C", "11")

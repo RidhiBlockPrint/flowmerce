@@ -216,6 +216,10 @@ def test_my_creatives_addresses_are_their_own_section_and_the_rest_of_creative_i
     assert sa.section_of("/api/creative/creators") == "creators"
     assert sa.section_of("/api/creative/creators/ad") == "creators"
     assert sa.section_of("/api/creative/creatorsx") == "creative"
+    # To make (owner, 22 Dec 2026): no money there, so the people who make the ads open it.
+    assert sa.section_of("/api/creative/board") == "creators"
+    assert sa.section_of("/api/creative/board/suggestions") == "creators"
+    assert sa.section_of("/api/creative/boardx") == "creative"
     assert sa.section_of("/api/creative/makers") == "creative"
     assert sa.section_of("/api/creative/insights") == "creative"
 
@@ -225,6 +229,8 @@ def test_a_designer_with_only_my_creatives_is_refused_the_pages_that_show_money(
     designer = {"role": "viewer", "levels": sa.levels_from_access_row(row, "viewer")}
     assert sa.refusal(designer, "GET", "/api/creative/creators") is None
     assert sa.refusal(designer, "GET", "/api/creative/creators/ad") is None
+    assert sa.refusal(designer, "GET", "/api/creative/board") is None
+    assert sa.refusal(designer, "PATCH", "/api/creative/board/x"), "View only looks"
     for path in ("/api/creative/insights", "/api/creative/patterns", "/api/creative/makers"):
         assert "Creative Strategist section" in (sa.refusal(designer, "GET", path) or ""), path
     assert "Creative Strategist section" in (

@@ -33,6 +33,8 @@ TABLES: dict[str, str] = {
     "concept": "creative_concept",
     "version": "creative_version",
     "version_history": "creative_version_history",
+    "card": "creative_card",  # the To make board (cards.py)
+    "card_history": "creative_card_history",
 }
 # What Winners judges and labels ads by. Every save of one is counted, whoever makes it (a person on
 # any page, Claude in the background), so a page kept in memory is worked out again after it.

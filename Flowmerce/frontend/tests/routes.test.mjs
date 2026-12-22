@@ -22,7 +22,7 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['Shipping', ['Overview', 'In production', 'Shipments', 'Hand checks'], ['Analytics']],
         ['Conversion (CRO)', ['Overview', 'Action plan', 'Site health'], ['Alarms', 'Change log']],
         ['Ads', ['Today', 'Checks', 'Overview', 'Campaigns', 'Creatives', 'ABO → CBO', 'Audiences'], ['Diagnosis', 'Rules']],
-        ['Creative Strategist', ['Winners', 'Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Product context', 'Video briefs', 'Static briefs', 'My creatives'], []],
+        ['Creative Strategist', ['Winners', 'To make', 'Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Product context', 'Video briefs', 'Static briefs', 'My creatives'], []],
         ['Instagram', ['Today', 'Calendar', 'Content', 'Ideas', 'Scripting', 'Shoot & edit', 'Verification', 'Sales', 'Creators', 'Collaborations', 'Gift orders'], ['Lists']],
     ]);
     assert.deepEqual(SETTINGS.items.map((i) => i.label), ['Integrations', 'Brands', 'Data management', 'Team', 'Audit log']);
@@ -236,6 +236,18 @@ test('Winners shows only while CREATIVE_WINNERS is on, and Creative still opens 
     assert.equal(hrefOf({ to: '/creative', tab: 'winners' }), '/creative?tab=winners');
 });
 
+test('To make shows only while CREATIVE_TO_MAKE is on, also to people with only My creatives', () => {
+    // Owner, 22 Dec 2026: the board shows no money, so editors and designers open it. They still open on My creatives
+    // while the board is off, and on the board once it is on.
+    const menu = (off, sections) => moduleLists(NAV.find((e) => e.id === 'creative'), () => true, off, sections).items.map((i) => i.label);
+    assert.equal(menu(['creativeToMake']).includes('To make'), false);
+    assert.deepEqual(menu([], ['creators']), ['To make', 'My creatives']);
+    assert.deepEqual(menu(['creativeToMake'], ['creators']), ['My creatives']);
+    assert.equal(firstOpenTab('/creative', ['creators'], ['creativeToMake']), 'creators');
+    assert.equal(firstOpenTab('/creative', ['creators'], []), 'board');
+    assert.equal(firstOpenTab('/creative', ['creative', 'creators'], []), 'overview');
+});
+
 test('My creatives shows only while CREATIVE_CREATORS is on', () => {
     // Owner, 14 Dec 2026: the server lists creativeCreators in pagesOff while the switch is off.
     const creativeMenu = (off) => moduleLists(NAV.find((e) => e.id === 'creative'), () => true, off).items.map((i) => i.label);
@@ -310,18 +322,19 @@ test('Instagram is its own section: View only reads, only Full changes', () => {
 test('a designer given only My creatives sees Creative with that one page, opening on it', () => {
     // Owner, 14 Dec 2026: the rest of Creative shows money, so "creators" opens one page, not the module.
     const creative = NAV.find((e) => e.id === 'creative');
-    const menu = (sections) => moduleLists(creative, () => true, [], sections).items.map((i) => i.label);
+    const boardOff = ['creativeToMake'];
+    const menu = (sections) => moduleLists(creative, () => true, boardOff, sections).items.map((i) => i.label);
     assert.ok(moduleAllowed('creative', ['creators']) && !moduleAllowed('ads', ['creators']));
     assert.deepEqual(menu(['creators']), ['My creatives']);
-    assert.equal(firstOpenTab('/creative', ['creators']), 'creators');
+    assert.equal(firstOpenTab('/creative', ['creators'], boardOff), 'creators');
     assert.ok(pageAllowed('/creative', { access: { sections: ['creators'] }, settingsPages: [] }));
     // The server gives "creators" to everyone with Creative, so they see every page and open on Insights.
-    assert.equal(menu(['creative', 'creators']).length, creative.items.length);
+    assert.equal(menu(['creative', 'creators']).length, creative.items.length - 1);
     assert.equal(firstOpenTab('/creative', ['creative', 'creators']), 'overview');
     // Creative without "creators" (a session saved before it existed): every page but My creatives.
     assert.ok(!menu(['creative']).includes('My creatives') && menu(['creative']).includes('Insights'));
     // Nobody signs in (this computer, the demo): everything, opening on the first tab.
-    assert.equal(menu(undefined).length, creative.items.length);
+    assert.equal(menu(undefined).length, creative.items.length - 1);
     assert.equal(firstOpenTab('/creative', undefined), 'overview');
     assert.equal(firstOpenTab('/shipping', ['creators']), defaultTab('/shipping'));
 });

@@ -79,6 +79,36 @@ def test_winners_answers_only_while_its_switch_is_on(
     assert "creativeWinners" not in pages_off()
 
 
+def test_the_board_answers_only_while_its_switch_is_on(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flowmerce.modules.seo.api import pages_off
+
+    client = local_client(app)
+    monkeypatch.setenv("CREATIVE_DEMO", "true")
+    write = {"X-Requested-With": "blog-ops"}
+    card = "/api/creative/board/00000000-0000-4000-8000-000000000001?brand=ridhi"
+    monkeypatch.setenv("CREATIVE_TO_MAKE", "")
+    assert "creativeToMake" in pages_off()
+    for answer in (
+        client.get("/api/creative/board?brand=ridhi"),
+        client.get("/api/creative/board/suggestions?brand=ridhi"),
+        client.get("/api/creative/board/choices?brand=ridhi&ad=11"),
+        client.get(card),
+        client.post("/api/creative/board?brand=ridhi", json={"source": "concept"}, headers=write),
+        client.patch(card, json={"note": "x"}, headers=write),
+    ):
+        assert (answer.status_code, answer.json()["code"]) == (404, "switched_off")
+
+    monkeypatch.setenv("CREATIVE_TO_MAKE", "on")
+    assert "creativeToMake" not in pages_off()
+    page = client.get("/api/creative/board?brand=ridhi")
+    assert page.status_code == 200 and page.json()["demo"] is True
+    assert client.get("/api/creative/board/suggestions?brand=ridhi").json()["ideas"] == []
+    refused = client.post("/api/creative/board?brand=ridhi", json={}, headers=write)
+    assert refused.status_code == 412, "nothing is started in the demo"
+
+
 def test_creative_insights_rejects_a_badly_formed_date(app: Any) -> None:
     response = local_client(app).get(
         "/api/creative/insights?brand=ridhi&from=not-a-date&to=2026-01-07"

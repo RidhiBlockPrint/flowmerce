@@ -81,7 +81,7 @@ export function Shell({ children }) {
         window.addEventListener('flowmerce:tags', recount);
         return () => window.removeEventListener('flowmerce:tags', recount);
     }, [module, reloadToTag, setToTag, tagger]);
-    const allTasks = [...(tasks.data ?? []), ...planTasks(toTag.data), ...tagTasks(toTag.data)];
+    const allTasks = [...(tasks.data ?? []), ...planTasks(toTag.data, !(me?.pagesOff ?? []).includes('creativeToMake')), ...tagTasks(toTag.data)];
     const lastPath = useRef(loc.pathname);
     const lastBlog = useRef(inBlog);
     useEffect(() => {
@@ -585,10 +585,11 @@ function tagTasks(rows) {
         b.syncDue ? { kind: 'tag', brand: b.brand, action: 'Sync products from Shopify', title: b.syncedAt ? `Last done ${timeAgo(b.syncedAt)}` : 'Not done yet', link: '/creative?tab=products' } : null,
     ].filter(Boolean));
 }
-/** The weekly Creative agent's plan of every brand (same answer): what waits for a decision, and approved work not done. */
-function planTasks(rows) {
+/** The weekly Creative agent's plan of every brand (same answer): what waits for a decision, and approved work not done.
+ *  What waits for a decision opens the board (To make) once that page is on; work to finish stays on This week. */
+function planTasks(rows, boardOn) {
     return (rows ?? []).filter((b) => b.plan?.open || b.plan?.todo).map(({ brand, plan }) => ({
-        kind: 'tag', brand, action: "This week's creative plan", link: '/creative?tab=week', since: plan.since,
+        kind: 'tag', brand, action: "This week's creative plan", link: `/creative?tab=${boardOn && plan.open ? 'board&stage=idea' : 'week'}`, since: plan.since,
         title: [plan.open ? `${plan.open} to decide` : null, plan.todo ? `${plan.todo} to finish` : null].filter(Boolean).join(', '),
     }));
 }

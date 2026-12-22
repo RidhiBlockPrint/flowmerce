@@ -33,6 +33,7 @@ from ..seo.db import now
 from ..seo.integrations import claude
 from ..seo.services import ai_budget
 from ..seo.util import HttpError
+from ..shipping.supabase import SupabaseError
 from . import (
     agent_budget,
     agent_facts,
@@ -44,7 +45,7 @@ from . import (
     tracking,
     watch,
 )
-from .config import BRAND_STORE, creative_config, store_for
+from .config import BRAND_STORE, creative_config, store_for, to_make_on
 from .patterns import season_for
 
 log = logging.getLogger(__name__)
@@ -158,7 +159,10 @@ def waiting(brand: str) -> dict[str, Any]:
 
 
 def _unfinished(item: dict[str, Any]) -> bool:
-    """Approved, and something is still to happen: a job to do, or a brief to write."""
+    """Approved, and something is still to happen: a job to do, or a brief to write. With To make
+    on, an approved new ad goes on there, its card being the brief."""
+    if item.get("conceptId") and to_make_on():
+        return False
     return bool(item["status"] == "approved" and not item.get("briefId"))
 
 
@@ -456,8 +460,22 @@ def decide(brand: str, item_id: str, action: str, reason: str, by: str) -> dict[
             )
             values["conceptId"] = str(saved["concept"]["id"])
         _update(brand, item_id, **values)
+    if values.get("conceptId") and to_make_on():
+        _to_board(brand, dict(saved["concept"]), by)
     service.forget_to_tag()
     return state(brand)
+
+
+def _to_board(brand: str, concept: dict[str, Any], by: str) -> None:
+    """An approved new ad is a card on To make too. When that cannot be saved the approval stands:
+    the idea is in Concepts, so the board's Idea column still offers it."""
+    from . import cards
+    from .versions import NotReadyError
+
+    try:
+        cards.start_concept(brand, concept, by)
+    except (NotReadyError, SupabaseError) as exc:
+        log.warning("Creative %s: approved idea not put on the board (%s)", brand, exc)
 
 
 def write_brief(brand: str, item_id: str, by: str) -> dict[str, Any]:

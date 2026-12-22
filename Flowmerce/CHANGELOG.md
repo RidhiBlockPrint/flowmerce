@@ -21,6 +21,19 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 ### Fixed
 - Escape in a dialog over a side panel closed the panel too, on every page; it now closes the dialog only.
 - The Instagram tests' made-up database mixed up two reads made at the same moment, so a test failed now and then.
+## 2026-12-22 (Creative Strategist > To make, redesign step 3 part B; behind CREATIVE_TO_MAKE, off)
+
+### Added
+- **To make** (owner, 22 Dec 2026: "Approve as listed"; `docs/plans/creative-winners-and-to-make.md`): a board from Idea to
+  Brief, Making, Review and Live. Idea shows the weekly plan, saved ideas and one next version of each winner; only what
+  somebody starts goes further. Open to everyone with My creatives; no money on it.
+- **One-page brief** per card: the ad to work from, the one change, the first 3 seconds, words, what they may claim, product
+  photos, sizes, owner, due date, note and what was done. Making starts only with an owner, a due date and approved words.
+- **Live** by itself when an ad with the version's code is in Meta, or when a person links the new ad.
+- **Make a new version** on Winners and **Add to board** on the AI pack. An approved new ad of the weekly plan goes on the board,
+  and the weekly plan's task opens the board.
+- `new-database-sql/creative_cards.sql` (tables `creative_card`, `creative_card_history`) and its rollback. NOT run yet: until
+  then the board shows ideas and nothing can be started.
 
 ## 2026-12-22 (Creative Strategist > Winners, redesign step 3 part A; behind CREATIVE_WINNERS, off)
 

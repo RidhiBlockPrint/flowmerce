@@ -116,6 +116,9 @@ export const NAV = [
         // Picture cards of what sold and why (owner, 22 Dec 2026); hidden while CREATIVE_WINNERS is off. Insights stays the
         // page Creative opens on (`defaultTab`) until the old pages are retired.
         { to: '/creative', tab: 'winners', label: 'Winners', icon: 'star', switch: 'creativeWinners' },
+        // The board of work, idea to live ad (owner, 22 Dec 2026); hidden while CREATIVE_TO_MAKE is off. No money, so it
+        // belongs to the My creatives section: editors and designers open it without the rest of Creative.
+        { to: '/creative', tab: 'board', label: 'To make', icon: 'workspace', switch: 'creativeToMake', section: 'creators' },
         { to: '/creative', tab: 'overview', label: 'Insights', icon: 'analytics', defaultTab: true },
         { to: '/creative', tab: 'week', label: 'This week', icon: 'tasks' },
         { to: '/creative', tab: 'concepts', label: 'Concepts', icon: 'star' },
@@ -275,9 +278,9 @@ export function moduleAllowed(moduleId, sections) {
 }
 /** The tab a module page opens on for this person: the page's first tab when they may open it (or nobody signs in),
  * else the first tab whose section they may open. */
-export function firstOpenTab(to, sections) {
+export function firstOpenTab(to, sections, pagesOff = []) {
     const entry = NAV.find((e) => e.kind === 'module' && moduleItems(e).some((i) => i.to === to));
-    const open = entry ? moduleItems(entry).filter((i) => i.to === to && i.tab && itemSectionOpen(entry.id, i, sections)) : [];
+    const open = entry ? moduleItems(entry).filter((i) => i.to === to && i.tab && !pagesOff.includes(i.switch) && itemSectionOpen(entry.id, i, sections)) : [];
     return !open.length || open.some((i) => i.tab === defaultTab(to)) ? defaultTab(to) : open[0].tab;
 }
 /** Whether a person may change things in a module: its level is "full", or there are no levels (own computer, demo). */

@@ -171,6 +171,15 @@ def creators_on() -> bool:
     return flag in ("on", "1", "true", "yes")
 
 
+def to_make_on() -> bool:
+    """Creative Strategist > To make (owner, 22 Dec 2026; board.py, cards.py): the board of work
+    from idea to live ad. Off until CREATIVE_TO_MAKE=on: run new-database-sql/creative_cards.sql
+    first, then switch it on locally, then on the Droplet. Removing it undoes it: the page goes and
+    the weekly plan works as before; the cards stay stored."""
+    flag = (os.environ.get("CREATIVE_TO_MAKE") or "").strip().lower()
+    return flag in ("on", "1", "true", "yes")
+
+
 def tag_details_on() -> bool:
     """Step 2 of the Creative redesign (owner, 22 Dec 2026; creative_groups.py): copies of an ad
     share their tags, ads get a product type, an offer and an audience, and Ad tags opens with the

@@ -365,6 +365,46 @@ def test_approving_an_ad_saves_the_idea_once(planned: list[dict[str, Any]]) -> N
     assert agent.state("ridhi")["items"][1]["conceptId"] == "7"
 
 
+@pytest.mark.parametrize(("switch", "cards_made"), [("on", 1), ("", 0)])
+def test_an_approved_ad_goes_on_the_board_once_while_it_is_on(
+    planned: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, switch: str, cards_made: int
+) -> None:
+    from flowmerce.modules.creative import cards
+
+    monkeypatch.setenv("CREATIVE_TO_MAKE", switch)
+    made: list[Any] = []
+    monkeypatch.setattr(cards, "start_concept", lambda brand, c, by: made.append((c["id"], by)))
+    for _ in range(2):
+        agent.decide("ridhi", ids()[1], "approve", "", "me")
+    assert made == [(7, "me")] * cards_made
+
+
+def test_with_the_board_on_an_approved_new_ad_is_not_left_to_finish(
+    planned: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flowmerce.modules.creative import cards
+
+    monkeypatch.setattr(cards, "start_concept", lambda *_a: None)
+    agent.decide("ridhi", ids()[1], "approve", "", "me")
+    assert agent.waiting("ridhi")["todo"] == 1, "a brief to write on This week"
+    monkeypatch.setenv("CREATIVE_TO_MAKE", "on")
+    assert agent.waiting("ridhi")["todo"] == 0, "its card is the brief"
+
+
+def test_an_approval_stands_when_its_card_cannot_be_saved(
+    planned: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flowmerce.modules.creative import cards, versions
+
+    def broken(*_a: Any) -> None:
+        raise versions.NotReadyError("run the SQL")
+
+    monkeypatch.setenv("CREATIVE_TO_MAKE", "on")
+    monkeypatch.setattr(cards, "start_concept", broken)
+    agent.decide("ridhi", ids()[1], "approve", "", "me")
+    assert agent.state("ridhi")["items"][1]["status"] == "approved"
+
+
 def test_with_the_claims_guard_an_idea_that_claims_too_much_cannot_be_approved(
     planned: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:

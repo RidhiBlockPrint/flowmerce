@@ -4,6 +4,7 @@
  * written. Opening the page never spends money. */
 import { useEffect, useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
+import { useApp } from '../lib/app';
 import { fmtDateTime, fmtDay, fmtInt } from '../lib/format';
 import { Button, Card, Empty, ErrorState, LoadingBlock, Pill } from './ui';
 import { useToast } from './overlays';
@@ -77,6 +78,8 @@ function Work({ n, item, week, busy, onDecide, onBrief, briefs }) {
 export function WeekTab({ brand, briefs }) {
     const q = useApi(`/creative/agent${qs({ brand })}`);
     const { reload, setData } = q;
+    const { me } = useApp();
+    const boardOn = !(me.pagesOff ?? []).includes('creativeToMake');
     const toast = useToast();
     const [busy, setBusy] = useState(null);   // the item or button whose request is running
     const running = Boolean(q.data?.running);
@@ -105,7 +108,7 @@ export function WeekTab({ brand, briefs }) {
     const brief = (item) => send(`brief-${item.id}`, () => api.post(`/creative/agent/brief${qs({ brand })}`, { id: item.id }), 'Designer brief written.');
     const decide = async (item, action, reason = '') => {
         const d = await send(item.id, () => api.post(`/creative/agent/decide${qs({ brand })}`, { id: item.id, action, reason }),
-            action === 'approve' && item.concept ? 'Saved in Concepts. Claude is writing the brief.' : null);
+            action === 'approve' && item.concept ? `Saved in Concepts${boardOn ? '; find it on To make' : ''}. Claude is writing the brief.` : null);
         if (d && action === 'approve' && item.concept)
             await brief(item);
         if (d)

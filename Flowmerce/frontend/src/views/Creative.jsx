@@ -24,6 +24,7 @@ import { VideoTab } from '../components/creativeVideo';
 import { VersionBriefsTab } from '../components/creativeVersions';
 import { CreatorsTab } from '../components/creativeCreators';
 import { WinnersTab } from '../components/creativeWinners';
+import { AddToBoard, BoardTab } from '../components/creativeBoard';
 import '../app/creative/creative.css';
 
 const DEFAULT_RANGE = 'last-30-days';
@@ -36,6 +37,8 @@ const browserToday = () => {
 const TABS = [
     // Picture cards of what sold and why (owner, 22 Dec 2026); hidden while CREATIVE_WINNERS is off.
     { key: 'winners', label: 'Winners' },
+    // The board of work, idea to live ad (owner, 22 Dec 2026); hidden while CREATIVE_TO_MAKE is off.
+    { key: 'board', label: 'To make' },
     { key: 'overview', label: 'Insights' },
     { key: 'week', label: 'This week' },
     { key: 'concepts', label: 'Concepts' },
@@ -53,7 +56,7 @@ const TABS = [
 /** The open tab: the address's ?tab=, else the first tab this person may open. */
 function useTab(sp) {
     const { me } = useApp();
-    return TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : firstOpenTab('/creative', me.access?.sections);
+    return TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : firstOpenTab('/creative', me.access?.sections, me.pagesOff);
 }
 const FUNNEL_LABEL = { tof: 'Top of funnel', mof: 'Middle of funnel', bof: 'Bottom of funnel' };
 const FUNNEL_TONE = { tof: 'info', mof: 'neutral', bof: 'ok' };
@@ -103,19 +106,23 @@ function CreativePage({ brand }) {
         if (patch.r && patch.r !== 'custom') update({ r: patch.r === DEFAULT_RANGE ? null : patch.r, from: null, to: null });
         else update({ r: 'custom', from: patch.from, to: patch.to });
     };
+    // A card is a page of its own, so Back returns to where it was opened from.
+    const openCard = (id) => setSp(new URLSearchParams({ ...(sp.get('brand') ? { brand: sp.get('brand') } : {}), tab: 'board', card: id }));
     const title = tab === 'overview' ? 'Creative Strategist' : `Creative Strategist · ${TABS.find((t) => t.key === tab).label}`;
     return (<>
       <PageHead title={title}/>
       <div className="mt-16 creative-page">
-        {tab === 'winners' ? <WinnersTab key={brand} brand={brand} range={range} today={today} kind={sp.get('kind') ?? ''} result={sp.get('result') ?? ''} setFilter={update}
+        {tab === 'winners' ? <WinnersTab key={brand} brand={brand} range={range} today={today} kind={sp.get('kind') ?? ''} result={sp.get('result') ?? ''} setFilter={update} openCard={openCard}
                 dates={<DateRangePicker value={range} today={today} onChange={setRange}/>}/>
+            : tab === 'board' ? <BoardTab key={brand} brand={brand} today={today} card={sp.get('card')} stage={sp.get('stage') ?? ''} owner={sp.get('owner') ?? ''}
+                setFilter={update} openCard={openCard} closeCard={() => update({ card: null })} notes={(p) => <Formats formats={p.formats} test={p.test}/>}/>
             : tab === 'week' ? <WeekTab key={brand} brand={brand} briefs={(id) => <DesignerBriefs brand={brand} conceptId={id}/>}/>
             : tab === 'concepts' ? <ConceptsTab key={brand} brand={brand}/>
             : tab === 'video' ? (<>
                 <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}><DateRangePicker value={range} today={today} onChange={setRange}/></div>
                 <VideoTab key={brand} brand={brand} range={range} save={(c) => <SaveConceptButton brand={brand} concept={c} variant="ghost"/>}/>
               </>)
-            : tab === 'pack' ? <PackTab brand={brand}/>
+            : tab === 'pack' ? <PackTab brand={brand} openCard={openCard}/>
                 : tab === 'tags' ? (<>
                     <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}><DateRangePicker value={range} today={today} onChange={setRange}/></div>
                     <AdTagsTab brand={brand} range={range} verdict={sp.get('verdict') ?? ''} show={sp.get('review') === '1' ? 'review' : ['new', 'untagged', 'review'].includes(sp.get('show')) ? sp.get('show') : ''} setFilter={update}/>
@@ -561,7 +568,7 @@ function SaveConceptButton({ brand, concept, variant = 'primary' }) {
     return <Button size="sm" variant={variant} icon="star" loading={state === 'saving'} onClick={save}>Save to Concepts</Button>;
 }
 
-function PackConcept({ brand, concept, n }) {
+function PackConcept({ brand, concept, n, openCard }) {
     const [open, setOpen] = useState(false);
     return (<section className="card cc-concept">
       <div className="cc-concept-head">
@@ -583,6 +590,7 @@ function PackConcept({ brand, concept, n }) {
         {open ? <div className="mt-12"><Formats formats={concept.formats} test={concept.test}/></div> : null}
       </div>
       <div className="card-foot row-wrap" style={{ gap: 8 }}>
+        <AddToBoard brand={brand} concept={concept} openCard={openCard}/>
         <SaveConceptButton brand={brand} concept={concept}/>
         <Button size="sm" variant="ghost" icon={open ? 'arrowUp' : 'arrowDown'} onClick={() => setOpen((o) => !o)}>{open ? 'Hide production notes' : 'Production notes: copy, carousel, Reel, Story, UGC'}</Button>
       </div>
@@ -592,7 +600,7 @@ function PackConcept({ brand, concept, n }) {
 const daysSince = (iso) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : null);
 const ageText = (days) => (days < 1 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`);
 
-function PackTab({ brand }) {
+function PackTab({ brand, openCard }) {
     const q = useApi(`/creative/pack${qs({ brand })}`);
     const toast = useToast();
     const [asking, setAsking] = useState(false);
@@ -667,7 +675,7 @@ function PackTab({ brand }) {
                 <div className="cc-summary-text">{d.pack.summary}</div>
                 {d.pack.data_caveat ? <div className="cc-caveat small"><b>Careful:</b> {d.pack.data_caveat}</div> : null}
               </section>) : null}
-            <div className="col mt-16" style={{ gap: 16 }}>{d.pack.concepts.map((c, i) => <PackConcept key={i} n={i + 1} brand={brand} concept={c}/>)}</div>
+            <div className="col mt-16" style={{ gap: 16 }}>{d.pack.concepts.map((c, i) => <PackConcept key={i} n={i + 1} brand={brand} concept={c} openCard={openCard}/>)}</div>
           </>)}
       </div>
     </>);
