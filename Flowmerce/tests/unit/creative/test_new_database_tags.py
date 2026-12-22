@@ -85,16 +85,17 @@ def test_rules_read_and_save_creative_rule_by_store_id(fake: FakeDb) -> None:
         "min_impressions": 1000, "target_roas": 2.0, "breakeven_roas": 1.0,
     }]
     out = service.rules("ridhi")
-    assert out["rule"]["min_spend"] == 1000
+    assert out["rule"]["min_impressions"] == 1000 and out["rule"]["breakeven_roas"] == 1.0
     (params, _), *_ = fake.sent("GET", "creative_rule")
     assert ("store_id", f"eq.{STORE_ID}") in params
     assert not any(k == "store" for k, _ in params)
 
-    service.save_rule("ridhi", {"min_spend": 500}, "Asha")
+    service.save_rule("ridhi", {"min_impressions": 500}, "Asha")
     [(params, body)] = fake.sent("POST", "creative_rule")
     assert ("on_conflict", "store_id") in params
     assert body[0]["store_id"] == STORE_ID and body[0]["workspace_id"] == WORKSPACE_ID
-    assert "store" not in body[0] and body[0]["min_spend"] == 500
+    assert "store" not in body[0] and body[0]["min_impressions"] == 500
+    assert body[0]["min_spend"] == 1000  # kept as saved, though Ads > Rules now judges
 
 
 def test_products_come_back_with_their_store_code(fake: FakeDb) -> None:

@@ -6,7 +6,8 @@ purchase or currency in what this file returns, nor in its sorting or filters. T
 every answer for it.
 
 The figures (plan approved by the owner, 14 Dec 2026):
-  hookRate        3-second views ÷ impressions, videos only (the definition patterns.py uses)
+  hookRate        watched 25% ÷ impressions, videos only (the media buyer's sheet, as every
+                  Creative page since 22 Dec 2026)
   ctr             link clicks ÷ impressions
   conversionRate  purchases ÷ link clicks (Meta's purchases): of the people who reached the shop
   cartRate        add to carts ÷ link clicks
@@ -51,7 +52,6 @@ COUNTS = (
     "link_clicks",
     "purchases",
     "add_to_cart",
-    "video_3s_views",
     "video_plays",
     "video_watch_seconds",
     *(column for _, column in POINTS),
@@ -186,7 +186,7 @@ def is_running(shown: list[str], running_from: str | None) -> bool | None:
 def figures(s: Mapping[str, float], video: bool) -> dict[str, float | None]:
     """The ad's rates, in percent, and its average watch in seconds (see the module docstring)."""
     return {
-        "hookRate": pct(s["video_3s_views"], s["impressions"]) if video else None,
+        "hookRate": pct(s["video_p25"], s["impressions"]) if video else None,
         "ctr": pct(s["link_clicks"], s["impressions"]),
         "conversionRate": pct(s["purchases"], s["link_clicks"]),
         "cartRate": pct(s["add_to_cart"], s["link_clicks"]),

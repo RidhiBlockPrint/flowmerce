@@ -39,13 +39,13 @@ WINNER = {
 }
 PATTERNS = {
     "source": "live",
-    "currency": "INR",
+    "currency": "USD",
     "adCount": 1,
     "untagged": 0,
     "rule": {
-        "min_spend": 1000.0,
+        "min_spend": 110.0,
         "min_impressions": 1000.0,
-        "target_roas": 2.0,
+        "target_roas": 2.2,
         "breakeven_roas": 1.0,
     },
     "verdicts": {"winner": 1, "average": 0, "loser": 0, "insufficient_data": 0},

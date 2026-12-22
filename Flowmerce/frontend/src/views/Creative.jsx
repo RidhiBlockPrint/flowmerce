@@ -173,6 +173,12 @@ function totals(formats) {
     };
 }
 
+/** The best group, and the worst when there is one to compare it with (only videos have a hook rate). */
+function bestAndWorst({ best, worst }) {
+    const name = (g) => cap(g.label || g.key);
+    return best.key === worst.key ? name(best) : `${name(best)} · worst ${name(worst)} ${pct1(worst.hookRate)}`;
+}
+
 function KpiRow({ d, money }) {
     const tot = totals(d.formats);
     const cmp = d.comparisons.formatHookRate;
@@ -184,7 +190,7 @@ function KpiRow({ d, money }) {
         { label: 'CTR', value: pct1(tot.ctr), foot: `${fmtInt(tot.clicks)} clicks`, tone: 'blue' },
         { label: 'Cost per purchase', value: tot.cpa === null ? '—' : money(Math.round(tot.cpa)), foot: `${fmtInt(tot.impressions)} impressions`, tone: 'warn' },
         cmp?.usable
-            ? { label: 'Best format · hook rate', value: pct1(cmp.best.hookRate), foot: `${cap(cmp.best.label || cmp.best.key)} · worst ${cap(cmp.worst.label || cmp.worst.key)} ${pct1(cmp.worst.hookRate)}`, tone: 'violet' }
+            ? { label: 'Best format · hook rate', value: pct1(cmp.best.hookRate), foot: bestAndWorst(cmp), tone: 'violet' }
             : { label: 'Best format · hook rate', value: '—', foot: 'not enough video data yet', tone: 'violet' },
     ];
     return (<div className="layout-grid mb-16">
@@ -197,8 +203,8 @@ function KpiRow({ d, money }) {
 }
 
 const GROUP_VIEWS = [
-    { key: 'formats', label: 'Format', note: 'Image, video, carousel and search, compared on spend and results.', metricKey: 'hookRate', metricLabel: 'Hook rate' },
-    { key: 'hooks', label: 'Hook', note: "Grouped by the first words of the ad's own copy.", metricKey: 'holdRate', metricLabel: 'Hold rate' },
+    { key: 'formats', label: 'Format', note: 'Image, video, carousel and search, compared on spend and results. Hook rate: watched 25% of the video ÷ times shown.', metricKey: 'hookRate', metricLabel: 'Hook rate' },
+    { key: 'hooks', label: 'Caption opening', note: "Grouped by the first words of the ad's caption, not the video's first seconds. Hold rate: ThruPlays ÷ times shown.", metricKey: 'holdRate', metricLabel: 'Hold rate' },
     { key: 'platforms', label: 'Platform', note: 'Meta and Google, side by side.', metricKey: 'cpa', metricLabel: 'Cost per purchase', money: true },
 ];
 
@@ -255,7 +261,7 @@ function RecommendationsSection({ brand }) {
       {!d.configured ? <div className="small" style={{ color: 'var(--warn)' }}>ANTHROPIC_API_KEY is not set, so Claude cannot write recommendations yet.</div> : null}
       <div className="row-wrap" style={{ gap: 16 }}>
         <span className="small muted">Estimated cost: {usd(d.estimate_usd)}</span>
-        {d.budget ? <span className="small muted">Remaining today: {usd(d.budget.remainingTodayUsd)} of {usd(d.budget.dailyLimitUsd)}</span> : null}
+        {d.budget ? <span className="small muted">Claude budget left this week: {usd(d.budget.remainingTodayUsd)} of {usd(d.budget.dailyLimitUsd)}</span> : null}
       </div>
       {d.error ? <div className="small mt-8" style={{ color: 'var(--crit)' }}>{d.error}</div> : null}
       {running && !d.recs ? <div className="mt-12"><LoadingBlock rows={3}/></div>
@@ -263,8 +269,10 @@ function RecommendationsSection({ brand }) {
               : (<div className="mt-12">
             <div className="row-wrap mb-12" style={{ alignItems: 'center', gap: 8 }}>
               <SourceTag source={d.source}/>
-              <span className="muted small">{d.generated_at ? `Written ${d.generated_at}` : ''}{d.by ? ` by ${d.by}` : ''}</span>
+              <span className="muted small">{d.generated_at ? `Written ${fmtDateTime(d.generated_at)}, ${ageText(daysSince(d.generated_at))}` : ''}{d.by ? ` by ${d.by}` : ''}{d.currency ? ` · ${d.currency}` : ''}</span>
+              {d.outdated ? <Pill tone="warn">Out of date</Pill> : null}
             </div>
+            {d.outdated ? <div className="cc-callout warn small mb-12">The figures have changed since this advice was written. Ask Claude again before acting on it.</div> : null}
             {d.recs.summary ? <div className="small mb-12">{d.recs.summary}</div> : null}
             <div className="col" style={{ gap: 12 }}>
               {d.recs.recommendations.map((r, i) => (<Card key={i} title={r.title} flush className="pad-sm cc-prose"
@@ -576,6 +584,7 @@ function PackConcept({ brand, concept, n }) {
 }
 
 const daysSince = (iso) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : null);
+const ageText = (days) => (days < 1 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`);
 
 function PackTab({ brand }) {
     const q = useApi(`/creative/pack${qs({ brand })}`);
@@ -628,11 +637,11 @@ function PackTab({ brand }) {
         </div>
         <div className="cc-pack-meta">
           <div className="cc-meter-wrap">
-            <div className="xs muted">Claude budget left today</div>
+            <div className="xs muted">Claude budget left this week</div>
             <div className="cc-meter"><span className={short ? 'low' : ''} style={{ width: `${share}%` }}/></div>
             <div className="xs"><b>{budget ? usd(left) : '—'}</b> of {budget ? usd(budget.dailyLimitUsd) : '—'} · this pack costs about {usd(d.estimate_usd)}</div>
           </div>
-          {short ? <div className="cc-callout warn small">Today&rsquo;s Claude budget is used up. It resets tomorrow; the pack below stays as it is.</div> : null}
+          {short ? <div className="cc-callout warn small">This week&rsquo;s Claude budget is used up. It resets on Monday; the pack below stays as it is.</div> : null}
           {!d.configured ? <div className="cc-callout warn small">ANTHROPIC_API_KEY is not set, so Claude cannot write a pack yet.</div> : null}
           {d.error ? <div className="cc-callout crit small">{d.error}</div> : null}
         </div>

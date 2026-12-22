@@ -102,3 +102,10 @@ test('with no team list, the note says why: nobody added yet, or no sign-in on t
     assert.match(noTeamText(true), /^Nobody is in Settings → Team yet/);
     assert.match(noTeamText(false), /not set up on this computer/);
 });
+
+test('every Creative page explains the hook rate as watching the first quarter', () => {
+    const src = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+    const pages = src('../src/components/creativeCreators.jsx') + src('../src/components/creativeVideo.jsx');
+    assert.doesNotMatch(pages, /3-second hook|watched 3 seconds|at least 3 seconds/);
+    assert.equal((pages.match(/first quarter/g) ?? []).length >= 2, true);
+});

@@ -429,7 +429,7 @@ def get_rules(request: Request, brand: str = "ridhi") -> dict[str, Any]:
 def put_rules(
     request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
 ) -> dict[str, Any]:
-    """Change some or all thresholds: min_spend, min_impressions, target_roas, breakeven_roas."""
+    """Change min_impressions or breakeven_roas (min_spend, target_roas: set on Ads > Rules)."""
     user, who = _user(request)
     out = _call(lambda: service.save_rule(brand, body, who))
     audit(user, "creative.rules", "creative_store", None, brand, "Changed winner/loser rules")

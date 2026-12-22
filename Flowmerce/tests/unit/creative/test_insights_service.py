@@ -15,7 +15,6 @@ from flowmerce.modules.creative.config import creative_config
 ENV_KEYS = (
     "CREATIVE_DEMO",
     "CREATIVE_INSIGHT_DAYS",
-    "CREATIVE_MIN_IMPRESSIONS",
     "CREATIVE_MAX_CONCEPTS",
     "DEMO_MODE",
     "META_SYSTEM_USER_TOKEN",
@@ -60,15 +59,17 @@ ROWS = [
     {"ad_id": "1", "ad_name": "video a", "ad_format": "video", "platform": "meta",
      "primary_text": "Dekhiye ye kurta kaise banta hai.",
      "spend": 1000.0, "impressions": 100_000, "clicks": 2_000, "purchases": 10.0,
-     "purchase_value": 5_000.0, "video_3s_views": 20_000, "video_thruplays": 5_000},
+     "purchase_value": 5_000.0, "video_3s_views": 20_000, "video_p25": 14_000,
+     "video_thruplays": 5_000},
     {"ad_id": "2", "ad_name": "video b", "ad_format": "video", "platform": "meta",
      "primary_text": "Dekhiye ye kurta kaise banta hai, dhaage se.",
      "spend": 1000.0, "impressions": 100_000, "clicks": 1_000, "purchases": 6.0,
-     "purchase_value": 3_000.0, "video_3s_views": 10_000, "video_thruplays": 2_000},
+     "purchase_value": 3_000.0, "video_3s_views": 10_000, "video_p25": 6_000,
+     "video_thruplays": 2_000},
     {"ad_id": "3", "ad_name": "image a", "ad_format": "image", "platform": "meta",
      "primary_text": "Flat 50% off on all kurtas.",
      "spend": 2000.0, "impressions": 200_000, "clicks": 2_000, "purchases": 8.0,
-     "purchase_value": 4_000.0, "video_3s_views": 0, "video_thruplays": 0},
+     "purchase_value": 4_000.0, "video_3s_views": 400, "video_p25": 300, "video_thruplays": 90},
     {"ad_id": "4", "ad_name": "tiny", "ad_format": "image", "platform": "meta",
      "primary_text": "New arrivals are here.",
      "spend": 50.0, "impressions": 500, "clicks": 5, "purchases": 0.0,
@@ -84,8 +85,8 @@ def test_by_format_adds_up_and_counts_distinct_ads() -> None:
     assert video.impressions == 200_000
     assert video.ctr == 1.5  # 3,000 clicks on 200,000 impressions
     assert video.roas == 4.0  # 8,000 value on 2,000 spend
-    assert video.hook_rate == 15.0  # 30,000 three-second views on 200,000 impressions
-    assert video.hold_rate == round(7_000 / 30_000 * 100, 2)
+    assert video.hook_rate == 10.0  # 20,000 watched 25% on 200,000 impressions
+    assert video.hold_rate == 3.5  # 7,000 ThruPlays on 200,000 impressions
     assert video.examples == ["video a", "video b"]
 
 
@@ -108,11 +109,13 @@ def test_sample_ok_marks_a_group_with_too_little_behind_it() -> None:
 
 
 def test_hook_rate_is_none_for_a_format_that_has_no_video() -> None:
-    """An image ad has no three-second views, so it has no hook rate: 0% would be a wrong answer,
-    and it would make a still image lose a comparison of video openings."""
+    """Meta counts a few plays on picture ads too; they are not a hook rate (Insights showed 0.21%
+    for pictures, 22 Dec 2026), and it would make a still image lose a
+    comparison of video openings."""
     groups = {g.key: g for g in insights.by_format(ROWS)}
     assert groups["image"].hook_rate is None
-    assert groups["video"].hook_rate == 15.0
+    assert groups["image"].hold_rate is None
+    assert groups["video"].hook_rate == 10.0
     # So a hook-rate comparison only ever weighs the formats that actually have video.
     out = insights.compare(insights.by_format(ROWS), "hook_rate", 1000, 1000.0)
     assert out["usable"] == 1
@@ -127,7 +130,28 @@ def test_rates_are_none_when_there_is_nothing_to_divide_by() -> None:
     assert empty.hold_rate is None
 
 
+def test_hold_rate_needs_thruplays_for_every_day_shown() -> None:
+    unread = {**ROWS[0], "ad_id": "9", "video_thruplays": None}
+    [group] = insights.by_format([ROWS[0], unread])
+    assert group.hold_rate is None and group.hook_rate == 14.0
+    [group] = insights.by_format([ROWS[0], {**unread, "impressions": 0, "video_p25": 0}])
+    assert group.hold_rate == 5.0  # a day nobody saw the ad needs no ThruPlays
+    [group] = insights.by_format([{**ROWS[0], "video_thruplays": 0}])
+    assert group.hold_rate == 0.0  # read, and nobody stayed: a real zero
+
+
+def test_a_catalogue_caption_template_is_not_an_opening() -> None:
+    assert insights.hook_of("{{product.name}} is back") == ("", "")
+    assert insights.by_hook([{**ROWS[0], "primary_text": "{{product.brand}}"}]) == []
+
+
 # ---------------------------------------------------------------- compare
+def test_an_unknown_format_is_never_named_best_or_worst() -> None:
+    nameless = {**ROWS[0], "ad_id": "8", "ad_format": "", "purchase_value": 90_000.0}
+    out = insights.compare(insights.by_format([*ROWS, nameless]), "roas", 1000, 1000.0)
+    assert out["best"]["key"] == "video" and out["usable"] == 2
+
+
 def test_compare_names_a_best_and_worst_and_ignores_thin_groups() -> None:
     groups = insights.by_format(ROWS)
     out = insights.compare(groups, "roas", 1000, 1000.0)
@@ -167,14 +191,25 @@ def test_demo_mode_overrides_creative_demo_false(monkeypatch: pytest.MonkeyPatch
     assert creative_config().demo is True
 
 
+def test_insights_uses_the_stores_own_minimum_impressions(monkeypatch: pytest.MonkeyPatch) -> None:
+    rule = {**service.judging_rule("ridhi"), "min_impressions": 9_000_000.0}
+    monkeypatch.setattr(service, "judging_rule", lambda brand: rule)
+    out = service.findings("ridhi")
+    assert out["thresholds"]["minImpressions"] == 9_000_000
+    assert not any(g["sampleOk"] for g in out["formats"])
+
+
+def test_the_insights_note_has_no_code_words() -> None:
+    assert "sampleOk" not in service.findings("ridhi")["note"]
+
+
 def test_findings_are_labelled_demo_and_mark_the_thin_group() -> None:
     out = service.findings("ridhi")
     assert out["source"] == "demo"
     assert out["adsSeen"] == 6
     formats = {g["key"]: g for g in out["formats"]}
     assert set(formats) >= {"video", "image", "carousel", "rsa"}
-    # In US dollars a $1,000 spend floor is a real bar for a small brand, so several hook groups
-    # are honestly "too early to judge"; the sample keeps that visible instead of hiding it.
+    # The sample keeps an ad that is "too early to judge" visible instead of hiding it.
     thin = {g["key"] for g in out["hooks"] if not g["sampleOk"]}
     assert thin, "the sample set must include groups that are too early to judge"
     assert any("new arrivals" in key for key in thin)

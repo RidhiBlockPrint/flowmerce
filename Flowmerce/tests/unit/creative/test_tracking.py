@@ -28,14 +28,14 @@ ADS: dict[str, dict[str, Any]] = {
 }
 
 
-def day(ad_id: str, spend: float, value: float) -> dict[str, Any]:
+def day(ad_id: str, spend: float, value: float, purchases: int = 5) -> dict[str, Any]:
     return {
         "ad_id": ad_id,
         "day": "2026-12-04",
         "spend": spend,
         "impressions": 5000,
         "clicks": 50,
-        "purchases": 3,
+        "purchases": purchases,
         "purchase_value": value,
     }
 
@@ -57,7 +57,7 @@ def live(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
         return found[0]
 
     monkeypatch.setattr(service, "concept_row", row)
-    monkeypatch.setattr(service, "_creative_rows", lambda table, store: [RULE])
+    monkeypatch.setattr(service, "judging_rule", lambda brand: dict(RULE))
     monkeypatch.setattr(tracking, "_briefed", lambda ids: {"1"})
     monkeypatch.setattr(
         tagging,
@@ -97,7 +97,7 @@ def test_an_idea_goes_from_brief_to_ad_to_result(live: SimpleNamespace) -> None:
     live.days.append(day("12", 60, 200))
     made = idea(1)
     assert made["stage"] == "result" and made["result"]["verdict"] == "winner"
-    assert made["result"]["spend"] == 120 and made["result"]["purchases"] == 6
+    assert made["result"]["spend"] == 120 and made["result"]["purchases"] == 10
     assert made["ads"][0]["name"] == "CR421 | Quilt reel"
 
 
@@ -133,7 +133,7 @@ def test_an_idea_can_be_dropped_and_brought_back(live: SimpleNamespace) -> None:
 
 def test_a_weak_result_on_a_marketplace_is_unclear() -> None:
     def seen(verdict_value: float) -> str:
-        sums = {"spend": 200.0, "impressions": 5000.0, "value": verdict_value, "purchases": 1.0}
+        sums = {"spend": 200.0, "impressions": 5000.0, "value": verdict_value, "purchases": 10.0}
         ads = {"1": {"linkUrl": "https://amzn.to/x", "sums": sums, "rates": {}, "tags": {}}}
         return str(tracking.judge([{"id": "1"}], ads, RULE)["result"]["verdict"])
 
@@ -155,7 +155,7 @@ def test_the_ads_made_after_the_idea_and_most_like_it_come_first(live: SimpleNam
 
 
 def test_the_weekly_agent_reads_how_its_ideas_did(live: SimpleNamespace) -> None:
-    live.days = [day("12", 200, 900)]
+    live.days = [day("12", 200, 900, purchases=10)]
     tracking.link("ridhi", "1", ["12"], "me")
     tracking.drop("ridhi", "2", True, "me")
     titles, results = agent._ideas("ridhi", [])
@@ -163,7 +163,7 @@ def test_the_weekly_agent_reads_how_its_ideas_did(live: SimpleNamespace) -> None
         "Round tablecloth for guests (dropped by the team)",
         "Quilt gift (has a result)",
     ]
-    assert len(results) == 1 and "won: spend 200 INR, ROAS 4.5, 3 purchases" in results[0]
+    assert len(results) == 1 and "won: spend 200 INR, ROAS 4.5, 10 purchases" in results[0]
     patterns = {"ads": [{"adId": "1", "verdict": "average", "name": "A", "sums": {}, "rates": {}}]}
     built = agent_facts.build(patterns, {}, [], [], [], date(2026, 12, 4), results)
     assert results[0] in [f["text"] for f in built]

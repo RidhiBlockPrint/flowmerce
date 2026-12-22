@@ -492,6 +492,36 @@ def test_recommendations_are_written_stored_and_read_back(
     assert saved["recs"]["recommendations"][0]["title"] == "Shift budget toward video"
 
 
+def test_advice_keeps_its_currency_and_is_current_when_new(
+    fake: FakeClaude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(claude, "_structured", FakeClaude(RECS_ANSWER))
+    generate._work_recs("ridhi", "tester")
+    saved = generate.state_recs("ridhi")
+    assert saved["currency"] == "USD" and saved["outdated"] is False
+
+
+@pytest.mark.parametrize(
+    ("saved", "outdated"),
+    [
+        ({"version": 2, "day": "2026-12-25"}, False),  # exactly a week old, across New Year
+        ({"version": 2, "day": "2026-12-24"}, True),
+        ({"version": 1, "day": "2027-01-01"}, True),  # written before the figures changed
+        ({"version": 2}, True),
+    ],
+)
+def test_advice_goes_out_of_date(saved: dict[str, Any], outdated: bool) -> None:
+    kept = {**saved, "recs": {"recommendations": []}}
+    assert generate.recs_outdated(kept, "2027-01-01") is outdated
+    assert generate.recs_outdated(saved, "2027-01-01") is False  # nothing written: nothing old
+
+
+def test_claude_is_told_to_keep_field_names_out_of_its_advice() -> None:
+    assert "never use a field name such as sampleOk" in prompts.RECS_SYSTEM
+    for system in (prompts.RECS_SYSTEM, prompts.PACK_SYSTEM):
+        assert "watched 25% of the video" in system
+
+
 def test_recommendations_failure_does_not_lose_an_earlier_round(
     fake: FakeClaude, monkeypatch: pytest.MonkeyPatch
 ) -> None:

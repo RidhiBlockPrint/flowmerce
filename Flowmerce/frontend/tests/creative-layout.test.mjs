@@ -54,3 +54,25 @@ test('on a tablet or small laptop (up to 1280 px) small boxes pair up; on a phon
     assert.match(grid, /@media \(max-width: 640px\) \{ \.layout-grid > \.span-6 \{ grid-column: span 12; \}/);
     assert.doesNotMatch(grid.slice(grid.indexOf('max-width: 640px')), /\.span-3 \{ grid-column: span 12/, 'small boxes stay two across');
 });
+
+const tags = read('../src/components/creativeTags.jsx');
+
+test('old advice says it is out of date, and the Claude budget is the week\'s', () => {
+    assert.match(view, /d\.outdated \? <Pill tone="warn">Out of date/);
+    assert.doesNotMatch(view + tags, /left today|Remaining today|resets tomorrow|today’s limit|Start again tomorrow/);
+});
+
+test('the spend and ROAS an ad is judged by are read here and changed on Ads > Rules only', () => {
+    const fields = tags.slice(tags.indexOf('const RULE_FIELDS'), tags.indexOf('];', tags.indexOf('const RULE_FIELDS')));
+    assert.deepEqual([...fields.matchAll(/\['(\w+)'/g)].map((m) => m[1]), ['min_impressions', 'breakeven_roas']);
+    assert.match(tags, /RULE_FIELDS\.map\(\(\[k\]\) => \[k, Number\(rule\[k\]\)\]\)/, 'Save sends only what this form edits');
+    assert.match(tags, /tab: 'rules', brand/);
+});
+
+test('a format is not named best and worst at once', () => {
+    assert.match(view, /best\.key === worst\.key \? name\(best\)/);
+});
+
+test('the caption grouping is not called a hook', () => {
+    assert.match(view, /key: 'hooks', label: 'Caption opening'/);
+});

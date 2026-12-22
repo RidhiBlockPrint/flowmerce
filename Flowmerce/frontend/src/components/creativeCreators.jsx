@@ -111,7 +111,7 @@ function HookGroups({ hooks }) {
 function AdDrawer({ brand, a, usual, minImpressions, onClose }) {
     const life = useApi(`/creative/creators/ad${qs({ brand, ad: a.adId })}`);
     const rows = [
-        ['Hook rate', 'hookRate', pctText(a.hookRate), 'Of the people shown it, how many watched 3 seconds'],
+        ['Hook rate', 'hookRate', pctText(a.hookRate), 'Of the times it was shown, how often the first quarter was watched'],
         ['Average watch', 'avgWatch', a.avgWatch === null ? '—' : `${a.avgWatch} s`, 'How long a play lasted, on average'],
         ['Watched to the end', 'endHold', pctText(a.endHold), 'Of the plays, how many reached 95% of the video'],
         ['Click rate', 'ctr', pctText(a.ctr, 2), 'Of the people shown it, how many clicked the link'],

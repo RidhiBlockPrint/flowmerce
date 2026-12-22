@@ -174,10 +174,10 @@ export function WhatWinsSection({ brand, range, q: given, rules }) {
         <a href={`/creative${qs({ tab: 'tags', store: brand, show: 'untagged' })}`} className="stat"><div className="v">{fmtInt(d.untagged)}</div><div className="l">Ads without tags</div></a>
       </div>
       <div className="grid cols-2 mb-16">
-        <AdList title="Top winners" sub={`ROAS at or above ${roas(d.rule.target_roas)} with enough spend`} ads={d.topWinners} m={m} empty="No ad has reached the target ROAS with enough spend yet."/>
+        <AdList title="Top winners" sub={`${d.minPurchases}+ purchases at ROAS ${roas(d.rule.target_roas)} or more, best seller first, one ad per creative`} ads={d.topWinners} m={m} empty={`No ad has ${d.minPurchases} purchases at ROAS ${roas(d.rule.target_roas)} or more in these dates.`}/>
         <AdList title="Biggest losers" sub={`ROAS below ${roas(d.rule.breakeven_roas)}, most spend first`} ads={d.topLosers} m={m} empty="No ad is below break-even with enough spend."/>
       </div>
-      <Card flush title="What wins and loses" sub={`Ads grouped by each tag. A group's verdict uses the same rules as a single ad: at least ${m(d.rule.min_spend)} spend and ${fmtInt(d.rule.min_impressions)} impressions.`}
+      <Card flush title="What wins and loses" sub={`Ads grouped by each tag. A group's verdict uses the same rules as a single ad: at least ${m(d.rule.min_spend)} spend and ${fmtInt(d.rule.min_impressions)} impressions, and ${d.minPurchases}+ purchases to win. Hook: watched 25% ÷ times shown. Hold: ThruPlays ÷ times shown, “—” when not measured on every day.`}
         foot={groups.length > TOP_GROUPS ? <Button size="sm" variant="ghost" icon={allGroups ? 'arrowUp' : 'arrowDown'} onClick={() => setAllGroups(!allGroups)}>{allGroups ? `Show top ${TOP_GROUPS}` : `Show all ${fmtInt(groups.length)}`}</Button> : null}>
         <div style={{ padding: '0 16px' }}><Tabs tabs={DIMENSIONS} value={dim} onChange={setDim}/></div>
         {!groups.length ? <Empty icon="analytics" title="No data yet">No ads delivered in this period.</Empty> : (<div className="table-wrap"><table className="t compact">
@@ -206,21 +206,22 @@ function AdList({ title, sub, ads, m, empty }) {
           {ads.map((a) => (<tr key={a.adId}>
               <td style={{ width: 52 }}><Thumb src={a.thumbnailUrl} alt={a.name}/></td>
               <td><b>{a.name}</b><div className="faint xs">{tagLabel(a.tags.hook_type)} · {tagLabel(a.tags.visual_style)} · {tagLabel(a.tags.format)}</div></td>
-              <td className="r nowrap"><b>{roas(a.rates.roas)}</b><div className="faint xs">{m(a.sums.spend)}</div></td>
+              <td className="r nowrap"><b>{roas(a.rates.roas)}</b><div className="faint xs">{fmtInt(a.sums.purchases)} purchases</div><div className="faint xs">{m(a.sums.spend)}</div></td>
             </tr>))}
         </tbody></table></div>)}
     </Card>);
 }
 
 const RULE_FIELDS = [
-    ['min_spend', 'Minimum spend to judge an ad', null], // hint: spendHint(currency)
     ['min_impressions', 'Minimum impressions to judge an ad', ''],
-    ['target_roas', 'Winner at ROAS of at least', ''],
     ['breakeven_roas', 'Loser below ROAS of', 'Usually your break-even ROAS.'],
 ];
 
-/** The currency the minimum spend is typed in: dollars with CREATIVE_IN_DOLLARS on (11 Dec 2026), else the account's. */
-const spendHint = (currency) => `In ${currency === 'USD' ? 'US dollars' : currency ? `${currency}, the ad account's currency` : 'the ad account currency'}. Below it, the ad is “not enough data”.`;
+/** The two limits Ads and Creative share (owner, 22 Dec 2026): shown here, changed on Ads > Rules only. */
+function SharedLimits({ rule, currency, brand }) {
+    const spend = currency ? money(currency)(rule.min_spend) : `${fmtInt(rule.min_spend)} (ad account currency)`;
+    return (<p className="small mb-12">An ad is judged after <b>{spend}</b> of spend and wins at ROAS <b>{roas(rule.target_roas)}</b> or more. <a href={`/ads${qs({ tab: 'rules', brand })}`}>Change on Ads &gt; Rules</a></p>);
+}
 
 function RulesCards({ brand, onSaved, q: given }) {
     const q = useApiOr(given, `/creative/rules${qs({ brand })}`);
@@ -234,9 +235,10 @@ function RulesCards({ brand, onSaved, q: given }) {
     const demo = q.data.source === 'demo';
     return (<div className="grid cols-2">
       <Card title="Winner and loser rules" sub={demo ? 'Defaults; editable once an ad account is connected.' : undefined}
-        foot={<Button size="sm" variant="primary" icon="check" disabled={demo} loading={busy === 'rule'} onClick={() => run('rule', () => api.put(`/creative/rules${qs({ brand })}`, Object.fromEntries(Object.entries(rule).map(([k, v]) => [k, Number(v)]))), 'Rules saved.')}>Save rules</Button>}>
+        foot={<Button size="sm" variant="primary" icon="check" disabled={demo} loading={busy === 'rule'} onClick={() => run('rule', () => api.put(`/creative/rules${qs({ brand })}`, Object.fromEntries(RULE_FIELDS.map(([k]) => [k, Number(rule[k])]))), 'Rules saved.')}>Save rules</Button>}>
+        <SharedLimits rule={rule} currency={q.data.currency} brand={brand}/>
         <div className="form-grid">
-          {RULE_FIELDS.map(([k, label, hint]) => (<Field key={k} label={label} hint={hint ?? spendHint(q.data.currency)}>
+          {RULE_FIELDS.map(([k, label, hint]) => (<Field key={k} label={label} hint={hint}>
               <input className="input" type="number" min="0" step="any" value={rule[k] ?? ''} disabled={demo} onChange={(e) => setRule({ ...rule, [k]: e.target.value })}/>
             </Field>))}
         </div>
@@ -601,7 +603,7 @@ function TagAllButton({ brand, kind, disabled, onDone }) {
         {running ? 'Tagging all…' : 'Tag all with Claude'}
       </Button>
       {running ? <span className="small muted">{fmtInt(job.tagged)} done{job.failed ? `, ${job.failed} failed` : ''}{job.left !== null && job.left !== undefined ? `, ${fmtInt(job.left)} left` : ''}</span> : null}
-      {!running && job.status === 'stopped' ? <span className="small" style={{ color: 'var(--warn)' }} title={job.message ?? ''}>Stopped at today’s limit ({fmtInt(job.tagged)} done). Start again tomorrow.</span> : null}
+      {!running && job.status === 'stopped' ? <span className="small" style={{ color: 'var(--warn)' }} title={job.message ?? ''}>Stopped at this week’s Claude limit ({fmtInt(job.tagged)} done). Start again on Monday.</span> : null}
       {!running && job.status === 'failed' ? <span className="small" style={{ color: 'var(--crit)' }}>{job.message}</span> : null}
     </span>);
 }

@@ -31,7 +31,8 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from . import dollars, insights
-from .config import BRAND_STORE, MIN_SPEND, creative_config, is_new_db, store_for
+from .brief_winners import MIN_PURCHASES
+from .config import BRAND_STORE, creative_config, is_new_db, store_for
 
 log = logging.getLogger(__name__)
 
@@ -299,9 +300,7 @@ def _read_rows(brand: str, since: date, until: date) -> tuple[list[dict[str, Any
                 "video_p50": row.get("p50"),
                 "video_p75": row.get("p75"),
                 "video_p95": row.get("p95"),
-                # No distinct "thruplay" event is synced; p75 (watched at least three-quarters of
-                # the video) is the closest available signal for whether the middle held attention.
-                "video_thruplays": row.get("p75"),
+                "video_thruplays": None,  # this older database never kept ThruPlays: no hold rate
             }
         )
     return out, "live", currency
@@ -363,7 +362,7 @@ def _n_rows(
             (
                 "select",
                 "entity_id,day,platform,spend,impressions,clicks,purchases,purchase_value,"
-                "video_3s_views,video_plays,video_p25,video_p50,video_p75,video_p95,"
+                "video_3s_views,video_plays,video_p25,video_p50,video_p75,video_p95,video_thruplays,"
                 # For Creative > My creatives (creators.py, owner 14 Dec 2026).
                 "link_clicks,add_to_cart,video_watch_seconds",
             ),
@@ -401,7 +400,7 @@ def _n_rows(
                 "video_p50": row.get("video_p50"),
                 "video_p75": row.get("video_p75"),
                 "video_p95": row.get("video_p95"),
-                "video_thruplays": row.get("video_p75"),  # the same stand-in as before (see _rows)
+                "video_thruplays": row.get("video_thruplays"),  # None: not read for that day
                 # My creatives (creators.py): no money, and only on the new database.
                 "link_clicks": row.get("link_clicks"),
                 "add_to_cart": row.get("add_to_cart"),
@@ -439,7 +438,8 @@ def findings(
     by_format = insights.by_format(rows)
     by_hook = insights.by_hook(rows)
     by_platform = insights.by_platform(rows)
-    low, spend_floor = cfg.min_impressions, _spend_floor(brand, source, currency)
+    rule = judging_rule(brand)
+    low, spend_floor = round(rule["min_impressions"]), rule["min_spend"]
     return {
         "brand": brand,
         "source": source,
@@ -459,18 +459,9 @@ def findings(
         "thresholds": {"minImpressions": low, "minSpend": spend_floor},
         "note": (
             "Purchases and value are what the platform reports, not Shopify orders. A group marked "
-            "sampleOk = false has too little behind it to act on yet."
+            "“Not yet” has too little behind it to act on."
         ),
     }
-
-
-def _spend_floor(brand: str, source: str, currency: str) -> float:
-    """MIN_SPEND in the account's currency, or in dollars when the figures were turned into them
-    (at the same rate: dollars.rate has one rate a day)."""
-    if source != "live" or currency != dollars.USD:
-        return MIN_SPEND
-    per_dollar = dollars.rate(brand)
-    return MIN_SPEND if per_dollar is None else round(MIN_SPEND / per_dollar, 2)
 
 
 def _day_point(day: str, acc: dict[str, float]) -> dict[str, Any]:
@@ -827,19 +818,39 @@ def rules(brand: str) -> dict[str, Any]:
         return {"brand": brand, "source": "demo", "rule": dict(p.DEFAULT_RULE),
                 "seasons": list(p.DEFAULT_SEASONS)}
     store = store_for(brand)
-    rule = stored_rule(store)
-    per_dollar = dollars.rate(brand)
     return {
         "brand": brand,
         "source": "live",
-        "rule": dollars.rule_in_dollars(rule, per_dollar) if per_dollar else rule,
-        "currency": dollars.USD if per_dollar else None,  # None: "the ad account currency"
+        "rule": judging_rule(brand),
+        "currency": dollars.USD if dollars.rate(brand) else None,  # None: "the ad account currency"
         "seasons": p.ordered_calendar(_creative_rows("season", store)),
     }
 
 
+def judging_rule(brand: str) -> dict[str, float]:
+    """The one winner / loser rule of every Creative page (owner, 22 Dec 2026): the test spend and
+    winning ROAS of Ads > Rules, with the store's own minimum impressions and break-even ROAS. When
+    the ad account or its dollar rate cannot be read, the store's saved minimum spend (in the
+    account's currency) stands in, logged by dollars.py."""
+    from ..ads import data as ads_data
+    from ..ads import metrics
+    from . import patterns as p
+
+    if creative_config().demo:
+        return dict(p.DEFAULT_RULE)
+    stored = stored_rule(store_for(brand))
+    ads_rules = metrics.rules_for(brand, ads_data.rules(brand))
+    spend = dollars.judging_spend(brand, float(ads_rules["test_spend"]))
+    return {
+        **stored,
+        "min_spend": stored["min_spend"] if spend is None else spend,
+        "target_roas": float(ads_rules["win_roas"]),
+    }
+
+
 def stored_rule(store: str) -> dict[str, float]:
-    """The store's winner / loser rule as saved, its minimum spend in the account's currency."""
+    """The store's row of creative.rule. Its minimum spend and winning ROAS are kept but no longer
+    judge anything (see judging_rule), so undoing this change brings them back."""
     from . import patterns as p
 
     rule_rows = _creative_rows("rule", store)
@@ -847,17 +858,17 @@ def stored_rule(store: str) -> dict[str, float]:
 
 
 def save_rule(brand: str, values: dict[str, Any], by: str) -> dict[str, Any]:
-    """Change some or all of the store's thresholds."""
+    """Change the store's minimum impressions or break-even ROAS (the rest is on Ads > Rules)."""
     from . import patterns as p
     from . import products
 
     products.require_live("Saving the rules")
     store = store_for(brand)
-    # Dollars typed while CREATIVE_IN_DOLLARS is on are kept in the account's currency (dollars.py).
-    per_dollar = dollars.rate(brand)
+    checked = p.check_rule(values, judging_rule(brand))
     stored = stored_rule(store)
-    typed = dollars.rule_from_dollars(values, stored, per_dollar) if per_dollar else values
-    merged = p.check_rule(typed, stored)
+    merged = {**stored, **{k: checked[k] for k in p.SAVED_HERE}}
+    # The table refuses a break-even above its own, no longer shown, winning ROAS: that one follows.
+    merged["target_roas"] = max(stored["target_roas"], merged["breakeven_roas"])
     row: dict[str, Any] = {"store": store, **merged, "updated_by": by}
     # creative.rule.min_impressions is an integer column: PostgREST refuses "1000.0".
     row["min_impressions"] = round(merged["min_impressions"])
@@ -928,6 +939,7 @@ def creative_patterns(
         "from": since.isoformat(),
         "to": until.isoformat(),
         "rule": setup["rule"],
+        "minPurchases": MIN_PURCHASES,
         "ads": ads,
         **p.summary(ads, setup["rule"]),
     }

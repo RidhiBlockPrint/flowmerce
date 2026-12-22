@@ -2,6 +2,29 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Creative Strategist: figures you can trust, step 1)
+
+### Changed
+- **One winner rule on every Creative page** (owner, 22 Dec 2026: "Approve as listed"; no switch). An ad is judged after
+  the test spend on Ads > Rules ($110) and 1,000 impressions; it wins at the winning ROAS on Ads > Rules (2.2) **and** 10
+  or more purchases, the number the Briefs ask for; it loses below break-even. Over 30 days Ridhi goes from 43 winners
+  to 16 and CPC from 19 to 3. The rules form keeps only minimum impressions and break-even, and links to Ads > Rules for
+  the other two; the old saved values stay in `creative_rule`, unused. Code: `service.judging_rule`. The setting
+  `CREATIVE_MIN_IMPRESSIONS` is removed: Insights now uses the store's own minimum impressions too.
+- **Top winners** lead with the best seller and show each creative once, with its purchases.
+- **Hook and hold rate are the media buyer's sheet's everywhere in Creative**, as on the Briefs: hook = watched 25% ÷
+  times shown (was 3-second views), hold = real ThruPlays ÷ times shown (was a stand-in: watched 75% ÷ 3-second views).
+  Hold shows "—" when ThruPlays were not read for every day. The figures are lower than before; the ads are the same.
+- "Hook" on Performance by group is now "Caption opening": it groups the ad's text, not the video's first seconds.
+
+### Fixed
+- Picture ads no longer get a hook rate, "Unknown format" is never named best, and a catalogue template
+  (`{{product.name}}`) is not an opening.
+- Claude's older advice shows its age and is marked out of date (written on the old figures, or over a week old). New
+  advice is told to use the figures' currency and no field names. The Claude budget reads "this week", not "today".
+
+No SQL, no stored data changed. Way back: revert this one commit.
+
 ## 2026-12-22 (CRO > Homepage ideas: the demo's last read time stands still)
 
 ### Fixed

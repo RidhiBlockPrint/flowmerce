@@ -42,10 +42,10 @@ def store_for(brand: str) -> str:
     return store
 
 
-# A finding needs this much behind it before it is worth acting on. Below it the page still shows
-# the row, marked as too early, rather than hiding it: hidden data makes people distrust the page.
+# My creatives judges an ad from this many impressions. Below it the page still shows the row,
+# marked as too early, rather than hiding it: hidden data makes people distrust the page. The other
+# pages use the store's own rule (service.judging_rule).
 MIN_IMPRESSIONS = 1000
-MIN_SPEND = 1000.0
 
 # How many days of ad figures one round of insights reads. Four weeks covers a full weekly cycle
 # without reaching back into a different season of the catalogue.
@@ -65,7 +65,6 @@ class CreativeConfig:
     """Tunable Creative settings (all optional in .env)."""
 
     insight_days: int  # how many complete days one round of insights reads
-    min_impressions: int  # below this a finding is marked "too early", not acted on
     max_concepts: int  # how many concepts one AI round may propose
     demo: bool  # show sample insights and concepts instead of reading ads.*
 
@@ -88,7 +87,6 @@ def creative_config() -> CreativeConfig:
         demo = demo_mode or not any(meta_account(b) for b in BRANDS)
     return CreativeConfig(
         insight_days=_int_env("CREATIVE_INSIGHT_DAYS", INSIGHT_DAYS, 7, 180),
-        min_impressions=_int_env("CREATIVE_MIN_IMPRESSIONS", MIN_IMPRESSIONS, 100, 1_000_000),
         max_concepts=_int_env("CREATIVE_MAX_CONCEPTS", 5, 1, 20),
         demo=demo,
     )
