@@ -26,13 +26,44 @@ export const ENGINE_ROWS = 8;
 
 /** The line under "This week's ideas": how many wait, when they were read and how many the checks left out. */
 export function engineStatus(engine) {
+    if (engine.rewriting) return 'Writing one store\u2019s ideas again: about 3 minutes. You can leave this page.';
     if (engine.running) return 'Reading US trends and writing ideas now: about 10 minutes. You can leave this page.';
+    if (engine.error && engine.ready) return 'The ideas were not written again. The reason is under Updates.';
     if (engine.error) return 'This week\u2019s read did not finish. The reason is under Updates.';
     if (!engine.ready && engine.cannot_read) return 'This week\u2019s read is waiting. The reason is under Updates.';
     if (!engine.ready) return 'Flowmerce reads US trends every Monday at 8:00, India time.';
+    if (engine.studied === false && !engine.ideas.length) return 'No new ideas were needed this week. The reason is under Updates.';
     const waiting = engine.ideas.length;
     const left = engine.left_out ? ` \u00b7 ${engine.left_out} left out by the checks` : '';
     return `${waiting} to decide \u00b7 read ${fmtDay(engine.finished_at)}${left}`;
+}
+
+/** The month's focus (owner, 22 Dec 2026; docs/plans/instagram-content-planner-fixes.md, 3.1): what is filled in, each
+ * [label, words]; nothing for a month nobody has set. */
+export function focusFacts(focus) {
+    const perWeek = focus.posts_a_week;
+    return [
+        ['What is coming', focus.coming],
+        ['Products to push', focus.products.map((p) => p.title).join(' \u00b7 ')],
+        ['Posts to film a week', perWeek === null || perWeek === undefined ? '' : String(perWeek)],
+    ].filter(([, words]) => words);
+}
+
+/** Words without a product are not used: Flowmerce could show an older cloth as the new one. */
+export function needsProducts(focus) {
+    return Boolean(focus.coming.trim()) && !focus.products.length;
+}
+
+/** When a store's next ideas come and for which days, or why there are none. */
+export function nextIdeas({ reading, days, why_not: whyNot }) {
+    if (!days.length) return whyNot;
+    const [first, last] = [days[0], days[days.length - 1]];
+    return `The next ideas are written in the week of ${fmtDay(reading)}, for ${days.length} ${days.length === 1 ? 'day' : 'days'}: ${first === last ? fmtDay(first) : `${fmtDay(first)} to ${fmtDay(last)}`}.`;
+}
+
+/** The team's plan an idea rests on, by name; '' when it rests on none. It has no page to link to. */
+export function planOf(sources) {
+    return (sources ?? []).find((s) => s.kind === 'plan')?.title ?? '';
 }
 
 /** The page an address's ?tab= opens, and the Content column it stands for: an old work page's address opens Content

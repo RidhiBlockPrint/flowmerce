@@ -594,7 +594,9 @@ def test_scripts_and_the_monday_read_leave_the_packs_money(
     money.engine = engine_budget.ENGINE_WEEKLY_USD - ai_budget.ESTIMATE_USD["instagram_script"]
     with pytest.raises(HttpError, match="is kept for scripts and final packs"):
         press_script("write")
-    money.engine = engine_budget.ENGINE_WEEKLY_USD - engine_budget.read_usd()
+    money.engine = engine_budget.ENGINE_WEEKLY_USD - engine_budget.usd(
+        engine_budget.read_kinds(2)
+    )
     with pytest.raises(HttpError, match="is kept for scripts and final packs"):
         engine.start(ALICE, NOW)
     assert engine_ideas.content_page("all", NOW)["ideas"]["engine"]["cannot_read"]

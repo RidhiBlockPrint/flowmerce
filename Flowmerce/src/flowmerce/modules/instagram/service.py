@@ -344,6 +344,16 @@ def _on_time(frame: dict[str, Any], today: date) -> Callable[[date, str], bool]:
     )
 
 
+def script_on_time(frame: dict[str, Any]) -> Callable[[date, str, date], bool]:
+    """Whether the script of a new post of a format on a day would be due `today` or later."""
+
+    def on_time(day: date, fmt: str, today: date) -> bool:
+        lead = workflow.lead_times_for(fmt, frame["lead_times"])
+        return workflow.due_dates(day, lead, frame["days_off"])["script"] >= today
+
+    return on_time
+
+
 def _filled(
     brand: str, first: date, planned: list[Any], too_soon: int, from_day: date | None, written: bool
 ) -> dict[str, Any]:
@@ -410,6 +420,44 @@ def _insert_post(
     )
     data.add_history(store["workspace_id"], "post", post_id, {"created": fields["title"]}, by)
     return post_id
+
+
+def fill_in_post(
+    post_id: str, body: dict[str, Any], frame: dict[str, Any], by: str, done: tuple[str, ...]
+) -> bool:
+    """Put an approved idea in a post Fill month made and nobody touched since: its words, format
+    and purpose, with steps dated for that format. Its day, time and pillar stay. False when
+    somebody changed the post meanwhile; pressed again it only finishes the steps."""
+    fields = _post_fields(body, frame, creating=True)
+    values = {
+        **fields,
+        "idea_id": _optional_id(body.get("idea_id"), "idea"),
+        "updated_by": by,
+        "updated_at": data.now_iso(),
+    }
+    post = data.post(post_id)
+    if post is None:
+        return False
+    if post["idea_id"] != values["idea_id"]:
+        if data.claim_post(post_id, week_series.AS_FILLED, values) is None:
+            return False
+        change = {"filled_in": fields["title"]}
+        data.add_history(post["workspace_id"], "post", post_id, change, by)
+    lead = workflow.lead_times_for(fields["format"], frame["lead_times"])
+    due = workflow.due_dates(
+        date.fromisoformat(str(post["publish_day"])), lead, frame["days_off"]
+    )
+    calmer = stage_panel_on()
+    rows = [
+        {
+            **_step_row(post_id, {**s, "due_on": due[s["step"]]}, by),
+            "state": _starting_state(fields["format"], s["step"], calmer, done),
+            "done_on": frame["today"] if s["step"] in done else None,
+        }
+        for s in _with_all_steps(post, frame)["steps"]
+    ]
+    data.save_steps(rows)
+    return True
 
 
 def _starting_state(fmt: str, step: str, calmer: bool, done: tuple[str, ...]) -> str:
@@ -670,6 +718,7 @@ def _list_parts(workspace: str, stored: Mapping[str, Any] | None = None) -> dict
         "lead_times": _merged_lead_times(stored.get("lead_times", {}).get("value")),
         "days_off": _stored_days_off(stored.get("days_off", {}).get("value")),
         "week_series": week_series.stored(week, lists, BRANDS),
+        **({"suggested_week": week_series.suggested(lists)} if content_engine_on() else {}),
         "lists_version": int(stored.get("lists", {}).get("version") or 0),
     }
 
@@ -1114,12 +1163,12 @@ def _post_for_change(post_id: str) -> dict[str, Any]:
     return data.post(_id(post_id, "post")) or _missing("post", post_id)
 
 
-def _then_write(write: Callable[[], None], failed: str) -> None:
+def _then_write[T](write: Callable[[], T], failed: str) -> T:
     """A write that follows a claimed version. If it fails, the person reads `failed` (what was
     saved and what to do); saving again repeats the write, as steps and list rows are stored by
     key."""
     try:
-        write()
+        return write()
     except SupabaseError as e:
         log.error("Instagram: a write after a claim failed (%s): %s", e.state, failed)
         raise SupabaseError(e.state, failed) from e

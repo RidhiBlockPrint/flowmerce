@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from flowmerce.modules.instagram import engine_checks as ec
+from flowmerce.modules.instagram.week_plan import IdeaDay
 
 TREND = {
     "name": "Smaller suppers",
@@ -21,6 +22,7 @@ FIRST = date(2027, 1, 11)
 
 def idea(**changes: Any) -> dict[str, Any]:
     return {
+        "day_id": "D1",
         "title": "Three suppers on one cloth",
         "format": "reel",
         "purpose": "inspirational",
@@ -29,6 +31,7 @@ def idea(**changes: Any) -> dict[str, Any]:
         "trend_ids": ["T1"],
         "pattern_id": "",
         "figure_id": "",
+        "from_plan": False,
         "what_happens": "The table is laid, eaten at and cleared, cut on the edge.",
         "difference": "The crumbs stay in the shot.",
         "product_codes": ["P1"],
@@ -52,8 +55,6 @@ def known(**changes: Any) -> ec.Known:
                 "P3": {"id": "c"},
                 "P4": {"id": "d"},
             },
-            "formats": ["reel", "image", "story"],
-            "purposes": ["inspirational"],
             "used": [],
             "other_brands": ["Garnet Hill"],
             "confirmed_claims": frozenset(),
@@ -62,14 +63,18 @@ def known(**changes: Any) -> ec.Known:
     )
 
 
-def days(first: date = FIRST, taken: tuple[str, ...] = ()) -> ec.Days:
-    return ec.Days(first, lambda day, fmt: True, set(taken))
+def days(*formats: str) -> dict[str, IdeaDay]:
+    """One day after the other from Monday 11 January, each needing an inspirational post."""
+    return {
+        f"D{n}": IdeaDay(FIRST + timedelta(days=n - 1), fmt, "inspirational")
+        for n, fmt in enumerate(formats or ("reel",), 1)
+    }
 
 
 def why_left_out(one: dict[str, Any], **changes: Any) -> str:
-    kept, dropped = ec.checked_ideas([one], known(**changes), days())
-    assert len(kept) + len(dropped) == 1
-    return str(dropped[0]["why"]) if dropped else ""
+    out = ec.checked_ideas([one], known(**changes), days())
+    assert len(out.kept) + len(out.dropped) == 1 and len(out.kept) + len(out.without) == 1
+    return str(out.dropped[0]["why"]) if out.dropped else ""
 
 
 # ------------------------------------------------------------------------------ pages and findings
@@ -100,15 +105,16 @@ def test_figures_are_the_same_with_or_without_thousands_commas() -> None:
 
 # ------------------------------------------------------------------------------------------- ideas
 def test_a_good_idea_is_kept_with_its_day() -> None:
-    kept, dropped = ec.checked_ideas([idea()], known(), days())
-    assert dropped == [] and kept[0]["day"] == "2027-01-11"
+    out = ec.checked_ideas([idea()], known(), days())
+    assert out.dropped == [] and out.kept[0]["day"] == "2027-01-11"
 
 
 @pytest.mark.parametrize(
     ("wrong", "reason"),
     [
         ({"title": " "}, "title"),
-        ({"format": "carousel"}, "format"),
+        ({"format": "carousel"}, "its day needs a reel"),
+        ({"purpose": "product"}, "with the purpose inspirational"),
         ({"trend_ids": []}, "no confirmed source"),
         ({"trend_ids": ["T1", "T9"]}, "not confirmed"),
         ({"trend_ids": ["B1"]}, "not confirmed"),  # a brand's pattern is no reason why now
@@ -129,12 +135,22 @@ def test_a_good_idea_is_kept_with_its_day() -> None:
         ({"title": "Our cloth against Garnet Hill"}, "another brand"),
         ({"title": "The easter table"}, "does not fit a post on 2027-01-11"),
         ({"title": "A fall table"}, "does not fit"),
+        ({"what_happens": "The $89 cloth is laid."}, "$89"),
+        ({"title": "A table for 40 dollars"}, "40 dollars"),
+        ({"title": "Napkins at 20% off"}, "20% off"),
+        ({"title": "Twenty percent off napkins"}, "percent off"),
+        ({"what_happens": "Quilts are half price."}, "half price"),
+        ({"title": "Half off runners"}, "Half off"),
+        ({"what_happens": "Buy one, get one free."}, "Buy one, get"),
+        ({"title": "Our coupon table"}, "coupon"),
+        ({"from_plan": True}, "none of that month's products"),  # there is no plan
     ],
 )
 def test_an_idea_that_breaks_a_rule_is_left_out_with_the_reason(
     wrong: dict[str, Any], reason: str
 ) -> None:
     assert why_left_out(idea()) == ""
+    assert why_left_out(idea(what_happens="The runner hangs half off the table.")) == ""
     assert reason in why_left_out(idea(**wrong))
 
 
@@ -161,40 +177,75 @@ def test_an_unconfirmed_claim_is_left_out() -> None:
 
 def test_a_repeat_of_a_used_idea_or_of_the_same_list_is_left_out() -> None:
     assert "nearly the same" in why_left_out(idea(), used=["Three suppers, one cloth"])
-    kept, dropped = ec.checked_ideas([idea(), idea()], known(), days())
-    assert len(kept) == 1 and "nearly the same" in dropped[0]["why"]
+    twice = [idea(), idea(day_id="D2")]
+    out = ec.checked_ideas(twice, known(), days("reel", "reel"))
+    assert len(out.kept) == 1 and "nearly the same" in out.dropped[0]["why"]
 
 
-UNLIKE = (
-    "Napkins folded wrong", "Quilt corner turned back", "Pillow swap before guests",
-    "Runner over bare wood", "Towels drying outside", "Apron pockets emptied",
-    "Placemats stacked by colour", "Ironing tricks nobody taught", "Breakfast tray upstairs",
-    "Printing block pressed twice",
-)  # fmt: skip
+# ----------------------------------------------------------------------------- an idea for each day
+def test_each_idea_gets_the_day_it_was_written_for() -> None:
+    napkin = idea(day_id="D2", title="Napkins folded wrong", what_happens="Hands fold one.",
+                  format="image")  # fmt: skip
+    out = ec.checked_ideas([napkin, idea()], known(), days("reel", "image"))
+    assert [(k["format"], k["day"]) for k in out.kept] == [
+        ("reel", "2027-01-11"), ("image", "2027-01-12"),
+    ]  # fmt: skip
 
 
-def unlike(**changes: Any) -> list[dict[str, Any]]:
-    return [idea(title=t, what_happens=f"{t} on camera", **changes) for t in UNLIKE]
+def second_choice(**changes: Any) -> dict[str, Any]:
+    return idea(title="Quilt corner turned back", what_happens="A quilt lies open.", **changes)
 
 
-def test_at_most_eight_ideas_and_only_two_quick_ones() -> None:
-    kept, dropped = ec.checked_ideas(unlike(), known(), days())
-    assert len(kept) == 8 and dropped == []
-    kept, dropped = ec.checked_ideas(unlike(format="image"), known(), days())
-    assert len(kept) == 2 and {d["why"] for d in dropped} == {"more than two quick ideas"}
+def test_a_second_choice_is_used_only_where_the_first_one_fails() -> None:
+    good = ec.checked_ideas([idea(), second_choice()], known(), days())
+    assert [k["title"] for k in good.kept] == ["Three suppers on one cloth"]
+    assert good.dropped == []  # not needed is not a fault
+    bad = idea(product_codes=[])
+    saved = ec.checked_ideas([bad, second_choice()], known(), days())
+    assert [k["title"] for k in saved.kept] == ["Quilt corner turned back"]
+    assert [d["what"] for d in saved.dropped] == ["Three suppers on one cloth"]
+    assert saved.without == []
 
 
-def test_each_idea_gets_its_own_free_day_and_a_left_out_one_uses_none() -> None:
-    calendar = days(taken=("2027-01-11", "2027-01-13"))
-    first, bad, second = unlike()[:3]
-    kept, _ = ec.checked_ideas([first, {**bad, "product_codes": []}, second], known(), calendar)
-    assert [k["day"] for k in kept] == ["2027-01-12", "2027-01-14"]
+def test_a_second_choice_written_for_another_day_helps_out_if_it_fits() -> None:
+    bad, spare = idea(product_codes=[]), second_choice(day_id="D2")
+    first_of_two = idea(day_id="D2", title="Pillow swap", what_happens="Pillows change.")
+    out = ec.checked_ideas([bad, first_of_two, spare], known(), days("reel", "reel"))
+    assert {k["title"]: k["day"] for k in out.kept} == {
+        "Quilt corner turned back": "2027-01-11", "Pillow swap": "2027-01-12",
+    }  # fmt: skip
+    wrong_format = ec.checked_ideas([bad, first_of_two, spare], known(), days("image", "reel"))
+    assert [d.format for d in wrong_format.without] == ["image"]
 
 
-def test_a_day_without_time_for_the_steps_is_passed_over() -> None:
-    ready = FIRST + timedelta(days=9)
-    late = ec.Days(FIRST, lambda day, fmt: day >= ready)
-    assert late.free_day("reel") == ready
-    never = ec.Days(FIRST, lambda day, fmt: False)
-    kept, dropped = ec.checked_ideas([idea()], known(), never)
-    assert kept == [] and "no free day" in dropped[0]["why"]
+def test_a_day_no_idea_was_good_enough_for_is_named() -> None:
+    out = ec.checked_ideas([idea()], known(), days("reel", "story"))
+    assert [d.day for d in out.without] == [FIRST + timedelta(days=1)]
+    assert ec.checked_ideas([], known(), days()).without == [days()["D1"]]
+
+
+# --------------------------------------------------------------------------------- the team's plan
+PLAN = ec.MonthPlan("January", "New quilts, 12 prints, on 15 January", frozenset({"P2"}))
+
+
+def on_the_plan(**changes: Any) -> dict[str, Any]:
+    return idea(**{"trend_ids": [], "from_plan": True, "product_codes": ["P2"], **changes})
+
+
+def test_an_idea_may_rest_on_the_teams_plan_alone_if_it_shows_a_product_to_push() -> None:
+    plans = {"2027-01": PLAN}
+    planned = on_the_plan(why_now="12 new prints arrive.")
+    assert why_left_out(planned, plans=plans) == ""
+    assert "none of that month's" in why_left_out(on_the_plan(product_codes=["P1"]), plans=plans)
+    assert "without a source (30)" in why_left_out(
+        on_the_plan(why_now="30 new prints arrive."), plans=plans
+    )
+
+
+def test_a_plan_counts_only_for_a_day_in_its_own_month() -> None:
+    assert "none of that month's" in why_left_out(on_the_plan(), plans={"2027-02": PLAN})
+
+
+def test_a_plan_the_idea_does_not_name_is_no_reason() -> None:
+    silent = on_the_plan(from_plan=False)
+    assert "not the team's plan" in why_left_out(silent, plans={"2027-01": PLAN})

@@ -23,14 +23,18 @@ REWRITE: Final = "instagram_rewrite"
 # A final pack counts in the engine's own week but waits only for the shared limit (pack.py).
 PACK: Final = "instagram_pack"
 KINDS: Final = (STUDY, FINDINGS, IDEAS, SCRIPT, REWRITE, PACK)
-# One Monday read: US trends, similar brands, the check against the pages, one idea list a store.
-READ: Final = (STUDY, STUDY, FINDINGS, IDEAS, IDEAS)
 ENGINE_WEEKLY_USD: Final = 10.0
 
 
-def read_usd() -> float:
-    """What one Monday read may cost at most, in US dollars."""
-    return round(sum(ai_budget.ESTIMATE_USD[k] for k in READ), 2)
+def read_kinds(stores: int) -> tuple[str, ...]:
+    """The calls of one Monday read: US trends, similar brands, the check against the pages, and one
+    idea list for each store that needs ideas."""
+    return (STUDY, STUDY, FINDINGS, *([IDEAS] * stores))
+
+
+def usd(kinds: tuple[str, ...]) -> float:
+    """What these calls may cost at most, in US dollars."""
+    return round(sum(ai_budget.ESTIMATE_USD[k] for k in kinds), 2)
 
 
 def check(kinds: tuple[str, ...], promised: float = 0.0) -> None:
@@ -56,10 +60,12 @@ def record(brand: str, kind: str) -> float:
     return float(ai_budget.record(claude.take_usage(), brand, kind))
 
 
-def state() -> dict[str, Any]:
-    """The engine's spending this week, for the page."""
+def state(stores: int) -> dict[str, Any]:
+    """The engine's spending this week, for the page, and what a read of so many stores and one
+    store's new list would cost at most."""
     return {
         "spent_usd": round(agent_budget.spent(KINDS), 2),
         "limit_usd": ENGINE_WEEKLY_USD,
-        "read_usd": read_usd(),
+        "read_usd": usd(read_kinds(stores)),
+        "ideas_usd": usd((IDEAS,)),
     }

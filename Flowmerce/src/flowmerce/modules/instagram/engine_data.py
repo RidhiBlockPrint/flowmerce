@@ -7,6 +7,9 @@ Safe to repeat and safe with two copies of Flowmerce at once:
     later names its try id, so a late answer from an older try changes nothing;
   * a read's ideas are written in one request with ids made from the try, so a repeat writes the
     same rows; only then do the older ideas nobody touched retire;
+  * one store's list can be written again from the week's study (`claim_rewrite`). The week stays
+    ready meanwhile, so the weekly job never starts because of it; an empty finished_at says that it
+    is being written;
   * a confirmed study is stored before the ideas are written, so a try after a failure starts from
     it instead of paying for it again (`saved_study`).
 Until the SQL is run every function raises SupabaseError (`not_set_up` tells that case).
@@ -110,6 +113,25 @@ def claim_week(
     return {**stored, **values} if rows else None
 
 
+def claim_rewrite(stored: Row, by: str, now: datetime) -> Row | None:
+    """Take a finished week for writing one store's ideas again; None when somebody else took it
+    first. Its study, its state and its number of tries stay as they are."""
+    values = {
+        "try_id": str(uuid.uuid4()),
+        "started_at": now.isoformat(),
+        "finished_at": None,
+        "error": None,
+        "asked_by": by,
+    }
+    as_read = [
+        ("id", f"eq.{stored['id']}"),
+        ("try_id", f"eq.{stored['try_id']}"),
+        ("state", f"eq.{READY}"),
+    ]
+    rows = data._client().update_returning(RESEARCH, as_read, values)
+    return {**stored, **values} if rows else None
+
+
 def save_try(claimed: Row, values: Row) -> bool:
     """Write to the week only while it still belongs to this try; False when it does not."""
     mine = [("id", f"eq.{claimed['id']}"), ("try_id", f"eq.{claimed['try_id']}")]
@@ -117,7 +139,7 @@ def save_try(claimed: Row, values: Row) -> bool:
 
 
 def saved_study(claimed: Row) -> Row | None:
-    """The confirmed study an earlier, failed try of the week stored; None when there is none."""
+    """The confirmed study stored for the week; None when there is none."""
     columns = "trend_notes,pattern_notes,findings,dropped,notes"
     params = [("select", columns), ("id", f"eq.{claimed['id']}")]
     rows = data._client().select(RESEARCH, params, limit=1).rows
@@ -181,7 +203,7 @@ def recent_ideas(store: Row, since: date) -> list[Row]:
         .select(
             data.IDEA,
             [
-                ("select", "title,description,engine_state,pass_reason"),
+                ("select", "title,description,engine_state,pass_reason,week,version"),
                 ("workspace_id", f"eq.{store['workspace_id']}"),
                 ("or", f"(store_id.is.null,store_id.eq.{store['id']})"),
                 ("updated_at", f"gte.{since.isoformat()}"),

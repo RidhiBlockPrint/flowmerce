@@ -57,6 +57,31 @@ def test_samples_and_products_without_a_photo_are_never_used(shop: list[dict[str
     assert handles([]) == []
 
 
+def test_products_to_push_come_before_the_best_sellers(shop: list[dict[str, Any]]) -> None:
+    shop += [cloth(n) for n in range(60)] + [cloth(1, "Quilt")]
+    best = [{"id": "tablecloth-59"}, {"id": "quilt-1"}]
+    pushed = ["quilt-1", "left-the-shop", "tablecloth-40"]
+    chosen = [p["id"] for p in engine_inputs.products("ridhi", best, WEEK, pushed).values()]
+    assert chosen[:3] == ["quilt-1", "tablecloth-40", "tablecloth-59"]
+    assert len(chosen) == len(set(chosen))
+
+
+def test_a_plan_keeps_only_products_that_are_shown_and_names_the_others() -> None:
+    shown = {"P1": {"id": "a", "title": "Vine"}, "P2": {"id": "b", "title": "Fern"}}
+    saved = {
+        "2027-01": {"coming": "New range", "products": [{"id": "b", "title": "Fern"},
+                                                        {"id": "x", "title": "Old Runner"}]},
+        "2027-02": {"coming": "Launch", "products": [{"id": "x", "title": "Old Runner"}]},
+    }  # fmt: skip
+    notes: list[str] = []
+    plans = engine_inputs.month_plans("ridhi", saved, shown, notes)
+    assert list(plans) == ["2027-01"]
+    assert (plans["2027-01"].name, plans["2027-01"].products) == ("January", frozenset({"P2"}))
+    assert notes == [
+        "Ridhi Block Print: not in the shop with a photo, so not used: Old Runner."
+    ]
+
+
 def test_our_figures_are_whole_sentences_and_leave_our_own_name_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

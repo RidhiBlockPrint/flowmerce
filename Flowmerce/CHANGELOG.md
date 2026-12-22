@@ -2,6 +2,29 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Instagram content engine: the month's focus and balanced days; behind INSTAGRAM_CONTENT_ENGINE, off)
+
+### Added
+- **Month's focus** on Instagram > Content (owner, 22 Dec 2026: "Approve as recommended, build phase A";
+  `docs/plans/instagram-content-planner-fixes.md`, 3.1): what each store has coming, up to 10 products to push and how many
+  posts the team films a week. An idea may rest on it only when it shows one of those products.
+- **Write ideas again** for one store, from the study already paid for that week: about $0.40, asked first. Ideas somebody
+  changed stay, and so do the other store's.
+- **Start with a suggested week** on Lists, for a store without a weekly series. Stored only by Save lists.
+- `new-database-sql/instagram_month_plan.sql` (table `ig_focus`; it also prepares phases B to D) and its rollback. Run
+  on the ERP database 22 Dec 2026 (owner): 61 posts unchanged.
+
+### Changed
+- Ideas are written for named days of the store's weekly series, two to four weeks ahead, as many as the team can film,
+  instead of a loose list of 8. A store that is fully planned gets none and the page says why; if neither needs any, nothing is
+  read or spent.
+- A waiting idea keeps its day while its script can be on time, then moves to the next open day of its format. Without one its
+  card says "Too late for this day".
+- Approving an idea on a day where Fill month put a post nobody touched fills that post in; no second post.
+- An idea with a price or discount in it is dropped, and marked in a script or caption: offers stay with people.
+
+Not checked: a real read with Claude, a real phone. Way back: switch `INSTAGRAM_CONTENT_ENGINE` off.
+
 ## 2026-12-22 (Instagram: what gifts cost and brought in, part 4 of real gifts; INSTAGRAM_GIFT_RESULTS, off)
 
 ### Added

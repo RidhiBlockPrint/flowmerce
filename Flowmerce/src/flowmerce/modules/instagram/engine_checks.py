@@ -5,41 +5,43 @@ dates are passed in.
 Two questions:
   * is a finding really on the page it names? (`supported`: a short exact quote and every figure
     must be in the page's own text);
-  * may an idea be shown? (`checked_ideas`: it rests on a confirmed finding or one of our own
-    figures, uses real products of that store, claims nothing unconfirmed, keeps our own figures
-    out of the words to film, fits the season it posts in, names no protected event or other brand,
-    does not repeat, and gets a free day on which none of its steps is late).
+  * may an idea be shown? (`checked_ideas`: it has the format and purpose its day needs
+    (week_plan.py), rests on a confirmed finding, one of our own figures or the team's plan for the
+    month, uses real products of that store, claims nothing unconfirmed, names no price, keeps our
+    own figures out of the words to film, fits the season it posts in, names no protected event or
+    other brand, and does not repeat).
 Everything left out is returned with its reason, so the page can say how many and the log why.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date
 from typing import Any, Final
 from urllib.parse import urlsplit
 
 from ..ads import claims_guard
 from ..seo.util import similarity
+from .week_plan import IdeaDay
 
 Row = dict[str, Any]
-IDEAS_SHOWN: Final = 8  # per store and week (decision E3)
-QUICK_AT_MOST: Final = 2
-QUICK_FORMATS: Final = ("image", "story")
 PRODUCTS_AT_MOST: Final = 3
-MAX_DAYS_AHEAD: Final = 90
 QUOTE_WORDS: Final = 5  # a shorter "quote" could be on any page
 SAME_TITLE: Final = 0.5  # shared words: at or above this two ideas count as the same
 SAME_IDEA: Final = 0.45
 NUMBER: Final = re.compile(r"\d[\d,.]*\d|\d")
 
-# Words the brands do not use, and promises about the cloth nobody confirmed.
+# Words the brands do not use, promises about the cloth nobody confirmed, and prices and offers,
+# which stay with people even when the month's focus names one (owner, 22 Dec 2026; planner fixes).
 NOT_OUR_WORDS: Final = re.compile(
     r"\b(luxur\w*|premium|heirloom|sustainab\w*|eco[- ]?friendly|organic"
     r"|(?:fade|stain|water|wrinkle|spill|crease)[- ]?(?:proof|resistant|repellent|free)"
-    r"|elevate\w*|natural dyes?|discounts?|\d+\s?% off)\b",
+    r"|elevate\w*|natural dyes?|discounts?|\d+ (?:dollars|usd)"
+    r"|\d+\s?% off|percent off|half[- ]price|half[- ]off(?! (?:the|an?|of|its)\b)"
+    r"|buy (?:one|two|\d+),? get|bogo"
+    r"|coupons?|promo codes?|special offers?)\b|[$€£]\s?\d[\d,.]*",
     re.I,
 )
 # Talk of our own sales in the words to film: those figures are for the team only.
@@ -116,87 +118,106 @@ def _plain(text: str) -> str:
 
 # ----------------------------------------------------------------------------------------- ideas
 @dataclass(frozen=True)
+class MonthPlan:
+    """The team's plan for one month (focus.py), as an idea may rest on it."""
+
+    name: str  # "February"
+    coming: str
+    products: frozenset[str]  # the codes of the products to push
+
+
+@dataclass(frozen=True)
 class Known:
     """What one store's ideas are checked against."""
 
     findings: Mapping[str, Row]  # by code: T1… trends, B1… brand patterns; only confirmed ones
     figures: Mapping[str, str]  # by code: F1…
     products: Mapping[str, Mapping[str, str]]  # by code: P1…
-    formats: Collection[str]
-    purposes: Collection[str]
     used: Collection[str]  # the words of earlier ideas and posts, and the other store's new ideas
     other_brands: Collection[str]
     confirmed_claims: Collection[str]
+    plans: Mapping[str, MonthPlan] = field(default_factory=dict)  # by month: 2027-02
 
 
-@dataclass
-class Days:
-    """A store's posting days: `taken` already hold a post; `on_time(day, format)` says whether a
-    new post there would have no step late at once."""
+@dataclass(frozen=True)
+class Checked:
+    """What the checks made of one store's answer."""
 
-    first: date
-    on_time: Callable[[date, str], bool]
-    taken: set[str] = field(default_factory=set)
-
-    def free_day(self, fmt: str) -> date | None:
-        """The first free day on which none of the format's steps is late."""
-        for n in range(MAX_DAYS_AHEAD):
-            day = self.first + timedelta(days=n)
-            if day.isoformat() not in self.taken and self.on_time(day, fmt):
-                return day
-        return None
+    kept: list[Row]  # in posting order, each with its `day` as a date
+    dropped: list[Row]  # each {what, why}
+    without: list[IdeaDay]  # the days no idea was good enough for
 
 
-def checked_ideas(written: list[Row], known: Known, days: Days) -> tuple[list[Row], list[Row]]:
-    """The ideas that may be shown, at most IDEAS_SHOWN in the order written, each with its day; and
-    those left out, each {what, why}. `days` keeps the days given out."""
-    kept: list[Row] = []
-    dropped: list[Row] = []
-    quick = 0
-    for idea in written:
-        if len(kept) == IDEAS_SHOWN:
-            break
-        is_quick = idea["format"] in QUICK_FORMATS
-        day = days.free_day(idea["format"]) if idea["format"] in known.formats else None
-        earlier = [*known.used, *(form for k in kept for form in both_forms(k))]
-        why = _why_not(idea, known, day, earlier)
-        if not why and is_quick and quick == QUICK_AT_MOST:
-            why = "more than two quick ideas"
-        if why or day is None:
-            dropped.append({"what": str(idea["title"])[:200], "why": why or "no free day"})
+def checked_ideas(written: list[Row], known: Known, days: Mapping[str, IdeaDay]) -> Checked:
+    """One good idea for each day (by code: D1…), never the same idea or day twice."""
+    kept: dict[str, Row] = {}  # by day code
+    why: dict[int, str] = {}  # by place in the answer: why it was left out, '' once it is kept
+    for code, n in _tries(written, days):
+        if code in kept or why.get(n) == "":
             continue
-        quick += is_quick
-        days.taken.add(day.isoformat())
-        kept.append({**idea, "day": day.isoformat()})
-    return kept, dropped
+        earlier = [*known.used, *(form for k in kept.values() for form in both_forms(k))]
+        why[n] = _why_not(written[n], known, days[code], earlier)
+        if not why[n]:
+            kept[code] = {**written[n], "day": days[code].day.isoformat()}
+    return Checked(
+        sorted(kept.values(), key=lambda i: str(i["day"])),
+        [{"what": str(written[n]["title"])[:200], "why": w} for n, w in why.items() if w],
+        [wanted for code, wanted in days.items() if code not in kept],
+    )
 
 
-def _why_not(idea: Row, known: Known, day: date | None, earlier: list[str]) -> str:
-    """Why the idea may not be shown; '' when it may."""
+def _tries(written: list[Row], days: Mapping[str, IdeaDay]) -> Iterator[tuple[str, int]]:
+    """Which idea is tried on which day, in turn: the first one written for each day; then, for a
+    day that is still without, the second choices with its format and purpose, its own before
+    another day's."""
+    first: dict[str, int] = {}
+    for n, idea in enumerate(written):
+        first.setdefault(str(idea["day_id"]), n)
+    yield from ((code, first[code]) for code in days if code in first)
+    for code, wanted in days.items():
+        fitting = [n for n, idea in enumerate(written) if _fits(idea, wanted)]
+        yield from ((code, n) for n in sorted(fitting, key=lambda n: written[n]["day_id"] != code))
+
+
+def _fits(idea: Row, wanted: IdeaDay) -> bool:
+    return bool(idea["format"] == wanted.format and idea["purpose"] == wanted.purpose)
+
+
+def _why_not(idea: Row, known: Known, wanted: IdeaDay, earlier: list[str]) -> str:
+    """Why the idea may not be shown on that day; '' when it may."""
     if not str(idea["title"]).strip() or not str(idea["what_happens"]).strip():
         return "it has no title or does not say what happens"
-    if idea["format"] not in known.formats or idea["purpose"] not in known.purposes:
-        return "its format or purpose is not on the team's lists"
+    if not _fits(idea, wanted):
+        return f"its day needs a {wanted.format} with the purpose {wanted.purpose}"
     return (
-        _why_unproven(idea, known)
+        _why_unproven(idea, known, wanted.day)
         or _why_wrong_products(idea, known)
         or _why_wrong_words(idea, known)
-        or ("no free day with enough time" if day is None else _why_off_season(idea, day))
+        or _why_off_season(idea, wanted.day)
         or _why_repeated(idea, earlier)
     )
 
 
-def _why_unproven(idea: Row, known: Known) -> str:
+def _why_unproven(idea: Row, known: Known, day: date) -> str:
     trends = [known.findings[c] for c in idea["trend_ids"] if _is_trend(c, known)]
     figure = known.figures.get(idea["figure_id"], "")
     if len(trends) < len(idea["trend_ids"]) or (idea["figure_id"] and not figure):
         return "it names a trend or figure that was not confirmed"
-    if not trends and not figure:
-        return "no confirmed source and none of our own figures"
-    unknown = unknown_numbers(
-        idea["why_now"], [*(f"{t['name']} {t['what']} {t['quote']}" for t in trends), figure]
-    )
+    plan = month_plan(idea, known, day)
+    if idea["from_plan"] and not plan:
+        return "it rests on the team's plan but shows none of that month's products to push"
+    if not trends and not figure and not plan:
+        return "no confirmed source, none of our own figures and not the team's plan"
+    told = [f"{t['name']} {t['what']} {t['quote']}" for t in trends]
+    unknown = unknown_numbers(idea["why_now"], [*told, figure, plan.coming if plan else ""])
     return f"a figure without a source ({', '.join(unknown)})" if unknown else ""
+
+
+def month_plan(idea: Row, known: Known, day: date) -> MonthPlan | None:
+    """The team's plan the idea rests on: that of its day's month, and only when the idea shows one
+    of the products to push. An idea about something new must show the new thing."""
+    plan = known.plans.get(f"{day:%Y-%m}") if idea["from_plan"] else None
+    return plan if plan and plan.products & set(idea["product_codes"]) else None
 
 
 def _is_trend(code: str, known: Known) -> bool:

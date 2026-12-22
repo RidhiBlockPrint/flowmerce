@@ -83,7 +83,7 @@ function ListsForm({ brand, page, onSaved, onReload, more }) {
             onChange={(e) => setOff((o) => (e.target.checked ? [...o, n].sort() : o.filter((x) => x !== n)))}/>{label}
         </label>))}</div>
       </Card>
-      <WeekSeries brand={brand} week={week} lists={lists} readOnly={!canChange} onChange={setWeek}/>
+      <WeekSeries brand={brand} week={week} suggested={page.suggested_week} lists={lists} readOnly={!canChange} onChange={setWeek}/>
       {canChange ? (<div className="span-12 row" style={{ gap: 8 }}>
         <Button variant="primary" icon="check" loading={saving} disabled={saving || !changed} onClick={save}>Save lists</Button>
         {changed ? <span className="muted small">Not saved yet.</span> : null}

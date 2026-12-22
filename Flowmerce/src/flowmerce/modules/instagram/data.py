@@ -53,6 +53,8 @@ IDEA_COLUMNS = (
     "id,store_id,title,description,format,pillar,purpose,hooks,products,shoot_needs,season,source,"
     "archived,version,created_by,updated_by,updated_at"
 )
+# Only what says who has a day (days_held, post_of_idea).
+HELD_COLUMNS = "id,store_id,idea_id,title,format,publish_day,version,archived"
 MAX_ROWS = 500
 # Every step of a step's post, read beside it only for the step dots of the new look
 # (docs/plans/instagram-look.md, 2.2): the due day says whether the post's current step is late.
@@ -138,6 +140,28 @@ def post(post_id: str, c: SupabaseClient | None = None) -> dict[str, Any] | None
         .rows
     )
     return rows[0] if rows else None
+
+
+def days_held(
+    store_ids: list[str], first: date, last: date, c: SupabaseClient | None = None
+) -> list[dict[str, Any]]:
+    """The posts not archived from `first` to `last`, only as far as it matters who has which day:
+    for the content engine, which looks four months ahead (week_plan.py)."""
+    params = [
+        ("select", HELD_COLUMNS),
+        ("store_id", f"in.({','.join(store_ids)})"),
+        ("archived", "eq.false"),
+        ("publish_day", f"gte.{first.isoformat()}"),
+        ("publish_day", f"lte.{last.isoformat()}"),
+        ("order", "publish_day.asc"),
+    ]
+    return _client(c).select(POST, params, limit=MAX_ROWS).rows
+
+
+def post_of_idea(idea_id: str, c: SupabaseClient | None = None) -> dict[str, Any] | None:
+    """The post an idea became, as days_held answers it; None when there is none yet."""
+    params = [("select", HELD_COLUMNS), ("idea_id", f"eq.{idea_id}"), ("archived", "eq.false")]
+    return next(iter(_client(c).select(POST, params, limit=1).rows), None)
 
 
 def posts_made_by(by: str, c: SupabaseClient | None = None) -> list[dict[str, Any]]:

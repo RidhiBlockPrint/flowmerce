@@ -9,6 +9,7 @@
  *                 `column` (from an old page's address) brings that column into view.
  *   WeekIdeas     above the board while INSTAGRAM_CONTENT_ENGINE is on (owner, 22 Dec 2026): the ideas Flowmerce wrote
  *                 this week, waiting for a decision; they come with the same request.
+ *   MonthFocus    above those ideas, what each store has coming in the month (owner, 22 Dec 2026).
  *   Each column is the same card as its old page (IdeaBank, WorkList), with the same buttons, 15 rows a page.
  * A save in any column reloads the whole board, since a step marked Done moves to the next column.
  * Errors as on those pages: a failed read shows the shared error box with Retry, the tables missing go to Updates;
@@ -18,6 +19,7 @@ import { useEffect, useRef, useState } from 'react';
 import { partOf, qs, useApi } from '../lib/api';
 import { CONTENT_COLUMNS } from '../lib/instagram';
 import { WeekIdeas } from './instagramEngine';
+import { MonthFocus } from './instagramFocus';
 import { IdeaBank, ideasPath } from './instagramIdeas';
 import { IgError, WorkList, useReloadAfterPost, workPath } from './instagramWork';
 import { Notice } from './notices';
@@ -41,6 +43,7 @@ export function ContentPage({ brand, column }) {
     const place = (c) => ({ className: `ig-board-col${c === column ? ' is-focus' : ''}`, ref: c === column ? focused : null });
     return (<div className="ig-board-frame">
       {board.error ? <Notice tone="warn" title="Content could not be refreshed.">{board.error.message} It shows what was read before.</Notice> : null}
+      {ideas.data?.engine?.available ? <MonthFocus engine={ideas.data.engine} reload={board.reload}/> : null}
       {ideas.data?.engine ? <WeekIdeas page={ideas.data} reload={board.reload}/> : null}
       <div className="ig-board">
       <section {...place('ideas')}><IdeasColumn brand={brand} first={ideas} reloadBoard={board.reload}/></section>

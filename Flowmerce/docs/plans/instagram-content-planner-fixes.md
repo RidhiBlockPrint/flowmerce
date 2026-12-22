@@ -2,8 +2,8 @@
 
 Owner, 22 Dec 2026: "give the walkthrough of the content section to a professional content planning person and you are the
 same person judgeing the same walkthrough", then "Write the plan" for the five fixes that came out of it.
-Status: **approved 22 Dec 2026 ("Approve as recommended, build phase A"), all eight recommendations.** Phase A is being
-built; B, C and D wait for the owner's word. It adds to `instagram-content-engine.md` (parts A to
+Status: **approved 22 Dec 2026 ("Approve as recommended, build phase A"), all eight recommendations.** Phase A is
+**built** (22 Dec 2026, section 11), off everywhere, its SQL run the same day; B, C and D wait for the owner's word. It adds to `instagram-content-engine.md` (parts A to
 C, built 22 Dec 2026, off everywhere), `instagram-content-board.md` and `instagram-post-panel.md`.
 
 **In short:** the team fills one box a month and one list of people once. After that Flowmerce's ideas follow the month's
@@ -260,3 +260,17 @@ note, the usual people and the places; posts, scripts, shoot dates and people al
 - **Scripts for a whole planned week in one press.** Cotton Print Club's 31 January posts could use it, at $0.22 each, about
   $6.80 for all.
 - Changing the bio by itself, or posting to Instagram.
+
+## 11. Phase A as built (22 Dec 2026)
+
+Behind `INSTAGRAM_CONTENT_ENGINE`, off everywhere. Its SQL, `new-database-sql/instagram_month_plan.sql`, was
+**run on 22 Dec 2026** at the owner's yes: one empty table, 61 posts unchanged. It also prepares phases B to D.
+
+- **Rules:** `week_plan.py` (which days) and `engine_checks.py` (what an idea must pass). **Focus:** `focus.py`, shown by
+  `instagramFocus.jsx` with the board's one request; its three fields open in a dialog, so the page's own refresh never takes
+  away what is being typed.
+- **Write ideas again** asks first with its cost and is offered once the week's study is there. If it fails, the earlier ideas
+  stay and the reason is under Updates.
+- **Checked:** unit tests with made-up answers from Claude, 30 deliberate faults that each made a test fail, and the screens in
+  the browser demo at 1440 and 375 px.
+- **Not checked:** a real read with Claude, a real phone, two people on the live page at once.

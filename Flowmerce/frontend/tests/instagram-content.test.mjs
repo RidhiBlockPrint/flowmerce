@@ -5,7 +5,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { CONTENT_COLUMNS, IG_ROWS, PAGE_TABS, engineStatus, lastPage, pageFor, stepHref } from '../src/lib/instagram.js';
+import {
+    CONTENT_COLUMNS, IG_ROWS, PAGE_TABS, engineStatus, focusFacts, lastPage, needsProducts, nextIdeas, pageFor, planOf, stepHref,
+} from '../src/lib/instagram.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const board = read('../src/components/instagramContent.jsx');
@@ -157,4 +159,67 @@ test('a source is only ever a link to an https page, opened without handing over
     assert.match(engine, /s\.url\?\.startsWith\('https:\/\/'\)/);
     assert.match(engine, /rel="noopener noreferrer nofollow"/);
     assert.doesNotMatch(engine, /dangerouslySetInnerHTML/);
+});
+
+// The month's focus and balanced days (owner, 22 Dec 2026; docs/plans/instagram-content-planner-fixes.md, phase A).
+const focusBox = read('../src/components/instagramFocus.jsx');
+const focusOf = (over) => ({ month: '2027-02', coming: '', products: [], posts_a_week: null, version: 0, ...over });
+
+test('the ideas line tells a rewrite, a failed rewrite and a week that needed nothing apart', () => {
+    assert.match(engineStatus(week({ running: true, rewriting: true })), /^Writing one store’s ideas again/);
+    assert.match(engineStatus(week({ error: 'busy' })), /not written again.*Updates/);
+    assert.match(engineStatus(week({ studied: false })), /No new ideas were needed.*Updates/);
+    assert.match(engineStatus(week({ studied: false, ideas: [1] })), /^1 to decide/, 'ideas still waiting are counted');
+});
+
+test('a focus shows only what is filled in, and nought posts a week is a real answer', () => {
+    assert.deepEqual(focusFacts(focusOf()), []);
+    assert.deepEqual(focusFacts(focusOf({ posts_a_week: 0 })), [['Posts to film a week', '0']]);
+    const full = focusFacts(focusOf({ coming: 'New quilts', products: [{ id: 'a', title: 'Vine' }, { id: 'b', title: 'Fern' }] }));
+    assert.deepEqual(full, [['What is coming', 'New quilts'], ['Products to push', 'Vine · Fern']]);
+});
+
+test('words without a product ask for one, products alone do not', () => {
+    assert.equal(needsProducts(focusOf({ coming: 'New quilts' })), true);
+    assert.equal(needsProducts(focusOf({ coming: '  ' })), false);
+    assert.equal(needsProducts(focusOf({ coming: 'New quilts', products: [{ id: 'a' }] })), false);
+    assert.equal(needsProducts(focusOf({ products: [{ id: 'a' }] })), false);
+});
+
+test('a store says which days its next ideas are for, or why there are none', () => {
+    const next = { reading: '2027-01-04', days: ['2027-01-18', '2027-01-26'], why_not: '' };
+    assert.match(nextIdeas(next), /for 2 days: .*18.* to .*26/);
+    assert.match(nextIdeas({ ...next, days: ['2027-01-18'] }), /for 1 day: [^:]*18[^:]*\.$/);
+    assert.equal(nextIdeas({ ...next, days: [], why_not: 'Planned to 31 January.' }), 'Planned to 31 January.');
+});
+
+test('an idea names the plan it rests on; the plan is words, never a link', () => {
+    assert.equal(planOf([{ kind: 'trend', title: 'x' }, { kind: 'plan', title: 'Your plan for February' }]), 'Your plan for February');
+    assert.equal(planOf(undefined), '');
+});
+
+test('the focus asks nothing itself, saves the version it was read at, and asks before spending', () => {
+    assert.doesNotMatch(focusBox, /useApi\(/, 'its data comes with the board');
+    assert.match(focusBox, /version: focus\.version, \.\.\.draft/);
+    assert.match(focusBox, /costs up to \$\{budget\.ideas_usd\.toFixed\(2\)\}/);
+    assert.match(board, /engine\?\.available \? <MonthFocus /);
+});
+
+test('an open focus dialog keeps the month and version it was opened with, whatever a refresh brings', () => {
+    assert.match(focusBox, /onOpen\(\{ kind: 'focus', brand, focus \}\)/, 'the focus is copied when the dialog opens');
+    assert.match(focusBox, /<FocusForm brand=\{open\.brand\} focus=\{open\.focus\}/);
+    assert.equal(focusBox.match(/<FocusForm /g).length, 1);
+    const stores = focusBox.slice(focusBox.indexOf('function StoresFocus'), focusBox.indexOf('function FocusForm'));
+    assert.doesNotMatch(stores, /<(FocusForm|WriteAgain|Dialog)/, 'a refresh without the focus would close it');
+});
+
+test('an idea too late for its day offers Change, not Approve', () => {
+    assert.match(engine, /\{tooLate \? null : <Button [^>]*onClick=\{approve\}/);
+    assert.match(engine, /variant=\{tooLate \? 'primary' : undefined\} icon="edit"/);
+});
+
+test('a suggested week is offered only for an empty week and only while the server sends one', () => {
+    const series = read('../src/components/instagramWeekSeries.jsx');
+    assert.match(series, /rows\.length \|\| !suggested\.length \? null : <Button .*>Start with a suggested week/);
+    assert.match(series, /suggested=\{suggested \?\? \[\]\}/);
 });

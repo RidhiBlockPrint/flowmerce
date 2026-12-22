@@ -656,7 +656,9 @@ def test_read_again_and_rewrites_leave_the_money_of_owed_scripts(
     money.engine = engine_budget.ENGINE_WEEKLY_USD - rewrite - 0.1
     with pytest.raises(HttpError, match="is kept for scripts and final packs"):
         press("write", ask="Shorter")
-    money.engine = engine_budget.ENGINE_WEEKLY_USD - engine_budget.read_usd()
+    money.engine = engine_budget.ENGINE_WEEKLY_USD - engine_budget.usd(
+        engine_budget.read_kinds(2)
+    )
     with pytest.raises(HttpError, match="is kept for scripts"):
         engine.start(ALICE, NOW)
     assert len(writer.asked) == 1

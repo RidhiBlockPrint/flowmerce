@@ -13,15 +13,17 @@
  * The data comes with the board's one request (`page` is its ideas column, with `engine` inside); 8 ideas a page.
  * The dialogs belong to the list, not to a card: when new ideas take a card away, what is being typed stays, and
  * saving it brings that idea back.
- * A read that cannot start, a failed read, a missing SQL file and missing sources are listed under Updates (Notice); a save that failed is a
- * toast naming the idea.
+ * An idea keeps its day while its script can be on time, then moves to the next open day of its format; without one its
+ * card says "Too late for this day" and Change takes the place of Approve (instagram-content-planner-fixes.md, 3.2).
+ * A read that cannot start, a failed read, a missing SQL file, missing sources and days without an idea are listed under
+ * Updates (Notice); a save that failed is a toast naming the idea.
  */
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useChangeable } from '../lib/app';
 import { fmtDay } from '../lib/format';
 import { ScriptsWaiting } from './instagramScript';
-import { ENGINE_ROWS, engineStatus, labelOf, lastPage } from '../lib/instagram';
+import { ENGINE_ROWS, engineStatus, labelOf, lastPage, planOf } from '../lib/instagram';
 import { pageFoot } from './instagramWork';
 import { Notice } from './notices';
 import { ConfirmDialog, Dialog, useToast } from './overlays';
@@ -51,9 +53,9 @@ export function WeekIdeas({ page: { engine, lists, today }, reload }) {
     return (<Card className="ig-week" title="This week's ideas" sub={engineStatus(engine)}
       actions={canChange ? <Button icon="refresh" loading={running} onClick={() => setAsking(true)}>{engine.ready || engine.error ? 'Read again' : 'Read now'}</Button> : null}
       foot={pageFoot({ page: shown, total: engine.ideas.length, size: ENGINE_ROWS, onPage: setPage })}>
-      {engine.error ? <Notice tone="warn" title="This week's ideas were not written.">{engine.error} The earlier ideas stay.</Notice> : null}
+      {engine.error ? <Notice tone="warn" title={engine.ready ? 'The ideas were not written again.' : "This week's ideas were not written."}>{engine.error} The earlier ideas stay.</Notice> : null}
       {waiting ? <Notice tone="warn" title="This week's ideas are waiting.">{waiting}</Notice> : null}
-      {engine.notes.length ? <Notice tone="info" title="This week's ideas were written without everything.">{engine.notes.join(' ')}</Notice> : null}
+      {engine.notes.length ? <Notice tone="info" title="About this week's ideas.">{engine.notes.join(' ')}</Notice> : null}
       <ScriptsWaiting scripts={scripts}/>
       {ideas.length ? (<ul className="ig-week-grid">{ideas.map((i) => (
         <WeekIdea key={i.id} idea={i} lists={lists} canChange={canChange} onSaved={reload} onOpen={(kind) => setOpen({ kind, idea: i })}/>))}</ul>)
@@ -66,6 +68,8 @@ export function WeekIdeas({ page: { engine, lists, today }, reload }) {
 function WeekIdea({ idea, lists, canChange, onSaved, onOpen }) {
     const toast = useToast();
     const [saving, setSaving] = useState(false);
+    const approved = idea.engine_state === 'approved';
+    const tooLate = !!idea.too_late && !approved;
     const approve = async () => {
         setSaving(true);
         try {
@@ -89,6 +93,7 @@ function WeekIdea({ idea, lists, canChange, onSaved, onOpen }) {
       <dl>
         <Told label="For">{idea.who_for}</Told>
         <Told label="Why now">{idea.why_now} <Sources of={idea.sources} kind="trend"/></Told>
+        <Told label="Rests on">{planOf(idea.sources)}</Told>
         <Told label="Our figure">{idea.own_figure}</Told>
         <Told label="Similar brands">{idea.pattern ? <>{idea.pattern} <Sources of={idea.sources} kind="pattern"/></> : 'No brand pattern seen yet.'}</Told>
         <Told label="Ours differs">{idea.difference}</Told>
@@ -96,11 +101,11 @@ function WeekIdea({ idea, lists, canChange, onSaved, onOpen }) {
         <Told label="Suggestion">{idea.suggestion}</Told>
       </dl>
       <div className="ig-week-foot">
-        <span className="small">Post on <b>{fmtDay(idea.proposed_day)}</b></span>
+        <span className="small">Post on <b>{fmtDay(idea.proposed_day)}</b>{tooLate ? <span className="ig-week-late"> Too late for this day: change the date or pass.</span> : null}</span>
         {canChange ? (<div className="row-wrap" style={{ gap: 6 }}>
-          <Button size="sm" variant="primary" icon="check" loading={saving} onClick={approve}>{idea.engine_state === 'approved' ? 'Finish approving' : 'Approve'}</Button>
-          {idea.engine_state === 'approved' ? null : (<>
-            <Button size="sm" icon="edit" disabled={saving} onClick={() => onOpen('change')}>Change</Button>
+          {tooLate ? null : <Button size="sm" variant="primary" icon="check" loading={saving} onClick={approve}>{approved ? 'Finish approving' : 'Approve'}</Button>}
+          {approved ? null : (<>
+            <Button size="sm" variant={tooLate ? 'primary' : undefined} icon="edit" disabled={saving} onClick={() => onOpen('change')}>Change</Button>
             <Button size="sm" variant="ghost" disabled={saving} onClick={() => onOpen('suggestion')}>{idea.suggestion ? 'Edit suggestion' : 'Add a suggestion'}</Button>
             <Button size="sm" variant="ghost" disabled={saving} onClick={() => onOpen('pass')}>Pass</Button>
           </>)}

@@ -63,6 +63,7 @@ from . import (
     engine,
     engine_data,
     engine_ideas,
+    focus,
     gift_address,
     gift_data,
     gift_links,
@@ -202,6 +203,21 @@ def _engine_call[T](fn: Callable[[], T]) -> T:
         raise HttpError(503, missing, "schema_missing") from None
 
 
+def _focus_call[T](fn: Callable[[], T]) -> T:
+    """As _call, for the month's focus: switched off with INSTAGRAM_CONTENT_ENGINE too, and a
+    missing table names its SQL file."""
+    if calendar_on() and not content_engine_on():
+        off = "The month's focus is switched off (INSTAGRAM_CONTENT_ENGINE)."
+        raise HttpError(404, off, "not_found")
+    try:
+        return _call(fn)
+    except HttpError as e:
+        if e.code != "schema_missing":
+            raise
+        missing = f"Run {focus.SQL_FILE} in Supabase, then reload."
+        raise HttpError(503, missing, "schema_missing") from None
+
+
 def _brief_call[T](fn: Callable[[], T]) -> T:
     """As _call, for edit briefs: switched off with INSTAGRAM_EDIT_BRIEF too, missing tables name
     their SQL file, and Dropbox's own words are shown."""
@@ -283,6 +299,25 @@ def read_ideas_again(request: Request) -> dict[str, Any]:
     _engine_call(lambda: engine.start(_who(user), _now()))
     audit(user, "instagram.ideas_read", "ig_research", "week")
     return {"running": True}
+
+
+@instagram.post("/content/write-again")
+def write_ideas_again(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Write one store's ideas again from the week's study, in the background; spends money."""
+    user = require_perm(request, "view")
+    brand = str(body.get("brand") or "")
+    _engine_call(lambda: engine.write_again(brand, _who(user), _now()))
+    audit(user, "instagram.ideas_again", "ig_research", "week", brand)
+    return {"running": True}
+
+
+@instagram.put("/focus")
+def save_focus(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]:
+    """Save what one store has coming in one month."""
+    user = require_perm(request, "view")
+    out = _focus_call(lambda: focus.save(body, _who(user), _now()))
+    audit(user, "instagram.focus_save", "ig_focus", out["month"], out["brand"])
+    return out
 
 
 @instagram.get("/ideas")

@@ -108,15 +108,29 @@ function weekIdeas() {
     id: uuid(300 + i), brand, store_id: null, title, description, format, purpose, pillar: '', hooks: [], products: [{ id: `demo-${i}`, title: 'Marigold Vine Tablecloth (demo)' }],
     shoot_needs: '', season: '', source: 'Flowmerce', archived: false, version: 1, updated_at: dayAgo(0), engine_state: 'proposed', who_for, why_now, pattern, difference,
     own_figure: i === 2 ? 'Marigold Reversible Quilt: 41 sold in the last 90 days' : '', suggestion: '', proposed_day: day(18 + i), post_id: null,
-    sources: [{ kind: 'trend', title: 'Small suppers are back (demo)', url: 'https://example.com/small-suppers', site: 'example.com' },
+    ...(i === 1 ? { too_late: true } : {}),
+    sources: [...(i === 0 ? [{ kind: 'plan', title: 'Your plan for next month', url: '', site: '' }] : []), { kind: 'trend', title: 'Small suppers are back (demo)', url: 'https://example.com/small-suppers', site: 'example.com' },
       ...(pattern ? [{ kind: 'pattern', title: 'How home brands open a video (demo)', url: 'https://example.org/opening', site: 'example.org' }] : [])],
   }));
 }
 const bankIdeas = (ig, brand, archived) => ig.ideas.filter((i) => i.archived === archived && (!i.engine_state || i.engine_state === 'passed')
   && (i.brand === 'both' || forBrand(brand)(i)));
+const SUGGESTED_WEEK = [['How to', 'carousel', 'educational'], ['Print of the week', 'reel', 'product'], ['At home', 'image', 'inspirational'],
+  ['How it is made', 'reel', 'informational'], ['For your table', 'reel', 'conversion'], ['Your homes', 'story', 'community'],
+].map(([name, format, purpose], i) => ({ weekday: i + 1, name, format, purpose, pillar: null, time: '10:00' }));
+// The month's focus of each store (backend instagram/focus.py): this month and the two after it.
+const demoMonths = () => [0, 1, 2].map((n) => { const [y, m] = today().split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7); });
+const focusOf = (ig, brand, month) => ig.focus?.[`${brand}|${month}`] ?? { brand, month, coming: '', products: [], posts_a_week: null, version: 0, updated_by: null };
+const storeNext = (ig, brand) => {
+  const months = demoMonths();
+  const full = brand === 'cpc';
+  return { reading: day(5), days: full ? [] : [day(19), day(20), day(21), day(23), day(26), day(27)], month: months[1], focus: months.map((m) => focusOf(ig, brand, m)),
+    why_not: full ? 'Cotton Print Club is planned for the coming weeks (demo). New ideas start when a week has an open day.' : '' };
+};
 const enginePart = (ig, brand) => ({
-  available: true, week: today(), running: false, ready: true, finished_at: dayAgo(0), error: null, left_out: 4, notes: [], cannot_read: 'The demo does not read the web.',
-  budget: { spent_usd: 2.4, limit_usd: 10, read_usd: 3.05 }, ideas: clone(ig.ideas.filter((i) => i.engine_state === 'proposed' && forBrand(brand)(i))),
+  available: true, week: today(), running: false, rewriting: false, studied: true, no_focus: '', ready: true,
+  stores: Object.fromEntries(['ridhi', 'cpc'].filter((b) => !brand || brand === 'all' || b === brand).map((b) => [b, storeNext(ig, b)])), finished_at: dayAgo(0), error: null, left_out: 4, notes: [], cannot_read: 'The demo does not read the web.',
+  budget: { spent_usd: 2.4, limit_usd: 10, read_usd: 3.05, ideas_usd: 0.4 }, ideas: clone(ig.ideas.filter((i) => i.engine_state === 'proposed' && forBrand(brand)(i))),
   scripts: scriptsWaiting(ig, forBrand(brand)),
 });
 function findWeekIdea(ig, id, version) {
@@ -134,6 +148,7 @@ function frame(ig) {
   return {
     today: today(), team_timezone: 'Asia/Kolkata', brands: { ridhi: { timezone: ZONES.ridhi, storefront: 'ridhiblockprint.com' }, cpc: { timezone: ZONES.cpc, storefront: 'cottonprintclub.com' } },
     lists, lead_times: ig.lead_times ?? clone(LEAD), days_off: ig.days_off, lists_version: ig.lists_version ?? 0, people: PEOPLE,
+    week_series: ig.week_series ?? { ridhi: [], cpc: [] }, suggested_week: SUGGESTED_WEEK,
     steps: STEPS.map((key) => ({ key, label: STEP_LABEL[key] })),
   };
 }
@@ -251,6 +266,17 @@ export const routes = [
     Object.assign(idea, { engine_state: 'passed', archived: true, pass_reason: body.reason ?? '' });
     return { id: idea.id, brand: idea.brand };
   }],
+  ['POST', '/instagram/content/write-again', () => { throw new DemoError(409, 'The demo does not write ideas.', 'nothing_needed'); }],
+  ['PUT', '/instagram/focus', ({ body, db }) => {
+    const ig = ensure(db);
+    const was = focusOf(ig, body.brand, body.month);
+    if (Number(body.version) !== was.version) throw new DemoError(409, 'Someone saved this focus a moment ago: copy what you typed, reload, then save again.', 'conflict');
+    const perWeek = body.posts_a_week === '' || body.posts_a_week === null ? null : Number(body.posts_a_week);
+    if (perWeek !== null && !(Number.isInteger(perWeek) && perWeek >= 0 && perWeek <= 7)) throw new DemoError(400, 'Posts to film a week: a whole number from 0 to 7, or empty.', 'bad_request');
+    const saved = { ...was, coming: body.coming.trim(), products: body.products, posts_a_week: perWeek, version: was.version + 1, updated_by: 'demo' };
+    ig.focus = { ...ig.focus, [`${body.brand}|${body.month}`]: saved };
+    return saved;
+  }],
   ['GET', '/instagram/posts/:id', ({ params, db }) => postPage(ensure(db), params.id)],
   ['GET', '/instagram/lists', ({ db }) => frame(ensure(db))],
   ['POST', '/instagram/posts', ({ body, db }) => {
@@ -339,6 +365,7 @@ export const routes = [
     ig.lists = Object.fromEntries(Object.keys(LISTS).map((k) => [k, body[k] ?? current[k]]));
     if (body.lead_times) ig.lead_times = body.lead_times;
     if (body.days_off) ig.days_off = body.days_off;
+    if (body.week_series) ig.week_series = body.week_series;
     return frame(ig);
   }],
 ];

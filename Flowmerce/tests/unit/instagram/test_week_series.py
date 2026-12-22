@@ -483,3 +483,17 @@ def test_a_brand_without_a_week_is_told_where_to_set_it_up(db: FakeDb) -> None:
 def test_a_fill_needs_one_brand(db: FakeDb) -> None:
     with pytest.raises(service.InputError, match="brand"):
         fill_month(write=False, brand="all")
+
+
+# ------------------------------------------------------------ a post nobody worked on yet
+def test_a_filled_post_is_untouched_until_somebody_changes_anything_on_it() -> None:
+    day = date(2027, 1, 5)
+    made = {
+        "id": week_series.post_id("ridhi", day, "Tuesday Reel"), "title": "Tuesday Reel",
+        "publish_day": "2027-01-05", "version": 1, "archived": False,
+    }  # fmt: skip
+    assert week_series.is_untouched(made, "ridhi")
+    changes = [{"version": 2}, {"title": "Quilts"}, {"publish_day": "2027-01-06"},
+               {"archived": True}, {"id": "11111111-1111-4111-8111-111111111111"}]  # fmt: skip
+    assert not any(week_series.is_untouched({**made, **c}, "ridhi") for c in changes)
+    assert not week_series.is_untouched(made, "cpc")
