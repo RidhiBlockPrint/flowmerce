@@ -7,7 +7,7 @@ to automate and reduce the human efforts of heavy research."
 
 **Status: E1-E8 approved as recommended (owner, 22 Dec 2026); the sample was made (section 11); part A is built (owner,
 22 Dec 2026: "Yes, build part A"; section 12), off everywhere, its SQL run the same day; part B is built (owner, 22 Dec 2026:
-"Build part B"; section 13), off everywhere, its SQL not run yet. Parts C and D wait for the owner's yes.** It builds on the Content board (`instagram-content-board.md`) and the calmer post panel
+"Build part B"; section 13), off everywhere, its SQL run the same day. Parts C and D wait for the owner's yes.** It builds on the Content board (`instagram-content-board.md`) and the calmer post panel
 (`instagram-post-panel.md`).
 
 ## 1. What it means
@@ -333,7 +333,7 @@ Different from the plan above, or decided while building:
   (a rewrite stays until read). Posts whose day has passed come last.
 - Escape in a dialog over a side panel now closes the dialog only, on every page.
 
-To use it: run `new-database-sql/instagram_script.sql`, then as in section 12. Not tried yet: a real Claude script through the app,
-and the real database.
+To use it: as in section 12 (`instagram_script.sql` was run on 22 Dec 2026, owner: "Run the SQL"; the app reads the empty table).
+Not tried yet: a real Claude script through the app.
 **Way back:** switch off (the boxes keep the words and can be typed in again), or `instagram_script_rollback.sql`, which deletes the
 plans and leaves the posts.

@@ -31,7 +31,7 @@ revert this one commit; `instagram_edit_brief_rollback.sql` removes the tables.
   check goes back once; what is still wrong is marked beside its shot.
 - **On the post:** change a shot by hand, ask for a change (two rewrites a post), Good to shoot, earlier versions, a Shoot view for the
   phone, a cut list at Editing, and the plan on Print brief. Content lists the scripts waiting for somebody.
-- `new-database-sql/instagram_script.sql` (table `ig_script`) and its rollback. NOT run yet.
+- `new-database-sql/instagram_script.sql` (table `ig_script`; run on the ERP database 22 Dec 2026, owner: "Run the SQL") and its rollback.
 
 ### Changed
 - While a shot plan counts, the post's Script, Shot list, Voiceover, On-screen text, Props and Story frames boxes are filled from it.
