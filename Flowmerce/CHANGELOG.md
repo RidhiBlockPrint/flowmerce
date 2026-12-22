@@ -10,7 +10,7 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   one Save for all copies. The top 25 are about two thirds of each brand's ad spend.
 - **Offer and audience** on our own ads, and a **product type** read from the ad's product, name and link in the words of
   Ads; "Not known" when none of them says. Claude is asked for offer and audience too.
-- `new-database-sql/creative_tag_details.sql` (two optional columns) and its rollback. **Not run yet.**
+- `new-database-sql/creative_tag_details.sql` (two optional columns) and its rollback. Run on 22 Dec 2026 (owner).
 
 ### Changed (only while the switch is on)
 - **Copies share their tags.** Ads are copies when code, format, product type in the name and headline all match; the code
