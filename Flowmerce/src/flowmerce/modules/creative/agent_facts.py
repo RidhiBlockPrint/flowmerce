@@ -24,7 +24,11 @@ GROUP_MIN_ADS = 3  # fewer ads say something about those ads, not about the prin
 MARKETPLACES = {"Amazon": ("amazon", "amzn", "a.co"), "Etsy": ("etsy",)}
 RUNNING_DAYS = 3  # an ad that delivered this recently counts as running
 SEASON_AHEAD_DAYS = 60
-DIMENSIONS = ("hook_type", "visual_style", "format", "print", "color", "category")
+# The last three are known only while CREATIVE_TAG_DETAILS is on (creative_groups.py).
+DIMENSIONS = (
+    "hook_type", "visual_style", "format", "print", "color", "category",
+    "product_type", "offer", "audience",
+)
 CONCEPT_FIELDS = {"hook": 500, "angle": 500, "message": 1000, "offer": 500, "persona": 300}
 
 Fact = dict[str, Any]

@@ -30,9 +30,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from . import dollars, insights
+from . import creative_groups, dollars, insights
 from .brief_winners import MIN_PURCHASES
-from .config import BRAND_STORE, creative_config, is_new_db, store_for
+from .config import BRAND_STORE, creative_config, is_new_db, store_for, tag_details_on
 
 log = logging.getLogger(__name__)
 
@@ -911,7 +911,8 @@ def creative_patterns(
     brand: str, days: int | None = None, since: date | None = None, until: date | None = None
 ) -> dict[str, Any]:
     """Every ad's verdict and tags, and results grouped by hook, visual, format, print, color,
-    category, season and product, for the period (same period rule as `findings`)."""
+    category, season and product, for the period (same period rule as `findings`). While
+    CREATIVE_TAG_DETAILS is on, also what creative_groups.py adds."""
     from . import patterns as p
     from . import products, tagging
 
@@ -929,9 +930,18 @@ def creative_patterns(
     else:
         tags, product_map = tagging.tags_by_ad(brand), products.by_handle(brand)
         collection_map = _collections_or_empty(brand)
+    creatives = _creatives(brand, rows, source) if tag_details_on() else {}
+    shared = creative_groups.share_tags(creatives, tags) if creatives else tags
     ads = p.ad_performance(
-        rows, tags, product_map, setup["seasons"], setup["rule"], collection_map
+        rows, shared, product_map, setup["seasons"], setup["rule"], collection_map
     )
+    details: dict[str, Any] = {}
+    if tag_details_on():
+        ads = creative_groups.add_details(ads, rows, shared, setup["seasons"])
+        details = {
+            "dimensions": creative_groups.what_wins(ads, setup["rule"]),
+            "fixFirst": creative_groups.fix_first(ads, creatives, tags, shared),
+        }
     return {
         "brand": brand,
         "source": source,
@@ -942,7 +952,35 @@ def creative_patterns(
         "minPurchases": MIN_PURCHASES,
         "ads": ads,
         **p.summary(ads, setup["rule"]),
+        **details,
     }
+
+
+def _creatives(brand: str, rows: list[dict[str, Any]], source: str) -> dict[str, str]:
+    """The creative of every ad of the store, by ad id. All of them, not only the ads in `rows`: a
+    person may have tagged a copy that did not run in these dates. Kept like an Ads answer (5
+    minutes, cleared by every Ads sync); an ad the store list does not have comes from `rows`."""
+    from ..ads import data as ads_data
+    from . import tagging
+
+    in_rows = creative_groups.creative_by_ad(rows)
+    if source == "demo":
+        return in_rows
+    store = ads_data.answer(
+        ("creative_copies", brand),
+        lambda: creative_groups.creative_by_store_ad(tagging.store_ads(brand)),
+    )
+    return {**in_rows, **store}
+
+
+def _shown_tags(
+    brand: str, rows: list[dict[str, Any]], tags: dict[str, dict[str, Any]], source: str
+) -> dict[str, dict[str, Any]]:
+    """The tags to show for the ads in `rows`: shared between copies of a creative while
+    CREATIVE_TAG_DETAILS is on, else each ad's own."""
+    if not tag_details_on():
+        return tags
+    return creative_groups.share_tags(_creatives(brand, rows, source), tags)
 
 
 def video_hooks(
@@ -960,7 +998,8 @@ def video_hooks(
         since, until = _range(cfg.insight_days if days is None else days)
     rows, source, currency = _rows(brand, since, until)
     tags = {} if source == "demo" else tagging.tags_by_ad(brand)
-    ads = p.ad_performance(rows, tags, {}, [], rules(brand)["rule"])
+    shown = _shown_tags(brand, rows, tags, source)
+    ads = p.ad_performance(rows, shown, {}, [], rules(brand)["rule"])
     return {
         "brand": brand,
         "source": source,
@@ -1009,7 +1048,7 @@ def creators_page(
         "teamListed": bool(people),
         **creators.build(
             rows,
-            tagging.tags_by_ad(brand) if live else {},
+            _shown_tags(brand, rows, tagging.tags_by_ad(brand), source) if live else {},
             makers.by_ad(brand) if live else {},
             people,
             who.get("me"),
@@ -1096,8 +1135,13 @@ def new_ads(brand: str) -> dict[str, Any]:
         {**a, "ad_id": i, "ad_name": a.get("name"), "ad_format": a.get("format")}
         for i, a in made.items()
     ]
-    tags = tagging.tags_by_ad(brand, list(made)) if made else {}
+    details = tag_details_on() and bool(made)  # a new copy has the tags of its older copies
+    tags = tagging.tags_by_ad(brand, None if details else list(made)) if made else {}
+    if details:
+        tags = _shown_tags(brand, rows, tags, "live")
     ads = p.ad_performance(rows, tags, {}, [], p.DEFAULT_RULE, keep_idle=True)
+    if details:
+        ads = creative_groups.add_details(ads, rows, tags, [])
     for ad in ads:
         ad["createdAt"] = made[ad["adId"]].get("created_time")
     ads.sort(key=lambda a: str(a["createdAt"]), reverse=True)

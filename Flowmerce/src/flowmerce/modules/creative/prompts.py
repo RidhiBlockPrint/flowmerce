@@ -23,6 +23,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from .patterns import DETAIL_DIMENSIONS
+
 # Only the brand files that govern how the brand speaks and what it may claim are sent. The rest of
 # a brand's knowledge (the master brief, the AEO playbook) runs to nearly 200,000 characters for
 # Ridhi, which would cost more per call than the answer is worth and says little about ad copy.
@@ -354,7 +356,8 @@ def _ad_brief(ad: dict[str, Any]) -> dict[str, Any]:
         "tags": {
             k: tags.get(k)
             for k in ("hook_type", "hook_text", "visual_style", "format", "print", "color",
-                      "category", "season")
+                      "category", "season", *DETAIL_DIMENSIONS)
+            if k in tags or k not in DETAIL_DIMENSIONS  # only while CREATIVE_TAG_DETAILS is on
         },
         "verdict": ad.get("verdict"),
         "spend": sums.get("spend"),
@@ -385,7 +388,10 @@ def patterns_for_prompt(
             }
             for g in (rows or [])[:groups]
         ]
+    unclear = any(g["verdict"] == "unclear" for rows in dims.values() for g in rows)
     return {
+        # Only while CREATIVE_TAG_DETAILS is on is a group called unclear.
+        **({"note": "A group marked unclear proves nothing."} if unclear else {}),
         "currency": patterns.get("currency"),
         "rule": patterns.get("rule"),
         "verdicts": patterns.get("verdicts"),

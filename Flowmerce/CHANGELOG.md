@@ -2,6 +2,26 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (Creative Strategist: fix the tags, step 2; behind CREATIVE_TAG_DETAILS, off)
+
+### Added
+- **Fix first on Ad tags** (owner, 22 Dec 2026: "Approve as listed"): the 25 creatives with the most spend in the dates
+  viewed that no person has checked, then any whose copies have different tags, each with its picture, product search and
+  one Save for all copies. The top 25 are about two thirds of each brand's ad spend.
+- **Offer and audience** on our own ads, and a **product type** read from the ad's product, name and link in the words of
+  Ads; "Not known" when none of them says. Claude is asked for offer and audience too.
+- `new-database-sql/creative_tag_details.sql` (two optional columns) and its rollback. **Not run yet.**
+
+### Changed (only while the switch is on)
+- **Copies share their tags.** Ads are copies when code, format, product type in the name and headline all match; the code
+  alone is not enough, because codes are reused (CR491 is a quilt ad and a tablecloth ad). A person's choice wins over
+  Claude's, and a real answer over "other". Claude is asked once per creative, and never for a new copy of a tagged one.
+  Claude's answer is never saved over tags a person saved meanwhile. Confirming ads confirms their copies too.
+- Known limit: the version briefs (`versions.py`) still read each ad's own tags.
+- The season is the day the ad was made in Meta, not the first day in the dates viewed.
+- "Other" and untagged ads come last on Insights and get no verdict.
+- Way back: remove `CREATIVE_TAG_DETAILS` and restart. Saved tags stay.
+
 ## 2026-12-22 (CRO > Homepage ideas: the demo's last read time stands still)
 
 ### Fixed

@@ -43,6 +43,7 @@ from .config import (
     creative_schema,
     creators_on,
     store_for,
+    tag_details_on,
 )
 
 creative = APIRouter(prefix="/api/creative")
@@ -505,7 +506,8 @@ def confirm_ad_tags(
 ) -> dict[str, Any]:
     """Confirm Claude's tags on many ads at once: {"adIds": [...]}."""
     user, _who = _user(request)
-    out = _call(lambda: review.confirm_ads(brand, body.get("adIds")))
+    confirm = tagging.confirm_creatives if tag_details_on() else review.confirm_ads
+    out = _call(lambda: confirm(brand, body.get("adIds")))
     audit(user, "creative.tags.confirm", "creative_store", None, brand,
           f"Confirmed tags of {out['confirmed']} ads")
     return out
@@ -568,8 +570,13 @@ def tag_ads(
 def patch_ad_tags(
     request: Request, ad_id: str, brand: str = "ridhi", body: dict[str, Any] = _BODY
 ) -> dict[str, Any]:
-    """Correct or confirm an ad's tags."""
+    """Correct or confirm an ad's tags; while CREATIVE_TAG_DETAILS is on, for all its copies."""
     user, _who = _user(request)
+    if tag_details_on():
+        saved = _call(lambda: tagging.settle_creative(brand, ad_id, body))
+        audit(user, "creative.tags.edit", "creative_store", None, brand,
+              f"Set the tags of ad {ad_id} and its copies ({len(saved)} ads)")
+        return {"saved": len(saved)}
     out = _call(lambda: {"tags": tagging.update_ad(brand, ad_id, body)})
     audit(user, "creative.tags.edit", "creative_store", None, brand, f"Edited tags of ad {ad_id}")
     return out

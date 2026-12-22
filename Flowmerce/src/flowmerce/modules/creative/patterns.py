@@ -36,6 +36,8 @@ DIMENSIONS = (
     "collection",
     "product",
 )
+# Also grouped by while CREATIVE_TAG_DETAILS is on (creative_groups.py).
+DETAIL_DIMENSIONS = ("product_type", "offer", "audience")
 SUM_FIELDS = (
     "spend",
     "impressions",
@@ -253,8 +255,9 @@ def group_by(
     ads: list[dict[str, Any]], dimension: str, rule: dict[str, float]
 ) -> list[dict[str, Any]]:
     """Ads grouped by one tag: summed figures, rates, verdict counts and the group's own verdict."""
-    if dimension not in DIMENSIONS:
-        raise ValueError(f"Unknown dimension {dimension!r}. Allowed: {', '.join(DIMENSIONS)}.")
+    allowed = (*DIMENSIONS, *DETAIL_DIMENSIONS)
+    if dimension not in allowed:
+        raise ValueError(f"Unknown dimension {dimension!r}. Allowed: {', '.join(allowed)}.")
     sums: dict[str, dict[str, float]] = defaultdict(lambda: dict.fromkeys(SUM_FIELDS, 0.0))
     counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for ad in ads:

@@ -416,7 +416,9 @@ def test_retag_redoes_only_claudes_old_unconfirmed_tags_in_the_order_sent(
     saved: list[str] = []
     monkeypatch.setattr(tagging, "store_ads", lambda brand: ads)
     monkeypatch.setattr(tagging, "tags_by_ad", lambda brand: tags)
-    monkeypatch.setattr(tagging, "_save_ad_tag", lambda row: saved.append(row["ad_id"]))
+    monkeypatch.setattr(
+        tagging, "_upsert_ad_tags", lambda rows: saved.extend(r["ad_id"] for r in rows)
+    )
     monkeypatch.setattr(tagging, "_ask", StubClaude())
 
     out = tagging.retag_ads("ridhi", ["top", "low", *ids, "unknown"], 1)

@@ -76,3 +76,28 @@ test('a format is not named best and worst at once', () => {
 test('the caption grouping is not called a hook', () => {
     assert.match(view, /key: 'hooks', label: 'Caption opening'/);
 });
+
+test('Fix first shows only while the tag details are on, and its form asks for every tag the server needs', () => {
+    assert.match(tags, /details && !demo && tax\.data \? <FixFirstCard/);
+    const settle = tags.slice(tags.indexOf('const SETTLE'), tags.indexOf('];', tags.indexOf('const SETTLE')));
+    const python = read('../../src/flowmerce/modules/creative/taxonomy.py');
+    const own = python.slice(python.indexOf('OWN_AD_FIELDS'), python.indexOf('}', python.indexOf('OWN_AD_FIELDS')));
+    const needed = [...own.matchAll(/"(\w+)":/g)].map((m) => m[1]);
+    assert.ok(needed.length >= 7);
+    assert.deepEqual([...settle.matchAll(/\['(\w+)'/g)].map((m) => m[1]), needed);
+});
+
+test('while the tag details are on, the edit box sends every tag it shows, so the copies end up the same', () => {
+    assert.match(tags, /details \? all : body/);
+    // It starts from the product somebody tagged: the one the link points to would be saved as a person's choice.
+    assert.match(tags, /details \? editing\.tags\.product_handle : editing\.tags\.product\)/);
+});
+
+test('when the products cannot be read, the page says why tags cannot be saved', () => {
+    assert.match(tags, /details && productList\.error \? <div className="callout warn/);
+});
+
+test('ads tagged "other" are called not tagged clearly, and get no verdict', () => {
+    assert.match(tags, /g\.verdict === 'unclear' && g\.value === 'other' \? 'Not tagged clearly'/);
+    assert.match(tags, /g\.verdict === 'unclear' \? <span className="faint">—/);
+});

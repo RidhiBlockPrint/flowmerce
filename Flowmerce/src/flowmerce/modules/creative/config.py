@@ -171,6 +171,16 @@ def creators_on() -> bool:
     return flag in ("on", "1", "true", "yes")
 
 
+def tag_details_on() -> bool:
+    """Step 2 of the Creative redesign (owner, 22 Dec 2026; creative_groups.py): copies of an ad
+    share their tags, ads get a product type, an offer and an audience, and Ad tags opens with the
+    creatives to fix first. Off until CREATIVE_TAG_DETAILS=on: run
+    new-database-sql/creative_tag_details.sql first, then switch it on locally, then on the
+    Droplet. Removing it undoes it: the pages are as before and saved tags stay stored."""
+    flag = (os.environ.get("CREATIVE_TAG_DETAILS") or "").strip().lower()
+    return flag in ("on", "1", "true", "yes")
+
+
 def competitor_ads_on() -> bool:
     """Creative Strategist > Competitor ads (owner, 10 Dec 2026; docs/plans/competitors.md): the
     team logs competitors' ads by hand, tagged like our own. Off until CREATIVE_COMPETITOR_ADS=on:
