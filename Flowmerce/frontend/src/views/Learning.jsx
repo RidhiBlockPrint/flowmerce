@@ -79,7 +79,7 @@ function BrandLearning({ b, areas, showBrand, brands, can, reload }) {
           {inUse.length ? Object.keys(areas).filter((a) => inUse.some((x) => x.area === a)).map((a) => (<div key={a} className="col gap-4">
               <div className="faint small">{areas[a]}</div>
               {inUse.filter((x) => x.area === a).map((x) => (<div key={x.id} className="learn-row">
-                  <span className="learn-text">{x.lesson}</span>
+                  <span className="learn-text">{x.lesson}<Caution text={x.caution}/></span>
                   {decide ? <Button size="sm" variant="ghost" icon="x" loading={busy === `retire:${x.id}`} onClick={() => act(x.id, 'retire')}>Retire</Button> : null}
                 </div>))}
             </div>)) : <Empty icon="sparkle" title="No lessons in use yet">Approve a lesson above, or write one below.</Empty>}
@@ -99,6 +99,11 @@ function BrandLearning({ b, areas, showBrand, brands, can, reload }) {
     </Card>);
 }
 
+/** Why a person should read this lesson twice (backend learning.caution). Nothing when there is no reason. */
+function Caution({ text }) {
+    return text ? <span className="learn-caution small"><Pill tone="warn">Check carefully</Pill> {text}</span> : null;
+}
+
 function Waiting({ x, areas, decide, busy, act }) {
     const [text, setText] = useState(x.lesson);
     const edited = text.trim() !== x.lesson;
@@ -108,6 +113,7 @@ function Waiting({ x, areas, decide, busy, act }) {
         {x.replaces_id ? <Pill tone="warn">Replaces an older lesson</Pill> : null}
         <span className="faint small">{x.evidence}{x.examples ? ` · ${x.examples} examples` : ''}</span>
       </div>
+      <Caution text={x.caution}/>
       {decide ? <textarea className="textarea" rows={2} value={text} onChange={(e) => setText(e.target.value)} aria-label="Lesson"/> : <p>{x.lesson}</p>}
       {decide ? (<div className="row-wrap">
           <Button size="sm" variant="primary" icon="check" loading={busy === `approve:${x.id}`} disabled={text.trim().length < 10} onClick={() => act(x.id, 'approve', edited ? text.trim() : undefined)}>{edited ? 'Approve with my wording' : 'Approve'}</Button>

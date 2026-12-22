@@ -574,11 +574,11 @@ def image_check(b: BrandConfig, v: dict, refs: list[dict], image_url: str) -> tu
 LESSONS_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["lessons"],
     "properties": {"lessons": {"type": "array", "items": {
-        "type": "object", "additionalProperties": False, "required": ["area", "lesson", "evidence", "examples", "replaces"],
+        "type": "object", "additionalProperties": False, "required": ["area", "lesson", "evidence", "examples", "same_in_every_blog", "replaces"],
         "properties": {
             "area": {"type": "string", "enum": ["topics", "writing", "pictures"]},
             "lesson": {"type": "string"}, "evidence": {"type": "string"},
-            "examples": {"type": "integer"}, "replaces": {"type": ["integer", "null"]},
+            "examples": {"type": "integer"}, "same_in_every_blog": {"type": "boolean"}, "replaces": {"type": ["integer", "null"]},
         }}}}}
 
 
@@ -597,6 +597,10 @@ def learn_lessons(b: BrandConfig, v: dict, signals: dict, current: list[dict], w
         "(scenes, styling, light, composition).",
         "- Never a lesson that would invent facts, prices or claims, or put any fabric, print or product in a picture that is not "
         "the store's own: those rules are fixed. Do not repeat what the brand documents already say.",
+        "- The lessons improve the blogs; they never change their character. Never a lesson that goes against the brand's voice, or that "
+        "gives a sentence, phrase, opening, heading pattern, fixed layout or fixed picture arrangement to use in every blog: readers "
+        "would notice the same recipe. Say what to achieve and leave the way open; quote a sentence only as one to avoid. Set same_in_every_blog to true for a lesson that "
+        "would still do this.",
         "- If a lesson in use is wrong or should be sharper, write the better one and put the old one's id in `replaces`; otherwise null.",
         "- Do not repeat lessons already in use, waiting for review, or rejected by the team. If nothing new is supported, return an empty list.",
         "- At most 8 lessons. Write in plain English.",

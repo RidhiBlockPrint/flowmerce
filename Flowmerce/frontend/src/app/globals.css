@@ -2779,6 +2779,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .learn-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; }
 .learn-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .learn-text { flex: 1; min-width: 0; }
+.learn-caution { display: block; }
 .learn-add { display: flex; gap: 8px; align-items: center; }
 .learn-add .input { flex: 1; min-width: 0; width: auto; }
 .learn-add .select { flex: none; width: 170px; }

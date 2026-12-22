@@ -2,6 +2,14 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-22 (CRO > Homepage ideas: the demo's last read time stands still)
+
+### Fixed
+- The demo's "Last read" time moved with the clock on a Tuesday before 17:00 UTC, so the "Check again now" test failed
+  on those days only. It is now Tuesday 17:00 UTC, or the day before while Tuesday is not over: the same on every
+  request and never later than now. A new test checks every weekday. Demo data only; live CRO figures are unchanged.
+  Way back: revert this one commit.
+
 ## 2026-12-22 (Creative Strategist: figures you can trust, step 1)
 
 ### Changed
@@ -25,13 +33,22 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
 No SQL, no stored data changed. Way back: revert this one commit.
 
-## 2026-12-22 (CRO > Homepage ideas: the demo's last read time stands still)
+## 2026-12-22 (SEO & Blog: Learning improves the blogs without changing their character)
 
 ### Fixed
-- The demo's "Last read" time moved with the clock on a Tuesday before 17:00 UTC, so the "Check again now" test failed
-  on those days only. It is now Tuesday 17:00 UTC, or the day before while Tuesday is not over: the same on every
-  request and never later than now. A new test checks every weekday. Demo data only; live CRO figures are unchanged.
-  Way back: revert this one commit.
+- **Learning reads only what people did** (owner, 22 Dec 2026). Flowmerce's automatic approvals, its quality check and
+  Claude's own revisions were counted as the team's choices; they no longer are. A draft's lesson is now what a person
+  changed, saved version by saved version.
+- **The weekly look recovers from a restart.** A run cut off in the middle blocked that brand's look for good; it is now
+  closed as failed and tried again after an hour. Any other unexpected error waits 6 hours, with its cost recorded.
+- **Quiet weeks add up:** a week with too few choices is no longer forgotten; its choices count at the next look.
+- **Topic ideas nobody picked** are read in the week they turn two weeks old; before, they were never read after the first look.
+
+### Changed
+- **The brand's voice wins over every lesson**, and a lesson is guidance, never a template. Lessons that would put the same
+  sentence or layout in every blog, or that rest on a single example, are not proposed.
+- Learning shows "Check carefully" on lessons suggested before this change and on those quoting set wording.
+- A person still approves every lesson. No switch, no SQL. Way back: revert this commit.
 
 ## 2026-12-22 (SEO & Blog: fresh pictures instead of repeated ones)
 

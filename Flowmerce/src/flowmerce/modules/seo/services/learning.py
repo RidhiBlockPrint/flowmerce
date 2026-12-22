@@ -4,7 +4,9 @@ drafts, images and topics we choose, so that in future only scheduling them give
 Claude and Gemini cannot be retrained, so Flowmerce keeps a memory instead: short lessons per brand, in three areas
 (topics, writing, pictures), that go into every prompt of that kind.
 
-  1. signals()   what people did since the last run, read from records Flowmerce already keeps (no cost):
+  1. signals()   what people did since the last run, read from records Flowmerce already keeps (no cost). What Flowmerce
+                 did by itself (automatic approvals, the quality check and its Claude revisions, added photos) is left
+                 out: it says nothing about the team's taste (owner, 2026-12-22).
                  topics approved / rejected / left untouched, how a Claude draft was changed before approval,
                  reviewers' change requests, revision instructions, pictures remade, changed and discarded,
                  and the live blogs that got the most and fewest search clicks.
@@ -14,7 +16,14 @@ Claude and Gemini cannot be retrained, so Flowmerce keeps a memory instead: shor
   3. A person approves each lesson first (owner choice 2026-12-05). Only approved lessons reach the prompts
      (prompt_block). A lesson can be edited, rejected, or retired later.
 
-Lessons never override the hard rules: no invented facts, and pictures show only the store's own products.
+Lessons are there to improve the blogs, never to change their character (owner, 2026-12-22): the brand's voice wins over
+every lesson, a lesson that would force the same wording or layout on every blog is not proposed, and caution() marks the
+ones a person should read twice. They never override the hard rules: no invented facts, and pictures show only the
+store's own products.
+
+When something fails: a person's own decision or "Look now" shows the error. A failed weekly look is kept as a failed run
+and tried again after RETRY_HOURS; one cut off by a restart after RUN_LIMIT_HOURS. Lessons that cannot be read are left out
+of the prompt and logged.
 """
 from __future__ import annotations
 
@@ -31,16 +40,24 @@ from ..util import HttpError, s, safe_json
 
 log = logging.getLogger(__name__)
 
+_AVOID = re.compile(r"\b(never|avoid|not|cut|drop|remove|delete|skip|without|instead of|rather than|stop|leave out)\b|n['’]t\b", re.I)
+_CLAUSE = re.compile(r"[.;:,]\s|\b(?:and|then|but)\b", re.I)
+
 AREAS = ("topics", "writing", "pictures")
 AREA_LABEL = {"topics": "Choosing topics", "writing": "Writing drafts", "pictures": "Pictures"}
 EVERY_DAYS = 7               # owner choice: once a week
 FIRST_LOOK_DAYS = 90         # the first run reads the last 90 days
 RETRY_HOURS = 6              # after a failed run
+RUN_LIMIT_HOURS = 1          # a run still "running" after this was cut off (a restart): look again
+MIN_EXAMPLES = 2             # one choice is not a pattern
+SET_WORDING_WORDS = 4        # a quoted passage this long in a writing lesson is a sentence every blog would share
 MIN_SIGNALS = 3              # fewer than this: nothing to learn from, no Claude call
 MAX_IN_PROMPT = 15           # approved lessons per area sent with a prompt (newest first)
 IGNORED_AFTER_DAYS = 14      # a Claude topic nobody approved or rejected in two weeks counts as passed over
 
 _TAGS = re.compile(r"<[^>]+>")
+# "..." or '...'; a single quote only counts at the edge of a word, so "the reader's" does not open a quotation.
+_QUOTED = re.compile(r"[\"“]([^\"“”]+)[\"”]|(?<!\w)['‘](.+?)['’](?!\w)")
 
 
 def _plain(html: str) -> str:
@@ -56,51 +73,46 @@ def _ago(days: float) -> str:
     return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
+def _earlier(moment: str, days: float) -> str:
+    return (datetime.fromisoformat(moment.replace("Z", "+00:00")) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
 # ---------------------------------------------------------------- 1. what the team did
 
 def signals(brand_id: str, since: str) -> dict[str, Any]:
     """Everything people decided since `since`, in short form. Only reads; costs nothing."""
     out: dict[str, Any] = {}
 
-    rows = all_rows("""SELECT title, primary_keyword, source, status, notes, rationale FROM topics
+    rows = all_rows("""SELECT title, primary_keyword, source, status, notes, rationale FROM topics t
                        WHERE brand_id = ? AND updated_at >= ? AND status IN ('approved','in_production','rejected')
+                         AND (status = 'rejected' OR (SELECT action FROM audit_log WHERE entity_type = 'topic' AND entity_id = CAST(t.id AS TEXT)
+                              AND action IN ('topic.approve','topic.decision','topic.auto_approve') ORDER BY id DESC LIMIT 1) IS NOT 'topic.auto_approve')
                        ORDER BY updated_at DESC LIMIT 60""", brand_id, since)
     out["topicsChosen"] = [{"title": r["title"], "keyword": r["primary_keyword"], "from": r["source"]}
                            for r in rows if r["status"] != "rejected"]
     out["topicsRejected"] = [{"title": r["title"], "keyword": r["primary_keyword"], "from": r["source"],
                               "note": s(r["notes"], 300)} for r in rows if r["status"] == "rejected"]
     out["topicsPassedOver"] = [{"title": r["title"], "keyword": r["primary_keyword"]} for r in all_rows(
+        # Those that reached two weeks since the last look. Ideas from a run where Flowmerce picks the topic itself were
+        # never put to the team, so leaving them says nothing.
         """SELECT title, primary_keyword FROM topics WHERE brand_id = ? AND source = 'claude' AND status IN ('proposed','validated')
-           AND created_at >= ? AND created_at <= ? ORDER BY created_at DESC LIMIT 20""", brand_id, since, _ago(IGNORED_AFTER_DAYS))]
+           AND created_at >= ? AND created_at < ?
+           AND id NOT IN (SELECT p.value FROM ai_jobs j, json_each(j.result_json, '$.topicIds') p
+                          WHERE j.brand_id = topics.brand_id AND j.task_type = 'topic_research'
+                            AND j.id IN (SELECT research_job_id FROM autopilot_runs WHERE research_job_id IS NOT NULL))
+           ORDER BY created_at DESC LIMIT 20""", brand_id, _earlier(since, IGNORED_AFTER_DAYS), _ago(IGNORED_AFTER_DAYS))]
 
-    edits = []
-    for a in all_rows("""SELECT id, title, body_html, meta_title, meta_description, status FROM articles
+    drafts = all_rows("""SELECT id, title, body_html, approved_by FROM articles
                          WHERE brand_id = ? AND updated_at >= ? AND status IN ('approved','publish_requested','scheduled','published')
-                         ORDER BY updated_at DESC LIMIT 12""", brand_id, since):
-        first = get("SELECT data_json, note FROM article_revisions WHERE article_id = ? ORDER BY version LIMIT 1", a["id"])
-        if not first or "AI" not in (first["note"] or "") and "Claude" not in (first["note"] or ""):
-            continue                     # only drafts Claude wrote: what people changed in them is the lesson
-        d = safe_json(first["data_json"], {})
-        old_b, new_b = _blocks(d.get("body_html", "")), _blocks(a["body_html"])
-        removed = [x for x in old_b if x not in new_b]
-        added = [x for x in new_b if x not in old_b]
-        fields = [f for f in ("title", "meta_title", "meta_description") if (d.get(f) or "") != (a[f] or "")]
-        if not removed and not added and not fields:
-            edits.append({"article": a["title"], "changed": "nothing: approved as Claude wrote it"})
-            continue
-        edits.append({"article": a["title"],
-                      "titleBefore": d.get("title", "") if "title" in fields else None, "titleAfter": a["title"] if "title" in fields else None,
-                      "fieldsChanged": fields,
-                      "wordsBefore": len(" ".join(old_b).split()), "wordsAfter": len(" ".join(new_b).split()),
-                      "paragraphsRemoved": [s(x, 280) for x in removed[:5]], "paragraphsAdded": [s(x, 280) for x in added[:5]]})
-    out["draftEdits"] = edits
+                         ORDER BY updated_at DESC LIMIT 12""", brand_id, since)
+    out["draftEdits"] = [e for e in map(_draft_edit, drafts) if e]
 
     out["changeRequests"] = [s(r["note"], 400) for r in all_rows(
         """SELECT n.note FROM review_notes n JOIN articles a ON a.id = n.article_id
            WHERE a.brand_id = ? AND n.kind = 'changes_requested' AND n.created_at >= ? AND n.note != '' ORDER BY n.created_at DESC LIMIT 20""",
         brand_id, since)]
     out["revisionRequests"] = [s(safe_json(r["input_json"], {}).get("instructions", ""), 400) for r in all_rows(
-        """SELECT input_json FROM ai_jobs WHERE brand_id = ? AND task_type = 'content_revision' AND created_at >= ?
+        """SELECT input_json FROM ai_jobs WHERE brand_id = ? AND task_type = 'content_revision' AND created_by IS NOT NULL AND created_at >= ?
            ORDER BY created_at DESC LIMIT 20""", brand_id, since)]
     out["revisionRequests"] = [x for x in out["revisionRequests"] if x]
 
@@ -113,7 +125,7 @@ def signals(brand_id: str, since: str) -> dict[str, Any]:
         brand_id, since)]
     kept = []
     for sc in all_rows("""SELECT sc.description, sc.image_url, a.body_html FROM article_scenes sc JOIN articles a ON a.id = sc.article_id
-                          WHERE sc.brand_id = ? AND sc.status = 'ready' AND sc.updated_at >= ? ORDER BY sc.updated_at DESC LIMIT 40""",
+                          WHERE sc.brand_id = ? AND sc.status = 'ready' AND a.approved_by IS NOT NULL AND sc.updated_at >= ? ORDER BY sc.updated_at DESC LIMIT 40""",
                        brand_id, since):
         if sc["image_url"] and sc["image_url"] in (sc["body_html"] or ""):
             kept.append(s(sc["description"], 200))
@@ -121,6 +133,40 @@ def signals(brand_id: str, since: str) -> dict[str, Any]:
 
     out["searchResults"] = _performance(brand_id)
     return out
+
+
+def _draft_edit(a: Row) -> dict[str, Any] | None:
+    """What people changed in one of Claude's drafts, each saved version against the one before it. None when it was not
+    Claude's draft, or when nobody touched it and nobody approved it (Flowmerce did)."""
+    versions = all_rows("SELECT data_json, note, user_id FROM article_revisions WHERE article_id = ? ORDER BY version", a["id"])
+    first_note = (versions[0]["note"] or "") if versions else ""
+    if "AI" not in first_note and "Claude" not in first_note:
+        return None
+    removed: list[str] = []
+    added: list[str] = []
+    fields: dict[str, tuple[str, str]] = {}      # field: (before the first person changed it, after the last one did)
+    for before, after in zip(versions, versions[1:]):
+        if after["user_id"] is None or "made by AI" in (after["note"] or ""):
+            continue                     # Flowmerce or Claude saved it, or a person only put a made picture in
+        old, new = safe_json(before["data_json"], {}), safe_json(after["data_json"], {})
+        old_b, new_b = _blocks(old.get("body_html", "")), _blocks(new.get("body_html", ""))
+        removed += [x for x in old_b if x not in new_b]
+        added += [x for x in new_b if x not in old_b]
+        for f in ("title", "meta_title", "meta_description"):
+            was, became = old.get(f) or "", new.get(f) or ""
+            if was != became:
+                fields[f] = (fields[f][0] if f in fields else was, became)
+    # What a person tried and took back is not a change.
+    final = _blocks(a["body_html"])
+    added = [x for x in added if x in final and x not in removed]
+    removed = [x for x in removed if x not in final]
+    fields = {f: v for f, v in fields.items() if v[0] != v[1]}
+    title = fields.get("title", (None, None))
+    if not (removed or added or fields):
+        return {"article": a["title"], "changed": "nothing: a person approved it as Claude wrote it"} if a["approved_by"] is not None else None
+    return {"article": a["title"], "titleBefore": title[0], "titleAfter": title[1], "fieldsChanged": list(fields),
+            "wordsRemoved": len(" ".join(removed).split()), "wordsAdded": len(" ".join(added).split()),
+            "paragraphsRemoved": [s(x, 280) for x in removed[:5]], "paragraphsAdded": [s(x, 280) for x in added[:5]]}
 
 
 def _performance(brand_id: str) -> dict[str, list[dict]]:
@@ -154,7 +200,8 @@ def last_run(brand_id: str) -> Row | None:
 
 
 def _since(brand_id: str) -> str:
-    ok = get("SELECT started_at FROM learning_runs WHERE brand_id = ? AND status IN ('done','skipped') ORDER BY id DESC LIMIT 1", brand_id)
+    """The last look that was learned from. A quiet week that was skipped does not count: its few choices are kept and add up."""
+    ok = get("SELECT started_at FROM learning_runs WHERE brand_id = ? AND status = 'done' ORDER BY id DESC LIMIT 1", brand_id)
     return ok["started_at"] if ok else _ago(FIRST_LOOK_DAYS)
 
 
@@ -162,14 +209,13 @@ def next_run_at(brand_id: str) -> str:
     r = last_run(brand_id)
     if not r:
         return now()
-    hours = RETRY_HOURS if r["status"] == "failed" else EVERY_DAYS * 24
+    hours = {"failed": RETRY_HOURS, "running": RUN_LIMIT_HOURS}.get(r["status"], EVERY_DAYS * 24)
     t = datetime.fromisoformat(r["started_at"].replace("Z", "+00:00")) + timedelta(hours=hours)
     return t.strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 def is_due(brand_id: str) -> bool:
-    r = last_run(brand_id)
-    return not r or (r["status"] != "running" and next_run_at(brand_id) <= now())
+    return next_run_at(brand_id) <= now()
 
 
 def lessons(brand_id: str, status: str | None = None) -> list[Row]:
@@ -186,13 +232,15 @@ def run_now(brand_id: str, user: Row | None = None, trigger: str = "scheduler") 
     if brand_id not in BRAND_IDS:
         raise HttpError(400, "Unknown brand.")
     r = last_run(brand_id)
-    if r and r["status"] == "running" and r["started_at"] > _ago(1 / 24):
+    if r and r["status"] == "running" and r["started_at"] > _ago(RUN_LIMIT_HOURS / 24):
         raise HttpError(409, "Flowmerce is already learning from this brand's choices. Wait a minute.", "busy")
+    run("UPDATE learning_runs SET status = 'failed', message = 'Cut off before it finished (a restart).', finished_at = ? WHERE brand_id = ? AND status = 'running'",
+        now(), brand_id)
     since = _since(brand_id)
     sig = signals(brand_id, since)
     n = count(sig)
     rid = run("INSERT INTO learning_runs (brand_id, trigger, status, since, signals_json, started_at) VALUES (?,?,?,?,?,?)",
-              brand_id, trigger, "running", since, json.dumps(sig, ensure_ascii=False), now()).last_id
+              brand_id, trigger, "running", since, json.dumps({**sig, "peopleOnly": True}, ensure_ascii=False), now()).last_id
 
     def finish(status: str, message: str, proposed: int = 0, cost: float = 0.0) -> Row:
         run("UPDATE learning_runs SET status = ?, message = ?, proposed = ?, cost_usd = ?, finished_at = ? WHERE id = ?",
@@ -216,21 +264,37 @@ def run_now(brand_id: str, user: Row | None = None, trigger: str = "scheduler") 
     except claude.ClaudeError as e:
         cost = ai_budget.record(claude.take_usage(), brand_id, "learning")
         return finish("failed", f"Claude could not write the lessons: {e}", cost=cost)
+    except Exception as e:  # noqa: BLE001 — closed as failed, so it waits RETRY_HOURS instead of being paid for every hour
+        log.exception("Learning run %s for %s failed", rid, brand_id)
+        cost = ai_budget.record(claude.take_usage(), brand_id, "learning")
+        return finish("failed", f"Unexpected error while reading the choices: {type(e).__name__}", cost=cost)
     cost = ai_budget.record(claude.take_usage(), brand_id, "learning")
-    ids = {x["id"] for x in current}
+    try:
+        made = _propose(brand_id, rid, data.get("lessons") or [], {x["id"] for x in current})
+    except Exception as e:  # noqa: BLE001 — as above: Claude is paid by now
+        log.exception("Lessons of learning run %s for %s could not be saved", rid, brand_id)
+        return finish("failed", f"The lessons could not be saved: {type(e).__name__}", cost=cost)
+    if user:
+        audit(user, "learning.run", "brand", brand_id, brand_id, f"{made} new lesson(s) proposed from {n} choices")
+    return finish("done", f"Read {n} choices since {since[:10]}; {made} new lesson{'s' if made != 1 else ''} to review.", made, cost)
+
+
+def _propose(brand_id: str, run_id: int, items: list[dict[str, Any]], in_use: set[int]) -> int:
+    """Save Claude's lessons for a person to decide, without those that would make every blog alike. Returns how many."""
     made = 0
-    for item in (data.get("lessons") or [])[:12]:
+    for item in items[:12]:
         area, text = item.get("area"), s(item.get("lesson"), 400).strip()
         if area not in AREAS or not text:
+            continue
+        if int(item.get("examples") or 0) < MIN_EXAMPLES or item.get("same_in_every_blog") or sets_wording(area, text):
+            log.info("Lesson for %s not proposed (one example, or it would make every blog alike): %s", brand_id, text)
             continue
         rep = item.get("replaces")
         run("""INSERT INTO learned_lessons (brand_id, area, lesson, evidence, examples, status, run_id, replaces_id, created_at, updated_at)
                VALUES (?,?,?,?,?, 'proposed', ?,?,?,?)""", brand_id, area, text, s(item.get("evidence"), 800),
-            max(0, int(item.get("examples") or 0)), rid, rep if isinstance(rep, int) and rep in ids else None, now(), now())
+            int(item["examples"]), run_id, rep if isinstance(rep, int) and rep in in_use else None, now(), now())
         made += 1
-    if user:
-        audit(user, "learning.run", "brand", brand_id, brand_id, f"{made} new lesson(s) proposed from {n} choices")
-    return finish("done", f"Read {n} choices since {since[:10]}; {made} new lesson{'s' if made != 1 else ''} to review.", made, cost)
+    return made
 
 
 def tick() -> None:
@@ -242,6 +306,41 @@ def tick() -> None:
             run_now(b)
         except Exception:  # noqa: BLE001 — one brand's failure must not stop the other
             log.exception("Learning run for %s failed", b)
+
+
+# ---------------------------------------------------------------- lessons to read twice
+
+def sets_wording(area: str, lesson: str) -> bool:
+    """A writing lesson that quotes a sentence to use: every blog would then say the same words. A quotation the lesson
+    tells Claude to avoid ("Cut filler like ...") is the opposite, and welcome. Only the instruction right before the
+    quotation counts: "Cut the introduction and open with ..." still sets the wording."""
+    if area != "writing":
+        return False
+    end, avoided = 0, False
+    for m in _QUOTED.finditer(lesson):
+        said_before = lesson[end:m.start()]
+        if said_before.strip(" ,") not in ("", "or", "and"):      # 'x' or 'y': both belong to the same instruction
+            avoided = bool(_AVOID.search(_CLAUSE.split(said_before)[-1]))
+        end = m.end()
+        if len((m[1] or m[2]).split()) >= SET_WORDING_WORDS and not avoided:
+            return True
+    return False
+
+
+def _people_only_runs(brand_id: str) -> set[int]:
+    """The runs that read only what people did. Those before 22 Dec 2026 also counted Flowmerce's own automatic changes."""
+    return {r["id"] for r in all_rows("SELECT id, signals_json FROM learning_runs WHERE brand_id = ?", brand_id)
+            if safe_json(r["signals_json"], {}).get("peopleOnly")}
+
+
+def caution(x: Row, people_only: set[int]) -> str:
+    """Why a person should read this lesson twice before using it, or ""."""
+    why = []
+    if x["run_id"] and x["run_id"] not in people_only:
+        why.append("Flowmerce's own automatic changes were counted as the team's when this was suggested, so it may not be what your team wants.")
+    if sets_wording(x["area"], x["lesson"]):
+        why.append("It quotes set wording, which could make every blog sound the same.")
+    return " ".join(why)
 
 
 # ---------------------------------------------------------------- 3. a person decides
@@ -302,8 +401,14 @@ def prompt_block(brand_id: str, areas: tuple[str, ...]) -> str:
         return ""
     if not lines:
         return ""
-    return "\n".join(["Lessons learned from this team's past choices (the team approved each one; follow them, but they never "
-                      "override the rule against invented facts or the rule that pictures show only the store's own products):", *lines])
+    return "\n".join(["Lessons learned from this team's past choices (the team approved each one). Use them as guidance to improve this "
+                      "piece, not as a template. The brand's own documents, voice and standing instructions always win over a lesson, and so "
+                      "do the rule against invented facts, the rule that pictures show only the store's own products, and any camera view, "
+                      "light or setting this request asks for. Never repeat the same sentence, opening, heading pattern or picture "
+                      "arrangement from one blog to the next because of a lesson:", *lines])
+
+
+_SHOWN = ("id", "area", "lesson", "evidence", "examples", "status", "replaces_id", "decided_at", "created_at")
 
 
 def overview(brand_ids: list[str]) -> dict[str, Any]:
@@ -311,11 +416,11 @@ def overview(brand_ids: list[str]) -> dict[str, Any]:
     out = []
     for b in brand_ids:
         rows = lessons(b)
+        people_only = _people_only_runs(b)
         lr = last_run(b)
         out.append({"brand": b, "lastRun": lr and {k: lr[k] for k in ("id", "status", "message", "proposed", "cost_usd", "started_at", "finished_at", "since")},
                     "nextRunAt": next_run_at(b),
-                    "lessons": [{k: x[k] for k in ("id", "area", "lesson", "evidence", "examples", "status", "replaces_id", "decided_at", "created_at")}
+                    "lessons": [{**{k: x[k] for k in _SHOWN}, "caution": caution(x, people_only)}
                                 for x in rows if x["status"] in ("proposed", "approved")]
-                               + [{k: x[k] for k in ("id", "area", "lesson", "evidence", "examples", "status", "replaces_id", "decided_at", "created_at")}
-                                  for x in rows if x["status"] in ("rejected", "retired")][:20]})
+                               + [{k: x[k] for k in _SHOWN} for x in rows if x["status"] in ("rejected", "retired")][:20]})
     return {"brands": out, "everyDays": EVERY_DAYS, "areas": AREA_LABEL}
