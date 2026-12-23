@@ -2,6 +2,14 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-23 (Shipping > Send to Amazon: every open order is listed)
+
+### Fixed
+- Send to Amazon lists every open order of the last 60 days. It read only the newest 400 of both brands together, so on All it
+  reached back about 10 days and left out about 420 of 810, five of them ready for Amazon. A safety limit of 6,000 stays, with
+  its note in Updates. Amazon's orders and stock are read in an order without ties, so no row is missed between pages, and
+  the page warns when either reaches the limit. Release it together with the entry below, never alone. No SQL. Way back: revert the commit.
+
 ## 2026-12-23 (Shipping > Send to Amazon: the page opens faster)
 
 ### Fixed

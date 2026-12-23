@@ -49,7 +49,6 @@ MARKETPLACE = "ATVPDKIKX0DER"  # amazon.com
 OUTBOUND = "/fba/outbound/2020-07-01"
 SPEEDS = ("Standard", "Expedited", "Priority")
 WINDOW_DAYS = 60  # Shopify orders this recent are offered
-MAX_ORDERS = 400  # newest first; older open orders are left out (and counted)
 TRACK_DAYS = 60  # MCF orders this recent are tracked on the page
 PAGE_ROWS = 1000
 MAX_ROWS = 6000  # per source, so one request can never read a whole table
@@ -591,6 +590,8 @@ class Sources:
 
 
 def _all(c: SupabaseClient, table: str, params: list[tuple[str, str]]) -> list[dict[str, Any]]:
+    """Every row up to MAX_ROWS, a page at a time. `params` must sort the rows without ties, or a row on the edge of a
+    page can come twice or not at all."""
     rows: list[dict[str, Any]] = []
     while len(rows) < MAX_ROWS:
         page = c.select(table, params, offset=len(rows), limit=PAGE_ROWS).rows
@@ -598,6 +599,16 @@ def _all(c: SupabaseClient, table: str, params: list[tuple[str, str]]) -> list[d
         if len(page) < PAGE_ROWS:
             break
     return rows
+
+
+def _cut_short(what: str, rows: list[dict[str, Any]]) -> list[str]:
+    """The page's warning when a source reached MAX_ROWS, so a row that is missing is never silent."""
+    if len(rows) < MAX_ROWS:
+        return []
+    log.warning("MCF send: only the first %d rows of %s were read", MAX_ROWS, what)
+    return [
+        f"only the first {MAX_ROWS:,} rows of {what} were read, so an order's state can be wrong"
+    ]
 
 
 def store_ids(c: SupabaseClient, stores: tuple[str, ...]) -> dict[str, str]:
@@ -616,7 +627,8 @@ def read_sources(c: SupabaseClient, brand: str, now: datetime) -> Sources:
         return Sources({}, [], [], [])
     ids = ",".join(stores.values())
     since = (now - timedelta(days=WINDOW_DAYS)).isoformat()
-    orders = c.select(
+    orders = _all(
+        c,
         "shop_order",
         [
             ("select", ORDER_COLUMNS),
@@ -625,10 +637,9 @@ def read_sources(c: SupabaseClient, brand: str, now: datetime) -> Sources:
             ("is_test", "is.false"),
             ("src_created_at", f"gte.{since}"),
             ("or", "(fulfillment_status.is.null,fulfillment_status.not.in.(FULFILLED,RESTOCKED))"),
-            ("order", "src_created_at.desc"),
+            ("order", "src_created_at.desc,id"),  # the id: no order twice or missed between pages
         ],
-        limit=MAX_ORDERS,
-    ).rows
+    )
     src = Sources(stores, orders, None, None)
     try:
         src.stock = _all(
@@ -638,9 +649,10 @@ def read_sources(c: SupabaseClient, brand: str, now: datetime) -> Sources:
                 ("select", STOCK_COLUMNS),
                 ("store_id", f"in.({ids})"),
                 ("or", "(fulfillable.gt.0,inbound.gt.0)"),
-                ("order", "seller_sku"),
+                ("order", "seller_sku,store_id"),
             ],
         )
+        src.problems += _cut_short("Amazon stock", src.stock)
     except SupabaseError as e:
         log.warning("MCF send: Amazon stock could not be read: %s", e)
         src.problems.append("Amazon stock could not be read")
@@ -653,9 +665,10 @@ def read_sources(c: SupabaseClient, brand: str, now: datetime) -> Sources:
                 ("select", PACKAGE_COLUMNS),
                 ("store", f"in.({','.join(stores)})"),
                 ("received_at", f"gte.{track_since}"),
-                ("order", "received_at.desc"),
+                ("order", "received_at.desc,store,sfo_id,package_number,tracking_number"),
             ],
         )
+        src.problems += _cut_short("Amazon's MCF orders", src.packages)
     except SupabaseError as e:
         log.warning("MCF send: Amazon MCF orders could not be read: %s", e)
         src.problems.append("Amazon's MCF orders could not be read")
@@ -749,7 +762,7 @@ def build_list(
         "accounts": accounts,
         "stockAsOf": iso(max(stock_times)) if stock_times else None,
         "windowDays": WINDOW_DAYS,
-        "capped": len(src.orders) >= MAX_ORDERS,
+        "capped": len(src.orders) >= MAX_ROWS,
         "unavailable": src.problems,
         "asOf": iso(now),
     }
