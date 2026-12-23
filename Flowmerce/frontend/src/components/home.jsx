@@ -202,7 +202,7 @@ export function HomeJourney({ h, brands, adsOpen }) {
     const short = (id) => brands.find((b) => b.id === id)?.short ?? id;
     return (<div className="hb-journey"><JourneyCard t={t} seen={adsOpen && h.seen ? { ...h.seen, on: true } : null}
       sub={t.from === t.to ? fmtDay(t.from) : `${fmtDay(t.from)} – ${fmtDay(t.to)}`}
-      actions={<span className="row" style={{ gap: 14, flexWrap: 'wrap', fontSize: 15 }}>{h.brands.map((b) => (
+      actions={<span className="row" style={{ gap: 14, flexWrap: 'wrap', fontSize: 13 }}>{h.brands.map((b) => (
         <Link key={b} className="link-btn" href={linkWithBrand(funnel, b)}>{h.brands.length > 1 ? `${short(b)} full funnel` : 'See full funnel'} →</Link>))}</span>}/></div>);
 }
 

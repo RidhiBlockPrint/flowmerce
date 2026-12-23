@@ -100,9 +100,11 @@ test('the journey: none on Today; the month so far leaves today out', async () =
     else assert.ok(m.journey.from.endsWith('-01') && m.journey.to < m.today);
 });
 
-test('Home draws it under the strip, with a full funnel link per store on the same days', () => {
+test('Home draws it last, just above "Show more" (owner, 23 Dec 2026), with a full funnel link per store on the same days', () => {
     const read = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
-    assert.match(read('views/Home.jsx'), /onPick=\{pickTile\}\/>\r?\n\s*<HomeJourney h=\{h\} brands=\{brands\} adsOpen=\{adsOpen\}\/>\r?\n\s*<div className="hb-grid">/);
+    const page = read('views/Home.jsx');
+    assert.match(page, /\{h \? <HomeJourney h=\{h\} brands=\{brands\} adsOpen=\{adsOpen\}\/> : null\}\r?\n\r?\n\s*\{loading \|\| error \? \(<More id="home"/);
+    assert.equal(page.match(/<HomeJourney /g).length, 1);
     const src = read('components/home.jsx');
     assert.match(src, /new URLSearchParams\(\{ tab: 'conversion', r: 'custom', from: t\.from, to: t\.to \}\)/);
     assert.match(src, /\{h\.brands\.map\(\(b\) => \(\r?\n\s*<Link key=\{b\} className="link-btn" href=\{linkWithBrand\(funnel, b\)\}>/);

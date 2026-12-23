@@ -2,6 +2,12 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-23 (Home: the shopper journey moves to the bottom)
+
+### Changed
+- Home: the shopper journey is the last card, just above "Show more", instead of under the day strip, and uses the fonts of
+  Home's other tiles (owner, 23 Dec 2026). Same figures and links; CRO > Overview is unchanged. Way back: revert the commit.
+
 ## 2026-12-22 (The live copy's own code comes into this repository)
 
 ### Added

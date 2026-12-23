@@ -1666,7 +1666,6 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .ov-page-path { max-width: none; white-space: normal; overflow-wrap: anywhere; }
 }
 .ov-journey-sub { font-size: 15px; margin: 0 0 10px; }
-.hb-journey { margin: 0 0 14px; }
 /* Best hours is its column's only card since "Best pages now" moved into Top pages (19 Dec 2026): it fills the column, its
  * day rows growing with it, so it ends level with the card beside it (owner rule of 24 Nov 2026) without blank space. */
 .ov-stack { gap: 18px; }
@@ -2527,6 +2526,16 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .hb-ring-n { font-family: var(--serif); font-size: 18px; fill: var(--ink); }
 .hb-ring-s { font-size: 11px; fill: var(--muted); }
 .hb-note { margin-bottom: 14px; }
+/* The shopper journey at the bottom of Home, in the fonts of Home's own tiles (owner, 23 Dec 2026): .hb-title, .hb-sub,
+   .hb-label, .hb-mid and .hb-was. The CRO page keeps its own. */
+.hb-journey { margin: 16px 0 0; }
+.hb-journey .ov-card { padding: 16px 18px; border-radius: 16px; }
+.hb-journey .ov-card-head h2 { font-family: var(--serif); font-weight: 400; font-size: 21px; }
+.hb-journey .ov-journey-sub { font-size: 12px; color: var(--faint); }
+.hb-journey .lane-chip { font-size: 13px; font-weight: 600; }
+.hb-journey .ov-step-top > b { font-family: var(--serif); font-weight: 400; font-size: 28px; line-height: 1.1; }
+.hb-journey .ov-step-pct, .hb-journey .ov-step-pct b { font-size: 13px; }
+.hb-journey .ov-step-pct b { font-weight: 650; color: var(--ink-2); }
 .hb-ops { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
 .hb-op { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; border-radius: 16px; color: inherit; text-decoration: none; }
 .hb-op:hover { box-shadow: var(--shadow-2); }
