@@ -154,6 +154,29 @@ def matches_order(p: dict[str, Any], store: str, order_name: str, order_number: 
     return bool(number) and shown == number and (p.get("store") or store) == store
 
 
+def file_by_order(mcf: list[dict[str, Any]]) -> dict[str, dict[int, dict[str, Any]]]:
+    """The MCF orders, each with its place in the list, filed under the Shopify order its id names and under Amazon's
+    displayed number. Comparing every order with every MCF order took 14 of the page's 18 seconds on live (23 Dec 2026)."""
+    filed: dict[str, dict[int, dict[str, Any]]] = {}
+    for i, m in enumerate(mcf):
+        named = re.fullmatch(r"SHOP-?([A-Z0-9]+)(-\d+)?", str(m.get("sfoId") or "").upper())
+        shown = re.sub(r"\D", "", str(m.get("shown") or ""))
+        for key in {named[1] if named else "", shown} - {""}:
+            filed.setdefault(key, {})[i] = m
+    return filed
+
+
+def mcf_of_order(
+    filed: dict[str, dict[int, dict[str, Any]]], store: str, order: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """The MCF orders of one Shopify order, in the order they were read. The filing (file_by_order) only narrows the
+    search: matches_order decides."""
+    name, number = order.get("name") or "", order.get("order_number")
+    keys = (order_key(name), re.sub(r"\D", "", str(number or "")))
+    found = {i: m for key in keys for i, m in filed.get(key, {}).items()}
+    return [found[i] for i in sorted(found) if matches_order(found[i], store, name, number)]
+
+
 def next_mcf_id(order_name: str, existing: Iterable[str]) -> str:
     """The first free MCF id for the order: SHOP-<key>, then -2, -3... after ids already used (closed ones)."""
     used = {s.upper() for s in existing}
@@ -647,7 +670,8 @@ def build_list(
 ) -> dict[str, Any]:
     """The page: open orders with their verdict, the MCF orders with their tracking flag, and counts."""
     code_of = {v: k for k, v in src.stores.items()}
-    mcf = {k: with_flag(v, now) for k, v in group_packages(src.packages or []).items()}
+    mcf = [with_flag(o, now) for o in group_packages(src.packages or []).values()]
+    filed = file_by_order(mcf)
     just_sent = just_sent or {}
     by_store: dict[str, list[dict[str, Any]]] = {}
     for s in src.stock or []:
@@ -665,11 +689,7 @@ def build_list(
         }
         match_stock(lines, by_store.get(str(o.get("store_id")), []), variants)
         mine = sorted(
-            (
-                m
-                for m in mcf.values()
-                if matches_order(m, store, o.get("name") or "", o.get("order_number"))
-            ),
+            mcf_of_order(filed, store, o),
             key=lambda m: str(m.get("receivedAt") or ""),
             reverse=True,
         )
@@ -714,7 +734,7 @@ def build_list(
                 ),
             }
         )
-    tracked = sorted(mcf.values(), key=lambda m: (m["rank"], str(m.get("receivedAt") or "")))
+    tracked = sorted(mcf, key=lambda m: (m["rank"], str(m.get("receivedAt") or "")))
     counts = {
         k: sum(1 for r in rows if r["verdict"] == k)
         for k in ("ready", "part", "no_stock", "no_sku", "sent")

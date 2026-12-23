@@ -2,6 +2,13 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-23 (Shipping > Send to Amazon: the page opens faster)
+
+### Fixed
+- Send to Amazon compared every open order with every Amazon order of the last 60 days (389 x 3,923 on live), about 14 of the
+  18 seconds the page took. The Amazon orders are now filed by order number once and looked up. The matching rule and the
+  Send are unchanged. No SQL. Way back: revert the commit.
+
 ## 2026-12-23 (Shipping > Send to Amazon: refunded orders, addresses in the log)
 
 ### Fixed

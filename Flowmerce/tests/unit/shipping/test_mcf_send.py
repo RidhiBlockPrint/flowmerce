@@ -625,5 +625,83 @@ class ListTest(unittest.TestCase):
         )
 
 
+class FindingAnOrdersMcfOrdersTest(unittest.TestCase):
+    """A missed MCF order would show a sent order as ready to send again."""
+
+    def packages(self) -> list[dict[str, Any]]:
+        def package(sfo_id: str, shown: str | None = None, store: str | None = "RBP") -> Any:
+            return {
+                "sfo_id": sfo_id,
+                "store": store,
+                "displayable_order_id": shown,
+                "order_status": "Processing",
+                "received_at": "2026-12-14T10:00:00Z",
+            }
+
+        return [
+            package("SHOP-5798-2"),
+            package("X-1", "#5798"),
+            package("SHOP-5798"),
+            package("shop5798-3"),
+            package("SHOP-57981"),
+            package("X-2", "5798", store="CPC"),
+            package("X-3", "5798", store=None),
+            package("SHOP-RBP12"),
+            package("X-4", "12"),
+            package("SHOP-RBP12-2", "12"),
+            package("A Customer Name"),
+            package("SHOP-"),
+        ]
+
+    def orders(self) -> list[dict[str, Any]]:
+        names = (
+            ("#5798", 5798),
+            ("#57981", 57981),
+            ("#RBP-12", 12),
+            ("#5799", 5799),
+            ("#5798", None),
+        )
+        return [
+            {
+                "store_id": store_id,
+                "name": name,
+                "order_number": number,
+                "order_line": [{"external_id": "a", "quantity": 1, "fulfilled_quantity": 0}],
+            }
+            for store_id in ("s1", "s2")
+            for name, number in names
+        ]
+
+    def listed(self) -> list[dict[str, Any]]:
+        src = m.Sources({"RBP": "s1", "CPC": "s2"}, self.orders(), [], self.packages())
+        rows: list[dict[str, Any]] = m.build_list(src, NOW, {})["orders"]
+        return rows
+
+    def test_a_first_and_second_send_and_amazons_number_are_all_found(self) -> None:
+        found = [mcf["sfoId"] for mcf in self.listed()[0]["mcf"]]
+        self.assertEqual(found, ["SHOP-5798-2", "X-1", "SHOP-5798", "shop5798-3", "X-3"])
+
+    def test_every_order_gets_what_comparing_it_with_every_mcf_order_gives(self) -> None:
+        every = list(m.group_packages(self.packages()).values())
+        for order, row in zip(self.orders(), self.listed(), strict=True):
+            expected = [
+                mcf["sfoId"]
+                for mcf in every
+                if m.matches_order(mcf, row["store"], order["name"], order["order_number"])
+            ]
+            with self.subTest(store=row["store"], order=order["name"]):
+                self.assertEqual([mcf["sfoId"] for mcf in row["mcf"]], expected)
+                self.assertEqual(row["verdict"], "sent" if expected else "no_sku")
+
+    def test_an_order_is_not_compared_with_other_orders_mcf_orders(self) -> None:
+        orders = [{**self.orders()[0], "name": f"#{n}", "order_number": n} for n in range(1, 101)]
+        packages = [{"sfo_id": f"SHOP-{n}", "store": "RBP"} for n in range(1, 101)]
+        src = m.Sources({"RBP": "s1"}, orders, [], packages)
+        with mock.patch.object(m, "matches_order", wraps=m.matches_order) as compared:
+            out = m.build_list(src, NOW, {})
+        self.assertEqual(out["counts"]["sent"], 100)
+        self.assertEqual(compared.call_count, 100)
+
+
 if __name__ == "__main__":
     unittest.main()
