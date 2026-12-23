@@ -6,7 +6,9 @@ from __future__ import annotations
 import unittest
 from datetime import UTC, datetime
 from typing import Any
+from unittest import mock
 
+from flowmerce.modules.seo.integrations import shopify
 from flowmerce.modules.seo.util import HttpError
 from flowmerce.modules.shipping import mcf_send as m
 from flowmerce.modules.sync.amazon_sp import AmazonError
@@ -461,6 +463,82 @@ class SendTest(unittest.TestCase):
             m.send(FakeDb(), "RBP", "#5798", "Standard", ask=fake_shopify([("gid/L1", "CC-1", 1)]))
         self.assertEqual((e.exception.status, e.exception.code), (412, "amazon_not_connected"))
         self.assertEqual(m.just_sent, {})
+
+
+class RefundedOrderTest(unittest.TestCase):
+    """The Send asks Shopify again, since a page can be older than the refund (owner, 23 Dec 2026)."""
+
+    def setUp(self) -> None:
+        m.just_sent.clear()
+        self.addCleanup(m.just_sent.clear)
+
+    def send_order_paid_as(self, status: str | None) -> tuple[dict[str, Any], FakeAmazon]:
+        amazon = FakeAmazon()
+        order = fake_shopify([("gid/L1", "CC-1", 1)])
+
+        def ask(b: Any, q: str, v: dict[str, Any]) -> dict[str, Any]:
+            found: dict[str, Any] = order(b, q, v)
+            if "displayFinancialStatus" in q:  # Shopify answers only what it is asked
+                found["orders"]["nodes"][0]["displayFinancialStatus"] = status
+            return found
+
+        self.amazon = amazon
+        with mock.patch.object(shopify, "configured", return_value=True):
+            sent = m.send(FakeDb(), "RBP", "#5798", "Standard", amazon=amazon, ask=ask)
+        return sent, amazon
+
+    def test_a_refunded_partly_refunded_or_voided_order_never_reaches_amazon(self) -> None:
+        for status in ("REFUNDED", "PARTIALLY_REFUNDED", "VOIDED", "partially_refunded"):
+            with self.subTest(status), self.assertRaises(HttpError) as e:
+                self.send_order_paid_as(status)
+            self.assertEqual((e.exception.status, e.exception.code), (409, "refunded"))
+            self.assertEqual((self.amazon.posts, m.just_sent), ([], {}))
+
+    def test_other_payment_states_are_still_sent(self) -> None:
+        for status in ("PAID", "PARTIALLY_PAID", "PENDING", None):
+            m.just_sent.clear()
+            with self.subTest(status):
+                sent, amazon = self.send_order_paid_as(status)
+                self.assertEqual((sent["state"], len(amazon.posts)), ("sent", 1))
+
+    def test_the_list_leaves_out_every_refunded_or_voided_order(self) -> None:
+        states = ("PAID", "PARTIALLY_REFUNDED", "REFUNDED", "VOIDED", "partially_refunded")
+        orders = [
+            {
+                "id": s,
+                "store_id": "s1",
+                "name": f"#{n}",
+                "src_created_at": "2026-12-16T10:00:00Z",
+                "financial_status": s,
+                "order_line": [
+                    {"external_id": "a", "sku": "CC-1", "quantity": 1, "fulfilled_quantity": 0}
+                ],
+            }
+            for n, s in enumerate(states)
+        ]
+        out = m.build_list(m.Sources({"RBP": "s1"}, orders, [], []), NOW, {})
+        self.assertEqual([r["order"] for r in out["orders"]], ["#0"])
+
+
+class AddressStaysOutOfTheLogTest(unittest.TestCase):
+    def test_the_log_keeps_amazons_code_and_the_person_reads_the_reason(self) -> None:
+        refusal = AmazonError("create", 400, "12 Private Road is not valid", "InvalidInput")
+        with self.assertLogs(m.log, "WARNING") as logged:
+            e = m._amazon_failed("order #5798", refusal)
+        self.assertIn("12 Private Road", e.message)
+        self.assertNotIn("Private Road", "".join(logged.output) + m.reason_to_store(e))
+        self.assertEqual(m.reason_to_store(e), "Amazon 400 InvalidInput")
+        self.assertIn("#5798", logged.output[0])
+
+    def test_no_answer_and_an_unexpected_failure_are_named_without_their_text(self) -> None:
+        with self.assertLogs(m.log, "WARNING"):
+            silent = m._amazon_failed("order #1", AmazonError("create", 0, "12 Private Road"))
+            broken = m._amazon_failed("order #1", ValueError("12 Private Road"))
+        self.assertEqual(m.reason_to_store(silent), "Amazon no answer")
+        self.assertEqual(m.reason_to_store(broken), "ValueError")
+
+    def test_our_own_refusals_are_kept_in_words(self) -> None:
+        self.assertEqual(m.reason_to_store(HttpError(409, "No stock.", "no_stock")), "No stock.")
 
 
 class ListTest(unittest.TestCase):

@@ -637,7 +637,7 @@ def mcf_create(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any]
         res = mcf_send.send(_mcf_client(), store, order, speed, comment, allow_part=body.get("allowPart") is True)
     except HttpError as e:
         audit(user, "shipping.mcf_send_failed", "order", order, board.STORE_BRAND.get(store, ""),
-              summary=f"MCF send of {order} refused: {e.message[:160]}")
+              summary=f"MCF send of {order} refused: {mcf_send.reason_to_store(e)}")
         raise
     except SupabaseError as e:
         raise _fail(e) from None

@@ -10,6 +10,8 @@ Rules kept from those tools:
 * An order ships only from its own store's Amazon account (Ridhi's from Ridhi's, CPC's from CPC's), never the other.
 * Amazon's own MCF list decides whether an order was sent; cancelled, invalid and unfulfillable do not count.
 * Address limits: name 50, lines 60, city 50, state 150, postcode 20, country 2, phone 20 characters.
+* A refunded order is never offered or sent; partly refunded counts as refunded (owner, 5 Dec 2026). The Send asks
+  Shopify again, because the list can be older than the refund.
 * Nothing is written back to Shopify (Shopify is read-only for Shipping). Amazon fulfils; the shared Shopify sync and
   the Amazon MCF sync bring the result back.
 
@@ -18,7 +20,8 @@ fba_stock and the view flowmerce.amazon_mcf_packages (the Amazon sync). Preview 
 Shopify (the address is never stored, never logged and never sent to the browser beyond city, state and country) and
 call Amazon's Fulfillment Outbound API (2020-07-01). Track asks Amazon live for one MCF order.
 
-Error strategy (PROJECT_RULES): the Send fails loudly with Amazon's own reason (money and stock). The list falls back
+Error strategy (PROJECT_RULES): the Send fails loudly with Amazon's own reason (money and stock). That reason can repeat
+the customer's address, so the log and the audit history keep only Amazon's status and code. The list falls back
 quietly: an unreadable MCF or stock source shows the orders with that part marked unavailable, and the reason goes to
 the log. Only the new database (schema flowmerce) has the tables; on the old one the page says so.
 """
@@ -121,7 +124,7 @@ PACKAGE_COLUMNS = (
     "tracking_number,carrier_code,estimated_arrival,tracking_status,tracking_status_text,delivered_at,last_event_at,"
     "last_event_text"
 )
-CLOSED_FINANCE = {"REFUNDED", "VOIDED"}
+CLOSED_FINANCE = {"REFUNDED", "PARTIALLY_REFUNDED", "VOIDED"}
 
 
 # ------------------------------------------------------------------------------------------------ pure rules
@@ -651,7 +654,7 @@ def build_list(
         by_store.setdefault(str(s.get("store_id")), []).append(s)
     rows = []
     for o in src.orders:
-        if (o.get("financial_status") or "").upper() in CLOSED_FINANCE:
+        if closed_by_payment(o.get("financial_status")):
             continue
         store = code_of.get(str(o.get("store_id")), "")
         lines = open_lines(o.get("order_line") or [])
@@ -737,7 +740,7 @@ ORDER_QUERY = """
 query McfOrder($q: String!) {
   orders(first: 2, query: $q) {
     nodes {
-      id name createdAt cancelledAt test displayFulfillmentStatus
+      id name createdAt cancelledAt test displayFinancialStatus displayFulfillmentStatus
       shippingAddress { name firstName lastName company address1 address2 city province provinceCode zip
                         countryCodeV2 phone }
       lineItems(first: 100) { nodes { id sku title variantTitle quantity unfulfilledQuantity } }
@@ -746,13 +749,18 @@ query McfOrder($q: String!) {
 }"""
 
 
+def closed_by_payment(financial_status: str | None) -> bool:
+    """Refunded (partly counts too) or voided: its goods must not go out."""
+    return (financial_status or "").upper() in CLOSED_FINANCE
+
+
 def shopify_order(
     store: str,
     order_name: str,
     ask: Callable[[Any, str, dict[str, Any]], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The order as Shopify has it now (read only): address and what is still unfulfilled. Raises when the store is not
-    set up, the order is not found, or it was cancelled."""
+    set up, the order is not found, or it was cancelled, refunded or voided."""
     from ..seo.config import config
     from ..seo.integrations import shopify
 
@@ -767,6 +775,10 @@ def shopify_order(
     o: dict[str, Any] = nodes[0]
     if o.get("cancelledAt"):
         raise HttpError(409, f"Order {name} is cancelled in Shopify.", "cancelled")
+    if closed_by_payment(o.get("displayFinancialStatus")):
+        raise HttpError(
+            409, f"Order {name} is refunded or voided in Shopify, so it is not sent.", "refunded"
+        )
     if o.get("test"):
         raise HttpError(409, f"Order {name} is a test order.", "test_order")
     return o
@@ -903,9 +915,32 @@ def partner(store: str) -> Any:
     return SellingPartner(login)
 
 
-def _amazon_failed(what: str, e: Exception) -> HttpError:
-    log.warning("MCF %s: %s", what, e)  # Amazon's reason names the call, never a key or an address
-    return HttpError(502, f"Amazon refused the {what}: {e}", "amazon_error")
+class AmazonRefusedError(HttpError):
+    """Amazon's refusal: `message` is for the person on screen and can repeat the customer's address; `to_store` is what
+    the log and the audit history may keep."""
+
+    def __init__(self, what: str, e: Exception) -> None:
+        super().__init__(502, f"Amazon refused the {what}: {e}", "amazon_error")
+        self.to_store = _without_address(e)
+
+
+def _without_address(e: Exception) -> str:
+    """Amazon's status and code, or the kind of failure; never Amazon's text."""
+    status = getattr(e, "status", None)
+    if status is None:
+        return type(e).__name__
+    return f"Amazon {status or 'no answer'} {getattr(e, 'code', '')}".strip()
+
+
+def reason_to_store(e: HttpError) -> str:
+    """Why a send failed, as the audit history may keep it: our own words, or Amazon's status and code."""
+    return e.to_store if isinstance(e, AmazonRefusedError) else e.message[:160]
+
+
+def _amazon_failed(what: str, e: Exception) -> AmazonRefusedError:
+    refused = AmazonRefusedError(what, e)
+    log.warning("MCF %s: %s", what, refused.to_store)
+    return refused
 
 
 @dataclass
@@ -1070,7 +1105,9 @@ def track(
             except (
                 Exception
             ) as e:  # one parcel's scans missing is not a failure of the whole answer
-                log.info("MCF tracking %s package %s: %s", sfo_id, pk.get("number"), e)
+                log.info(
+                    "MCF tracking %s package %s: %s", sfo_id, pk.get("number"), _without_address(e)
+                )
         parcels.append({**pk, "tracking": detail})
     view = {
         "status": status["status"],

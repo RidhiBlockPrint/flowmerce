@@ -2,6 +2,14 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-23 (Shipping > Send to Amazon: refunded orders, addresses in the log)
+
+### Fixed
+- Send to Amazon no longer offers or sends a refunded, partly refunded or voided order (owner's rule of 5 Dec 2026). The list
+  still showed partly refunded ones, and the last check before a send did not ask Shopify about refunds at all.
+- When Amazon refuses an order, the log and the audit history keep only Amazon's status and code: its text can repeat the
+  customer's address. The person sending still reads the full reason. No SQL. Way back: revert the commit.
+
 ## 2026-12-23 (Home: the shopper journey moves to the bottom)
 
 ### Changed
