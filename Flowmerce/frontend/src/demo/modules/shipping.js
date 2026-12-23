@@ -871,6 +871,93 @@ function production(d) {
     orders, total: orders.length, undated: 0, windowDays: 60, stepsShown: true };
 }
 
+/* ------------------------------------------------------------------ Send to Amazon (as mcf_send.py) */
+/** Made-up open orders and MCF orders, as GET /api/shipping/mcf answers. [brand, days, [[sku, need, fulfillable|null]],
+ *  MCF flag or '']. A demo send never leaves the browser. The server's rules are tested in tests/unit/shipping/test_mcf_send.py. */
+const MCF_DEMO = [['ridhi', 0, [['RBP-TC-01', 1, 14]], ''], ['ridhi', 1, [['RBP-NP-06', 2, 9], ['RBP-CU-02', 1, 4]], ''],
+  ['cpc', 1, [['CPC-PM-04', 1, 6]], ''], ['ridhi', 2, [['RBP-QL-03', 1, 0], ['RBP-RN-05', 1, 3]], ''],
+  ['cpc', 3, [['CPC-AP-02', 1, null]], ''], ['ridhi', 4, [['RBP-BS-07', 1, 2]], 'on_the_way'],
+  ['cpc', 5, [['CPC-TT-03', 2, 8]], 'not_shipped'], ['ridhi', 9, [['RBP-TC-01', 1, 14]], 'late'], ['ridhi', 6, [['', 1, null]], '']];
+const MCF_FLAGS = { problem: ['Carrier problem', 'crit', 0], cannot_ship: ['Amazon cannot ship', 'crit', 1], late: ['Late', 'crit', 2],
+  stuck: ['No scan for 3+ days', 'warn', 3], not_shipped: ['Not shipped after 2 days', 'warn', 4], waiting: ['Waiting to ship', 'info', 8],
+  on_the_way: ['On the way', 'ok', 9], delivered: ['Delivered', 'ok', 10] };
+const MCF_NEEDS = new Set(['problem', 'cannot_ship', 'late', 'stuck', 'not_shipped']);
+const STORE_OF = { ridhi: 'RBP', cpc: 'CPC' };
+
+function mcfOrder(sfoId, store, shown, flag, receivedAt, now) {
+  const [flagLabel, tone, rank] = MCF_FLAGS[flag];
+  const shipped = ['on_the_way', 'late', 'delivered'].includes(flag);
+  const packages = shipped ? [{ number: 1, trackingNumber: `TBA${shown}000`, carrier: 'AMZL_US', status: flag === 'delivered' ? 'DELIVERED' : 'IN_TRANSIT',
+    shipped: iso(ms(receivedAt) + D), eta: day(flag === 'late' ? now - 2 * D : now + 2 * D), lastEventAt: iso(now - 6 * H), lastEventText: 'Departed Amazon facility' }] : [];
+  return { sfoId, store, shown, status: shipped ? 'Complete' : 'Processing', receivedAt, packages, flag, flagLabel, tone, rank,
+    needsAction: MCF_NEEDS.has(flag), closed: false };
+}
+
+function mcfList(d, db) {
+  const sent = db.shipping.mcfSent ?? {};
+  const orders = MCF_DEMO.map(([brand, days, lines, flag], n) => ({ brand, days, lines, flag, n }))
+    .filter((o) => !d.brand || o.brand === d.brand)
+    .map(({ brand, days, lines, flag, n }) => {
+      const store = STORE_OF[brand];
+      const order = `#${3100 + n}`;
+      const placed = d.now - days * D - 2 * H;
+      const ls = lines.map(([sku, need, f], i) => ({ lineId: `L${n}-${i}`, sku: sku || null, amazonSku: f === null ? null : sku, title: ITEMS[brand][(n + i) % ITEMS[brand].length][0],
+        variant: '', need, fulfillable: f, inbound: f === 0 ? 4 : 0, ok: f !== null && f >= need && Boolean(sku) }));
+      const mine = flag ? [mcfOrder(`SHOP-${3100 + n}`, store, String(3100 + n), flag, iso(placed + 3 * H), d.now)]
+        : sent[order] ? [mcfOrder(sent[order], store, String(3100 + n), 'waiting', iso(d.now), d.now)] : [];
+      const ok = ls.filter((l) => l.ok).length;
+      const verdict = mine.length ? 'sent' : ok === ls.length ? 'ready' : ok ? 'part' : ls.some((l) => l.sku) ? 'no_stock' : 'no_sku';
+      const [city, state] = PLACES[n % PLACES.length];
+      return { key: `${store}|${order}`, store, brand, order, placedAt: iso(placed), days, city, state, country: 'US', totalCents: (50 + n * 9) * 100,
+        currency: 'USD', financial: 'PAID', fulfillment: 'UNFULFILLED', verdict, lines: ls, mcf: mine, account: true, shopifyUrl: '' };
+    });
+  const tracked = orders.flatMap((o) => o.mcf).sort((a, b) => a.rank - b.rank);
+  const counts = Object.fromEntries(['ready', 'part', 'no_stock', 'no_sku', 'sent'].map((k) => [k, orders.filter((o) => o.verdict === k).length]));
+  counts.problems = tracked.filter((m) => m.needsAction).length;
+  counts.tracked = tracked.length;
+  return { enabled: true, brand: d.brand || 'all', orders, tracked, counts, accounts: { RBP: true, CPC: true }, stockAsOf: iso(d.now - 4 * 60 * 1000),
+    windowDays: 60, capped: false, unavailable: [], asOf: iso(d.now), sendOn: true, canSend: true };
+}
+
+function mcfFind(d, db, body) {
+  const o = mcfList({ ...d, brand: null }, db).orders.find((x) => x.store === body.store && x.order === body.order);
+  if (!o) throw new DemoError(404, `Order ${body.order} was not found.`);
+  return o;
+}
+
+function mcfPreview(d, db, body) {
+  const o = mcfFind(d, db, body);
+  const sending = o.lines.filter((l) => l.ok).length;
+  if (!sending) throw new DemoError(409, 'Amazon has no stock for any item of this order.');
+  const fee = (base) => base * 100 + sending * 75;
+  const at = (days) => iso(d.now + days * D);
+  return { store: o.store, order: o.order, sending, of: o.lines.length, to: { city: o.city, state: o.state, country: 'US' },
+    mcfId: `SHOP-${o.order.slice(1)}`, alreadySent: o.mcf.map((m) => m.sfoId), lines: o.lines,
+    options: [['Standard', 7, 5, 8], ['Expedited', 11, 3, 4], ['Priority', 19, 1, 2]].map(([speed, base, a, b]) => ({ speed, fulfillable: true,
+      feeCents: fee(base), currency: 'USD', fees: [], earliestArrival: at(a), latestArrival: at(b), weight: '1.2 pounds', unfulfillable: [] })) };
+}
+
+function mcfSend(d, db, body) {
+  if (body.confirm !== true) throw new DemoError(400, 'Confirm the send first.');
+  const o = mcfFind(d, db, body);
+  if (o.mcf.length) return { state: 'already_sent', mcfId: o.mcf[0].sfoId, store: o.store, order: o.order };
+  const ok = o.lines.filter((l) => l.ok).length;
+  if (ok < o.lines.length && body.allowPart !== true) throw new DemoError(409, `Amazon can ship ${ok} of ${o.lines.length} items. Confirm sending only those.`);
+  db.shipping.mcfSent = { ...(db.shipping.mcfSent ?? {}), [o.order]: `SHOP-${o.order.slice(1)}` };
+  return { state: 'sent', mcfId: `SHOP-${o.order.slice(1)}`, store: o.store, order: o.order, speed: body.speed, items: ok, of: o.lines.length };
+}
+
+function mcfTrack(d, db, query) {
+  const m = mcfList({ ...d, brand: null }, db).tracked.find((x) => x.sfoId === query.id);
+  if (!m) throw new DemoError(404, `Amazon has no MCF order ${query.id}.`);
+  const parcels = m.packages.map((p) => ({ ...p, shipment: 'SHIPPED', tracking: { status: p.status, statusText: p.status === 'DELIVERED' ? 'Delivered' : 'In transit',
+    eta: p.eta, link: null, signedBy: false, events: [
+      { at: iso(d.now - 6 * H), code: 'EVENT_301', text: 'Departed Amazon facility', city: 'Memphis', state: 'TN' },
+      { at: iso(d.now - 20 * H), code: 'EVENT_101', text: 'Carrier picked up the package', city: 'Lebanon', state: 'TN' }] } }));
+  return { sfoId: m.sfoId, status: m.status, receivedAt: m.receivedAt, updatedAt: m.receivedAt, speed: 'Standard', parcels,
+    flag: m.flag, flagLabel: m.flagLabel, tone: m.tone };
+}
+
 /* ------------------------------------------------------------------ routes */
 const fileStamp = () => new Date().toISOString().slice(0, 10);
 
@@ -899,6 +986,10 @@ export const routes = [
   ['GET', '/shipping/analytics', ({ query, db }) => { const d = ds(db, query); return envelope(d, analytics(d, query)); }],
   ['GET', '/shipping/checks', ({ query, db }) => { const d = ds(db, query); return envelope(d, checks(d)); }],
   ['GET', '/shipping/production', ({ query, db }) => { const d = ds(db, query); return envelope(d, production(d)); }],
+  ['GET', '/shipping/mcf', ({ query, db }) => mcfList(ds(db, query), db)],
+  ['POST', '/shipping/mcf/preview', ({ query, body, db }) => mcfPreview(ds(db, query), db, body)],
+  ['POST', '/shipping/mcf/send', ({ query, body, db }) => mcfSend(ds(db, query), db, body)],
+  ['GET', '/shipping/mcf/track', ({ query, db }) => mcfTrack(ds(db, query), db, query)],
   ['POST', '/shipping/import/preview', ({ query, body, db }) => previewImport(ds(db, query), body.text)],
   ['GET', '/shipping/import/sample', ({ query, db }) => { const d = ds(db, query); return { text: sampleSheet(d), carriers: importCarriers(d) }; }],
   ['GET', '/shipping/export/shipments', ({ query, db }) => {

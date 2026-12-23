@@ -1,8 +1,10 @@
-"""Asking Amazon's Selling Partner API: reads for the sync jobs (MCF orders, FBA stock), and three
-writes for Instagram > Gift orders only (owner, 22 Dec 2026; docs/plans/instagram-gift-go-live.md,
-L1): ask for a fee quote, create a gift order, cancel a gift order. `check_write` refuses every
-other write before anything is sent, so Flowmerce can never create or cancel a customer's MCF
-order: a gift's number always reads RBP-GIFT-... or CPC-GIFT-....
+"""Asking Amazon's Selling Partner API: reads for the sync jobs (MCF orders, FBA stock), and writes
+for two screens, kept apart:
+- Instagram > Gift orders (owner, 22 Dec 2026; docs/plans/instagram-gift-go-live.md, L1): `quote`,
+  `create_gift_order` and `cancel_gift_order`. `check_write` refuses any of them for an order that
+  is not a gift (RBP-GIFT-... or CPC-GIFT-...), so gifts can never touch a customer's MCF order.
+- Shipping > Send to Amazon (shipping/mcf_send.py): `post`, which previews and creates customers'
+  MCF orders behind the SHIPPING_MCF_SEND switch and an admin's confirm. It has no other caller.
 
 Login: each store's Login-with-Amazon keys, AMAZON_RBP_CLIENT_ID / _CLIENT_SECRET / _REFRESH_TOKEN
 for Ridhi and AMAZON_CPC_... for Cotton Print Club. The Firebase backend kept the same keys as
@@ -13,7 +15,7 @@ Gentle on Amazon's limits (MCF and FBA allow about 2 calls a second): GAP_SECOND
 of one store. "Too many calls" (429) waits Amazon's Retry-After; that, a server error (5xx) or a
 network failure is asked again, TRIES times in all, waiting a little longer each time, as the
 Firebase backend did. Every call has a time limit. Amazon has no daily call limit for these.
-Creating an order is the exception: it is sent ONCE, because a lost answer may hide a placed order.
+Creating a gift order is the exception: it is sent ONCE, as a lost answer may hide a placed order.
 
 Errors: a refusal raises AmazonError, which names what was asked and Amazon's own reason (never a
 key); 400 and 404 mean "Amazon has nothing for this" (`gone`). Amazon's reason for a refused gift
@@ -75,7 +77,7 @@ def warn_missing_amazon_keys(job: str, store: str) -> None:
 
 
 class WriteNotAllowedError(RuntimeError):
-    """Flowmerce tried a write at Amazon other than a gift's quote, order or cancel."""
+    """A gift call tried a write at Amazon other than a gift's quote, order or cancel."""
 
 
 def is_gift_number(value: object) -> bool:
@@ -138,6 +140,14 @@ class SellingPartner:
         """One GET's JSON answer, keeping GAP_SECONDS after this store's previous call."""
         headers = self._ready()
         answer = self._send(what, "GET", SP_HOST + path, params=query or {}, headers=headers)
+        return json_body(what, answer)
+
+    def post(self, what: str, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        """One POST's JSON answer (an empty dict when Amazon answers with no body). Asked again
+        like `get`, so only for calls that are safe to repeat: an MCF preview, or an MCF create
+        with a fixed order id (Amazon refuses the second copy as a duplicate)."""
+        headers = {**self._ready(), "Content-Type": "application/json"}
+        answer = self._send(what, "POST", SP_HOST + path, json=body, headers=headers)
         return json_body(what, answer)
 
     def quote(self, body: dict[str, Any]) -> dict[str, Any]:

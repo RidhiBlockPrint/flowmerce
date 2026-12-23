@@ -6,6 +6,7 @@
  */
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { withBase } from '../lib/base';
 import { useApp } from '../lib/app';
 import { Button, Card, Field } from './ui';
 import { Icon } from './Icon';
@@ -226,7 +227,7 @@ export function WriteBlog({ brand, size = 'sm', variant = 'primary', onDone, onS
           <Button size={size} variant="secondary" icon="pause" loading={stopping} onClick={stop} title="Stop this blog. Claude's unfinished work is cancelled; nothing is approved.">Stop</Button>
           <span className="small muted">{run.message || RUN_STEPS[step]?.[1]}</span>
         </>) : null}
-      {run?.status === 'done' && run.article_id ? <a className="small" href={`/articles/${run.article_id}?tab=publish`}>Schedule “{run.article_title}”</a> : null}
+      {run?.status === 'done' && run.article_id ? <a className="small" href={withBase(`/articles/${run.article_id}?tab=publish`)}>Schedule “{run.article_title}”</a> : null}
     </span>);
 }
 

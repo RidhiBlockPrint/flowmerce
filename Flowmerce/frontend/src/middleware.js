@@ -19,19 +19,21 @@
  * And, while INSTAGRAM_GIFT_ADDRESS_LINK is on, a creator's private address link: the page /gift-address and its two
  * calls (lib/giftAddress.mjs), which this gate passes on itself: at most 4 KB, with the visitor's network address
  * for the limit on wrong tries. Switched off, those addresses are treated like any other.
- * The Python API listens only inside the
- * container, so this gate is the one way in.
+ * The Python API listens only inside the container, so this gate is the one way in.
  */
 import { NextResponse } from 'next/server';
 import { LEGACY_NAME_COOKIE, SESSION_COOKIE, createToken, verifyToken } from './lib/session.mjs';
 import { clientAddress } from './lib/clientIp.mjs';
 import { apiBody, isAddressCall, isAddressPage, linksOn, smallBody } from './lib/giftAddress.mjs';
+import { BASE } from './lib/base.js';
 
 // The only addresses reachable without signing in; matched exactly.
 const HOOK_PATHS = ['/api/hooks/workflow', '/api/hooks/shopify'];
 
+// Under a sub-path (NEXT_PUBLIC_BASE_PATH=/flowmerce) the request for the bare base address is "/" and the pattern below needs a
+// character after its first slash, so the gate never ran there and the app shell was served without sign-in. '/' is listed too.
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.svg|brand/).*)'],
+  matcher: ['/', '/((?!_next/static|_next/image|favicon.svg|brand/).*)'],
 };
 
 /** Marks a call as made by this server itself. The API accepts sign-in only with it; a browser may never send it. */
@@ -49,12 +51,17 @@ function isHttps(request) {
 }
 
 /** Next.js needs an absolute address. The Host header is the address the browser used (also behind Render's
- *  proxy, with X-Forwarded-Proto https); request.url is not (it shows the bind address, e.g. 0.0.0.0). */
+ *  proxy, with X-Forwarded-Proto https); request.url is not (it shows the bind address, e.g. 0.0.0.0).
+ *  `path` is the app's own path ("/login"); the base path (e.g. "/flowmerce") is added here, because request.nextUrl
+ *  and the paths this gate works with never include it. */
 function redirectTo(request, path, status = 303) {
   const proto = request.headers.get('x-forwarded-proto') || request.nextUrl.protocol.replace(':', '');
   const host = request.headers.get('host') || request.nextUrl.host;
-  return NextResponse.redirect(new URL(path, `${proto}://${host}`), status);
+  return NextResponse.redirect(new URL(BASE + path, `${proto}://${host}`), status);
 }
+
+/** The cookies belong to this app's own path only, so on a shared address they are never sent to anything else. */
+const COOKIE_PATH = BASE || '/';
 
 function noStore(response) {
   response.headers.set('Cache-Control', 'no-store');
@@ -73,8 +80,8 @@ function callApi(path, { body, cookie, internal = false } = {}) {
 }
 
 function clearCookies(response) {
-  response.cookies.delete(SESSION_COOKIE);
-  response.cookies.delete(LEGACY_NAME_COOKIE);
+  response.cookies.delete({ name: SESSION_COOKIE, path: COOKIE_PATH });
+  response.cookies.delete({ name: LEGACY_NAME_COOKIE, path: COOKIE_PATH });
   return response;
 }
 
@@ -112,9 +119,9 @@ async function handleLogin(request, user, password) {
   let cookie;
   try { cookie = await createToken(user, password, data.token, data.seconds); } catch { return back('unavailable'); }
   const response = redirectTo(request, next);
-  const common = { path: '/', sameSite: 'lax', secure: isHttps(request), ...(remember ? { maxAge: data.seconds } : {}) };
+  const common = { path: COOKIE_PATH, sameSite: 'lax', secure: isHttps(request), ...(remember ? { maxAge: data.seconds } : {}) };
   response.cookies.set(SESSION_COOKIE, cookie, { ...common, httpOnly: true });
-  response.cookies.delete(LEGACY_NAME_COOKIE);
+  response.cookies.delete({ name: LEGACY_NAME_COOKIE, path: COOKIE_PATH });
   return noStore(response);
 }
 

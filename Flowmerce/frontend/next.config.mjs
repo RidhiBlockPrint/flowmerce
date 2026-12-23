@@ -3,8 +3,14 @@ import { REDIRECTS } from './redirects.mjs';
 // The frontend only talks to the Python API through /api/*; it holds no credentials of its own.
 const API_ORIGIN = process.env.FLOWMERCE_API_ORIGIN || 'http://127.0.0.1:8787';
 
+// The sub-path the app is served under (for example "/flowmerce" on the shared Droplet address), or "" at the root.
+// Next.js then serves every page, file and the /api forwarding under it; the app's own hand-written addresses go
+// through src/lib/base.js.
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  basePath,
   // A second (preview) server can build into its own folder so it never overwrites the running app's .next.
   distDir: process.env.NEXT_DIST_DIR || '.next',
   reactStrictMode: true,

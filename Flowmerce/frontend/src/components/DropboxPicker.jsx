@@ -7,11 +7,12 @@
  */
 import { useEffect, useState } from 'react';
 import { api, qs } from '../lib/api';
+import { withBase } from '../lib/base';
 import { Dialog } from './overlays';
 import { Button } from './ui';
 import { Icon } from './Icon';
 
-const thumbUrl = (path, size) => `/api/dropbox/thumb${qs({ path, size })}`;
+const thumbUrl = (path, size) => withBase(`/api/dropbox/thumb${qs({ path, size })}`);
 const altFromName = (name) => name.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
 const mb = (n) => (n ? `${(n / 1024 / 1024).toFixed(1)} MB` : '');
 

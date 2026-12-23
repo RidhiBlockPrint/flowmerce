@@ -1666,7 +1666,6 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .ov-page-path { max-width: none; white-space: normal; overflow-wrap: anywhere; }
 }
 .ov-journey-sub { font-size: 15px; margin: 0 0 10px; }
-.hb-journey { margin: 0 0 14px; }
 /* Best hours is its column's only card since "Best pages now" moved into Top pages (19 Dec 2026): it fills the column, its
  * day rows growing with it, so it ends level with the card beside it (owner rule of 24 Nov 2026) without blank space. */
 .ov-stack { gap: 18px; }
@@ -2527,6 +2526,16 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .hb-ring-n { font-family: var(--serif); font-size: 18px; fill: var(--ink); }
 .hb-ring-s { font-size: 11px; fill: var(--muted); }
 .hb-note { margin-bottom: 14px; }
+/* The shopper journey at the bottom of Home, in the fonts of Home's own tiles (owner, 23 Dec 2026): .hb-title, .hb-sub,
+   .hb-label, .hb-mid and .hb-was. The CRO page keeps its own. */
+.hb-journey { margin: 16px 0 0; }
+.hb-journey .ov-card { padding: 16px 18px; border-radius: 16px; }
+.hb-journey .ov-card-head h2 { font-family: var(--serif); font-weight: 400; font-size: 21px; }
+.hb-journey .ov-journey-sub { font-size: 12px; color: var(--faint); }
+.hb-journey .lane-chip { font-size: 13px; font-weight: 600; }
+.hb-journey .ov-step-top > b { font-family: var(--serif); font-weight: 400; font-size: 28px; line-height: 1.1; }
+.hb-journey .ov-step-pct, .hb-journey .ov-step-pct b { font-size: 13px; }
+.hb-journey .ov-step-pct b { font-weight: 650; color: var(--ink-2); }
 .hb-ops { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
 .hb-op { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; border-radius: 16px; color: inherit; text-decoration: none; }
 .hb-op:hover { box-shadow: var(--shadow-2); }
@@ -2693,6 +2702,16 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ship-stack { display: flex; flex-direction: column; gap: 10px; }
 .ship-stack small { display: block; font-size: 11.5px; margin-top: 3px; }
 .ship-cap { font-size: 11.5px; color: var(--muted); font-weight: 600; margin-bottom: 6px; }
+/* Shipping > Send to Amazon: one card per Amazon speed, the chosen one outlined (Dec 2026) */
+.mcf-speeds { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 8px; }
+.mcf-speed { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px 12px; text-align: left;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font: inherit; color: var(--ink); cursor: pointer; }
+.mcf-speed:hover:not(:disabled) { border-color: var(--theme-primary-soft); }
+.mcf-speed.on { border-color: var(--theme-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--theme-primary) 25%, transparent); }
+.mcf-speed:disabled { opacity: .6; cursor: not-allowed; background: var(--surface-3); }
+.mcf-speed-name { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.mcf-speed-fee { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mcf-speed-date { font-size: 12px; color: var(--muted); }
 .segbar-wrap { display: flex; flex-direction: column; gap: 6px; }
 .segbar { display: flex; height: 16px; border-radius: 6px; overflow: hidden; gap: 2px; }
 .segbar > button { border: 0; padding: 0; min-width: 4px; height: 100%; flex-basis: 0; cursor: pointer; border-radius: 0; }
@@ -2840,15 +2859,17 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .toolbar > .spacer { display: none; }   /* a toolbar wraps on a phone: the spacer would only push the next line right */
 
   /* Readable small text. */
-  .xs, .hb-cols-l span, .hb-bullet-s, .lane-chip { font-size: 12px; }
+  .hb-cols-l span, .hb-bullet-s, .lane-chip { font-size: 12px; }
+  .xs { font-size: 13px; }   /* a size bigger since 11 Dec 2026 (owner: easier reading on phones) */
   .ov-strip { grid-template-columns: repeat(14, minmax(76px, 1fr)); }
   .ov-day .w, .ov-day .o, .ov-day .c { font-size: 12px; }
   /* No text under 12px on a phone (owner, 8 Dec 2026): table headings, pills, labels, chart axes and the small figures
      under CRO's table cells and funnel steps. */
-  .t th, .pill, .act-label, .cro-cap, .chart .axis-text, .cro-vs-lines, .cro-fstep .prev em, .cro-bounce em,
+  .pill, .act-label, .cro-cap, .chart .axis-text, .cro-vs-lines, .cro-fstep .prev em, .cro-bounce em,
   .age-body.compact .age-pct, .cro-side .k, .cro-side .facts span, .cro-band.hd, .cro-band .bar em,
   .cro-stat .s, .cro-hist-l, .cro-ibars div,
   .ov-vtip, .ov-vdays span, .ov-bdays span, .ov-gends, .ov-gchip, .ov-vitals .k, .hm-d, .hm-h { font-size: 12px; }
+  .t th { font-size: 12.5px; }   /* table headings a little bigger since 11 Dec 2026 (owner) */
 
   /* Wide tables marked `sticky-first` (Ads campaigns, CBO health, ads): the name column stays in view while the rest
      slides; its shadow shows there is more to the right. Opt-in, because the white cell would hide the row tints other

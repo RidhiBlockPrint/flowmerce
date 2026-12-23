@@ -10,6 +10,7 @@ import { clock, LOOK_AGAIN_SECONDS, readCost, span, videoChangeable } from '../l
 import { Icon } from './Icon';
 import { Button, Empty, ErrorState, Field, LoadingBlock, Pill } from './ui';
 import { Dialog, useToast } from './overlays';
+import { withBase } from '../lib/base';
 
 /** What happens in the video, shot by shot. */
 export function ShotList({ details }) {
@@ -31,7 +32,7 @@ export function CheckedPill({ by, checked = Boolean(by) }) {
 function FilePicture({ path, name }) {
     const [gone, setGone] = useState(false);
     // eslint-disable-next-line @next/next/no-img-element
-    return gone ? <span className="cv-nopic"><Icon name="video"/></span> : <img src={`/api/creative/video/thumb${qs({ path })}`} alt={`First picture of ${name}`} loading="lazy" onError={() => setGone(true)}/>;
+    return gone ? <span className="cv-nopic"><Icon name="video"/></span> : <img src={withBase(`/api/creative/video/thumb${qs({ path })}`)} alt={`First picture of ${name}`} loading="lazy" onError={() => setGone(true)}/>;
 }
 
 /** The Dropbox videos that may be this ad's; the one chosen is kept for the ad and its copies. */

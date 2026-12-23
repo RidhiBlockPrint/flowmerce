@@ -86,7 +86,6 @@ export default function Home() {
 
       {!croOpen ? null : q.error && !h ? <ExplainedError error={q.error} onRetry={q.reload}/> : !h ? <LoadingBlock rows={8}/> : (<>
         <HomeStrip q={strip} unit={unit} onUnit={setUnit} scope={scope} picked={picked} onPick={pickTile}/>
-        <HomeJourney h={h} brands={brands} adsOpen={adsOpen}/>
         <div className="hb-grid">
           <SalesHero h={h} scope={scope}/>
           <StoreTiles h={h} scale={scale}/>
@@ -104,6 +103,9 @@ export default function Home() {
       {/* Without the Ads section the funnel is left out: the server would refuse /api/ads/funnel (team sign-in, 11 Dec 2026). */}
       {h && adsOpen ? (<div className="mt-16"><AdFunnelTile brand={brand} brands={brands} from={h.from} to={h.to}
         sub={`${brandLabel(brand, brands)} · ${h.period_label} · Meta and Google, from impression to purchase`}/></div>) : null}
+
+      {/* Last before "Show more", not under the strip (owner, 23 Dec 2026). */}
+      {h ? <HomeJourney h={h} brands={brands} adsOpen={adsOpen}/> : null}
 
       {loading || error ? (<More id="home" label="Show the to-do list, content pipeline and brand report">
           {error ? <ErrorState error={error} onRetry={reload}/> : <LoadingBlock rows={6}/>}

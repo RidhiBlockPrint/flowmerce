@@ -69,6 +69,23 @@ def order_journey_on() -> bool:
     return _env("SHIPPING_ORDER_JOURNEY").lower() in ("on", "1", "true", "yes")
 
 
+MCF_OFF_WORDS = ("off", "0", "false", "no")
+
+
+def mcf_page_on() -> bool:
+    """Shipping > Send to Amazon (MCF), the page (Dec 2026): Shopify orders Amazon's stock can ship, Amazon's price
+    for each speed, and the tracking of orders sent. ON by default (owner, 18 Dec 2026: "everything on for now").
+    To switch it off, set SHIPPING_MCF_PAGE=off: the page leaves the sidebar and its routes answer that it is off."""
+    return _env("SHIPPING_MCF_PAGE").lower() not in MCF_OFF_WORDS
+
+
+def mcf_send_on() -> bool:
+    """Shipping > Send to Amazon: the Send button, which creates a real MCF order at Amazon (Amazon charges its fee).
+    ON by default (owner, 18 Dec 2026), still only for the "shipping:mcf_send" permission (admins) with a typed
+    confirm. To stop sends, set SHIPPING_MCF_SEND=off: the page still shows prices and tracking, nothing is sent."""
+    return _env("SHIPPING_MCF_SEND").lower() not in MCF_OFF_WORDS
+
+
 NEW_DB_SCHEMA = "flowmerce"  # SHIPPING_SCHEMA of the new database (multi-workspace design, its own Shopify sync)
 
 

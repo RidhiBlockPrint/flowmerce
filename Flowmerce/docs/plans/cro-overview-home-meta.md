@@ -16,7 +16,7 @@ steps by Shopify pixel (`cro-payment-failure-pixel.md`, on hold).
 |---|---|
 | CRO > Overview | "Shopper journey" is first, right under the day strip, with "See full funnel" (opens CRO > Conversion on the same days). It is drawn even when the Overview's own figures could not be read |
 | CRO > Overview | One "Top pages" table replaces "Bounce rate" and "Best pages now": page, sessions, bounce rate, add to cart rate, conversion rate and its change. Buttons: Most visited, Best converting; five pages each |
-| Home | The same five steps in small blocks under the day strip, both stores added on All, with a full funnel link per store |
+| Home | The same five steps in small blocks, last above "Show more" (under the day strip until 23 Dec 2026), both stores added on All, with a full funnel link per store |
 | Ads | Names as Ads Manager writes them: Amount spent, Purchases, Cost per purchase, Impressions, Outbound clicks, Cost per outbound click, Outbound CTR, Landing page views, Adds to cart, Checkouts initiated, Purchase ROAS |
 
 ## 3. Rules

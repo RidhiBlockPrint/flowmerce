@@ -267,13 +267,14 @@ def pages_off() -> list[str]:
         sales_on,
         stage_panel_on,
     )
-    from ..shipping.config import order_journey_on, production_page_on
+    from ..shipping.config import mcf_page_on, order_journey_on, production_page_on
     # One row per switch: the sidebar name and its reader, which only reads the environment. A new switched
     # page is one more row.
     switches = (
         ("shippingProduction", production_page_on),
         ("shippingJourney", order_journey_on),
         ("shippingGifts", gift_amazon_on),  # Shipments > Gift items (owner, 22 Dec 2026)
+        ("shippingMcf", mcf_page_on),  # Send to Amazon (MCF), Dec 2026
         ("croCompetitors", competitors_on),
         ("creativeCompetitorAds", competitor_ads_on),
         ("creativeBriefs", version_briefs_on),  # Video and Static briefs (owner, 14 Dec 2026)

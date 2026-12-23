@@ -18,7 +18,10 @@ for _key in ("GEMINI_API_KEY", "IMAGE_MODEL",
              "DROPBOX_APP_KEY", "DROPBOX_APP_SECRET", "DROPBOX_REFRESH_TOKEN", "DROPBOX_PICKER_ROOT",
              "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "GOOGLE_SERVICE_ACCOUNT_FILE",
              "FLOWMERCE_SUPABASE_URL", "FLOWMERCE_SUPABASE_KEY", "FLOWMERCE_SUPABASE_SECRET_KEY",
-             "FLOWMERCE_SIGN_IN"):
+             "FLOWMERCE_SIGN_IN",
+             # Both stores' Amazon logins (22 Dec 2026): Shipping > Send to Amazon places real, paid orders with them.
+             "AMAZON_RBP_CLIENT_ID", "AMAZON_RBP_CLIENT_SECRET", "AMAZON_RBP_REFRESH_TOKEN",
+             "AMAZON_CPC_CLIENT_ID", "AMAZON_CPC_CLIENT_SECRET", "AMAZON_CPC_REFRESH_TOKEN"):
     os.environ[_key] = ""
 
 from flowmerce.modules.seo.auth import hash_password  # noqa: E402

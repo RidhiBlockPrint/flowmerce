@@ -14,6 +14,7 @@
  */
 import { useEffect, useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
+import { withBase } from '../lib/base';
 import { emptyAd, isLongRunning, leaders, runningDays, sharePct } from '../lib/competitors';
 import { fmtDay } from '../lib/format';
 import { tagLabel } from './creativeTags';
@@ -98,8 +99,8 @@ function AdRow({ ad, today, onEdit }) {
     const days = runningDays(ad.first_seen, today);
     const tags = ['hook_type', 'offer', 'format', 'category'].filter((k) => ad[k]);
     return (<li className="row" style={{ gap: 12, alignItems: 'flex-start', borderBottom: '1px solid var(--line)', paddingBottom: 10 }}>
-      {ad.screenshot_path ? <a href={`/api/creative/competitor-ads/screenshot/${ad.screenshot_path}`} target="_blank" rel="noopener noreferrer" style={{ flex: 'none' }}>
-        <img src={`/api/creative/competitor-ads/screenshot/${ad.screenshot_path}`} alt={`Screenshot of the ${ad.competitor?.name ?? 'competitor'} ad`} width={72} height={72} loading="lazy" style={{ objectFit: 'cover', borderRadius: 8 }}/></a>
+      {ad.screenshot_path ? <a href={withBase(`/api/creative/competitor-ads/screenshot/${ad.screenshot_path}`)} target="_blank" rel="noopener noreferrer" style={{ flex: 'none' }}>
+        <img src={withBase(`/api/creative/competitor-ads/screenshot/${ad.screenshot_path}`)} alt={`Screenshot of the ${ad.competitor?.name ?? 'competitor'} ad`} width={72} height={72} loading="lazy" style={{ objectFit: 'cover', borderRadius: 8 }}/></a>
           : <span className="muted" style={{ flex: 'none', width: 72, height: 72, display: 'grid', placeItems: 'center', borderRadius: 8, background: 'var(--muted-bg, rgba(0,0,0,.04))' }}><Icon name="image"/></span>}
       <div style={{ flex: 1, minWidth: 0 }}>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -152,7 +153,7 @@ function AdDialog({ brand, ad, onClose, onSaved }) {
     };
     const pick = (key, label, list) => (<Field label={label}><select className="input" value={f[key]} onChange={set(key)}>
       <option value="">Not set</option>{(list ?? []).map((v) => <option key={v} value={v}>{tagLabel(v)}</option>)}</select></Field>);
-    const picture = shot?.url ?? (f.screenshot_path ? `/api/creative/competitor-ads/screenshot/${f.screenshot_path}` : null);
+    const picture = shot?.url ?? (f.screenshot_path ? withBase(`/api/creative/competitor-ads/screenshot/${f.screenshot_path}`) : null);
     return (<Dialog wide title={isNew ? 'Log a competitor ad' : 'Change this competitor ad'} sub="Manual entry: paste the link and a screenshot, then tag it like our own ads." onClose={onClose}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy === 'save'} disabled={!!busy || !f.competitor_id || !f.ad_link.trim()} onClick={save}>{isNew ? 'Log ad' : 'Save'}</Button></>}>
       <div className="layout-grid">

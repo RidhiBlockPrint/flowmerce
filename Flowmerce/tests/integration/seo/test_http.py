@@ -16,6 +16,9 @@ from flowmerce.modules.seo.auth import LOCAL_OPERATOR_PASSWORD_HASH, is_loopback
 from flowmerce.modules.seo.config import config
 from flowmerce.modules.seo.db import all_rows, get, now, run
 from flowmerce.modules.seo.util import sha256
+from flowmerce.modules.shipping import api as shipping_api
+from flowmerce.modules.shipping import mcf_send
+from flowmerce.modules.sync.amazon_sp import AmazonError
 from tests.fixtures.seo import PASSWORD, local_client, make_client, remote_client
 
 H = {"X-Requested-With": "blog-ops"}
@@ -72,6 +75,7 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("INSTAGRAM_GIFT_ORDERS", "on")
     monkeypatch.setenv("INSTAGRAM_GIFT_RESULTS", "on")
     monkeypatch.setenv("CRO_CHECKOUT_WHY", "on")
+    monkeypatch.setenv("SHIPPING_MCF_PAGE", "on")
     assert local_client(app).get("/api/auth/me").json()["pagesOff"] == pages_off
 
 
@@ -153,6 +157,45 @@ def test_gift_results_show_only_with_their_switch_and_real_gifts(app, monkeypatc
     monkeypatch.setenv("INSTAGRAM_GIFT_RESULTS", results)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert ("instagramGiftResults" in pages_off) is hidden
+
+
+@pytest.mark.parametrize(("setting", "mcf_off"), [("", False), ("on", False), ("off", True), ("OFF", True), ("0", True)])
+def test_send_to_amazon_is_in_the_sidebar_unless_switched_off(app, monkeypatch, setting, mcf_off):
+    # Owner, 18 Dec 2026: Shipping > Send to Amazon (MCF) is on by default; SHIPPING_MCF_PAGE=off takes it out.
+    monkeypatch.setenv("SHIPPING_MCF_PAGE", setting)
+    assert ("shippingMcf" in local_client(app).get("/api/auth/me").json()["pagesOff"]) is mcf_off
+
+
+def test_send_to_amazon_refuses_when_switched_off_or_unconfirmed(app, monkeypatch):
+    # A real MCF order costs money: the page switched off says so, the send refuses with SHIPPING_MCF_SEND=off, and
+    # refuses without confirm while on (the default). None of these reach Amazon, Shopify or the database.
+    monkeypatch.setenv("SHIPPING_MCF_PAGE", "off")
+    c = local_client(app)
+    assert c.get("/api/shipping/mcf").json() == {"enabled": False}
+    monkeypatch.delenv("SHIPPING_MCF_PAGE", raising=False)
+    monkeypatch.setenv("SHIPPING_MCF_SEND", "off")
+    body = {"store": "RBP", "order": "#1", "speed": "Standard", "confirm": True}
+    off = c.post("/api/shipping/mcf/send", json=body, headers=H)
+    assert (off.status_code, off.json()["code"]) == (403, "switched_off")
+    monkeypatch.delenv("SHIPPING_MCF_SEND", raising=False)
+    unconfirmed = c.post("/api/shipping/mcf/send", json={**body, "confirm": False}, headers=H)
+    assert (unconfirmed.status_code, unconfirmed.json()["code"]) == (400, "confirm_needed")
+
+
+def test_a_send_amazon_refuses_leaves_no_address_in_the_audit_history(app, monkeypatch):
+    # Owner, 23 Dec 2026: Amazon's text can repeat the customer's address; only the person sending may read it.
+    def refused(*_args, **_kwargs):
+        raise mcf_send._amazon_failed("order #1", AmazonError("create", 400, "12 Private Road is not valid", "InvalidInput"))
+
+    monkeypatch.delenv("SHIPPING_MCF_SEND", raising=False)
+    monkeypatch.setattr(shipping_api, "_mcf_client", lambda: None)
+    monkeypatch.setattr(mcf_send, "send", refused)
+    body = {"store": "RBP", "order": "#1", "speed": "Standard", "confirm": True}
+    answer = local_client(app).post("/api/shipping/mcf/send", json=body, headers=H)
+    assert answer.status_code == 502 and "12 Private Road" in answer.json()["error"]
+    saved = get("SELECT * FROM audit_log WHERE action = 'shipping.mcf_send_failed' ORDER BY id DESC LIMIT 1")
+    assert "Private Road" not in str(dict(saved))
+    assert saved["summary"] == "MCF send of #1 refused: Amazon 400 InvalidInput"
 
 
 @pytest.mark.parametrize(("setting", "card_off"), [("", True), ("off", True), ("on", False)])

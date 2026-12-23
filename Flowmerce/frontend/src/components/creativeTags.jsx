@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, qs, useApi, useApiOr, useBatch } from '../lib/api';
 import { useApp } from '../lib/app';
+import { withBase } from '../lib/base';
 import { addDays, fmtDay, fmtInt, timeAgo } from '../lib/format';
 import { fmtMoney } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, Field, LoadingBlock, Pill, Tabs } from './ui';
@@ -178,10 +179,10 @@ export function WhatWinsSection({ brand, range, q: given, rules }) {
     const shownGroups = allGroups ? groups : groups.slice(0, TOP_GROUPS);
     return (<>
       <div className="stat-row mb-16">
-        {['winner', 'average', 'loser', 'insufficient_data'].map((v) => (<a key={v} href={`/creative${qs({ tab: 'tags', store: brand, verdict: v })}`} className="stat">
+        {['winner', 'average', 'loser', 'insufficient_data'].map((v) => (<a key={v} href={withBase(`/creative${qs({ tab: 'tags', store: brand, verdict: v })}`)} className="stat">
             <div className="v">{fmtInt(d.verdicts[v])}</div><div className="l"><VerdictPill verdict={v}/></div>
           </a>))}
-        <a href={`/creative${qs({ tab: 'tags', store: brand, show: 'untagged' })}`} className="stat"><div className="v">{fmtInt(d.untagged)}</div><div className="l">Ads without tags</div></a>
+        <a href={withBase(`/creative${qs({ tab: 'tags', store: brand, show: 'untagged' })}`)} className="stat"><div className="v">{fmtInt(d.untagged)}</div><div className="l">Ads without tags</div></a>
       </div>
       <div className="grid cols-2 mb-16">
         <AdList title="Top winners" sub={`${d.minPurchases}+ purchases at ROAS ${roas(d.rule.target_roas)} or more, best seller first, one ad per creative`} ads={d.topWinners} m={m} empty={`No ad has ${d.minPurchases} purchases at ROAS ${roas(d.rule.target_roas)} or more in these dates.`}/>
@@ -230,7 +231,7 @@ const RULE_FIELDS = [
 /** The two limits Ads and Creative share (owner, 22 Dec 2026): shown here, changed on Ads > Rules only. */
 function SharedLimits({ rule, currency, brand }) {
     const spend = currency ? money(currency)(rule.min_spend) : `${fmtInt(rule.min_spend)} (ad account currency)`;
-    return (<p className="small mb-12">An ad is judged after <b>{spend}</b> of spend and wins at ROAS <b>{roas(rule.target_roas)}</b> or more. <a href={`/ads${qs({ tab: 'rules', brand })}`}>Change on Ads &gt; Rules</a></p>);
+    return (<p className="small mb-12">An ad is judged after <b>{spend}</b> of spend and wins at ROAS <b>{roas(rule.target_roas)}</b> or more. <a href={withBase(`/ads${qs({ tab: 'rules', brand })}`)}>Change on Ads &gt; Rules</a></p>);
 }
 
 function RulesCards({ brand, onSaved, q: given, seasonByMade }) {
