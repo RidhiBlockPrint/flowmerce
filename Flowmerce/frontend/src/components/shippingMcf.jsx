@@ -55,7 +55,7 @@ export function McfTab({ brand }) {
           <button aria-pressed={view.startsWith('tracking')} onClick={() => setView('tracking')}>Tracking</button>
         </div>
         <span className="spacer"/>
-        <span className="muted xs">{d.stockAsOf ? `Amazon stock as of ${timeAgo(d.stockAsOf)}` : 'Amazon stock time not known'} · updated every 5 minutes</span>
+        <span className="muted xs">{d.stockAsOf ? `Amazon stock as of ${timeAgo(d.stockAsOf)}` : 'Amazon stock time not known'} · updated every 6 hours</span>
         <Button size="sm" icon="refresh" onClick={q.reload}>Reload</Button>
       </div>
       {view.startsWith('orders')

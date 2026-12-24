@@ -2,6 +2,12 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-24 (Shipping > Send to Amazon: how often stock is read)
+
+### Fixed
+- The page said Amazon stock is "updated every 5 minutes"; it is read every 6 hours, and the page now says so (owner, 24 Dec
+  2026). Words only. A test compares them with the stock job's own schedule. Way back: revert the commit.
+
 ## 2026-12-24 (Instagram: a gift round has one next button instead of 20 date boxes)
 
 ### Changed
