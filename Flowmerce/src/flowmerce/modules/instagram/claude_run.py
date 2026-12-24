@@ -37,7 +37,7 @@ Row = dict[str, Any]
 SaveTry = Callable[[Row, Row], bool]
 AT_ONCE: Final = 2
 STORE_WAITS: Final = (2, 10, 30)  # seconds between tries to store an answer already paid for
-CUT_OFF: Final = "Writing stopped half-way (Flowmerce was restarted, or Claude took too long)."
+CUT_OFF: Final = "Writing stopped half-way (Flowmerce was restarted, or the answer took too long)."
 
 _slots = threading.BoundedSemaphore(AT_ONCE)
 
@@ -46,6 +46,11 @@ def check_set_up(brand: str, what: str) -> None:
     """Raise HttpError with what to do when this server cannot write a `what` ("script") at all."""
     if not claude.configured():
         raise HttpError(412, "Claude is not connected on this server.", "pending_setup")
+    check_guide(brand, what)
+
+
+def check_guide(brand: str, what: str) -> None:
+    """Raise HttpError when the brand's guide is not on this server: nothing is written without."""
     if not engine_inputs.guide(brand):
         name = seo_config.brands[brand].name
         raise HttpError(

@@ -2,6 +2,17 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-24 (Instagram: Google Gemini writes the script)
+
+### Added
+- **Write the script** on a post, by Google Gemini (owner, 24 Dec 2026; `docs/plans/instagram-gemini-script.md`), behind
+  `INSTAGRAM_GEMINI_SCRIPT` (off): script, camera angles, voice and on-screen words, shot by shot, as plain text in the post's own
+  boxes. At most $10 a week on Google. It does not need the content engine. Not yet tried with the real Google service.
+
+### Changed
+- The Shot list a script fills has a line each for Camera, Movement, Product and Light under every shot (was one long line).
+- A post's boxes on its panel are as tall as their words (they were one line high).
+
 ## 2026-12-23 (Shipping > Send to Amazon: every open order is listed)
 
 ### Fixed

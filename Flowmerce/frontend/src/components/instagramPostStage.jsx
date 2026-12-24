@@ -31,7 +31,7 @@ import { api, useApi } from '../lib/api';
 import { useApp, useChangeable } from '../lib/app';
 import { fmtDay } from '../lib/format';
 import { STAGE_LABEL, STAGE_ORDER, STEP_LABEL, FLAG_LABEL, FLAG_TONE, changedFields, currentStage, labelOf, peekFields, personName, postTimes, postedUnchecked, sectionFields, sectionOf, stageDots } from '../lib/instagram';
-import { asSeen, closedByGoodToShoot, earlyBoxes, hiddenBoxes, placeOf, planFields, splitChanges } from '../lib/instagramScript';
+import { asSeen, closedByGoodToShoot, earlyBoxes, hiddenBoxes, placeOf, planFields, splitChanges, withAngles } from '../lib/instagramScript';
 import { besidePack, packBoxes, packSection, showsPack, showsWords, takesLinks } from '../lib/instagramPack';
 import { BestSellers } from './instagramBestSellers';
 import { Footage, History, ListSelect, MoveOffer, Products, SendBack, StepWhoWhen, Steps, StoryFrames, WarningItems, WORDS, archiveSaver, postDraft, stepSaver, useSave, wordsToSend } from './instagramPost';
@@ -127,7 +127,7 @@ function Peek({ page, form, canChange, save, zone, touched, onEdit, script }) {
     const inPlan = hiddenBoxes(page.script, script.unsaved);
     const all = peekFields(stage, p, unsaved);
     const drawn = (list) => besidePack(list.filter((f) => !inPlan.includes(f)), page.pack, stage, unsaved);
-    const fields = { ask: drawn(all.ask), read: drawn(all.read) };
+    const fields = { ask: drawn(withAngles(all.ask, stage, page.script)), read: drawn(all.read) };
     const early = earlyBoxes(stage, fields.ask, page, touched);
     const { me } = useApp();
     const salesOn = !(me?.pagesOff ?? []).includes('instagramSales');
@@ -323,7 +323,7 @@ function FieldControl({ field, form }) {
     const words = WORD_FIELDS[field];
     if (words) {
         return (<Field label={words.label} counter={{ n: draft[field].length, max: words.max }}>
-          <textarea className="input" aria-label={words.label} rows={words.rows} maxLength={words.max} value={draft[field]} readOnly={ro} onChange={(e) => set(field, e.target.value)}/>
+          <textarea className="input ig-words" aria-label={words.label} rows={words.rows} maxLength={words.max} value={draft[field]} readOnly={ro} onChange={(e) => set(field, e.target.value)}/>
         </Field>);
     }
     if (['format', 'purpose', 'pillar', 'place'].includes(field)) {

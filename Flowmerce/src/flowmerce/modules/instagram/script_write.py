@@ -1,10 +1,11 @@
-"""One post's script and shot plan: what Claude is given and the form it answers in (owner, 22 Dec
-2026; docs/plans/instagram-content-engine.md, sections 4 and 11). script_checks.py marks what is
-wrong with the answer; nothing here is trusted.
+"""One post's script and shot plan: what the writer is given and the form it answers in (owner,
+22 Dec 2026; docs/plans/instagram-content-engine.md, sections 4 and 11). script_checks.py marks
+what is wrong with the answer; nothing here is trusted.
 
-Claude names our products by code and sees each one's photo. The team's own words, notes and
-requests are given as the team's; everything else about the voice and the limits is
-engine_write.house_rules, the same as for the ideas.
+The writer is Google Gemini while INSTAGRAM_GEMINI_SCRIPT is on (gemini_writer.py; owner, 24 Dec
+2026), else Claude, with the same words and the same form. It names our products by code and sees
+each one's photo. The team's own words, notes and requests are given as the team's; everything else
+about the voice and the limits is engine_write.house_rules, the same as for the ideas.
 """
 
 from __future__ import annotations
@@ -16,7 +17,8 @@ from datetime import date
 from typing import Any, Final
 
 from ..seo.integrations import claude
-from . import engine_budget, engine_write, script_rules
+from . import engine_budget, engine_write, gemini_writer, script_rules
+from .config import gemini_script_on
 
 Row = dict[str, Any]
 _TEXT: Final = {"type": "string"}
@@ -49,11 +51,26 @@ class Material:
     ask: str = ""  # what the team asks to change
 
 
-def write(m: Material, kind: str, wrong: list[str], before: Row | None) -> tuple[Row, bool, float]:
-    """Ask for the plan (once more when `wrong` names what failed in `before`); the plan, whether
-    Claude saw the photos, and what it cost."""
-    spent: list[float] = []
+@dataclass(frozen=True)
+class Again:
+    """An answer sent back: the plan as it was and what was wrong with it."""
 
+    before: Row
+    wrong: list[str]
+
+
+def write(m: Material, kind: str, again: Again | None, spent: list[float]) -> tuple[Row, bool]:
+    """Ask for the plan, once more when there is one to put right; the plan, and whether the writer
+    saw the photos. What it cost is added to `spent`."""
+    words = _prompt(m, again.wrong if again else [], again.before if again else None)
+    if gemini_script_on():
+        answer, seen = gemini_writer.ask(_system(m), words, _schema(m), m.products, spent)
+    else:
+        answer, seen = _ask_claude(m, kind, words, spent)
+    return script_rules.written_plan(answer, m.fmt, m.products), seen
+
+
+def _ask_claude(m: Material, kind: str, words: str, spent: list[float]) -> tuple[Row, bool]:
     def ask(content: list[Row]) -> Row:
         try:
             answer, _model = claude._structured(
@@ -63,8 +80,7 @@ def write(m: Material, kind: str, wrong: list[str], before: Row | None) -> tuple
             spent.append(engine_budget.record(m.brand, kind))
         return answer
 
-    answer, seen = engine_write.showing_products(m.products, _prompt(m, wrong, before), ask)
-    return script_rules.written_plan(answer, m.fmt, m.products), seen, sum(spent)
+    return engine_write.showing_products(m.products, words, ask)
 
 
 # ---------------------------------------------------------------------------------- the form
@@ -127,6 +143,7 @@ def _prompt(m: Material, wrong: list[str], before: Row | None) -> str:
         _part("the_team_asks", m.ask),
         _RULES[_kind(m)],
         _EVERY_PLAN,
+        _IN_BOXES if gemini_script_on() else "",
         _part("your_last_answer", json.dumps(before, ensure_ascii=False) if before else ""),
         _part("what_was_wrong_with_it", "\n".join(wrong)),
     ]
@@ -213,3 +230,10 @@ that place; before.place says where in it.
 - Never more characters than this: {_LIMITS}, an opening line {script_rules.OPENING_LIMIT}. \
 At most {script_rules.PRODUCTS_AT_MOST} product_codes in a row.
 - Plain words that somebody whose first language is not English can film from."""
+# Gemini's plan is read as plain text in the boxes: the angles are spelled out, and all must fit.
+_IN_BOXES: Final = """The team reads this plan as plain text, and nothing else, so for every shot:
+- camera also says where the phone stands and whether it is held upright or flat.
+- action says step by step what the hands do. movement: "Still" when the phone does not move.
+- placement: where the product lies in the picture.
+- Shorter than said above, so that every shot fits: at most 30 words in camera, 40 in action, 15 \
+elsewhere."""

@@ -3752,6 +3752,8 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ig-pack h4 { margin: 0; font-size: 13px; }
 .ig-pack .counter { font-size: 12px; }
 /* As tall as its words (browsers without field-sizing show the box's usual rows). */
+/* A post's own boxes (owner, 24 Dec 2026): a shot list is not read in a one-line box. The final pack's, below, start taller. */
+textarea.input.ig-words { field-sizing: content; height: auto; min-height: 36px; max-height: 420px; padding-block: 8px; line-height: 1.45; resize: vertical; }
 .ig-pack-box textarea.input { field-sizing: content; height: auto; min-height: 60px; max-height: 420px; }
 .ig-pack-box details { font-size: 13px; line-height: 1.45; }
 .ig-pack-box summary { cursor: pointer; }

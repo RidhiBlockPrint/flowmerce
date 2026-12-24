@@ -8,6 +8,7 @@ Until the SQL is run every function raises SupabaseError (engine_data.not_set_up
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Final
 
 from . import data, workflow
@@ -26,6 +27,8 @@ OPEN_COLUMNS: Final = (
     "steps:ig_post_step(step,state))"
 )
 AFTER_SCRIPT: Final = workflow.STEPS[workflow.STEPS.index("script") + 1 :]
+
+
 def _blank() -> Row:
     """What the database fills in for a new row."""
     return {"plan": None, "filled": None, "earlier": [], "notes": [], "rewrites": 0,
@@ -57,6 +60,16 @@ def open_scripts(workspace_id: str) -> list[Row]:
         .rows
     )
     return [r for r in rows if waits(r)]
+
+
+def since(workspace_id: str, moment: datetime) -> list[Row]:
+    """What each script started since then has cost in all, for the week's Google limit."""
+    params = [
+        ("select", "post_id,state,cost_usd"),
+        ("workspace_id", f"eq.{workspace_id}"),
+        ("started_at", f"gte.{moment.isoformat()}"),
+    ]
+    return list(data._client().select(SCRIPT, params, limit=data.MAX_ROWS).rows)
 
 
 def waits(row: Row) -> bool:

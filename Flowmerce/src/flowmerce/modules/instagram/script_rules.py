@@ -53,6 +53,13 @@ BEFORE_TEXTS: Final = {
     "time_of_day": ("Time of day", 100),
     "people": ("Who is needed", 200),
 }
+# A shot in the Shot list box: what is set, by its short name.
+ANGLES: Final = {
+    "camera": "Camera",
+    "movement": "Movement",
+    "placement": "Product",
+    "light": "Light",
+}
 OPENINGS: Final = 3
 OPENING_LIMIT: Final = 200
 PRODUCTS_AT_MOST: Final = 5  # in one row
@@ -280,9 +287,7 @@ def boxes(plan: Row) -> Row:
             _labelled("Theme", plan["theme"]),
             *(_told(name, r, "action", "sound") for name, r in named),
         ),
-        "shot_list": _joined(
-            *(_told(name, r, "camera", "movement", "placement", "light") for name, r in named)
-        ),
+        "shot_list": "\n\n".join(_angles(name, r) for name, r in named),
         "voiceover": _joined(*(_labelled(name, r.get("voice", "")) for name, r in named)),
         "on_screen_text": _joined(*(_labelled(name, r.get("words", "")) for name, r in named)),
         "props": _joined(*(_labelled(BEFORE_TEXTS[f][0], before.get(f, "")) for f in BEFORE_TEXTS)),
@@ -303,6 +308,11 @@ def opening_of(plan: Row) -> str:
 
 def _name(shape: Shape, n: int, row: Row) -> str:
     return f"{shape.row_name} {n}" + (f" ({row['from']}-{row['to']} s)" if shape.timed else "")
+
+
+def _angles(name: str, row: Row) -> str:
+    """How one shot is filmed, a line for each thing to set (owner, 24 Dec 2026)."""
+    return _joined(name, *(_labelled(label, row.get(f, "")) for f, label in ANGLES.items()))
 
 
 def _told(name: str, row: Row, *fields: str) -> str:

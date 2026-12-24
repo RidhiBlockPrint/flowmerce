@@ -14,6 +14,13 @@ export function planFields(script) {
 /** The boxes left out of the panel: all the plan fills but those with words somebody typed and has not saved. */
 export const hiddenBoxes = (script, unsaved) => planFields(script).filter((box) => !unsaved.includes(box));
 
+/** Gemini's script is plain text in the boxes (owner, 24 Dec 2026): its camera angles, the Shot list, stand right under the
+ * Script at the Script step, so both are read and changed together. Other steps, and Claude's shot plan, stay as they were. */
+export function withAngles(fields, stage, script) {
+    if (stage !== 'script' || !script?.as_text || !fields.includes('script') || fields.includes('shot_list')) return fields;
+    return fields.flatMap((f) => (f === 'script' ? [f, 'shot_list'] : [f]));
+}
+
 /** Boxes Flowmerce does not write for every format: optional once a post has a plan. */
 const MORE_WORDS = ['cta', 'pinned_comment', 'story_frames'];
 /**
