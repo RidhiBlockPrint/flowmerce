@@ -1,9 +1,10 @@
 """The small background job of Gift orders (owner, 22 Dec 2026; plan:
 docs/plans/instagram-gift-go-live.md 4.2 and 4.4). Every 5 minutes it settles gifts Amazon left
-unclear, and once a day it deletes addresses (held for a gift, or received through a creator's link)
-that are too old or no longer needed, and links that ran out.
+unclear and dates the rounds whose gift arrived (gift_arrivals.py), and once a day it deletes
+addresses (held for a gift, or received through a creator's link) that are too old or no longer
+needed, and links that ran out.
 
-Load: three small reads every 5 minutes, and Amazon is asked only about gifts still open (normally
+Load: four small reads every 5 minutes, and Amazon is asked only about gifts still open (normally
 none). Nothing is kept in memory but the day of the last clean-up. It runs only where the jobs run
 (SCHEDULER, the Droplet). The clean-up needs no Amazon keys and no gift switch, so an address is
 deleted on time even when gifts are switched off.
@@ -22,7 +23,7 @@ from ..seo.config import config as seo_config
 from ..shipping.config import shipping_config
 from ..shipping.supabase import SupabaseError
 from ..sync.job_runs import BackgroundJob
-from . import gift_address, gift_send
+from . import gift_address, gift_arrivals, gift_send
 from . import gift_data as gdata
 from .config import calendar_on, gift_amazon_on
 
@@ -41,6 +42,11 @@ def run_round(now: datetime | None = None) -> None:
             gift_send.settle_open(now)
     except SupabaseError as e:
         _say(e, "settling gifts")
+    try:
+        if gift_amazon_on():
+            gift_arrivals.fill(now)
+    except SupabaseError as e:
+        _say(e, "filling in arrival dates")
     if _cleaned_on == now.date():
         return
     held = _cleaned("held addresses", gift_send.clean_held, now)

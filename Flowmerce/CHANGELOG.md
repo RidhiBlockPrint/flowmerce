@@ -2,6 +2,18 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-24 (Instagram: a gift round has one next button instead of 20 date boxes)
+
+### Changed
+- A gift round shows one line (Shortlisted, Contacted, Agreed, Gift sent, Posted, Closed) and the button for what comes next, with
+  the message to copy and an Undo (owner, 24 Dec 2026). A press fills in today's date. The 20 dates are kept as they were and
+  are folded under "Fix a date". No switch, no SQL. Way back: revert the commit; dates already filled in stay.
+- Saving the link to a creator's post also dates Posted, when it has no date yet.
+
+### Added
+- Flowmerce fills in the arrival date of a gift from Amazon's own delivery date, in the 5-minute gift job (one more small read a
+  round; needs `INSTAGRAM_GIFT_AMAZON`). A date or a Skipped tick already there is never changed.
+
 ## 2026-12-24 (Instagram: Google Gemini writes the script)
 
 ### Added

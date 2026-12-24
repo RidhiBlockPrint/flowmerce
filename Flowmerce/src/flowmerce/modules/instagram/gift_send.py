@@ -452,7 +452,7 @@ def _date_round(order: dict[str, Any], by: str) -> bool | None:
     def fill(stages: dict[str, Any]) -> dict[str, Any] | None:
         return None if collabs.gift_sent_on(stages) else {**stages, "gift_sent": {"on": day}}
 
-    changed = _change_stages(order, fill, by)
+    changed = change_stages(order, fill, by)
     if changed:
         _remember_filled(order, day)
     return changed
@@ -477,13 +477,13 @@ def _undate_round(order: dict[str, Any], by: str) -> bool:
         kept = {k: v for k, v in stages.items() if k != "gift_sent"}
         return {**kept, "gift_sent": {"on": _sent_day(other)}} if other else kept
 
-    changed = _change_stages(order, take_back, by)
+    changed = change_stages(order, take_back, by)
     if changed and other:
         _remember_filled(other, _sent_day(other))
     return changed is not None
 
 
-def _change_stages(order: dict[str, Any], change: Any, by: str) -> bool | None:
+def change_stages(order: dict[str, Any], change: Any, by: str) -> bool | None:
     """Save the round's stages as `change` gives them, trying again when someone saved the round
     meanwhile. True: changed; False: nothing to change; None: could not be saved (logged)."""
     try:

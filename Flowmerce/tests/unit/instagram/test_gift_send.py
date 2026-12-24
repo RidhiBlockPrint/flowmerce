@@ -65,6 +65,7 @@ class SendDb(GiftDb):
         "posted_at",
         "accepted_at",
         "filled_sent_on",
+        "delivered_at",
     )
 
     def _insert_gift(self, body: dict[str, Any]) -> httpx.Response:

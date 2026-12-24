@@ -3444,6 +3444,8 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ig-stage.current { color: var(--ink); font-weight: 700; }
 .ig-dots > .current { background: var(--info); border-color: var(--info); }
 .ig-stage.current .ig-dot { border-color: var(--info); background: var(--info); box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--info); }
+/* A gift round's six words fit side by side on a phone. */
+@media (max-width: 480px) { .ig-round-line .ig-stage { font-size: 9.5px; } }
 .ig-preview { margin: 0; white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .ig-checks > summary, .ig-section > summary { cursor: pointer; }
 .ig-section { padding: 10px 14px; }

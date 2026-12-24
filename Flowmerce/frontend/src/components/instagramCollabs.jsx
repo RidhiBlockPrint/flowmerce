@@ -2,16 +2,15 @@
 /*
  * Instagram > Collaborations (owner, 17 Dec 2026; docs/plans/instagram-creators.md): barter gift rounds, never paid.
  * One round is one creator and one brand, from Shortlisted through reaching out, the gift, the post, rights and Closed.
- * Every stage can be dated or skipped by hand; the server works out what is due next from the team's timings and
- * days off. "Gift sent" is a date the team types (owner's decision 2A: Amazon MCF is left out). Send a gift (owner, 21 Dec
- * 2026) opens Instagram > Gift orders with the round's form, TEST ONLY: it never sets Gift sent (decision M1).
+ * The team presses what happened and Flowmerce fills in the dates (owner, 24 Dec 2026; instagramRound.jsx); every stage
+ * can still be dated or skipped by hand under "Fix a date". Gift sent and the gift's arrival come from the real gift order.
  *
  *   CollabsPage    the period's results per brand (gifts sent, posts received, code orders and net sales from the
  *                  creator's discount code, gift cost per post) and the rounds of one stage group, 15 a page (owner, 21 Dec 2026): one request.
  *   WeeklyOutreach the last eight weeks per brand (outreach, agreed, gifts sent, posted, conversion), read only when
  *                  "Show weeks" is pressed (owner, 18 Dec 2026: replaces the CPC sheet "weekly influencer status").
- *   CollabDrawer   opens over the page from ?collab=<id>: the stages, what is due next, the round's details in one
- *                  form, its code results, messages to copy, "Plan a reshare" in the calendar, and the history.
+ *   CollabDrawer   opens over the page from ?collab=<id>: where it stands and the next button, the round's details in
+ *                  one form, its code results, messages to copy, "Plan a reshare" in the calendar, "Fix a date", the history.
  * Code sales come from the Sync job's stored sales, never from Shopify; when they cannot be read the figures say "not
  * available" and the rest shows. Money is never added across currencies. Saves fail loudly (toast naming the creator).
  * With INSTAGRAM_NEW_LOOK on, the results show as figure tiles with two rates under them, and engagement is coloured
@@ -34,6 +33,7 @@ import { RoundGifts } from './instagramGiftResults';
 import { CREATOR_SQL, ItemHistory, ListSelect, Messages, useRecordSave } from './instagramCreators';
 import { EngagementRate, useNewLook } from './instagramLook';
 import { Products } from './instagramPost';
+import { RoundNow } from './instagramRound';
 import { IgError, pageFoot, useReloadAfterPost } from './instagramWork';
 import { Drawer } from './overlays';
 import { BrandTag, Button, Card, Empty, ErrorState, Field, LoadingBlock, Paged, Pill } from './ui';
@@ -201,28 +201,25 @@ function CollabBody({ page, onSaved, onReload, openCreator }) {
     return (<div className="col" style={{ gap: 16, padding: '16px 18px 24px' }}>
       <div className="row-wrap" style={{ gap: 8 }}>
         <BrandTag id={r.brand}/>
-        <Pill tone="info">{stageLabel(r.stage, page.stages)}</Pill>
         {r.creator_id ? <button type="button" className="link-btn" onClick={() => openCreator(r.creator_id)}>Open {handleText(r.handle)}</button> : <span className="muted">Removed creator</span>}
-        {r.content_due ? <span className="small">Content due {fmtDay(r.content_due)}{r.content_due_by_hand ? ' (typed)' : ''}</span> : null}
         {r.close_outcome ? <Pill>{CLOSE_LABEL[r.close_outcome]}</Pill> : null}
         {r.archived ? <Pill tone="warn">Archived</Pill> : null}
-        {canChange ? <SendGift round={r}/> : null}
+        {canChange && r.steps.main?.opens !== 'gift' ? <SendGift round={r}/> : null}
       </div>
-      {r.next.length ? (<ul className="col small" style={{ margin: 0, paddingLeft: 18, gap: 2 }}>
-        {r.next.map((n) => <li key={n.kind}><b>{n.label} {handleText(r.handle)}</b> · {fmtDay(n.due_on)}{n.due_on < page.today ? <> <Pill tone="crit">Late</Pill></> : null}</li>)}</ul>) : null}
+      <RoundNow page={page} canChange={canChange} save={save} saving={saving}/>
       <AddressLink key={r.id} round={r} link={page.address_link} onMade={(address_link) => onSaved({ ...page, address_link })} onFailed={onReload}/>
       <RoundGifts round={r} gifts={page.gifts} onChanged={() => { onSaved(page); onReload(); }}/>
-      <Stages page={page} canChange={canChange} save={save} saving={saving}/>
       <CollabForm key={r.version} page={page} canChange={canChange} saving={saving === 'form'} onSave={(body) => save('form', body, { ok: `${handleText(r.handle)}: round saved.` })}/>
       <CodeResults code={r.code} hasCode={!!r.discount_code}/>
       {r.creator_id ? <Messages templates={page.templates} keys={['agreement', 'brief', 'arrival_check']}
         values={{ name: r.creator?.display_name, handle: r.handle, product: printsText(r.products), brand: r.brand }}/> : null}
       {canChange || r.reshare_post_id ? <Reshare page={page} canChange={canChange} save={save} saving={saving === 'reshare'}/> : null}
+      <Stages page={page} canChange={canChange} save={save} saving={saving}/>
       <ItemHistory lines={page.history}/>
     </div>);
 }
 
-/** Each stage: a date, Skipped, or nothing. A typed date is saved when the box is left (typing a year changes the
+/** Every stage's date, folded away: only for a date that is wrong or a step to skip. Each stage: a date, Skipped, or nothing. A typed date is saved when the box is left (typing a year changes the
  * box on every digit, so saving on each change would store year 2 first); the stage and Gift sent follow. */
 function Stages({ page, canChange, save, saving }) {
     const r = page.collab;
@@ -232,8 +229,9 @@ function Stages({ page, canChange, save, saving }) {
         if (box.value === s.on) return;
         if (!(await mark(s.key, box.value ? { on: box.value } : null, s.label))) box.value = s.on;
     };
-    return (<section aria-label="Stages" className="col" style={{ gap: 4 }}>
-      <h3 className="card-title">Stages</h3>
+    return (<details aria-label="Stages">
+      <summary>{canChange ? 'Fix a date' : 'All dates'}</summary>
+      <div className="col" style={{ gap: 4, marginTop: 8 }}>
       {stageRows(r.stages, page.stages).map((s) => (<div key={s.key} style={STAGE_ROW}>
         <span className={s.on || s.skipped ? '' : 'muted'}>{s.label}</span>
         {s.skipped ? <span><Pill>Skipped</Pill></span>
@@ -245,7 +243,8 @@ function Stages({ page, canChange, save, saving }) {
           {canChange && s.skipped ? <Button size="sm" variant="ghost" aria-label={`Undo skip ${s.label}`} onClick={() => mark(s.key, null, s.label)}>Undo skip</Button> : null}
         </span>
       </div>))}
-    </section>);
+      </div>
+    </details>);
 }
 
 function formOf(r) {
@@ -313,7 +312,7 @@ function CodeResults({ code, hasCode }) {
 }
 
 /** Send a gift (owner, 21 Dec 2026; docs/plans/instagram-gift-orders.md): opens Gift orders with this round's form,
- * while INSTAGRAM_GIFT_ORDERS is on and the round is open. Test only: nothing goes to Amazon. */
+ * while INSTAGRAM_GIFT_ORDERS is on and the round is open. */
 function SendGift({ round }) {
     const { me } = useApp();
     const [, setSp] = useSearchParams();

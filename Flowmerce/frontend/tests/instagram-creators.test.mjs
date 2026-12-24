@@ -2,11 +2,12 @@
 // Instagram > Creators and Collaborations (owner, 17 Dec 2026; docs/plans/instagram-creators.md): the plain helpers
 // behind the two pages. The score, gates, red flags and reminder dates are the server's (backend tests/unit/instagram);
 // these pin how the screens show them.
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
     allowedDecisions, centsToAmount, changedOnly, costPerPost, creatorHistoryText, fillIn, handleText, moneyText, postShareText, printsText,
-    rateText, scoreText, stageLabel, stageRows, weightsTotal,
+    rateText, scoreText, stageLabel, stageRows, undoOf, weightsTotal,
 } from '../src/lib/instagramCreators.js';
 import { PAGE_TABS } from '../src/lib/instagram.js';
 
@@ -151,4 +152,25 @@ test('the share of gifts that became posts reads as a whole percent, and nothing
     assert.equal(postShareText({ gifts: 4, posts: 0 }), '0% of gifts', 'no post yet is a real 0%');
     assert.equal(postShareText({ gifts: 0, posts: 0 }), '');
     assert.equal(postShareText(null), '');
+});
+
+test('undoing a press puts the dates and fields back as they were', () => {
+    const round = { stages: { contacted: { on: '2026-12-01' }, declined: { on: '2026-12-05' } }, posted_url: null, close_outcome: null };
+
+    assert.deepEqual(undoOf(round, { stages: { agreed: { on: '2026-12-24' }, declined: null } }), { stages: { agreed: null, declined: { on: '2026-12-05' } } });
+    assert.deepEqual(undoOf(round, { stages: { posted: { on: '2026-12-24' } }, posted_url: 'https://www.instagram.com/p/A/' }), { posted_url: '', stages: { posted: null } });
+    assert.deepEqual(undoOf(round, { close_outcome: 'repeat' }), { close_outcome: '', stages: { closed: null } }, 'closing also dates Closed');
+});
+
+test('the history names an arrival date Flowmerce filled in', () => {
+    assert.equal(creatorHistoryText({ change: { gift_order: 'RBP-GIFT-1', arrived: '2026-12-21' } }), 'Gift order RBP-GIFT-1 delivered by Amazon: arrival date filled in');
+});
+
+test('a round shows its dates only when "Fix a date" is opened', () => {
+    const screen = readFileSync(new URL('../src/components/instagramCollabs.jsx', import.meta.url), 'utf8');
+    const stages = screen.slice(screen.indexOf('function Stages('), screen.indexOf('function formOf'));
+
+    assert.match(stages, /<details aria-label="Stages">/);
+    assert.doesNotMatch(stages, /<details[^>]* open/);
+    assert.match(screen, /<RoundNow page=\{page\}/);
 });

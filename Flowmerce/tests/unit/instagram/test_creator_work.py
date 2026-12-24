@@ -891,7 +891,7 @@ def test_after_forget_the_results_still_count_the_round_as_removed_creator(
             "handle": None,
             "label": "Removed creator",
             "rounds": 1,
-            "posts": 0,
+            "posts": 1,  # the link to their post dates Posted (owner, 24 Dec 2026)
             "code_orders": 2,
             "net": {"USD": 8150},
             "rights_given": 0,
