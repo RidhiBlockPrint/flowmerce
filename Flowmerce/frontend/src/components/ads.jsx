@@ -44,7 +44,7 @@ export function AdsRangeBar({ value, onChange, today, compare = true }) {
     return (<div className="col" style={{ gap: 6 }}>
       <div className="row-wrap">
         <DateRangePicker value={value} today={today} onChange={onChange}/>
-        {compare ? <ComparePicker range={value} value={{ cmp: value.cmp, cfrom: value.cfrom }} today={today} onChange={onChange}/> : null}
+        {compare ? <ComparePicker range={value} value={{ cmp: value.cmp, cfrom: value.cfrom }} onChange={onChange}/> : null}
       </div>
       <div className="muted small">
         {n === 1 ? fmtDate(value.from) : `${fmtDate(value.from)} – ${fmtDate(value.to)} · ${n} days`} · in the ad account&rsquo;s time

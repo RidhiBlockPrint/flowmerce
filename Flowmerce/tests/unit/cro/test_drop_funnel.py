@@ -670,6 +670,10 @@ def test_the_average_order_comes_from_the_order_copy_over_the_usual_days(
     average, why = service._average_order(run)
     assert why is None and average == drop_cards.AverageOrder(15_550, 3)
     assert seen[0].date() == date(2026, 11, 3)
+    # compared with last year: still today's average order, so the copy is not read a year back
+    last_year = drop_funnel.windows(WEEK, (date(2025, 12, 1), date(2025, 12, 7)))
+    run = service._DropRun({}, {}, None, last_year, WEEK, "ridhi-store", ZoneInfo("UTC"))  # type: ignore[arg-type]
+    assert service._average_order(run) == (average, None) and seen[1] == seen[0]
 
 
 def test_no_orders_in_the_usual_days_is_no_average_and_not_an_error(
@@ -765,3 +769,47 @@ def test_shopify_not_answering_for_the_speed_says_why(monkeypatch: pytest.Monkey
     run = service._DropRun({}, {}, None, W, WEEK, "s", ZoneInfo("UTC"))  # type: ignore[arg-type]
     speed, why = service._page_speed(run, "/p")
     assert speed is None and "mobile speed could not be read" in (why or "")
+
+
+# --------------------------------------------------------- "Compare to" (owner, 25 Dec 2026)
+def test_the_days_picked_to_compare_with_take_the_place_of_normal(
+    quiet_sources: dict[str, Any],
+) -> None:
+    def usual(**kw: Any) -> tuple[bool, str, str]:
+        rq = service.RangeQuery(frm="2026-12-01", to="2026-12-07", **kw)
+        d = service.drop_points_page("ridhi", rq, "all", 0)
+        return d["normal"], d["periods"]["usual"]["from"], d["periods"]["usual"]["to"]
+
+    normal = (True, "2026-11-03", "2026-11-30")
+    assert usual() == usual(compare="usual") == usual(compare="none") == normal
+    assert usual(compare="previous") == (False, "2026-11-24", "2026-11-30")
+    assert usual(compare="previous_year") == (False, "2025-12-01", "2025-12-07")
+    assert usual(compare="custom", compare_from="2026-11-10") == (
+        False,
+        "2026-11-10",
+        "2026-11-16",
+    )
+
+
+@pytest.mark.parametrize(
+    ("usual", "windows"),
+    [
+        (("2026-11-03", "2026-11-30"), [("2026-11-03", "2026-12-07")]),
+        (("2026-11-22", "2026-11-28"), [("2026-11-22", "2026-12-07")]),  # reads would meet
+        (
+            ("2026-11-21", "2026-11-27"),
+            [("2026-11-21", "2026-11-27"), ("2026-12-01", "2026-12-07")],
+        ),
+        (
+            ("2025-12-01", "2025-12-07"),
+            [("2025-12-01", "2025-12-07"), ("2026-12-01", "2026-12-07")],
+        ),
+        (("2026-11-28", "2026-12-04"), [("2026-11-28", "2026-12-07")]),  # overlapping
+    ],
+)
+def test_stored_behaviour_is_not_read_for_the_days_between(usual: Any, windows: Any) -> None:
+    def days(w: Any) -> Any:
+        return (date.fromisoformat(w[0]), date.fromisoformat(w[1]))
+
+    got = service._behaviour_windows(days(("2026-12-01", "2026-12-07")), days(usual))
+    assert got == [days(w) for w in windows]

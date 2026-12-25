@@ -1,6 +1,8 @@
 /* Page speed in plain words (CRO Site health, owner 10 Dec 2026): the one place for what every speed measurement is
  * called, what its figure says and what it means for shoppers. Google's limits and the good / needs work / poor
  * ratings come from the server (modules/cro/site_health.py LIMITS, speed_tests.py LAB_SCORE), never from here. */
+import { fmtInt } from './format.js';
+
 
 /** A figure rounded UP to two decimals. Every Google limit is a whole hundredth and a figure equal to a limit counts
  * as the better side, so rounding up keeps the shown figure on the same side as its rating: 2501 ms is rated "needs
@@ -243,10 +245,10 @@ export function rivalsText(b, day) {
 }
 
 /** What to do about a figure that is not good, in one line; null for a good or missing one. `onPage` says which
- * sections it can point to: `tap` ("Why taps are slow on phones") and `lab` (the lab test's fixes). */
+ * sections it can point to: `tap` (the phone reaction card) and `lab` (the lab test's fixes). */
 export function benchAdvice(row, onPage = {}) {
     if (!row.rating || row.rating === 'good') return null;
-    if (row.key === 'inp' && row.device === 'mobile' && onPage.tap) return 'See "Why taps are slow on phones" below for what to fix.';
+    if (row.key === 'inp' && row.device === 'mobile' && onPage.tap) return 'The phone reaction card below shows what to fix.';
     return {
         lcp: `Make the top photo smaller and let it load first.${onPage.lab ? ' The lab test below lists the biggest fix for each page.' : ''}`,
         inp: 'Apps and tracking scripts keep the page busy. Remove the ones we do not need and load the rest later.',
@@ -256,15 +258,10 @@ export function benchAdvice(row, onPage = {}) {
     }[row.key];
 }
 
-/* ------------------------------------------------------------------ "Why taps are slow on phones"
+/* ------------------------------------------------------------------ how fast phones react to a tap
  * CRO tap checks (owner, 16 Dec 2026; docs/plans/cro-tap-checks.md). The checks, fixes, places and people come from
- * the server (modules/cro/tap_checks.py); these are only the words around them. */
-
-/** A checklist item's state as a word on its colour, so it is never told by colour alone. */
-export const TAP_STATE = {
-    red: { label: 'Fix', lane: 'lane-due' },
-    amber: { label: 'Look at', lane: 'lane-event' },
-};
+ * the server (modules/cro/tap_checks.py); here they become a few short steps, grouped by what to do rather than by
+ * app (owner, 25 Dec 2026: "understand in 5 seconds"). The full wording stays under "How to do it". */
 
 /** Google's tap figure covers 28 days, so a fix is judged about this many days after it was marked Done. */
 export const TAP_JUDGE_DAYS = 28;
@@ -276,14 +273,133 @@ export function judgeFrom(day) {
     return d.toISOString().slice(0, 10);
 }
 
-/** The section's answer line: our phone tap response against Google's limit and the competitors with a figure. */
-export function tapAnswer(tap) {
-    if (tap.inp === null || tap.inp === undefined) return 'Google has no phone tap figure for the store yet.';
-    const verdict = tap.inp <= tap.goal ? 'that is good' : `good is ${tap.goal} ms or less`;
+/** The card's heading and its big figures: ours, Google's limit and the competitors that beat us. No figures while
+ * Google has none for the store, and no competitor box when none of them has one. */
+export function tapFigures(tap) {
+    if (tap.inp === null || tap.inp === undefined) return { title: 'How fast our phone pages react', boxes: [] };
+    const good = tap.inp <= tap.goal;
     const c = tap.competitors ?? {};
-    const rivals = !c.with_figure ? ''
-        : c.faster === c.with_figure ? ` All ${c.with_figure} competitors we track with a figure are faster.`
-        : ` ${c.faster} of the ${c.with_figure} competitors we track with a figure ${c.faster === 1 ? 'is' : 'are'} faster.`;
-    return `On phones, our pages react to a tap in ${tap.inp} ms; ${verdict}.${rivals} (Google's figure for real Chrome visits over 28 days.)`;
+    return {
+        title: good ? 'Our phone pages react fast enough' : 'Our phone pages react slowly',
+        boxes: [
+            { label: 'We take', value: `${tap.inp} ms`, tone: good ? 'ok' : 'crit' },
+            { label: 'Good is at most', value: `${tap.goal} ms`, tone: 'ok' },
+            ...(c.with_figure ? [{ label: 'Competitors faster than us', value: `${c.faster} of ${c.with_figure}`, tone: '' }] : []),
+        ],
+    };
 }
 
+/** The steps, in the order to do them. */
+const TAP_STEPS = [
+    { key: 'remove', title: 'Remove' },
+    { key: 'one', title: 'Keep only one' },
+    { key: 'later', title: 'Keep, but load later', note: "Start these after the shopper's first tap or scroll, or only on the pages that need them." },
+    { key: 'change', title: 'Change a setting' },
+];
+const TAP_WHO = { Other: 'Store team', 'Other (Ads team)': 'Ads team', 'Other (customer service)': 'Customer service' };
+/** Several of a kind: what they are called, the one to keep (Shopify's own chat; the recorder Flowmerce reads) and what to
+ * say about it. Affiliate apps have none, so the team always chooses. */
+const KINDS = {
+    two_chats: { title: 'Chat apps', keep: 'Shopify chat', line: 'Shopify chat is already there.' },
+    two_recorders: { title: 'Visit recorders', keep: 'Microsoft Clarity', line: 'Microsoft Clarity already records visits.' },
+    two_affiliates: { title: 'Affiliate apps' },
+};
+const listed = (names, word) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${word} ${names[names.length - 1]}`);
+
+/** The intro above the steps. A good figure, or nothing urgent, is said as such. */
+export function tapIntro(tap, steps) {
+    if (tap.inp <= tap.goal && tap.inp !== null) return 'This is already good. These would make it faster still.';
+    if (steps.every((s) => s.rows.every((r) => r.wait))) return 'Nothing here is urgent. These can wait.';
+    return 'The page gives the phone too much to do. Fix these, top to bottom.';
+}
+
+/** The slow apps we do not need, by name, with their time. */
+const slowApps = (items) => new Map(items.flatMap((i) => i.reasons.filter((r) => r.check === 'heavy_drop').map((r) => [i.subject, r.ms])));
+
+/** Whether the team picks which of a kind stays: there is no one to keep, it is slow itself, or (chats) none is slow. */
+function teamChooses(r, slow) {
+    const kind = KINDS[r.check];
+    if (!kind) return false;
+    if (!r.names.includes(kind.keep) || slow.has(kind.keep)) return true;
+    return r.check === 'two_chats' && !r.names.some((n) => slow.has(n));
+}
+
+/** The reasons where the team picks one to keep, and the one a slow app belongs to, if any. */
+const teamChoices = (items) => { const slow = slowApps(items); return items.flatMap((i) => i.reasons.filter((r) => teamChooses(r, slow))); };
+const choiceOf = (r, choices) => (r.check === 'heavy_drop' ? choices.find((c) => c.names.includes(r.names[0])) : undefined);
+
+/** One reason as rows: the step each belongs to, its short name and one short line. A check this list does not know yet
+ * still shows, under "Change a setting" with the server's own fix. `choices` are the reasons where the team picks one
+ * to keep: a slow app among them belongs to that choice, or someone could remove them all. */
+function tapRows(r, item, slowest, choices) {
+    const kind = KINDS[r.check];
+    if (kind) return choices.includes(r) ? [{ step: 'one', title: kind.title, line: `${listed(r.names, 'or')}.`, lead: true }]
+        : r.names.filter((n) => n !== kind.keep).map((n) => ({ step: 'remove', title: n, line: kind.line }));
+    const mine = choiceOf(r, choices);
+    if (mine) return [{ step: 'one', title: KINDS[mine.check].title, line: `${item.subject} is slow: ${fmtInt(r.ms)} ms.` }];
+    switch (r.check) {
+        case 'heavy_drop': return [{ step: 'remove', title: item.subject, line: `${r.ms === slowest ? 'The slowest app' : 'A slow app'}: ${fmtInt(r.ms)} ms.`, lead: true }];
+        case 'heavy_needed': return [{ step: 'later', title: item.subject, line: '' }];
+        case 'loaded_twice': return [{ step: 'remove', title: `Extra copy of ${r.names[0]}`, line: `${r.names[0] === item.subject ? '' : `From: ${item.subject}. `}It runs more than once. Keep one copy.`, of: item.subject }];
+        case 'two_pixels': return [{ step: 'one', title: 'Meta pixel', line: `${r.names.length} found. Ask the Ads team which one the ads use.` }];
+        case 'two_gtm': return [{ step: 'one', title: 'Google Tag Manager', line: `${r.names.length} found. Ask the Ads team which one Google Ads uses.` }];
+        case 'auto_events': return [{ step: 'change', title: 'Meta automatic events', line: 'Switch off, after the Ads team says yes.' }];
+        default: return [{ step: 'change', title: item.subject, line: r.fix }];
+    }
+}
+
+/** The checklist as steps with their rows (empty steps left out). Two reasons for the same thing in one step are one
+ * row; it can wait only when every reason can. In a step the urgent rows come first, then the slowest. */
+export function tapSteps(items) {
+    const slowest = Math.max(0, ...items.flatMap((i) => i.reasons.map((r) => r.ms ?? 0)));
+    const choices = teamChoices(items);
+    const rows = new Map();
+    for (const item of items) for (const r of item.reasons) for (const { step, title, line, lead, of = '' } of tapRows(r, item, slowest, choices)) {
+        const who = TAP_WHO[r.who] ?? r.who;
+        const key = `${step} ${title} ${of}`;
+        const same = rows.get(key);
+        if (!same) rows.set(key, { key, step, title, lines: [line], who: [who], wait: r.state === 'amber', ms: r.ms });
+        else {
+            if (!same.lines.includes(line)) same.lines[lead ? 'unshift' : 'push'](line);
+            if (!same.who.includes(who)) same.who.push(who);
+            same.wait = same.wait && r.state === 'amber';
+            same.ms = same.ms ?? r.ms;
+        }
+    }
+    const urgentThenSlowest = (a, b) => a.wait - b.wait || (b.ms ?? 0) - (a.ms ?? 0);
+    return TAP_STEPS.map((s) => ({ ...s, rows: [...rows.values()].filter((r) => r.step === s.key).sort(urgentThenSlowest) }))
+        .filter((s) => s.rows.length);
+}
+
+/** "How to do it", in the order of the steps, with plainer titles where the server's are for developers. */
+const HOW_ORDER = ['heavy_drop', 'loaded_twice', 'two_chats', 'two_recorders', 'two_affiliates', 'two_gtm', 'two_pixels', 'heavy_needed', 'auto_events', 'elements'];
+const HOW_TITLE = { heavy_drop: 'Slow apps we do not need', heavy_needed: 'Slow apps to load later', elements: 'Page is too big' };
+
+/** The fix in words that agree with the steps: which one stays when that is settled, "Keep one" while the team chooses. */
+function howFix(r, choices) {
+    const kind = KINDS[r.check];
+    if (!kind) return r.fix;
+    return choices.includes(r) ? 'Keep one.' : `Keep ${kind.keep}. Remove ${listed(r.names.filter((n) => n !== kind.keep), 'and')}.`;
+}
+
+/** The checklist for whoever makes the change: one block per check, so a fix, its place and its person are said once,
+ * then everything it was found on. A time comes with its app and tested page (slowest first), the rest as the server's
+ * own sentence. A slow app the team may choose to keep stands with that choice, not under the apps to remove. A check not
+ * in HOW_ORDER comes last. */
+export function tapHow(items) {
+    const blocks = new Map();
+    const choices = teamChoices(items);
+    for (const { subject, reasons } of items) for (const r of reasons) {
+        const c = choiceOf(r, choices) ?? r;
+        const who = TAP_WHO[r.who] ?? r.who;
+        if (!blocks.has(c.check)) blocks.set(c.check, { key: c.check, title: HOW_TITLE[c.check] ?? c.title, fix: howFix(c, choices), where: c.where, who: [], timed: [], found: [] });
+        const b = blocks.get(c.check);
+        if (!b.who.includes(who)) b.who.push(who);
+        // a script's file name or a new check does not say whose it is; the other sentences do
+        const whose = (r.check === 'loaded_twice' || !HOW_ORDER.includes(r.check)) && !r.evidence.includes(subject);
+        if (r.ms === null) b.found.push(whose ? `${subject}: ${r.evidence}` : r.evidence); else b.timed.push({ name: r.names[0], ms: r.ms, page: r.page });
+    }
+    const place = (b) => (HOW_ORDER.includes(b.key) ? HOW_ORDER.indexOf(b.key) : HOW_ORDER.length);
+    for (const b of blocks.values()) b.timed.sort((x, y) => y.ms - x.ms);
+    return [...blocks.values()].sort((a, b) => place(a) - place(b));
+}

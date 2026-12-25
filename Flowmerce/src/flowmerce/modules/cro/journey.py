@@ -23,15 +23,23 @@ Read once per store's local day in the CRO round (2 GA4 calls of about 2 tokens 
 200,000 a day, and 3 ShopifyQL reports), stored in flowmerce.cro_journey, never read when the page
 opens. Switch CRO_JOURNEY_READ, off by default.
 
-Error strategy: nothing here fails loudly. Shopify not answering fails the read, which
+Any dates (owner, 25 Dec 2026: the calendar and "Compare to" on this page). A period the daily read
+stored is shown from the table; any other is read from Shopify when a person asks for it (the same 3
+reports, kept by conversion.run), and its GA4 step apart (`product_step`), because GA4's funnel can
+take half a minute (29 s once, 25 Dec 2026) and must not hold the rest back. GA4's answers are kept
+GA4_KEEP_SECONDS, GA4_KEPT at most; nothing of a picked period is stored. There Shopify not
+answering fails loudly (the page shows the error and a Try again), GA4 quietly with a note.
+
+Error strategy: nothing in the daily read fails loudly. Shopify not answering fails the read, which
 behaviour.DailyRead tries again an hour later (logged). GA4's funnel failing (it is v1alpha and
 may change) is logged and the journey is stored without the product step; the screen says so in
-Updates. A failed read of the stored rows gives no journey and a note (logged).
+Updates. A failed read of the stored rows is logged and the days are read live.
 """
 
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -42,6 +50,7 @@ from ..shipping.supabase import SupabaseClient, SupabaseError
 from . import behaviour, data
 from .config import STORE_BRAND, cro_client, cro_config, is_new_db
 from .conversion import HUMAN, run
+from .kept import Kept
 from .landing import norm_path
 from .traffic import Window, num, since
 
@@ -51,6 +60,9 @@ TABLE = "cro_journey"
 CONFLICT = "store_id,period_to,source,split,split_value"
 WINDOW_DAYS = 28  # complete days ending yesterday (store's own time)
 LANDING_PAGES = 15  # GA4's funnel breakdown gives at most 15 values
+COMPARED_PAGES = 100  # landing pages read for the days compared with, so ours are found there
+GA4_KEEP_SECONDS = 6 * 3600.0
+GA4_KEPT = 12  # picked periods' GA4 steps kept (each about 2 KB)
 KEEP_DAYS = 90  # stored reads kept
 ALL, DEVICE, LANDING = "all", "device", "landing_page"
 DEVICES = ("mobile", "desktop", "tablet")  # the order shown; GA4 and Shopify use the same names
@@ -137,16 +149,15 @@ def ga4_counts(answer: dict[str, Any], paths: bool = False) -> dict[str, dict[st
     return out
 
 
-def shopify_queries(w: Window) -> dict[str, tuple[str, str | None]]:
-    """The three ShopifyQL reports (whole store, per device, the busiest landing pages) and each
-    one's split column (pure)."""
+def shopify_queries(w: Window, pages: int = LANDING_PAGES) -> dict[str, tuple[str, str | None]]:
+    """The three ShopifyQL reports (whole store, per device, the `pages` busiest landing pages) and
+    each one's split column (pure)."""
     base = f"FROM sessions SHOW {SHOPIFY_FIELDS} {HUMAN}"
     return {
         ALL: (f"{base}{since(w)}", None),
         DEVICE: (f"{base}GROUP BY session_device_type {since(w)}", "session_device_type"),
         LANDING: (
-            f"{base}GROUP BY landing_page_path {since(w)} ORDER BY sessions DESC "
-            f"LIMIT {LANDING_PAGES}",
+            f"{base}GROUP BY landing_page_path {since(w)} ORDER BY sessions DESC LIMIT {pages}",
             "landing_page_path",
         ),
     }
@@ -234,7 +245,15 @@ def shape(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
         return None
     newest = max(str(r["period_to"]) for r in rows)
     rows = [r for r in rows if str(r["period_to"]) == newest]
+    period = (str(rows[0]["period_from"]), newest)
     got = {(r["source"], r["split"], r["split_value"]): r["metrics"] or {} for r in rows}
+    return _view(got, period, max(str(r.get("read_at") or "") for r in rows) or None)
+
+
+def _view(
+    got: dict[tuple[str, str, str], dict[str, Any]], period: tuple[str, str], read_at: str | None
+) -> dict[str, Any]:
+    """The screen from {(source, split, split value): metrics} (pure)."""
 
     def pick(source: str, split: str, value: str) -> Any:
         return got.get((source, split, value))
@@ -244,8 +263,8 @@ def shape(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
         key=lambda v: (-int(got[("shopify", LANDING, v)].get("visits") or 0), v),
     )
     return {
-        "period": {"from": str(rows[0]["period_from"]), "to": newest},
-        "read_at": max(str(r.get("read_at") or "") for r in rows) or None,
+        "period": {"from": period[0], "to": period[1]},
+        "read_at": read_at,
         "ga4": any(src == "ga4" for (src, _s, _v) in got),
         "all": line("", pick("ga4", ALL, ""), pick("shopify", ALL, "")),
         "devices": [
@@ -257,23 +276,6 @@ def shape(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
             line(v, pick("ga4", LANDING, v), pick("shopify", LANDING, v)) for v in landing
         ],
     }
-
-
-def notes(view: dict[str, Any] | None, switched_on: bool) -> dict[str, str]:
-    """Why the journey or its product step is missing, for the Updates drawer (pure)."""
-    if view is None:
-        if not switched_on:
-            return {"journey": "The visitor journey is switched off (CRO_JOURNEY_READ in .env)."}
-        return {
-            "journey": "The visitor journey has nothing stored yet. It is read once a day; the "
-            "reason for a failed read is in the server log."
-        }
-    if not view["ga4"]:
-        return {
-            "ga4": "GA4's funnel was not read, so the 'viewed a product' step is missing (GA4 not "
-            "set up for this store, or its answer failed: the reason is in the server log)."
-        }
-    return {}
 
 
 # ----------------------------------------------------------------------------- the read
@@ -331,7 +333,11 @@ def read_journey(store: str, local_now: datetime, conn: behaviour.Connections) -
 
 
 def read_ga4(
-    brand: BrandConfig, w: Window, pages: list[str], hooks: google.Hooks
+    brand: BrandConfig,
+    w: Window,
+    pages: list[str],
+    hooks: google.Hooks,
+    retry_states: tuple[str, ...] = google.RETRY_STATES,
 ) -> tuple[dict[str, dict[str, dict[str, int | None]]], str]:
     """GA4's product step per device and for Shopify's busiest landing pages (`pages`) ({} and the
     reason when it cannot be read; never raises)."""
@@ -339,10 +345,14 @@ def read_ga4(
         return {}, "not_configured"
     try:
         by_device = ga4_counts(
-            google.ga4_run_funnel_report(brand, funnel_body(w, "deviceCategory"), hooks)
+            google.ga4_run_funnel_report(
+                brand, funnel_body(w, "deviceCategory"), hooks, retry_states
+            )
         )
         by_page = ga4_counts(
-            google.ga4_run_funnel_report(brand, funnel_body(w, "landingPage", pages), hooks),
+            google.ga4_run_funnel_report(
+                brand, funnel_body(w, "landingPage", pages), hooks, retry_states
+            ),
             paths=True,
         )
     except (google.GoogleApiError, HttpError, RuntimeError) as e:
@@ -377,39 +387,95 @@ def read_journey_if_due(
 
 
 # ----------------------------------------------------------------------------- the screen
-def stored(store: str, c: SupabaseClient) -> list[dict[str, Any]]:
+def stored(store: str, c: SupabaseClient, w: Window | None = None) -> list[dict[str, Any]]:
     """The store's most recent stored rows in one read (a read is about 40 rows; shape() keeps the
-    newest). Raises SupabaseError."""
+    newest), or with `w` the ones of exactly those days. Raises SupabaseError."""
+    days = (
+        [("period_from", f"eq.{w[0].isoformat()}"), ("period_to", f"eq.{w[1].isoformat()}")]
+        if w
+        else []
+    )
     return c.select(
         TABLE,
         [
             ("select", "period_from,period_to,source,split,split_value,metrics,read_at"),
             ("store_id", f"eq.{data.store_row(store, c)['id']}"),
+            *days,
             ("order", "period_to.desc"),
         ],
         limit=200,
     ).rows
 
 
-def for_tab(store: str) -> dict[str, Any]:
-    """The Visitor journey view and `notes` for the Updates drawer. Never raises."""
+def _stored_view(store: str, w: Window) -> dict[str, Any] | None:
+    """The journey the daily read stored for exactly these days, whole (GA4's step too); None when
+    there is none or the table cannot be read (logged): the days are then read live."""
     try:
         c = cro_client()
-        if not is_new_db(c):
-            return {
-                "journey": None,
-                "notes": {"journey": "The visitor journey needs the new database."},
-            }
-        view = shape(stored(store, c))
+        view = shape(stored(store, c, w)) if is_new_db(c) else None
     except SupabaseError as e:
         log.warning("CRO visitor journey: stored rows for %s not read: %s", store, e.message)
-        why = (
-            "run new-database-sql/cro_journey.sql in Supabase"
-            if e.state == "schema_missing"
-            else e.message[:200]
-        )
-        return {
-            "journey": None,
-            "notes": {"journey": f"The visitor journey could not be read: {why}."},
+        return None
+    return view if view and view["ga4"] else None
+
+
+def for_dates(store: str, w: Window, compared: bool = False) -> dict[str, Any]:
+    """The journey of any days: as stored when the daily read has exactly these days, otherwise
+    Shopify's part read now, with GA4's step left to product_step (`journey.ga4` false). `compared`
+    marks the days compared with: more landing pages are read, so the shown ones are found among
+    them. Raises AnalyticsError when Shopify does not answer."""
+    if not compared and (view := _stored_view(store, w)):
+        return {"journey": view}
+    reports = shopify_queries(w, COMPARED_PAGES if compared else LANDING_PAGES)
+    with ThreadPoolExecutor(max_workers=len(reports), thread_name_prefix="cro-journey") as pool:
+        rows = {split: pool.submit(run, store, query) for split, (query, _key) in reports.items()}
+        got = {
+            ("shopify", split, value): metrics
+            for split, (_query, key) in reports.items()
+            for value, metrics in shopify_counts(rows[split].result(), key).items()
         }
-    return {"journey": view, "notes": notes(view, cro_config().journey_read)}
+    return {"journey": _view(got, (w[0].isoformat(), w[1].isoformat()), None)}
+
+
+_product: Kept[dict[str, Any]] = Kept(GA4_KEPT)
+
+
+def product_step(store: str, w: Window, shown: Window) -> dict[str, Any]:
+    """GA4's product step for the days `w`: {state, all, devices, landing_pages}, each line {people,
+    product_rate}. The landing pages are the busiest of the days `shown`, so the same pages are
+    asked about in both periods. `state` is "ok" or why it is missing. Raises AnalyticsError when
+    Shopify's page list cannot be read."""
+    if w == shown and (view := _stored_view(store, w)):
+        return {
+            "state": "ok",
+            "all": _people(view["all"]),
+            "devices": {r["name"]: _people(r) for r in view["devices"]},
+            "landing_pages": {r["name"]: _people(r) for r in view["landing_pages"]},
+        }
+    query, key = shopify_queries(shown)[LANDING]
+    pages = list(shopify_counts(run(store, query), key))
+
+    def read() -> dict[str, Any]:
+        # A person is waiting: only a broken connection is asked again. Three tries of a minute each
+        # would outlast the page's own 180-second limit.
+        got, state = read_ga4(
+            config.brands[STORE_BRAND[store]], w, pages, google.Hooks(), ("connection_failed",)
+        )
+        lines = {
+            split: {v: _people(line(v, m, None)) for v, m in got.get(split, {}).items()}
+            for split in (ALL, DEVICE, LANDING)
+        }
+        return {
+            "state": state,
+            "all": lines[ALL].get(""),
+            "devices": lines[DEVICE],
+            "landing_pages": lines[LANDING],
+        }
+
+    return _product.get(
+        (store, w, shown), read, lambda a: GA4_KEEP_SECONDS if a["state"] == "ok" else 0.0
+    )
+
+
+def _people(r: dict[str, Any]) -> dict[str, Any]:
+    return {"people": r["people"], "product_rate": r["product_rate"]}

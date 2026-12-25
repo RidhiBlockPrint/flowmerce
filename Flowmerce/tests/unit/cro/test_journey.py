@@ -150,6 +150,12 @@ def test_the_funnel_helper_retries_a_server_error_then_names_the_brand() -> None
         )
     assert len(asked) == 3
     assert e.value.message.startswith("GA4 funnel answered 503 for ridhi")
+    asked.clear()
+    with pytest.raises(google.GoogleApiError):  # a person waiting: not asked again
+        google.ga4_run_funnel_report(
+            RIDHI, {}, google.Hooks(httpx.MockTransport(handle), lambda s: None), ("timeout",)
+        )
+    assert len(asked) == 1
 
 
 # ----------------------------------------------------------------------------- Shopify's rows
@@ -336,24 +342,6 @@ def test_nothing_stored_is_no_journey() -> None:
     assert journey.shape([]) is None
 
 
-@pytest.mark.parametrize(
-    ("view", "on", "note"),
-    [
-        (None, False, "journey"),
-        (None, True, "journey"),
-        ({"ga4": False}, True, "ga4"),
-        ({"ga4": True}, True, None),
-    ],
-)
-def test_the_notes_say_why_something_is_missing(
-    view: dict[str, Any] | None, on: bool, note: str | None
-) -> None:
-    got = journey.notes(view, on)
-    assert list(got) == ([note] if note else [])
-    if view is None:
-        assert ("switched off" in got["journey"]) is (not on)
-
-
 # ----------------------------------------------------------------------------- the daily read
 @pytest.fixture
 def shopify(monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -510,35 +498,174 @@ def test_once_a_store_day(shopify: list[str]) -> None:
     assert later == {"state": "not_due"} and len(shopify) == 3
 
 
-# ----------------------------------------------------------------------------- the tab
-def test_the_tab_shapes_the_stored_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+# ----------------------------------------------------------------------------- any dates
+WHOLE = [
+    stored_row("shopify", "all", "", visits(1000)),
+    stored_row("ga4", "all", "", {"visit": 900, "product": 450}),
+]
+
+
+def table_answers(monkeypatch: pytest.MonkeyPatch, rows: list[dict[str, Any]]) -> list[Any]:
+    """cro_journey answers `rows`; returns the addresses it was asked with."""
     db = FakeDb()
-    db.tables["cro_journey"] = [stored_row("shopify", "all", "", visits(1000))]
-    monkeypatch.setattr(journey, "cro_client", lambda: SupabaseClient(CFG, httpx.MockTransport(db)))
-    got = journey.for_tab("RBP")
-    assert got["journey"]["all"]["visits"] == 1000
-    assert set(got["notes"]) == {"ga4"}
+    db.tables["cro_journey"] = rows
+    asked: list[Any] = []
 
-
-def test_the_tab_without_the_table_says_which_sql_to_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    def missing(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/store"):
-            return httpx.Response(200, json=[STORE], headers={"content-range": "*/1"})
-        return httpx.Response(404, json={"code": "PGRST205", "message": "no table cro_journey"})
+    def spy(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/cro_journey"):
+            asked.append(dict(request.url.params))
+        return db(request)
 
     monkeypatch.setattr(
-        journey, "cro_client", lambda: SupabaseClient(CFG, httpx.MockTransport(missing))
+        journey, "cro_client", lambda: SupabaseClient(CFG, httpx.MockTransport(spy))
     )
-    got = journey.for_tab("RBP")
-    assert got["journey"] is None
-    assert "new-database-sql/cro_journey.sql" in got["notes"]["journey"]
+    return asked
 
 
-def test_the_tab_on_the_old_database_gives_a_note(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_days_the_daily_read_has_are_shown_from_the_table(
+    monkeypatch: pytest.MonkeyPatch, shopify: list[str]
+) -> None:
+    asked = table_answers(monkeypatch, WHOLE)
+    got = journey.for_dates("RBP", W)["journey"]
+    assert got["all"]["visits"] == 1000 and got["all"]["product_rate"] == 0.5
+    assert got["ga4"] is True and shopify == []
+    assert (asked[0]["period_from"], asked[0]["period_to"]) == ("eq.2026-11-10", "eq.2026-12-07")
+
+
+@pytest.mark.parametrize("rows", [[], WHOLE[:1]], ids=["not stored", "stored without GA4"])
+def test_other_days_are_read_from_shopify_and_ga4_is_left_for_later(
+    monkeypatch: pytest.MonkeyPatch, shopify: list[str], rows: list[dict[str, Any]]
+) -> None:
+    table_answers(monkeypatch, rows)
+    days = (date(2026, 12, 1), date(2026, 12, 7))
+    got = journey.for_dates("RBP", days)["journey"]
+    assert got["period"] == {"from": "2026-12-01", "to": "2026-12-07"}
+    assert got["ga4"] is False and got["all"]["product_rate"] is None
+    assert [r["name"] for r in got["devices"]] == ["mobile", "desktop"]
+    assert [r["name"] for r in got["landing_pages"]] == ["/", "/a"]
+    assert len(shopify) == 3 and all("SINCE 2026-12-01 UNTIL 2026-12-07" in q for q in shopify)
+    assert any(q.endswith("LIMIT 15") for q in shopify)
+
+
+def test_a_table_that_cannot_be_read_still_gives_the_journey(
+    monkeypatch: pytest.MonkeyPatch, shopify: list[str]
+) -> None:
+    monkeypatch.setattr(
+        journey, "cro_client", lambda: SupabaseClient(CFG, httpx.MockTransport(FakeDb(fail=True)))
+    )
+    assert journey.for_dates("RBP", W)["journey"]["ga4"] is False
     monkeypatch.setattr(journey, "is_new_db", lambda c: False)
-    monkeypatch.setattr(
-        journey, "cro_client", lambda: SupabaseClient(CFG, httpx.MockTransport(FakeDb()))
+    assert journey.for_dates("RBP", W)["journey"]["ga4"] is False
+
+
+def test_the_days_compared_with_read_more_landing_pages(
+    monkeypatch: pytest.MonkeyPatch, shopify: list[str]
+) -> None:
+    asked = table_answers(monkeypatch, WHOLE)
+    journey.for_dates("RBP", W, compared=True)
+    assert any(q.endswith("LIMIT 100") for q in shopify) and asked == []
+
+
+def test_shopify_not_answering_for_picked_days_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    table_answers(monkeypatch, [])
+
+    def broken(store: str, query: str) -> list[dict[str, Any]]:
+        raise AnalyticsError("failed", "Shopify timed out")
+
+    monkeypatch.setattr(journey, "run", broken)
+    with pytest.raises(AnalyticsError):
+        journey.for_dates("RBP", W)
+
+
+ga4_fails: list[str] = []  # why the next faked GA4 read fails
+
+
+@pytest.fixture
+def ga4_reads(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Any]]:
+    """GA4's funnel faked: the days and pages of each read."""
+    asked: list[Any] = []
+
+    def read(brand: Any, w: Any, pages: list[str], hooks: Any, retry_states: Any) -> Any:
+        assert retry_states == ("connection_failed",)  # a person waits: no second try of a time-out
+        asked.append((w, pages))
+        if ga4_fails:
+            return {}, ga4_fails.pop()
+        counts = {"visit": 200, "product": 50}
+        return {"all": {"": counts}, "device": {"mobile": counts}, "landing_page": {}}, "ok"
+
+    monkeypatch.setattr(journey, "read_ga4", read)
+    ga4_fails.clear()
+    journey._product.clear()
+    yield asked
+    journey._product.clear()
+
+
+def test_the_product_step_is_asked_about_the_pages_shown_and_kept(
+    monkeypatch: pytest.MonkeyPatch, shopify: list[str], ga4_reads: list[Any]
+) -> None:
+    table_answers(monkeypatch, [])
+    shown, before = (
+        (date(2026, 12, 1), date(2026, 12, 7)),
+        (date(2026, 11, 24), date(2026, 11, 30)),
     )
-    assert journey.for_tab("RBP")["notes"] == {
-        "journey": "The visitor journey needs the new database."
-    }
+    got = journey.product_step("RBP", before, shown)
+    assert got["state"] == "ok"
+    assert got["all"] == {"people": 200, "product_rate": 0.25}
+    assert got["devices"] == {"mobile": {"people": 200, "product_rate": 0.25}}
+    assert ga4_reads == [(before, ["/", "/a"])]
+    assert all("SINCE 2026-12-01" in q for q in shopify)  # the shown days' pages, not the old ones
+    journey.product_step("RBP", before, shown)
+    assert len(ga4_reads) == 1
+    journey.product_step("RBP", shown, shown)
+    assert len(ga4_reads) == 2
+
+
+def test_a_failed_product_step_says_why_and_is_asked_again(
+    monkeypatch: pytest.MonkeyPatch, shopify: list[str], ga4_reads: list[Any]
+) -> None:
+    table_answers(monkeypatch, [])
+    ga4_fails.append("timeout")
+    got = journey.product_step("RBP", W, W)
+    assert got == {"state": "timeout", "all": None, "devices": {}, "landing_pages": {}}
+    assert journey.product_step("RBP", W, W)["state"] == "ok"
+
+
+def test_stored_days_bring_their_own_product_step(
+    monkeypatch: pytest.MonkeyPatch, shopify: list[str], ga4_reads: list[Any]
+) -> None:
+    table_answers(monkeypatch, WHOLE)
+    got = journey.product_step("RBP", W, W)
+    assert got["all"] == {"people": 900, "product_rate": 0.5}
+    assert ga4_reads == [] and shopify == []
+    # the same stored days as the days compared with: GA4 is asked about the pages shown
+    journey.product_step("RBP", W, (date(2026, 12, 8), date(2026, 12, 9)))
+    assert ga4_reads == [(W, ["/", "/a"])]
+
+
+def test_the_service_answers_for_the_days_shown_and_the_days_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flowmerce.modules.cro import service
+
+    asked: list[Any] = []
+
+    def for_dates(store: str, w: Any, compared: bool) -> dict[str, Any]:
+        asked.append((w, compared))
+        return {"journey": {}}
+
+    def step(store: str, w: Any, shown: Any) -> dict[str, Any]:
+        return {"w": w, "shown": shown}
+
+    monkeypatch.setattr(service, "_today", lambda tz, now: date(2026, 12, 8))
+    monkeypatch.setattr(service.journey, "for_dates", for_dates)
+    monkeypatch.setattr(service.journey, "product_step", step)
+    rq = service.RangeQuery(last=28, last_includes_today=False)
+    before = (date(2026, 10, 13), date(2026, 11, 9))
+    service.visitor_journey("ridhi", rq)
+    service.visitor_journey("ridhi", rq, compared=True)
+    assert asked == [(W, False), (before, True)]
+    got = service.journey_product("ridhi", rq)
+    assert got["now"] == {"w": W, "shown": W} and got["before"] == {"w": before, "shown": W}
+    alone = service.RangeQuery(last=28, last_includes_today=False, compare="none")
+    assert service.visitor_journey("ridhi", alone, compared=True)["journey"] is None
+    assert service.journey_product("ridhi", alone)["before"] is None and len(asked) == 2

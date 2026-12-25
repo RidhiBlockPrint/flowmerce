@@ -3,7 +3,7 @@
 // a limit never rounded onto the wrong side, change and fix lines, and the demo answer the tab reads.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, TAP_STATE, benchAdvice, benchAnswer, benchFigure, bestNames, changeText, fixText, fmtMeasure, fmtSeconds, fmtShift, goodIs, judgeFrom, limitText, ordinal, placeText, rivalsText, sayMeasure, tapAnswer } from '../src/lib/speed.js';
+import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, benchAdvice, benchAnswer, benchFigure, bestNames, changeText, fixText, fmtMeasure, fmtSeconds, fmtShift, goodIs, judgeFrom, limitText, ordinal, placeText, rivalsText, sayMeasure, tapFigures, tapHow, tapIntro, tapSteps } from '../src/lib/speed.js';
 import { RATING as CRO_RATING, VITALS, fmtVital } from '../src/lib/cro.js';
 import { demoRequest } from '../src/demo/index.js';
 
@@ -174,9 +174,9 @@ test('advice only for a figure that is not good; phone taps point to the section
     assert.equal(benchAdvice({ key: 'inp', device: 'mobile', rating: 'good' }, { tap: true }), null);
     assert.equal(benchAdvice({ key: 'inp', device: 'mobile', rating: null }, { tap: true }), null);
     const tapAdvice = (device, tap) => benchAdvice({ key: 'inp', device, rating: 'needs_improvement' }, { tap });
-    assert.match(tapAdvice('mobile', true), /Why taps are slow on phones/);
-    assert.doesNotMatch(tapAdvice('mobile', false), /Why taps/);
-    assert.doesNotMatch(tapAdvice('desktop', true), /Why taps/);
+    assert.match(tapAdvice('mobile', true), /phone reaction card below/);
+    assert.doesNotMatch(tapAdvice('mobile', false), /card below/);
+    assert.doesNotMatch(tapAdvice('desktop', true), /card below/);
     for (const key of FIELD_KEYS) assert.ok(benchAdvice({ key, device: 'desktop', rating: 'poor' }), key);
     const lcp = { key: 'lcp', device: 'mobile', rating: 'poor' };
     assert.match(benchAdvice(lcp, { lab: true }), /The lab test below/);
@@ -200,16 +200,119 @@ test('the demo benchmark agrees with itself and with the demo Chrome report', as
     assert.match(benchAnswer(b, d.limits), /^5 of 6 .* on phones, the page reacts to a tap in 218 ms/);
 });
 
-// "Why taps are slow on phones" (owner, 16 Dec 2026; docs/plans/cro-tap-checks.md)
+// How fast phones react to a tap (owner, 16 and 25 Dec 2026; docs/plans/cro-tap-checks.md)
 const tap = (inp, competitors = { with_figure: 0, faster: 0 }) => ({ inp, goal: 200, competitors });
 
-test('the tap answer says our figure against Google\'s 200 ms and how many competitors are faster', () => {
-    assert.match(tapAnswer(tap(225, { with_figure: 4, faster: 4 })), /^On phones, our pages react to a tap in 225 ms; good is 200 ms or less\. All 4 competitors we track with a figure are faster\./);
-    assert.match(tapAnswer(tap(225, { with_figure: 4, faster: 1 })), / 1 of the 4 competitors we track with a figure is faster\./);
-    assert.match(tapAnswer(tap(225, { with_figure: 4, faster: 0 })), / 0 of the 4 competitors .* are faster\./);
-    assert.match(tapAnswer(tap(200)), /in 200 ms; that is good\. \(Google/);   // exactly the limit is good
-    assert.doesNotMatch(tapAnswer(tap(225)), /competitors/);                       // none with a figure: not mentioned
-    assert.equal(tapAnswer(tap(null)), 'Google has no phone tap figure for the store yet.');
+test('the card heads with our figure, Google\'s limit and how many competitors beat us', () => {
+    const slow = tapFigures(tap(201, { with_figure: 4, faster: 1 }));
+    assert.equal(slow.title, 'Our phone pages react slowly');
+    assert.deepEqual(slow.boxes.map((b) => [b.label, b.value, b.tone]), [['We take', '201 ms', 'crit'], ['Good is at most', '200 ms', 'ok'], ['Competitors faster than us', '1 of 4', '']]);
+    const good = tapFigures(tap(200));   // exactly the limit is good; no competitor has a figure: no box for them
+    assert.equal(good.title, 'Our phone pages react fast enough');
+    assert.deepEqual(good.boxes.map((b) => b.tone), ['ok', 'ok']);
+    for (const none of [null, undefined]) assert.deepEqual(tapFigures(tap(none, { with_figure: 4, faster: 4 })).boxes, []);
+});
+
+/** One checklist item from [check, state, names, ms, who] rows, as tap_checks.checklist gives them. */
+const item = (subject, ...reasons) => ({ subject, key: subject, reasons: reasons.map(([check, state = 'red', names = [], ms = null, who = 'Developer']) => ({ check, state, names, ms, who, title: check, fix: `Fix ${check}.` })) });
+const short = (items) => tapSteps(items).map((s) => [s.key, s.rows.map((r) => [r.title, r.lines.join(' '), r.who.join(', ')])]);
+
+test('the checklist becomes steps in the order to do them, one row per thing to do', () => {
+    assert.deepEqual(short([
+        item('Affiliate apps', ['two_affiliates', 'red', ['GoAffPro', 'UpPromote'], null, 'Other']),
+        item('Freshworks chat', ['heavy_drop', 'red', ['Freshworks chat'], 1054], ['two_chats', 'red', ['Freshworks chat', 'Shopify chat'], null, 'Other (customer service)']),
+        item('Google tags', ['heavy_needed', 'red', ['Google tags'], 263], ['two_gtm', 'red', ['GTM-A', 'GTM-B'], null, 'Other (Ads team)']),
+        item('Meta pixel', ['auto_events', 'red', ['1'], null, 'Other (Ads team)'], ['two_pixels', 'red', ['1', '2', '3'], null, 'Other (Ads team)']),
+        item('Microsoft Clarity', ['heavy_needed', 'red', ['Microsoft Clarity'], 374]),
+        item('Page size', ['elements']),
+    ]), [
+        ['remove', [['Freshworks chat', 'The slowest app: 1,054 ms. Shopify chat is already there.', 'Developer, Customer service']]],
+        ['one', [['Affiliate apps', 'GoAffPro or UpPromote.', 'Store team'], ['Google Tag Manager', '2 found. Ask the Ads team which one Google Ads uses.', 'Ads team'], ['Meta pixel', '3 found. Ask the Ads team which one the ads use.', 'Ads team']]],
+        ['later', [['Microsoft Clarity', '', 'Developer'], ['Google tags', '', 'Developer']]],   // slowest first
+        ['change', [['Meta automatic events', 'Switch off, after the Ads team says yes.', 'Ads team'], ['Page size', 'Fix elements.', 'Developer']]],
+    ]);
+});
+
+test('an app is only called the slowest when it is, and a tool we need is never under Remove', () => {
+    const [remove, later] = tapSteps([item('Chat', ['heavy_drop', 'amber', ['Chat'], 120]), item('Clarity', ['heavy_needed', 'red', ['Clarity'], 300])]);
+    assert.deepEqual([remove.key, remove.rows[0].lines], ['remove', ['A slow app: 120 ms.']]);
+    assert.deepEqual([later.key, later.rows.map((r) => r.title)], ['later', ['Clarity']]);
+});
+
+test('two chats that are not slow are a choice, not a removal', () => {
+    assert.deepEqual(short([item('Freshworks chat', ['two_chats', 'red', ['Freshworks chat', 'Shopify chat', 'Tidio'], null, 'Developer'])]),
+        [['one', [['Chat apps', 'Freshworks chat, Shopify chat or Tidio.', 'Developer']]]]);
+});
+
+test('a slow app the team may choose to keep is never also under Remove', () => {
+    const upPromote = item('UpPromote', ['heavy_drop', 'amber', ['UpPromote'], 118]);
+    const affiliates = item('Affiliate apps', ['two_affiliates', 'red', ['GoAffPro', 'UpPromote'], null, 'Other']);
+    assert.deepEqual(short([affiliates, upPromote]), [['one', [['Affiliate apps', 'GoAffPro or UpPromote. UpPromote is slow: 118 ms.', 'Store team, Developer']]]]);
+    assert.equal(tapSteps([affiliates, upPromote])[0].rows[0].wait, false);
+    // no Shopify chat: both are slow, one must stay
+    assert.deepEqual(short([item('Freshworks chat', ['heavy_drop', 'red', ['Freshworks chat'], 771], ['two_chats', 'red', ['Freshworks chat', 'Tidio']]), item('Tidio', ['heavy_drop', 'red', ['Tidio'], 300])]),
+        [['one', [['Chat apps', 'Freshworks chat or Tidio. Freshworks chat is slow: 771 ms. Tidio is slow: 300 ms.', 'Developer']]]]);
+    // Shopify chat stays, so the slow ones can both go
+    assert.deepEqual(short([item('Freshworks chat', ['heavy_drop', 'red', ['Freshworks chat'], 771], ['two_chats', 'red', ['Freshworks chat', 'Shopify chat', 'Tidio']]), item('Tidio', ['heavy_drop', 'red', ['Tidio'], 300])]),
+        [['remove', [['Freshworks chat', 'The slowest app: 771 ms. Shopify chat is already there.', 'Developer'], ['Tidio', 'A slow app: 300 ms. Shopify chat is already there.', 'Developer']]]]);
+});
+
+test('one chat always stays: a slow Shopify chat makes it a choice, and a third chat is never left out', () => {
+    const chats = (names) => ['two_chats', 'red', names];
+    const shopify = item('Shopify chat', ['heavy_drop', 'amber', ['Shopify chat'], 150]);
+    const both = short([item('Freshworks chat', ['heavy_drop', 'red', ['Freshworks chat'], 771], chats(['Freshworks chat', 'Shopify chat'])), shopify]);
+    assert.deepEqual(both, [['one', [['Chat apps', 'Freshworks chat or Shopify chat. Freshworks chat is slow: 771 ms. Shopify chat is slow: 150 ms.', 'Developer']]]]);
+    const onlyShopify = short([item('Freshworks chat', chats(['Freshworks chat', 'Shopify chat'])), shopify]);
+    assert.deepEqual(onlyShopify, [['one', [['Chat apps', 'Freshworks chat or Shopify chat. Shopify chat is slow: 150 ms.', 'Developer']]]]);
+    const three = short([item('Freshworks chat', ['heavy_drop', 'red', ['Freshworks chat'], 771], chats(['Freshworks chat', 'Shopify chat', 'Tidio']))]);
+    assert.deepEqual(three, [['remove', [['Freshworks chat', 'The slowest app: 771 ms. Shopify chat is already there.', 'Developer'], ['Tidio', 'Shopify chat is already there.', 'Developer']]]]);
+});
+
+test('a slow second recorder is one row, each recorder its own', () => {
+    assert.deepEqual(short([item('Hotjar', ['heavy_drop', 'red', ['Hotjar'], 300], ['two_recorders', 'red', ['Hotjar', 'Microsoft Clarity', 'Propel Replays']])]),
+        [['remove', [['Hotjar', 'The slowest app: 300 ms. Microsoft Clarity already records visits.', 'Developer'], ['Propel Replays', 'Microsoft Clarity already records visits.', 'Developer']]]]);
+});
+
+test('urgent rows come before those that can wait, whatever their time', () => {
+    const [remove] = tapSteps([item('Instafeed', ['heavy_drop', 'amber', ['Instafeed'], 120]), item('Propel Replays', ['two_recorders', 'red', ['Microsoft Clarity', 'Propel Replays']])]);
+    assert.deepEqual(remove.rows.map((r) => [r.title, r.wait]), [['Propel Replays', false], ['Instafeed', true]]);
+});
+
+test('the line above the steps fits the figure and how urgent they are', () => {
+    const red = tapSteps([item('Clarity', ['heavy_needed', 'red', ['Clarity'], 300])]);
+    const amber = tapSteps([item('Clarity', ['heavy_needed', 'amber', ['Clarity'], 130])]);
+    assert.match(tapIntro(tap(201), red), /^The page gives the phone too much to do\. Fix these/);
+    assert.match(tapIntro(tap(null), red), /Fix these/);
+    assert.match(tapIntro(tap(200), red), /already good/);
+    assert.match(tapIntro(tap(201), amber), /These can wait/);
+});
+
+test('Clarity is the recorder to keep; without it one of the others is', () => {
+    const recorders = (names) => short([item('Propel Replays', ['two_recorders', 'red', names])])[0];
+    assert.deepEqual(recorders(['Microsoft Clarity', 'Propel Replays']), ['remove', [['Propel Replays', 'Microsoft Clarity already records visits.', 'Developer']]]);
+    assert.deepEqual(recorders(['Hotjar', 'Propel Replays']), ['one', [['Visit recorders', 'Hotjar or Propel Replays.', 'Developer']]]);
+});
+
+test('a row can wait only when every reason for it can', () => {
+    const wait = (a, b) => tapSteps([item('Chat', ['heavy_drop', a, ['Chat'], 120], ['two_chats', b, ['Chat', 'Shopify chat']])])[0].rows[0].wait;
+    assert.deepEqual([wait('amber', 'amber'), wait('amber', 'red'), wait('red', 'amber')], [true, false, false]);
+});
+
+test('the same file name from two tools is two rows, each saying whose it is', () => {
+    const twice = (subject, name = 'app.js') => item(subject, ['loaded_twice', 'red', [name]]);
+    const [remove] = tapSteps([twice('Judge.me'), twice('Klaviyo'), twice('Google tags', 'Google tags')]);
+    assert.deepEqual(remove.rows.map((r) => r.lines), [['From: Judge.me. It runs more than once. Keep one copy.'], ['From: Klaviyo. It runs more than once. Keep one copy.'], ['It runs more than once. Keep one copy.']]);
+    assert.equal(new Set(remove.rows.map((r) => r.key)).size, 3);
+    // one tool, the same file name in two folders: one row that says it once
+    const [folders] = tapSteps([item('Judge.me', ['loaded_twice', 'red', ['app.js']], ['loaded_twice', 'red', ['app.js']])]);
+    assert.deepEqual(folders.rows.map((r) => r.lines.length), [1]);
+});
+
+test('scripts loaded twice keep a row each, a check the screen does not know still shows, and nothing found is no step', () => {
+    const steps = short([item('Theme (our store)', ['loaded_twice', 'red', ['home.js']], ['loaded_twice', 'red', ['menu.js']]), item('Fonts', ['new_check'])]);
+    assert.deepEqual(steps.map(([k, rows]) => [k, rows.map((r) => r[0])]), [['remove', ['Extra copy of home.js', 'Extra copy of menu.js']], ['change', ['Fonts']]]);
+    assert.equal(steps[1][1][0][1], 'Fix new_check.');
+    assert.deepEqual(tapSteps([]), []);
 });
 
 test('a fix marked Done is judged 28 days later, across a month and a year end', () => {
@@ -218,9 +321,33 @@ test('a fix marked Done is judged 28 days later, across a month and a year end',
     assert.equal(judgeFrom('2028-02-01'), '2028-02-29');   // a leap year
 });
 
-test('every checklist state has a word, never colour alone', () => {
-    assert.deepEqual(Object.keys(TAP_STATE), ['red', 'amber']);
-    for (const s of Object.values(TAP_STATE)) assert.ok(s.label && s.lane);
+test('how to do it: each fix, place and person is said once, then every app with its time and tested page', () => {
+    const r = (check, over) => ({ check, title: `Title ${check}`, evidence: `Evidence ${check}`, fix: `Fix ${check}`, where: `Where ${check}`, who: 'Developer', names: [], ms: null, page: null, ...over });
+    const how = tapHow([
+        { subject: 'Fonts', reasons: [r('new_check')] },
+        { reasons: [r('heavy_needed', { names: ['Klaviyo'], ms: 290, page: '/b' }), r('two_pixels', { who: 'Other (Ads team)' })] },
+        { reasons: [r('heavy_needed', { names: ['Clarity'], ms: 374, page: '/a' })] },
+        { subject: 'Judge.me', reasons: [r('loaded_twice', { evidence: 'app.js runs 2 times' }), r('loaded_twice', { evidence: 'Judge.me runs 3 times' })] },
+    ]);
+    assert.deepEqual(how.map((b) => [b.key, b.title]), [['loaded_twice', 'Title loaded_twice'], ['two_pixels', 'Title two_pixels'], ['heavy_needed', 'Slow apps to load later'], ['new_check', 'Title new_check']]);
+    assert.deepEqual(how[0].found, ['Judge.me: app.js runs 2 times', 'Judge.me runs 3 times']);   // whose file it is, said once
+    assert.deepEqual(how[3].found, ['Fonts: Evidence new_check']);
+    assert.deepEqual([how[1].fix, how[1].where, how[1].who, how[1].found], ['Fix two_pixels', 'Where two_pixels', ['Ads team'], ['Evidence two_pixels']]);
+    assert.deepEqual([how[2].timed, how[2].found], [[{ name: 'Clarity', ms: 374, page: '/a' }, { name: 'Klaviyo', ms: 290, page: '/b' }], []]);
+    assert.deepEqual(tapHow([]), []);
+    // the slow app is listed first here: the block still carries the choice's own fix, never "remove"
+    const choice = tapHow([{ subject: 'UpPromote', reasons: [r('heavy_drop', { names: ['UpPromote'], ms: 118, page: '/a' })] }, { subject: 'Affiliate apps', reasons: [r('two_affiliates', { names: ['GoAffPro', 'UpPromote'], who: 'Other' })] }]);
+    assert.deepEqual(choice.map((b) => [b.key, b.fix, b.who, b.timed.length, b.found]), [['two_affiliates', 'Keep one.', ['Developer', 'Store team'], 1, ['Evidence two_affiliates']]]);
+});
+
+test('how to do it never tells the team to keep or remove another app than the steps do', () => {
+    const fix = (check, names, slow) => tapHow([{ subject: names[0], reasons: [
+        ...(slow ? [{ check: 'heavy_drop', names: [slow], ms: 300, page: '/', evidence: 'x', who: 'Developer' }] : []),
+        { check, names, ms: null, evidence: 'x', fix: 'Server words', who: 'Developer' }] }]).find((b) => b.key === check).fix;
+    assert.equal(fix('two_chats', ['Freshworks chat', 'Shopify chat'], 'Freshworks chat'), 'Keep Shopify chat. Remove Freshworks chat.');
+    assert.equal(fix('two_chats', ['Freshworks chat', 'Shopify chat']), 'Keep one.');
+    assert.equal(fix('two_recorders', ['Hotjar', 'Lucky Orange']), 'Keep one.');   // no Clarity to keep
+    assert.equal(fix('two_recorders', ['Hotjar', 'Lucky Orange', 'Microsoft Clarity']), 'Keep Microsoft Clarity. Remove Hotjar and Lucky Orange.');
 });
 
 test('the demo Site health has the tap section: red items first, each reason with where and who', async () => {
@@ -228,7 +355,9 @@ test('the demo Site health has the tap section: red items first, each reason wit
     const t = d.tap;
     assert.ok(t.inp > t.goal && t.trend.length > 1);
     assert.equal(t.items[0].state, 'red');
-    assert.ok(t.items.every((i) => i.key.startsWith('tap_check:') && i.reasons.every((r) => r.fix && r.where && r.who)));
+    assert.ok(t.items.every((i) => i.key.startsWith('tap_check:') && i.reasons.every((r) => r.fix && r.where && r.who && Array.isArray(r.names))));
+    assert.deepEqual(tapSteps(t.items).map((s) => s.key), ['remove', 'one', 'later', 'change']);
+    assert.ok(tapHow(t.items).every((b) => b.timed.length + b.found.length > 0 && b.timed.every((x) => x.name && x.page)));
     assert.ok(t.tools.some((x) => x.needed) && t.tools.some((x) => !x.needed));
 });
 

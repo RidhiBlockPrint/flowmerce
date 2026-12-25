@@ -86,13 +86,13 @@ export function CroEmpty({ title, children, icon = 'inbox' }) {
 /* ------------------------------------------------------------------ date range */
 /** The date range and its comparison, picked like in Shopify Analytics (components/croDates.jsx). `value` is
  * { r, from, to, cmp, cfrom }; onChange gets { r, from, to } from the date picker or { cmp, cfrom } from the
- * comparison picker. */
-export function RangeBar({ value, onChange, today }) {
+ * comparison picker. `tab` names a tab with its own days (lib/cro.js TAB_DATES). */
+export function RangeBar({ value, onChange, today, tab }) {
     const n = rangeDays(value.from, value.to);
     return (<div className="col" style={{ gap: 6 }}>
       <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <DateRangePicker value={value} today={today} onChange={onChange}/>
-        <ComparePicker range={value} value={{ cmp: value.cmp, cfrom: value.cfrom }} today={today} onChange={onChange}/>
+        <DateRangePicker value={value} today={today} onChange={onChange} tab={tab}/>
+        <ComparePicker range={value} value={{ cmp: value.cmp, cfrom: value.cfrom }} onChange={onChange} tab={tab}/>
       </div>
       <div className="muted small">
         {n === 1 ? fmtDate(value.from) : `${fmtDate(value.from)} – ${fmtDate(value.to)} · ${n} days`}

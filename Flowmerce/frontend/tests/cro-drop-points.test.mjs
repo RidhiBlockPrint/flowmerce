@@ -2,6 +2,7 @@
 // CRO Drop points (8 Dec 2026): the demo answer has the server's shape (modules/cro/drop_funnel.py), and the screen's
 // wording helpers say "fewer" and "more" the right way round.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 import { DROP_STATE, DROP_STEPS, industryText, lostText, ordersVsUsual, seenGaps, seenSources, stepInfo } from '../src/lib/cro.js';
@@ -126,13 +127,14 @@ test('the Seen card says plain Google search once every page is read', () => {
 });
 
 test('lost visits read the right way round', () => {
-    assert.equal(lostText(348, DROP_STEPS.added_to_cart.unit), '▼ 348 fewer carts');
-    assert.equal(lostText(-1295, 'product views'), '▲ 1,295 more product views');
+    assert.equal(lostText(348, DROP_STEPS.added_to_cart.unit), '▼ Worse than normal: 348 carts lost');
+    assert.equal(lostText(-1295, 'product views'), '▲ Better than normal: 1,295 extra product views');
+    assert.equal(lostText(1, 'orders'), '▼ Worse than normal: 1 order lost');
     assert.equal(lostText(0, 'orders'), null);
     assert.equal(lostText(null, 'orders'), null);
     assert.equal(ordersVsUsual(8), '8 fewer');
     assert.equal(ordersVsUsual(-4), '4 more');
-    assert.equal(ordersVsUsual(0), 'as usual');
+    assert.equal(ordersVsUsual(0), 'same');
     assert.equal(ordersVsUsual(null), '—');
 });
 
@@ -170,7 +172,7 @@ test('the demo store gets three Industry lines on all devices and one on mobile,
 });
 
 // ----- Phase 4 (9 Dec 2026): the Why of each page -------------------------------------------------------------------
-import { DROP_VERDICT, DROP_WITNESSES, MEASURE_LABEL, measureText, stakeText } from '../src/lib/cro.js';
+import { DROP_VERDICT, DROP_WITNESSES, MEASURE_LABEL, MIN_HISTORY_DAYS, VOTE_LABEL, WITNESS_ASKS, comparedWords, pageAnswer, stakeText, stepText, stepsAnswer, verdictLabel, visitsText, witnessNote } from '../src/lib/cro.js';
 
 test('every page in the list carries its Why: verdict, three votes and money at stake', async () => {
     resetDemo();
@@ -215,7 +217,6 @@ test('money at stake and the figures read plainly', () => {
     assert.equal(stakeText(null), '—');
     assert.equal(stakeText(0), 'none');
     assert.equal(stakeText(123400), '$1,234');
-    assert.equal(measureText({ now: 0.5, usual: 5 }), '0.5% now · usual 5.0%');
     for (const k of ['orders', 'carts', 'engaged', 'rage_clicks', 'dead_clicks', 'quick_backs', 'script_errors']) assert.ok(MEASURE_LABEL[k], k);
 });
 
@@ -232,8 +233,8 @@ test('the step cards use Meta Ads names, with what each counts behind the info m
     assert.deepEqual(Object.values(DROP_STEPS).map((x) => x.label), ['Product view rate', 'Add to cart rate', 'Checkout rate', 'Purchase rate']);
     const { readFileSync } = await import('node:fs');
     const src = readFileSync(new URL('../src/components/croDropPoints.jsx', import.meta.url), 'utf8');
-    // one short line under each number: the count and the usual; last year and the industry only in the info mark
-    assert.match(src, /<span className="s">\{fmtInt\(s\.count\)\} \{step\.unit\} · Usual \{pct\(s\.usual_rate, 1\)\}<\/span>/);
+    // under each number the step in counts, then normal and the verdict; last year and the industry only in the info mark
+    assert.match(src, /<span className="s">\{stepText\(s\)\}<\/span>\r?\n\s*<Against s=\{s\}/);
     assert.match(src, /<span>Sessions <InfoMark /);
     assert.match(src, /<span>Impressions <InfoMark text=\{info\}\/><\/span>/);
     assert.doesNotMatch(src, /last year \{pct|Industry: |showings, not people\.<\/span>/);
@@ -255,4 +256,106 @@ test('Purchase rate\'s info mark names its own source, the checkout benchmark, n
     const url = 'https://www.littledata.io/benchmarks/checkout-completion-rate';
     assert.match(stepInfo('Checkouts that became orders', '70.0%', 'completed_checkout', { industry: 44, ours: 60, url }), /Source: Littledata checkout completion benchmark\.$/);
     assert.doesNotMatch(stepInfo('Product viewers who added to cart', '12.0%', 'added_to_cart', { industry: 5.9, ours: 8, url: 'https://www.littledata.io/benchmarks/home' }), /Source:/);
+});
+
+// ----- Read in 5 seconds (owner, 25 Dec 2026): the answer first, counts beside each %, and "normal" explained ---------
+const step = (key, count, before, rate, usual_rate, state, lost = null) => ({ key, count, before, rate, usual_rate, state, lost });
+
+test('each step says its number in counts, and the answer above names the biggest drop', () => {
+    const steps = [step('viewed_product', 464, 765, 60.7, 63, 'usual'), step('added_to_cart', 1079, 4640, 17, 13.8, 'better', -15), step('reached_checkout', 34, 79, 43, 58.5, 'worse', 12), step('completed_checkout', 18, 34, 52.9, 67.1, 'usual')];
+    assert.deepEqual(steps.map(stepText), ['464 of 765 visits opened a product', '1,079 of 4,640 product viewers added to cart', '34 of 79 carts reached checkout', '18 of 34 checkouts became orders']);
+    assert.deepEqual(stepsAnswer({ steps, worst: 'reached_checkout' }), { bad: true, text: 'Biggest drop: only 34 of 79 carts reached checkout (43.0%). Normal is 58.5%.' });
+    assert.deepEqual(stepsAnswer({ steps: steps.slice(0, 2), worst: null }), { bad: false, text: 'No step is clearly worse than normal.' });
+    // a drop before the visit is said too, never "no step is worse" above a red Impressions line
+    const seen = { search: { state: 'usual' }, ads: { state: 'worse' } };
+    assert.deepEqual(stepsAnswer({ steps: steps.slice(0, 2), worst: null, seen }), { bad: true, text: 'Biggest drop: a smaller share of Meta ads showings led to a visit than normal.' });
+    assert.match(stepsAnswer({ steps, worst: 'reached_checkout', seen }).text, /^Biggest drop: only 34 of 79/);
+});
+
+test('with nothing to judge, the answer never says all is well', () => {
+    const all = (state) => stepsAnswer({ steps: [step('viewed_product', 1, 3, 33, null, state), step('added_to_cart', 0, 1, 0, null, state)], worst: null });
+    assert.deepEqual(all('too_little'), { bad: false, text: 'Too little data to compare' });
+    assert.deepEqual(all('no_usual'), { bad: false, text: 'No normal figures to compare with' });
+});
+
+test('visits a day against normal: fewer, more, the same, none, and no past figures', () => {
+    assert.deepEqual(visitsText({ per_day: 765, usual_per_day: 2025 }), { normal: 'Normal: 2,025 a day', change: '▼ 62% fewer than normal' });
+    assert.deepEqual(visitsText({ per_day: 3, usual_per_day: 1.5 }), { normal: 'Normal: 1.5 a day', change: '▲ 100% more than normal' });
+    assert.equal(visitsText({ per_day: 100, usual_per_day: 100.2 }).change, 'Same as normal');
+    assert.equal(visitsText({ per_day: null, usual_per_day: 40 }).change, '▼ 100% fewer than normal');
+    assert.deepEqual(visitsText({ per_day: 50, usual_per_day: null }), { normal: 'No normal figures to compare with', change: null });
+});
+
+test('a difference too small to be sure of reads "No clear change", never "as usual"', () => {
+    assert.equal(DROP_STATE.usual.label, 'No clear change');
+    assert.equal(VOTE_LABEL.usual, 'No clear change');
+    for (const words of [DROP_STATE, VOTE_LABEL, MEASURE_LABEL, WITNESS_ASKS]) assert.doesNotMatch(JSON.stringify(Object.values(words)), /\busual\b/i);
+    const src = readFileSync(new URL('../src/components/croDropPoints.jsx', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.doesNotMatch(src, /[>"' ][Uu]sual [{a-z(]|vs usual|than usual/);
+    assert.match(src, /<span className="s strong">\{say\(verdictLabel\(why\)\)\}<\/span>/);
+    assert.match(src, /Sales that may be lost: about/);   // one tool alone may have voted worse
+    const view = readFileSync(new URL('../src/views/Cro.jsx', import.meta.url), 'utf8');
+    assert.match(view, /<b>\{d\.normal \? 'Normal' : 'Before'\}<\/b> = \{d\.normal \? 'our average over the 28 days before \('/);
+});
+
+test('the picked page gets its verdict as a sentence, and no data is not "no drop"', () => {
+    const why = (verdict, ...votes) => ({ verdict, votes: { shopify: { vote: votes[0] }, ga4: { vote: votes[1] }, clarity: { vote: votes[2] } } });
+    assert.equal(pageAnswer(why('drop_point', 'worse', 'worse', 'usual')), 'This page has a problem: at least 2 tools say it is worse than normal.');
+    assert.equal(pageAnswer(why('watch', 'worse', 'usual', 'usual')), 'Keep an eye on it: 1 tool says it is worse than normal.');
+    assert.equal(pageAnswer(why('disagree', 'worse', 'better', 'usual')), 'Not sure: 1 tool says worse than normal, another says better.');
+    assert.equal(pageAnswer(why('no_drop', 'usual', 'too_little', 'too_little')), 'No tool shows a clear drop in buying on this page.');
+    assert.equal(pageAnswer(why('no_drop', 'too_little', 'too_little', 'too_little')), 'Not enough data yet to judge this page.');
+    assert.equal(verdictLabel(why('no_drop', 'too_little', 'too_little', 'too_little')), 'Not enough data yet');   // the list says the same
+    assert.equal(verdictLabel(why('no_drop', 'usual', 'too_little', 'too_little')), 'No clear drop');
+    assert.equal(verdictLabel(why('drop_point', 'worse', 'worse', 'usual')), 'Drop point');
+    assert.deepEqual(Object.keys(WITNESS_ASKS), Object.keys(DROP_WITNESSES));
+});
+
+test('a tool that cannot judge says why: no past days, too few of them, or too few visits', () => {
+    assert.equal(witnessNote({ days: 0, vote: 'too_little' }), 'No past figures for this page.');
+    assert.equal(witnessNote({ days: 16, vote: 'too_little' }), 'Has 16 past days; it needs 21 to judge.');
+    assert.equal(witnessNote({ days: 21, vote: 'too_little' }), 'Too little data to compare.');
+    assert.equal(witnessNote({ days: 21, vote: 'usual' }), null);
+    const rule = readFileSync(new URL('../../src/flowmerce/modules/cro/drop_points.py', import.meta.url), 'utf8');
+    assert.match(rule, new RegExp(`^MIN_HISTORY_DAYS = ${MIN_HISTORY_DAYS} `, 'm'));   // the server's own limit
+});
+
+/* "Compare to" on Drop points (owner, 25 Dec 2026): other days than the 28 before are "before", never "normal". */
+test('with other days picked every sentence says "before"', () => {
+    const say = (text) => comparedWords(text, false);
+    assert.equal(comparedWords('Worse than normal', true), 'Worse than normal');
+    assert.equal(say(null), null);
+    assert.equal(say(DROP_STATE.worse.label), 'Worse than before');
+    assert.equal(say(DROP_STATE.no_usual.label), 'No figures to compare with');
+    assert.equal(say('Normal: 3.1%'), 'Before: 3.1%');
+    assert.equal(say(visitsText({ per_day: 50, usual_per_day: 100 }).change), '▼ 50% fewer than before');
+    const funnel = { worst: 'reached_checkout', steps: [{ key: 'reached_checkout', count: 34, before: 79, rate: 43, usual_rate: 60, state: 'worse' }] };
+    assert.equal(say(stepsAnswer(funnel).text), 'Biggest drop: only 34 of 79 carts reached checkout (43.0%). Before, it was 60.0%.');
+    // no part of the tab writes the word past the function
+    const src = readFileSync(new URL('../src/components/croDropPoints.jsx', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const m of src.matchAll(/\b[Nn]ormal\b/g)) {
+        const line = src.slice(src.lastIndexOf('\n', m.index) + 1, src.indexOf('\n', m.index));
+        assert.ok(/say\(|normal[ ,)?}]/.test(line), line);
+    }
+    for (const fn of ['stepsAnswer', 'lostText', 'verdictLabel', 'pageAnswer']) assert.doesNotMatch(src, new RegExp(`\\{${fn}\\(`), fn);
+});
+
+test('a tool compared with fewer days needs fewer of them', () => {
+    assert.equal(witnessNote({ days: 1, need: 1, vote: 'usual' }), null);
+    assert.equal(witnessNote({ days: 1, need: 6, vote: 'too_little' }), 'Has 1 past day; it needs 6 to judge.');
+});
+
+test('the demo compares with the picked days', async () => {
+    const usual = await get('/cro/drop-points?brand=ridhi&compare=usual');
+    assert.equal(usual.normal, true);
+    const day = usual.window.to;
+    const week = await get(`/cro/drop-points?brand=ridhi&from=${day}&to=${day}&compare=previous`);
+    assert.equal(week.normal, false);
+    assert.equal(week.periods.usual.from, week.periods.usual.to);
+    assert.ok(week.periods.usual.to < day);
+});
+
+test("a page's card never shows the answer of other dates or another comparison", () => {
+    const view = readFileSync(new URL('../src/views/Cro.jsx', import.meta.url), 'utf8');
+    assert.match(view, /const answer = picked && !w\.loading && !w\.error && w\.data\?\.path === picked\.path \? w\.data : null;/);
 });

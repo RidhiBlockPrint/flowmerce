@@ -438,6 +438,42 @@ def test_a_script_run_three_times_names_its_tool_and_count() -> None:
     assert reason["evidence"] == "home.js runs 3 times on /"
 
 
+def test_a_script_address_without_a_file_name_is_called_by_its_tool() -> None:
+    twice = [{"file": "googleads.g.doubleclick.net/pagead/viewthroughconversion/1/", "times": 2}]
+    (item,) = items_of({**facts(), "home": home(twice=twice)}).values()
+    (reason,) = item["reasons"]
+    assert reason["names"] == [item["subject"]] == ["Google tags"]
+    assert reason["evidence"] == "Google tags runs 2 times on /"
+
+
+def test_the_screen_gets_what_was_found_as_names_and_time_not_only_a_sentence() -> None:
+    tools = ["Freshworks chat", "GoAffPro", "Shopify chat", "UpPromote (Secomapp)"]
+    f = {
+        **facts([("Freshworks chat", 1054)], elements=3000),
+        "home": home(
+            tools=tools,
+            pixels=[PIXEL_A, PIXEL_B],
+            gtm=["GTM-AAAAA", "GTM-BBBBB"],
+            twice=[{"file": f"{OWN}/cdn/shop/t/1/assets/home.js", "times": 3}],
+            pixel_settings={PIXEL_A: {"state": "read", "automatic_events": True}},
+        ),
+    }
+    reasons = [r for i in tap_checks.checklist(f)["items"] for r in i["reasons"]]
+    assert {r["check"]: r["page"] for r in reasons if r["page"]} == {
+        "heavy_drop": "/collections/quilts"
+    }
+    assert {r["check"]: (r["names"], r["ms"]) for r in reasons} == {
+        "heavy_drop": (["Freshworks chat"], 1054),
+        "two_chats": (["Freshworks chat", "Shopify chat"], None),
+        "auto_events": ([PIXEL_A], None),
+        "two_pixels": (sorted([PIXEL_A, PIXEL_B]), None),
+        "two_gtm": (["GTM-AAAAA", "GTM-BBBBB"], None),
+        "loaded_twice": (["home.js"], None),
+        "two_affiliates": (["GoAffPro", "UpPromote (Secomapp)"], None),
+        "elements": ([], None),
+    }
+
+
 def test_red_items_come_before_amber_ones() -> None:
     got = tap_checks.checklist(facts([("Klaviyo", 120), ("Freshworks chat", 550)]))
     assert [(i["subject"], i["state"]) for i in got["items"]] == [

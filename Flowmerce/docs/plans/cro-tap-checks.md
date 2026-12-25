@@ -228,3 +228,13 @@ Running the finished rules on the saved lab answers and homepages of 16 Dec (bef
 - **Cotton Print Club, red:** Freshworks chat (about 1,054 ms); two Google Tag Manager containers (new finding: CPC has
   two as well); automatic events on its pixel; Clarity about 284 ms; about 6,550 page elements; Propel Replays as a
   second session recorder.
+
+## 11. The card since 25 Dec 2026
+
+The owner asked for a card anyone understands in 5 seconds. Section 3's answer line and checklist are now three big
+figures and up to four steps grouped by what to do (`lib/speed.js` `tapFigures`, `tapSteps`): **Remove** (a slow app we
+do not need, an extra copy of a script, a second recorder beside Clarity), **Keep only one** (affiliate apps, pixels,
+Tag Manager, chats; a slow app that is one of the choices is named here, never also under Remove), **Keep, but load later** (the apps we need, slowest first, as bars) and **Change
+a setting** (Meta automatic events, page size, and any check the screen does not know yet). Amber reasons say "Can wait".
+"How to do it" holds one box per check (`tapHow`): do this, where, who, and what it was found on. The card's title is "Our phone pages react slowly" or
+"... fast enough" instead of "Why taps are slow on phones". The checks and the Action plan cards did not change.

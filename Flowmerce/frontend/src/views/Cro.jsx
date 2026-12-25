@@ -11,8 +11,8 @@ import { tabLabel } from '../lib/routes.mjs';
 import { fmtDate, fmtDateTime, fmtDay, fmtInt, isoDay, timeAgo } from '../lib/format';
 import {
     ADVICE_AREA, AREAS, EFFORT_TONE, IMPACT_TONE, PRIORITY_TONE, RULE_KIND, TABS, storeTimezone,
-    VITALS, areaLabel, conversionScale, effectiveCompare, fmtSpan, plainVital, heatLevel, isRangeKey, money, pct, presetRange, rangeDays, readable, seenGaps, seriesOf, shiftDay, signedPct,
-    signedPts, stripFrom, stripUnit, todayIn,
+    TAB_DATES, VITALS, areaLabel, conversionScale, datesOf, fmtSpan, plainVital, heatLevel, money, pct, rangeDays, readable, seenGaps, seriesOf, shiftDay, signedPct,
+    presetRange, signedPts, stripFrom, stripUnit, tabRange, todayIn,
 } from '../lib/cro';
 import { LineChart } from '../components/charts';
 import { CroEmpty, CroGate, ExplainedError, KpiTile, RangeBar, Seg } from '../components/cro';
@@ -20,8 +20,8 @@ import { RingBody } from '../components/dash';
 import { Gauge } from '../components/motion';
 import { DayStrip, GaugeCard, HealthTile, HeatmapCard, InfoMark, JourneyCard, OrdersCard, SalesTile, TopPagesCard, TrendsRow, VisitsCard } from '../components/croOverview';
 import { FunnelByPage, LandingCompare, PageDive, PagesDaily } from '../components/croLanding';
-import { PageGrid, StepCards, WhyCard } from '../components/croDropPoints';
-import { DateRangePicker } from '../components/croDates';
+import { ComparedWith, PageGrid, StepCards, WhyCard } from '../components/croDropPoints';
+import { ComparePicker, DateRangePicker } from '../components/croDates';
 import { Benchmark, LabTests, RealVisits, TapChecks } from '../components/croSiteHealth';
 import { ClarityLinks, PageAttention } from '../components/croAttention';
 import { VisitorJourney } from '../components/croJourney';
@@ -39,7 +39,7 @@ import { Notice } from '../components/notices';
 import { AssignDialog, TaskChips, TaskStatusSeg, TeamTasksPage, useTaskStatus } from '../components/croTasks';
 import { CompetitorsPage } from '../components/croCompetitors';
 
-const RANGE_TABS = ['overview', 'conversion', 'landing', 'checkout', 'products', 'sales', 'site'];
+const RANGE_TABS = ['overview', 'conversion', 'landing', 'checkout', 'products', 'sales', 'site', 'attention', 'journey', 'clicks'];
 
 export default function Cro() {
     const [sp] = useSearchParams();
@@ -75,20 +75,12 @@ function CroPage({ brand }) {
         }
         setSp(next, { replace: true });
     };
-    const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
-    const r = isRangeKey(sp.get('r')) ? sp.get('r') : 'yesterday';
-    let range = null;
-    if (today) {
-        const fixed = r === 'custom' && isDay(sp.get('from')) && isDay(sp.get('to')) ? { from: sp.get('from'), to: sp.get('to') } : presetRange(r, today);
-        const cmp = sp.get('cmp') || 'previous';   // Shopify's default: the previous period
-        const cfrom = isDay(sp.get('cfrom')) ? sp.get('cfrom') : null;
-        range = { r: r === 'custom' && !sp.get('from') ? 'yesterday' : r, ...fixed, cmp: effectiveCompare(cmp, fixed.from, fixed.to, cfrom), cfrom };
-    }
+    const range = today ? tabRange(tab, (k) => sp.get(k), today) : null;
     // From the date picker ({ r, from, to }; a moving pick keeps only its key) or the comparison picker ({ cmp, cfrom }).
     // The comparison the team chose stays when the dates change, as in Shopify.
     const setRange = (patch) => {
         if ('cmp' in patch) update({ cmp: patch.cmp, cfrom: patch.cmp === 'custom' ? patch.cfrom : null });
-        else if (patch.r && patch.r !== 'custom') update({ r: patch.r === 'yesterday' ? null : patch.r, from: null, to: null, g: null });
+        else if (patch.r && patch.r !== 'custom') update({ r: patch.r === datesOf(tab).r ? null : patch.r, from: null, to: null, g: null });
         // ?g= keeps the strip in weeks or months after a week or month tile is picked; dates from the picker clear it.
         else update({ r: 'custom', from: patch.from, to: patch.to, g: patch.g ?? null });
     };
@@ -114,19 +106,19 @@ function CroPage({ brand }) {
         </>}/>
       <div className="mt-16 col cro-root" style={{ gap: 16 }} key={`${brand}-${rev}`}>
         {RANGE_TABS.includes(tab) ? (settings.error ? <ExplainedError error={settings.error} onRetry={settings.reload}/>
-            : range ? <RangeBar value={range} today={today} onChange={setRange}/> : <LoadingBlock rows={1}/>) : null}
+            : range ? <RangeBar value={range} today={today} onChange={setRange} tab={tab}/> : <LoadingBlock rows={1}/>) : null}
         {/* Report tabs say plainly where their figures come from (2026-11-30): they are the evidence, the plan is the point. */}
-        {RANGE_TABS.includes(tab) && tab !== 'overview' ? (<div className="muted small">
+        {RANGE_TABS.includes(tab) && tab !== 'overview' && !TAB_DATES[tab] ? (<div className="muted small">
           Most figures here match Shopify Analytics. They are the evidence behind the{' '}
           <button type="button" className="link-btn" onClick={() => update({ tab: 'recommendations' })}>Action plan →</button></div>) : null}
         {RANGE_TABS.includes(tab) && !rq ? null
             : tab === 'conversion' ? <ConversionTab rq={rq}/>
               : tab === 'drop-points' ? <DropPointsTab brand={brand} range={range} today={today} onRange={setRange}/>
-              : tab === 'journey' ? <VisitorJourney brand={brand}/>
-              : tab === 'attention' ? <PageAttention brand={brand}/>
+              : tab === 'journey' ? <VisitorJourney key={qs(rq)} rq={rq}/>
+              : tab === 'attention' ? <PageAttention rq={rq}/>
               : tab === 'homepage' ? <HomepageIdeas brand={brand}/>
               : tab === 'interest' ? <CustomerInterest brand={brand}/>
-              : tab === 'clicks' ? <PageClicks brand={brand}/>
+              : tab === 'clicks' ? <PageClicks key={qs(rq)} rq={rq}/>
               : tab === 'landing' ? <LandingTab rq={rq}/>
               : tab === 'site' ? <SiteHealthTab rq={rq}/>
                 : tab === 'checkout' ? <CheckoutTab rq={rq}/>
@@ -660,12 +652,13 @@ const pctChange = (a, b) => (a === null || a === undefined || !b ? null : ((a - 
 /**
  * Drop points (owner, 7-8 Dec 2026; docs/plans/cro-drop-points.md): the funnel from Seen to Bought for the whole store
  * or one picked page, against our usual (the 28 days before) and the same days last year, with the landing pages
- * worst first. One request when the tab opens (/api/cro/drop-points); the device switch and Next ask again. The
- * comparison is fixed, so the tab has the date picker without the comparison picker. Missing sources go to Updates.
+ * worst first. One request when the tab opens (/api/cro/drop-points); the device switch and Next ask again. "Compare
+ * to" (owner, 25 Dec 2026) puts other days in the place of our usual; the words then say "before", not "normal"
+ * (ComparedWith). Missing sources go to Updates.
  */
 const DEVICE_OPTIONS = [{ key: 'all', label: 'All devices' }, { key: 'mobile', label: 'Mobile' }, { key: 'desktop', label: 'Desktop' }, { key: 'tablet', label: 'Tablet' }];
 const DROP_MISSING_TITLE = {
-    usual: 'No usual to compare with', last_year: 'No last-year figures', ads: 'Meta ad impressions not shown',
+    usual: 'Nothing to compare with yet', last_year: 'No last-year figures', ads: 'Meta ad impressions not shown',
     search: 'Google search impressions not shown', ga4: 'GA4 behaviour not shown',
     search_late: 'Google search: last days not in yet', clarity: 'Clarity behaviour not shown',
     clarity_votes: 'Clarity cannot vote yet', money: 'Money at stake not shown', speed: 'Page speed not shown',
@@ -675,22 +668,27 @@ function DropPointsTab({ brand, range, today, onRange }) {
     const [device, setDevice] = useState('all');
     const [offset, setOffset] = useState(0);
     const [picked, setPicked] = useState(null);   // a page row: the cards show its funnel instead of the store's
-    const q = useApi(range ? `/cro/drop-points${qs({ brand, from: range.from, to: range.to, device, offset })}` : null);
+    const asked = range ? { brand, from: range.from, to: range.to, compare: range.cmp, cfrom: range.cmp === 'custom' ? range.cfrom : undefined, device } : null;
+    const q = useApi(asked ? `/cro/drop-points${qs({ ...asked, offset })}` : null);
     // The picked page's Why asks once more: its mobile speed is one more Shopify report, so only that card waits for it.
-    const w = useApi(range && picked ? `/cro/drop-points/why${qs({ brand, from: range.from, to: range.to, device, path: picked.path })}` : null);
-    const answer = picked && w.data?.path === picked.path ? w.data : null;   // useApi keeps the last answer while the next loads
+    const w = useApi(asked && picked ? `/cro/drop-points/why${qs({ ...asked, path: picked.path })}` : null);
+    // useApi keeps the last answer while the next loads, or when it fails: the same page's answer for other dates or
+    // another comparison must not show under these.
+    const answer = picked && !w.loading && !w.error && w.data?.path === picked.path ? w.data : null;
     const pickedWhy = answer?.why;
     const restart = () => { setOffset(0); setPicked(null); };
+    const onDates = (p) => { restart(); onRange(p); };
     return (<>
       <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-        {range ? <DateRangePicker value={range} today={today} onChange={(p) => { restart(); onRange(p); }}/> : null}
+        {range ? <DateRangePicker value={range} today={today} onChange={onDates} tab="drop-points"/> : null}
+        {range ? <ComparePicker range={range} value={{ cmp: range.cmp, cfrom: range.cfrom }} onChange={onDates} tab="drop-points"/> : null}
         <Seg label="Device" options={DEVICE_OPTIONS} value={device} onChange={(d) => { restart(); setDevice(d); }}/>
       </div>
       {range ? <CroGate query={q}>
-        {(d) => (<>
-          <div className="muted small">
+        {(d) => (<ComparedWith periods={d.periods} normal={d.normal}>
+          <div className="drop-note">
             {picked ? <>Funnel of <b>{picked.path === '/' ? 'Homepage' : picked.path}</b> · <button type="button" className="link-btn" onClick={() => setPicked(null)}>Back to the whole store</button></> : 'Whole store'}
-            {` · ${fmtSpan(d.window.from, d.window.to)} vs usual (${fmtSpan(d.periods.usual.from, d.periods.usual.to)})`}
+            {` · ${fmtSpan(d.window.from, d.window.to)}`} · <b>{d.normal ? 'Normal' : 'Before'}</b> = {d.normal ? 'our average over the 28 days before (' : ''}{fmtSpan(d.periods.usual.from, d.periods.usual.to)}{d.normal ? ')' : ''} <InfoMark text="No clear change: the difference is small, or comes from too few visits to be sure of. Too little data to compare: under 30 to judge, now or before."/>
             {!picked && d.industry_source && Object.keys(d.store.industry ?? {}).length ? <> · Industry: <a href={d.industry_source.url} target="_blank" rel="noopener noreferrer">{d.industry_source.label}</a></> : null}
           </div>
           <StepCards funnel={picked ?? d.store} searchPages={d.search_pages}
@@ -701,7 +699,7 @@ function DropPointsTab({ brand, range, today, onRange }) {
           {w.error && picked ? <Notice tone="warn" title="Page speed not shown">{`The page's own check did not answer (${w.error.message ?? 'no reply'}); the list's verdict is shown without its mobile speed.`}</Notice> : null}
           {Object.entries({ ...d.missing, ...(picked ? answer?.missing : null) }).map(([k, msg]) => <Notice key={k} tone="warn" title={DROP_MISSING_TITLE[k] ?? 'Not shown'}>{msg}</Notice>)}
           {d.cut_off ? <Notice tone="info" title="The quietest pages are left out">Shopify gave its first 5,000 page rows for these days; the pages after them have the fewest visits.</Notice> : null}
-        </>)}
+        </ComparedWith>)}
       </CroGate> : <LoadingBlock rows={4}/>}
     </>);
 }

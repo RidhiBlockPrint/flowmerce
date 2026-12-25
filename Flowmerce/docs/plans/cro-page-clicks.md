@@ -112,6 +112,11 @@ These are the days 15 Nov – 12 Dec, add-to-cart clicks per 100 product page vi
   all collections together, not each one.
 - The first read after the day changes takes about 3 s (Ridhi).
 
+## Any dates (owner, 25 Dec 2026)
+The calendar and "Compare to": up to 92 days, ending two days ago. The days compared with come as plain rates in a second
+request ("was 7.1%"), without verdicts; pages with under 100 views then have none. One day is usually too little: on 22 Dec
+2026 no CPC product page had 100 views, and the page says so.
+
 ## Not built yet (planned, needs its own approval)
 
 - Clarity's dead clicks and rage clicks shown on the product pages.

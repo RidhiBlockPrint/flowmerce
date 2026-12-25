@@ -106,6 +106,7 @@ def _outer_parts(value: str) -> list[str]:
 def db(monkeypatch: pytest.MonkeyPatch) -> Iterator[SalesDb]:
     monkeypatch.setattr(checks, "confirmed_for", lambda brand: frozenset())
     monkeypatch.setattr(creator_frame, "confirmed_for", lambda brand: frozenset())
+    monkeypatch.setattr(api, "_now", lambda: NOW)  # the orders are of that week
     monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
     monkeypatch.setenv("INSTAGRAM_CREATOR_WORK", "")
     monkeypatch.setenv("INSTAGRAM_SALES", "on")

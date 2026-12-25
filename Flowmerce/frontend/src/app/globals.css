@@ -1756,32 +1756,38 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .cro-vital .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 650; }
 .cro-vital .v { font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
 .cro-vital .s { font-size: 12px; color: var(--ink-2); }
-/* CRO Drop points (8 Dec 2026): six step cards level in one row, the biggest drop outlined; page grid cells tinted. */
-.drop-steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
-.drop-steps.seen-wide { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.drop-step .v { font-size: 26px; }
+/* CRO Drop points (8 Dec 2026): the answer, then the step cards, the biggest drop outlined; page grid cells tinted. Read in
+   5 seconds (owner, 25 Dec 2026): three roomy cards a row, text in rem so it grows with the reader's own text size. */
+.drop-note { font-size: 1rem; line-height: 1.5; color: var(--ink-2); }
+.drop-answer { margin: 0 0 12px; font-size: clamp(1.25rem, 1.1rem + .6vw, 1.5rem); font-weight: 700; line-height: 1.35; }
+.drop-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+.drop-steps.seen-wide { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.seen-wide .drop-seen { grid-column: 1 / -1; }
+.drop-step { gap: 5px; overflow-wrap: anywhere; }
+.drop-step .top { flex-wrap: wrap; font-size: 1.0625rem; }
+.drop-step .top .lane-chip { font-size: 1rem; }
+.drop-step .s { font-size: 1rem; line-height: 1.4; }
+.drop-step .s.down { color: var(--crit); }
+.drop-step .s.up { color: var(--ok); }
+.drop-step .v, .drop-seen-rate { font-size: 2rem; font-weight: 700; line-height: 1.2; letter-spacing: -.02em; }
 .drop-step.drop-worst { border: 2px solid var(--crit); }
-.seen-wide .drop-seen { grid-column: span 2; }
 .drop-seen-lines { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
-.drop-seen-line { display: flex; flex-direction: column; gap: 3px; }
-.drop-seen-rate { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+.drop-seen-line { display: flex; flex-direction: column; gap: 5px; }
 .drop-grid td.drop-poor { background: var(--crit-soft); }
 .drop-grid td.drop-good { background: var(--ok-soft); }
 .drop-grid tr.drop-picked td { box-shadow: inset 0 2px 0 var(--line), inset 0 -2px 0 var(--line); background-color: var(--surface-2); }
 .drop-grid tr.drop-picked td.drop-poor { background: var(--crit-soft); }
 .drop-grid tr.drop-picked td.drop-good { background: var(--ok-soft); }
-@media (max-width: 1200px) {
-  .drop-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .drop-steps.seen-wide { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .seen-wide .drop-seen { grid-column: 1 / -1; }
+@media (max-width: 68.75em) {   /* 1100px, or wider with bigger text: Seen, then three cards and two */
+  .drop-steps.seen-wide { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .seen-wide > .drop-step:not(.drop-seen) { grid-column: span 2; }
+  .drop-steps.seen-wide > :nth-last-child(-n+2) { grid-column: span 3; }
 }
-/* Narrow screens and phones (owner, 8 Dec 2026: the CEO reads on a phone): two cards a row, Seen and Bought across the
-   full width so no half row is left empty. */
-@media (max-width: 760px) {
-  .drop-steps, .drop-steps.seen-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .drop-steps > .drop-seen, .drop-steps > :last-child { grid-column: 1 / -1; }
-  .drop-step { padding: 12px; }
-  .drop-step .v, .drop-seen-rate { font-size: 22px; }
+/* Phones (owner, 8 Dec 2026: the CEO reads on a phone): one card a row, so each sentence stays on one or two lines. */
+@media (max-width: 47.5em) {
+  .drop-steps, .drop-steps.seen-wide { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .drop-steps.seen-wide > .drop-step { grid-column: 1; }
+  .drop-step { padding: 14px; }
 }
 .drop-grid td.drop-page { max-width: 280px; }
 .cro-vd { display: inline-flex; align-items: center; gap: 5px; font-weight: 650; }
@@ -3235,15 +3241,18 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .vote-dot.worse { background: var(--crit); border-color: var(--crit); }
 .vote-dot.better { background: var(--ok); border-color: var(--ok); }
 .vote-dot.usual { background: var(--faint); border-color: var(--faint); }
-.drop-why-cell { min-width: 240px; }
+.drop-why-cell { min-width: 190px; }
 .drop-why-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.drop-why { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
-.drop-why-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.drop-why-votes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.drop-witness { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
-.drop-witness .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.drop-measure { display: flex; flex-direction: column; gap: 1px; }
-.vote-chip { font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 7px; background: var(--surface-2); color: var(--ink-2); }
+.drop-why { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px; font-size: 1rem; line-height: 1.45; }
+.drop-why-head { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; font-size: 1.125rem; }
+.drop-why-votes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 10px; }
+.drop-witness { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.drop-witness .top { display: flex; align-items: center; gap: 8px; font-size: 1.125rem; }
+.drop-now { width: 100%; border-collapse: collapse; }
+.drop-now th, .drop-now td { padding: 7px 0 7px 12px; border-top: 1px solid var(--line-2); text-align: right; font-weight: 400; vertical-align: top; white-space: nowrap; }
+.drop-now th:first-child { padding-left: 0; text-align: left; white-space: normal; }
+.drop-now thead th { border-top: 0; color: var(--muted); }
+.vote-chip { font-size: 1rem; font-weight: 600; padding: 2px 9px; border-radius: 7px; background: var(--surface-2); color: var(--ink-2); }
 .vote-chip.worse { background: var(--crit-soft); color: var(--crit); }
 .vote-chip.better { background: var(--ok-soft); color: var(--ok); }
 .drop-cause { display: flex; flex-direction: column; gap: 2px; }
@@ -3251,7 +3260,6 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .lane-chip.good { background: var(--ok-soft); color: var(--ok); }
 .lane-chip.warn { background: var(--warn-soft); color: var(--warn); }
 @media (max-width: 760px) {
-  .drop-why-votes { grid-template-columns: minmax(0, 1fr); }
   .drop-why { padding: 12px; }
 }
 
@@ -3824,4 +3832,49 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .ig-eb-paper th, .ig-eb-paper td { border: 1px solid #999; padding: 3pt 4pt; text-align: left; vertical-align: top; }
   .ig-eb-paper tr { break-inside: avoid; }
   .ig-eb-paper section { break-inside: auto; }
+}
+
+/* CRO > Site health: how fast phones react to a tap (owner, 25 Dec 2026: read in 5 seconds; nothing under 16px).
+ * Text is in rem, so it grows with the reader's own browser text size. */
+.tap .card-body { font-size: 1.0625rem; line-height: 1.5; color: var(--ink-2); }
+.tap .card-title { font-size: 1.375rem; }
+.tap p { margin: 14px 0 0; }
+.tap ul { list-style: none; margin: 0; padding: 0; }
+.tap-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.tap-box { padding: 12px 16px; border-radius: 10px; background: var(--surface-3); color: var(--ink); }
+.tap-box.ok { background: var(--ok-soft); color: var(--ok); }
+.tap-box.crit { background: var(--crit-soft); color: var(--crit); }
+.tap-big { font-size: clamp(1.625rem, 1.3rem + 1vw, 2.125rem); font-weight: 700; line-height: 1.25; }
+.tap-step h3 { display: flex; align-items: center; gap: 10px; margin: 24px 0 8px; font-size: 1.25rem; font-weight: 650; color: var(--ink); }
+.tap-n { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-contrast); font-size: 1rem; flex: none; }
+.tap-step p { margin: 0 0 8px; }
+.tap-step li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line-2); overflow-wrap: anywhere; }
+.tap-what { font-size: 1.125rem; font-weight: 600; color: var(--ink); }
+.tap-who { flex: none; max-width: 45%; padding: 3px 10px; border-radius: 8px; background: var(--surface-3); color: var(--ink); font-size: 1rem; }
+.tap-step li.tap-bar { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) 5.5rem; align-items: center; padding: 8px 0; border: 0; color: var(--ink); }
+.tap-track { height: 12px; border-radius: 6px; background: var(--surface-3); overflow: hidden; }
+.tap-track > span { display: block; height: 100%; border-radius: 6px; background: var(--saffron); }
+.tap-ms { text-align: right; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lane-chip.tap-wait { font-size: 1rem; vertical-align: 1px; }
+.tap-how { margin-top: 20px; }
+.tap-how summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+.tap-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr)); gap: 14px; margin-top: 14px; grid-auto-flow: dense; }
+.tap-card.wide { grid-column: 1 / -1; }
+.tap-card { padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.tap-card h3 { margin: 0 0 10px; font-size: 1.1875rem; font-weight: 700; color: var(--ink); }
+.tap-card dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; }
+.tap-card dt { color: var(--muted); }
+.tap-card dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.tap-card .tap-do { font-weight: 600; }
+.tap-times { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 10px 24px; }
+.tap-times > div > div { color: var(--ink-2); }
+@media (max-width: 640px) {
+  .tap-card dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .tap-card dd { margin-bottom: 10px; }
+  .tap-boxes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tap-box:nth-child(3) { grid-column: 1 / -1; }
+  .tap-step li { flex-direction: column; gap: 6px; }
+  .tap-who { max-width: 100%; }
+  .tap-step li.tap-bar { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+  .tap-track { grid-column: 1 / -1; grid-row: 2; }
 }

@@ -2,6 +2,61 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-25 (CRO > Page attention for someone who knows nothing about it)
+
+### Changed
+- Page attention starts with the answer in one sentence ("4 pages need a look: visitors click, then come straight back" or
+  "Nothing to fix"), then three plain questions with their answers, then the pages to check with what to do (owner, 25 Dec 2026).
+- All pages are in one table of four columns, busiest first; scroll, time, code errors and the days before open under a page's name.
+  "Quick backs", "Rage clicks" and "Dead clicks" are now said in plain words; Clarity's names stay behind the info marks.
+
+### Added
+- A page is set beside the pages like it (product lists with product lists, product pages with product pages) and named only when it
+  is clearly worse, by more than chance and at least 5 points. Before, a page with 26 counted visits could top the list by luck.
+- `/api/cro/page-attention` also gives `kind`, `beside`, `totals` and `totals_before`. Same one request and stored rows; no SQL,
+  no setting. Way back: revert the commit.
+
+## 2026-12-25 (CRO: calendar and "Compare to" on four pages)
+
+### Added
+- Drop points, Page attention, Visitor journey and Page clicks have the shared calendar and "Compare to" (owner, 25 Dec 2026).
+  They open as before: yesterday against the 28 days before, 7 days, 28 days, and 28 days ending two days ago. Limits: Page
+  attention from 7 Dec 2026 (Clarity's first day) and 31 days, Page clicks 92 days ending two days ago (GA4 settles late).
+- Drop points: other days than the 28 before are called "before", not "normal". Visitor journey shows each figure with the
+  earlier one ("▲ from 3.1%", grey: not tested for chance). Page clicks shows "was 7.1%", and "Too little data" when no page has
+  enough views, where it said no page was weak.
+- `/api/cro/journey/product` (GA4's step alone, as it can take half a minute; the page does not wait for it),
+  `/api/cro/journey?part=before` and `/api/cro/page-clicks/before`. `cro/kept.py` keeps the few latest answers for picked dates.
+
+### Changed
+- `/api/cro/journey` answers for the range asked; without a stored read of exactly those days it reads Shopify now. "Week by
+  week" and "Changes we made" keep their own days. No SQL, no setting, no new background job. Way back: revert the commit.
+
+## 2026-12-25 (CRO > Drop points reads in 5 seconds)
+
+### Changed
+- The step cards start with the answer in one sentence ("Biggest drop: only 34 of 79 carts reached checkout"), and each card says
+  its % in counts. "Usual" is now "normal", explained above the cards with its dates (owner, 25 Dec 2026).
+- "As usual" is now "No clear change": the old words also covered big differences on too few visits to be sure of.
+- A picked page's Why card gives its verdict as a sentence, the question each tool answers, and Now beside Normal. Text is 16px
+  or more and grows with the browser's own text size. Same figures, rules and requests; no SQL or setting. Way back: revert the commit.
+
+## 2026-12-25 (Tests: Instagram > Sales keeps its own day)
+
+### Fixed
+- Three Instagram > Sales tests failed from 25 Dec 2026: their orders are of 18 Dec, but the routes counted the last 7 days from
+  the real clock. The tests now set the day themselves. Tests only; the app is unchanged.
+
+## 2026-12-25 (CRO > Site health: the phone tap card reads in 5 seconds)
+
+### Changed
+- "Why taps are slow on phones" is now "Our phone pages react slowly" (or "fast enough"): three big figures (ours, Google's limit,
+  competitors faster than us), then up to four steps in the order to do them: Remove, Keep only one, Keep but load later,
+  Change a setting (owner, 25 Dec 2026: "anyone ... can understand in 5 sec"). Text is 16px or more and grows with
+  the browser's own text size. "How to do it" holds one box per fix (do this, where, who, found on), each said once. Same checks, figures and Action plan cards; no new request, SQL or setting.
+- `/api/cro/site-health`: each tap reason also carries `names` (what was found), `ms` and `page`. A script
+  address without a file name (CPC's Google Ads tag) is called by its tool; it showed no name before. Way back: revert the commit.
+
 ## 2026-12-23 (Shipping > Send to Amazon: refunded orders, addresses in the log)
 
 ### Fixed
