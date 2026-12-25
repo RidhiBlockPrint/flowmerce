@@ -101,13 +101,9 @@ test('Visitor journey and Page attention: Meta names and sessions, the source no
     assert.match(j, /The other rates are out of all Shopify sessions\./);
     assert.doesNotMatch(j, /Each rate is out of all sessions/);
     const a = comp('croAttention');
-    assert.match(a, /<th style=\{TEXT\}>Page<\/th><th className="r" style=\{TEXT\}>Sessions<\/th>/);   // 15px since 17 Dec 2026
-    assert.match(a, />Scroll depth<\/th>/);
-    assert.match(a, /Too few sessions on this device to rank/);   // the few flag is per device (lib/cro.js attentionRows)
-    const help = read('lib/cro.js');
-    assert.match(help, /key: 'rage_clicks', label: 'Rage clicks', help: 'Sessions with fast repeated clicks/);
-    assert.match(a, /Page attention <InfoMark text=\{`From Microsoft Clarity\./);
-    assert.doesNotMatch(a, /Script errors mostly come from apps[^`]*<\/div>/);
+    // Page attention itself speaks to someone who knows nothing about it: tests/cro-attention-simple.test.mjs
+    assert.match(a, /<InfoMark text=\{`From Microsoft Clarity, once a day\./);
+    assert.doesNotMatch(a, /Quick backs|Rage clicks|Dead clicks|Script errors|Scroll depth/);
 });
 
 test('Customer interest, Homepage ideas, Competitors and Team tasks: the long lead lines behind info marks, 15 px text', () => {

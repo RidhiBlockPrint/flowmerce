@@ -925,15 +925,21 @@ function demoAttention(brand, to, picked = null) {
   const verdicts = (all) => ({ all, mobile: all, desktop: { verdict: 'same', problems: same }, tablet: { verdict: 'too_few', problems: { rage_clicks: 'too_few', dead_clicks: 'too_few', quick_backs: 'too_few' } } });
   const worse = { verdict: 'worse', problems: { ...same, quick_backs: 'worse' } };
   const better = { verdict: 'better', problems: { ...same, quick_backs: 'better' } };
-  const page = (path, visits, quick, rage, dead, was, change) => ({ path, devices: devices(visits, quick, rage, dead), before: devices(...was), change, fewer_now: false });
+  // Beside the pages like it (cro/attention.py set_beside): made-up rates of the other product lists and product pages.
+  const beside = (kind, clear) => Object.fromEntries(['all', 'mobile', 'desktop', 'tablet'].map((k) => [k, { rage_clicks: null, dead_clicks: null,
+    quick_backs: k === 'tablet' || kind === 'home' ? null : { went: kind === 'list' ? 178 : 40, of: 890, rate: kind === 'list' ? 0.2 : 0.0449, clear: clear && k !== 'desktop' } }]));
+  const page = (path, kind, visits, quick, rage, dead, was, change, clear = false) => ({ path, kind, devices: devices(visits, quick, rage, dead), before: devices(...was), change, fewer_now: false, beside: beside(kind, clear) });
   const day = (n) => shiftDate(to, n);
   const span = ({ from, to: end }) => ({ from, to: end, days: rangeDays(from, end), missing: [] });
   const cur = picked ?? { from: day(-6), to, n: 7, base: { from: day(-13), to: day(-7) } };
   const on = Boolean(cur.base);
+  const calm = verdicts({ verdict: 'same', problems: same });
+  const listed = [page('/', 'home', 512, 0.12, 0, 0.002, [498, 0.21, 0, 0.002], verdicts(better)), page('/collections/quilts', 'list', 388, 0.33, 0, 0.003, [402, 0.32, 0, 0.003], calm, true),
+    page('/collections/sale', 'list', 164, 0.42, 0, 0.006, [150, 0.24, 0, 0.006], verdicts(worse), true), page('/products/demo-indigo-quilt', 'product', 97, 0.05, 0, 0, [91, 0.06, 0, 0], calm)];
+  const sums = (side) => Object.fromEntries(['all', 'mobile', 'desktop', 'tablet'].map((k) => [k, Object.fromEntries(['quick_backs', 'rage_clicks', 'dead_clicks', 'script_errors'].map((x) =>
+    [x, { went: listed.reduce((n, p) => n + p[side][k].problems[x].went, 0), of: listed.reduce((n, p) => n + p[side][k].problems[x].of, 0) }]))]));
   return { brand, days: cur.n, min_visits: 30, from: cur.from, to: cur.to, more: 0, too_few: 212, home: brand === 'cpc' ? 'cpc.example' : 'ridhi.example', clarity: DEMO_CLARITY, notes: {},
-    pages: [page('/collections/sale', 164, 0.42, 0.02, 0.05, [150, 0.24, 0.02, 0.05], verdicts(worse)), page('/collections/quilts', 388, 0.31, 0.01, 0.03, [402, 0.30, 0.01, 0.03], verdicts({ verdict: 'same', problems: same })),
-      page('/', 512, 0.24, 0, 0.02, [498, 0.33, 0, 0.02], verdicts(better)), page('/products/demo-indigo-quilt', 97, 0.12, 0.03, 0, [91, 0.13, 0.03, 0], verdicts({ verdict: 'same', problems: same }))]
-      .map((p) => (on ? p : { path: p.path, devices: p.devices })),
+    pages: listed.map((p) => (on ? p : { path: p.path, kind: p.kind, devices: p.devices, beside: p.beside })), totals: sums('devices'), totals_before: on ? sums('before') : null,
     counts: !on ? null : { all: { worse: 1, better: 1 }, mobile: { worse: 1, better: 1 }, desktop: { worse: 0, better: 0 }, tablet: { worse: 0, better: 0 } },
     compare: { on, min_days: Math.ceil((cur.n * 5) / 7), this: span(cur), before: on ? span(cur.base) : null, starts: null },
     changed: { '/collections/sale': [{ date: day(-4), change: 'New top banner, the sale price moved below it' }] } };

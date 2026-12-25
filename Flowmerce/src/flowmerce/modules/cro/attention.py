@@ -1,5 +1,5 @@
 """CRO Page attention (owner, managers' meeting of 10 Dec 2026; docs/plans/cro-journey.md part 1):
-per landing page and device, how visitors behave on it in Microsoft Clarity's figures, worst first.
+per landing page and device, how visitors behave on it in Microsoft Clarity's figures.
 Built only from the Clarity rows behaviour.py already stores each day: no call to Clarity here.
 
 Per page and device over the last DAYS stored days: Clarity's visits, the share of visits with a
@@ -22,6 +22,15 @@ is compared only with at least MIN_DAYS stored days (owner: 5 of 7). The answer 
 (`kept_for_tab`): for the store's day once yesterday's Clarity read is stored, otherwise one hour,
 because the shared page answers are forgotten at every order sync.
 
+Similar pages (owner, 25 Dec 2026: "understood in 5 seconds"; docs/plans/cro-attention-simple.md): a
+page is also set beside the other pages like it (`beside`). People come straight back from a
+product list far more often than from a product page (about 20% against 4%), so quick backs are
+compared within a kind (PAGE_KINDS); rage and dead clicks, rare on every page, against all other
+pages. "clear" needs CHANCE after the same correction, MIN_WENT visits with the problem,
+MIN_GAP more than the others together and than the middle one of them (one busy page must not set
+what is normal), and MIN_OTHERS other pages, so a page is named only for a difference worth opening
+it for. `totals` add every page read, quiet ones too: a visitor counts once on each page seen.
+
 Any dates (owner, 25 Dec 2026: the calendar and "Compare to" on this page): up to MAX_DAYS days
 against the days picked to compare with, or against none. Each side then needs the same share of its
 days stored as the week does (min_days: 5 of 7, rounded up). The last 7 days against the 7 before
@@ -43,6 +52,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from datetime import date, timedelta
+from statistics import median
 from typing import Any
 
 from ..seo.config import config
@@ -61,8 +71,8 @@ log = logging.getLogger(__name__)
 Days = tuple[date, date]
 
 DAYS = 7  # stored Clarity days shown when the page opens (Clarity has figures from 7 Dec 2026)
-MIN_VISITS = 30  # Clarity visits over the days before a page is ranked
-SHOWN = 50  # pages listed at most (worst first)
+MIN_VISITS = 30  # Clarity visits over the days before a page is judged
+SHOWN = 50  # pages listed at most (busiest first)
 READ_PAGES = 8  # 1,000 rows each; a week is about 2,500 rows (page, page x device), two about 5,000
 MAX_DAYS = 31  # days a person can pick at once (31 against 31 is about 22,000 rows)
 ROWS_A_DAY = 600  # a store's most rows a day the read allows for (Ridhi stores about 360)
@@ -74,9 +84,15 @@ KEEP_SECONDS = 3600.0  # an answer made before yesterday's Clarity read is store
 # skips a row; newest first, so a cut drops the oldest days.
 ORDER = "window_start.desc,page_url.asc,device.asc"
 DEVICES = ("all", "mobile", "desktop", "tablet")
-# Ranked on these (a visitor stuck or leaving); script errors are shown but mostly come from apps
-# and tracking tags, so they do not rank a page.
+# Judged on these (a visitor stuck or leaving); script errors are shown but mostly come from apps
+# and tracking tags, so they never name a page.
 RANKED_BY = ("rage_clicks", "dead_clicks", "quick_backs")
+# A page set beside the pages like it: which kinds are compared among themselves, and when a
+# difference is worth naming the page for (see the header).
+PAGE_KINDS = ("list", "product")
+MIN_WENT = 5
+MIN_GAP = 0.05
+MIN_OTHERS = 3
 PROJECT_ID = re.compile(r"^[a-z0-9]{6,20}$")
 CLARITY_HOME = "https://clarity.microsoft.com/projects/view/"
 # Only the Clarity blocks this screen uses, so a week of rows stays small.
@@ -126,11 +142,66 @@ def figures(rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def worst(page: dict[str, Any]) -> float:
-    """The page's worst share of visits with a rage click, a dead click or a quick back (0 when it
-    has none) (pure)."""
-    probs = page["devices"]["all"]["problems"]
-    return max((probs[k]["rate"] or 0.0) for k in RANKED_BY)
+def page_kind(path: str) -> str:
+    """'product' (a product page, also inside a collection's address), 'list' (a collection or the
+    search results: a list of products), 'home', else 'other' (also the index of collections)
+    (pure)."""
+    parts = [p for p in path.split("/") if p]
+    if not parts:
+        return "home"
+    if "products" in parts[:-1]:
+        return "product"
+    listing = parts[0] == "search" or (parts[0] == "collections" and len(parts) > 1)
+    return "list" if listing else "other"
+
+
+def set_beside(pages: list[dict[str, Any]]) -> None:
+    """Set each page's `kind` and `beside`: per device and figure of RANKED_BY, the other pages
+    like it together ({went, of, rate, clear}), None for a page with nothing to be set beside
+    (under MIN_VISITS in its own base, or fewer than MIN_OTHERS other pages with that base). A
+    problem nobody had on either side is not a test, so it does not weaken the correction."""
+    for p in pages:
+        p["kind"] = page_kind(p["path"])
+        p["beside"] = {d: dict.fromkeys(RANKED_BY) for d in DEVICES}
+    for d in DEVICES:
+        tests: list[tuple[dict[str, Any], dict[str, Any], float, float]] = []
+        for k in RANKED_BY:
+            judged = [p for p in pages if p["devices"][d]["problems"][k]["of"] >= MIN_VISITS]
+            for p in judged:
+                if k == "quick_backs" and p["kind"] not in PAGE_KINDS:
+                    continue
+                others = [
+                    o["devices"][d]["problems"][k]
+                    for o in judged
+                    if o is not p and (k != "quick_backs" or o["kind"] == p["kind"])
+                ]
+                if len(others) < MIN_OTHERS:
+                    continue
+                went, of = sum(o["went"] for o in others), sum(o["of"] for o in others)
+                a = p["devices"][d]["problems"][k]
+                near = {"went": went, "of": of, "rate": round(went / of, 4), "clear": False}
+                p["beside"][d][k] = near
+                if a["went"] or went:
+                    normal = max(went / of, median(o["went"] / o["of"] for o in others))
+                    gap = a["went"] / a["of"] - normal
+                    tests.append((a, near, gap, chance(a["went"], a["of"], went, of)))
+        for (a, near, gap, _), c in zip(tests, corrected([t[3] for t in tests]), strict=True):
+            near["clear"] = c < CHANCE and a["went"] >= MIN_WENT and gap >= MIN_GAP
+
+
+def stands_out(page: dict[str, Any]) -> bool:
+    """Whether the page is clearly worse than the pages like it on any device (pure)."""
+    return any(b and b["clear"] for per in page["beside"].values() for b in per.values())
+
+
+def totals(by: dict[str, dict[str, list[dict[str, Any]]]]) -> dict[str, dict[str, dict[str, int]]]:
+    """Per device, how many page visits had each problem, of how many, over every page read. Clarity
+    counts sessions per page, so a visitor who saw three pages counts three times (pure)."""
+    out: dict[str, dict[str, dict[str, int]]] = {}
+    for d in DEVICES:
+        shares = dp.clarity_shares([r for page in by.values() for r in page.get(d, [])])
+        out[d] = {k: {"went": s.went, "of": s.of} for k, s in shares.items()}
+    return out
 
 
 def by_page(rows: Iterable[dict[str, Any]]) -> dict[str, dict[str, list[dict[str, Any]]]]:
@@ -149,14 +220,16 @@ def by_page(rows: Iterable[dict[str, Any]]) -> dict[str, dict[str, list[dict[str
 def rank(
     rows: list[dict[str, Any]], before: list[dict[str, Any]] | None = None
 ) -> dict[str, Any]:
-    """The pages, worst first, each with its figures for all devices together and per device; pages
-    with fewer than MIN_VISITS visits are only counted (`too_few`) (pure).
+    """The pages, busiest first, each with its figures for all devices together and per device, set
+    beside the pages like it (set_beside); pages with fewer than MIN_VISITS visits are only counted
+    (`too_few`), but are in `totals` (and `totals_before`) (pure).
 
     With `before` (the week before), each page also gets its figures that week (`before`) and the
     judged change per device (`change`, see judge); a page busy only the week before stays listed
     (`fewer_now`), after the others, so a page whose visits collapsed does not vanish. `counts`
     holds, per device, the pages that got worse or better, worked out before the list is cut;
-    pages that got worse or better are always listed."""
+    pages that got worse or better, or are clearly worse than the pages like them, are always
+    listed."""
     now, old = by_page(rows), by_page(before or [])
     paths = set(now) | (set(old) if before is not None else set())
     pages: list[dict[str, Any]] = []
@@ -177,20 +250,22 @@ def rank(
             continue
         pages.append(page)
     counts = judge(pages) if before is not None else None
+    set_beside(pages)
     pages.sort(
         key=lambda p: (
             bool(p.get("fewer_now")),
-            -worst(p),
             -p["devices"]["all"]["visits"],
             p["path"],
         )
     )
-    shown = [p for n, p in enumerate(pages) if n < SHOWN or changed(p)]
+    shown = [p for n, p in enumerate(pages) if n < SHOWN or changed(p) or stands_out(p)]
     return {
         "pages": shown,
         "more": len(pages) - len(shown),
         "too_few": too_few,
         "counts": counts,
+        "totals": totals(now),
+        "totals_before": totals(old) if before is not None else None,
     }
 
 
@@ -404,7 +479,7 @@ def _both(c: SupabaseClient, store_id: str, cur: Days, base: Days | None) -> lis
 def for_tab(
     brand: str, store: str, today: date, picked: tuple[Days, Days | None] | None = None
 ) -> dict[str, Any]:
-    """The Page attention view: days shown, ranked pages, the store's web address (for the copied
+    """The Page attention view: days shown, the pages, the store's web address (for the copied
     page address), the Clarity links and `notes` for the Updates drawer. `picked` holds the days to
     show and the days to compare with (None: no comparison); without it, the last week against the
     week before. Never raises."""
@@ -420,6 +495,8 @@ def for_tab(
         "from": None,
         "to": None,
         "counts": None,
+        "totals": None,
+        "totals_before": None,
         "compare": None,
         **link_info(brand),
         "notes": {},

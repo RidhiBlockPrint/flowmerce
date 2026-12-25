@@ -824,10 +824,10 @@ def _at_most(cur: Days, most: int) -> None:
 
 def page_attention(brand: str, rq: RangeQuery) -> dict[str, Any]:
     """Page attention: Clarity's stored figures per page and device over the picked days (when the
-    page opens: the last week) against the days picked to compare with, worst first, with the Open
-    in Clarity links (attention.py; no call to Clarity; kept per store and dates). `changed` holds
-    the pages the team marked as changed in those days (page_changes), read on every open (5
-    minutes kept) so a new mark shows at once."""
+    page opens: the last week) against the days picked to compare with, busiest first, each beside
+    the pages like it, with the Open in Clarity links (attention.py; no call to Clarity; kept per
+    store and dates). `changed` holds the pages the team marked as changed in those days
+    (page_changes), read on every open (5 minutes kept) so a new mark shows at once."""
     store, tz, now, p = _plan(brand, rq)
     today = _today(tz, now)
     cur, base = _windows(p, today)

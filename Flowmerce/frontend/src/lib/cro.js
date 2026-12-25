@@ -699,12 +699,13 @@ export function fitInside(panel, area, gap = 16) {
  * in plain words. The figures come from /api/cro/page-attention (cro/attention.py) and /api/cro/journey
  * (cro/journey.py); these are only their words and formats. */
 
-/** Clarity's problems on a page, in the order the table shows them. Script errors are shown, never ranked. */
+/** Clarity's problems on a page in plain words (owner, 25 Dec 2026: read by someone who knows nothing about them);
+ * `help` gives Clarity's own name. Script errors are shown, never a reason to name a page. */
 export const ATTENTION_PROBLEMS = [
-    { key: 'quick_backs', label: 'Quick backs', help: 'Sessions that left for another page and came straight back: the page did not give what they expected.' },
-    { key: 'rage_clicks', label: 'Rage clicks', help: 'Sessions with fast repeated clicks on one spot: something did not respond.' },
-    { key: 'dead_clicks', label: 'Dead clicks', help: 'Sessions with a click on something that is not a link or a button.' },
-    { key: 'script_errors', label: 'Script errors', help: 'Sessions where a script on the page failed, often an app or a tracking tag. Shown, not ranked.' },
+    { key: 'quick_backs', label: 'Came straight back', help: 'Clarity calls this a quick back: someone opened another page and returned within moments.' },
+    { key: 'dead_clicks', label: 'Clicked something that did nothing', help: 'Clarity calls this a dead click: a click on something that is not a link or a button.' },
+    { key: 'rage_clicks', label: 'Clicked one spot again and again', help: 'Clarity calls this a rage click: many fast clicks on one spot, because it did not respond.' },
+    { key: 'script_errors', label: 'Errors in the page\'s code', help: 'Clarity calls this a script error. It mostly comes from apps and tracking tags, so it never puts a page on the list.' },
 ];
 export const ATTENTION_DEVICES = [{ key: 'all', label: 'All devices' }, { key: 'mobile', label: 'Phones' }, { key: 'desktop', label: 'Computers' }, { key: 'tablet', label: 'Tablets' }];
 export const JOURNEY_DEVICE = { mobile: 'Phones', desktop: 'Computers', tablet: 'Tablets' };
@@ -742,25 +743,126 @@ export function withProduct(j, step) {
     return { ...j, ga4: true, all: { ...j.all, ...(step.all ?? none) }, devices: j.devices.map(join(step.devices)), landing_pages: j.landing_pages.map(join(step.landing_pages)) };
 }
 
-/** The ranked problems (script errors are shown, never ranked; as cro/attention.py RANKED_BY). */
+/** The problems a page is judged on (script errors are only shown; as cro/attention.py RANKED_BY). */
 const ATTENTION_RANKED = ['rage_clicks', 'dead_clicks', 'quick_backs'];
 
 /**
- * Page attention's rows for one device, worst first on that device's own figures (the server ranks on all devices
- * together): its worst share of quick backs, rage and dead clicks, then busiest, then by path. Pages with fewer than
- * `minVisits` visits on that device come last, busiest first, marked `few` (their shares say little).
+ * Page attention's rows for one device, busiest first. `look` holds why a page needs a look (attentionLook), empty when it
+ * does not; `few` marks a page with fewer than `minVisits` visits on that device, or counted by Clarity for coming back (its shares say little).
  */
 export function attentionRows(pages, device, minVisits, filter = 'all') {
     const rows = pages.map((p) => {
-        const f = p.devices[device];
-        const worst = Math.max(...ATTENTION_RANKED.map((k) => f.problems[k]?.rate ?? 0));
-        const change = p.change?.[device] ?? null;
-        return { path: p.path, f, before: p.before?.[device] ?? null, change, fewerNow: Boolean(p.fewer_now), worst, few: f.visits < minVisits, moved: moved(f, p.before?.[device], change) };
+        const row = { path: p.path, kind: p.kind, f: p.devices[device], before: p.before?.[device] ?? null, beside: p.beside?.[device] ?? null,
+            change: p.change?.[device] ?? null, fewerNow: Boolean(p.fewer_now) };
+        return { ...row, few: row.f.visits < minVisits || (row.f.problems.quick_backs?.of ?? 0) < minVisits, moved: moved(row.f, row.before, row.change), look: attentionLook(row) };
     });
-    const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-    if (filter === 'worse' || filter === 'better')
-        return rows.filter((r) => r.change?.verdict === filter).sort((a, b) => (filter === 'worse' ? b.moved - a.moved : a.moved - b.moved) || byPath(a, b));
-    return rows.sort((a, b) => (a.few - b.few) || (a.few ? 0 : b.worst - a.worst) || (b.f.visits - a.f.visits) || byPath(a, b));
+    return filter === 'all' ? rows.sort((a, b) => (b.f.visits - a.f.visits) || byPath(a, b)) : attentionMoved(rows, filter);
+}
+
+const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+/** The rows that got worse (or better), the biggest change first. */
+function attentionMoved(rows, verdict) {
+    return rows.filter((r) => r.change?.verdict === verdict).sort((a, b) => Math.abs(b.moved) - Math.abs(a.moved) || byPath(a, b));
+}
+
+/** Why a page needs a look, the most visits lost first: each problem judged clearly above the pages like it or above the
+ * days before, as { k, similar, before, extra }: the rates it is set against (null when not the reason), and how many visits
+ * more than that had the problem. */
+export function attentionLook({ f, before, beside, change }) {
+    return ATTENTION_RANKED.map((k) => {
+        const p = f.problems[k];
+        const similar = beside?.[k]?.clear ? beside[k].rate : null;
+        const was = change?.problems[k] === 'worse' ? before.problems[k].rate : null;
+        const over = [similar, was].filter((r) => r !== null).map((r) => p.went - p.of * r);
+        return over.length ? { k, similar, before: was, extra: Math.max(...over) } : null;
+    }).filter(Boolean).sort((a, b) => b.extra - a.extra);
+}
+
+/** The rows that need a look, the most visits lost first. */
+export function attentionChecks(rows) {
+    return rows.filter((r) => r.look.length).sort((a, b) => b.look[0].extra - a.look[0].extra || byPath(a, b));
+}
+
+const BACK_JUDGED = ['same', 'better', 'worse'];
+/** The page's answer in one sentence for the device shown, and what it means: { title, sub, tone }. */
+export function attentionAnswer(rows, device) {
+    const on = VIEW_WORD[device] ?? '';
+    const checks = attentionChecks(rows);
+    if (checks.length) {
+        const back = checks.every((r) => r.look[0].k === 'quick_backs');
+        const clicks = checks.every((r) => r.look[0].k !== 'quick_backs');
+        const n = checks.length;
+        return { tone: 'crit', title: `${n} page${n === 1 ? ' needs' : 's need'} a look${on}${back ? ': visitors click, then come straight back' : clicks ? ': visitors click there and nothing happens' : ''}`,
+            sub: clicks ? 'They click on something that is not a link, or that does not respond.' : 'Coming straight back usually means that what they opened was not what they wanted.' };
+    }
+    const beside = rows.filter((r) => r.beside?.quick_backs), compared = rows.filter((r) => BACK_JUDGED.includes(r.change?.problems.quick_backs));
+    const judged = new Set([...beside, ...compared]).size;
+    if (!judged) return { tone: null, title: `Too few visits${on} to say`, sub: 'Pick more days, or All devices.' };
+    const than = [beside.length ? 'the pages like it' : '', compared.length ? 'before' : ''].filter(Boolean).join(', or than ');
+    const most = judged * 2 >= rows.length;   // "Nothing to fix" is not said from a few pages
+    return { tone: most ? 'ok' : null, title: most ? `Nothing to fix${on}: no page stands out` : `No page stands out${on}, but most have too few visits`, sub: `${judged} of ${rows.length} page${rows.length === 1 ? '' : 's'} had enough visits to judge. None is clearly worse than ${than}.` };
+}
+
+/** The three questions under the answer, for the device shown: [{ key, ask, answer, line, tone }]. The first two add every
+ * page read, so they count page visits: a visitor counts once on each page seen. */
+export function attentionTiles(d, device, rows) {
+    const now = d.totals?.[device], was = d.totals_before?.[device];
+    if (!now) return [];
+    const FEW = 'Too few visits to say';
+    const enough = (x) => Boolean(x && x.of >= d.min_visits);
+    const rate = (x) => x.went / x.of;
+    const { quick_backs: back, dead_clicks: dead, rage_clicks: rage } = now;
+    const named = rows.filter((r) => r.look.some((l) => l.k !== 'quick_backs')).length;
+    const rare = Math.max(rate(dead), rage.of ? rate(rage) : 0) < 0.01;
+    const c = d.compare?.on ? d.counts?.[device] : null;
+    const judged = rows.some((r) => BACK_JUDGED.includes(r.change?.verdict));
+    const names = (v) => {
+        const all = attentionMoved(rows, v).map((r) => attentionName(r.path));
+        return `${v === 'worse' ? 'Worse' : 'Better'}: ${all.slice(0, 2).join(', ')}${all.length > 2 ? ` and ${all.length - 2} more` : ''}`;
+    };
+    const both = (f) => [c.worse ? f('worse') : '', c.better ? f('better') : ''].filter(Boolean);
+    const change = !c ? ['Not compared', 'No earlier days to set these beside.'] : !judged ? [FEW, 'No page has enough visits on both sides.']
+        : c.worse || c.better ? [both((v) => `${c[v]} ${v}`).join(', '), `${both(names).join('. ')}.`] : ['No', 'No page is clearly better or worse than before.'];
+    return [
+        { key: 'find', ask: 'Do visitors find what they want?', answer: enough(back) ? `${shareText(rate(back))} come straight back` : FEW,
+            line: enough(was?.quick_backs) ? `Before: ${shareText(rate(was.quick_backs))}` : `${fmtInt(back.went)} of ${fmtInt(back.of)} page visits`, tone: null },
+        { key: 'click', ask: 'Do they click things that do nothing?', answer: !enough(dead) ? FEW : named ? `On ${named} page${named === 1 ? '' : 's'}` : rare ? 'Almost never' : 'Sometimes',
+            line: `${fmtInt(dead.went)} of ${fmtInt(dead.of)} page visits${rage.went ? `; ${fmtInt(rage.went)} clicked one spot again and again` : ''}`, tone: enough(dead) && !named && rare ? 'ok' : null },
+        { key: 'change', ask: 'Did any page change?', answer: change[0], line: change[1], tone: null },
+    ];
+}
+
+const ATTENTION_NAMES = { '/search': 'Search results', '/collections/all': 'All products (all)', '/cart': 'Cart' };
+/** A page's name in words; its address stands beside it, as two pages can share a name. */
+export function attentionName(path) {
+    return ATTENTION_NAMES[path] ?? pageName(path);
+}
+
+/** What the pages it is set beside are called. */
+export function likeIt(kind, k) {
+    if (k !== 'quick_backs') return 'All other pages';
+    return kind === 'product' ? 'Other product pages' : 'Other product lists';
+}
+
+const ON_A = { desktop: 'computer', tablet: 'tablet' };
+/** What to do about a problem on a page of this kind, on the device shown (a phone for all devices). */
+export function attentionTodo(kind, path, k, device) {
+    const on = `on a ${ON_A[device] ?? 'phone'}`;
+    if (k !== 'quick_backs') return WHY_TODO[k];
+    if (path === '/search') return `Search your 5 most common words ${on}. Are the right products at the top?`;
+    if (kind === 'list') return `Open this page ${on} and open the first 5 products. Does each one show the photo, price and size the list showed?`;
+    return `Open this page ${on} and try its links and photos. Does each one open what you expect?`;
+}
+
+/** The table's last column in a word or two: { text, tone }; tone is the pill's colour, null for plain text. */
+export function attentionResult(row) {
+    const v = row.change?.verdict;
+    if (row.look.length) return { text: 'Needs a look', tone: 'crit' };
+    if (v === 'better') return { text: 'Got better', tone: 'ok' };
+    if (row.fewerNow) return { text: 'Fewer visits now', tone: null };
+    if (row.few) return { text: 'Too few visits to say', tone: null };
+    if (row.beside?.quick_backs || row.change?.problems.quick_backs === 'same') return { text: 'Nothing unusual', tone: null };
+    return v === 'new' ? { text: 'New page', tone: null } : { text: 'Nothing to compare with', tone: null };
 }
 
 /** The biggest move, in points, among the figures judged to have changed: the most worsening for a page that got
@@ -779,36 +881,6 @@ export function attentionFilters(counts, device, all) {
     return [{ key: 'all', label: `All pages (${all})` }, { key: 'worse', label: `Got worse (${c.worse})` }, { key: 'better', label: `Got better (${c.better})` }];
 }
 
-/** What the Result column says for a page on one device; `tone` is the pill's colour, null for plain text. */
-export function verdictText(change, fewerNow) {
-    const v = change?.verdict;
-    if (v === 'worse') return { text: 'Got worse', tone: 'crit' };
-    if (v === 'better') return { text: 'Got better', tone: 'ok' };
-    if (v === 'new') return { text: 'New in these dates', tone: null };
-    if (fewerNow) return { text: 'Fewer visits now', tone: null };
-    if (v === 'too_few') return { text: 'Too few to judge', tone: null };
-    return { text: 'No clear change', tone: null };
-}
-
-/** A share's move against the week before in points ("▲ 5 pts", "▼ 3 pts", "same"); null without both weeks. */
-export function pointsText(now, before) {
-    if (now === null || now === undefined || before === null || before === undefined) return null;
-    const pts = Math.round((now - before) * 100);
-    return pts === 0 ? 'same' : `${pts > 0 ? '▲' : '▼'} ${Math.abs(pts)} pt${Math.abs(pts) === 1 ? '' : 's'}`;
-}
-
-/** A time's move against the week before in whole seconds ("▲ 5 s", "▼ 12 s", "same"); null without both. */
-export function secondsMove(now, before) {
-    if (now === null || now === undefined || before === null || before === undefined) return null;
-    const s = Math.round(now - before);
-    return s === 0 ? 'same' : `${s > 0 ? '▲' : '▼'} ${Math.abs(s)} s`;
-}
-
-/** The colour of a figure's move: red when judged worse, green when better, grey otherwise (a move inside chance). */
-export function moveTone(verdict) {
-    return verdict === 'worse' ? 'var(--crit)' : verdict === 'better' ? 'var(--ok)' : 'var(--ink-2)';
-}
-
 /** "Dec 16". */
 export function shortDay(iso) {
     const [, m, d] = iso.split('-').map(Number);
@@ -822,7 +894,7 @@ export function compareLine(c) {
     const days = `${fmtSpan(c.this.from, c.this.to)} against ${fmtSpan(c.before.from, c.before.to)}.`;
     if (c.on) {
         const gaps = [...c.this.missing, ...c.before.missing].map(shortDay);
-        return `${days}${gaps.length ? ` No Clarity figures for: ${gaps.join(', ')}.` : ''} Red or green only when the change is too big to be chance.`;
+        return `${days}${gaps.length ? ` No Clarity figures for: ${gaps.join(', ')}.` : ''} A page is called better or worse only when the change is too big to be chance.`;
     }
     if (c.starts) return `Changes start on ${shortDay(c.starts)}, once Clarity has ${c.min_days} days read in each week.`;
     if (c.before.from < CLARITY_FIRST) return `${days} Changes are not shown: Clarity has figures only from ${fmtSpan(CLARITY_FIRST, CLARITY_FIRST)}.`;
@@ -837,49 +909,26 @@ export function changedText(changed, path) {
 
 /* Why a page got worse or better (owner, 17 Dec 2026: "flowmerce me bhi pata chale ki why page decrease"). Clarity says
  * what changed, never why, so the cause is the team's own change-log words, given as the likely cause. */
-/** What a figure's move means for a visitor, worse and better. */
-const WHY_MEANS = {
-    quick_backs: { worse: 'more visitors leave this page at once and come back, so it did not show what they came for',
-        better: 'fewer visitors leave this page at once, so it now shows what they came for' },
-    rage_clicks: { worse: 'more visitors click the same spot again and again, so something on the page does not respond',
-        better: 'fewer visitors click the same spot again and again, so the page responds better' },
-    dead_clicks: { worse: 'more visitors click on photos or words that are not links',
-        better: 'fewer visitors click on photos or words that are not links' },
-};
 /** What to do about a figure that got worse. */
 const WHY_TODO = {
-    quick_backs: 'Watch the recordings of this page and see what visitors see in the first seconds. The photo, price and title at the top must match the ad or link that brought them.',
-    rage_clicks: 'Watch the recordings and find the spot clicked again and again: a button, slider or filter that does not work or is slow. Fix it or take it out.',
-    dead_clicks: 'Open the heatmap and find where visitors click. Make that photo or text a link to what they expect.',
+    rage_clicks: 'Watch some visits and find the spot clicked again and again: a button, slider or filter that does not work or is slow. Fix it or take it out.',
+    dead_clicks: 'Open the click map and find where visitors click. Make that photo or text a link to what they expect.',
 };
 const VIEW_WORD = { all: '', mobile: ' on phones', desktop: ' on computers', tablet: ' on tablets' };
 
 /**
- * The "why" under a page that got worse or better on the device shown: { title, lines: [[label, text]] }, null for
- * any other page. Each figure judged to have moved, biggest move first, with what it means; the likely cause from the
- * change log (`changes`: [{ date, change }], newest first) or, without one, where else to look; and what to do.
- * With `compare` (the weeks), only changes after the first day of the week before and up to the last day read can
- * explain the move: one on that first day touches both weeks alike, one made after the last day read none.
+ * The likely cause of a page getting worse or better, from the team's own change log (`changes`: [{ date, change }], newest
+ * first), as { label, text, marked }; without a change, where else to look. With `compare` (the days), only changes after
+ * the first day compared with and up to the last day read can explain the move: one on that first day touches both sides
+ * alike, one made after the last day read none.
  */
-export function attentionWhy(row, changes, device, compare = null) {
-    const verdict = row.change?.verdict;
-    if (!row.before || !['worse', 'better'].includes(verdict)) return null;
-    const moved = ATTENTION_RANKED.filter((k) => row.change.problems[k] === verdict)
-        .map((k) => ({ k, now: row.f.problems[k].rate, was: row.before.problems[k].rate }))
-        .sort((a, b) => Math.abs(b.now - b.was) - Math.abs(a.now - a.was) || (a.k < b.k ? -1 : 1));
-    const label = (k) => ATTENTION_PROBLEMS.find((p) => p.key === k).label;
-    const digits = (m) => (shareText(m.was) === shareText(m.now) ? 1 : 0);   // "0.6% to 1.4%", never "1% to 1%"
-    const what = moved.map((m) => `${label(m.k)} went from ${shareText(m.was, digits(m))} to ${shareText(m.now, digits(m))}: ${WHY_MEANS[m.k][verdict]}.`).join(' ');
+export function attentionCause(verdict, changes, compare = null) {
     const inside = (c) => !compare || (c.date > compare.before.from && c.date <= compare.this.to);
     const said = (changes ?? []).filter(inside).map((c) => `${shortDay(c.date)}${c.change ? ` ("${c.change}")` : ''}`);
-    const on = said.length ? `The team changed this page on ${said.join(' and on ')}.` : null;
-    const worse = verdict === 'worse';
-    const cause = on ? `${on} ${worse ? `Check ${said.length > 1 ? 'those changes' : 'that change'} first.` : `${said.length > 1 ? 'Those changes' : 'That change'} likely helped.`}`
-        : worse ? 'No change was marked for this page in these dates. Check whether new ads or a sale sent different visitors here.'
-            : 'No change was marked for this page. If you know what changed (ads, a sale, the theme), mark it with "We changed this page" on Page clicks so the team knows what worked.';
-    const todo = worse ? `${on ? 'If the change caused it, undo it. ' : ''}${WHY_TODO[moved[0].k]}`
-        : on ? 'Keep the change, and try the same on similar pages.' : 'Keep the page as it is.';
-    return { title: `Why it got ${verdict}${VIEW_WORD[device] ?? ''}`, lines: [['What changed', what], [on ? 'Likely cause' : 'Cause', cause], ['What to do', todo]] };
+    const worse = verdict === 'worse', many = said.length > 1;
+    if (said.length) return { label: 'Likely cause', marked: true, text: `The team changed this page on ${said.join(' and on ')}. ${worse ? `Check ${many ? 'those changes' : 'that change'} first.` : `${many ? 'Those changes' : 'That change'} likely helped.`}` };
+    return { label: 'Cause', marked: false, text: worse ? 'No change was marked for this page in these dates. Check whether new ads or a sale sent different visitors here.'
+        : 'No change was marked for this page. If you know what changed (ads, a sale, the theme), mark it with "We changed this page" on Page clicks so the team knows what worked.' };
 }
 
 /** The page's full address on the store's web address, for Clarity's URL box. */

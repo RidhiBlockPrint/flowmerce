@@ -2,6 +2,20 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-25 (CRO > Page attention for someone who knows nothing about it)
+
+### Changed
+- Page attention starts with the answer in one sentence ("4 pages need a look: visitors click, then come straight back" or
+  "Nothing to fix"), then three plain questions with their answers, then the pages to check with what to do (owner, 25 Dec 2026).
+- All pages are in one table of four columns, busiest first; scroll, time, code errors and the days before open under a page's name.
+  "Quick backs", "Rage clicks" and "Dead clicks" are now said in plain words; Clarity's names stay behind the info marks.
+
+### Added
+- A page is set beside the pages like it (product lists with product lists, product pages with product pages) and named only when it
+  is clearly worse, by more than chance and at least 5 points. Before, a page with 26 counted visits could top the list by luck.
+- `/api/cro/page-attention` also gives `kind`, `beside`, `totals` and `totals_before`. Same one request and stored rows; no SQL,
+  no setting. Way back: revert the commit.
+
 ## 2026-12-25 (CRO: calendar and "Compare to" on four pages)
 
 ### Added

@@ -248,7 +248,7 @@ def landing_daily(
 
 @cro.get("/page-attention")
 def page_attention(request: Request, brand: str = "ridhi") -> dict[str, Any]:
-    """Clarity's stored figures per landing page and device over the picked days, worst first
+    """Clarity's stored figures per landing page and device over the picked days, busiest first
     (default: the last week against the week before)."""
     require_perm(request, "view")
     return _call(lambda: service.page_attention(brand, _rq(request, 7, today=False)))
