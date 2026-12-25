@@ -2,12 +2,12 @@
 /* CRO Site health in plain words (owner, 10 Dec 2026; docs/plans/cro-site-health.md): how fast the store is for real
  * visits on phones and computers side by side (phones first), our figures against Google's benchmark and the
  * competitors (owner, 18 Dec 2026; docs/plans/cro-speed-benchmark.md), and Google's daily lab test of the busiest pages with the fixes it suggests, and (owner, 16 Dec 2026; docs/plans/cro-tap-checks.md)
- * "Why taps are slow on phones". Every figure and rating comes from /api/cro/site-health (modules/cro/site_health.py,
+ * how fast phones react to a tap and what to fix. Every figure and rating comes from /api/cro/site-health (modules/cro/site_health.py,
  * speed_tests.py, speed_benchmark.py and tap_checks.py); the words come from lib/speed.js. */
 import { useState } from 'react';
 import { fmtDate, fmtInt } from '../lib/format';
 import { pct } from '../lib/cro';
-import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, TAP_STATE, benchAdvice, benchAnswer, benchFigure, bestNames, changeText, fixText, fmtMeasure, goodIs, judgeFrom, limitText, placeText, rivalsText, tapAnswer } from '../lib/speed';
+import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, benchAdvice, benchAnswer, benchFigure, bestNames, changeText, fixText, fmtMeasure, goodIs, judgeFrom, limitText, placeText, rivalsText, tapFigures, tapIntro, tapSteps } from '../lib/speed';
 import { InfoMark } from './croOverview';
 import { LineChart } from './charts';
 import { Card } from './ui';
@@ -171,44 +171,65 @@ function LabDetail({ page, limits }) {
     </div>);
 }
 
-/* ------------------------------------------------------------------ "Why taps are slow on phones"
- * Owner, 16 Dec 2026 (docs/plans/cro-tap-checks.md): what makes our pages slow to react to a tap on phones, what to fix,
- * where and who does it. Red items are also Action plan cards (Assign, Done, Change log). Flowmerce only reads the
- * stores: the team makes every change in Shopify, Meta Events Manager or Google Tag Manager. */
+/* ------------------------------------------------------------------ how fast phones react to a tap
+ * Owner, 16 Dec 2026 (docs/plans/cro-tap-checks.md): what makes our pages slow to react to a tap on phones and what to
+ * fix; since 25 Dec 2026 as three big figures and up to four steps, with the full wording under "How to do it". Red
+ * items are also Action plan cards (Assign, Done, Change log). Flowmerce only reads the stores: the team makes every
+ * change in Shopify, Meta Events Manager or Google Tag Manager. */
+const TAP_INFO = 'Google\'s figure from real shoppers using Chrome on phones, over 28 days: 3 in 4 times a tap was answered within this time.';
+
 export function TapChecks({ tap }) {
     if (!tap) return null;
+    const { title, boxes } = tapFigures(tap);
+    const steps = tapSteps(tap.items);
     return (<>
-      <Card className="span-12" title="Why taps are slow on phones" sub={tapAnswer(tap)}>
-        {tap.items.length ? <ul className="brief-list">{tap.items.map((i) => <TapItem key={i.key} item={i}/>)}</ul>
-          : <div className="muted small">{tap.passed.length ? 'Nothing slowing taps was found in what was checked.' : 'Nothing has been checked yet.'}</div>}
-        <TapChecked tap={tap}/>
+      <Card className="span-12 tap" title={<>{title} <InfoMark text={TAP_INFO}/></>}>
+        {boxes.length ? (<div className="tap-boxes">{boxes.map((b) => (<div key={b.label} className={`tap-box ${b.tone}`}>
+          <div>{b.label}</div><div className="tap-big">{b.value}</div></div>))}</div>) : <p>Google has no figure for the store yet.</p>}
+        {steps.length ? <p>{tapIntro(tap, steps)}</p>
+          : <p>{tap.passed.length ? 'Nothing slowing the pages was found in what was checked.' : 'Nothing has been checked yet.'}</p>}
+        {steps.map((s, i) => <TapStep key={s.key} n={i + 1} step={s}/>)}
+        {tap.not_checked.length ? <p className="muted">{tap.not_checked.length} {tap.not_checked.length === 1 ? 'check' : 'checks'} could not run (see Updates for why).</p> : null}
+        <TapDetails tap={tap}/>
       </Card>
       <TapTools tap={tap}/>
       <TapTrend tap={tap}/>
     </>);
 }
 
-/** One thing to fix: its state, what it is about, and each reason with its evidence, fix, place and person. */
-function TapItem({ item }) {
-    const s = TAP_STATE[item.state];
-    return (<li>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><span className={`lane-chip ${s.lane}`}>{s.label}</span><span className="strong">{item.subject}</span></div>
-      <ul className="act-facts" style={{ marginTop: 6 }}>{item.reasons.map((r, n) => (<li key={`${r.check}-${n}`} className="small">
-        <span className="strong">{r.title}:</span> {r.evidence}. {r.fix} <span className="muted">Where: {r.where}. Who: {r.who}.</span>
-      </li>))}</ul>
-    </li>);
+const CanWait = () => <span className="lane-chip lane-event tap-wait">Can wait</span>;
+
+/** One step: what to do, then the things to do it to. "Load later" shows each app's time as a bar. */
+function TapStep({ n, step }) {
+    const slowest = Math.max(...step.rows.map((r) => r.ms ?? 0));
+    return (<section className="tap-step">
+      <h3><span className="tap-n">{n}</span>{step.title}</h3>
+      {step.note ? <p>{step.note} <span className="muted">Who: {[...new Set(step.rows.flatMap((r) => r.who))].join(', ')}</span></p> : null}
+      <ul>{step.rows.map((r) => (step.key === 'later' ? (<li key={r.key} className="tap-bar">
+        <span>{r.title}{r.wait ? <> <CanWait/></> : null}</span>
+        <span className="tap-track" aria-hidden="true"><span style={{ width: `${Math.round((r.ms / slowest) * 100)}%` }}/></span>
+        <span className="tap-ms">{fmtInt(r.ms)} ms</span>
+      </li>) : (<li key={r.key}>
+        <div><div className="tap-what">{r.title}{r.wait ? <> <CanWait/></> : null}</div><div>{r.lines.join(' ')}</div></div>
+        <span className="tap-who">{r.who.join(', ')}</span>
+      </li>)))}</ul>
+    </section>);
 }
 
-/** What passed, what could not be checked (the Updates drawer says why), and how recent the facts are. */
-function TapChecked({ tap }) {
+/** For whoever makes the change: every reason with its evidence, fix, place and person, then what passed, what could
+ * not be checked and how recent the facts are. */
+function TapDetails({ tap }) {
     const when = [tap.lab_day ? `Google's lab test of ${fmtDate(tap.lab_day)} (${tap.pages.length} phone ${tap.pages.length === 1 ? 'page' : 'pages'})` : null,
         tap.home_day ? `our homepage read on ${fmtDate(tap.home_day)}` : null].filter(Boolean);
-    return (<div className="muted small mt-8">
-      {tap.passed.length ? <div>Passed: {tap.passed.join(', ')}.</div> : null}
-      {tap.not_checked.length ? <div>Not checked: {tap.not_checked.join(', ')} (see Updates for why).</div> : null}
-      {when.length ? <div>From {when.join(' and ')}.</div> : null}
-      <div>Each red item is also on the Action plan, to assign and mark Done. Flowmerce never changes the store.</div>
-    </div>);
+    return (<details className="tap-how">
+      <summary>How to do it</summary>
+      {tap.items.map((i) => (<div key={i.key}><h3>{i.subject}</h3>
+        <ul>{i.reasons.map((r, n) => <li key={`${r.check}-${n}`}><b>{r.title}:</b> {r.evidence}. {r.fix} Where: {r.where}. Who: {r.who}.</li>)}</ul></div>))}
+      {tap.passed.length ? <p>Passed: {tap.passed.join(', ')}.</p> : null}
+      {tap.not_checked.length ? <p>Not checked: {tap.not_checked.join(', ')}.</p> : null}
+      {when.length ? <p>From {when.join(' and ')}.</p> : null}
+      <p>The urgent ones are also on the Action plan, to assign and mark Done. Flowmerce never changes the store.</p>
+    </details>);
 }
 
 const TOOLS_SHOWN = 12;

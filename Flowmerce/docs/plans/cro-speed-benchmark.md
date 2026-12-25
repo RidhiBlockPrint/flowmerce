@@ -15,7 +15,7 @@ glance our figure, the benchmark, the competitors, and whether we pass.
 - Every figure on Site health has Google's rating (Good / Needs work / Poor). The limit itself ("Good: 2.50 s or
   less") is in small grey text and is hidden on phones (`hide-sm` in `SpeedRows`).
 - Competitors' figures are on CRO > Competitors. On Site health they appear only as one sentence, for taps on phones,
-  inside "Why taps are slow on phones" (behind `CRO_TAP_CHECKS`).
+  inside the phone tap card (behind `CRO_TAP_CHECKS`).
 - All the data is already stored: our figures daily, the competitors' weekly, both from Google's record of real Chrome
   visits (28 days). Nothing new has to be read from Google.
 
@@ -45,7 +45,7 @@ card, which shows the same figures without the benchmark, so the page does not g
    competitor** (figure and name), **Our place** ("5th of 6"), **Result** (Google's Good / Needs work / Poor).
 3. **First text shows in** and **Store starts answering in** stay as rows with the benchmark only: competitors' figures
    are not stored for these two.
-4. **What to do,** under a figure that is not good: one line. For taps it points to "Why taps are slow on phones" when
+4. **What to do,** under a figure that is not good: one line. For taps it points to the phone reaction card when
    that section is on. A good figure gets no advice, even when competitors are faster.
 5. **Page jumps** shows no place: 0.00 against 0.01 is not a difference a shopper can see.
 

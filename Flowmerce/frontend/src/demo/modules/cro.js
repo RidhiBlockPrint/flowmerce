@@ -162,28 +162,28 @@ function demoBenchmark() {
   };
 }
 
-/** "Why taps are slow on phones" (tap_checks.for_tab), made up: a heavy chat widget that is also a second chat, the
+/** How fast phones react to a tap (tap_checks.for_tab), made up: a heavy chat widget that is also a second chat, the
  * Meta pixel twice with automatic events on, a needed recorder to load later, a big page, and one fix marked Done. */
 function demoTapChecks(to) {
   const page = '/collections/quilts';
-  const reason = (check, title, state, evidence, fix, where, who) => ({ check, title, state, evidence, fix, where, who });
+  const reason = (check, title, state, evidence, fix, where, who, names = [], ms = null) => ({ check, title, state, evidence, fix, where, who, names, ms });
   const trend = Array.from({ length: 28 }, (_, i) => ({ day: shiftDay(to, i - 30), inp: 236 - Math.round(i / 3) }));
   return {
     inp: trend[trend.length - 1].inp, inp_day: trend[trend.length - 1].day, goal: 200,
     competitors: { with_figure: 4, faster: 4 },
     items: [
       { subject: 'Chat widget', key: 'tap_check:chat_widget', state: 'red', reasons: [
-        reason('heavy_drop', 'Heavy tool we can drop', 'red', `Chat widget: 540 ms of phone processor time on ${page}`, 'Remove it, or let one tool do the job.', 'Shopify > Apps', 'Developer'),
-        reason('two_chats', 'Two chat tools', 'red', 'Chat tools: Chat widget, Shopify chat', 'Keep one chat.', 'Shopify > Apps, or Shopify Inbox settings', 'Other (customer service)')] },
+        reason('heavy_drop', 'Heavy tool we can drop', 'red', `Chat widget: 540 ms of phone processor time on ${page}`, 'Remove it, or let one tool do the job.', 'Shopify > Apps', 'Developer', ['Chat widget'], 540),
+        reason('two_chats', 'Two chat tools', 'red', 'Chat tools: Chat widget, Shopify chat', 'Keep one chat.', 'Shopify > Apps, or Shopify Inbox settings', 'Other (customer service)', ['Chat widget', 'Shopify chat'])] },
       { subject: 'Meta pixel', key: 'tap_check:meta_pixel', state: 'red', reasons: [
-        reason('auto_events', 'Meta automatic events', 'red', 'Automatic events on for pixel 111111111111111', 'The Ads team first confirms no custom conversion uses automatic button events, then switches "Automatic events" off.', 'Meta Events Manager > the pixel > Settings', 'Other (Ads team)'),
-        reason('two_pixels', 'Two Meta pixels', 'red', 'Meta pixel ids on the page: 111111111111111, 222222222222222', 'The Ads team confirms which pixel the ad sets use; remove the other.', 'Theme code, or Shopify > Facebook & Instagram', 'Other (Ads team)')] },
+        reason('auto_events', 'Meta automatic events', 'red', 'Automatic events on for pixel 111111111111111', 'The Ads team first confirms no custom conversion uses automatic button events, then switches "Automatic events" off.', 'Meta Events Manager > the pixel > Settings', 'Other (Ads team)', ['111111111111111']),
+        reason('two_pixels', 'Two Meta pixels', 'red', 'Meta pixel ids on the page: 111111111111111, 222222222222222', 'The Ads team confirms which pixel the ad sets use; remove the other.', 'Theme code, or Shopify > Facebook & Instagram', 'Other (Ads team)', ['111111111111111', '222222222222222'])] },
       { subject: 'Microsoft Clarity', key: 'tap_check:microsoft_clarity', state: 'red', reasons: [
-        reason('heavy_needed', 'Heavy tool we need', 'red', `Microsoft Clarity: 310 ms of phone processor time on ${page}`, 'Keep it; load it later (after the first tap or scroll) or only on the pages that need it.', 'App settings or the theme developer', 'Developer')] },
+        reason('heavy_needed', 'Heavy tool we need', 'red', `Microsoft Clarity: 310 ms of phone processor time on ${page}`, 'Keep it; load it later (after the first tap or scroll) or only on the pages that need it.', 'App settings or the theme developer', 'Developer', ['Microsoft Clarity'], 310)] },
       { subject: 'Page size', key: 'tap_check:page_size', state: 'red', reasons: [
         reason('elements', 'Too many page elements', 'red', `3,600 page elements on ${page}`, 'Show fewer products per page and simpler menus.', 'Theme developer', 'Developer')] },
       { subject: 'Klaviyo', key: 'tap_check:klaviyo', state: 'amber', reasons: [
-        reason('heavy_needed', 'Heavy tool we need', 'amber', `Klaviyo: 130 ms of phone processor time on ${page}`, 'Keep it; load it later (after the first tap or scroll) or only on the pages that need it.', 'App settings or the theme developer', 'Developer')] },
+        reason('heavy_needed', 'Heavy tool we need', 'amber', `Klaviyo: 130 ms of phone processor time on ${page}`, 'Keep it; load it later (after the first tap or scroll) or only on the pages that need it.', 'App settings or the theme developer', 'Developer', ['Klaviyo'], 130)] },
     ],
     passed: ['Two Google Tag Manager containers', 'Script loaded twice', 'Two session recorders', 'Two affiliate apps'],
     not_checked: [],
