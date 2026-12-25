@@ -3,7 +3,7 @@
 // a limit never rounded onto the wrong side, change and fix lines, and the demo answer the tab reads.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, benchAdvice, benchAnswer, benchFigure, bestNames, changeText, fixText, fmtMeasure, fmtSeconds, fmtShift, goodIs, judgeFrom, limitText, ordinal, placeText, rivalsText, sayMeasure, tapFigures, tapIntro, tapSteps } from '../src/lib/speed.js';
+import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, benchAdvice, benchAnswer, benchFigure, bestNames, changeText, fixText, fmtMeasure, fmtSeconds, fmtShift, goodIs, judgeFrom, limitText, ordinal, placeText, rivalsText, sayMeasure, tapFigures, tapHow, tapIntro, tapSteps } from '../src/lib/speed.js';
 import { RATING as CRO_RATING, VITALS, fmtVital } from '../src/lib/cro.js';
 import { demoRequest } from '../src/demo/index.js';
 
@@ -321,6 +321,35 @@ test('a fix marked Done is judged 28 days later, across a month and a year end',
     assert.equal(judgeFrom('2028-02-01'), '2028-02-29');   // a leap year
 });
 
+test('how to do it: each fix, place and person is said once, then every app with its time and tested page', () => {
+    const r = (check, over) => ({ check, title: `Title ${check}`, evidence: `Evidence ${check}`, fix: `Fix ${check}`, where: `Where ${check}`, who: 'Developer', names: [], ms: null, page: null, ...over });
+    const how = tapHow([
+        { subject: 'Fonts', reasons: [r('new_check')] },
+        { reasons: [r('heavy_needed', { names: ['Klaviyo'], ms: 290, page: '/b' }), r('two_pixels', { who: 'Other (Ads team)' })] },
+        { reasons: [r('heavy_needed', { names: ['Clarity'], ms: 374, page: '/a' })] },
+        { subject: 'Judge.me', reasons: [r('loaded_twice', { evidence: 'app.js runs 2 times' }), r('loaded_twice', { evidence: 'Judge.me runs 3 times' })] },
+    ]);
+    assert.deepEqual(how.map((b) => [b.key, b.title]), [['loaded_twice', 'Title loaded_twice'], ['two_pixels', 'Title two_pixels'], ['heavy_needed', 'Slow apps to load later'], ['new_check', 'Title new_check']]);
+    assert.deepEqual(how[0].found, ['Judge.me: app.js runs 2 times', 'Judge.me runs 3 times']);   // whose file it is, said once
+    assert.deepEqual(how[3].found, ['Fonts: Evidence new_check']);
+    assert.deepEqual([how[1].fix, how[1].where, how[1].who, how[1].found], ['Fix two_pixels', 'Where two_pixels', ['Ads team'], ['Evidence two_pixels']]);
+    assert.deepEqual([how[2].timed, how[2].found], [[{ name: 'Clarity', ms: 374, page: '/a' }, { name: 'Klaviyo', ms: 290, page: '/b' }], []]);
+    assert.deepEqual(tapHow([]), []);
+    // the slow app is listed first here: the block still carries the choice's own fix, never "remove"
+    const choice = tapHow([{ subject: 'UpPromote', reasons: [r('heavy_drop', { names: ['UpPromote'], ms: 118, page: '/a' })] }, { subject: 'Affiliate apps', reasons: [r('two_affiliates', { names: ['GoAffPro', 'UpPromote'], who: 'Other' })] }]);
+    assert.deepEqual(choice.map((b) => [b.key, b.fix, b.who, b.timed.length, b.found]), [['two_affiliates', 'Keep one.', ['Developer', 'Store team'], 1, ['Evidence two_affiliates']]]);
+});
+
+test('how to do it never tells the team to keep or remove another app than the steps do', () => {
+    const fix = (check, names, slow) => tapHow([{ subject: names[0], reasons: [
+        ...(slow ? [{ check: 'heavy_drop', names: [slow], ms: 300, page: '/', evidence: 'x', who: 'Developer' }] : []),
+        { check, names, ms: null, evidence: 'x', fix: 'Server words', who: 'Developer' }] }]).find((b) => b.key === check).fix;
+    assert.equal(fix('two_chats', ['Freshworks chat', 'Shopify chat'], 'Freshworks chat'), 'Keep Shopify chat. Remove Freshworks chat.');
+    assert.equal(fix('two_chats', ['Freshworks chat', 'Shopify chat']), 'Keep one.');
+    assert.equal(fix('two_recorders', ['Hotjar', 'Lucky Orange']), 'Keep one.');   // no Clarity to keep
+    assert.equal(fix('two_recorders', ['Hotjar', 'Lucky Orange', 'Microsoft Clarity']), 'Keep Microsoft Clarity. Remove Hotjar and Lucky Orange.');
+});
+
 test('the demo Site health has the tap section: red items first, each reason with where and who', async () => {
     const d = await demoRequest('GET', '/cro/site-health?brand=ridhi');
     const t = d.tap;
@@ -328,6 +357,7 @@ test('the demo Site health has the tap section: red items first, each reason wit
     assert.equal(t.items[0].state, 'red');
     assert.ok(t.items.every((i) => i.key.startsWith('tap_check:') && i.reasons.every((r) => r.fix && r.where && r.who && Array.isArray(r.names))));
     assert.deepEqual(tapSteps(t.items).map((s) => s.key), ['remove', 'one', 'later', 'change']);
+    assert.ok(tapHow(t.items).every((b) => b.timed.length + b.found.length > 0 && b.timed.every((x) => x.name && x.page)));
     assert.ok(t.tools.some((x) => x.needed) && t.tools.some((x) => !x.needed));
 });
 

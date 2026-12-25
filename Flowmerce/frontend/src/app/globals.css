@@ -3826,32 +3826,43 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .ig-eb-paper section { break-inside: auto; }
 }
 
-/* CRO > Site health: how fast phones react to a tap (owner, 25 Dec 2026: read in 5 seconds; nothing under 15px). */
-.tap .card-body { font-size: 15.5px; line-height: 1.5; color: var(--ink-2); }
-.tap .card-title { font-size: 20px; }
+/* CRO > Site health: how fast phones react to a tap (owner, 25 Dec 2026: read in 5 seconds; nothing under 16px).
+ * Text is in rem, so it grows with the reader's own browser text size. */
+.tap .card-body { font-size: 1.0625rem; line-height: 1.5; color: var(--ink-2); }
+.tap .card-title { font-size: 1.375rem; }
 .tap p { margin: 14px 0 0; }
 .tap ul { list-style: none; margin: 0; padding: 0; }
 .tap-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .tap-box { padding: 12px 16px; border-radius: 10px; background: var(--surface-3); color: var(--ink); }
 .tap-box.ok { background: var(--ok-soft); color: var(--ok); }
 .tap-box.crit { background: var(--crit-soft); color: var(--crit); }
-.tap-big { font-size: 26px; font-weight: 700; line-height: 1.25; }
-.tap-step h3 { display: flex; align-items: center; gap: 10px; margin: 24px 0 8px; font-size: 18px; font-weight: 650; color: var(--ink); }
-.tap-n { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-contrast); font-size: 15px; flex: none; }
+.tap-big { font-size: clamp(1.625rem, 1.3rem + 1vw, 2.125rem); font-weight: 700; line-height: 1.25; }
+.tap-step h3 { display: flex; align-items: center; gap: 10px; margin: 24px 0 8px; font-size: 1.25rem; font-weight: 650; color: var(--ink); }
+.tap-n { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-contrast); font-size: 1rem; flex: none; }
 .tap-step p { margin: 0 0 8px; }
 .tap-step li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line-2); overflow-wrap: anywhere; }
-.tap-what { font-size: 17px; font-weight: 600; color: var(--ink); }
-.tap-who { flex: none; max-width: 45%; padding: 3px 10px; border-radius: 8px; background: var(--surface-3); color: var(--ink); font-size: 15px; }
-.tap-step li.tap-bar { display: grid; grid-template-columns: minmax(0, 240px) minmax(0, 1fr) 72px; align-items: center; padding: 8px 0; border: 0; color: var(--ink); }
+.tap-what { font-size: 1.125rem; font-weight: 600; color: var(--ink); }
+.tap-who { flex: none; max-width: 45%; padding: 3px 10px; border-radius: 8px; background: var(--surface-3); color: var(--ink); font-size: 1rem; }
+.tap-step li.tap-bar { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) 5.5rem; align-items: center; padding: 8px 0; border: 0; color: var(--ink); }
 .tap-track { height: 12px; border-radius: 6px; background: var(--surface-3); overflow: hidden; }
 .tap-track > span { display: block; height: 100%; border-radius: 6px; background: var(--saffron); }
 .tap-ms { text-align: right; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.lane-chip.tap-wait { font-size: 15px; vertical-align: 1px; }
+.lane-chip.tap-wait { font-size: 1rem; vertical-align: 1px; }
 .tap-how { margin-top: 20px; }
 .tap-how summary { cursor: pointer; font-weight: 600; color: var(--ink); }
-.tap-how h3 { margin: 14px 0 2px; font-size: 15.5px; font-weight: 650; color: var(--ink); }
-.tap-how li { margin-top: 4px; overflow-wrap: anywhere; }
+.tap-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr)); gap: 14px; margin-top: 14px; grid-auto-flow: dense; }
+.tap-card.wide { grid-column: 1 / -1; }
+.tap-card { padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.tap-card h3 { margin: 0 0 10px; font-size: 1.1875rem; font-weight: 700; color: var(--ink); }
+.tap-card dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; }
+.tap-card dt { color: var(--muted); }
+.tap-card dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.tap-card .tap-do { font-weight: 600; }
+.tap-times { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 10px 24px; }
+.tap-times > div > div { color: var(--ink-2); }
 @media (max-width: 640px) {
+  .tap-card dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .tap-card dd { margin-bottom: 10px; }
   .tap-boxes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tap-box:nth-child(3) { grid-column: 1 / -1; }
   .tap-step li { flex-direction: column; gap: 6px; }

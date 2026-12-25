@@ -166,7 +166,7 @@ function demoBenchmark() {
  * Meta pixel twice with automatic events on, a needed recorder to load later, a big page, and one fix marked Done. */
 function demoTapChecks(to) {
   const page = '/collections/quilts';
-  const reason = (check, title, state, evidence, fix, where, who, names = [], ms = null) => ({ check, title, state, evidence, fix, where, who, names, ms });
+  const reason = (check, title, state, evidence, fix, where, who, names = [], ms = null) => ({ check, title, state, evidence, fix, where, who, names, ms, page: ms === null ? null : page });
   const trend = Array.from({ length: 28 }, (_, i) => ({ day: shiftDay(to, i - 30), inp: 236 - Math.round(i / 3) }));
   return {
     inp: trend[trend.length - 1].inp, inp_day: trend[trend.length - 1].day, goal: 200,

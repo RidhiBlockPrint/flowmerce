@@ -324,6 +324,10 @@ function teamChooses(r, slow) {
     return r.check === 'two_chats' && !r.names.some((n) => slow.has(n));
 }
 
+/** The reasons where the team picks one to keep, and the one a slow app belongs to, if any. */
+const teamChoices = (items) => { const slow = slowApps(items); return items.flatMap((i) => i.reasons.filter((r) => teamChooses(r, slow))); };
+const choiceOf = (r, choices) => (r.check === 'heavy_drop' ? choices.find((c) => c.names.includes(r.names[0])) : undefined);
+
 /** One reason as rows: the step each belongs to, its short name and one short line. A check this list does not know yet
  * still shows, under "Change a setting" with the server's own fix. `choices` are the reasons where the team picks one
  * to keep: a slow app among them belongs to that choice, or someone could remove them all. */
@@ -331,7 +335,7 @@ function tapRows(r, item, slowest, choices) {
     const kind = KINDS[r.check];
     if (kind) return choices.includes(r) ? [{ step: 'one', title: kind.title, line: `${listed(r.names, 'or')}.`, lead: true }]
         : r.names.filter((n) => n !== kind.keep).map((n) => ({ step: 'remove', title: n, line: kind.line }));
-    const mine = r.check === 'heavy_drop' && choices.find((c) => c.names.includes(item.subject));
+    const mine = choiceOf(r, choices);
     if (mine) return [{ step: 'one', title: KINDS[mine.check].title, line: `${item.subject} is slow: ${fmtInt(r.ms)} ms.` }];
     switch (r.check) {
         case 'heavy_drop': return [{ step: 'remove', title: item.subject, line: `${r.ms === slowest ? 'The slowest app' : 'A slow app'}: ${fmtInt(r.ms)} ms.`, lead: true }];
@@ -347,9 +351,8 @@ function tapRows(r, item, slowest, choices) {
 /** The checklist as steps with their rows (empty steps left out). Two reasons for the same thing in one step are one
  * row; it can wait only when every reason can. In a step the urgent rows come first, then the slowest. */
 export function tapSteps(items) {
-    const slow = slowApps(items);
     const slowest = Math.max(0, ...items.flatMap((i) => i.reasons.map((r) => r.ms ?? 0)));
-    const choices = items.flatMap((i) => i.reasons.filter((r) => teamChooses(r, slow)));
+    const choices = teamChoices(items);
     const rows = new Map();
     for (const item of items) for (const r of item.reasons) for (const { step, title, line, lead, of = '' } of tapRows(r, item, slowest, choices)) {
         const who = TAP_WHO[r.who] ?? r.who;
@@ -366,4 +369,37 @@ export function tapSteps(items) {
     const urgentThenSlowest = (a, b) => a.wait - b.wait || (b.ms ?? 0) - (a.ms ?? 0);
     return TAP_STEPS.map((s) => ({ ...s, rows: [...rows.values()].filter((r) => r.step === s.key).sort(urgentThenSlowest) }))
         .filter((s) => s.rows.length);
+}
+
+/** "How to do it", in the order of the steps, with plainer titles where the server's are for developers. */
+const HOW_ORDER = ['heavy_drop', 'loaded_twice', 'two_chats', 'two_recorders', 'two_affiliates', 'two_gtm', 'two_pixels', 'heavy_needed', 'auto_events', 'elements'];
+const HOW_TITLE = { heavy_drop: 'Slow apps we do not need', heavy_needed: 'Slow apps to load later', elements: 'Page is too big' };
+
+/** The fix in words that agree with the steps: which one stays when that is settled, "Keep one" while the team chooses. */
+function howFix(r, choices) {
+    const kind = KINDS[r.check];
+    if (!kind) return r.fix;
+    return choices.includes(r) ? 'Keep one.' : `Keep ${kind.keep}. Remove ${listed(r.names.filter((n) => n !== kind.keep), 'and')}.`;
+}
+
+/** The checklist for whoever makes the change: one block per check, so a fix, its place and its person are said once,
+ * then everything it was found on. A time comes with its app and tested page (slowest first), the rest as the server's
+ * own sentence. A slow app the team may choose to keep stands with that choice, not under the apps to remove. A check not
+ * in HOW_ORDER comes last. */
+export function tapHow(items) {
+    const blocks = new Map();
+    const choices = teamChoices(items);
+    for (const { subject, reasons } of items) for (const r of reasons) {
+        const c = choiceOf(r, choices) ?? r;
+        const who = TAP_WHO[r.who] ?? r.who;
+        if (!blocks.has(c.check)) blocks.set(c.check, { key: c.check, title: HOW_TITLE[c.check] ?? c.title, fix: howFix(c, choices), where: c.where, who: [], timed: [], found: [] });
+        const b = blocks.get(c.check);
+        if (!b.who.includes(who)) b.who.push(who);
+        // a script's file name or a new check does not say whose it is; the other sentences do
+        const whose = (r.check === 'loaded_twice' || !HOW_ORDER.includes(r.check)) && !r.evidence.includes(subject);
+        if (r.ms === null) b.found.push(whose ? `${subject}: ${r.evidence}` : r.evidence); else b.timed.push({ name: r.names[0], ms: r.ms, page: r.page });
+    }
+    const place = (b) => (HOW_ORDER.includes(b.key) ? HOW_ORDER.indexOf(b.key) : HOW_ORDER.length);
+    for (const b of blocks.values()) b.timed.sort((x, y) => y.ms - x.ms);
+    return [...blocks.values()].sort((a, b) => place(a) - place(b));
 }

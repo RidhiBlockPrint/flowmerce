@@ -236,5 +236,5 @@ figures and up to four steps grouped by what to do (`lib/speed.js` `tapFigures`,
 do not need, an extra copy of a script, a second recorder beside Clarity), **Keep only one** (affiliate apps, pixels,
 Tag Manager, chats; a slow app that is one of the choices is named here, never also under Remove), **Keep, but load later** (the apps we need, slowest first, as bars) and **Change
 a setting** (Meta automatic events, page size, and any check the screen does not know yet). Amber reasons say "Can wait".
-Section 3's evidence, places and people are under "How to do it". The card's title is "Our phone pages react slowly" or
+"How to do it" holds one box per check (`tapHow`): do this, where, who, and what it was found on. The card's title is "Our phone pages react slowly" or
 "... fast enough" instead of "Why taps are slow on phones". The checks and the Action plan cards did not change.

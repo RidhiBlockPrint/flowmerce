@@ -57,8 +57,8 @@ KEY_PREFIX = "tap_check:"  # Action plan card keys; Done on these starts no conv
 class Check:
     """One line of the checklist: when it is red or amber (`rule`), the fix, where and who.
     `rule` gets the facts and returns its findings, [] when fine, or None when not checked. A
-    finding's `names` (the tools, ids or files it found) and `ms` are for the screen, so it never
-    has to read them out of the evidence sentence."""
+    finding's `names` (the tools, ids or files it found), `ms` and `page` are for the screen, so
+    it never has to read them out of the evidence sentence."""
 
     key: str
     title: str
@@ -95,7 +95,7 @@ def _heavy(facts: dict[str, Any], counts: Callable[[str], bool]) -> list[dict[st
         state = _state(t["ms"], HEAVY_MS)
         if state:
             evidence = f"{t['name']}: {t['ms']:,} ms of phone processor time on {t['page']}"
-            found = {"names": [t["name"]], "ms": t["ms"]}
+            found = {"names": [t["name"]], "ms": t["ms"], "page": t["page"]}
             out.append({"subject": t["name"], "state": state, "evidence": evidence, **found})
     return out
 
@@ -342,6 +342,7 @@ def checklist(facts: dict[str, Any]) -> dict[str, Any]:
                 "evidence": f["evidence"],
                 "names": f.get("names", []),
                 "ms": f.get("ms"),
+                "page": f.get("page"),
                 "fix": check.fix,
                 "where": check.where,
                 "who": check.who,

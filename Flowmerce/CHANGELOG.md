@@ -13,9 +13,9 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 ### Changed
 - "Why taps are slow on phones" is now "Our phone pages react slowly" (or "fast enough"): three big figures (ours, Google's limit,
   competitors faster than us), then up to four steps in the order to do them: Remove, Keep only one, Keep but load later,
-  Change a setting (owner, 25 Dec 2026: "anyone ... can understand in 5 sec"). Text is 15px or more. The pages, ids, places and
-  full fixes are under "How to do it". Same checks, figures and Action plan cards; no new request, SQL or setting.
-- `/api/cro/site-health`: each tap reason also carries `names` (what was found) and `ms`. A script
+  Change a setting (owner, 25 Dec 2026: "anyone ... can understand in 5 sec"). Text is 16px or more and grows with
+  the browser's own text size. "How to do it" holds one box per fix (do this, where, who, found on), each said once. Same checks, figures and Action plan cards; no new request, SQL or setting.
+- `/api/cro/site-health`: each tap reason also carries `names` (what was found), `ms` and `page`. A script
   address without a file name (CPC's Google Ads tag) is called by its tool; it showed no name before. Way back: revert the commit.
 
 ## 2026-12-23 (Shipping > Send to Amazon: refunded orders, addresses in the log)

@@ -459,6 +459,9 @@ def test_the_screen_gets_what_was_found_as_names_and_time_not_only_a_sentence() 
         ),
     }
     reasons = [r for i in tap_checks.checklist(f)["items"] for r in i["reasons"]]
+    assert {r["check"]: r["page"] for r in reasons if r["page"]} == {
+        "heavy_drop": "/collections/quilts"
+    }
     assert {r["check"]: (r["names"], r["ms"]) for r in reasons} == {
         "heavy_drop": (["Freshworks chat"], 1054),
         "two_chats": (["Freshworks chat", "Shopify chat"], None),

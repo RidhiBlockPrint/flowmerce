@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { fmtDate, fmtInt } from '../lib/format';
 import { pct } from '../lib/cro';
-import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, benchAdvice, benchAnswer, benchFigure, bestNames, changeText, fixText, fmtMeasure, goodIs, judgeFrom, limitText, placeText, rivalsText, tapFigures, tapIntro, tapSteps } from '../lib/speed';
+import { DEVICES, FIELD_KEYS, LAB_KEYS, MEASURES, RATING, SCORE_WORDS, benchAdvice, benchAnswer, benchFigure, bestNames, changeText, fixText, fmtMeasure, goodIs, judgeFrom, limitText, placeText, rivalsText, tapFigures, tapHow, tapIntro, tapSteps } from '../lib/speed';
 import { InfoMark } from './croOverview';
 import { LineChart } from './charts';
 import { Card } from './ui';
@@ -216,15 +216,25 @@ function TapStep({ n, step }) {
     </section>);
 }
 
-/** For whoever makes the change: every reason with its evidence, fix, place and person, then what passed, what could
- * not be checked and how recent the facts are. */
+/** For whoever makes the change: one box per check with what to do, where, who and what it was found on; then what
+ * passed, what could not be checked and how recent the facts are. */
 function TapDetails({ tap }) {
     const when = [tap.lab_day ? `Google's lab test of ${fmtDate(tap.lab_day)} (${tap.pages.length} phone ${tap.pages.length === 1 ? 'page' : 'pages'})` : null,
         tap.home_day ? `our homepage read on ${fmtDate(tap.home_day)}` : null].filter(Boolean);
     return (<details className="tap-how">
       <summary>How to do it</summary>
-      {tap.items.map((i) => (<div key={i.key}><h3>{i.subject}</h3>
-        <ul>{i.reasons.map((r, n) => <li key={`${r.check}-${n}`}><b>{r.title}:</b> {r.evidence}. {r.fix} Where: {r.where}. Who: {r.who}.</li>)}</ul></div>))}
+      <div className="tap-cards">{tapHow(tap.items).map((b) => (<section key={b.key} className={`tap-card ${b.timed.length > 2 ? 'wide' : ''}`}>
+        <h3>{b.title}</h3>
+        <dl>
+          <dt>Do this</dt><dd className="tap-do">{b.fix}</dd>
+          <dt>Where</dt><dd>{b.where}</dd>
+          <dt>Who</dt><dd>{b.who.join(', ')}</dd>
+          <dt>Found</dt><dd>
+            {b.found.map((f, n) => <div key={n}>{f}</div>)}
+            {b.timed.length ? <div className="tap-times">{b.timed.map((t) => <div key={t.name}><b>{t.name}: {fmtInt(t.ms)} ms of phone time</b><div>on {t.page}</div></div>)}</div> : null}
+          </dd>
+        </dl>
+      </section>))}</div>
       {tap.passed.length ? <p>Passed: {tap.passed.join(', ')}.</p> : null}
       {tap.not_checked.length ? <p>Not checked: {tap.not_checked.join(', ')}.</p> : null}
       {when.length ? <p>From {when.join(' and ')}.</p> : null}
