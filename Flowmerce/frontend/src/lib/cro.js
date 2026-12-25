@@ -5,7 +5,7 @@
  * Units from the API: conversion and funnel rates are already percentages (2.47 means 2.47%), and every
  * `change_pct` is a percentage too (50.6 means +50.6%).
  */
-import { fmtDay } from './format.js';
+import { fmtDay, fmtInt } from './format.js';
 
 export const TABS = [
     { key: 'overview', label: 'Overview' },
@@ -441,11 +441,33 @@ export function bestHours(cells, n = 3) {
  *  17 Dec 2026: "easy language, same as Meta ads"), what its rate is a share of (said behind its info mark), and what
  *  one of its visits is called in "348 fewer carts". */
 export const DROP_STEPS = {
-    viewed_product: { label: 'Product view rate', of: 'Sessions that opened a product page', unit: 'product views' },
-    added_to_cart: { label: 'Add to cart rate', of: 'Product viewers who added to cart', unit: 'carts' },
-    reached_checkout: { label: 'Checkout rate', of: 'Carts that reached checkout', unit: 'checkouts' },
-    completed_checkout: { label: 'Purchase rate', of: 'Checkouts that became orders', unit: 'orders' },
+    viewed_product: { label: 'Product view rate', of: 'Visits that opened a product page', unit: 'product views', did: 'visits opened a product' },
+    added_to_cart: { label: 'Add to cart rate', of: 'Product viewers who added to cart', unit: 'carts', did: 'product viewers added to cart' },
+    reached_checkout: { label: 'Checkout rate', of: 'Carts that reached checkout', unit: 'checkouts', did: 'carts reached checkout' },
+    completed_checkout: { label: 'Purchase rate', of: 'Checkouts that became orders', unit: 'orders', did: 'checkouts became orders' },
 };
+
+/** A step in counts anyone can picture: "34 of 79 carts reached checkout". */
+export const stepText = (s) => `${fmtInt(s.count)} of ${fmtInt(s.before)} ${DROP_STEPS[s.key].did}`;
+
+/** The answer above the step cards: the biggest drop in one sentence, or that there is none (never "all is well" when
+ *  there was nothing to judge, or when fewer showings led to a visit). `funnel` is the store's or the picked page's. */
+export function stepsAnswer(funnel) {
+    const s = funnel.steps.find((x) => x.key === funnel.worst);
+    if (s) return { bad: true, text: `Biggest drop: only ${stepText(s)} (${pct(s.rate, 1)}). Normal is ${pct(s.usual_rate, 1)}.` };
+    const seen = seenSources('all').filter((x) => funnel.seen?.[x.key]?.state === 'worse').map((x) => x.label);
+    if (seen.length) return { bad: true, text: `Biggest drop: a smaller share of ${seen.join(' and ')} showings led to a visit than normal.` };
+    if (funnel.steps.some((x) => ['usual', 'better', 'worse'].includes(x.state))) return { bad: false, text: 'No step is clearly worse than normal.' };
+    return { bad: false, text: funnel.steps.every((x) => x.state === 'no_usual') ? DROP_STATE.no_usual.label : DROP_STATE.too_little.label };
+}
+
+/** Visits a day against normal, as plain arithmetic (no verdict: a busy or quiet day has many reasons). */
+export function visitsText(v) {
+    const day = (n) => (n < 10 ? String(Number(n.toFixed(1))) : fmtInt(n));
+    if (!v.usual_per_day) return { normal: DROP_STATE.no_usual.label, change: null };
+    const change = Math.round(((v.per_day ?? 0) / v.usual_per_day - 1) * 100);
+    return { normal: `Normal: ${day(v.usual_per_day)} a day`, change: change === 0 ? 'Same as normal' : `${change < 0 ? '▼' : '▲'} ${fmtInt(Math.abs(change))}% ${change < 0 ? 'fewer' : 'more'} than normal` };
+}
 
 /** The Seen card's sources. `searchPages` is the API's search_pages: 'all' once Search Console is stored for every page
  *  (CRO_GSC_PAGE_READ, owner 8 Dec 2026), otherwise 'blogs' (SEO & Blog's figures), and then the label says so. */
@@ -500,25 +522,30 @@ export function stepInfo(what, lastYear, card, industry) {
     return `${what}.${ly}${ind ? ` ${ind}.${best}${src}` : ''}`;
 }
 
-/** A step's verdict against our usual (drop_funnel.verdict) as a chip label and a tint. */
+/** A step's verdict (drop_funnel.verdict) as words and a tint. "Normal" is our average over the 28 days before; the
+ *  screen never says "usual" (owner, 25 Dec 2026: "what usuals means"). The server's 'usual' only means the difference is
+ *  too small, or from too few visits, to be sure of (52.9% against 67.1% on 34 checkouts), so it reads "No clear change". */
 export const DROP_STATE = {
-    worse: { label: 'Worse than usual', tint: 'poor' },
-    better: { label: 'Better than usual', tint: 'good' },
-    usual: { label: 'As usual', tint: '' },
-    too_little: { label: 'Too little data', tint: '' },
-    no_usual: { label: 'No usual to compare', tint: '' },
+    worse: { label: 'Worse than normal', tint: 'poor' },
+    better: { label: 'Better than normal', tint: 'good' },
+    usual: { label: 'No clear change', tint: '' },
+    too_little: { label: 'Too little data to compare', tint: '' },
+    no_usual: { label: 'No normal figures to compare with', tint: '' },
 };
 
-/** "▼ 348 fewer carts" / "▲ 12 more orders" (than usual) for a step the server judged worse or better. */
+/** "▼ Worse than normal: 348 carts lost" / "▲ Better than normal: 15 extra carts", for a step the server judged worse or
+ *  better. The count is against the normal rate on these visits, so it is never "more than normal": a quiet day with a
+ *  good rate still has fewer carts than a normal day. */
 export function lostText(lost, unit) {
     if (lost === null || lost === undefined || lost === 0) return null;
-    return `${lost > 0 ? '▼' : '▲'} ${Math.abs(lost).toLocaleString('en-US')} ${lost > 0 ? 'fewer' : 'more'} ${unit}`;
+    const n = Math.abs(lost), what = n === 1 ? unit.replace(/s$/, '') : unit;
+    return lost > 0 ? `▼ ${DROP_STATE.worse.label}: ${fmtInt(n)} ${what} lost` : `▲ ${DROP_STATE.better.label}: ${fmtInt(n)} extra ${what}`;
 }
 
-/** A page's orders against its own usual: "8 fewer", "4 more", "as usual" or "—" without a usual. */
+/** A page's orders against its own normal: "8 fewer", "4 more", "same" or "—" without a figure. */
 export function ordersVsUsual(lost) {
     if (lost === null || lost === undefined) return '—';
-    if (lost === 0) return 'as usual';
+    if (lost === 0) return 'same';
     return `${Math.abs(lost).toLocaleString('en-US')} ${lost > 0 ? 'fewer' : 'more'}`;
 }
 
@@ -527,29 +554,52 @@ export const DROP_VERDICT = {
     drop_point: { label: 'Drop point', tint: 'poor' },
     watch: { label: 'Watch', tint: 'warn' },
     disagree: { label: 'Sources disagree', tint: 'plain' },
-    no_drop: { label: 'No drop', tint: 'good' },
+    no_drop: { label: 'No clear drop', tint: 'good' },
 };
 
-/** The three witnesses, in the order they vote, and what one vote is called. */
+/** No drop with no tool able to judge is not "no problem". */
+const noData = (why) => Object.values(why.votes).every((v) => v.vote === 'too_little');
+
+/** The page list's words for a page's verdict. */
+export const verdictLabel = (why) => (noData(why) ? VOTE_LABEL.too_little : DROP_VERDICT[why.verdict].label);
+
+/** The picked page's verdict in one sentence. */
+export function pageAnswer(why) {
+    if (noData(why)) return 'Not enough data yet to judge this page.';
+    return {
+        drop_point: 'This page has a problem: at least 2 tools say it is worse than normal.',
+        watch: 'Keep an eye on it: 1 tool says it is worse than normal.',
+        disagree: 'Not sure: 1 tool says worse than normal, another says better.',
+        no_drop: 'No tool shows a clear drop in buying on this page.',
+    }[why.verdict];
+}
+
+/** The three witnesses, in the order they vote, the question each one answers, and what one vote is called. */
 export const DROP_WITNESSES = { shopify: 'Shopify', ga4: 'GA4', clarity: 'Clarity' };
-export const VOTE_LABEL = { worse: 'worse than usual', better: 'better than usual', usual: 'as usual', too_little: 'too little data' };
+export const WITNESS_ASKS = { shopify: 'Do visitors buy?', ga4: 'Do they add to cart?', clarity: 'Do they get stuck?' };
+export const VOTE_LABEL = { worse: DROP_STATE.worse.label, better: DROP_STATE.better.label, usual: DROP_STATE.usual.label, too_little: 'Not enough data yet' };
 
-/** What each measured share is (cro/drop_cards.py witness measures). A clue is shown but does not vote. */
+/** What each measured share of the page's visits is, in plain words (cro/drop_cards.py witness measures). */
 export const MEASURE_LABEL = {
-    orders: 'Conversion rate', carts: 'Add to carts per session', engaged: 'Engagement rate',
-    rage_clicks: 'Rage clicks', dead_clicks: 'Dead clicks', quick_backs: 'Quick backs',
-    script_errors: 'Script errors',
+    orders: 'Bought something', carts: 'Added to cart', engaged: 'Stayed and looked around',
+    rage_clicks: 'Clicked again and again', dead_clicks: 'Clicked and nothing happened', quick_backs: 'Left and came straight back',
+    script_errors: 'Saw a page error',
 };
 
-/** "About $1,000 at stake": the orders lost times one average order; '—' without a figure, none when sold more than usual. */
+/** The days of its own a tool needs in the 28 before it may vote (drop_points.py MIN_HISTORY_DAYS). */
+export const MIN_HISTORY_DAYS = 21;
+
+/** Why a tool cannot judge the page yet, or null when it can. */
+export function witnessNote(w) {
+    if (!w.days) return 'No past figures for this page.';
+    if (w.days < MIN_HISTORY_DAYS) return `Has ${w.days} past days; it needs ${MIN_HISTORY_DAYS} to judge.`;
+    return w.vote === 'too_little' ? `${DROP_STATE.too_little.label}.` : null;
+}
+
+/** "About $1,000 at stake": the orders lost times one average order; '—' without a figure, none when sold more than normal. */
 export function stakeText(cents) {
     if (cents === null || cents === undefined) return '—';
     return cents === 0 ? 'none' : money(cents / 100, 'USD', 0);
-}
-
-/** One figure of a witness's card: "0.5% now · usual 5.0%". */
-export function measureText(m) {
-    return `${pct(m.now, 1)} now · usual ${pct(m.usual, 1)}`;
 }
 
 /** '14:00' for an hour of the day. */

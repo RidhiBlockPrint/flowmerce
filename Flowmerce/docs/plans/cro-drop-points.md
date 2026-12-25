@@ -347,6 +347,18 @@ file, for the owner to run.
 - Screen: request count on open, 15 rows, the card loads only when opened, a missing source goes to Updates. Browser
   check in `frontend-demo`.
 
+## 13a. Read in 5 seconds (built 25 Dec 2026)
+
+Owner: "a person ... can understand in 5 sec or less", "what usuals means". Words and layout only; the rules, figures and
+requests above are unchanged.
+
+- One sentence above the cards gives the answer: "Biggest drop: only 34 of 79 carts reached checkout (43.0%). Normal is 58.5%."
+- The screen says "normal" instead of "usual", and the line above the cards says what it is, with its dates.
+- Each card says its % in counts. Sessions shows how far visits a day are from normal, as arithmetic, with no verdict.
+- The verdict "usual" reads "No clear change": it also covers big differences on few visits (52.9% against 67.1% on 34
+  checkouts), which "As usual" hid.
+- The Why card: the verdict as a sentence, the question each tool answers, then a small table of Now beside Normal.
+
 ## 14. Undo
 
 Switch `CRO_DROP_POINTS` and `CRO_CLARITY_READ` off (Render, then local), revert the commit, and run

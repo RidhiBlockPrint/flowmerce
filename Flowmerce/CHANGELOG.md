@@ -2,6 +2,15 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-25 (CRO > Drop points reads in 5 seconds)
+
+### Changed
+- The step cards start with the answer in one sentence ("Biggest drop: only 34 of 79 carts reached checkout"), and each card says
+  its % in counts. "Usual" is now "normal", explained above the cards with its dates (owner, 25 Dec 2026).
+- "As usual" is now "No clear change": the old words also covered big differences on too few visits to be sure of.
+- A picked page's Why card gives its verdict as a sentence, the question each tool answers, and Now beside Normal. Text is 16px
+  or more and grows with the browser's own text size. Same figures, rules and requests; no SQL or setting. Way back: revert the commit.
+
 ## 2026-12-25 (Tests: Instagram > Sales keeps its own day)
 
 ### Fixed

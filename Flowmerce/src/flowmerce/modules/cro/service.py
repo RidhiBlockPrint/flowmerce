@@ -1366,7 +1366,8 @@ def _search_late(cur: Days, reach: GoogleReach, device: str) -> dict[str, str]:
 
 
 DROP_MISSING = {
-    "usual": "Shopify did not answer for our usual 28 days, so there is no usual to compare with.",
+    "usual": "Shopify did not answer for the 28 days before, so there is no normal to compare "
+    "with.",
     "last_year": "Shopify did not answer for the same days last year.",
     "ads": "Meta ad impressions could not be read",
     "search": "Google search impressions could not be read",

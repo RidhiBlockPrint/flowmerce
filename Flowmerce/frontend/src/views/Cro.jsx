@@ -665,7 +665,7 @@ const pctChange = (a, b) => (a === null || a === undefined || !b ? null : ((a - 
  */
 const DEVICE_OPTIONS = [{ key: 'all', label: 'All devices' }, { key: 'mobile', label: 'Mobile' }, { key: 'desktop', label: 'Desktop' }, { key: 'tablet', label: 'Tablet' }];
 const DROP_MISSING_TITLE = {
-    usual: 'No usual to compare with', last_year: 'No last-year figures', ads: 'Meta ad impressions not shown',
+    usual: 'Nothing to compare with yet', last_year: 'No last-year figures', ads: 'Meta ad impressions not shown',
     search: 'Google search impressions not shown', ga4: 'GA4 behaviour not shown',
     search_late: 'Google search: last days not in yet', clarity: 'Clarity behaviour not shown',
     clarity_votes: 'Clarity cannot vote yet', money: 'Money at stake not shown', speed: 'Page speed not shown',
@@ -688,9 +688,9 @@ function DropPointsTab({ brand, range, today, onRange }) {
       </div>
       {range ? <CroGate query={q}>
         {(d) => (<>
-          <div className="muted small">
+          <div className="drop-note">
             {picked ? <>Funnel of <b>{picked.path === '/' ? 'Homepage' : picked.path}</b> · <button type="button" className="link-btn" onClick={() => setPicked(null)}>Back to the whole store</button></> : 'Whole store'}
-            {` · ${fmtSpan(d.window.from, d.window.to)} vs usual (${fmtSpan(d.periods.usual.from, d.periods.usual.to)})`}
+            {` · ${fmtSpan(d.window.from, d.window.to)}`} · <b>Normal</b> = our average over the 28 days before ({fmtSpan(d.periods.usual.from, d.periods.usual.to)}) <InfoMark text="No clear change: the difference is small, or comes from too few visits to be sure of. Too little data to compare: under 30 to judge, now or before."/>
             {!picked && d.industry_source && Object.keys(d.store.industry ?? {}).length ? <> · Industry: <a href={d.industry_source.url} target="_blank" rel="noopener noreferrer">{d.industry_source.label}</a></> : null}
           </div>
           <StepCards funnel={picked ?? d.store} searchPages={d.search_pages}
