@@ -2,6 +2,12 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-25 (Tests: Instagram > Sales keeps its own day)
+
+### Fixed
+- Three Instagram > Sales tests failed from 25 Dec 2026: their orders are of 18 Dec, but the routes counted the last 7 days from
+  the real clock. The tests now set the day themselves. Tests only; the app is unchanged.
+
 ## 2026-12-25 (CRO > Site health: the phone tap card reads in 5 seconds)
 
 ### Changed
