@@ -153,11 +153,11 @@ def _clarity_by_device(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, A
 
 
 def _witness(seen: dp.Seen | None, vote: str) -> dict[str, Any]:
-    """One witness for the card: its vote, the days of its own figures in the usual window and each
-    measure's share now and usually (in %) with its own vote; `votes` is false for a clue. A witness
-    that could not be read has no figures."""
+    """One witness for the card: its vote, the days of its own figures in the usual window, the days
+    it needs there to vote and each measure's share now and usually (in %) with its own vote;
+    `votes` is false for a clue. A witness that could not be read has no figures."""
     if seen is None:
-        return {"vote": vote, "days": 0, "measures": []}
+        return {"vote": vote, "days": 0, "need": dp.MIN_HISTORY_DAYS, "measures": []}
     votes = dp.measure_votes(seen)
     measures = []
     for key, now in seen.now.items():
@@ -171,4 +171,4 @@ def _witness(seen: dp.Seen | None, vote: str) -> dict[str, Any]:
                 "votes": seen.votes_on is None or key in seen.votes_on,
             }
         )
-    return {"vote": vote, "days": seen.usual_days, "measures": measures}
+    return {"vote": vote, "days": seen.usual_days, "need": seen.need, "measures": measures}

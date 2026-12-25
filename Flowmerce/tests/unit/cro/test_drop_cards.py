@@ -106,7 +106,7 @@ def test_nobody_worse_is_no_drop_with_no_cause() -> None:
 
 def test_a_usual_shopify_did_not_answer_for_is_too_little_with_no_figures() -> None:
     vote = judged(page(counts(1000, 5), None))["votes"]["shopify"]
-    assert vote == {"vote": "too_little", "days": 0, "measures": []}
+    assert vote == {"vote": "too_little", "days": 0, "need": 21, "measures": []}
 
 
 def test_a_page_missing_from_shopifys_rows_now_counts_as_no_visits() -> None:

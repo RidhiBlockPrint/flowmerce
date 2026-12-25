@@ -163,6 +163,65 @@ export const RANGE_COMPARES = [
     { key: '4week_avg', label: '4-week weekday average', single: true, hidden: true },
 ];
 
+/** Drop points' own comparison (owner, 25 Dec 2026): "normal", the 28 days before; it stays the first choice there. */
+export const NORMAL_COMPARE = { key: 'usual', label: '28 days before (normal)' };
+
+/** The CRO tabs whose figures do not reach today, each with its own dates (owner, 25 Dec 2026: "calender on all four
+ * pages"). `r` is the range the tab opens with; `lag` how many days before today its last day is (Shopify and Clarity
+ * finish a day when it ends, GA4 a day later); `first` the first day there are any figures; `maxDays` the most days at
+ * once (as attention.py and page_clicks.py MAX_DAYS). One day is too little to judge pages by, so Page attention opens
+ * with a week and Visitor journey and Page clicks with 28 days. `normal` puts NORMAL_COMPARE first. */
+export const CLARITY_FIRST = '2026-12-07';
+export const TAB_DATES = {
+    'drop-points': { r: 'yesterday', lag: 0, maxDays: 366, normal: true },
+    attention: { r: 'last-7-days', lag: 1, maxDays: 31, first: CLARITY_FIRST },
+    journey: { r: 'last-28-days', lag: 1, maxDays: 366 },
+    clicks: { r: 'last-28-days', lag: 2, maxDays: 92 },
+};
+const ANY_DATES = { r: 'yesterday', lag: 0, maxDays: 366 };
+export const datesOf = (tab) => TAB_DATES[tab] ?? ANY_DATES;
+
+/** The last day a tab's picker offers. */
+export const lastDay = (today, dates) => shiftDay(today, -dates.lag);
+
+/** A range key's days on a tab: "Last N days" ends on the tab's last day; other ranges are cut to the days it has.
+ * Null when none of them is available there (Today on Page clicks). */
+export function tabPreset(key, today, dates) {
+    const k = LEGACY[key] ?? key;
+    const last = lastDay(today, dates);
+    const days = parseLast(k);
+    const whole = presetRange(k, dates.lag > 1 && days?.unit === 'days' ? shiftDay(last, 1) : today);
+    const from = dates.first && whole.from < dates.first ? dates.first : whole.from;
+    const to = whole.to > last ? last : whole.to;
+    return from <= to ? { from, to } : null;
+}
+
+/** What "Compare to" offers on a tab. */
+export const tabCompares = (dates) => (dates.normal
+    ? [NORMAL_COMPARE, ...RANGE_COMPARES.filter((c) => !c.hidden && c.key !== 'none')]
+    : RANGE_COMPARES.filter((c) => !c.hidden));
+
+/** The range and comparison a tab shows for an address (`get` reads one of its values): { r, from, to, cmp, cfrom }.
+ * An address made for another tab (yesterday, a year) falls back to this tab's own first range and comparison. */
+export function tabRange(tab, get, today) {
+    const dates = datesOf(tab);
+    const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
+    const asked = isRangeKey(get('r')) ? get('r') : null;
+    const own = asked === 'custom' && isDay(get('from')) && isDay(get('to'));
+    const last = lastDay(today, dates);
+    let days = own ? { from: get('from'), to: get('to') } : asked && asked !== 'custom' ? tabPreset(asked, today, dates) : null;
+    if (own && dates !== ANY_DATES && days.to > last) days = { from: days.from, to: last };
+    const fits = days && days.from <= days.to && (dates === ANY_DATES || rangeDays(days.from, days.to) <= dates.maxDays);
+    const range = fits ? days : tabPreset(dates.r, today, dates);
+    const cfrom = isDay(get('cfrom')) ? get('cfrom') : null;
+    const wanted = get('cmp') || (dates.normal ? NORMAL_COMPARE.key : 'previous');
+    let cmp = wanted === NORMAL_COMPARE.key ? wanted : effectiveCompare(wanted, range.from, range.to, cfrom);
+    if (TAB_DATES[tab] && !tabCompares(dates).some((c) => c.key === cmp)) cmp = tabCompares(dates)[0].key;
+    if (!dates.normal && cmp === NORMAL_COMPARE.key) cmp = 'previous';
+    if (dates.normal && wanted === 'custom' && cmp !== 'custom') cmp = NORMAL_COMPARE.key;   // its days no longer come before the range
+    return { r: fits ? asked : dates.r, ...range, cmp, cfrom };
+}
+
 export const TO_DATE = [{ key: 'wtd', label: 'Week to date' }, { key: 'mtd', label: 'Month to date' }, { key: 'qtd', label: 'Quarter to date' },
     { key: 'ytd', label: 'Year to date' }];
 const LEGACY = { last7: 'last-7-days', last14: 'last-14-days', last30: 'last-30-days', this_month: 'mtd', last_month: 'last-1-months' };
@@ -364,6 +423,7 @@ export function effectiveCompare(cmp, from, to, cfrom) {
 export function compareRange(cmp, from, to, cfrom) {
     const n = rangeDays(from, to);
     const back = (days) => ({ from: shiftDay(from, -days), to: shiftDay(to, -days) });
+    if (cmp === NORMAL_COMPARE.key) return { from: shiftDay(from, -28), to: shiftDay(from, -1) };
     if (cmp === 'previous') return back(n);
     if (cmp === 'last_week') return back(7);
     if (cmp === 'previous_year_dow') return back(364);
@@ -586,13 +646,21 @@ export const MEASURE_LABEL = {
     script_errors: 'Saw a page error',
 };
 
-/** The days of its own a tool needs in the 28 before it may vote (drop_points.py MIN_HISTORY_DAYS). */
+/** Drop points' words when other days than the 28 before were picked under "Compare to" (owner, 25 Dec 2026): those
+ *  days are "before", never "normal". `normal` is the answer's own flag; every sentence of the tab goes through here. */
+export function comparedWords(text, normal) {
+    if (normal || typeof text !== 'string') return text;
+    return text.replace('No normal figures', 'No figures').replace('Normal is ', 'Before, it was ').replace(/\bNormal\b/g, 'Before').replace(/\bnormal\b/g, 'before');
+}
+
+/** The days of its own a tool needs in the 28 before it may vote (drop_points.py min_history). */
 export const MIN_HISTORY_DAYS = 21;
 
 /** Why a tool cannot judge the page yet, or null when it can. */
 export function witnessNote(w) {
     if (!w.days) return 'No past figures for this page.';
-    if (w.days < MIN_HISTORY_DAYS) return `Has ${w.days} past days; it needs ${MIN_HISTORY_DAYS} to judge.`;
+    const need = w.need ?? MIN_HISTORY_DAYS;
+    if (w.days < need) return `Has ${w.days} past day${w.days === 1 ? '' : 's'}; it needs ${need} to judge.`;
     return w.vote === 'too_little' ? `${DROP_STATE.too_little.label}.` : null;
 }
 
@@ -658,6 +726,22 @@ export function minutesText(m) {
     return m === null || m === undefined || Number.isNaN(m) ? '—' : `${Number(m).toFixed(1)} min`;
 }
 
+/** A figure's earlier value under it: "▲ from 3.1%", "▼ from 4.0%", "same" when both read alike, null without both.
+ * In grey: a move is not judged here, so it is never red or green. `text` writes the figure. */
+export function fromText(now, before, text) {
+    if (now === null || now === undefined || before === null || before === undefined) return null;
+    return text(now) === text(before) ? 'same' : `${now > before ? '▲' : '▼'} from ${text(before)}`;
+}
+
+/** A journey with GA4's product step joined in (cro/journey.py product_step, read apart as GA4 can take half a minute);
+ * unchanged when the journey already has it or the step was not read. */
+export function withProduct(j, step) {
+    if (!j || j.ga4 || step?.state !== 'ok') return j ?? null;
+    const none = { people: null, product_rate: null };
+    const join = (lines) => (r) => ({ ...r, ...(lines[r.name] ?? none) });
+    return { ...j, ga4: true, all: { ...j.all, ...(step.all ?? none) }, devices: j.devices.map(join(step.devices)), landing_pages: j.landing_pages.map(join(step.landing_pages)) };
+}
+
 /** The ranked problems (script errors are shown, never ranked; as cro/attention.py RANKED_BY). */
 const ATTENTION_RANKED = ['rage_clicks', 'dead_clicks', 'quick_backs'];
 
@@ -700,7 +784,7 @@ export function verdictText(change, fewerNow) {
     const v = change?.verdict;
     if (v === 'worse') return { text: 'Got worse', tone: 'crit' };
     if (v === 'better') return { text: 'Got better', tone: 'ok' };
-    if (v === 'new') return { text: 'New this week', tone: null };
+    if (v === 'new') return { text: 'New in these dates', tone: null };
     if (fewerNow) return { text: 'Fewer visits now', tone: null };
     if (v === 'too_few') return { text: 'Too few to judge', tone: null };
     return { text: 'No clear change', tone: null };
@@ -731,20 +815,21 @@ export function shortDay(iso) {
     return `${MONTHS[m - 1]} ${d}`;
 }
 
-/** The line above the table: which weeks are compared and which days are not read yet, or when the comparison
- * starts. Null when there is nothing to compare (no stored rows). */
+/** The line above the table: which days are compared and which have no Clarity figures, or why they are not
+ * compared. Null when there is nothing to compare: no stored rows, or "No comparison" picked. */
 export function compareLine(c) {
-    if (!c) return null;
-    const missing = (w) => w.missing.map(shortDay);
+    if (!c?.before) return null;
+    const days = `${fmtSpan(c.this.from, c.this.to)} against ${fmtSpan(c.before.from, c.before.to)}.`;
     if (c.on) {
-        const gaps = [...missing(c.this), ...missing(c.before)];
-        return `This week ${fmtSpan(c.this.from, c.this.to)} against ${fmtSpan(c.before.from, c.before.to)}.${gaps.length ? ` Not read yet: ${gaps.join(', ')}.` : ''} Red or green only when the change is too big to be chance.`;
+        const gaps = [...c.this.missing, ...c.before.missing].map(shortDay);
+        return `${days}${gaps.length ? ` No Clarity figures for: ${gaps.join(', ')}.` : ''} Red or green only when the change is too big to be chance.`;
     }
-    if (c.starts) return `Week-on-week changes start on ${shortDay(c.starts)}, once Clarity has ${c.min_days} days read in each week.`;
-    return `Week-on-week changes are off: each week needs ${c.min_days} of 7 days read, and this week has ${c.this.days}, the week before ${c.before.days}.`;
+    if (c.starts) return `Changes start on ${shortDay(c.starts)}, once Clarity has ${c.min_days} days read in each week.`;
+    if (c.before.from < CLARITY_FIRST) return `${days} Changes are not shown: Clarity has figures only from ${fmtSpan(CLARITY_FIRST, CLARITY_FIRST)}.`;
+    return `${days} Changes are not shown: each side needs ${c.min_days} day${c.min_days === 1 ? '' : 's'} of Clarity figures, and has ${c.this.days} and ${c.before.days}.`;
 }
 
-/** "Changed Dec 12" for a page the team marked as changed in the two weeks (newest change first); null otherwise. */
+/** "Changed Dec 12" for a page the team marked as changed in the days compared (newest change first); null otherwise. */
 export function changedText(changed, path) {
     const items = changed?.[path];
     return items?.length ? `Changed ${shortDay(items[0].date)}` : null;
@@ -790,7 +875,7 @@ export function attentionWhy(row, changes, device, compare = null) {
     const on = said.length ? `The team changed this page on ${said.join(' and on ')}.` : null;
     const worse = verdict === 'worse';
     const cause = on ? `${on} ${worse ? `Check ${said.length > 1 ? 'those changes' : 'that change'} first.` : `${said.length > 1 ? 'Those changes' : 'That change'} likely helped.`}`
-        : worse ? 'No change was marked for this page in these two weeks. Check whether new ads or a sale sent different visitors here.'
+        : worse ? 'No change was marked for this page in these dates. Check whether new ads or a sale sent different visitors here.'
             : 'No change was marked for this page. If you know what changed (ads, a sale, the theme), mark it with "We changed this page" on Page clicks so the team knows what worked.';
     const todo = worse ? `${on ? 'If the change caused it, undo it. ' : ''}${WHY_TODO[moved[0].k]}`
         : on ? 'Keep the change, and try the same on similar pages.' : 'Keep the page as it is.';

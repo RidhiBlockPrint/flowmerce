@@ -22,6 +22,11 @@ is compared only with at least MIN_DAYS stored days (owner: 5 of 7). The answer 
 (`kept_for_tab`): for the store's day once yesterday's Clarity read is stored, otherwise one hour,
 because the shared page answers are forgotten at every order sync.
 
+Any dates (owner, 25 Dec 2026: the calendar and "Compare to" on this page): up to MAX_DAYS days
+against the days picked to compare with, or against none. Each side then needs the same share of its
+days stored as the week does (min_days: 5 of 7, rounded up). The last 7 days against the 7 before
+stay the page's opening view, kept as above; other dates are kept KEEP_SECONDS, PICKED_KEPT at most.
+
 Error strategy: nothing fails loudly (it only reads stored rows). An old database or a failed read
 gives no pages and a note for the Updates drawer, logged; no rows gives a note saying the daily
 Clarity read has stored nothing for these days. Too few stored days for the week before: the week
@@ -49,13 +54,19 @@ from .behaviour import BEHAVIOUR_TABLE, stored_day
 from .checkout_why import chance
 from .config import cro_client, is_new_db
 from .drop_cards import CLARITY_DEVICE
+from .kept import Kept
 
 log = logging.getLogger(__name__)
 
-DAYS = 7  # stored Clarity days shown (Clarity has figures from 7 Dec 2026)
+Days = tuple[date, date]
+
+DAYS = 7  # stored Clarity days shown when the page opens (Clarity has figures from 7 Dec 2026)
 MIN_VISITS = 30  # Clarity visits over the days before a page is ranked
 SHOWN = 50  # pages listed at most (worst first)
 READ_PAGES = 8  # 1,000 rows each; a week is about 2,500 rows (page, page x device), two about 5,000
+MAX_DAYS = 31  # days a person can pick at once (31 against 31 is about 22,000 rows)
+ROWS_A_DAY = 600  # a store's most rows a day the read allows for (Ridhi stores about 360)
+PICKED_KEPT = 6  # answers for picked dates kept (each about 50-150 KB)
 MIN_DAYS = 5  # stored days each week needs before the weeks are compared (owner, 17 Dec 2026)
 CHANCE = 0.05  # a change counts beyond this chance, after the correction
 KEEP_SECONDS = 3600.0  # an answer made before yesterday's Clarity read is stored is kept 1 hour
@@ -242,6 +253,12 @@ def weeks(today: date) -> tuple[tuple[date, date], tuple[date, date]]:
     return this, (today - timedelta(days=2 * DAYS), today - timedelta(days=DAYS + 1))
 
 
+def min_days(n: int) -> int:
+    """The stored days a period of `n` days needs before it is compared: MIN_DAYS of a week's 7,
+    and the same share of any other length, rounded up (pure)."""
+    return -(-n * MIN_DAYS // DAYS)
+
+
 def week_info(days: set[date], first: date, last: date) -> dict[str, Any]:
     """One week's days for the screen: its first and last day, how many were stored and the ones
     missing (pure)."""
@@ -287,8 +304,10 @@ def stored(
     store_id: str, today: date, c: SupabaseClient, days: int = DAYS
 ) -> list[dict[str, Any]]:
     """The store's Clarity page rows (whole-page channel) whose day is one of the `days` days before
-    `today`, 1,000 at a time. When the read is cut (over READ_PAGES pages), its oldest day is only
-    partly read (newest first), so that day is dropped whole. Raises SupabaseError."""
+    `today`, 1,000 at a time. When the read is cut (over READ_PAGES pages, more for more days), its
+    oldest day is only partly read (newest first), so that day is dropped whole. A window that
+    starts on or after `today` cannot belong to an earlier day, so it is not asked for. Raises
+    SupabaseError."""
     first = today - timedelta(days=days)
     params = [
         ("select", SELECT),
@@ -296,10 +315,12 @@ def stored(
         ("source", "eq.clarity"),
         ("channel", "eq.all"),
         ("window_end", f"gt.{first.isoformat()}"),
+        ("window_start", f"lt.{today.isoformat()}"),
         ("order", ORDER),
     ]
     out: list[dict[str, Any]] = []
-    for n in range(READ_PAGES):
+    pages = max(READ_PAGES, -(-days * ROWS_A_DAY // 1000))
+    for n in range(pages):
         got = c.select(BEHAVIOUR_TABLE, params, offset=n * 1000, limit=1000).rows
         out.extend(as_row(g) for g in got)
         if len(got) < 1000:
@@ -309,7 +330,7 @@ def stored(
             "CRO Page attention: %s has over %s stored Clarity rows in %s days; the oldest day "
             "read is left out",
             store_id,
-            READ_PAGES * 1000,
+            pages * 1000,
             days,
         )
         if out:
@@ -363,11 +384,35 @@ def link_info(brand: str) -> dict[str, Any]:
     return {"clarity": project_links(brand), "home": clarity.web_address(b) if b else ""}
 
 
-def for_tab(brand: str, store: str, today: date) -> dict[str, Any]:
+def _both(c: SupabaseClient, store_id: str, cur: Days, base: Days | None) -> list[list[Any]]:
+    """The stored rows of the days shown and of the days compared with ([] without any), one Clarity
+    read a day. Periods that touch are one read, as before; others are read apart, so the days
+    between them are never read. Raises SupabaseError."""
+    after = timedelta(days=1)
+
+    def read(w: Days) -> list[dict[str, Any]]:
+        return one_window_a_day(stored(store_id, w[1] + after, c, (w[1] - w[0]).days + 1))
+
+    if base is None:
+        return [read(cur), []]
+    if base[1] + after < cur[0]:
+        return [read(cur), read(base)]
+    rows = read((base[0], cur[1]))
+    return [[r for r in rows if w[0] <= stored_day(r) <= w[1]] for w in (cur, base)]
+
+
+def for_tab(
+    brand: str, store: str, today: date, picked: tuple[Days, Days | None] | None = None
+) -> dict[str, Any]:
     """The Page attention view: days shown, ranked pages, the store's web address (for the copied
-    page address), the Clarity links and `notes` for the Updates drawer. Never raises."""
+    page address), the Clarity links and `notes` for the Updates drawer. `picked` holds the days to
+    show and the days to compare with (None: no comparison); without it, the last week against the
+    week before. Never raises."""
+    cur, base = picked or weeks(today)
+    length = (cur[1] - cur[0]).days + 1
+    need = min_days(length)
     out: dict[str, Any] = {
-        "days": DAYS,
+        "days": length,
         "min_visits": MIN_VISITS,
         "pages": [],
         "more": 0,
@@ -384,32 +429,30 @@ def for_tab(brand: str, store: str, today: date) -> dict[str, Any]:
         if not is_new_db(c):
             out["notes"]["clarity"] = "Page attention needs the new database."
             return out
-        read = one_window_a_day(stored(data.store_row(store, c)["id"], today, c, 2 * DAYS))
+        rows, before = _both(c, data.store_row(store, c)["id"], cur, base)
     except SupabaseError as e:
         log.warning("CRO Page attention: stored Clarity rows for %s not read: %s", store, e.message)
         out["notes"]["clarity"] = f"Clarity's stored figures could not be read: {e.message[:200]}."
         return out
-    (this_first, this_last), (old_first, old_last) = weeks(today)
-    rows = [r for r in read if this_first <= stored_day(r) <= this_last]
-    before = [r for r in read if old_first <= stored_day(r) <= old_last]
     if not rows:
+        which = f"for {cur[0]} to {cur[1]}" if picked else f"for the last {DAYS} days"
         out["notes"]["clarity"] = (
-            f"Clarity has no stored figures for the last {DAYS} days. They are read once a day "
+            f"Clarity has no stored figures {which}. They are read once a day "
             "where the background jobs run (CRO_CLARITY_READ); the reason for a failed read is in "
             "the server log."
         )
         return out
     days = sorted({stored_day(r) for r in rows})
     this_days, old_days = read_days(rows), read_days(before)
-    on = len(this_days) >= MIN_DAYS and len(old_days) >= MIN_DAYS
+    on = base is not None and len(this_days) >= need and len(old_days) >= need
     out.update(rank(rows, before if on else None))
     out.update({"from": days[0].isoformat(), "to": days[-1].isoformat()})
     out["compare"] = {
         "on": on,
-        "min_days": MIN_DAYS,
-        "this": week_info(this_days, this_first, this_last),
-        "before": week_info(old_days, old_first, old_last),
-        "starts": None if on else starts_on(this_days | old_days, today),
+        "min_days": need,
+        "this": week_info(this_days, *cur),
+        "before": week_info(old_days, *base) if base else None,
+        "starts": None if on or picked else starts_on(this_days | old_days, today),
     }
     if not out["clarity"]:
         out["notes"]["links"] = (
@@ -467,7 +510,33 @@ def kept_for_tab(
     return out
 
 
+_picked: Kept[dict[str, Any]] = Kept(PICKED_KEPT)
+
+
+# Picked dates are read one at a time: two months of rows can take about 60 MB of the 1 GB.
+_reading = threading.Lock()
+
+
+def for_dates(brand: str, store: str, today: date, cur: Days, base: Days | None) -> dict[str, Any]:
+    """The view for picked dates: the kept opening view when they are the last week against the week
+    before, otherwise for_tab for those days, kept KEEP_SECONDS (an answer with a `clarity` note is
+    not kept)."""
+    if (cur, base) == weeks(today):
+        return kept_for_tab(brand, store, today)
+
+    def load() -> dict[str, Any]:
+        with _reading:
+            return for_tab(brand, store, today, (cur, base))
+
+    return _picked.get(
+        (store, cur, base),
+        load,
+        lambda out: 0.0 if "clarity" in out["notes"] else KEEP_SECONDS,
+    )
+
+
 def forget_kept() -> None:
     """Drop the kept answers (tests)."""
+    _picked.clear()
     with _kept_lock:
         _kept.clear()

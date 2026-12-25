@@ -38,7 +38,7 @@ from datetime import date
 from typing import Any
 
 from .behaviour import GA4_BLOCK, stored_day
-from .drop_funnel import USUAL_DAYS, Counts, Days, verdict
+from .drop_funnel import USUAL_DAYS, Counts, Days, days_in, verdict
 
 WORSE, BETTER, USUAL, TOO_LITTLE = "worse", "better", "usual", "too_little"
 MIN_HISTORY_DAYS = 21  # days of a witness's own figures in the usual 28 before it votes
@@ -66,14 +66,23 @@ class Share:
 @dataclass(frozen=True)
 class Seen:
     """One witness on one page and device: each measure's share now and usually, the days of the
-    usual window it has figures for, the measures it votes on (None: all of them) and whether a
-    higher share is worse (Clarity's problems)."""
+    usual window it has figures for, how many of them it needs before it votes (min_history), the
+    measures it votes on (None: all of them) and whether a higher share is worse (Clarity's
+    problems)."""
 
     now: dict[str, Share]
     usual: dict[str, Share]
     usual_days: int
+    need: int = MIN_HISTORY_DAYS
     votes_on: frozenset[str] | None = None
     higher_is_worse: bool = False
+
+
+def min_history(usual: Days) -> int:
+    """The days of its own figures a witness needs in the usual window before it votes:
+    MIN_HISTORY_DAYS of our usual 28, and the same share of any other days picked under "Compare
+    to", rounded up, so one day needs that day (pure)."""
+    return -(-days_in(usual) * MIN_HISTORY_DAYS // USUAL_DAYS)
 
 
 # ----------------------------------------------------------------------------- the votes
@@ -88,9 +97,9 @@ def vote(seen: Seen | None) -> str:
 
 
 def measure_votes(seen: Seen) -> dict[str, str]:
-    """Each measure's own vote, all too_little while the witness has under MIN_HISTORY_DAYS days of
-    the usual window (pure)."""
-    if seen.usual_days < MIN_HISTORY_DAYS:
+    """Each measure's own vote, all too_little while the witness has fewer days of the usual window
+    than it needs (pure)."""
+    if seen.usual_days < seen.need:
         return dict.fromkeys(seen.now, TOO_LITTLE)
     out = {}
     for key, now in seen.now.items():
@@ -134,6 +143,7 @@ def ga4_seen(rows: list[dict[str, Any]], now: Days, usual: Days) -> Seen:
         _ga4_shares(in_days(rows, now)),
         _ga4_shares(in_days(rows, usual)),
         len(days_of(in_days(rows, usual))),
+        min_history(usual),
         votes_on=GA4_VOTES,
     )
 
@@ -144,6 +154,7 @@ def clarity_seen(rows: list[dict[str, Any]], now: Days, usual: Days) -> Seen:
         clarity_shares(in_days(rows, now)),
         clarity_shares(in_days(rows, usual)),
         len(days_of(in_days(rows, usual))),
+        min_history(usual),
         votes_on=CLARITY_VOTES,
         higher_is_worse=True,
     )

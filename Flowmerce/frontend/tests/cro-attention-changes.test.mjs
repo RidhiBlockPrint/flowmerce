@@ -22,7 +22,7 @@ test('the Result column: a pill only for worse and better', () => {
     assert.deepEqual(verdictText({ verdict: 'better' }), { text: 'Got better', tone: 'ok' });
     assert.deepEqual(verdictText({ verdict: 'same' }), { text: 'No clear change', tone: null });
     assert.deepEqual(verdictText({ verdict: 'too_few' }), { text: 'Too few to judge', tone: null });
-    assert.deepEqual(verdictText({ verdict: 'new' }), { text: 'New this week', tone: null });
+    assert.deepEqual(verdictText({ verdict: 'new' }), { text: 'New in these dates', tone: null });
     assert.deepEqual(verdictText({ verdict: 'same' }, true), { text: 'Fewer visits now', tone: null });
     assert.deepEqual(verdictText({ verdict: 'too_few' }, true), { text: 'Fewer visits now', tone: null });
     assert.deepEqual(verdictText({ verdict: 'worse' }, true), { text: 'Got worse', tone: 'crit' });   // a judged change wins
@@ -58,16 +58,19 @@ test('the line names both weeks and every day not read yet', () => {
     assert.equal(shortDay('2026-12-16'), 'Dec 16');
     assert.equal(shortDay('2027-01-01'), 'Jan 1');
     const on = { on: true, min_days: 5, this: wk('2026-12-10', '2026-12-16', ['2026-12-16']), before: wk('2026-12-03', '2026-12-09', ['2026-12-04']), starts: null };
-    assert.equal(compareLine(on), 'This week Dec 10 – 16, 2026 against Dec 3 – 9, 2026. Not read yet: Dec 16, Dec 4. Red or green only when the change is too big to be chance.');
+    assert.equal(compareLine(on), 'Dec 10 – 16, 2026 against Dec 3 – 9, 2026. No Clarity figures for: Dec 16, Dec 4. Red or green only when the change is too big to be chance.');
     const full = { ...on, this: wk('2026-12-10', '2026-12-16'), before: wk('2026-12-03', '2026-12-09') };
-    assert.ok(!compareLine(full).includes('Not read yet'));
+    assert.ok(!compareLine(full).includes('No Clarity figures'));
 });
 
 test('before the weeks can be compared the line says when they will be, or why not', () => {
     const late = { on: false, min_days: 5, this: wk('2026-12-10', '2026-12-16'), before: { ...wk('2026-12-03', '2026-12-09'), days: 3 }, starts: '2026-12-19' };
-    assert.equal(compareLine(late), 'Week-on-week changes start on Dec 19, once Clarity has 5 days read in each week.');
-    const gap = { ...late, starts: null, this: { ...late.this, days: 4 } };
-    assert.equal(compareLine(gap), 'Week-on-week changes are off: each week needs 5 of 7 days read, and this week has 4, the week before 3.');
+    assert.equal(compareLine(late), 'Changes start on Dec 19, once Clarity has 5 days read in each week.');
+    const gap = { ...late, starts: null, this: { ...late.this, days: 4 }, before: { ...late.before, from: '2026-12-07', to: '2026-12-13' } };
+    assert.equal(compareLine(gap), 'Dec 10 – 16, 2026 against Dec 7 – 13, 2026. Changes are not shown: each side needs 5 days of Clarity figures, and has 4 and 3.');
+    const old = { ...late, starts: null, before: wk('2025-12-10', '2025-12-16') };   // last year: Clarity had nothing yet
+    assert.equal(compareLine(old), 'Dec 10 – 16, 2026 against Dec 10 – 16, 2025. Changes are not shown: Clarity has figures only from Dec 7, 2026.');
+    assert.equal(compareLine({ ...late, before: null, starts: null }), null);   // "No comparison"
     assert.equal(compareLine(null), null);
 });
 
@@ -146,7 +149,7 @@ test('why it got worse: the figure, the team\'s change as the likely cause, and 
 test('without a marked change the cause says where else to look', () => {
     const w = attentionWhy(whyRow('worse', { rage_clicks: 'worse' }, [0.1, 0.09], [0.1, 0.02]), [], 'mobile');
     assert.equal(w.title, 'Why it got worse on phones');
-    assert.deepEqual(w.lines[1], ['Cause', 'No change was marked for this page in these two weeks. Check whether new ads or a sale sent different visitors here.']);
+    assert.deepEqual(w.lines[1], ['Cause', 'No change was marked for this page in these dates. Check whether new ads or a sale sent different visitors here.']);
     assert.match(w.lines[2][1], /^Watch the recordings and find the spot clicked again and again/);
     assert.ok(!w.lines[2][1].includes('undo'));
     assert.deepEqual(attentionWhy(whyRow('worse', { rage_clicks: 'worse' }, [0.1, 0.09], [0.1, 0.02]), undefined, 'all').lines[1][0], 'Cause');
@@ -211,4 +214,12 @@ test('only a change inside the two weeks read is offered as the cause', () => {
 test('a small real move keeps one decimal, so it never reads "from 1% to 1%"', () => {
     const row = whyRow('worse', { rage_clicks: 'worse' }, [0.1, 0.014], [0.1, 0.006]);
     assert.match(attentionWhy(row, [], 'all').lines[0][1], /^Rage clicks went from 0\.6% to 1\.4%: /);
+});
+
+test('the demo answers for the picked days, and without a comparison judges nothing', async () => {
+    const { from, to } = await demoRequest('GET', '/cro/page-attention?brand=ridhi');
+    const one = await demoRequest('GET', `/cro/page-attention?brand=ridhi&from=${to}&to=${to}&compare=none`);
+    assert.deepEqual([one.from, one.to, one.days, one.counts, one.compare.on, one.compare.before], [to, to, 1, null, false, null]);
+    assert.ok(one.pages.every((p) => !p.change && !p.before));
+    assert.ok(from < to);
 });

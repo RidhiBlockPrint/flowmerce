@@ -306,3 +306,17 @@ def test_the_table_is_read_top_to_bottom() -> None:
     both = replace(FULL["not_clickable"], steps={"reached_checkout": WORSE})
     got = dp.likely_cause("drop_point", both)
     assert got is not None and got["key"] == "not_clickable"
+
+
+# --------------------------------------------------------- "Compare to" (owner, 25 Dec 2026)
+@pytest.mark.parametrize(("days", "need"), [(1, 1), (2, 2), (4, 3), (7, 6), (28, 21), (31, 24)])
+def test_a_tool_needs_the_same_share_of_any_days_compared_with(days: int, need: int) -> None:
+    first = date(2026, 11, 1)
+    assert dp.min_history((first, first + timedelta(days=days - 1))) == need
+
+
+def test_a_tool_votes_against_one_day_when_it_has_that_day() -> None:
+    now, before = {"carts": dp.Share(10, 1000)}, {"carts": dp.Share(100, 1000)}
+    assert dp.vote(dp.Seen(now, before, 1, need=1)) == dp.WORSE
+    assert dp.vote(dp.Seen(now, before, 0, need=1)) == dp.TOO_LITTLE
+    assert dp.vote(dp.Seen(now, before, 20)) == dp.TOO_LITTLE

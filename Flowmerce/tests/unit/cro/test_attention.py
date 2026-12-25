@@ -14,9 +14,11 @@ import pytest
 from tests.unit.cro.test_behaviour import CFG, FakeDb
 
 from flowmerce.modules.cro import attention, clarity, data
+from flowmerce.modules.cro.service import RangeQuery
 from flowmerce.modules.shipping.supabase import SupabaseClient
 
 TODAY = date(2026, 12, 11)
+LAST_WEEK = RangeQuery(last=7, last_includes_today=False)  # as the page opens
 
 
 @pytest.fixture(autouse=True)
@@ -646,7 +648,7 @@ def test_the_service_marks_pages_the_team_changed_in_the_two_weeks(
 
     monkeypatch.setattr(service.data, "change_log", log)
     monkeypatch.setattr(service.data, "recent", lambda key, load, *a, **k: load())
-    got = service.page_attention("ridhi")
+    got = service.page_attention("ridhi", LAST_WEEK)
     assert asked == ["2026-12-03"]
     assert got["changed"] == {
         "/collections/all": [
@@ -669,7 +671,7 @@ def test_an_unreadable_change_log_only_adds_a_note(monkeypatch: pytest.MonkeyPat
         raise RuntimeError("database down")
 
     monkeypatch.setattr(service.data, "recent", broken)
-    got = service.page_attention("ridhi")
+    got = service.page_attention("ridhi", LAST_WEEK)
     assert got["changed"] == {}
     assert got["notes"]["changes"].startswith("The change log could not be read")
     assert kept["notes"] == {}
@@ -792,6 +794,144 @@ def test_a_page_shows_its_3_newest_changes_once_each_with_the_words_cut(
     ]
     monkeypatch.setattr(service.data, "change_log", lambda store, since: rows)
     monkeypatch.setattr(service.data, "recent", lambda key, load, *a, **k: load())
-    got = service.page_attention("ridhi")["changed"]
+    got = service.page_attention("ridhi", LAST_WEEK)["changed"]
     assert [i["change"] for i in got["/collections/all"]] == ["Change 16", "Change 13", "Change 11"]
     assert got["/products/a"] == [{"date": "2026-12-15", "change": "x" * 200}]
+
+
+# ----------------------------------------------------------------- any dates (owner, 25 Dec 2026)
+@pytest.mark.parametrize(
+    ("days", "need"), [(1, 1), (2, 2), (3, 3), (6, 5), (7, 5), (14, 10), (28, 20), (31, 23)]
+)
+def test_a_period_needs_the_weeks_share_of_its_days(days: int, need: int) -> None:
+    assert attention.min_days(days) == need
+
+
+def picked(db: FakeDb, cur: Any, base: Any) -> dict[str, Any]:
+    return attention.for_tab("ridhi", "RBP", date(2026, 12, 25), (cur, base))
+
+
+THREE = (date(2026, 12, 14), date(2026, 12, 16))
+
+
+def test_picked_days_are_compared_with_the_picked_days(db: FakeDb) -> None:
+    two_weeks(db)
+    got = picked(db, THREE, (date(2026, 12, 3), date(2026, 12, 5)))
+    assert (got["days"], got["from"], got["to"]) == (3, "2026-12-14", "2026-12-16")
+    assert got["compare"]["on"] is True and got["compare"]["min_days"] == 3
+    assert got["compare"]["before"]["from"] == "2026-12-03"
+    assert got["pages"][0]["devices"]["all"]["visits"] == 3 * 100
+    assert got["pages"][0]["before"]["all"]["visits"] == 3 * 100
+
+
+def test_no_comparison_shows_the_picked_days_alone(db: FakeDb) -> None:
+    two_weeks(db)
+    got = picked(db, THREE, None)
+    assert got["compare"]["on"] is False and got["compare"]["before"] is None
+    assert got["counts"] is None and got["compare"]["starts"] is None
+
+
+def test_days_clarity_never_had_say_which_days_they_are(db: FakeDb) -> None:
+    two_weeks(db)
+    got = picked(db, (date(2026, 11, 1), date(2026, 11, 7)), None)
+    assert got["pages"] == []
+    assert "for 2026-11-01 to 2026-11-07" in got["notes"]["clarity"]
+    got = picked(db, THREE, (date(2025, 12, 14), date(2025, 12, 16)))
+    assert got["compare"]["on"] is False and got["compare"]["before"]["days"] == 0
+    assert got["compare"]["starts"] is None and got["pages"]
+
+
+def windows_read(monkeypatch: pytest.MonkeyPatch, cur: Any, base: Any) -> list[Any]:
+    read: list[Any] = []
+
+    def stored(store_id: str, today: date, c: Any, days: int) -> list[Any]:
+        read.append((today - timedelta(days=days), today - timedelta(days=1)))
+        return []
+
+    monkeypatch.setattr(attention, "stored", stored)
+    attention._both(None, "s", cur, base)  # type: ignore[arg-type]
+    return read
+
+
+def test_periods_that_touch_are_one_read_and_others_two(monkeypatch: pytest.MonkeyPatch) -> None:
+    next_to = (date(2026, 12, 11), date(2026, 12, 13))
+    assert windows_read(monkeypatch, THREE, next_to) == [(next_to[0], THREE[1])]
+    a_year_ago = (date(2025, 12, 14), date(2025, 12, 16))
+    assert windows_read(monkeypatch, THREE, a_year_ago) == [THREE, a_year_ago]
+    a_day_between = (date(2026, 12, 10), date(2026, 12, 12))
+    assert windows_read(monkeypatch, THREE, a_day_between) == [THREE, a_day_between]
+    assert windows_read(monkeypatch, THREE, None) == [THREE]
+
+
+def test_a_long_period_may_read_more_rows() -> None:
+    asked: list[int] = []
+
+    def full(request: httpx.Request) -> httpx.Response:
+        asked.append(1)
+        r = stored_shape(row("/a", day=date(2026, 12, 9)))
+        return httpx.Response(200, json=[r] * 1000, headers={"content-range": "*/99999"})
+
+    c = SupabaseClient(CFG, httpx.MockTransport(full))
+    attention.stored("s", TODAY, c, 14)
+    assert len(asked) == 9
+    asked.clear()
+    attention.stored("s", TODAY, c, 31)
+    assert len(asked) == 19
+
+
+def test_picked_days_are_kept_an_hour_and_the_opening_view_as_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[Any] = []
+    note: dict[str, str] = {}
+
+    def build(brand: str, store: str, today: date, days: Any = None) -> dict[str, Any]:
+        built.append(days)
+        return {"notes": dict(note), "compare": None}
+
+    today = date(2026, 12, 25)
+    monkeypatch.setattr(attention, "for_tab", build)
+    monkeypatch.setattr(attention, "kept_for_tab", lambda *a: {"opening": True})
+    attention.forget_kept()
+    assert attention.for_dates("ridhi", "RBP", today, *attention.weeks(today)) == {"opening": True}
+    for _ in range(2):
+        attention.for_dates("ridhi", "RBP", today, THREE, None)
+    assert built == [(THREE, None)]
+    attention.for_dates("cpc", "CPC", today, THREE, None)  # another store is another answer
+    assert len(built) == 2
+    note["clarity"] = "not read"
+    for _ in range(2):  # a failed read is asked again
+        attention.for_dates("ridhi", "RBP", today, THREE, THREE)
+    assert len(built) == 4
+    attention.forget_kept()
+
+
+def test_the_service_passes_the_picked_days_and_their_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flowmerce.modules.cro import service
+
+    got: list[Any] = []
+
+    def for_dates(brand: str, store: str, today: date, cur: Any, base: Any) -> dict[str, Any]:
+        got.append((cur, base))
+        return {"notes": {}, "pages": []}
+
+    log = [
+        {"entry_date": f"2026-12-{d}", "change": f"[/products/a] On {d}"}
+        for d in ("10", "11", "17", "18")
+    ]
+    monkeypatch.setattr(service.attention, "for_dates", for_dates)
+    monkeypatch.setattr(service, "_today", lambda tz, now: date(2026, 12, 25))
+    monkeypatch.setattr(service.data, "change_log", lambda store, since: log)
+    monkeypatch.setattr(service.data, "recent", lambda key, load, *a, **k: load())
+    rq = RangeQuery(frm="2026-12-14", to="2026-12-16", compare="previous")
+    marks = service.page_attention("ridhi", rq)["changed"]["/products/a"]
+    assert got == [(THREE, (date(2026, 12, 11), date(2026, 12, 13)))]
+    # from the first day compared with to the day after the last one shown
+    assert [m["date"] for m in marks] == ["2026-12-17", "2026-12-11"]
+    service.page_attention("ridhi", RangeQuery(frm="2026-12-14", to="2026-12-16", compare="none"))
+    assert got[-1] == (THREE, None)
+    with pytest.raises(service.InputError, match="at most 31 days"):
+        service.page_attention("ridhi", RangeQuery(frm="2026-11-01", to="2026-12-02"))
+    service.page_attention("ridhi", RangeQuery(frm="2026-11-01", to="2026-12-01"))

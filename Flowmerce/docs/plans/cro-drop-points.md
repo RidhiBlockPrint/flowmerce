@@ -359,6 +359,11 @@ requests above are unchanged.
   checkouts), which "As usual" hid.
 - The Why card: the verdict as a sentence, the question each tool answers, then a small table of Now beside Normal.
 
+### "Compare to" (owner, 25 Dec 2026)
+The tab has the shared "Compare to". It opens with "28 days before (normal)"; other picks take the place of those days, the
+words then say "before", and a tool votes with the same share of days (21 of 28: `min_history`). "No comparison" is not
+offered: the page is a comparison. Days far apart are read as two windows, never the days between.
+
 ## 14. Undo
 
 Switch `CRO_DROP_POINTS` and `CRO_CLARITY_READ` off (Render, then local), revert the commit, and run

@@ -172,7 +172,7 @@ test('the demo store gets three Industry lines on all devices and one on mobile,
 });
 
 // ----- Phase 4 (9 Dec 2026): the Why of each page -------------------------------------------------------------------
-import { DROP_VERDICT, DROP_WITNESSES, MEASURE_LABEL, MIN_HISTORY_DAYS, VOTE_LABEL, WITNESS_ASKS, pageAnswer, stakeText, stepText, stepsAnswer, verdictLabel, visitsText, witnessNote } from '../src/lib/cro.js';
+import { DROP_VERDICT, DROP_WITNESSES, MEASURE_LABEL, MIN_HISTORY_DAYS, VOTE_LABEL, WITNESS_ASKS, comparedWords, pageAnswer, stakeText, stepText, stepsAnswer, verdictLabel, visitsText, witnessNote } from '../src/lib/cro.js';
 
 test('every page in the list carries its Why: verdict, three votes and money at stake', async () => {
     resetDemo();
@@ -292,10 +292,10 @@ test('a difference too small to be sure of reads "No clear change", never "as us
     for (const words of [DROP_STATE, VOTE_LABEL, MEASURE_LABEL, WITNESS_ASKS]) assert.doesNotMatch(JSON.stringify(Object.values(words)), /\busual\b/i);
     const src = readFileSync(new URL('../src/components/croDropPoints.jsx', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     assert.doesNotMatch(src, /[>"' ][Uu]sual [{a-z(]|vs usual|than usual/);
-    assert.match(src, /<span className="s strong">\{verdictLabel\(why\)\}<\/span>/);
+    assert.match(src, /<span className="s strong">\{say\(verdictLabel\(why\)\)\}<\/span>/);
     assert.match(src, /Sales that may be lost: about/);   // one tool alone may have voted worse
     const view = readFileSync(new URL('../src/views/Cro.jsx', import.meta.url), 'utf8');
-    assert.match(view, /<b>Normal<\/b> = our average over the 28 days before \(\{fmtSpan\(d\.periods\.usual\.from, d\.periods\.usual\.to\)\}\)/);
+    assert.match(view, /<b>\{d\.normal \? 'Normal' : 'Before'\}<\/b> = \{d\.normal \? 'our average over the 28 days before \('/);
 });
 
 test('the picked page gets its verdict as a sentence, and no data is not "no drop"', () => {
@@ -318,4 +318,44 @@ test('a tool that cannot judge says why: no past days, too few of them, or too f
     assert.equal(witnessNote({ days: 21, vote: 'usual' }), null);
     const rule = readFileSync(new URL('../../src/flowmerce/modules/cro/drop_points.py', import.meta.url), 'utf8');
     assert.match(rule, new RegExp(`^MIN_HISTORY_DAYS = ${MIN_HISTORY_DAYS} `, 'm'));   // the server's own limit
+});
+
+/* "Compare to" on Drop points (owner, 25 Dec 2026): other days than the 28 before are "before", never "normal". */
+test('with other days picked every sentence says "before"', () => {
+    const say = (text) => comparedWords(text, false);
+    assert.equal(comparedWords('Worse than normal', true), 'Worse than normal');
+    assert.equal(say(null), null);
+    assert.equal(say(DROP_STATE.worse.label), 'Worse than before');
+    assert.equal(say(DROP_STATE.no_usual.label), 'No figures to compare with');
+    assert.equal(say('Normal: 3.1%'), 'Before: 3.1%');
+    assert.equal(say(visitsText({ per_day: 50, usual_per_day: 100 }).change), '▼ 50% fewer than before');
+    const funnel = { worst: 'reached_checkout', steps: [{ key: 'reached_checkout', count: 34, before: 79, rate: 43, usual_rate: 60, state: 'worse' }] };
+    assert.equal(say(stepsAnswer(funnel).text), 'Biggest drop: only 34 of 79 carts reached checkout (43.0%). Before, it was 60.0%.');
+    // no part of the tab writes the word past the function
+    const src = readFileSync(new URL('../src/components/croDropPoints.jsx', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const m of src.matchAll(/\b[Nn]ormal\b/g)) {
+        const line = src.slice(src.lastIndexOf('\n', m.index) + 1, src.indexOf('\n', m.index));
+        assert.ok(/say\(|normal[ ,)?}]/.test(line), line);
+    }
+    for (const fn of ['stepsAnswer', 'lostText', 'verdictLabel', 'pageAnswer']) assert.doesNotMatch(src, new RegExp(`\\{${fn}\\(`), fn);
+});
+
+test('a tool compared with fewer days needs fewer of them', () => {
+    assert.equal(witnessNote({ days: 1, need: 1, vote: 'usual' }), null);
+    assert.equal(witnessNote({ days: 1, need: 6, vote: 'too_little' }), 'Has 1 past day; it needs 6 to judge.');
+});
+
+test('the demo compares with the picked days', async () => {
+    const usual = await get('/cro/drop-points?brand=ridhi&compare=usual');
+    assert.equal(usual.normal, true);
+    const day = usual.window.to;
+    const week = await get(`/cro/drop-points?brand=ridhi&from=${day}&to=${day}&compare=previous`);
+    assert.equal(week.normal, false);
+    assert.equal(week.periods.usual.from, week.periods.usual.to);
+    assert.ok(week.periods.usual.to < day);
+});
+
+test("a page's card never shows the answer of other dates or another comparison", () => {
+    const view = readFileSync(new URL('../src/views/Cro.jsx', import.meta.url), 'utf8');
+    assert.match(view, /const answer = picked && !w\.loading && !w\.error && w\.data\?\.path === picked\.path \? w\.data : null;/);
 });

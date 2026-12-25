@@ -199,7 +199,7 @@ def slow_drop_points(monkeypatch: pytest.MonkeyPatch) -> None:
         service,
         "_judge_pages",
         lambda run, shown, *a, **k: {
-            r["path"]: {"votes": {"clarity": {"days": 99}}} for r in shown
+            r["path"]: {"votes": {"clarity": {"days": 99, "need": 21}}} for r in shown
         },
     )
 

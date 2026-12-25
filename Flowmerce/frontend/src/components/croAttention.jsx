@@ -4,15 +4,15 @@
  * and time on page), worst first, per device, and buttons that open the page in Clarity. Every figure comes from
  * /api/cro/page-attention (modules/cro/attention.py), built from the Clarity rows already stored each day: no call to
  * Clarity. The words come from lib/cro.js.
- * Got worse / Got better (manager's request, 17 Dec 2026; docs/plans/cro-attention-changes.md): this week against the
- * week before, judged by the server; a filter, each figure's move under it, a Result column and "Changed <day>" for
+ * Got worse / Got better (manager's request, 17 Dec 2026; docs/plans/cro-attention-changes.md): the picked days (the
+ * last week when the page opens; any days since 25 Dec 2026) against the days compared with, judged by the server; a filter, each figure's move under it, a Result column and "Changed <day>" for
  * pages the team marked in the change log. Text is 15px (owner: big fonts). Under a page that got worse or better, a
  * line says why in plain words: which figure moved, the likely cause from the change log and what to do (owner,
  * 17 Dec 2026; lib/cro.js attentionWhy). */
 import { Fragment, useState } from 'react';
 import { qs, useApi } from '../lib/api';
 import { fmtDate, fmtInt } from '../lib/format';
-import { ATTENTION_DEVICES, ATTENTION_PROBLEMS, attentionFilters, attentionRows, attentionWhy, changedText, compareLine, moveTone, pageAddress, pointsText, secondsMove, secondsText, shareText, verdictText } from '../lib/cro';
+import { ATTENTION_DEVICES, ATTENTION_PROBLEMS, CLARITY_FIRST, attentionFilters, attentionRows, attentionWhy, changedText, compareLine, moveTone, pageAddress, pointsText, secondsMove, secondsText, shareText, verdictText } from '../lib/cro';
 import { CroEmpty, CroGate, Seg } from './cro';
 import { InfoMark } from './croOverview';
 import { Notice } from './notices';
@@ -24,9 +24,10 @@ const SMALL = { fontSize: 15, color: 'var(--ink-2)' };
 const PILL = { fontSize: 15, height: 'auto', padding: '3px 10px' };
 const DEVICE_WORD = { all: 'any device', mobile: 'phones', desktop: 'computers', tablet: 'tablets' };
 
-/** CRO > Page attention (its own sidebar page since 11 Dec 2026; it was Landing pages > 7): one request, when opened. */
-export function PageAttention({ brand }) {
-    const q = useApi(`/cro/page-attention${qs({ brand })}`);
+/** CRO > Page attention (its own sidebar page since 11 Dec 2026; it was Landing pages > 7): one request, when opened
+ * and when other days are picked. `rq` is the date range and comparison of the bar above (views/Cro.jsx). */
+export function PageAttention({ rq }) {
+    const q = useApi(`/cro/page-attention${qs(rq)}`);
     const [device, setDevice] = useState('all');
     const [filter, setFilter] = useState('all');
     return (<CroGate query={q}>
@@ -76,11 +77,11 @@ export function PageAttention({ brand }) {
                   {d.clarity ? <td style={TEXT}><ClarityLinks links={d.clarity} home={d.home} path={path}/></td> : null}
                 </tr>{why ? <tr><td colSpan={ATTENTION_PROBLEMS.length + 4 + (on ? 1 : 0) + (d.clarity ? 1 : 0)} style={{ paddingTop: 0 }}><Why why={why} worse={change.verdict === 'worse'}/></td></tr> : null}</Fragment>);
             })}</tbody>
-          </table></div>) : <p style={{ ...TEXT, margin: 0, padding: '12px 16px' }}>{`No page got ${shown === 'worse' ? 'worse' : 'better'} on ${DEVICE_WORD[device]} beyond chance this week.`}</p>}
+          </table></div>) : <p style={{ ...TEXT, margin: 0, padding: '12px 16px' }}>{`No page got ${shown === 'worse' ? 'worse' : 'better'} on ${DEVICE_WORD[device]} beyond chance in these dates.`}</p>}
           <div style={{ ...SMALL, padding: '8px 16px 12px' }}>
             {`${fmtInt(d.too_few)} quieter page${d.too_few === 1 ? '' : 's'} not ranked${d.more ? `, and ${fmtInt(d.more)} more past the first ${d.pages.length}` : ''}`}
           </div>
-        </Card>) : <CroEmpty icon="inbox" title="No page attention yet">Shows once Clarity has a few days stored. The reason is under Updates.</CroEmpty>}
+        </Card>) : <CroEmpty icon="inbox" title="Too little data">No page has enough Clarity visits in these dates. Pick more days. Clarity&rsquo;s figures start on {fmtDate(CLARITY_FIRST)}.</CroEmpty>}
         </>);
       }}
     </CroGate>);
@@ -95,7 +96,7 @@ function Why({ why, worse }) {
     </div>);
 }
 
-/** One figure's move against the week before, under it ("▲ 5 pts"); nothing without one. */
+/** One figure's move against the days compared with, under it ("▲ 5 pts"); nothing without one. */
 function Move({ text, tone = 'var(--ink-2)' }) {
     return text ? <div style={{ fontSize: 15, color: tone, fontWeight: tone === 'var(--ink-2)' ? 400 : 650 }}>{text}</div> : null;
 }

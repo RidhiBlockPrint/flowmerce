@@ -2,6 +2,22 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-25 (CRO: calendar and "Compare to" on four pages)
+
+### Added
+- Drop points, Page attention, Visitor journey and Page clicks have the shared calendar and "Compare to" (owner, 25 Dec 2026).
+  They open as before: yesterday against the 28 days before, 7 days, 28 days, and 28 days ending two days ago. Limits: Page
+  attention from 7 Dec 2026 (Clarity's first day) and 31 days, Page clicks 92 days ending two days ago (GA4 settles late).
+- Drop points: other days than the 28 before are called "before", not "normal". Visitor journey shows each figure with the
+  earlier one ("▲ from 3.1%", grey: not tested for chance). Page clicks shows "was 7.1%", and "Too little data" when no page has
+  enough views, where it said no page was weak.
+- `/api/cro/journey/product` (GA4's step alone, as it can take half a minute; the page does not wait for it),
+  `/api/cro/journey?part=before` and `/api/cro/page-clicks/before`. `cro/kept.py` keeps the few latest answers for picked dates.
+
+### Changed
+- `/api/cro/journey` answers for the range asked; without a stored read of exactly those days it reads Shopify now. "Week by
+  week" and "Changes we made" keep their own days. No SQL, no setting, no new background job. Way back: revert the commit.
+
 ## 2026-12-25 (CRO > Drop points reads in 5 seconds)
 
 ### Changed
