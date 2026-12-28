@@ -250,7 +250,7 @@ def test_the_round_page_offers_the_gift_form_once_gifts_are_real(
     db: CreatorDb,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for name in ("GIFT_ORDERS", "GIFT_AMAZON", "GIFT_SEND"):
+    for name in ("CALENDAR", "CREATOR_WORK", "GIFT_ORDERS", "GIFT_AMAZON", "GIFT_SEND"):
         monkeypatch.setenv(f"INSTAGRAM_{name}", "on")
     r = date_stages(start_round(add_creator()), agreed="2026-12-16")
 
