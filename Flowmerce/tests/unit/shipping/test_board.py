@@ -200,9 +200,10 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(board.list_rows(d, cat="invalid")["total"], 2)
 
     def test_a_carrier_delay_or_problem_is_a_hand_check(self):
-        # owner, 4 Dec 2026: any carrier's problem word, delays included, goes straight to the hand checks
+        # owner, 4 Dec 2026: any carrier's problem word, delays included, goes straight to the hand checks; since
+        # 28 Dec 2026 its section is Critical once it is 9+ days old, with the problem still named
         d = self.ds([
-            # a delay WITH carrier events: a hand check, not Critical by scan age; the status word is kept for display
+            # a delay WITH carrier events, 10 days old: Critical; the status word is kept for display
             row(row_id="b", tracking_number="E", order_name="#2", status="exception", raw_status="DELAYED",
                 shipped_at=ago(20), last_scan_at=ago(10), last_scan_text="Package delayed", carrier_name="Canada Post"),
             # the hub's one status word is still a word from the carrier: a problem, not invalid tracking
@@ -213,8 +214,8 @@ class BoardTest(unittest.TestCase):
                 last_scan_at=ago(23), last_scan_text="Shopify shipment status: failure", team_mark="delivered"),
         ])
         by = {r["tracking_number"]: r for r in d.everything}
-        self.assertEqual((by["E"]["cat"], by["E"]["exc"]), ("checks", "delayed"))
-        self.assertEqual(by["H"]["cat"], "checks")
+        self.assertEqual((by["E"]["cat"], by["E"]["exc"]), ("red", "delayed"))
+        self.assertEqual(by["H"]["cat"], "red")
         self.assertEqual(by["M"]["resolved"]["outcome"], "delivered")           # the team's mark: under Resolved
         got = {x["tracking"]: x for x in board.exception_rows(d)}
         self.assertEqual({k: (x["type"], x["label"]) for k, x in got.items()},
@@ -222,7 +223,7 @@ class BoardTest(unittest.TestCase):
                           "H": ("carrier_problem", "Carrier reports a problem")})
         self.assertIn("Canada Post reports a delay", got["E"]["detail"])
         self.assertIn("Canada Post reports a problem", got["H"]["detail"])
-        self.assertEqual(board.summary(d)["critical"], 0)
+        self.assertEqual(board.summary(d)["critical"], 2)
 
     def test_team_marks_apply_to_any_parcel(self):
         d = self.ds([
@@ -469,6 +470,55 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(board.customs_text({**base, "last_scan_text": "Cleared Customs at FedEx Facility"}), "")
         self.assertEqual(board.customs_text({**base, "last_scan_text": "International shipment release - Import"}), "")
         self.assertTrue(board.customs_text({**base, "last_scan_text": "Manufacturer name and address or MID required."}))
+
+    def delayed(self, order, days, **kw):
+        """A parcel its carrier calls delayed, last scanned `days` ago."""
+        return row(**{"row_id": order, "tracking_number": f"T{order}", "order_name": order, "carrier_name": "USPS",
+                      "status": "exception", "raw_status": "DELAYED", "shipped_at": ago(days + 1),
+                      "last_scan_at": ago(days), "last_scan_text": "Package delayed in transit", **kw})
+
+    def test_a_known_problem_is_critical_from_nine_days(self):
+        # owner, 28 Dec 2026: orders 11-25 days old sat in Needs checks and were missing from the Critical count
+        d = self.ds([self.delayed("#1", 0), self.delayed("#2", 8.9), self.delayed("#3", 9), self.delayed("#4", 25)])
+        self.assertEqual({r["order_number"]: r["cat"] for r in d.rows},
+                         {"#1": "checks", "#2": "checks", "#3": "red", "#4": "red"})
+        self.assertEqual(board.summary(d)["critical"], 2)
+        self.assertEqual(board.checks(d)["counts"]["checks"], 2)
+        self.assertEqual(board.list_rows(d, cat="checks")["total"], 2)
+
+    def test_a_critical_order_keeps_its_reason(self):
+        d = self.ds([self.delayed("#1", 25, last_scan_text="Package available for pickup.")])
+        critical = board.list_rows(d, cat="red")["rows"][0]
+        self.assertEqual([i["type"] for i in critical["issues"]], ["carrier_pickup"])
+        todo = board.checks(d)["exceptions"]["rows"]                               # Today's triage and Hand checks
+        self.assertEqual([(x["order"], x["type"], x["section"]) for x in todo], [("#1", "carrier_pickup", "red")])
+
+    def test_the_hand_check_figures_count_critical_orders_with_a_problem(self):
+        d = self.ds([
+            self.delayed("#1", 25), self.delayed("#2", 2),
+            row(row_id="c", tracking_number="C", order_name="#3", carrier_name="USPS", shipped_at=ago(13),
+                last_scan_at=ago(12)),                                              # late, no known problem: not a check
+        ])
+        a = board.analytics(d, 30)
+        self.assertEqual(board.checks(d)["exceptions"]["total"], 2)
+        self.assertEqual((a["kpis"]["handChecks"], a["kpis"]["critical"]), (2, 2))
+        self.assertEqual([c["handChecks"] for c in a["carriersReport"]["scorecard"]], [2])
+
+    def test_an_order_with_one_critical_parcel_is_critical_whole(self):
+        d = self.ds([
+            self.delayed("#1", 2, row_id="a", tracking_number="NEW"),
+            row(row_id="b", tracking_number="OLD", order_name="#1", shipped_at=ago(13), last_scan_at=ago(12)),
+        ])
+        self.assertEqual({r["tracking_number"]: (r["cat"], r["ownCat"]) for r in d.rows},
+                         {"NEW": ("red", "checks"), "OLD": ("red", "red")})
+
+    def test_an_old_parcel_with_a_wrong_or_missing_number_stays_a_number_problem(self):
+        d = self.ds([
+            row(row_id="a", tracking_number=None, order_name="#1", shipped_at=ago(20), last_scan_at=None),
+            row(row_id="b", tracking_number="X9", order_name="#2", carrier_name="USPS", status="pending",
+                shipped_at=ago(20), last_scan_at=None),
+        ])
+        self.assertEqual({r["order_number"]: r["cat"] for r in d.rows}, {"#1": "tracking_missing", "#2": "invalid"})
 
     def test_a_carrier_problem_goes_straight_to_the_hand_checks(self):
         from flowmerce.modules.shipping import dhl
@@ -724,7 +774,7 @@ class BoardTest(unittest.TestCase):
         self.assertEqual((by["DISP"]["resolved"]["outcome"], by["DISP"]["resolved"]["by"]), ("lost", "carrier"))
         self.assertEqual(by["UNDL"]["resolved"]["outcome"], "returned")
         self.assertIsNone(by["DLY"].get("resolved"))                              # a delay is still a delay
-        self.assertEqual([(r["tracking_number"], r["cat"]) for r in d.rows], [("DLY", "checks")])   # owner, 4 Dec
+        self.assertEqual([(r["tracking_number"], r["cat"]) for r in d.rows], [("DLY", "red")])   # 10 days: Critical (owner, 28 Dec)
         self.assertEqual([x["tracking"] for x in board.exception_rows(d)], ["DLY"])
 
     def test_import_preview_writes_nothing_and_checks_rows(self):

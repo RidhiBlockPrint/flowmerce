@@ -7,7 +7,7 @@ import { seed, shippingHomeSummary } from '../src/demo/modules/shipping.js';
 const get = (p) => demoRequest('GET', p);
 const kpi = (s, key) => s.kpis.find((k) => k.key === key).value;
 const note = (order, body) => demoRequest('POST', `/shipping/shipments/${encodeURIComponent(order)}/note`, body);
-const SECTIONS = ['tracking_missing', 'invalid', 'checks', 'red', 'orange', 'yellow', 'on_track'];
+const SECTIONS = ['tracking_missing', 'invalid', 'red', 'checks', 'orange', 'yellow', 'on_track'];
 const HAND = ['tracking_missing', 'invalid', 'checks'];
 
 test('summary, list and checks agree with each other', async () => {
@@ -40,9 +40,9 @@ test('summary, list and checks agree with each other', async () => {
     }
     assert.equal(c.exceptions.total, c.exceptions.rows.length);
     assert.equal(s.exceptions, c.exceptions.total);
-    // every order in a hand-check section is one row, and no other order is
-    assert.equal(c.exceptions.total, HAND.reduce((t, k) => t + c.counts[k], 0));
-    assert.ok(c.exceptions.rows.every((r) => HAND.includes(r.section)));
+    // every order in a hand-check section is one row; the only others are Critical orders with a known problem
+    assert.equal(c.exceptions.rows.filter((r) => HAND.includes(r.section)).length, HAND.reduce((t, k) => t + c.counts[k], 0));
+    assert.ok(c.exceptions.rows.every((r) => [...HAND, 'red'].includes(r.section)));
     const orders = c.exceptions.rows.map((r) => `${r.brand}|${r.order}`);
     assert.equal(new Set(orders).size, orders.length);
     assert.equal(c.exceptions.rows.reduce((a, r) => a + r.issues.length, 0), c.exceptions.issues);
@@ -173,7 +173,9 @@ test('analytics has what the page draws, including delivery performance', async 
     const s = await get('/shipping/summary');
     const a = await get('/shipping/analytics?period=30');
     assert.equal(a.kpis.active, s.activeTotal);
-    assert.equal(a.kpis.handChecks, kpi(s, 'tracking_missing') + kpi(s, 'invalid') + kpi(s, 'checks'));
+    // the figure counts the parcels the Hand checks list shows, Critical ones included
+    const listed = (await get('/shipping/checks')).exceptions.rows.flatMap((r) => r.issues.map((i) => i.key));
+    assert.equal(a.kpis.handChecks, new Set(listed).size);
     assert.ok(!('stuck' in a.kpis));
     assert.deepEqual(a.aging.map((x) => x.key), SECTIONS);
     assert.equal(a.aging.reduce((t, x) => t + x.value, 0), s.activeTotal);

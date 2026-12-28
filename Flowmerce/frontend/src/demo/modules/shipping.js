@@ -32,7 +32,7 @@ const D = 24 * H;
 const THRESH = { yellow: 4, orange: 6, red: 9 };
 const NO_SCAN_GRACE_DAYS = 3;           // a carrier's first scan normally shows within 1-2 days of dispatch
 const DELIVERED_KEEP_DAYS = 100;
-const SECTIONS = ['tracking_missing', 'invalid', 'checks', 'red', 'orange', 'yellow', 'on_track'];
+const SECTIONS = ['tracking_missing', 'invalid', 'red', 'checks', 'orange', 'yellow', 'on_track'];
 const RANK = Object.fromEntries(SECTIONS.map((k, i) => [k, i]));
 const LABELS = { on_track: 'On track 0-3 days', yellow: 'Yellow 4-5 days', orange: 'Orange 6-8 days', red: 'Critical 9+ days',
   tracking_missing: 'Tracking missing', invalid: 'Invalid tracking', checks: 'Needs checks', delivered: 'Delivered' };
@@ -430,10 +430,13 @@ function valueAtRisk(d) {
   return { available: true, orders: totals.size, total: Math.round([...totals.values()].reduce((s, v) => s + v, 0) * 100) / 100, currency: 'USD', note: '' };
 }
 
-/** Every hand-check issue of the parcels in the Tracking missing, Invalid tracking and Needs checks sections. */
+/** A parcel with a problem someone must act on, whatever its section (as board.needs_person). */
+const needsPerson = (x) => (x.issues || []).length > 0;
+
+/** Every issue of the active parcels: those in the hand-check sections, and those of Critical orders (as board.exception_rows). */
 function exceptionRows(d) {
   const out = [];
-  d.active.filter((x) => HAND_CHECKS.includes(x.cat)).forEach((x) => x.issues.forEach(([type, detail]) => out.push({
+  d.active.forEach((x) => x.issues.forEach(([type, detail]) => out.push({
     order: x.order_number, key: x.key, type, label: EXC_TYPES[type].label, severity: EXC_TYPES[type].severity, detail, carrier: x.carrier_name || 'Unknown',
     tracking: x.missingTracking ? '' : x.tracking_number, days: x.days, brand: x.brand, shopifyUrl: '', section: x.cat })));
   const sev = { high: 0, medium: 1 };
@@ -536,7 +539,7 @@ function carriersReport(d) {
     c.n += 1; c.cats[x.cat] = (c.cats[x.cat] || 0) + 1;
     if (x.days !== null) c.days.push(x.days);
     if (x.cat === 'red') c.crit += 1;
-    if (HAND_CHECKS.includes(x.cat)) c.hand += 1;
+    if (needsPerson(x)) c.hand += 1;
   });
   const scored = [...by.entries()].sort((a, b) => b[1].n - a[1].n).map(([name, c]) => {
     const pct = Math.round((c.crit / c.n) * 100);
@@ -579,7 +582,7 @@ function deliveryReport(d, period) {
 function analytics(d, query) {
   const active = d.active;
   const crit = active.filter((x) => x.cat === 'red').length;
-  const hand = active.filter((x) => HAND_CHECKS.includes(x.cat)).length;
+  const hand = active.filter(needsPerson).length;
   const dayList = active.filter((x) => x.days !== null).map((x) => x.days);
   const count = countBy(active, (x) => x.cat);
   const weeks = countBy(active.filter((x) => x.created), (x) => weekStart(x.created));

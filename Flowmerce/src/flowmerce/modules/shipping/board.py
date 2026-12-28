@@ -24,10 +24,12 @@ Rules (agreed with operations on 23 Nov 2026):
   * Every active order is in exactly ONE section, the first that applies to any of its parcels:
     Tracking missing (dispatched without a tracking number) > Invalid tracking (a number that never got any carrier
     status or scan, NO_SCAN_GRACE_DAYS after dispatch; for FedEx also a number FedEx does not
-    know, or one FedEx has only the label for and never received) > Needs checks (Amazon shipped
-    but Shopify shows it
-    unfulfilled, an Amazon parcel the Shopify order does not list, a tracking number used on two parcels) >
-    Critical > Orange > Yellow > On track. All of the order's active parcels are listed in that section.
+    know, or one FedEx has only the label for and never received) > Critical (9+ days, with or without a known
+    problem) > Needs checks (under 9 days: the carrier reports a problem, waiting for customer pickup, Amazon has not
+    shipped it, Amazon shipped but Shopify shows it unfulfilled, a tracking number used on two parcels) >
+    Orange > Yellow > On track. All of the order's active parcels are listed in that section.
+    Critical goes before Needs checks since 28 Dec 2026 (owner: orders 11-25 days old sat in Needs checks and were
+    missing from the Critical count). A Critical order keeps its problem: it shows on its row and in the hand checks.
   * Outside the active sections: Reshipped (an old parcel that was sent again) and Resolved (lost, returned, refunded
     or couldn't deliver, by the team or the carrier's own words; and delivered when the team marks it so, on the order
     or a parcel: owner, 2 Dec — it goes to Resolved at once instead of vanishing).
@@ -104,7 +106,7 @@ BRAND_STORE = {"ridhi": "RBP", "cpc": "CPC"}
 STORE_BRAND = {v: k for k, v in BRAND_STORE.items()}
 
 # The active sections, first wins: an order is listed in the first one that applies to any of its parcels
-SECTIONS = ("tracking_missing", "invalid", "checks", "red", "orange", "yellow", "on_track")
+SECTIONS = ("tracking_missing", "invalid", "red", "checks", "orange", "yellow", "on_track")
 RANK = {k: i for i, k in enumerate(SECTIONS)}
 LABELS = {
     "on_track": "On track 0-3 days",
@@ -168,7 +170,8 @@ RETURN_RE = re.compile(
     r"return(?:ed|ing)?\s+to\s+(?:the\s+)?(?:sender|shipper|seller|origin|amazon)|\brts\b", re.I
 )
 RETURN_RAW = {"RETURNED", "RETURNING", "RETURNED_TO_SENDER", "RETURN_TO_SENDER", "UNDELIVERABLE"}
-# The hand checks: every order in the Tracking missing, Invalid tracking or Needs checks section, one row each
+# The hand checks: every order in the Tracking missing, Invalid tracking or Needs checks section, and every Critical
+# order with a known problem, one row each
 EXC_TYPES: dict[str, dict[str, Any]] = {
     "missing_tracking": {
         "label": "Tracking missing",
@@ -208,7 +211,7 @@ EXC_TYPES: dict[str, dict[str, Any]] = {
         "section": "checks",
     },
     # owner, 4 Dec 2026: the carrier's own problem word (on hold, consignee information needed, delivery exception,
-    # delayed) moves the order to the hand checks at once instead of waiting for the scan to age
+    # delayed) moves the order to the hand checks at once instead of waiting for the scan to age (Critical from 9 days)
     "fedex_problem": {"label": "FedEx reports a problem", "severity": "high", "section": "checks"},
     "dhl_problem": {"label": "DHL reports a problem", "severity": "high", "section": "checks"},
     "ups_problem": {"label": "UPS reports a problem", "severity": "high", "section": "checks"},
@@ -2044,9 +2047,8 @@ def _assign_sections(rows: list[dict[str, Any]], now: datetime) -> None:
         # it is never a hand check (owner, 5 Dec 2026, which removed "Note says not ready")
         r["issues"] = issues
         own = min(
-            (EXC_TYPES[k]["section"] for k, _ in issues if EXC_TYPES[k]["section"]),
+            (r["band"], *(EXC_TYPES[k]["section"] for k, _ in issues if EXC_TYPES[k]["section"])),
             key=RANK.__getitem__,
-            default=r["band"],
         )
         r["ownCat"] = r["cat"] = own
     by: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -2514,17 +2516,19 @@ def delivered_orders(ds: Dataset) -> set[tuple[str, str]]:
     }
 
 
+def needs_person(r: dict[str, Any]) -> bool:
+    """A parcel with a problem someone must act on, whatever its section: what the hand-check list shows, so the "Hand
+    checks" figures count it too (a Critical parcel waiting for pickup is in both, 28 Dec 2026)."""
+    return bool(r.get("issues"))
+
+
 def exception_rows(ds: Dataset) -> list[dict[str, Any]]:
-    """Every hand-check issue of the parcels in the Tracking missing, Invalid tracking and Needs checks sections."""
+    """Every issue of the active parcels: those in the hand-check sections, and those of late orders (a Critical order
+    waiting for pickup still needs its customer told)."""
     out: list[dict[str, Any]] = []
     for r in ds.active:
-        hand = r["cat"] in HAND_CHECKS
         for kind, detail in r["issues"]:
             t = EXC_TYPES[kind]
-            if (
-                not hand and t["section"]
-            ):  # an order outside the hand-check sections shows only the sectionless
-                continue  # issues (customs, note): the rest are what put an order in a section
             out.append(
                 {
                     "order": r["order_number"],
@@ -3088,7 +3092,7 @@ def carriers_report(ds: Dataset) -> dict[str, Any]:
             c["days"].append(r["days"])
         if r["cat"] == "red":
             c["crit"] += 1
-        if r["cat"] in HAND_CHECKS:
+        if needs_person(r):
             c["hand"] += 1
     scored = []
     for name, c in sorted(by.items(), key=lambda kv: -kv[1]["n"]):
@@ -3207,7 +3211,7 @@ def delivery_report(ds: Dataset, period: int) -> dict[str, Any]:
 def analytics(ds: Dataset, period: int) -> dict[str, Any]:
     active = ds.active
     crit = sum(1 for r in active if r["cat"] == "red")
-    hand = sum(1 for r in active if r["cat"] in HAND_CHECKS)
+    hand = sum(1 for r in active if needs_person(r))
     day_list = [r["days"] for r in active if r["days"] is not None]
     count = Counter(r["cat"] for r in active)
     weeks = Counter(_week(r["created"]) for r in active if r["created"])

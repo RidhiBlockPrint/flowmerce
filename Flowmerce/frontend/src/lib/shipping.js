@@ -18,7 +18,7 @@ export const CAT = {
 };
 
 /* The active sections; a parcel listed with the rest of its order may itself be in a calmer one. */
-const SECTIONS = ['tracking_missing', 'invalid', 'checks', 'red', 'orange', 'yellow', 'on_track'];
+const SECTIONS = ['tracking_missing', 'invalid', 'red', 'checks', 'orange', 'yellow', 'on_track'];
 const HAND_CHECKS = ['tracking_missing', 'invalid', 'checks'];
 
 /**
@@ -32,6 +32,12 @@ export function parcelStatus({ cat, ownCat, packages }) {
     if (packages > 1 && HAND_CHECKS.includes(cat))
         return { cat, note: 'This parcel needs the check' };
     return { cat, note: '' };
+}
+
+/** The known problems of a Critical parcel ("Waiting for customer pickup"), shown on its row: a late order is listed in
+ *  Critical, not Needs checks (owner, 28 Dec 2026), so the row must say what is wrong. None in the other sections. */
+export function criticalReasons({ cat, ownCat, issues }) {
+    return cat === 'red' && (ownCat ?? cat) === 'red' ? issues ?? [] : [];
 }
 
 /** Outcomes the team can record for an order Shopify does not know about. */
