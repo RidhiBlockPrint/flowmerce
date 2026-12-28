@@ -11,7 +11,7 @@ import logging
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -38,6 +38,7 @@ from . import (
     landing_detail,
     metrics,
     page_changes,
+    page_clicks,
     payment_failures,
     payments,
     playbook,
@@ -54,7 +55,6 @@ from . import (
     traffic,
 )
 from . import customers as customers_mod
-from . import drop_points as drop_rules
 from . import products as products_mod
 from . import site_health as site_health_mod
 from .config import (
@@ -816,15 +816,25 @@ def site_health(brand: str, rq: RangeQuery) -> dict[str, Any]:
     }
 
 
-def page_attention(brand: str) -> dict[str, Any]:
-    """Landing pages > Page attention: Clarity's stored figures per page and device over the last
-    week against the week before, worst first, with the Open in Clarity links (attention.py; no
-    call to Clarity; kept per store). `changed` holds the pages the team marked as changed in the
-    two weeks (page_changes), read on every open (5 minutes kept) so a new mark shows at once."""
-    store, tz, now = _ctx(brand)
+def _at_most(cur: Days, most: int) -> None:
+    """Refuses more days than a page can read at once."""
+    if (cur[1] - cur[0]).days + 1 > most:
+        raise InputError(f"Pick at most {most} days on this page.")
+
+
+def page_attention(brand: str, rq: RangeQuery) -> dict[str, Any]:
+    """Page attention: Clarity's stored figures per page and device over the picked days (when the
+    page opens: the last week) against the days picked to compare with, busiest first, each beside
+    the pages like it, with the Open in Clarity links (attention.py; no call to Clarity; kept per
+    store and dates). `changed` holds the pages the team marked as changed in those days
+    (page_changes), read on every open (5 minutes kept) so a new mark shows at once."""
+    store, tz, now, p = _plan(brand, rq)
     today = _today(tz, now)
-    out = attention.kept_for_tab(brand, store, today)
-    changed, note = _attention_changes(store, today)
+    cur, base = _windows(p, today)
+    _at_most(cur, attention.MAX_DAYS)
+    out = attention.for_dates(brand, store, today, cur, base)
+    until = min(today, cur[1] + timedelta(days=1))
+    changed, note = _attention_changes(store, (base or cur)[0], until)
     notes = {**out["notes"], **({"changes": note} if note else {})}
     return {"brand": brand, **out, "notes": notes, "changed": changed}
 
@@ -834,14 +844,15 @@ ATTENTION_CHANGE_WORDS = 200  # characters of a change's words sent to the scree
 
 
 def _attention_changes(
-    store: str, today: date
+    store: str, first: date, last: date
 ) -> tuple[dict[str, list[dict[str, str]]], str | None]:
     """{page: [{date, change}, newest first, at most ATTENTION_CHANGES_SHOWN]} of the change-log
-    lines that name a page (written by "We changed this page"), from the first day of the week
-    before to today, and a note when the log could not be read (logged). The words are the team's
-    own (the screen quotes them as the likely cause of a page's change), cut to
-    ATTENTION_CHANGE_WORDS characters; the same words on the same day are listed once."""
-    since = (today - timedelta(days=2 * attention.DAYS)).isoformat()
+    lines that name a page (written by "We changed this page"), from the first day compared with to
+    the day after the last one shown (today when the page opens), and a note when the log could not
+    be read (logged). The words are the team's own (the screen quotes them as the likely cause of a
+    page's change), cut to ATTENTION_CHANGE_WORDS characters; the same words on the same day are
+    listed once."""
+    since = first.isoformat()
     try:
         rows = data.recent(("change_log", store, since), lambda: data.change_log(store, since))
     except Exception as e:  # noqa: BLE001 - quiet fallback: the page shows without the marks
@@ -852,7 +863,7 @@ def _attention_changes(
         page, words = page_changes.page_of(str(entry.get("change") or ""))
         day = str(entry.get("entry_date") or "")[:10]
         item = {"date": day, "change": words.strip()[:ATTENTION_CHANGE_WORDS]}
-        if page and since <= day <= today.isoformat() and item not in out.get(page, []):
+        if page and since <= day <= last.isoformat() and item not in out.get(page, []):
             out.setdefault(page, []).append(item)
     return {
         p: sorted(items, key=lambda i: (i["date"], i["change"]), reverse=True)[
@@ -862,11 +873,65 @@ def _attention_changes(
     }, None
 
 
-def visitor_journey(brand: str) -> dict[str, Any]:
-    """Landing pages > Visitor journey: the newest stored daily read (journey.py; never asks GA4
-    or Shopify when the page opens)."""
-    store, _tz, _now = _ctx(brand)
-    return {"brand": brand, **journey.for_tab(store)}
+def visitor_journey(brand: str, rq: RangeQuery, compared: bool = False) -> dict[str, Any]:
+    """The Visitor journey of the picked days, or with `compared` of the days they are compared
+    with (journey.for_dates: the stored daily read when it has exactly those days, otherwise
+    Shopify's part read now). `journey` is None when there is nothing to compare with."""
+    store, tz, now, p = _plan(brand, rq)
+    cur, base = _windows(p, _today(tz, now))
+    w = base if compared else cur
+    if w is None:
+        return {"brand": brand, "journey": None}
+    return {"brand": brand, **journey.for_dates(store, w, compared)}
+
+
+def journey_product(brand: str, rq: RangeQuery) -> dict[str, Any]:
+    """GA4's "viewed a product" step of the picked days (`now`) and the days compared with
+    (`before`, None without any): apart, because GA4 can take half a minute (journey.py)."""
+    store, tz, now, p = _plan(brand, rq)
+    cur, base = _windows(p, _today(tz, now))
+    steps = _together(
+        lambda: journey.product_step(store, cur, cur),
+        lambda: journey.product_step(store, base, cur) if base else None,
+    )
+    return {"brand": brand, "now": steps[0], "before": steps[1]}
+
+
+def _clicks_days(brand: str, rq: RangeQuery) -> tuple[str, Days, Days | None]:
+    """(store, the days shown, the days compared with) for Page clicks. GA4 finishes a day's figures
+    SETTLED_DAYS later, so later days are left out (and as many from the comparison's end); without
+    picked days, the last DAYS finished days."""
+    store, tz, now = _ctx(brand)
+    settled = page_clicks.window(_today(tz, now))
+    if not (rq.frm or rq.to):
+        rq = replace(rq, frm=settled[0].isoformat(), to=settled[1].isoformat())
+    _store, _tz, _now, p = _plan(brand, rq)
+    cur, base = _windows(p, _today(tz, now))
+    if cur[0] > settled[1]:
+        raise InputError(
+            "GA4 needs 2 days to finish its figures. Pick days up to "
+            f"{settled[1].day} {settled[1]:%b %Y}."
+        )
+    late = max(timedelta(0), cur[1] - settled[1])
+    cur = (cur[0], cur[1] - late)
+    _at_most(cur, page_clicks.MAX_DAYS)
+    return store, cur, (base[0], base[1] - late) if base else None
+
+
+def page_clicks_tab(brand: str, rq: RangeQuery) -> dict[str, Any]:
+    """Page clicks for the picked days, with each page the team marked as changed, before and after
+    (page_changes; those keep their own days)."""
+    _store, cur, _base = _clicks_days(brand, rq)
+    days = page_changes.LOOK_BACK_DAYS
+    return page_changes.view(brand, lambda: change_log(brand, days)["entries"], days=cur)
+
+
+def page_clicks_before(brand: str, rq: RangeQuery) -> dict[str, Any]:
+    """The rates of the days Page clicks is compared with; `from` is None without any."""
+    _store, _cur, base = _clicks_days(brand, rq)
+    if base is None:
+        return {"brand": brand, "from": None, "to": None, "notes": {}}
+    return page_clicks.before(brand, base)
 
 
 @_kept
@@ -1179,6 +1244,9 @@ def drop_points(brand: str, rq: RangeQuery, device: str) -> dict[str, Any]:
     return _drop_run(brand, rq, device).answer
 
 
+NORMAL = "usual"  # Drop points' own comparison: the 28 days before, the page's "normal"
+
+
 @_kept
 def _drop_run(brand: str, rq: RangeQuery, device: str) -> _DropRun:
     """One Drop points read, kept like a page answer (the Why of a page asks for the same one)."""
@@ -1186,8 +1254,9 @@ def _drop_run(brand: str, rq: RangeQuery, device: str) -> _DropRun:
         raise InputError(f"device must be one of: {', '.join(drop_funnel.DEVICES)}.")
     store, tz, now, p = _plan(brand, rq)
     today = _today(tz, now)
-    cur, _ = _windows(p, today)
-    w = drop_funnel.windows(cur)
+    cur, base = _windows(p, today)
+    picked = rq.compare not in ("", "none", NORMAL)
+    w = drop_funnel.windows(cur, base if picked else None)
     seen = _seen_by_period if device == "all" else _no_seen  # impressions are not split by device
     (rows, errors), (ads, ads_why), (search, search_why), reaches = _together(
         lambda: drop_funnel.read_shopify(store, w),
@@ -1210,6 +1279,7 @@ def _drop_run(brand: str, rq: RangeQuery, device: str) -> _DropRun:
     answer = {
         "brand": brand,
         **_window_info(cur, None),
+        "normal": not picked,  # compared with our 28 days before, else with the picked days
         **drop_funnel.build(src, w, device),
         "cut_off": any(
             len(rows.get(f"pages_{x}") or []) >= drop_funnel.ROW_LIMIT for x in drop_funnel.PERIODS
@@ -1366,7 +1436,7 @@ def _search_late(cur: Days, reach: GoogleReach, device: str) -> dict[str, str]:
 
 
 DROP_MISSING = {
-    "usual": "Shopify did not answer for our usual 28 days, so there is no usual to compare with.",
+    "usual": "Shopify did not answer for the days before, so there is nothing to compare with.",
     "last_year": "Shopify did not answer for the same days last year.",
     "ads": "Meta ad impressions could not be read",
     "search": "Google search impressions could not be read",
@@ -1414,35 +1484,52 @@ def _page_behaviour(run: _DropRun, paths: list[str], device: str) -> PageBehavio
             return PageBehaviour(
                 [], [], "GA4 page figures need the new database.", "Clarity needs the new database."
             )
-        window = (run.w.usual[0], run.cur[1])
-        ask = drop_funnel.Ga4Ask(data.store_row(run.store, c)["id"], paths, window, device)
+        store_id = data.store_row(run.store, c)["id"]
     except SupabaseError as e:
         log.warning("CRO drop points: stored behaviour for %s not read: %s", run.store, e.message)
         why = f"could not be read: {e.message[:200]}"
         return PageBehaviour([], [], f"GA4 page figures {why}", f"Clarity figures {why}")
+    asks = [
+        drop_funnel.Ga4Ask(store_id, paths, window, device)
+        for window in _behaviour_windows(run.cur, run.w.usual)
+    ]
     (ga4, ga4_why), (clarity, clarity_why) = _together(
-        lambda: _stored_rows(c, drop_funnel.read_ga4, ask, "GA4 page figures"),
-        lambda: _stored_rows(c, drop_funnel.read_clarity, ask, "Clarity figures"),
+        lambda: _stored_rows(c, drop_funnel.read_ga4, asks, "GA4 page figures"),
+        lambda: _stored_rows(c, drop_funnel.read_clarity, asks, "Clarity figures"),
     )
     return PageBehaviour(ga4, clarity, ga4_why, clarity_why)
 
 
+def _behaviour_windows(cur: Days, usual: Days) -> list[Days]:
+    """The days to read stored behaviour for: one stretch when the two periods are close, otherwise
+    each apart, so a comparison with last year does not read the year between. A read takes a day
+    either side, so periods within 3 days of each other stay one (no row is read twice) (pure)."""
+    if cur[0] - usual[1] > timedelta(days=3):
+        return [usual, cur]
+    return [(min(usual[0], cur[0]), max(usual[1], cur[1]))]
+
+
 def _stored_rows(
-    c: Any, read: Callable[[Any, drop_funnel.Ga4Ask], list[dict[str, Any]]], ask: Any, label: str
+    c: Any,
+    read: Callable[[Any, drop_funnel.Ga4Ask], list[dict[str, Any]]],
+    asks: list[drop_funnel.Ga4Ask],
+    label: str,
 ) -> tuple[list[dict[str, Any]], str | None]:
     """One source's stored rows, or ([], why) when the database cannot give them (logged)."""
     try:
-        return read(c, ask), None
+        return [row for ask in asks for row in read(c, ask)], None
     except SupabaseError as e:
-        log.warning("CRO drop points: %s for %s not read: %s", label, ask.store_id, e.message)
+        log.warning("CRO drop points: %s for %s not read: %s", label, asks[0].store_id, e.message)
         return [], f"{label} could not be read: {e.message[:200]}"
 
 
 def _average_order(run: _DropRun) -> tuple[drop_cards.AverageOrder | None, str | None]:
-    """The store's orders and what they came to over the usual days, from the order copy (no
-    Shopify report): the average order the money at stake is worked out with. None when there were
-    no orders then (not an error) or the copy could not be read (with the reason)."""
-    first, last = run.w.usual
+    """The store's orders and what they came to over the 28 days before the range, from the order
+    copy (no Shopify report): the average order the money at stake is worked out with. The same days
+    whatever the range is compared with: a year-old average is not today's, and the copy would have
+    to be read a year back. None when there were no orders then (not an error) or the copy could not
+    be read (with the reason)."""
+    first, last = drop_funnel.windows(run.cur).usual
     window = days_window(first, last, run.tz)
     try:
         orders = data.snapshot_since(run.store, window.start).orders
@@ -1538,14 +1625,14 @@ def _unread(
 def _clarity_votes_note(
     whys: dict[str, dict[str, Any]], behaviour: PageBehaviour
 ) -> dict[str, str]:
-    """Says why Clarity cannot vote yet: it needs MIN_HISTORY_DAYS days of its own figures in the
-    usual days. Nothing when it can vote or when no page is shown."""
+    """Says why Clarity cannot vote yet: it needs enough days of its own figures in the usual days
+    (drop_points.min_history). Nothing when it can vote or when no page is shown."""
     if not whys or behaviour.clarity_why:  # not read is not the same as no days: say that instead
         return {}
-    days = max(w["votes"]["clarity"]["days"] for w in whys.values())
-    if days >= drop_rules.MIN_HISTORY_DAYS:
+    best = max((w["votes"]["clarity"] for w in whys.values()), key=lambda c: int(c["days"]))
+    if best["days"] >= best["need"]:
         return {}
-    return {"clarity_votes": CLARITY_VOTES_NOTE.format(days=days, need=drop_rules.MIN_HISTORY_DAYS)}
+    return {"clarity_votes": CLARITY_VOTES_NOTE.format(days=best["days"], need=best["need"])}
 
 
 def _store_rates(

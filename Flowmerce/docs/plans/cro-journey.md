@@ -125,9 +125,16 @@ holds about 2,500 rows for the length of one request.
    `RIDHI_CLARITY_PROJECT_ID`, `CPC_CLARITY_PROJECT_ID`. Not secret. Added locally 11 Dec 2026.
 4. Then the same on the Droplet.
 
-**Way back**: set `CRO_JOURNEY_READ=false` (the read stops; the screen shows the last stored read or a note). Remove
+**Way back**: set `CRO_JOURNEY_READ=false` (the daily read stops; since 25 Dec 2026 the screen then reads the days live, see 6b). Remove
 the project ids to hide the buttons. Dropping the table: `cro_journey_rollback.sql`. Undoing the code: revert the
 commit; nothing else depends on it.
+
+## 6b. Any dates (owner, 25 Dec 2026)
+Both pages have the calendar and "Compare to". Page attention: up to 31 days, from Clarity's first day (7 Dec 2026). Visitor
+journey: the daily stored read is used when it has exactly the days asked; other days are read from Shopify (about 1-2 s) and
+GA4's step comes in its own request (5-30 s), which the page does not wait for. Nothing of a picked period is stored.
+With `CRO_JOURNEY_READ` off the page now works too: it reads the last 28 days live when someone opens it (about 6 ShopifyQL
+reads and 4 GA4 funnel calls, GA4's kept for hours), where it used to say the read is switched off. The switch stops only the daily read.
 
 ## 7. Not done (later)
 - The CPC GA4 device question in section 5: answered the same day (bots from abroad; US only).

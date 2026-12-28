@@ -56,7 +56,9 @@ KEY_PREFIX = "tap_check:"  # Action plan card keys; Done on these starts no conv
 @dataclass(frozen=True)
 class Check:
     """One line of the checklist: when it is red or amber (`rule`), the fix, where and who.
-    `rule` gets the facts and returns its findings, [] when fine, or None when not checked."""
+    `rule` gets the facts and returns its findings, [] when fine, or None when not checked. A
+    finding's `names` (the tools, ids or files it found), `ms` and `page` are for the screen, so
+    it never has to read them out of the evidence sentence."""
 
     key: str
     title: str
@@ -93,7 +95,8 @@ def _heavy(facts: dict[str, Any], counts: Callable[[str], bool]) -> list[dict[st
         state = _state(t["ms"], HEAVY_MS)
         if state:
             evidence = f"{t['name']}: {t['ms']:,} ms of phone processor time on {t['page']}"
-            out.append({"subject": t["name"], "state": state, "evidence": evidence})
+            found = {"names": [t["name"]], "ms": t["ms"], "page": t["page"]}
+            out.append({"subject": t["name"], "state": state, "evidence": evidence, **found})
     return out
 
 
@@ -128,7 +131,8 @@ def _two_chats(facts: dict[str, Any]) -> list[dict[str, Any]] | None:
         return []
     others = [c for c in chats if c != "Shopify chat"] or chats
     subject = max(others, key=lambda n: _ms(facts, n))
-    return [{"subject": subject, "state": "red", "evidence": f"Chat tools: {', '.join(chats)}"}]
+    line = f"Chat tools: {', '.join(chats)}"
+    return [{"subject": subject, "state": "red", "evidence": line, "names": chats}]
 
 
 def _more_than_one(
@@ -139,7 +143,8 @@ def _more_than_one(
         return None
     if len(found) < 2:
         return []
-    return [{"subject": subject, "state": "red", "evidence": f"{label}: {', '.join(found)}"}]
+    line = f"{label}: {', '.join(found)}"
+    return [{"subject": subject, "state": "red", "evidence": line, "names": found}]
 
 
 def _two_recorders(facts: dict[str, Any]) -> list[dict[str, Any]] | None:
@@ -178,7 +183,7 @@ def _auto_events(facts: dict[str, Any]) -> list[dict[str, Any]] | None:
     if not on:
         return []
     line = f"Automatic events on for pixel {', '.join(on)}"
-    return [{"subject": "Meta pixel", "state": "red", "evidence": line}]
+    return [{"subject": "Meta pixel", "state": "red", "evidence": line, "names": on}]
 
 
 def _loaded_twice(facts: dict[str, Any]) -> list[dict[str, Any]] | None:
@@ -189,14 +194,13 @@ def _loaded_twice(facts: dict[str, Any]) -> list[dict[str, Any]] | None:
     found = {t["file"]: t for t in (lab or {}).get("twice") or []}
     for t in home.get("twice") or []:
         found.setdefault(t["file"], {**t, "page": "/"})
-    return [
-        {
-            "subject": tool_of(f"https://{f}", own),
-            "state": "red",
-            "evidence": f"{f.rsplit('/', 1)[-1]} runs {t['times']} times on {t['page']}",
-        }
-        for f, t in sorted(found.items())
-    ]
+    out = []
+    for f, t in sorted(found.items()):
+        subject = tool_of(f"https://{f}", own)
+        name = f.rsplit("/", 1)[-1] or subject  # an address ending in "/" has no file name
+        line = f"{name} runs {t['times']} times on {t['page']}"
+        out.append({"subject": subject, "state": "red", "evidence": line, "names": [name]})
+    return out
 
 
 def _elements_check(facts: dict[str, Any]) -> list[dict[str, Any]] | None:
@@ -336,6 +340,9 @@ def checklist(facts: dict[str, Any]) -> dict[str, Any]:
                 "title": check.title,
                 "state": f["state"],
                 "evidence": f["evidence"],
+                "names": f.get("names", []),
+                "ms": f.get("ms"),
+                "page": f.get("page"),
                 "fix": check.fix,
                 "where": check.where,
                 "who": check.who,

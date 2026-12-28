@@ -70,7 +70,7 @@ test('Shopper journey: the Impressions step comes first, only when the answer is
     assert.match(src, /\{s\.click_rate !== null \? <span className="ov-step-pct"><b className="num">\{pct\(s\.click_rate, 1\)\}<\/b> came to store<\/span> : null\}/);
     // clicks and landing page views out of showings are not a CTR (owner, 19 Dec 2026), here or on Drop points
     assert.doesNotMatch(src.replace(/\/\*[\s\S]*?\*\//g, ''), /CTR/);
-    assert.match(readFileSync(new URL('../src/components/croDropPoints.jsx', import.meta.url), 'utf8'), /\{pct\(s\.rate, 2\)\} <span className="s">came to store<\/span>/);
+    assert.match(readFileSync(new URL('../src/components/croDropPoints.jsx', import.meta.url), 'utf8'), /showings led to a visit<\/span>/);
     // why its numbers differ from Ads Manager's
     assert.match(src, /Shopify's figures for all visitors\. Ads Manager counts only visitors from ads, so its numbers are different\./);
     // Google comes late: on "Yesterday" it says "not in yet", never a bare 0; no date line when Google was not read

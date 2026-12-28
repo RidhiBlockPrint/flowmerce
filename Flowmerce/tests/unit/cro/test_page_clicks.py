@@ -560,3 +560,131 @@ def test_for_tab_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pc, "_ga4_post", not_set_up)
     d = pc.for_tab("ridhi", datetime(2026, 12, 14))
     assert d["notes"]["ga4"] == "GA4 is not set up for this store." and d["listings"] is None
+
+
+# ----------------------------------------------------------------- any dates (owner, 25 Dec 2026)
+@pytest.fixture
+def live(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """GA4, Shopify and the product list faked; the list holds every GA4 body asked."""
+    asked: list[dict[str, Any]] = []
+    inner = fake_ga4()
+
+    def post(body: dict[str, Any]) -> dict[str, Any]:
+        asked.append(body)
+        return inner(body)
+
+    monkeypatch.setattr(pc, "_ga4_post", lambda store: post)
+    monkeypatch.setattr(pc.data, "product_catalog", lambda store: CATALOG)
+    monkeypatch.setattr(
+        pc,
+        "run",
+        lambda store, query, gql=None: [{"added_to_cart_rate": 0.05, "conversion_rate": 0.02}],
+    )
+    pc.clear_cache()
+    return asked
+
+
+NOW = datetime(2026, 12, 14, 9, 0)
+PICKED = (date(2026, 12, 1), date(2026, 12, 7))
+
+
+def test_picked_days_are_read_judged_and_kept(live: list[dict[str, Any]]) -> None:
+    d = pc.for_tab("ridhi", NOW, days=PICKED)
+    assert (d["from"], d["to"], d["days"]) == ("2026-12-01", "2026-12-07", 7)
+    assert d["products"]["fix"] and d["listings"] and d["notes"] == {}
+    assert all(
+        b["dateRanges"] == [{"startDate": "2026-12-01", "endDate": "2026-12-07"}] for b in live
+    )
+    n = len(live)
+    assert pc.for_tab("ridhi", NOW, days=PICKED) == d and len(live) == n
+    assert pc.for_tab("ridhi", NOW)["days"] == 28 and len(live) > n  # the opening view is its own
+
+
+def test_the_days_compared_with_are_plain_rates(live: list[dict[str, Any]]) -> None:
+    shown = pc.for_tab("ridhi", NOW, days=PICKED)
+    d = pc.before("ridhi", PICKED)
+    assert (d["from"], d["to"]) == ("2026-12-01", "2026-12-07")
+    assert d["products"]["rate"] == shown["products"]["rate"]
+    assert d["products"]["lost_cents"] == shown["products"]["lost_cents"]
+    weak = shown["products"]["fix"][0]
+    assert d["products"]["pages"][weak["handle"].lower()] == weak["rate"]
+    kind = shown["products"]["kinds"][0]
+    assert d["products"]["kinds"][kind["category"]] == kind["rate"]
+    assert d["listings"]["collection_per_100"] == 40.0
+    assert d["listings"]["pages"] == {"/collections/q": 40.0, "/": 0.0}
+    assert "fix" not in d["products"] and "verdict" not in str(d)
+
+
+def test_a_page_with_few_views_before_has_no_rate_before(
+    live: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pc, "MIN_VIEWS", 301)
+    d = pc.before("ridhi", PICKED)
+    assert d["listings"]["pages"] == {"/collections/q": 40.0}
+    few = [h for h, s in COUNTS.items() if s["all"]["views"] < 301]
+    assert few and not set(few) & set(d["products"]["pages"])
+    pc.clear_cache()
+    monkeypatch.setattr(pc, "MIN_VIEWS", 10**9)
+    assert pc.before("ridhi", PICKED)["products"]["kinds"] == {}  # nor has a kind with few views
+
+
+def test_compared_days_ga4_cannot_answer_for_say_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    def not_set_up(store: str) -> Any:
+        raise ViewsError("not_configured", "GA4 is not set up for this store.")
+
+    monkeypatch.setattr(pc, "_ga4_post", not_set_up)
+    pc.clear_cache()
+    d = pc.before("ridhi", PICKED)
+    assert d["products"] is None and d["notes"] == {"ga4": "GA4 is not set up for this store."}
+    pc.clear_cache()
+
+
+def days_of(monkeypatch: pytest.MonkeyPatch, **kw: Any) -> Any:
+    from flowmerce.modules.cro import service
+
+    monkeypatch.setattr(service, "_today", lambda tz, now: date(2026, 12, 25))
+    _store, cur, base = service._clicks_days("ridhi", service.RangeQuery(**kw))
+    return [tuple(d.isoformat()[5:] for d in w) if w else None for w in (cur, base)]
+
+
+def test_the_days_end_when_ga4_has_finished_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert days_of(monkeypatch) == [("11-26", "12-23"), ("10-29", "11-25")]
+    assert days_of(monkeypatch, frm="2026-12-20", to="2026-12-23") == [
+        ("12-20", "12-23"),
+        ("12-16", "12-19"),
+    ]
+    # yesterday is not finished: it is left out, and the comparison loses its last day too
+    assert days_of(monkeypatch, frm="2026-12-21", to="2026-12-24") == [
+        ("12-21", "12-23"),
+        ("12-17", "12-19"),
+    ]
+    assert days_of(monkeypatch, frm="2026-12-20", to="2026-12-23", compare="none")[1] is None
+
+
+def test_days_page_clicks_cannot_show_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flowmerce.modules.cro import service
+
+    with pytest.raises(service.InputError, match="up to 23 Dec 2026"):
+        days_of(monkeypatch, frm="2026-12-24", to="2026-12-24")
+    with pytest.raises(service.InputError, match="at most 92 days"):
+        days_of(monkeypatch, frm="2026-09-22", to="2026-12-23")
+    assert days_of(monkeypatch, frm="2026-09-23", to="2026-12-23")[0] == ("09-23", "12-23")
+
+
+def test_the_kept_opening_view_does_not_wait_for_other_dates(live: list[dict[str, Any]]) -> None:
+    opening = pc.for_tab("ridhi", NOW)
+    got: list[Any] = []
+    with pc._locks["RBP"]:  # someone else's dates are being read
+        person = threading.Thread(target=lambda: got.append(pc.for_tab("ridhi", NOW)))
+        person.start()
+        person.join(5)
+        assert got == [opening]
+
+
+def test_the_days_compared_with_skip_the_report_they_do_not_show(
+    live: list[dict[str, Any]],
+) -> None:
+    pc.for_tab("ridhi", NOW, days=PICKED)
+    shown = len(live)
+    pc.before("ridhi", PICKED)
+    assert len(live) - shown == shown - 1

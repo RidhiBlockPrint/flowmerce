@@ -1,6 +1,6 @@
 """CRO Page attention (cro/attention.py, owner 11 Dec 2026): each page's Clarity figures per device,
-the ranking worst first, the pages too quiet to rank, the stored days read and the Open in Clarity
-links. No network: Supabase is a MockTransport over FakeDb.
+busiest first, the pages too quiet to judge, each beside the pages like it, the stored days read
+and the Open in Clarity links. No network: Supabase is a MockTransport over FakeDb.
 """
 
 from __future__ import annotations
@@ -14,9 +14,11 @@ import pytest
 from tests.unit.cro.test_behaviour import CFG, FakeDb
 
 from flowmerce.modules.cro import attention, clarity, data
+from flowmerce.modules.cro.service import RangeQuery
 from flowmerce.modules.shipping.supabase import SupabaseClient
 
 TODAY = date(2026, 12, 11)
+LAST_WEEK = RangeQuery(last=7, last_includes_today=False)  # as the page opens
 
 
 @pytest.fixture(autouse=True)
@@ -105,26 +107,135 @@ def test_a_day_with_no_visits_has_no_say_in_the_time() -> None:
 @pytest.mark.parametrize(("visits", "ranked"), [(29, False), (30, True), (0, False)])
 def test_pages_below_the_minimum_visits_are_only_counted(visits: int, ranked: bool) -> None:
     got = attention.rank([row("/a", visits=visits, quick=50), row("/b", visits=500)])
-    assert [p["path"] for p in got["pages"]] == (["/a", "/b"] if ranked else ["/b"])
+    assert [p["path"] for p in got["pages"]] == (["/b", "/a"] if ranked else ["/b"])
     assert got["too_few"] == (0 if ranked else 1)
 
 
-def test_the_worst_page_comes_first_on_any_of_the_three_problems() -> None:
+def test_the_busiest_page_comes_first_whatever_its_problems() -> None:
     got = attention.rank(
-        [
-            row("/quick", quick=20),
-            row("/rage", rage=30),
-            row("/dead", dead=10),
-            row("/clean", visits=900),
-        ]
+        [row("/quick", quick=20), row("/busy", visits=900), row("/errors", errors=100)]
     )
-    assert [p["path"] for p in got["pages"]] == ["/rage", "/quick", "/dead", "/clean"]
-
-
-def test_script_errors_are_shown_but_do_not_rank() -> None:
-    got = attention.rank([row("/errors", errors=100), row("/quick", quick=5)])
-    assert [p["path"] for p in got["pages"]] == ["/quick", "/errors"]
+    assert [p["path"] for p in got["pages"]] == ["/busy", "/errors", "/quick"]
     assert got["pages"][1]["devices"]["all"]["problems"]["script_errors"]["rate"] == 1.0
+
+
+@pytest.mark.parametrize(
+    ("path", "kind"),
+    [
+        ("/", "home"),
+        ("/collections/quilts", "list"),
+        ("/collections", "other"),
+        ("/search", "list"),
+        ("/products/a", "product"),
+        ("/collections/quilts/products/a", "product"),
+        ("/pages/products", "other"),
+        ("/blogs/news/a", "other"),
+        ("/cart", "other"),
+    ],
+)
+def test_a_page_knows_its_kind(path: str, kind: str) -> None:
+    assert attention.page_kind(path) == kind
+
+
+def like_pages(kind: str = "/collections", n: int = 3, **kw: Any) -> list[dict[str, Any]]:
+    """`n` calm pages of a kind to set a page beside: 400 visits each, 10% quick backs."""
+    return [row(f"{kind}/calm{i}", **{"visits": 400, "quick": 10, **kw}) for i in range(n)]
+
+
+def beside(got: dict[str, Any], path: str, device: str = "all", k: str = "quick_backs") -> Any:
+    return next(p for p in got["pages"] if p["path"] == path)["beside"][device][k]
+
+
+def test_a_list_far_above_the_other_lists_stands_out() -> None:
+    # the product pages' 90% must not count: lists are set beside lists
+    other_kind = like_pages("/products", quick=90)
+    got = attention.rank([row("/collections/x", visits=200, quick=30), *like_pages(), *other_kind])
+    assert beside(got, "/collections/x") == {"went": 120, "of": 1200, "rate": 0.1, "clear": True}
+    assert not beside(got, "/collections/calm0")["clear"]
+
+
+def test_a_better_page_or_a_small_gap_does_not_stand_out() -> None:
+    better = attention.rank([row("/collections/x", visits=900, quick=1), *like_pages()])
+    assert not beside(better, "/collections/x")["clear"]
+    # 14% against 10% of many visits is beyond chance, but not worth opening the page for
+    near = attention.rank([row("/collections/x", visits=9000, quick=14), *like_pages(visits=9000)])
+    assert not beside(near, "/collections/x")["clear"]
+
+
+def test_a_page_needs_three_others_and_30_visits_to_be_set_beside_them() -> None:
+    assert beside(attention.rank([row("/search", quick=60), *like_pages(n=2)]), "/search") is None
+    assert beside(attention.rank([row("/search", quick=60), *like_pages(n=3)]), "/search")["clear"]
+    quiet = row("/search", quick=60)
+    quiet["metrics"]["QuickbackClick"] = block(29, 60)
+    assert beside(attention.rank([quiet, *like_pages()]), "/search") is None
+
+
+def test_home_and_other_pages_have_no_pages_like_them_for_quick_backs() -> None:
+    got = attention.rank([row("/", quick=60), row("/pages/a", quick=60), *like_pages("/pages")])
+    assert beside(got, "/") is None and beside(got, "/pages/a") is None
+
+
+def test_dead_clicks_are_set_beside_all_pages_and_need_five_visits() -> None:
+    calm = [*like_pages(), *like_pages("/products")]
+    four = attention.rank([row("/pages/a", visits=40, dead=10), *calm])
+    assert beside(four, "/pages/a", k="dead_clicks") == {
+        "went": 0,
+        "of": 2400,
+        "rate": 0.0,
+        "clear": False,
+    }
+    five = attention.rank([row("/pages/a", visits=50, dead=10), *calm])
+    assert beside(five, "/pages/a", k="dead_clicks")["clear"]
+
+
+def test_each_device_is_set_beside_its_own_figures() -> None:
+    rows = [row("/search", quick=10, visits=400), row("/search", "Mobile", quick=50), *like_pages()]
+    rows += like_pages(device="Mobile")
+    got = attention.rank(rows)
+    assert beside(got, "/search", "mobile")["clear"]
+    assert not beside(got, "/search")["clear"]
+    assert beside(got, "/search", "desktop") is None
+
+
+def test_standing_out_is_corrected_for_the_tests_in_one_device_view() -> None:
+    # 16% of 200 against 10%: about 0.5% by chance alone, not beyond it once corrected for 20 tests
+    few = attention.rank([row("/search", visits=200, quick=16), *like_pages(visits=2000)])
+    assert beside(few, "/search")["clear"]
+    more = like_pages(n=19, visits=2000)
+    many = attention.rank([row("/search", visits=200, quick=16), *more])
+    assert not beside(many, "/search")["clear"]
+
+
+def test_problems_nobody_had_do_not_hide_a_page_that_stands_out() -> None:
+    # 31% against 20% of eight lists: 40 calm pages without rage or dead clicks add no test
+    lists = [row(f"/collections/l{n}", visits=1000, quick=20) for n in range(8)]
+    calm = [row(f"/pages/p{n}", visits=100) for n in range(40)]
+    got = attention.rank([row("/search", visits=150, quick=31), *lists, *calm])
+    assert beside(got, "/search")["clear"]
+    assert beside(got, "/search", k="dead_clicks")["rate"] == 0.0  # still set beside
+
+
+def test_one_busy_page_does_not_make_the_ordinary_ones_stand_out() -> None:
+    alike = [row(f"/collections/l{n}", visits=800, quick=20) for n in range(5)]
+    got = attention.rank([row("/collections/all", visits=5000, quick=10), *alike])
+    assert beside(got, "/collections/l0")["rate"] < 0.15
+    assert not any(beside(got, p["path"])["clear"] for p in got["pages"])
+
+
+def test_a_page_that_stands_out_is_listed_past_the_first_50() -> None:
+    busy = [row(f"/collections/p{n:02d}", visits=1000, quick=10) for n in range(52)]
+    got = attention.rank([row("/search", visits=100, quick=60), *busy])
+    assert got["pages"][-1]["path"] == "/search"
+    assert len(got["pages"]) == 51 and got["more"] == 2
+
+
+def test_the_totals_count_every_page_read_quiet_ones_too() -> None:
+    now = [row("/a", quick=10), row("/quiet", visits=20, quick=50), row("/a", "Mobile", quick=30)]
+    got = attention.rank(now, [row("/a", visits=50, quick=20)])
+    assert got["totals"]["all"]["quick_backs"] == {"went": 20, "of": 120}
+    assert got["totals"]["mobile"]["quick_backs"] == {"went": 30, "of": 100}
+    assert got["totals_before"]["all"]["quick_backs"] == {"went": 10, "of": 50}
+    assert attention.rank(now)["totals_before"] is None
 
 
 def test_equal_pages_go_busiest_first_then_by_path() -> None:
@@ -493,8 +604,8 @@ def test_the_chance_is_corrected_for_the_tests_in_one_device_view() -> None:
 def test_pages_that_changed_are_listed_even_past_the_first_50() -> None:
     now = [row(f"/p{n:02d}", visits=1000, rage=30, day=NOW_WEEK) for n in range(52)]
     old = [row(f"/p{n:02d}", visits=1000, rage=30, day=OLD_WEEK) for n in range(52)]
-    now.append(row("/calm", visits=1000, quick=8, day=NOW_WEEK))
-    old.append(row("/calm", visits=1000, quick=2, day=OLD_WEEK))
+    now.append(row("/calm", visits=900, quick=8, day=NOW_WEEK))
+    old.append(row("/calm", visits=900, quick=2, day=OLD_WEEK))
     got = compared(now, old)
     assert len(got["pages"]) == 51 and got["more"] == 2
     assert got["pages"][-1]["path"] == "/calm"
@@ -646,7 +757,7 @@ def test_the_service_marks_pages_the_team_changed_in_the_two_weeks(
 
     monkeypatch.setattr(service.data, "change_log", log)
     monkeypatch.setattr(service.data, "recent", lambda key, load, *a, **k: load())
-    got = service.page_attention("ridhi")
+    got = service.page_attention("ridhi", LAST_WEEK)
     assert asked == ["2026-12-03"]
     assert got["changed"] == {
         "/collections/all": [
@@ -669,7 +780,7 @@ def test_an_unreadable_change_log_only_adds_a_note(monkeypatch: pytest.MonkeyPat
         raise RuntimeError("database down")
 
     monkeypatch.setattr(service.data, "recent", broken)
-    got = service.page_attention("ridhi")
+    got = service.page_attention("ridhi", LAST_WEEK)
     assert got["changed"] == {}
     assert got["notes"]["changes"].startswith("The change log could not be read")
     assert kept["notes"] == {}
@@ -792,6 +903,144 @@ def test_a_page_shows_its_3_newest_changes_once_each_with_the_words_cut(
     ]
     monkeypatch.setattr(service.data, "change_log", lambda store, since: rows)
     monkeypatch.setattr(service.data, "recent", lambda key, load, *a, **k: load())
-    got = service.page_attention("ridhi")["changed"]
+    got = service.page_attention("ridhi", LAST_WEEK)["changed"]
     assert [i["change"] for i in got["/collections/all"]] == ["Change 16", "Change 13", "Change 11"]
     assert got["/products/a"] == [{"date": "2026-12-15", "change": "x" * 200}]
+
+
+# ----------------------------------------------------------------- any dates (owner, 25 Dec 2026)
+@pytest.mark.parametrize(
+    ("days", "need"), [(1, 1), (2, 2), (3, 3), (6, 5), (7, 5), (14, 10), (28, 20), (31, 23)]
+)
+def test_a_period_needs_the_weeks_share_of_its_days(days: int, need: int) -> None:
+    assert attention.min_days(days) == need
+
+
+def picked(db: FakeDb, cur: Any, base: Any) -> dict[str, Any]:
+    return attention.for_tab("ridhi", "RBP", date(2026, 12, 25), (cur, base))
+
+
+THREE = (date(2026, 12, 14), date(2026, 12, 16))
+
+
+def test_picked_days_are_compared_with_the_picked_days(db: FakeDb) -> None:
+    two_weeks(db)
+    got = picked(db, THREE, (date(2026, 12, 3), date(2026, 12, 5)))
+    assert (got["days"], got["from"], got["to"]) == (3, "2026-12-14", "2026-12-16")
+    assert got["compare"]["on"] is True and got["compare"]["min_days"] == 3
+    assert got["compare"]["before"]["from"] == "2026-12-03"
+    assert got["pages"][0]["devices"]["all"]["visits"] == 3 * 100
+    assert got["pages"][0]["before"]["all"]["visits"] == 3 * 100
+
+
+def test_no_comparison_shows_the_picked_days_alone(db: FakeDb) -> None:
+    two_weeks(db)
+    got = picked(db, THREE, None)
+    assert got["compare"]["on"] is False and got["compare"]["before"] is None
+    assert got["counts"] is None and got["compare"]["starts"] is None
+
+
+def test_days_clarity_never_had_say_which_days_they_are(db: FakeDb) -> None:
+    two_weeks(db)
+    got = picked(db, (date(2026, 11, 1), date(2026, 11, 7)), None)
+    assert got["pages"] == []
+    assert "for 2026-11-01 to 2026-11-07" in got["notes"]["clarity"]
+    got = picked(db, THREE, (date(2025, 12, 14), date(2025, 12, 16)))
+    assert got["compare"]["on"] is False and got["compare"]["before"]["days"] == 0
+    assert got["compare"]["starts"] is None and got["pages"]
+
+
+def windows_read(monkeypatch: pytest.MonkeyPatch, cur: Any, base: Any) -> list[Any]:
+    read: list[Any] = []
+
+    def stored(store_id: str, today: date, c: Any, days: int) -> list[Any]:
+        read.append((today - timedelta(days=days), today - timedelta(days=1)))
+        return []
+
+    monkeypatch.setattr(attention, "stored", stored)
+    attention._both(None, "s", cur, base)  # type: ignore[arg-type]
+    return read
+
+
+def test_periods_that_touch_are_one_read_and_others_two(monkeypatch: pytest.MonkeyPatch) -> None:
+    next_to = (date(2026, 12, 11), date(2026, 12, 13))
+    assert windows_read(monkeypatch, THREE, next_to) == [(next_to[0], THREE[1])]
+    a_year_ago = (date(2025, 12, 14), date(2025, 12, 16))
+    assert windows_read(monkeypatch, THREE, a_year_ago) == [THREE, a_year_ago]
+    a_day_between = (date(2026, 12, 10), date(2026, 12, 12))
+    assert windows_read(monkeypatch, THREE, a_day_between) == [THREE, a_day_between]
+    assert windows_read(monkeypatch, THREE, None) == [THREE]
+
+
+def test_a_long_period_may_read_more_rows() -> None:
+    asked: list[int] = []
+
+    def full(request: httpx.Request) -> httpx.Response:
+        asked.append(1)
+        r = stored_shape(row("/a", day=date(2026, 12, 9)))
+        return httpx.Response(200, json=[r] * 1000, headers={"content-range": "*/99999"})
+
+    c = SupabaseClient(CFG, httpx.MockTransport(full))
+    attention.stored("s", TODAY, c, 14)
+    assert len(asked) == 9
+    asked.clear()
+    attention.stored("s", TODAY, c, 31)
+    assert len(asked) == 19
+
+
+def test_picked_days_are_kept_an_hour_and_the_opening_view_as_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[Any] = []
+    note: dict[str, str] = {}
+
+    def build(brand: str, store: str, today: date, days: Any = None) -> dict[str, Any]:
+        built.append(days)
+        return {"notes": dict(note), "compare": None}
+
+    today = date(2026, 12, 25)
+    monkeypatch.setattr(attention, "for_tab", build)
+    monkeypatch.setattr(attention, "kept_for_tab", lambda *a: {"opening": True})
+    attention.forget_kept()
+    assert attention.for_dates("ridhi", "RBP", today, *attention.weeks(today)) == {"opening": True}
+    for _ in range(2):
+        attention.for_dates("ridhi", "RBP", today, THREE, None)
+    assert built == [(THREE, None)]
+    attention.for_dates("cpc", "CPC", today, THREE, None)  # another store is another answer
+    assert len(built) == 2
+    note["clarity"] = "not read"
+    for _ in range(2):  # a failed read is asked again
+        attention.for_dates("ridhi", "RBP", today, THREE, THREE)
+    assert len(built) == 4
+    attention.forget_kept()
+
+
+def test_the_service_passes_the_picked_days_and_their_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flowmerce.modules.cro import service
+
+    got: list[Any] = []
+
+    def for_dates(brand: str, store: str, today: date, cur: Any, base: Any) -> dict[str, Any]:
+        got.append((cur, base))
+        return {"notes": {}, "pages": []}
+
+    log = [
+        {"entry_date": f"2026-12-{d}", "change": f"[/products/a] On {d}"}
+        for d in ("10", "11", "17", "18")
+    ]
+    monkeypatch.setattr(service.attention, "for_dates", for_dates)
+    monkeypatch.setattr(service, "_today", lambda tz, now: date(2026, 12, 25))
+    monkeypatch.setattr(service.data, "change_log", lambda store, since: log)
+    monkeypatch.setattr(service.data, "recent", lambda key, load, *a, **k: load())
+    rq = RangeQuery(frm="2026-12-14", to="2026-12-16", compare="previous")
+    marks = service.page_attention("ridhi", rq)["changed"]["/products/a"]
+    assert got == [(THREE, (date(2026, 12, 11), date(2026, 12, 13)))]
+    # from the first day compared with to the day after the last one shown
+    assert [m["date"] for m in marks] == ["2026-12-17", "2026-12-11"]
+    service.page_attention("ridhi", RangeQuery(frm="2026-12-14", to="2026-12-16", compare="none"))
+    assert got[-1] == (THREE, None)
+    with pytest.raises(service.InputError, match="at most 31 days"):
+        service.page_attention("ridhi", RangeQuery(frm="2026-11-01", to="2026-12-02"))
+    service.page_attention("ridhi", RangeQuery(frm="2026-11-01", to="2026-12-01"))

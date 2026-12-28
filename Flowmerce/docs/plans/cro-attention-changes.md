@@ -193,3 +193,13 @@ Revert the commit. Nothing is stored, so nothing needs cleaning.
 5. "Beyond chance": corrected within the device view (recommended: fewer false alarms, so a red "Got worse" is worth
    opening), or the plain 95% test as Drop points uses (more pages flagged, about 5 in 100 by chance)?
 6. Judge each device separately (the device switch changes the verdicts, recommended), or only all devices together?
+
+## 12. Any dates (owner, 25 Dec 2026)
+
+The page opens as before (7 days against the 7 before) and can show any days against any others, up to 31 each. A period
+counts with the same share as a week's 5 of 7 days. The words say the dates instead of "this week" and "the week before".
+
+## 13. The page made simple (owner, 25 Dec 2026)
+
+The table of nine columns, worst first, is replaced: see [cro-attention-simple.md](cro-attention-simple.md). Got worse and Got
+better are judged as described here.

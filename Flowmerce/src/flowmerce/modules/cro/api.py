@@ -248,16 +248,28 @@ def landing_daily(
 
 @cro.get("/page-attention")
 def page_attention(request: Request, brand: str = "ridhi") -> dict[str, Any]:
-    """Clarity's stored figures per landing page and device over the last week, worst first."""
+    """Clarity's stored figures per landing page and device over the picked days, busiest first
+    (default: the last week against the week before)."""
     require_perm(request, "view")
-    return _call(lambda: service.page_attention(brand))
+    return _call(lambda: service.page_attention(brand, _rq(request, 7, today=False)))
 
 
 @cro.get("/journey")
-def visitor_journey(request: Request, brand: str = "ridhi") -> dict[str, Any]:
-    """The stored visitor journey: GA4's product step and Shopify's cart to order, with times."""
+def visitor_journey(request: Request, brand: str = "ridhi", part: str = "") -> dict[str, Any]:
+    """The visitor journey of the picked days (default: the last 28 complete days): Shopify's
+    visits, cart to order and times, with GA4's product step when the daily read has these days
+    stored; `part=before` answers for the days compared with."""
     require_perm(request, "view")
-    return _call(lambda: service.visitor_journey(brand))
+    rq = _rq(request, 28, today=False)
+    return _call(lambda: service.visitor_journey(brand, rq, compared=part == "before"))
+
+
+@cro.get("/journey/product")
+def journey_product(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """The visitor journey's GA4 step ("viewed a product") for the picked days and the days compared
+    with; asked apart, as GA4 can take half a minute."""
+    require_perm(request, "view")
+    return _call(lambda: service.journey_product(brand, _rq(request, 28, today=False)))
 
 
 @cro.get("/homepage-ideas")
@@ -282,13 +294,20 @@ def interest_view(request: Request, brand: str = "ridhi") -> dict[str, Any]:
 @cro.get("/page-clicks")
 def page_clicks_view(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """Page clicks: product pages' add-to-carts per view against their category, and listing
-    pages' product pages opened per 100 views, the last 28 days GA4 has finished (read about once
-    a day per store, then kept in memory), with each page the team marked as changed, before and
-    after (page_changes)."""
+    pages' product pages opened per 100 views, for the picked days (default: the last 28 days GA4
+    has finished, read about once a day per store, then kept in memory), with each page the team
+    marked as changed, before and after (page_changes)."""
     require_perm(request, "view")
     _known(brand)
-    days = page_changes.LOOK_BACK_DAYS
-    return page_changes.view(brand, lambda: service.change_log(brand, days)["entries"])
+    return _call(lambda: service.page_clicks_tab(brand, _rq(request)))
+
+
+@cro.get("/page-clicks/before")
+def page_clicks_before(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """Page clicks > Compare to: the same rates, without verdicts, for the days compared with."""
+    require_perm(request, "view")
+    _known(brand)
+    return _call(lambda: service.page_clicks_before(brand, _rq(request)))
 
 
 @cro.get("/page-clicks/weeks")
@@ -435,7 +454,7 @@ def drop_points(
     request: Request, brand: str = "ridhi", device: str = "all", offset: str = "0"
 ) -> dict[str, Any]:
     """The Drop points funnel: the store's steps and GRID_ROWS landing pages from `offset`, worst
-    first, against our usual and last year (default: yesterday)."""
+    first, against our usual (or the days `compare` asks for) and last year (default: yesterday)."""
     require_perm(request, "view")
     rq = _rq(request)
     at = _int(offset, 0, 0, 100_000)

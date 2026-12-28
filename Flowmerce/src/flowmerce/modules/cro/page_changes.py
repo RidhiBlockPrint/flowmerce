@@ -514,17 +514,19 @@ def view(
     now: datetime | None = None,
     post: pc.Post | None = None,
     gql: Any = None,
+    days: pc.Days | None = None,
 ) -> dict[str, Any]:
     """Page clicks with its "Changes we made" part (GET /api/cro/page-clicks): page_clicks.for_tab
-    plus `changes`, each changed page's before and after, both read at the same time. `entries`
-    gives the store's change-log entries (service.change_log). Never raises."""
+    (for `days` when a person picked them; the changes keep their own days) plus `changes`, each
+    changed page's before and after, both read at the same time. `entries` gives the store's
+    change-log entries (service.change_log). Never raises."""
     try:
         store = store_for(brand)
     except ValueError:
-        return {**pc.for_tab(brand, now, post, gql), "changes": []}  # for_tab says why
+        return {**pc.for_tab(brand, now, post, gql, days), "changes": []}  # for_tab says why
     today = (now or datetime.now(data.store_zone(store))).date()
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="cro-clicks-view") as pool:
-        base = pool.submit(pc.for_tab, brand, now, post, gql)
+        base = pool.submit(pc.for_tab, brand, now, post, gql, days)
         part = pool.submit(
             for_view,
             store,

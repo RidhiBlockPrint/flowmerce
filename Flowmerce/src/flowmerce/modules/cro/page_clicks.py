@@ -42,9 +42,14 @@ How a page is judged (pure, below):
 * Phone against computer: the same rates per device; "lower" or "higher" only when the ranges do
   not overlap and each side has MIN_DEVICE_VIEWS views.
 
-The page (GET /api/cro/page-clicks) makes one request. The answer (about 25 KB, never GA4's rows) is
-kept in memory per store for its days (KEEP_SECONDS at most), so GA4 is read about once a day per
+The page opens with GET /api/cro/page-clicks. The answer (about 25 KB, never GA4's rows) is kept in
+memory per store for its days (KEEP_SECONDS at most), so GA4 is read about once a day per
 store (measured 14-15 Dec 2026: Ridhi 2.9-3.0 s, CPC 1.5-2.9 s; then a few ms).
+
+Any dates (owner, 25 Dec 2026: the calendar and "Compare to" on this page): up to MAX_DAYS days
+GA4 has finished, judged by the same rules, and `before`, the days compared with, as plain rates (no
+verdicts). A person asks for them, so they are read then; PICKED_KEPT answers at most are kept, and
+one store is read once at a time, so two big reads never sit in memory together.
 
 Error strategy: nothing here fails loudly; no save, money or stock depends on it. GA4 not set up or
 not answering, the product list or Shopify not readable: that part is left empty (or without the
@@ -63,6 +68,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -72,6 +78,7 @@ from .clarity import web_address
 from .config import STORE_BRAND, store_for
 from .conversion import HUMAN, run
 from .homepage_attention import same_page
+from .kept import Kept
 from .products import GA4_SETTLED_DAYS, ViewsError, _ga4_post, category
 from .traffic import num, since
 
@@ -81,7 +88,9 @@ Post = Callable[[dict[str, Any]], dict[str, Any]]
 Days = tuple[date, date]
 Sides = Mapping[str, float]
 
-DAYS = 28
+DAYS = 28  # days shown when the page opens
+MAX_DAYS = 92  # days a person can pick at once (a quarter)
+PICKED_KEPT = 6  # answers for picked days kept (each about 25 KB)
 SETTLED_DAYS = GA4_SETTLED_DAYS  # the last day read: GA4 has finished it
 MIN_VIEWS = 100  # a page is judged with this many views in the DAYS days
 MIN_DEVICE_VIEWS = 300  # each side of a phone / computer comparison
@@ -535,22 +544,38 @@ def judge_listings(
 
 
 # ---------------------------------------------------------------------------------- the view
-def build(
+@dataclass(frozen=True)
+class Read:
+    """What one read brought: GA4's reports by name, the product list and the store's orders per
+    add-to-cart (each None or missing when it could not be read), why (`notes`) and which reports
+    were cut."""
+
+    got: dict[str, dict[str, Any]]
+    products: Mapping[int, Mapping[str, Any]] | None
+    per_cart: float | None
+    notes: dict[str, str]
+    cut_off: list[str]
+
+
+def read_days(
     store: str,
     host: str,
     w: Days,
     post: Post,
     catalog: Callable[[], Mapping[int, Mapping[str, Any]]],
     gql: shopify.Gql | None = None,
-) -> dict[str, Any]:
-    """Read GA4, Shopify and the product list for the days `w` (all at once) and judge every page.
-    Never raises: a part that cannot be read is left empty (None) with a note."""
-    out: dict[str, Any] = {"products": None, "listings": None, "notes": {}, "cut_off": []}
+    skip: str = "",
+) -> Read:
+    """Read GA4 (without the report named `skip`), Shopify and the product list for the days `w`,
+    all at once. Never raises."""
+    notes: dict[str, str] = {}
+    cut_off: list[str] = []
     got: dict[str, dict[str, Any]] = {}
     with ThreadPoolExecutor(max_workers=6, thread_name_prefix="cro-clicks-read") as pool:
         reads = {
             name: pool.submit(read_all, post, b, LONG_READS.get(name, 1))
             for name, b in bodies(w, host).items()
+            if name != skip
         }
         f_cart = pool.submit(run, store, CART_QUERY.format(human=HUMAN, since=since(w)), gql)
         f_catalog = pool.submit(catalog)
@@ -560,17 +585,17 @@ def build(
             except Exception as e:  # noqa: BLE001 - every GA4 failure becomes one explained note
                 message = str(getattr(e, "message", e))[:200]
                 log.warning("CRO page clicks for %s: GA4 %s not read: %s", store, name, message)
-                out["notes"]["ga4"] = f"GA4 did not answer just now ({message}). Try again later."
+                notes["ga4"] = f"GA4 did not answer just now ({message}). Try again later."
                 continue
             if cut:
-                out["cut_off"].append(name)
+                cut_off.append(name)
                 log.warning("CRO page clicks for %s: GA4 %s stopped at %d", store, name, MAX_ROWS)
         per_cart = None
         try:
             per_cart = orders_per_cart(f_cart.result())
         except shopify.AnalyticsError as e:
             log.warning("CRO page clicks for %s: Shopify not read: %s", store, e.message)
-            out["notes"]["shopify"] = (
+            notes["shopify"] = (
                 f"Shopify did not answer just now ({e.message[:200]}), so the money is not shown."
             )
         try:
@@ -579,7 +604,28 @@ def build(
             products = None
             message = str(getattr(e, "message", e))[:200]
             log.warning("CRO page clicks for %s: product list not read: %s", store, message)
-            out["notes"]["catalog"] = f"Our product list could not be read ({message})."
+            notes["catalog"] = f"Our product list could not be read ({message})."
+    return Read(got, products, per_cart, notes, cut_off)
+
+
+def build(
+    store: str,
+    host: str,
+    w: Days,
+    post: Post,
+    catalog: Callable[[], Mapping[int, Mapping[str, Any]]],
+    gql: shopify.Gql | None = None,
+) -> dict[str, Any]:
+    """Read the days `w` and judge every page. Never raises: a part that cannot be read is left
+    empty (None) with a note."""
+    r = read_days(store, host, w, post, catalog, gql)
+    got, products, per_cart = r.got, r.products, r.per_cart
+    out: dict[str, Any] = {
+        "products": None,
+        "listings": None,
+        "notes": r.notes,
+        "cut_off": r.cut_off,
+    }
     if "products" in got and products is not None:
         out["products"] = judge_products(product_counts(got["products"]), products, per_cart)
     if {"listings", "opens", "collection_opens"} <= got.keys():
@@ -597,13 +643,93 @@ def build(
     return out
 
 
+def _rates(
+    store: str,
+    host: str,
+    w: Days,
+    post: Post,
+    catalog: Callable[[], Mapping[int, Mapping[str, Any]]],
+    gql: shopify.Gql | None = None,
+) -> dict[str, Any]:
+    """The days compared with: the store's figures, each kind's, and the rate of every page with
+    MIN_VIEWS views, by product handle and listing page. No verdicts. Never raises."""
+    r = read_days(store, host, w, post, catalog, gql, skip="collection_opens")
+    out: dict[str, Any] = {"products": None, "listings": None, "notes": r.notes}
+    if "products" in r.got and r.products is not None:
+        counts = product_counts(r.got["products"])
+        p = judge_products(counts, r.products, r.per_cart)
+        out["products"] = {
+            **{k: p[k] for k in ("views", "rate", "lost_cents")},
+            "kinds": {k["category"]: k["rate"] for k in p["kinds"] if k["views"] >= MIN_VIEWS},
+            "pages": {
+                handle: _pct(_rate(sides["all"]))
+                for handle, sides in counts.items()
+                if sides["all"]["views"] >= MIN_VIEWS
+            },
+        }
+    if {"listings", "opens"} <= r.got.keys():
+        views = page_counts(r.got["listings"], listing_page)
+        opens = page_counts(r.got["opens"], listing_page)
+        cols = judge_listings(views, opens, {})
+        out["listings"] = {
+            **{k: cols[k] for k in ("collection_views", "collection_per_100")},
+            "pages": {
+                page: round(opens.get(page, {}).get("all", 0.0) / sides["all"] * 100, 1)
+                for page, sides in views.items()
+                if sides.get("all", 0.0) >= MIN_VIEWS
+            },
+        }
+    return out
+
+
+_picked: Kept[dict[str, Any]] = Kept(PICKED_KEPT)
+
+
+def _for_days(brand: str, store: str, w: Days, compared: bool) -> dict[str, Any]:
+    """The view (or with `compared` the plain rates) of any finished days, kept like the opening
+    view. Never raises."""
+
+    def load() -> dict[str, Any]:
+        try:
+            call = _ga4_post(store)
+        except ViewsError as e:
+            return {"products": None, "listings": None, "notes": {"ga4": e.message}}
+        b = config.brands.get(STORE_BRAND.get(store, brand))
+        with _guard:
+            lock = _locks.setdefault(store, threading.Lock())
+        with lock:  # one read per store at a time (see the top)
+            return (_rates if compared else build)(
+                store, web_address(b) if b else "", w, call, lambda: data.product_catalog(store)
+            )
+
+    return _picked.get(
+        (store, w, compared),
+        load,
+        lambda a: NOTE_KEEP_SECONDS if a["notes"] else KEEP_SECONDS,
+    )
+
+
+def before(brand: str, w: Days) -> dict[str, Any]:
+    """The days compared with, as plain rates (_rates), with their dates. Never raises."""
+    out = {"brand": brand, "from": w[0].isoformat(), "to": w[1].isoformat()}
+    return {**out, **_for_days(brand, store_for(brand), w, compared=True)}
+
+
+def _opening(store: str, w: Days) -> dict[str, Any] | None:
+    """The kept answer of the opening view, while it is still good for these days."""
+    hit = _cache.get(store)
+    return hit[2] if hit and hit[1] == w[1].isoformat() and hit[0] > time.monotonic() else None
+
+
 def for_tab(
     brand: str,
     now: datetime | None = None,
     post: Post | None = None,
     gql: shopify.Gql | None = None,
+    days: Days | None = None,
 ) -> dict[str, Any]:
-    """The Page clicks view for the brand's store (kept in memory, see the top). Never raises."""
+    """The Page clicks view for the brand's store (kept in memory, see the top), for `days` when a
+    person picked them, else the last DAYS days. Never raises."""
     out: dict[str, Any] = {
         "brand": brand,
         "days": DAYS,
@@ -621,15 +747,18 @@ def for_tab(
         out["notes"]["ga4"] = str(e)
         return out
     today = (now or datetime.now(data.store_zone(store))).date()
-    w = window(today)
-    out.update({"from": w[0].isoformat(), "to": w[1].isoformat()})
+    w = days or window(today)
+    out.update({"from": w[0].isoformat(), "to": w[1].isoformat(), "days": (w[1] - w[0]).days + 1})
+    if w != window(today):
+        return {**out, **_for_days(brand, store, w, compared=False)}
     kept = post is None and gql is None
+    if kept and (answer := _opening(store, w)):  # before the lock: other dates may be being read
+        return {**out, **answer}
     with _guard:
         lock = _locks.setdefault(store, threading.Lock())
     with lock:  # one read per store at a time; a second opening waits for the first answer
-        hit = _cache.get(store)
-        if kept and hit and hit[1] == w[1].isoformat() and hit[0] > time.monotonic():
-            return {**out, **hit[2]}
+        if kept and (answer := _opening(store, w)):
+            return {**out, **answer}
         try:
             call = post or _ga4_post(store)
         except ViewsError as e:
@@ -647,5 +776,6 @@ def for_tab(
 
 def clear_cache() -> None:
     """Forget the kept answers (tests)."""
+    _picked.clear()
     with _guard:
         _cache.clear()

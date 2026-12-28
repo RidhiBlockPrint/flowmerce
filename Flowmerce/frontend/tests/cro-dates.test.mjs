@@ -4,7 +4,8 @@
 // and the demo's answers to the new comparisons.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RANGE_COMPARES, bfcm, compareRange, effectiveCompare, fitInside, fmtSpan, isRangeKey, presetRange, rangeLabel } from '../src/lib/cro.js';
+import { readFileSync } from 'node:fs';
+import { CLARITY_FIRST, RANGE_COMPARES, TAB_DATES, bfcm, compareRange, effectiveCompare, fitInside, fmtSpan, isRangeKey, presetRange, rangeLabel, tabCompares, tabPreset, tabRange } from '../src/lib/cro.js';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
 const TODAY = '2026-11-24';   // a Tuesday
@@ -116,4 +117,68 @@ test('a panel exactly as wide as the room left is not narrowed', () => {
 
 test('an area too small for the margins gives a panel of no width, never a negative one', () => {
     assert.deepEqual(fitInside({ left: 0, width: 300 }, { left: 0, right: 20 }), { shift: 16, maxWidth: 0 });
+});
+
+/* The calendar and "Compare to" on Drop points, Page attention, Visitor journey and Page clicks (owner, 25 Dec 2026). */
+const DAY = '2026-12-25';
+const at = (tab, address = '', today = DAY) => { const p = new URLSearchParams(address); return tabRange(tab, (k) => p.get(k), today); };
+const short = ({ r: key, from, to, cmp }) => [key, from.slice(2), to.slice(2), cmp].join(' ');
+
+test('each tab opens with its own days and comparison', () => {
+    assert.equal(short(at('overview')), 'yesterday 26-12-24 26-12-24 previous');
+    assert.equal(short(at('drop-points')), 'yesterday 26-12-24 26-12-24 usual');
+    assert.equal(short(at('attention')), 'last-7-days 26-12-18 26-12-24 previous');
+    assert.equal(short(at('journey')), 'last-28-days 26-11-27 26-12-24 previous');
+    assert.equal(short(at('clicks')), 'last-28-days 26-11-26 26-12-23 previous');   // GA4 finishes a day two days later
+});
+
+test('an address made for another tab falls back to days this tab has', () => {
+    assert.equal(short(at('attention', 'r=yesterday')), 'yesterday 26-12-24 26-12-24 previous');
+    assert.equal(short(at('clicks', 'r=yesterday')), 'last-28-days 26-11-26 26-12-23 previous');
+    assert.equal(short(at('journey', 'r=today')), 'last-28-days 26-11-27 26-12-24 previous');
+    assert.equal(short(at('attention', 'r=last-1-months')), 'last-7-days 26-12-18 26-12-24 previous');   // before Clarity's first day
+    assert.equal(short(at('attention', 'r=mtd')), 'mtd 26-12-07 26-12-24 previous');                    // cut to the days it has
+    assert.equal(short(at('attention', 'r=mtd', '2027-02-20')), 'mtd 27-02-01 27-02-19 previous');
+    assert.equal(short(at('clicks', 'r=last-365-days')), 'last-28-days 26-11-26 26-12-23 previous');    // more than it reads at once
+    assert.equal(short(at('overview', 'r=last-365-days')), 'last-365-days 25-12-25 26-12-24 previous');
+});
+
+test('picked dates end on the last day the tab has', () => {
+    assert.equal(short(at('clicks', 'r=custom&from=2026-12-20&to=2026-12-25')), 'custom 26-12-20 26-12-23 previous');
+    assert.equal(short(at('clicks', 'r=custom&from=2026-12-24&to=2026-12-25')), 'last-28-days 26-11-26 26-12-23 previous');
+    assert.equal(short(at('attention', 'r=custom&from=2026-11-20&to=2026-12-21')), 'last-7-days 26-12-18 26-12-24 previous');   // 32 days
+    assert.equal(at('attention', 'r=custom&from=2026-11-21&to=2026-12-21').r, 'custom');   // 31 days, the most it reads
+    assert.equal(short(at('overview', 'r=custom&from=2026-12-20&to=2026-12-25')), 'custom 26-12-20 26-12-25 previous');
+    assert.equal(at('overview', 'r=custom').r, 'yesterday');
+});
+
+test('"28 days before (normal)" is Drop points\' own, and it always compares with something', () => {
+    assert.equal(at('drop-points', 'cmp=none').cmp, 'usual');
+    assert.equal(at('drop-points', 'cmp=previous').cmp, 'previous');
+    assert.equal(at('drop-points', 'cmp=4week_avg').cmp, 'usual');
+    // its own days come first again once a custom comparison no longer lies before the range
+    assert.equal(at('drop-points', 'r=last-28-days&cmp=custom&cfrom=2026-12-01').cmp, 'usual');
+    assert.equal(at('drop-points', 'r=last-28-days&cmp=custom&cfrom=2026-10-01').cmp, 'custom');
+    assert.equal(at('overview', 'cmp=usual').cmp, 'previous');
+    assert.equal(at('attention', 'cmp=usual').cmp, 'previous');
+    assert.equal(at('attention', 'cmp=none').cmp, 'none');
+    assert.equal(at('overview', 'cmp=4week_avg').cmp, '4week_avg');   // older links keep working
+    assert.deepEqual(compareRange('usual', '2026-12-01', '2026-12-07'), { from: '2026-11-03', to: '2026-11-30' });
+    assert.deepEqual(tabCompares(TAB_DATES['drop-points']).map((c) => c.key), ['usual', 'previous', 'previous_year', 'previous_year_dow', 'custom']);
+    assert.ok(!tabCompares(TAB_DATES.attention).some((c) => c.key === 'usual'));
+});
+
+test('a preset without any day there is null, so the picker switches it off', () => {
+    assert.equal(tabPreset('today', DAY, TAB_DATES.journey), null);
+    assert.equal(tabPreset('yesterday', DAY, TAB_DATES.clicks), null);
+    assert.deepEqual(tabPreset('last-7-days', DAY, TAB_DATES.clicks), { from: '2026-12-17', to: '2026-12-23' });
+    assert.equal(tabPreset('bfcm-2026', DAY, TAB_DATES.attention), null);
+});
+
+test("the tabs' limits are the server's own", () => {
+    const py = (name) => readFileSync(new URL(`../../src/flowmerce/modules/cro/${name}.py`, import.meta.url), 'utf8');
+    assert.match(py('attention'), new RegExp(`^MAX_DAYS = ${TAB_DATES.attention.maxDays}\\b`, 'm'));
+    assert.match(py('page_clicks'), new RegExp(`^MAX_DAYS = ${TAB_DATES.clicks.maxDays}\\b`, 'm'));
+    assert.match(py('products'), new RegExp(`^GA4_SETTLED_DAYS = ${TAB_DATES.clicks.lag}\\b`, 'm'));
+    assert.equal(CLARITY_FIRST, TAB_DATES.attention.first);
 });

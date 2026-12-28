@@ -12,7 +12,8 @@ counts as a product view, "Buy it now" as a cart. So a step never has more visit
 before it.
 
 Comparisons:
-* our usual: the USUAL_DAYS days before the range;
+* our usual: the USUAL_DAYS days before the range, or the days the person picked under "Compare
+  to" (owner, 25 Dec 2026), which then take its place in every verdict, vote and money figure;
 * last year: the same days LAST_YEAR earlier (364 days, so the weekdays line up).
 A step is called worse or better than usual only when the difference is bigger than chance gives
 (a two-proportion test at Z_LIMIT) and both periods have at least MIN_STEP_BASE visits at the step
@@ -79,11 +80,12 @@ class Windows:
     last_year: Days
 
 
-def windows(cur: Days) -> Windows:
-    """The range, the USUAL_DAYS days before it and the same days LAST_YEAR earlier."""
+def windows(cur: Days, base: Days | None = None) -> Windows:
+    """The range, what it is compared with (`base`, the days picked under "Compare to"; without
+    them our usual, the USUAL_DAYS days before it) and the same days LAST_YEAR earlier."""
     return Windows(
         now=cur,
-        usual=(cur[0] - timedelta(days=USUAL_DAYS), cur[0] - timedelta(days=1)),
+        usual=base or (cur[0] - timedelta(days=USUAL_DAYS), cur[0] - timedelta(days=1)),
         last_year=(cur[0] - LAST_YEAR, cur[1] - LAST_YEAR),
     )
 

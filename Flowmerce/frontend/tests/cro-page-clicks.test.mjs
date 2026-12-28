@@ -1,6 +1,6 @@
 // Run with: node --test tests/cro-page-clicks.test.mjs   (from the frontend folder; no packages needed)
 // CRO > Page clicks (owner, 14 Dec 2026; docs/plans/cro-page-clicks.md): the words the screen uses, its place in the sidebar,
-// its one request, its type size, and the demo answering in the shape of /api/cro/page-clicks.
+// its requests, its type size, and the demo answering in the shape of /api/cro/page-clicks.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -29,7 +29,7 @@ test('what a product page is compared with', () => {
 });
 
 test('the Phone and computer card stays when only the collections came back', () => {
-    assert.match(screen, /\{d\.products \|\| d\.listings \? <Kinds p=\{d\.products\} l=\{d\.listings\}\/> : null\}/);
+    assert.match(screen, /\{d\.products \|\| d\.listings \? <Kinds p=\{d\.products\} l=\{d\.listings\} was=\{was\}\/> : null\}/);
     assert.match(screen, /\(p\?\.kinds \?\? \[\]\)/);
 });
 
@@ -48,14 +48,17 @@ test('Page clicks sits under "Where they drop" in the sidebar and opens its own 
     assert.equal(tabLabel('/cro', 'clicks'), 'Page clicks');
     const item = NAV.find((e) => e.id === 'cro').groups.find((g) => g.id === 'drop').items.find((i) => i.tab === 'clicks');
     assert.equal(item.label, 'Page clicks');
-    assert.match(cro, /tab === 'clicks' \? <PageClicks brand=\{brand\}\/>/);
+    assert.match(cro, /tab === 'clicks' \? <PageClicks key=\{qs\(rq\)\} rq=\{rq\}\/>/);
 });
 
-test('the screen makes one request and keeps its type 15 px or more', () => {
-    assert.equal(screen.match(/useApi\(/g).length, 1);
-    assert.match(screen, /useApi\(`\/cro\/page-clicks\$\{qs\(\{ brand \}\)\}`\)/);
+test('the screen makes two requests, the days compared with apart, and keeps its type 15 px or more', () => {
+    assert.equal(screen.match(/useApi\(/g).length, 2);
+    assert.match(screen, /useApi\(`\/cro\/page-clicks\$\{qs\(rq\)\}`\)/);
+    assert.match(screen, /rq\.compare === 'none' \? null : `\/cro\/page-clicks\/before\$\{qs\(rq\)\}`/);
     for (const m of screen.matchAll(/fontSize: (\d+)/g)) assert.ok(Number(m[1]) >= 15, `fontSize ${m[1]}`);
     assert.doesNotMatch(screen, /className="[^"]*\b(xs|small)\b/);
+    // the days compared with never hold the page back
+    assert.match(screen, /<LoadGateContext\.Provider value=\{null\}><Clicks [^]*function Clicks\([^]*page-clicks\/before/);
     // notes go to Updates through Notice, never a box of their own
     assert.match(screen, /<Notice key=\{k\} tone="info"/);
 });
@@ -109,7 +112,7 @@ test('a change in words', () => {
 });
 
 test('the changes come in the one Page clicks request; Week by week only when opened', () => {
-    assert.equal(screen.match(/useApi\(/g).length, 1);
+    assert.equal(screen.match(/useApi\(/g).length, 2);   // the days shown and the days compared with
     assert.match(screen, /<ChangesMade changes=\{d\.changes\} brand=\{brand\} minViews=\{d\.min_views\}\/>/);
     assert.match(screen, /<PageActions brand=\{brand\} page=\{`\/products\/\$\{String\(x\.handle\)\.toLowerCase\(\)\}`\} onSaved=\{onSaved\}\/>/);
     assert.match(screen, /<PageActions brand=\{brand\} page=\{x\.page\} onSaved=\{onSaved\}\/>/);
@@ -153,4 +156,23 @@ test('rates in %, as Meta Ads shows them, with ranges and long notes behind info
     assert.match(screen, /label: 'Lost sales'/);
     assert.match(screen, /<InfoMark text=\{rangeText\(x\.lo, x\.hi\)\}\/>/);
     assert.match(screen, /<h2 style=\{BIG\.h2\}>Page clicks <InfoMark /);
+});
+
+test('the demo answers for the picked days and gives the rates of the days before', async () => {
+    resetDemo();
+    const d = await get('/cro/page-clicks?brand=ridhi');
+    assert.equal(d.days, 28);
+    const week = await get(`/cro/page-clicks?brand=ridhi&from=${d.to}&to=${d.to}`);
+    assert.deepEqual([week.from, week.to, week.days], [d.to, d.to, 1]);
+    const was = await get('/cro/page-clicks/before?brand=ridhi');
+    assert.ok(was.to < d.from);
+    for (const x of [...d.products.fix, ...d.products.best]) assert.ok(was.products.pages[x.handle] > 0, x.handle);
+    for (const x of d.listings.fix) assert.ok(was.listings.pages[x.page] > 0, x.page);
+    for (const k of d.products.kinds) assert.ok(was.products.kinds[k.category] > 0, k.category);
+    assert.equal((await get('/cro/page-clicks/before?brand=ridhi&compare=none')).from, null);
+});
+
+test('too few views reads as too little data, never as "nothing is wrong"', () => {
+    assert.match(screen, /p\.judged \? 'No product page is clearly below its kind\.' : TOO_LITTLE/);
+    assert.match(screen, /l\.collections_judged \? 'No collection is clearly below the others\.' : TOO_LITTLE/);
 });
