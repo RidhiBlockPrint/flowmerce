@@ -2,6 +2,13 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-28 (Instagram: its own folder of brand guides)
+
+### Added
+- `INSTAGRAM_GUIDES_DIR`: Instagram's writers read the brand guides from a folder of their own (owner, 28 Dec 2026), so on the live
+  server the blogs and Creative go on exactly as they are. Empty = the shared guides, as today. No SQL. Way back: remove the
+  setting and restart.
+
 ## 2026-12-25 (CRO > Page attention for someone who knows nothing about it)
 
 ### Changed

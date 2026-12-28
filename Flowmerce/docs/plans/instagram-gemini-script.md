@@ -39,7 +39,13 @@ under Earlier versions. A caption, products or filming place the team chose is n
 
 ## Before it goes on at the Droplet
 
-1. The two brand guides copied privately to the server (without them nothing is written and the button says why).
+1. The brand guides copied privately to the server, for Instagram only (owner, 28 Dec 2026: "Build Instagram-only"): in the shared
+   folder the live blogs and Creative would start sending them to Claude too. Copied 28 Dec to `/opt/flowmerce/brand-guides`
+   (`ridhi/`, `cpc/`). Still to do there: `- ./brand-guides/ridhi:/app/instagram-guides/ridhi:ro` and the same for `cpc` under
+   `volumes:` in `docker-compose.yml`, and `INSTAGRAM_GUIDES_DIR=/app/instagram-guides` in `.env`. The container's user (10001)
+   must be able to read them: `ridhi/` and `cpc/` are 755, the files 644 in UTF-8, and `brand-guides` itself stays 700. Then
+   `deploy-flowmerce.sh` with the running version, which makes the container again; a plain `docker restart` reads neither the
+   new volume nor `.env`. Without a guide nothing is written, the button says why and the log names the folder.
 2. A release, then `INSTAGRAM_GEMINI_SCRIPT=on` and a restart. No SQL: `instagram_script.sql` and `instagram_month_plan.sql`
    were run on 22 Dec 2026.
 3. The first press is the first real answer from Google: somebody reads it before the team relies on it.

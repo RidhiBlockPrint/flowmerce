@@ -4,12 +4,15 @@ our own figures, US searches without our name, and a missing source that is note
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from flowmerce.modules.creative.prompts import brand_voice
 from flowmerce.modules.instagram import engine_inputs
+from flowmerce.modules.seo.services import knowledge
 from flowmerce.modules.shipping.supabase import SupabaseError
 
 WEEK = date(2026, 12, 21)
@@ -129,3 +132,80 @@ def test_sources_that_cannot_be_read_are_noted_not_fatal(monkeypatch: pytest.Mon
     assert engine_inputs.figures("cpc", NOW, notes) == ({}, [])
     assert engine_inputs.similar_brands(notes) == []
     assert len(notes) == 3 and "best-sellers" in notes[0] and "similar brands" in notes[2]
+
+
+# ------------------------------------------------------------------------------- the brand guides
+@pytest.fixture
+def shared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The guides SEO & Blog and Creative read, here for Ridhi only."""
+    folder = tmp_path / "shared"
+    save_guide(folder, "ridhi", "Shared voice")
+    monkeypatch.setattr(knowledge, "KNOWLEDGE_DIR", folder)
+    return folder
+
+
+def save_guide(folder: Path, brand: str, words: str, name: str = "02-brand-voice.md") -> None:
+    (folder / brand).mkdir(parents=True, exist_ok=True)
+    (folder / brand / name).write_text(words, encoding="utf-8")
+
+
+def test_without_a_folder_of_its_own_instagram_reads_the_shared_guides(shared: Path) -> None:
+    assert "Shared voice" in engine_inputs.guide("ridhi")
+
+
+def test_its_own_folder_is_read_by_instagram_and_by_nobody_else(
+    shared: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    own = tmp_path / "own"
+    save_guide(own, "ridhi", "Instagram voice")
+    save_guide(own, "cpc", "CPC voice")
+    save_guide(own, "cpc", "CPC claims", "03-claims-register.md")
+    save_guide(own, "cpc", "Sales figures", "04-content-plan.md")
+    monkeypatch.setenv("INSTAGRAM_GUIDES_DIR", f" {own} ")
+
+    ridhi, cpc = engine_inputs.guide("ridhi"), engine_inputs.guide("cpc")
+
+    assert "Instagram voice" in ridhi and "Shared voice" not in ridhi
+    assert cpc.index("CPC voice") < cpc.index("CPC claims") and "Sales figures" not in cpc
+    assert "Shared voice" in brand_voice("ridhi") and brand_voice("cpc") == ""
+    knowledge.brand_knowledge.cache_clear()
+    assert knowledge.brand_knowledge("cpc") == ""  # what the blogs send
+
+
+@pytest.mark.parametrize("made", [True, False])
+def test_a_brand_missing_in_its_own_folder_is_missing_not_taken_from_the_shared_guides(
+    shared: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    made: bool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    own = tmp_path / "own"
+    if made:
+        save_guide(own, "cpc", "CPC voice")
+    monkeypatch.setenv("INSTAGRAM_GUIDES_DIR", str(own))
+
+    assert engine_inputs.guide("ridhi") == ""
+    assert "no brand guide of ridhi" in caplog.text
+
+
+def test_a_guide_that_cannot_be_read_counts_as_missing_and_is_logged(
+    shared: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    (tmp_path / "own" / "ridhi" / "brand-voice.md").mkdir(parents=True)  # not a file
+    monkeypatch.setenv("INSTAGRAM_GUIDES_DIR", str(tmp_path / "own"))
+
+    assert engine_inputs.guide("ridhi") == ""
+    assert "brand guide of ridhi" in caplog.text
+
+
+def test_a_guide_saved_in_another_text_format_counts_as_missing(
+    shared: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    save_guide(tmp_path / "own", "ridhi", "")
+    in_windows_text = b"Warm \x96 plain"
+    (tmp_path / "own" / "ridhi" / "02-brand-voice.md").write_bytes(in_windows_text)
+    monkeypatch.setenv("INSTAGRAM_GUIDES_DIR", str(tmp_path / "own"))
+
+    assert engine_inputs.guide("ridhi") == ""
+    assert "brand guide of ridhi" in caplog.text
