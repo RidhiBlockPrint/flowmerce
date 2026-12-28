@@ -3,20 +3,24 @@ docs/plans/instagram-content-engine.md, section 4). An approved idea starts it (
 somebody presses "Write the script" on a post of their own; a request ("make it 15 seconds") or
 words changed while the engine was off rewrite it.
 
-One run: gather the post, its brief, products and guide; ask Claude; check the answer
-(script_checks.py); send it back once with what was wrong; store the plan and only then put its
-words in the post's older boxes. Nothing is filmed, posted or changed in a shop.
+One run: gather the post, its brief, products and guide; ask the writer (script_write.py); check
+the answer (script_checks.py); send it back once with what was wrong; store the plan and only then
+put its words in the post's older boxes. Nothing is filmed, posted or changed in a shop.
 
 How it runs in the background, tries again and stores is claude_run.py.
 
 Error strategy
   * claude_run.py's: loud before a cent is spent, a failed run says why with Try again, one second
     try after a failed check, and an answer already paid for is stored again;
-  * loud too: not enough of the week's money (`check_can_write`);
+  * loud too: not enough of the week's money (`_check_press`);
   * a plan whose second try still fails a check is shown with the problem marked, never hidden;
   * words that could not be put in the older boxes: the plan is stored, and the post offers to copy
     them (script_service.py);
-  * quiet and noted: product photos Claude could not open.
+  * quiet and noted: product photos the writer could not open.
+
+With INSTAGRAM_GEMINI_SCRIPT on (owner, 24 Dec 2026) the words themselves count: once they are in
+the boxes the plan is set aside as an earlier version, so the team edits plain text. What a check
+still finds wrong is then a note above the boxes. Words too long for a box keep the plan instead.
 """
 
 from __future__ import annotations
@@ -32,12 +36,14 @@ from ..seo.services.sync import products_for
 from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
 from . import (
+    brief_budget,
     checks,
     claude_run,
     data,
     engine_budget,
     engine_data,
     engine_inputs,
+    gemini_writer,
     pack_data,
     script_checks,
     script_data,
@@ -46,6 +52,7 @@ from . import (
     service,
     written_row,
 )
+from .config import gemini_script_on
 
 log = logging.getLogger(__name__)
 
@@ -54,6 +61,7 @@ PRODUCTS_SHOWN: Final = 12  # the post's own first, then one of each kind
 MAX_EARLIER: Final = 6  # versions kept
 PROMISED_DAYS: Final = 7  # money is held a week for a first script that failed
 FILL_TRIES: Final = 3
+TO_CHECK: Final = "Check before filming: "
 MONEY: Final = {
     script_data.FIRST: engine_budget.SCRIPT,
     script_data.REWRITE: engine_budget.REWRITE,
@@ -61,8 +69,32 @@ MONEY: Final = {
 
 
 # ------------------------------------------------------------------------------- may it run now?
-def check_can_write(brand: str, kind: str, promised: float) -> None:
+def check_set_up(brand: str, kind: str) -> None:
+    """Raise HttpError when no script can be written now, for the button. Google's week is read at
+    the press only, so opening a post asks the database nothing more."""
+    if gemini_script_on():
+        gemini_writer.check_set_up(brand)
+    else:
+        _check_claude(brand, kind, 0.0)
+
+
+def _check_press(post: Row, kind: str, now: datetime, lost: float) -> None:
     """Raise HttpError with what to do when a script cannot be paid for or written properly."""
+    brand = service._brand_of(post["store_id"])
+    if gemini_script_on():
+        gemini_writer.check_set_up(brand)
+        _check_google_week(post, now, lost)
+    else:
+        _check_claude(brand, kind, _promised_to_others(post, kind, now))
+
+
+def _check_google_week(post: Row, now: datetime, spent: float) -> None:
+    workspace = service._store_by_id(post["store_id"])["workspace_id"]
+    rows = script_data.since(workspace, brief_budget.week_start(now))
+    gemini_writer.check_week(rows, post["id"], spent)
+
+
+def _check_claude(brand: str, kind: str, promised: float) -> None:
     claude_run.check_set_up(brand, "script")
     engine_budget.check((MONEY[kind],), promised)
 
@@ -73,6 +105,8 @@ def promised_usd(
     """What the week still owes to other scripts (`rows`: script_data.open_scripts): those being
     written, and, unless this is itself a `first` script, the first ones that failed lately and wait
     for Try again. `besides` is the post asking."""
+    if gemini_script_on():
+        return 0.0  # scripts are on Google's bill then
     since = now - timedelta(days=PROMISED_DAYS)
     owed = [
         r
@@ -106,13 +140,13 @@ def start(post: Row, stored: Row | None, order: Row, by: str, now: datetime, ver
     """Check, claim the post's row and write in the background. `order` is {kind, ask}; `version` is
     the one the person saw (0 when there was no script). While somebody's try is running this does
     nothing: theirs is the one."""
-    brand, kind = service._brand_of(post["store_id"]), order["kind"]
+    lost = gemini_writer.cut_off_usd(stored) if gemini_script_on() else 0.0
     claimed = claude_run.claim(
         script_data.TABLE,
         post,
         claude_run.Press(stored, version, by, now),
-        order,
-        lambda: check_can_write(brand, kind, _promised_to_others(post, kind, now)),
+        {**order, "cost_usd": float(stored["cost_usd"] or 0) + lost} if stored and lost else order,
+        lambda: _check_press(post, order["kind"], now, lost),
     )
     if claimed is not None:
         _in_background(claimed)
@@ -156,18 +190,22 @@ def _write(claimed: Row, spent: list[float]) -> None:
     kind = MONEY[claimed["kind"]]
 
     def write(before: claude_run.Written | None) -> claude_run.Written:
-        told, last = (_told(before.wrong), before.words) if before else ([], None)
-        plan, seen, cost = script_write.write(material, kind, told, last)
-        spent.append(cost)
+        again = script_write.Again(before.words, _told(before.wrong)) if before else None
+        plan, seen = script_write.write(material, kind, again, spent)
         return claude_run.Written(plan, seen, _wrong(plan, post))
 
     def may_try_again() -> bool:
         now = _moment(data.now_iso())
-        engine_budget.check((kind,), _promised_to_others(post, claimed["kind"], now))
+        if gemini_script_on():
+            _check_google_week(post, now, sum(spent))
+        else:
+            engine_budget.check((kind,), _promised_to_others(post, claimed["kind"], now))
         return _goes_on(claimed)
 
     best = claude_run.best_of_two(write, may_try_again, f"script of post {post['id']}")
     notes = [] if best.seen else ["Written without seeing the product photos: check the prints."]
+    if gemini_script_on():
+        notes += to_check(best.wrong)
     _keep(claimed, best.words, notes, spent)
 
 
@@ -177,6 +215,11 @@ def _goes_on(claimed: Row) -> bool:
 
 def _told(wrong: list[Row]) -> list[str]:
     return [w["text"] if w["row"] is None else f"Row {w['row'] + 1}: {w['text']}" for w in wrong]
+
+
+def to_check(wrong: list[Row]) -> list[str]:
+    """What the checks found, as the notes above a script that is plain text."""
+    return [f"{TO_CHECK}{told}" for told in _told(wrong)]
 
 
 def _wrong(plan: Row, post: Row) -> list[Row]:
@@ -231,6 +274,13 @@ def persons_words(post: Row, stored: Row | None) -> Row:
     return typed
 
 
+def untouched(post: Row, stored: Row) -> bool:
+    """Whether the boxes hold exactly what Flowmerce last put there."""
+    boxes = script_rules.shape_of(post["format"]).boxes
+    ours = stored["filled"] or {}
+    return bool(ours) and all(script_rules.held(post, b) == ours.get(b, "") for b in boxes)
+
+
 def plan_state(post: Row, stored: Row) -> str:
     """Whether the post's boxes still hold the stored plan's words (script_rules.box_state)."""
     wanted = script_rules.fitting(script_rules.boxes(stored["plan"]), service.TEXT_LIMITS)
@@ -248,8 +298,8 @@ def brief_of(post: Row) -> str:
 
 
 def shown_products(brand: str, post: Row) -> dict[str, dict[str, str]]:
-    """The products Claude may use, by code (P1...), each with its photo: the ones chosen for the
-    post first, then others of the store, one of each kind in turn."""
+    """The products the writer may use, by code (P1...), each with its photo: the ones chosen for
+    the post first, then others of the store, one of each kind in turn."""
     live = {str(p["handle"]): p for p in products_for(brand) if p.get("image_url")}
     chosen = [str(p["id"]) for p in post.get("products") or [] if str(p["id"]) in live]
     week = date.fromisoformat(str(post["publish_day"]))
@@ -287,7 +337,7 @@ def _keep(claimed: Row, plan: Row, notes: list[str], spent: list[float]) -> None
         return
     change = {"plan": "rewritten" if rewritten else "written"}
     try:
-        fill_boxes(claimed, plan)
+        fill_boxes({**claimed, **values}, plan)
         data.add_history(
             claimed["workspace_id"],
             "post",
@@ -302,10 +352,12 @@ def _keep(claimed: Row, plan: Row, notes: list[str], spent: list[float]) -> None
 
 def set_aside(stored: Row, post: Row) -> list[Row]:
     """The earlier versions, newest first, with the present plan and a person's own words in the
-    boxes added: nothing anybody wrote is lost when a new version comes."""
+    boxes added: nothing anybody wrote is lost when a new version comes. Gemini's words nobody
+    changed are among them already (`_as_text`), so they never push a person's out."""
     now = {"at": data.now_iso(), "by": stored.get("updated_by")}
     entries: list[Row] = []
-    if words := persons_words(post, stored):
+    words = persons_words(post, stored)
+    if words and not (stored["plan"] is None and untouched(post, stored)):
         entries.append({**now, "words": words})
     if stored["plan"]:
         entries.append({**now, "plan": stored["plan"]})
@@ -315,7 +367,8 @@ def set_aside(stored: Row, post: Row) -> list[Row]:
 def fill_boxes(stored: Row, plan: Row) -> None:
     """Put the plan's words in the post's older boxes, and its draft caption, products and filming
     place where the team has none of their own; then note what was put there. A person's save at the
-    same moment is read again first, never overwritten."""
+    same moment is read again first, never overwritten. With Gemini's scripts the boxes count from
+    then on (`_as_text`)."""
     boxes = script_rules.fitting(script_rules.boxes(plan), service.TEXT_LIMITS)
     for _ in range(FILL_TRIES):
         post = data.post(stored["post_id"]) or service._missing("post", stored["post_id"])
@@ -329,11 +382,27 @@ def fill_boxes(stored: Row, plan: Row) -> None:
         if written_row.fill_post(post, {**boxes, **extra}):
             ours = {k: v for k, v in (stored["filled"] or {}).items() if k in ("caption", "place")}
             put = {k: v for k, v in extra.items() if k in ("caption", "place")}
-            script_data.save_try(stored, {"filled": {**boxes, "caption": "", **ours, **put}})
+            filled = {**boxes, "caption": "", **ours, **put}
+            script_data.save_try(stored, {"filled": filled, **_as_text(stored, plan, boxes)})
             return
     raise SupabaseError(
         "conflict", f"{post['title'][:60]}: somebody else is saving it; copy the words again."
     )
+
+
+def _as_text(stored: Row, plan: Row, boxes: Row) -> Row:
+    """What sets the plan aside once its words are in the boxes, so the team edits plain text;
+    nothing when Claude's shot plan counts, or while a box could not hold its words. The version
+    rises, so a press made on the plan a moment before is refused instead of undoing this."""
+    if not gemini_script_on() or script_rules.TOO_LONG in boxes.values():
+        return {}
+    entry = {"at": data.now_iso(), "by": engine_data.BY, "plan": plan, "notes": stored["notes"]}
+    return {
+        "version": stored["version"] + 1,
+        "state": written_row.NONE,
+        "plan": None,
+        "earlier": [entry, *stored["earlier"]][:MAX_EARLIER],
+    }
 
 
 def _caption(post: Row, plan: Row, filled: Row | None) -> str:

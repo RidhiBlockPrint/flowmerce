@@ -49,7 +49,6 @@ MARKETPLACE = "ATVPDKIKX0DER"  # amazon.com
 OUTBOUND = "/fba/outbound/2020-07-01"
 SPEEDS = ("Standard", "Expedited", "Priority")
 WINDOW_DAYS = 60  # Shopify orders this recent are offered
-MAX_ORDERS = 400  # newest first; older open orders are left out (and counted)
 TRACK_DAYS = 60  # MCF orders this recent are tracked on the page
 PAGE_ROWS = 1000
 MAX_ROWS = 6000  # per source, so one request can never read a whole table
@@ -152,6 +151,29 @@ def matches_order(p: dict[str, Any], store: str, order_name: str, order_number: 
     shown = re.sub(r"\D", "", str(p.get("displayable_order_id") or p.get("shown") or ""))
     number = re.sub(r"\D", "", str(order_number or ""))
     return bool(number) and shown == number and (p.get("store") or store) == store
+
+
+def file_by_order(mcf: list[dict[str, Any]]) -> dict[str, dict[int, dict[str, Any]]]:
+    """The MCF orders, each with its place in the list, filed under the Shopify order its id names and under Amazon's
+    displayed number. Comparing every order with every MCF order took 14 of the page's 18 seconds on live (23 Dec 2026)."""
+    filed: dict[str, dict[int, dict[str, Any]]] = {}
+    for i, m in enumerate(mcf):
+        named = re.fullmatch(r"SHOP-?([A-Z0-9]+)(-\d+)?", str(m.get("sfoId") or "").upper())
+        shown = re.sub(r"\D", "", str(m.get("shown") or ""))
+        for key in {named[1] if named else "", shown} - {""}:
+            filed.setdefault(key, {})[i] = m
+    return filed
+
+
+def mcf_of_order(
+    filed: dict[str, dict[int, dict[str, Any]]], store: str, order: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """The MCF orders of one Shopify order, in the order they were read. The filing (file_by_order) only narrows the
+    search: matches_order decides."""
+    name, number = order.get("name") or "", order.get("order_number")
+    keys = (order_key(name), re.sub(r"\D", "", str(number or "")))
+    found = {i: m for key in keys for i, m in filed.get(key, {}).items()}
+    return [found[i] for i in sorted(found) if matches_order(found[i], store, name, number)]
 
 
 def next_mcf_id(order_name: str, existing: Iterable[str]) -> str:
@@ -568,6 +590,8 @@ class Sources:
 
 
 def _all(c: SupabaseClient, table: str, params: list[tuple[str, str]]) -> list[dict[str, Any]]:
+    """Every row up to MAX_ROWS, a page at a time. `params` must sort the rows without ties, or a row on the edge of a
+    page can come twice or not at all."""
     rows: list[dict[str, Any]] = []
     while len(rows) < MAX_ROWS:
         page = c.select(table, params, offset=len(rows), limit=PAGE_ROWS).rows
@@ -575,6 +599,16 @@ def _all(c: SupabaseClient, table: str, params: list[tuple[str, str]]) -> list[d
         if len(page) < PAGE_ROWS:
             break
     return rows
+
+
+def _cut_short(what: str, rows: list[dict[str, Any]]) -> list[str]:
+    """The page's warning when a source reached MAX_ROWS, so a row that is missing is never silent."""
+    if len(rows) < MAX_ROWS:
+        return []
+    log.warning("MCF send: only the first %d rows of %s were read", MAX_ROWS, what)
+    return [
+        f"only the first {MAX_ROWS:,} rows of {what} were read, so an order's state can be wrong"
+    ]
 
 
 def store_ids(c: SupabaseClient, stores: tuple[str, ...]) -> dict[str, str]:
@@ -593,7 +627,8 @@ def read_sources(c: SupabaseClient, brand: str, now: datetime) -> Sources:
         return Sources({}, [], [], [])
     ids = ",".join(stores.values())
     since = (now - timedelta(days=WINDOW_DAYS)).isoformat()
-    orders = c.select(
+    orders = _all(
+        c,
         "shop_order",
         [
             ("select", ORDER_COLUMNS),
@@ -602,10 +637,9 @@ def read_sources(c: SupabaseClient, brand: str, now: datetime) -> Sources:
             ("is_test", "is.false"),
             ("src_created_at", f"gte.{since}"),
             ("or", "(fulfillment_status.is.null,fulfillment_status.not.in.(FULFILLED,RESTOCKED))"),
-            ("order", "src_created_at.desc"),
+            ("order", "src_created_at.desc,id"),  # the id: no order twice or missed between pages
         ],
-        limit=MAX_ORDERS,
-    ).rows
+    )
     src = Sources(stores, orders, None, None)
     try:
         src.stock = _all(
@@ -615,9 +649,10 @@ def read_sources(c: SupabaseClient, brand: str, now: datetime) -> Sources:
                 ("select", STOCK_COLUMNS),
                 ("store_id", f"in.({ids})"),
                 ("or", "(fulfillable.gt.0,inbound.gt.0)"),
-                ("order", "seller_sku"),
+                ("order", "seller_sku,store_id"),
             ],
         )
+        src.problems += _cut_short("Amazon stock", src.stock)
     except SupabaseError as e:
         log.warning("MCF send: Amazon stock could not be read: %s", e)
         src.problems.append("Amazon stock could not be read")
@@ -630,9 +665,10 @@ def read_sources(c: SupabaseClient, brand: str, now: datetime) -> Sources:
                 ("select", PACKAGE_COLUMNS),
                 ("store", f"in.({','.join(stores)})"),
                 ("received_at", f"gte.{track_since}"),
-                ("order", "received_at.desc"),
+                ("order", "received_at.desc,store,sfo_id,package_number,tracking_number"),
             ],
         )
+        src.problems += _cut_short("Amazon's MCF orders", src.packages)
     except SupabaseError as e:
         log.warning("MCF send: Amazon MCF orders could not be read: %s", e)
         src.problems.append("Amazon's MCF orders could not be read")
@@ -647,7 +683,8 @@ def build_list(
 ) -> dict[str, Any]:
     """The page: open orders with their verdict, the MCF orders with their tracking flag, and counts."""
     code_of = {v: k for k, v in src.stores.items()}
-    mcf = {k: with_flag(v, now) for k, v in group_packages(src.packages or []).items()}
+    mcf = [with_flag(o, now) for o in group_packages(src.packages or []).values()]
+    filed = file_by_order(mcf)
     just_sent = just_sent or {}
     by_store: dict[str, list[dict[str, Any]]] = {}
     for s in src.stock or []:
@@ -665,11 +702,7 @@ def build_list(
         }
         match_stock(lines, by_store.get(str(o.get("store_id")), []), variants)
         mine = sorted(
-            (
-                m
-                for m in mcf.values()
-                if matches_order(m, store, o.get("name") or "", o.get("order_number"))
-            ),
+            mcf_of_order(filed, store, o),
             key=lambda m: str(m.get("receivedAt") or ""),
             reverse=True,
         )
@@ -714,7 +747,7 @@ def build_list(
                 ),
             }
         )
-    tracked = sorted(mcf.values(), key=lambda m: (m["rank"], str(m.get("receivedAt") or "")))
+    tracked = sorted(mcf, key=lambda m: (m["rank"], str(m.get("receivedAt") or "")))
     counts = {
         k: sum(1 for r in rows if r["verdict"] == k)
         for k in ("ready", "part", "no_stock", "no_sku", "sent")
@@ -729,7 +762,7 @@ def build_list(
         "accounts": accounts,
         "stockAsOf": iso(max(stock_times)) if stock_times else None,
         "windowDays": WINDOW_DAYS,
-        "capped": len(src.orders) >= MAX_ORDERS,
+        "capped": len(src.orders) >= MAX_ROWS,
         "unavailable": src.problems,
         "asOf": iso(now),
     }

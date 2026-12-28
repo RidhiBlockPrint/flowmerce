@@ -202,6 +202,24 @@ def parcels(order_ids: list[str], c: SupabaseClient | None = None) -> list[dict[
     return _client(c).select(PARCEL, [*params, ("order", "package_number.asc")], limit=1000).rows
 
 
+def parcels_delivered_since(moment: str, c: SupabaseClient | None = None) -> list[dict[str, Any]]:
+    """The gifts with a parcel Amazon delivered since `moment`."""
+    params = [("select", "order_id"), ("delivered_at", f"gte.{moment}")]
+    return _client(c).select(PARCEL, params, limit=1000).rows
+
+
+def gifts_with_stages(
+    order_ids: list[str], c: SupabaseClient | None = None
+) -> list[dict[str, Any]]:
+    """These real gifts, each with its round's dated stages."""
+    params = [
+        ("select", f"{GIFT_COLUMNS},{LIVE_COLUMNS},collab:{COLLAB}(stages)"),
+        ("mode", "eq.live"),
+        ("id", f"in.({','.join(order_ids)})"),
+    ]
+    return _client(c).select(GIFT, params, limit=1000).rows
+
+
 PAGE_ROWS: Final = 1000  # Supabase answers at most this many rows a read
 
 

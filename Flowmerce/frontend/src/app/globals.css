@@ -3452,6 +3452,8 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ig-stage.current { color: var(--ink); font-weight: 700; }
 .ig-dots > .current { background: var(--info); border-color: var(--info); }
 .ig-stage.current .ig-dot { border-color: var(--info); background: var(--info); box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--info); }
+/* A gift round's six words fit side by side on a phone. */
+@media (max-width: 480px) { .ig-round-line .ig-stage { font-size: 9.5px; } }
 .ig-preview { margin: 0; white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .ig-checks > summary, .ig-section > summary { cursor: pointer; }
 .ig-section { padding: 10px 14px; }
@@ -3760,6 +3762,8 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ig-pack h4 { margin: 0; font-size: 13px; }
 .ig-pack .counter { font-size: 12px; }
 /* As tall as its words (browsers without field-sizing show the box's usual rows). */
+/* A post's own boxes (owner, 24 Dec 2026): a shot list is not read in a one-line box. The final pack's, below, start taller. */
+textarea.input.ig-words { field-sizing: content; height: auto; min-height: 36px; max-height: 420px; padding-block: 8px; line-height: 1.45; resize: vertical; }
 .ig-pack-box textarea.input { field-sizing: content; height: auto; min-height: 60px; max-height: 420px; }
 .ig-pack-box details { font-size: 13px; line-height: 1.45; }
 .ig-pack-box summary { cursor: pointer; }

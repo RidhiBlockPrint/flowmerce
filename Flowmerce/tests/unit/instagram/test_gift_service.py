@@ -103,6 +103,8 @@ class GiftDb(CreatorDb):
             "round": r["round"],
             "creator": {"handle": creator["handle"]} if creator else None,
         }
+        if r and "ig_collab(stages)" in self.select:
+            collab = {"stages": r["stages"]}
         return {**row, "collab": collab if r else None}
 
     def orders(self) -> list[dict[str, Any]]:

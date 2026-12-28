@@ -96,6 +96,24 @@ def content_engine_on() -> bool:
     return on and content_page_on() and stage_panel_on()
 
 
+def gemini_script_on() -> bool:
+    """Google Gemini writes a post's script and camera angles, shot by shot, as text in the post's
+    own boxes, which the team edits like any other words (owner, 24 Dec 2026;
+    docs/plans/instagram-gemini-script.md). It spends money (at most $10 a week) and sends the brand
+    guide and product photos to Google. Off until INSTAGRAM_GEMINI_SCRIPT=on, and only while the
+    calmer post panel is on. It does not need INSTAGRAM_CONTENT_ENGINE, and never starts the weekly
+    ideas. Needs instagram_script.sql and instagram_month_plan.sql (both run 22 Dec 2026). Switched
+    off, the button leaves the post; the words written stay in its boxes."""
+    on = (os.environ.get("INSTAGRAM_GEMINI_SCRIPT") or "").strip().lower() in SWITCH_ON_WORDS
+    return on and stage_panel_on()
+
+
+def scripts_on() -> bool:
+    """Whether Flowmerce writes scripts at all: with Gemini, or as part of the content engine. The
+    filming places belong to it: a script is written for one of them."""
+    return gemini_script_on() or content_engine_on()
+
+
 def edit_brief_on() -> bool:
     """Write edit brief on a Reel (owner, 22 Dec 2026; plan: docs/plans/instagram-edit-brief.md):
     a frame-by-frame plan for an editor, written from the raw clips with Google Gemini and Claude.

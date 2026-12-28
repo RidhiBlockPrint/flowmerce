@@ -123,6 +123,38 @@ function codeOf(r, f) {
     window: [sent, addDays(sent, f.timings.code_window_days - 1)] };
 }
 
+// A short copy of the server's round_steps.py: the six steps, the next press and the likeliest others.
+const LINE = [['shortlisted', 'Shortlisted'], ['contacted', 'Contacted'], ['agreed', 'Agreed'], ['gift_sent', 'Gift sent'], ['posted', 'Posted'], ['closed', 'Closed']];
+const PLACE = { warming_up: 'shortlisted', follow_up_1: 'contacted', follow_up_2: 'contacted', print_chosen: 'agreed', arrival_checked: 'gift_sent', reminder_1: 'gift_sent', reminder_2: 'gift_sent',
+  reshared: 'posted', rights_asked: 'posted', rights_given: 'posted', rights_refused: 'posted' };
+const ENDED = { declined: 'agreed', no_reply: 'agreed', not_posted: 'posted' };
+
+function stepsOf(view) {
+  const on = { today: true };
+  const press = (key, label, more = {}) => ({ key, label, opens: null, message: null, saves: { stages: { [key]: on } }, ...more });
+  const close = (outcome, label) => ({ key: `close_${outcome}`, label, opens: null, saves: { close_outcome: outcome } });
+  const yes = (label) => press('agreed', label, { saves: { stages: { agreed: on, declined: null, no_reply: null } } });
+  const posted = (label) => press('posted', label, { opens: 'link', saves: { stages: { posted: on, not_posted: null } } });
+  const now = PLACE[view.stage] ?? view.stage;
+  const at = LINE.findIndex(([k]) => k === (ENDED[now] ?? now));
+  const followUp = press('follow_up_1', 'I followed up', { message: 'follow_up' });
+  const lateFor = (kind) => view.next.some((n) => n.kind === kind && n.due_on <= today());
+  const choices = {
+    shortlisted: [press('contacted', 'I messaged them', { message: 'first_message' }), press('agreed', 'They already said yes', { saves: { stages: { contacted: on, agreed: on } } })],
+    contacted: lateFor('follow_up_1') ? [followUp, yes('They said yes'), press('declined', 'They said no')] : [yes('They said yes'), press('declined', 'They said no')],
+    agreed: [{ key: 'send_gift', label: 'Send the gift', opens: 'gift', message: 'agreement', saves: null }, press('gift_sent', 'Already sent another way')],
+    gift_sent: [...(lateFor('arrival_checked') ? [press('arrival_checked', 'The gift arrived', { message: 'arrival_check' })] : []), posted('They posted'), press('not_posted', 'They will not post')],
+    posted: [close('repeat', 'Close, work together again'), close('one_off', 'Close as one-off')],
+    not_posted: [close('one_off', 'Close as one-off'), posted('They posted after all')],
+    declined: [yes('They said yes after all')], no_reply: [yes('They said yes after all')], closed: [],
+  }[now];
+  const path = LINE.map(([key, label], i) => {
+    const day = view.stages[i === at ? now : key]?.on ?? null;
+    return { key, label: i === at && ENDED[now] ? STAGES.find(([k]) => k === now)[1] : label, on: day, state: i === at ? 'current' : i > at ? 'later' : day ? 'done' : 'skipped' };
+  });
+  return { path, main: choices[0] ?? null, others: choices.slice(1) };
+}
+
 const historyOf = (cw, id) => cw.history.filter((h) => h.entity_id === id);
 const note = (cw, entity, id, change) => cw.history.unshift({ entity, entity_id: id, change, note: null, by_user: 'demo@flowmerce.invalid', at: new Date().toISOString() });
 const forBrand = (brand) => (x) => !brand || brand === 'all' || x.brand === brand || x.brands === brand || x.brands === 'both';
@@ -140,7 +172,8 @@ function collabPage(db, id) {
   const f = frame(db);
   const r = cw.collabs.find((x) => x.id === id);
   if (!r) throw new DemoError(404, 'No such gift round; reload the page.', 'not_found');
-  return { ...f, collab: { ...collabView(r, cw, f), code: codeOf(r, f) }, address_link: addressLinkOf(db, id), gifts: roundGiftsOf(db, r), history: historyOf(cw, id) };
+  const view = collabView(r, cw, f);
+  return { ...f, collab: { ...view, code: codeOf(r, f), steps: stepsOf(view) }, address_link: addressLinkOf(db, id), gifts: roundGiftsOf(db, r), history: historyOf(cw, id) };
 }
 
 function claim(record, version, who) {
@@ -279,7 +312,9 @@ export const routes = [
     if (!r) throw new DemoError(404, 'No such gift round; reload the page.', 'not_found');
     claim(r, body.version, 'This gift round');
     const { version, stages, gift_cost, ...fields } = body; // eslint-disable-line no-unused-vars
-    if (stages) for (const [k, v] of Object.entries(stages)) { if (v === null) delete r.stages[k]; else r.stages[k] = v; }
+    if (stages) for (const [k, v] of Object.entries(stages)) { if (v === null) delete r.stages[k]; else r.stages[k] = v.today ? { on: today() } : v; }
+    if (fields.posted_url && !r.stages.posted && !('posted' in (stages ?? {}))) r.stages.posted = { on: today() };
+    if (fields.close_outcome && !r.stages.closed && !('closed' in (stages ?? {}))) r.stages.closed = { on: today() };
     if (gift_cost !== undefined) r.gift_cost_cents = gift_cost === '' ? null : Math.round(Number(gift_cost) * 100);
     Object.assign(r, fields);
     note(cw, 'collab', r.id, stages ? { stages: Object.keys(stages) } : Object.fromEntries(Object.keys(fields).map((k) => [k, true])));

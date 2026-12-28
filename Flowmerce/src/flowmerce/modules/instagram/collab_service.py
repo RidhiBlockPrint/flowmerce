@@ -2,10 +2,11 @@
 17 Dec 2026; plan: docs/plans/instagram-creators.md, 2.3-2.6, approved "as recommended").
 
 Barter only: products for content, never money; the only money is a gift's own cost, typed by the
-team. The gift is one date the team types, "Gift sent" (owner's decision 2A): Amazon MCF is left
-out entirely. The team makes a creator's discount code in Shopify; its orders are read from the
-sales the Sync job already stores, never from Shopify. "Plan a reshare" puts a post in the part 1
-calendar through part 1's own create-post rule.
+team. The team presses what happened and the server dates it (owner, 24 Dec 2026; round_steps.py);
+a real gift order dates Gift sent (gift_send.py) and Amazon's delivery dates the arrival
+(gift_arrivals.py). The team makes a creator's discount code in Shopify; its orders are read from
+the sales the Sync job already stores, never from Shopify. "Plan a reshare" puts a post in the
+part 1 calendar through part 1's own create-post rule.
 
 Errors (owner rule, 7 Dec 2026): a bad input or a save from an older copy fails loudly, naming the
 creator; code sales that cannot be read show "not available" while the rest of the page shows
@@ -22,10 +23,20 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Final
 
 from ..shipping.supabase import SupabaseError
-from . import collabs, data, gift_address, gift_links, outreach_weeks, service, vetting, workflow
+from . import (
+    collabs,
+    data,
+    gift_address,
+    gift_links,
+    outreach_weeks,
+    round_steps,
+    service,
+    vetting,
+    workflow,
+)
 from . import creator_data as cdata
 from . import creator_frame as cf
-from .config import TEAM_TIMEZONE
+from .config import TEAM_TIMEZONE, gift_send_on
 from .service import InputError
 from .side_by_side import together
 
@@ -258,11 +269,18 @@ def _collab_answer(collab_id: str, frame: dict[str, Any]) -> dict[str, Any]:
     sales = _round_sales(r, frame)
     return {
         **frame,
-        "collab": {**view, "code": sales},
+        "collab": {**view, "code": sales, "steps": _steps(r, frame)},
         "address_link": gift_address.link_view(collab_id, datetime.now(UTC)),
         "gifts": gift_links.round_section(r, sales),
         "history": data.history([collab_id]),
     }
+
+
+def _steps(r: dict[str, Any], frame: dict[str, Any]) -> dict[str, Any]:
+    """The round's status line and what to press next (round_steps.py)."""
+    today = date.fromisoformat(frame["today"])
+    due = collabs.reminders(r, frame["timings"], frame["days_off"], today)
+    return round_steps.round_steps(r, due, today, send_gift=gift_send_on())
 
 
 def _round_sales(r: dict[str, Any], frame: dict[str, Any]) -> dict[str, Any] | None:
@@ -498,12 +516,23 @@ def _collab_fields(
     stages = current.get("stages") or {}
     if "stages" in body:
         stages = _stages(body.get("stages"), stages, frame["today"])
-    closing = bool(out.get("close_outcome")) and not collabs.done(stages, "closed")
+    # A stage the body itself dates or clears is the person's answer: nothing dates it for them
+    # (Undo clears Posted or Closed while it puts an earlier link or outcome back).
+    answered = body.get("stages") or {}
+    new_link = out.get("posted_url") not in (None, current.get("posted_url"))
+    posting = new_link and "posted" not in answered and not collabs.done(stages, "posted")
+    if posting:
+        # The link to their post is the proof that they posted, so the date is not asked for too
+        # (owner, 24 Dec 2026). A date or a Skipped tick already there stays.
+        stages = {k: v for k, v in stages.items() if k != "not_posted"}
+        stages["posted"] = {"on": frame["today"]}
+    ended = bool(out.get("close_outcome")) and "closed" not in answered
+    closing = ended and not collabs.done(stages, "closed")
     if closing:
         # Closed as repeat, one-off or do not work with: the round is closed today, so it stops
         # reminding and leaves the open list (the Closed date can still be changed).
         stages = {**stages, "closed": {"on": frame["today"]}}
-    if "stages" in body or closing:
+    if "stages" in body or posting or closing:
         out |= _stage_fields(stages)
     return out
 
@@ -519,7 +548,8 @@ def _stage_fields(stages: dict[str, Any]) -> dict[str, Any]:
 
 
 def _stages(value: Any, current: Mapping[str, Any], today: str) -> dict[str, Any]:
-    """Stages merged: {stage: {"on": date}} dates it, {"skipped": true} skips it, null clears it.
+    """Stages merged: {stage: {"on": date}} dates it, {"today": true} dates it on the day of saving
+    (a page may have been open since yesterday), {"skipped": true} skips it, null clears it.
     A date more than DATE_RANGE_YEARS from today is refused."""
     if not isinstance(value, dict) or not set(value) <= set(collabs.STAGES):
         raise InputError("Stages: a date, Skipped or nothing for stages from the list.")
@@ -529,6 +559,8 @@ def _stages(value: Any, current: Mapping[str, Any], today: str) -> dict[str, Any
             out.pop(stage, None)
         elif isinstance(entry, dict) and entry.get("skipped"):
             out[stage] = {"skipped": True}
+        elif isinstance(entry, dict) and entry.get("today") is True:
+            out[stage] = {"on": today}
         elif isinstance(entry, dict):
             label = collabs.STAGE_LABELS[stage]
             on = cf.typed_day(entry.get("on"), f"{label} date", today)

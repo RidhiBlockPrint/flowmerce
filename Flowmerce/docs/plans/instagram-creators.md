@@ -190,6 +190,11 @@ done before the post. A date on a working day stays where it is.
   - Codes match whatever their capitals, and only within the round's own store.
 - **Gift cost** (decision 5): an optional amount typed by the team, stored in cents.
 
+**Changed on 24 Dec 2026 (owner: "so many dates").** The team no longer types these dates. The round shows six steps
+(Shortlisted, Contacted, Agreed, Gift sent, Posted, Closed) and one button for what comes next; a press dates its stage
+today, a real gift order dates Gift sent, Amazon's delivery dates the arrival, and the pasted link dates Posted. All 20
+stages are still stored as above and can be corrected under "Fix a date". Rules: `round_steps.py`, `gift_arrivals.py`.
+
 ### 2.4 Messages the team sends themselves
 
 Flowmerce never sends an email or a DM. The team copies a filled message and sends it from Instagram or the brand

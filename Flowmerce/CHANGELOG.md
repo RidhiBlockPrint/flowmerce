@@ -57,6 +57,50 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 - `/api/cro/site-health`: each tap reason also carries `names` (what was found), `ms` and `page`. A script
   address without a file name (CPC's Google Ads tag) is called by its tool; it showed no name before. Way back: revert the commit.
 
+## 2026-12-24 (Shipping > Send to Amazon: how often stock is read)
+
+### Fixed
+- The page said Amazon stock is "updated every 5 minutes"; it is read every 6 hours, and the page now says so (owner, 24 Dec
+  2026). Words only. A test compares them with the stock job's own schedule. Way back: revert the commit.
+
+## 2026-12-24 (Instagram: a gift round has one next button instead of 20 date boxes)
+
+### Changed
+- A gift round shows one line (Shortlisted, Contacted, Agreed, Gift sent, Posted, Closed) and the button for what comes next, with
+  the message to copy and an Undo (owner, 24 Dec 2026). A press fills in today's date. The 20 dates are kept as they were and
+  are folded under "Fix a date". No switch, no SQL. Way back: revert the commit; dates already filled in stay.
+- Saving the link to a creator's post also dates Posted, when it has no date yet.
+
+### Added
+- Flowmerce fills in the arrival date of a gift from Amazon's own delivery date, in the 5-minute gift job (one more small read a
+  round; needs `INSTAGRAM_GIFT_AMAZON`). A date or a Skipped tick already there is never changed.
+
+## 2026-12-24 (Instagram: Google Gemini writes the script)
+
+### Added
+- **Write the script** on a post, by Google Gemini (owner, 24 Dec 2026; `docs/plans/instagram-gemini-script.md`), behind
+  `INSTAGRAM_GEMINI_SCRIPT` (off): script, camera angles, voice and on-screen words, shot by shot, as plain text in the post's own
+  boxes. At most $10 a week on Google. It does not need the content engine. Not yet tried with the real Google service.
+
+### Changed
+- The Shot list a script fills has a line each for Camera, Movement, Product and Light under every shot (was one long line).
+- A post's boxes on its panel are as tall as their words (they were one line high).
+
+## 2026-12-23 (Shipping > Send to Amazon: every open order is listed)
+
+### Fixed
+- Send to Amazon lists every open order of the last 60 days. It read only the newest 400 of both brands together, so on All it
+  reached back about 10 days and left out about 420 of 810, five of them ready for Amazon. A safety limit of 6,000 stays, with
+  its note in Updates. Amazon's orders and stock are read in an order without ties, so no row is missed between pages, and
+  the page warns when either reaches the limit. Release it together with the entry below, never alone. No SQL. Way back: revert the commit.
+
+## 2026-12-23 (Shipping > Send to Amazon: the page opens faster)
+
+### Fixed
+- Send to Amazon compared every open order with every Amazon order of the last 60 days (389 x 3,923 on live), about 14 of the
+  18 seconds the page took. The Amazon orders are now filed by order number once and looked up. The matching rule and the
+  Send are unchanged. No SQL. Way back: revert the commit.
+
 ## 2026-12-23 (Shipping > Send to Amazon: refunded orders, addresses in the log)
 
 ### Fixed
