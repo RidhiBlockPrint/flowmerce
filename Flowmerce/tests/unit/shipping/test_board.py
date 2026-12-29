@@ -1,6 +1,8 @@
 """The Shipping page figures (board.py), from synthetic flow_board rows. No network: the snapshot is built by hand."""
 from __future__ import annotations
 
+import csv
+import io
 import unittest
 import unittest.mock
 from datetime import UTC, datetime, timedelta
@@ -477,25 +479,87 @@ class BoardTest(unittest.TestCase):
                       "status": "exception", "raw_status": "DELAYED", "shipped_at": ago(days + 1),
                       "last_scan_at": ago(days), "last_scan_text": "Package delayed in transit", **kw})
 
-    def test_a_known_problem_is_critical_from_nine_days(self):
-        # owner, 28 Dec 2026: orders 11-25 days old sat in Needs checks and were missing from the Critical count
-        d = self.ds([self.delayed("#1", 0), self.delayed("#2", 8.9), self.delayed("#3", 9), self.delayed("#4", 25)])
+    def test_from_day_four_a_known_problem_is_listed_by_its_age(self):
+        # owner, 28 Dec 2026 (Critical: orders 11-25 days old sat in Needs checks) and 29 Dec (Yellow and Orange)
+        ages = {"#0": 0, "#1": 3.9, "#2": 4, "#3": 5.9, "#4": 6, "#5": 8.9, "#6": 9, "#7": 25}
+        d = self.ds([self.delayed(order, days) for order, days in ages.items()])
         self.assertEqual({r["order_number"]: r["cat"] for r in d.rows},
-                         {"#1": "checks", "#2": "checks", "#3": "red", "#4": "red"})
+                         {"#0": "checks", "#1": "checks", "#2": "yellow", "#3": "yellow", "#4": "orange", "#5": "orange",
+                          "#6": "red", "#7": "red"})
+        for cat in ("checks", "yellow", "orange", "red"):
+            self.assertEqual(board.list_rows(d, cat=cat)["total"], 2, cat)
         self.assertEqual(board.summary(d)["critical"], 2)
         self.assertEqual(board.checks(d)["counts"]["checks"], 2)
-        self.assertEqual(board.list_rows(d, cat="checks")["total"], 2)
 
-    def test_a_critical_order_keeps_its_reason(self):
-        d = self.ds([self.delayed("#1", 25, last_scan_text="Package available for pickup.")])
-        critical = board.list_rows(d, cat="red")["rows"][0]
-        self.assertEqual([i["type"] for i in critical["issues"]], ["carrier_pickup"])
-        todo = board.checks(d)["exceptions"]["rows"]                               # Today's triage and Hand checks
-        self.assertEqual([(x["order"], x["type"], x["section"]) for x in todo], [("#1", "carrier_pickup", "red")])
-
-    def test_the_hand_check_figures_count_critical_orders_with_a_problem(self):
+    def test_every_kind_of_known_problem_follows_its_age(self):
+        # not only the carrier's word: the owner chose all of them (29 Dec 2026)
+        amazon = {"row_kind": "amazon", "kind": "mcf", "carrier_name": "Amazon Logistics US", "last_scan_at": None}
         d = self.ds([
-            self.delayed("#1", 25), self.delayed("#2", 2),
+            row(row_id="a", order_name="#1", order_id=1, tracking_number=None, status="pending", raw_status="Planning",
+                shipped_at=None, amazon_status="Planning", amazon_requested_at=ago(6), **amazon),
+            row(row_id="b", order_name="#2", order_id=2, tracking_number="TBA2", shipped_at=ago(4), **amazon),
+            row(row_id="c", order_name="#3", order_id=3, tracking_number="SAME", last_scan_at=ago(5)),
+            row(row_id="d", order_name="#4", order_id=4, tracking_number="SAME", last_scan_at=ago(1)),
+            self.delayed("#5", 7, last_scan_text="Package available for pickup."),
+        ])
+        self.assertEqual({r["order_number"]: (r["cat"], [k for k, _ in r["issues"]]) for r in d.rows}, {
+            "#1": ("orange", ["amazon_not_shipped"]), "#2": ("yellow", ["amazon_not_in_shopify"]),
+            "#3": ("yellow", ["duplicate_tracking"]), "#4": ("checks", ["duplicate_tracking"]),
+            "#5": ("orange", ["carrier_pickup"])})
+
+    def test_a_late_order_keeps_its_reason(self):
+        for days, section in ((4, "yellow"), (6, "orange"), (25, "red")):
+            d = self.ds([self.delayed("#1", days, last_scan_text="Package available for pickup.")])
+            late = board.list_rows(d, cat=section)["rows"][0]
+            self.assertEqual([i["type"] for i in late["issues"]], ["carrier_pickup"])
+            todo = board.checks(d)["exceptions"]["rows"]                           # Today's triage and Hand checks
+            self.assertEqual([(x["order"], x["type"], x["section"]) for x in todo], [("#1", "carrier_pickup", section)])
+
+    def test_home_still_counts_a_late_order_with_a_problem(self):
+        # Yellow and Orange are no problem on their own; one with a known problem was counted while it was in Needs checks
+        d = self.ds([self.delayed("#1", 5), self.delayed("#2", 7), self.delayed("#3", 1),
+                     row(row_id="d", tracking_number="D", order_name="#4", carrier_name="USPS", last_scan_at=ago(7))])
+        home = board.home_figures(d, ["ridhi"])["all"]
+        self.assertEqual((home["problems"], home["critical"], home["handChecks"]), (3, 0, 1))
+        self.assertEqual([(t["order"], t["label"]) for t in home["top"]],
+                         [(o, "USPS reports a problem") for o in ("#2", "#1", "#3")])
+
+    CUSTOMS = "Manufacturer name and address or MID required"
+
+    def test_a_fresh_customs_hold_is_counted_everywhere_and_home_says_why(self):
+        # it stays On track, so "Delivery problem ... (On track 0-3 days)" would contradict itself
+        d = self.ds([row(row_id="a", tracking_number="A", order_name="#1", carrier_name="FedEx", last_scan_at=ago(1),
+                         last_scan_text=self.CUSTOMS)])
+        home = board.home_figures(d, ["ridhi"])["all"]
+        self.assertEqual(d.rows[0]["cat"], "on_track")
+        self.assertEqual((home["problems"], board.analytics(d, 30)["kpis"]["handChecks"],
+                          board.checks(d)["exceptions"]["total"]), (1, 1, 1))
+        self.assertEqual([(t["days"], t["label"]) for t in home["top"]], [(1, "Customs paperwork needed")])
+
+    def test_the_analytics_tips_keep_late_problems(self):
+        amazon = {"row_kind": "amazon", "kind": "mcf", "carrier_name": "Amazon Logistics US", "last_scan_at": None}
+        d = self.ds([
+            *(row(row_id=f"m{n}", order_name=f"#{n}", order_id=n, tracking_number=f"TBA{n}", shipped_at=ago(n), **amazon)
+              for n in (2, 5, 7, 10)),
+            self.delayed("#20", 1), self.delayed("#21", 7),
+            row(row_id="x", order_name="#22", order_id=22, tracking_number=None, last_scan_at=None),   # has its own tip
+        ])
+        tips = board.analytics(d, 30)["insights"]
+        self.assertEqual([t.split(" (")[0] for t in tips if "fix in Shopify" in t], ["4 parcels need a fix in Shopify"])
+        self.assertEqual([t.split(".")[0] for t in tips if "pickup problem" in t],
+                         ["2 parcels have a carrier, Amazon, customs or pickup problem"])
+        healthy = self.ds([row(row_id="h", tracking_number="H", order_name="#1", last_scan_at=ago(1))])
+        self.assertEqual(board.analytics(healthy, 30)["insights"], [])
+
+    def test_the_shipments_file_names_the_problem_of_a_late_order(self):
+        d = self.ds([self.delayed("#1", 5), row(row_id="b", tracking_number="B", order_name="#2", last_scan_at=ago(5))])
+        lines = list(csv.DictReader(io.StringIO(board.csv_shipments(board.select_rows(d)))))
+        self.assertEqual({x["order_number"]: (x["section"], x["known_problem"]) for x in lines},
+                         {"#1": ("yellow", "USPS reports a problem"), "#2": ("yellow", "")})
+
+    def test_the_hand_check_figures_count_late_orders_with_a_problem(self):
+        d = self.ds([
+            self.delayed("#1", 25), self.delayed("#2", 5),
             row(row_id="c", tracking_number="C", order_name="#3", carrier_name="USPS", shipped_at=ago(13),
                 last_scan_at=ago(12)),                                              # late, no known problem: not a check
         ])
@@ -503,6 +567,20 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(board.checks(d)["exceptions"]["total"], 2)
         self.assertEqual((a["kpis"]["handChecks"], a["kpis"]["critical"]), (2, 2))
         self.assertEqual([c["handChecks"] for c in a["carriersReport"]["scorecard"]], [2])
+
+    def test_an_order_with_two_late_parcels_is_listed_by_the_older_one(self):
+        for older, younger, section in ((10, 7, "red"), (7, 5, "orange")):
+            d = self.ds([row(row_id="a", tracking_number="A", order_name="#1", last_scan_at=ago(older)),
+                         row(row_id="b", tracking_number="B", order_name="#1", last_scan_at=ago(younger))])
+            self.assertEqual({r["cat"] for r in d.rows}, {section})
+
+    def test_an_order_with_one_late_parcel_is_listed_whole_by_that_parcel(self):
+        d = self.ds([
+            self.delayed("#1", 2, row_id="a", tracking_number="NEW"),
+            row(row_id="b", tracking_number="OLD", order_name="#1", shipped_at=ago(6), last_scan_at=ago(5)),
+        ])
+        self.assertEqual({r["tracking_number"]: (r["cat"], r["ownCat"]) for r in d.rows},
+                         {"NEW": ("yellow", "checks"), "OLD": ("yellow", "yellow")})
 
     def test_an_order_with_one_critical_parcel_is_critical_whole(self):
         d = self.ds([
@@ -597,7 +675,7 @@ class BoardTest(unittest.TestCase):
                 last_scan_at=None, last_scan_text="Amazon: Planning", amazon_status="Planning", amazon_requested_at=ago(1)),
         ]
         d = self.ds(rows)
-        self.assertEqual({r["order_number"]: r["cat"] for r in d.rows}, {"#51": "checks", "#53": "checks"})
+        self.assertEqual({r["order_number"]: r["cat"] for r in d.rows}, {"#51": "checks", "#53": "yellow"})   # by age (29 Dec)
         got = {x["order"]: x for x in board.exception_rows(d)}
         self.assertEqual({o: x["type"] for o, x in got.items()}, {"#51": "fulfilment_cancelled", "#53": "amazon_not_shipped"})
         self.assertIn("In transit.", got["#51"]["detail"])
@@ -1219,7 +1297,7 @@ class BoardTest(unittest.TestCase):
                     last_scan_at=ago(0.5), placed_at=ago(6))
         d = self.mds([fedex], [self._mcf(**self.UNSHIPPED, received_at=ago(5))])
         got = {r["tracking_number"] or "amazon": r for r in d.rows}
-        self.assertEqual((got["amazon"]["cat"], got["amazon"]["amazonUnshipped"]), ("checks", 5))
+        self.assertEqual((got["amazon"]["cat"], got["amazon"]["amazonUnshipped"]), ("yellow", 5))   # by age (29 Dec)
         text = dict(got["amazon"]["issues"])["amazon_not_shipped"]
         self.assertIn("FedEx FX1", text)
         self.assertIn("cancel it in Seller Central", text)

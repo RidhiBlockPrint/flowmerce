@@ -18,7 +18,8 @@ export const CAT = {
 };
 
 /* The active sections; a parcel listed with the rest of its order may itself be in a calmer one. */
-const SECTIONS = ['tracking_missing', 'invalid', 'red', 'checks', 'orange', 'yellow', 'on_track'];
+const SECTIONS = ['tracking_missing', 'invalid', 'red', 'orange', 'yellow', 'checks', 'on_track'];
+const LATE = ['red', 'orange', 'yellow'];
 const HAND_CHECKS = ['tracking_missing', 'invalid', 'checks'];
 
 /**
@@ -34,24 +35,26 @@ export function parcelStatus({ cat, ownCat, packages }) {
     return { cat, note: '' };
 }
 
-/** The known problems of a Critical parcel ("Waiting for customer pickup"), shown on its row: a late order is listed in
- *  Critical, not Needs checks (owner, 28 Dec 2026), so the row must say what is wrong. None in the other sections. */
-export function criticalReasons({ cat, ownCat, issues }) {
-    return cat === 'red' && (ownCat ?? cat) === 'red' ? issues ?? [] : [];
+/** The known problems of a parcel that is late, or listed with a late one ("Waiting for customer pickup"), shown on its
+ *  row: from day 4 an order is listed by its age, not in Needs checks (owner, 28-29 Dec 2026), so the row must say what
+ *  is wrong. None in the other sections. */
+export function lateReasons({ cat, ownCat, issues }) {
+    return SECTIONS.includes(cat) && (LATE.includes(cat) || LATE.includes(ownCat)) ? issues ?? [] : [];
 }
 
 /** The Overview's hand-check counts, in orders. `sections` are the server's three hand-check sections, `rows` the Hand
- *  checks list (one per order). The last two are listed orders that sit in another section: Critical, or a customs or
- *  carrier hold under 9 days. Together the five add up to the list (28 Dec 2026: the card said 49, the list 51). */
+ *  checks list (one per order). The last three are listed orders that sit in another section: late ones, and customs or
+ *  carrier holds, the only problems that stay in On track. Together they add up to the list (28 Dec 2026: the card said
+ *  49, the list 51). */
 export function handCheckCounts(sections, rows) {
-    const elsewhere = (rows ?? []).filter((r) => !HAND_CHECKS.includes(r.section));
-    const critical = elsewhere.filter((r) => r.section === 'red').length;
+    const listedIn = (...cats) => (rows ?? []).filter((r) => cats.includes(r.section)).length;
     return [
         { key: 'tracking_missing', tone: 'crit', label: 'tracking missing', orders: sections?.tracking_missing ?? 0 },
         { key: 'invalid', tone: 'info', label: 'invalid tracking', orders: sections?.invalid ?? 0 },
         { key: 'checks', tone: 'warn', label: 'needs checks', orders: sections?.checks ?? 0 },
-        { key: 'red', tone: 'crit', label: 'critical with a known problem', orders: critical },
-        { key: 'held', tone: 'warn', label: 'customs or carrier hold, under 9 days', orders: elsewhere.length - critical },
+        { key: 'red', tone: 'crit', label: 'critical with a known problem', orders: listedIn('red') },
+        { key: 'late', tone: 'warn', label: 'orange or yellow with a known problem', orders: listedIn('orange', 'yellow') },
+        { key: 'held', tone: 'warn', label: 'customs or carrier hold, 0-3 days', orders: listedIn('on_track') },
     ];
 }
 

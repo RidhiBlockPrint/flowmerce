@@ -2,6 +2,20 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-29 (Shipping: from day 4 a known problem is listed by its age)
+
+### Changed
+- An order with a known problem (a carrier or Amazon problem, customer pickup, not shipped by Amazon, a fix needed in Shopify)
+  is in Yellow at 4-5 days and Orange at 6-8 (owner, 29 Dec 2026), as it is in Critical from 9 since 28 Dec. Needs checks holds
+  0-3 days only. Tracking missing and Invalid tracking still come first.
+- Yellow and Orange rows name the problem, as Critical rows do. Today's triage, Hand checks and their figures still have these
+  orders; the Overview card counts "orange or yellow with a known problem" and "customs or carrier hold, 0-3 days".
+- Home's Delivery problems counts every order on the hand-check list, so these orders stay in it; customs and carrier holds,
+  left out before, are now counted too. Its to-do list names the problem ("Customs paperwork needed"), not the section.
+- Analytics' "What to do today" counts known problems whatever their age, and no longer calls carrier, customs and pickup
+  problems a fix in Shopify. The Shipments file (Export CSV) has a new last column, `known_problem`.
+- No SQL, no setting. Way back: revert the commit.
+
 ## 2026-12-28 (Instagram: its own folder of brand guides)
 
 ### Added

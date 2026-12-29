@@ -728,7 +728,7 @@ function ChecksTab({ brand, onOpen }) {
             const kind = offeredChoice(ex.types.map((t) => t.key), chosenKind);
             const shown = ex.rows.filter((r) => !kind || (r.types || [r.type]).includes(kind));
             return (<>
-          <Card title="Hand checks" sub={`${fmtInt(ex.total)} orders: tracking missing, invalid tracking, a carrier problem or delay, an Amazon request not shipped, or a fix needed in Shopify. Each order is listed once. Carrier, Amazon and Shopify problems at 9+ days are also in the Critical list. Click an order to see its tracking.`}
+          <Card title="Hand checks" sub={`${fmtInt(ex.total)} orders: tracking missing, invalid tracking, a carrier problem or delay, an Amazon request not shipped, or a fix needed in Shopify. Each order is listed once. From day 4, a carrier, Amazon or Shopify problem is also in the Yellow, Orange or Critical list, by its age. Click an order to see its tracking.`}
             actions={<select className="select sm" style={{ width: 'auto' }} value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Type of check">
               <option value="">All types ({ex.total})</option>{ex.types.map((t) => <option key={t.key} value={t.key}>{t.label} ({ex.counts[t.key]})</option>)}</select>} flush>
             {!shown.length ? <Empty icon="checkCircle" title="Nothing to check">No orders of this type.</Empty> : (<Paged rows={shown} resetKey={kind}>{(page) => (<div className="table-wrap"><table className="t compact check-list">

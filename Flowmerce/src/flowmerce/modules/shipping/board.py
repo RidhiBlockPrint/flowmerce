@@ -24,12 +24,13 @@ Rules (agreed with operations on 23 Nov 2026):
   * Every active order is in exactly ONE section, the first that applies to any of its parcels:
     Tracking missing (dispatched without a tracking number) > Invalid tracking (a number that never got any carrier
     status or scan, NO_SCAN_GRACE_DAYS after dispatch; for FedEx also a number FedEx does not
-    know, or one FedEx has only the label for and never received) > Critical (9+ days, with or without a known
-    problem) > Needs checks (under 9 days: the carrier reports a problem, waiting for customer pickup, Amazon has not
-    shipped it, Amazon shipped but Shopify shows it unfulfilled, a tracking number used on two parcels) >
-    Orange > Yellow > On track. All of the order's active parcels are listed in that section.
-    Critical goes before Needs checks since 28 Dec 2026 (owner: orders 11-25 days old sat in Needs checks and were
-    missing from the Critical count). A Critical order keeps its problem: it shows on its row and in the hand checks.
+    know, or one FedEx has only the label for and never received) > Critical > Orange > Yellow (by age, with or
+    without a known problem) > Needs checks (0-3 days: the carrier reports a problem, waiting for customer pickup,
+    Amazon has not shipped it, Amazon shipped but Shopify shows it unfulfilled, a tracking number used on two parcels) >
+    On track. All of the order's active parcels are listed in that section.
+    From day 4 age goes before a known problem (owner, 28 Dec 2026 for Critical: orders 11-25 days old sat in Needs
+    checks and were missing from its count; 29 Dec for Orange and Yellow). A late order keeps its problem: it shows on
+    its row and in the hand checks.
   * Outside the active sections: Reshipped (an old parcel that was sent again) and Resolved (lost, returned, refunded
     or couldn't deliver, by the team or the carrier's own words; and delivered when the team marks it so, on the order
     or a parcel: owner, 2 Dec — it goes to Resolved at once instead of vanishing).
@@ -106,7 +107,7 @@ BRAND_STORE = {"ridhi": "RBP", "cpc": "CPC"}
 STORE_BRAND = {v: k for k, v in BRAND_STORE.items()}
 
 # The active sections, first wins: an order is listed in the first one that applies to any of its parcels
-SECTIONS = ("tracking_missing", "invalid", "red", "checks", "orange", "yellow", "on_track")
+SECTIONS = ("tracking_missing", "invalid", "red", "orange", "yellow", "checks", "on_track")
 RANK = {k: i for i, k in enumerate(SECTIONS)}
 LABELS = {
     "on_track": "On track 0-3 days",
@@ -171,7 +172,7 @@ RETURN_RE = re.compile(
 )
 RETURN_RAW = {"RETURNED", "RETURNING", "RETURNED_TO_SENDER", "RETURN_TO_SENDER", "UNDELIVERABLE"}
 # The hand checks: every order in the Tracking missing, Invalid tracking or Needs checks section, and every order
-# in another section with a known problem (Critical, or a customs or carrier hold of any age), one row each
+# in another section with a known problem (a late order, or a customs or carrier hold of any age), one row each
 EXC_TYPES: dict[str, dict[str, Any]] = {
     "missing_tracking": {
         "label": "Tracking missing",
@@ -211,7 +212,7 @@ EXC_TYPES: dict[str, dict[str, Any]] = {
         "section": "checks",
     },
     # owner, 4 Dec 2026: the carrier's own problem word (on hold, consignee information needed, delivery exception,
-    # delayed) moves the order to the hand checks at once instead of waiting for the scan to age (Critical from 9 days)
+    # delayed) moves the order to the hand checks at once instead of waiting for the scan to age (from day 4 its age decides)
     "fedex_problem": {"label": "FedEx reports a problem", "severity": "high", "section": "checks"},
     "dhl_problem": {"label": "DHL reports a problem", "severity": "high", "section": "checks"},
     "ups_problem": {"label": "UPS reports a problem", "severity": "high", "section": "checks"},
@@ -253,6 +254,9 @@ EXC_TYPES: dict[str, dict[str, Any]] = {
         "section": "invalid",
     },
 }
+# the number problems have a section and an Analytics tip of their own; these are fixed in Shopify, the rest elsewhere
+NUMBER_SECTIONS = ("tracking_missing", "invalid")
+SHOPIFY_FIXES = {"amazon_not_in_shopify", "amazon_tracking_missing", "duplicate_tracking"}
 # AFTN (Amazon shipping, mostly TikTok Shop) parcels dispatched from this day on wait for Amazon's record instead of
 # counting as delivered at once (owner, 4 Dec 2026); older ones keep the 2 Dec rule. After AFTN_WAIT_DAYS with no
 # Amazon record the order is a hand check.
@@ -2518,12 +2522,12 @@ def delivered_orders(ds: Dataset) -> set[tuple[str, str]]:
 
 def needs_person(r: dict[str, Any]) -> bool:
     """A parcel with a problem someone must act on, whatever its section: what the hand-check list shows, so the "Hand
-    checks" figures count it too (a Critical parcel waiting for pickup is in both, 28 Dec 2026)."""
+    checks" figures count it too (a late parcel waiting for pickup is in both, 28 Dec 2026)."""
     return bool(r.get("issues"))
 
 
 def exception_rows(ds: Dataset) -> list[dict[str, Any]]:
-    """Every issue of the active parcels: those in the hand-check sections, those of Critical orders (one waiting
+    """Every issue of the active parcels: those in the hand-check sections, those of late orders (one waiting
     for pickup still needs its customer told), and customs and carrier holds, which leave a parcel in its age section."""
     out: list[dict[str, Any]] = []
     for r in ds.active:
@@ -2928,14 +2932,21 @@ def reshipped_report(ds: Dataset) -> dict[str, Any]:
 HOME_TOP = 4
 
 
+def problem_label(r: dict[str, Any]) -> str:
+    """Why Home lists a parcel: its known problem, else its section. The section alone misleads: a customs hold of one
+    day is On track, and a fresh parcel can sit in Orange because of another parcel of its order (29 Dec 2026)."""
+    issues = r.get("issues")
+    return str(EXC_TYPES[issues[0][0]]["label"] if issues else LABELS.get(r["cat"], r["cat"]))
+
+
 def home_figures(ds: Dataset, brands: list[str]) -> dict[str, Any]:
     """Shipping figures for the Home page, from the same board the Shipping page shows (so the two always agree):
     the selected brands together (`all`), each brand on its own (`byBrand`, never added across brands by mistake) and
-    the problems (Critical, or waiting for a hand check), longest on the clock first."""
+    the problems (Critical, or on the hand-check list, whatever its age), longest on the clock first."""
     since = ds.now - timedelta(days=30)
 
     def problem(r: dict[str, Any]) -> bool:
-        return r["cat"] == "red" or r["cat"] in HAND_CHECKS
+        return r["cat"] == "red" or r["cat"] in HAND_CHECKS or needs_person(r)
 
     def figures(rows: list[dict[str, Any]]) -> dict[str, Any]:
         active = [r for r in rows if r["cat"] != "delivered"]
@@ -2968,7 +2979,7 @@ def home_figures(ds: Dataset, brands: list[str]) -> dict[str, Any]:
                 "days": r["days"],
                 "place": r.get("last_scan_place") or "",
                 "trackingId": r.get("tracking_id") or r["key"],
-                "label": LABELS.get(r["cat"], r["cat"]),
+                "label": problem_label(r),
             }
             for r in top
         ],
@@ -3207,6 +3218,28 @@ def delivery_report(ds: Dataset, period: int) -> dict[str, Any]:
     }
 
 
+def known_problem_tips(active: list[dict[str, Any]]) -> list[str]:
+    """The Analytics tips on known problems, counted by problem and not by section: from day 4 a parcel with a problem
+    is in Yellow, Orange or Critical (29 Dec 2026), and it still needs someone."""
+    kinds = [
+        {k for k, _ in r.get("issues") or [] if EXC_TYPES[k]["section"] not in NUMBER_SECTIONS}
+        for r in active
+    ]
+    shopify = sum(1 for k in kinds if k & SHOPIFY_FIXES)
+    other = sum(1 for k in kinds if k - SHOPIFY_FIXES)
+    tips = []
+    if shopify:
+        tips.append(
+            f"{shopify} parcels need a fix in Shopify (Amazon shipments Shopify does not know about, or a "
+            "tracking number used twice)."
+        )
+    if other:
+        tips.append(
+            f"{other} parcels have a carrier, Amazon, customs or pickup problem. Hand checks shows the next step for each."
+        )
+    return tips
+
+
 @_memoized
 def analytics(ds: Dataset, period: int) -> dict[str, Any]:
     active = ds.active
@@ -3247,11 +3280,7 @@ def analytics(ds: Dataset, period: int) -> dict[str, Any]:
             "anything on (for FedEx: a number FedEx does not know, or a label FedEx never "
             "received the parcel for). Check the numbers."
         )
-    if count["checks"]:
-        tips.append(
-            f"{count['checks']} parcels need a fix in Shopify (Amazon shipments Shopify does not know about, or a "
-            "tracking number used twice)."
-        )
+    tips += known_problem_tips(active)
     return {
         "kpis": {
             "active": len(active),
@@ -4154,6 +4183,7 @@ def to_csv(header: list[str], rows: list[list[Any]]) -> str:
 
 
 def csv_shipments(rows: list[dict[str, Any]]) -> str:
+    """The Shipments list as a file. `known_problem` is there because a late order's section is its age (29 Dec 2026)."""
     return to_csv(
         [
             "brand",
@@ -4169,6 +4199,7 @@ def csv_shipments(rows: list[dict[str, Any]]) -> str:
             "last_scan",
             "promised_delivery",
             "tracking_url",
+            "known_problem",
         ],
         [
             [
@@ -4185,6 +4216,7 @@ def csv_shipments(rows: list[dict[str, Any]]) -> str:
                 r.get("last_scan_text"),
                 r.get("eta"),
                 r.get("track_url"),
+                "; ".join(EXC_TYPES[k]["label"] for k, _ in r.get("issues") or []),
             ]
             for r in rows
         ],

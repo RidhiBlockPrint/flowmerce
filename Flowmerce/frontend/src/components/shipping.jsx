@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
 import { useApp, useChangeable } from '../lib/app';
 import { fmtDate, fmtDateTime, fmtInt, timeAgo } from '../lib/format';
-import { CAT, OUTCOME, SOURCE_TITLE, TEAM_LABEL, amazonStockText, carrierWord, criticalReasons, dayText, fmtMoney, giftWhere, indiaStockText, missingParts, OUTCOMES, OUTCOME_REF, PRODUCTION_ASK, PRODUCTION_OUTCOMES, parcelStatus, SCANS_SHOWN, newestFirst } from '../lib/shipping';
+import { CAT, OUTCOME, SOURCE_TITLE, TEAM_LABEL, amazonStockText, carrierWord, dayText, fmtMoney, giftWhere, indiaStockText, lateReasons, missingParts, OUTCOMES, OUTCOME_REF, PRODUCTION_ASK, PRODUCTION_OUTCOMES, parcelStatus, SCANS_SHOWN, newestFirst } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, Kv, LoadingBlock, Pill } from './ui';
 import { Drawer, useToast } from './overlays';
 import { Icon } from './Icon';
@@ -95,7 +95,7 @@ export function ShipmentsTable({ rows, onOpen, empty, delivered = false }) {
               <td className="nowrap"><Button size="xs" variant="ghost" onClick={() => onOpen(r.order, r.brand)} title="Open this order">{r.order}</Button><ShopifyOrderLink url={r.shopifyUrl}/>{r.packages > 1 ? <span className="faint xs"> · {r.packages} parcels</span> : null}</td>
               <td><div className="row-wrap" style={{ gap: 4 }}>
                   <CatPill cat={own.cat} resolved={r.resolved}/>
-                  {criticalReasons(r).map((i) => <Pill key={i.type} tone="warn" title={i.detail}>{i.label}</Pill>)}
+                  {lateReasons(r).map((i) => <Pill key={i.type} tone="warn" title={i.detail}>{i.label}</Pill>)}
                   {r.exception ? <Pill tone="crit">{r.exception.replace(/_/g, ' ')}</Pill> : null}
                   {r.flagged ? <Pill tone="info">Flagged</Pill> : null}
                   {r.archived ? <Pill tone="neutral" title="Archived in Shopify: it is no longer in Shopify's open orders, so follow it here">Archived in Shopify</Pill> : null}

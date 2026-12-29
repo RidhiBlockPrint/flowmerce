@@ -3,7 +3,7 @@
 // showed numbers that scan). Each row says what its own parcel is doing.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { criticalReasons, handCheckCounts, parcelStatus } from '../src/lib/shipping.js';
+import { handCheckCounts, lateReasons, parcelStatus } from '../src/lib/shipping.js';
 
 test('a moving parcel listed with an Invalid tracking order shows its own state and why it is listed', () => {
     assert.deepEqual(parcelStatus({ cat: 'invalid', ownCat: 'on_track', packages: 2 }),
@@ -30,20 +30,33 @@ test('a late order of several parcels is not a hand check, so no parcel is singl
 
 const PICKUP = [{ type: 'carrier_pickup', label: 'Waiting for customer pickup', detail: 'Tell the customer.' }];
 
-test('a Critical parcel says what is wrong with it', () => {
-    assert.deepEqual(criticalReasons({ cat: 'red', ownCat: 'red', issues: PICKUP }), PICKUP);
-    assert.deepEqual(criticalReasons({ cat: 'red', ownCat: 'red' }), []);
+test('a Yellow, Orange or Critical parcel says what is wrong with it', () => {
+    for (const cat of ['yellow', 'orange', 'red'])
+        assert.deepEqual(lateReasons({ cat, ownCat: cat, issues: PICKUP }), PICKUP, cat);
+    assert.deepEqual(lateReasons({ cat: 'red', issues: PICKUP }), PICKUP);
+    assert.deepEqual(lateReasons({ cat: 'red', ownCat: 'red' }), []);
 });
 
-test('the reason is not added in other sections, nor to a calmer parcel of a Critical order', () => {
-    assert.deepEqual(criticalReasons({ cat: 'checks', ownCat: 'checks', issues: PICKUP }), []);
-    assert.deepEqual(criticalReasons({ cat: 'red', ownCat: 'checks', issues: PICKUP }), []);
+test('a late parcel keeps its reason when its order is listed under a worse parcel', () => {
+    assert.deepEqual(lateReasons({ cat: 'red', ownCat: 'orange', issues: PICKUP }), PICKUP);
+    assert.deepEqual(lateReasons({ cat: 'invalid', ownCat: 'yellow', issues: PICKUP }), PICKUP);
 });
 
-test('the hand-check counts add up to the list, customs holds under 9 days included', () => {
+test('a fresh parcel with a problem says so when its order is listed under a late one', () => {
+    for (const cat of ['yellow', 'orange', 'red'])
+        assert.deepEqual(lateReasons({ cat, ownCat: 'checks', issues: PICKUP }), PICKUP, cat);
+});
+
+test('the reason is not added in Needs checks or outside the active sections', () => {
+    assert.deepEqual(lateReasons({ cat: 'checks', ownCat: 'checks', issues: PICKUP }), []);
+    assert.deepEqual(lateReasons({ cat: 'resolved', ownCat: 'red', issues: PICKUP }), []);
+});
+
+test('the hand-check counts add up to the list, late orders and fresh customs holds included', () => {
     const rows = ['tracking_missing', 'invalid', 'invalid', 'checks', 'red', 'on_track', 'yellow', 'orange'].map((section) => ({ section }));
     const counts = handCheckCounts({ tracking_missing: 1, invalid: 2, checks: 1 }, rows);
-    assert.deepEqual(counts.map((c) => [c.key, c.orders]), [['tracking_missing', 1], ['invalid', 2], ['checks', 1], ['red', 1], ['held', 3]]);
+    assert.deepEqual(counts.map((c) => [c.key, c.orders]),
+        [['tracking_missing', 1], ['invalid', 2], ['checks', 1], ['red', 1], ['late', 2], ['held', 1]]);
     assert.equal(counts.reduce((sum, c) => sum + c.orders, 0), rows.length);
 });
 
