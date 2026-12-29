@@ -40,6 +40,21 @@ export function criticalReasons({ cat, ownCat, issues }) {
     return cat === 'red' && (ownCat ?? cat) === 'red' ? issues ?? [] : [];
 }
 
+/** The Overview's hand-check counts, in orders. `sections` are the server's three hand-check sections, `rows` the Hand
+ *  checks list (one per order). The last two are listed orders that sit in another section: Critical, or a customs or
+ *  carrier hold under 9 days. Together the five add up to the list (28 Dec 2026: the card said 49, the list 51). */
+export function handCheckCounts(sections, rows) {
+    const elsewhere = (rows ?? []).filter((r) => !HAND_CHECKS.includes(r.section));
+    const critical = elsewhere.filter((r) => r.section === 'red').length;
+    return [
+        { key: 'tracking_missing', tone: 'crit', label: 'tracking missing', orders: sections?.tracking_missing ?? 0 },
+        { key: 'invalid', tone: 'info', label: 'invalid tracking', orders: sections?.invalid ?? 0 },
+        { key: 'checks', tone: 'warn', label: 'needs checks', orders: sections?.checks ?? 0 },
+        { key: 'red', tone: 'crit', label: 'critical with a known problem', orders: critical },
+        { key: 'held', tone: 'warn', label: 'customs or carrier hold, under 9 days', orders: elsewhere.length - critical },
+    ];
+}
+
 /** Outcomes the team can record for an order Shopify does not know about. */
 export const OUTCOMES = [['delivered', 'Delivered'], ['lost', 'Lost'], ['returned', 'Returned'], ['refunded', 'Refunded'],
     ['reshipped', 'Reshipped'], ['claim_filed', 'Claim filed']];

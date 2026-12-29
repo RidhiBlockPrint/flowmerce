@@ -8,7 +8,7 @@ import { tabLabel } from '../lib/routes.mjs';
 import { useApi, partOf, qs, download } from '../lib/api';
 import { useApp, useBrandParam, useChangeable } from '../lib/app';
 import { fmtDateTime, fmtInt, timeAgo } from '../lib/format';
-import { AGE_FILTERS, CAT, CHIPS, SORTS, activeFilterCount, ageSegments, chipsShown, dayText, fmtMoney, giftItemsOn, journeyOn } from '../lib/shipping';
+import { AGE_FILTERS, CAT, CHIPS, SORTS, activeFilterCount, ageSegments, chipsShown, dayText, fmtMoney, giftItemsOn, handCheckCounts, journeyOn } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, LoadingBlock, PAGE_SIZE, PageHead, Paged, Pill } from '../components/ui';
 import { useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
@@ -132,10 +132,7 @@ function OverviewTab({ brand, update, onOpen, onChanged }) {
             <div className="grid cols-2">
               <Card title="Hand checks" sub="Orders a person has to look at">
                 <div className="row-wrap">
-                  <Pill tone="crit">{fmtInt(d.checks.tracking_missing ?? 0)} tracking missing</Pill>
-                  <Pill tone="info">{fmtInt(d.checks.invalid ?? 0)} invalid tracking</Pill>
-                  <Pill tone="warn">{fmtInt(d.checks.checks ?? 0)} needs checks</Pill>
-                  <Pill tone="crit">{fmtInt((ck.data?.exceptions?.rows ?? []).filter((r) => r.section === 'red').length)} critical with a known problem</Pill>
+                  {handCheckCounts(d.checks, ck.data?.exceptions?.rows).map((c) => <Pill key={c.key} tone={c.tone}>{fmtInt(c.orders)} {c.label}</Pill>)}
                 </div>
                 <div className="mt-8"><Button size="sm" onClick={() => update({ tab: 'checks' })}>Open hand checks</Button></div>
               </Card>

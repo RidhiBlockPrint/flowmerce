@@ -18,7 +18,8 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 - An order with one Critical parcel is listed whole in Critical, also when another of its parcels needs a check.
 - The Critical list names the problem on the row (for example "Waiting for customer pickup"). Today's triage and Hand checks
   still list these orders with their next step.
-- The "Hand checks" figures (Analytics, Overview) count what the list shows, Critical orders with a known problem included.
+- The "Hand checks" figures (Analytics, Overview) count what the list shows: Critical orders with a known problem,
+  and customs or carrier holds under 9 days, included.
 - Follows from the same rule: Value at risk, the Home figures and the escalation CSV count these orders too.
   No SQL, no setting. Way back: revert the commit.
 

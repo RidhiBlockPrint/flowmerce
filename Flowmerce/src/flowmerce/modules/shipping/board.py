@@ -170,8 +170,8 @@ RETURN_RE = re.compile(
     r"return(?:ed|ing)?\s+to\s+(?:the\s+)?(?:sender|shipper|seller|origin|amazon)|\brts\b", re.I
 )
 RETURN_RAW = {"RETURNED", "RETURNING", "RETURNED_TO_SENDER", "RETURN_TO_SENDER", "UNDELIVERABLE"}
-# The hand checks: every order in the Tracking missing, Invalid tracking or Needs checks section, and every Critical
-# order with a known problem, one row each
+# The hand checks: every order in the Tracking missing, Invalid tracking or Needs checks section, and every order
+# in another section with a known problem (Critical, or a customs or carrier hold of any age), one row each
 EXC_TYPES: dict[str, dict[str, Any]] = {
     "missing_tracking": {
         "label": "Tracking missing",
@@ -2523,8 +2523,8 @@ def needs_person(r: dict[str, Any]) -> bool:
 
 
 def exception_rows(ds: Dataset) -> list[dict[str, Any]]:
-    """Every issue of the active parcels: those in the hand-check sections, and those of late orders (a Critical order
-    waiting for pickup still needs its customer told)."""
+    """Every issue of the active parcels: those in the hand-check sections, those of Critical orders (one waiting
+    for pickup still needs its customer told), and customs and carrier holds, which leave a parcel in its age section."""
     out: list[dict[str, Any]] = []
     for r in ds.active:
         for kind, detail in r["issues"]:
