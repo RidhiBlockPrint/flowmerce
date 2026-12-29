@@ -21,8 +21,8 @@
  * so the sections always make sense. The rules are the real ones (src/flowmerce/modules/shipping/board.py):
  *   - only dispatched parcels; delivered by ANY evidence leaves every list;
  *   - the clock is days since the last carrier scan (since dispatch while there is none);
- *   - every active order is in ONE section, first wins: tracking missing > invalid > fix in Shopify > red > orange >
- *     yellow > on track; reshipped and resolved parcels are kept apart.
+ *   - every active order is in ONE section, first wins: tracking missing > invalid > red > orange > yellow (by age, with
+ *     or without a known problem) > needs checks (0-3 days) > on track; reshipped and resolved parcels are kept apart.
  */
 import { DemoError, csvDownload, rng } from '../util.js';
 import { giftItems } from './instagramGifts.js';
@@ -32,7 +32,7 @@ const D = 24 * H;
 const THRESH = { yellow: 4, orange: 6, red: 9 };
 const NO_SCAN_GRACE_DAYS = 3;           // a carrier's first scan normally shows within 1-2 days of dispatch
 const DELIVERED_KEEP_DAYS = 100;
-const SECTIONS = ['tracking_missing', 'invalid', 'checks', 'red', 'orange', 'yellow', 'on_track'];
+const SECTIONS = ['tracking_missing', 'invalid', 'red', 'orange', 'yellow', 'checks', 'on_track'];
 const RANK = Object.fromEntries(SECTIONS.map((k, i) => [k, i]));
 const LABELS = { on_track: 'On track 0-3 days', yellow: 'Yellow 4-5 days', orange: 'Orange 6-8 days', red: 'Critical 9+ days',
   tracking_missing: 'Tracking missing', invalid: 'Invalid tracking', checks: 'Needs checks', delivered: 'Delivered' };
@@ -223,6 +223,9 @@ export function seed(db) {
   records.forEach((rec, i) => { rec.order_number = `DEMO-#${10001 + i}`; });
   const pool = records.filter((x) => x._tag === 'B');
   for (let i = 0; i < 3; i += 1) pool[i * 2 + 1].tracking_number = pool[i * 2].tracking_number;     // duplicate tracking numbers: Needs checks
+  const lateMs = now - 6 * D;                               // one of them 5 days without a scan: Yellow, with its reason on the row
+  Object.assign(pool[1], { fulfilled_at: iso(lateMs), order_created_at: iso(lateMs - 20 * H), normalized_tracking_status: 'in_transit' });
+  timeline(pool[1], lateMs, now - 5 * D, 2, null, false);
   const extras = [];
   pool.slice(8, 14).forEach((src, i) => {                                                           // second parcel on the same order
     const x = { ...JSON.parse(JSON.stringify(src)), tracking_number: tracking(src.carrier_name), _tag: 'multi' };
@@ -430,10 +433,13 @@ function valueAtRisk(d) {
   return { available: true, orders: totals.size, total: Math.round([...totals.values()].reduce((s, v) => s + v, 0) * 100) / 100, currency: 'USD', note: '' };
 }
 
-/** Every hand-check issue of the parcels in the Tracking missing, Invalid tracking and Needs checks sections. */
+/** A parcel with a problem someone must act on, whatever its section (as board.needs_person). */
+const needsPerson = (x) => (x.issues || []).length > 0;
+
+/** Every issue of the active parcels: those in the hand-check sections, those of late orders, and holds (as board.exception_rows). */
 function exceptionRows(d) {
   const out = [];
-  d.active.filter((x) => HAND_CHECKS.includes(x.cat)).forEach((x) => x.issues.forEach(([type, detail]) => out.push({
+  d.active.forEach((x) => x.issues.forEach(([type, detail]) => out.push({
     order: x.order_number, key: x.key, type, label: EXC_TYPES[type].label, severity: EXC_TYPES[type].severity, detail, carrier: x.carrier_name || 'Unknown',
     tracking: x.missingTracking ? '' : x.tracking_number, days: x.days, brand: x.brand, shopifyUrl: '', section: x.cat })));
   const sev = { high: 0, medium: 1 };
@@ -536,7 +542,7 @@ function carriersReport(d) {
     c.n += 1; c.cats[x.cat] = (c.cats[x.cat] || 0) + 1;
     if (x.days !== null) c.days.push(x.days);
     if (x.cat === 'red') c.crit += 1;
-    if (HAND_CHECKS.includes(x.cat)) c.hand += 1;
+    if (needsPerson(x)) c.hand += 1;
   });
   const scored = [...by.entries()].sort((a, b) => b[1].n - a[1].n).map(([name, c]) => {
     const pct = Math.round((c.crit / c.n) * 100);
@@ -579,7 +585,7 @@ function deliveryReport(d, period) {
 function analytics(d, query) {
   const active = d.active;
   const crit = active.filter((x) => x.cat === 'red').length;
-  const hand = active.filter((x) => HAND_CHECKS.includes(x.cat)).length;
+  const hand = active.filter(needsPerson).length;
   const dayList = active.filter((x) => x.days !== null).map((x) => x.days);
   const count = countBy(active, (x) => x.cat);
   const weeks = countBy(active.filter((x) => x.created), (x) => weekStart(x.created));
@@ -599,7 +605,9 @@ function analytics(d, query) {
   if (worst && worst.critical) tips.push(`${worst.carrier} has the most critical shipments (${worst.critical}). Check them with this carrier first.`);
   if (count.tracking_missing) tips.push(`${count.tracking_missing} parcels were dispatched without a tracking number. Add it in Shopify.`);
   if (count.invalid) tips.push(`${count.invalid} parcels have a tracking number no carrier has reported anything on. Check the numbers.`);
-  if (count.checks) tips.push(`${count.checks} parcels need a fix in Shopify (Amazon shipments Shopify does not know about, or a tracking number used twice).`);
+  // counted by problem, not by section: from day 4 the parcel is in Yellow, Orange or Critical (as board.known_problem_tips)
+  const fixes = active.filter((x) => x.issues.some(([k]) => EXC_TYPES[k].section === 'checks')).length;
+  if (fixes) tips.push(`${fixes} parcels need a fix in Shopify (Amazon shipments Shopify does not know about, or a tracking number used twice).`);
   const period = query.period === '90' ? 90 : 30;
   return {
     kpis: { active: active.length, critical: crit, criticalPct: active.length ? Math.round((crit / active.length) * 100) : 0,
@@ -816,11 +824,11 @@ function sampleSheet(d) {
 
 /* ------------------------------------------------------------------ Home (as board.home_figures) */
 /** Shipping figures for the Home page, from the same board the Shipping page shows: the brand's (or both brands')
- *  figures, and the problems (Critical, or waiting for a hand check), longest on the clock first. */
+ *  figures, and the problems (Critical, or on the hand-check list, whatever its age), longest on the clock first. */
 export function shippingHomeSummary(db, brandId) {
   const d = buildDataset(db, brandId || undefined);
   const active = d.active;
-  const problem = (x) => x.cat === 'red' || HAND_CHECKS.includes(x.cat);
+  const problem = (x) => x.cat === 'red' || HAND_CHECKS.includes(x.cat) || needsPerson(x);
   const critical = active.filter((x) => x.cat === 'red').length;
   const top = active.filter(problem).sort((a, b) => (b.days || 0) - (a.days || 0) || (a.key < b.key ? -1 : 1)).slice(0, HOME_TOP);
   return {
@@ -829,7 +837,7 @@ export function shippingHomeSummary(db, brandId) {
     red: critical,                                    // core.js alertsFor() reads `red`
     asOf: iso(d.now),
     top: top.map((x) => ({ order: x.order_number, brand: x.brand, carrier: x.carrier_name || 'Unknown', days: x.days, place: x.last_scan_location || '',
-      trackingId: x.trackingId ?? x.key, label: LABELS[x.cat] ?? x.cat })),
+      trackingId: x.trackingId ?? x.key, label: x.issues.length ? EXC_TYPES[x.issues[0][0]].label : LABELS[x.cat] ?? x.cat })),
   };
 }
 
@@ -995,8 +1003,9 @@ export const routes = [
   ['GET', '/shipping/export/shipments', ({ query, db }) => {
     const d = ds(db, query);
     return csvDownload(`shipments-${fileStamp()}.csv`,
-      ['brand', 'order_number', 'carrier_name', 'tracking_number', 'section', 'days_since_last_update', 'tracking_status', 'order_created_at', 'dispatched_at', 'last_scan_at', 'last_scan', 'promised_delivery', 'tracking_url'],
-      selectRows(d, filtersOf(query)).map((x) => [x.brand, x.order_number, x.carrier_name, x.tracking_number, x.cat, x.days, x.normalized_tracking_status, x.order_created_at, x.fulfilled_at, x.last_scan_at, x.last_scan_description, x.expected_delivery_at, '']));
+      ['brand', 'order_number', 'carrier_name', 'tracking_number', 'section', 'days_since_last_update', 'tracking_status', 'order_created_at', 'dispatched_at', 'last_scan_at', 'last_scan', 'promised_delivery', 'tracking_url', 'known_problem'],
+      selectRows(d, filtersOf(query)).map((x) => [x.brand, x.order_number, x.carrier_name, x.tracking_number, x.cat, x.days, x.normalized_tracking_status, x.order_created_at, x.fulfilled_at, x.last_scan_at, x.last_scan_description, x.expected_delivery_at, '',
+        (x.issues || []).map(([k]) => EXC_TYPES[k].label).join('; ')]));
   }],
   ['GET', '/shipping/export/escalation', ({ query, db }) => {
     const d = ds(db, query);

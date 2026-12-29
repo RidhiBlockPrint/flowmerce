@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Final
 
-from ..creative.prompts import brand_voice
+from ..creative.prompts import brand_voice, voice_text
 from ..cro import competitors
 from ..cro.config import cro_client
 from ..seo.config import config as seo_config
@@ -30,7 +30,7 @@ from ..seo.services.image_prompts import small
 from ..seo.services.sync import products_for
 from ..shipping.supabase import SupabaseError
 from . import best_sellers, data, engine_data, focus, service, week_plan, week_series
-from .config import BRANDS
+from .config import BRANDS, guides_dir
 from .engine_checks import MonthPlan, both_forms
 from .side_by_side import together
 
@@ -155,8 +155,20 @@ def _said(day: date) -> str:
 
 # ------------------------------------------------------------------------------- voice and products
 def guide(brand: str) -> str:
-    """The brand's full voice and claims guide; '' when this copy of Flowmerce does not have it."""
-    return brand_voice(brand)
+    """The brand's full voice and claims guide; '' when this copy of Flowmerce does not have it.
+    With a folder of its own (config.guides_dir) Instagram reads that one only: a brand missing
+    there is missing, so a half-done set-up is said on the button instead of hidden."""
+    folder = guides_dir()
+    if folder is None:
+        return brand_voice(brand)
+    try:
+        text = voice_text(sorted((folder / brand).glob("*.md")))
+    except (OSError, UnicodeDecodeError) as e:
+        log.warning("Instagram: the brand guide of %s was not read (%s)", brand, e)
+        return ""
+    if not text:
+        log.warning("Instagram: no brand guide of %s that can be read in %s", brand, folder)
+    return text
 
 
 def similar_brands(notes: list[str]) -> list[str]:

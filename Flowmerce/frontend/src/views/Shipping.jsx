@@ -8,7 +8,7 @@ import { tabLabel } from '../lib/routes.mjs';
 import { useApi, partOf, qs, download } from '../lib/api';
 import { useApp, useBrandParam, useChangeable } from '../lib/app';
 import { fmtDateTime, fmtInt, timeAgo } from '../lib/format';
-import { AGE_FILTERS, CAT, CHIPS, SORTS, activeFilterCount, ageSegments, chipsShown, dayText, fmtMoney, giftItemsOn, journeyOn } from '../lib/shipping';
+import { AGE_FILTERS, CAT, CHIPS, SORTS, activeFilterCount, ageSegments, chipsShown, dayText, fmtMoney, giftItemsOn, handCheckCounts, journeyOn } from '../lib/shipping';
 import { Button, Card, Empty, ErrorState, LoadingBlock, PAGE_SIZE, PageHead, Paged, Pill } from '../components/ui';
 import { useToast } from '../components/overlays';
 import { Icon } from '../components/Icon';
@@ -130,11 +130,9 @@ function OverviewTab({ brand, update, onOpen, onChanged }) {
               title="Download the critical orders to send to the carriers">Escalation list (CSV)</Button> : null}/>
           <More id="ship-overview" label="Show hand checks and data source">
             <div className="grid cols-2">
-              <Card title="Hand checks" sub="Orders a person has to look at, each in one list only">
+              <Card title="Hand checks" sub="Orders a person has to look at">
                 <div className="row-wrap">
-                  <Pill tone="crit">{fmtInt(d.checks.tracking_missing ?? 0)} tracking missing</Pill>
-                  <Pill tone="info">{fmtInt(d.checks.invalid ?? 0)} invalid tracking</Pill>
-                  <Pill tone="warn">{fmtInt(d.checks.checks ?? 0)} fix in Shopify</Pill>
+                  {handCheckCounts(d.checks, ck.data?.exceptions?.rows).map((c) => <Pill key={c.key} tone={c.tone}>{fmtInt(c.orders)} {c.label}</Pill>)}
                 </div>
                 <div className="mt-8"><Button size="sm" onClick={() => update({ tab: 'checks' })}>Open hand checks</Button></div>
               </Card>
@@ -730,7 +728,7 @@ function ChecksTab({ brand, onOpen }) {
             const kind = offeredChoice(ex.types.map((t) => t.key), chosenKind);
             const shown = ex.rows.filter((r) => !kind || (r.types || [r.type]).includes(kind));
             return (<>
-          <Card title="Hand checks" sub={`${fmtInt(ex.total)} orders: tracking missing, invalid tracking, a carrier problem or delay, an Amazon request not shipped, or a fix needed in Shopify. Each order is listed once, and is not in the Critical / Orange / Yellow lists. Click an order to see its tracking.`}
+          <Card title="Hand checks" sub={`${fmtInt(ex.total)} orders: tracking missing, invalid tracking, a carrier problem or delay, an Amazon request not shipped, or a fix needed in Shopify. Each order is listed once. From day 4, a carrier, Amazon or Shopify problem is also in the Yellow, Orange or Critical list, by its age. Click an order to see its tracking.`}
             actions={<select className="select sm" style={{ width: 'auto' }} value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Type of check">
               <option value="">All types ({ex.total})</option>{ex.types.map((t) => <option key={t.key} value={t.key}>{t.label} ({ex.counts[t.key]})</option>)}</select>} flush>
             {!shown.length ? <Empty icon="checkCircle" title="Nothing to check">No orders of this type.</Empty> : (<Paged rows={shown} resetKey={kind}>{(page) => (<div className="table-wrap"><table className="t compact check-list">

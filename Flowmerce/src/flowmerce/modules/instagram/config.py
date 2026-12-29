@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+from pathlib import Path
 
 import httpx
 
@@ -106,6 +107,15 @@ def gemini_script_on() -> bool:
     off, the button leaves the post; the words written stay in its boxes."""
     on = (os.environ.get("INSTAGRAM_GEMINI_SCRIPT") or "").strip().lower() in SWITCH_ON_WORDS
     return on and stage_panel_on()
+
+
+def guides_dir() -> Path | None:
+    """Instagram's own folder of brand guides, one folder a brand inside (INSTAGRAM_GUIDES_DIR), or
+    None to read the shared guides of SEO & Blog. On the Droplet the guides are for Instagram only:
+    in the shared folder the live blogs and Creative would start sending them to Claude too (owner,
+    28 Dec 2026)."""
+    folder = (os.environ.get("INSTAGRAM_GUIDES_DIR") or "").strip()
+    return Path(folder) if folder else None
 
 
 def scripts_on() -> bool:
