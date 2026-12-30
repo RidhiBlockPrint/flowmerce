@@ -1668,15 +1668,23 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .h3 { --heat: color-mix(in srgb, var(--ok) 28%, var(--surface)); }
 .h4 { --heat: color-mix(in srgb, var(--ok) 58%, var(--surface)); }
 .heat-table td.heat-cell { background: var(--heat, transparent); }
-.heatmap-wrap { overflow-x: auto; padding-bottom: 4px; }
-.heatmap { display: flex; flex-direction: column; gap: 2px; min-width: 280px; }
-.hm-row { display: grid; grid-template-columns: 30px repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; }
-.hm-d { font-size: 11.5px; color: var(--muted); }
-.hm-h { font-size: 10px; color: var(--muted); text-align: left; }
-.hm-c { display: block; height: 16px; border-radius: 3px; background: var(--heat, var(--surface-2)); border: 1px solid var(--line-2); }
-.hm-c[class*=" h"] { border-color: transparent; }
-.hm-legend { display: flex; align-items: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
-.hm-legend .hm-c { width: 14px; height: 12px; display: inline-block; }
+/* Best hours to sell as a graph (owner, 30 Dec 2026): 24 bars, the average as a dashed line named in the space on the right. */
+.hr-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 4px 0 18px; }
+.hr-time { display: flex; flex-direction: column; gap: 1px; padding: 9px 12px; border-radius: 12px; font-size: 15px; color: var(--ink-2); }
+.hr-time b { font-size: 19px; font-weight: 650; color: var(--ink); }
+.hr-time.best { background: color-mix(in srgb, var(--z-high) 26%, var(--surface)); } .hr-time.worst { background: color-mix(in srgb, var(--z-low) 26%, var(--surface)); }
+.hr-plot { position: relative; height: 170px; padding-right: 58px; }
+.hr-bars { position: relative; display: flex; height: 100%; border-bottom: 1px solid var(--line-2); }
+.hr-col { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; padding: 0 1px; }
+.hr-col.on { background: var(--surface-2); }
+.hr-bar { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; transform-origin: bottom; animation: ov-grow-y var(--dur-draw) var(--ease-arrive) both; }
+.hr-bars .ov-vtip { top: auto; bottom: calc(100% + 6px); z-index: 2; }   /* above the bars, so the hour pointed at stays in view */
+.hr-avg { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--ink-2); pointer-events: none; }
+.hr-avg-name { position: absolute; right: 0; width: 52px; transform: translateY(50%); font-size: 13px; line-height: 1.25; color: var(--ink-2); }
+.hr-axis { display: flex; padding-right: 58px; margin-top: 5px; }
+.hr-axis span { flex: 1; min-width: 0; display: flex; justify-content: center; font-size: 12px; color: var(--muted); }
+.hr-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 13px; color: var(--ink-2); }
+.hr-key i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 /* Top pages (owner, 19 Dec 2026): one line per page, a long address ending in "…" (the full one on hover); on a phone
  * the address has its own line and its five figures sit under it. */
 .ov-pages { width: 100%; border-collapse: collapse; }
@@ -1696,14 +1704,12 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 }
 .ov-journey-sub { font-size: 15px; margin: 0 0 10px; }
 /* Best hours is its column's only card since "Best pages now" moved into Top pages (19 Dec 2026): it fills the column, its
- * day rows growing with it, so it ends level with the card beside it (owner rule of 24 Nov 2026) without blank space. */
+ * graph growing with it, so it ends level with the card beside it (owner rule of 24 Nov 2026) without blank space. */
 .ov-stack { gap: 18px; }
-.ov-stack > .ov-heat-card:last-child { display: flex; flex-direction: column; }
-.ov-stack > .ov-heat-card:last-child .heatmap-wrap { flex: 1 1 auto; display: flex; }
-.ov-stack > .ov-heat-card:last-child .heatmap { flex: 1 1 auto; }
-.ov-stack > .ov-heat-card:last-child .hm-row + .hm-row { flex: 1 1 auto; align-items: stretch; }
-.ov-stack > .ov-heat-card:last-child .hm-row + .hm-row .hm-d { align-self: center; }
-.ov-stack > .ov-heat-card:last-child .hm-row + .hm-row .hm-c { height: auto; min-height: 16px; }
+.ov-stack > .ov-hours-card:last-child { display: flex; flex-direction: column; }
+.ov-stack > .ov-hours-card:last-child .hr-plot { flex: 1 1 auto; min-height: 170px; height: auto; display: flex; }
+.ov-stack > .ov-hours-card:last-child .hr-bars { flex: 1; height: auto; }
+.ov-stack > .ov-hours-card:last-child .hr-col { height: auto; }
 .vital { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .vital-worse { color: var(--crit); }
 .ovbars { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 4px; align-items: end; height: 170px; margin-top: 14px; }
@@ -2903,7 +2909,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .pill, .act-label, .cro-cap, .chart .axis-text, .cro-vs-lines, .cro-fstep .prev em, .cro-bounce em,
   .age-body.compact .age-pct, .cro-side .k, .cro-side .facts span, .cro-band.hd, .cro-band .bar em,
   .cro-stat .s, .cro-hist-l, .cro-ibars div,
-  .ov-vtip, .ov-vdays span, .ov-bdays span, .ov-gends, .ov-gchip, .ov-vitals .k, .hm-d, .hm-h { font-size: 12px; }
+  .ov-vtip, .ov-vdays span, .ov-bdays span, .ov-gends, .ov-gchip, .ov-vitals .k { font-size: 12px; }
   .t th { font-size: 12.5px; }   /* table headings a little bigger since 11 Dec 2026 (owner) */
 
   /* Wide tables marked `sticky-first` (Ads campaigns, CBO health, ads): the name column stays in view while the rest

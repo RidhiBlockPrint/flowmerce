@@ -13,7 +13,7 @@ import { ExplainedError, Seg } from './cro';
 import { Skeleton } from './ui';
 import { BarList, LineChart } from './charts';
 import { fmtCompact, fmtDay, fmtInt } from '../lib/format';
-import { RATING, VITALS, plainVital, bestHours, conversionBand, conversionScale, fmtHour, groupStrip, heatLevel, journeyAnswer, money, pct, rangeDays, readable, stripReady, seriesOf } from '../lib/cro';
+import { RATING, VITALS, plainVital, HOUR_DAYS, conversionBand, conversionScale, fmtHour, groupStrip, hourRows, hourTime, journeyAnswer, money, pct, rangeDays, readable, stripReady, seriesOf } from '../lib/cro';
 
 /** Where the Visits note sits over a bar at `x`% across: from the left edge for bars in the left half, from the right
  *  edge for the rest, so on a narrow phone card its minimum width never pushes it past the card (owner, 8 Dec 2026). */
@@ -558,40 +558,50 @@ export function TopPagesCard({ q, to, onOpen }) {
 }
 
 /* ------------------------------------------------------------------ best hours */
-const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-/** Conversion by weekday and hour (store time) over the last 28 complete days, shaded against the average. */
-export function HeatmapCard({ q }) {
+/** When people buy, as a graph (owner, 30 Dec 2026; it was a weekday by hour grid): one bar per hour of the day over the
+ * last 28 complete days in store time, coloured against the average (the dashed line), with the best and the worst time
+ * above it. Pointing at an hour shows its figures. */
+export function HoursCard({ q }) {
+    const [pick, setPick] = useState('all');
+    const [hover, setHover] = useState(null);
     if (q.error) return <ExplainedError error={q.error} onRetry={q.reload}/>;
     const d = q.data;
     if (!d) return null;
     const byOrders = d.metric === 'orders';
-    const maxOrders = Math.max(1, ...d.cells.map((c) => c.orders));
-    const level = (c) => (byOrders ? (c.orders ? Math.min(4, Math.floor((c.orders / maxOrders) * 5)) : null) : heatLevel(c.cvr, d.average_cvr));
-    const best = byOrders ? [] : bestHours(d.cells, 3);
-    const at = (w, h) => d.cells[w * 24 + h];
-    const info = `Last ${d.days} complete days, store time. ${byOrders ? 'Orders placed per hour.' : 'Conversion per weekday-hour against the average; hours with under 20 sessions are left blank.'}`;
-    return (<section className="card ov-card ov-heat-card" aria-labelledby="ov-heat">
-      <div className="ov-card-head"><h2 id="ov-heat">Best hours to sell <InfoMark text={info}/></h2></div>
+    const { average, hours } = hourRows(d, HOUR_DAYS.find((x) => x.key === pick).days);
+    const text = (v) => (byOrders ? `${readableCount(v)} orders` : pct(v, 1));
+    const max = Math.max(average, ...hours.map((h) => h.value ?? 0)) || 1;
+    const times = [{ key: 'best', label: 'Best time', at: hourTime(hours, 1) }, { key: 'worst', label: 'Worst time', at: hourTime(hours, -1) }].filter((x) => x.at);
+    const span = (x) => `${fmtHour(x.from)}–${fmtHour(x.to)}`;
+    const s = hover === null ? null : hours[hover];
+    const info = `Last ${d.days} complete days, store time. ${byOrders ? 'Orders placed in each hour; for the best and worst time, orders per hour.' : 'Conversion rate in each hour: orders out of 100 sessions. An hour with too few sessions has no bar.'} Around average: within 15% of it.`;
+    return (<section className="card ov-card ov-hours-card" aria-labelledby="ov-hours">
+      <div className="ov-card-head" style={{ flexWrap: 'wrap' }}><h2 id="ov-hours">Best hours to sell <InfoMark text={info}/></h2>
+        <Seg label="Which days" options={HOUR_DAYS} value={pick} onChange={(v) => { setPick(v); setHover(null); }}/></div>
       {d.note ? <div className="muted xs" style={{ marginBottom: 8 }}>{d.note}</div> : null}
-      {best.length ? <div className="small" style={{ marginBottom: 8 }}>Best: {best.map((c) => `${DAY_NAMES[c.weekday]} ${fmtHour(c.hour)} (${pct(c.cvr, 1)})`).join(' · ')}{d.average_cvr !== null ? <span className="muted"> · average {pct(d.average_cvr)}</span> : null}</div> : null}
-      <div className="heatmap-wrap">
-        <div className="heatmap" role="img" aria-label={byOrders ? 'Orders by weekday and hour' : 'Conversion by weekday and hour'}>
-          <div className="hm-row"><span className="hm-d"/>{Array.from({ length: 24 }, (_, h) => <span key={h} className="hm-h">{h % 3 === 0 ? h : ''}</span>)}</div>
-          {DAY_NAMES.map((day, w) => (<div key={day} className="hm-row">
-            <span className="hm-d">{day}</span>
-            {Array.from({ length: 24 }, (_, h) => {
-                const c = at(w, h);
-                const lvl = c ? level(c) : null;
-                const tip = c ? `${day} ${fmtHour(h)}: ${byOrders ? `${c.orders} orders` : `${fmtInt(c.sessions)} sessions, ${c.cvr === null ? 'too few for a rate' : `conversion rate ${pct(c.cvr)}`}`}` : '';
-                return <span key={h} className={`hm-c${lvl === null ? '' : ` h${lvl}`}`} title={tip}/>;
-            })}
-          </div>))}
+      {times.length ? (<>
+        <div className="hr-times">{times.map((x) => (<div key={x.key} className={`hr-time ${x.key}`}>
+          <span>{x.label}</span><b className="num">{span(x.at)}</b><span className="num">{text(x.at.value)}{byOrders ? ' an hour' : ' buy'}</span></div>))}</div>
+        <div className="hr-plot" role="img" onMouseLeave={() => setHover(null)}
+          aria-label={`${byOrders ? 'Orders' : 'Conversion rate'} by hour of the day. ${times.map((x) => `${x.label} ${span(x.at)}, ${text(x.at.value)}`).join('. ')}. Average ${text(average)}.`}>
+          <div className="hr-bars">
+            {hours.map((h) => (<span key={h.hour} className={`hr-col${hover === h.hour ? ' on' : ''}`} onMouseEnter={() => setHover(h.hour)}>
+              <span className={`hr-bar z-${h.band ?? 'none'}`} style={{ height: `${((h.value ?? 0) / max) * 100}%` }}/></span>))}
+            <span className="hr-avg" style={{ bottom: `${(average / max) * 100}%` }}/>
+            {s ? (<div className="ov-vtip" style={tipSide(((hover + 0.5) / 24) * 100)}>
+              <b>{fmtHour(s.hour)}–{fmtHour((s.hour + 1) % 24)}</b>
+              {byOrders ? `${fmtInt(s.orders)} orders` : <>{s.value === null ? 'Too few sessions for a rate' : `Conversion rate ${pct(s.value)}`}<br/>{fmtInt(s.orders)} orders · {fmtInt(s.sessions)} sessions</>}
+            </div>) : null}
+          </div>
+          <span className="hr-avg-name" style={{ bottom: `${(average / max) * 100}%` }}>average<br/><b className="num">{byOrders ? readableCount(average) : pct(average, 1)}</b></span>
         </div>
-      </div>
-      <div className="hm-legend muted xs"><span className="hm-c h0"/>{byOrders ? 'fewest' : 'well below'}<span className="hm-c h2"/>{byOrders ? '' : 'average'}<span className="hm-c h4"/>{byOrders ? 'most orders' : 'well above'}</div>
+        <div className="hr-axis">{hours.map((h) => <span key={h.hour}>{h.hour % 3 === 0 ? h.hour : ''}</span>)}</div>
+        <div className="hr-key"><span><i className="z-high"/>Above average</span><span><i className="z-mid"/>Average</span><span><i className="z-low"/>Below average</span></div>
+      </>) : <div className="muted small">Too few sessions to compare the hours yet.</div>}
     </section>);
 }
+/** A count with one decimal only when it has one: 12, 3.5. */
+const readableCount = (v) => String(Math.round(v * 10) / 10);
 
 /* ------------------------------------------------------------------ order value and channels */
 /** Average order value by day (against the days before) and sales by sales channel, from Shopify's sales report. */

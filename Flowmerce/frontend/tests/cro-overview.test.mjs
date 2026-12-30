@@ -91,12 +91,11 @@ test('Shopper journey: the Impressions step comes first, only when the answer is
     const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
     assert.match(css, /\.ov-stack \{ gap: 18px; \}/);
     // alone in its column (Best pages now moved into Top pages, 19 Dec 2026) it grows, and its day rows grow with it (reviewer, 17 Dec 2026)
-    assert.match(css, /\.ov-stack > \.ov-heat-card:last-child \.hm-row \+ \.hm-row \{ flex: 1 1 auto; align-items: stretch; \}/);
-    assert.match(css, /\.ov-stack > \.ov-heat-card:last-child \.hm-row \+ \.hm-row \.hm-c \{ height: auto; min-height: 16px; \}/);
-    assert.match(css, /\.ov-stack > \.ov-heat-card:last-child \.heatmap-wrap \{ flex: 1 1 auto; display: flex; \}/);
-    assert.doesNotMatch(css, /\.ov-heat-card \{|\.ov-two > \.ov-heat-card/);   // not stretched, not cut short
-    assert.doesNotMatch(css, /\.ov-heat-card \.hm-row \+ \.hm-row/);
-    assert.match(css, /\.hm-c \{ display: block; height: 16px;/);
+    assert.match(css, /\.ov-stack > \.ov-hours-card:last-child \.hr-plot \{ flex: 1 1 auto; min-height: 170px; height: auto; display: flex; \}/);
+    assert.doesNotMatch(css, /\.ov-hours-card \{|\.ov-two > \.ov-hours-card/);   // not stretched, not cut short
+    // the hour numbers stand under their bars: both leave the same space for the average's name
+    assert.equal(css.match(/\.hr-plot \{[^}]*padding-right: (\d+)px/)[1], css.match(/\.hr-axis \{[^}]*padding-right: (\d+)px/)[1]);
+    assert.doesNotMatch(css, /\.hm-|\.heatmap/);
     // no figure from any source (Google not in yet, Meta not read): a dash, not a 0
     assert.match(src, /export const seenCount = \(s\) => \(s\.sources\.some\(\(x\) => x\.read && !notInYet\(x, s\)\) \? fmtInt\(s\.impressions\) : '—'\);/);
     assert.equal(src.match(/count=\{seenCount\(seen\)\}/g).length, 2);   // the CRO page's box and Home's
@@ -164,7 +163,7 @@ test('Top pages: one table, Most visited and Best converting, five pages each (o
     assert.match(styles, /\.ov-pages tr > :first-child \{ grid-column: 1 \/ -1; \}/);
     assert.match(styles, /\.ov-page-path \{ max-width: none; white-space: normal; overflow-wrap: anywhere; \}/);
     const page = readFileSync(new URL('../src/views/Cro.jsx', import.meta.url), 'utf8');
-    assert.match(page, /<div className="col ov-stack"><HeatmapCard q=\{heat\}\/><\/div>\r?\n\s*<TrendsRow q=\{trends\}\/>/);
+    assert.match(page, /<div className="col ov-stack"><HoursCard q=\{heat\}\/><\/div>\r?\n\s*<TrendsRow q=\{trends\}\/>/);
     assert.doesNotMatch(page, /BestPagesCard|LandingBounceCard|best-pages|\/cro\/best/);
     resetDemo();
     const r = await demoRequest('GET', '/cro/landing-bounce?brand=ridhi');

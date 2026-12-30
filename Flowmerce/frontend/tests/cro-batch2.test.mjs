@@ -3,7 +3,7 @@
 // and the demo answers for the new /api/cro/... routes (same shapes as modules/cro/api.py).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RATING, TABS, VITALS, bestHours, fmtHour, fmtVital, heatLevel, readable } from '../src/lib/cro.js';
+import { RATING, TABS, HOUR_DAYS, VITALS, fmtHour, fmtVital, heatLevel, hourRows, hourTime, readable } from '../src/lib/cro.js';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
 const get = (p) => demoRequest('GET', p);
@@ -31,15 +31,50 @@ test('heat levels compare a cell with the average; too few visits stay blank', (
     assert.deepEqual([0.5, 1.5, 2, 2.8, 4].map((v) => heatLevel(v, 2)), [0, 1, 2, 3, 4]);
 });
 
-test('best hours skip cells without a rate and break ties by visits', () => {
-    const cells = [
-        { weekday: 0, hour: 9, cvr: 3, sessions: 50 },
-        { weekday: 1, hour: 20, cvr: 3, sessions: 90 },
-        { weekday: 2, hour: 3, cvr: null, sessions: 4 },
-        { weekday: 3, hour: 12, cvr: 1, sessions: 400 },
-    ];
-    assert.deepEqual(bestHours(cells, 2).map((c) => c.weekday), [1, 0]);
-    assert.deepEqual(bestHours(undefined), []);
+/** A week of cells: `rate` and `sessions` by (weekday, hour). */
+const week = (rate, sessions = () => 100) => ({ metric: 'cvr', cells: Array.from({ length: 168 }, (_, i) => {
+    const weekday = Math.floor(i / 24), hour = i % 24, s = sessions(weekday, hour);
+    return { weekday, hour, sessions: s, orders: (s * rate(weekday, hour)) / 100 };
+}) });
+const ALL = HOUR_DAYS[0].days;
+
+test('the hours add up the chosen weekdays; the bands are against the average', () => {
+    const { average, hours } = hourRows(week((w, h) => (h >= 19 && h <= 22 ? 4 : h < 7 ? 1 : 2)), ALL);
+    assert.equal(hours.length, 24);
+    assert.ok(Math.abs(average - (4 * 4 + 7 * 1 + 13 * 2) / 24) < 1e-9);
+    assert.equal(hours[20].sessions, 700);
+    assert.deepEqual([hours[3].band, hours[12].band, hours[20].band], ['low', 'mid', 'high']);
+    const weekend = hourRows(week((w) => (w >= 5 ? 3 : 1)), HOUR_DAYS[2].days);
+    assert.ok(Math.abs(weekend.average - 3) < 1e-9 && weekend.hours[0].sessions === 200);
+});
+
+test('an hour with too few sessions has no rate and is never the best or worst', () => {
+    // hour 4: 19 sessions a weekday and a wild rate; 20 a weekday is enough
+    const few = hourRows(week((w, h) => (h === 4 ? 50 : h === 9 ? 3 : 2), (w, h) => (h === 4 ? 19 : 20)), ALL);
+    assert.deepEqual([few.hours[4].value, few.hours[4].band], [null, null]);
+    assert.notEqual(few.hours[5].value, null);
+    assert.equal(hourTime(few.hours, 1).from, 9);
+    const none = hourRows(week(() => 2, () => 0), ALL);
+    assert.equal(none.average, 0);
+    assert.equal(hourTime(none.hours, 1), null);
+});
+
+test('best and worst time: the whole run of hours, also over midnight; one hour when it is only about average', () => {
+    const time = (rate, want) => { const t = hourTime(hourRows(week(rate), ALL).hours, want); return t && [t.from, t.to, Math.round(t.value * 100) / 100]; };
+    const day = (w, h) => (h >= 19 && h <= 22 ? 4 : h < 7 ? 1 : 2);
+    assert.deepEqual(time(day, 1), [19, 23, 4]);
+    assert.deepEqual(time(day, -1), [0, 7, 1]);
+    assert.deepEqual(time((w, h) => (h >= 22 || h < 2 ? 4 : 2), 1), [22, 2, 4]);   // 22:00 to 02:00
+    assert.deepEqual(time((w, h) => (h === 23 ? 4 : 2), 1), [23, 0, 4]);
+    assert.deepEqual(time((w, h) => (h === 10 ? 2.1 : 2), 1), [10, 11, 2.1]);   // a flat day: no long "best time"
+    assert.equal(time(() => 2, 1), null);   // all the same: no best, no worst
+});
+
+test('without Shopify\'s hourly visits the graph shows orders', () => {
+    const { average, hours } = hourRows({ metric: 'orders', cells: week(() => 0).cells.map((c) => ({ ...c, sessions: 0, orders: c.hour === 20 ? 5 : 1 })) }, ALL);
+    assert.deepEqual([hours[20].value, hours[0].value], [35, 7]);
+    assert.ok(Math.abs(average - (35 + 23 * 7) / 24) < 1e-9);
+    assert.deepEqual(hourTime(hours, 1), { from: 20, to: 21, value: 35 });
     assert.equal(fmtHour(7), '07:00');
 });
 

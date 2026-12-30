@@ -18,7 +18,7 @@ import { LineChart } from '../components/charts';
 import { CroEmpty, CroGate, ExplainedError, KpiTile, RangeBar, Seg } from '../components/cro';
 import { RingBody } from '../components/dash';
 import { Gauge } from '../components/motion';
-import { DayStrip, GaugeCard, HealthTile, HeatmapCard, InfoMark, JourneyCard, OrdersCard, SalesTile, TopPagesCard, TrendsRow, VisitsCard } from '../components/croOverview';
+import { DayStrip, GaugeCard, HealthTile, HoursCard, InfoMark, JourneyCard, OrdersCard, SalesTile, TopPagesCard, TrendsRow, VisitsCard } from '../components/croOverview';
 import { FunnelByPage, LandingCompare, PageDive, PagesDaily } from '../components/croLanding';
 import { ComparedWith, PageGrid, StepCards, WhyCard } from '../components/croDropPoints';
 import { ComparePicker, DateRangePicker } from '../components/croDates';
@@ -225,8 +225,8 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
       {q.error ? journey : null}
       <TopPagesCard q={bounce} to={rq.to} onOpen={() => onTab('landing')}/>
       <div className="ov-two">
-        {/* Best hours' day rows grow so the card ends level with Average order beside it. */}
-        <div className="col ov-stack"><HeatmapCard q={heat}/></div>
+        {/* Best hours' graph grows so the card ends level with Average order beside it. */}
+        <div className="col ov-stack"><HoursCard q={heat}/></div>
         <TrendsRow q={trends}/>
       </div>
       <Card title="Monthly goal">

@@ -491,9 +491,52 @@ export function heatLevel(cvr, avg) {
     return r < 0.5 ? 0 : r < 0.85 ? 1 : r < 1.15 ? 2 : r < 1.5 ? 3 : 4;
 }
 
-/** The best weekday-hours by conversion (cells with a rate only), best first. */
-export function bestHours(cells, n = 3) {
-    return (cells ?? []).filter((c) => c.cvr !== null && c.cvr !== undefined).sort((a, b) => b.cvr - a.cvr || b.sessions - a.sessions).slice(0, n);
+/* "Best hours to sell" as a graph (owner, 30 Dec 2026): one bar per hour of the day, all chosen weekdays added up. */
+/** Which weekdays (0 = Monday) the graph adds up. */
+export const HOUR_DAYS = [
+    { key: 'all', label: 'All days', days: [0, 1, 2, 3, 4, 5, 6] },
+    { key: 'week', label: 'Mon–Fri', days: [0, 1, 2, 3, 4] },
+    { key: 'weekend', label: 'Sat–Sun', days: [5, 6] },
+];
+const HOUR_MIN_SESSIONS = 20;   // per weekday added up: the server's own limit for one weekday-hour (cro/traffic.py)
+
+/**
+ * The 24 hours of `heat` (/cro/buy-heatmap) for some weekdays: { average, hours: [{ hour, sessions, orders, value, band }] }.
+ * `value` is the conversion rate, null with too few sessions; when Shopify's hourly visits could not be read
+ * (metric "orders") it is the orders placed. `band` against the average: low (under 85%), mid, high (115% or more).
+ */
+export function hourRows(heat, days) {
+    const byOrders = heat.metric === 'orders';
+    const hours = Array.from({ length: 24 }, (_, hour) => {
+        const cells = heat.cells.filter((c) => c.hour === hour && days.includes(c.weekday));
+        const add = (k) => cells.reduce((t, c) => t + (c[k] || 0), 0);
+        const sessions = add('sessions'), orders = add('orders');
+        return { hour, sessions, orders, value: byOrders ? orders : sessions >= HOUR_MIN_SESSIONS * days.length ? (orders / sessions) * 100 : null };
+    });
+    const total = (k) => hours.reduce((t, h) => t + h[k], 0);
+    const average = byOrders ? total('orders') / 24 : total('sessions') ? (total('orders') / total('sessions')) * 100 : 0;
+    const band = (v) => (v === null || !average ? null : v / average < 0.85 ? 'low' : v / average < 1.15 ? 'mid' : 'high');
+    return { average, hours: hours.map((h) => ({ ...h, band: band(h.value) })) };
+}
+
+/**
+ * The best (`want` 1) or worst (-1) time of the day: the hour with the highest or lowest value and the hours beside it
+ * in the same band, also across midnight: { from, to, value }, `to` being the hour it ends. An hour that is only about
+ * average stands alone. null when no hour has a value, or when all are the same.
+ */
+export function hourTime(rows, want) {
+    const known = rows.filter((h) => h.value !== null);
+    if (!known.length || known.every((h) => h.value === known[0].value)) return null;
+    const top = known.reduce((a, b) => ((b.value - a.value) * want > 0 || (b.value === a.value && b.sessions > a.sessions) ? b : a));
+    const same = (h) => rows[(h + 24) % 24].band === top.band;
+    let from = top.hour, n = 1;
+    if (top.band === (want > 0 ? 'high' : 'low')) {
+        while (n < 24 && same(from - 1)) { from -= 1; n += 1; }
+        while (n < 24 && same(from + n)) n += 1;
+    }
+    const run = Array.from({ length: n }, (_, i) => rows[(from + i + 24) % 24]);
+    const add = (k) => run.reduce((t, h) => t + h[k], 0);
+    return { from: (from + 24) % 24, to: (from + n + 24) % 24, value: add('sessions') ? (add('orders') / add('sessions')) * 100 : add('orders') / n };
 }
 
 /* ------------------------------------------------------------------ drop points */

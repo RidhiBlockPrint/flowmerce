@@ -14,6 +14,9 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   its figures cover other days, for example when today is not complete yet. "Today is still running" stays.
 - Overview > Orders: the colour key and block size are behind the info mark, and the day letters now stand under their own columns
   (they were set wider than the columns).
+- Overview > Best hours to sell is a graph (owner): one bar per hour, green above, yellow around and red below the average (dashed
+  line), with the best and the worst time in two boxes above it, and All days, Mon–Fri or Sat–Sun. It replaces the weekday by hour
+  grid; same request and figures.
 - "Do not add a new discount for now" says the result first (sales per visit now and before), then the discounts given.
 - Kept on the page: Claude's whole plan summary (it warns there about too few orders), "Manager must say yes first", "Do this first", "not checked since", errors and missing-data notices.
   Same requests and figures; no SQL, no setting. Way back: revert the change.
