@@ -56,6 +56,30 @@ test('sentences that repeat or explain are not on the page', () => {
         assert.ok(!page.includes(gone), gone);
 });
 
+test('the chosen days are said once: on the picker, and again only where a report has other days', () => {
+    const bar = comp('cro').match(/export function RangeBar[\s\S]*?\n\}/)[0];
+    assert.doesNotMatch(bar, /fmtDate|rangeDays/);
+    assert.match(bar, /value\.to >= today \? <div className="muted small">Today is still running/);
+    assert.match(comp('croDates'), /title=\{fmtSpan\(value\.from, value\.to\)\}/);   // the exact dates stay one hover away
+    assert.doesNotMatch(cro, /period_label/);
+    assert.equal(cro.match(/<WindowNote [^>]*extra=/g).length, 1);   // Sales says other days in its first card only
+    assert.match(cro, /const context = d\.window\.to === rq\.to \? null : /);
+    assert.match(cro, /\{d\.window\.to === to \? null : <span className="cro-ctx">/);
+    assert.match(cro, /differs \? `Shopify figures for \$\{span\(w\.from, w\.to\)\} \(today is not complete yet\)`/);
+    assert.match(comp('croOverview'), /d\.window && d\.window\.to !== to \? <p/);
+    assert.match(comp('croJourney'), /sub=\{j\.period\.from === rq\.from && j\.period\.to === rq\.to \? null : /);
+});
+
+test('Orders: the day letters stand under their own columns, also in the small top row', () => {
+    const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
+    const px = (sel, prop) => css.match(new RegExp(`(?:^|[}\\n] ?)${sel.replaceAll('.', '\\.')} \\{[^}]*\\b${prop}: (\\d+)px`))?.[1];
+    for (const top of ['', '.ov-trio ']) {
+        assert.ok(px(`${top}.ov-bcol`, 'width'), top);
+        assert.equal(px(`${top}.ov-bdays span`, 'width'), px(`${top}.ov-bcol`, 'width'));
+        assert.equal(px(`${top}.ov-bdays`, 'gap'), px(`${top}.ov-blocks`, 'gap'));
+    }
+});
+
 test('the explanations are kept behind info marks, not lost', () => {
     assert.match(comp('croHomepage'), /<InfoMark text="Each change is checked for 14 days[^"]*is not a fair test/);
     assert.match(comp('croPageChanges'), /<InfoMark text=\{`Each page we changed[^`]*is not a fair test/);

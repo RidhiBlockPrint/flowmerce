@@ -211,7 +211,7 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
             return (<>
               <DayStrip days={stripDays} startsOn={stripSales.data?.from} from={rq.from} to={rq.to} scale={scale} onPick={onPickDay} unit={unit} today={today} onUnit={onUnit}/>
               {/* the cards sit right under their date line (owner, 16 Dec 2026: "a little higher") */}
-              <div className="muted small" style={{ marginBottom: -10 }}>{d.period_label} · {d.timezone} time{d.health.last_order_at ? ` · last order ${timeAgo(d.health.last_order_at)}` : ''}</div>
+              <div className="muted small" style={{ marginBottom: -10 }}>{d.timezone} time{d.health.last_order_at ? ` · last order ${timeAgo(d.health.last_order_at)}` : ''}</div>
               {journey}
               <div className="ov-trio">
                 <div className="ov-side"><SalesTile q={breakdown} onOpen={() => onTab('sales')}/><OrdersCard block={d.metrics.orders} days={days}/></div>
@@ -223,7 +223,7 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
         }}
       </CroGate>
       {q.error ? journey : null}
-      <TopPagesCard q={bounce} onOpen={() => onTab('landing')}/>
+      <TopPagesCard q={bounce} to={rq.to} onOpen={() => onTab('landing')}/>
       <div className="ov-two">
         {/* Best hours' day rows grow so the card ends level with Average order beside it. */}
         <div className="col ov-stack"><HeatmapCard q={heat}/></div>
@@ -608,15 +608,18 @@ function SegmentCard({ rq, dimension, title, q: given }) {
 }
 
 /* ------------------------------------------------------------------ shared bits for Shopify session reports */
-/** What a Shopify session report is compared with, and its days when they differ from the range (today left out). */
+/** The days of a Shopify session report, only when they differ from the range above (today left out), or that there is
+ * nothing to compare with. The same days are not said again (owner, 30 Dec 2026: a date once, where it is needed). */
 function WindowNote({ w, to, extra }) {
     if (!w) return null;
     const span = (a, b) => (a === b ? fmtDate(a) : `${fmtDate(a)} – ${fmtDate(b)}`);
+    const differs = w.to !== to;
     const parts = [
-        w.to !== to ? `Shopify figures for ${span(w.from, w.to)} (today is not complete yet)` : null,
-        w.base_from ? `compared with ${span(w.base_from, w.base_to)}` : 'no comparison',
+        differs ? `Shopify figures for ${span(w.from, w.to)} (today is not complete yet)` : null,
+        !w.base_from ? 'no comparison' : differs ? `compared with ${span(w.base_from, w.base_to)}` : null,
         extra,
     ].filter(Boolean);
+    if (!parts.length) return null;
     const text = parts.join(' · ');
     return <div className="muted small">{text.charAt(0).toUpperCase() + text.slice(1)}</div>;
 }
@@ -811,7 +814,7 @@ function LandingReport({ rq, part, onOpen }) {
           const flagged = d.pages.filter((p) => p.bounce_flag);
           const judged = d.pages.filter((p) => !p.too_few_sessions).length;
           const top = d.pages[0];
-          const context = <div className="cro-ctx"><b>Showing: {fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b>{d.window.base_from ? <span className="muted"> · vs {fmtDate(d.window.base_from)} – {fmtDate(d.window.base_to)}</span> : null}</div>;
+          const context = d.window.to === rq.to ? null : <div className="cro-ctx"><b>Showing: {fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b>{d.window.base_from ? <span className="muted"> · vs {fmtDate(d.window.base_from)} – {fmtDate(d.window.base_to)}</span> : null}</div>;
           if (part === 'segments') {
               return (<>
                 {context}
@@ -1245,7 +1248,7 @@ function ProductsTab({ rq }) {
     const [group, setGroup] = useState(null);
     return (<CroGate query={q}>
       {(d) => (d.products.length ? (<>
-        <ProductSources d={d}/>
+        <ProductSources d={d} to={rq.to}/>
         <GroupsCard d={d} group={group} onGroup={setGroup}/>
         {d.groups?.fix_first.length ? <FixFirstCard g={d.groups}/> : null}
         <div className="cro-two-wide">
@@ -1258,13 +1261,13 @@ function ProductsTab({ rq }) {
     </CroGate>);
 }
 
-/** Which days, and where each kind of figure comes from. */
-function ProductSources({ d }) {
+/** Where each kind of figure comes from, and its days when they differ from the range above. */
+function ProductSources({ d, to }) {
     const v = d.views;
     const views = d.views_source !== 'ga4' ? 'Views: GA4 not available'
         : v.state === 'ready' ? `Views and add-to-carts: GA4 · ${v.days} of ${v.window_days} days` : `Views: GA4 · ${v.days} of ${v.window_days} days so far`;
     return (<div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-      <span className="cro-ctx"><b>Showing: {fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b><span className="muted"> · complete days</span></span>
+      {d.window.to === to ? null : <span className="cro-ctx"><b>Showing: {fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b><span className="muted"> · complete days</span></span>}
       <span className="lane-chip plain">{d.sales_source === 'shopify' ? 'Sales, orders, refunds: Shopify' : 'Sales: the order copy (Shopify’s report did not answer)'}</span>
       <span className={`lane-chip ${v.state === 'ready' ? 'lane-research' : 'plain'}`}>{views}</span>
     </div>);
@@ -1417,7 +1420,7 @@ function SalesTab({ rq }) {
         <CroGate query={q}>
           {(d) => (<>
             <div className="table-wrap"><table className="t compact">
-              <thead><tr><th>{d.period_label}</th><th className="r">Amount</th><th className="r">Comparison</th><th className="r">Change</th></tr></thead>
+              <thead><tr><th>Sales</th><th className="r">Amount</th><th className="r">Comparison</th><th className="r">Change</th></tr></thead>
               <tbody>{d.rows.map((r) => (<tr key={r.key}><td>{r.key === 'total' ? <b>{r.label}</b> : r.label}</td><td className="r">{r.key === 'total' ? <b>{money(r.value)}</b> : money(r.value)}</td>
                 <td className="r muted">{money(r.baseline_value)}</td><td className="r">{r.too_early ? <span className="muted">too early</span> : signedPct(r.change_pct)}</td></tr>))}</tbody>
             </table></div>
@@ -1427,7 +1430,6 @@ function SalesTab({ rq }) {
       <Card title={<>Order health <InfoMark text="A rising refund or cancellation rate often points to checkout, payment or trust problems."/></>}>
         <CroGate query={health} rows={3}>
           {(h) => (<>
-            <div className="muted small">{h.period_label}</div>
             <RingBody total={h.total_orders} centerLabel="orders" compact segments={[
                 { key: 'paid', name: 'Paid', value: h.paid.count, color: 'var(--ok)' },
                 { key: 'refunded', name: 'Refunded', value: h.refunded.count, color: 'var(--warn)' },
@@ -1566,7 +1568,7 @@ function NewReturningCard({ d }) {
       </div>
     </div>);
     return (<Card title={<>New vs returning customers <InfoMark text="Shopify decides who is new or returning; Flowmerce reads nothing about the customer."/></>}>
-      <WindowNote w={d.window} to={d.to} extra={`${fmtInt(nr.orders)} orders`}/>
+      <div className="muted small">{fmtInt(nr.orders)} orders</div>
       {nr.orders ? (<>
         <div className="cro-stack mt-8" role="img" aria-label={`${pct(nr.new.share_of_orders, 1)} of orders from new customers`}><i className="new" style={{ width: `${nr.new.share_of_orders ?? 0}%` }}/><i className="ret" style={{ width: `${nr.returning.share_of_orders ?? 0}%` }}/></div>
         <div className="cro-legend"><span><i className="new"/>New {pct(nr.new.share_of_orders, 1)}</span><span><i className="ret"/>Returning {pct(nr.returning.share_of_orders, 1)}{prev ? ` (${pct(prev.returning.share_of_orders, 1)} before)` : ''}</span></div>

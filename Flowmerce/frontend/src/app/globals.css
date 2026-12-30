@@ -1480,18 +1480,15 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ov-trio .ov-well { padding: 8px 10px; }
 .ov-trio .ov-well b { font-size: 19px; }
 .ov-trio .ov-vbars { height: 90px; }
-.ov-trio .ov-key { margin-top: 10px; }
 .ov-trio .ov-blocks { height: 100px; gap: 4px; }
 .ov-trio .ov-bcol { gap: 3px; width: 16px; }
+.ov-trio .ov-bdays { gap: 4px; } .ov-trio .ov-bdays span { width: 16px; }
 .ov-trio .ov-blk { width: 16px; height: 7px; border-radius: 3px; }
 .ov-trio .ov-money { grid-template-columns: 90px minmax(0, 1fr); margin-top: 8px; }
 .ov-trio .ov-money svg { width: 90px; height: 90px; }
 .ov-trio .ov-vitals { margin-top: 4px; }
 .ov-trio .ov-vitals svg { width: 42px; height: 42px; }
 .ov-orders { display: flex; justify-content: space-between; gap: 14px; align-items: flex-end; }
-.ov-key { margin-top: 16px; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
-.ov-key i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
-.ov-key .b-now { background: var(--info); } .ov-key .b-before { background: var(--blue-mid); }
 .ov-blocks { display: flex; gap: 5px; align-items: flex-end; height: 150px; }
 .ov-bcol { display: flex; flex-direction: column-reverse; gap: 4px; width: 20px; }
 .ov-blk { width: 20px; height: 11px; border-radius: 4px; background: var(--blue-mid); animation: chip-pop 0.3s cubic-bezier(0.2, 0.7, 0.2, 1.3) both; }

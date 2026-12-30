@@ -7,7 +7,7 @@ import { CountUp } from './motion';
 import { BRAND_COLOR } from './metrics';
 import { ComparePicker, DateRangePicker } from './croDates';
 import { Button, Card, Empty, ErrorState, LoadingBlock } from './ui';
-import { explainError, money, pct, rangeDays, signedPct } from '../lib/cro';
+import { explainError, money, pct, signedPct } from '../lib/cro';
 import { useApi, qs } from '../lib/api';
 import { fmtDate, fmtInt, timeAgo } from '../lib/format';
 
@@ -86,18 +86,15 @@ export function CroEmpty({ title, children, icon = 'inbox' }) {
 /* ------------------------------------------------------------------ date range */
 /** The date range and its comparison, picked like in Shopify Analytics (components/croDates.jsx). `value` is
  * { r, from, to, cmp, cfrom }; onChange gets { r, from, to } from the date picker or { cmp, cfrom } from the
- * comparison picker. `tab` names a tab with its own days (lib/cro.js TAB_DATES). */
+ * comparison picker. `tab` names a tab with its own days (lib/cro.js TAB_DATES). The days are said once, on the button
+ * (owner, 30 Dec 2026); their exact dates are its hover text and inside the picker. */
 export function RangeBar({ value, onChange, today, tab }) {
-    const n = rangeDays(value.from, value.to);
     return (<div className="col" style={{ gap: 6 }}>
       <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
         <DateRangePicker value={value} today={today} onChange={onChange} tab={tab}/>
         <ComparePicker range={value} value={{ cmp: value.cmp, cfrom: value.cfrom }} onChange={onChange} tab={tab}/>
       </div>
-      <div className="muted small">
-        {n === 1 ? fmtDate(value.from) : `${fmtDate(value.from)} – ${fmtDate(value.to)} · ${n} days`}
-        {value.to >= today ? ' · today is still running' : ''}
-      </div>
+      {value.to >= today ? <div className="muted small">Today is still running</div> : null}
     </div>);
 }
 

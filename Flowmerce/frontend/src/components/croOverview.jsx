@@ -190,15 +190,12 @@ export function OrdersCard({ block, days }) {
     const max = Math.max(1, ...last.map((d) => d.orders || 0));
     const unit = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find((u) => max / u <= 10) ?? Math.ceil(max / 10);
     return (<section className="card ov-card" aria-labelledby="ov-orders">
-      <div className="ov-card-head"><h2 id="ov-orders">Orders <InfoMark text="Orders placed in the chosen days"/></h2></div>
+      <div className="ov-card-head"><h2 id="ov-orders">Orders <InfoMark text={`Orders placed in the chosen days. The blocks are the last ${last.length} days, the last one dark; 1 block is about ${fmtInt(unit)} ${unit === 1 ? 'order' : 'orders'}.`}/></h2></div>
       <div className="ov-orders">
         <div>
           <div className="ov-big num">{block?.value === null || block?.value === undefined ? '—' : <CountUp value={fmtInt(block.value)}/>}</div>
           <div style={{ marginTop: 8 }}><ChangeChip block={block}/></div>
           {changeOf(block) !== null ? <div className="muted xs" style={{ marginTop: 4 }}>{block.baseline_label}</div> : null}
-          <div className="ov-key col">
-            <span><i className="b-now"/>Last day</span><span><i className="b-before"/>Days before</span><span>1 block ≈ {fmtInt(unit)} {unit === 1 ? 'order' : 'orders'}</span>
-          </div>
         </div>
         <div>
           <div className="ov-blocks" aria-label={`Orders per day, last ${last.length} days`}>
@@ -520,7 +517,7 @@ const ChangeText = ({ v }) => (v === null || v === undefined ? <span className="
  * On a phone each page's address has its own line above its figures (.ov-pages in globals.css).
  * Error strategy: the reports failing shows here with a Retry; the days before failing shows the pages without changes.
  */
-export function TopPagesCard({ q, onOpen }) {
+export function TopPagesCard({ q, to, onOpen }) {
     const [list, setList] = useState('top');
     if (q.error) return <ExplainedError error={q.error} onRetry={q.reload}/>;
     const d = q.data;
@@ -532,7 +529,7 @@ export function TopPagesCard({ q, onOpen }) {
       <div className="ov-card-head" style={{ flexWrap: 'wrap' }}>
         <h2 id="ov-top-pages">Top pages <InfoMark text={`The pages where visitors land, complete days only. ${d.bounce_definition} Change: the conversion rate against the days before, in points. ▲ in red: bounce rate up ${d.bounce_flag_pts}+ points. Best converting: pages with at least ${fmtInt(d.min_sessions)} sessions.`}/></h2>
         <Seg label="Which pages" options={PAGE_LISTS} value={list} onChange={setList}/></div>
-      {d.window ? <p className="muted" style={{ ...BOUNCE_TEXT, margin: '0 0 8px' }}>{daysText(d.window.from, d.window.to)}{d.window.base_from ? ` vs ${daysText(d.window.base_from, d.window.base_to)}` : ''}</p> : null}
+      {d.window && d.window.to !== to ? <p className="muted" style={{ ...BOUNCE_TEXT, margin: '0 0 8px' }}>{daysText(d.window.from, d.window.to)}{d.window.base_from ? ` vs ${daysText(d.window.base_from, d.window.base_to)}` : ''}</p> : null}
       {d.errors?.pages_prev ? <p style={{ ...BOUNCE_TEXT, margin: '0 0 8px' }}>No change shown: Shopify did not answer. Try again in a minute.</p> : null}
       <p style={{ ...BOUNCE_TEXT, margin: '0 0 10px' }}>
         Store bounce rate <b style={{ fontSize: 22 }}>{pct(a.bounce_rate, 1)}</b>
