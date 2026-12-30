@@ -2,6 +2,16 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-30 (CRO > Overview: a clean Shopper journey)
+
+### Changed
+- The Shopper journey starts with the answer in one line ("Out of 100 visitors, 6 add to cart and about 3 buy. Biggest loss: ...").
+  Every box has the same four lines, so counts, bars and notes line up; one bar colour, and red only on the step that loses the most.
+- Every loss reads "N left". The Impressions box is dashed (it is before the store) and its bar shows its real share, where it was
+  always full. The Google and Meta split is behind the title's info mark; the box still says so when a source is late or not read.
+- Under 100 visits the line gives the real counts. On a narrow card the boxes go two by two. Home's small journey looks as before.
+  Same requests and figures; no SQL, no setting. Way back: revert the change.
+
 ## 2026-12-25 (CRO > Page attention for someone who knows nothing about it)
 
 ### Changed

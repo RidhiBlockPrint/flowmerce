@@ -13,7 +13,7 @@ import { ExplainedError, Seg } from './cro';
 import { Skeleton } from './ui';
 import { BarList, LineChart } from './charts';
 import { fmtCompact, fmtDay, fmtInt } from '../lib/format';
-import { RATING, VITALS, plainVital, bestHours, conversionBand, conversionScale, fmtHour, groupStrip, heatLevel, money, pct, rangeDays, readable, stripReady, seriesOf } from '../lib/cro';
+import { RATING, VITALS, plainVital, bestHours, conversionBand, conversionScale, fmtHour, groupStrip, heatLevel, journeyAnswer, money, pct, rangeDays, readable, stripReady, seriesOf } from '../lib/cro';
 
 /** Where the Visits note sits over a bar at `x`% across: from the left edge for bars in the left half, from the right
  *  edge for the rest, so on a narrow phone card its minimum width never pushes it past the card (owner, 8 Dec 2026). */
@@ -399,10 +399,10 @@ export function HealthTile({ q, onOpen }) {
 /* ------------------------------------------------------------------ journey */
 // Meta Ads names (owner, 17 Dec 2026: "easy language, same as Meta ads"); the share under each is of the step before.
 const STEPS = [
-    { k: 'v', label: 'Sessions', lane: 'lane-research', color: 'var(--info)', value: (t) => t.sessions, prev: () => null, left: (t) => t.sessions - t.added_to_cart, leftLabel: 'no cart' },
-    { k: 'c', label: 'Add to cart', lane: 'lane-draft', color: 'var(--cpc)', value: (t) => t.added_to_cart, prev: (t) => t.sessions, of: 'of sessions', left: (t) => t.added_to_cart - t.reached_checkout, leftLabel: 'carts left' },
-    { k: 'k', label: 'Checkout', lane: 'lane-event', color: 'var(--saffron)', value: (t) => t.reached_checkout, prev: (t) => t.added_to_cart, of: 'of carts', left: (t) => t.reached_checkout - t.completed_checkout, leftLabel: 'left at checkout' },
-    { k: 'p', label: 'Purchases', lane: 'lane-live', color: 'var(--ok)', value: (t) => t.completed_checkout, prev: (t) => t.reached_checkout, of: 'of checkouts', left: () => null },
+    { k: 'v', label: 'Sessions', lane: 'lane-research', value: (t) => t.sessions, prev: () => null },
+    { k: 'c', label: 'Add to cart', lane: 'lane-draft', value: (t) => t.added_to_cart, prev: (t) => t.sessions, of: 'of sessions' },
+    { k: 'k', label: 'Checkout', lane: 'lane-event', value: (t) => t.reached_checkout, prev: (t) => t.added_to_cart, of: 'of carts' },
+    { k: 'p', label: 'Purchases', lane: 'lane-live', value: (t) => t.completed_checkout, prev: (t) => t.reached_checkout, of: 'of checkouts' },
 ];
 
 /** The share of the step before as a percentage with one decimal ("7.5%"), as the bar shows it. */
@@ -410,38 +410,67 @@ export const stepShare = (v, p) => (p ? pct(Math.max(0, Math.min(1, v / p)) * 10
 
 /** What the journey's figures are, behind its info mark. */
 const JOURNEY_INFO = "Shopify's figures for all visitors. Ads Manager counts only visitors from ads, so its numbers are different. Each %: the share of the step before. Impressions: Google search and Meta ad showings; came to store: Google clicks and Meta landing page views, out of impressions.";
-/** The shopper journey as four steps, each with its share of the step before as a figure and a bar (owner, 16 Dec 2026:
- * the percentages in the blocks); with `seen` (/api/cro/journey-seen, always on since the same day) an Impressions step
- * comes first. `actions` is its "See full funnel" link. `sub` makes it Home's small one (owner, 19 Dec 2026): that line
- * under the title, and only a name, a count and a share in each block. */
+/** The shopper journey (30 Dec 2026: "clean and structured"): the answer in one line, then a box per step,
+ * every box with the same four lines (name, count, share with its bar, one short note) so they line up. Red marks only the
+ * step that loses the most people. With `seen` (/api/cro/journey-seen) an Impressions box comes first, dashed because it
+ * is before the store; how it splits between Google and Meta is behind the title's info mark. `actions` is the "See full
+ * funnel" link. `sub` makes it Home's small one (owner, 19 Dec 2026): that line under the title, and only a name, a count
+ * and a share in each block. No visits: nothing is shown. */
 export function JourneyCard({ t, seen, actions, sub }) {
     if (!t || !t.sessions) return null;
     const small = !!sub;
-    return (<section className="card ov-card" aria-labelledby="ov-journey">
-      <div className="ov-card-head" style={{ flexWrap: 'wrap', marginBottom: small ? 4 : undefined }}><h2 id="ov-journey">Shopper journey <InfoMark text={JOURNEY_INFO + (small && seen ? ` ${seenDetail(seen)}` : '')}/></h2>{actions}</div>
-      {small ? <p className="muted ov-journey-sub">{sub}{seen ? ` · ${seen.sources.map((x) => seenSourceText(x, seen)).join(' · ')}` : ''}</p> : null}
-      <div className={`ov-steps${seen?.on ? ' five' : ''}`} role="list">
-        {seen?.on ? <SeenStep s={seen} small={small}/> : null}
-        {STEPS.map((s) => {
-            const v = s.value(t), p = s.prev(t);
-            const share = p ? Math.max(0, Math.min(1, v / p)) : 1;
-            const left = s.left(t);
-            return (<div key={s.k} className="ov-step" role="listitem">
-              <span className={`lane-chip ${s.lane}`}>{s.label}</span>
-              <span className="ov-step-top"><b className="num"><CountUp value={fmtInt(v)}/></b>{p ? <span className="ov-step-pct"><b className="num">{stepShare(v, p)}</b> {s.of}</span> : null}</span>
-              {small ? null : <><span className="ov-step-bar" title={p ? `${stepShare(v, p)} of the step before` : 'All sessions'}><span style={{ width: `${share * 100}%`, background: s.color }}/></span>
-              {left !== null ? <span className="lane-chip lane-due">{fmtInt(Math.max(0, left))} {s.leftLabel}</span> : <span className="muted xs">Conversion rate {pct(t.conversion_rate)}</span>}</>}
-            </div>);
-        })}
+    const five = seen?.on ? ' five' : '';
+    const head = (<div className="ov-card-head" style={{ flexWrap: 'wrap', marginBottom: small ? 4 : undefined }}><h2 id="ov-journey">Shopper journey <InfoMark text={JOURNEY_INFO + (seen?.on ? ` ${seenDetail(seen)}` : '')}/></h2>{actions}</div>);
+    if (small)
+        return (<section className="card ov-card" aria-labelledby="ov-journey">
+          {head}
+          <p className="muted ov-journey-sub">{sub}{seen ? ` · ${seen.sources.map((x) => seenSourceText(x, seen)).join(' · ')}` : ''}</p>
+          <div className={`ov-steps${five}`} role="list">
+            {seen?.on ? <SmallStep label="Impressions" lane="lane-research" count={seenCount(seen)} share={seenShare(seen)} of="came to store"/> : null}
+            {STEPS.map((s) => <SmallStep key={s.k} label={s.label} lane={s.lane} count={fmtInt(s.value(t))} share={stepShare(s.value(t), s.prev(t))} of={s.of}/>)}
+          </div>
+        </section>);
+    const answer = journeyAnswer(t);
+    return (<section className="card ov-card ov-journey" aria-labelledby="ov-journey">
+      {head}
+      <p className="ov-journey-answer">{answer.text}{answer.loss ? <> <b>{answer.loss}</b></> : null}</p>
+      <div className="ov-steps-wrap">
+        <div className={`ov-steps${five}`} role="list">
+          {seen?.on ? <Step className=" before" label="Impressions" count={seenCount(seen)} share={seenShare(seen)} width={seen.click_rate} of="came to store" note={seenNote(seen)}/> : null}
+          {STEPS.map((s) => {
+              const v = s.value(t), p = s.prev(t);
+              return (<Step key={s.k} className={s.k === answer.worst ? ' worst' : ''} label={s.label} count={fmtInt(v)}
+                share={s.k === 'v' ? '100%' : stepShare(v, p)} width={s.k === 'v' ? 100 : p ? (v / p) * 100 : 0} of={s.of ?? 'of visits'}
+                note={s.k === 'p' ? `${pct(t.conversion_rate)} of all visits` : `${fmtInt(answer.left[s.k])} left`}/>);
+          })}
+        </div>
       </div>
     </section>);
 }
 
-/** The Impressions step: Google search and Meta ad showings on the chosen days, the share that visited the store
- *  (search clicks, ad landing page views), each source's own count in one short line, and, behind its info mark, up to
- *  which day Google's figures have come in (they come a few days late, so on "Yesterday" Google is "late", never 0).
- *  One line keeps every journey block as short as the others (owner, 17 Dec 2026: no white space in the cards). Not a
- *  step before Visited (visits also come from email and direct), so its bar is full like Visited's. */
+/** One box of the journey: always the same four lines; a share that cannot be worked out is a dash with an empty bar, so
+ *  the lines still match the boxes beside it. */
+function Step({ className, label, count, share, width, of, note }) {
+    return (<div className={`ov-step${className}`} role="listitem">
+      <span className="ov-step-name">{label}</span>
+      <b className="num"><CountUp value={count}/></b>
+      <span className="ov-step-pct"><b className="num">{share ?? '—'}</b> {of}</span>
+      <span className="ov-step-bar" aria-hidden="true"><span style={{ width: `${Math.max(0, Math.min(100, width ?? 0))}%` }}/></span>
+      <span className="ov-step-note">{note}</span>
+    </div>);
+}
+
+/** One block of Home's small journey: a name, a count and a share. */
+function SmallStep({ label, lane, count, share, of }) {
+    return (<div className="ov-step" role="listitem">
+      <span className={`lane-chip ${lane}`}>{label}</span>
+      <span className="ov-step-top"><b className="num"><CountUp value={count}/></b>{share ? <span className="ov-step-pct"><b className="num">{share}</b> {of}</span> : null}</span>
+    </div>);
+}
+
+/* The Impressions step: Google search and Meta ad showings on the chosen days, and the share that visited the store
+ * (search clicks, ad landing page views). Google's figures come a few days late, so on "Yesterday" Google is "late",
+ * never 0. */
 const notInYet = (x, s) => x.key === 'search' && x.read && s.search_to && !x.impressions;
 /** One source in a few words for the card ("Google late", "Meta 10.8K"); `full` gives the info mark's longer words
  *  ("Google (blog pages) not in yet"). */
@@ -461,15 +490,10 @@ export const seenDetail = (s) => {
  *  "the store was not shown anywhere". */
 export const seenCount = (s) => (s.sources.some((x) => x.read && !notInYet(x, s)) ? fmtInt(s.impressions) : '—');
 
-function SeenStep({ s, small }) {
-    return (<div className="ov-step" role="listitem">
-      <span className="lane-chip lane-research">Impressions</span>
-      <span className="ov-step-top"><b className="num"><CountUp value={seenCount(s)}/></b>
-        {s.click_rate !== null ? <span className="ov-step-pct"><b className="num">{pct(s.click_rate, 1)}</b> came to store</span> : null}</span>
-      {small ? null : <><span className="ov-step-bar"><span style={{ width: '100%', background: 'var(--muted)' }}/></span>
-      <span className="muted xs">{s.sources.map((x) => seenSourceText(x, s)).join(' · ')} <InfoMark text={seenDetail(s)}/></span></>}
-    </div>);
-}
+/** The share of showings that led to a visit ("3.3%"), or null when it could not be worked out. */
+const seenShare = (s) => (s.click_rate !== null ? pct(s.click_rate, 1) : null);
+/** The box's note: "Before the store", or which source its count is still missing ("Google late"). */
+export const seenNote = (s) => s.sources.filter((x) => !x.read || notInYet(x, s)).map((x) => seenSourceText(x, s)).join(' · ') || 'Before the store';
 
 /* ------------------------------------------------------------------ top pages */
 /** A change in points, signed and with one decimal ("+7.7 points"); '' when there is none to give. */
