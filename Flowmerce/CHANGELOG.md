@@ -2,6 +2,18 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-30 (CRO: less text on every page, same design)
+
+### Changed
+- Every CRO page shows fewer words (owner, 30 Dec 2026, after the managers' meeting: "less text, understood in 5 seconds"). Cards,
+  charts, order, colours and buttons are as before. Repeated subtitles are gone; method notes and definitions moved behind the info mark.
+- Action plan: each card under "What to do now" shows its reason in one sentence, with the rest under "How to do it". The actions in
+  Claude's plan and in the ranked list all start folded (the first one stood open before), and their numbers are in a fold.
+- Homepage ideas, Site health, Page clicks and Customer interest: shorter lines ("Views 51% (was 35%) · Sold 51% (was 38%)").
+- "Do not add a new discount for now" says the result first (sales per visit now and before), then the discounts given.
+- Kept on the page: Claude's whole plan summary (it warns there about too few orders), "Manager must say yes first", "Do this first", "not checked since", errors and missing-data notices.
+  Same requests and figures; no SQL, no setting. Way back: revert the change.
+
 ## 2026-12-30 (Sidebar: only the menu scrolls)
 
 ### Fixed

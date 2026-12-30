@@ -1672,6 +1672,20 @@ export function openAgain(d, key) {
 /** Who the ready message is for. */
 export const copyLabel = (x) => (x.needs_yes ? 'Copy message for the manager' : 'Copy message for the team');
 
+/** The first sentence only: the reason in one line. A sentence end inside an open quote does not count ("Sale is here! Up
+ *  to 30% off" is one heading); a quote that never closes gives the whole text, never half a heading. */
+export function firstSentence(text) {
+    const s = String(text || '').trim();
+    for (const m of s.matchAll(/[.!?]["”]?(?=\s+[A-Z]|$)/g)) {
+        const part = s.slice(0, m.index + m[0].length);
+        const count = (q) => part.split(q).length - 1;
+        if (count('"') % 2 === 0 && count('“') === count('”')) return part;
+    }
+    return s;
+}
+/** What follows the first sentence, for the fold below it ('' when there is no more). */
+export const afterFirst = (text) => String(text || '').trim().slice(firstSentence(text).length).trim();
+
 /* ------------------------------------------------------------------ shopper journey */
 /** Where shoppers leave, one entry per step that has a next one: the step's key, how many went no further, and the
  *  words for it (for one, for more). */

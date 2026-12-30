@@ -54,7 +54,7 @@ function Clicks({ q, rq }) {
         {d.listings ? <Collections l={d.listings} was={was?.listings} brand={brand} onSaved={q.reload}/> : null}
         {d.products || d.listings ? <Kinds p={d.products} l={d.listings} was={was}/> : null}
         <p style={BIG.note}>
-          A verdict needs {fmtInt(d.min_views)}+ views and a clear difference, not chance <InfoMark text={`A page gets a verdict only with ${fmtInt(d.min_views)} views or more in the ${d.days} days, and only when its whole 95% range is below (or above) the pages it is compared with. Phone and computer are compared with ${fmtInt(d.min_device_views)} views or more on each. US visitors only, from GA4; orders and prices from Shopify.`}/>
+          How pages are judged <InfoMark text={`A page gets a verdict only with ${fmtInt(d.min_views)} views or more in the ${d.days} days, and only when its whole 95% range is below (or above) the pages it is compared with. Phone and computer are compared with ${fmtInt(d.min_device_views)} views or more on each. US visitors only, from GA4; orders and prices from Shopify.`}/>
         </p>
       </>)}
     </CroGate>);
@@ -89,7 +89,7 @@ function Summary({ d, was }) {
 function ProductFixes({ p, was, brand, onSaved }) {
     return (<Card>
       <h2 style={BIG.h2}>Fix these product pages first</h2>
-      <p style={BIG.lead}>Add to cart rate clearly below their kind · {fmtInt(p.below_count)} pages · most money first</p>
+      <p style={BIG.lead}>{fmtInt(p.below_count)} pages · most money first</p>
       {p.fix.length ? (<ol style={LIST}>{p.fix.map((x) => (<li key={x.product_id} style={ITEM}>
         <b style={{ fontSize: 17 }}>{x.title}</b>
         <p style={{ ...BIG.body, margin: '4px 0 0' }}>Add to cart rate <b>{pct(x.rate, 1)}</b><Was v={was?.pages[String(x.handle).toLowerCase()]}/> · {othersText(x.compared_with)} {pct(x.yardstick, 1)} <InfoMark text={rangeText(x.lo, x.hi)}/></p>
@@ -99,7 +99,7 @@ function ProductFixes({ p, was, brand, onSaved }) {
         {phoneText(x.devices) ? <p style={{ ...BIG.body, margin: '4px 0 0', color: 'var(--ink-2)' }}>{phoneText(x.devices)}</p> : null}
         {x.handle ? <PageActions brand={brand} page={`/products/${String(x.handle).toLowerCase()}`} onSaved={onSaved}/> : null}
       </li>))}</ol>) : <p style={{ ...BIG.body, margin: '14px 0 0' }}>{p.judged ? 'No product page is clearly below its kind.' : TOO_LITTLE}</p>}
-      {p.fix.length ? <p style={TODO}><b>What to do:</b> on a phone, check the photos, price, size, delivery details and reviews. Phone lower? Start there.</p> : null}
+      {p.fix.length ? <p style={TODO}><b>What to do:</b> on a phone, check photos, price, size, delivery and reviews.</p> : null}
     </Card>);
 }
 
@@ -108,13 +108,13 @@ function ProductBest({ p, was }) {
     if (!p.best.length) return null;
     return (<Card>
       <h2 style={BIG.h2}>Show these product pages more</h2>
-      <p style={BIG.lead}>Add to cart rate clearly above their kind · {fmtInt(p.above_count)} pages</p>
+      <p style={BIG.lead}>{fmtInt(p.above_count)} pages</p>
       <ol style={LIST}>{p.best.map((x) => (<li key={x.product_id} style={ITEM}>
         <b style={{ fontSize: 17 }}>{x.title}</b>
         <p style={{ ...BIG.body, margin: '4px 0 0' }}>Add to cart rate <b>{pct(x.rate, 1)}</b><Was v={was?.pages[String(x.handle).toLowerCase()]}/> · {othersText(x.compared_with)} {pct(x.yardstick, 1)}</p>
         <p style={{ ...BIG.body, margin: '4px 0 0', color: 'var(--ink-2)' }}>{fmtInt(x.views)} views · {fmtInt(x.gain_carts)} more carts</p>
       </li>))}</ol>
-      <p style={TODO}><b>What to do:</b> show them more: ads, homepage, first row of the collection, emails.</p>
+      <p style={TODO}><b>What to do:</b> put them in ads, homepage, collections and emails.</p>
     </Card>);
 }
 
@@ -123,15 +123,15 @@ function Collections({ l, was, brand, onSaved }) {
     const line = (x) => (<>Click rate <b>{pct(x.per_100, 1)}</b><Was v={was?.pages[x.page]}/> · {fmtInt(x.views)} views <InfoMark text={`Product pages opened per 100 views; it can pass 100%, as one visitor opens several. ${rangeText(x.lo, x.hi)}.`}/></>);
     return (<Card>
       <h2 style={BIG.h2}>Collections that do not lead on</h2>
-      <p style={BIG.lead}>Click rate clearly below the usual {pct(l.collection_per_100, 1)} · {fmtInt(l.below_count)} collections · most missed first</p>
+      <p style={BIG.lead}>{fmtInt(l.below_count)} collections · normal click rate {pct(l.collection_per_100, 1)}</p>
       {l.fix.length ? (<ol style={LIST}>{l.fix.map((x) => (<li key={x.page} style={ITEM}>
         <b style={{ fontSize: 17, overflowWrap: 'anywhere' }}>{x.page}</b>
         <p style={{ ...BIG.body, margin: '4px 0 0' }}>{line(x)}</p>
         <p style={{ ...BIG.body, margin: '4px 0 0', color: 'var(--ink-2)' }}>{fmtInt(x.missed_opens)} fewer product clicks</p>
         <PageActions brand={brand} page={x.page} onSaved={onSaved}/>
       </li>))}</ol>) : <p style={{ ...BIG.body, margin: '14px 0 0' }}>{l.collections_judged ? 'No collection is clearly below the others.' : TOO_LITTLE}</p>}
-      {l.fix.length ? <p style={TODO}><b>What to do:</b> on a phone, check the first row, sort order, filters and banners. &ldquo;All products&rdquo; page? Link a smaller collection.</p> : null}
-      {l.best.length ? (<p style={{ ...BIG.body, margin: '14px 0 0' }}><b>Best click rate:</b> {l.best.slice(0, 5).map((x) => `${x.page} (${pct(x.per_100, 1)})`).join(', ')}. Copy what they do.</p>) : null}
+      {l.fix.length ? <p style={TODO}><b>What to do:</b> on a phone, check the first row, sort order, filters and banners.</p> : null}
+      {l.best.length ? (<p style={{ ...BIG.body, margin: '14px 0 0' }}><b>Best click rate:</b> {l.best.slice(0, 5).map((x) => `${x.page} (${pct(x.per_100, 1)})`).join(', ')}</p>) : null}
       {[l.home, l.search].filter(Boolean).map((x) => (<p key={x.kind} style={{ ...BIG.body, margin: '10px 0 0' }}>
         <b>{x.kind === 'home' ? 'Homepage' : 'Search results'}:</b> {line(x)}
       </p>))}
@@ -147,8 +147,7 @@ function Kinds({ p, l, was }) {
         ...(l ? [{ key: 'collections', name: 'Collections', views: l.collection_views, rate: l.collection_per_100, was: was?.listings?.collection_per_100, devices: l.collection_devices }] : []),
     ];
     return (<Card>
-      <h2 style={BIG.h2}>Phone and computer</h2>
-      <p style={BIG.lead}>Products: add to cart rate · Collections: click rate (can pass 100%)</p>
+      <h2 style={BIG.h2}>Phone and computer <InfoMark text="Products: add to cart rate. Collections: click rate, which can pass 100%. Phone lower or higher only when the difference is too big to be chance; for “Phone lower”, check the phone layout first."/></h2>
       <div style={{ overflowX: 'auto', marginTop: 12 }}>
         <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 640 }}>
           <thead><tr style={{ borderBottom: '1px solid var(--line)' }}>
@@ -164,6 +163,5 @@ function Kinds({ p, l, was }) {
           </tr>))}</tbody>
         </table>
       </div>
-      <p style={{ ...BIG.note, margin: '12px 0 0' }}>&ldquo;Phone lower&rdquo;: check the phone layout first <InfoMark text="Phone lower or higher only when the difference is too big to be chance."/></p>
     </Card>);
 }

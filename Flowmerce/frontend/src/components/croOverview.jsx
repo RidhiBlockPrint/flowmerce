@@ -553,9 +553,8 @@ export function TopPagesCard({ q, onOpen }) {
         </tr>))}</tbody>
       </table>) : <p style={{ ...BOUNCE_TEXT, margin: 0 }}>No page has {fmtInt(d.min_sessions)} sessions and a purchase in these days yet.</p>}
       {d.rose_count ? (<p style={{ ...BOUNCE_TEXT, margin: '12px 0 0' }}>
-        <b>Bounce up {d.bounce_flag_pts}+ points on {d.rose_count} {d.rose_count === 1 ? 'page' : 'pages'}:</b>{' '}
-        {d.rose.map((p) => `${pageName(p.path)} (${pointsText(p.bounce_change_pts)})`).join(', ')}{d.rose_count > d.rose.length ? ' and more' : ''}.
-        {' '}Check its photos, first lines, offer and ad link.
+        <b>Bounce up {d.bounce_flag_pts}+ points:</b>{' '}
+        {d.rose.map((p) => `${pageName(p.path)} (${pointsText(p.bounce_change_pts)})`).join(', ')}{d.rose_count > d.rose.length ? ` and ${d.rose_count - d.rose.length} more` : ''}
       </p>) : null}
       <button type="button" className="link-btn ov-tile-link" style={{ fontSize: 15 }} onClick={onOpen}>All landing pages →</button>
     </section>);

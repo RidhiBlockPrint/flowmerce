@@ -2,6 +2,7 @@
 // CRO > Customer interest (owner, 14 Dec 2026; docs/plans/cro-customer-interest.md): the sidebar page, the words the
 // page uses (lib/croInterest.js) and the demo answer in the same shape as /api/cro/interest.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { TABS } from '../src/lib/cro.js';
 import { INTEREST_CARDS, INTEREST_TAGS, cardItems, evidence, gapEvidence, partText, per1000Text, periodsText, printNote, salesText, shareWas, waitingText } from '../src/lib/croInterest.js';
@@ -43,10 +44,13 @@ test('sales per 1,000 views: whole above 10, one decimal below', () => {
     assert.equal(per1000Text(null), '—');
 });
 
-test('a card line carries its proof against the whole store', () => {
+test('a card line carries its proof in one short line', () => {
     const row = { share: 0.158, share_before: 0.114, unit_share: 0.263, unit_share_before: 0.198, per_1000: 82.9 };
-    assert.equal(evidence(row, { per_1000: 49.9 }),
-        'Views: 16% (was 11%) of all · Pieces sold: 26% (was 20%) of all · 83 sold per 1,000 views (whole store: 50)');
+    assert.equal(evidence(row), 'Views 16% (was 11%) · Sold 26% (was 20%) · 83 per 1,000 views');
+    // the store's own figure is a tile at the top, and the info mark there says what Views and Sold are a part of
+    const page = readFileSync(new URL('../src/components/croInterest.jsx', import.meta.url), 'utf8');
+    assert.match(page, /label: 'Sold per 1,000 views', value: per1000Text\(t\.per_1000\), meaning: 'Whole store'/);
+    assert.match(page, /Views and Sold are the group's part of all views and of all pieces sold/);
 });
 
 test('a search line names where it was searched, singular or plural', () => {

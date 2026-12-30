@@ -8,11 +8,14 @@
  * looks at, `seen`) saves the recommendation status the plan already has; if that fails it says so and the card stays. */
 import { useRef, useState } from 'react';
 import { api, qs } from '../lib/api';
-import { copyLabel, DECISIONS_OPEN, decisionsLine, openAgain, withFixed } from '../lib/cro';
+import { afterFirst, copyLabel, DECISIONS_OPEN, decisionsLine, firstSentence, openAgain, withFixed } from '../lib/cro';
 import { fmtDay } from '../lib/format';
+import { InfoMark } from './croOverview';
 import { Notice } from './notices';
 import { useToast } from './overlays';
 import { Button, Card, Pill } from './ui';
+
+const ABOUT = 'Flowmerce does not change the store. A card with a Fixed button is checked by the team: press it when the change is live. The others go away by themselves: a code within about 3 hours, the homepage and the chat after the next weekly read (or about 15 minutes after "Check again now" on Homepage ideas), heavy product pages within a week.';
 
 export function Decisions({ q, brand, canChange }) {
     const toast = useToast();
@@ -40,7 +43,7 @@ export function Decisions({ q, brand, canChange }) {
         } catch (e) { toast.error(e); }
         finally { setSaving(null); }
     };
-    return (<Card className="dec-card" title="What to do now" sub={decisionsLine(d)}><div ref={box} tabIndex={-1} className="dec-box">
+    return (<Card className="dec-card" title={<>What to do now {d.decisions.length ? <InfoMark text={ABOUT}/> : null}</>} sub={decisionsLine(d)}><div ref={box} tabIndex={-1} className="dec-box">
       {shown.length ? (<ol className="dec-list">{shown.map((x, i) => <Decision key={x.key} x={x} n={i + 1} onCopy={() => copy(x)} saving={saving === x.key} onFixed={canChange && x.seen ? () => save(x, true) : null}/>)}</ol>) : null}
       {more > 0 ? <div className="dec-more"><Button size="sm" onClick={() => setAll(!all)} aria-expanded={all}>{all ? 'Show less' : `Show ${more} more`}</Button></div> : null}
       {fixed.length ? (<details className="dec-how dec-done">
@@ -49,7 +52,6 @@ export function Decisions({ q, brand, canChange }) {
           {canChange ? <Button size="sm" disabled={saving === x.key} aria-label={`Open again: ${x.title}`} onClick={() => save(x, false)}>Open again</Button> : null}</li>))}</ul>
       </details>) : null}
       {d.not_checked.length ? <p className="dec-note"><b>Could not be checked now:</b> {d.not_checked.join(', ')}.</p> : null}
-      {d.decisions.length ? <p className="dec-note">Flowmerce does not change the store. A card with a <b>Fixed</b> button is checked by the team: press it when the change is live. The others go away by themselves: a code within about 3 hours, the homepage and the chat after the next weekly read (or about 15 minutes after <b>Check again now</b> on Homepage ideas), heavy product pages within a week.</p> : null}
     </div></Card>);
 }
 
@@ -58,9 +60,9 @@ function Decision({ x, n, onCopy, onFixed, saving }) {
       <span className="dec-n" aria-hidden="true">{n}</span>
       <div className="dec-body">
         <h3>{x.title}</h3>
-        <p><b>Why:</b> {x.why}</p>
+        <p>{firstSentence(x.why)}</p>
         {x.unsure ? <p><b>Not sure yet:</b> {x.unsure}</p> : null}
-        {x.seen ? <p>Seen on {fmtDay(x.seen)}. Flowmerce has not checked it since.</p> : null}
+        {x.seen ? <p>Seen on {fmtDay(x.seen)}, not checked since.</p> : null}
         <div className="dec-foot">
           <Button size="sm" variant="primary" icon="copy" onClick={onCopy}>{copyLabel(x)}</Button>
           {onFixed ? <Button size="sm" icon="check" disabled={saving} aria-label={`Fixed: ${x.title}`} onClick={onFixed}>Fixed</Button> : null}
@@ -72,6 +74,7 @@ function Decision({ x, n, onCopy, onFixed, saving }) {
         <details className="dec-how">
           <summary>How to do it</summary>
           <div>
+            {afterFirst(x.why) ? <p><b>Why:</b> {afterFirst(x.why)}</p> : null}
             <ol>{x.steps.map((s) => <li key={s}>{s}</li>)}</ol>
             {x.check ? <p><b>Check it in 1 minute:</b> {x.check}</p> : null}
             {x.watch ? <p><b>After that:</b> {x.watch}</p> : null}

@@ -72,8 +72,8 @@ function Journey({ q, b, rq }) {
               </div>
             </Card>
             <JourneyTable title="By device" first="Device" rows={j.devices} was={was?.devices} name={(r) => JOURNEY_DEVICE[r.name] ?? r.name}/>
-            <JourneyTable title="Busiest landing pages" first="Landing page" rows={j.landing_pages} was={was?.landing_pages} name={(r) => r.name}
-              sub="Shopify's 15 busiest · a product page's product view rate is near 100%"/>
+            <JourneyTable title={<>Busiest landing pages <InfoMark text="On a product page the product view rate is always near 100%, so it says nothing about how good that page is."/></>} first="Landing page" rows={j.landing_pages} was={was?.landing_pages} name={(r) => r.name}
+              sub="Shopify's 15 busiest"/>
           </>);
       }}
     </CroGate>);

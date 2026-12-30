@@ -4,6 +4,7 @@
  * (modules/cro/goal_pace.py); this file only lays it out. */
 import { fmtDay } from '../lib/format';
 import { money } from '../lib/cro';
+import { InfoMark } from './croOverview';
 
 const METHOD = {
     last_year: 'Each day’s share of the goal follows the same days a year ago (same weekday, 52 weeks back).',
@@ -28,12 +29,11 @@ export function PaceRows({ p, todaySales }) {
         <div className="muted xs">{w.state === 'not_started' ? `Target ${money(w.target, 'USD', 0)}` : `${money(w.sales_so_far, 'USD', 0)} of ${money(w.target_so_far, 'USD', 0)} by yesterday · week target ${money(w.target, 'USD', 0)}`}</div>
       </div>
       <div className="goal-tile">
-        <div className="muted xs">Projected month end</div>
+        <div className="muted xs">Projected month end <InfoMark text={`Sales so far ÷ the share of the month that usually sells by now. ${METHOD[p.method]} Compared through yesterday, so the pace does not jump at midnight.`}/></div>
         <div className="strong">{p.projected_month_end === null ? 'Too early to tell' : money(p.projected_month_end, 'USD', 0)}</div>
-        <div className="muted xs">{p.projected_month_end === null ? `Shown once ${p.min_share_for_projection}% of the month's usual sales have passed` : 'Sales so far ÷ the share of the month that usually sells by now'}</div>
+        {p.projected_month_end === null ? <div className="muted xs">{`Shown once ${p.min_share_for_projection}% of the month's usual sales have passed`}</div> : null}
       </div>
-      <div className="muted xs goal-method">{todaySales !== null ? <><b>Today so far: {money(todaySales, 'USD', 0)}</b> (joins the pace tomorrow, once the day is complete). </> : null}
-        {METHOD[p.method]} Compared through yesterday, so the pace does not jump at midnight.</div>
+      {todaySales !== null ? <div className="muted xs goal-method"><b>Today so far: {money(todaySales, 'USD', 0)}</b> · counts from tomorrow</div> : null}
     </div>);
 }
 

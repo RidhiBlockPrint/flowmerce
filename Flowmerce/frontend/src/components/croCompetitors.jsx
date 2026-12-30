@@ -40,12 +40,11 @@ export function CompetitorsPage({ brand }) {
     const competitors = d.sites.filter((s) => !s.ours);
     return (<div className="layout-grid">
       {!d.key_set ? <Notice tone="warn" title="Speed figures are not being read:">GOOGLE_SPEED_API_KEY is not set, so Google is not asked <InfoMark text="The owner creates a free Google Cloud key for PageSpeed Insights and the Chrome UX Report (the same key Site health uses)."/></Notice> : null}
-      <Card className="span-12" title={<>{answer ?? 'No speed figures yet'} <InfoMark text={`Google's Chrome UX Report: what 3 in 4 real Chrome page loads experienced over 28 days, read once a week.${d.last_checked ? ` Last asked ${fmtDateTime(d.last_checked)}.` : ''}`}/></>}
+      <Card className="span-12" title={<>{answer ?? 'No speed figures yet'} <InfoMark text={`Google's Chrome UX Report: what 3 in 4 real Chrome page loads experienced over 28 days, read once a week. Every brand, ours included, is measured the same way, so Site health (Shopify, every browser) can differ. A competitor's own visitor heatmaps cannot be seen by anyone outside that company.${d.last_checked ? ` Last asked ${fmtDateTime(d.last_checked)}.` : ''}`}/></>}
         sub="3 in 4 Chrome page loads, last 28 days"
         actions={canChange ? <Button size="sm" icon="edit" onClick={() => setEditing(true)}>Edit list</Button> : null}>
         {competitors.length ? <SpeedTable sites={d.sites}/>
             : <div className="muted small">No competitor ticked &ldquo;compare speed&rdquo; yet ({d.listed} on the list){canChange ? <>: press &ldquo;Edit list&rdquo; and tick 3-5</> : null}</div>}
-        <p className="muted xs" style={{ margin: '10px 0 0' }}>Every brand, ours included, is measured the same way, so Site health (Shopify, every browser) can differ. A competitor&rsquo;s own visitor heatmaps cannot be seen by anyone outside that company.</p>
       </Card>
       <TrendCard sites={d.sites}/>
       {editing ? <CompetitorList onClose={() => setEditing(false)} onSaved={q.reload}/> : null}

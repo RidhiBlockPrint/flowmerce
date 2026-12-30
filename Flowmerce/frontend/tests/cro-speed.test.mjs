@@ -174,9 +174,9 @@ test('advice only for a figure that is not good; phone taps point to the section
     assert.equal(benchAdvice({ key: 'inp', device: 'mobile', rating: 'good' }, { tap: true }), null);
     assert.equal(benchAdvice({ key: 'inp', device: 'mobile', rating: null }, { tap: true }), null);
     const tapAdvice = (device, tap) => benchAdvice({ key: 'inp', device, rating: 'needs_improvement' }, { tap });
-    assert.match(tapAdvice('mobile', true), /phone reaction card below/);
-    assert.doesNotMatch(tapAdvice('mobile', false), /card below/);
-    assert.doesNotMatch(tapAdvice('desktop', true), /card below/);
+    assert.match(tapAdvice('mobile', true), /^See the fixes below\.$/);
+    assert.doesNotMatch(tapAdvice('mobile', false), /below/);
+    assert.doesNotMatch(tapAdvice('desktop', true), /below/);
     for (const key of FIELD_KEYS) assert.ok(benchAdvice({ key, device: 'desktop', rating: 'poor' }), key);
     const lcp = { key: 'lcp', device: 'mobile', rating: 'poor' };
     assert.match(benchAdvice(lcp, { lab: true }), /The lab test below/);
@@ -281,7 +281,7 @@ test('urgent rows come before those that can wait, whatever their time', () => {
 test('the line above the steps fits the figure and how urgent they are', () => {
     const red = tapSteps([item('Clarity', ['heavy_needed', 'red', ['Clarity'], 300])]);
     const amber = tapSteps([item('Clarity', ['heavy_needed', 'amber', ['Clarity'], 130])]);
-    assert.match(tapIntro(tap(201), red), /^The page gives the phone too much to do\. Fix these/);
+    assert.match(tapIntro(tap(201), red), /^Fix these, top to bottom\.$/);
     assert.match(tapIntro(tap(null), red), /Fix these/);
     assert.match(tapIntro(tap(200), red), /already good/);
     assert.match(tapIntro(tap(201), amber), /These can wait/);

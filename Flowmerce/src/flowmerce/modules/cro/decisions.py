@@ -570,10 +570,10 @@ def discount_return(f: Facts) -> list[Card]:
             key="discount_return",
             title=f"Do not add a new discount for now{f': {main} is enough' if main else ''}",
             why=(
-                f"In the last {COMPARE_DAYS} days we gave {_money(a.discounts / 100)} in "
-                f"discounts, up from {_money(b.discounts / 100)}. But a visit brings "
-                f"{_cents(now)}, and it was {_cents(was)} before. More discount "
-                "did not bring more sales per visit."
+                # The result first: the card shows only the first sentence until it is opened.
+                f"More discount did not bring more sales: a visit brings {_cents(now)}, "
+                f"and it was {_cents(was)} before. In the last {COMPARE_DAYS} days we gave "
+                f"{_money(a.discounts / 100)} in discounts, up from {_money(b.discounts / 100)}."
             ),
             steps=[
                 "Start no new code and no bigger sale for the next 14 days.",

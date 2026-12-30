@@ -7,14 +7,14 @@ import { money, shareText } from './cro.js';
 
 /** The four cards, in the page's order: what each one means and what to do about it. */
 export const INTEREST_CARDS = [
-    { key: 'push', title: 'Push these', lead: 'More shoppers want them than before, and they sell at least as well as the store.',
-        todo: 'Give them more room: ads, the homepage, emails and stock.' },
-    { key: 'easy', title: 'Few see them, but they sell', lead: 'They sell much better than the store, yet get fewer views than most.',
-        todo: 'Send more visitors: ads, links from popular pages, or offer them with a tablecloth.' },
-    { key: 'fix', title: 'Looked at, not bought', lead: 'Plenty of shoppers look, but few buy.',
-        todo: 'Check the price, the photos, the sizes and the delivery time on these product pages.' },
-    { key: 'gaps', title: 'Searched for, we don’t sell', lead: 'Shoppers search for these, but none of our product names have these words.',
-        todo: 'An idea for a new product, or a product name that uses the shoppers’ own words.' },
+    { key: 'push', title: 'Push these', lead: 'Wanted more than before, and they sell well.',
+        todo: 'More ads, homepage space, emails and stock.' },
+    { key: 'easy', title: 'Few see them, but they sell', lead: 'More sold per view than the whole store.',
+        todo: 'More ads and links, or offer with a tablecloth.' },
+    { key: 'fix', title: 'Looked at, not bought', lead: 'Many views, few sales.',
+        todo: 'Check price, photos, sizes and delivery time.' },
+    { key: 'gaps', title: 'Searched for, we don’t sell', lead: 'None of our product names have these words.',
+        todo: 'Add a product, or use these words in a name.' },
 ];
 
 /** The tag beside a row of the table. */
@@ -52,12 +52,12 @@ export function per1000Text(v) {
     return v >= 10 ? fmtInt(Math.round(v)) : String(Math.round(v * 10) / 10);
 }
 
-/** The proof under a card's line: views share, pieces-sold share and sales per 1,000 views against the store. */
-export function evidence(row, totals) {
+/** The proof under a card's line: views share, pieces-sold share and sales per 1,000 views (the store's own is a tile on top). */
+export function evidence(row) {
     return [
-        `Views: ${shareWas(row.share, row.share_before)} of all`,
-        `Pieces sold: ${shareWas(row.unit_share, row.unit_share_before)} of all`,
-        `${per1000Text(row.per_1000)} sold per 1,000 views (whole store: ${per1000Text(totals?.per_1000)})`,
+        `Views ${shareWas(row.share, row.share_before)}`,
+        `Sold ${shareWas(row.unit_share, row.unit_share_before)}`,
+        `${per1000Text(row.per_1000)} per 1,000 views`,
     ].join(' · ');
 }
 

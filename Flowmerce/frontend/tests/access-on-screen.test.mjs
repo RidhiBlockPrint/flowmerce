@@ -191,12 +191,12 @@ test('Ads leaves out the goal pencil, diagnosis marks, rule and offer saving, an
 
 test('no CRO text tells a "view" person to press a button they do not have', () => {
     const hints = [[croRivals, 'Edit list'], [croTasks, 'Edit team'], [croTasks, 'Assign&rdquo; on an Action plan card'],
-        [cro, 'Start one here'], [cro, 'Mark its status'], [croHome, 'press &ldquo;Make new ideas']];
+        [cro, 'Start one here'], [croHome, 'press &ldquo;Make new ideas']];
     for (const [src, words] of hints) {
         const lines = src.split('\n').filter((l) => l.includes(words) && !/<Button|aria-label|^\s*(\/?\*|\/\/)/.test(l));
         assert.ok(lines.length, `the text naming ${words} is in the source`);
         for (const line of lines)
-            assert.match(line, /(canChange|canSave) \? /, line.trim().slice(0, 90));
+            assert.match(line, /canChange \? /, line.trim().slice(0, 90));
     }
 });
 
