@@ -31,6 +31,7 @@ from . import (
     claude_run,
     data,
     engine_data,
+    gemini_writer,
     script,
     script_checks,
     script_data,
@@ -39,7 +40,7 @@ from . import (
     workflow,
     written_row,
 )
-from .config import TEAM_TIMEZONE
+from .config import TEAM_TIMEZONE, gemini_script_on
 from .service import InputError
 from .side_by_side import together
 
@@ -100,18 +101,34 @@ def _part(post: Row, stored: Row | None, now: datetime) -> Row:
         "boxes_are": script.plan_state(post, row) if plan else None,
         "boxes": list(script_rules.shape_of(plan["format"] if plan else post["format"]).boxes),
         "problems": script_checks.problems(plan, script.known(post)) if plan else [],
-        "notes": row.get("notes") or [],
+        "notes": _notes(post, row),
         "earlier": row.get("earlier") or [],
         "rewrites_left": max(0, MAX_REWRITES - int(row.get("rewrites") or 0)),
         "next_is_rewrite": order == script_data.REWRITE,
         "typed": sorted(script.persons_words(post, stored)),
-        "write_usd": ai_budget.ESTIMATE_USD[script.MONEY[order]],
+        "write_usd": _write_usd(order),
+        # Gemini's words are plain text in the boxes, edited there (owner, 24 Dec 2026).
+        "as_text": gemini_script_on(),
         "cannot_write": "" if writing else _why_not(post, order),
         "good_at": row.get("good_at"),
         "good_by": row.get("good_by"),
         "cost_usd": float(row.get("cost_usd") or 0),
         "form": _form(post, plan),
     }
+
+
+def _notes(post: Row, row: Row) -> list[str]:
+    """What to know about the script; no longer once a person changed Gemini's plain text."""
+    if gemini_script_on() and row and not row["plan"] and not script.untouched(post, row):
+        return []
+    return row.get("notes") or []
+
+
+def _write_usd(kind: str) -> float:
+    """The most one try costs; a second one follows when a check fails."""
+    return (
+        gemini_writer.MOST_USD if gemini_script_on() else ai_budget.ESTIMATE_USD[script.MONEY[kind]]
+    )
 
 
 def _failure(row: Row) -> str | None:
@@ -143,7 +160,7 @@ def _why_not(post: Row, kind: str) -> str:
     """Why nothing can be written now, for the button; '' when it can. The press checks again, with
     the money promised to other posts."""
     try:
-        script.check_can_write(service._brand_of(post["store_id"]), kind, 0.0)
+        script.check_set_up(service._brand_of(post["store_id"]), kind)
     except HttpError as e:
         return str(e.message)
     return ""
@@ -228,8 +245,9 @@ def _write(post: Row, stored: Row | None, body: Row, by: str, now: datetime) -> 
         if not ask and stored and written_row.settled(stored) == written_row.FAILED:
             ask = str(stored["ask"] or "")
     typed = script.persons_words(post, stored)
-    if kind == script_data.REWRITE and _counts(post, stored) and not ask:
-        raise InputError(f"{post['title'][:60]}: say what to change in the shot plan.")
+    if kind == script_data.REWRITE and not ask and (gemini_script_on() or _counts(post, stored)):
+        what = "script" if gemini_script_on() else "shot plan"
+        raise InputError(f"{post['title'][:60]}: say what to change in the {what}.")
     if typed and not body.get("use_my_words") and not written_row.is_writing(stored, now):
         raise InputError(
             f"{post['title'][:60]}: somebody already wrote words for it. Say that Flowmerce may "
@@ -266,7 +284,12 @@ def _save_plan(post: Row, stored: Row | None, body: Row, by: str, now: datetime)
         plan = script_rules.checked_plan(body.get("plan"), stored["plan"])
     except script_rules.PlanError as e:
         raise InputError(str(e)) from None
-    saved = _change(stored, body, {"plan": plan}, by)
+    values: Row = {"plan": plan}
+    if gemini_script_on():  # what the person put right is no longer said above the boxes
+        others = [n for n in stored["notes"] if not n.startswith(script.TO_CHECK)]
+        wrong = script_checks.problems(plan, script.known(post))
+        values["notes"] = [*others, *script.to_check(wrong)]
+    saved = _change(stored, body, values, by)
     _fill(post, saved)
     _history(post, {"plan": "changed"}, by)
 
@@ -335,6 +358,8 @@ def _bring_back(post: Row, stored: Row | None, body: Row, by: str, now: datetime
         "good_at": None,
         "good_by": None,
     }
+    if gemini_script_on():
+        values["notes"] = wanted.get("notes") or []
     _fill(post, _change(stored, body, values, by))
     _history(post, {"plan": "earlier version back"}, by)
 
@@ -380,6 +405,8 @@ def _change(stored: Row, body: Row, values: Row, by: str) -> Row:
     """Save the row from the copy the person saw. A plan in the values settles a failed try."""
     if "state" not in values:
         values = {**values, "state": written_row.READY, "error": None}
+    if gemini_script_on() and (lost := gemini_writer.cut_off_usd(stored)):
+        values = {**values, "cost_usd": float(stored["cost_usd"] or 0) + lost}
     saved = script_data.change(stored, _version(body), {**values, **written_row.by_person(by)})
     if saved is None:
         raise service._conflict("script", script_data.script(stored["post_id"]) or stored)

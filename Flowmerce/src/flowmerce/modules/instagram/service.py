@@ -33,6 +33,7 @@ from .config import (
     creator_work_on,
     edit_brief_on,
     new_look_on,
+    scripts_on,
     stage_panel_on,
     storefront,
 )
@@ -448,9 +449,7 @@ def fill_in_post(
         change = {"filled_in": fields["title"]}
         data.add_history(post["workspace_id"], "post", post_id, change, by)
     lead = workflow.lead_times_for(fields["format"], frame["lead_times"])
-    due = workflow.due_dates(
-        date.fromisoformat(str(post["publish_day"])), lead, frame["days_off"]
-    )
+    due = workflow.due_dates(date.fromisoformat(str(post["publish_day"])), lead, frame["days_off"])
     calmer = stage_panel_on()
     usual = people.usual(str(body["brand"]), frame)
     rows = [
@@ -766,13 +765,13 @@ def _lists(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
 
 
 def _starting_lists() -> dict[str, list[tuple[str, str, str]]]:
-    """Every kind of list with its starting items; the filming places while the engine is on."""
-    places = workflow.STARTING_PLACES if content_engine_on() else {}
+    """Every kind of list with its starting items; the filming places with the scripts."""
+    places = workflow.STARTING_PLACES if scripts_on() else {}
     return {**workflow.STARTING_LISTS, **places}
 
 
 def filming_places(workspace: str) -> dict[str, str]:
-    """The team's filming places, key to name, as they are now (while the engine is on)."""
+    """The team's filming places, key to name, as they are now (while scripts are on)."""
     return {p["key"]: p["label"] for p in _lists(data.list_items(workspace))["place"]}
 
 
@@ -887,7 +886,7 @@ def _post_fields(body: dict[str, Any], frame: dict[str, Any], creating: bool) ->
     for kind in ("format", "purpose"):
         if creating or kind in body:
             out[kind] = _list_key(body.get(kind), kind, frame)
-    if "place" in body and content_engine_on():
+    if "place" in body and scripts_on():
         place = body.get("place")
         out["place"] = _list_key(place, "place", frame) if place else None
     if creating and not out.get("title"):

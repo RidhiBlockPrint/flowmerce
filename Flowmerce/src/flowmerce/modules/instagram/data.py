@@ -22,7 +22,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from ..shipping.supabase import Page, SupabaseClient, SupabaseError
-from .config import BRAND_STORE, NEW_DB_SCHEMA, content_engine_on, instagram_client
+from .config import BRAND_STORE, NEW_DB_SCHEMA, instagram_client, scripts_on
 
 log = logging.getLogger(__name__)
 
@@ -144,8 +144,8 @@ def post(post_id: str, c: SupabaseClient | None = None) -> dict[str, Any] | None
 
 
 def post_columns() -> str:
-    """The columns of a whole post; its filming place only while the content engine is on."""
-    return f"{POST_COLUMNS},{PLACE_COLUMN}" if content_engine_on() else POST_COLUMNS
+    """The columns of a whole post; its filming place only while scripts are written."""
+    return f"{POST_COLUMNS},{PLACE_COLUMN}" if scripts_on() else POST_COLUMNS
 
 
 def days_held(

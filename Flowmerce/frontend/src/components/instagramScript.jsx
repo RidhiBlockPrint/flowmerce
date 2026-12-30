@@ -3,6 +3,9 @@
  * Instagram: a post's script and shot plan (owner, 22 Dec 2026: "Build part B"; docs/plans/instagram-content-engine.md,
  * section 4), shown on the post's panel while INSTAGRAM_CONTENT_ENGINE is on. It comes with the post's own request.
  *
+ * With INSTAGRAM_GEMINI_SCRIPT on (owner, 24 Dec 2026; docs/plans/instagram-gemini-script.md) Google Gemini writes it as plain
+ * text in the post's own boxes instead (`script.as_text`): only the button and what to check stand here, no plan.
+ *
  *   ScriptPart      "Write the script", "Flowmerce is writing" (asked again every 15 seconds; the person can leave),
  *                   Try again, and the plan: Big Idea, theme, opening lines, one line a shot that opens, what to have
  *                   ready. Each shot is changed by hand in RowDialog, or the whole plan by asking ("Change it").
@@ -67,12 +70,22 @@ function PlanOrOffer(part) {
         <span><b>The script was not written.</b> {script.error}</span>
         {canChange ? <span><WriteButton {...part} label="Try again"/></span> : null}
       </div></div>) : null}
-      {script.plan ? <Plan {...part}/> : mayWrite && !script.error ? (<div className="row-wrap" style={{ gap: 8 }}>
-        <WriteButton {...part} label="Write the script" primary/>
-        <span className="muted small">Flowmerce writes it from the post&rsquo;s idea, notes and products.</span>
-      </div>) : null}
+      {script.plan ? <Plan {...part}/> : mayWrite && !script.error ? <WriteOffer {...part}/> : null}
+      {script.as_text && !script.plan ? script.notes.map((n) => <p key={n} className="callout warn small">{n}</p>) : null}
       {!script.plan && script.earlier.length ? <span><Button size="sm" variant="ghost" onClick={() => setOpen({ kind: 'earlier' })}>Earlier versions</Button></span> : null}
     </>);
+}
+
+/** The offer to write. A Gemini script already in the boxes is changed by asking, or simply by typing in them. */
+function WriteOffer(part) {
+    const { script } = part;
+    const written = script.as_text && script.next_is_rewrite;
+    const what = script.as_text ? 'Script, camera angles, voice and on-screen words, shot by shot, from the idea, notes and products.'
+        : 'Flowmerce writes it from the post’s idea, notes and products.';
+    return (<div className="row-wrap" style={{ gap: 8 }}>
+      <WriteButton {...part} label={written ? 'Ask for a change' : 'Write the script'} primary={!written}/>
+      <span className="muted small">{written ? 'Or change the words in the boxes yourself.' : what}</span>
+    </div>);
 }
 
 function WriteButton({ label, primary, waiting, save, setOpen }) {
@@ -184,7 +197,7 @@ function Before({ form, plan }) {
 /** Ask before spending: what to change or keep in mind, what it costs, and what happens to words already there. */
 function WriteDialog({ page, script, save, press, onClose }) {
     const [ask, setAsk] = useState(script.error ? (script.ask ?? '') : '');
-    const changing = script.counts && !script.error;
+    const changing = (script.counts || (script.as_text && script.next_is_rewrite)) && !script.error;
     const rebuild = script.typed.length > 0;
     const again = script.next_is_rewrite;
     if (script.cannot_write || (again && !script.rewrites_left)) {
@@ -193,7 +206,7 @@ function WriteDialog({ page, script, save, press, onClose }) {
         </Dialog>);
     }
     const send = async () => { if (await press('write', { ask, use_my_words: rebuild }, 'Flowmerce is writing.')) onClose(); };
-    return (<Dialog title={changing ? 'Change the shot plan' : 'Write the script'} sub={page.post.title} onClose={onClose} footer={<>
+    return (<Dialog title={changing ? (script.as_text ? 'Change the script' : 'Change the shot plan') : 'Write the script'} sub={page.post.title} onClose={onClose} footer={<>
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
         <Button variant="primary" loading={save.busy === 'script:write'} disabled={!!save.busy || (changing && !ask.trim())} onClick={send}>{changing ? 'Rewrite it' : 'Write it'}</Button>
       </>}>
@@ -201,8 +214,8 @@ function WriteDialog({ page, script, save, press, onClose }) {
         <Field label={changing ? 'What to change' : 'Anything to keep in mind (optional)'} counter={{ n: ask.length, max: 500 }}>
           <textarea className="input" aria-label={changing ? 'What to change' : 'Anything to keep in mind'} rows={3} maxLength={500} value={ask} placeholder="Make it 15 seconds" onChange={(e) => setAsk(e.target.value)} data-autofocus/>
         </Field>
-        {rebuild ? <p>Somebody already wrote words for this post. Flowmerce builds the shot plan from them and keeps them under Earlier versions.</p> : null}
-        <p className="small muted">About ${script.write_usd.toFixed(2)} of Claude, twice that if the first try fails a check.{again ? ` Rewrites left for this post: ${script.rewrites_left}.` : ''}</p>
+        {rebuild ? <p>{script.as_text ? 'The words now in the boxes are rewritten, and kept under Earlier versions.' : 'Somebody already wrote words for this post. Flowmerce builds the shot plan from them and keeps them under Earlier versions.'}</p> : null}
+        <p className="small muted">{script.as_text ? `At most $${script.write_usd.toFixed(2)} of Google Gemini` : `About $${script.write_usd.toFixed(2)} of Claude`}, twice that if the first try fails a check.{again ? ` Rewrites left for this post: ${script.rewrites_left}.` : ''}</p>
       </div>
     </Dialog>);
 }

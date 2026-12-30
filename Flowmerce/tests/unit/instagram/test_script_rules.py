@@ -158,7 +158,8 @@ def test_the_plan_fills_the_older_boxes_row_by_row() -> None:
     assert filled["hook"] == "Look closer"
     assert filled["voiceover"] == "Shot 2 (3-9 s): It softens"
     assert filled["on_screen_text"] == "Shot 1 (0-3 s): One cloth"
-    assert filled["shot_list"].splitlines()[0].startswith("Shot 1 (0-3 s): Eye height")
+    first = filled["shot_list"].split("\n\n")[0].splitlines()
+    assert first[:2] == ["Shot 1 (0-3 s)", "Camera: Eye height, 3 feet away"]
     assert "Place" not in filled["props"] and "Time of day: Morning" in filled["props"]
 
 

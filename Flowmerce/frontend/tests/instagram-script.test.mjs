@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { historyText, peekFields, sectionFields } from '../src/lib/instagram.js';
-import { addRow, asSeen, changeRow, closedByGoodToShoot, earlierText, earlyBoxes, emptyRow, hiddenBoxes, moveRow, placeOf, planFields, planSize, planStatus, problemsOf, removeRow, rowLines, rowTitle, secondsOf, splitChanges, withSeconds } from '../src/lib/instagramScript.js';
+import { addRow, asSeen, changeRow, closedByGoodToShoot, earlierText, earlyBoxes, emptyRow, hiddenBoxes, moveRow, placeOf, planFields, planSize, planStatus, problemsOf, removeRow, rowLines, rowTitle, secondsOf, splitChanges, withSeconds, withAngles } from '../src/lib/instagramScript.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const panel = read('../src/components/instagramPostStage.jsx');
@@ -185,7 +185,7 @@ test('moving a shot or adding one after it keeps what was typed in it', () => {
 });
 
 test('writing asks first with its cost and every press sends the version read', () => {
-    assert.match(part, /About \$\{script\.write_usd\.toFixed\(2\)\} of Claude/);
+    assert.match(part, /About \$\$\{script\.write_usd\.toFixed\(2\)\} of Claude/);
     assert.match(part, /\{ version: script\.version, \.\.\.body \}/);
     assert.match(part, /press\('write', \{ ask, use_my_words: rebuild \}/);
     assert.equal((part.match(/press\('write'/g) ?? []).length, 1, 'one place spends money');
@@ -242,4 +242,32 @@ test('the shoot view can be read and pressed on a phone', () => {
     const size = (rule) => Number(css.match(new RegExp(`\\${rule} \\{[^}]*font-size: (\\d+)px`))[1]);
     assert.ok(size('.ig-shoot') >= 16 && size('.ig-shoot-action') >= 20);
     assert.match(css, /\.ig-shoot-nav \.btn \{ min-height: 44px/);
+});
+
+// Gemini's script as plain text (owner, 24 Dec 2026; docs/plans/instagram-gemini-script.md).
+test('the camera angles stand right under the script at the Script step, only for a Gemini script', () => {
+    const asked = peekFields('script', { format: 'reel' }).ask;
+    const seen = withAngles(asked, 'script', { as_text: true });
+    assert.equal(seen[seen.indexOf('script') + 1], 'shot_list');
+    assert.equal(seen.length, asked.length + 1);
+    assert.deepEqual(withAngles(asked, 'script', { as_text: false }), asked);
+    assert.deepEqual(withAngles(asked, 'script', undefined), asked, 'switched off: as before');
+    assert.deepEqual(withAngles(['shot_list', 'props'], 'shoot', { as_text: true }), ['shot_list', 'props']);
+    assert.deepEqual(withAngles(['script', 'shot_list'], 'script', { as_text: true }), ['script', 'shot_list'], 'never twice');
+    assert.match(panel, /withAngles\(all\.ask, stage, page\.script\)/);
+});
+
+test('a post box is as tall as its words, so a shot list is read without scrolling in one line', () => {
+    assert.match(panel, /<textarea className="input ig-words"/);
+    assert.match(css, /textarea\.input\.ig-words \{ field-sizing: content; height: auto;/);
+});
+
+test('asking Gemini for a change needs words, so an empty press never costs money', () => {
+    assert.match(part, /const changing = \(script\.counts \|\| \(script\.as_text && script\.next_is_rewrite\)\) && !script\.error;/);
+    assert.match(part, /disabled=\{!!save\.busy \|\| \(changing && !ask\.trim\(\)\)\}/);
+});
+
+test('the button names Google Gemini and its price while Gemini writes', () => {
+    assert.match(part, /script\.as_text \? `At most \$\$\{script\.write_usd\.toFixed\(2\)\} of Google Gemini`/);
+    assert.match(part, /script\.as_text && !script\.plan \? script\.notes\.map/);
 });

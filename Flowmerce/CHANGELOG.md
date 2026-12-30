@@ -12,6 +12,41 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 - Under 100 visits the line gives the real counts. On a narrow card the boxes go two by two. Home's small journey looks as before.
   Same requests and figures; no SQL, no setting. Way back: revert the change.
 
+## 2026-12-29 (Shipping: from day 4 a known problem is listed by its age)
+
+### Changed
+- An order with a known problem (a carrier or Amazon problem, customer pickup, not shipped by Amazon, a fix needed in Shopify)
+  is in Yellow at 4-5 days and Orange at 6-8 (owner, 29 Dec 2026), as it is in Critical from 9 since 28 Dec. Needs checks holds
+  0-3 days only. Tracking missing and Invalid tracking still come first.
+- Yellow and Orange rows name the problem, as Critical rows do. Today's triage, Hand checks and their figures still have these
+  orders; the Overview card counts "orange or yellow with a known problem" and "customs or carrier hold, 0-3 days".
+- Home's Delivery problems counts every order on the hand-check list, so these orders stay in it; customs and carrier holds,
+  left out before, are now counted too. Its to-do list names the problem ("Customs paperwork needed"), not the section.
+- Analytics' "What to do today" counts known problems whatever their age, and no longer calls carrier, customs and pickup
+  problems a fix in Shopify. The Shipments file (Export CSV) has a new last column, `known_problem`.
+- No SQL, no setting. Way back: revert the commit.
+
+## 2026-12-28 (Instagram: its own folder of brand guides)
+
+### Added
+- `INSTAGRAM_GUIDES_DIR`: Instagram's writers read the brand guides from a folder of their own (owner, 28 Dec 2026), so on the live
+  server the blogs and Creative go on exactly as they are. Empty = the shared guides, as today. No SQL. Way back: remove the
+  setting and restart.
+
+## 2026-12-28 (Shipping: 9+ day orders with a known problem are Critical)
+
+### Changed
+- An order 9+ days on the clock is now in Critical even when the carrier or Amazon reports a problem, it waits for customer
+  pickup, or it needs a fix in Shopify (owner, 28 Dec 2026). Before, it stayed in Needs checks and was missing from the
+  Critical count. Needs checks keeps those orders under 9 days. Tracking missing and Invalid tracking still come first.
+- An order with one Critical parcel is listed whole in Critical, also when another of its parcels needs a check.
+- The Critical list names the problem on the row (for example "Waiting for customer pickup"). Today's triage and Hand checks
+  still list these orders with their next step.
+- The "Hand checks" figures (Analytics, Overview) count what the list shows: Critical orders with a known problem,
+  and customs or carrier holds under 9 days, included.
+- Follows from the same rule: Value at risk, the Home figures and the escalation CSV count these orders too.
+  No SQL, no setting. Way back: revert the commit.
+
 ## 2026-12-25 (CRO > Page attention for someone who knows nothing about it)
 
 ### Changed
@@ -66,6 +101,50 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   the browser's own text size. "How to do it" holds one box per fix (do this, where, who, found on), each said once. Same checks, figures and Action plan cards; no new request, SQL or setting.
 - `/api/cro/site-health`: each tap reason also carries `names` (what was found), `ms` and `page`. A script
   address without a file name (CPC's Google Ads tag) is called by its tool; it showed no name before. Way back: revert the commit.
+
+## 2026-12-24 (Shipping > Send to Amazon: how often stock is read)
+
+### Fixed
+- The page said Amazon stock is "updated every 5 minutes"; it is read every 6 hours, and the page now says so (owner, 24 Dec
+  2026). Words only. A test compares them with the stock job's own schedule. Way back: revert the commit.
+
+## 2026-12-24 (Instagram: a gift round has one next button instead of 20 date boxes)
+
+### Changed
+- A gift round shows one line (Shortlisted, Contacted, Agreed, Gift sent, Posted, Closed) and the button for what comes next, with
+  the message to copy and an Undo (owner, 24 Dec 2026). A press fills in today's date. The 20 dates are kept as they were and
+  are folded under "Fix a date". No switch, no SQL. Way back: revert the commit; dates already filled in stay.
+- Saving the link to a creator's post also dates Posted, when it has no date yet.
+
+### Added
+- Flowmerce fills in the arrival date of a gift from Amazon's own delivery date, in the 5-minute gift job (one more small read a
+  round; needs `INSTAGRAM_GIFT_AMAZON`). A date or a Skipped tick already there is never changed.
+
+## 2026-12-24 (Instagram: Google Gemini writes the script)
+
+### Added
+- **Write the script** on a post, by Google Gemini (owner, 24 Dec 2026; `docs/plans/instagram-gemini-script.md`), behind
+  `INSTAGRAM_GEMINI_SCRIPT` (off): script, camera angles, voice and on-screen words, shot by shot, as plain text in the post's own
+  boxes. At most $10 a week on Google. It does not need the content engine. Not yet tried with the real Google service.
+
+### Changed
+- The Shot list a script fills has a line each for Camera, Movement, Product and Light under every shot (was one long line).
+- A post's boxes on its panel are as tall as their words (they were one line high).
+
+## 2026-12-23 (Shipping > Send to Amazon: every open order is listed)
+
+### Fixed
+- Send to Amazon lists every open order of the last 60 days. It read only the newest 400 of both brands together, so on All it
+  reached back about 10 days and left out about 420 of 810, five of them ready for Amazon. A safety limit of 6,000 stays, with
+  its note in Updates. Amazon's orders and stock are read in an order without ties, so no row is missed between pages, and
+  the page warns when either reaches the limit. Release it together with the entry below, never alone. No SQL. Way back: revert the commit.
+
+## 2026-12-23 (Shipping > Send to Amazon: the page opens faster)
+
+### Fixed
+- Send to Amazon compared every open order with every Amazon order of the last 60 days (389 x 3,923 on live), about 14 of the
+  18 seconds the page took. The Amazon orders are now filed by order number once and looked up. The matching rule and the
+  Send are unchanged. No SQL. Way back: revert the commit.
 
 ## 2026-12-23 (Shipping > Send to Amazon: refunded orders, addresses in the log)
 

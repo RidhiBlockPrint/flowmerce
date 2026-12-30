@@ -1,6 +1,7 @@
 // Run with: node --test tests/   (from the frontend folder; no packages needed)
 // Shipping > Send to Amazon (MCF), Dec 2026: the menu entry, the filters and words, and the demo answers.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 import { arrivalText, cheapestSpeed, fmtCents, ordersFor, trackedFor, trackingLink } from '../src/lib/mcf.js';
@@ -68,4 +69,11 @@ test('the demo answers like the server, and a demo send turns the order to sent 
     await assert.rejects(demoRequest('POST', '/shipping/mcf/send', { store: part.store, order: part.order, speed: 'Standard', confirm: true }));
     const t = await demoRequest('GET', `/shipping/mcf/track?store=${d.tracked[0].store}&id=${d.tracked[0].sfoId}`);
     assert.equal(t.sfoId, d.tracked[0].sfoId);
+});
+
+test('the page says how often Amazon stock is really read', () => {
+    const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+    const hours = Number(read('../../src/flowmerce/modules/sync/amazon.py').match(/^FBA_EVERY = (\d+) \* 3600/m)[1]);
+    const said = read('../src/components/shippingMcf.jsx').match(/Amazon stock time not known'\} · updated every (\d+ \w+)/)[1];
+    assert.equal(said, `${hours} hours`);
 });

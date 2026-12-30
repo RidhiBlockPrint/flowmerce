@@ -282,13 +282,18 @@ function Rounds({ page, canChange, openCollab, onStarted }) {
     </section>);
 }
 
-/** Message templates filled in as plain text, to copy into Instagram or email. Flowmerce sends nothing itself. */
-export function Messages({ templates, keys, values }) {
+/** Copy a message; a browser that refuses says so. */
+export function useCopyText() {
     const toast = useToast();
-    const copy = async (text) => {
+    return async (text) => {
         try { await navigator.clipboard.writeText(text); toast.ok('Copied.'); }
         catch { toast.error(new Error('This browser did not allow copying: select the text and copy it.')); }
     };
+}
+
+/** Message templates filled in as plain text, to copy into Instagram or email. Flowmerce sends nothing itself. */
+export function Messages({ templates, keys, values }) {
+    const copy = useCopyText();
     return (<section aria-label="Messages" className="col" style={{ gap: 8 }}>
       <h3 className="card-title">Messages to copy</h3>
       {keys.map((k) => { const text = fillIn(templates[k], values); return (<details key={k}>

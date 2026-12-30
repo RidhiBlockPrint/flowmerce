@@ -4,8 +4,9 @@ Pure: no database, no clock. Today, the team's timings and days off are passed i
 
 A round goes Shortlisted → Warming up → Contacted → Follow-ups → Agreed / Declined / No reply →
 Print chosen → Gift sent → Posted / Not posted → Reshared → Rights → Closed. Each stage carries the
-date it happened or a "skipped" tick; the team may skip any stage. The gift itself is one date the
-team types, "Gift sent" (owner's decision 2A): nothing is read from Amazon MCF.
+date it happened or a "skipped" tick; the team may skip any stage. What the team presses, and which
+stages a press dates, is in round_steps.py; Gift sent and Arrival checked can also be dated by a
+real gift order (gift_send.py, gift_arrivals.py).
 
 Reminders are worked out from those dates. A reminder date that lands on a day off moves LATER, to
 the next working day, so it is never missed (part 1's work steps move earlier instead).

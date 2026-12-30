@@ -4,13 +4,14 @@ made-up rows and a fake Amazon and Shopify. No network, no real keys; the time i
 from __future__ import annotations
 
 import unittest
-from datetime import UTC, datetime
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 from unittest import mock
 
 from flowmerce.modules.seo.integrations import shopify
 from flowmerce.modules.seo.util import HttpError
 from flowmerce.modules.shipping import mcf_send as m
+from flowmerce.modules.shipping.supabase import Page, SupabaseClient
 from flowmerce.modules.sync.amazon_sp import AmazonError
 
 NOW = datetime(2026, 12, 18, 15, 0, tzinfo=UTC)
@@ -623,6 +624,169 @@ class ListTest(unittest.TestCase):
         self.assertEqual(
             (out["orders"][0]["verdict"], out["orders"][0]["mcf"][0]["sfoId"]), ("sent", "SHOP-1")
         )
+
+
+class FindingAnOrdersMcfOrdersTest(unittest.TestCase):
+    """A missed MCF order would show a sent order as ready to send again."""
+
+    def packages(self) -> list[dict[str, Any]]:
+        def package(sfo_id: str, shown: str | None = None, store: str | None = "RBP") -> Any:
+            return {
+                "sfo_id": sfo_id,
+                "store": store,
+                "displayable_order_id": shown,
+                "order_status": "Processing",
+                "received_at": "2026-12-14T10:00:00Z",
+            }
+
+        return [
+            package("SHOP-5798-2"),
+            package("X-1", "#5798"),
+            package("SHOP-5798"),
+            package("shop5798-3"),
+            package("SHOP-57981"),
+            package("X-2", "5798", store="CPC"),
+            package("X-3", "5798", store=None),
+            package("SHOP-RBP12"),
+            package("X-4", "12"),
+            package("SHOP-RBP12-2", "12"),
+            package("A Customer Name"),
+            package("SHOP-"),
+        ]
+
+    def orders(self) -> list[dict[str, Any]]:
+        names = (
+            ("#5798", 5798),
+            ("#57981", 57981),
+            ("#RBP-12", 12),
+            ("#5799", 5799),
+            ("#5798", None),
+        )
+        return [
+            {
+                "store_id": store_id,
+                "name": name,
+                "order_number": number,
+                "order_line": [{"external_id": "a", "quantity": 1, "fulfilled_quantity": 0}],
+            }
+            for store_id in ("s1", "s2")
+            for name, number in names
+        ]
+
+    def listed(self) -> list[dict[str, Any]]:
+        src = m.Sources({"RBP": "s1", "CPC": "s2"}, self.orders(), [], self.packages())
+        rows: list[dict[str, Any]] = m.build_list(src, NOW, {})["orders"]
+        return rows
+
+    def test_a_first_and_second_send_and_amazons_number_are_all_found(self) -> None:
+        found = [mcf["sfoId"] for mcf in self.listed()[0]["mcf"]]
+        self.assertEqual(found, ["SHOP-5798-2", "X-1", "SHOP-5798", "shop5798-3", "X-3"])
+
+    def test_every_order_gets_what_comparing_it_with_every_mcf_order_gives(self) -> None:
+        every = list(m.group_packages(self.packages()).values())
+        for order, row in zip(self.orders(), self.listed(), strict=True):
+            expected = [
+                mcf["sfoId"]
+                for mcf in every
+                if m.matches_order(mcf, row["store"], order["name"], order["order_number"])
+            ]
+            with self.subTest(store=row["store"], order=order["name"]):
+                self.assertEqual([mcf["sfoId"] for mcf in row["mcf"]], expected)
+                self.assertEqual(row["verdict"], "sent" if expected else "no_sku")
+
+    def test_an_order_is_not_compared_with_other_orders_mcf_orders(self) -> None:
+        orders = [{**self.orders()[0], "name": f"#{n}", "order_number": n} for n in range(1, 101)]
+        packages = [{"sfo_id": f"SHOP-{n}", "store": "RBP"} for n in range(1, 101)]
+        src = m.Sources({"RBP": "s1"}, orders, [], packages)
+        with mock.patch.object(m, "matches_order", wraps=m.matches_order) as compared:
+            out = m.build_list(src, NOW, {})
+        self.assertEqual(out["counts"]["sent"], 100)
+        self.assertEqual(compared.call_count, 100)
+
+
+class StoreTables:
+    """The database with this many open Ridhi orders and Amazon rows, handing out at most one page a read, as the real
+    one does."""
+
+    def __init__(self, open_orders: int, mcf_orders: int = 0, stock_rows: int = 0) -> None:
+        orders = [
+            {
+                "id": n,
+                "store_id": "s1",
+                "name": f"#{n}",
+                "order_line": [{"external_id": "a", "quantity": 1, "fulfilled_quantity": 0}],
+            }
+            for n in range(open_orders)
+        ]
+        self.tables: dict[str, list[dict[str, Any]]] = {
+            "store": [{"id": "s1", "code": "RBP"}],
+            "shop_order": orders,
+            "amazon_mcf_packages": [
+                {"sfo_id": f"SHOP-{n}", "store": "RBP"} for n in range(mcf_orders)
+            ],
+            "fba_stock": [{"store_id": "s1", "seller_sku": f"S{n}"} for n in range(stock_rows)],
+        }
+        self.asked: dict[str, dict[str, str]] = {}
+
+    def select(
+        self, table: str, params: list[tuple[str, str]], *, offset: int = 0, limit: int = 1000
+    ) -> Page:
+        self.asked[table] = dict(params)
+        rows = self.tables[table][offset : offset + min(limit, m.PAGE_ROWS)]
+        return Page(rows=rows, total=None)
+
+
+class EveryOpenOrderTest(unittest.TestCase):
+    """The page read only the newest 400 of about 810 open orders (owner, 23 Dec 2026)."""
+
+    def page(self, tables: StoreTables) -> dict[str, Any]:
+        src = m.read_sources(cast(SupabaseClient, tables), "ridhi", NOW)
+        return m.build_list(src, NOW, {})
+
+    def test_every_open_order_is_listed_once(self) -> None:
+        for open_orders in (0, 1, 401, m.PAGE_ROWS, m.PAGE_ROWS + 1):
+            with self.subTest(open_orders=open_orders):
+                out = self.page(StoreTables(open_orders))
+                names = [r["order"] for r in out["orders"]]
+                self.assertEqual(names, [f"#{n}" for n in range(open_orders)])
+                self.assertFalse(out["capped"])
+
+    def test_the_page_says_when_even_the_safety_limit_is_reached(self) -> None:
+        out = self.page(StoreTables(m.MAX_ROWS + 1))
+        self.assertEqual((len(out["orders"]), out["capped"]), (m.MAX_ROWS, True))
+
+    def test_only_open_orders_of_the_last_60_days_are_read_in_a_fixed_order(self) -> None:
+        tables = StoreTables(1)
+        self.page(tables)
+        asked = tables.asked["shop_order"]
+        self.assertEqual(asked["src_created_at"], f"gte.{(NOW - timedelta(days=60)).isoformat()}")
+        self.assertEqual((asked["cancelled_at"], asked["is_test"]), ("is.null", "is.false"))
+        self.assertIn("not.in.(FULFILLED,RESTOCKED)", asked["or"])
+        self.assertEqual(asked["order"], "src_created_at.desc,id")
+
+    def test_amazons_rows_are_read_in_an_order_without_ties(self) -> None:
+        tables = StoreTables(1)
+        self.page(tables)
+        self.assertEqual(
+            tables.asked["amazon_mcf_packages"]["order"],
+            "received_at.desc,store,sfo_id,package_number,tracking_number",
+        )
+        self.assertEqual(tables.asked["fba_stock"]["order"], "seller_sku,store_id")
+
+    def test_every_amazon_order_is_read_without_a_warning(self) -> None:
+        out = self.page(StoreTables(1, mcf_orders=m.MAX_ROWS - 1, stock_rows=m.MAX_ROWS - 1))
+        self.assertEqual((out["counts"]["tracked"], out["unavailable"]), (m.MAX_ROWS - 1, []))
+
+    def test_the_page_warns_when_amazons_rows_reach_the_safety_limit(self) -> None:
+        for what, tables in (
+            ("MCF orders", StoreTables(1, mcf_orders=m.MAX_ROWS + 1)),
+            ("Amazon stock", StoreTables(1, stock_rows=m.MAX_ROWS + 1)),
+        ):
+            with self.subTest(what), self.assertLogs(m.log, "WARNING") as logged:
+                out = self.page(tables)
+                self.assertEqual(len(out["unavailable"]), 1)
+                self.assertIn(what, out["unavailable"][0])
+                self.assertIn(what, logged.output[0])
 
 
 if __name__ == "__main__":

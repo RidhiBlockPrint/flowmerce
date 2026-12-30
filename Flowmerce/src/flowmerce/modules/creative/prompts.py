@@ -21,6 +21,8 @@ The guardrails are the point of this file:
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
+from pathlib import Path
 from typing import Any
 
 from .patterns import DETAIL_DIMENSIONS
@@ -45,9 +47,14 @@ def brand_voice(brand: str) -> str:
     """
     from ..seo.services.knowledge import _files
 
+    return voice_text(_files(brand))
+
+
+def voice_text(files: Iterable[Path]) -> str:
+    """The voice and claims files among `files` as one text of at most VOICE_MAX_CHARS."""
     parts: list[str] = []
     used = 0
-    for path in _files(brand):
+    for path in files:
         name = path.name.lower()
         if not any(word in name for word in VOICE_FILE_WORDS):
             continue

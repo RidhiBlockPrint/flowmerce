@@ -7,7 +7,7 @@ import { seed, shippingHomeSummary } from '../src/demo/modules/shipping.js';
 const get = (p) => demoRequest('GET', p);
 const kpi = (s, key) => s.kpis.find((k) => k.key === key).value;
 const note = (order, body) => demoRequest('POST', `/shipping/shipments/${encodeURIComponent(order)}/note`, body);
-const SECTIONS = ['tracking_missing', 'invalid', 'checks', 'red', 'orange', 'yellow', 'on_track'];
+const SECTIONS = ['tracking_missing', 'invalid', 'red', 'orange', 'yellow', 'checks', 'on_track'];
 const HAND = ['tracking_missing', 'invalid', 'checks'];
 
 test('summary, list and checks agree with each other', async () => {
@@ -40,9 +40,10 @@ test('summary, list and checks agree with each other', async () => {
     }
     assert.equal(c.exceptions.total, c.exceptions.rows.length);
     assert.equal(s.exceptions, c.exceptions.total);
-    // every order in a hand-check section is one row, and no other order is
-    assert.equal(c.exceptions.total, HAND.reduce((t, k) => t + c.counts[k], 0));
-    assert.ok(c.exceptions.rows.every((r) => HAND.includes(r.section)));
+    // every order in a hand-check section is one row; the only others are late orders with a known problem
+    assert.equal(c.exceptions.rows.filter((r) => HAND.includes(r.section)).length, HAND.reduce((t, k) => t + c.counts[k], 0));
+    assert.ok(c.exceptions.rows.some((r) => r.section === 'yellow'), 'the demo shows a late order with a known problem');
+    assert.ok(c.exceptions.rows.every((r) => [...HAND, 'red', 'orange', 'yellow'].includes(r.section)));
     const orders = c.exceptions.rows.map((r) => `${r.brand}|${r.order}`);
     assert.equal(new Set(orders).size, orders.length);
     assert.equal(c.exceptions.rows.reduce((a, r) => a + r.issues.length, 0), c.exceptions.issues);
@@ -173,7 +174,12 @@ test('analytics has what the page draws, including delivery performance', async 
     const s = await get('/shipping/summary');
     const a = await get('/shipping/analytics?period=30');
     assert.equal(a.kpis.active, s.activeTotal);
-    assert.equal(a.kpis.handChecks, kpi(s, 'tracking_missing') + kpi(s, 'invalid') + kpi(s, 'checks'));
+    // the figure counts the parcels the Hand checks list shows, late ones included
+    const listed = (await get('/shipping/checks')).exceptions.rows.flatMap((r) => r.issues.map((i) => i.key));
+    assert.equal(a.kpis.handChecks, new Set(listed).size);
+    const { rows } = await get('/shipping/shipments?size=200');
+    const fixes = rows.filter((x) => x.issues.some((i) => ['amazon_not_in_shopify', 'amazon_tracking_missing', 'duplicate_tracking'].includes(i.type))).length;
+    assert.ok(a.insights.some((t) => t.startsWith(`${fixes} parcels need a fix in Shopify`)));
     assert.ok(!('stuck' in a.kpis));
     assert.deepEqual(a.aging.map((x) => x.key), SECTIONS);
     assert.equal(a.aging.reduce((t, x) => t + x.value, 0), s.activeTotal);
@@ -220,7 +226,11 @@ test('shippingHomeSummary', async () => {
     const c = shippingHomeSummary(db, 'cpc');
     assert.equal(r.active + c.active, all.active);
     for (const k of ['active', 'inTransit', 'delivered30d', 'problems', 'critical', 'handChecks']) assert.equal(typeof all[k], 'number', k);
-    assert.equal(all.problems, all.critical + all.handChecks);
+    // Critical, a hand-check section, or any known problem: the sample has a Yellow order with one, which must be counted
+    const { rows } = await get('/shipping/shipments?size=200');
+    const lateWithProblem = rows.filter((x) => ['yellow', 'orange'].includes(x.cat) && x.issues.length);
+    assert.ok(lateWithProblem.length > 0);
+    assert.equal(all.problems, rows.filter((x) => x.cat === 'red' || HAND.includes(x.cat) || x.issues.length).length);
     assert.ok(all.delivered30d > 0 && all.asOf);
     assert.ok(all.top.length > 0 && all.top.length <= 4);
     assert.deepEqual(Object.keys(all.top[0]), ['order', 'brand', 'carrier', 'days', 'place', 'trackingId', 'label']);

@@ -94,6 +94,7 @@ from .config import (
     gift_results_on,
     new_look_on,
     sales_on,
+    scripts_on,
 )
 
 instagram = APIRouter(prefix="/api/instagram")
@@ -151,15 +152,21 @@ def _call[T](fn: Callable[[], T]) -> T:
 
 def _post_call(fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
     """As _call, for a post's answer: with its script and final pack while the content engine is
-    on."""
-    if not content_engine_on():
-        return _call(fn)
-    return _call(lambda: pack_service.with_engine(fn(), _now()))
+    on, with its script alone while only Gemini's scripts are."""
+    if content_engine_on():
+        return _call(lambda: pack_service.with_engine(fn(), _now()))
+    if scripts_on():
+        return _call(lambda: script_service.with_script(fn(), _now()))
+    return _call(fn)
 
 
 def _script_call[T](fn: Callable[[], T]) -> T:
-    """As _engine_call; missing tables name part B's SQL file."""
-    return _naming(script_data.SQL_FILE, fn)
+    """As _call, for a post's script: switched off with both its switches, and missing tables name
+    part B's SQL file."""
+    if calendar_on() and not scripts_on():
+        off = "Scripts are switched off (INSTAGRAM_GEMINI_SCRIPT, INSTAGRAM_CONTENT_ENGINE)."
+        raise HttpError(404, off, "not_found")
+    return _naming(script_data.SQL_FILE, fn, _call)
 
 
 def _pack_call[T](fn: Callable[[], T]) -> T:
@@ -172,9 +179,12 @@ def _shoot_call[T](fn: Callable[[], T]) -> T:
     return _naming(focus.SQL_FILE, fn)
 
 
-def _naming[T](sql_file: str, fn: Callable[[], T]) -> T:
+def _naming[T](
+    sql_file: str, fn: Callable[[], T], call: Callable[[Callable[[], T]], T] | None = None
+) -> T:
+    """Run `fn` with `call` (_engine_call when none is given); missing tables name `sql_file`."""
     try:
-        return _engine_call(fn)
+        return (call or _engine_call)(fn)
     except HttpError as e:
         if e.code != "schema_missing":
             raise
@@ -364,11 +374,17 @@ def ideas(
 
 @instagram.get("/posts/{post_id}")
 def post(request: Request, post_id: str) -> dict[str, Any]:
-    """One post with its words, steps, warnings and history, and its script and final pack while the
-    content engine is on."""
+    """One post with its words, steps, warnings and history, and its script and final pack while
+    they are switched on."""
     require_perm(request, "view")
-    page = pack_service.post_page if content_engine_on() else service.post_page
-    return _call(lambda: page(post_id, _now()))
+    return _call(lambda: _post_page()(post_id, _now()))
+
+
+def _post_page() -> Callable[[str, datetime], dict[str, Any]]:
+    """What reads a post: with its script and final pack, its script alone, or neither."""
+    if content_engine_on():
+        return pack_service.post_page
+    return script_service.post_page if scripts_on() else service.post_page
 
 
 @instagram.get("/posts/{post_id}/edit-brief")
@@ -483,7 +499,7 @@ def create_post(request: Request, body: dict[str, Any] = _BODY) -> dict[str, Any
 def update_post(request: Request, post_id: str, body: dict[str, Any] = _BODY) -> dict[str, Any]:
     """Change a post's fields or date, tick a warning as read, or archive it."""
     user = require_perm(request, "view")
-    if content_engine_on():
+    if scripts_on():
         _call(lambda: script_service.check_boxes_free(post_id, body, _now()))
     out = _post_call(lambda: service.update_post(post_id, body, _who(user), _now()))
     p = out["post"]
@@ -923,9 +939,7 @@ def answer_typed_gift_cost(request: Request, body: dict[str, Any] = _BODY) -> di
 
 
 @instagram.post(f"{GIFTS}/{{order_id}}/link")
-def save_gift_link(
-    request: Request, order_id: str, body: dict[str, Any] = _BODY
-) -> dict[str, Any]:
+def save_gift_link(request: Request, order_id: str, body: dict[str, Any] = _BODY) -> dict[str, Any]:
     """Save a gift's Amazon Attribution link; an empty one takes it away."""
     user = require_perm(request, "view")
     out = _results_call(lambda: gift_links.save_link(order_id, body, _who(user)))

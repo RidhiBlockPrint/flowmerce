@@ -91,6 +91,17 @@ export function stageRows(stages, stageList) {
     });
 }
 
+/** What puts back a press of the next button: the dates and fields it changed, as they were (closing also dates
+ * Closed). */
+export function undoOf(round, saves) {
+    const { stages = {}, ...fields } = saves;
+    const dated = [...Object.keys(stages), ...('close_outcome' in fields ? ['closed'] : [])];
+    return {
+        ...Object.fromEntries(Object.keys(fields).map((k) => [k, round[k] ?? ''])),
+        stages: Object.fromEntries(dated.map((k) => [k, round.stages?.[k] ?? null])),
+    };
+}
+
 /** The label of the round's current stage. */
 export function stageLabel(stage, stageList) {
     return stageList?.find((s) => s.key === stage)?.label ?? stage;
@@ -118,6 +129,7 @@ export function creatorHistoryText(h) {
     if (c.address_link) return c.address_link === 'received' ? 'Delivery address received from the creator' : 'Private address link made';
     if (c.amazon_link) return `Amazon link of ${c.gift_order} ${c.amazon_link}`;
     if ('gift_cost_same' in c) return c.gift_cost_same ? 'Typed gift cost is the same gift as the order' : 'Typed gift cost is another gift than the order';
+    if (c.gift_order && c.arrived) return `Gift order ${c.gift_order} delivered by Amazon: arrival date filled in`;
     if (c.gift_order && c.sent) return `Gift order ${c.gift_order} sent to Amazon`;
     if (c.gift_order && c.live) return `Gift order ${c.gift_order} cancelled`;
     if (c.gift_order) return `Test gift order ${c.gift_order} ${c.cancelled ? 'cancelled' : 'made, not sent'}`;
