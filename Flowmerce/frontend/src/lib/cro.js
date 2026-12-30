@@ -1671,3 +1671,37 @@ export function openAgain(d, key) {
 
 /** Who the ready message is for. */
 export const copyLabel = (x) => (x.needs_yes ? 'Copy message for the manager' : 'Copy message for the team');
+
+/* ------------------------------------------------------------------ shopper journey */
+/** Where shoppers leave, one entry per step that has a next one: the step's key, how many went no further, and the
+ *  words for it (for one, for more). */
+const LOSSES = [
+    { k: 'v', from: 'sessions', to: 'added_to_cart', one: 'visitor never adds to cart', many: 'visitors never add to cart' },
+    { k: 'c', from: 'added_to_cart', to: 'reached_checkout', one: 'cart never reaches checkout', many: 'carts never reach checkout' },
+    { k: 'k', from: 'reached_checkout', to: 'completed_checkout', one: 'checkout is never finished', many: 'checkouts are never finished' },
+];
+/** A count out of `total` as "6 add", "1 adds", "fewer than 1 adds" or "none add"; never a 0 when there were some. */
+const perHundred = (n, total, one, many, about = '') => {
+    if (!n) return `none ${many}`;
+    if (n / total < 0.01) return `fewer than 1 ${one}`;   // before rounding: 0.5% is not "1"
+    const share = Math.round((n / total) * 100);
+    return `${about}${share} ${share === 1 ? one : many}`;
+};
+/**
+ * The Shopper journey's answer (30 Dec 2026): `left`, how many went no further by step key; `worst`, the
+ * step where most people were lost (null when nobody was); and the sentence in two parts, `text` and `loss`. Under 100
+ * visits it gives the real counts, since "out of 100" would promise more than the days hold.
+ */
+export function journeyAnswer(t) {
+    const losses = LOSSES.map((l) => ({ ...l, n: Math.max(0, (t[l.from] ?? 0) - (t[l.to] ?? 0)) }));
+    const worst = losses.reduce((a, b) => (b.n > a.n ? b : a));
+    const carts = t.added_to_cart ?? 0, sales = t.completed_checkout ?? 0;
+    return {
+        left: Object.fromEntries(losses.map((l) => [l.k, l.n])),
+        worst: worst.n ? worst.k : null,
+        text: t.sessions < 100
+            ? `Out of ${t.sessions} ${t.sessions === 1 ? 'visitor' : 'visitors'}, ${carts} added to cart and ${sales} bought.`
+            : `Out of 100 visitors, ${perHundred(carts, t.sessions, 'adds to cart', 'add to cart')} and ${perHundred(sales, t.sessions, 'buys', 'buy', 'about ')}.`,
+        loss: worst.n ? `Biggest loss: ${fmtInt(worst.n)} ${worst.n === 1 ? worst.one : worst.many}.` : null,
+    };
+}

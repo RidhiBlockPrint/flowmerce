@@ -1537,6 +1537,32 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ov-step .lane-chip { max-width: 100%; white-space: normal; }
 .ov-step-bar { display: block; width: 100%; height: 6px; border-radius: 6px; background: var(--surface-3); overflow: hidden; }
 .ov-step-bar span { display: block; height: 100%; border-radius: 6px; transform-origin: left; animation: grow-x var(--dur-draw) var(--ease-arrive) both; }
+/* The CRO page's journey (30 Dec 2026): the same four lines in every box, one bar colour, red only on the biggest loss.
+   The boxes go by the card's own width: five in a row, or Impressions on its own row above two rows of two. */
+.ov-journey .ov-card-head { margin-bottom: 6px; }
+.ov-journey .ov-card-head h2 { font-size: 17px; font-weight: 700; }
+.ov-journey-answer { margin: 0 0 14px; font-size: 17px; line-height: 1.5; }
+.ov-journey-answer b { color: var(--crit); }
+.ov-steps-wrap { container-type: inline-size; }
+.ov-journey .ov-step { padding: 14px 12px; gap: 0; }
+.ov-journey .ov-step.before { border-style: dashed; border-color: var(--faint); }
+.ov-journey .ov-step.worst { border-color: var(--theme-low); background: color-mix(in srgb, var(--crit-soft) 35%, var(--surface)); }
+.ov-step-name { font-size: 15px; font-weight: 600; color: var(--ink-2); }
+.ov-journey .ov-step > b { margin: 2px 0 6px; font-size: 28px; line-height: 1.25; }
+.ov-journey .ov-step-pct b { font-size: 15px; letter-spacing: 0; }
+.ov-journey .ov-step-bar { margin: 8px 0 10px; }
+.ov-journey .ov-step-bar span { background: var(--info); }
+.ov-step-note { font-size: 15px; color: var(--muted); }
+.ov-journey .worst .ov-step-note { font-weight: 700; color: var(--crit); }
+@container (max-width: 940px) {
+  .ov-journey .ov-steps, .ov-journey .ov-steps.five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ov-journey .ov-steps.five > :first-child { grid-column: 1 / -1; }
+  .ov-journey .ov-steps.five > :last-child { grid-column: auto; }
+}
+/* On a phone the share stands over its words in every box, so the bars beside each other stay level. */
+@container (max-width: 400px) {
+  .ov-journey .ov-step-pct b { display: block; }
+}
 .health { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center; }
 @media (max-width: 640px) { .health { grid-template-columns: minmax(0, 1fr); } }
 .health-checks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }

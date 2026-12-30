@@ -61,13 +61,16 @@ test('Shopper journey: every step after Visited shows its share of the step befo
     assert.match(src, /label: 'Purchases'[^\n]*prev: \(t\) => t\.reached_checkout, of: 'of checkouts'/);
     assert.match(src, /label: 'Sessions'[^\n]*prev: \(\) => null/);   // no step before it, so no share
     assert.match(src, /export const stepShare = \(v, p\) => \(p \? pct\(Math\.max\(0, Math\.min\(1, v \/ p\)\) \* 100, 1\) : null\);/);
-    assert.match(src, /\{p \? <span className="ov-step-pct"><b className="num">\{stepShare\(v, p\)\}<\/b> \{s\.of\}<\/span> : null\}/);
+    assert.match(src, /share=\{s\.k === 'v' \? '100%' : stepShare\(v, p\)\}/);
+    assert.match(src, /share=\{stepShare\(s\.value\(t\), s\.prev\(t\)\)\} of=\{s\.of\}/);   // Home's small one
 });
 
 test('Shopper journey: the Impressions step comes first, only when the answer is switched on', () => {
     const src = overviewSrc();
-    assert.match(src, /<div className=\{`ov-steps\$\{seen\?\.on \? ' five' : ''\}`\} role="list">\r?\n\s*\{seen\?\.on \? <SeenStep s=\{seen\} small=\{small\}\/> : null\}\r?\n\s*\{STEPS\.map/);
-    assert.match(src, /\{s\.click_rate !== null \? <span className="ov-step-pct"><b className="num">\{pct\(s\.click_rate, 1\)\}<\/b> came to store<\/span> : null\}/);
+    assert.match(src, /\{seen\?\.on \? <Step className=\" before\" label=\"Impressions\"[^\n]*of=\"came to store\"[^\n]*: null\}\r?\n\s*\{STEPS\.map/);
+    assert.match(src, /\{seen\?\.on \? <SmallStep label=\"Impressions\"[^\n]*of=\"came to store\"\/> : null\}\r?\n\s*\{STEPS\.map/);
+    assert.match(src, /const seenShare = \(s\) => \(s\.click_rate !== null \? pct\(s\.click_rate, 1\) : null\);/);
+    assert.match(src, /width=\{seen\.click_rate\}/);   // the bar says what the figure says, no longer always full
     // clicks and landing page views out of showings are not a CTR (owner, 19 Dec 2026), here or on Drop points
     assert.doesNotMatch(src.replace(/\/\*[\s\S]*?\*\//g, ''), /CTR/);
     assert.match(readFileSync(new URL('../src/components/croDropPoints.jsx', import.meta.url), 'utf8'), /showings led to a visit<\/span>/);
@@ -75,8 +78,9 @@ test('Shopper journey: the Impressions step comes first, only when the answer is
     assert.match(src, /Shopify's figures for all visitors\. Ads Manager counts only visitors from ads, so its numbers are different\./);
     // Google comes late: on "Yesterday" it says "not in yet", never a bare 0; no date line when Google was not read
     assert.match(src, /const notInYet = \(x, s\) => x\.key === 'search' && x\.read && s\.search_to && !x\.impressions;/);
-    // one short line of sources on the card (owner, 17 Dec 2026: no white space), the longer words behind its info mark
-    assert.match(src, /<span className="muted xs">\{s\.sources\.map\(\(x\) => seenSourceText\(x, s\)\)\.join\(' · '\)\} <InfoMark text=\{seenDetail\(s\)\}\/><\/span>/);
+    // the split by source is behind the title's info mark; the box itself names only a source that is still missing
+    assert.match(src, /JOURNEY_INFO \+ \(seen\?\.on \? ` \$\{seenDetail\(seen\)\}` : ''\)/);
+    assert.match(src, /export const seenNote = \(s\) => s\.sources\.filter\(\(x\) => !x\.read \|\| notInYet\(x, s\)\)\.map\(\(x\) => seenSourceText\(x, s\)\)\.join\(' · '\) \|\| 'Before the store';/);
     assert.doesNotMatch(src, /<span className="muted xs">Google comes 2-3 days late/);
     // the card says "Google" and "late"; the info mark names blog pages and says "not in yet", then the day Google reaches
     assert.match(src, /const name = x\.key === 'ads' \? 'Meta' : full && s\.search_pages !== 'all' \? 'Google \(blog pages\)' : 'Google';/);
@@ -93,10 +97,9 @@ test('Shopper journey: the Impressions step comes first, only when the answer is
     assert.doesNotMatch(css, /\.ov-heat-card \{|\.ov-two > \.ov-heat-card/);   // not stretched, not cut short
     assert.doesNotMatch(css, /\.ov-heat-card \.hm-row \+ \.hm-row/);
     assert.match(css, /\.hm-c \{ display: block; height: 16px;/);
-    assert.match(src, /title=\{p \? `\$\{stepShare\(v, p\)\} of the step before` : 'All sessions'\}/);
     // no figure from any source (Google not in yet, Meta not read): a dash, not a 0
     assert.match(src, /export const seenCount = \(s\) => \(s\.sources\.some\(\(x\) => x\.read && !notInYet\(x, s\)\) \? fmtInt\(s\.impressions\) : '—'\);/);
-    assert.match(src, /<CountUp value=\{seenCount\(s\)\}\/>/);
+    assert.equal(src.match(/count=\{seenCount\(seen\)\}/g).length, 2);   // the CRO page's box and Home's
     const page = readFileSync(new URL('../src/views/Cro.jsx', import.meta.url), 'utf8');
     assert.match(page, /seen: `\/cro\/journey-seen\$\{qs\(wanted\)\}`,/);
     // under the day strip, above the three cards (owner, 19 Dec 2026), and on its own when the sales report failed
@@ -105,6 +108,40 @@ test('Shopper journey: the Impressions step comes first, only when the answer is
     assert.ok(strip > 0 && strip < card && card < trio, 'strip, journey, three cards');
     assert.match(page, /\{q\.error \? journey : null\}/);
     assert.match(page, /const all = \[[^\]]*, bounce, seen\];/);
+});
+
+const day = (sessions, added_to_cart, reached_checkout, completed_checkout) => ({ sessions, added_to_cart, reached_checkout, completed_checkout });
+
+test('Shopper journey: the answer in one line, the losses and where the biggest one is (30 Dec 2026)', () => {
+    // the figures of the picture that was agreed
+    const a = cro.journeyAnswer(day(20466, 1277, 842, 550));
+    assert.equal(a.text, 'Out of 100 visitors, 6 add to cart and about 3 buy.');
+    assert.equal(a.loss, 'Biggest loss: 19,189 visitors never add to cart.');
+    assert.deepEqual([a.left, a.worst], [{ v: 19189, c: 435, k: 292 }, 'v']);
+    // red follows the biggest loss, it is not fixed on Sessions
+    assert.equal(cro.journeyAnswer(day(1000, 900, 200, 150)).loss, 'Biggest loss: 700 carts never reach checkout.');
+    assert.equal(cro.journeyAnswer(day(1000, 900, 850, 100)).worst, 'k');
+});
+
+test('Shopper journey: the card draws the answer, each loss, and red on the step the answer names', () => {
+    const src = overviewSrc();
+    assert.match(src, /<p className="ov-journey-answer">\{answer\.text\}\{answer\.loss \? <> <b>\{answer\.loss\}<\/b><\/> : null\}<\/p>/);
+    assert.match(src, /className=\{s\.k === answer\.worst \? ' worst' : ''\}/);
+    assert.match(src, /`\$\{fmtInt\(answer\.left\[s\.k\]\)\} left`/);
+    const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
+    assert.match(css, /\.ov-journey \.worst \.ov-step-note \{[^}]*color: var\(--crit\)/);
+});
+
+test('Shopper journey: the answer at the edges: none, one, fewer than one in 100, few visits, nobody lost', () => {
+    const text = (...d) => cro.journeyAnswer(day(...d)).text;
+    assert.equal(text(1000, 0, 0, 0), 'Out of 100 visitors, none add to cart and none buy.');
+    assert.equal(text(1000, 14, 12, 10), 'Out of 100 visitors, 1 adds to cart and about 1 buys.');
+    assert.equal(text(1000, 9, 7, 5), 'Out of 100 visitors, fewer than 1 adds to cart and fewer than 1 buys.');
+    assert.equal(text(100, 7, 3, 2), 'Out of 100 visitors, 7 add to cart and about 2 buy.');
+    assert.equal(text(99, 7, 3, 2), 'Out of 99 visitors, 7 added to cart and 2 bought.');   // too few for "out of 100"
+    assert.equal(cro.journeyAnswer(day(1, 0, 0, 0)).loss, 'Biggest loss: 1 visitor never adds to cart.');
+    assert.deepEqual([cro.journeyAnswer(day(5, 5, 5, 5)).worst, cro.journeyAnswer(day(5, 5, 5, 5)).loss], [null, null]);
+    assert.equal(cro.journeyAnswer(day(5, 5, 6, 5)).left.c, 0);   // more checkouts than carts (Shop Pay): never a minus
 });
 
 test('Top pages: one table, Most visited and Best converting, five pages each (owner, 19 Dec 2026)', async () => {
