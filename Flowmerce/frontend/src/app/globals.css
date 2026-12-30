@@ -133,9 +133,11 @@ h1, h2, h3, h4 { margin: 0; font-weight: 400; }
 .mb-8 { margin-bottom: 8px; } .mb-12 { margin-bottom: 12px; } .mb-16 { margin-bottom: 16px; }
 
 /* ---------- app shell ---------- */
+/* The sidebar's logo (top), Settings and account (bottom) stay put; only its menu in the middle scrolls (30 Dec 2026).
+ * 100dvh: the height a phone really shows, so its browser bar never covers the bottom part. */
 .shell { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 100vh; }
 .sidebar {
-  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  position: sticky; top: 0; height: 100vh; height: 100dvh;
   background: var(--surface);
   border-right: 1px solid var(--line);
   display: flex; flex-direction: column;
@@ -167,6 +169,9 @@ h1, h2, h3, h4 { margin: 0; font-weight: 400; }
 .logo-mark { width: 30px; height: 30px; flex: none; }
 .nav-group { margin-top: 14px; }
 .sidebar nav { display: flex; flex-direction: column; gap: 2px; }
+.sidebar > nav { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.sidebar > nav > * { flex: none; }
+.sidebar > :is(.logo, .sidebar-foot) { flex: none; }
 .nav-parent { width: 100%; background: none; border: 0; cursor: pointer; font-family: inherit; text-align: left; }
 .nav-parent.parent-active { color: var(--accent-ink); font-weight: 650; }
 .nav-parent.parent-active > .icon:first-child { color: var(--accent); }
@@ -184,7 +189,8 @@ h1, h2, h3, h4 { margin: 0; font-weight: 400; }
 .nav-sub .nav-item { height: 32px; }
 .nav-back { color: var(--muted); margin-bottom: 10px; }
 .nav-settings-label { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; }
-.sidebar-close { display: none; align-self: flex-end; margin-bottom: 4px; }
+/* Only closes the menu that slides over the page (tablets and phones). `.btn.` so that .btn's own display never shows it on computers. */
+.btn.sidebar-close { display: none; align-self: flex-end; flex: none; margin-bottom: 4px; }
 .sidebar-foot .nav-item { margin-bottom: 6px; }
 .nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .nav-label { font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); font-weight: 600; padding: 0 10px 6px; }
@@ -623,7 +629,7 @@ a.list-row:hover { background: var(--surface-2); text-decoration: none; }
   .sidebar.open { transform: none; box-shadow: var(--shadow-2); }
   .sidebar-scrim { position: fixed; inset: 0; background: rgba(30, 26, 23, 0.35); z-index: 89; }
   .btn.menu-btn { display: inline-flex; }
-  .sidebar-close { display: inline-flex; }
+  .btn.sidebar-close { display: inline-flex; }
   .grid.cols-3, .grid.cols-2, .grid.side-main { grid-template-columns: minmax(0, 1fr); }
   .board { grid-template-columns: repeat(6, minmax(220px, 1fr)); }
   .hide-md { display: none !important; }
@@ -3125,9 +3131,9 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .shell > .main { grid-column: 2; }   /* stays beside the strip while the open sidebar floats above it */
   .btn.menu-btn { display: inline-flex; }
   .sidebar-scrim { position: fixed; inset: 0; z-index: 89; background: rgba(30, 26, 23, 0.24); }
-  .sidebar-close { display: inline-flex; }
+  .btn.sidebar-close { display: inline-flex; }
   .sidebar.open { position: fixed; left: 0; top: 0; bottom: 0; width: 280px; z-index: 90; transform: none; }
-  .sidebar:not(.open) { position: sticky; top: 0; height: 100vh; width: auto; transform: none; box-shadow: none; padding: 12px 8px; overflow-x: hidden; }
+  .sidebar:not(.open) { position: sticky; top: 0; width: auto; transform: none; box-shadow: none; padding: 12px 8px; overflow-x: hidden; }
   /* In the strip: tiles only. Names stay readable to screen readers (sr-only, or font-size 0 for plain link text). */
   .sidebar:not(.open) :is(.nav-text, .flow-logo-text) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
   .sidebar:not(.open) :is(.nav-label, .nav-sub, .nav-chevron, .sidebar-close) { display: none; }

@@ -2,6 +2,14 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-30 (Sidebar: only the menu scrolls)
+
+### Fixed
+- The Flowmerce logo at the top and Settings with the account at the bottom stay in place; only Home and the modules scroll
+  (owner, 30 Dec 2026). The whole sidebar scrolled as one before, so a long menu pushed the logo off the screen.
+- The cross no longer shows on computers, where it had nothing to close. On tablets and phones it closes the menu as before.
+- On phones the browser's own bar no longer covers the bottom of the sidebar. Styles only. Way back: revert the change.
+
 ## 2026-12-30 (CRO > Overview: a clean Shopper journey)
 
 ### Changed
