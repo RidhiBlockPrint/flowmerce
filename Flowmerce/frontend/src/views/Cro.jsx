@@ -12,7 +12,7 @@ import { fmtDate, fmtDateTime, fmtDay, fmtInt, isoDay, timeAgo } from '../lib/fo
 import {
     ADVICE_AREA, AREAS, EFFORT_TONE, afterFirst, firstSentence, IMPACT_TONE, PRIORITY_TONE, RULE_KIND, TABS, storeTimezone,
     TAB_DATES, VITALS, areaLabel, conversionScale, datesOf, fmtSpan, plainVital, heatLevel, money, pct, rangeDays, readable, seenGaps, seriesOf, shiftDay, signedPct,
-    presetRange, signedPts, stripFrom, stripUnit, tabRange, todayIn, historyRows, openAgain, putAside,
+    presetRange, signedPts, stripFrom, stripUnit, tabRange, todayIn, historyRows, planGroups, PROOF, openAgain, putAside,
 } from '../lib/cro';
 import { LineChart } from '../components/charts';
 import { CroEmpty, CroGate, ExplainedError, KpiTile, RangeBar, Seg } from '../components/cro';
@@ -1805,13 +1805,14 @@ const ACTION_META = {
 };
 const EFFORT_LANE = { Low: 'lane-live', Medium: 'lane-event', High: 'lane-due' };
 const REC_STATUS = [{ key: 'open', label: 'Open' }, { key: 'in_progress', label: 'In progress' }];   // Fixed and Ignore have their own buttons
-const REC_FILTERS = [['open', 'All open'], ['fix', 'Fix'], ['promote', 'Promote'], ['test', 'Test'], ['playbook', 'D2C playbook'], ['overdue', 'Overdue'], ['mine', 'No owner']];
+const REC_FILTERS = [['open', 'All'], ['fix', 'Fix'], ['promote', 'Promote'], ['test', 'Test'], ['overdue', 'Overdue'], ['mine', 'No owner']];
 const PLAN_VIEWS = (n) => [{ key: 'todo', label: 'To do' }, { key: 'history', label: `History (${n})` }];
 const EXP_METRIC = { conversion_rate: 'conversion_rate', added_to_cart_rate: 'added_to_cart_rate', bounce_rate: 'bounce_rate' };
 
 /**
- * Recommendations (approved design 2026-11-21, under Advanced): Claude's plan on top, then every check ranked by its
- * estimated money impact over the last 28 days. Each card ends in an action (fix, promote or test) and a status the
+ * Recommendations (approved design 2026-11-21, under Advanced): what is urgent, then "Do these first", the five checks that would
+ * bring the most extra sales (owner, 31 Dec 2026; the order and the proof come from modules/cro/priority.py), the smaller ones and
+ * the ideas in two folds, then Claude's plan. Each card ends in an action (fix, promote or test) and a status the
  * whole team sees; "Start experiment" opens the Experiments tab with the form filled in. A card of any of the three lists
  * can be marked Fixed or ignored with a reason and a note; it then moves to History, where it can be opened again (owner,
  * 31 Dec 2026). A save that fails says so and the card stays.
@@ -1880,54 +1881,55 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
         return (<div className="col" style={{ gap: 16 }}>{switcher}<ActionHistory rows={aside} loading={!history.data && !history.error} error={history.error} saving={saving} onOpen={canChange ? (r) => save(r, 'open') : null}/></div>);
     return (<div className="col" style={{ gap: 16 }}>
     {switcher}
-    {/* What to do now comes first (owner, 18 Dec 2026). Then the meeting order (2026-11-30): results of fixes when there are any, Claude's plan, every action ranked by money,
-        then the morning brief and the store notes. */}
+    {/* What to do now comes first (owner, 18 Dec 2026). Then the five checks worth the most (owner, 31 Dec 2026), results of fixes when there are any, Claude's plan,
+        the morning brief and the store notes. */}
     <Decisions key={brand} q={decisions} saving={saving} onSetAside={canChange ? save : null}/>
-    <FixResults brand={brand} onTab={onTab} q={exps}/>
-    <AiAdvice brand={brand} onExperiment={startExperiment ? (a) => startExperiment(experimentFrom(a)) : null} q={advice} setAsideKey={saving} onSetAside={canChange ? save : null}/>
-    <div className="cro-sec">All actions, ranked by money</div>
     <CroGate query={q}>
       {(d) => {
-          const isOpen = (r) => !['done', 'ignored'].includes(r.status);
-          const open = d.recommendations.filter(isOpen);
-          const count = (a) => open.filter((r) => r.action === a).length;
-          const late = open.filter((r) => r.overdue);
-          const shown = d.recommendations.filter((r) => (filter === 'open' ? isOpen(r) : filter === 'overdue' ? isOpen(r) && r.overdue
-              : filter === 'mine' ? isOpen(r) && !r.owner : filter === 'playbook' ? isOpen(r) && r.kind === 'playbook' : isOpen(r) && r.action === filter));
-          const best = open.filter((r) => r.impact !== null)[0];
-          const total = open.reduce((a, r) => a + (r.impact ?? 0), 0);
+          const { top: first, smaller, ideas } = planGroups(d.recommendations);
+          const count = (a) => smaller.filter((r) => r.action === a).length;
+          const late = [...first, ...smaller, ...ideas].filter((r) => r.overdue);
+          const inFold = { open: () => true, overdue: (r) => r.overdue, mine: (r) => !r.owner };
+          const shown = smaller.filter(inFold[filter] ?? ((r) => r.action === filter));
           const tasksOn = d.tasks_available !== undefined;   // the server sends tasks only while CRO_TEAM_TASKS is on
+          const card = (r, n) => (<RecCard key={r.key} r={r} n={n} saving={saving === r.key} canSave={d.statuses_available && canChange}
+                canAssign={canChange && d.statuses_available && d.owners_available !== false && !tasksOn} onAssign={(o, due) => setOwner(r, o, due)}
+                tasksOn={tasksOn} canTask={!!d.tasks_available} onOpenAssign={canChange ? () => setAssigning(r) : null} taskSaving={taskStatus.saving === r.key} onTaskStatus={canChange ? (s) => taskStatus.set(r.task, s) : null}
+                onStatus={(s) => save(r, s)} onSetAside={canChange && d.statuses_available ? (s, why) => save(r, s, why) : null} onExperiment={startExperiment ? () => startExperiment(experimentFromRec(r)) : null}/>);
           return (<>
-            <div className="muted small">Based on <b>{fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b> · biggest impact first <InfoMark text="Impacts are estimates to rank the list (mostly sessions × conversion rate gap × average order over the 28 days), not promises. Checks without an estimate rank after them by priority."/></div>
-            <div className="layout-grid rec-tiles">
-              <div className="cro-tile span-3 lane-due"><span className="lbl">Open items</span><span className="v num">{open.length}</span><span className="s">{count('fix')} fix · {count('promote')} promote · {count('test')} test</span></div>
-              <div className="cro-tile span-3 lane-live"><span className="lbl">Biggest opportunity</span><span className="v num">{best ? money(best.impact, 'USD', 0) : '—'}</span><span className="s ellipsis">{best ? best.segment : 'nothing estimated'}</span></div>
-              <div className="cro-tile span-3 lane-research"><span className="lbl">Store conversion</span><span className="v num">{pct(d.store_conversion_rate)}</span><span className="s">{fmtInt(d.sessions)} visits</span></div>
-              <div className="cro-tile span-3 lane-event"><span className="lbl">Average order</span><span className="v num">{d.aov ? money(d.aov, 'USD', 0) : '—'}</span><span className="s">{fmtInt(d.orders)} orders</span></div>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'baseline' }}>
+              <div className="cro-sec" style={{ margin: 0 }}>Do these first</div>
+              <span className="muted small">Most extra sales first, last 28 days <InfoMark text={`Figures from ${fmtDate(d.window.from)} to ${fmtDate(d.window.to)}. The money is an estimate of extra sales if a fix closes half of the gap, not a promise. Strong proof: chance alone would almost never give this gap. Weak numbers, past seasons and pages that already sell well are not in this list.`}/></span>
             </div>
             {!d.statuses_available ? <Notice tone="warn">{d.status_error?.message || 'Statuses cannot be saved right now.'}</Notice> : null}
             {tasksOn && !d.tasks_available ? <Notice tone="info" title="Assign is not ready">{d.tasks_error}</Notice> : null}
             {d.statuses_available && d.owners_available === false && !tasksOn ? <Notice tone="info">To give each action an owner and a due date, run <b>db/central/122_cro_action_owner.sql</b> in Supabase once.</Notice> : null}
             {late.length ? <Notice tone="warn" title={`${late.length} overdue:`}>{late.slice(0, 3).map((r) => `${r.title.slice(0, 60)} (${r.owner || 'no owner'})`).join('; ')}</Notice> : null}
-            {d.skipped.length ? <Notice tone="info">Some data could not be read: {d.skipped.join('; ')}.</Notice> : null}
-            <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-              <div className="row" style={{ gap: 6, flexWrap: 'wrap', minWidth: 0 }} role="group" aria-label="Filter">
-                {REC_FILTERS.map(([k, label]) => <button key={k} type="button" className={`cro-pill${filter === k ? ' on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>
-                  {label} ({k === 'open' ? open.length : k === 'overdue' ? late.length : k === 'mine' ? open.filter((r) => !r.owner).length : k === 'playbook' ? open.filter((r) => r.kind === 'playbook').length : count(k)})</button>)}
+            {d.skipped.length ? <Notice tone="info">Some data could not be read, so something may be missing here: {d.skipped.join('; ')}.</Notice> : null}
+            {first.length ? <div className="col" style={{ gap: 10 }}>{first.map((r, i) => card(r, i + 1))}</div>
+              : <CroEmpty icon="checkCircle" title="No big problem with enough proof">The smaller ones are below.</CroEmpty>}
+            {smaller.length ? (<details className="rec-fold">
+              <summary>Show smaller ones ({smaller.length})</summary>
+              <div className="col" style={{ gap: 12 }}>
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap', minWidth: 0 }} role="group" aria-label="Filter">
+                  {REC_FILTERS.map(([k, label]) => <button key={k} type="button" className={`cro-pill${filter === k ? ' on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>
+                    {label} ({inFold[k] ? smaller.filter(inFold[k]).length : count(k)})</button>)}
+                </div>
+                {shown.length ? (<Paged rows={shown} size={10} resetKey={filter}>
+                  {(rows) => <div className="col" style={{ gap: 10 }}>{rows.map((r) => card(r))}</div>}
+                </Paged>) : <CroEmpty icon="checkCircle" title="Nothing here">Choose another filter.</CroEmpty>}
               </div>
-              {total ? <span className="muted small">Together about <b>{money(total, 'USD', 0)}</b> over 28 days</span> : null}
-            </div>
-            {filter === 'playbook' ? <div className="callout"><Icon name="sparkle"/><div><b>D2C playbook.</b> Ideas from leading home brands <InfoMark text="Boll & Branch, Blueland and The Oodie, compared with ridhiblockprint.com on 30 Nov 2026. Give each an owner, make the change on the store, then press Fixed: Flowmerce measures the result for 21 days."/></div></div> : null}
-            {shown.length ? (<Paged rows={shown} size={10} resetKey={filter}>
-              {(rows) => <div className="col" style={{ gap: 10 }}>{rows.map((r) => <RecCard key={r.key} r={r} saving={saving === r.key} canSave={d.statuses_available && canChange}
-                canAssign={canChange && d.statuses_available && d.owners_available !== false && !tasksOn} onAssign={(o, due) => setOwner(r, o, due)}
-                tasksOn={tasksOn} canTask={!!d.tasks_available} onOpenAssign={canChange ? () => setAssigning(r) : null} taskSaving={taskStatus.saving === r.key} onTaskStatus={canChange ? (s) => taskStatus.set(r.task, s) : null}
-                onStatus={(s) => save(r, s)} onSetAside={canChange && d.statuses_available ? (s, why) => save(r, s, why) : null} onExperiment={startExperiment ? () => startExperiment(experimentFromRec(r)) : null}/>)}</div>}
-            </Paged>) : <CroEmpty icon="checkCircle" title="Nothing flagged for these days">Recommendations only appear when the store&rsquo;s own figures support them.</CroEmpty>}
+            </details>) : null}
+            {ideas.length ? (<details className="rec-fold">
+              <summary>Ideas to try, no sales figure yet ({ideas.length})</summary>
+              <div className="col" style={{ gap: 10 }}>{ideas.map((r) => card(r))}</div>
+            </details>) : null}
             {assigning ? <AssignDialog brand={brand} card={assigning} people={d.people} onClose={() => setAssigning(null)} onSaved={(task) => { keepTask(task); setAssigning(null); }}/> : null}
           </>);
       }}
     </CroGate>
+    <FixResults brand={brand} onTab={onTab} q={exps}/>
+    <AiAdvice brand={brand} onExperiment={startExperiment ? (a) => startExperiment(experimentFrom(a)) : null} q={advice} setAsideKey={saving} onSetAside={canChange ? save : null}/>
     <MorningBrief brand={brand} q={brief}/>
     <StoreNotes brand={brand} q={notes}/>
     </div>);
@@ -1951,35 +1953,38 @@ function experimentFromRec(r) {
 const REC_STATUS_TONE = { in_progress: 'info' };
 
 /**
- * One ranked check, folded to its heading line like the actions of Claude's plan: rank, the check, its target, kind of
- * action, effort and estimated money. Opened: problem, what to do, how to measure with "Start experiment", the team's
+ * One ranked check, folded to its heading line like the actions of Claude's plan: its number in the first five, the check, one
+ * plain line of why, how sure it is, kind of action and the extra money. Opened: problem, what to do, how to measure with "Start experiment", the team's
  * status, and the numbers behind it. Checks from before the deep checks (no `diagnosis`) show their evidence instead.
  * While team tasks are on (managers, 10 Dec 2026) the folded line is laid on the 12-column grid instead: the problem
  * and one line of evidence, who does it with the due date and status, the money at stake and "Assign".
  */
-function RecCard({ r, saving, canSave, canAssign, onAssign, onStatus, onExperiment, tasksOn, canTask, onOpenAssign, taskSaving, onTaskStatus, onSetAside }) {
+function RecCard({ r, n, saving, canSave, canAssign, onAssign, onStatus, onExperiment, tasksOn, canTask, onOpenAssign, taskSaving, onTaskStatus, onSetAside }) {
     const a = ACTION_META[r.action] ?? ACTION_META.fix;
     const m = r.measure;
     const steps = r.steps?.length ? r.steps : r.suggested_action ? [r.suggested_action] : [];
     const status = REC_STATUS.find((s) => s.key === r.status);
     const moneyCell = (<span className="act2-money">
-          <b className="num">{r.impact === null ? '—' : `≈ ${money(r.impact, 'USD', 0)}`}</b>
-          <span>{r.impact === null ? 'not estimated' : 'est. / 28 days'}</span>
+          {r.impact ? <><b className="num">+{money(r.impact, 'USD', 0)}</b><span>in 28 days, estimate</span></> : null}
         </span>);
+    const proof = r.proof ? <span className={`lane-chip ${r.proof === 'strong' ? 'lane-live' : 'plain'}`}>{PROOF[r.proof]}</span> : null;
+    const number = n ? <span className="act-n rec-n">{n}</span> : null;
     return (<div className="act2-item"><details className="act2 rec2">
       {tasksOn ? (<summary className="act2-head rec3-head">
         <span className="rec3-problem">
-          <span className="act-n rec-n">{r.rank}</span>
+          {number}
           <span className="act2-titles">
             <span className="act2-title">{r.title}</span>
-            {r.evidence ? <span className="rec3-evidence" title={r.evidence}>{r.evidence}</span> : null}
+            {r.evidence ? <span className="rec-line">{r.evidence}</span> : null}
           </span>
         </span>
         <span className="act2-meta rec3-who">
+          {proof}
           {r.task ? <TaskChips task={r.task}/> : <>
             <span className={`lane-chip ${a.lane}`}><Icon name={a.icon} size="sm"/>{a.label}</span>
             {r.status && r.status !== 'open' ? <Pill tone={REC_STATUS_TONE[r.status]}>{status?.label ?? r.status}</Pill> : <span className="muted xs">Not assigned</span>}
           </>}
+          <span className="rec-how">How to do it</span>
         </span>
         <span className="rec3-act">
           {moneyCell}
@@ -1988,14 +1993,17 @@ function RecCard({ r, saving, canSave, canAssign, onAssign, onStatus, onExperime
           <Icon name="chevronDown" size="sm" className="act2-chev"/>
         </span>
       </summary>) : (<summary className="act2-head">
-        <span className="act-n rec-n">{r.rank}</span>
+        {number ?? <span/>}
         <span className="act2-titles">
           <span className="act2-title">{r.title}</span>
+          {r.evidence ? <span className="rec-line">{r.evidence}</span> : null}
           <span className="act2-meta">
+            {proof}
             <span className={`lane-chip ${a.lane}`}><Icon name={a.icon} size="sm"/>{a.label}</span>
             {r.status && r.status !== 'open' ? <Pill tone={REC_STATUS_TONE[r.status]}>{status?.label ?? r.status}</Pill> : null}
             {r.owner ? <span className="lane-chip plain" title="Owner"><Icon name="users" size="sm"/>{r.owner}</span> : null}
             {r.due_date ? <span className={`lane-chip ${r.overdue ? 'lane-due' : 'plain'}`} title="Due date">{r.overdue ? 'Overdue · ' : 'Due '}{fmtDay(r.due_date)}</span> : null}
+            <span className="rec-how">How to do it</span>
           </span>
         </span>
         {moneyCell}

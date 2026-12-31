@@ -2,6 +2,25 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-31 (CRO > Action plan: "Do these first", the five that bring the most)
+
+### Added
+- "Do these first" on the Action plan: at most five actions, most extra sales first, each with one plain line of why, the likely extra sales
+  and how sure it is (owner). When one is fixed or ignored the next moves up. The rest is under "Show smaller ones".
+- `modules/cro/priority.py`: the rules for money, proof and order. A gap must be bigger than chance would give (2 standard errors, 5 expected orders).
+
+### Changed
+- Money on a card is extra sales only, for half of the gap. "Send more traffic" cards carried sales already made; they carry no figure now.
+- A page whose orders are worth more (quilts) is judged on sales per visit, so it need not sell as often as the store.
+- A collection and its weak product pages are one card; so are a landing page and a product page of the same product.
+- The seven ideas from other brands stand under "Ideas to try", and what was read on Ridhi's pages is no longer said about Cotton Print Club.
+- Not in the list any more: private custom orders, payments without a name, searches for a past season. Pages for a past season are never first.
+- The morning brief and Claude's plan read the same figures. Claude no longer gets the other brands' ideas as findings.
+
+### Removed
+- The four tiles and "Together about" on the Action plan (they added up overlapping estimates), `recommendations.rank`, `total_open_impact`.
+- Way back: revert the change. No SQL, no setting, no extra Claude run.
+
 ## 2026-12-31 (CRO > Action plan: Ignore with a note, and History)
 
 ### Added

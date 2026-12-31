@@ -141,6 +141,13 @@ SEASONS: tuple[Season, ...] = (
         "Christmas", _words(r"christmas|\bxmas"), re.compile(r"XMAS|CHRISTMAS"), (12, 28), (6, 30)
     ),
 )
+
+
+def season_over(words: str, today: date) -> bool:
+    """Whether the words name a season that is over on this day ("the christmas collection")."""
+    return any(s.over(today) and s.on_page.search(words) for s in SEASONS)
+
+
 # Parts of a page whose words are not ours to date: shoppers' reviews and old articles.
 NOT_OUR_WORDS = re.compile(r"review|testimonial|journal|blog|article|recent", re.I)
 

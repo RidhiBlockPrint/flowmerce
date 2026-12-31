@@ -1739,6 +1739,19 @@ export function historyRows(kept, recs, d, actions) {
     return out.sort((a, b) => String(b.on ?? '').localeCompare(String(a.on ?? '')));
 }
 
+const TOP_CARDS = 5;
+/** The open checks in three groups, each in the server's order (modules/cro/priority.py): `top` is "Do these first", at most five;
+ *  `smaller` the rest; `ideas` the ones no figure of ours asks for. A check that is part of another card's problem stays away
+ *  while that card is open, unless somebody already works on it. */
+export function planGroups(recs) {
+    const open = (recs ?? []).filter((r) => r.status !== 'done' && r.status !== 'ignored');
+    const top = open.filter((r) => r.top).slice(0, TOP_CARDS);
+    const keys = new Set(open.map((r) => r.key));
+    const rest = open.filter((r) => !top.includes(r) && (!keys.has(r.part_of) || r.task || r.owner || r.status === 'in_progress'));
+    return { top, smaller: rest.filter((r) => r.kind !== 'playbook'), ideas: rest.filter((r) => r.kind === 'playbook') };
+}
+export const PROOF = { strong: 'Strong proof', some: 'Some proof', weak: 'Not sure yet' };
+
 /** "31 Dec · asha · Not now · comes back 30 Jan". */
 export const historyLine = (r) => [r.on ? fmtDay(r.on) : '', r.by ? r.by.split('@')[0] : '', r.reason, r.back_on ? `comes back ${fmtDay(r.back_on)}` : ''].filter(Boolean).join(' · ');
 

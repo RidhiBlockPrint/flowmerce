@@ -25,15 +25,15 @@ test('Site health comes right after the Overview (owner, 10 Dec 2026), then the 
 test('recommendations are ranked by impact, and a status sticks', async () => {
     resetDemo();
     const r = await get('/cro/recommendations?brand=ridhi');
-    const est = r.recommendations.filter((x) => x.impact !== null).map((x) => x.impact);
+    const est = r.recommendations.filter((x) => x.top).map((x) => x.impact);
+    assert.ok(est.length);
     assert.deepEqual(est, [...est].sort((a, b) => b - a));
-    assert.equal(r.recommendations.at(-1).impact, null);   // checks without an estimate come last
+    assert.deepEqual(r.recommendations.slice(0, est.length).map((x) => x.top), est.map(() => true));   // the proven ones come first
     for (const x of r.recommendations) assert.ok(x.key && x.action && x.status === 'open' && Array.isArray(x.evidence_list), x.key);
     const key = r.recommendations[0].key;
     await demoRequest('POST', '/cro/recommendations/status?brand=ridhi', { key, status: 'done' });
     const again = await get('/cro/recommendations?brand=ridhi');
     assert.equal(again.recommendations.find((x) => x.key === key).status, 'done');
-    assert.ok(again.total_open_impact < r.total_open_impact);
     await assert.rejects(demoRequest('POST', '/cro/recommendations/status?brand=ridhi', { key, status: 'finished' }), (e) => e.status === 400);
 });
 

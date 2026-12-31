@@ -120,7 +120,7 @@ test('Customer interest, Homepage ideas, Competitors and Team tasks: the long le
 });
 
 test('Action plan, Experiments and Change log: one short line each, the how behind the info mark', () => {
-    assert.match(fn('RecommendationsTab'), /biggest impact first <InfoMark text="Impacts are estimates to rank the list \(mostly sessions × conversion rate gap × average order/);
+    assert.match(fn('RecommendationsTab'), /Most extra sales first, last 28 days <InfoMark text=\{`Figures from [^`]*an estimate of extra sales if a fix closes half of the gap, not a promise/);
     assert.doesNotMatch(fn('RecommendationsTab'), /<div className="muted xs">Impacts are estimates/);
     assert.match(fn('ChangeLogTab'), /\{canChange \? <Card title=\{<>Log a store change <InfoMark /);
     assert.match(fn('ExperimentsTab'), /Each test vs the same days just before it <InfoMark text="Each test is compared with the same number of days/);

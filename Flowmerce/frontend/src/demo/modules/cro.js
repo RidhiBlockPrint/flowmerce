@@ -1696,22 +1696,22 @@ export const routes = [
       impact: round(visits * gap / 100 * aov), impact_formula: `${visits.toLocaleString('en-US')} visits × ${gap.toFixed(2)} pts conversion gap × $${Math.round(aov)} average order${extra}` });
     const v = (share) => Math.round(sessions * share);
     const recs = [
-      item('landing_fix', 'fix', 'landing_fix:/collections/quilts', `Fix landing page /collections/quilts: converts 0.90% vs ${cvr}% store`, 'Landing pages', 'Collection · /collections/quilts',
-        [`${v(0.34).toLocaleString('en-US')} visits, conversion 0.90% vs store ${cvr}%`, 'Bounce 52.0%, add to cart 2.9%', 'Main traffic: social (61% of visits)'], v(0.34), Math.max(0.2, cvr - 0.9)),
+      item('landing_fix', 'fix', 'landing_fix:/collections/quilts', 'Fix how we sell quilts', 'Landing pages', 'Collection · /collections/quilts',
+        [`${v(0.34).toLocaleString('en-US')} visits, 0.9 of 100 buy. We would expect ${cvr.toFixed(1)} of 100.`, `${v(0.34).toLocaleString('en-US')} visits, conversion 0.90% vs store ${cvr}%`, 'Bounce 52.0%, add to cart 2.9%', 'Main traffic: social (61% of visits)'], v(0.34), Math.max(0.2, cvr - 0.9)),
       item('source_promote', 'promote', 'source_promote:email', `Grow Email traffic: converts 4.20% vs ${cvr}% store`, 'Landing pages', 'Traffic source · Email',
         [`${v(0.06).toLocaleString('en-US')} visits, conversion 4.20%`], v(0.06), 4.2 - cvr, ' (extra earned by these visits vs average)'),
-      item('landing_bounce', 'fix', 'landing_bounce:/collections/sale', 'Bounce jumped on /collections/sale (+7.2 pts) and conversion fell', 'Landing pages', 'Collection · /collections/sale',
-        ['Bounce 53.8% → 61.0% (before → now)', `Conversion 1.20% → 1.10% on ${v(0.06).toLocaleString('en-US')} visits`, 'Check the change log for what changed on this page'], v(0.06), 0.1),
-      item('source_test', 'test', 'source_test:pinterest', 'Test a better landing page or offer for Pinterest traffic (0.60% conversion)', 'Landing pages', 'Traffic source · Pinterest',
-        [`${v(0.03).toLocaleString('en-US')} visits, conversion 0.60% vs store ${cvr}%`, 'Bounce 71.4%'], v(0.03), Math.max(0.2, cvr - 0.6)),
+      item('landing_bounce', 'fix', 'landing_bounce:/collections/sale', 'Find what changed on the Sale page', 'Landing pages', 'Collection · /collections/sale',
+        ['61 of 100 leave at once, up from 54. Fewer buy.', 'Bounce 53.8% → 61.0% (before → now)', `Conversion 1.20% → 1.10% on ${v(0.06).toLocaleString('en-US')} visits`, 'Check the change log for what changed on this page'], v(0.06), 0.1),
+      item('source_test', 'test', 'source_test:pinterest', 'Test a better first page for Pinterest visitors', 'Landing pages', 'Traffic source · Pinterest',
+        [`${v(0.03).toLocaleString('en-US')} visits, 0.6 of 100 buy. The store's usual is ${cvr.toFixed(1)} of 100.`, `${v(0.03).toLocaleString('en-US')} visits, conversion 0.60% vs store ${cvr}%`, 'Bounce 71.4%'], v(0.03), Math.max(0.2, cvr - 0.6)),
     ];
     if (brand === 'ridhi') {
       const leaky = productInsights(db, brand, plan(db, brand, {}, 28, false)).groups?.fix_first ?? [];
       for (const f of leaky.slice(0, 5).filter((x) => x.left_on_table >= 50)) {
         const peers = f.compared_with.toLowerCase();
-        const line = `${f.views.toLocaleString('en-US')} product views in 28 days (GA4), conversion ${f.conversion_rate.toFixed(2)}% vs ${f.category_rate.toFixed(2)}% for ${peers}`;
+        const line = `${f.views.toLocaleString('en-US')} views, ${f.conversion_rate.toFixed(1)} of 100 buy. Similar products: ${f.category_rate.toFixed(1)} of 100.`;
         recs.push({ key: `product_leaky:${f.product_id}`, kind: 'product_leaky', action: 'fix', effort: 'Medium', area: 'Products', segment: `Product · ${f.name}`,
-          title: `Fix product page ${f.name}: converts ${f.conversion_rate.toFixed(2)}% vs ${f.category_rate.toFixed(2)}% for ${peers}`,
+          title: `Fix the ${f.name} page`,
           explanation: line, evidence: line, evidence_list: [line, `Added to cart on ${f.add_to_cart_rate}% of views`, 'Check the photos, price, reviews, delivery promise and stock on this page'],
           priority: 'High', suggested_action: 'Check the photos, price, reviews, delivery promise and stock on this page', affected_metric: 'Products', impact: f.left_on_table,
           impact_formula: `${f.views.toLocaleString('en-US')} views × ${(f.category_rate - f.conversion_rate).toFixed(2)} pts conversion gap × $${Math.round(f.price)} price` });
@@ -1740,7 +1740,15 @@ export const routes = [
         measure: { metric: 'Conversion rate on this page', baseline: `${r.conversion_rate.toFixed(2)}%`, goal: `${cvr.toFixed(2)}%`, check_after_days: 14 }, experiment_metric: 'conversion_rate', page_path: r.path });
     }
     recs.push(...demoPlaybook(aov, cvr));
-    recs.sort((a, b) => (a.impact === null) - (b.impact === null) || (b.impact ?? 0) - (a.impact ?? 0));
+    // Honest money, proof and one card per problem, in short (priority.py): half the gap, nothing for "send more traffic", quilt pages in one card.
+    for (const r of recs) {
+      const sells = r.action === 'promote';
+      Object.assign(r, sells ? { impact: null, impact_formula: '' } : r.impact ? { impact: round(r.impact / 2), impact_formula: `${r.impact_formula} × half, as a fix rarely closes the whole gap` } : {});
+      r.proof = r.impact ? (r.impact >= 1000 ? 'strong' : r.impact >= 100 ? 'some' : 'weak') : null;
+      r.part_of = r.kind === 'product_leaky' && /quilt/i.test(r.title) ? 'landing_fix:/collections/quilts' : null;
+      r.top = r.impact >= 100 && !r.part_of;
+    }
+    recs.sort((a, b) => !!a.part_of - !!b.part_of || (a.kind === 'playbook') - (b.kind === 'playbook') || b.top - a.top || (a.impact === null) - (b.impact === null) || (b.impact ?? 0) - (a.impact ?? 0));
     const status = db.cro.recStatus[store] ?? {};
     const owners = ownersOf(db, store);
     const yesterday = dayAgo(1);
@@ -1751,9 +1759,8 @@ export const routes = [
       return { ...r, rank: i + 1, status: st, status_updated_at: null, owner: o.owner ?? null, due_date: o.due_date ?? null,
         overdue: !!o.due_date && ['open', 'in_progress'].includes(st) && o.due_date <= yesterday, task: task ? taskView(task, brand) : null };
     });
-    const open = out.filter((r) => !['done', 'ignored'].includes(r.status));
     return { brand, window: { from: c[0]?.date, to: c.at(-1)?.date, base_from: null, base_to: null }, store_conversion_rate: cvr, sessions, aov, orders: sum(c, 'orders'),
-      total_open_impact: round(open.reduce((a, r) => a + (r.impact ?? 0), 0)), recommendations: out, statuses_available: true, status_error: null, owners_available: true, skipped: [], order_data: orderData,
+      recommendations: out, statuses_available: true, status_error: null, owners_available: true, skipped: [], order_data: orderData,
       tasks_available: true, tasks_error: null, people: db.cro.team };
   }],
   // Team tasks (cro/service.py team_board / assign_task / set_task_status / set_team): same shapes, kept in db.cro.tasks.
@@ -1878,7 +1885,7 @@ export const routes = [
     const late = recs.filter((r) => r.overdue);
     const look = [...db.cro.alerts.filter((a) => a.store === store && !a.resolved_at).slice(0, 3).map((a) => a.message),
       ...(late.length ? [`${late.length} action${late.length > 1 ? 's are' : ' is'} overdue: ${late.slice(0, 3).map((r) => `${r.title.slice(0, 70)} (${r.owner || 'no owner'}, due ${r.due_date})`).join('; ')}`] : [])];
-    const todo = recs.filter((r) => ['open', 'in_progress'].includes(r.status)).slice(0, 3);
+    const todo = recs.filter((r) => ['open', 'in_progress'].includes(r.status) && !r.part_of && r.kind !== 'playbook').slice(0, 3);
     const lines = [`*${brand === 'ridhi' ? 'Ridhi Block Print' : 'CPC'} · CRO brief · demo*`, '', '*Yesterday*', headline.replace('Yesterday: ', ''), ''];
     if (look.length) lines.push('*Needs a look*', ...look.map((x) => `• ${x}`), '');
     if (todo.length) lines.push('*Do today*', ...todo.map((r, i) => `${i + 1}. ${r.title}${r.impact ? ` · ≈ $${Math.round(r.impact).toLocaleString('en-US')}` : ''} · ${r.owner || 'no owner yet'}`), '');

@@ -732,8 +732,10 @@ def gather_facts(brand: str) -> dict[str, Any]:
     rules = _try("rule-based checks", lambda: service.recommendation_list(brand), skipped)
     if rules:
         facts["rule_based_findings"] = [
-            _pick(r, ("title", "evidence_list", "impact", "status", "segment"))
+            _pick(r, ("title", "evidence_list", "impact", "proof", "status", "segment"))
             for r in rules.get("recommendations", [])
+            # not other brands' ideas, nor what is already counted in another card
+            if r.get("kind") != "playbook" and not r.get("part_of")
         ]
         skipped.extend(rules.get("skipped", []))
     log_ = _try("change log", lambda: service.change_log(brand, 60), skipped)

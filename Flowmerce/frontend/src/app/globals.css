@@ -1175,6 +1175,11 @@ button.journey-flag:hover { filter: brightness(.96); text-decoration: underline;
 @media (max-width: 860px) { .lp-dive { padding: 12px; } .lp-find input { width: 180px; } }
 /* Ranked checks use the same folded card; their rank is a neutral circle, done / ignored ones are dimmed. */
 .rec2 .rec-n { background: var(--ink-2); }
+.rec-line { font-size: 15px; line-height: 1.45; color: var(--ink-2); }
+.rec-how { font-size: 14px; font-weight: 600; color: var(--accent); }
+.act2[open] .rec-how { visibility: hidden; }
+.rec-fold > summary { cursor: pointer; padding: 8px 0; font-size: 15px; font-weight: 600; color: var(--accent); }
+.rec-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .act2.dim { opacity: 0.62; }
 .act2-title.done { text-decoration: line-through; }
 @media (max-width: 860px) {
@@ -3363,12 +3368,10 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 @media (max-width: 700px) { .ship-page .triage-row { padding: 6px 12px; gap: 4px 10px; } }
 
 /* CRO team tasks (managers, 10 Dec 2026; docs/plans/cro-team-tasks.md), only while CRO_TEAM_TASKS is on.
-   Action plan: the figures on the 12-column grid, and each card's folded line on it too: problem with one line of
+   Action plan: each card's folded line on the 12-column grid: problem with one line of
    evidence (6 columns), who, due date and status (3), money at stake and Assign (3). On a phone each part is a full row. */
-.rec-tiles > .cro-tile { min-height: 100%; }
 .rec3-head { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px 16px; }
 .rec3-problem { grid-column: span 6; display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
-.rec3-evidence { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rec3-who { grid-column: span 3; }
 .rec3-act { grid-column: span 3; display: flex; gap: 10px; align-items: center; justify-content: flex-end; }
 @media (max-width: 1100px) { .rec3-problem { grid-column: span 12; } .rec3-who { grid-column: span 6; } .rec3-act { grid-column: span 6; } }

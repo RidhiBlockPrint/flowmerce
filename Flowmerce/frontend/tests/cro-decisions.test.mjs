@@ -140,7 +140,7 @@ test('history has each card once, newest first, with older ones that have no not
     assert.deepEqual(historyRows(undefined, undefined, null), []);
     assert.deepEqual(historyRows(kept, [], null, [{ key: 'a' }]), []);   // Claude found it again: it stands under To do
     const page = read('../src/views/Cro.jsx');
-    assert.match(page, /filter === 'overdue' \? isOpen\(r\) && r\.overdue/);
+    assert.match(page, /const late = \[\.\.\.first, \.\.\.smaller, \.\.\.ideas\]\.filter\(\(r\) => r\.overdue\)/);   // open cards only
     assert.match(page, /r\.task\.status !== 'done' && onTaskStatus \?/);   // a finished task cannot be finished again: the card itself is
     assert.equal(kept.length, 1);
 });

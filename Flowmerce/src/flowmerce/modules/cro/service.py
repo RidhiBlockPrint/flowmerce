@@ -43,6 +43,7 @@ from . import (
     payment_failures,
     payments,
     playbook,
+    priority,
     promo_codes,
     recommendations,
     search_pages,
@@ -1162,7 +1163,6 @@ def morning_brief(brand: str) -> dict[str, Any]:
         alerts=alerts_ or [],
         actions=(recs or {}).get("recommendations") or [],
         fixes=fix_rows or [],
-        open_impact=(recs or {}).get("total_open_impact"),
         app_url=brief_link(),
     )
     return {"brand": brand, **out, "skipped": skipped}
@@ -1822,7 +1822,14 @@ def _build_recommendations(brand: str) -> dict[str, Any]:
         extra = ads_landing.merge(
             extra,
             ads_landing.items(
-                ads_landing.join(ad_spend["ads"], land["pages"], store_cvr, aov), store_cvr
+                ads_landing.join(
+                    ad_spend["ads"],
+                    land["pages"],
+                    store_cvr,
+                    aov,
+                    recommendations.order_values(land["pages"], aov) if aov else None,
+                ),
+                store_cvr,
             ),
         )
     elif ad_spend is None:
@@ -1838,11 +1845,13 @@ def _build_recommendations(brand: str) -> dict[str, Any]:
         bought=ins.get("bought_together"),
         refunds=ins.get("refunds"),
         aov=aov,
+        season_over=lambda words: decisions.season_over(words, today),
     )
     extra += recommendations.tap_check_items(tap_items)
     # The D2C playbook (2026-11-30): ideas from leading D2C brands for the team to try on the
     # store; Flowmerce only lists and measures them.
     extra += playbook.items(
+        brand=brand,
         aov=aov,
         cvr=store_cvr,
         values=[o.subtotal for o in metrics.live(snap.orders, days_window(cur[0], cur[1], tz))]
@@ -1885,6 +1894,7 @@ def _build_recommendations(brand: str) -> dict[str, Any]:
             health=metrics.order_health(snap, now, 30),
             extra=extra,
         )
+    recs = priority.finish(recs, lambda words: decisions.season_over(words, today))
     for r in recs:
         saved = statuses.get(r["key"]) or {}
         r["status"] = saved.get("status") or "open"
@@ -1892,7 +1902,6 @@ def _build_recommendations(brand: str) -> dict[str, Any]:
         r["owner"] = saved.get("owner")
         r["due_date"] = saved.get("due_date")
         r["overdue"] = overdue(r, today)
-    open_recs = [r for r in recs if r["status"] not in ("done", "ignored")]
     return {
         "brand": brand,
         "window": {
@@ -1905,7 +1914,6 @@ def _build_recommendations(brand: str) -> dict[str, Any]:
         "sessions": visits,
         "aov": aov,
         "orders": orders,
-        "total_open_impact": round(sum(r["impact"] or 0 for r in open_recs), 2),
         "recommendations": recs,
         "statuses_available": status_error is None,
         "status_error": status_error,
