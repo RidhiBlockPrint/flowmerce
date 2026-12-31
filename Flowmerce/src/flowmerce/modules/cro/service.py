@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import sqlite3
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -45,6 +46,7 @@ from . import (
     promo_codes,
     recommendations,
     search_pages,
+    set_aside,
     shopify,
     speed_benchmark,
     speed_tests,
@@ -1697,7 +1699,25 @@ def decisions_part(brand: str) -> dict[str, Any]:
         log.warning("CRO decisions: what is fixed for %s not read: %s", store, e)
         out = {**out, "not_checked": [*out["not_checked"], "what the team marked as fixed"]}
         statuses = {}
+    kept = set_aside.rows(store)
+    statuses = set_aside.with_returned(statuses, kept, today)
+    statuses = set_aside.with_new_problems(statuses, kept, out["decisions"])
     return store_gaps.split_fixed(out, statuses, tz)
+
+
+def action_history(brand: str) -> dict[str, Any]:
+    """The Action plan's History: what the team marked fixed or ignored, with the reason, the note,
+    who and the store's day (set_aside.py). When the statuses cannot be read every kept line
+    shows."""
+    store, tz, now = _ctx(brand)
+    statuses: dict[str, dict[str, Any]] | None
+    try:
+        statuses = data.recent(("rec_status", store), lambda: data.rec_statuses(store))
+    except SupabaseError as e:
+        log.warning("CRO history: the statuses of %s were not read: %s", store, e)
+        statuses = None
+    rows = set_aside.history(set_aside.rows(store), statuses, tz, _today(tz, now))
+    return {"brand": brand, "rows": rows}
 
 
 def _build_recommendations(brand: str) -> dict[str, Any]:
@@ -1724,7 +1744,8 @@ def _build_recommendations(brand: str) -> dict[str, Any]:
 
     def statuses_read() -> tuple[dict[str, dict[str, Any]], dict[str, Any] | None]:
         try:
-            return data.recent(("rec_status", store), lambda: data.rec_statuses(store)), None
+            saved = data.recent(("rec_status", store), lambda: data.rec_statuses(store))
+            return set_aside.with_returned(saved, set_aside.rows(store), today), None
         except SupabaseError as e:
             return {}, {
                 "state": e.state,
@@ -1897,20 +1918,35 @@ def _build_recommendations(brand: str) -> dict[str, Any]:
 def set_rec_status(brand: str, body: dict[str, Any], by: str) -> dict[str, Any]:
     """Save the team's status for one recommendation key. Marking one done with a `track` object
     (its metric, page, title, problem and days to check) also starts following its result: see
-    `_track_done`."""
+    `_track_done`. Done and ignored also keep the card's title, the reason and the note for the
+    History (set_aside.py); one of Claude's actions (key `claude:...`) is kept only there."""
     store, tz, now = _ctx(brand)
     key = str(body.get("key") or "").strip()
     status = str(body.get("status") or "")
+    reason = str(body.get("reason") or "")
+    note = str(body.get("note") or "").strip()
     if not 1 <= len(key) <= 300:
         raise InputError("Give the recommendation's key.")
     if status not in recommendations.STATUSES:
         raise InputError(f"status must be one of: {', '.join(recommendations.STATUSES)}.")
-    data.set_rec_status(store, key, status, by)
+    if wrong := set_aside.problem(key, status, reason, note):
+        raise InputError(wrong)
+    today = _today(tz, now)
+    if not key.startswith(set_aside.CLAUDE_PREFIX):
+        data.set_rec_status(store, key, status, by)
+    out: dict[str, Any] = {"key": key, "status": status, "tracking": None, "history": None}
+    if status in ("done", "ignored"):
+        title = str(body.get("title") or "").strip()
+        row = set_aside.save(
+            store, key, status, title=title, reason=reason, note=note, by=by, today=today
+        )
+        out["history"] = set_aside.view(row, tz)
+    else:
+        set_aside.forget(store, key)
     data.forget_reads(store)  # again: a read during the save may have kept the old status
-    out: dict[str, Any] = {"key": key, "status": status, "tracking": None}
     track = body.get("track")
     if status == "done" and isinstance(track, dict):
-        out["tracking"] = _track_done(store, _today(tz, now), key, track, by)
+        out["tracking"] = _track_done(store, today, key, track, by)
     return out
 
 
@@ -2166,26 +2202,36 @@ def set_task_status(
         if row is None:
             raise InputError(f"No team task for '{key}': assign the card first.")
         out = _task_view(row, brand, today)
-        return {**out, "warnings": _card_status(store, key, status, by, str(out["title"]))}
+        return {**out, "warnings": _card_status(store, key, status, by, str(out["title"]), today)}
     rec = _kept_card(brand, key)  # before the card's status changes, which forgets the plan
     done, flipped = task_data.mark_done(store, key, today.isoformat(), by)
     if done is None:
         raise InputError(f"No team task for '{key}': assign the card first.")
     day = date.fromisoformat(str(done["done_on"]))  # the first Done day, also on a retry
-    warnings = _card_status(store, key, "done", by, str(done["title"])) if flipped else []
+    warnings = _card_status(store, key, "done", by, str(done["title"]), today) if flipped else []
     warnings += _write_change_line(brand, store, day, done, (moment, by))
     warnings += _start_check(store, day, done, rec, moment, by)
     return {**_task_view(done, brand, today), "warnings": warnings}
 
 
-def _card_status(store: str, key: str, status: str, by: str, title: str) -> list[str]:
-    """Set the card's own status to follow its task; a warning naming the card when it fails."""
+def _card_status(store: str, key: str, status: str, by: str, title: str, today: date) -> list[str]:
+    """Set the card's own status to follow its task, and the History with it; a warning naming the
+    card when it fails. To do and Doing leave an ignored card ignored, with its note."""
     try:
+        if status != "done" and set_aside.is_ignored(store, key, today):
+            return []
         data.set_rec_status(store, key, tasks.CARD_STATUS[status], by)
+        if status == "done":
+            set_aside.save(store, key, "done", title=title, reason="", note="", by=by, today=today)
+        else:
+            set_aside.forget(store, key)
         return []
     except SupabaseError as e:
         log.warning("CRO: card status of %s for %s not saved: %s", key, store, e.message)
         return [f"The task for '{title}' is saved, but the card's status is not: {e.message}"]
+    except sqlite3.Error as e:
+        log.warning("CRO: the History line of %s for %s not saved: %s", key, store, e)
+        return [f"The task for '{title}' is saved, but History will not say who did it."]
 
 
 def _write_change_line(

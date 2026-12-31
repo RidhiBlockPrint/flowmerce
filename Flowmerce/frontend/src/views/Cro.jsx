@@ -12,7 +12,7 @@ import { fmtDate, fmtDateTime, fmtDay, fmtInt, isoDay, timeAgo } from '../lib/fo
 import {
     ADVICE_AREA, AREAS, EFFORT_TONE, afterFirst, firstSentence, IMPACT_TONE, PRIORITY_TONE, RULE_KIND, TABS, storeTimezone,
     TAB_DATES, VITALS, areaLabel, conversionScale, datesOf, fmtSpan, plainVital, heatLevel, money, pct, rangeDays, readable, seenGaps, seriesOf, shiftDay, signedPct,
-    presetRange, signedPts, stripFrom, stripUnit, tabRange, todayIn,
+    presetRange, signedPts, stripFrom, stripUnit, tabRange, todayIn, historyRows, openAgain, putAside,
 } from '../lib/cro';
 import { LineChart } from '../components/charts';
 import { CroEmpty, CroGate, ExplainedError, KpiTile, RangeBar, Seg } from '../components/cro';
@@ -27,6 +27,7 @@ import { ClarityLinks, PageAttention } from '../components/croAttention';
 import { VisitorJourney } from '../components/croJourney';
 import { BundlesCard } from '../components/croBundles';
 import { Decisions } from '../components/croDecisions';
+import { ActionHistory, SetAsideBar } from '../components/croSetAside';
 import { CheckoutWhy } from '../components/croCheckoutWhy';
 import { PaceRows, monthPaceText } from '../components/croGoalPace';
 import { HomepageIdeas } from '../components/croHomepage';
@@ -1601,10 +1602,11 @@ const CONFIDENCE_TONE = { High: 'ok', Medium: 'info', Low: 'warn' };
  * One action from Claude's plan, laid out to be read at a glance: its number and what to do as the heading, the money
  * at stake, effort and Claude's confidence as tags, and the exact target; then "What to do" (numbered steps) beside
  * "Diagnosis" and "The numbers"; then the estimate's arithmetic, how to measure the result and what to check first.
- * "Start experiment" opens the Experiments tab with the form filled in. Plans made before the deep dive (no
- * `diagnosis`) keep their older, shorter layout. `compact` is the one-line form on the Overview.
+ * "Start experiment" opens the Experiments tab with the form filled in. Folded it shows the action, one line of why and the
+ * money (owner, 31 Dec 2026: less text); the tags are inside, but "Low confidence" stays in sight. `bar` is its Fixed and
+ * Ignore buttons. Plans made before the deep dive (no `diagnosis`) keep their older, shorter layout. `compact` is the one-line form on the Overview.
  */
-function ActionRow({ a, n, compact, onExperiment }) {
+function ActionRow({ a, n, compact, onExperiment, bar }) {
     if (compact) {
         return (<div className="act-mini">
           <span className={`act-n impact-${a.impact}`}>{n}</span>
@@ -1620,17 +1622,13 @@ function ActionRow({ a, n, compact, onExperiment }) {
         // One fixed order for every action, folded to its heading line so the plan reads as a list:
         // heading (what, where, money) -> problem -> check first -> steps -> how to measure -> the numbers behind it.
         const m = a.measure ?? {};
-        return (<details className={`act2 impact-${a.impact}`}>
+        return (<div className={`act2-item impact-${a.impact}`}><details className="act2">
           <summary className="act2-head">
             <span className={`act-n impact-${a.impact}`}>{n}</span>
             <span className="act2-titles">
               <span className="act2-title">{a.title}</span>
-              <span className="act2-meta">
-                {a.target?.name ? <span className="lane-chip lane-research act2-target" title={a.target.name}>{TARGET_LABEL[a.target.kind] ?? 'Target'}: {a.target.name}</span> : null}
-                <Pill tone={EFFORT_TONE[a.effort]}>{a.effort} effort</Pill>
-                <Pill tone={CONFIDENCE_TONE[a.confidence]}>{a.confidence} confidence</Pill>
-                <span className="lane-chip plain">{AREA_LABEL[a.area] ?? a.area}</span>
-              </span>
+              <span className="act2-line">{firstSentence(a.diagnosis)}</span>
+              {a.confidence === 'Low' ? <span className="act2-meta"><Pill tone="warn">Low confidence</Pill></span> : null}
             </span>
             <span className="act2-money">
               <b className="num">{a.impact_usd ? `≈ ${money(a.impact_usd, 'USD', 0)}` : '—'}</b>
@@ -1639,7 +1637,12 @@ function ActionRow({ a, n, compact, onExperiment }) {
             <Icon name="chevronDown" size="sm" className="act2-chev"/>
           </summary>
           <div className="act2-body">
-            <p className="act2-problem"><b>Problem.</b> {firstSentence(a.diagnosis)}</p>
+            <div className="act2-meta">
+              {a.target?.name ? <span className="lane-chip lane-research act2-target" title={a.target.name}>{TARGET_LABEL[a.target.kind] ?? 'Target'}: {a.target.name}</span> : null}
+              <Pill tone={EFFORT_TONE[a.effort]}>{a.effort} effort</Pill>
+              <Pill tone={CONFIDENCE_TONE[a.confidence]}>{a.confidence} confidence</Pill>
+              <span className="lane-chip plain">{AREA_LABEL[a.area] ?? a.area}</span>
+            </div>
             {a.assumptions ? <div className="act2-check"><Icon name="alert" size="sm"/><span><b>Check first:</b> {a.assumptions}</span></div> : null}
             <div>
               <div className="act-label"><Icon name="checkCircle" size="sm"/>What to do</div>
@@ -1656,7 +1659,7 @@ function ActionRow({ a, n, compact, onExperiment }) {
               {a.impact_math ? <p className="act2-math"><b>Money:</b> {a.impact_math}</p> : null}
             </details>) : null}
           </div>
-        </details>);
+        </details>{bar}</div>);
     }
     return (<article className={`act impact-${a.impact}`}>
       <header className="act-head">
@@ -1682,15 +1685,17 @@ function ActionRow({ a, n, compact, onExperiment }) {
         </section>
       </div>
       <footer className="act-foot">{AREA_LABEL[a.area] ?? a.area}{a.metric ? <> · improves <b>{a.metric.replace(/\s*\(.*$/, '')}</b></> : null}</footer>
+      {bar}
     </article>);
 }
 
 /**
  * Claude's action plan for the store: a deep dive into the last 30 days of every CRO report, with the team's store notes.
  * Opening the tab asks for today's plan once (within the shared daily Claude limit); "Refresh" asks again. While Claude
- * works, the state is read every 4 seconds. `onExperiment` gets an action to turn into an experiment.
+ * works, the state is read every 4 seconds. `onExperiment` gets an action to turn into an experiment; `onSetAside(action,
+ * status, { reason, note })` marks one fixed or ignored (missing = the person may only look).
  */
-function AiAdvice({ brand, onExperiment, q: given }) {
+function AiAdvice({ brand, onExperiment, setAsideKey, onSetAside, q: given }) {
     const q = useApiOr(given, `/cro/ai-advice${qs({ brand })}`, { remember: false });
     const toast = useToast();
     const [asking, setAsking] = useState(false);
@@ -1723,7 +1728,7 @@ function AiAdvice({ brand, onExperiment, q: given }) {
     const plan = data.advice;
     const deep = data.version >= 2;
     const total = deep ? plan?.actions.reduce((s, a) => s + (a.impact_usd || 0), 0) : 0;
-    const sub = plan ? `${plan.actions.length} actions from the last 30 days · ${timeAgo(data.generated_at)}${total ? ` · about ${money(total, 'USD', 0)} at stake over 30 days` : ''}`
+    const sub = plan ? `${plan.actions.length} action${plan.actions.length === 1 ? '' : 's'} from the last 30 days · ${timeAgo(data.generated_at)}${total ? ` · about ${money(total, 'USD', 0)} at stake over 30 days` : ''}`
         : 'Claude reads the last 30 days of every report on this page, with your store notes, and says what to change.';
     return (<Card className="advice-plan" title={<span className="row" style={{ gap: 8 }}><Icon name="sparkle"/>Claude&rsquo;s action plan</span>} sub={sub}
       actions={data.configured && canChange ? <Button size="sm" icon="refresh" loading={running} onClick={() => ask(false)} title={`Ask Claude again (about $${Number(data.estimate_usd ?? 0.3).toFixed(2)} of this week's Claude limit)`}>{running ? 'Claude is reading…' : 'Refresh'}</Button> : null}>
@@ -1733,7 +1738,9 @@ function AiAdvice({ brand, onExperiment, q: given }) {
       {plan ? (<div className="col" style={{ gap: 12 }}>
           {!deep && !running ? <Notice tone="info">Claude&rsquo;s plan is the older, shorter one. Press <b>Refresh</b> on it for the deep dive: root cause, money at stake and how to measure each action.</Notice> : null}
           {deep && plan.summary ? <p className="act-summary">{plan.summary}</p> : null}
-          <div className="act-list stagger">{plan.actions.map((a, i) => <ActionRow key={`${a.title}-${i}`} a={a} n={i + 1} onExperiment={onExperiment}/>)}</div>
+          <div className="act-list stagger">{plan.actions.map((a, i) => <ActionRow key={`${a.title}-${i}`} a={a} n={i + 1} onExperiment={onExperiment}
+            bar={onSetAside && a.key ? <SetAsideBar title={a.title} saving={setAsideKey === a.key} onFixed={() => onSetAside(a, 'done')} onIgnore={(reason, note) => onSetAside(a, 'ignored', { reason, note })}/> : null}/>)}</div>
+          {plan.actions.length ? null : <p className="act-summary">All of this plan is fixed or ignored. Press Refresh for a new one.</p>}
           {data.not_available?.length ? <div className="muted xs">Claude could not see: {data.not_available.join('; ')}.</div> : null}
         </div>) : null}
       {data.budget ? <div className="muted xs mt-8">Claude this week: ${Number(data.budget.todayUsd ?? 0).toFixed(2)} of ${Number(data.budget.dailyLimitUsd ?? 0).toFixed(2)} used <InfoMark text={`Shared with SEO & Blog.${data.cost_usd ? ` This plan cost $${Number(data.cost_usd).toFixed(2)}.` : ''}`}/></div> : null}
@@ -1797,28 +1804,34 @@ const ACTION_META = {
     test: { label: 'Test', lane: 'lane-draft', icon: 'flag', bar: 'var(--cpc)' },
 };
 const EFFORT_LANE = { Low: 'lane-live', Medium: 'lane-event', High: 'lane-due' };
-const REC_STATUS = [{ key: 'open', label: 'Open' }, { key: 'in_progress', label: 'In progress' }, { key: 'done', label: 'Done' }, { key: 'ignored', label: 'Ignore' }];
-const REC_FILTERS = [['open', 'All open'], ['fix', 'Fix'], ['promote', 'Promote'], ['test', 'Test'], ['playbook', 'D2C playbook'], ['overdue', 'Overdue'], ['mine', 'No owner'], ['closed', 'Done / ignored']];
+const REC_STATUS = [{ key: 'open', label: 'Open' }, { key: 'in_progress', label: 'In progress' }];   // Fixed and Ignore have their own buttons
+const REC_FILTERS = [['open', 'All open'], ['fix', 'Fix'], ['promote', 'Promote'], ['test', 'Test'], ['playbook', 'D2C playbook'], ['overdue', 'Overdue'], ['mine', 'No owner']];
+const PLAN_VIEWS = (n) => [{ key: 'todo', label: 'To do' }, { key: 'history', label: `History (${n})` }];
 const EXP_METRIC = { conversion_rate: 'conversion_rate', added_to_cart_rate: 'added_to_cart_rate', bounce_rate: 'bounce_rate' };
 
 /**
  * Recommendations (approved design 2026-11-21, under Advanced): Claude's plan on top, then every check ranked by its
  * estimated money impact over the last 28 days. Each card ends in an action (fix, promote or test) and a status the
- * whole team sees; "Start experiment" opens the Experiments tab with the form filled in.
+ * whole team sees; "Start experiment" opens the Experiments tab with the form filled in. A card of any of the three lists
+ * can be marked Fixed or ignored with a reason and a note; it then moves to History, where it can be opened again (owner,
+ * 31 Dec 2026). A save that fails says so and the card stays.
  */
 function RecommendationsTab({ brand, onExperiment, onTab }) {
     // Two requests (GET /api/batch, the "Light pages" rule): the plan, the fixes' results, the decisions and the morning brief (the
     // server keeps the recommendations 15 minutes, and the brief reuses them); and Claude's advice with the store
     // notes, which is asked again every few seconds while Claude is writing, so it stays small.
-    const { q, exps, brief, decisions } = useBatch({
+    const { q, exps, brief, decisions, history } = useBatch({
         q: `/cro/recommendations${qs({ brand })}`,
         exps: `/cro/experiments${qs({ brand })}`,
         brief: `/cro/brief${qs({ brand })}`,
         decisions: `/cro/decisions${qs({ brand })}`,   // { on: false } while CRO_DECISIONS is off
+        history: `/cro/action-history${qs({ brand })}`,
     });
     const { advice, notes } = useBatch({ advice: `/cro/ai-advice${qs({ brand })}`, notes: `/cro/store-notes${qs({ brand })}` }, { remember: false });
     const toast = useToast();
     const [filter, setFilter] = useState('open');
+    const [view, setView] = useState('todo');
+    const top = useRef(null);
     const [saving, setSaving] = useState(null);
     const [assigning, setAssigning] = useState(null);   // the card whose Assign box is open (CRO_TEAM_TASKS)
     const canChange = useChangeable('cro');   // View-only people see statuses and owners but cannot change them
@@ -1827,19 +1840,27 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
     const keepTask = (task, moveCard) => q.setData((d) => ({ ...d, recommendations: d.recommendations.map((x) => (x.key === task.source_key
         ? { ...x, task, status: moveCard ? { todo: 'open', doing: 'in_progress', done: 'done' }[task.status] : x.status } : x)) }));
     const taskStatus = useTaskStatus(brand, (task) => { keepTask(task, true); if (task.status === 'done') exps.reload(); });
-    const setStatus = async (r, status) => {
-        setSaving(r.key);
-        const prev = r.status;
-        q.setData((d) => ({ ...d, recommendations: d.recommendations.map((x) => (x.key === r.key ? { ...x, status } : x)) }));
+    // One card's status, from any of the three lists: saved first, then each list that holds the card changes on the screen.
+    const save = async (x, status, { reason, note } = {}) => {
+        setSaving(x.key);
+        const away = status === 'done' || status === 'ignored';
+        const claude = x.key.startsWith('claude:');
+        const rec = q.data?.recommendations.find((r) => r.key === x.key);
         try {
-            const res = await api.post(`/cro/recommendations/status${qs({ brand })}`, { key: r.key, status, track: status === 'done' ? trackOf(r) : undefined });
-            if (res?.tracking?.state === 'tracking') {
-                toast.ok(`Marked done. Its result is measured by itself until ${fmtDay(res.tracking.until)}: see "Did our fixes work?".`);
-                q.reload();   // re-read the fixes' results (and the plan) now that one is being measured
-            } else if (res?.tracking?.state === 'tap_trend') toast.ok('Marked done. Judge it on Site health\'s phone tap trend in about 4 weeks (Google\'s figure covers 28 days).');
-            else if (res?.tracking?.state === 'error') toast.error(new Error(`Marked done, but its result cannot be followed: ${res.tracking.message}`));
-        }
-        catch (e) { q.setData((d) => ({ ...d, recommendations: d.recommendations.map((x) => (x.key === r.key ? { ...x, status: prev } : x)) })); toast.error(e); }
+            const res = await api.post(`/cro/recommendations/status${qs({ brand })}`, { key: x.key, status, title: x.title, reason, note, track: status === 'done' && rec ? trackOf(rec) : undefined });
+            if (rec) q.setData((d) => ({ ...d, recommendations: d.recommendations.map((r) => (r.key === x.key ? { ...r, status } : r)) }));
+            decisions.setData((d) => (!d?.on ? d : away ? putAside(d, x.key, status === 'done' ? 'fixed' : 'ignored') : openAgain(d, x.key)));
+            history.setData((h) => ({ ...h, rows: [...(res.history ? [res.history] : []), ...(h?.rows ?? []).filter((r) => r.key !== x.key)] }));
+            if (claude && away) advice.setData((d) => (d?.advice ? { ...d, advice: { ...d.advice, actions: d.advice.actions.filter((a) => a.key !== x.key) } } : d));
+            if (claude && (!away || advice.loading)) advice.reload();   // back in its place, or an older answer is on its way
+            if (away || view === 'history') top.current?.focus({ preventScroll: true });   // the pressed button is gone; keep the keyboard here
+            if (res.tracking?.state === 'tracking') toast.ok(`Moved to History. Its result is measured until ${fmtDay(res.tracking.until)}: see "Did our fixes work?".`);
+            else if (res.tracking?.state === 'tap_trend') toast.ok('Moved to History. Judge it on Site health\'s phone tap trend in about 4 weeks (Google\'s figure covers 28 days).');
+            else if (res.tracking?.state === 'error') toast.error(new Error(`Marked as fixed, but its result cannot be followed: ${res.tracking.message}`));
+            else if (away) toast.ok('Moved to History. You can open it again there.');
+            else if (view === 'history') toast.ok('Opened again. It is back under To do while the problem is still there.');
+            if (q.loading || res.tracking?.state === 'tracking') q.reload();   // an older answer is on its way, or a new result to show
+        } catch (e) { toast.error(e); }
         finally { setSaving(null); }
     };
     // Who does it and by when (db/central/122). Overdue is worked out here too so the card changes at once.
@@ -1853,12 +1874,17 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
         } catch (e) { toast.error(e); }
         finally { setSaving(null); }
     };
+    const aside = historyRows(history.data?.rows, q.data?.recommendations, decisions.data, advice.data?.advice?.actions);
+    const switcher = <div ref={top} tabIndex={-1} className="dec-box"><Seg label="Show" options={PLAN_VIEWS(aside.length)} value={view} onChange={setView}/></div>;
+    if (view === 'history')
+        return (<div className="col" style={{ gap: 16 }}>{switcher}<ActionHistory rows={aside} loading={!history.data && !history.error} error={history.error} saving={saving} onOpen={canChange ? (r) => save(r, 'open') : null}/></div>);
     return (<div className="col" style={{ gap: 16 }}>
+    {switcher}
     {/* What to do now comes first (owner, 18 Dec 2026). Then the meeting order (2026-11-30): results of fixes when there are any, Claude's plan, every action ranked by money,
         then the morning brief and the store notes. */}
-    <Decisions key={brand} q={decisions} brand={brand} canChange={canChange}/>
+    <Decisions key={brand} q={decisions} saving={saving} onSetAside={canChange ? save : null}/>
     <FixResults brand={brand} onTab={onTab} q={exps}/>
-    <AiAdvice brand={brand} onExperiment={startExperiment ? (a) => startExperiment(experimentFrom(a)) : null} q={advice}/>
+    <AiAdvice brand={brand} onExperiment={startExperiment ? (a) => startExperiment(experimentFrom(a)) : null} q={advice} setAsideKey={saving} onSetAside={canChange ? save : null}/>
     <div className="cro-sec">All actions, ranked by money</div>
     <CroGate query={q}>
       {(d) => {
@@ -1866,7 +1892,7 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
           const open = d.recommendations.filter(isOpen);
           const count = (a) => open.filter((r) => r.action === a).length;
           const late = open.filter((r) => r.overdue);
-          const shown = d.recommendations.filter((r) => (filter === 'open' ? isOpen(r) : filter === 'closed' ? !isOpen(r) : filter === 'overdue' ? r.overdue
+          const shown = d.recommendations.filter((r) => (filter === 'open' ? isOpen(r) : filter === 'overdue' ? isOpen(r) && r.overdue
               : filter === 'mine' ? isOpen(r) && !r.owner : filter === 'playbook' ? isOpen(r) && r.kind === 'playbook' : isOpen(r) && r.action === filter));
           const best = open.filter((r) => r.impact !== null)[0];
           const total = open.reduce((a, r) => a + (r.impact ?? 0), 0);
@@ -1887,17 +1913,17 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
             <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
               <div className="row" style={{ gap: 6, flexWrap: 'wrap', minWidth: 0 }} role="group" aria-label="Filter">
                 {REC_FILTERS.map(([k, label]) => <button key={k} type="button" className={`cro-pill${filter === k ? ' on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>
-                  {label} ({k === 'open' ? open.length : k === 'closed' ? d.recommendations.length - open.length : k === 'overdue' ? late.length : k === 'mine' ? open.filter((r) => !r.owner).length : k === 'playbook' ? open.filter((r) => r.kind === 'playbook').length : count(k)})</button>)}
+                  {label} ({k === 'open' ? open.length : k === 'overdue' ? late.length : k === 'mine' ? open.filter((r) => !r.owner).length : k === 'playbook' ? open.filter((r) => r.kind === 'playbook').length : count(k)})</button>)}
               </div>
               {total ? <span className="muted small">Together about <b>{money(total, 'USD', 0)}</b> over 28 days</span> : null}
             </div>
-            {filter === 'playbook' ? <div className="callout"><Icon name="sparkle"/><div><b>D2C playbook.</b> Ideas from leading home brands <InfoMark text="Boll & Branch, Blueland and The Oodie, compared with ridhiblockprint.com on 30 Nov 2026. Give each an owner, make the change on the store, then mark it Done: Flowmerce measures the result for 21 days."/></div></div> : null}
+            {filter === 'playbook' ? <div className="callout"><Icon name="sparkle"/><div><b>D2C playbook.</b> Ideas from leading home brands <InfoMark text="Boll & Branch, Blueland and The Oodie, compared with ridhiblockprint.com on 30 Nov 2026. Give each an owner, make the change on the store, then press Fixed: Flowmerce measures the result for 21 days."/></div></div> : null}
             {shown.length ? (<Paged rows={shown} size={10} resetKey={filter}>
               {(rows) => <div className="col" style={{ gap: 10 }}>{rows.map((r) => <RecCard key={r.key} r={r} saving={saving === r.key} canSave={d.statuses_available && canChange}
                 canAssign={canChange && d.statuses_available && d.owners_available !== false && !tasksOn} onAssign={(o, due) => setOwner(r, o, due)}
                 tasksOn={tasksOn} canTask={!!d.tasks_available} onOpenAssign={canChange ? () => setAssigning(r) : null} taskSaving={taskStatus.saving === r.key} onTaskStatus={canChange ? (s) => taskStatus.set(r.task, s) : null}
-                onStatus={(s) => setStatus(r, s)} onExperiment={startExperiment ? () => startExperiment(experimentFromRec(r)) : null}/>)}</div>}
-            </Paged>) : <CroEmpty icon="checkCircle" title={filter === 'closed' ? 'Nothing marked done or ignored yet' : 'Nothing flagged for these days'}>Recommendations only appear when the store&rsquo;s own figures support them.</CroEmpty>}
+                onStatus={(s) => save(r, s)} onSetAside={canChange && d.statuses_available ? (s, why) => save(r, s, why) : null} onExperiment={startExperiment ? () => startExperiment(experimentFromRec(r)) : null}/>)}</div>}
+            </Paged>) : <CroEmpty icon="checkCircle" title="Nothing flagged for these days">Recommendations only appear when the store&rsquo;s own figures support them.</CroEmpty>}
             {assigning ? <AssignDialog brand={brand} card={assigning} people={d.people} onClose={() => setAssigning(null)} onSaved={(task) => { keepTask(task); setAssigning(null); }}/> : null}
           </>);
       }}
@@ -1922,7 +1948,7 @@ function experimentFromRec(r) {
         hypothesis: `${r.diagnosis || r.title}${goal}`.slice(0, 2000) };
 }
 
-const REC_STATUS_TONE = { in_progress: 'info', done: 'ok', ignored: 'neutral' };
+const REC_STATUS_TONE = { in_progress: 'info' };
 
 /**
  * One ranked check, folded to its heading line like the actions of Claude's plan: rank, the check, its target, kind of
@@ -1931,9 +1957,8 @@ const REC_STATUS_TONE = { in_progress: 'info', done: 'ok', ignored: 'neutral' };
  * While team tasks are on (managers, 10 Dec 2026) the folded line is laid on the 12-column grid instead: the problem
  * and one line of evidence, who does it with the due date and status, the money at stake and "Assign".
  */
-function RecCard({ r, saving, canSave, canAssign, onAssign, onStatus, onExperiment, tasksOn, canTask, onOpenAssign, taskSaving, onTaskStatus }) {
+function RecCard({ r, saving, canSave, canAssign, onAssign, onStatus, onExperiment, tasksOn, canTask, onOpenAssign, taskSaving, onTaskStatus, onSetAside }) {
     const a = ACTION_META[r.action] ?? ACTION_META.fix;
-    const closed = r.status === 'done' || r.status === 'ignored';
     const m = r.measure;
     const steps = r.steps?.length ? r.steps : r.suggested_action ? [r.suggested_action] : [];
     const status = REC_STATUS.find((s) => s.key === r.status);
@@ -1941,12 +1966,12 @@ function RecCard({ r, saving, canSave, canAssign, onAssign, onStatus, onExperime
           <b className="num">{r.impact === null ? '—' : `≈ ${money(r.impact, 'USD', 0)}`}</b>
           <span>{r.impact === null ? 'not estimated' : 'est. / 28 days'}</span>
         </span>);
-    return (<details className={`act2 rec2${closed ? ' dim' : ''}`}>
+    return (<div className="act2-item"><details className="act2 rec2">
       {tasksOn ? (<summary className="act2-head rec3-head">
         <span className="rec3-problem">
           <span className="act-n rec-n">{r.rank}</span>
           <span className="act2-titles">
-            <span className={`act2-title${r.status === 'done' ? ' done' : ''}`}>{r.title}</span>
+            <span className="act2-title">{r.title}</span>
             {r.evidence ? <span className="rec3-evidence" title={r.evidence}>{r.evidence}</span> : null}
           </span>
         </span>
@@ -1965,11 +1990,9 @@ function RecCard({ r, saving, canSave, canAssign, onAssign, onStatus, onExperime
       </summary>) : (<summary className="act2-head">
         <span className="act-n rec-n">{r.rank}</span>
         <span className="act2-titles">
-          <span className={`act2-title${r.status === 'done' ? ' done' : ''}`}>{r.title}</span>
+          <span className="act2-title">{r.title}</span>
           <span className="act2-meta">
             <span className={`lane-chip ${a.lane}`}><Icon name={a.icon} size="sm"/>{a.label}</span>
-            {r.segment ? <span className="lane-chip lane-research act2-target" title={r.segment}>{r.segment}</span> : null}
-            <span className={`lane-chip ${EFFORT_LANE[r.effort] ?? 'plain'}`}>{r.effort} effort</span>
             {r.status && r.status !== 'open' ? <Pill tone={REC_STATUS_TONE[r.status]}>{status?.label ?? r.status}</Pill> : null}
             {r.owner ? <span className="lane-chip plain" title="Owner"><Icon name="users" size="sm"/>{r.owner}</span> : null}
             {r.due_date ? <span className={`lane-chip ${r.overdue ? 'lane-due' : 'plain'}`} title="Due date">{r.overdue ? 'Overdue · ' : 'Due '}{fmtDay(r.due_date)}</span> : null}
@@ -1979,11 +2002,11 @@ function RecCard({ r, saving, canSave, canAssign, onAssign, onStatus, onExperime
         <Icon name="chevronDown" size="sm" className="act2-chev"/>
       </summary>)}
       <div className="act2-body">
-        {tasksOn ? (<div className="act2-meta" style={{ marginBottom: 8 }}>
+        <div className="act2-meta" style={{ marginBottom: 8 }}>
           {r.segment ? <span className="lane-chip lane-research act2-target" title={r.segment}>{r.segment}</span> : null}
           <span className={`lane-chip ${EFFORT_LANE[r.effort] ?? 'plain'}`}>{r.effort} effort</span>
           {r.task ? <span className={`lane-chip ${a.lane}`}><Icon name={a.icon} size="sm"/>{a.label}</span> : null}
-        </div>) : null}
+        </div>
         {r.diagnosis ? <p className="act2-problem"><b>{r.kind === 'playbook' ? 'Why.' : 'Problem.'}</b> {r.diagnosis}</p> : null}
         {r.where ? <p className="small" style={{ margin: '4px 0 8px' }}><b>Where to change it:</b> {r.where}</p> : null}
         {steps.length ? (<div>
@@ -2006,7 +2029,11 @@ function RecCard({ r, saving, canSave, canAssign, onAssign, onStatus, onExperime
           {r.impact_formula ? <p className="act2-math"><b>Money:</b> {r.impact_formula}</p> : null}
         </details>
       </div>
-    </details>);
+    </details>
+    {onSetAside ? (<SetAsideBar title={r.title} saving={saving || taskSaving} onIgnore={(reason, note) => onSetAside('ignored', { reason, note })}
+      onFixed={r.task && r.task.status !== 'done' && onTaskStatus ? () => onTaskStatus('done') : () => onSetAside('done')}
+      warn={r.task && r.task.status !== 'done' ? `${r.task.person || 'The team'} still has this under Team tasks. Tell them it is ignored.` : null}/>) : null}
+    </div>);
 }
 
 const OWNER_HINTS = ['Design team', 'Marketing', 'Ads', 'Developer', 'Content', 'Operations'];

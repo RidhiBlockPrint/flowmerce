@@ -16,7 +16,7 @@
  * has GA4 product views for the whole range and CPC only for its last 2 days (its groups are "collecting").
  */
 import { DemoError, dayAgo, hoursAgo, nextId, rng } from '../util.js';
-import { compareRange, rangeDays, shiftDay, stripFrom } from '../../lib/cro.js';
+import { compareRange, IGNORE_REASONS, rangeDays, shiftDay, stripFrom } from '../../lib/cro.js';
 
 const STORE = { ridhi: 'RBP', cpc: 'CPC' };
 const TZ = { ridhi: 'America/New_York', cpc: 'America/Phoenix' };
@@ -636,8 +636,9 @@ function decisionsDemo(db, brand) {
   ];
   const words = (c) => [`${store}: ${c.title}`, '', `Why: ${c.why}`, '', 'What to do:', ...c.steps.map((s, i) => `${i + 1}. ${s}`), ...(c.unsure ? ['', `Not sure yet: ${c.unsure}`] : []), ...(c.needs_yes ? ['', 'Please reply yes or no before anyone changes it.'] : [])].join('\n');
   const cards = [{ ...stop, order: 1 }, { ...look, order: 3 }, ...alerts, ...gaps].sort((a, b) => a.order - b.order).map((c, i) => ({ seen: null, check: '', wait: '', urgent: false, ...c, order: i, message: words(c) }));
-  const done = (c) => db.cro.recStatus[STORE[brand]]?.[c.key] === 'done';   // the team pressed "Fixed"
-  return { on: true, today: dayAgo(0), decisions: cards.filter((c) => !done(c)), fixed: cards.filter(done).map((c) => ({ ...c, fixed_on: dayAgo(0) })), not_checked: [], complete: true };
+  const is = (status) => (c) => !c.urgent && db.cro.recStatus[STORE[brand]]?.[c.key] === status;   // the team pressed "Fixed" or "Ignore"
+  const list = (status) => cards.filter(is(status)).map((c) => ({ ...c, fixed_on: dayAgo(0) }));
+  return { on: true, today: dayAgo(0), decisions: cards.filter((c) => !is('done')(c) && !is('ignored')(c)), fixed: list('done'), ignored: list('ignored'), not_checked: [], complete: true };
 }
 
 /** Sample goal pace (modules/cro/goal_pace.py, CRO_GOAL_PACE) from the demo's daily revenue: the same rules, kept short.
@@ -1814,7 +1815,15 @@ export const routes = [
   ['POST', '/cro/recommendations/status', ({ query, body, db }) => {
     const { store } = storeOf(query);
     if (!body.key || !['open', 'in_progress', 'done', 'ignored'].includes(body.status)) throw new DemoError(400, 'status must be one of: open, in_progress, done, ignored.', 'bad_request');
-    db.cro.recStatus[store] = { ...(db.cro.recStatus[store] ?? {}), [body.key]: body.status };
+    const note = String(body.note ?? '').trim();
+    if (body.status === 'ignored' && ['no_orders', 'payments_failed'].includes(body.key)) throw new DemoError(400, 'A payment alert cannot be ignored. It goes away by itself when payments are fine.', 'bad_request');
+    if (body.reason === 'other' && !note) throw new DemoError(400, 'Write a short note that says why.', 'bad_request');
+    if (!body.key.startsWith('claude:')) db.cro.recStatus[store] = { ...(db.cro.recStatus[store] ?? {}), [body.key]: body.status };
+    // The History (modules/cro/set_aside.py): one line per card, newest first.
+    const ignored = body.status === 'ignored';
+    const line = ignored || body.status === 'done' ? { key: body.key, title: body.title || body.key, status: body.status, reason: ignored ? IGNORE_REASONS.find((r) => r.key === body.reason)?.label ?? '' : '',
+      note: ignored ? note : '', by: 'demo', on: dayAgo(0), back_on: ignored && body.reason === 'not_now' ? dayAgo(-30) : null } : null;
+    db.cro.aside = { ...(db.cro.aside ?? {}), [store]: [...(line ? [line] : []), ...(db.cro.aside?.[store] ?? []).filter((r) => r.key !== body.key)] };
     // Marking one done follows its result as an experiment that starts today (service._track_done).
     let tracking = null;
     if (body.status === 'done' && body.track && typeof body.track === 'object') {
@@ -1833,7 +1842,7 @@ export const routes = [
         tracking = { state: 'tracking', experiment_id: row.id, until: row.end_date };
       }
     }
-    return { key: body.key, status: body.status, tracking };
+    return { key: body.key, status: body.status, tracking, history: line };
   }],
   ['POST', '/cro/recommendations/owner', ({ query, body, db }) => {
     const { store } = storeOf(query);
@@ -1916,6 +1925,7 @@ export const routes = [
   ['GET', '/cro/goal', ({ query, db }) => ({ brand: storeOf(query).brand, monthly_revenue: db.cro.goals?.[storeOf(query).brand] ?? 0, updated_at: null })],
   // What to do now (modules/cro/decisions.py), as the server writes it: a sure one and one to look at first.
   ['GET', '/cro/decisions', ({ query, db }) => decisionsDemo(db, storeOf(query).brand)],
+  ['GET', '/cro/action-history', ({ query, db }) => ({ brand: storeOf(query).brand, rows: db.cro.aside?.[storeOf(query).store] ?? [] })],
   ['GET', '/cro/goal-pace', ({ query, db }) => goalPaceDemo(db, storeOf(query).brand)],
   // The journey's Impressions step, with Google 3 days late.
   ['GET', '/cro/journey-seen', ({ query, db }) => journeySeenDemo(db, storeOf(query).brand, query)],
@@ -2171,6 +2181,7 @@ function lpWhatChanged(week, month, sources) {
 /* ------------------------------------------------------------------ Claude's action plan (demo) */
 function adviceState(db, brand) {
   const top = [...db.cro.products[brand]].sort((a, b) => b.units30 * b.price - a.units30 * a.price)[0];
+  const away = new Set((db.cro.aside?.[STORE[brand]] ?? []).map((r) => r.key));
   return {
     brand, configured: true, status: 'ready', fresh: true, day: dayAgo(0), generated_at: db.cro.advice?.[brand] ?? hoursAgo(2), by: 'demo',
     model: 'demo', not_available: [], error: null, estimate_usd: 0.3,
@@ -2193,7 +2204,7 @@ function adviceState(db, brand) {
         { title: 'Ask happy customers for reviews', impact: 'Medium', effort: 'Low', area: 'trust', metric: 'Conversion rate',
           why: 'Reviews raise trust on product pages with few photos.', evidence: 'Demo figures: refunds stay under 3% of orders.',
           steps: ['Send a review request 10 days after delivery', 'Show the review count under each product title'] },
-      ],
+      ].map((a, i) => ({ ...a, key: `claude:demo-${i + 1}` })).filter((a) => !away.has(a.key)),
     },
   };
 }

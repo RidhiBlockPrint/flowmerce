@@ -5,57 +5,41 @@
  * the answer comes with the Action plan's own request. The first few stand open, the rest behind "Show more". Nothing
  * here changes the store. Switched off (CRO_DECISIONS) it shows nothing; a failed read is a notice and the rest of the
  * page stays; a source that could not be read is named, so an empty list never hides it. "Fixed" (only on a gap the team
- * looks at, `seen`) saves the recommendation status the plan already has; if that fails it says so and the card stays. */
-import { useRef, useState } from 'react';
-import { api, qs } from '../lib/api';
-import { afterFirst, copyLabel, DECISIONS_OPEN, decisionsLine, firstSentence, openAgain, withFixed } from '../lib/cro';
+ * looks at, `seen`) and "Ignore" (never on a payment alert, `urgent`) are saved by the tab, which moves the card to its
+ * History (components/croSetAside.jsx). */
+import { useState } from 'react';
+import { afterFirst, copyLabel, DECISIONS_OPEN, decisionsLine, firstSentence } from '../lib/cro';
 import { fmtDay } from '../lib/format';
 import { InfoMark } from './croOverview';
+import { SetAsideBar } from './croSetAside';
 import { Notice } from './notices';
 import { useToast } from './overlays';
 import { Button, Card, Pill } from './ui';
 
 const ABOUT = 'Flowmerce does not change the store. A card with a Fixed button is checked by the team: press it when the change is live. The others go away by themselves: a code within about 3 hours, the homepage and the chat after the next weekly read (or about 15 minutes after "Check again now" on Homepage ideas), heavy product pages within a week.';
 
-export function Decisions({ q, brand, canChange }) {
+/** `onSetAside(card, 'done' | 'ignored', { reason, note })` saves; missing = the person may only look. */
+export function Decisions({ q, saving, onSetAside }) {
     const toast = useToast();
     const [all, setAll] = useState(false);
-    const [saving, setSaving] = useState(null);
-    const box = useRef(null);
     if (q.error) return <Notice tone="warn" title="What to do now could not be read:">{q.error.message}</Notice>;
     if (!q.data?.on) return null;
     const d = q.data;
-    const fixed = d.fixed ?? [];   // an answer remembered from before an update has no such list
     const shown = all ? d.decisions : d.decisions.slice(0, DECISIONS_OPEN);
     const more = d.decisions.length - DECISIONS_OPEN;
     const copy = async (x) => {
         try { await navigator.clipboard.writeText(x.message); toast.ok('Message copied. Paste it in WhatsApp or email.'); }
         catch { toast.error(new Error('The browser did not allow copying. Open "How to do it" and send the steps yourself.')); }
     };
-    const save = async (x, done) => {
-        setSaving(x.key);
-        try {
-            await api.post(`/cro/recommendations/status${qs({ brand })}`, { key: x.key, status: done ? 'done' : 'open' });
-            q.setData((now) => (done ? withFixed(now, x.key) : openAgain(now, x.key)));
-            if (q.loading) q.reload();   // an answer already on its way may hold the old status: ask again instead
-            box.current?.focus({ preventScroll: true });   // the pressed button is gone; keep the keyboard here
-            toast.ok(done ? 'Marked as fixed. You can open it again at the end of this list.' : 'Opened again.');
-        } catch (e) { toast.error(e); }
-        finally { setSaving(null); }
-    };
-    return (<Card className="dec-card" title={<>What to do now {d.decisions.length ? <InfoMark text={ABOUT}/> : null}</>} sub={decisionsLine(d)}><div ref={box} tabIndex={-1} className="dec-box">
-      {shown.length ? (<ol className="dec-list">{shown.map((x, i) => <Decision key={x.key} x={x} n={i + 1} onCopy={() => copy(x)} saving={saving === x.key} onFixed={canChange && x.seen ? () => save(x, true) : null}/>)}</ol>) : null}
+    return (<Card className="dec-card" title={<>What to do now {d.decisions.length ? <InfoMark text={ABOUT}/> : null}</>} sub={decisionsLine(d)}><div className="dec-box">
+      {shown.length ? (<ol className="dec-list">{shown.map((x, i) => <Decision key={x.key} x={x} n={i + 1} onCopy={() => copy(x)} saving={saving === x.key} 
+        onFixed={onSetAside && x.seen ? () => onSetAside(x, 'done') : null} onIgnore={onSetAside && !x.urgent ? (reason, note) => onSetAside(x, 'ignored', { reason, note }) : null}/>)}</ol>) : null}
       {more > 0 ? <div className="dec-more"><Button size="sm" onClick={() => setAll(!all)} aria-expanded={all}>{all ? 'Show less' : `Show ${more} more`}</Button></div> : null}
-      {fixed.length ? (<details className="dec-how dec-done">
-        <summary>Marked as fixed ({fixed.length})</summary>
-        <ul>{fixed.map((x) => (<li key={x.key}><span><b>{x.title}</b>{x.fixed_on ? ` · ${fmtDay(x.fixed_on)}` : ''}</span>
-          {canChange ? <Button size="sm" disabled={saving === x.key} aria-label={`Open again: ${x.title}`} onClick={() => save(x, false)}>Open again</Button> : null}</li>))}</ul>
-      </details>) : null}
       {d.not_checked.length ? <p className="dec-note"><b>Could not be checked now:</b> {d.not_checked.join(', ')}.</p> : null}
     </div></Card>);
 }
 
-function Decision({ x, n, onCopy, onFixed, saving }) {
+function Decision({ x, n, onCopy, onFixed, onIgnore, saving }) {
     return (<li className={`dec${x.urgent ? ' urgent' : ''}${x.sure ? '' : ' look'}${x.wait ? ' wait' : ''}`}>
       <span className="dec-n" aria-hidden="true">{n}</span>
       <div className="dec-body">
@@ -63,14 +47,13 @@ function Decision({ x, n, onCopy, onFixed, saving }) {
         <p>{firstSentence(x.why)}</p>
         {x.unsure ? <p><b>Not sure yet:</b> {x.unsure}</p> : null}
         {x.seen ? <p>Seen on {fmtDay(x.seen)}, not checked since.</p> : null}
-        <div className="dec-foot">
-          <Button size="sm" variant="primary" icon="copy" onClick={onCopy}>{copyLabel(x)}</Button>
-          {onFixed ? <Button size="sm" icon="check" disabled={saving} aria-label={`Fixed: ${x.title}`} onClick={onFixed}>Fixed</Button> : null}
+        <SetAsideBar title={x.title} saving={saving} onFixed={onFixed} onIgnore={onIgnore}
+          lead={<Button size="sm" variant="primary" icon="copy" onClick={onCopy}>{copyLabel(x)}</Button>}>
           <span className="dec-who"><b>Who:</b> {x.who}</span>
           {x.urgent ? <Pill tone="crit">Do this first</Pill> : null}
           {x.needs_yes ? <Pill tone="warn">Manager must say yes first</Pill> : null}
           {x.wait ? <Pill>{x.wait}</Pill> : null}
-        </div>
+        </SetAsideBar>
         <details className="dec-how">
           <summary>How to do it</summary>
           <div>

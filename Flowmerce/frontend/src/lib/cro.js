@@ -1698,19 +1698,49 @@ export function decisionsLine(d) {
     return [sure ? `${sure} thing${sure === 1 ? '' : 's'} to do now` : '', look ? `${look} to look at first` : '', wait ? `${wait} can wait` : ''].filter(Boolean).join(' · ');
 }
 
-/** The answer after the team marked one card as fixed (today, the store's day). */
-export function withFixed(d, key) {
+/** The answer after the team set one card aside (today, the store's day): `list` is fixed or ignored. */
+export function putAside(d, key, list) {
     const card = d.decisions.find((x) => x.key === key);
-    return card ? { ...d, decisions: d.decisions.filter((x) => x !== card), fixed: [{ ...card, fixed_on: d.today }, ...(d.fixed ?? [])] } : d;
+    return card ? { ...d, decisions: d.decisions.filter((x) => x !== card), [list]: [{ ...card, fixed_on: d.today }, ...(d[list] ?? [])] } : d;
 }
 
-/** The answer after a fixed card is opened again: back in its place in the list (`order`, its place on the server). */
+/** The answer after a card is opened again: back in its place in the list (`order`, its place on the server). */
 export function openAgain(d, key) {
-    const card = d.fixed?.find((x) => x.key === key);
-    if (!card) return d;
+    const list = ['fixed', 'ignored'].find((l) => d[l]?.some((x) => x.key === key));
+    if (!list) return d;
+    const card = d[list].find((x) => x.key === key);
     const { fixed_on: _day, ...open } = card;
-    return { ...d, fixed: d.fixed.filter((x) => x !== card), decisions: [...d.decisions, open].sort((a, b) => a.order - b.order) };
+    return { ...d, [list]: d[list].filter((x) => x !== card), decisions: [...d.decisions, open].sort((a, b) => a.order - b.order) };
 }
+
+/** Why a card is ignored; the server keeps the same keys (modules/cro/set_aside.py). */
+export const IGNORE_REASONS = [
+    { key: 'already_done', label: 'Already done' },
+    { key: 'not_our_brand', label: 'Not right for our brand' },
+    { key: 'not_now', label: 'Not now' },
+    { key: 'wrong_info', label: 'Wrong information' },
+    { key: 'other', label: 'Other' },
+];
+export const NOTE_MAX = 500;
+
+/** What is still missing before a card can be ignored; '' when nothing is. */
+export const ignoreProblem = (reason, note) => (!reason ? 'Choose a reason first.' : reason === 'other' && !note.trim() ? 'Write a short note first.' : '');
+
+/** The History: the server's lines, and the cards set aside before it kept lines (31 Dec 2026), which have no reason or
+ *  note. Newest first, each card once; a card that stands under To do now (`actions`: Claude's) is not history. */
+export function historyRows(kept, recs, d, actions) {
+    const open = new Set([...(d?.decisions ?? []), ...(actions ?? [])].map((x) => x.key));
+    const out = (kept ?? []).filter((r) => !open.has(r.key));
+    const seen = new Set(out.map((r) => r.key));
+    const add = (x, status, on) => { if (!seen.has(x.key)) { seen.add(x.key); out.push({ key: x.key, title: x.title, status, reason: '', note: '', by: '', on: on || null, back_on: null }); } };
+    for (const r of recs ?? []) if (r.status === 'done' || r.status === 'ignored') add(r, r.status, r.status_updated_at?.slice(0, 10));
+    for (const x of d?.fixed ?? []) add(x, 'done', x.fixed_on);
+    for (const x of d?.ignored ?? []) add(x, 'ignored', x.fixed_on);
+    return out.sort((a, b) => String(b.on ?? '').localeCompare(String(a.on ?? '')));
+}
+
+/** "31 Dec · asha · Not now · comes back 30 Jan". */
+export const historyLine = (r) => [r.on ? fmtDay(r.on) : '', r.by ? r.by.split('@')[0] : '', r.reason, r.back_on ? `comes back ${fmtDay(r.back_on)}` : ''].filter(Boolean).join(' · ');
 
 /** Who the ready message is for. */
 export const copyLabel = (x) => (x.needs_yes ? 'Copy message for the manager' : 'Copy message for the team');

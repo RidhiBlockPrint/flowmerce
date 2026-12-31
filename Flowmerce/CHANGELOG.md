@@ -2,6 +2,23 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-31 (CRO > Action plan: Ignore with a note, and History)
+
+### Added
+- Every card on the Action plan (What to do now, Claude's plan, All actions) can be ignored with a reason and a note, except the two payment
+  alerts (owner, after the manager's review). "Not now" comes back after 30 days; other reasons stay hidden until opened again.
+- History, beside To do: what was fixed or ignored, with the day, who, the reason, the note and "Open again".
+- Claude reads the ignored cards with their notes each time it writes a plan and is told not to suggest them again. Who ignored them is not sent. It also reads which
+  of its own actions were fixed.
+- An ignored "What to do now" card shows again when it names another problem (an ignored old code does not hide the next one).
+
+### Changed
+- Fixed cards leave the list and move to History; "Marked as fixed" and the "Done / ignored" filter are gone.
+- Claude's actions have a Fixed button. Folded cards show the title, one line and the money; effort, confidence and target are inside
+  ("Low confidence" stays in sight).
+- Reasons are kept in the app's own settings table (`modules/cro/set_aside.py`): no SQL, no setting, no extra Claude run. Way back: revert the
+  change; cards already marked keep their status.
+
 ## 2026-12-30 (CRO: less text on every page, same design)
 
 ### Changed

@@ -42,7 +42,8 @@ test('What to do now: one sentence of why, the rest under "How to do it", the ru
 
 test('the plan\'s actions start folded, with "Check first" and the whole diagnosis inside', () => {
     assert.doesNotMatch(cro, /open=\{i === 0/);
-    assert.match(cro, /<b>Problem\.<\/b> \{firstSentence\(a\.diagnosis\)\}/);
+    assert.match(cro, /<span className="act2-line">\{firstSentence\(a\.diagnosis\)\}<\/span>/);   // the reason in one line, in sight while folded
+    assert.match(cro, /\{a\.confidence === 'Low' \? /);   // the tags are inside, but not this warning
     assert.match(cro, /afterFirst\(a\.diagnosis\) \? <p className="act2-math">\{afterFirst\(a\.diagnosis\)\}<\/p>/);
     assert.match(cro, /<b>Check first:<\/b> \{a\.assumptions\}/);
     // Claude warns about too few orders in the summary, so all of it shows

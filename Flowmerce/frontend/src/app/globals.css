@@ -1037,8 +1037,6 @@ button.journey-flag:hover { filter: brightness(.96); text-decoration: underline;
 .act-summary { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--surface-3); font-size: 14px; line-height: 1.55; color: var(--ink-2); }
 .act-notes { margin: 0 0 6px; white-space: pre-wrap; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); max-height: 7.5em; overflow: hidden; }
 .act2 { border: 1px solid var(--line); border-left: 4px solid var(--line-2); border-radius: 12px; background: var(--surface); }
-.act2.impact-High { border-left-color: var(--ok); }
-.act2.impact-Medium { border-left-color: var(--info); }
 .act2-head { list-style: none; cursor: pointer; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 14px 16px; border-radius: 12px; }
 .act2-head::-webkit-details-marker { display: none; }
 .act2-head:hover { background: var(--surface-2); }
@@ -3562,9 +3560,38 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .dec-how > div { display: grid; gap: 10px; margin-top: 10px; }
 .dec-note { margin: 12px 0 0; font-size: 15px; color: var(--ink-2); }
 .dec-box:focus { outline: none; }
-.dec-more, .dec-done { margin-top: 12px; }
-.dec-done ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; font-size: 15px; color: var(--ink-2); }
-.dec-done li { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; }
+.dec-more { margin-top: 12px; }
+
+/* CRO > Action plan > Fixed, Ignore and History (owner, 31 Dec 2026), no text under 15px. The item carries the border, so
+   the buttons stand inside the card and outside its fold. */
+.act2-item { border: 1px solid var(--line); border-left: 4px solid var(--line-2); border-radius: 12px; background: var(--surface); }
+.act2-item.impact-High { border-left-color: var(--ok); }
+.act2-item.impact-Medium { border-left-color: var(--info); }
+.act2-item > .act2 { border: 0; }
+.act2-item > .dec-foot { padding: 0 16px 14px 56px; }
+.act2-item > .ign { margin: 0 16px 14px 56px; }
+.act2-line { font-size: 15px; line-height: 1.5; color: var(--ink-2); }
+.act2-item .dec-foot .btn.sm, .act .dec-foot .btn.sm, .ign .btn.sm, .hist .btn.sm { font-size: 15px; }
+.ign { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); font-size: 15px; color: var(--ink-2); }
+.ign p { margin: 0; }
+.ign-why { display: flex; flex-wrap: wrap; gap: 8px; }
+.cro-root .ign .cro-pill { font-size: 15px; }
+.ign .input { width: 100%; font-size: 15px; }
+.ign .ign-err { color: var(--crit); font-weight: 600; }
+.ign .ign-err:empty { display: none; }
+.hist { list-style: none; margin: 0; padding: 0; display: grid; font-size: 15px; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
+.hist li { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; padding: 14px 0; border-top: 1px solid var(--line); }
+.hist li:first-child { border-top: 0; padding-top: 0; }
+.hist li > div { flex: 1 1 320px; min-width: 0; }
+.hist b { color: var(--ink); }
+.hist p { margin: 4px 0 0; }
+.hist-tag { font-weight: 700; }
+.hist-tag.done { color: var(--ok); }
+@media (max-width: 560px) {
+  .act2-item > .dec-foot { padding: 0 16px 14px; }
+  .act2-item > .ign { margin: 0 12px 12px; }
+  .act2-item .dec-foot .btn, .act .dec-foot .btn { width: auto; flex: 1 1 0; }
+}
 @media (max-width: 560px) {
   .dec { grid-template-columns: minmax(0, 1fr); padding: 14px; }
   .dec-foot .btn { width: 100%; justify-content: center; }

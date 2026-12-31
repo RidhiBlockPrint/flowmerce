@@ -175,6 +175,17 @@ def test_a_fixed_gap_leaves_the_list_and_keeps_its_store_day() -> None:
     assert kept == answer()  # the kept answer is shared and must not change
 
 
+def test_ignored_cards_leave_the_list_but_a_payment_alert_never_does() -> None:
+    when = {"status": "ignored", "updated_at": "2026-12-20T12:00:00+00:00"}
+    kept = answer()
+    kept["decisions"].append({"key": "no_orders", "urgent": True})
+    got = sg.split_fixed(kept, {"old_codes": when, "no_orders": when}, NY)
+    assert "old_codes" not in [c["key"] for c in got["decisions"]]
+    assert "no_orders" in [c["key"] for c in got["decisions"]]
+    assert [(c["key"], c["fixed_on"]) for c in got["ignored"]] == [("old_codes", "2026-12-20")]
+    assert got["fixed"] == []
+
+
 def test_a_gap_opened_again_is_back_in_the_list() -> None:
     saved = {"store_gap:wishlist": {"status": "open", "updated_at": "2026-12-20T12:00:00+00:00"}}
     got = sg.split_fixed(answer(), saved, NY)

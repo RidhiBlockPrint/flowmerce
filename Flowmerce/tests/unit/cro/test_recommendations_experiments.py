@@ -290,11 +290,9 @@ def test_status_input_is_checked(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         service.data, "set_rec_status", lambda s, k, st, by: saved.append((s, k, st))
     )
-    assert service.set_rec_status("ridhi", {"key": "landing_fix:/", "status": "done"}, "me") == {
-        "key": "landing_fix:/",
-        "status": "done",
-        "tracking": None,
-    }
+    out = service.set_rec_status("ridhi", {"key": "landing_fix:/", "status": "done"}, "me")
+    assert (out["key"], out["status"], out["tracking"]) == ("landing_fix:/", "done", None)
+    assert out["history"]["status"] == "done"
     assert saved == [("RBP", "landing_fix:/", "done")]
     with pytest.raises(service.InputError):
         service.set_rec_status("ridhi", {"key": "x", "status": "finished"}, "me")
