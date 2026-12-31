@@ -1691,7 +1691,7 @@ export const routes = [
     const sessions = sum(c, 'sessions');
     const cvr = rate(sum(c, 'done'), sessions);
     const aov = round(sum(c, 'subtotal') / Math.max(1, sum(c, 'orders')));
-    const item = (kind, action, key, title, area, segment, evidence, visits, gap, extra = '') => ({ key, kind, action, effort: { landing_fix: 'Medium', landing_bounce: 'Medium', landing_promote: 'Low', source_test: 'Medium', source_promote: 'Low', payment_method: 'Low', product_leaky: 'Medium' }[kind],
+    const item = (kind, action, key, title, area, segment, evidence, visits, gap, extra = '') => ({ key, kind, action, effort: { landing_fix: 'Medium', landing_bounce: 'Medium', landing_promote: 'Low', source_test: 'Medium', source_promote: 'Low', payment_method: 'Low', product_leaky: 'Medium', funnel_step: 'Medium', search_clicks: 'Low' }[kind],
       area, segment, title, explanation: evidence[0], evidence: evidence[0], evidence_list: evidence, priority: action === 'fix' ? 'High' : 'Medium', suggested_action: evidence.at(-1), affected_metric: area,
       impact: round(visits * gap / 100 * aov), impact_formula: `${visits.toLocaleString('en-US')} visits × ${gap.toFixed(2)} pts conversion gap × $${Math.round(aov)} average order${extra}` });
     const v = (share) => Math.round(sessions * share);
@@ -1705,6 +1705,10 @@ export const routes = [
       item('source_test', 'test', 'source_test:pinterest', 'Test a better first page for Pinterest visitors', 'Landing pages', 'Traffic source · Pinterest',
         [`${v(0.03).toLocaleString('en-US')} visits, 0.6 of 100 buy. The store's usual is ${cvr.toFixed(1)} of 100.`, `${v(0.03).toLocaleString('en-US')} visits, conversion 0.60% vs store ${cvr}%`, 'Bounce 71.4%'], v(0.03), Math.max(0.2, cvr - 0.6)),
     ];
+    recs.push(item('funnel_step', 'fix', 'funnel_step:mobile:completed_checkout', 'Fix the last checkout step on phones', 'Cart & checkout', 'Device · Mobile · checkout to order',
+      ['On phones 64 of 100 go from checkout to order. On computers it is 73.', 'Place an order on a phone and note every step that slows you down'], v(0.02), 9));
+    recs.push(item('search_clicks', 'fix', 'search_clicks:terms', 'Show better results for 3 popular searches', 'Search', 'Store search',
+      ['Few people click the results of "round tablecloth", "runner" and 1 more.', 'Search each word on the store and put the best products first'], v(0.05), 0.4));
     if (brand === 'ridhi') {
       const leaky = productInsights(db, brand, plan(db, brand, {}, 28, false)).groups?.fix_first ?? [];
       for (const f of leaky.slice(0, 5).filter((x) => x.left_on_table >= 50)) {
@@ -1747,6 +1751,8 @@ export const routes = [
       r.proof = r.impact ? (r.impact >= 1000 ? 'strong' : r.impact >= 100 ? 'some' : 'weak') : null;
       r.part_of = r.kind === 'product_leaky' && /quilt/i.test(r.title) ? 'landing_fix:/collections/quilts' : null;
       r.top = r.impact >= 100 && !r.part_of;
+      const page = r.page_path || (/^(landing|ads_page)_/.test(r.key) ? r.key.split(':')[1] : '');
+      r.place = page === '/' ? 'home' : page.includes('/products/') || /^product_/.test(r.key) ? 'product' : page.startsWith('/collections') ? 'category' : /^playbook:(review_|delivery|install|giftable)/.test(r.key) ? 'product' : r.key === 'playbook:gift_threshold' ? 'checkout' : { funnel_step: 'checkout', search_clicks: 'search' }[r.kind] ?? 'store';
     }
     recs.sort((a, b) => !!a.part_of - !!b.part_of || (a.kind === 'playbook') - (b.kind === 'playbook') || b.top - a.top || (a.impact === null) - (b.impact === null) || (b.impact ?? 0) - (a.impact ?? 0));
     const status = db.cro.recStatus[store] ?? {};

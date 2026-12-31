@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { planGroups, PROOF } from '../src/lib/cro.js';
+import { bucketLine, firstPlace, placeBuckets, planGroups, PLACES, PROOF } from '../src/lib/cro.js';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
 const rec = (key, over = {}) => ({ key, kind: 'landing_fix', status: 'open', top: true, part_of: null, ...over });
@@ -27,6 +27,55 @@ test('ideas stand apart, and a part of another problem shows only while someone 
     assert.deepEqual(planGroups(undefined), { top: [], smaller: [], ideas: [] });
 });
 
+test('six buckets: every open card in one, the first five too, money only from the proven ones', () => {
+    const recs = [...['a', 'b', 'c', 'd', 'e', 'f'].map((k) => rec(k, { place: 'product', impact: 100 })), rec('q', { place: 'category', impact: 50 }),
+        rec('s', { place: 'product', top: false, impact: 900 }), rec('i', { place: 'store', top: false, kind: 'playbook' }), rec('u', { top: false, impact: 70 })];
+    const b = Object.fromEntries(placeBuckets(recs).map((x) => [x.key, x]));
+    assert.deepEqual(Object.keys(b), ['home', 'category', 'product', 'checkout', 'search', 'store']);
+    assert.deepEqual([keys(b.product.proven), b.product.money, keys(b.product.smaller)], ['abcdef', 600, 's']);
+    assert.deepEqual([keys(b.category.proven), keys(b.store.smaller), keys(b.store.ideas)], ['q', 'u', 'i']);   // no part given: the whole store
+    recs[0].status = 'done';
+    assert.equal(placeBuckets(recs)[2].money, 500);
+    assert.equal(placeBuckets(undefined).length, PLACES.length);
+});
+
+test('the same shoppers are not counted twice inside a part', () => {
+    const store = (...rows) => placeBuckets(rows.map(([kind, impact], i) => rec(`k${i}`, { kind, impact, place: 'checkout' })))[3].money;
+    assert.equal(store(['funnel_step', 500], ['funnel_step', 70]), 570);
+    assert.equal(store(['funnel_step', 500], ['payment_method', 200]), 500);
+    assert.equal(store(['device_gap', 900], ['source_test', 400], ['landing_fix', 100]), 900);
+    assert.equal(store(), 0);
+});
+
+test('the first open part is the one worth the most among open cards, not a finished one', () => {
+    const recs = [rec('a', { place: 'category', impact: 3000 }), rec('b', { place: 'product', impact: 300 })];
+    assert.equal(firstPlace(recs), 'category');
+    recs[0].status = 'done';
+    assert.equal(firstPlace(recs), 'product');
+});
+
+test('a part whose problem sits in another part says so, and overdue cards are counted', () => {
+    const recs = [rec('c', { place: 'category', impact: 3000, overdue: true }), rec('p', { place: 'product', top: false, part_of: 'c' })];
+    const product = () => placeBuckets(recs)[2];
+    assert.equal(product().inside, 'Category pages');
+    assert.equal(placeBuckets(recs)[1].overdue, 1);
+    recs[1].status = 'ignored';
+    assert.equal(product().inside, null);
+    Object.assign(recs[1], { status: 'open', place: 'category' });
+    assert.equal(placeBuckets(recs)[1].inside, null);
+});
+
+test('a bucket says what was found, and never "nothing open" when something could not be read', () => {
+    const b = { proven: [], smaller: [], ideas: [] };
+    assert.equal(bucketLine(b, true), 'Nothing open');
+    assert.equal(bucketLine(b, false), 'Not all data read');
+    assert.equal(bucketLine({ ...b, inside: 'Category pages', smaller: [1] }, true), 'Counted in Category pages');
+    assert.equal(bucketLine({ ...b, ideas: [1] }, true), 'Nothing proven yet');
+    assert.equal(bucketLine({ ...b, smaller: [1] }, false), 'Nothing proven yet');
+    assert.equal(bucketLine({ ...b, proven: [1] }, false), '1 problem');
+    assert.equal(bucketLine({ ...b, proven: [1, 2] }, true), '2 problems');
+});
+
 test('sample data: the first cards carry money and proof, "send more traffic" carries none', async () => {
     resetDemo();
     const r = await demoRequest('GET', '/cro/recommendations?brand=ridhi');
@@ -41,7 +90,8 @@ test('sample data: the first cards carry money and proof, "send more traffic" ca
 test('the page: first list, then the folds, money as extra sales', () => {
     const page = readFileSync(new URL('../src/views/Cro.jsx', import.meta.url), 'utf8');
     const at = (s) => { const i = page.indexOf(s); assert.ok(i > 0, s); return i; };
-    assert.ok(at('>Do these first<') < at('Show smaller ones (') && at('Show smaller ones (') < at('Ideas to try, no sales figure yet ('));
+    assert.ok(at('>Do these first<') < at('>By part of the website<') && at('>By part of the website<') < at('Show smaller ones ('));
+    assert.ok(at('Show smaller ones (') > 0 && at('Show smaller ones (') < at('Ideas to try, no sales figure yet ('));
     assert.ok(at('<Decisions key={brand}') < at('>Do these first<') && at('>Do these first<') < at('<AiAdvice brand={brand}'));
     assert.match(page, /\+\{money\(r\.impact, 'USD', 0\)\}<\/b><span>in 28 days, estimate/);
 });

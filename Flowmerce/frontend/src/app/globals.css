@@ -1178,6 +1178,15 @@ button.journey-flag:hover { filter: brightness(.96); text-decoration: underline;
 .rec-line { font-size: 15px; line-height: 1.45; color: var(--ink-2); }
 .rec-how { font-size: 14px; font-weight: 600; color: var(--accent); }
 .act2[open] .rec-how { visibility: hidden; }
+.place-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.place-btn { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; text-align: left; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; }
+.place-btn:hover { background: var(--surface-2); }
+.place-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.place-btn[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.place-btn b { font-size: 20px; }
+.place-name { display: flex; gap: 7px; align-items: center; font-size: 15px; font-weight: 600; }
+.place-line { font-size: 14px; color: var(--ink-2); }
+@media (max-width: 640px) { .place-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .place-btn { padding: 10px 12px; } }
 .rec-fold > summary { cursor: pointer; padding: 8px 0; font-size: 15px; font-weight: 600; color: var(--accent); }
 .rec-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .act2.dim { opacity: 0.62; }

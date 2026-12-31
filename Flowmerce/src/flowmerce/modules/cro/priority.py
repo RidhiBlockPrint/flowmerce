@@ -12,6 +12,8 @@
      landing page and by its product views is one card too.
   4. `top` marks what may stand under "Do these first": extra sales, some proof, in season, and a
      problem of its own. The page shows the first TOP_CARDS open ones.
+  5. `place` is the part of the website the fix belongs to, one of six (owner, after the manager's
+     yes): home, category, product, checkout, search or store. A kind nobody placed is 'store'.
 
 Error strategy: nothing fails here; a card without a figure keeps its place after the ones with one.
 """
@@ -103,6 +105,67 @@ def _product_slug(r: dict[str, Any]) -> str:
     return path.rsplit("/", 1)[-1] if "/products/" in path else ""
 
 
+PLACES = ("home", "category", "product", "checkout", "search", "store")
+_KIND_PLACE = {
+    "product_leaky": "product",
+    "refunds": "product",
+    "bundle": "product",
+    "funnel_step": "checkout",
+    "payment_method": "checkout",
+    "free_shipping": "checkout",
+    "search_none": "search",
+    "search_clicks": "search",
+}
+_KEY_PLACE = {  # the older checks share one kind; page_speed names its page type
+    "product_gap": "product",
+    "product_decline": "product",
+    "funnel": "checkout",
+    "page_speed:home": "home",
+    "page_speed:collection": "category",
+    "page_speed:product": "product",
+    "page_speed:cart": "checkout",
+    "page_speed:checkout": "checkout",
+    "page_speed:search": "search",
+    "playbook:review_": "product",
+    "playbook:delivery_date": "product",
+    "playbook:installments": "product",
+    "playbook:giftable": "product",
+    "playbook:gift_threshold": "checkout",
+}
+# A Shopify market's language folder: '/en-ca/collections/x' is '/collections/x', '/en-ca' the home.
+_MARKET = re.compile(r"^/[a-z]{2}(?:-[a-z]{2})?(?=/|$)")
+
+
+def _page_place(path: str) -> str:
+    """The part of the website of one page; '' without a page. '/collections/x/products/y' is a
+    product page."""
+    if not path:
+        return ""
+    path = _MARKET.sub("", path.lower()) or "/"
+    if path == "/":
+        return "home"
+    if "/products/" in path:
+        return "product"
+    first = path.strip("/").split("/")[0]
+    return {
+        "collections": "category",
+        "products": "category",
+        "cart": "checkout",
+        "checkout": "checkout",
+        "checkouts": "checkout",
+        "search": "search",
+    }.get(first, "store")
+
+
+def place(r: dict[str, Any]) -> str:
+    """The part of the website a card's fix belongs to (one of PLACES)."""
+    found = _KIND_PLACE.get(r["kind"]) or _page_place(str(r.get("page_path") or ""))
+    if found:
+        return found
+    key = str(r["key"]).lower()
+    return next((p for k, p in _KEY_PLACE.items() if key.startswith(k)), "store")
+
+
 def _join(recs: list[dict[str, Any]]) -> None:
     """Give a card that is part of another card's problem its `part_of`. The collection's card adds
     the money of its product pages that have proof (their visits are others than its own)."""
@@ -149,7 +212,7 @@ def finish(
 ) -> list[dict[str, Any]]:
     """Every card with its honest money, `proof`, `part_of`, `top` and rank, in the order to do
     them. `season_over(words)` says whether a page is about a season that has passed."""
-    out = [{**_honest(r), "part_of": None, "season_over": False} for r in recs]
+    out = [{**_honest(r), "part_of": None, "season_over": False, "place": place(r)} for r in recs]
     for r in out:
         page = _product_slug(r) or str(r.get("page_path") or "").rsplit("/", 1)[-1]
         r["season_over"] = bool(page) and season_over(page.replace("-", " "))

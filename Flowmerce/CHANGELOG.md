@@ -2,6 +2,17 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-31 (CRO > Action plan: six buckets by part of the website)
+
+### Added
+- Below "Do these first": Home page, Category pages, Product pages, Cart and checkout, Search and Whole store (manager's yes). Each says how
+  many proven problems it has and their likely extra sales; pressing one shows its problems, smaller ones and ideas. The one worth the most is open first.
+- Each card in the first five names its part of the website. The server decides it (`place` in `modules/cro/priority.py`).
+
+### Changed
+- The buckets replace the filters All / Fix / Promote / Test / Overdue / No owner. Overdue cards are still named above the list, now with their part, and counted on their bucket.
+- Way back: revert the change. No SQL, no setting, no new request.
+
 ## 2026-12-31 (CRO > Action plan: "Do these first", the five that bring the most)
 
 ### Added

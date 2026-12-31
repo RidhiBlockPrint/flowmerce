@@ -199,6 +199,52 @@ def test_a_past_season_and_a_repeated_device_are_not_first() -> None:
     assert not late["discount_rise:store"]["top"]  # discount given away is not extra sales
 
 
+@pytest.mark.parametrize(
+    ("kind", "key", "path", "want"),
+    [
+        ("landing_fix", "x", "/", "home"),
+        ("landing_fix", "x", "/collections/quilts", "category"),
+        ("landing_promote", "x", "/collections", "category"),
+        ("landing_fix", "x", "/collections/quilts/products/taupe-quilt", "product"),
+        ("ads_page_fix", "x", "/products/taupe-quilt", "product"),
+        ("landing_bounce", "x", "/cart", "checkout"),
+        ("landing_fix", "x", "/search", "search"),
+        ("landing_fix", "x", "/blogs/news/search-tips", "store"),
+        ("landing_fix", "x", "/pages/about", "store"),
+        ("product_leaky", "7", "", "product"),
+        ("refunds", "sage runner", "", "product"),
+        ("bundle", "a|b", "", "product"),
+        ("check", "product_decline:cart cover", "", "product"),
+        ("check", "product_gap:quilt", "", "product"),
+        ("check", "funnel:cart_to_checkout", "", "checkout"),
+        ("check", "pacing:today", "", "store"),
+        ("funnel_step", "mobile:completed_checkout", "", "checkout"),
+        ("payment_method", "paypal", "", "checkout"),
+        ("free_shipping", "near", "", "checkout"),
+        ("search_none", "terms", "", "search"),
+        ("search_clicks", "terms", "", "search"),
+        ("page_speed", "homepage", "", "home"),
+        ("page_speed", "collection", "", "category"),
+        ("page_speed", "blog", "", "store"),
+        ("device_gap", "mobile", "", "store"),
+        ("source_test", "search", "", "store"),
+        ("discount_rise", "no_code", "", "store"),
+        ("landing_fix", "x", "/en-ca", "home"),
+        ("landing_fix", "x", "/en-ca/collections/quilts", "category"),
+        ("landing_fix", "x", "/fr/products/taupe-quilt", "product"),
+        ("playbook", "giftable", "", "product"),
+        ("playbook", "review_count", "", "product"),
+        ("playbook", "gift_threshold", "", "checkout"),
+        ("playbook", "first_order_offer", "", "store"),
+        ("something_new", "x", "", "store"),
+    ],
+)
+def test_every_card_has_its_part_of_the_website(kind: str, key: str, path: str, want: str) -> None:
+    full = key if kind == "check" else f"{kind}:{key}"
+    (got,) = priority.finish([{**card(kind, key, 500.0), "key": full, "page_path": path}])
+    assert got["place"] == want and want in priority.PLACES
+
+
 def test_past_seasons_are_not_searched_for() -> None:
     search = {
         "search_click_rate": 60.0,

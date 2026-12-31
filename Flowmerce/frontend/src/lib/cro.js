@@ -1750,6 +1750,39 @@ export function planGroups(recs) {
     const rest = open.filter((r) => !top.includes(r) && (!keys.has(r.part_of) || r.task || r.owner || r.status === 'in_progress'));
     return { top, smaller: rest.filter((r) => r.kind !== 'playbook'), ideas: rest.filter((r) => r.kind === 'playbook') };
 }
+/** The six parts of the website the open checks are sorted into (owner, after the manager's yes; the server says which: priority.py). */
+export const PLACES = [
+    { key: 'home', label: 'Home page', icon: 'home' }, { key: 'category', label: 'Category pages', icon: 'overview' }, { key: 'product', label: 'Product pages', icon: 'tag' },
+    { key: 'checkout', label: 'Cart and checkout', icon: 'cart' }, { key: 'search', label: 'Search', icon: 'search' }, { key: 'store', label: 'Whole store', icon: 'store' },
+];
+/** Checks about a whole group of shoppers (a device, a source, a way to pay): the same shoppers are in the other problems too. */
+const SHARED = new Set(['device_gap', 'source_test', 'payment_method', 'cvr_drop']);
+/** Extra sales of a bucket's problems, no shopper counted twice: the separate problems together, or one shared check when that is more. */
+const moneyOf = (rows) => Math.max(rows.filter((r) => !SHARED.has(r.kind)).reduce((a, r) => a + (r.impact ?? 0), 0), ...rows.filter((r) => SHARED.has(r.kind)).map((r) => r.impact ?? 0));
+/** One bucket per part: `proven` (enough proof, also the ones in the first five) with their `money`, `smaller`, `ideas`, how many are
+ *  `overdue`, and `inside`: the other part whose open card already holds this part's problem (`part_of`). */
+export function placeBuckets(recs) {
+    const { top, smaller, ideas } = planGroups(recs);
+    const shown = new Map([...top, ...smaller].map((r) => [r.key, r]));
+    const label = (r) => PLACES.find((p) => p.key === (r?.place ?? 'store')).label;
+    const joined = (recs ?? []).filter((r) => !shown.has(r.key) && r.status !== 'done' && r.status !== 'ignored' && shown.has(r.part_of));
+    return PLACES.map((p) => {
+        const mine = (r) => (r.place ?? 'store') === p.key;
+        const proven = [...top, ...smaller.filter((r) => r.top)].filter(mine);
+        const inside = joined.filter(mine).map((r) => label(shown.get(r.part_of))).find((l) => l !== p.label) ?? null;
+        return { ...p, proven, money: moneyOf(proven), smaller: smaller.filter((r) => mine(r) && !r.top), ideas: ideas.filter(mine),
+            overdue: [...top, ...smaller, ...ideas].filter((r) => mine(r) && r.overdue).length, inside };
+    });
+}
+/** The part that is open first: the one worth the most now. */
+export const firstPlace = (recs) => placeBuckets(recs).reduce((a, b) => (b.money > a.money ? b : a)).key;
+/** A bucket's small line. Empty says "Nothing open", not "no problem": a card may be fixed or ignored, or a report not read. */
+export function bucketLine(b, allRead) {
+    if (b.proven.length) return b.proven.length === 1 ? '1 problem' : `${b.proven.length} problems`;
+    if (b.inside) return `Counted in ${b.inside}`;
+    if (b.smaller.length || b.ideas.length) return 'Nothing proven yet';
+    return allRead ? 'Nothing open' : 'Not all data read';
+}
 export const PROOF = { strong: 'Strong proof', some: 'Some proof', weak: 'Not sure yet' };
 
 /** "31 Dec · asha · Not now · comes back 30 Jan". */

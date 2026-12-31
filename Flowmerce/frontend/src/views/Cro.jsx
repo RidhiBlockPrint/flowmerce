@@ -12,7 +12,7 @@ import { fmtDate, fmtDateTime, fmtDay, fmtInt, isoDay, timeAgo } from '../lib/fo
 import {
     ADVICE_AREA, AREAS, EFFORT_TONE, afterFirst, firstSentence, IMPACT_TONE, PRIORITY_TONE, RULE_KIND, TABS, storeTimezone,
     TAB_DATES, VITALS, areaLabel, conversionScale, datesOf, fmtSpan, plainVital, heatLevel, money, pct, rangeDays, readable, seenGaps, seriesOf, shiftDay, signedPct,
-    presetRange, signedPts, stripFrom, stripUnit, tabRange, todayIn, historyRows, planGroups, PROOF, openAgain, putAside,
+    presetRange, signedPts, stripFrom, stripUnit, tabRange, todayIn, historyRows, planGroups, placeBuckets, firstPlace, bucketLine, PLACES, PROOF, openAgain, putAside,
 } from '../lib/cro';
 import { LineChart } from '../components/charts';
 import { CroEmpty, CroGate, ExplainedError, KpiTile, RangeBar, Seg } from '../components/cro';
@@ -127,7 +127,7 @@ function CroPage({ brand }) {
                         : tab === 'sales' ? <SalesTab rq={rq}/>
                             : tab === 'tasks' ? <TeamTasksPage brand={brand}/>
                             : tab === 'competitors' ? <CompetitorsPage key={brand} brand={brand}/>
-                            : tab === 'recommendations' ? <RecommendationsTab brand={brand} onTab={(t) => update({ tab: t })} onExperiment={(d) => { setDraft(d); update({ tab: 'experiments' }); }}/>
+                            : tab === 'recommendations' ? <RecommendationsTab key={brand} brand={brand} onTab={(t) => update({ tab: t })} onExperiment={(d) => { setDraft(d); update({ tab: 'experiments' }); }}/>
                             : tab === 'experiments' ? (today ? <ExperimentsTab brand={brand} today={today} draft={draft} onDraftUsed={() => setDraft(null)}/> : <LoadingBlock rows={3}/>)
                                 : tab === 'alarms' ? <AlarmsTab brand={brand}/>
                                     : tab === 'changes' ? <ChangeLogTab brand={brand}/>
@@ -1805,14 +1805,13 @@ const ACTION_META = {
 };
 const EFFORT_LANE = { Low: 'lane-live', Medium: 'lane-event', High: 'lane-due' };
 const REC_STATUS = [{ key: 'open', label: 'Open' }, { key: 'in_progress', label: 'In progress' }];   // Fixed and Ignore have their own buttons
-const REC_FILTERS = [['open', 'All'], ['fix', 'Fix'], ['promote', 'Promote'], ['test', 'Test'], ['overdue', 'Overdue'], ['mine', 'No owner']];
 const PLAN_VIEWS = (n) => [{ key: 'todo', label: 'To do' }, { key: 'history', label: `History (${n})` }];
 const EXP_METRIC = { conversion_rate: 'conversion_rate', added_to_cart_rate: 'added_to_cart_rate', bounce_rate: 'bounce_rate' };
 
 /**
  * Recommendations (approved design 2026-11-21, under Advanced): what is urgent, then "Do these first", the five checks that would
- * bring the most extra sales (owner, 31 Dec 2026; the order and the proof come from modules/cro/priority.py), the smaller ones and
- * the ideas in two folds, then Claude's plan. Each card ends in an action (fix, promote or test) and a status the
+ * bring the most extra sales (owner, 31 Dec 2026; the order and the proof come from modules/cro/priority.py), then the six parts
+ * of the website as buckets (after the manager's yes), each with its problems, smaller ones and ideas, then Claude's plan. Each card ends in an action (fix, promote or test) and a status the
  * whole team sees; "Start experiment" opens the Experiments tab with the form filled in. A card of any of the three lists
  * can be marked Fixed or ignored with a reason and a note; it then moves to History, where it can be opened again (owner,
  * 31 Dec 2026). A save that fails says so and the card stays.
@@ -1830,7 +1829,8 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
     });
     const { advice, notes } = useBatch({ advice: `/cro/ai-advice${qs({ brand })}`, notes: `/cro/store-notes${qs({ brand })}` }, { remember: false });
     const toast = useToast();
-    const [filter, setFilter] = useState('open');
+    const [place, setPlace] = useState(null);   // the bucket somebody pressed
+    const opened = useRef(null);   // until then, the one worth the most when the page opened: it does not jump when a card is marked Fixed
     const [view, setView] = useState('todo');
     const top = useRef(null);
     const [saving, setSaving] = useState(null);
@@ -1887,10 +1887,11 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
     <CroGate query={q}>
       {(d) => {
           const { top: first, smaller, ideas } = planGroups(d.recommendations);
-          const count = (a) => smaller.filter((r) => r.action === a).length;
           const late = [...first, ...smaller, ...ideas].filter((r) => r.overdue);
-          const inFold = { open: () => true, overdue: (r) => r.overdue, mine: (r) => !r.owner };
-          const shown = smaller.filter(inFold[filter] ?? ((r) => r.action === filter));
+          const buckets = placeBuckets(d.recommendations);
+          opened.current ??= firstPlace(d.recommendations);
+          const open = buckets.find((x) => x.key === (place ?? opened.current));
+          const line = bucketLine(open, !d.skipped.length);
           const tasksOn = d.tasks_available !== undefined;   // the server sends tasks only while CRO_TEAM_TASKS is on
           const card = (r, n) => (<RecCard key={r.key} r={r} n={n} saving={saving === r.key} canSave={d.statuses_available && canChange}
                 canAssign={canChange && d.statuses_available && d.owners_available !== false && !tasksOn} onAssign={(o, due) => setOwner(r, o, due)}
@@ -1904,26 +1905,34 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
             {!d.statuses_available ? <Notice tone="warn">{d.status_error?.message || 'Statuses cannot be saved right now.'}</Notice> : null}
             {tasksOn && !d.tasks_available ? <Notice tone="info" title="Assign is not ready">{d.tasks_error}</Notice> : null}
             {d.statuses_available && d.owners_available === false && !tasksOn ? <Notice tone="info">To give each action an owner and a due date, run <b>db/central/122_cro_action_owner.sql</b> in Supabase once.</Notice> : null}
-            {late.length ? <Notice tone="warn" title={`${late.length} overdue:`}>{late.slice(0, 3).map((r) => `${r.title.slice(0, 60)} (${r.owner || 'no owner'})`).join('; ')}</Notice> : null}
+            {late.length ? <Notice tone="warn" title={`${late.length} overdue:`}>{late.slice(0, 3).map((r) => `${r.title.slice(0, 60)} (${r.owner || 'no owner'}, ${placeOf(r).label})`).join('; ')}</Notice> : null}
             {d.skipped.length ? <Notice tone="info">Some data could not be read, so something may be missing here: {d.skipped.join('; ')}.</Notice> : null}
             {first.length ? <div className="col" style={{ gap: 10 }}>{first.map((r, i) => card(r, i + 1))}</div>
-              : <CroEmpty icon="checkCircle" title="No big problem with enough proof">The smaller ones are below.</CroEmpty>}
-            {smaller.length ? (<details className="rec-fold">
-              <summary>Show smaller ones ({smaller.length})</summary>
-              <div className="col" style={{ gap: 12 }}>
-                <div className="row" style={{ gap: 6, flexWrap: 'wrap', minWidth: 0 }} role="group" aria-label="Filter">
-                  {REC_FILTERS.map(([k, label]) => <button key={k} type="button" className={`cro-pill${filter === k ? ' on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>
-                    {label} ({inFold[k] ? smaller.filter(inFold[k]).length : count(k)})</button>)}
-                </div>
-                {shown.length ? (<Paged rows={shown} size={10} resetKey={filter}>
-                  {(rows) => <div className="col" style={{ gap: 10 }}>{rows.map((r) => card(r))}</div>}
-                </Paged>) : <CroEmpty icon="checkCircle" title="Nothing here">Choose another filter.</CroEmpty>}
-              </div>
-            </details>) : null}
-            {ideas.length ? (<details className="rec-fold">
-              <summary>Ideas to try, no sales figure yet ({ideas.length})</summary>
-              <div className="col" style={{ gap: 10 }}>{ideas.map((r) => card(r))}</div>
-            </details>) : null}
+              : <CroEmpty icon="checkCircle" title="No big problem with enough proof">The smaller ones are in the parts below.</CroEmpty>}
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'baseline' }}>
+              <div className="cro-sec" style={{ margin: 0 }}>By part of the website</div>
+              <InfoMark text="The money counts only problems with enough proof, and no shopper twice inside one part. The same shopper can meet problems in two parts, so do not add the parts up."/>
+            </div>
+            <div className="place-grid" role="group" aria-label="Parts of the website">
+              {buckets.map((x) => (<button key={x.key} type="button" className="place-btn" aria-pressed={open.key === x.key} onClick={() => setPlace(x.key)}>
+                <span className="place-name"><Icon name={x.icon} size="sm"/>{x.label}</span>
+                <b className="num">{x.money ? `+${money(x.money, 'USD', 0)}` : '—'}</b>
+                <span className="place-line">{bucketLine(x, !d.skipped.length)}{x.overdue ? ` · ${x.overdue} overdue` : ''}</span>
+              </button>))}
+            </div>
+            <div className="strong" aria-live="polite">{open.label}: {open.proven.length ? line : line[0].toLowerCase() + line.slice(1)}{open.proven.length > 1 ? ', biggest first' : ''}</div>
+            <div className="col" style={{ gap: 10 }} key={open.key}>
+              {open.proven.map((r) => card(r))}
+              {open.key === 'home' ? <div><Button size="sm" onClick={() => onTab('homepage')}>See home page ideas</Button></div> : null}
+              {open.smaller.length ? (<details className="rec-fold" open={open.smaller.some((r) => r.overdue)}>
+                <summary>Show smaller ones ({open.smaller.length})</summary>
+                <Paged rows={open.smaller} size={10} resetKey={open.key}>{(rows) => <div className="col" style={{ gap: 10 }}>{rows.map((r) => card(r))}</div>}</Paged>
+              </details>) : null}
+              {open.ideas.length ? (<details className="rec-fold">
+                <summary>Ideas to try, no sales figure yet ({open.ideas.length})</summary>
+                <div className="col" style={{ gap: 10 }}>{open.ideas.map((r) => card(r))}</div>
+              </details>) : null}
+            </div>
             {assigning ? <AssignDialog brand={brand} card={assigning} people={d.people} onClose={() => setAssigning(null)} onSaved={(task) => { keepTask(task); setAssigning(null); }}/> : null}
           </>);
       }}
@@ -1950,6 +1959,7 @@ function experimentFromRec(r) {
         hypothesis: `${r.diagnosis || r.title}${goal}`.slice(0, 2000) };
 }
 
+const placeOf = (r) => PLACES.find((p) => p.key === r.place) ?? PLACES.at(-1);
 const REC_STATUS_TONE = { in_progress: 'info' };
 
 /**
@@ -1968,6 +1978,10 @@ function RecCard({ r, n, saving, canSave, canAssign, onAssign, onStatus, onExper
           {r.impact ? <><b className="num">+{money(r.impact, 'USD', 0)}</b><span>in 28 days, estimate</span></> : null}
         </span>);
     const proof = r.proof ? <span className={`lane-chip ${r.proof === 'strong' ? 'lane-live' : 'plain'}`}>{PROOF[r.proof]}</span> : null;
+    // In the first five a card says its part of the website; inside a bucket that is known, so it says the kind of action.
+    const at = placeOf(r);
+    const chip = n ? <span className="lane-chip plain"><Icon name={at.icon} size="sm"/>{at.label}</span>
+        : <span className={`lane-chip ${a.lane}`}><Icon name={a.icon} size="sm"/>{a.label}</span>;
     const number = n ? <span className="act-n rec-n">{n}</span> : null;
     return (<div className="act2-item"><details className="act2 rec2">
       {tasksOn ? (<summary className="act2-head rec3-head">
@@ -1980,8 +1994,9 @@ function RecCard({ r, n, saving, canSave, canAssign, onAssign, onStatus, onExper
         </span>
         <span className="act2-meta rec3-who">
           {proof}
+          {n ? chip : null}
           {r.task ? <TaskChips task={r.task}/> : <>
-            <span className={`lane-chip ${a.lane}`}><Icon name={a.icon} size="sm"/>{a.label}</span>
+            {n ? null : chip}
             {r.status && r.status !== 'open' ? <Pill tone={REC_STATUS_TONE[r.status]}>{status?.label ?? r.status}</Pill> : <span className="muted xs">Not assigned</span>}
           </>}
           <span className="rec-how">How to do it</span>
@@ -1999,7 +2014,7 @@ function RecCard({ r, n, saving, canSave, canAssign, onAssign, onStatus, onExper
           {r.evidence ? <span className="rec-line">{r.evidence}</span> : null}
           <span className="act2-meta">
             {proof}
-            <span className={`lane-chip ${a.lane}`}><Icon name={a.icon} size="sm"/>{a.label}</span>
+            {chip}
             {r.status && r.status !== 'open' ? <Pill tone={REC_STATUS_TONE[r.status]}>{status?.label ?? r.status}</Pill> : null}
             {r.owner ? <span className="lane-chip plain" title="Owner"><Icon name="users" size="sm"/>{r.owner}</span> : null}
             {r.due_date ? <span className={`lane-chip ${r.overdue ? 'lane-due' : 'plain'}`} title="Due date">{r.overdue ? 'Overdue · ' : 'Due '}{fmtDay(r.due_date)}</span> : null}
@@ -2013,7 +2028,7 @@ function RecCard({ r, n, saving, canSave, canAssign, onAssign, onStatus, onExper
         <div className="act2-meta" style={{ marginBottom: 8 }}>
           {r.segment ? <span className="lane-chip lane-research act2-target" title={r.segment}>{r.segment}</span> : null}
           <span className={`lane-chip ${EFFORT_LANE[r.effort] ?? 'plain'}`}>{r.effort} effort</span>
-          {r.task ? <span className={`lane-chip ${a.lane}`}><Icon name={a.icon} size="sm"/>{a.label}</span> : null}
+          {r.task || n ? <span className={`lane-chip ${a.lane}`}><Icon name={a.icon} size="sm"/>{a.label}</span> : null}
         </div>
         {r.diagnosis ? <p className="act2-problem"><b>{r.kind === 'playbook' ? 'Why.' : 'Problem.'}</b> {r.diagnosis}</p> : null}
         {r.where ? <p className="small" style={{ margin: '4px 0 8px' }}><b>Where to change it:</b> {r.where}</p> : null}
