@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { bucketLine, firstPlace, placeBuckets, planGroups, PLACES, PROOF } from '../src/lib/cro.js';
+import { bucketLine, firstPlace, placeBuckets, planGroups, PLACES, PROOF, storeRead } from '../src/lib/cro.js';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
 const rec = (key, over = {}) => ({ key, kind: 'landing_fix', status: 'open', top: true, part_of: null, ...over });
@@ -74,6 +74,15 @@ test('a bucket says what was found, and never "nothing open" when something coul
     assert.equal(bucketLine({ ...b, smaller: [1] }, false), 'Nothing proven yet');
     assert.equal(bucketLine({ ...b, proven: [1] }, false), '1 problem');
     assert.equal(bucketLine({ ...b, proven: [1, 2] }, true), '2 problems');
+});
+
+test('only a missing store report changes the buckets, not the missing ads check', () => {
+    const ads = 'ads x landing pages (no account set)';
+    assert.equal(storeRead([]), true);
+    assert.equal(storeRead([ads]), true);
+    assert.equal(storeRead([ads, 'landing pages (timeout)']), false);
+    const server = readFileSync(new URL('../../src/flowmerce/modules/cro/service.py', import.meta.url), 'utf8');
+    assert.ok(server.includes('skipped.append(f"ads x landing pages ('));   // the name both sides use
 });
 
 test('sample data: the first cards carry money and proof, "send more traffic" carries none', async () => {

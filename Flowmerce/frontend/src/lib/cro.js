@@ -1776,6 +1776,9 @@ export function placeBuckets(recs) {
 }
 /** The part that is open first: the one worth the most now. */
 export const firstPlace = (recs) => placeBuckets(recs).reduce((a, b) => (b.money > a.money ? b : a)).key;
+/** Whether the store's own reports were all read. The ads check may be missing (no Meta account set): the notice above names it, the
+ *  buckets do not change for it. Its name is the one service.py gives. */
+export const storeRead = (skipped) => (skipped ?? []).every((s) => s.startsWith('ads x landing pages'));
 /** A bucket's small line. Empty says "Nothing open", not "no problem": a card may be fixed or ignored, or a report not read. */
 export function bucketLine(b, allRead) {
     if (b.proven.length) return b.proven.length === 1 ? '1 problem' : `${b.proven.length} problems`;

@@ -12,7 +12,7 @@ import { fmtDate, fmtDateTime, fmtDay, fmtInt, isoDay, timeAgo } from '../lib/fo
 import {
     ADVICE_AREA, AREAS, EFFORT_TONE, afterFirst, firstSentence, IMPACT_TONE, PRIORITY_TONE, RULE_KIND, TABS, storeTimezone,
     TAB_DATES, VITALS, areaLabel, conversionScale, datesOf, fmtSpan, plainVital, heatLevel, money, pct, rangeDays, readable, seenGaps, seriesOf, shiftDay, signedPct,
-    presetRange, signedPts, stripFrom, stripUnit, tabRange, todayIn, historyRows, planGroups, placeBuckets, firstPlace, bucketLine, PLACES, PROOF, openAgain, putAside,
+    presetRange, signedPts, stripFrom, stripUnit, tabRange, todayIn, historyRows, planGroups, placeBuckets, firstPlace, bucketLine, storeRead, PLACES, PROOF, openAgain, putAside,
 } from '../lib/cro';
 import { LineChart } from '../components/charts';
 import { CroEmpty, CroGate, ExplainedError, KpiTile, RangeBar, Seg } from '../components/cro';
@@ -1891,7 +1891,7 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
           const buckets = placeBuckets(d.recommendations);
           opened.current ??= firstPlace(d.recommendations);
           const open = buckets.find((x) => x.key === (place ?? opened.current));
-          const line = bucketLine(open, !d.skipped.length);
+          const line = bucketLine(open, storeRead(d.skipped));
           const tasksOn = d.tasks_available !== undefined;   // the server sends tasks only while CRO_TEAM_TASKS is on
           const card = (r, n) => (<RecCard key={r.key} r={r} n={n} saving={saving === r.key} canSave={d.statuses_available && canChange}
                 canAssign={canChange && d.statuses_available && d.owners_available !== false && !tasksOn} onAssign={(o, due) => setOwner(r, o, due)}
@@ -1917,7 +1917,7 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
               {buckets.map((x) => (<button key={x.key} type="button" className="place-btn" aria-pressed={open.key === x.key} onClick={() => setPlace(x.key)}>
                 <span className="place-name"><Icon name={x.icon} size="sm"/>{x.label}</span>
                 <b className="num">{x.money ? `+${money(x.money, 'USD', 0)}` : '—'}</b>
-                <span className="place-line">{bucketLine(x, !d.skipped.length)}{x.overdue ? ` · ${x.overdue} overdue` : ''}</span>
+                <span className="place-line">{bucketLine(x, storeRead(d.skipped))}{x.overdue ? ` · ${x.overdue} overdue` : ''}</span>
               </button>))}
             </div>
             <div className="strong" aria-live="polite">{open.label}: {open.proven.length ? line : line[0].toLowerCase() + line.slice(1)}{open.proven.length > 1 ? ', biggest first' : ''}</div>

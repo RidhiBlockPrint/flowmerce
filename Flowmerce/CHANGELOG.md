@@ -4,6 +4,10 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
 ## 2026-12-31 (CRO > Action plan: six buckets by part of the website)
 
+### Fixed
+- An empty bucket says "Nothing open" also when only the ads check could not run (no Meta ad account set); the notice above still names it.
+  It says "Not all data read" only when a report of the store is missing.
+
 ### Added
 - Below "Do these first": Home page, Category pages, Product pages, Cart and checkout, Search and Whole store (manager's yes). Each says how
   many proven problems it has and their likely extra sales; pressing one shows its problems, smaller ones and ideas. The one worth the most is open first.
