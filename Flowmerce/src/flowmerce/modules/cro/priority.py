@@ -212,7 +212,9 @@ def finish(
 ) -> list[dict[str, Any]]:
     """Every card with its honest money, `proof`, `part_of`, `top` and rank, in the order to do
     them. `season_over(words)` says whether a page is about a season that has passed."""
-    out = [{**_honest(r), "part_of": None, "season_over": False, "place": place(r)} for r in recs]
+    out: list[dict[str, Any]] = [
+        {**_honest(r), "part_of": None, "season_over": False, "place": place(r)} for r in recs
+    ]
     for r in out:
         page = _product_slug(r) or str(r.get("page_path") or "").rsplit("/", 1)[-1]
         r["season_over"] = bool(page) and season_over(page.replace("-", " "))

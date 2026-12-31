@@ -7,6 +7,8 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 ### Fixed
 - An empty bucket says "Nothing open" also when only the ads check could not run (no Meta ad account set); the notice above still names it.
   It says "Not all data read" only when a report of the store is missing.
+- `finish` in `modules/cro/priority.py` states the type of its cards: GitHub installs the newest mypy (2.5.0), which failed the release check
+  that 2.4.1 passed here. Nothing on the page changes.
 
 ### Added
 - Below "Do these first": Home page, Category pages, Product pages, Cart and checkout, Search and Whole store (manager's yes). Each says how
