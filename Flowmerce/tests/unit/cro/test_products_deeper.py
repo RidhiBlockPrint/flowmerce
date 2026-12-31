@@ -314,6 +314,7 @@ def test_leaky_products_become_ranked_recommendations() -> None:
     r = items[0]
     assert r["key"] == "product_leaky:7" and r["impact"] == 621.5 and r["area"] == "Products"
     assert "1,055 product views in 28 days" in r["evidence_list"][0]
+    assert r["evidence"] == "1,055 views, 0.6 of 100 buy. Similar products: 1.2 of 100."
     assert recommendations.leaky_items(None) == []
 
 

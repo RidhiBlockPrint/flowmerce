@@ -10,15 +10,15 @@ import { useQueryChoice, useSearchParams } from '../lib/nav';
 import { tabLabel } from '../lib/routes.mjs';
 import { fmtDate, fmtDateTime, fmtDay, fmtInt, isoDay, timeAgo } from '../lib/format';
 import {
-    ADVICE_AREA, AREAS, EFFORT_TONE, IMPACT_TONE, PRIORITY_TONE, RULE_KIND, TABS, storeTimezone,
+    ADVICE_AREA, AREAS, EFFORT_TONE, afterFirst, firstSentence, IMPACT_TONE, PRIORITY_TONE, RULE_KIND, TABS, storeTimezone,
     TAB_DATES, VITALS, areaLabel, conversionScale, datesOf, fmtSpan, plainVital, heatLevel, money, pct, rangeDays, readable, seenGaps, seriesOf, shiftDay, signedPct,
-    presetRange, signedPts, stripFrom, stripUnit, tabRange, todayIn,
+    presetRange, signedPts, stripFrom, stripUnit, tabRange, todayIn, historyRows, planGroups, placeBuckets, firstPlace, bucketLine, storeRead, PLACES, PROOF, openAgain, putAside,
 } from '../lib/cro';
 import { LineChart } from '../components/charts';
 import { CroEmpty, CroGate, ExplainedError, KpiTile, RangeBar, Seg } from '../components/cro';
 import { RingBody } from '../components/dash';
 import { Gauge } from '../components/motion';
-import { DayStrip, GaugeCard, HealthTile, HeatmapCard, InfoMark, JourneyCard, OrdersCard, SalesTile, TopPagesCard, TrendsRow, VisitsCard } from '../components/croOverview';
+import { DayStrip, GaugeCard, HealthTile, HoursCard, InfoMark, JourneyCard, OrdersCard, SalesTile, TopPagesCard, TrendsRow, VisitsCard } from '../components/croOverview';
 import { FunnelByPage, LandingCompare, PageDive, PagesDaily } from '../components/croLanding';
 import { ComparedWith, PageGrid, StepCards, WhyCard } from '../components/croDropPoints';
 import { ComparePicker, DateRangePicker } from '../components/croDates';
@@ -27,6 +27,7 @@ import { ClarityLinks, PageAttention } from '../components/croAttention';
 import { VisitorJourney } from '../components/croJourney';
 import { BundlesCard } from '../components/croBundles';
 import { Decisions } from '../components/croDecisions';
+import { ActionHistory, SetAsideBar } from '../components/croSetAside';
 import { CheckoutWhy } from '../components/croCheckoutWhy';
 import { PaceRows, monthPaceText } from '../components/croGoalPace';
 import { HomepageIdeas } from '../components/croHomepage';
@@ -100,16 +101,16 @@ function CroPage({ brand }) {
     };
     const rq = range ? { brand, from: range.from, to: range.to, compare: range.cmp, cfrom: range.cmp === 'custom' ? range.cfrom : undefined } : null;
     return (<>
-      <PageHead title={tab === 'overview' ? 'Conversion (CRO)' : tabLabel('/cro', tab)} crumbs={tab === 'overview' ? null : 'Conversion (CRO)'} sub="How visitors become orders, and what to do next."
+      <PageHead title={tab === 'overview' ? 'Conversion (CRO)' : tabLabel('/cro', tab)} crumbs={tab === 'overview' ? null : 'Conversion (CRO)'}
         actions={<>
           {canChange ? <Button icon="refresh" loading={syncing} onClick={syncNow} title="Read the latest orders for this store from Shopify now (it also runs every 15 minutes)">Sync now</Button> : null}
         </>}/>
       <div className="mt-16 col cro-root" style={{ gap: 16 }} key={`${brand}-${rev}`}>
         {RANGE_TABS.includes(tab) ? (settings.error ? <ExplainedError error={settings.error} onRetry={settings.reload}/>
             : range ? <RangeBar value={range} today={today} onChange={setRange} tab={tab}/> : <LoadingBlock rows={1}/>) : null}
-        {/* Report tabs say plainly where their figures come from (2026-11-30): they are the evidence, the plan is the point. */}
+        {/* Report tabs say where their figures come from (2026-11-30), in a few words (owner, 30 Dec 2026). */}
         {RANGE_TABS.includes(tab) && tab !== 'overview' && !TAB_DATES[tab] ? (<div className="muted small">
-          Most figures here match Shopify Analytics. They are the evidence behind the{' '}
+          Mostly Shopify figures ·{' '}
           <button type="button" className="link-btn" onClick={() => update({ tab: 'recommendations' })}>Action plan →</button></div>) : null}
         {RANGE_TABS.includes(tab) && !rq ? null
             : tab === 'conversion' ? <ConversionTab rq={rq}/>
@@ -126,7 +127,7 @@ function CroPage({ brand }) {
                         : tab === 'sales' ? <SalesTab rq={rq}/>
                             : tab === 'tasks' ? <TeamTasksPage brand={brand}/>
                             : tab === 'competitors' ? <CompetitorsPage key={brand} brand={brand}/>
-                            : tab === 'recommendations' ? <RecommendationsTab brand={brand} onTab={(t) => update({ tab: t })} onExperiment={(d) => { setDraft(d); update({ tab: 'experiments' }); }}/>
+                            : tab === 'recommendations' ? <RecommendationsTab key={brand} brand={brand} onTab={(t) => update({ tab: t })} onExperiment={(d) => { setDraft(d); update({ tab: 'experiments' }); }}/>
                             : tab === 'experiments' ? (today ? <ExperimentsTab brand={brand} today={today} draft={draft} onDraftUsed={() => setDraft(null)}/> : <LoadingBlock rows={3}/>)
                                 : tab === 'alarms' ? <AlarmsTab brand={brand}/>
                                     : tab === 'changes' ? <ChangeLogTab brand={brand}/>
@@ -211,7 +212,7 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
             return (<>
               <DayStrip days={stripDays} startsOn={stripSales.data?.from} from={rq.from} to={rq.to} scale={scale} onPick={onPickDay} unit={unit} today={today} onUnit={onUnit}/>
               {/* the cards sit right under their date line (owner, 16 Dec 2026: "a little higher") */}
-              <div className="muted small" style={{ marginBottom: -10 }}>{d.period_label} · {d.timezone} time{d.health.last_order_at ? ` · last order ${timeAgo(d.health.last_order_at)}` : ''}</div>
+              <div className="muted small" style={{ marginBottom: -10 }}>{d.timezone} time{d.health.last_order_at ? ` · last order ${timeAgo(d.health.last_order_at)}` : ''}</div>
               {journey}
               <div className="ov-trio">
                 <div className="ov-side"><SalesTile q={breakdown} onOpen={() => onTab('sales')}/><OrdersCard block={d.metrics.orders} days={days}/></div>
@@ -223,13 +224,13 @@ function OverviewTab({ rq: wanted, today, unit, onUnit, onTab, onPickDay }) {
         }}
       </CroGate>
       {q.error ? journey : null}
-      <TopPagesCard q={bounce} onOpen={() => onTab('landing')}/>
+      <TopPagesCard q={bounce} to={rq.to} onOpen={() => onTab('landing')}/>
       <div className="ov-two">
-        {/* Best hours' day rows grow so the card ends level with Average order beside it. */}
-        <div className="col ov-stack"><HeatmapCard q={heat}/></div>
+        {/* Best hours' graph grows so the card ends level with Average order beside it. */}
+        <div className="col ov-stack"><HoursCard q={heat}/></div>
         <TrendsRow q={trends}/>
       </div>
-      <Card title="Monthly goal" sub={pace.data?.month ? 'This month and this week against the goal, by how sales usually fall.' : "This month's revenue against the goal you set, with today's pace."}>
+      <Card title="Monthly goal">
         <GoalBar brand={rq.brand} today={today} mtd={mtd} g={goal} weekly={pace} todaySales={(stripSales.data?.current ?? []).find((r) => r.date === today)?.revenue ?? null}/></Card>
     </div>);
 }
@@ -325,10 +326,9 @@ function FixResults({ brand, onTab, q: given }) {
     const fixes = q.data.experiments.filter((e) => e.rec_key);
     const won = q.data.summary?.won_value;
     if (!fixes.length) return null;
-    return (<Card title="Did our fixes work?" sub="Every action marked done is measured by itself: its metric for the days after the fix against the same number of days before."
+    return (<Card title={<>Did our fixes work? <InfoMark text="Every action marked done is measured by itself: its metric for the days after the fix against the same number of days before."/></>}
       actions={<button type="button" className="link-btn" onClick={() => onTab('experiments')}>Experiments →</button>}>
-      {won?.value ? <div className="callout"><Icon name="trend"/><div>Fixes that worked have earned about <b>{money(won.value, 'USD', 0)}</b> so far
-        ({fmtInt(Math.round(won.orders))} extra orders × {money(won.aov, 'USD', 0)} average order). An estimate: anything else that changed in the same days also moves it.</div></div> : null}
+      {won?.value ? <div className="callout"><Icon name="trend"/><div>Fixes that worked have earned about <b>{money(won.value, 'USD', 0)}</b> so far (estimate) <InfoMark text={`${fmtInt(Math.round(won.orders))} extra orders × ${money(won.aov, 'USD', 0)} average order. An estimate: anything else that changed in the same days also moves it.`}/></div></div> : null}
       {fixes.length ? (<div className="ov-movers" style={{ marginTop: won?.value ? 12 : 0 }}>
         {fixes.slice(0, 8).map((e) => {
             const r = e.result ?? {};
@@ -390,8 +390,8 @@ function ConversionTab({ rq }) {
               </Card>
             </div>
             {d.funnel ? <FullFunnel f={d.funnel} base={d.baseline_funnel} baseLabel={d.baseline_label}/> : null}
-            <SplitTable title="By device" sub={`${d.baseline_label} · click a column to sort`} q={dev} label="Device"/>
-            <SplitTable title={<>By channel <InfoMark text="Revenue per session uses the order's traffic source (Shopify's sales report)."/></>} sub="Click a column to sort" q={chan} label="Channel" rps={moved.data?.channel}/>
+            <SplitTable title="By device" sub={d.baseline_label} q={dev} label="Device"/>
+            <SplitTable title={<>By channel <InfoMark text="Revenue per session uses the order's traffic source (Shopify's sales report)."/></>} q={chan} label="Channel" rps={moved.data?.channel}/>
             <Card title="Day by day" flush>
               <Paged rows={[...d.trend].reverse()} size={7}>
                 {(rows) => (<div className="table-wrap"><table className="t compact">
@@ -582,7 +582,7 @@ const SEG_COLORS = ['var(--info)', 'var(--ok)', 'var(--cpc)', 'var(--saffron)', 
 /** Device or channel split: each row's share of sessions as a coloured bar, its conversion rate, and the change. */
 function SegmentCard({ rq, dimension, title, q: given }) {
     const q = useApiOr(given, `/cro/segments${qs({ ...rq, dimension })}`);
-    return (<Card title={title} sub="Share of sessions and conv. rate vs the comparison · complete days">
+    return (<Card title={<>{title} <InfoMark text={`Share of sessions and conv. rate, with the change against the comparison. Complete days only. ${q.data?.revenue_note ?? ''}`.trim()}/></>}>
       <CroGate query={q} rows={3}>
         {(d) => {
             const total = d.rows.reduce((n, r) => n + (r.sessions || 0), 0) || 1;
@@ -602,7 +602,6 @@ function SegmentCard({ rq, dimension, title, q: given }) {
                   })}
                 </div>)}
               </Paged>
-              <div className="muted xs" style={{ marginTop: 8 }}>{d.revenue_note}</div>
             </>);
         }}
       </CroGate>
@@ -610,15 +609,18 @@ function SegmentCard({ rq, dimension, title, q: given }) {
 }
 
 /* ------------------------------------------------------------------ shared bits for Shopify session reports */
-/** What a Shopify session report is compared with, and its days when they differ from the range (today left out). */
+/** The days of a Shopify session report, only when they differ from the range above (today left out), or that there is
+ * nothing to compare with. The same days are not said again (owner, 30 Dec 2026: a date once, where it is needed). */
 function WindowNote({ w, to, extra }) {
     if (!w) return null;
     const span = (a, b) => (a === b ? fmtDate(a) : `${fmtDate(a)} – ${fmtDate(b)}`);
+    const differs = w.to !== to;
     const parts = [
-        w.to !== to ? `Shopify figures for ${span(w.from, w.to)} (today is not complete yet)` : null,
-        w.base_from ? `compared with ${span(w.base_from, w.base_to)}` : 'no comparison',
+        differs ? `Shopify figures for ${span(w.from, w.to)} (today is not complete yet)` : null,
+        !w.base_from ? 'no comparison' : differs ? `compared with ${span(w.base_from, w.base_to)}` : null,
         extra,
     ].filter(Boolean);
+    if (!parts.length) return null;
     const text = parts.join(' · ');
     return <div className="muted small">{text.charAt(0).toUpperCase() + text.slice(1)}</div>;
 }
@@ -813,7 +815,7 @@ function LandingReport({ rq, part, onOpen }) {
           const flagged = d.pages.filter((p) => p.bounce_flag);
           const judged = d.pages.filter((p) => !p.too_few_sessions).length;
           const top = d.pages[0];
-          const context = <div className="cro-ctx"><b>Showing: {fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b>{d.window.base_from ? <span className="muted"> · vs {fmtDate(d.window.base_from)} – {fmtDate(d.window.base_to)}</span> : null}</div>;
+          const context = d.window.to === rq.to ? null : <div className="cro-ctx"><b>Showing: {fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b>{d.window.base_from ? <span className="muted"> · vs {fmtDate(d.window.base_from)} – {fmtDate(d.window.base_to)}</span> : null}</div>;
           if (part === 'segments') {
               return (<>
                 {context}
@@ -874,7 +876,7 @@ function LandingTable({ d, flagOnly, onOpen }) {
     const rows = d.pages.filter((p) => (!flagOnly || p.bounce_flag) && (!type || p.page_type === type) && (!s || p.path.includes(s)))
         .sort((a, b) => (b[sort] ?? -Infinity) - (a[sort] ?? -Infinity));
     const shown = all ? rows : rows.slice(0, 25);
-    return (<Card title={<>Landing pages <InfoMark text={d.revenue_note}/></>} sub="Click a page for its deep dive" flush
+    return (<Card title={<>Landing pages <InfoMark text={`Click a page for its deep dive. ${d.revenue_note}`}/></>} flush
       actions={<div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <label className="cro-search"><Icon name="search" size="sm"/><input className="input sm" placeholder="Search page" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search page"/></label>
         <select className="input sm" value={type} onChange={(e) => setType(e.target.value)} aria-label="Page type"><option value="">All page types</option>{types.map((t) => <option key={t} value={t}>{t}</option>)}</select>
@@ -981,7 +983,7 @@ function VitalsTable({ rows, head, pick }) {
 /** Site search: how many visits search, how searchers convert, what they look for and what finds nothing. */
 function SearchCard({ s }) {
     if (!s) return (<Card title="Site search"><div className="muted small">No site search figures for these days</div></Card>);
-    return (<Card title="Site search" sub="Sessions that used the search box">
+    return (<Card title={<>Site search <InfoMark text="Sessions that used the search box."/></>}>
       <div className="cro-four">
         <div className="cro-mini"><span className="k">Search rate</span><span className="v num">{pct(s.share_of_sessions, 1)}</span><span className="s">{fmtInt(s.sessions_with_searches)} sessions</span></div>
         <div className="cro-mini"><span className="k">Conv. rate: searchers vs others</span><span className="v num">{pct(s.searcher_conversion_rate)} <span className="muted" style={{ fontSize: 14 }}>vs {pct(s.non_searcher_conversion_rate)}</span></span>
@@ -1133,7 +1135,7 @@ function CheckoutExtras({ rq, q: given }) {
 function PaymentsCard({ p, error }) {
     if (!p) return (<Card title="Payment methods and failed payments">{error ? <ExplainedError error={{ code: error.state, message: error.message }}/> : <div className="muted small">No payment figures.</div>}</Card>);
     const top = p.methods[0];
-    return (<Card title={<>Payments <InfoMark text="Success rate: payments that went through ÷ purchase attempts (a retry of the same purchase counts once). Failed attempts include retries."/></>} sub="Methods and failed payments">
+    return (<Card title={<>Payments <InfoMark text="Success rate: payments that went through ÷ purchase attempts (a retry of the same purchase counts once). Failed attempts include retries."/></>}>
       <div className="cro-three">
         <div className="cro-mini"><span className="k">Success rate</span><div className="row" style={{ gap: 8 }}><span className="v num">{pct(p.success_rate, 1)}</span>
           <ChangeChip v={p.previous_success_rate !== null && p.success_rate !== null ? p.success_rate - p.previous_success_rate : null}/></div>
@@ -1215,7 +1217,7 @@ function Stat({ k, v, s: note, chip, warm }) {
 function ItemsCard({ v, prev }) {
     const it = v.items;
     const max = Math.max(1, ...it.bars.map((b) => b.share));
-    return (<Card title="Items per order" sub="Cancelled orders left out">
+    return (<Card title={<>Items per order <InfoMark text="Cancelled orders are left out."/></>}>
       <div className="cro-stats">
         <Stat k="Average items per order" v={it.average ?? '—'} chip={<ChangeChip v={pctChange(it.average, prev?.items?.average)} unit="%"/>}/>
         <Stat k="Single-item orders" v={pct(it.single_item_share, 1)}
@@ -1247,7 +1249,7 @@ function ProductsTab({ rq }) {
     const [group, setGroup] = useState(null);
     return (<CroGate query={q}>
       {(d) => (d.products.length ? (<>
-        <ProductSources d={d}/>
+        <ProductSources d={d} to={rq.to}/>
         <GroupsCard d={d} group={group} onGroup={setGroup}/>
         {d.groups?.fix_first.length ? <FixFirstCard g={d.groups}/> : null}
         <div className="cro-two-wide">
@@ -1260,13 +1262,13 @@ function ProductsTab({ rq }) {
     </CroGate>);
 }
 
-/** Which days, and where each kind of figure comes from. */
-function ProductSources({ d }) {
+/** Where each kind of figure comes from, and its days when they differ from the range above. */
+function ProductSources({ d, to }) {
     const v = d.views;
     const views = d.views_source !== 'ga4' ? 'Views: GA4 not available'
         : v.state === 'ready' ? `Views and add-to-carts: GA4 · ${v.days} of ${v.window_days} days` : `Views: GA4 · ${v.days} of ${v.window_days} days so far`;
     return (<div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-      <span className="cro-ctx"><b>Showing: {fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b><span className="muted"> · complete days</span></span>
+      {d.window.to === to ? null : <span className="cro-ctx"><b>Showing: {fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b><span className="muted"> · complete days</span></span>}
       <span className="lane-chip plain">{d.sales_source === 'shopify' ? 'Sales, orders, refunds: Shopify' : 'Sales: the order copy (Shopify’s report did not answer)'}</span>
       <span className={`lane-chip ${v.state === 'ready' ? 'lane-research' : 'plain'}`}>{views}</span>
     </div>);
@@ -1303,7 +1305,7 @@ function GroupsCard({ d, group, onGroup }) {
 }
 
 function FixFirstCard({ g }) {
-    return (<Card title={<>Fix first: leaky product pages <InfoMark text="Many views, conv. rate below their category. Lost sales = views × conv. rate gap × price. Bar: the product's conv. rate; black mark: its category. The top five also appear in the Action plan, ranked by the same money figure."/></>} sub="Many views, low conv. rate" flush
+    return (<Card title={<>Fix first: leaky product pages <InfoMark text="Many views, conv. rate below their category. Lost sales = views × conv. rate gap × price. Bar: the product's conv. rate; black mark: its category. The top five also appear in the Action plan, ranked by the same money figure."/></>} flush
       actions={<div style={{ textAlign: 'right' }}><div className="num" style={{ fontSize: 22, fontWeight: 700 }}>{money(g.left_on_table, 'USD', 0)}</div><div className="muted xs">lost sales, top {g.fix_first.length}</div></div>}>
       <div className="table-wrap"><table className="t compact">
         <thead><tr><th>Product</th><th className="r">Views</th><th className="r hide-sm">Add to cart rate</th><th>Conv. rate vs category</th><th className="r hide-sm">Price</th><th className="r">Lost sales</th></tr></thead>
@@ -1327,7 +1329,7 @@ function RefundsCard({ r, error }) {
     const [sort, setSort] = useState('by_rate');
     if (!r) return (<Card title="Refunds per product"><div className="muted small">Shopify did not answer{error ? `: ${error}` : ''}</div></Card>);
     const rows = r[sort];
-    return (<Card title={<>Refunds per product <InfoMark text={`Refunded in these days, as a share of the product's gross sales. Products under ${money(r.min_gross_sales, 'USD', 0)} of gross sales are left out. Shopify counts a refund on the day it is made.`}/></>} sub="Share of each product's gross sales">
+    return (<Card title={<>Refunds per product <InfoMark text={`Refunded in these days, as a share of the product's gross sales. Products under ${money(r.min_gross_sales, 'USD', 0)} of gross sales are left out. Shopify counts a refund on the day it is made.`}/></>}>
       <div className="cro-three tight">
         <div className="cro-mini"><span className="k">Refund rate</span><span className="v num">{pct(r.store_refund_rate, 1)}</span><span className="s">of gross sales</span></div>
         <div className="cro-mini"><span className="k">Refunded</span><span className="v num">{money(r.total_refunded, 'USD', 0)}</span><span className="s">{fmtInt(r.products_with_refunds)} products</span></div>
@@ -1347,7 +1349,7 @@ function RefundsCard({ r, error }) {
 
 function PriceBandsCard({ bands, withViews }) {
     const top = Math.max(...bands.map((b) => b.share_of_sales ?? 0), 1);
-    return (<Card title={<>Price bands <InfoMark text={`Products by their "from" price; bar: share of net sales. An order counts once in each band it has a product from.${withViews ? ' Conv. rate = orders ÷ product views (GA4) in the band; under 100 views is not shown.' : ' Conv. rate per band shows once GA4 has enough days of views.'}`}/></>} sub={'By "from" price · bar = share of net sales'}>
+    return (<Card title={<>Price bands <InfoMark text={`Products by their "from" price; bar: share of net sales. An order counts once in each band it has a product from.${withViews ? ' Conv. rate = orders ÷ product views (GA4) in the band; under 100 views is not shown.' : ' Conv. rate per band shows once GA4 has enough days of views.'}`}/></>}>
       {bands.length ? (<>
         <div className="cro-band hd"><span>Band</span><span>Share of sales</span><span className="r">Products</span><span className="r">Orders</span>{withViews ? <span className="r">Conv. rate</span> : null}</div>
         {bands.map((b) => (<div key={b.band} className={`cro-band num${withViews ? '' : ' nov'}`}>
@@ -1415,22 +1417,20 @@ function SalesTab({ rq }) {
     // Discount codes first, then the sales breakdown and order health (owner, 11 Dec 2026).
     return (<><DiscountCodesCard rq={rq} q={codes}/>
     <div className="grid cols-2">
-      <Card title="Total sales breakdown" flush>
+      <Card title={<>Total sales breakdown {q.data ? <InfoMark text={`Comparison: ${q.data.baseline_label}. ${q.data.note}`}/> : null}</>} flush>
         <CroGate query={q}>
           {(d) => (<>
             <div className="table-wrap"><table className="t compact">
-              <thead><tr><th>{d.period_label}</th><th className="r">Amount</th><th className="r">Comparison</th><th className="r">Change</th></tr></thead>
+              <thead><tr><th>Sales</th><th className="r">Amount</th><th className="r">Comparison</th><th className="r">Change</th></tr></thead>
               <tbody>{d.rows.map((r) => (<tr key={r.key}><td>{r.key === 'total' ? <b>{r.label}</b> : r.label}</td><td className="r">{r.key === 'total' ? <b>{money(r.value)}</b> : money(r.value)}</td>
                 <td className="r muted">{money(r.baseline_value)}</td><td className="r">{r.too_early ? <span className="muted">too early</span> : signedPct(r.change_pct)}</td></tr>))}</tbody>
             </table></div>
-            <div className="muted xs" style={{ padding: '8px 16px 12px' }}>{d.baseline_label}. {d.note}</div>
           </>)}
         </CroGate>
       </Card>
       <Card title={<>Order health <InfoMark text="A rising refund or cancellation rate often points to checkout, payment or trust problems."/></>}>
         <CroGate query={health} rows={3}>
           {(h) => (<>
-            <div className="muted small">{h.period_label}</div>
             <RingBody total={h.total_orders} centerLabel="orders" compact segments={[
                 { key: 'paid', name: 'Paid', value: h.paid.count, color: 'var(--ok)' },
                 { key: 'refunded', name: 'Refunded', value: h.refunded.count, color: 'var(--warn)' },
@@ -1569,7 +1569,7 @@ function NewReturningCard({ d }) {
       </div>
     </div>);
     return (<Card title={<>New vs returning customers <InfoMark text="Shopify decides who is new or returning; Flowmerce reads nothing about the customer."/></>}>
-      <WindowNote w={d.window} to={d.to} extra={`${fmtInt(nr.orders)} orders`}/>
+      <div className="muted small">{fmtInt(nr.orders)} orders</div>
       {nr.orders ? (<>
         <div className="cro-stack mt-8" role="img" aria-label={`${pct(nr.new.share_of_orders, 1)} of orders from new customers`}><i className="new" style={{ width: `${nr.new.share_of_orders ?? 0}%` }}/><i className="ret" style={{ width: `${nr.returning.share_of_orders ?? 0}%` }}/></div>
         <div className="cro-legend"><span><i className="new"/>New {pct(nr.new.share_of_orders, 1)}</span><span><i className="ret"/>Returning {pct(nr.returning.share_of_orders, 1)}{prev ? ` (${pct(prev.returning.share_of_orders, 1)} before)` : ''}</span></div>
@@ -1588,8 +1588,6 @@ function NewReturningCard({ d }) {
 /* ------------------------------------------------------------------ Recommendations: Claude's plan */
 /** Splits "a; b. C" into short facts: on semicolons, and on full stops that end a sentence (not 1.35%). */
 const factsOf = (text) => String(text || '').split(/;\s+|\.\s+(?=[A-Z])/).map((x) => x.trim().replace(/\.$/, '')).filter(Boolean).slice(0, 5);
-/** The first sentence only: the reason in one line. */
-const firstSentence = (text) => (String(text || '').match(/^.*?[.!?](?=\s+[A-Z]|$)/)?.[0] ?? String(text || '')).trim();
 /** An action's figures as lines: a list in the deep-dive plan, one "a; b" string in plans made before 2026-11-23. */
 const adviceFacts = (a) => (Array.isArray(a.evidence) ? a.evidence : factsOf(a.evidence));
 /** The plan's areas: those shared with the Overview (lib/cro.js) and the ones the deep-dive plan added. */
@@ -1604,10 +1602,11 @@ const CONFIDENCE_TONE = { High: 'ok', Medium: 'info', Low: 'warn' };
  * One action from Claude's plan, laid out to be read at a glance: its number and what to do as the heading, the money
  * at stake, effort and Claude's confidence as tags, and the exact target; then "What to do" (numbered steps) beside
  * "Diagnosis" and "The numbers"; then the estimate's arithmetic, how to measure the result and what to check first.
- * "Start experiment" opens the Experiments tab with the form filled in. Plans made before the deep dive (no
- * `diagnosis`) keep their older, shorter layout. `compact` is the one-line form on the Overview.
+ * "Start experiment" opens the Experiments tab with the form filled in. Folded it shows the action, one line of why and the
+ * money (owner, 31 Dec 2026: less text); the tags are inside, but "Low confidence" stays in sight. `bar` is its Fixed and
+ * Ignore buttons. Plans made before the deep dive (no `diagnosis`) keep their older, shorter layout. `compact` is the one-line form on the Overview.
  */
-function ActionRow({ a, n, compact, onExperiment, open }) {
+function ActionRow({ a, n, compact, onExperiment, bar }) {
     if (compact) {
         return (<div className="act-mini">
           <span className={`act-n impact-${a.impact}`}>{n}</span>
@@ -1623,17 +1622,13 @@ function ActionRow({ a, n, compact, onExperiment, open }) {
         // One fixed order for every action, folded to its heading line so the plan reads as a list:
         // heading (what, where, money) -> problem -> check first -> steps -> how to measure -> the numbers behind it.
         const m = a.measure ?? {};
-        return (<details className={`act2 impact-${a.impact}`} open={open}>
+        return (<div className={`act2-item impact-${a.impact}`}><details className="act2">
           <summary className="act2-head">
             <span className={`act-n impact-${a.impact}`}>{n}</span>
             <span className="act2-titles">
               <span className="act2-title">{a.title}</span>
-              <span className="act2-meta">
-                {a.target?.name ? <span className="lane-chip lane-research act2-target" title={a.target.name}>{TARGET_LABEL[a.target.kind] ?? 'Target'}: {a.target.name}</span> : null}
-                <Pill tone={EFFORT_TONE[a.effort]}>{a.effort} effort</Pill>
-                <Pill tone={CONFIDENCE_TONE[a.confidence]}>{a.confidence} confidence</Pill>
-                <span className="lane-chip plain">{AREA_LABEL[a.area] ?? a.area}</span>
-              </span>
+              <span className="act2-line">{firstSentence(a.diagnosis)}</span>
+              {a.confidence === 'Low' ? <span className="act2-meta"><Pill tone="warn">Low confidence</Pill></span> : null}
             </span>
             <span className="act2-money">
               <b className="num">{a.impact_usd ? `≈ ${money(a.impact_usd, 'USD', 0)}` : '—'}</b>
@@ -1642,7 +1637,12 @@ function ActionRow({ a, n, compact, onExperiment, open }) {
             <Icon name="chevronDown" size="sm" className="act2-chev"/>
           </summary>
           <div className="act2-body">
-            <p className="act2-problem"><b>Problem.</b> {a.diagnosis}</p>
+            <div className="act2-meta">
+              {a.target?.name ? <span className="lane-chip lane-research act2-target" title={a.target.name}>{TARGET_LABEL[a.target.kind] ?? 'Target'}: {a.target.name}</span> : null}
+              <Pill tone={EFFORT_TONE[a.effort]}>{a.effort} effort</Pill>
+              <Pill tone={CONFIDENCE_TONE[a.confidence]}>{a.confidence} confidence</Pill>
+              <span className="lane-chip plain">{AREA_LABEL[a.area] ?? a.area}</span>
+            </div>
             {a.assumptions ? <div className="act2-check"><Icon name="alert" size="sm"/><span><b>Check first:</b> {a.assumptions}</span></div> : null}
             <div>
               <div className="act-label"><Icon name="checkCircle" size="sm"/>What to do</div>
@@ -1652,13 +1652,14 @@ function ActionRow({ a, n, compact, onExperiment, open }) {
               <span><b>Measure:</b> {m.metric || '—'} · now <b>{m.baseline || '—'}</b> → goal <b>{m.goal || '—'}</b> · check after {m.check_after_days ?? 14} days</span>
               {onExperiment ? <Button size="sm" icon="flag" onClick={() => onExperiment(a)}>Start experiment</Button> : null}
             </div>
-            {facts.length || a.impact_math ? (<details className="act2-more">
-              <summary>The numbers behind this{a.impact_math ? ' and how the money is worked out' : ''}</summary>
+            {facts.length || a.impact_math || afterFirst(a.diagnosis) ? (<details className="act2-more">
+              <summary>Why, and the numbers</summary>
+              {afterFirst(a.diagnosis) ? <p className="act2-math">{afterFirst(a.diagnosis)}</p> : null}
               {facts.length ? <ul className="act-facts">{facts.map((f, i) => <li key={i}>{f}</li>)}</ul> : null}
               {a.impact_math ? <p className="act2-math"><b>Money:</b> {a.impact_math}</p> : null}
             </details>) : null}
           </div>
-        </details>);
+        </details>{bar}</div>);
     }
     return (<article className={`act impact-${a.impact}`}>
       <header className="act-head">
@@ -1677,22 +1678,24 @@ function ActionRow({ a, n, compact, onExperiment, open }) {
         <section className="act-why">
           <div className="act-label"><Icon name="info" size="sm"/>Why</div>
           <p>{firstSentence(a.why)}</p>
-          {facts.length ? (<>
-            <div className="act-label"><Icon name="trend" size="sm"/>The numbers</div>
+          {facts.length ? (<details className="act2-more">
+            <summary>The numbers</summary>
             <ul className="act-facts">{facts.map((f, i) => <li key={i}>{f}</li>)}</ul>
-          </>) : null}
+          </details>) : null}
         </section>
       </div>
       <footer className="act-foot">{AREA_LABEL[a.area] ?? a.area}{a.metric ? <> · improves <b>{a.metric.replace(/\s*\(.*$/, '')}</b></> : null}</footer>
+      {bar}
     </article>);
 }
 
 /**
  * Claude's action plan for the store: a deep dive into the last 30 days of every CRO report, with the team's store notes.
  * Opening the tab asks for today's plan once (within the shared daily Claude limit); "Refresh" asks again. While Claude
- * works, the state is read every 4 seconds. `onExperiment` gets an action to turn into an experiment.
+ * works, the state is read every 4 seconds. `onExperiment` gets an action to turn into an experiment; `onSetAside(action,
+ * status, { reason, note })` marks one fixed or ignored (missing = the person may only look).
  */
-function AiAdvice({ brand, onExperiment, q: given }) {
+function AiAdvice({ brand, onExperiment, setAsideKey, onSetAside, q: given }) {
     const q = useApiOr(given, `/cro/ai-advice${qs({ brand })}`, { remember: false });
     const toast = useToast();
     const [asking, setAsking] = useState(false);
@@ -1725,7 +1728,7 @@ function AiAdvice({ brand, onExperiment, q: given }) {
     const plan = data.advice;
     const deep = data.version >= 2;
     const total = deep ? plan?.actions.reduce((s, a) => s + (a.impact_usd || 0), 0) : 0;
-    const sub = plan ? `${plan.actions.length} actions from the last 30 days · ${timeAgo(data.generated_at)}${total ? ` · about ${money(total, 'USD', 0)} at stake over 30 days` : ''}`
+    const sub = plan ? `${plan.actions.length} action${plan.actions.length === 1 ? '' : 's'} from the last 30 days · ${timeAgo(data.generated_at)}${total ? ` · about ${money(total, 'USD', 0)} at stake over 30 days` : ''}`
         : 'Claude reads the last 30 days of every report on this page, with your store notes, and says what to change.';
     return (<Card className="advice-plan" title={<span className="row" style={{ gap: 8 }}><Icon name="sparkle"/>Claude&rsquo;s action plan</span>} sub={sub}
       actions={data.configured && canChange ? <Button size="sm" icon="refresh" loading={running} onClick={() => ask(false)} title={`Ask Claude again (about $${Number(data.estimate_usd ?? 0.3).toFixed(2)} of this week's Claude limit)`}>{running ? 'Claude is reading…' : 'Refresh'}</Button> : null}>
@@ -1735,11 +1738,12 @@ function AiAdvice({ brand, onExperiment, q: given }) {
       {plan ? (<div className="col" style={{ gap: 12 }}>
           {!deep && !running ? <Notice tone="info">Claude&rsquo;s plan is the older, shorter one. Press <b>Refresh</b> on it for the deep dive: root cause, money at stake and how to measure each action.</Notice> : null}
           {deep && plan.summary ? <p className="act-summary">{plan.summary}</p> : null}
-          <div className="act-list stagger">{plan.actions.map((a, i) => <ActionRow key={`${a.title}-${i}`} a={a} n={i + 1} open={i === 0} onExperiment={onExperiment}/>)}</div>
-          {deep && plan.actions.length > 1 ? <div className="muted xs">Click an action to open or fold it. The first one is open.</div> : null}
+          <div className="act-list stagger">{plan.actions.map((a, i) => <ActionRow key={`${a.title}-${i}`} a={a} n={i + 1} onExperiment={onExperiment}
+            bar={onSetAside && a.key ? <SetAsideBar title={a.title} saving={setAsideKey === a.key} onFixed={() => onSetAside(a, 'done')} onIgnore={(reason, note) => onSetAside(a, 'ignored', { reason, note })}/> : null}/>)}</div>
+          {plan.actions.length ? null : <p className="act-summary">All of this plan is fixed or ignored. Press Refresh for a new one.</p>}
           {data.not_available?.length ? <div className="muted xs">Claude could not see: {data.not_available.join('; ')}.</div> : null}
         </div>) : null}
-      {data.budget ? <div className="muted xs mt-8">Claude this week: ${Number(data.budget.todayUsd ?? 0).toFixed(2)} of ${Number(data.budget.dailyLimitUsd ?? 0).toFixed(2)} used, shared with SEO &amp; Blog{data.cost_usd ? ` · this plan cost $${Number(data.cost_usd).toFixed(2)}` : ''}.</div> : null}
+      {data.budget ? <div className="muted xs mt-8">Claude this week: ${Number(data.budget.todayUsd ?? 0).toFixed(2)} of ${Number(data.budget.dailyLimitUsd ?? 0).toFixed(2)} used <InfoMark text={`Shared with SEO & Blog.${data.cost_usd ? ` This plan cost $${Number(data.cost_usd).toFixed(2)}.` : ''}`}/></div> : null}
     </Card>);
 }
 
@@ -1774,7 +1778,7 @@ function StoreNotes({ brand, q: given }) {
     };
     if (q.error?.code === 'demo_not_found')
         return null;   // the demo has no store notes yet
-    return (<Card title="Store notes for Claude" sub="What the figures cannot show. Claude reads these with the figures, so it does not suggest what you already have."
+    return (<Card title={<>Store notes for Claude <InfoMark text="What the figures cannot show. Claude reads these with the figures, so it does not suggest what you already have."/></>}
       actions={!editing && canChange ? <Button size="sm" variant="ghost" icon="edit" onClick={() => setText(saved)}>Edit</Button> : null}>
       {q.error ? <ExplainedError error={q.error} onRetry={q.reload}/> : !q.data ? <LoadingBlock rows={2}/> : editing ? (<>
         <textarea className="input" rows={6} style={{ width: '100%' }} value={value} maxLength={q.data.max_length} placeholder={NOTES_HINT}
@@ -1800,28 +1804,35 @@ const ACTION_META = {
     test: { label: 'Test', lane: 'lane-draft', icon: 'flag', bar: 'var(--cpc)' },
 };
 const EFFORT_LANE = { Low: 'lane-live', Medium: 'lane-event', High: 'lane-due' };
-const REC_STATUS = [{ key: 'open', label: 'Open' }, { key: 'in_progress', label: 'In progress' }, { key: 'done', label: 'Done' }, { key: 'ignored', label: 'Ignore' }];
-const REC_FILTERS = [['open', 'All open'], ['fix', 'Fix'], ['promote', 'Promote'], ['test', 'Test'], ['playbook', 'D2C playbook'], ['overdue', 'Overdue'], ['mine', 'No owner'], ['closed', 'Done / ignored']];
+const REC_STATUS = [{ key: 'open', label: 'Open' }, { key: 'in_progress', label: 'In progress' }];   // Fixed and Ignore have their own buttons
+const PLAN_VIEWS = (n) => [{ key: 'todo', label: 'To do' }, { key: 'history', label: `History (${n})` }];
 const EXP_METRIC = { conversion_rate: 'conversion_rate', added_to_cart_rate: 'added_to_cart_rate', bounce_rate: 'bounce_rate' };
 
 /**
- * Recommendations (approved design 2026-11-21, under Advanced): Claude's plan on top, then every check ranked by its
- * estimated money impact over the last 28 days. Each card ends in an action (fix, promote or test) and a status the
- * whole team sees; "Start experiment" opens the Experiments tab with the form filled in.
+ * Recommendations (approved design 2026-11-21, under Advanced): what is urgent, then "Do these first", the five checks that would
+ * bring the most extra sales (owner, 31 Dec 2026; the order and the proof come from modules/cro/priority.py), then the six parts
+ * of the website as buckets (after the manager's yes), each with its problems, smaller ones and ideas, then Claude's plan. Each card ends in an action (fix, promote or test) and a status the
+ * whole team sees; "Start experiment" opens the Experiments tab with the form filled in. A card of any of the three lists
+ * can be marked Fixed or ignored with a reason and a note; it then moves to History, where it can be opened again (owner,
+ * 31 Dec 2026). A save that fails says so and the card stays.
  */
 function RecommendationsTab({ brand, onExperiment, onTab }) {
     // Two requests (GET /api/batch, the "Light pages" rule): the plan, the fixes' results, the decisions and the morning brief (the
     // server keeps the recommendations 15 minutes, and the brief reuses them); and Claude's advice with the store
     // notes, which is asked again every few seconds while Claude is writing, so it stays small.
-    const { q, exps, brief, decisions } = useBatch({
+    const { q, exps, brief, decisions, history } = useBatch({
         q: `/cro/recommendations${qs({ brand })}`,
         exps: `/cro/experiments${qs({ brand })}`,
         brief: `/cro/brief${qs({ brand })}`,
         decisions: `/cro/decisions${qs({ brand })}`,   // { on: false } while CRO_DECISIONS is off
+        history: `/cro/action-history${qs({ brand })}`,
     });
     const { advice, notes } = useBatch({ advice: `/cro/ai-advice${qs({ brand })}`, notes: `/cro/store-notes${qs({ brand })}` }, { remember: false });
     const toast = useToast();
-    const [filter, setFilter] = useState('open');
+    const [place, setPlace] = useState(null);   // the bucket somebody pressed
+    const opened = useRef(null);   // until then, the one worth the most when the page opened: it does not jump when a card is marked Fixed
+    const [view, setView] = useState('todo');
+    const top = useRef(null);
     const [saving, setSaving] = useState(null);
     const [assigning, setAssigning] = useState(null);   // the card whose Assign box is open (CRO_TEAM_TASKS)
     const canChange = useChangeable('cro');   // View-only people see statuses and owners but cannot change them
@@ -1830,19 +1841,27 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
     const keepTask = (task, moveCard) => q.setData((d) => ({ ...d, recommendations: d.recommendations.map((x) => (x.key === task.source_key
         ? { ...x, task, status: moveCard ? { todo: 'open', doing: 'in_progress', done: 'done' }[task.status] : x.status } : x)) }));
     const taskStatus = useTaskStatus(brand, (task) => { keepTask(task, true); if (task.status === 'done') exps.reload(); });
-    const setStatus = async (r, status) => {
-        setSaving(r.key);
-        const prev = r.status;
-        q.setData((d) => ({ ...d, recommendations: d.recommendations.map((x) => (x.key === r.key ? { ...x, status } : x)) }));
+    // One card's status, from any of the three lists: saved first, then each list that holds the card changes on the screen.
+    const save = async (x, status, { reason, note } = {}) => {
+        setSaving(x.key);
+        const away = status === 'done' || status === 'ignored';
+        const claude = x.key.startsWith('claude:');
+        const rec = q.data?.recommendations.find((r) => r.key === x.key);
         try {
-            const res = await api.post(`/cro/recommendations/status${qs({ brand })}`, { key: r.key, status, track: status === 'done' ? trackOf(r) : undefined });
-            if (res?.tracking?.state === 'tracking') {
-                toast.ok(`Marked done. Its result is measured by itself until ${fmtDay(res.tracking.until)}: see "Did our fixes work?".`);
-                q.reload();   // re-read the fixes' results (and the plan) now that one is being measured
-            } else if (res?.tracking?.state === 'tap_trend') toast.ok('Marked done. Judge it on Site health\'s phone tap trend in about 4 weeks (Google\'s figure covers 28 days).');
-            else if (res?.tracking?.state === 'error') toast.error(new Error(`Marked done, but its result cannot be followed: ${res.tracking.message}`));
-        }
-        catch (e) { q.setData((d) => ({ ...d, recommendations: d.recommendations.map((x) => (x.key === r.key ? { ...x, status: prev } : x)) })); toast.error(e); }
+            const res = await api.post(`/cro/recommendations/status${qs({ brand })}`, { key: x.key, status, title: x.title, reason, note, track: status === 'done' && rec ? trackOf(rec) : undefined });
+            if (rec) q.setData((d) => ({ ...d, recommendations: d.recommendations.map((r) => (r.key === x.key ? { ...r, status } : r)) }));
+            decisions.setData((d) => (!d?.on ? d : away ? putAside(d, x.key, status === 'done' ? 'fixed' : 'ignored') : openAgain(d, x.key)));
+            history.setData((h) => ({ ...h, rows: [...(res.history ? [res.history] : []), ...(h?.rows ?? []).filter((r) => r.key !== x.key)] }));
+            if (claude && away) advice.setData((d) => (d?.advice ? { ...d, advice: { ...d.advice, actions: d.advice.actions.filter((a) => a.key !== x.key) } } : d));
+            if (claude && (!away || advice.loading)) advice.reload();   // back in its place, or an older answer is on its way
+            if (away || view === 'history') top.current?.focus({ preventScroll: true });   // the pressed button is gone; keep the keyboard here
+            if (res.tracking?.state === 'tracking') toast.ok(`Moved to History. Its result is measured until ${fmtDay(res.tracking.until)}: see "Did our fixes work?".`);
+            else if (res.tracking?.state === 'tap_trend') toast.ok('Moved to History. Judge it on Site health\'s phone tap trend in about 4 weeks (Google\'s figure covers 28 days).');
+            else if (res.tracking?.state === 'error') toast.error(new Error(`Marked as fixed, but its result cannot be followed: ${res.tracking.message}`));
+            else if (away) toast.ok('Moved to History. You can open it again there.');
+            else if (view === 'history') toast.ok('Opened again. It is back under To do while the problem is still there.');
+            if (q.loading || res.tracking?.state === 'tracking') q.reload();   // an older answer is on its way, or a new result to show
+        } catch (e) { toast.error(e); }
         finally { setSaving(null); }
     };
     // Who does it and by when (db/central/122). Overdue is worked out here too so the card changes at once.
@@ -1856,55 +1875,70 @@ function RecommendationsTab({ brand, onExperiment, onTab }) {
         } catch (e) { toast.error(e); }
         finally { setSaving(null); }
     };
+    const aside = historyRows(history.data?.rows, q.data?.recommendations, decisions.data, advice.data?.advice?.actions);
+    const switcher = <div ref={top} tabIndex={-1} className="dec-box"><Seg label="Show" options={PLAN_VIEWS(aside.length)} value={view} onChange={setView}/></div>;
+    if (view === 'history')
+        return (<div className="col" style={{ gap: 16 }}>{switcher}<ActionHistory rows={aside} loading={!history.data && !history.error} error={history.error} saving={saving} onOpen={canChange ? (r) => save(r, 'open') : null}/></div>);
     return (<div className="col" style={{ gap: 16 }}>
-    {/* What to do now comes first (owner, 18 Dec 2026). Then the meeting order (2026-11-30): results of fixes when there are any, Claude's plan, every action ranked by money,
-        then the morning brief and the store notes. */}
-    <Decisions key={brand} q={decisions} brand={brand} canChange={canChange}/>
-    <FixResults brand={brand} onTab={onTab} q={exps}/>
-    <AiAdvice brand={brand} onExperiment={startExperiment ? (a) => startExperiment(experimentFrom(a)) : null} q={advice}/>
-    <div className="cro-sec">All actions, ranked by money</div>
+    {switcher}
+    {/* What to do now comes first (owner, 18 Dec 2026). Then the five checks worth the most (owner, 31 Dec 2026), results of fixes when there are any, Claude's plan,
+        the morning brief and the store notes. */}
+    <Decisions key={brand} q={decisions} saving={saving} onSetAside={canChange ? save : null}/>
     <CroGate query={q}>
       {(d) => {
-          const isOpen = (r) => !['done', 'ignored'].includes(r.status);
-          const open = d.recommendations.filter(isOpen);
-          const count = (a) => open.filter((r) => r.action === a).length;
-          const late = open.filter((r) => r.overdue);
-          const shown = d.recommendations.filter((r) => (filter === 'open' ? isOpen(r) : filter === 'closed' ? !isOpen(r) : filter === 'overdue' ? r.overdue
-              : filter === 'mine' ? isOpen(r) && !r.owner : filter === 'playbook' ? isOpen(r) && r.kind === 'playbook' : isOpen(r) && r.action === filter));
-          const best = open.filter((r) => r.impact !== null)[0];
-          const total = open.reduce((a, r) => a + (r.impact ?? 0), 0);
+          const { top: first, smaller, ideas } = planGroups(d.recommendations);
+          const late = [...first, ...smaller, ...ideas].filter((r) => r.overdue);
+          const buckets = placeBuckets(d.recommendations);
+          opened.current ??= firstPlace(d.recommendations);
+          const open = buckets.find((x) => x.key === (place ?? opened.current));
+          const line = bucketLine(open, storeRead(d.skipped));
           const tasksOn = d.tasks_available !== undefined;   // the server sends tasks only while CRO_TEAM_TASKS is on
+          const card = (r, n) => (<RecCard key={r.key} r={r} n={n} saving={saving === r.key} canSave={d.statuses_available && canChange}
+                canAssign={canChange && d.statuses_available && d.owners_available !== false && !tasksOn} onAssign={(o, due) => setOwner(r, o, due)}
+                tasksOn={tasksOn} canTask={!!d.tasks_available} onOpenAssign={canChange ? () => setAssigning(r) : null} taskSaving={taskStatus.saving === r.key} onTaskStatus={canChange ? (s) => taskStatus.set(r.task, s) : null}
+                onStatus={(s) => save(r, s)} onSetAside={canChange && d.statuses_available ? (s, why) => save(r, s, why) : null} onExperiment={startExperiment ? () => startExperiment(experimentFromRec(r)) : null}/>);
           return (<>
-            <div className="muted small">Based on <b>{fmtDate(d.window.from)} – {fmtDate(d.window.to)}</b> · biggest impact first <InfoMark text="Impacts are estimates to rank the list (mostly sessions × conversion rate gap × average order over the 28 days), not promises. Checks without an estimate rank after them by priority."/></div>
-            <div className="layout-grid rec-tiles">
-              <div className="cro-tile span-3 lane-due"><span className="lbl">Open items</span><span className="v num">{open.length}</span><span className="s">{count('fix')} fix · {count('promote')} promote · {count('test')} test</span></div>
-              <div className="cro-tile span-3 lane-live"><span className="lbl">Biggest opportunity</span><span className="v num">{best ? money(best.impact, 'USD', 0) : '—'}</span><span className="s ellipsis">{best ? best.segment : 'nothing estimated'}</span></div>
-              <div className="cro-tile span-3 lane-research"><span className="lbl">Store conversion</span><span className="v num">{pct(d.store_conversion_rate)}</span><span className="s">{fmtInt(d.sessions)} visits</span></div>
-              <div className="cro-tile span-3 lane-event"><span className="lbl">Average order</span><span className="v num">{d.aov ? money(d.aov, 'USD', 0) : '—'}</span><span className="s">{fmtInt(d.orders)} orders</span></div>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'baseline' }}>
+              <div className="cro-sec" style={{ margin: 0 }}>Do these first</div>
+              <span className="muted small">Most extra sales first, last 28 days <InfoMark text={`Figures from ${fmtDate(d.window.from)} to ${fmtDate(d.window.to)}. The money is an estimate of extra sales if a fix closes half of the gap, not a promise. Strong proof: chance alone would almost never give this gap. Weak numbers, past seasons and pages that already sell well are not in this list.`}/></span>
             </div>
             {!d.statuses_available ? <Notice tone="warn">{d.status_error?.message || 'Statuses cannot be saved right now.'}</Notice> : null}
             {tasksOn && !d.tasks_available ? <Notice tone="info" title="Assign is not ready">{d.tasks_error}</Notice> : null}
             {d.statuses_available && d.owners_available === false && !tasksOn ? <Notice tone="info">To give each action an owner and a due date, run <b>db/central/122_cro_action_owner.sql</b> in Supabase once.</Notice> : null}
-            {late.length ? <Notice tone="warn" title={`${late.length} overdue:`}>{late.slice(0, 3).map((r) => `${r.title.slice(0, 60)} (${r.owner || 'no owner'})`).join('; ')}</Notice> : null}
-            {d.skipped.length ? <Notice tone="info">Some data could not be read: {d.skipped.join('; ')}.</Notice> : null}
-            <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-              <div className="row" style={{ gap: 6, flexWrap: 'wrap', minWidth: 0 }} role="group" aria-label="Filter">
-                {REC_FILTERS.map(([k, label]) => <button key={k} type="button" className={`cro-pill${filter === k ? ' on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>
-                  {label} ({k === 'open' ? open.length : k === 'closed' ? d.recommendations.length - open.length : k === 'overdue' ? late.length : k === 'mine' ? open.filter((r) => !r.owner).length : k === 'playbook' ? open.filter((r) => r.kind === 'playbook').length : count(k)})</button>)}
-              </div>
-              {total ? <span className="muted small">Together about <b>{money(total, 'USD', 0)}</b> over 28 days</span> : null}
+            {late.length ? <Notice tone="warn" title={`${late.length} overdue:`}>{late.slice(0, 3).map((r) => `${r.title.slice(0, 60)} (${r.owner || 'no owner'}, ${placeOf(r).label})`).join('; ')}</Notice> : null}
+            {d.skipped.length ? <Notice tone="info">Some data could not be read, so something may be missing here: {d.skipped.join('; ')}.</Notice> : null}
+            {first.length ? <div className="col" style={{ gap: 10 }}>{first.map((r, i) => card(r, i + 1))}</div>
+              : <CroEmpty icon="checkCircle" title="No big problem with enough proof">The smaller ones are in the parts below.</CroEmpty>}
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'baseline' }}>
+              <div className="cro-sec" style={{ margin: 0 }}>By part of the website</div>
+              <InfoMark text="The money counts only problems with enough proof, and no shopper twice inside one part. The same shopper can meet problems in two parts, so do not add the parts up."/>
             </div>
-            {filter === 'playbook' ? <div className="callout"><Icon name="sparkle"/><div><b>D2C playbook.</b> Ideas from leading D2C home brands (Boll &amp; Branch, Blueland, The Oodie), compared with ridhiblockprint.com on 30 Nov 2026. Give each an owner, make the change on the store, then mark it <b>Done</b>: Flowmerce measures the result for 21 days.</div></div> : null}
-            {shown.length ? (<Paged rows={shown} size={10} resetKey={filter}>
-              {(rows) => <div className="col" style={{ gap: 10 }}>{rows.map((r, i) => <RecCard key={r.key} r={r} open={i === 0 && filter === 'open'} saving={saving === r.key} canSave={d.statuses_available && canChange}
-                canAssign={canChange && d.statuses_available && d.owners_available !== false && !tasksOn} onAssign={(o, due) => setOwner(r, o, due)}
-                tasksOn={tasksOn} canTask={!!d.tasks_available} onOpenAssign={canChange ? () => setAssigning(r) : null} taskSaving={taskStatus.saving === r.key} onTaskStatus={canChange ? (s) => taskStatus.set(r.task, s) : null}
-                onStatus={(s) => setStatus(r, s)} onExperiment={startExperiment ? () => startExperiment(experimentFromRec(r)) : null}/>)}</div>}
-            </Paged>) : <CroEmpty icon="checkCircle" title={filter === 'closed' ? 'Nothing marked done or ignored yet' : 'Nothing flagged for these days'}>Recommendations only appear when the store&rsquo;s own figures support them.</CroEmpty>}
+            <div className="place-grid" role="group" aria-label="Parts of the website">
+              {buckets.map((x) => (<button key={x.key} type="button" className="place-btn" aria-pressed={open.key === x.key} onClick={() => setPlace(x.key)}>
+                <span className="place-name"><Icon name={x.icon} size="sm"/>{x.label}</span>
+                <b className="num">{x.money ? `+${money(x.money, 'USD', 0)}` : '—'}</b>
+                <span className="place-line">{bucketLine(x, storeRead(d.skipped))}{x.overdue ? ` · ${x.overdue} overdue` : ''}</span>
+              </button>))}
+            </div>
+            <div className="strong" aria-live="polite">{open.label}: {open.proven.length ? line : line[0].toLowerCase() + line.slice(1)}{open.proven.length > 1 ? ', biggest first' : ''}</div>
+            <div className="col" style={{ gap: 10 }} key={open.key}>
+              {open.proven.map((r) => card(r))}
+              {open.key === 'home' ? <div><Button size="sm" onClick={() => onTab('homepage')}>See home page ideas</Button></div> : null}
+              {open.smaller.length ? (<details className="rec-fold" open={open.smaller.some((r) => r.overdue)}>
+                <summary>Show smaller ones ({open.smaller.length})</summary>
+                <Paged rows={open.smaller} size={10} resetKey={open.key}>{(rows) => <div className="col" style={{ gap: 10 }}>{rows.map((r) => card(r))}</div>}</Paged>
+              </details>) : null}
+              {open.ideas.length ? (<details className="rec-fold">
+                <summary>Ideas to try, no sales figure yet ({open.ideas.length})</summary>
+                <div className="col" style={{ gap: 10 }}>{open.ideas.map((r) => card(r))}</div>
+              </details>) : null}
+            </div>
             {assigning ? <AssignDialog brand={brand} card={assigning} people={d.people} onClose={() => setAssigning(null)} onSaved={(task) => { keepTask(task); setAssigning(null); }}/> : null}
           </>);
       }}
     </CroGate>
+    <FixResults brand={brand} onTab={onTab} q={exps}/>
+    <AiAdvice brand={brand} onExperiment={startExperiment ? (a) => startExperiment(experimentFrom(a)) : null} q={advice} setAsideKey={saving} onSetAside={canChange ? save : null}/>
     <MorningBrief brand={brand} q={brief}/>
     <StoreNotes brand={brand} q={notes}/>
     </div>);
@@ -1925,39 +1959,47 @@ function experimentFromRec(r) {
         hypothesis: `${r.diagnosis || r.title}${goal}`.slice(0, 2000) };
 }
 
-const REC_STATUS_TONE = { in_progress: 'info', done: 'ok', ignored: 'neutral' };
+const placeOf = (r) => PLACES.find((p) => p.key === r.place) ?? PLACES.at(-1);
+const REC_STATUS_TONE = { in_progress: 'info' };
 
 /**
- * One ranked check, folded to its heading line like the actions of Claude's plan: rank, the check, its target, kind of
- * action, effort and estimated money. Opened: problem, what to do, how to measure with "Start experiment", the team's
+ * One ranked check, folded to its heading line like the actions of Claude's plan: its number in the first five, the check, one
+ * plain line of why, how sure it is, kind of action and the extra money. Opened: problem, what to do, how to measure with "Start experiment", the team's
  * status, and the numbers behind it. Checks from before the deep checks (no `diagnosis`) show their evidence instead.
  * While team tasks are on (managers, 10 Dec 2026) the folded line is laid on the 12-column grid instead: the problem
  * and one line of evidence, who does it with the due date and status, the money at stake and "Assign".
  */
-function RecCard({ r, open, saving, canSave, canAssign, onAssign, onStatus, onExperiment, tasksOn, canTask, onOpenAssign, taskSaving, onTaskStatus }) {
+function RecCard({ r, n, saving, canSave, canAssign, onAssign, onStatus, onExperiment, tasksOn, canTask, onOpenAssign, taskSaving, onTaskStatus, onSetAside }) {
     const a = ACTION_META[r.action] ?? ACTION_META.fix;
-    const closed = r.status === 'done' || r.status === 'ignored';
     const m = r.measure;
     const steps = r.steps?.length ? r.steps : r.suggested_action ? [r.suggested_action] : [];
     const status = REC_STATUS.find((s) => s.key === r.status);
     const moneyCell = (<span className="act2-money">
-          <b className="num">{r.impact === null ? '—' : `≈ ${money(r.impact, 'USD', 0)}`}</b>
-          <span>{r.impact === null ? 'not estimated' : 'est. / 28 days'}</span>
+          {r.impact ? <><b className="num">+{money(r.impact, 'USD', 0)}</b><span>in 28 days, estimate</span></> : null}
         </span>);
-    return (<details className={`act2 rec2${closed ? ' dim' : ''}`} open={open}>
+    const proof = r.proof ? <span className={`lane-chip ${r.proof === 'strong' ? 'lane-live' : 'plain'}`}>{PROOF[r.proof]}</span> : null;
+    // In the first five a card says its part of the website; inside a bucket that is known, so it says the kind of action.
+    const at = placeOf(r);
+    const chip = n ? <span className="lane-chip plain"><Icon name={at.icon} size="sm"/>{at.label}</span>
+        : <span className={`lane-chip ${a.lane}`}><Icon name={a.icon} size="sm"/>{a.label}</span>;
+    const number = n ? <span className="act-n rec-n">{n}</span> : null;
+    return (<div className="act2-item"><details className="act2 rec2">
       {tasksOn ? (<summary className="act2-head rec3-head">
         <span className="rec3-problem">
-          <span className="act-n rec-n">{r.rank}</span>
+          {number}
           <span className="act2-titles">
-            <span className={`act2-title${r.status === 'done' ? ' done' : ''}`}>{r.title}</span>
-            {r.evidence ? <span className="rec3-evidence" title={r.evidence}>{r.evidence}</span> : null}
+            <span className="act2-title">{r.title}</span>
+            {r.evidence ? <span className="rec-line">{r.evidence}</span> : null}
           </span>
         </span>
         <span className="act2-meta rec3-who">
+          {proof}
+          {n ? chip : null}
           {r.task ? <TaskChips task={r.task}/> : <>
-            <span className={`lane-chip ${a.lane}`}><Icon name={a.icon} size="sm"/>{a.label}</span>
+            {n ? null : chip}
             {r.status && r.status !== 'open' ? <Pill tone={REC_STATUS_TONE[r.status]}>{status?.label ?? r.status}</Pill> : <span className="muted xs">Not assigned</span>}
           </>}
+          <span className="rec-how">How to do it</span>
         </span>
         <span className="rec3-act">
           {moneyCell}
@@ -1966,36 +2008,36 @@ function RecCard({ r, open, saving, canSave, canAssign, onAssign, onStatus, onEx
           <Icon name="chevronDown" size="sm" className="act2-chev"/>
         </span>
       </summary>) : (<summary className="act2-head">
-        <span className="act-n rec-n">{r.rank}</span>
+        {number ?? <span/>}
         <span className="act2-titles">
-          <span className={`act2-title${r.status === 'done' ? ' done' : ''}`}>{r.title}</span>
+          <span className="act2-title">{r.title}</span>
+          {r.evidence ? <span className="rec-line">{r.evidence}</span> : null}
           <span className="act2-meta">
-            <span className={`lane-chip ${a.lane}`}><Icon name={a.icon} size="sm"/>{a.label}</span>
-            {r.segment ? <span className="lane-chip lane-research act2-target" title={r.segment}>{r.segment}</span> : null}
-            <span className={`lane-chip ${EFFORT_LANE[r.effort] ?? 'plain'}`}>{r.effort} effort</span>
+            {proof}
+            {chip}
             {r.status && r.status !== 'open' ? <Pill tone={REC_STATUS_TONE[r.status]}>{status?.label ?? r.status}</Pill> : null}
             {r.owner ? <span className="lane-chip plain" title="Owner"><Icon name="users" size="sm"/>{r.owner}</span> : null}
             {r.due_date ? <span className={`lane-chip ${r.overdue ? 'lane-due' : 'plain'}`} title="Due date">{r.overdue ? 'Overdue · ' : 'Due '}{fmtDay(r.due_date)}</span> : null}
+            <span className="rec-how">How to do it</span>
           </span>
         </span>
         {moneyCell}
         <Icon name="chevronDown" size="sm" className="act2-chev"/>
       </summary>)}
       <div className="act2-body">
-        {tasksOn ? (<div className="act2-meta" style={{ marginBottom: 8 }}>
+        <div className="act2-meta" style={{ marginBottom: 8 }}>
           {r.segment ? <span className="lane-chip lane-research act2-target" title={r.segment}>{r.segment}</span> : null}
           <span className={`lane-chip ${EFFORT_LANE[r.effort] ?? 'plain'}`}>{r.effort} effort</span>
-          {r.task ? <span className={`lane-chip ${a.lane}`}><Icon name={a.icon} size="sm"/>{a.label}</span> : null}
-        </div>) : null}
+          {r.task || n ? <span className={`lane-chip ${a.lane}`}><Icon name={a.icon} size="sm"/>{a.label}</span> : null}
+        </div>
         {r.diagnosis ? <p className="act2-problem"><b>{r.kind === 'playbook' ? 'Why.' : 'Problem.'}</b> {r.diagnosis}</p> : null}
-        {r.where ? <p className="small" style={{ margin: '4px 0 8px' }}><b>Where to change it:</b> {r.where} <span className="muted">· the team makes the change; Flowmerce only lists and measures it</span></p> : null}
+        {r.where ? <p className="small" style={{ margin: '4px 0 8px' }}><b>Where to change it:</b> {r.where}</p> : null}
         {steps.length ? (<div>
           <div className="act-label"><Icon name="checkCircle" size="sm"/>What to do</div>
           <ol className="act-steps">{steps.map((x, i) => <li key={i}>{x}</li>)}</ol>
         </div>) : null}
         <div className="act2-measure">
-          <span>{m?.metric ? <><b>Measure:</b> {m.metric} · now <b>{m.baseline}</b> → goal <b>{m.goal}</b> · check after {m.check_after_days ?? 14} days</>
-              : canSave ? <span className="muted">Mark its status so the whole team sees it.</span> : null}</span>
+          <span>{m?.metric ? <><b>Measure:</b> {m.metric} · now <b>{m.baseline}</b> → goal <b>{m.goal}</b> · check after {m.check_after_days ?? 14} days</> : null}</span>
           <span className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             {onExperiment ? <Button size="sm" icon="flag" onClick={onExperiment}>Start experiment</Button> : null}
             {r.task ? <TaskStatusSeg task={r.task} saving={taskSaving} onStatus={onTaskStatus}/> : (<span className={`seg sm${saving ? ' busy' : ''}`} role="group" aria-label="Status">
@@ -2005,12 +2047,16 @@ function RecCard({ r, open, saving, canSave, canAssign, onAssign, onStatus, onEx
         </div>
         {canAssign ? <OwnerRow r={r} saving={saving} onSave={onAssign}/> : null}
         <details className="act2-more" open={!r.diagnosis}>
-          <summary>The numbers behind this{r.impact_formula ? ' and how the money is worked out' : ''}</summary>
+          <summary>The numbers</summary>
           <ul className="act-facts">{(r.evidence_list ?? [r.evidence]).map((e) => <li key={e}>{e}</li>)}</ul>
           {r.impact_formula ? <p className="act2-math"><b>Money:</b> {r.impact_formula}</p> : null}
         </details>
       </div>
-    </details>);
+    </details>
+    {onSetAside ? (<SetAsideBar title={r.title} saving={saving || taskSaving} onIgnore={(reason, note) => onSetAside('ignored', { reason, note })}
+      onFixed={r.task && r.task.status !== 'done' && onTaskStatus ? () => onTaskStatus('done') : () => onSetAside('done')}
+      warn={r.task && r.task.status !== 'done' ? `${r.task.person || 'The team'} still has this under Team tasks. Tell them it is ignored.` : null}/>) : null}
+    </div>);
 }
 
 const OWNER_HINTS = ['Design team', 'Marketing', 'Ads', 'Developer', 'Content', 'Operations'];
@@ -2044,7 +2090,7 @@ function MorningBrief({ brand, q: given }) {
         try { await navigator.clipboard.writeText(d.text); toast.ok('Brief copied. Paste it in WhatsApp.'); }
         catch { toast.error(new Error('Could not copy: select the text and copy it instead.')); }
     };
-    return (<Card title="Morning brief" sub="Yesterday, what needs a look, today's actions"
+    return (<Card title="Morning brief"
       actions={d ? (<div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <Button size="sm" icon="phone" onClick={copy}>Copy for WhatsApp</Button>
         <a className="btn sm" href={`https://wa.me/?text=${encodeURIComponent(d.text)}`} target="_blank" rel="noreferrer">Share on WhatsApp</a>

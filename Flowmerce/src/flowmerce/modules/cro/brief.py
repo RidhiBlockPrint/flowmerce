@@ -73,7 +73,6 @@ def compose(
     alerts: list[dict[str, Any]],
     actions: list[dict[str, Any]],
     fixes: list[dict[str, Any]],
-    open_impact: float | None,
     app_url: str = "",
 ) -> dict[str, Any]:
     """The brief as sections and as one text (pure). `actions` are recommendations with status,
@@ -118,12 +117,16 @@ def compose(
         lines += ["*Needs a look*", *[f"• {x}" for x in look], ""]
 
     # 3. do today
-    todo = [a for a in actions if a.get("status") in ("open", "in_progress")][:3]
+    # no ideas and no parts of another card's problem here; an overdue one is named above
+    todo = [
+        a
+        for a in actions
+        if a.get("status") in ("open", "in_progress")
+        and not a.get("part_of")
+        and a.get("kind") != "playbook"
+    ][:3]
     if todo:
-        lines.append(
-            "*Do today*"
-            + (f" (open actions together ≈ {_money(open_impact)} / 28 days)" if open_impact else "")
-        )
+        lines.append("*Do today*")
         for i, a in enumerate(todo, 1):
             money = f" · ≈ {_money(a['impact'])}" if a.get("impact") else ""
             who = f" · {a['owner']}" if a.get("owner") else " · no owner yet"

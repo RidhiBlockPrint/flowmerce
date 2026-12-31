@@ -186,7 +186,7 @@ export function DateRangePicker({ value, today, onChange, tab }) {
         : draft.from > max || (dates.first && draft.to < dates.first) ? 'No figures for these days yet.' : n > dates.maxDays ? `Pick at most ${dates.maxDays} days.` : '';
     const apply = () => { onChange({ r: draft.r, from: draft.from, to: draft.to > max ? max : draft.to }); close(); };
     return (<div className="dp" ref={ref}>
-      <button type="button" className="btn sm dp-btn" aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? close() : start())}>
+      <button type="button" className="btn sm dp-btn" aria-haspopup="dialog" aria-expanded={open} title={fmtSpan(value.from, value.to)} onClick={() => (open ? close() : start())}>
         <Icon name="calendar" size="sm"/>{rangeLabel(value.r, value.from, value.to)}</button>
       {open ? (<div className="dp-panel" ref={panel} role="dialog" aria-label="Pick dates">
         <Menu items={items} active={draft.r} open={group} onItem={onItem}/>

@@ -133,9 +133,11 @@ h1, h2, h3, h4 { margin: 0; font-weight: 400; }
 .mb-8 { margin-bottom: 8px; } .mb-12 { margin-bottom: 12px; } .mb-16 { margin-bottom: 16px; }
 
 /* ---------- app shell ---------- */
+/* The sidebar's logo (top), Settings and account (bottom) stay put; only its menu in the middle scrolls (30 Dec 2026).
+ * 100dvh: the height a phone really shows, so its browser bar never covers the bottom part. */
 .shell { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 100vh; }
 .sidebar {
-  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  position: sticky; top: 0; height: 100vh; height: 100dvh;
   background: var(--surface);
   border-right: 1px solid var(--line);
   display: flex; flex-direction: column;
@@ -167,6 +169,9 @@ h1, h2, h3, h4 { margin: 0; font-weight: 400; }
 .logo-mark { width: 30px; height: 30px; flex: none; }
 .nav-group { margin-top: 14px; }
 .sidebar nav { display: flex; flex-direction: column; gap: 2px; }
+.sidebar > nav { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.sidebar > nav > * { flex: none; }
+.sidebar > :is(.logo, .sidebar-foot) { flex: none; }
 .nav-parent { width: 100%; background: none; border: 0; cursor: pointer; font-family: inherit; text-align: left; }
 .nav-parent.parent-active { color: var(--accent-ink); font-weight: 650; }
 .nav-parent.parent-active > .icon:first-child { color: var(--accent); }
@@ -184,7 +189,8 @@ h1, h2, h3, h4 { margin: 0; font-weight: 400; }
 .nav-sub .nav-item { height: 32px; }
 .nav-back { color: var(--muted); margin-bottom: 10px; }
 .nav-settings-label { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; }
-.sidebar-close { display: none; align-self: flex-end; margin-bottom: 4px; }
+/* Only closes the menu that slides over the page (tablets and phones). `.btn.` so that .btn's own display never shows it on computers. */
+.btn.sidebar-close { display: none; align-self: flex-end; flex: none; margin-bottom: 4px; }
 .sidebar-foot .nav-item { margin-bottom: 6px; }
 .nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .nav-label { font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); font-weight: 600; padding: 0 10px 6px; }
@@ -623,7 +629,7 @@ a.list-row:hover { background: var(--surface-2); text-decoration: none; }
   .sidebar.open { transform: none; box-shadow: var(--shadow-2); }
   .sidebar-scrim { position: fixed; inset: 0; background: rgba(30, 26, 23, 0.35); z-index: 89; }
   .btn.menu-btn { display: inline-flex; }
-  .sidebar-close { display: inline-flex; }
+  .btn.sidebar-close { display: inline-flex; }
   .grid.cols-3, .grid.cols-2, .grid.side-main { grid-template-columns: minmax(0, 1fr); }
   .board { grid-template-columns: repeat(6, minmax(220px, 1fr)); }
   .hide-md { display: none !important; }
@@ -1031,8 +1037,6 @@ button.journey-flag:hover { filter: brightness(.96); text-decoration: underline;
 .act-summary { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--surface-3); font-size: 14px; line-height: 1.55; color: var(--ink-2); }
 .act-notes { margin: 0 0 6px; white-space: pre-wrap; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); max-height: 7.5em; overflow: hidden; }
 .act2 { border: 1px solid var(--line); border-left: 4px solid var(--line-2); border-radius: 12px; background: var(--surface); }
-.act2.impact-High { border-left-color: var(--ok); }
-.act2.impact-Medium { border-left-color: var(--info); }
 .act2-head { list-style: none; cursor: pointer; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 14px 16px; border-radius: 12px; }
 .act2-head::-webkit-details-marker { display: none; }
 .act2-head:hover { background: var(--surface-2); }
@@ -1171,6 +1175,20 @@ button.journey-flag:hover { filter: brightness(.96); text-decoration: underline;
 @media (max-width: 860px) { .lp-dive { padding: 12px; } .lp-find input { width: 180px; } }
 /* Ranked checks use the same folded card; their rank is a neutral circle, done / ignored ones are dimmed. */
 .rec2 .rec-n { background: var(--ink-2); }
+.rec-line { font-size: 15px; line-height: 1.45; color: var(--ink-2); }
+.rec-how { font-size: 14px; font-weight: 600; color: var(--accent); }
+.act2[open] .rec-how { visibility: hidden; }
+.place-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.place-btn { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; text-align: left; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; }
+.place-btn:hover { background: var(--surface-2); }
+.place-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.place-btn[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.place-btn b { font-size: 20px; }
+.place-name { display: flex; gap: 7px; align-items: center; font-size: 15px; font-weight: 600; }
+.place-line { font-size: 14px; color: var(--ink-2); }
+@media (max-width: 640px) { .place-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .place-btn { padding: 10px 12px; } }
+.rec-fold > summary { cursor: pointer; padding: 8px 0; font-size: 15px; font-weight: 600; color: var(--accent); }
+.rec-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .act2.dim { opacity: 0.62; }
 .act2-title.done { text-decoration: line-through; }
 @media (max-width: 860px) {
@@ -1474,18 +1492,15 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .ov-trio .ov-well { padding: 8px 10px; }
 .ov-trio .ov-well b { font-size: 19px; }
 .ov-trio .ov-vbars { height: 90px; }
-.ov-trio .ov-key { margin-top: 10px; }
 .ov-trio .ov-blocks { height: 100px; gap: 4px; }
 .ov-trio .ov-bcol { gap: 3px; width: 16px; }
+.ov-trio .ov-bdays { gap: 4px; } .ov-trio .ov-bdays span { width: 16px; }
 .ov-trio .ov-blk { width: 16px; height: 7px; border-radius: 3px; }
 .ov-trio .ov-money { grid-template-columns: 90px minmax(0, 1fr); margin-top: 8px; }
 .ov-trio .ov-money svg { width: 90px; height: 90px; }
 .ov-trio .ov-vitals { margin-top: 4px; }
 .ov-trio .ov-vitals svg { width: 42px; height: 42px; }
 .ov-orders { display: flex; justify-content: space-between; gap: 14px; align-items: flex-end; }
-.ov-key { margin-top: 16px; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
-.ov-key i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
-.ov-key .b-now { background: var(--info); } .ov-key .b-before { background: var(--blue-mid); }
 .ov-blocks { display: flex; gap: 5px; align-items: flex-end; height: 150px; }
 .ov-bcol { display: flex; flex-direction: column-reverse; gap: 4px; width: 20px; }
 .ov-blk { width: 20px; height: 11px; border-radius: 4px; background: var(--blue-mid); animation: chip-pop 0.3s cubic-bezier(0.2, 0.7, 0.2, 1.3) both; }
@@ -1665,15 +1680,23 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .h3 { --heat: color-mix(in srgb, var(--ok) 28%, var(--surface)); }
 .h4 { --heat: color-mix(in srgb, var(--ok) 58%, var(--surface)); }
 .heat-table td.heat-cell { background: var(--heat, transparent); }
-.heatmap-wrap { overflow-x: auto; padding-bottom: 4px; }
-.heatmap { display: flex; flex-direction: column; gap: 2px; min-width: 280px; }
-.hm-row { display: grid; grid-template-columns: 30px repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; }
-.hm-d { font-size: 11.5px; color: var(--muted); }
-.hm-h { font-size: 10px; color: var(--muted); text-align: left; }
-.hm-c { display: block; height: 16px; border-radius: 3px; background: var(--heat, var(--surface-2)); border: 1px solid var(--line-2); }
-.hm-c[class*=" h"] { border-color: transparent; }
-.hm-legend { display: flex; align-items: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
-.hm-legend .hm-c { width: 14px; height: 12px; display: inline-block; }
+/* Best hours to sell as a graph (owner, 30 Dec 2026): 24 bars, the average as a dashed line named in the space on the right. */
+.hr-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 4px 0 18px; }
+.hr-time { display: flex; flex-direction: column; gap: 1px; padding: 9px 12px; border-radius: 12px; font-size: 15px; color: var(--ink-2); }
+.hr-time b { font-size: 19px; font-weight: 650; color: var(--ink); }
+.hr-time.best { background: color-mix(in srgb, var(--z-high) 26%, var(--surface)); } .hr-time.worst { background: color-mix(in srgb, var(--z-low) 26%, var(--surface)); }
+.hr-plot { position: relative; height: 170px; padding-right: 58px; }
+.hr-bars { position: relative; display: flex; height: 100%; border-bottom: 1px solid var(--line-2); }
+.hr-col { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; padding: 0 1px; }
+.hr-col.on { background: var(--surface-2); }
+.hr-bar { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; transform-origin: bottom; animation: ov-grow-y var(--dur-draw) var(--ease-arrive) both; }
+.hr-bars .ov-vtip { top: auto; bottom: calc(100% + 6px); z-index: 2; }   /* above the bars, so the hour pointed at stays in view */
+.hr-avg { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--ink-2); pointer-events: none; }
+.hr-avg-name { position: absolute; right: 0; width: 52px; transform: translateY(50%); font-size: 13px; line-height: 1.25; color: var(--ink-2); }
+.hr-axis { display: flex; padding-right: 58px; margin-top: 5px; }
+.hr-axis span { flex: 1; min-width: 0; display: flex; justify-content: center; font-size: 12px; color: var(--muted); }
+.hr-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; font-size: 13px; color: var(--ink-2); }
+.hr-key i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 /* Top pages (owner, 19 Dec 2026): one line per page, a long address ending in "…" (the full one on hover); on a phone
  * the address has its own line and its five figures sit under it. */
 .ov-pages { width: 100%; border-collapse: collapse; }
@@ -1693,14 +1716,12 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 }
 .ov-journey-sub { font-size: 15px; margin: 0 0 10px; }
 /* Best hours is its column's only card since "Best pages now" moved into Top pages (19 Dec 2026): it fills the column, its
- * day rows growing with it, so it ends level with the card beside it (owner rule of 24 Nov 2026) without blank space. */
+ * graph growing with it, so it ends level with the card beside it (owner rule of 24 Nov 2026) without blank space. */
 .ov-stack { gap: 18px; }
-.ov-stack > .ov-heat-card:last-child { display: flex; flex-direction: column; }
-.ov-stack > .ov-heat-card:last-child .heatmap-wrap { flex: 1 1 auto; display: flex; }
-.ov-stack > .ov-heat-card:last-child .heatmap { flex: 1 1 auto; }
-.ov-stack > .ov-heat-card:last-child .hm-row + .hm-row { flex: 1 1 auto; align-items: stretch; }
-.ov-stack > .ov-heat-card:last-child .hm-row + .hm-row .hm-d { align-self: center; }
-.ov-stack > .ov-heat-card:last-child .hm-row + .hm-row .hm-c { height: auto; min-height: 16px; }
+.ov-stack > .ov-hours-card:last-child { display: flex; flex-direction: column; }
+.ov-stack > .ov-hours-card:last-child .hr-plot { flex: 1 1 auto; min-height: 170px; height: auto; display: flex; }
+.ov-stack > .ov-hours-card:last-child .hr-bars { flex: 1; height: auto; }
+.ov-stack > .ov-hours-card:last-child .hr-col { height: auto; }
 .vital { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .vital-worse { color: var(--crit); }
 .ovbars { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 4px; align-items: end; height: 170px; margin-top: 14px; }
@@ -2900,7 +2921,7 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .pill, .act-label, .cro-cap, .chart .axis-text, .cro-vs-lines, .cro-fstep .prev em, .cro-bounce em,
   .age-body.compact .age-pct, .cro-side .k, .cro-side .facts span, .cro-band.hd, .cro-band .bar em,
   .cro-stat .s, .cro-hist-l, .cro-ibars div,
-  .ov-vtip, .ov-vdays span, .ov-bdays span, .ov-gends, .ov-gchip, .ov-vitals .k, .hm-d, .hm-h { font-size: 12px; }
+  .ov-vtip, .ov-vdays span, .ov-bdays span, .ov-gends, .ov-gchip, .ov-vitals .k { font-size: 12px; }
   .t th { font-size: 12.5px; }   /* table headings a little bigger since 11 Dec 2026 (owner) */
 
   /* Wide tables marked `sticky-first` (Ads campaigns, CBO health, ads): the name column stays in view while the rest
@@ -3125,9 +3146,9 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
   .shell > .main { grid-column: 2; }   /* stays beside the strip while the open sidebar floats above it */
   .btn.menu-btn { display: inline-flex; }
   .sidebar-scrim { position: fixed; inset: 0; z-index: 89; background: rgba(30, 26, 23, 0.24); }
-  .sidebar-close { display: inline-flex; }
+  .btn.sidebar-close { display: inline-flex; }
   .sidebar.open { position: fixed; left: 0; top: 0; bottom: 0; width: 280px; z-index: 90; transform: none; }
-  .sidebar:not(.open) { position: sticky; top: 0; height: 100vh; width: auto; transform: none; box-shadow: none; padding: 12px 8px; overflow-x: hidden; }
+  .sidebar:not(.open) { position: sticky; top: 0; width: auto; transform: none; box-shadow: none; padding: 12px 8px; overflow-x: hidden; }
   /* In the strip: tiles only. Names stay readable to screen readers (sr-only, or font-size 0 for plain link text). */
   .sidebar:not(.open) :is(.nav-text, .flow-logo-text) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
   .sidebar:not(.open) :is(.nav-label, .nav-sub, .nav-chevron, .sidebar-close) { display: none; }
@@ -3356,12 +3377,10 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 @media (max-width: 700px) { .ship-page .triage-row { padding: 6px 12px; gap: 4px 10px; } }
 
 /* CRO team tasks (managers, 10 Dec 2026; docs/plans/cro-team-tasks.md), only while CRO_TEAM_TASKS is on.
-   Action plan: the figures on the 12-column grid, and each card's folded line on it too: problem with one line of
+   Action plan: each card's folded line on the 12-column grid: problem with one line of
    evidence (6 columns), who, due date and status (3), money at stake and Assign (3). On a phone each part is a full row. */
-.rec-tiles > .cro-tile { min-height: 100%; }
 .rec3-head { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px 16px; }
 .rec3-problem { grid-column: span 6; display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
-.rec3-evidence { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rec3-who { grid-column: span 3; }
 .rec3-act { grid-column: span 3; display: flex; gap: 10px; align-items: center; justify-content: flex-end; }
 @media (max-width: 1100px) { .rec3-problem { grid-column: span 12; } .rec3-who { grid-column: span 6; } .rec3-act { grid-column: span 6; } }
@@ -3553,9 +3572,38 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 .dec-how > div { display: grid; gap: 10px; margin-top: 10px; }
 .dec-note { margin: 12px 0 0; font-size: 15px; color: var(--ink-2); }
 .dec-box:focus { outline: none; }
-.dec-more, .dec-done { margin-top: 12px; }
-.dec-done ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; font-size: 15px; color: var(--ink-2); }
-.dec-done li { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; }
+.dec-more { margin-top: 12px; }
+
+/* CRO > Action plan > Fixed, Ignore and History (owner, 31 Dec 2026), no text under 15px. The item carries the border, so
+   the buttons stand inside the card and outside its fold. */
+.act2-item { border: 1px solid var(--line); border-left: 4px solid var(--line-2); border-radius: 12px; background: var(--surface); }
+.act2-item.impact-High { border-left-color: var(--ok); }
+.act2-item.impact-Medium { border-left-color: var(--info); }
+.act2-item > .act2 { border: 0; }
+.act2-item > .dec-foot { padding: 0 16px 14px 56px; }
+.act2-item > .ign { margin: 0 16px 14px 56px; }
+.act2-line { font-size: 15px; line-height: 1.5; color: var(--ink-2); }
+.act2-item .dec-foot .btn.sm, .act .dec-foot .btn.sm, .ign .btn.sm, .hist .btn.sm { font-size: 15px; }
+.ign { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); font-size: 15px; color: var(--ink-2); }
+.ign p { margin: 0; }
+.ign-why { display: flex; flex-wrap: wrap; gap: 8px; }
+.cro-root .ign .cro-pill { font-size: 15px; }
+.ign .input { width: 100%; font-size: 15px; }
+.ign .ign-err { color: var(--crit); font-weight: 600; }
+.ign .ign-err:empty { display: none; }
+.hist { list-style: none; margin: 0; padding: 0; display: grid; font-size: 15px; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
+.hist li { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; padding: 14px 0; border-top: 1px solid var(--line); }
+.hist li:first-child { border-top: 0; padding-top: 0; }
+.hist li > div { flex: 1 1 320px; min-width: 0; }
+.hist b { color: var(--ink); }
+.hist p { margin: 4px 0 0; }
+.hist-tag { font-weight: 700; }
+.hist-tag.done { color: var(--ok); }
+@media (max-width: 560px) {
+  .act2-item > .dec-foot { padding: 0 16px 14px; }
+  .act2-item > .ign { margin: 0 12px 12px; }
+  .act2-item .dec-foot .btn, .act .dec-foot .btn { width: auto; flex: 1 1 0; }
+}
 @media (max-width: 560px) {
   .dec { grid-template-columns: minmax(0, 1fr); padding: 14px; }
   .dec-foot .btn { width: 100%; justify-content: center; }

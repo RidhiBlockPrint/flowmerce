@@ -349,7 +349,9 @@ def test_an_old_homepage_read_makes_homepage_orders_not_sure() -> None:
 def test_more_discount_without_more_sales_per_visit() -> None:
     flat = replace(BEFORE, visits=50_000)  # $3.00 a visit before and now
     c = need(facts(before=flat), "discount_return")
-    assert "$38,000 in discounts, up from $18,000" in c["why"] and "$3.00" in c["why"]
+    assert "$38,000 in discounts, up from $18,000" in c["why"]
+    # the first sentence is all the card shows until it is opened, so the result is in it
+    assert "$3.00" in c["why"].split(". ")[0]
     assert c["title"].endswith("XMAS15 is enough") and not c["sure"] and c["who"] == "Manager"
 
 

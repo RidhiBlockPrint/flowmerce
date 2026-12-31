@@ -31,7 +31,7 @@ export function BundlesCard({ b }) {
     const ideas = order === 'lift' ? b.ideas_by_lift : b.ideas_by_revenue;
     const rows = b[level];
     const t = b.trust;
-    return (<Card title="Bundles" sub="Bought in the same order · cancelled orders left out" flush
+    return (<Card title={<>Bundles <InfoMark text="Cancelled orders are left out."/></>} sub="Bought in the same order" flush
       actions={<div style={{ textAlign: 'right' }}><div className="num" style={{ fontSize: 22, fontWeight: 700 }}>{pct(b.orders ? (b.multi_product_orders / b.orders) * 100 : null, 1)}</div>
         <div className="muted xs">orders with 2+ products ({fmtInt(b.multi_product_orders)} of {fmtInt(b.orders)})</div></div>}>
       <div className="pad-x">

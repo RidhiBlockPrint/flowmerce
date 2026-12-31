@@ -154,18 +154,21 @@ def test_brief_text_has_every_part() -> None:
             {"key": "b", "title": "Grow email", "impact": 900.0, "owner": None,
              "status": "in_progress", "due_date": None, "overdue": False},
             {"key": "c", "title": "Done one", "impact": 5.0, "status": "done"},
+            {"key": "p", "title": "One quilt page", "impact": 9.0, "status": "open",
+             "part_of": "a", "owner": "Ads", "due_date": "2026-11-27", "overdue": True},
+            {"key": "i", "title": "An idea", "impact": None, "status": "open", "kind": "playbook"},
         ],
         fixes=[{"name": "Fix: Sticky cart", "end_date": "2026-11-27",
                 "result": {"state": "finished", "verdict": "win", "change": 0.4,
                            "change_unit": "pts"}}],
-        open_impact=3300.0,
         app_url="https://app.example/cro?tab=recommendations",
     )  # fmt: skip
     t = out["text"]
     assert t.startswith("*Ridhi Block Print · CRO brief · Mon 30 Nov*")
     assert "2,800 visits" in t and "1.80% (usual Sunday: 2.20%)" in t and "$5,000 sales" in t
     assert "Checkout completion fell to 30%" in t and "Conversion fell" in t and "Old" not in t
-    assert "1 action is overdue" in t and "Design team" in t
+    assert "2 actions are overdue" in t and "Design team" in t and "One quilt page (Ads" in t
+    assert "3. " not in t and "An idea" not in t  # an idea or a part of "a" is not for today
     assert "1. Fix quilts page · ≈ $2,400 · Design team" in t and "Done one" not in t
     assert "2. Grow email · ≈ $900 · no owner yet" in t
     assert "Sticky cart: worked (+0.4 pts)" in t
@@ -258,7 +261,7 @@ def test_blog_posts_are_judged_against_a_quarter_of_the_store_rate() -> None:
         "landing_fix:/blogs/news/how-to-choose-the-right-tablecloth-size-a-complete-guide"
     ]  # 0.7% is above a quarter of 2.4% (0.6%): that post is fine
     blog = items[0]
-    assert blog["title"].startswith("Link blog post 'How to choose the right tablecloth size")
+    assert blog["title"].startswith("Link the blog post 'How to choose the right tablecloth size")
     assert "…" in blog["title"]
     assert blog["impact"] == pytest.approx(3000 * 0.6 / 100 * 100)  # a quarter of the gap
     assert "quarter of the store rate" in blog["impact_formula"]

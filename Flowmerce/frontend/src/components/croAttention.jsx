@@ -108,7 +108,7 @@ function AllPages({ d, device, rows }) {
     const shown = all ? picked : picked.slice(0, FIRST);
     return (<section className="card" style={{ padding: '20px 0 0' }}>
       <div className="row" style={{ justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '0 20px 14px' }}>
-        <div><h2 style={H2}>All pages</h2><p style={{ ...SOFT, margin: '4px 0 0' }}>{on && filter !== 'all' ? 'Biggest change first' : 'Busiest first'}. Click a page for the rest of its figures.</p></div>
+        <div><h2 style={H2}>All pages</h2><p style={{ ...SOFT, margin: '4px 0 0' }}>{on && filter !== 'all' ? 'Biggest change first' : 'Busiest first'}</p></div>
         {on ? <Choice label="Change" options={attentionFilters(d.counts, device, d.pages.length)} value={filter} onChange={setFilter}/> : null}
       </div>
       {shown.length ? (<div className="table-wrap"><table className="t compact" style={TEXT}>

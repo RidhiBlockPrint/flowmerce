@@ -24,6 +24,7 @@ from collections import defaultdict
 from typing import Any
 
 from .landing import norm_path
+from .recommendations import fair_rate
 
 MIN_SPEND = 50.0  # a page with less ad spend in the window is listed but never flagged
 FIX_BELOW = 0.7  # converts under 70% of the store rate: fix the page (or point the ads elsewhere)
@@ -71,9 +72,11 @@ def join(
     pages: list[dict[str, Any]],
     store_cvr: float | None,
     aov: float | None,
+    values: dict[str, float] | None = None,
 ) -> list[dict[str, Any]]:
     """One row per landing page that ads paid for, biggest spend first (pure). `pages` are the
-    Landing pages tab's rows (rates in %), `store_cvr` in %."""
+    Landing pages tab's rows (rates in %), `store_cvr` in %. `values` (order value per page, for the
+    Action plan) judges a page with dearer orders on sales per visit, like its own check."""
     shop = {norm_path(p.get("path")): p for p in pages}
     best = max(
         (p for p in pages if (p.get("sessions") or 0) >= MIN_VISITS and p.get("conversion_rate")),
@@ -89,15 +92,17 @@ def join(
         cost_per_visit = a["spend"] / a["lpv"] if a["lpv"] else None
         trusted = p is not None and visits >= MIN_VISITS and cvr is not None and store_cvr
         verdict, impact, formula = "ok", None, ""
+        value = (values or {}).get(str(p["path"]), aov) if p else aov
+        fair = fair_rate(store_cvr, aov, value) if store_cvr and aov and value else store_cvr
         if not trusted:
             verdict = "no_page_data"
         elif a["spend"] >= MIN_SPEND and cvr < store_cvr * FIX_BELOW:  # type: ignore[operator]
-            verdict = "fix_page"
-            gap = store_cvr - cvr  # type: ignore[operator]
-            if aov and a["lpv"]:
-                impact = a["lpv"] * gap / 100 * aov
+            gap = (fair or 0) - cvr  # type: ignore[operator]
+            verdict = "fix_page" if gap > 0 else "ok"
+            if gap > 0 and value and a["lpv"]:
+                impact = a["lpv"] * gap / 100 * value
                 formula = (
-                    f"{a['lpv']:,} ad visits x {gap:.2f} pts conversion gap x ${aov:,.0f} "
+                    f"{a['lpv']:,} ad visits x {gap:.2f} pts conversion gap x ${value:,.0f} "
                     "average order"
                 )
         elif a["spend"] >= MIN_SPEND and cvr >= store_cvr * SCALE_ABOVE:  # type: ignore[operator]
@@ -123,6 +128,7 @@ def join(
                 "bounce_rate": p.get("bounce_rate") if p else None,
                 "added_to_cart_rate": p.get("added_to_cart_rate") if p else None,
                 "conversion_rate": cvr,
+                "fair_rate": fair,
                 "revenue_per_visit": rpv,
                 "cost_per_ad_visit": _r(cost_per_visit),
                 "left_per_ad_visit": _r(rpv - cost_per_visit)
@@ -181,13 +187,13 @@ def items(rows: list[dict[str, Any]], store_cvr: float | None) -> list[dict[str,
             out.append(
                 {
                     "key": f"ads_page_fix:{r['path']}",
+                    "sample": (int(r["visits"]), r["conversion_rate"], r["fair_rate"] or 0.0, None),
                     "kind": "ads_page_fix",
                     "action": "fix",
                     "effort": "Medium",
                     "area": "Ads x landing pages",
                     "segment": f"Ads landing page · {r['path']}",
-                    "title": f"Ads pay for {r['path']}, but it converts "
-                    f"{r['conversion_rate']:.2f}% vs {store_cvr:.2f}% store",
+                    "title": f"Ads pay for {r['path']}, but few of its visitors buy",
                     "diagnosis": f"Paid traffic lands on a page that converts well below the "
                     f"store: {page_line.lower()}.",
                     "steps": steps,
@@ -202,7 +208,7 @@ def items(rows: list[dict[str, Any]], store_cvr: float | None) -> list[dict[str,
                     "measure": {
                         "metric": "Conversion rate on this page",
                         "baseline": f"{r['conversion_rate']:.2f}%",
-                        "goal": f"{store_cvr:.2f}%",
+                        "goal": f"{r['fair_rate']:.2f}%",
                         "check_after_days": 14,
                     },
                     "experiment_metric": "conversion_rate",

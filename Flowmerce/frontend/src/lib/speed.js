@@ -248,7 +248,7 @@ export function rivalsText(b, day) {
  * sections it can point to: `tap` (the phone reaction card) and `lab` (the lab test's fixes). */
 export function benchAdvice(row, onPage = {}) {
     if (!row.rating || row.rating === 'good') return null;
-    if (row.key === 'inp' && row.device === 'mobile' && onPage.tap) return 'The phone reaction card below shows what to fix.';
+    if (row.key === 'inp' && row.device === 'mobile' && onPage.tap) return 'See the fixes below.';
     return {
         lcp: `Make the top photo smaller and let it load first.${onPage.lab ? ' The lab test below lists the biggest fix for each page.' : ''}`,
         inp: 'Apps and tracking scripts keep the page busy. Remove the ones we do not need and load the rest later.',
@@ -293,7 +293,7 @@ export function tapFigures(tap) {
 const TAP_STEPS = [
     { key: 'remove', title: 'Remove' },
     { key: 'one', title: 'Keep only one' },
-    { key: 'later', title: 'Keep, but load later', note: "Start these after the shopper's first tap or scroll, or only on the pages that need them." },
+    { key: 'later', title: 'Keep, but load later', note: 'Start after the first tap, or only on pages that need it.' },
     { key: 'change', title: 'Change a setting' },
 ];
 const TAP_WHO = { Other: 'Store team', 'Other (Ads team)': 'Ads team', 'Other (customer service)': 'Customer service' };
@@ -310,7 +310,7 @@ const listed = (names, word) => (names.length < 2 ? names.join('') : `${names.sl
 export function tapIntro(tap, steps) {
     if (tap.inp <= tap.goal && tap.inp !== null) return 'This is already good. These would make it faster still.';
     if (steps.every((s) => s.rows.every((r) => r.wait))) return 'Nothing here is urgent. These can wait.';
-    return 'The page gives the phone too much to do. Fix these, top to bottom.';
+    return 'Fix these, top to bottom.';
 }
 
 /** The slow apps we do not need, by name, with their time. */

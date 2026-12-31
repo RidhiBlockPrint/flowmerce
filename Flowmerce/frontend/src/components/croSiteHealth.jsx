@@ -21,10 +21,8 @@ function SpeedRows({ keys, cells, limits }) {
       <div className="speed-row head" aria-hidden="true"><span/>{DEVICES.map((d) => <span key={d.key} className="cro-cap">{d.label}</span>)}</div>
       {keys.map((k) => (<div key={k} className="speed-row">
         <div className="speed-what">
-          <div className="strong">{MEASURES[k].label}</div>
+          <div className="strong">{MEASURES[k].label} <InfoMark text={`${MEASURES[k].name}. ${MEASURES[k].shoppers}`}/></div>
           {limitText(k, limits) ? <div style={TEXT}>{limitText(k, limits)}</div> : null}
-          <div className="muted xs hide-sm">{MEASURES[k].name}</div>
-          <div className="small hide-sm">{MEASURES[k].shoppers}</div>
         </div>
         {DEVICES.map((d) => <SpeedCell key={d.key} k={k} device={d.label} m={cells[d.key]?.[k]}/>)}
       </div>))}
@@ -40,7 +38,7 @@ function SpeedCell({ k, device, m }) {
       <span className="dev">{device}</span>
       <span className="v num">{fmtMeasure(k, m.p75)}</span>
       {r ? <span className={`lane-chip ${r.lane}`}>{r.label}</span> : null}
-      {m.good_share !== null && m.good_share !== undefined ? <span className="xs muted">{pct(m.good_share, 0)} of page loads good<span className="hide-sm"> · {pct(m.poor_share, 0)} poor</span></span> : null}
+      {m.good_share !== null && m.good_share !== undefined ? <span className="xs muted">{pct(m.good_share, 0)} good<span className="hide-sm"> · {pct(m.poor_share, 0)} poor</span></span> : null}
       {change ? <span className={`xs ${m.change > 0 ? 'down' : m.change < 0 ? 'up' : 'muted'}`}>{change}</span> : null}
     </div>);
 }
@@ -50,8 +48,8 @@ export function RealVisits({ devices, limits }) {
     const cells = Object.fromEntries(DEVICES.map((d) => [d.key, devices?.[d.shopify]]));
     const loads = DEVICES.map((d) => (cells[d.key] ? `${d.label.toLowerCase()} ${fmtInt(cells[d.key].page_loads)}` : null)).filter(Boolean).join(' · ');
     const medians = DEVICES.map((d) => (cells[d.key]?.lcp_median ? `${fmtMeasure('lcp', cells[d.key].lcp_median)} on ${d.label.toLowerCase()}` : null)).filter(Boolean);
-    const info = `Real page loads recorded by Shopify: what 3 in 4 page loads get or better.${loads ? ` Page loads: ${loads}.` : ''}${medians.length ? ` A typical page load (the middle one): main content shows in ${medians.join(' and ')}.` : ''}`;
-    return (<Card className="span-12" title={<>Store speed for shoppers <InfoMark text={info}/></>} sub="3 in 4 page loads get this or better">
+    const info = `Real page loads recorded by Shopify: what 3 in 4 page loads get or better. "92% good" means 92% of page loads were within Google's good limit.${loads ? ` Page loads: ${loads}.` : ''}${medians.length ? ` A typical page load (the middle one): main content shows in ${medians.join(' and ')}.` : ''}`;
+    return (<Card className="span-12" title={<>Store speed for shoppers <InfoMark text={info}/></>}>
       {loads ? <SpeedRows keys={FIELD_KEYS} cells={cells} limits={limits}/> : <div className="muted small">No page speed for these days yet</div>}
     </Card>);
 }
@@ -65,7 +63,7 @@ export function Benchmark({ b, limits, onPage }) {
     const rivals = b.competitors > 0;
     const main = b.rows.filter((r) => r.main);
     const extra = b.rows.filter((r) => !r.main);
-    const info = `Google's own record of real Chrome page loads on the whole store: what 3 in 4 page loads get or better.${rivalsText(b, fmtDate)} "Store speed for shoppers" below can differ a little: Shopify counts every browser.`;
+    const info = `Google's own record of real Chrome page loads on the whole store: what 3 in 4 page loads get or better. "86% good" means 86% of page loads were within the good limit.${rivalsText(b, fmtDate)} "Store speed for shoppers" below can differ a little: Shopify counts every browser.`;
     return (<Card className="span-12" title={<>Us against the benchmark <InfoMark text={info}/></>}
       sub={b.period ? `${fmtDate(b.period.from)} – ${fmtDate(b.period.to)}` : 'Google’s last 28 days'}>
       <p className="strong" style={{ margin: '0 0 8px', fontSize: 17 }}>{benchAnswer(b, limits)}</p>
@@ -99,7 +97,7 @@ function BenchRow({ r, name, limits, rivals, onPage }) {
     return (<tr>
       <th scope="row"><span title={MEASURES[r.key].name}>{name}</span>{advice ? <span className="bench-do">{advice}</span> : null}</th>
       <td data-label="Us">{r.us === null ? <span className="muted">Google has too few page loads</span> : <span className="bench-us num">{benchFigure(r.key, r.us)}</span>}
-        {r.good_share !== null ? <span className="muted">{pct(r.good_share, 0)} of page loads good</span> : null}</td>
+        {r.good_share !== null ? <span className="muted">{pct(r.good_share, 0)} good</span> : null}</td>
       <td data-label="Good is" className="num">{goodIs(r.key, limits)}</td>
       {rivals ? (<>
         <td data-label="Best competitor" className={r.main ? '' : 'bench-none'}>{!r.main ? <span className="muted">—</span> : r.best === null ? none : <><span className="num">{benchFigure(r.key, r.best)}</span><span className="muted">{bestNames(r.best_names)}</span></>}</td>
@@ -132,7 +130,7 @@ export function LabTests({ lab, limits }) {
     const [open, setOpen] = useState(null);
     if (!lab) return null;
     return (<Card className="span-12" title={<>Google lab test, busiest pages <InfoMark text="Google's score out of 100, on a phone and a computer. Scores move a few points from day to day; the real page loads above are what shoppers get."/></>} flush
-      sub={`Tested ${fmtDate(lab.tested_on)} · tap a page for details`}>
+      sub={`Tested ${fmtDate(lab.tested_on)}`}>
       <div className="lab-rows">
         <div className="lab-row head" aria-hidden="true"><span className="cro-cap">Page</span>{DEVICES.map((d) => <span key={d.key} className="cro-cap">{d.label}</span>)}<span className="cro-cap">Biggest fix on phones</span></div>
         {lab.pages.map((p) => {
@@ -247,8 +245,7 @@ const TREND_HEIGHT = 250;   // about the tool table's height beside it, so neith
 
 /** The tools on our phone pages, heaviest first, at their worst tested page; the ones we need are marked. */
 function TapTools({ tap }) {
-    return (<Card className="span-6" title="What runs on our phone pages" flush
-      sub="Phone processor time and download size per tool in Google's lab test, at its worst page">
+    return (<Card className="span-6" title={<>What runs on our phone pages <InfoMark text="Phone processor time and download size per tool in Google's lab test, at its worst page."/></>} flush>
       {tap.tools.length ? (<div className="table-wrap"><table className="t compact">
         <thead><tr><th>Tool</th><th className="r">Phone time</th><th className="r hide-sm">Download</th></tr></thead>
         <tbody>{tap.tools.slice(0, TOOLS_SHOWN).map((t) => (<tr key={t.name}>
@@ -262,7 +259,7 @@ function TapTools({ tap }) {
 /** Google's daily phone tap figure over 8 weeks against its 200 ms limit, with the days fixes were marked Done. */
 function TapTrend({ tap }) {
     const series = [{ key: 'inp', label: 'Reacts to a tap', color: 'var(--info)', points: tap.trend.map((p) => ({ x: p.day, y: p.inp })) }];
-    return (<Card className="span-6" title="Phone tap response by day" sub={`3 in 4 phone visits, Google's 28-day figure · dashed line = good: ${tap.goal} ms`}>
+    return (<Card className="span-6" title={<>Phone tap response by day <InfoMark text={`3 in 4 phone visits, Google's 28-day figure. Dashed line: good is ${tap.goal} ms or less.`}/></>}>
       {tap.trend.length > 1 ? <LineChart ariaLabel="Phone tap response by day" height={TREND_HEIGHT} yFormat={(v) => `${Math.round(v)} ms`} extremes="low"
         refLine={{ y: tap.goal, label: `Good: ${tap.goal} ms` }} series={series}/> : <div className="muted small">Google&rsquo;s daily figure shows here once two days are stored.</div>}
       {tap.done.length ? (<ul className="act-facts small mt-8">{tap.done.map((m) => (<li key={m.key}>

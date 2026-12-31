@@ -40,7 +40,7 @@ export function CustomerInterest({ brand }) {
         {/* One card under the other, each as tall as its own lines (laid out side by side inside it), so no card is
             stretched to its neighbour's height and no space is left empty. */}
         {d.complete ? (<div style={{ display: 'grid', gap: 16 }}>
-          {INTEREST_CARDS.map((c) => <InterestCard key={c.key} card={c} items={cardItems(d.cards, c.key)} totals={d.totals}/>)}
+          {INTEREST_CARDS.map((c) => <InterestCard key={c.key} card={c} items={cardItems(d.cards, c.key)}/>)}
         </div>) : null}
         {d.weeks_stored ? <Figures d={d}/> : null}
       </>)}
@@ -55,10 +55,10 @@ function Overview({ d }) {
     const tiles = [
         { key: 'views', label: 'Product views', value: fmtInt(t.views), meaning: `Before: ${fmtInt(t.views_before)}.` },
         { key: 'units', label: 'Pieces sold', value: fmtInt(t.units), meaning: `Before: ${fmtInt(t.units_before)}. Sales ${salesText(t.net_cents, d.currency)} before discounts.` },
-        { key: 'rate', label: 'Sold per 1,000 views', value: per1000Text(t.per_1000), meaning: 'Whole store: each group is measured against it' },
+        { key: 'rate', label: 'Sold per 1,000 views', value: per1000Text(t.per_1000), meaning: 'Whole store' },
     ];
     return (<Card>
-      <h2 style={BIG.h2}>What our shoppers want <InfoMark text="Read every Thursday from GA4 (US visitors), our orders (every country) and Google search."/></h2>
+      <h2 style={BIG.h2}>What our shoppers want <InfoMark text="Read every Thursday from GA4 (US visitors), our orders (every country) and Google search. On the cards, Views and Sold are the group's part of all views and of all pieces sold, with the four weeks before in brackets."/></h2>
       <p style={BIG.lead}>Last 4 weeks, {periodsText(d.recent, d.before)}</p>
       {waiting ? <p style={{ ...BIG.body, margin: '12px 0 0', padding: '10px 14px', background: 'var(--warn-soft)', borderRadius: 8 }}>{waiting}</p> : null}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginTop: 16 }}>
@@ -72,7 +72,7 @@ function Overview({ d }) {
 }
 
 /** One of the four cards: what it means, its groups (or searches) with the proof, and what to do. */
-function InterestCard({ card, items, totals }) {
+function InterestCard({ card, items }) {
     return (<Card>
       <h2 style={BIG.h2}>{card.title}</h2>
       <p style={BIG.lead}>{card.lead}</p>
@@ -85,7 +85,7 @@ function InterestCard({ card, items, totals }) {
             <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'baseline' }}>
               <b style={{ fontSize: 17 }}>{x.name}</b><span style={BIG.note}>{x.dimension}</span>
             </div>
-            <p style={{ ...BIG.body, margin: '4px 0 0', color: 'var(--ink-2)' }}>{evidence(x, totals)}</p>
+            <p style={{ ...BIG.body, margin: '4px 0 0', color: 'var(--ink-2)' }}>{evidence(x)}</p>
           </li>)))}
       </ol>) : <p style={{ ...BIG.body, margin: '14px 0 0' }}>Nothing here this time.</p>}
       {items.length ? <p style={{ ...BIG.body, margin: '14px 0 0', padding: '10px 14px', background: 'var(--surface-2, var(--warn-soft))', borderRadius: 8 }}><b>What to do:</b> {card.todo}</p> : null}

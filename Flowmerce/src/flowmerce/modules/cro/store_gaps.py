@@ -304,17 +304,22 @@ def not_judged(site: SiteFacts | None) -> list[str]:
 def split_fixed(
     answer: dict[str, Any], statuses: dict[str, dict[str, Any]], tz: tzinfo
 ) -> dict[str, Any]:
-    """The answer with the gaps the team marked as fixed moved to `fixed`, newest first (pure: the
-    kept answer itself is not changed). Only the team's gaps can be marked."""
-    todo, fixed = [], []
+    """The answer with the gaps the team marked as fixed moved to `fixed` and the cards it ignored
+    to `ignored`, newest first (pure: the kept answer itself is not changed). Only the team's gaps
+    can be marked fixed (Flowmerce checks the others itself); an urgent card (a payment alert) is
+    never hidden."""
+    todo, fixed, ignored = [], [], []
     for c in answer["decisions"]:
         saved = statuses.get(c["key"]) or {}
         if c["key"].startswith(PREFIX) and saved.get("status") == "done":
             fixed.append({**c, "fixed_on": tap_checks.store_day(saved.get("updated_at"), tz)})
+        elif saved.get("status") == "ignored" and not c.get("urgent"):
+            ignored.append({**c, "fixed_on": tap_checks.store_day(saved.get("updated_at"), tz)})
         else:
             todo.append(c)
-    fixed.sort(key=lambda c: c["fixed_on"] or "", reverse=True)
-    return {**answer, "decisions": todo, "fixed": fixed}
+    for done in (fixed, ignored):
+        done.sort(key=lambda c: c["fixed_on"] or "", reverse=True)
+    return {**answer, "decisions": todo, "fixed": fixed, "ignored": ignored}
 
 
 # ----------------------------------------------------------------------------------- the reading

@@ -10,6 +10,7 @@ import { api, qs, useApi } from '../lib/api';
 import { useChangeable } from '../lib/app';
 import { CHANGE_VERDICT, changeLine, changeMeaning, changeUnit, storeTimezone, todayIn } from '../lib/cro';
 import { fmtDate, fmtDay, fmtInt } from '../lib/format';
+import { InfoMark } from './croOverview';
 import { useToast } from './overlays';
 import { Button, Card } from './ui';
 
@@ -98,8 +99,7 @@ export function WeekByWeek({ brand, page }) {
 export function ChangesMade({ changes, brand, minViews }) {
     if (!changes?.length) return null;
     return (<Card>
-      <h2 style={BIG.h2}>Did our changes work?</h2>
-      <p style={BIG.lead}>Each page we changed: the 28 days before the change against the days since, allowing for how the whole shop moved in the same days.</p>
+      <h2 style={BIG.h2}>Did our changes work? <InfoMark text={`Each page we changed: the 28 days before the change against the days since, allowing for how the whole shop moved in the same days. A before and after is not a fair test: an ad, a sale or a new product in the same days also moves a page. “Better” and “Worse” need the two 95% ranges not to touch. Rates: ${changeUnit('product')} on product pages, ${changeUnit('collection')} on the others.`}/></h2>
       <ul style={LIST}>{changes.map((c) => {
         const v = CHANGE_VERDICT[c.figures?.verdict] ?? CHANGE_VERDICT.not_sure;
         return (<li key={c.id} style={ITEM}>
@@ -111,7 +111,6 @@ export function ChangesMade({ changes, brand, minViews }) {
           <ChangeWeeks brand={brand} page={c.page}/>
         </li>);
       })}</ul>
-      <p style={{ ...BIG.note, margin: '12px 0 0' }}>A before and after is not a fair test: an ad, a sale or a new product in the same days also moves a page. &ldquo;Better&rdquo; and &ldquo;Worse&rdquo; need the two 95% ranges not to touch. Rates: {changeUnit('product')} on product pages, {changeUnit('collection')} on the others.</p>
     </Card>);
 }
 

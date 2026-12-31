@@ -55,7 +55,7 @@ function Journey({ q, b, rq }) {
             {failed ? <Notice tone="info" title="GA4's product step is not complete.">{`GA4 did not give its part for all of these days (${failed}), so some of Product view rate is not shown. Open the page again later.`}</Notice> : null}
             {b.error ? <Notice tone="info" title="Nothing to compare with.">{`Shopify did not answer for the days compared with (${b.error.message ?? 'no reply'}). Open the page again later.`}</Notice> : null}
             <Card title={<>Visitor journey <InfoMark text={`Product view rate comes from GA4 in people, US visitors only; the other steps and the times come from Shopify in sessions (GA4 misses about half of the checkouts Shopify counts). The other rates are out of all Shopify sessions. The grey line under a figure is the days compared with; a small move can be chance.${j.read_at ? ` Read ${fmtDateTime(j.read_at)}.` : ''}`}/></>}
-              sub={`${spanWords(j.period)}${was ? ` against ${spanWords(was.period)}` : ''}`}>
+              sub={j.period.from === rq.from && j.period.to === rq.to ? null : `${spanWords(j.period)}${was ? ` against ${spanWords(was.period)}` : ''}`}>
               {j.all.visits ? null : <p style={{ ...FROM, margin: '0 0 12px' }}>Too little data: Shopify has no sessions for these dates. Pick other days.</p>}
               <div className="vj-steps" role="list">
                 <div className="vj-step" role="listitem"><span className="muted xs">Sessions (Shopify)</span><b className="num">{fmtInt(j.all.visits ?? 0)}</b>
@@ -72,8 +72,8 @@ function Journey({ q, b, rq }) {
               </div>
             </Card>
             <JourneyTable title="By device" first="Device" rows={j.devices} was={was?.devices} name={(r) => JOURNEY_DEVICE[r.name] ?? r.name}/>
-            <JourneyTable title="Busiest landing pages" first="Landing page" rows={j.landing_pages} was={was?.landing_pages} name={(r) => r.name}
-              sub="Shopify's 15 busiest · a product page's product view rate is near 100%"/>
+            <JourneyTable title={<>Busiest landing pages <InfoMark text="On a product page the product view rate is always near 100%, so it says nothing about how good that page is."/></>} first="Landing page" rows={j.landing_pages} was={was?.landing_pages} name={(r) => r.name}
+              sub="Shopify's 15 busiest"/>
           </>);
       }}
     </CroGate>);

@@ -607,6 +607,13 @@ def decisions_part(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     return _call(lambda: service.decisions_part(brand))
 
 
+@cro.get("/action-history")
+def action_history(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """What the team marked fixed or ignored on the Action plan, newest first."""
+    require_perm(request, "view")
+    return _call(lambda: service.action_history(brand))
+
+
 @cro.get("/goal-pace")
 def goal_pace(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """This week's and this month's pace against the monthly goal (CRO_GOAL_PACE; {"on": false}
@@ -850,7 +857,8 @@ def delete_change(request: Request, entry_id: str, brand: str = "ridhi") -> dict
 def set_rec_status(
     request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
 ) -> dict[str, Any]:  # noqa: B008
-    """Save the team's status (open / in_progress / done / ignored) for one recommendation."""
+    """Save the team's status (open / in_progress / done / ignored) for one recommendation; an
+    ignored one with its `reason` and `note`."""
     user = require_perm(request, "view")
     result = _call(lambda: service.set_rec_status(brand, body, _who(user)))
     audit(

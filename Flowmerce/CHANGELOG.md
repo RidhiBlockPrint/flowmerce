@@ -2,6 +2,86 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2026-12-31 (CRO > Action plan: six buckets by part of the website)
+
+### Fixed
+- An empty bucket says "Nothing open" also when only the ads check could not run (no Meta ad account set); the notice above still names it.
+  It says "Not all data read" only when a report of the store is missing.
+- `finish` in `modules/cro/priority.py` states the type of its cards: GitHub installs the newest mypy (2.5.0), which failed the release check
+  that 2.4.1 passed here. Nothing on the page changes.
+
+### Added
+- Below "Do these first": Home page, Category pages, Product pages, Cart and checkout, Search and Whole store (manager's yes). Each says how
+  many proven problems it has and their likely extra sales; pressing one shows its problems, smaller ones and ideas. The one worth the most is open first.
+- Each card in the first five names its part of the website. The server decides it (`place` in `modules/cro/priority.py`).
+
+### Changed
+- The buckets replace the filters All / Fix / Promote / Test / Overdue / No owner. Overdue cards are still named above the list, now with their part, and counted on their bucket.
+- Way back: revert the change. No SQL, no setting, no new request.
+
+## 2026-12-31 (CRO > Action plan: "Do these first", the five that bring the most)
+
+### Added
+- "Do these first" on the Action plan: at most five actions, most extra sales first, each with one plain line of why, the likely extra sales
+  and how sure it is (owner). When one is fixed or ignored the next moves up. The rest is under "Show smaller ones".
+- `modules/cro/priority.py`: the rules for money, proof and order. A gap must be bigger than chance would give (2 standard errors, 5 expected orders).
+
+### Changed
+- Money on a card is extra sales only, for half of the gap. "Send more traffic" cards carried sales already made; they carry no figure now.
+- A page whose orders are worth more (quilts) is judged on sales per visit, so it need not sell as often as the store.
+- A collection and its weak product pages are one card; so are a landing page and a product page of the same product.
+- The seven ideas from other brands stand under "Ideas to try", and what was read on Ridhi's pages is no longer said about Cotton Print Club.
+- Not in the list any more: private custom orders, payments without a name, searches for a past season. Pages for a past season are never first.
+- The morning brief and Claude's plan read the same figures. Claude no longer gets the other brands' ideas as findings.
+
+### Removed
+- The four tiles and "Together about" on the Action plan (they added up overlapping estimates), `recommendations.rank`, `total_open_impact`.
+- Way back: revert the change. No SQL, no setting, no extra Claude run.
+
+## 2026-12-31 (CRO > Action plan: Ignore with a note, and History)
+
+### Added
+- Every card on the Action plan (What to do now, Claude's plan, All actions) can be ignored with a reason and a note, except the two payment
+  alerts (owner, after the manager's review). "Not now" comes back after 30 days; other reasons stay hidden until opened again.
+- History, beside To do: what was fixed or ignored, with the day, who, the reason, the note and "Open again".
+- Claude reads the ignored cards with their notes each time it writes a plan and is told not to suggest them again. Who ignored them is not sent. It also reads which
+  of its own actions were fixed.
+- An ignored "What to do now" card shows again when it names another problem (an ignored old code does not hide the next one).
+
+### Changed
+- Fixed cards leave the list and move to History; "Marked as fixed" and the "Done / ignored" filter are gone.
+- Claude's actions have a Fixed button. Folded cards show the title, one line and the money; effort, confidence and target are inside
+  ("Low confidence" stays in sight).
+- Reasons are kept in the app's own settings table (`modules/cro/set_aside.py`): no SQL, no setting, no extra Claude run. Way back: revert the
+  change; cards already marked keep their status.
+
+## 2026-12-30 (CRO: less text on every page, same design)
+
+### Changed
+- Every CRO page shows fewer words (owner, 30 Dec 2026, after the managers' meeting: "less text, understood in 5 seconds"). Cards,
+  charts, order, colours and buttons are as before. Repeated subtitles are gone; method notes and definitions moved behind the info mark.
+- Action plan: each card under "What to do now" shows its reason in one sentence, with the rest under "How to do it". The actions in
+  Claude's plan and in the ranked list all start folded (the first one stood open before), and their numbers are in a fold.
+- Homepage ideas, Site health, Page clicks and Customer interest: shorter lines ("Views 51% (was 35%) · Sold 51% (was 38%)").
+- The chosen days are said once, on the date button (exact dates on hover and inside the picker). A page says dates again only when
+  its figures cover other days, for example when today is not complete yet. "Today is still running" stays.
+- Overview > Orders: the colour key and block size are behind the info mark, and the day letters now stand under their own columns
+  (they were set wider than the columns).
+- Overview > Best hours to sell is a graph (owner): one bar per hour, green above, yellow around and red below the average (dashed
+  line), with the best and the worst time in two boxes above it, and All days, Mon–Fri or Sat–Sun. It replaces the weekday by hour
+  grid; same request and figures.
+- "Do not add a new discount for now" says the result first (sales per visit now and before), then the discounts given.
+- Kept on the page: Claude's whole plan summary (it warns there about too few orders), "Manager must say yes first", "Do this first", "not checked since", errors and missing-data notices.
+  Same requests and figures; no SQL, no setting. Way back: revert the change.
+
+## 2026-12-30 (Sidebar: only the menu scrolls)
+
+### Fixed
+- The Flowmerce logo at the top and Settings with the account at the bottom stay in place; only Home and the modules scroll
+  (owner, 30 Dec 2026). The whole sidebar scrolled as one before, so a long menu pushed the logo off the screen.
+- The cross no longer shows on computers, where it had nothing to close. On tablets and phones it closes the menu as before.
+- On phones the browser's own bar no longer covers the bottom of the sidebar. Styles only. Way back: revert the change.
+
 ## 2026-12-30 (CRO > Overview: a clean Shopper journey)
 
 ### Changed

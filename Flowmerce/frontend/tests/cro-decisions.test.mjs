@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { copyLabel, DECISIONS_OPEN, decisionsLine, openAgain, withFixed } from '../src/lib/cro.js';
+import { copyLabel, DECISIONS_OPEN, decisionsLine, historyLine, historyRows, IGNORE_REASONS, ignoreProblem, openAgain, putAside } from '../src/lib/cro.js';
 import { demoRequest } from '../src/demo/index.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
@@ -36,11 +36,16 @@ test('the decisions come with the plan\'s own request and stand first on the tab
     assert.match(first, /decisions: `\/cro\/decisions\$\{qs\(\{ brand \}\)\}`/);
     assert.equal(tab.match(/= useBatch\(/g).length, 2);
     assert.ok(tab.indexOf('<Decisions key={brand} q={decisions}') > 0 && tab.indexOf('<Decisions key={brand} q={decisions}') < tab.indexOf('<FixResults'));
+    assert.match(first, /history: `\/cro\/action-history\$\{qs\(\{ brand \}\)\}`/);   // the History too: no request of its own
     const card = read('../src/components/croDecisions.jsx');
-    assert.doesNotMatch(card, /useApi|useBatch|useEffect|api\.get/);   // it reads nothing itself; "Fixed" is its one save
-    assert.equal(card.match(/api\./g).length, 1);
-    assert.match(card, /if \(q\.loading\) q\.reload\(\);/);   // an older answer on its way must not undo a save
-    assert.match(card, /onFixed=\{canChange && x\.seen \?/);   // only a gap the team looks at, and only for people who may change it
+    assert.doesNotMatch(card, /useApi|useBatch|useEffect|api\./);   // it reads and saves nothing itself
+    assert.match(tab, /if \(q\.loading \|\| [^)]*\) q\.reload\(\);/);   // an older answer on its way must not undo a save
+    assert.match(card, /onFixed=\{onSetAside && x\.seen \?/);   // only a gap the team looks at
+    assert.match(card, /onIgnore=\{onSetAside && !x\.urgent \?/);   // never a payment alert
+    assert.match(tab, /<Decisions [^\n]*onSetAside=\{canChange \? save : null\}/);   // only for people who may change it
+    assert.match(tab, /<AiAdvice [^\n]*onSetAside=\{canChange \? save : null\}/);
+    assert.match(tab, /onSetAside=\{canChange && d\.statuses_available \?/);
+    assert.match(tab, /onOpen=\{canChange \?/);
 });
 
 test('switched off it shows nothing, and it says what could not be checked', () => {
@@ -64,18 +69,20 @@ test('its text is 15 px or more', () => {
 
 test('fixed moves a card out of the list and open again puts it back in its place', () => {
     const d = { today: '2026-12-18', decisions: [{ key: 'a', order: 0 }, { key: 'b', order: 2 }, { key: 'c', order: 4 }], fixed: [{ key: 'z', order: 4, fixed_on: '2026-12-01' }] };
-    const after = withFixed(d, 'b');
+    const after = putAside(d, 'b', 'fixed');
     assert.deepEqual(after.decisions.map((x) => x.key), ['a', 'c']);
     assert.deepEqual(after.fixed.map((x) => [x.key, x.fixed_on]), [['b', '2026-12-18'], ['z', '2026-12-01']]);
     const back = openAgain(after, 'b');
     assert.deepEqual(back.decisions, d.decisions);
     assert.deepEqual(back.fixed, d.fixed);
-    assert.equal(withFixed(d, 'nobody'), d);
+    assert.equal(putAside(d, 'nobody', 'fixed'), d);
+    const gone = putAside(d, 'b', 'ignored');
+    assert.deepEqual([gone.decisions.length, gone.ignored.length, gone.fixed.length], [2, 1, 1]);
+    assert.deepEqual(openAgain(gone, 'b').decisions, d.decisions);
     assert.equal(openAgain(d, 'nobody'), d);
     const old = { today: '2026-12-18', decisions: [{ key: 'a', order: 0 }] };   // remembered from before "Fixed" existed
-    assert.equal(withFixed(old, 'a').fixed.length, 1);
+    assert.equal(putAside(old, 'a', 'fixed').fixed.length, 1);
     assert.equal(openAgain(old, 'a'), old);
-    assert.doesNotMatch(read('../src/components/croDecisions.jsx'), /d\.fixed\.(length|map)/);
 });
 
 test('five cards stand open and the rest wait behind a button', () => {
@@ -99,7 +106,7 @@ test('the demo answers in the server\'s shape, in order, each card with its mess
     const d = await demoRequest('GET', '/cro/decisions?brand=cpc');
     assert.equal(d.on, true);
     assert.deepEqual(d.decisions.map((x) => x.order), [0, 1, 2, 3, 4, 5, 6]);
-    assert.deepEqual(d.fixed, []);
+    assert.deepEqual([d.fixed, d.ignored], [[], []]);
     for (const x of d.decisions) {
         assert.deepEqual(Object.keys(x).sort(), ['check', 'facts', 'key', 'message', 'needs_yes', 'order', 'seen', 'steps', 'sure', 'title', 'unsure', 'urgent', 'wait', 'watch', 'who', 'why']);
         assert.ok(x.message.startsWith(`Cotton Print Club: ${x.title}`) && x.message.includes(x.steps[0]));
@@ -109,4 +116,62 @@ test('the demo answers in the server\'s shape, in order, each card with its mess
     const ridhi = await demoRequest('GET', '/cro/decisions?brand=ridhi');
     assert.deepEqual([d, ridhi].map((a) => a.decisions[0].key), ['no_orders', 'payments_failed']);
     assert.deepEqual([d, ridhi].map((a) => a.decisions.filter((x) => x.urgent).length), [1, 1]);
+});
+
+/* Fixed, Ignore and History on all three lists (owner, 31 Dec 2026) */
+const POST = '/cro/recommendations/status?brand=cpc';
+const history = async () => (await demoRequest('GET', '/cro/action-history?brand=cpc')).rows;
+
+test('ignoring needs a reason, and "Other" needs a note; the server knows the same reasons', () => {
+    assert.equal(ignoreProblem('', 'a note'), 'Choose a reason first.');
+    assert.equal(ignoreProblem('other', '  '), 'Write a short note first.');
+    assert.equal(ignoreProblem('other', 'why'), '');
+    assert.equal(ignoreProblem('not_now', ''), '');
+    const server = read('../../src/flowmerce/modules/cro/set_aside.py');
+    const own = [...server.slice(server.indexOf('REASONS = {'), server.indexOf('NOT_NOW_DAYS =')).matchAll(/"(\w+)": "([^"]+)"/g)].map((m) => [m[1], m[2]]);
+    assert.deepEqual(own, IGNORE_REASONS.map((r) => [r.key, r.label]));
+});
+
+test('history has each card once, newest first, with older ones that have no note', () => {
+    const kept = [{ key: 'a', title: 'A', status: 'ignored', on: '2026-12-20' }];
+    const recs = [{ key: 'a', title: 'A', status: 'ignored' }, { key: 'b', title: 'B', status: 'done', status_updated_at: '2026-12-25T10:00:00Z' }, { key: 'c', title: 'C', status: 'open' }, { key: 'e', title: 'E', status: 'in_progress' }];
+    const rows = historyRows(kept, recs, { fixed: [{ key: 'd', title: 'D', fixed_on: '2026-12-22' }] });
+    assert.deepEqual(rows.map((r) => [r.key, r.status]), [['b', 'done'], ['d', 'done'], ['a', 'ignored']]);
+    assert.deepEqual(historyRows(undefined, undefined, null), []);
+    assert.deepEqual(historyRows(kept, [], null, [{ key: 'a' }]), []);   // Claude found it again: it stands under To do
+    const page = read('../src/views/Cro.jsx');
+    assert.match(page, /const late = \[\.\.\.first, \.\.\.smaller, \.\.\.ideas\]\.filter\(\(r\) => r\.overdue\)/);   // open cards only
+    assert.match(page, /r\.task\.status !== 'done' && onTaskStatus \?/);   // a finished task cannot be finished again: the card itself is
+    assert.equal(kept.length, 1);
+});
+
+test('a history line says when, who, why and when it comes back, and leaves out what is not known', () => {
+    assert.equal(historyLine({ on: '2026-12-31', by: 'asha@example.test', reason: 'Not now', back_on: '2027-01-30' }), '31 Dec · asha · Not now · comes back 30 Jan');
+    assert.equal(historyLine({ on: null, by: '', reason: '', back_on: null }), '');
+});
+
+test('in the demo an ignored card of each list moves to history with its note and can be opened again', async () => {
+    const lists = {
+        'store_gap:size_help': async () => (await demoRequest('GET', '/cro/decisions?brand=cpc')).decisions,
+        'claude:demo-1': async () => (await demoRequest('GET', '/cro/ai-advice?brand=cpc')).advice.actions,
+        'playbook:gift_threshold': async () => (await demoRequest('GET', '/cro/recommendations?brand=cpc')).recommendations.filter((r) => r.status === 'open'),
+    };
+    for (const [key, list] of Object.entries(lists)) {
+        assert.ok((await list()).some((x) => x.key === key), key);
+        const res = await demoRequest('POST', POST, { key, status: 'ignored', title: key, reason: 'not_our_brand', note: 'We do not do this' });
+        assert.equal(res.history.note, 'We do not do this');
+        assert.ok(!(await list()).some((x) => x.key === key), key);
+        assert.equal((await history())[0].key, key);
+        await demoRequest('POST', POST, { key, status: 'open' });
+        assert.ok((await list()).some((x) => x.key === key), key);
+        assert.ok(!(await history()).some((x) => x.key === key), key);
+    }
+    await assert.rejects(demoRequest('POST', POST, { key: 'no_orders', status: 'ignored', reason: 'not_now' }), (e) => e.status === 400);
+});
+
+test('its text is 15 px or more too', () => {
+    const css = read('../src/app/globals.css');
+    const own = css.slice(css.indexOf('/* CRO > Action plan > Fixed, Ignore and History')).split('\n/* ')[0];
+    const sizes = [...own.matchAll(/font-size: ([\d.]+)px/g)].map((m) => Number(m[1]));
+    assert.ok(sizes.length >= 5 && sizes.every((x) => x >= 15), sizes.join(', '));
 });

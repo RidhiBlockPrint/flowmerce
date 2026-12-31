@@ -132,7 +132,7 @@ export function TeamTasksPage({ brand }) {
         </div>}>
         <WeekGrid rows={rows} days={days} today={today}/>
       </Card>
-      <Card className="span-12" title="All tasks" sub="Open by due date, then Done · click one for the fix">
+      <Card className="span-12" title="All tasks">
         {shown.length ? (<Paged rows={shown} size={15} resetKey={`${role}|${person}|${status}`}>
           {(page) => <div className="col" style={{ gap: 8 }}>{page.map((t) => <TaskRow key={`${t.brand}:${t.source_key}`} task={t} brands={brand === 'all' ? me.brands : null}
             saving={change.saving === t.source_key} onStatus={canChange ? (s) => change.set(t, s) : null}/>)}</div>}
@@ -200,7 +200,7 @@ function TeamCard({ brand, people, disabled, canChange, onSaved }) {
         } catch (e) { toast.error(e); }
         finally { setSaving(false); }
     };
-    return (<Card className="span-12" title={<>Team <InfoMark text="Who can be given a task, and the roles each person does. First names only; both brands share this list."/></>} sub="Who can be given a task"
+    return (<Card className="span-12" title={<>Team <InfoMark text="Who can be given a task, and the roles each person does. First names only; both brands share this list."/></>}
       actions={edit ? <><Button size="sm" variant="ghost" onClick={() => setEdit(null)}>Cancel</Button><Button size="sm" variant="primary" loading={saving} disabled={saving} onClick={save}>Save team</Button></>
           : canChange ? <Button size="sm" icon="edit" disabled={disabled} onClick={start}>Edit team</Button> : null}>
       {!edit ? (active.length ? <div className="tt-team">{active.map((p) => <span key={p.name} className="lane-chip plain"><Icon name="users" size="sm"/><b>{p.name}</b>&nbsp;· {p.roles?.length ? p.roles.map(roleLabel).join(', ') : 'no role yet'}</span>)}</div>

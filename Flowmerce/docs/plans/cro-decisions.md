@@ -47,8 +47,8 @@ The competitor report of 18 Dec 2026 found 13 gaps; the checks above cover four.
 
 - **The team's gaps** sit in the theme, which our Shopify app may not read (`read_themes` is refused). The card says when
   it was seen and how to check it in a minute. **Fixed** saves the status the Action plan already has
-  (`cro_recommendation`, key `store_gap:...`): no new table, no SQL. It can be opened again. The screen shows the day; who
-  pressed it is in the audit log. Flowmerce cannot tell whether it really was fixed.
+  (`cro_recommendation`, key `store_gap:...`): no new table, no SQL. It moves to History (31 Dec 2026), which
+  shows the day and who, and can be opened again there. Every card but a payment alert can also be ignored with a reason. Flowmerce cannot tell whether it really was fixed.
 - **Later** means "Start in January" from 15 November to 31 December; after that those cards simply stand last.
 - Five cards stand open, the rest behind "Show more".
 - The chat card can also stand under "All actions" as a phone tap card (`CRO_TAP_CHECKS`). Marking that one Done does not

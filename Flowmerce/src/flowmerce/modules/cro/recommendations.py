@@ -9,7 +9,9 @@ Every recommendation has a stable `key` (the team's status is saved against it),
 allow, an estimated money `impact` over the window:
     visits x conversion gap (points) x average order value
 the extra sales if that segment converted like the store average (or, for "promote", what its
-above-average visits already add). It ranks the list; it is not a promise. Rules from the new CRO
+above-average visits already add). It is the whole gap: priority.py turns it into likely extra
+sales and puts the cards in order. `sample` is the count behind a gap, for its proof. Rules from
+the new CRO
 prototype (landing pages, devices, traffic sources, payments, and leaky products: many GA4
 product views but converting below their category, impact = the money left on the table)
 carry an impact; the order-based
@@ -28,11 +30,13 @@ discounts given without a code, products bought together and products with many 
 
 from __future__ import annotations
 
+import re
+from collections.abc import Callable
 from typing import Any
 
+from .priority import is_kind, product_kind
 from .tap_checks import TAP_GOAL_MS, TAP_JUDGE_DAYS
 
-PRIORITY_RANK = {"High": 0, "Medium": 1, "Low": 2}
 EFFORT = {
     "landing_fix": "Medium",
     "landing_bounce": "Medium",
@@ -54,6 +58,21 @@ EFFORT = {
     "refunds": "Medium",
 }
 STATUSES = ("open", "in_progress", "done", "ignored")
+
+
+# (visits, rate seen in %, usual rate in %, visits behind the usual rate or None): priority.proof
+type Sample = tuple[int, float, float, int | None]
+DEVICE_WORDS = {"mobile": "phones", "tablet": "tablets", "desktop": "computers"}
+
+
+def _buy(rate: float) -> str:
+    """'1.2 of 100 buy' for a rate of 1.21%, 'nobody buys' for 0."""
+    return f"{_of_100(rate)} of 100 buy" if rate > 0 else "nobody buys"
+
+
+def _of_100(rate: float) -> str:
+    """'1.2' of a rate of 1.21%, '65' of 65.1%."""
+    return f"{rate:.0f}" if rate >= 10 else f"{rate:.1f}".removesuffix(".0")
 
 
 def _measure(metric: str, now: str, goal: str, days: int = 14) -> dict[str, Any]:
@@ -81,6 +100,7 @@ def _rec(
     measure: dict[str, Any] | None = None,
     experiment_metric: str = "conversion_rate",
     page_path: str = "",
+    sample: Sample | None = None,
 ) -> dict[str, Any]:
     return {
         "key": key,
@@ -103,6 +123,7 @@ def _rec(
         "page_path": page_path,
         "impact": round(impact, 2) if impact is not None else None,
         "impact_formula": formula,
+        "sample": sample,
     }
 
 
@@ -418,13 +439,16 @@ def _impact_rec(
     measure: dict[str, Any] | None = None,
     experiment_metric: str = "conversion_rate",
     page_path: str = "",
+    line: str = "",
+    sample: Sample | None = None,
 ) -> dict[str, Any]:
+    """`line` is the one plain line under the title; without it the first line of evidence."""
     lines = [e for e in evidence if e]
     clean_steps = [s for s in steps or [] if s]
     return _rec(
         title,
         diagnosis or (lines[0] if lines else title),
-        lines[0] if lines else "",
+        line or (lines[0] if lines else ""),
         "High" if act == "fix" else "Medium",
         clean_steps[0] if clean_steps else (lines[-1] if lines else ""),
         area,
@@ -441,6 +465,7 @@ def _impact_rec(
         measure=measure,
         experiment_metric=experiment_metric,
         page_path=page_path,
+        sample=sample,
     )
 
 
@@ -490,6 +515,42 @@ def _page_name(path: str) -> str:
     return "/ (home page)" if path == "/" else path
 
 
+def _plain_page(path: str) -> str:
+    """'/collections/quilts' -> 'Quilts', '/' -> 'home': for "Fix the ... page"."""
+    if path == "/":
+        return "home"
+    words = path.rstrip("/").rsplit("/", 1)[-1].replace("-", " ").strip() or path
+    return words[:1].upper() + words[1:]
+
+
+VALUE_ORDERS = 20  # orders from one page before its own average order is used
+
+
+def order_values(pages: list[dict[str, Any]], aov: float) -> dict[str, float]:
+    """What an order that starts on a page is worth, where it is known: from its own orders, or for
+    a product page from its collection's ('/collections/quilts' for 'indigo-floral-quilt'). A quilt
+    order is worth about twice a tablecloth order, so its page need not sell as often."""
+    own = {
+        str(p["path"]): p["revenue"] / p["orders"]
+        for p in pages
+        if (p.get("orders") or 0) >= VALUE_ORDERS and (p.get("revenue") or 0) > 0
+    }
+    kinds = {product_kind(k): v for k, v in own.items() if product_kind(k)}
+    out = dict(own)
+    for p in pages:
+        path = str(p["path"])
+        if path not in out and "/products/" in path:
+            fits = [k for k in kinds if is_kind(path.rsplit("/", 1)[-1], k)]
+            out[path] = kinds[max(fits, key=len)] if fits else aov
+    return out
+
+
+def fair_rate(store_cvr: float, aov: float, value: float) -> float:
+    """The rate at which a page brings the store's usual sales per visit when its orders are worth
+    `value`; never above the store's own rate."""
+    return min(store_cvr, store_cvr * aov / value)
+
+
 def _page_cause(p: dict[str, Any], store: dict[str, float | None]) -> str:
     """Where a landing page loses its visitors, from its own rates against the store's:
     'content' (a blog page with no route to products), 'bounce' (they leave at once), 'browse'
@@ -506,7 +567,7 @@ def _page_cause(p: dict[str, Any], store: dict[str, float | None]) -> str:
 
 
 def _page_story(
-    p: dict[str, Any], cause: str, store: dict[str, float | None], store_cvr: float
+    p: dict[str, Any], cause: str, store: dict[str, float | None], store_cvr: float, fair: float
 ) -> tuple[str, list[str], dict[str, Any], str]:
     """(diagnosis, steps, measure, experiment metric) for a landing page that converts poorly."""
     path, name = str(p["path"]), _page_name(str(p["path"]))
@@ -515,7 +576,7 @@ def _page_story(
     came = f" {share:.0f}% of them from {src}," if src and share is not None else ""
     bounce, atc, cvr = p.get("bounce_rate"), p.get("added_to_cart_rate"), p.get("conversion_rate")
     s_bounce, s_atc = store.get("bounce"), store.get("atc")
-    goal = cvr + (store_cvr - cvr) / 2 if cvr is not None else None
+    goal = cvr + (fair - cvr) / 2 if cvr is not None else None
     page_type = str(p.get("page_type") or "").lower()
     if cause == "content":
         return (
@@ -622,6 +683,7 @@ def _landing_items(
         "bounce": weighted(devices, "bounce_rate")[0],
         "atc": weighted(devices, "added_to_cart_rate")[0],
     }
+    values = order_values(pages, aov)
     flagged: set[str] = set()
     for p in pages:  # 1. pages converting well below the store: fix
         cvr = p.get("conversion_rate")
@@ -632,27 +694,29 @@ def _landing_items(
             or _not_for_sale(p["path"])
         ):
             continue
-        gap = store_cvr - cvr
+        value = values.get(str(p["path"]), aov)
+        fair = fair_rate(store_cvr, aov, value)
+        gap = fair - cvr
         content = _is_content(p)
         if content:
             # Blog readers come to read, not to buy: one converting like the store is not a fair
             # goal. A post is counted against a quarter of the store rate (2026-11-30: a blog
             # post at 0% showed as a $7,700 "fix landing page", which overstated it).
-            gap = store_cvr * CONTENT_SHARE - cvr
-            if gap <= 0:
-                continue
+            fair = store_cvr * CONTENT_SHARE
+            gap = fair - cvr
+        if gap <= 0:
+            continue
         flagged.add(p["path"])
         cause = _page_cause(p, store)
-        diagnosis, steps, measure, metric = _page_story(p, cause, store, store_cvr)
+        diagnosis, steps, measure, metric = _page_story(p, cause, store, store_cvr, fair)
         out.append(
             _impact_rec(
                 "landing_fix",
                 "fix",
                 f"landing_fix:{p['path']}",
-                f"Link blog post '{_post_name(str(p['path']))}' to products: {cvr:.2f}% of its "
-                f"{p['sessions']:,} visits buy"
+                f"Link the blog post '{_post_name(str(p['path']))}' to products"
                 if content
-                else f"Fix landing page {p['path']}: converts {cvr:.2f}% vs {store_cvr:.2f}% store",
+                else f"Fix the {_plain_page(str(p['path']))} page",
                 "Landing pages",
                 f"{p.get('page_type') or 'Page'} · {p['path']}",
                 [
@@ -681,13 +745,20 @@ def _landing_items(
                         else None
                     ),
                 ],
-                gap_impact(p["sessions"], gap, aov),
+                gap_impact(p["sessions"], gap, value),
                 _formula(
                     p["sessions"],
                     gap,
-                    aov,
-                    "a blog post is counted against a quarter of the store rate" if content else "",
+                    value,
+                    "a blog post is counted against a quarter of the store rate"
+                    if content
+                    else f"its orders are worth more, so {fair:.2f}% is fair"
+                    if fair < store_cvr
+                    else "",
                 ),
+                line=f"{p['sessions']:,} visits, {_buy(cvr)}. "
+                f"We would expect {_of_100(fair)} of 100.",
+                sample=(int(p["sessions"]), cvr, fair, None),
                 diagnosis=diagnosis,
                 steps=steps,
                 measure=measure,
@@ -706,7 +777,7 @@ def _landing_items(
                 "landing_bounce",
                 "fix",
                 f"landing_bounce:{p['path']}",
-                f"Bounce jumped on {p['path']} (+{b:.1f} pts) and conversion fell",
+                f"Find what changed on the {_plain_page(str(p['path']))} page",
                 "Landing pages",
                 f"{p.get('page_type') or 'Page'} · {p['path']}",
                 [
@@ -718,6 +789,14 @@ def _landing_items(
                 ],
                 gap_impact(p["sessions"], -c, aov),
                 _formula(p["sessions"], -c, aov),
+                line=f"{p['bounce_rate']:.0f} of 100 leave at once, up from "
+                f"{p['previous_bounce_rate']:.0f}. Fewer buy.",
+                sample=(
+                    int(p["sessions"]),
+                    p["conversion_rate"],
+                    p["previous_conversion_rate"],
+                    int(p.get("previous_sessions") or 0) or None,
+                ),
                 diagnosis=f"More visitors now leave {name} at once "
                 f"({p['previous_bounce_rate']:.1f}% "
                 f"→ {p['bounce_rate']:.1f}%) and fewer buy. A change on the page or in the traffic "
@@ -862,7 +941,8 @@ def _segment_items(
                 "device_gap",
                 "fix",
                 f"device_gap:{d['label']}",
-                f"{d['label'].title()} converts {cvr:.2f}% vs {store_cvr:.2f}% store",
+                f"Make the store easier to buy from on "
+                f"{DEVICE_WORDS.get(str(d['label']).lower(), str(d['label']).lower())}",
                 "Conversion",
                 f"Device · {d['label'].title()}",
                 [
@@ -879,6 +959,9 @@ def _segment_items(
                 ],
                 gap_impact(d["sessions"], gap, aov),
                 _formula(d["sessions"], gap, aov),
+                line=f"{d['sessions']:,} visits, {_buy(cvr)}. The store's usual is "
+                f"{_of_100(store_cvr)} of 100.",
+                sample=(int(d["sessions"]), cvr, store_cvr, None),
                 diagnosis=f"{d['label'].title()} visits convert at {cvr:.2f}%, against "
                 f"{store_cvr:.2f}% for the store.{where}",
                 steps=[
@@ -906,8 +989,7 @@ def _segment_items(
                     "source_test",
                     "test",
                     f"source_test:{s['label']}",
-                    f"Test a better landing page or offer for {label} traffic "
-                    f"({cvr:.2f}% conversion)",
+                    f"Test a better first page for {label} visitors",
                     "Landing pages",
                     f"Traffic source · {label}",
                     [
@@ -919,6 +1001,9 @@ def _segment_items(
                     ],
                     gap_impact(s["sessions"], gap, aov),
                     _formula(s["sessions"], gap, aov),
+                    line=f"{s['sessions']:,} visits, {_buy(cvr)}. The store's usual is "
+                    f"{_of_100(store_cvr)} of 100.",
+                    sample=(int(s["sessions"]), cvr, store_cvr, None),
                     diagnosis=f"{label} visits convert at {cvr:.2f}%, well under the store's "
                     f"{store_cvr:.2f}%: the pages they land on or the offer they see do not match "
                     "what brought them.",
@@ -1030,14 +1115,14 @@ def funnel_step_items(funnel: dict[str, Any] | None, aov: float) -> list[dict[st
             )
             impact = before * gap / 100 * finish * aov
             a, b = STEP_NAMES[step]
+            on = DEVICE_WORDS.get(device.lower(), device.lower())
+            on_best = DEVICE_WORDS.get(best.lower(), best.lower())
             out.append(
                 _impact_rec(
                     "funnel_step",
                     "fix",
                     f"funnel_step:{device.lower()}:{step}",
-                    f"Fix the {device.lower()} {a} step: {rate}% go on to {b} vs "
-                    f"{usable[best][2]}% "
-                    f"on {best.lower()}",
+                    f"Fix the {'cart' if a == 'cart' else 'last checkout step'} on {on}",
                     "Cart & checkout",
                     f"Device · {device} · {a} to {b}",
                     [
@@ -1063,6 +1148,9 @@ def funnel_step_items(funnel: dict[str, Any] | None, aov: float) -> list[dict[st
                     measure=_measure(
                         f"{device} {a} to {b} rate", f"{rate}%", f"{(rate or 0) + gap / 2:.1f}%"
                     ),
+                    line=f"On {on} {rate or 0:.0f} of 100 go from {a} to {b}. On {on_best} it is "
+                    f"{usable[best][2] or 0:.0f}.",
+                    sample=(before, rate or 0, usable[best][2] or 0, usable[best][0]),
                 )
             )
     return out
@@ -1077,14 +1165,16 @@ def _payment_items(pay: dict[str, Any], aov: float) -> list[dict[str, Any]]:
         rate = m.get("success_rate")
         if rate is None or m["attempts"] < 30 or rate >= overall - 3:
             continue
-        lost = m["attempts"] * (overall - rate) / 100
         label = str(m["label"]).replace("_", " ")
+        if label.lower() == "none":  # Shopify gives no name for some: nobody could act on that
+            continue
+        lost = m["attempts"] * (overall - rate) / 100
         out.append(
             _impact_rec(
                 "payment_method",
                 "fix",
                 f"payment_method:{m['label']}",
-                f"Payments via {label} succeed only {rate}% (store {overall}%)",
+                f"Fix {label} payments: too many fail",
                 "Cart & checkout",
                 f"Payment · {label}",
                 [
@@ -1105,6 +1195,8 @@ def _payment_items(pay: dict[str, Any], aov: float) -> list[dict[str, Any]]:
                     "If it keeps failing, show a method that works better above it.",
                 ],
                 measure=_measure(f"{label} payment success rate", f"{rate}%", f"{overall}%"),
+                line=f"{rate:.0f} of 100 go through. For all payments it is {overall:.0f}.",
+                sample=(int(m["attempts"]), rate, overall, None),
             )
         )
     return out
@@ -1112,6 +1204,7 @@ def _payment_items(pay: dict[str, Any], aov: float) -> list[dict[str, Any]]:
 
 LEAKY_ITEMS = 5  # the leakiest products become recommendations; the rest stay on the Products tab
 LEAKY_MIN_IMPACT = 50.0
+CUSTOM_ORDER = re.compile(r"^(?:custom )?order for\b|^custom order\b", re.I)  # made for one person
 
 
 def leaky_items(leaky: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -1124,16 +1217,19 @@ def leaky_items(leaky: dict[str, Any] | None) -> list[dict[str, Any]]:
     for p in leaky.get("fix_first") or []:
         if len(out) >= LEAKY_ITEMS or (p.get("left_on_table") or 0) < LEAKY_MIN_IMPACT:
             break
+        if CUSTOM_ORDER.search(str(p["name"])):
+            continue
         cvr, cat = float(p["conversion_rate"] or 0), float(p["category_rate"] or 0)
         peers = str(p.get("compared_with") or p["category"]).lower()
         atc = p.get("add_to_cart_rate")
         name = p["name"]
         out.append(
-            _impact_rec(
+            {"handle": p.get("handle")}
+            | _impact_rec(
                 "product_leaky",
                 "fix",
                 f"product_leaky:{p['product_id']}",
-                f"Fix product page {name}: converts {cvr:.2f}% vs {cat:.2f}% for {peers}",
+                f"Fix the {name} page",
                 "Products",
                 f"Product · {name}",
                 [
@@ -1163,6 +1259,9 @@ def leaky_items(leaky: dict[str, Any] | None) -> list[dict[str, Any]]:
                     f"{cvr + (cat - cvr) / 2:.2f}%",
                     21,
                 ),
+                line=f"{int(p['views']):,} views, {_buy(cvr)}. Similar products: "
+                f"{_of_100(cat)} of 100.",
+                sample=(int(p["views"]), cvr, cat, None),
             )
         )
     return out
@@ -1218,9 +1317,14 @@ def free_shipping_items(values: dict[str, Any] | None) -> list[dict[str, Any]]:
     ]
 
 
-def search_items(search: dict[str, Any] | None, aov: float | None) -> list[dict[str, Any]]:
+def search_items(
+    search: dict[str, Any] | None,
+    aov: float | None,
+    season_over: Callable[[str], bool] = lambda _: False,
+) -> list[dict[str, Any]]:
     """Site searches that find nothing, and popular searches whose results few people click.
-    Impact uses the store's own orders per search: searchers' orders ÷ searches."""
+    Impact uses the store's own orders per search: searchers' orders ÷ searches. A season that
+    has passed ("christmas" in January) is left out."""
     s = search or {}
     out: list[dict[str, Any]] = []
     searches = int(s.get("searches") or 0)
@@ -1228,7 +1332,11 @@ def search_items(search: dict[str, Any] | None, aov: float | None) -> list[dict[
         return out
     orders = (s.get("sessions_with_searches") or 0) * (s.get("searcher_conversion_rate") or 0) / 100
     per_search = orders / searches if searches else 0
-    none = [t for t in s.get("zero_result_terms") or [] if (t.get("searches") or 0) >= 5][:6]
+    none = [
+        t
+        for t in s.get("zero_result_terms") or []
+        if (t.get("searches") or 0) >= 5 and not season_over(str(t["term"]))
+    ][:6]
     if none:
         n = sum(int(t["searches"]) for t in none)
         terms = ", ".join(f"'{t['term']}' ({t['searches']})" for t in none)
@@ -1271,6 +1379,7 @@ def search_items(search: dict[str, Any] | None, aov: float | None) -> list[dict[
         and (t.get("searches") or 0) >= 50
         and t.get("click_rate") is not None
         and t["click_rate"] < overall - 15
+        and not season_over(str(t["term"]))
     ][:6]
     if weak and overall:
         clicks = (s.get("search_click_rate") or 0) / 100 * searches
@@ -1279,10 +1388,11 @@ def search_items(search: dict[str, Any] | None, aov: float | None) -> list[dict[
         terms = ", ".join(f"'{t['term']}' ({t['click_rate']:.0f}%)" for t in weak)
         out.append(
             _rec(
-                f"Improve the results of {len(weak)} popular searches few people click",
+                f"Show better results for {len(weak)} popular search"
+                + ("es" if len(weak) > 1 else ""),
                 f"Results for {terms} get far fewer clicks than the {overall:.0f}% average: the "
                 "products shown first are probably not what shoppers typed.",
-                f"Click rate: {terms} vs {overall:.0f}% for all searches",
+                f"Few people click the results of {_few([str(t['term']) for t in weak])}.",
                 "Medium",
                 "Boost the right products for these terms in Search & Discovery.",
                 "Search click rate",
@@ -1316,6 +1426,13 @@ def search_items(search: dict[str, Any] | None, aov: float | None) -> list[dict[
             )
         )
     return out
+
+
+def _few(terms: list[str]) -> str:
+    """'"round tablecloth", "runner" and 4 more'."""
+    shown = [f'"{t}"' for t in terms[:2]]
+    more = len(terms) - len(shown)
+    return ", ".join(shown) + (f" and {more} more" if more else "")
 
 
 SPEED_FIX = {
@@ -1581,13 +1698,14 @@ def deep_items(
     bought: dict[str, Any] | None = None,
     refunds: dict[str, Any] | None = None,
     aov: float | None = None,
+    season_over: Callable[[str], bool] = lambda _: False,
 ) -> list[dict[str, Any]]:
     """The deep checks from the reports the Recommendations tab reads besides landing pages and
     payments. A missing report adds nothing."""
     return [
         *(funnel_step_items(funnel, aov) if aov else []),
         *free_shipping_items(order_values),
-        *search_items(search, aov),
+        *search_items(search, aov, season_over),
         *speed_items(site),
         *discount_items(codes),
         *bundle_items(bought),
@@ -1618,19 +1736,6 @@ def impact_items(
     return out, round(store_cvr, 2), visits
 
 
-def rank(recs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Impact first (largest first), then the checks without an estimate by priority; numbered."""
-    ordered = sorted(
-        recs,
-        key=lambda r: (
-            r["impact"] is None,
-            -(r["impact"] or 0),
-            PRIORITY_RANK.get(r["priority"], 3),
-        ),
-    )
-    return [{**r, "rank": i} for i, r in enumerate(ordered, 1)]
-
-
 def build(
     *,
     product_alarms: list[dict[str, Any]],
@@ -1641,8 +1746,8 @@ def build(
     health: dict[str, Any] | None,
     extra: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Every recommendation the figures support: the impact-ranked ones (`extra`) first, then the
-    rest, most urgent first. A key appears once."""
+    """Every recommendation the figures support, each key once; priority.finish puts them in
+    order."""
     recs = (
         (extra or [])
         + _product_gaps(product_alarms)
@@ -1658,4 +1763,4 @@ def build(
         if r["key"] not in seen:
             seen.add(r["key"])
             unique.append(r)
-    return rank(unique)
+    return unique

@@ -38,7 +38,7 @@ export function CheckoutWhy({ rq }) {
     const [open, setOpen] = useState(false);
     const q = useApi(open ? `/cro/checkout-why${qs({ brand: rq.brand, from: rq.from, to: rq.to })}` : null);
     return (<Card title={<>Why checkouts are left <InfoMark text={ABOUT}/></>}>
-      <p style={T.lead}>Which products, basket sizes, codes and cards are left most, and what to do.</p>
+      <p style={T.lead}>By product, basket size, code and card.</p>
       <div style={{ marginTop: 14 }}>
         {open ? <CroGate query={q}>{(d) => <WhyBody d={d} brand={rq.brand}/>}</CroGate>
           : <Button variant="primary" style={{ fontSize: 15, height: 38 }} onClick={() => setOpen(true)}>Show why checkouts are left</Button>}

@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from flowmerce.modules.cro import conversion, experiments, recommendations, service
+from flowmerce.modules.cro import conversion, experiments, priority, recommendations, service
 
 
 @pytest.fixture(autouse=True)
@@ -125,7 +125,7 @@ def test_payment_methods_failing_more_than_the_rest() -> None:
     assert paid[0]["impact"] == 700.0  # 100 attempts x 7 pts x $100
 
 
-def test_rank_puts_estimates_first_then_priority_and_keys_are_unique() -> None:
+def test_every_check_is_in_the_list_once() -> None:
     extra, _, _ = recommendations.impact_items(
         landing=LANDING, payments=None, aov=100.0, compare_label=""
     )
@@ -146,11 +146,12 @@ def test_rank_puts_estimates_first_then_priority_and_keys_are_unique() -> None:
         health=None,
         extra=extra + extra[:1],
     )
-    impacts = [r["impact"] for r in recs]
-    assert impacts[0] == max(i for i in impacts if i is not None)
-    assert impacts[-1] is None and recs[-1]["key"] == "product_gap:quilt"
-    assert [r["rank"] for r in recs] == list(range(1, len(recs) + 1))
-    assert len({r["key"] for r in recs}) == len(recs)
+    assert len({r["key"] for r in recs}) == len(recs) == len(extra) + 1
+    done = priority.finish(recs)
+    impacts = [r["impact"] for r in done if r["top"]]
+    assert impacts and impacts == sorted(impacts, reverse=True)
+    assert [r["rank"] for r in done] == list(range(1, len(done) + 1))
+    assert "product_gap:quilt" in {r["key"] for r in done if r["impact"] is None}
 
 
 def test_each_landing_page_gets_its_own_diagnosis_steps_and_measure() -> None:
@@ -209,7 +210,8 @@ def test_the_funnel_step_that_breaks_on_one_device_is_named_and_sized() -> None:
     items = recommendations.funnel_step_items(funnel, 113.5)
     assert [r["key"] for r in items] == ["funnel_step:mobile:reached_checkout"]
     r = items[0]
-    assert "48.5% go on to checkout vs 64.9% on desktop" in r["title"]
+    assert r["title"] == "Fix the cart on phones"
+    assert r["evidence"] == "On phones 48 of 100 go from cart to checkout. On computers it is 65."
     # 3,284 carts x 16.4 pts x 67.5% checkout completion x $113.50
     assert r["impact"] == pytest.approx(3284 * 0.164 * 0.675 * 113.5, rel=0.01)
     assert recommendations.funnel_step_items({"devices": funnel["devices"][:1]}, 113.5) == []
@@ -268,7 +270,7 @@ def test_deep_checks_from_free_shipping_search_speed_discounts_bundles_and_refun
     assert by_kind["free_shipping"]["impact"] == pytest.approx(120 / 3 * 12.5)
     assert "'king quilt' (12)" in by_kind["search_none"]["evidence"]
     assert "'x'" not in by_kind["search_none"]["evidence"]  # under 5 searches
-    assert "'round tablecloth'" in by_kind["search_clicks"]["evidence"]
+    assert '"round tablecloth"' in by_kind["search_clicks"]["evidence"]
     assert by_kind["page_speed"]["key"] == "page_speed:product"  # blog: too few page loads
     assert by_kind["discount_rise"]["impact"] == pytest.approx(
         0.028 * (117128.13 + 9459.88), abs=0.01
@@ -290,11 +292,9 @@ def test_status_input_is_checked(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         service.data, "set_rec_status", lambda s, k, st, by: saved.append((s, k, st))
     )
-    assert service.set_rec_status("ridhi", {"key": "landing_fix:/", "status": "done"}, "me") == {
-        "key": "landing_fix:/",
-        "status": "done",
-        "tracking": None,
-    }
+    out = service.set_rec_status("ridhi", {"key": "landing_fix:/", "status": "done"}, "me")
+    assert (out["key"], out["status"], out["tracking"]) == ("landing_fix:/", "done", None)
+    assert out["history"]["status"] == "done"
     assert saved == [("RBP", "landing_fix:/", "done")]
     with pytest.raises(service.InputError):
         service.set_rec_status("ridhi", {"key": "x", "status": "finished"}, "me")

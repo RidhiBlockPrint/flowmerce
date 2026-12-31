@@ -16,7 +16,7 @@
  * has GA4 product views for the whole range and CPC only for its last 2 days (its groups are "collecting").
  */
 import { DemoError, dayAgo, hoursAgo, nextId, rng } from '../util.js';
-import { compareRange, rangeDays, shiftDay, stripFrom } from '../../lib/cro.js';
+import { compareRange, IGNORE_REASONS, rangeDays, shiftDay, stripFrom } from '../../lib/cro.js';
 
 const STORE = { ridhi: 'RBP', cpc: 'CPC' };
 const TZ = { ridhi: 'America/New_York', cpc: 'America/Phoenix' };
@@ -636,8 +636,9 @@ function decisionsDemo(db, brand) {
   ];
   const words = (c) => [`${store}: ${c.title}`, '', `Why: ${c.why}`, '', 'What to do:', ...c.steps.map((s, i) => `${i + 1}. ${s}`), ...(c.unsure ? ['', `Not sure yet: ${c.unsure}`] : []), ...(c.needs_yes ? ['', 'Please reply yes or no before anyone changes it.'] : [])].join('\n');
   const cards = [{ ...stop, order: 1 }, { ...look, order: 3 }, ...alerts, ...gaps].sort((a, b) => a.order - b.order).map((c, i) => ({ seen: null, check: '', wait: '', urgent: false, ...c, order: i, message: words(c) }));
-  const done = (c) => db.cro.recStatus[STORE[brand]]?.[c.key] === 'done';   // the team pressed "Fixed"
-  return { on: true, today: dayAgo(0), decisions: cards.filter((c) => !done(c)), fixed: cards.filter(done).map((c) => ({ ...c, fixed_on: dayAgo(0) })), not_checked: [], complete: true };
+  const is = (status) => (c) => !c.urgent && db.cro.recStatus[STORE[brand]]?.[c.key] === status;   // the team pressed "Fixed" or "Ignore"
+  const list = (status) => cards.filter(is(status)).map((c) => ({ ...c, fixed_on: dayAgo(0) }));
+  return { on: true, today: dayAgo(0), decisions: cards.filter((c) => !is('done')(c) && !is('ignored')(c)), fixed: list('done'), ignored: list('ignored'), not_checked: [], complete: true };
 }
 
 /** Sample goal pace (modules/cro/goal_pace.py, CRO_GOAL_PACE) from the demo's daily revenue: the same rules, kept short.
@@ -1690,27 +1691,31 @@ export const routes = [
     const sessions = sum(c, 'sessions');
     const cvr = rate(sum(c, 'done'), sessions);
     const aov = round(sum(c, 'subtotal') / Math.max(1, sum(c, 'orders')));
-    const item = (kind, action, key, title, area, segment, evidence, visits, gap, extra = '') => ({ key, kind, action, effort: { landing_fix: 'Medium', landing_bounce: 'Medium', landing_promote: 'Low', source_test: 'Medium', source_promote: 'Low', payment_method: 'Low', product_leaky: 'Medium' }[kind],
+    const item = (kind, action, key, title, area, segment, evidence, visits, gap, extra = '') => ({ key, kind, action, effort: { landing_fix: 'Medium', landing_bounce: 'Medium', landing_promote: 'Low', source_test: 'Medium', source_promote: 'Low', payment_method: 'Low', product_leaky: 'Medium', funnel_step: 'Medium', search_clicks: 'Low' }[kind],
       area, segment, title, explanation: evidence[0], evidence: evidence[0], evidence_list: evidence, priority: action === 'fix' ? 'High' : 'Medium', suggested_action: evidence.at(-1), affected_metric: area,
       impact: round(visits * gap / 100 * aov), impact_formula: `${visits.toLocaleString('en-US')} visits × ${gap.toFixed(2)} pts conversion gap × $${Math.round(aov)} average order${extra}` });
     const v = (share) => Math.round(sessions * share);
     const recs = [
-      item('landing_fix', 'fix', 'landing_fix:/collections/quilts', `Fix landing page /collections/quilts: converts 0.90% vs ${cvr}% store`, 'Landing pages', 'Collection · /collections/quilts',
-        [`${v(0.34).toLocaleString('en-US')} visits, conversion 0.90% vs store ${cvr}%`, 'Bounce 52.0%, add to cart 2.9%', 'Main traffic: social (61% of visits)'], v(0.34), Math.max(0.2, cvr - 0.9)),
+      item('landing_fix', 'fix', 'landing_fix:/collections/quilts', 'Fix how we sell quilts', 'Landing pages', 'Collection · /collections/quilts',
+        [`${v(0.34).toLocaleString('en-US')} visits, 0.9 of 100 buy. We would expect ${cvr.toFixed(1)} of 100.`, `${v(0.34).toLocaleString('en-US')} visits, conversion 0.90% vs store ${cvr}%`, 'Bounce 52.0%, add to cart 2.9%', 'Main traffic: social (61% of visits)'], v(0.34), Math.max(0.2, cvr - 0.9)),
       item('source_promote', 'promote', 'source_promote:email', `Grow Email traffic: converts 4.20% vs ${cvr}% store`, 'Landing pages', 'Traffic source · Email',
         [`${v(0.06).toLocaleString('en-US')} visits, conversion 4.20%`], v(0.06), 4.2 - cvr, ' (extra earned by these visits vs average)'),
-      item('landing_bounce', 'fix', 'landing_bounce:/collections/sale', 'Bounce jumped on /collections/sale (+7.2 pts) and conversion fell', 'Landing pages', 'Collection · /collections/sale',
-        ['Bounce 53.8% → 61.0% (before → now)', `Conversion 1.20% → 1.10% on ${v(0.06).toLocaleString('en-US')} visits`, 'Check the change log for what changed on this page'], v(0.06), 0.1),
-      item('source_test', 'test', 'source_test:pinterest', 'Test a better landing page or offer for Pinterest traffic (0.60% conversion)', 'Landing pages', 'Traffic source · Pinterest',
-        [`${v(0.03).toLocaleString('en-US')} visits, conversion 0.60% vs store ${cvr}%`, 'Bounce 71.4%'], v(0.03), Math.max(0.2, cvr - 0.6)),
+      item('landing_bounce', 'fix', 'landing_bounce:/collections/sale', 'Find what changed on the Sale page', 'Landing pages', 'Collection · /collections/sale',
+        ['61 of 100 leave at once, up from 54. Fewer buy.', 'Bounce 53.8% → 61.0% (before → now)', `Conversion 1.20% → 1.10% on ${v(0.06).toLocaleString('en-US')} visits`, 'Check the change log for what changed on this page'], v(0.06), 0.1),
+      item('source_test', 'test', 'source_test:pinterest', 'Test a better first page for Pinterest visitors', 'Landing pages', 'Traffic source · Pinterest',
+        [`${v(0.03).toLocaleString('en-US')} visits, 0.6 of 100 buy. The store's usual is ${cvr.toFixed(1)} of 100.`, `${v(0.03).toLocaleString('en-US')} visits, conversion 0.60% vs store ${cvr}%`, 'Bounce 71.4%'], v(0.03), Math.max(0.2, cvr - 0.6)),
     ];
+    recs.push(item('funnel_step', 'fix', 'funnel_step:mobile:completed_checkout', 'Fix the last checkout step on phones', 'Cart & checkout', 'Device · Mobile · checkout to order',
+      ['On phones 64 of 100 go from checkout to order. On computers it is 73.', 'Place an order on a phone and note every step that slows you down'], v(0.02), 9));
+    recs.push(item('search_clicks', 'fix', 'search_clicks:terms', 'Show better results for 3 popular searches', 'Search', 'Store search',
+      ['Few people click the results of "round tablecloth", "runner" and 1 more.', 'Search each word on the store and put the best products first'], v(0.05), 0.4));
     if (brand === 'ridhi') {
       const leaky = productInsights(db, brand, plan(db, brand, {}, 28, false)).groups?.fix_first ?? [];
       for (const f of leaky.slice(0, 5).filter((x) => x.left_on_table >= 50)) {
         const peers = f.compared_with.toLowerCase();
-        const line = `${f.views.toLocaleString('en-US')} product views in 28 days (GA4), conversion ${f.conversion_rate.toFixed(2)}% vs ${f.category_rate.toFixed(2)}% for ${peers}`;
+        const line = `${f.views.toLocaleString('en-US')} views, ${f.conversion_rate.toFixed(1)} of 100 buy. Similar products: ${f.category_rate.toFixed(1)} of 100.`;
         recs.push({ key: `product_leaky:${f.product_id}`, kind: 'product_leaky', action: 'fix', effort: 'Medium', area: 'Products', segment: `Product · ${f.name}`,
-          title: `Fix product page ${f.name}: converts ${f.conversion_rate.toFixed(2)}% vs ${f.category_rate.toFixed(2)}% for ${peers}`,
+          title: `Fix the ${f.name} page`,
           explanation: line, evidence: line, evidence_list: [line, `Added to cart on ${f.add_to_cart_rate}% of views`, 'Check the photos, price, reviews, delivery promise and stock on this page'],
           priority: 'High', suggested_action: 'Check the photos, price, reviews, delivery promise and stock on this page', affected_metric: 'Products', impact: f.left_on_table,
           impact_formula: `${f.views.toLocaleString('en-US')} views × ${(f.category_rate - f.conversion_rate).toFixed(2)} pts conversion gap × $${Math.round(f.price)} price` });
@@ -1739,7 +1744,17 @@ export const routes = [
         measure: { metric: 'Conversion rate on this page', baseline: `${r.conversion_rate.toFixed(2)}%`, goal: `${cvr.toFixed(2)}%`, check_after_days: 14 }, experiment_metric: 'conversion_rate', page_path: r.path });
     }
     recs.push(...demoPlaybook(aov, cvr));
-    recs.sort((a, b) => (a.impact === null) - (b.impact === null) || (b.impact ?? 0) - (a.impact ?? 0));
+    // Honest money, proof and one card per problem, in short (priority.py): half the gap, nothing for "send more traffic", quilt pages in one card.
+    for (const r of recs) {
+      const sells = r.action === 'promote';
+      Object.assign(r, sells ? { impact: null, impact_formula: '' } : r.impact ? { impact: round(r.impact / 2), impact_formula: `${r.impact_formula} × half, as a fix rarely closes the whole gap` } : {});
+      r.proof = r.impact ? (r.impact >= 1000 ? 'strong' : r.impact >= 100 ? 'some' : 'weak') : null;
+      r.part_of = r.kind === 'product_leaky' && /quilt/i.test(r.title) ? 'landing_fix:/collections/quilts' : null;
+      r.top = r.impact >= 100 && !r.part_of;
+      const page = r.page_path || (/^(landing|ads_page)_/.test(r.key) ? r.key.split(':')[1] : '');
+      r.place = page === '/' ? 'home' : page.includes('/products/') || /^product_/.test(r.key) ? 'product' : page.startsWith('/collections') ? 'category' : /^playbook:(review_|delivery|install|giftable)/.test(r.key) ? 'product' : r.key === 'playbook:gift_threshold' ? 'checkout' : { funnel_step: 'checkout', search_clicks: 'search' }[r.kind] ?? 'store';
+    }
+    recs.sort((a, b) => !!a.part_of - !!b.part_of || (a.kind === 'playbook') - (b.kind === 'playbook') || b.top - a.top || (a.impact === null) - (b.impact === null) || (b.impact ?? 0) - (a.impact ?? 0));
     const status = db.cro.recStatus[store] ?? {};
     const owners = ownersOf(db, store);
     const yesterday = dayAgo(1);
@@ -1750,9 +1765,8 @@ export const routes = [
       return { ...r, rank: i + 1, status: st, status_updated_at: null, owner: o.owner ?? null, due_date: o.due_date ?? null,
         overdue: !!o.due_date && ['open', 'in_progress'].includes(st) && o.due_date <= yesterday, task: task ? taskView(task, brand) : null };
     });
-    const open = out.filter((r) => !['done', 'ignored'].includes(r.status));
     return { brand, window: { from: c[0]?.date, to: c.at(-1)?.date, base_from: null, base_to: null }, store_conversion_rate: cvr, sessions, aov, orders: sum(c, 'orders'),
-      total_open_impact: round(open.reduce((a, r) => a + (r.impact ?? 0), 0)), recommendations: out, statuses_available: true, status_error: null, owners_available: true, skipped: [], order_data: orderData,
+      recommendations: out, statuses_available: true, status_error: null, owners_available: true, skipped: [], order_data: orderData,
       tasks_available: true, tasks_error: null, people: db.cro.team };
   }],
   // Team tasks (cro/service.py team_board / assign_task / set_task_status / set_team): same shapes, kept in db.cro.tasks.
@@ -1814,7 +1828,15 @@ export const routes = [
   ['POST', '/cro/recommendations/status', ({ query, body, db }) => {
     const { store } = storeOf(query);
     if (!body.key || !['open', 'in_progress', 'done', 'ignored'].includes(body.status)) throw new DemoError(400, 'status must be one of: open, in_progress, done, ignored.', 'bad_request');
-    db.cro.recStatus[store] = { ...(db.cro.recStatus[store] ?? {}), [body.key]: body.status };
+    const note = String(body.note ?? '').trim();
+    if (body.status === 'ignored' && ['no_orders', 'payments_failed'].includes(body.key)) throw new DemoError(400, 'A payment alert cannot be ignored. It goes away by itself when payments are fine.', 'bad_request');
+    if (body.reason === 'other' && !note) throw new DemoError(400, 'Write a short note that says why.', 'bad_request');
+    if (!body.key.startsWith('claude:')) db.cro.recStatus[store] = { ...(db.cro.recStatus[store] ?? {}), [body.key]: body.status };
+    // The History (modules/cro/set_aside.py): one line per card, newest first.
+    const ignored = body.status === 'ignored';
+    const line = ignored || body.status === 'done' ? { key: body.key, title: body.title || body.key, status: body.status, reason: ignored ? IGNORE_REASONS.find((r) => r.key === body.reason)?.label ?? '' : '',
+      note: ignored ? note : '', by: 'demo', on: dayAgo(0), back_on: ignored && body.reason === 'not_now' ? dayAgo(-30) : null } : null;
+    db.cro.aside = { ...(db.cro.aside ?? {}), [store]: [...(line ? [line] : []), ...(db.cro.aside?.[store] ?? []).filter((r) => r.key !== body.key)] };
     // Marking one done follows its result as an experiment that starts today (service._track_done).
     let tracking = null;
     if (body.status === 'done' && body.track && typeof body.track === 'object') {
@@ -1833,7 +1855,7 @@ export const routes = [
         tracking = { state: 'tracking', experiment_id: row.id, until: row.end_date };
       }
     }
-    return { key: body.key, status: body.status, tracking };
+    return { key: body.key, status: body.status, tracking, history: line };
   }],
   ['POST', '/cro/recommendations/owner', ({ query, body, db }) => {
     const { store } = storeOf(query);
@@ -1869,7 +1891,7 @@ export const routes = [
     const late = recs.filter((r) => r.overdue);
     const look = [...db.cro.alerts.filter((a) => a.store === store && !a.resolved_at).slice(0, 3).map((a) => a.message),
       ...(late.length ? [`${late.length} action${late.length > 1 ? 's are' : ' is'} overdue: ${late.slice(0, 3).map((r) => `${r.title.slice(0, 70)} (${r.owner || 'no owner'}, due ${r.due_date})`).join('; ')}`] : [])];
-    const todo = recs.filter((r) => ['open', 'in_progress'].includes(r.status)).slice(0, 3);
+    const todo = recs.filter((r) => ['open', 'in_progress'].includes(r.status) && !r.part_of && r.kind !== 'playbook').slice(0, 3);
     const lines = [`*${brand === 'ridhi' ? 'Ridhi Block Print' : 'CPC'} · CRO brief · demo*`, '', '*Yesterday*', headline.replace('Yesterday: ', ''), ''];
     if (look.length) lines.push('*Needs a look*', ...look.map((x) => `• ${x}`), '');
     if (todo.length) lines.push('*Do today*', ...todo.map((r, i) => `${i + 1}. ${r.title}${r.impact ? ` · ≈ $${Math.round(r.impact).toLocaleString('en-US')}` : ''} · ${r.owner || 'no owner yet'}`), '');
@@ -1916,6 +1938,7 @@ export const routes = [
   ['GET', '/cro/goal', ({ query, db }) => ({ brand: storeOf(query).brand, monthly_revenue: db.cro.goals?.[storeOf(query).brand] ?? 0, updated_at: null })],
   // What to do now (modules/cro/decisions.py), as the server writes it: a sure one and one to look at first.
   ['GET', '/cro/decisions', ({ query, db }) => decisionsDemo(db, storeOf(query).brand)],
+  ['GET', '/cro/action-history', ({ query, db }) => ({ brand: storeOf(query).brand, rows: db.cro.aside?.[storeOf(query).store] ?? [] })],
   ['GET', '/cro/goal-pace', ({ query, db }) => goalPaceDemo(db, storeOf(query).brand)],
   // The journey's Impressions step, with Google 3 days late.
   ['GET', '/cro/journey-seen', ({ query, db }) => journeySeenDemo(db, storeOf(query).brand, query)],
@@ -2171,6 +2194,7 @@ function lpWhatChanged(week, month, sources) {
 /* ------------------------------------------------------------------ Claude's action plan (demo) */
 function adviceState(db, brand) {
   const top = [...db.cro.products[brand]].sort((a, b) => b.units30 * b.price - a.units30 * a.price)[0];
+  const away = new Set((db.cro.aside?.[STORE[brand]] ?? []).map((r) => r.key));
   return {
     brand, configured: true, status: 'ready', fresh: true, day: dayAgo(0), generated_at: db.cro.advice?.[brand] ?? hoursAgo(2), by: 'demo',
     model: 'demo', not_available: [], error: null, estimate_usd: 0.3,
@@ -2193,7 +2217,7 @@ function adviceState(db, brand) {
         { title: 'Ask happy customers for reviews', impact: 'Medium', effort: 'Low', area: 'trust', metric: 'Conversion rate',
           why: 'Reviews raise trust on product pages with few photos.', evidence: 'Demo figures: refunds stay under 3% of orders.',
           steps: ['Send a review request 10 days after delivery', 'Show the review count under each product title'] },
-      ],
+      ].map((a, i) => ({ ...a, key: `claude:demo-${i + 1}` })).filter((a) => !away.has(a.key)),
     },
   };
 }

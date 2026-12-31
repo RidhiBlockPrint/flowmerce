@@ -491,9 +491,52 @@ export function heatLevel(cvr, avg) {
     return r < 0.5 ? 0 : r < 0.85 ? 1 : r < 1.15 ? 2 : r < 1.5 ? 3 : 4;
 }
 
-/** The best weekday-hours by conversion (cells with a rate only), best first. */
-export function bestHours(cells, n = 3) {
-    return (cells ?? []).filter((c) => c.cvr !== null && c.cvr !== undefined).sort((a, b) => b.cvr - a.cvr || b.sessions - a.sessions).slice(0, n);
+/* "Best hours to sell" as a graph (owner, 30 Dec 2026): one bar per hour of the day, all chosen weekdays added up. */
+/** Which weekdays (0 = Monday) the graph adds up. */
+export const HOUR_DAYS = [
+    { key: 'all', label: 'All days', days: [0, 1, 2, 3, 4, 5, 6] },
+    { key: 'week', label: 'Mon–Fri', days: [0, 1, 2, 3, 4] },
+    { key: 'weekend', label: 'Sat–Sun', days: [5, 6] },
+];
+const HOUR_MIN_SESSIONS = 20;   // per weekday added up: the server's own limit for one weekday-hour (cro/traffic.py)
+
+/**
+ * The 24 hours of `heat` (/cro/buy-heatmap) for some weekdays: { average, hours: [{ hour, sessions, orders, value, band }] }.
+ * `value` is the conversion rate, null with too few sessions; when Shopify's hourly visits could not be read
+ * (metric "orders") it is the orders placed. `band` against the average: low (under 85%), mid, high (115% or more).
+ */
+export function hourRows(heat, days) {
+    const byOrders = heat.metric === 'orders';
+    const hours = Array.from({ length: 24 }, (_, hour) => {
+        const cells = heat.cells.filter((c) => c.hour === hour && days.includes(c.weekday));
+        const add = (k) => cells.reduce((t, c) => t + (c[k] || 0), 0);
+        const sessions = add('sessions'), orders = add('orders');
+        return { hour, sessions, orders, value: byOrders ? orders : sessions >= HOUR_MIN_SESSIONS * days.length ? (orders / sessions) * 100 : null };
+    });
+    const total = (k) => hours.reduce((t, h) => t + h[k], 0);
+    const average = byOrders ? total('orders') / 24 : total('sessions') ? (total('orders') / total('sessions')) * 100 : 0;
+    const band = (v) => (v === null || !average ? null : v / average < 0.85 ? 'low' : v / average < 1.15 ? 'mid' : 'high');
+    return { average, hours: hours.map((h) => ({ ...h, band: band(h.value) })) };
+}
+
+/**
+ * The best (`want` 1) or worst (-1) time of the day: the hour with the highest or lowest value and the hours beside it
+ * in the same band, also across midnight: { from, to, value }, `to` being the hour it ends. An hour that is only about
+ * average stands alone. null when no hour has a value, or when all are the same.
+ */
+export function hourTime(rows, want) {
+    const known = rows.filter((h) => h.value !== null);
+    if (!known.length || known.every((h) => h.value === known[0].value)) return null;
+    const top = known.reduce((a, b) => ((b.value - a.value) * want > 0 || (b.value === a.value && b.sessions > a.sessions) ? b : a));
+    const same = (h) => rows[(h + 24) % 24].band === top.band;
+    let from = top.hour, n = 1;
+    if (top.band === (want > 0 ? 'high' : 'low')) {
+        while (n < 24 && same(from - 1)) { from -= 1; n += 1; }
+        while (n < 24 && same(from + n)) n += 1;
+    }
+    const run = Array.from({ length: n }, (_, i) => rows[(from + i + 24) % 24]);
+    const add = (k) => run.reduce((t, h) => t + h[k], 0);
+    return { from: (from + 24) % 24, to: (from + n + 24) % 24, value: add('sessions') ? (add('orders') / add('sessions')) * 100 : add('orders') / n };
 }
 
 /* ------------------------------------------------------------------ drop points */
@@ -1655,22 +1698,115 @@ export function decisionsLine(d) {
     return [sure ? `${sure} thing${sure === 1 ? '' : 's'} to do now` : '', look ? `${look} to look at first` : '', wait ? `${wait} can wait` : ''].filter(Boolean).join(' · ');
 }
 
-/** The answer after the team marked one card as fixed (today, the store's day). */
-export function withFixed(d, key) {
+/** The answer after the team set one card aside (today, the store's day): `list` is fixed or ignored. */
+export function putAside(d, key, list) {
     const card = d.decisions.find((x) => x.key === key);
-    return card ? { ...d, decisions: d.decisions.filter((x) => x !== card), fixed: [{ ...card, fixed_on: d.today }, ...(d.fixed ?? [])] } : d;
+    return card ? { ...d, decisions: d.decisions.filter((x) => x !== card), [list]: [{ ...card, fixed_on: d.today }, ...(d[list] ?? [])] } : d;
 }
 
-/** The answer after a fixed card is opened again: back in its place in the list (`order`, its place on the server). */
+/** The answer after a card is opened again: back in its place in the list (`order`, its place on the server). */
 export function openAgain(d, key) {
-    const card = d.fixed?.find((x) => x.key === key);
-    if (!card) return d;
+    const list = ['fixed', 'ignored'].find((l) => d[l]?.some((x) => x.key === key));
+    if (!list) return d;
+    const card = d[list].find((x) => x.key === key);
     const { fixed_on: _day, ...open } = card;
-    return { ...d, fixed: d.fixed.filter((x) => x !== card), decisions: [...d.decisions, open].sort((a, b) => a.order - b.order) };
+    return { ...d, [list]: d[list].filter((x) => x !== card), decisions: [...d.decisions, open].sort((a, b) => a.order - b.order) };
 }
+
+/** Why a card is ignored; the server keeps the same keys (modules/cro/set_aside.py). */
+export const IGNORE_REASONS = [
+    { key: 'already_done', label: 'Already done' },
+    { key: 'not_our_brand', label: 'Not right for our brand' },
+    { key: 'not_now', label: 'Not now' },
+    { key: 'wrong_info', label: 'Wrong information' },
+    { key: 'other', label: 'Other' },
+];
+export const NOTE_MAX = 500;
+
+/** What is still missing before a card can be ignored; '' when nothing is. */
+export const ignoreProblem = (reason, note) => (!reason ? 'Choose a reason first.' : reason === 'other' && !note.trim() ? 'Write a short note first.' : '');
+
+/** The History: the server's lines, and the cards set aside before it kept lines (31 Dec 2026), which have no reason or
+ *  note. Newest first, each card once; a card that stands under To do now (`actions`: Claude's) is not history. */
+export function historyRows(kept, recs, d, actions) {
+    const open = new Set([...(d?.decisions ?? []), ...(actions ?? [])].map((x) => x.key));
+    const out = (kept ?? []).filter((r) => !open.has(r.key));
+    const seen = new Set(out.map((r) => r.key));
+    const add = (x, status, on) => { if (!seen.has(x.key)) { seen.add(x.key); out.push({ key: x.key, title: x.title, status, reason: '', note: '', by: '', on: on || null, back_on: null }); } };
+    for (const r of recs ?? []) if (r.status === 'done' || r.status === 'ignored') add(r, r.status, r.status_updated_at?.slice(0, 10));
+    for (const x of d?.fixed ?? []) add(x, 'done', x.fixed_on);
+    for (const x of d?.ignored ?? []) add(x, 'ignored', x.fixed_on);
+    return out.sort((a, b) => String(b.on ?? '').localeCompare(String(a.on ?? '')));
+}
+
+const TOP_CARDS = 5;
+/** The open checks in three groups, each in the server's order (modules/cro/priority.py): `top` is "Do these first", at most five;
+ *  `smaller` the rest; `ideas` the ones no figure of ours asks for. A check that is part of another card's problem stays away
+ *  while that card is open, unless somebody already works on it. */
+export function planGroups(recs) {
+    const open = (recs ?? []).filter((r) => r.status !== 'done' && r.status !== 'ignored');
+    const top = open.filter((r) => r.top).slice(0, TOP_CARDS);
+    const keys = new Set(open.map((r) => r.key));
+    const rest = open.filter((r) => !top.includes(r) && (!keys.has(r.part_of) || r.task || r.owner || r.status === 'in_progress'));
+    return { top, smaller: rest.filter((r) => r.kind !== 'playbook'), ideas: rest.filter((r) => r.kind === 'playbook') };
+}
+/** The six parts of the website the open checks are sorted into (owner, after the manager's yes; the server says which: priority.py). */
+export const PLACES = [
+    { key: 'home', label: 'Home page', icon: 'home' }, { key: 'category', label: 'Category pages', icon: 'overview' }, { key: 'product', label: 'Product pages', icon: 'tag' },
+    { key: 'checkout', label: 'Cart and checkout', icon: 'cart' }, { key: 'search', label: 'Search', icon: 'search' }, { key: 'store', label: 'Whole store', icon: 'store' },
+];
+/** Checks about a whole group of shoppers (a device, a source, a way to pay): the same shoppers are in the other problems too. */
+const SHARED = new Set(['device_gap', 'source_test', 'payment_method', 'cvr_drop']);
+/** Extra sales of a bucket's problems, no shopper counted twice: the separate problems together, or one shared check when that is more. */
+const moneyOf = (rows) => Math.max(rows.filter((r) => !SHARED.has(r.kind)).reduce((a, r) => a + (r.impact ?? 0), 0), ...rows.filter((r) => SHARED.has(r.kind)).map((r) => r.impact ?? 0));
+/** One bucket per part: `proven` (enough proof, also the ones in the first five) with their `money`, `smaller`, `ideas`, how many are
+ *  `overdue`, and `inside`: the other part whose open card already holds this part's problem (`part_of`). */
+export function placeBuckets(recs) {
+    const { top, smaller, ideas } = planGroups(recs);
+    const shown = new Map([...top, ...smaller].map((r) => [r.key, r]));
+    const label = (r) => PLACES.find((p) => p.key === (r?.place ?? 'store')).label;
+    const joined = (recs ?? []).filter((r) => !shown.has(r.key) && r.status !== 'done' && r.status !== 'ignored' && shown.has(r.part_of));
+    return PLACES.map((p) => {
+        const mine = (r) => (r.place ?? 'store') === p.key;
+        const proven = [...top, ...smaller.filter((r) => r.top)].filter(mine);
+        const inside = joined.filter(mine).map((r) => label(shown.get(r.part_of))).find((l) => l !== p.label) ?? null;
+        return { ...p, proven, money: moneyOf(proven), smaller: smaller.filter((r) => mine(r) && !r.top), ideas: ideas.filter(mine),
+            overdue: [...top, ...smaller, ...ideas].filter((r) => mine(r) && r.overdue).length, inside };
+    });
+}
+/** The part that is open first: the one worth the most now. */
+export const firstPlace = (recs) => placeBuckets(recs).reduce((a, b) => (b.money > a.money ? b : a)).key;
+/** Whether the store's own reports were all read. The ads check may be missing (no Meta account set): the notice above names it, the
+ *  buckets do not change for it. Its name is the one service.py gives. */
+export const storeRead = (skipped) => (skipped ?? []).every((s) => s.startsWith('ads x landing pages'));
+/** A bucket's small line. Empty says "Nothing open", not "no problem": a card may be fixed or ignored, or a report not read. */
+export function bucketLine(b, allRead) {
+    if (b.proven.length) return b.proven.length === 1 ? '1 problem' : `${b.proven.length} problems`;
+    if (b.inside) return `Counted in ${b.inside}`;
+    if (b.smaller.length || b.ideas.length) return 'Nothing proven yet';
+    return allRead ? 'Nothing open' : 'Not all data read';
+}
+export const PROOF = { strong: 'Strong proof', some: 'Some proof', weak: 'Not sure yet' };
+
+/** "31 Dec · asha · Not now · comes back 30 Jan". */
+export const historyLine = (r) => [r.on ? fmtDay(r.on) : '', r.by ? r.by.split('@')[0] : '', r.reason, r.back_on ? `comes back ${fmtDay(r.back_on)}` : ''].filter(Boolean).join(' · ');
 
 /** Who the ready message is for. */
 export const copyLabel = (x) => (x.needs_yes ? 'Copy message for the manager' : 'Copy message for the team');
+
+/** The first sentence only: the reason in one line. A sentence end inside an open quote does not count ("Sale is here! Up
+ *  to 30% off" is one heading); a quote that never closes gives the whole text, never half a heading. */
+export function firstSentence(text) {
+    const s = String(text || '').trim();
+    for (const m of s.matchAll(/[.!?]["”]?(?=\s+[A-Z]|$)/g)) {
+        const part = s.slice(0, m.index + m[0].length);
+        const count = (q) => part.split(q).length - 1;
+        if (count('"') % 2 === 0 && count('“') === count('”')) return part;
+    }
+    return s;
+}
+/** What follows the first sentence, for the fold below it ('' when there is no more). */
+export const afterFirst = (text) => String(text || '').trim().slice(firstSentence(text).length).trim();
 
 /* ------------------------------------------------------------------ shopper journey */
 /** Where shoppers leave, one entry per step that has a next one: the step's key, how many went no further, and the

@@ -51,7 +51,7 @@ test('Landing pages: the bounce explanation moved from a box on the page to the 
 });
 
 test('Site health: short card titles, the long notes behind info marks', () => {
-    assert.match(health, /title=\{<>Store speed for shoppers <InfoMark text=\{info\}\/><\/>\} sub="3 in 4 page loads get this or better"/);
+    assert.match(health, /title=\{<>Store speed for shoppers <InfoMark text=\{info\}\/><\/>\}>/);
     assert.match(health, /title=\{<>Us against the benchmark <InfoMark text=\{info\}/);
     assert.doesNotMatch(health, /Google Chrome report <InfoMark/);   // its figures are on the benchmark card
     assert.match(health, /<div style=\{TEXT\}>\{limitText\(k, limits\)\}<\/div>/);   // the limit is readable, on phones too
@@ -59,8 +59,8 @@ test('Site health: short card titles, the long notes behind info marks', () => {
     assert.match(fn('SiteHealthTab'), /<div className="layout-grid">\s*<Benchmark b=\{d\.benchmark\}/);
     for (const cell of [/data-label="Us">\{[^\n]*benchFigure\(r\.key, r\.us\)/, /data-label="Good is"[^\n]*goodIs\(r\.key, limits\)/, /data-label="Best competitor"[^\n]*benchFigure\(r\.key, r\.best\)[^\n]*bestNames\(r\.best_names\)/, /data-label="Our place"[^\n]*placeText\(r\)/, /data-label="Result"[^\n]*rate\.label/]) assert.match(health, cell);
     // speed figures count page loads, not sessions (site_health.py *_view_count; Google's are per page load too)
-    assert.match(health, /\{pct\(m\.good_share, 0\)\} of page loads good/);
-    assert.match(health, /sub="3 in 4 page loads get this or better"/);
+    assert.match(health, /\{pct\(m\.good_share, 0\)\} good/);
+    assert.match(health, /Real page loads recorded by Shopify: what 3 in 4 page loads get or better\. "92% good" means 92% of page loads/);
     assert.doesNotMatch(health.replace(/\/\*[\s\S]*?\*\//g, ''), /[Ss]essions|[Vv]isits? /);   // the code, not its comments
     assert.match(fn('SiteHealthTab'), /for 3 in 4 phone page loads\./);
     const s = fn('SearchCard');
@@ -120,9 +120,9 @@ test('Customer interest, Homepage ideas, Competitors and Team tasks: the long le
 });
 
 test('Action plan, Experiments and Change log: one short line each, the how behind the info mark', () => {
-    assert.match(fn('RecommendationsTab'), /biggest impact first <InfoMark text="Impacts are estimates to rank the list \(mostly sessions × conversion rate gap × average order/);
+    assert.match(fn('RecommendationsTab'), /Most extra sales first, last 28 days <InfoMark text=\{`Figures from [^`]*an estimate of extra sales if a fix closes half of the gap, not a promise/);
     assert.doesNotMatch(fn('RecommendationsTab'), /<div className="muted xs">Impacts are estimates/);
     assert.match(fn('ChangeLogTab'), /\{canChange \? <Card title=\{<>Log a store change <InfoMark /);
     assert.match(fn('ExperimentsTab'), /Each test vs the same days just before it <InfoMark text="Each test is compared with the same number of days/);
-    assert.match(fn('MorningBrief'), /sub="Yesterday, what needs a look, today's actions"/);
+    assert.match(fn('MorningBrief'), /<Card title="Morning brief"\s/);
 });
