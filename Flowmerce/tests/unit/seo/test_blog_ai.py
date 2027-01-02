@@ -378,7 +378,7 @@ def test_the_six_hour_rule_approves_and_keeps_it_hidden(blog_env, users, monkeyp
     assert autopilot.enforce_deadlines(at - timedelta(hours=5)) == 1                       # inside the last 6 hours
     b = get("SELECT * FROM articles WHERE id = ?", a["id"])
     assert b["status"] == "approved" and not b["shopify_published"]
-    assert "Publishing still needs a reviewer" in get("SELECT message FROM content_schedule WHERE id = ?", e["id"])["message"]
+    assert "Publishing still needs a person" in get("SELECT message FROM content_schedule WHERE id = ?", e["id"])["message"]
     assert not all_rows("SELECT id FROM publish_requests WHERE article_id = ? AND status = 'published'", a["id"])
 
 

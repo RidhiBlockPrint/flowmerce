@@ -4,14 +4,16 @@
  * panel draws where. Nothing here changes the object it is given.
  */
 import { fmtDay } from './format.js';
+import { hasWords } from './instagram.js';
 
 /** Where the two links are pasted: the clips' folder and the final cut. */
 const LINK_STAGES = ['shoot', 'editing'];
 /** Where the pack's words are read, changed and copied; once posted only its links and reply are still of use. */
 const PACK_STAGES = ['verification', 'post'];
 const AFTER_POSTING = ['posted', 'finished'];
-/** What the panel no longer asks for while the links are pasted: Flowmerce writes them with the pack. */
-const LATER_IN_THE_PACK = ['assets', 'audio', 'alt_text'];
+/** What the panel no longer asks for while the links are pasted: Flowmerce writes them with the pack; an editing prompt
+ * is optional, so its empty box waits in the full post. */
+const NOT_ASKED_BY_THE_LINKS = ['assets', 'edit_prompts', 'audio', 'alt_text'];
 
 const isOn = (pack) => Boolean(pack?.available);
 export const takesLinks = (pack, stage) => isOn(pack) && LINK_STAGES.includes(stage);
@@ -21,10 +23,13 @@ export const showsPack = (pack, stage) => isOn(pack) && [...PACK_STAGES, ...AFTE
 /** The post's boxes the pack draws itself at this stage. */
 export const packBoxes = (pack, stage) => (showsWords(pack, stage) ? Object.values(pack.boxes) : []);
 
+/** The boxes the links never hide: those somebody typed in, and editing prompts that are written (the editor needs them). */
+export const keptBesideLinks = (post, unsaved) => (hasWords(post.edit_prompts) ? [...unsaved, 'edit_prompts'] : unsaved);
+
 /** The fields the panel still draws by itself. A field somebody typed in stays while the links are pasted; at the check
  * and at posting the pack draws its own boxes, typed words included. */
 export function besidePack(fields, pack, stage, typed) {
-    if (takesLinks(pack, stage)) return fields.filter((f) => !LATER_IN_THE_PACK.includes(f) || typed.includes(f));
+    if (takesLinks(pack, stage)) return fields.filter((f) => !NOT_ASKED_BY_THE_LINKS.includes(f) || typed.includes(f));
     const drawn = [...packBoxes(pack, stage), ...(showsWords(pack, stage) && pack.final_cut ? ['assets'] : [])];
     return fields.filter((f) => !drawn.includes(f));
 }

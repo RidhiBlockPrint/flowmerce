@@ -47,7 +47,7 @@ from flowmerce.modules.instagram.config import content_engine_on, set_instagram_
 from flowmerce.modules.instagram.service import InputError
 from flowmerce.modules.seo.integrations import claude
 from flowmerce.modules.seo.integrations.claude_search import SearchAnswer
-from flowmerce.modules.seo.services import ai_budget
+from flowmerce.modules.seo.services import ai_budget, market_study
 from flowmerce.modules.seo.util import HttpError
 from flowmerce.modules.shipping.supabase import SupabaseClient, SupabaseError
 
@@ -406,13 +406,30 @@ def test_a_page_that_refuses_to_be_read_proves_nothing(
     assert any("own figures" in n for n in db.week["notes"])
 
 
+def test_a_page_not_read_and_a_finding_not_proven_are_both_named(
+    ai: FakeClaude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def page(url: str) -> FileRead:
+        if url == BRAND_PAGE:
+            return FileRead("refused", url, "No robots")
+        return FileRead("read", url, "", PAGES[url])
+
+    monkeypatch.setattr(engine_study, "read_file", page)
+    ai.quote = "words the page about suppers never says"
+    found = engine_study.study(date(2027, 1, 4), ["Garnet Hill"], [], [])
+    assert found.findings == {}
+    why = {d["what"]: d["why"] for d in found.dropped}
+    assert why[BRAND_PAGE] == "No robots"
+    assert why["Smaller suppers"] == "The page does not say it."
+
+
 def test_only_links_the_search_returned_are_opened() -> None:
     made_up = "https://made.up/page"
     plain = "http://plain.example/page"
     answer = SearchAnswer(
         f"See {made_up} and {TREND_PAGE}", {TREND_PAGE: "", plain: ""}, [plain, made_up]
     )
-    assert engine_study._links(answer) == [TREND_PAGE]
+    assert market_study.links(answer) == [TREND_PAGE]
 
 
 def test_the_study_of_brands_may_fail_and_the_rest_goes_on(db: EngineDb, ai: FakeClaude) -> None:

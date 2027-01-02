@@ -15,7 +15,7 @@ const tomorrowTen = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.
 
 /**
  * Schedule (or publish now) one approved blog, from wherever it is shown. Makes the publish request; a person who may
- * authorize their own request (an admin) can authorize it in the same step by typing PUBLISH. Once authorized, a schedule
+ * authorize publishing can authorize it in the same step by typing PUBLISH. Once authorized, a schedule
  * goes to Shopify HIDDEN with the chosen time as its publish date, and Shopify shows it then. Until then the blog stays
  * in Flowmerce.
  */
@@ -26,7 +26,7 @@ export function ScheduleBlogDialog({ article, onClose, onDone }) {
     const [mode, setMode] = useState('schedule');
     const [when, setWhen] = useState(tomorrowTen);
     const [note, setNote] = useState('');
-    const [now, setNow] = useState(me.user.role === 'admin' && can('publish:authorize'));
+    const [now, setNow] = useState(can('publish:authorize'));
     const [typed, setTyped] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -39,7 +39,7 @@ export function ScheduleBlogDialog({ article, onClose, onDone }) {
         try {
             req = await api.post(`/articles/${article.id}/publish-request`, { mode, publish_at: at ? at.toISOString() : null, note });
             if (!now) {
-                toast.ok(mode === 'schedule' ? `Scheduled for ${fmtZoned(at.toISOString())}. A reviewer authorizes it in Publishing; then it goes to Shopify hidden until that time.` : 'Publish request sent to reviewers.');
+                toast.ok(mode === 'schedule' ? `Scheduled for ${fmtZoned(at.toISOString())}. Once authorized in Publishing, it goes to Shopify hidden until that time.` : 'Publish request made. It waits in Publishing to be authorized.');
                 onDone();
                 return;
             }
@@ -74,10 +74,10 @@ export function ScheduleBlogDialog({ article, onClose, onDone }) {
               : <>Once authorized, it goes live on {brand.name} straight away.</>}
         </div></div>
         <Field label="Note for the approver"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional"/></Field>
-        {me.user.role === 'admin' && can('publish:authorize') ? (<label className="row small" style={{ gap: 8, alignItems: 'flex-start' }}>
+        {can('publish:authorize') ? (<label className="row small" style={{ gap: 8, alignItems: 'flex-start' }}>
             <input type="checkbox" checked={now} onChange={(e) => setNow(e.target.checked)}/>
-            <span>Authorize it now as well (you are an admin). Otherwise it waits in Publishing for a reviewer.</span>
-          </label>) : <div className="small muted">A reviewer authorizes it in Publishing.</div>}
+            <span>Authorize it now as well. Otherwise it waits in Publishing until someone authorizes it.</span>
+          </label>) : <div className="small muted">It waits in Publishing until someone authorizes it.</div>}
         {now ? <Field label="Type PUBLISH to authorize"><input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off"/></Field> : null}
         {!me.livePublishing && now ? <div className="callout warn"><Icon name="lock"/><div className="small">Live publishing is switched off on this server, so authorizing will be refused and nothing is sent to Shopify. The request is still made.</div></div> : null}
         {error ? <div className="callout crit" role="alert"><Icon name="alert"/>{error}</div> : null}

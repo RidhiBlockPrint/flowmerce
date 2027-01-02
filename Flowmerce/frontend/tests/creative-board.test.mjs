@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { boardChangeable, changeOf, dueNote, moveLabel, needsLine, openStage, PAGE } from '../src/lib/creativeBoard.js';
+import { boardChangeable, changeOf, dueNote, moveLabel, needsLine, openStage, PAGE, testNote } from '../src/lib/creativeBoard.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const board = read('../src/components/creativeBoard.jsx');
@@ -72,6 +72,29 @@ test('one request for the board, one more only while Idea is open, one for a bri
 
 test('no money on the board or the brief', () => {
     for (const code of [board, brief]) assert.doesNotMatch(code, /fmtMoney|roas|purchases|spend|revenue/i);
+});
+
+test('a fix is labelled as one, started as one, and its brief says what is lacking', () => {
+    assert.match(board, /i\.fix \? \['Fix this ad', 'warn'\] : IDEA_KIND/);
+    assert.match(board, /\.\.\.\(idea\.fix \? \{ fix: \{\} \} : \{\}\)/);
+    assert.match(board, /more\.data\?\.moreFixes \?/);
+    assert.match(brief, /\{b\.fix \? <FixPart fix=\{b\.fix\}\/> : null\}/);
+    assert.match(brief, /Why remake it[\s\S]{0,200}Learn from/);
+});
+
+test('where a test stands, from the last day before its answer to the winner', () => {
+    const at = (stage, answerFrom = null) => testNote({ stage, answerFrom }, '2026-12-31');
+    assert.deepEqual(at('testing', '2027-01-01'), ['Testing: earliest answer on 1 Jan', 'info']);
+    assert.deepEqual(at('testing', '2026-12-31'), ['Testing: no answer yet', 'info']);
+    assert.deepEqual(at('testing'), ['Testing: no answer yet', 'info']);
+    assert.deepEqual(['passed', 'failed', 'winner', 'unclear', 'early'].map((s) => at(s)[0]), ['Passed its test', 'Did not pass', 'Winner', 'Unclear', 'Too early']);
+    assert.equal(testNote(null, '2026-12-31'), null);
+    assert.equal(testNote(undefined, '2026-12-31'), null);
+});
+
+test('the brief shows the test only when the server sends one, and says why words wait for somebody else', () => {
+    assert.match(brief, /\{c\.test \? <TestPlan/);
+    assert.match(brief, /disabled=\{locked \|\| changed \|\| Boolean\(c\.approveNote\)\}/);
 });
 
 test('the weekly plan task opens the board only while it is on', () => {

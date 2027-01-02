@@ -22,7 +22,10 @@ FPS: Final = 30
 BEATS_A_BAR: Final = 4
 # Tempos whose beat is a whole number of frames at 30 a second (20, 18 and 15).
 TEMPOS: Final = (90, 100, 120)
-LENGTHS: Final = (15, 20, 30)
+USUAL_LENGTHS: Final = (15, 20, 30)
+# Owner, 30 Dec 2026: a Reel of at least 21 seconds, so its bars are rounded up, never down.
+DAY_PLAN_LENGTH: Final = 21
+LENGTHS: Final = tuple(sorted((*USUAL_LENGTHS, DAY_PLAN_LENGTH)))
 DEFAULT_TEMPO: Final = 100
 DEFAULT_LENGTH: Final = 20
 CARD: Final = "card"
@@ -61,10 +64,19 @@ class Grid:
 
 
 def grid(seconds: int, bpm: int) -> Grid:
-    """The whole bars nearest to the length asked for; a tie takes the shorter reel."""
+    """The whole bars nearest to the length asked for; a tie takes the shorter reel. The day plan's
+    length is a least length: it takes the next whole bar."""
     if bpm not in TEMPOS or seconds not in LENGTHS:
-        raise ValueError("Choose 15, 20 or 30 seconds and 90, 100 or 120 beats a minute.")
-    return Grid(bpm, max(1, math.ceil(seconds * bpm / 60 / BEATS_A_BAR - 0.5)))
+        raise ValueError(f"Choose {one_of(LENGTHS)} seconds and {one_of(TEMPOS)} beats a minute.")
+    bars = seconds * bpm / 60 / BEATS_A_BAR
+    at_least = seconds == DAY_PLAN_LENGTH
+    return Grid(bpm, max(1, math.ceil(bars if at_least else bars - 0.5)))
+
+
+def one_of(choices: tuple[int, ...]) -> str:
+    """The choices as words: "15, 20 or 30"."""
+    *first, last = map(str, choices)
+    return f"{', '.join(first)} or {last}" if first else last
 
 
 def frame_at(seconds: float) -> int:

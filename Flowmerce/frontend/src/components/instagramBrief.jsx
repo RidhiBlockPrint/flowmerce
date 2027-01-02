@@ -193,7 +193,8 @@ function Brief({ post, data, canAsk, onDone }) {
 
 const versionText = (v) => `Version ${v.version}, ${fmtDateTime(v.finished_at)}${v.change ? `: ${v.change}` : ''}`;
 
-/** Copy for Claude, Download and Print. Paper shows only the brief: it is drawn into the page body while printing. */
+/** Copy for Claude, Download and Print; with the day plan on (owner, 29 Dec 2026) first of all Copy for Higgsfield, the
+ * same edit as a prompt for its footage editor. Paper shows only the brief: it is drawn into the page body while printing. */
 function Take({ title, brief }) {
     const toast = useToast();
     const [printing, setPrinting] = useState(false);
@@ -201,8 +202,14 @@ function Take({ title, brief }) {
         try { await navigator.clipboard.writeText(brief.text); toast.ok('Brief copied. Paste it to Claude, with the clips in its folder.'); }
         catch { toast.error(new Error('The browser did not allow copying. Use Download instead.')); }
     };
+    const forHiggsfield = async () => {
+        try { await navigator.clipboard.writeText(brief.higgsfield); toast.ok('Prompt copied. Paste it into Higgsfield, with the clips and the music.'); }
+        // Download saves the editor's brief, which is not the text for Higgsfield.
+        catch { toast.error(new Error('The browser did not allow copying. Allow copying for this page, then press Copy for Higgsfield again.')); }
+    };
     return (<div className="row-wrap" style={{ gap: 6 }}>
-      <Button size="sm" variant="primary" icon="copy" onClick={copy}>Copy for Claude</Button>
+      {brief.higgsfield ? <Button size="sm" variant="primary" icon="copy" onClick={forHiggsfield}>Copy for Higgsfield</Button> : null}
+      <Button size="sm" variant={brief.higgsfield ? undefined : 'primary'} icon="copy" onClick={copy}>Copy for Claude</Button>
       <Button size="sm" icon="download" onClick={() => saveText(briefFileName(title, brief.version), brief.text)}>Download</Button>
       <Button size="sm" icon="sheet" onClick={() => setPrinting(true)}>Print</Button>
       {printing ? <OnPaper className="ig-eb-paper" onDone={() => setPrinting(false)}><h1>Edit brief: {title}</h1><Rows rows={brief.rows}/></OnPaper> : null}

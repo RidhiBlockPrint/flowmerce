@@ -41,15 +41,16 @@ class MakerError(ValueError):
 
 
 def team(workspace_id: str | None) -> list[Person]:
-    """The people of Settings → Team, by name: {"id", "name", "active"}. Empty, and logged, when
-    the sign-in table is not set up here or does not answer."""
+    """The people of Settings → Team, by name: {"id", "name", "active", "deleted"}. Deleted
+    people are kept for the ads they made. Empty, and logged, when the sign-in table is not set up
+    here or does not answer."""
     from ..seo import accounts_store
     from ..seo.config import config
 
     if not (config.identity_url and config.identity_secret_key):
         log.info("Creative makers: the sign-in table is not set up here, so no team list.")
         return []
-    params = {"select": "id,name,is_active", "order": "name.asc"}
+    params = {"select": "id,name,email,is_active", "order": "name.asc"}
     if workspace_id:
         params["workspace_id"] = f"eq.{workspace_id}"
     try:
@@ -58,7 +59,12 @@ def team(workspace_id: str | None) -> list[Person]:
         log.warning("Creative makers: could not read the team (%s).", exc)
         return []
     return [
-        {"id": str(r["id"]), "name": str(r.get("name") or ""), "active": bool(r.get("is_active"))}
+        {
+            "id": str(r["id"]),
+            "name": str(r.get("name") or ""),
+            "active": bool(r.get("is_active")),
+            "deleted": accounts_store.is_deleted(r),
+        }
         for r in rows
         if r.get("id")
     ]
@@ -140,7 +146,7 @@ def checked_person(person_id: str | None, people: list[Person]) -> str | None:
     if not person_id:
         return None
     found = next((p for p in people if p["id"] == str(person_id)), None)
-    if found is None:
+    if found is None or found.get("deleted"):
         raise MakerError("That person is not in Settings → Team: add them there first.")
     if not found["active"]:
         raise MakerError(

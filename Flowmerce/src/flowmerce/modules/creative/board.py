@@ -20,6 +20,8 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from .agent_facts import FRESH
+
 BRIEF, MAKING, REVIEW, LIVE, DROPPED = "brief", "making", "review", "live", "dropped"
 STAGES = (BRIEF, MAKING, REVIEW, LIVE, DROPPED)
 MOVES: dict[str, tuple[str, ...]] = {
@@ -109,17 +111,25 @@ def ideas(
     the saved ideas nobody started. `used`: ideas that already have an ad or were dropped."""
     started = {str(c["source_id"]) for c in cards if c["source"] == CONCEPT} | set(used)
     weekly = [
-        _idea("plan", str(i["id"]), i["title"], i["concept"], i.get("why"))
+        _idea("plan", str(i["id"]), i["title"], i["concept"], why_now(i) or i.get("why"))
         | {"problems": list(i.get("claimProblems") or [])}
         for i in plan
         if i["status"] == "open" and i.get("concept")
     ]
     saved = [
-        _idea(CONCEPT, str(c["id"]), c.get("title"), c, None)
+        _idea(CONCEPT, str(c["id"]), c.get("title"), c, why_now(c))
         for c in concepts
         if str(c["id"]) not in started
     ]
     return weekly + saved
+
+
+def why_now(idea: Row) -> str | None:
+    """Why a fresh idea is worth making now, marked as not tested yet (agent_facts.fresh_line); None
+    for an idea that rests on our own ads."""
+    evidence = idea.get("evidence")
+    lines = evidence if isinstance(evidence, list) else []
+    return next((without_money(e) for e in lines if str(e).startswith(FRESH)), None)
 
 
 def _idea(source: str, source_id: str, title: Any, concept: Row, why: Any) -> dict[str, Any]:
@@ -134,20 +144,19 @@ def _idea(source: str, source_id: str, title: Any, concept: Row, why: Any) -> di
 
 
 def next_versions(
-    winners: Iterable[Row], cards: Iterable[Row], saved: Mapping[str, Row]
+    winners: Iterable[Row],
+    cards: Iterable[Row],
+    saved: Mapping[str, Row],
+    fixing: Iterable[str] = (),
 ) -> list[dict[str, Any]]:
     """One suggested next version per winning creative, the most urgent winner first: the first
     file of its brief that is not in Meta, not begun on the brief pages and not on the board. No
-    Christmas version and no new version of a Christmas ad (decision 4; Winners can still start
-    one), nothing for a creative with a version in work, and nothing for an ad that did not win
-    itself, unless the media buyer picked it by hand (owner, 22 Dec 2026: CR58)."""
+    live offer version (type "christmas") and no new version of a Christmas ad (decision 4;
+    Winners can still start one), nothing for a creative with a version in work, and nothing for
+    an ad that did not win itself, unless the media buyer picked it by hand (owner, 22 Dec 2026:
+    CR58). `fixing`: the creatives a fix is suggested for already."""
     cards = list(cards)
-    on_board = {str(c["source_id"]) for c in cards}
-    busy = {
-        str((c.get("brief") or {}).get("creative"))
-        for c in cards
-        if c["source"] == VERSION and c["stage"] in IN_WORK
-    }
+    on_board, busy = _on_board(cards), _in_work(cards) | set(fixing)
     out: list[dict[str, Any]] = []
     for w in sorted(winners, key=lambda w: w["priority"]):
         if w.get("cross") or w.get("sale_only") or w["creative"] in busy or _for_christmas(w):
@@ -159,6 +168,19 @@ def next_versions(
             out.append(suggestion(w, row))
             busy.add(w["creative"])
     return out
+
+
+def _on_board(cards: Iterable[Row]) -> set[str]:
+    return {str(c["source_id"]) for c in cards}
+
+
+def _in_work(cards: Iterable[Row]) -> set[str]:
+    """The creatives with a version somebody is working on."""
+    return {
+        str((c.get("brief") or {}).get("creative"))
+        for c in cards
+        if c["source"] == VERSION and c["stage"] in IN_WORK
+    }
 
 
 def _for_christmas(w: Row) -> bool:
@@ -173,6 +195,52 @@ def _free(row: Row, on_board: set[str], saved: Mapping[str, Row]) -> bool:
         and begun == "todo"
         and row["item_id"] not in on_board
     )
+
+
+# ------------------------------------------------------------------ fixes (CREATIVE_FIX_ADS)
+def next_fixes(
+    ads: Iterable[Row], blocks: Mapping[str, Row], cards: Iterable[Row], saved: Mapping[str, Row]
+) -> list[dict[str, Any]]:
+    """One suggested fix per ad worth fixing (`ads`, the most urgent first, of diagnosis.py), made
+    from its block (`blocks`, by ad). Nothing for a creative with a version in work or for a
+    Christmas ad, as for winners; Winners can still start those."""
+    cards = list(cards)
+    busy = _in_work(cards)
+    out: list[dict[str, Any]] = []
+    for ad in ads:
+        w = blocks.get(ad["adId"])
+        if w is None or not may_suggest_fix(w) or w["creative"] in busy:
+            continue
+        row = fix_row(w, ad["fix"], cards, saved)
+        if row is not None:
+            out.append(suggestion(w, row) | {"why": None, "fix": ad["fix"]})
+            busy.add(w["creative"])
+    return out
+
+
+def may_suggest_fix(w: Row | None) -> bool:
+    """Whether a fix of this ad may be suggested: it can be remade and is not a Christmas ad."""
+    return w is not None and not _for_christmas(w)
+
+
+def fix_row(
+    w: Row, fix: Row, cards: Iterable[Row], saved: Mapping[str, Row]
+) -> dict[str, Any] | None:
+    """The first change that mends the ad and that nobody has begun."""
+    on_board = _on_board(cards)
+    free = {r["type"]: dict(r) for r in reversed(w["rows"]) if _free(r, on_board, saved)}
+    return next((free[t] for t in fix["changes"] if t in free), None)
+
+
+def fix_in_work(cards: Iterable[Row], copies: Iterable[str]) -> Row | None:
+    """The fix of this ad, or of a copy of it, that somebody is working on."""
+    ids = set(copies)
+    return next((c for c in cards if c["stage"] in IN_WORK and _fixes(c, ids)), None)
+
+
+def _fixes(card: Row, ids: set[str]) -> bool:
+    brief = card.get("brief") or {}
+    return bool(brief.get("fix")) and (brief.get("ad") or {}).get("id") in ids
 
 
 def suggestion(w: Row, row: Row) -> dict[str, Any]:
@@ -251,6 +319,8 @@ def version_brief(w: Row, row: Row, photos: list[dict[str, Any]]) -> dict[str, A
         "fileName": row["file_name"],
         "landingPage": w.get("landing_page"),
         "offer": w.get("live_offer"),
+        # For the media buyer (test_plan.py); cards.py never sends it with the brief.
+        "whereToTest": w.get("where_to_test"),
     }
 
 
@@ -285,7 +355,7 @@ def concept_brief(concept: Row, kind: str) -> dict[str, Any]:
         "ad": None,
         "product": None,
         "photos": [],
-        "why": None,
+        "why": why_now(concept),
         "needs": None,
         "sizes": NEW_SIZES[kind],
         "fileName": None,

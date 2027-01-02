@@ -135,6 +135,28 @@ def edit_brief_on() -> bool:
     return on and content_page_on() and stage_panel_on()
 
 
+def day_plan_on() -> bool:
+    """The 2-day carousel and the 3-day Reel (owner, 29 Dec 2026; plan:
+    docs/plans/instagram-day-plan.md): step dates count working days, every writer writes for the
+    same reader, a carousel gets picture prompts for Higgsfield or Gemini, a Reel's edit brief has a
+    21-second length and a prompt for Higgsfield, and a post can be given a time from the store's
+    own visits. It spends nothing and sends nothing anywhere. Off until INSTAGRAM_DAY_PLAN=on.
+    Switched off, the new parts leave the screens; step dates set meanwhile stay as they are."""
+    on = (os.environ.get("INSTAGRAM_DAY_PLAN") or "").strip().lower() in SWITCH_ON_WORDS
+    return on and calendar_on()
+
+
+def work_page_on() -> bool:
+    """Instagram > Work in place of Today, Edit and Remove on every post and idea, and the props
+    lists (owner, 29 Dec 2026; plan: docs/plans/instagram-work-page.md). It spends nothing. Off
+    until INSTAGRAM_WORK_PAGE=on, and only while INSTAGRAM_CALENDAR is on too. The stock beside a
+    product also needs new-database-sql/instagram_prop_stock.sql. Switched off, Today is back and
+    the buttons leave; posts and ideas removed meanwhile stay hidden until somebody brings them
+    back."""
+    on = (os.environ.get("INSTAGRAM_WORK_PAGE") or "").strip().lower() in SWITCH_ON_WORDS
+    return on and calendar_on()
+
+
 def gift_orders_on() -> bool:
     """Instagram > Gift orders, TEST ONLY (owner, 21 Dec 2026; plan:
     docs/plans/instagram-gift-orders.md): the social media team makes a gift order for a round, as

@@ -11,6 +11,7 @@ import json
 import pytest
 
 from flowmerce.modules.seo import permissions
+from flowmerce.modules.seo.api import _tasks_for
 from flowmerce.modules.seo.app import create_app
 from flowmerce.modules.seo.db import all_rows, now, run
 from flowmerce.modules.seo.services.home import REPORTS_NOTE, metric_window
@@ -101,6 +102,13 @@ def test_operator_sees_every_kind_of_approval(app, approvals_seed):
     mine = {a["kind"] for a in body["approvals"] if a["title"].startswith("Home test")}
     # An administrator can decide topics, review content and authorize publishing (even a request raised by someone else).
     assert mine == {"topic", "review", "authorize"}
+
+
+def test_the_requester_is_reminded_to_authorize_their_own_request(users, approvals_seed):
+    # SEO & Blog at Full authorizes its own requests (owner, 31 Dec 2026), so they are on that person's list too.
+    run("UPDATE publish_requests SET requested_by = ? WHERE id = ?", users["seo_manager"]["id"], approvals_seed["req"])
+    mine = [t["title"] for t in _tasks_for(users["seo_manager"]) if t["kind"] == "authorize"]
+    assert "Home test home-test-publish" in mine
 
 
 def test_approvals_carry_links_not_actions(app, approvals_seed):

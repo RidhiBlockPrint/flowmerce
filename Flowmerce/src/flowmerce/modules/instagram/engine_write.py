@@ -26,6 +26,7 @@ from ..ads import claims_guard
 from ..seo.config import config as seo_config
 from ..seo.integrations import claude
 from . import engine_budget
+from .config import day_plan_on
 from .engine_checks import MonthPlan
 from .week_plan import IdeaDay
 
@@ -159,8 +160,25 @@ here.
 - Never put the owner's or team's family, children or private life in it, and never invent a \
 person, a memory, a recipe or a quote.
 - Never use the name of a protected event (say "the big game", "awards night") or of another brand.
-- Every cloth, napkin and quilt seen is one of the store's own products. No AI pictures, no paid \
-creators."""
+- Every cloth, napkin and quilt seen is one of the store's own products. {_pictures_rule()}"""
+
+
+# Owner, 29 Dec 2026: who every idea, script and caption is for. It says what she stops for, never
+# her age or her money, and the words the guide forbids ("luxury", "premium") stay forbidden.
+AUDIENCE: Final = """Who it is for: women of 50 to 65 in the United States, and others over 35, \
+who keep a home they are proud of and pay more for things that are well made. Write and show what \
+she would stop for: a table set for family or friends, a bed made with care; calm, tidy and real. \
+Never say her age or her money, and never talk down to her."""
+_NO_AI: Final = "No AI pictures, no paid creators."
+# Owner, 29 Dec 2026 ("in-house first"), in place of no AI pictures at all.
+_IN_HOUSE_FIRST: Final = """Plan every picture so the team can shoot it at home; only a picture \
+that cannot be shot there may be made with AI, from the product's real photos, and it is posted \
+with Instagram's AI label on. No paid creators."""
+
+
+def _pictures_rule() -> str:
+    """How pictures are made, and while the day plan is on, who everything is written for."""
+    return f"{_IN_HOUSE_FIRST}\n- {AUDIENCE}" if day_plan_on() else _NO_AI
 
 
 def _prompt(m: Material) -> str:

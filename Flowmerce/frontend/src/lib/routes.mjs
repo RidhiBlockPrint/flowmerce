@@ -131,6 +131,8 @@ export const NAV = [
         { to: '/creative', tab: 'competitor-ads', label: 'Competitor ads', icon: 'eye', switch: 'creativeCompetitorAds' },
         // Why people buy, from the stores' reviews (owner, 22 Dec 2026); hidden while CREATIVE_REVIEWS is off.
         { to: '/creative', tab: 'reviews', label: 'Customer words', icon: 'users', switch: 'creativeReviews' },
+        // The Google ads' own lines (owner, 31 Dec 2026): hidden while CREATIVE_GOOGLE is off.
+        { to: '/creative', tab: 'google', label: 'Google', icon: 'search', switch: 'creativeGoogle' },
         { to: '/creative', tab: 'products', label: 'Product context', icon: 'sheet' },
         // The media buyer's sheets, Phase 2 (owner, 9 Dec 2026): one row per new file to make.
         { to: '/creative', tab: 'vbriefs', label: 'Video briefs', icon: 'video', switch: 'creativeBriefs' },
@@ -142,7 +144,9 @@ export const NAV = [
     // Instagram (owner, 17 Dec 2026; docs/plans/instagram-calendar.md): every post goes Idea → Script → Shoot → Editing →
     // Verification → Post. The whole module, its entry included (`switch`), is hidden while INSTAGRAM_CALENDAR is off.
     { id: 'instagram', kind: 'module', label: 'Instagram', to: '/instagram', icon: 'calendar', blurb: 'Post calendar and the work behind it', switch: 'instagramCalendar', items: [
-        { to: '/instagram', tab: 'today', label: 'Today', icon: 'tasks', switch: 'instagramCalendar' },
+        // Owner, 29 Dec 2026 (docs/plans/instagram-work-page.md): Today becomes Work, at the same address.
+        { to: '/instagram', tab: 'today', label: 'Today', icon: 'tasks', switch: 'instagramCalendar', retiredBy: 'instagramWorkPage' },
+        { to: '/instagram', tab: 'today', label: 'Work', icon: 'tasks', switch: 'instagramWorkPage' },
         { to: '/instagram', tab: 'calendar', label: 'Calendar', icon: 'calendar', switch: 'instagramCalendar' },
         // Owner, 21 Dec 2026 (docs/plans/instagram-content-board.md): one Content board in place of the four below.
         { to: '/instagram', tab: 'content', label: 'Content', icon: 'workspace', switch: 'instagramContent' },

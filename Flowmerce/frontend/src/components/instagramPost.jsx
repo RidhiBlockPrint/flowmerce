@@ -10,6 +10,8 @@
  *                  opens (GET /api/instagram/posts/<id>); each save answers with the fresh post, so nothing is read twice.
  *                  The products list loads only when "Add product" is pressed; "Best-sellers" (instagramBestSellers.jsx;
  *                  owner, 18 Dec 2026) lists the brand's products by units sold, also only when pressed.
+ *                  While INSTAGRAM_DAY_PLAN is on (owner, 29 Dec 2026): "Suggest a time" under the date, and on a
+ *                  carousel the folded picture prompts (instagramDayPlan.jsx); each asks only when pressed.
  *   NewPostDialog  "Put in calendar": brand, title, format, purpose, pillar, date and time (in the store's own zone);
  *                  the server counts the six steps' dates back from it.
  * Every save carries the version it was read at, so a change someone else made first is never overwritten: the
@@ -21,7 +23,9 @@ import { api, useApi } from '../lib/api';
 import { useApp, useChangeable } from '../lib/app';
 import { fmtDateTime, fmtDay } from '../lib/format';
 import { STATE_LABEL, STEP_LABEL, FLAG_LABEL, FLAG_TONE, IG_ROWS, changedFields, footageLinks, historyText, labelOf, newId, personName, postTimes, stepHref, storeDateTime, storyFramesToSend } from '../lib/instagram';
+import { canSuggestTime, hasPicturePrompts } from '../lib/instagramDayPlan';
 import { BestSellers } from './instagramBestSellers';
+import { PicturePrompts, SuggestTime } from './instagramDayPlan';
 import { PostLinkButton } from './instagramSales';
 import { Dialog, Drawer, useToast } from './overlays';
 import { BrandTag, Button, ErrorState, Field, LoadingBlock, Paged, Pill } from './ui';
@@ -38,6 +42,7 @@ export const WORDS = [
     ['cta', 'Call to action', 300, 1],
     ['hashtags', 'Hashtags (at most 5)', 500, 1],
     ['pinned_comment', 'Pinned comment', 1000, 2],
+    ['edit_prompts', 'Editing prompts (one for each shot or slide)', 10000, 6],
     ['audio', 'Audio', 300, 1],
     ['alt_text', 'Alt text', 1000, 2],
     ['notes', 'Notes for the team', 5000, 3],
@@ -224,9 +229,11 @@ function PostFields({ page, zone, canChange, save }) {
         <ListSelect label="Purpose" kind="purpose" lists={page.lists} value={draft.purpose} disabled={ro} onChange={(v) => set('purpose', v)}/>
         <ListSelect label="Pillar" kind="pillar" lists={page.lists} value={draft.pillar} disabled={ro} optional onChange={(v) => set('pillar', v)}/>
       </div>
+      {canSuggestTime(page, draft.publish_day) ? <SuggestTime brand={p.brand} day={draft.publish_day} canChange={canChange} onUse={(t) => set('publish_time', t)}/> : null}
       {WORDS.map(([k, label, max, rows]) => (<Field key={k} label={label} counter={{ n: draft[k].length, max }}>
         <textarea className="input" aria-label={label} rows={rows} maxLength={max} value={draft[k]} readOnly={ro} onChange={(e) => set(k, e.target.value)}/>
       </Field>))}
+      {hasPicturePrompts(page) ? <PicturePrompts postId={p.id} version={p.version}/> : null}
       <StoryFrames value={draft.story_frames} readOnly={ro} onChange={(v) => set('story_frames', v)}/>
       <Products brand={p.brand} value={draft.products} readOnly={ro} onChange={(v) => set('products', v)}
         more={<BestSellers brand={p.brand} chosen={draft.products} onAdd={(x) => set('products', [...draft.products, x])}/>}/>

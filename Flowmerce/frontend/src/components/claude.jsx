@@ -151,8 +151,8 @@ const RUN_STEPS = [['research', 'Choosing a topic'], ['draft', 'Writing the draf
 
 /** What "Write a blog" does, in the words shown on its tooltip and in the toast when it starts. */
 export const WRITE_BLOG_HELP = 'Writes one blog now, start to finish: Claude suggests 3 topics, Flowmerce picks the best new one, Claude writes it '
-    + '(SEO fields, images, product links) and Flowmerce approves it. It stays in Flowmerce: nothing goes to Shopify until you schedule it and a '
-    + 'reviewer authorizes it. About 5–10 minutes and about $1.20 of the daily Claude limit. You can stop it while it runs.';
+    + '(SEO fields, images, product links) and Flowmerce approves it. It stays in Flowmerce: nothing goes to Shopify until you schedule it and '
+    + 'it is authorized. About 5–10 minutes and about $1.20 of the daily Claude limit. You can stop it while it runs.';
 
 /**
  * "Write a blog": one click to a finished, approved blog kept in Flowmerce (research, pick, draft, approve). Shows live

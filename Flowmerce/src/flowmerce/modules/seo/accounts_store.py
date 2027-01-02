@@ -54,6 +54,21 @@ class SignInTableError(Exception):
         self.code = code
 
 
+# ---------------- deleted people ----------------
+
+# The address a deleted person's row is left with (team_accounts.remove_person): the table never
+# drops a row. ".invalid" can never be a real address (RFC 2606).
+DELETED_AT = "@deleted.invalid"
+
+
+def deleted_address(auth_id: str) -> str:
+    return f"deleted+{auth_id}{DELETED_AT}"
+
+
+def is_deleted(row: dict[str, Any]) -> bool:
+    return str(row.get("email") or "").endswith(DELETED_AT)
+
+
 # ---------------- sign-in ----------------
 
 

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { FIX_RESULTS, hasFixResult, isFixResult } from '../src/lib/creativeFix.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const page = read('../src/components/creativeWinners.jsx');
@@ -59,7 +60,7 @@ test('three cards across, two on a small laptop, one on a phone', () => {
     assert.match(css, /max-width: 680px\) \{ \.cw-grid \{ grid-template-columns: minmax\(0, 1fr\)/);
 });
 
-const results = new Function(`${piece('const RESULTS', '\n')}\n${piece('const resultOf', '\n')}\n${piece('const resultsWith', '\n')}\nreturn { resultOf, resultsWith };`)();
+const results = new Function('FIX_RESULTS', 'isFixResult', 'hasFixResult', `${piece('const RESULTS', '\n')}\n${piece('const resultOf', '\n')}\n${piece('const resultsWith', '\n')}\n${piece('const under', '\n')}\nreturn { resultOf, resultsWith, under };`)(FIX_RESULTS, isFixResult, hasFixResult);
 
 test('a loser that sold well before is Faded, and nothing else is', () => {
     const faded = { 1: { purchases: 200, roas: 1.97 } };
@@ -72,6 +73,26 @@ test('the Faded choice shows only once it is known which ads faded', () => {
     assert.ok(!results.resultsWith(null).some(([k]) => k === 'faded'));
     assert.deepEqual(results.resultsWith({}).at(-1), ['faded', 'Faded']);
     assert.match(page, /before\.data\.from === d\.from && before\.data\.to === d\.to/);
+});
+
+test('To fix and Stop show only with the verdicts, and choose by them', () => {
+    assert.deepEqual(results.resultsWith({}, true).slice(-3).map(([k]) => k), ['faded', 'fix', 'stop']);
+    assert.equal(results.resultsWith({}, undefined).length, 5);
+    const c = { adId: '1', verdict: 'loser', fix: { verdict: 'fix_click' } };
+    assert.deepEqual(['', 'loser', 'fix', 'stop', 'winner'].map((k) => results.under(c, k, {})), [true, true, true, false, false]);
+    assert.ok(results.under(c, 'faded', { 1: {} }));
+});
+
+test('a loser waits for the earlier sales, and is judged as it stands when they cannot be read', () => {
+    assert.match(page, /const unsure = Boolean\(d\.fixes && d\.fadedMarks && !marks && !before\.error\);/);
+    assert.match(page, /const isChecking = \(c\) => unsure && c\.verdict === 'loser';/);
+    assert.match(page, /if \(checking\) return [^\n]*Checking earlier sales/);
+    assert.match(page, /const fixable = onFix && !checking && worthFixing\(c\.fix\);/);
+});
+
+test('Make the fix sends the dates on screen and nothing about the verdict', () => {
+    assert.match(page, /\{ source: 'version', adId: c\.adId, fix: \{ from: d\.from, to: d\.to \} \}/);
+    assert.match(page, /onFix=\{boardOn && boardChangeable\(me\.access\?\.levels\) \? makeFix : null\}/);
 });
 
 test('a faded card says what it sold before, and a failed read is said', () => {

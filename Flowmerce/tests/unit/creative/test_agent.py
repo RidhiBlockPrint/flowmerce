@@ -3,6 +3,7 @@ plan, decisions, and when Monday's run is due. No network and no API key."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
@@ -16,11 +17,13 @@ from flowmerce.modules.creative import (
     agent,
     agent_budget,
     agent_facts,
+    fresh_facts,
     generate,
     products,
     prompts,
     service,
     tagging,
+    test_plan,
 )
 from flowmerce.modules.seo.db import now, run
 from flowmerce.modules.seo.integrations import claude
@@ -93,6 +96,7 @@ def clean(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         run("DELETE FROM auto_blogs")
 
     empty()
+    monkeypatch.delenv("CREATIVE_TEST_PLAN", raising=False)
     monkeypatch.setattr(agent, "creative_config", lambda: SimpleNamespace(demo=False))
     monkeypatch.setattr(products, "require_live", lambda what: None)
     monkeypatch.setattr(claude, "configured", lambda: True)
@@ -280,9 +284,11 @@ def test_at_most_five_pieces_of_work() -> None:
 class Asked:
     def __init__(self) -> None:
         self.prompts: list[str] = []
+        self.systems: list[str] = []
 
     def __call__(self, system: Any, prompt: str, schema: Any, effort: str, **kw: Any) -> Any:
         self.prompts.append(prompt)
+        self.systems.append(system)
         items = [
             work(title="Stop the loser", kind="stop_ad", ad_fact=fact_of("2")),
             work(title="Gift ad", kind="new_ad", concept={"hook": "A gift made by hand"}),
@@ -585,3 +591,147 @@ def test_a_copy_that_wins_is_never_said_to_have_worn_out() -> None:
     patterns["faded"] = {"1": {"purchases": 30, "roas": 2.0, "lead": "2"}}
     asked = prompts.ad_variations_prompt(patterns["ads"][0], patterns, "x")
     assert prompts.FADED_NOTE not in asked and "soldBefore" not in asked
+
+
+# ------------------------------------------------------------- ads worth fixing (CREATIVE_FIX_ADS)
+def test_an_ad_worth_fixing_is_a_fact_a_new_version_may_rest_on() -> None:
+    fix = {"adId": "2", "adIds": ["2", "2b"], "text": "Lacking: the click."}
+    videos = [("Rebuild the middle", "2b"), ("Same build again", "1")]
+    patterns = {**PATTERNS, "fixes": [fix, {**fix, "adId": "gone"}]}
+    built = agent_facts.build(patterns, LAST, [], CALENDAR, [], date(2026, 12, 3), videos=videos)
+    [fact] = [f for f in built if f["text"].startswith("Ad worth fixing")]
+    assert fact["adId"] == "2" and fact["text"].endswith("Lacking: the click.")
+    assert not fact["canStop"], "to fix is not to stop"
+    said = [f["text"] for f in built]
+    assert "Rebuild the middle" not in said, "one ad is never told to rebuild two parts"
+    assert "Same build again" in said
+    asked = {"kind": "new_version", "title": "Fix it", "facts": [fact["id"]], "ad_fact": fact["id"]}
+    plan = agent_facts.clean_plan({"items": [asked | {"concept": {"hook": "Guests?"}}]}, built)
+    assert [i["adId"] for i in plan["items"]] == ["2"]
+
+
+# --------------------------------------------------------------- fresh ideas (CREATIVE_FRESH_IDEAS)
+EASTER = {"id": "S1", "kind": "occasion", "text": "Easter is on 28 Mar 2027."}
+SPRING = {"id": "S2", "kind": "season", "text": "Coming season: spring."}
+
+
+def with_fresh() -> list[dict[str, Any]]:
+    day = date(2026, 12, 3)
+    return agent_facts.build(PATTERNS, LAST, [], CALENDAR, [], day, fresh=[EASTER, SPRING])
+
+
+def new_ad(title: str, *named: str) -> dict[str, Any]:
+    return work(title=title, kind="new_ad", facts=list(named), concept={"hook": "Guests?"})
+
+
+def test_the_sources_take_the_place_of_the_seasons() -> None:
+    assert any("season" in f["text"].lower() for f in facts())
+    built = with_fresh()
+    assert [f["id"] for f in built if "season" in f["text"].lower()] == ["S2"]
+    assert [f["id"] for f in built if f.get("fresh")] == ["S1", "S2"]
+
+
+def test_a_new_ad_on_a_source_is_marked_fresh_with_the_source_first() -> None:
+    items = [new_ad("Easter", "F1", "S1"), new_ad("Ours", "F1")]
+    fresh, ours = agent_facts.clean_plan({"items": items}, with_fresh())["items"]
+    assert fresh["fresh"] == EASTER["text"]
+    assert fresh["evidence"][0] == "Fresh: not tested yet. Easter is on 28 Mar 2027."
+    assert fresh["evidence"][1:] == ours["evidence"] and "fresh" not in ours
+
+
+def test_a_new_ad_on_a_finding_keeps_its_link() -> None:
+    link = {"url": "https://homes.example/a", "site": "homes.example", "quote": "lay a cloth"}
+    trend = {"id": "S3", "kind": "trend", "text": "Current in US homes: Tables.", "link": link}
+    day = date(2026, 12, 3)
+    given = agent_facts.build(PATTERNS, LAST, [], CALENDAR, [], day, fresh=[EASTER, trend])
+    items = [new_ad("Table", "S3", "F1"), new_ad("Easter", "S1")]
+    on_trend, on_easter = agent_facts.clean_plan({"items": items}, given)["items"]
+    assert on_trend["freshLink"] == link and "freshLink" not in on_easter
+
+
+def test_only_a_new_ad_may_rest_on_a_source() -> None:
+    winner = fact_of("1")
+    version = {"kind": "new_version", "ad_fact": winner, "concept": {"hook": "Guests?"}}
+    items = [
+        work(title="An old ad for Easter", facts=["S1", winner], **version),
+        work(title="On its ad", facts=[winner], **version),
+        work(title="A job", kind="other", facts=["S1", "F1"]),
+    ]
+    [kept] = agent_facts.clean_plan({"items": items}, with_fresh())["items"]
+    assert kept["title"] == "On its ad" and "fresh" not in kept
+
+
+@pytest.mark.parametrize(
+    "said", ["s1", " S1 ", "S1: Easter is on 28 Mar", "Easter (S1)", "[S1]", "S1 - Easter"]
+)
+def test_a_source_is_known_however_it_is_written(said: str) -> None:
+    [item] = agent_facts.clean_plan({"items": [new_ad("A", said, "F1")]}, with_fresh())["items"]
+    assert item["fresh"] == EASTER["text"]
+    unknown = new_ad("Made up", said.replace("1", "9"), "F1")
+    assert agent_facts.clean_plan({"items": [unknown]}, with_fresh())["items"] == []
+
+
+def test_a_source_named_as_the_ad_still_marks_the_idea() -> None:
+    named = new_ad("A", "F1") | {"ad_fact": "S1"}
+    assert agent_facts.clean_plan({"items": [named]}, with_fresh())["items"][0]["fresh"]
+
+
+def test_an_ads_name_is_not_a_source() -> None:
+    for name in ("S2 | V3 | Quilt", "CR432: craft hook", "BOF1", "F1", "", None):
+        assert agent_facts.source_number(name) is None
+
+
+def test_an_idea_on_an_unknown_source_and_a_third_fresh_one_are_dropped() -> None:
+    items = [
+        new_ad("Made up", "F1", "S9"), new_ad("A", "S1"), new_ad("B", "S2"), new_ad("C", "S1"),
+        new_ad("Ours", "F1"),
+    ]
+    plan = agent_facts.clean_plan({"items": items}, with_fresh())
+    assert [i["title"] for i in plan["items"]] == ["A", "B", "Ours"]
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_the_plan_is_given_the_sources_only_while_the_switch_is_on(
+    world: Asked, monkeypatch: pytest.MonkeyPatch, on: bool
+) -> None:
+    given = fresh_facts.Given([EASTER], [{"title": "Fig Cloth"}], 300, ["The sales are missing."])
+    monkeypatch.setattr(fresh_facts, "gather", lambda *a: given)
+    if on:
+        monkeypatch.setenv("CREATIVE_FRESH_IDEAS", "on")
+    agent._work("ridhi", "me")
+    assert ("S1: Easter is on 28 Mar 2027." in world.prompts[0]) is on
+    assert ("Fig Cloth" in world.prompts[0]) is on
+    assert ("The sales are missing." in agent.state("ridhi")["notes"]) is on
+    assert world.systems[0] == prompts.agent_system(on)
+    assert (prompts.AGENT_FRESH in world.systems[0]) is on
+
+
+# --------------------------------------------------------------------------------- finished tests
+def test_the_plan_is_given_what_finished_tests_taught(
+    world: Asked, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said = "Changed on CR396: Hook. Opening 18% to 31%, passed its test."
+    monkeypatch.setattr(test_plan, "lessons", lambda brand: [said] if brand == "ridhi" else [])
+    agent._work("ridhi", "me")
+    assert re.search(r"F\d+: A finished test of ours: " + re.escape(said), world.prompts[0])
+
+
+def test_results_are_kept_once_a_day_and_one_brands_failure_stops_no_other(
+    clean: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+
+    def keep(brand: str) -> int:
+        asked.append(brand)
+        if brand == "ridhi":
+            raise RuntimeError("no figures")
+        return 2
+
+    monkeypatch.setattr(test_plan, "is_due", lambda brand: brand not in asked)
+    monkeypatch.setattr(test_plan, "keep_results", keep)
+    monkeypatch.setenv("CREATIVE_TO_MAKE", "on")
+    monkeypatch.setenv("CREATIVE_TEST_PLAN", "")
+    assert agent.keep_results_due() == [] and asked == [], "off until it is switched on"
+    monkeypatch.setenv("CREATIVE_TEST_PLAN", "on")
+    assert agent.keep_results_due() == ["cpc"]
+    assert agent.keep_results_due() == [] and asked == ["ridhi", "cpc"]

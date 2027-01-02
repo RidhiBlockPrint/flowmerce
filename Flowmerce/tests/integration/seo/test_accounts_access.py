@@ -232,3 +232,61 @@ def test_people_who_are_not_admins_cannot_open_settings(app, own_sign_in):
         r = c.get(path)
         assert r.status_code == 403, path
         assert r.json()["error"] == "Only owners and admins can open Settings.", path
+
+
+# ---------------- what Full includes (owner, 31 Dec 2026) ----------------
+
+
+@pytest.fixture
+def blog_in_review():
+    aid = run(
+        "INSERT INTO articles (brand_id, title, handle, status, content_hash, version, created_at,"
+        " updated_at) VALUES ('ridhi', 'Full may publish', 'full-may-publish', 'in_review', 'h1', 1, ?, ?)",
+        now(),
+        now(),
+    ).last_id
+    yield aid
+    run("DELETE FROM publish_requests WHERE article_id = ?", aid)
+    run("DELETE FROM review_notes WHERE article_id = ?", aid)
+    run("DELETE FROM articles WHERE id = ?", aid)
+
+
+def test_full_on_seo_approves_and_publishes_their_own_blog(app, own_sign_in, blog_in_review):
+    member(own_sign_in, "blog@ridhi.test", SEO_TEAM)
+    c = signed_in(app, "blog@ridhi.test")
+    review = {"decision": "approve", "version": 1, "note": ""}
+    assert c.post(f"/api/articles/{blog_in_review}/review", json=review, headers=H).status_code == 200
+    ask = {"mode": "publish_now", "publish_at": None, "note": ""}
+    req = c.post(f"/api/articles/{blog_in_review}/publish-request", json=ask, headers=H).json()
+    path = f"/api/publish-requests/{req['id']}/authorize"
+    assert c.post(path, json={"confirm": "yes"}, headers=H).status_code == 400  # PUBLISH is still typed
+    r = c.post(path, json={"confirm": "PUBLISH"}, headers=H)
+    # Allowed: only the server's live-publishing switch, off in tests, stops it before Shopify.
+    assert r.status_code == 423 and r.json()["code"] == "publishing_disabled"
+
+
+def test_view_on_seo_neither_approves_nor_publishes(app, own_sign_in, blog_in_review):
+    member(own_sign_in, "look@ridhi.test", EVERY_SECTION_VIEW)
+    c = signed_in(app, "look@ridhi.test")
+    review = {"decision": "approve", "version": 1, "note": ""}
+    assert refused_by_section(
+        c.post(f"/api/articles/{blog_in_review}/review", json=review, headers=H)
+    )
+    assert refused_by_section(
+        c.post("/api/publish-requests/1/authorize", json={"confirm": "PUBLISH"}, headers=H)
+    )
+
+
+def test_the_weekly_agent_follows_creative_not_seo(app, own_sign_in, monkeypatch):
+    from flowmerce.modules.creative import agent
+
+    switched = []
+    monkeypatch.setattr(agent, "set_enabled", lambda on, by: switched.append(on))
+    monkeypatch.setattr(agent, "state", lambda brand: {"enabled": True})
+    member(own_sign_in, "ads@ridhi.test", {"creative": "full"}, "Creative team")
+    member(own_sign_in, "look@ridhi.test", {"creative": "view", "seo": "full"}, "Blog team")
+    ads, look = signed_in(app, "ads@ridhi.test"), signed_in(app, "look@ridhi.test")
+    change = {"json": {"enabled": True}, "headers": H}
+    assert ads.patch("/api/creative/agent", **change).status_code == 200
+    assert refused_by_section(look.patch("/api/creative/agent", **change))
+    assert switched == [True]

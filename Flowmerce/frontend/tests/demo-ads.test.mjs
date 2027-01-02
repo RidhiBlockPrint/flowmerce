@@ -358,10 +358,12 @@ test('the Month strip has 12 months of sample days, for one brand and for both',
     const settings = await get('/ads/settings?brand=ridhi');
     const today = settings.today;
     const from = stripFrom('month', today);
+    // The sample days end yesterday, so on the 1st this month has no day yet.
+    const months = today.endsWith('-01') ? 11 : 12;
     for (const path of [`/ads/days?brand=ridhi&platform=all&from=${from}&to=${today}`, `/ads/company-days?from=${from}&to=${today}`]) {
         const { trend } = await get(path);
         assert.equal(trend[0].date, from, path);
-        assert.equal(groupStrip(trend, 'month', today, 12, { field: 'sales_ex_bulk', sums: ['spend'] }).length, 12, path);
+        assert.equal(groupStrip(trend, 'month', today, 12, { field: 'sales_ex_bulk', sums: ['spend'] }).length, months, path);
     }
 });
 

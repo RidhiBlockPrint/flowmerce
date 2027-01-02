@@ -163,7 +163,7 @@ def _start_topic(slot: Row, user: Row) -> Row | None:
         if not get("SELECT 1 FROM content_schedule WHERE article_id = ? AND action = 'publish' AND status = 'planned'", a["id"]):
             calendar_plan.add_entry(user, {"brand": slot["brand_id"], "action": "publish", "run_on": slot["publish_on"], "article_id": a["id"]})
         _set(slot["id"], status="ready", article_id=a["id"],
-             message="This topic was already written; it is put forward for this day once approved, and a reviewer authorizes it.")
+             message="This topic was already written; it is put forward for this day once approved, and goes live once authorized.")
         return None
     if get("SELECT 1 FROM autopilot_runs WHERE brand_id = ? AND status = 'running'", slot["brand_id"]):
         raise HttpError(409, "another blog is being written for this brand; this one starts after it.", "already_running")
@@ -408,7 +408,7 @@ def finish(r: Row, article_id: int) -> str:
             outcome += f" It could not be put on the calendar: {e.message}"
     open_ = len(result["failures"])
     then = (f"Flowmerce sends it to Shopify for {slot['publish_on']}." if not open_ and config.seo_auto_publish
-            else f"Publish request for {slot['publish_on']} waits for a reviewer.")
+            else f"Publish request for {slot['publish_on']} waits to be authorized.")
     _set(slot["id"], status="ready", article_id=article_id,
          message=f"{outcome} {then}" + (f" {open_} check(s) still open." if open_ else ""))
     if entry and publishes_itself(article_id):

@@ -776,6 +776,19 @@ def test_props_a_pinned_comment_and_story_frames_are_saved(db: FakeDb) -> None:
     ]
 
 
+def test_editing_prompts_are_saved_up_to_their_limit(db: FakeDb) -> None:
+    post = put_in_calendar()
+    prompts = "SHOT 1: " + "x" * 9992
+
+    service.update_post(post["id"], {"edit_prompts": prompts, "version": 1}, ALICE, NOW)
+
+    assert db.post_row(post["id"])["edit_prompts"] == prompts
+
+
+def test_a_whole_post_is_read_with_its_editing_prompts() -> None:
+    assert "edit_prompts" in data.post_columns().split(",")
+
+
 def test_a_frame_left_blank_is_dropped(db: FakeDb) -> None:
     post = put_in_calendar()
 
@@ -806,6 +819,7 @@ def test_ten_frames_are_kept(db: FakeDb) -> None:
         ({"story_frames": [frame("x" * 501)]}, "too long"),
         ({"props": "x" * 1001}, "props is too long"),
         ({"pinned_comment": "x" * 1001}, "pinned comment is too long"),
+        ({"edit_prompts": "x" * 10001}, "edit prompts is too long"),
     ],
 )
 def test_frames_and_words_the_post_cannot_hold_are_refused_and_nothing_changes(

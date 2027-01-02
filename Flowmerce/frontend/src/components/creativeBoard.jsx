@@ -9,7 +9,8 @@ import Link from 'next/link';
 import { api, qs, useApi } from '../lib/api';
 import { useApp } from '../lib/app';
 import { fmtInt } from '../lib/format';
-import { boardChangeable, dueNote, needsLine, openStage, PAGE, STAGE_HELP, STAGES } from '../lib/creativeBoard';
+import { boardChangeable, dueNote, needsLine, openStage, PAGE, STAGE_HELP, STAGES, testNote } from '../lib/creativeBoard';
+import { lessonLine, verdictWords } from '../lib/creativeFix';
 import { AdPicture } from './creativeWinners';
 import { CardBrief } from './creativeBrief';
 import { tagsChanged } from './creativeTags';
@@ -69,13 +70,14 @@ function Cards({ cards, stage, today, openCard }) {
 
 function WorkCard({ c, today, onOpen }) {
     const due = dueNote(c.due, c.stage, today);
+    const test = testNote(c.test, today);
     const waiting = c.stage === 'brief' || c.stage === 'making' ? needsLine(c.missing) : '';
     return (<article className="card cw-card" aria-label={c.title}>
       {withPicture(c) ? <AdPicture src={c.picture} name={c.title} video={c.kind === 'video'}/> : null}
       <div className="cw-body">
         <h3 className="cw-name" title={c.title}>{c.title}</h3>
         {c.adName ? <p className="small muted cb-from" title={c.adName}>From {c.adName}</p> : null}
-        <div className="row-wrap cw-pills"><Pill tone={c.owner ? 'info' : 'neutral'}>{c.owner ?? 'No owner'}</Pill>{due ? <Pill tone={due[1]}>{due[0]}</Pill> : null}</div>
+        <div className="row-wrap cw-pills"><Pill tone={c.owner ? 'info' : 'neutral'}>{c.owner ?? 'No owner'}</Pill>{due ? <Pill tone={due[1]}>{due[0]}</Pill> : null}{test ? <Pill tone={test[1]}>{test[0]}</Pill> : null}</div>
         {waiting ? <p className="small">{waiting}</p> : null}
         <div className="cw-actions"><Button size="sm" variant="primary" onClick={onOpen}>Open brief</Button></div>
       </div>
@@ -87,12 +89,12 @@ function Ideas({ brand, d, mayStart, openCard, seesWeek }) {
     const more = useApi(`/creative/board/suggestions${qs({ brand })}`);
     const toast = useToast();
     const [busy, setBusy] = useState(null);
-    // This week's plan and the saved ideas first, then the next version of each winner.
+    // This week's plan and the saved ideas first, then the ads worth fixing and the next version of each winner.
     const ideas = [...d.ideas, ...(more.data?.ideas ?? [])];
     const start = async (idea) => {
         setBusy(idea.id);
         try {
-            const card = await api.post(`/creative/board${qs({ brand })}`, { source: idea.source, id: idea.id, adId: idea.adId });
+            const card = await api.post(`/creative/board${qs({ brand })}`, { source: idea.source, id: idea.id, adId: idea.adId, ...(idea.fix ? { fix: {} } : {}) });
             if (idea.source === 'plan') tagsChanged();   // the Tasks list counts the weekly plan
             openCard(card.id);
         }
@@ -103,6 +105,7 @@ function Ideas({ brand, d, mayStart, openCard, seesWeek }) {
     };
     return (<>
       {d.otherWork ? <p className="small mb-12">{d.otherWork === 1 ? '1 more job' : `${fmtInt(d.otherWork)} more jobs`} of the weekly plan {d.otherWork === 1 ? 'is' : 'are'} not a new ad{seesWeek ? <>: decide on <Link href="/creative?tab=week">This week</Link>.</> : '.'}</p> : null}
+      {more.data?.moreFixes ? <p className="small mb-12">{more.data.moreFixes === 1 ? '1 more ad is' : `${fmtInt(more.data.moreFixes)} more ads are`} worth fixing{seesWeek ? <>: see <Link href="/creative?tab=winners&result=fix">Winners, To fix</Link>.</> : '. They show here as the first ones are started.'}</p> : null}
       {more.error ? <div className="mb-12"><ErrorState error={more.error} onRetry={more.reload}/></div> : null}
       {ideas.length ? (<Paged rows={ideas} size={PAGE}>
           {(page) => <CardRows items={page} card={(i) => <IdeaCard key={`${i.source}-${i.id}`} i={i} busy={busy} mayStart={mayStart} onStart={() => start(i)}/>}/>}
@@ -114,7 +117,7 @@ function Ideas({ brand, d, mayStart, openCard, seesWeek }) {
 const IDEA_KIND = { plan: ['This week\u2019s plan', 'info'], version: ['Next version of a winner', 'ok'], concept: ['Saved idea', 'neutral'] };
 
 function IdeaCard({ i, busy, mayStart, onStart }) {
-    const [label, tone] = IDEA_KIND[i.source];
+    const [label, tone] = i.fix ? ['Fix this ad', 'warn'] : IDEA_KIND[i.source];
     const problems = i.problems ?? [];
     return (<article className="card cw-card" aria-label={i.title}>
       {withPicture(i) ? <AdPicture src={i.picture} name={i.adName} video={i.id.startsWith('video:')}/> : null}
@@ -124,10 +127,18 @@ function IdeaCard({ i, busy, mayStart, onStart }) {
         {i.adName ? <p className="small muted cb-from" title={i.adName}>From {i.adName}</p> : null}
         {i.hook ? <p className="cw-hook">&ldquo;{i.hook}&rdquo;</p> : null}
         {i.why ? <p className="small">{i.why}</p> : null}
+        {i.fix ? <FixLines fix={i.fix}/> : null}
         {problems.length ? <p className="small cb-problem"><b>Cannot start:</b> {problems.join(' ')}</p> : null}
         <div className="cw-actions"><Button size="sm" variant="primary" loading={busy === i.id} disabled={!mayStart || Boolean(busy) || problems.length > 0} onClick={onStart}>Start</Button></div>
       </div>
     </article>);
+}
+
+/** What the ad is lacking and the winner to learn from; no figure of money. */
+function FixLines({ fix }) {
+    const [title, text] = verdictWords(fix);
+    return (<><p className="small"><b>{title}.</b> {text}</p>
+      <p className="small"><b>Learn from:</b> {fix.learnFrom ? `${fix.learnFrom.name}. ` : ''}{lessonLine(fix)}</p></>);
 }
 
 /* ------------------------------------------------------------------ the AI pack's button */

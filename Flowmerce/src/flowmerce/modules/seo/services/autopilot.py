@@ -67,7 +67,7 @@ def _acting_user(user_id: int | None) -> Row | None:
     return u or get("SELECT * FROM users WHERE role = 'admin' AND active = 1 ORDER BY id LIMIT 1")
 
 
-KEPT = "Approved and kept in Flowmerce. Schedule it to publish; a reviewer authorizes it before it goes to Shopify."
+KEPT = "Approved and kept in Flowmerce. Schedule it to publish; it goes to Shopify once authorized."
 NOT_APPROVED = "Draft written; it was not approved automatically because its status changed."
 
 
@@ -355,6 +355,6 @@ def enforce_deadlines(now_utc: datetime | None = None) -> int:
             continue
         if approve_article(e["article_id"], f"nobody approved it by {DEADLINE_HOURS} hours before its scheduled publish time ({e['run_on']})"):
             run("UPDATE content_schedule SET message = ?, updated_at = ? WHERE id = ?",
-                "Auto-approved 6 hours before publish time. Publishing still needs a reviewer.", now(), e["id"])
+                "Auto-approved 6 hours before publish time. Publishing still needs a person.", now(), e["id"])
             done += 1
     return done

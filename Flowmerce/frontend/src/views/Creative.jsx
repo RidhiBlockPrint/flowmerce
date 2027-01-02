@@ -2,7 +2,7 @@
 /* Creative Strategist: what the ads show (by format and hook), saved concept ideas with a ready brief, and the
  * creative pack Claude writes from those findings. One store at a time, like CRO: when the top bar says "All",
  * the page shows its own Ridhi / CPC switch. No tab bar: the sidebar's menu opens Winners / Insights / This week / Concepts / Video hooks / AI pack /
- * Ad tags / Product context / Video briefs / Static briefs / My creatives
+ * Ad tags / Google / Product context / Video briefs / Static briefs / My creatives
  * (?tab=), and the title names the open one. Someone given only My creatives opens on it (firstOpenTab). */
 import { useEffect, useRef, useState } from 'react';
 import { api, qs, useApi, useBatch } from '../lib/api';
@@ -12,11 +12,11 @@ import { useSearchParams } from '../lib/nav';
 import { Button, Card, Empty, ErrorState, LoadingBlock, OneBrandOnly, PageHead, Pill } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/overlays';
-import { fmtDateTime, fmtInt } from '../lib/format';
+import { fmtDateTime, fmtDay, fmtInt } from '../lib/format';
 import { fmtMoney } from '../lib/shipping';
 import { DateRangePicker } from '../components/croDates';
 import { fmtSpan, isRangeKey, presetRange, rangeDays } from '../lib/cro';
-import { WeekTab } from '../components/creativeAgent';
+import { FoundOn, WeekTab } from '../components/creativeAgent';
 import { AdTagsTab, ProductsTab, WhatWinsSection } from '../components/creativeTags';
 import { CompetitorAdsTab } from '../components/creativeCompetitorAds';
 import { LinkAds, Result, STAGE_FILTERS, Steps, trackingLine } from '../components/creativeTracking';
@@ -24,6 +24,7 @@ import { VideoTab } from '../components/creativeVideo';
 import { VersionBriefsTab } from '../components/creativeVersions';
 import { CreatorsTab } from '../components/creativeCreators';
 import { ReviewsTab } from '../components/creativeReviews';
+import { GoogleTab } from '../components/creativeGoogle';
 import { WinnersTab } from '../components/creativeWinners';
 import { AddToBoard, BoardTab } from '../components/creativeBoard';
 import '../app/creative/creative.css';
@@ -50,6 +51,8 @@ const TABS = [
     { key: 'competitor-ads', label: 'Competitor ads' },
     // Why people buy, from the stores' reviews (owner, 22 Dec 2026); the sidebar hides it while CREATIVE_REVIEWS is off.
     { key: 'reviews', label: 'Customer words' },
+    // The Google ads' own lines (owner, 31 Dec 2026); the sidebar hides it while CREATIVE_GOOGLE is off.
+    { key: 'google', label: 'Google' },
     { key: 'products', label: 'Product context' },
     { key: 'vbriefs', label: 'Video briefs' },
     { key: 'sbriefs', label: 'Static briefs' },
@@ -132,6 +135,7 @@ function CreativePage({ brand }) {
                     <AdTagsTab brand={brand} range={range} verdict={sp.get('verdict') ?? ''} show={sp.get('review') === '1' ? 'review' : ['new', 'untagged', 'review'].includes(sp.get('show')) ? sp.get('show') : ''} setFilter={update}/>
                   </>)
                     : tab === 'competitor-ads' ? <CompetitorAdsTab key={brand} brand={brand} today={today}/>
+                    : tab === 'google' ? <GoogleTab key={brand} brand={brand}/>
                     : tab === 'products' ? <ProductsTab brand={brand}/>
                     : tab === 'vbriefs' ? <VersionBriefsTab key={`${brand}-video`} brand={brand} kind="video"/>
                     : tab === 'sbriefs' ? <VersionBriefsTab key={`${brand}-static`} brand={brand} kind="static"/>
@@ -572,12 +576,23 @@ function SaveConceptButton({ brand, concept, variant = 'primary' }) {
     return <Button size="sm" variant={variant} icon="star" loading={state === 'saving'} onClick={save}>Save to Concepts</Button>;
 }
 
+/** The sources of fresh ideas a pack was written from, and what could not be read (CREATIVE_FRESH_IDEAS). */
+function PackGiven({ given, from, to }) {
+    return (<details className="card cc-summary mt-16"><summary className="small"><b>What Claude was given</b></summary>
+      <p className="small mt-12">This store&rsquo;s ad figures from {fmtDay(from)} to {fmtDay(to)}, and {given.products} of its {fmtInt(given.catalogue)} tagged products to choose from.</p>
+      <div className="cc-field-label">Sources for fresh ideas</div>
+      {given.sources.length ? <ul className="cc-list ok">{given.sources.map((s) => <li key={s.id}>{s.text}<FoundOn link={s.link}/></li>)}</ul> : <p className="small">{given.leftOut.length ? 'None.' : 'None today: no occasion to brief now, no best-seller and no season.'}</p>}
+      {given.leftOut.length ? <p className="small"><b>Left out:</b> {given.leftOut.join(' ')}</p> : null}
+    </details>);
+}
+
 function PackConcept({ brand, concept, n, openCard }) {
     const [open, setOpen] = useState(false);
     return (<section className="card cc-concept">
       <div className="cc-concept-head">
         <span className="cc-concept-n">{n}</span>
         <h3 className="cc-concept-title">{concept.title}</h3>
+        {concept.fresh ? <Pill tone="info">Fresh: not tested yet</Pill> : null}
         <Pill tone={FUNNEL_TONE[concept.funnel_stage] ?? 'neutral'}>{FUNNEL_LABEL[concept.funnel_stage] ?? concept.funnel_stage}</Pill>
       </div>
       <div className="cc-concept-body">
@@ -589,7 +604,8 @@ function PackConcept({ brand, concept, n, openCard }) {
           {concept.persona ? <div><span className="cc-field-label">Who it&rsquo;s for</span><div className="small">{concept.persona}</div></div> : null}
           {concept.offer ? <div><span className="cc-field-label">Offer</span><div className="small">{concept.offer}</div></div> : null}
         </div>
-        {concept.evidence?.length ? (<div className="cc-why"><span className="cc-field-label">Why this idea · from your ad figures</span>
+        {concept.fresh ? <div className="cc-why"><span className="cc-field-label">Why now · not from your ad figures</span><div className="small">{concept.fresh}</div><FoundOn link={concept.freshLink}/></div> : null}
+        {concept.evidence?.length && !concept.fresh ? (<div className="cc-why"><span className="cc-field-label">Why this idea · from your ad figures</span>
             <ul className="cc-list ok">{concept.evidence.map((e, i) => <li key={i}>{e}</li>)}</ul></div>) : null}
         {open ? <div className="mt-12"><Formats formats={concept.formats} test={concept.test}/></div> : null}
       </div>
@@ -679,6 +695,7 @@ function PackTab({ brand, openCard }) {
                 <div className="cc-summary-text">{d.pack.summary}</div>
                 {d.pack.data_caveat ? <div className="cc-caveat small"><b>Careful:</b> {d.pack.data_caveat}</div> : null}
               </section>) : null}
+            {d.given ? <PackGiven given={d.given} from={d.from} to={d.to}/> : null}
             <div className="col mt-16" style={{ gap: 16 }}>{d.pack.concepts.map((c, i) => <PackConcept key={i} n={i + 1} brand={brand} concept={c} openCard={openCard}/>)}</div>
           </>)}
       </div>

@@ -22,7 +22,7 @@ from typing import Any
 
 from ..shipping.config import DATABASE_TEAM_FILLS, flowmerce_fills, shipping_config
 from ..shipping.supabase import SupabaseError
-from . import google_sync, sync
+from . import google_assets, google_sync, sync
 from .config import (
     BRANDS,
     ads_client,
@@ -108,10 +108,20 @@ def run_once() -> dict[str, Any]:
                 except Exception as e:  # noqa: BLE001 - never let the thread die
                     log.exception("Ads round for %s (%s) crashed", brand, platform)
                     out["brands"][name] = {"state": "failed", "error": str(e)[:300]}
+            _google_lines(brand)
     finally:
         _running.release()
     last_run = out
     return out
+
+
+def _google_lines(brand: str) -> None:
+    """The lines of the brand's Google ads, once a day (google_assets.py). Never raises, and never
+    changes how the round itself went."""
+    try:
+        google_assets.read_once_a_day(brand)
+    except Exception:
+        log.exception("Ads: reading the lines of %s's Google ads crashed", brand)
 
 
 def _loop(minutes: int) -> None:

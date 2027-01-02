@@ -30,6 +30,7 @@ from ..seo.util import HttpError
 from ..shipping.supabase import SupabaseError
 from . import brief_budget as money
 from . import brief_data, brief_layout, brief_plan, brief_rules, brief_run, checks, data, service
+from .config import day_plan_on
 from .service import InputError
 
 log = logging.getLogger(__name__)
@@ -78,11 +79,21 @@ def _usd() -> Row:
 def _options() -> Row:
     lengths = [
         {"seconds": s, "bpm": b, "real_seconds": round(brief_rules.grid(s, b).seconds, 1)}
-        for s in brief_rules.LENGTHS
+        for s in _lengths()
         for b in brief_rules.TEMPOS
     ]
-    start = {"seconds": brief_rules.DEFAULT_LENGTH, "bpm": brief_rules.DEFAULT_TEMPO}
+    start = {"seconds": _starting_length(), "bpm": brief_rules.DEFAULT_TEMPO}
     return {"lengths": lengths, "start": start, "note_max": MAX_NOTE}
+
+
+def _lengths() -> tuple[int, ...]:
+    """The lengths a person may ask for: with the day plan's 21 seconds only while that is on
+    (owner, 30 Dec 2026: a Reel of at least 21 seconds)."""
+    return brief_rules.LENGTHS if day_plan_on() else brief_rules.USUAL_LENGTHS
+
+
+def _starting_length() -> int:
+    return brief_rules.DAY_PLAN_LENGTH if day_plan_on() else brief_rules.DEFAULT_LENGTH
 
 
 def shown(brief_id: str) -> Row:
@@ -92,12 +103,12 @@ def shown(brief_id: str) -> Row:
         raise SupabaseError("not_found", "No such finished brief; reload the page.")
     brand = service._brand_of(row["store_id"])
     plan = row["plan"]
+    title, store = row["words"].get("title", ""), str(seo_config.brands[brand].name)
     return {
         **_told(row),
         "rows": brief_layout.rows(plan),
-        "text": brief_layout.text(
-            row["words"].get("title", ""), str(seo_config.brands[brand].name), plan
-        ),
+        "text": brief_layout.text(title, store, plan),
+        **_for_higgsfield(title, store, plan),
         "usd": round(sum(money.spent_on(row).values()), 2),
         "rewrites_left": max(0, MAX_REWRITES - _rewrites(row)),
     }
@@ -283,10 +294,18 @@ def _can_write() -> None:
         )
 
 
+def _for_higgsfield(title: str, store: str, plan: Row) -> Row:
+    """The brief as a prompt for Higgsfield's editor, while the day plan is on; else nothing."""
+    if not day_plan_on():
+        return {}
+    return {"higgsfield": brief_layout.higgsfield_text(title, store, plan)}
+
+
 def _asked_options(body: Row) -> Row:
     seconds, bpm = body.get("seconds"), body.get("bpm")
-    if seconds not in brief_rules.LENGTHS or bpm not in brief_rules.TEMPOS:
-        raise InputError("Choose 15, 20 or 30 seconds, and 90, 100 or 120 beats a minute.")
+    if seconds not in _lengths() or bpm not in brief_rules.TEMPOS:
+        lengths, tempos = brief_rules.one_of(_lengths()), brief_rules.one_of(brief_rules.TEMPOS)
+        raise InputError(f"Choose {lengths} seconds, and {tempos} beats a minute.")
     return {"seconds": seconds, "bpm": bpm, "note": _words(body.get("note"))}
 
 

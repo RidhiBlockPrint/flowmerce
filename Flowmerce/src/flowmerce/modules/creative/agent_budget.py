@@ -31,14 +31,16 @@ TAG_WEEKLY_USD = 0.10  # per brand
 RESERVE_USD = 2.00
 
 
-def spent(kinds: tuple[str, ...] = AGENT_KINDS, brand: str | None = None) -> float:
-    """What these kinds of call have cost since Monday, in US dollars."""
+def spent(
+    kinds: tuple[str, ...] = AGENT_KINDS, brand: str | None = None, since: str | None = None
+) -> float:
+    """What these kinds of call have cost since Monday, or since the day given, in US dollars."""
     marks = ",".join("?" * len(kinds))
     row = get(
         f"SELECT COALESCE(SUM(cost_usd), 0) usd FROM claude_usage WHERE kind IN ({marks})"  # noqa: S608 - marks only
         " AND day >= ?" + (" AND brand_id = ?" if brand else ""),
         *kinds,
-        ai_budget.status()["weekStart"],
+        since or ai_budget.status()["weekStart"],
         *([brand] if brand else []),
     )
     return float(row["usd"]) if row else 0.0
@@ -84,7 +86,7 @@ def check(kind: str, brand: str) -> None:
 def check_blogs_first(need: float, who: str) -> None:
     """Refuse (HTTP 429) work costing `need` dollars that would leave too little of the week's
     shared limit for the blogs still to write. `who` is what tries again on Monday (the agent;
-    Instagram's ideas, 22 Dec 2026)."""
+    Instagram's ideas, 22 Dec 2026; the monthly study of outside trends, 31 Dec 2026)."""
     blogs = blogs_due()
     keep = blogs * auto_blog.BLOG_ESTIMATE_USD + RESERVE_USD
     left = ai_budget.status()["remainingTodayUsd"]  # what is left of the week
@@ -101,6 +103,7 @@ def uses() -> list[dict[str, Any]]:
     """What each part of Flowmerce has spent on Claude since Monday, the most first."""
     rows = all_rows(
         "SELECT CASE WHEN kind LIKE 'creative_agent%' THEN 'Weekly agent' "
+        "WHEN kind LIKE 'creative_trend_%' THEN 'Outside trends study' "
         "WHEN kind LIKE 'creative_%' THEN 'Creative buttons' "
         "WHEN kind LIKE 'instagram_brief%' THEN 'Instagram edit briefs' "
         "WHEN kind LIKE 'instagram_%' THEN 'Instagram content' "

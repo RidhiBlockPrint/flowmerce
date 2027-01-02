@@ -61,7 +61,7 @@ test('each stage asks for its own fields and no others', () => {
     assert.deepEqual(peekFields('idea', post()).ask, ['title', 'publish_day', 'publish_time', 'format', 'purpose', 'pillar']);
     assert.deepEqual(peekFields('script', post()).ask, ['hook', 'script', 'on_screen_text', 'voiceover', 'caption', 'cta', 'hashtags', 'pinned_comment', 'story_frames']);
     assert.deepEqual(peekFields('shoot', post()).ask, ['shot_list', 'props', 'assets', 'products']);
-    assert.deepEqual(peekFields('editing', post()).ask, ['assets', 'audio', 'ai_media'], 'a Reel takes audio, not alt text, here');
+    assert.deepEqual(peekFields('editing', post()).ask, ['assets', 'edit_prompts', 'audio', 'ai_media'], 'a Reel takes audio, not alt text, here');
     assert.deepEqual(peekFields('verification', post()).ask, []);
     assert.deepEqual(peekFields('post', post()).ask, ['publish_time', 'instagram_url']);
     assert.deepEqual(peekFields('archived', post()).ask, []);
@@ -80,15 +80,15 @@ test('a product post shows its products from the Idea stage; others once a produ
 });
 
 test('a carousel or single image is asked for alt text at Editing, not audio', () => {
-    assert.deepEqual(peekFields('editing', post({}, { format: 'carousel' })).ask, ['assets', 'alt_text', 'ai_media']);
-    assert.deepEqual(peekFields('editing', post({}, { format: 'image' })).ask, ['assets', 'alt_text', 'ai_media']);
-    assert.deepEqual(peekFields('editing', post({}, { format: 'story' })).ask, ['assets', 'audio', 'ai_media']);
-    assert.deepEqual(peekFields('editing', post({}, { format: 'gif' })).ask, ['assets', 'audio', 'alt_text', 'ai_media'], 'a format the team added keeps both');
+    assert.deepEqual(peekFields('editing', post({}, { format: 'carousel' })).ask, ['assets', 'edit_prompts', 'alt_text', 'ai_media']);
+    assert.deepEqual(peekFields('editing', post({}, { format: 'image' })).ask, ['assets', 'edit_prompts', 'alt_text', 'ai_media']);
+    assert.deepEqual(peekFields('editing', post({}, { format: 'story' })).ask, ['assets', 'edit_prompts', 'audio', 'ai_media']);
+    assert.deepEqual(peekFields('editing', post({}, { format: 'gif' })).ask, ['assets', 'edit_prompts', 'audio', 'alt_text', 'ai_media'], 'a format the team added keeps both');
 });
 
 test('a Story without Script writes its hook and on-screen text at Editing', () => {
     const story = post({ script: 'skipped' }, { format: 'story', on_screen_text: 'Sale today' });
-    assert.deepEqual(peekFields('editing', story).ask, ['assets', 'audio', 'ai_media', 'hook', 'on_screen_text', 'story_frames']);
+    assert.deepEqual(peekFields('editing', story).ask, ['assets', 'edit_prompts', 'audio', 'ai_media', 'hook', 'on_screen_text', 'story_frames']);
     assert.deepEqual(peekFields('editing', story).read, [], 'on-screen text is asked for, not previewed');
     assert.ok(!peekFields('editing', post({}, { format: 'story' })).ask.includes('hook'), 'not while its Script step is open');
 });
@@ -97,7 +97,7 @@ test('each format leaves out only its own fields', () => {
     assert.deepEqual(peekFields('script', post({}, { format: 'story' })).ask, ['hook', 'on_screen_text', 'cta', 'story_frames']);
     assert.deepEqual(peekFields('script', post({}, { format: 'carousel' })).ask, ['hook', 'script', 'on_screen_text', 'caption', 'cta', 'hashtags', 'pinned_comment', 'story_frames']);
     assert.deepEqual(peekFields('script', post({}, { format: 'image' })).ask, ['hook', 'on_screen_text', 'caption', 'cta', 'hashtags', 'pinned_comment', 'story_frames']);
-    assert.deepEqual(sectionFields('editing', post({}, { format: 'image' })), ['alt_text', 'ai_media']);
+    assert.deepEqual(sectionFields('editing', post({}, { format: 'image' })), ['edit_prompts', 'alt_text', 'ai_media']);
     assert.deepEqual(sectionFields('script', post({}, { format: 'gif' })), ['hook', 'script', 'on_screen_text', 'voiceover', 'caption', 'cta', 'hashtags', 'pinned_comment', 'story_frames']);
 });
 
@@ -120,7 +120,7 @@ test('the full post puts every field in one section only', () => {
     const p = post();
     const all = ORDER.flatMap((stage) => sectionFields(stage, p));
     assert.equal(new Set(all).size, all.length);
-    assert.equal(all.length, 24, 'with props, the pinned comment and story frames (18 Dec 2026)');
+    assert.equal(all.length, 25, 'with props, the pinned comment, story frames (18 Dec 2026) and the editing prompts (31 Dec 2026)');
 });
 
 test('every field the post form edits has a section on the full post', () => {
@@ -201,7 +201,7 @@ test('the calendar shows the stage cards only with the switch, and opens as the 
     const src = readFileSync(new URL('../src/components/instagramCalendar.jsx', import.meta.url), 'utf8');
     assert.match(src, /const stageCards = !\(me\?\.pagesOff \?\? \[\]\)\.includes\('instagramStagePanel'\);/);
     assert.match(src, /fallback: stageCards && phone \? 'list' : 'month'/, 'a phone opens the list only with the switch');
-    assert.match(src, /const cards = stageCards \? \{ people: d\.people, brandDot: !brand, look, today: d\.today \} : null;/, 'cards only with the switch');
+    assert.match(src, /const cards = stageCards \? \{ people: d\.people, brandDot: !brand, look, today: d\.today, tools: workPage && canChange, onSaved: q\.reload \} : null;/, 'cards only with the switch');
     assert.match(src, /<MonthGrid [^>]*?cards=\{cards\} onOpen/, 'the month grid');
     assert.match(src, /cards \? <DayCards [^]*?: <>\s*\{items\.slice\(0, SHOWN_PER_DAY\)/, 'off: today\'s chips');
     assert.match(src, /if \(cards\) return \(<ul/, 'the list keeps today\'s rows when off');
@@ -228,6 +228,16 @@ test('props are asked for at Shoot and written in the Shoot section', () => {
     assert.ok(peekFields('shoot', post()).ask.includes('props'));
     assert.equal(sectionOf('props'), 'shoot');
     assert.ok(!peekFields('script', post()).ask.includes('props'));
+});
+
+test('the editing prompts are written at Editing, on every format, and only there', () => {
+    for (const format of ['reel', 'carousel', 'image', 'story']) {
+        assert.ok(peekFields('editing', post({}, { format })).ask.includes('edit_prompts'), `${format}: the panel`);
+        assert.ok(sectionFields('editing', post({}, { format })).includes('edit_prompts'), `${format}: the full post`);
+    }
+    assert.equal(sectionOf('edit_prompts'), 'editing');
+    assert.ok(!peekFields('shoot', post()).ask.includes('edit_prompts'));
+    assert.match(POST_SRC, /\['edit_prompts', 'Editing prompts[^']*', 10000/, 'as long as the server allows');
 });
 
 test('the pinned comment and story frames are written at Script', () => {

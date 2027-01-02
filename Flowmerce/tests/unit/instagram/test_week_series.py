@@ -84,26 +84,31 @@ def test_days_too_soon_for_the_format_are_counted_not_planned() -> None:
 REEL = workflow.lead_times_for("reel", {})
 
 
+def due(lead: dict[str, int], days_off: list[int]) -> dict[str, date]:
+    """The step dates of a post on Friday 1 Jan 2027."""
+    return workflow.due_dates(date(2027, 1, 1), lead, days_off)
+
+
 def test_a_post_whose_idea_is_due_today_is_on_time() -> None:
     # A Reel's Idea is due 14 days before: Friday 1 Jan 2027 -> Friday 18 Dec 2026.
-    assert week_series.steps_on_time(date(2027, 1, 1), REEL, [7], date(2026, 12, 18))
+    assert week_series.steps_on_time(due(REEL, [7]), date(2026, 12, 18))
 
 
 def test_a_post_whose_idea_was_due_yesterday_is_too_soon() -> None:
-    assert not week_series.steps_on_time(date(2027, 1, 1), REEL, [7], date(2026, 12, 19))
+    assert not week_series.steps_on_time(due(REEL, [7]), date(2026, 12, 19))
 
 
 def test_every_step_counts_not_only_the_idea() -> None:
     # Lead times the team set with the Shoot booked furthest ahead (10 days, the Idea 2 days).
     lead = {"idea": 2, "script": 2, "shoot": 10, "editing": 1, "verification": 1, "post": 0}
 
-    assert not week_series.steps_on_time(date(2027, 1, 1), lead, [], date(2026, 12, 23))
-    assert week_series.steps_on_time(date(2027, 1, 1), lead, [], date(2026, 12, 22))
+    assert not week_series.steps_on_time(due(lead, []), date(2026, 12, 23))
+    assert week_series.steps_on_time(due(lead, []), date(2026, 12, 22))
 
 
 def test_a_day_off_that_moves_a_step_earlier_can_make_it_too_soon() -> None:
     # With Fridays off, the Idea step moves back to Thursday 17 Dec, before a today of 18 Dec.
-    assert not week_series.steps_on_time(date(2027, 1, 1), REEL, [5], date(2026, 12, 18))
+    assert not week_series.steps_on_time(due(REEL, [5]), date(2026, 12, 18))
 
 
 # ------------------------------------------------------------------------------ a week sent to save

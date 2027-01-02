@@ -42,7 +42,7 @@ export function MadeByCell({ brand, adId, people, madeBy, onSaved, disabled }) {
         onClick={(e) => e.stopPropagation()} onChange={(e) => save(e.target.value)}>
       <option value="">Not set</option>
       {gone ? <option value={current}>Former team member</option> : null}
-      {people.map((p) => <option key={p.id} value={p.id} disabled={!p.active}>{p.name}{p.active ? '' : ' (switched off)'}</option>)}
+      {people.filter((p) => !p.deleted || p.id === current).map((p) => <option key={p.id} value={p.id} disabled={!p.active}>{p.name}{p.deleted ? ' (deleted)' : p.active ? '' : ' (switched off)'}</option>)}
     </select>);
 }
 

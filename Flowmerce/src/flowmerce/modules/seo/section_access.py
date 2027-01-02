@@ -155,9 +155,7 @@ def flowmerce_role(db_role: str, levels: dict[str, str]) -> str:
 
     Owners and admins are Admin. Everyone else's role follows their SEO & Blog level, because
     SEO & Blog routes are the ones that ask for more than "view": full there is SEO Manager,
-    anything less is Viewer. One exception outside SEO & Blog, open for the owner to decide:
-    switching Creative's weekly agent (PATCH /api/creative/agent, it spends Claude money) asks
-    for "workflow:run", so only a person with SEO & Blog at full may do it.
+    anything less is Viewer.
     (Owner's choice A, 11 Dec 2026: team members are "viewer" in the database itself, so their
     database role says nothing about what they may change in Flowmerce.)"""
     if db_role in ("owner", "admin"):

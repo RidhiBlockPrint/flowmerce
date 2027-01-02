@@ -62,6 +62,7 @@ from . import (
     collab_service,
     creator_frame,
     creator_service,
+    day_plan,
     engine,
     engine_data,
     engine_ideas,
@@ -76,6 +77,7 @@ from . import (
     pack_data,
     pack_service,
     people,
+    props_stock,
     sales,
     sales_service,
     script_data,
@@ -88,6 +90,7 @@ from .config import (
     content_engine_on,
     content_page_on,
     creator_work_on,
+    day_plan_on,
     edit_brief_on,
     gift_amazon_on,
     gift_orders_on,
@@ -95,6 +98,7 @@ from .config import (
     new_look_on,
     sales_on,
     scripts_on,
+    work_page_on,
 )
 
 instagram = APIRouter(prefix="/api/instagram")
@@ -167,6 +171,20 @@ def _script_call[T](fn: Callable[[], T]) -> T:
         off = "Scripts are switched off (INSTAGRAM_GEMINI_SCRIPT, INSTAGRAM_CONTENT_ENGINE)."
         raise HttpError(404, off, "not_found")
     return _naming(script_data.SQL_FILE, fn, _call)
+
+
+def _day_plan_call[T](fn: Callable[[], T]) -> T:
+    """As _call, for the day plan's two reads: switched off with INSTAGRAM_DAY_PLAN."""
+    if calendar_on() and not day_plan_on():
+        raise HttpError(404, "The day plan is switched off (INSTAGRAM_DAY_PLAN).", "not_found")
+    return _call(fn)
+
+
+def _work_page_call[T](fn: Callable[[], T]) -> T:
+    """As _call, for the reads that come with the Work page: switched off with it."""
+    if calendar_on() and not work_page_on():
+        raise HttpError(404, "The Work page is switched off (INSTAGRAM_WORK_PAGE).", "not_found")
+    return _call(fn)
 
 
 def _pack_call[T](fn: Callable[[], T]) -> T:
@@ -283,7 +301,7 @@ def _page(value: str) -> int:
 def today(request: Request, brand: str = "all", person: str = "") -> dict[str, Any]:
     """Today: what is late, due today and due this week; one person's or everyone's."""
     require_perm(request, "view")
-    return _call(lambda: service.today_page(brand, person[:40], _now()))
+    return _call(lambda: props_stock.with_props(service.today_page(brand, person[:40], _now())))
 
 
 @instagram.get("/calendar")
@@ -291,6 +309,20 @@ def calendar(request: Request, month: str, brand: str = "all") -> dict[str, Any]
     """One month of posts with their steps."""
     require_perm(request, "view")
     return _call(lambda: service.calendar_page(brand, month[:7], _now()))
+
+
+@instagram.get("/removed")
+def removed(request: Request, brand: str = "all", page: str = "0") -> dict[str, Any]:
+    """Calendar > Removed: the posts taken out of the calendar, to bring back."""
+    require_perm(request, "view")
+    return _work_page_call(lambda: service.removed_page(brand, _page(page)))
+
+
+@instagram.get("/props")
+def props(request: Request, day: str = "", brand: str = "all") -> dict[str, Any]:
+    """What to collect for one shoot day, each product with its India stock."""
+    require_perm(request, "view")
+    return _work_page_call(lambda: props_stock.day_page(brand, day))
 
 
 @instagram.get("/work/{kind}")
@@ -385,6 +417,21 @@ def _post_page() -> Callable[[str, datetime], dict[str, Any]]:
     if content_engine_on():
         return pack_service.post_page
     return script_service.post_page if scripts_on() else service.post_page
+
+
+@instagram.get("/posts/{post_id}/picture-prompts")
+def picture_prompts(request: Request, post_id: str) -> dict[str, Any]:
+    """A carousel's picture prompts for Higgsfield or Gemini, one a slide, read when the section is
+    opened (owner, 29 Dec 2026)."""
+    require_perm(request, "view")
+    return _day_plan_call(lambda: day_plan.picture_prompts_page(post_id))
+
+
+@instagram.get("/best-time")
+def best_time(request: Request, brand: str = "", day: str = "") -> dict[str, Any]:
+    """A time to post on a day, from the store's own visits by hour; asked for by a press."""
+    require_perm(request, "view")
+    return _day_plan_call(lambda: day_plan.best_time_page(brand, day))
 
 
 @instagram.get("/posts/{post_id}/edit-brief")

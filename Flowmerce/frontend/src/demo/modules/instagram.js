@@ -181,7 +181,24 @@ function frame(ig) {
     lists, lead_times: ig.lead_times ?? clone(LEAD), days_off: ig.days_off, lists_version: ig.lists_version ?? 0, people: PEOPLE,
     week_series: ig.week_series ?? { ridhi: [], cpc: [] }, suggested_week: SUGGESTED_WEEK, step_people: usualPeople(ig),
     steps: STEPS.map((key) => ({ key, label: STEP_LABEL[key] })),
+    day_plan: true,
   };
+}
+
+// The day plan's two reads (owner, 29 Dec 2026; backend modules/instagram/day_plan.py), in the server's shapes. Made up.
+function picturePrompts(p) {
+  if (p.format !== 'carousel') return { available: false, why: 'Picture prompts are for carousels.', slides: [] };
+  if (!p.products.length) return { available: false, why: "Choose the post's products first: a picture is made only from the real photo of a product we sell.", slides: [] };
+  const products = p.products.slice(0, 3).map((x) => ({ title: x.title, photo: `https://example.invalid/demo/${x.id}.jpg` }));
+  const slides = [1, 2, 3].map((n) => ({ n, scene: `Demo slide ${n} of ${p.title}.`, products, prompt: `A photograph for slide ${n} of 4 of an Instagram carousel (demo).\n\nSTRICT RULE: only the attached products.`, why: '', note: n === 3 ? 'The Shot list box names Demo Runner, which this picture does not show, so the Shot list is left out of this prompt. Write it a slide ("Slide 1: ...") to use it here.' : '' }));
+  slides.push({ n: 4, scene: 'Demo slide 4: four products at once.', products: [], prompt: '', why: 'This slide names 4 products and a picture shows at most 3. Name fewer on the slide, or shoot it.', note: '' });
+  return { available: true, why: '', shoot_first: 'Shoot it if you can: a real photo always comes first. Use a prompt only for a picture the team cannot take, in Higgsfield or Google Gemini, with the product photos attached.',
+    ai_label: 'A slide made this way is AI-made: tick "AI-made media" on the post, and switch Instagram\'s AI label on when posting.', no_photo: [], slides };
+}
+const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+function bestTime(brand, day) {
+  if (!ZONES[brand] || !/^\d{4}-\d{2}-\d{2}$/.test(day ?? '')) throw new DemoError(400, 'Give the post date as YYYY-MM-DD.', 'bad_request');
+  return { available: true, time: '08:00', from_hour: 8, to_hour: 10, weekday: WEEKDAY[new Date(`${day}T12:00:00Z`).getUTCDay()], counted: 'store visits', in_window: 310, that_day: 2400, timezone: ZONES[brand], days: 28 };
 }
 
 const forBrand = (brand) => (p) => !brand || brand === 'all' || p.brand === brand;
@@ -245,17 +262,41 @@ function postPage(ig, id) {
     history: ig.history.filter((h) => h.entity_id === id).slice(0, 50) };
 }
 
+// The Work page (owner, 29 Dec 2026; backend modules/instagram/work_tasks.py and props_stock.py), cut down: general words, props the
+// day before the shoot whatever the weekday, made-up stock.
+const KINDS = { idea: 'Ideas', script: 'Scripts', props: 'Props', shoot: 'Shoots', editing: 'Editing', verification: 'Checks', post: 'Posting' };
+const TASKS = { idea: 'Think it through and review the idea', script: 'Write the script', shoot: 'Shoot it', editing: 'Edit it', verification: 'Check it before it goes out', post: 'Post it on Instagram' };
+const DEMO_STOCK = ['14 in India, all sizes together (as of 14 Nov 2026)', 'None in India for 1 of 4 sizes (as of 14 Nov 2026); the other sizes are not in the stock list', 'Not found in India stock'];
+const propsOf = (p) => ({ words: p.props ?? '', products: p.products.map((x, i) => ({ title: x.title, stock: DEMO_STOCK[i % DEMO_STOCK.length] })) });
+const dayMonth = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+function workTasks(ig, items, t) {
+  const props = (i) => propsOf(findPost(ig, i.post_id));
+  const steps = items.map((i) => ({ ...i, kind: i.step, task: TASKS[i.step], ...(i.step === 'shoot' && i.due_on <= t ? { props: props(i) } : {}) }));
+  const collect = steps.filter((i) => i.step === 'shoot' && i.due_on > t).map((i) => ({ ...i, kind: 'props', task: `Collect the props for the shoot on ${dayMonth(i.due_on)}`, due_on: addDays(i.due_on, -1), flag: '', props: props(i) }));
+  return [...steps, ...collect].sort((a, b) => a.due_on.localeCompare(b.due_on));
+}
+const countKinds = (tasks) => Object.entries(KINDS).map(([key, label]) => ({ key, label, count: tasks.filter((x) => x.kind === key).length })).filter((k) => k.count);
+
 const note = (ig, id, change, extra) => ig.history.unshift({ entity: 'post', entity_id: id, change, note: extra ?? null, by_user: 'demo@flowmerce.invalid', at: new Date().toISOString() });
 
 export const routes = [
   ['GET', '/instagram/today', ({ query, db }) => {
     const ig = ensure(db);
     const t = today();
-    const items = stepItems(ig, query.brand, null, addDays(t, 7)).filter((i) => !query.person || i.owner_id === query.person);
+    const items = workTasks(ig, stepItems(ig, query.brand, null, addDays(t, 7)).filter((i) => !query.person || i.owner_id === query.person), t);
     const month = ig.posts.filter((p) => forBrand(query.brand)(p) && p.publish_day.startsWith(t.slice(0, 7)));
     const late = items.filter((i) => i.due_on < t);
     return { ...frame(ig), groups: { late, today: items.filter((i) => i.due_on === t), week: items.filter((i) => i.due_on > t) },
-      late_total: late.length, ai: aiByBrand(month, query.brand) };
+      late_total: late.length, kinds: countKinds(items), ai: aiByBrand(month, query.brand) };
+  }],
+  ['GET', '/instagram/removed', ({ query, db }) => {
+    const posts = ensure(db).posts.filter((p) => p.archived && forBrand(query.brand)(p));
+    return { posts: clone(posts), total: posts.length, page: 0, page_size: 15 };
+  }],
+  ['GET', '/instagram/props', ({ query, db }) => {
+    const ig = ensure(db);
+    const items = stepItems(ig, query.brand, ['shoot'], query.day).filter((i) => i.due_on === query.day);
+    return { day: query.day, posts: items.map((i) => ({ post_id: i.post_id, title: i.title, props: propsOf(findPost(ig, i.post_id)) })) };
   }],
   ['GET', '/instagram/calendar', ({ query, db }) => {
     const ig = ensure(db);
@@ -312,6 +353,8 @@ export const routes = [
     return saved;
   }],
   ['GET', '/instagram/posts/:id', ({ params, db }) => postPage(ensure(db), params.id)],
+  ['GET', '/instagram/posts/:id/picture-prompts', ({ params, db }) => picturePrompts(findPost(ensure(db), params.id))],
+  ['GET', '/instagram/best-time', ({ query }) => bestTime(query.brand, query.day)],
   ['GET', '/instagram/lists', ({ db }) => frame(ensure(db))],
   ['POST', '/instagram/posts', ({ body, db }) => {
     const ig = ensure(db);

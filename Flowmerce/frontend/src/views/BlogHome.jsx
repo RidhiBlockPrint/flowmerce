@@ -24,7 +24,7 @@ import { Chip, Columns, ListCard, ListRow } from '../components/home';
 
 /** How each slot state reads and is coloured. */
 export const SLOT = {
-    ready: { label: 'Ready', long: 'Written and approved, in Flowmerce; waiting for a reviewer to authorize it', tone: 'ok', color: 'var(--theme-good)' },
+    ready: { label: 'Ready', long: 'Written and approved, in Flowmerce; waiting to be authorized', tone: 'ok', color: 'var(--theme-good)' },
     writing: { label: 'Writing', long: 'Claude is writing it', tone: 'info', color: 'var(--theme-primary)' },
     planned: { label: 'Planned', long: 'Topic chosen 5 days before', tone: 'neutral', color: 'var(--theme-neutral)' },
     failed: { label: 'Stopped', long: 'The automatic run stopped', tone: 'crit', color: 'var(--theme-low-strong)' },

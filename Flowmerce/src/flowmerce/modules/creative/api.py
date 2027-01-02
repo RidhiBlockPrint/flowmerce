@@ -29,6 +29,7 @@ from . import (
     creators,
     footage,
     generate,
+    google_page,
     makers,
     product_facts,
     products,
@@ -52,6 +53,7 @@ from .config import (
     creators_on,
     faded_on,
     footage_on,
+    google_on,
     reviews_on,
     store_for,
     tag_details_on,
@@ -439,6 +441,29 @@ def post_reviews(
     return out
 
 
+@creative.get("/google")
+def get_google(request: Request, brand: str = "ridhi") -> dict[str, Any]:
+    """The lines, pictures and videos of the brand's Google ads, from the last daily read. No
+    request to Google and no Claude call."""
+    require_perm(request, "view")
+    if not google_on():
+        raise HttpError(404, "Google is switched off (CREATIVE_GOOGLE).", "switched_off")
+    return _call(lambda: google_page.page(brand))
+
+
+@creative.post("/google/{ad_id}/words")
+def write_google_lines(request: Request, ad_id: str, brand: str = "ridhi") -> dict[str, Any]:
+    """Ask Claude for new lines in place of one Google ad's weak ones (costs money). Answers with
+    the page; nothing is changed at Google."""
+    user, _who = _user(request)
+    if not google_on():
+        raise HttpError(404, "Google is switched off (CREATIVE_GOOGLE).", "switched_off")
+    out = _call(lambda: google_page.write_lines(brand, ad_id))
+    audit(user, "creative.google.words", "creative_google_ad", ad_id, brand,
+          "Asked Claude for new lines of a Google ad")
+    return out
+
+
 @creative.get("/video-hooks")
 def get_video_hooks(request: Request, brand: str = "ridhi") -> dict[str, Any]:
     """Every video ad's share of people who stay through each quarter, and what the editors should
@@ -581,6 +606,15 @@ def _footage_on(user: dict[str, Any]) -> None:
         raise HttpError(403, "Your role can read the board, not change it.", "forbidden")
 
 
+def _asker(user: dict[str, Any]) -> cards.Asker:
+    """What decides whether a person sees a test's budget and sales and may approve its words:
+    Creative Strategist access, at View or Full (owner, 29 Dec 2026)."""
+    access = user.get("access")
+    return cards.Asker(
+        _who(user)["me"], refusal(access, "GET", "/api/creative/winners") is None
+    )
+
+
 def _may_fill(user: dict[str, Any]) -> bool:
     return refusal(user.get("access"), "POST", "/api/creative/board") is None
 
@@ -618,7 +652,7 @@ def get_board_card(request: Request, card_id: str, brand: str = "ridhi") -> dict
     """The one-page brief of a card, with the people who can be given the work."""
     user = require_perm(request, "view")
     _board_on()
-    return _call(lambda: {**cards.one(brand, card_id), "people": _owners(user)})
+    return _call(lambda: {**cards.one(brand, card_id, _asker(user)), "people": _owners(user)})
 
 
 @creative.post("/board")
@@ -642,7 +676,7 @@ def patch_board(
     user, by = _user(request)
     _board_on()
     owners = _owners(user)
-    out = _call(lambda: cards.change(brand, card_id, body, owners, by))
+    out = _call(lambda: cards.change(brand, card_id, body, owners, by, _asker(user)))
     done = out["history"][0]["what"] if out["history"] else out["title"]
     audit(user, "creative.board.change", "creative_card", card_id, brand, done)
     return {**out, "people": owners}
@@ -940,8 +974,9 @@ def agent_state(request: Request, brand: str = "ridhi") -> dict[str, Any]:
 def agent_switch(
     request: Request, brand: str = "ridhi", body: dict[str, Any] = _BODY
 ) -> dict[str, Any]:
-    """Switch the Monday run on or off, for both brands (the permission automatic blogs need)."""
-    user = require_perm(request, "workflow:run")
+    """Switch the Monday run on or off, for both brands. Creative at Full, as every other change
+    here: section_access refuses View only (owner, 31 Dec 2026; it asked for SEO & Blog before)."""
+    user = require_perm(request, "view")
     on = body.get("enabled") if isinstance(body, dict) else None
     if not isinstance(on, bool):
         raise HttpError(400, "enabled must be true or false.", "bad_request")

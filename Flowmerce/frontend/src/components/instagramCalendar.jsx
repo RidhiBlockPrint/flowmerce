@@ -21,6 +21,8 @@
  * chosen (one click clears one); "Late only" is a chip; in this month, past weeks with nothing open fold into one line;
  * a third view, Feed (instagramFeed.jsx), shows the month's feed as a profile grid; "This month" counts formats as
  * small figures. Still one request: everything comes from the month answer.
+ * Edit and Remove (owner, 29 Dec 2026; docs/plans/instagram-work-page.md), while INSTAGRAM_WORK_PAGE is on: on each of the
+ * calmer cards (when the pointer or the keyboard is on it) and on each row of the list; "Removed" lists the posts taken out.
  */
 import { useEffect, useState } from 'react';
 import { qs, useApi } from '../lib/api';
@@ -29,6 +31,7 @@ import { useQueryChoice, useSearchParams } from '../lib/nav';
 import { fmtDay } from '../lib/format';
 import { FLAG_LABEL, FLAG_TONE, FORMAT_ICON, STAGE_LABEL, STAGE_ORDER, STAGE_SHORT, STEP_LABEL, IG_ROWS, aiLine, cardFacts, dayCards, dayEntries, filterPosts, labelOf, monthCountsLine, monthFormats, personName, purposeMix } from '../lib/instagram';
 import { filterChips, foldLine, monthRows } from '../lib/instagramLook';
+import { CardActions, RemovedPosts, useWorkPage } from './instagramCardActions';
 import { MonthNav, WEEKDAYS, monthDays } from './calendar';
 import { FeedView } from './instagramFeed';
 import { FormatIcon, StepDots, useNewLook } from './instagramLook';
@@ -61,6 +64,8 @@ export function CalendarPage({ brand }) {
     const [filters, setFilters] = useState({ purpose: '', format: '', pillar: '', step: '', person: '', late: false });
     const [adding, setAdding] = useState(null);
     const canChange = useChangeable('instagram');
+    const workPage = useWorkPage();
+    const [removedOpen, setRemovedOpen] = useState(false);
     const q = useApi(`/instagram/calendar${qs({ month, brand })}`);
     useReloadAfterPost(q);
     const go = (params) => { const next = new URLSearchParams(window.location.search); Object.entries(params).forEach(([k, v]) => next.set(k, v)); setSp(next); };
@@ -71,13 +76,14 @@ export function CalendarPage({ brand }) {
     const set = (k, v) => setFilters((f) => ({ ...f, [k]: v }));
     const choices = { purpose: d.lists.purpose, format: d.lists.format, pillar: d.lists.pillar,
         step: d.steps.map((s) => ({ key: s.key, label: s.label })), person: d.people.map((p) => ({ key: p.id, label: p.name })) };
-    const cards = stageCards ? { people: d.people, brandDot: !brand, look, today: d.today } : null;
+    const cards = stageCards ? { people: d.people, brandDot: !brand, look, today: d.today, tools: workPage && canChange, onSaved: q.reload } : null;
     const open = (id) => go({ post: id });
     return (<div className="layout-grid">
       <NoPeopleNote page={d}/>
       <Card className="span-12" title={<MonthNav month={month} today={d.today} onChange={(m) => go({ month: m })}/>}
         actions={canChange ? (<div className="row" style={{ gap: 8 }}>
           {d.week_series?.[brand]?.length ? <FillMonthButton brand={brand} month={month} onFilled={q.reload}/> : null}
+          {workPage ? <Button variant="ghost" icon="folder" onClick={() => setRemovedOpen(true)}>Removed</Button> : null}
           <Button variant="primary" icon="plus" onClick={() => setAdding({ day: '' })}>New post</Button>
         </div>) : null}>
         {look ? <LookFilters mode={mode} setMode={setMode} view={view} setView={setView} filters={filters} set={set} choices={choices}/>
@@ -105,6 +111,7 @@ export function CalendarPage({ brand }) {
             {ai.level ? <> <Pill tone={ai.level === 'red' ? 'crit' : 'warn'}>{ai.level === 'red' ? 'Above 10%' : 'Above 5%'}</Pill></> : null}</span>))}
         </div>
       </Card>
+      {removedOpen ? <RemovedPosts brand={brand} onClose={() => setRemovedOpen(false)} onSaved={q.reload}/> : null}
       {adding ? <NewPostDialog brand={brand ?? 'all'} day={adding.day} lists={d.lists} onClose={() => setAdding(null)}
         onSaved={(p) => { setAdding(null); q.reload(); go({ month: p.publish_day.slice(0, 7), post: p.id }); }}/> : null}
     </div>);
@@ -196,7 +203,7 @@ function StageCard({ post, step, lists, cards, onOpen }) {
     const format = labelOf(lists, 'format', post.format);
     const says = `${post.title} · ${format} · ${f.word}${f.owner ? ` · ${f.owner}` : ''}${f.late ? ' · late' : ''}`;
     // The label carries everything, since the narrow grid hides the title and the stage word.
-    return (<button type="button" className={`ig-card stage-${f.stage}${f.late ? ' late' : ''}`} onClick={() => onOpen(post.id)} title={says} aria-label={says}>
+    const card = (<button type="button" className={`ig-card stage-${f.stage}${f.late ? ' late' : ''}`} onClick={() => onOpen(post.id)} title={says} aria-label={says}>
       <span className="ig-card-top">
         {cards.brandDot ? <span className={`brand-dot ${post.brand}`}/> : null}
         <Icon name={FORMAT_ICON[post.format] ?? 'image'} size={cards.look ? undefined : 'sm'} title={format}/>
@@ -205,6 +212,8 @@ function StageCard({ post, step, lists, cards, onOpen }) {
       <span className="ig-card-foot"><span className="ig-stage-word"><span className="ig-word-long">{f.word}</span><span className="ig-word-short" aria-hidden="true">{f.short}</span></span>{f.owner ? <span>{f.owner}</span> : null}{f.late ? <b className="ig-late">Late</b> : null}
         {cards.look ? <StepDots post={post} today={cards.today}/> : null}</span>
     </button>);
+    // Beside the card, not in it: a button cannot hold buttons.
+    return cards.tools ? <div className="ig-card-box">{card}<CardActions post={post} onSaved={cards.onSaved} small/></div> : card;
 }
 
 /** A post (or one of its steps) on a day: purpose colour, brand dot, step name in "All work", red when late. */
@@ -252,6 +261,7 @@ function StageRow({ post: p, lists, cards, onOpen }) {
       <span className={`ig-stage-tag small stage-${f.stage}`}>{f.word}</span>
       {f.ownerId ? <span className="muted small">{personName(cards.people, f.ownerId)}</span> : null}
       {f.late ? <b className="ig-late small">Late</b> : null}
+      <CardActions post={p} onSaved={cards.onSaved}/>
     </li>);
 }
 

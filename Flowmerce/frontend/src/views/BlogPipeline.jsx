@@ -32,9 +32,9 @@ const DRAFTING = ['idea', 'draft', 'in_review', 'changes_requested'];
 const STAGES = [
     { key: 'topics', label: 'Topics', sub: 'Ideas from Claude or you. Approve the ones worth writing, then let Claude draft them.' },
     { key: 'writing', label: 'Claude is writing', sub: 'In progress now. Stop one to cancel its unfinished Claude work.' },
-    { key: 'drafts', label: 'Drafts & review', sub: 'Written, not approved yet. Send for review, or approve if you are a reviewer.' },
+    { key: 'drafts', label: 'Drafts & review', sub: 'Written, not approved yet. Send for review, then approve.' },
     { key: 'ready', label: 'Ready to schedule', sub: 'Approved and kept in Flowmerce. Pick the date and time each one goes live.' },
-    { key: 'scheduled', label: 'Scheduled', sub: 'Waiting for a reviewer to authorize, or authorized: hidden on Shopify until its time.' },
+    { key: 'scheduled', label: 'Scheduled', sub: 'Waiting to be authorized, or authorized: hidden on Shopify until its time.' },
     { key: 'live', label: 'Live', sub: 'On the storefront, newest first.' },
 ];
 
@@ -87,7 +87,7 @@ export default function BlogPipeline() {
     const error = topics.error || arts.error || jobs.error || pub.error;
     const loading = !topics.data || !arts.data || !pub.data;
     const go = (key) => document.getElementById(`stage-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    const mayAuthorize = (r) => can('publish:authorize') && (r.requested_by !== me.user.id || me.user.role === 'admin');
+    const mayAuthorize = can('publish:authorize');
 
     return (<>
       <PageHead title="Blog pipeline" sub="Every blog in building order: topic → draft → schedule → live. Each step's button is right here."
@@ -154,9 +154,9 @@ export default function BlogPipeline() {
                 <Cell title={<Link href={`/articles/${a.id}?tab=publish`}>{a.title}</Link>}
                   sub={a.publish_at ? `Goes live ${fmtZoned(a.publish_at)}` : a.req?.mode === 'publish_now' ? 'Goes live as soon as it is authorized' : ''} brandId={!brand && a.brand_id} brands={me.brands}/>
                 <td>{a.status === 'scheduled' ? <Pill tone="ok" title="Authorized: on Shopify hidden, Shopify shows it at its time">Hidden on Shopify until then</Pill>
-                    : a.req?.status === 'failed' ? <Pill tone="crit">Failed: retry in Publishing</Pill> : <Pill tone="warn">Waiting for a reviewer</Pill>}</td>
+                    : a.req?.status === 'failed' ? <Pill tone="crit">Failed: retry in Publishing</Pill> : <Pill tone="warn">Waiting to be authorized</Pill>}</td>
                 <td className="r"><div className="row-wrap pipe-acts">
-                  {a.req?.status === 'pending' && mayAuthorize(a.req) ? <Button size="xs" variant="primary" icon="shield" onClick={() => setAuthorizing({ ...a.req, title: a.title, brand_id: a.brand_id, version: a.version })}>Authorize…</Button> : null}
+                  {a.req?.status === 'pending' && mayAuthorize ? <Button size="xs" variant="primary" icon="shield" onClick={() => setAuthorizing({ ...a.req, title: a.title, brand_id: a.brand_id, version: a.version })}>Authorize…</Button> : null}
                   {a.req?.status === 'pending' && (a.req.requested_by === me.user.id || me.user.role === 'admin') ? <Button size="xs" variant="ghost" loading={busy === `w${a.id}`}
                       onClick={() => act(`w${a.id}`, () => api.post(`/publish-requests/${a.req.id}/cancel`), 'Schedule withdrawn. The blog is back under “Ready to schedule”.')}>Withdraw</Button> : null}
                   {a.status === 'scheduled' || a.req?.status === 'failed' ? <Link className="btn ghost xs" href="/publishing">Publishing</Link> : null}

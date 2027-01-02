@@ -276,3 +276,29 @@ def test_rule_changes_that_keep_the_lines_in_order_are_accepted() -> None:
         "proven_spend": 221.0,
         "extend_days": 3.0,
     }
+
+
+# ------------------------------------------------------------------ the two rules in words
+def test_the_words_of_each_rule_name_the_lines_it_judges_by() -> None:
+    own = {**R, "test_spend": 90, "win_roas": 3, "extend_roas": 2, "extend_days": 1}
+    words = " ".join(metrics.SHEET_TEST_RULE.words(own))
+    assert "At $90: passed at ROAS 3 or more; turned off under 2" in words
+    assert "1 more day, to about $120" in words
+    daily = " ".join(metrics.DAILY_TEST_RULE.words(own))
+    assert "At $90 with nothing sold: stop" in daily and "ROAS 3" not in daily
+    assert "From $220: stop under ROAS 1.5; passed at 2.2 or more with 3 or more" in daily
+
+
+def test_the_next_answer_comes_at_the_spend_the_rule_answers_at() -> None:
+    def at(rule: metrics.AdTestRule, spend: float, sold: int) -> float:
+        t = metrics.Totals(spend=spend, purchases=sold)
+        return round(metrics.next_answer_spend(rule, t, R))
+
+    assert [at(metrics.SHEET_TEST_RULE, s, 1) for s in (0, 109, 110, 150)] == [110, 110, 183, 183]
+    assert [at(metrics.DAILY_TEST_RULE, 50, n) for n in (0, 1)] == [110, 220]
+    assert [metrics.test_days(s, R) for s in (110, metrics.extended_spend(R), 220)] == [3, 5, 6]
+
+
+def test_extra_days_past_the_proven_spend_end_there() -> None:
+    long = {**R, "extend_days": 9}
+    assert metrics.SHEET_TEST_RULE.longest_spend(long) == R["proven_spend"]

@@ -3481,6 +3481,16 @@ button.lane-chip.off { opacity: 0.45; text-decoration: line-through; }
 /* Cards stack from the top of the day; the shared day box spreads its children apart. */
 .lanecal-day:has(> .ig-card) { justify-content: flex-start; flex-wrap: nowrap; }
 .ig-card.stage-posted, .ig-card.stage-finished { opacity: 0.7; }
+/* Edit and Remove on a card (owner, 29 Dec 2026; docs/plans/instagram-work-page.md): over the card's top while the pointer
+   or the keyboard is on it. A touch screen has no pointer to show them: there they are in the list and in the post. */
+.lanecal-day:has(> .ig-card-box) { justify-content: flex-start; flex-wrap: nowrap; }
+.ig-card-box { position: relative; width: 100%; min-width: 0; }
+.ig-card-tools { position: absolute; top: 2px; right: 2px; display: flex; gap: 2px; border-radius: 7px; background: var(--surface);
+  opacity: 0; pointer-events: none; }
+.ig-card-box:hover > .ig-card-tools, .ig-card-box:focus-within > .ig-card-tools { opacity: 1; pointer-events: auto; }
+@media (hover: none), (max-width: 760px) { .ig-card-box > .ig-card-tools { display: none; } }
+.ig-props { font-size: 12.5px; } .ig-props summary { cursor: pointer; font-weight: 600; color: var(--ink-2); }
+.ig-props p { margin: 4px 0; white-space: pre-line; } .ig-props ul { margin: 4px 0; padding-left: 18px; }
 .ig-card-top { display: flex; align-items: center; gap: 4px; min-width: 0; font-weight: 600; }
 .ig-card-top .icon { flex: none; color: var(--ink-2); }
 .ig-card-foot { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--ink-2); }

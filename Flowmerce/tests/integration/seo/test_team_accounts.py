@@ -7,9 +7,9 @@ import logging
 import pytest
 from tests.fixtures.accounts import SECRET, H, login, signed_in
 
-from flowmerce.modules.seo import auth, team_accounts
+from flowmerce.modules.seo import accounts_store, auth, team_accounts
 from flowmerce.modules.seo.app import create_app
-from flowmerce.modules.seo.db import run
+from flowmerce.modules.seo.db import get, run
 
 ADS_TEAM = {"ads": "full", "shipping": "view"}
 SHIPPING_TEAM = {"shipping": "full"}
@@ -225,6 +225,119 @@ def test_the_secret_key_never_reaches_the_page_or_the_log(owner, team, caplog):
     team.down = True
     failed = add(owner).text
     assert SECRET not in page and SECRET not in failed and SECRET not in caplog.text
+
+
+# ---------------- deleting people (owner, 31 Dec 2026) ----------------
+
+
+def delete(client, person_id):
+    return client.delete(f"/api/users/team/people/{person_id}", headers=H)
+
+
+def names_on_the_page(client):
+    return [p["name"] for p in client.get("/api/users/team").json()["people"]]
+
+
+def test_an_admin_adds_and_deletes_people(app, team):
+    team.person("ravi@ridhi.test", "admin")
+    ravi = signed_in(app, "ravi@ridhi.test")
+    kiran = add(ravi, access=team.ads).json()["id"]
+    assert names_on_the_page(ravi) == ["Asha", "Meta", "Ravi", "Kiran"]
+    assert delete(ravi, kiran).status_code == 200
+    assert names_on_the_page(ravi) == ["Asha", "Meta", "Ravi"]
+
+
+def test_a_deleted_person_is_signed_out_and_cannot_sign_in_again(app, owner, team):
+    meta = signed_in(app, "meta@ridhi.test")
+    assert delete(owner, team.meta["id"]).status_code == 200
+    assert get("SELECT COUNT(*) n FROM account_sessions WHERE auth_id = ?", team.meta["id"])["n"] == 0
+    assert get("SELECT COUNT(*) n FROM users WHERE name = 'Meta' AND active = 1")["n"] == 0
+    assert meta.get("/api/auth/me").status_code == 401
+    assert login(app, "meta@ridhi.test").status_code == 401
+    assert login(app, team.meta["email"]).status_code == 401  # nor with the address left behind
+
+
+def test_a_deleted_persons_row_keeps_only_their_name(owner, team):
+    before = len(team.calls)
+    delete(owner, team.meta["id"])
+    row = team.meta
+    assert row["name"] == "Meta"  # past ads still say who made them
+    assert row["is_active"] is False and row["password_hash"] is None
+    assert row["role"] == "member" and row["access_role_id"] is None and row["all_stores"] is False
+    assert "meta@ridhi.test" not in row["email"]
+    assert [(c[0], c[2], c[3]) for c in writes(team, before)] == [("PATCH", team.asha["id"], "auth")]
+
+
+def test_a_deleted_persons_email_can_be_added_again(app, owner, team):
+    delete(owner, team.meta["id"])
+    again = add(owner, email="meta@ridhi.test", access=team.ads)
+    assert again.status_code == 200 and again.json()["id"] != team.meta["id"]
+    assert signed_in(app, "meta@ridhi.test", NEW_PASSWORD).get("/api/auth/me").status_code == 200
+
+
+def test_a_new_person_on_the_same_email_never_takes_over_past_work(app, owner, team):
+    signed_in(app, "meta@ridhi.test")
+    old = get("SELECT id FROM users WHERE email = 'meta@ridhi.test'")["id"]
+    delete(owner, team.meta["id"])
+    assert get("SELECT name, active FROM users WHERE id = ?", old) == {"name": "Meta", "active": 0}
+    add(owner, name="Priya", email="meta@ridhi.test", access=team.ads)
+    signed_in(app, "meta@ridhi.test", NEW_PASSWORD)
+    assert get("SELECT name, active FROM users WHERE id = ?", old) == {"name": "Meta", "active": 0}
+    assert get("SELECT id FROM users WHERE email = 'meta@ridhi.test'")["id"] != old
+
+
+def test_a_delete_whose_answer_is_lost_is_still_finished(app, owner, team, monkeypatch):
+    signed_in(app, "meta@ridhi.test")
+    really_change = accounts_store.change_rows
+
+    def answer_lost(*args, **kw):
+        really_change(*args, **kw)
+        raise accounts_store.SignInTableError("no answer")
+
+    monkeypatch.setattr(accounts_store, "change_rows", answer_lost)
+    assert delete(owner, team.meta["id"]).status_code == 200
+    assert get("SELECT COUNT(*) n FROM users WHERE name = 'Meta' AND active = 1")["n"] == 0
+    line = get("SELECT action FROM audit_log ORDER BY id DESC LIMIT 1")
+    assert line["action"] == "team.person.delete"
+
+
+def test_the_role_of_a_deleted_person_can_be_deleted(owner, team):
+    delete(owner, team.meta["id"])
+    assert owner.get("/api/users/team").json()["roles"][0]["people"] == 0
+    assert owner.delete(f"/api/users/team/roles/{team.ads}", headers=H).status_code == 200
+
+
+def test_a_deleted_person_cannot_be_switched_on_reset_or_deleted_again(owner, team):
+    delete(owner, team.meta["id"])
+    assert change(owner, team.meta["id"], active=True).status_code == 404
+    assert reset(owner, team.meta["id"]).status_code == 404
+    assert delete(owner, team.meta["id"]).status_code == 404
+
+
+def test_the_owner_and_yourself_are_never_deleted(app, owner, team):
+    admin = team.person("ravi@ridhi.test", "admin")
+    ravi = signed_in(app, "ravi@ridhi.test")
+    before = len(team.calls)
+    r = delete(ravi, team.asha["id"])
+    assert r.status_code == 409 and r.json()["error"] == "Asha is the owner and cannot be deleted."
+    r = delete(ravi, admin["id"])
+    assert r.status_code == 409 and "cannot delete yourself" in r.json()["error"]
+    assert not writes(team, before)
+
+
+def test_only_owners_and_admins_delete_people(app, team):
+    kiran = team.person("kiran@ridhi.test")
+    assert delete(signed_in(app, "meta@ridhi.test"), kiran["id"]).status_code == 403
+    assert kiran["is_active"] is True
+
+
+def test_a_delete_the_table_refuses_changes_nothing(app, owner, team):
+    meta = signed_in(app, "meta@ridhi.test")
+    team.refuse_writes = True
+    r = delete(owner, team.meta["id"])
+    assert r.status_code == 503 and "could not delete Meta" in r.json()["error"]
+    team.refuse_writes = False
+    assert meta.get("/api/auth/me").status_code == 200 and "Meta" in names_on_the_page(owner)
 
 
 # ---------------- passwords ----------------

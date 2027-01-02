@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable
 from typing import Any
 
@@ -15,6 +16,7 @@ from flowmerce.modules.creative import (
     newdb,
     patterns,
     service,
+    versions,
     watch,
     winners,
 )
@@ -397,3 +399,191 @@ def test_claude_hears_of_a_faded_ad_under_every_copy(
     assert service.creative_patterns("ridhi")["faded"] == {}, "Claude's work goes on without it"
     with pytest.raises(ValueError, match="no figures"):
         service.faded_page("ridhi")
+
+
+# --------------------------------------------------- what to do about each ad (CREATIVE_FIX_ADS)
+def judged_answer() -> dict[str, Any]:
+    """What service._judged gives: a losing video whose opening is far under the store's, and whose
+    second quarter is further still, a copy of it, and a losing static."""
+    plain = [day(f"p{n}", left=(1000, 300 + n, 150, 90, 63), link_clicks=100) for n in range(10)]
+    weak = (10_000, 2000, 200, 120, 84)
+    ads = [ad("1", 200, 1, 50), ad("copy", 100, 1, 50), ad("3", 300, 1, 90)]
+    for a in ads[:2]:
+        a["tags"]["format"] = "video"
+    rows = [
+        *plain,
+        day("1", left=weak, link_clicks=100),
+        day("copy", left=weak, link_clicks=100),
+        day("3", link_clicks=20),
+    ]
+    creatives = {**{f"p{n}": f"p{n}" for n in range(10)}, "1": "v", "copy": "v", "3": "s"}
+    period = {
+        "brand": "ridhi",
+        "source": "live",
+        "currency": "USD",
+        "from": START,
+        "to": "2026-12-21",
+        "rule": RULE,
+        "minPurchases": 10,
+    }
+    return {"period": period, "ads": ads, "rows": rows, "creatives": creatives}
+
+
+@pytest.fixture
+def fixing(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    from flowmerce.modules.creative import tracking
+
+    monkeypatch.setattr(service, "_judged", lambda *_: judged_answer())
+    monkeypatch.setattr(tracking, "_figures", lambda *_: [sold("copy", 20, 200)])
+    monkeypatch.setenv("CREATIVE_FIX_ADS", "on")
+    return monkeypatch
+
+
+def by_ad(page: dict[str, Any]) -> dict[str, Any]:
+    return {c["adId"]: c for c in page["cards"]}
+
+
+def test_every_card_says_what_to_do_and_its_strip_marks_the_same_quarter(
+    fixing: pytest.MonkeyPatch,
+) -> None:
+    on = by_ad(service.winners_page("ridhi"))
+    assert on["1"]["fix"]["verdict"] == "fix_opening" and on["1"]["video"]["gap"]["part"] == "p1"
+    assert on["1"]["measured"]["clicks"] == 200, "both copies"
+    assert on["3"]["fix"]["verdict"] == "no_clear_reason", "one static is no usual to compare with"
+    fixing.setenv("CREATIVE_FIX_ADS", "")
+    ads_data._changed()
+    off = service.winners_page("ridhi")
+    assert by_ad(off)["1"]["video"]["gap"]["part"] == "p2", "today's line: the furthest under"
+    assert "fixes" not in off and not any("fix" in c or "measured" in c for c in off["cards"])
+    assert [set(c) - {"fix", "measured"} for c in on.values()] == [set(c) for c in off["cards"]]
+
+
+def test_a_faded_answer_turns_a_fix_into_bring_back(fixing: pytest.MonkeyPatch) -> None:
+    out = service.faded_page("ridhi")
+    assert {i: f["verdict"] for i, f in out["fixes"].items()} == {
+        "1": "bring_back",
+        "3": "no_clear_reason",
+    }
+    fixing.setenv("CREATIVE_FIX_ADS", "")
+    ads_data._changed()
+    assert "fixes" not in service.faded_page("ridhi")
+
+
+def test_a_faded_ad_turns_the_stop_of_its_kind_into_a_fix_with_its_quarter(
+    fixing: pytest.MonkeyPatch,
+) -> None:
+    from flowmerce.modules.creative import tracking
+
+    answer = judged_answer()
+    kind = {"category": "quilts", "hook_type": "gift_idea", "format": "video"}
+    more = [ad("x", 150, 1, 50), ad("y", 150, 1, 50)]
+    answer["ads"] += more
+    answer["rows"] += [day(a["adId"], left=(1000, 300, 150, 90, 63)) for a in more]
+    answer["creatives"] |= {"x": "x", "y": "y"}
+    for a in answer["ads"]:
+        a["tags"].update(kind if a["adId"] != "3" else {})
+    fixing.setattr(service, "_judged", lambda *_: answer)
+    fixing.setattr(tracking, "_figures", lambda *_: [])
+    first = by_ad(service.winners_page("ridhi"))["1"]
+    assert (first["fix"]["verdict"], first["video"]["gap"]["part"]) == ("stop", "p2")
+    fixing.setattr(tracking, "_figures", lambda *_: [sold("x", 20, 200)])
+    later = service.faded_page("ridhi")["fixes"]
+    assert (later["1"]["verdict"], later["1"]["gap"]["part"]) == ("fix_opening", "p1")
+    assert later["3"]["gap"] is None, "a static has no quarters"
+
+
+def test_the_faded_answer_leaves_the_kept_cards_as_they_were(fixing: pytest.MonkeyPatch) -> None:
+    before = copy.deepcopy(service.winners_page("ridhi"))
+    assert service.faded_page("ridhi")["fixes"]["1"]["verdict"] == "bring_back"
+    assert service.winners_page("ridhi") == before
+
+
+def test_ads_that_sell_on_amazon_are_left_out_of_the_usual_even_with_little_spend(
+    fixing: pytest.MonkeyPatch,
+) -> None:
+    answer = judged_answer()
+    shops = [day(f"s{n}", link_clicks=100, purchases=5 + n) for n in range(8)]
+    amazon = [day(f"a{n}", link_clicks=100, purchases=0) for n in range(8)]
+    link = "https://www.amazon.com/dp/1"
+    answer["ads"] += [
+        ad(r["ad_id"], 500 if n < 2 else 5, 0, 0, linkUrl=link) for n, r in enumerate(amazon)
+    ]
+    answer["rows"] += [*shops, *amazon]
+    answer["creatives"] |= {r["ad_id"]: r["ad_id"] for r in [*shops, *amazon]}
+    fixing.setattr(service, "_judged", lambda *_: answer)
+    page = by_ad(service.winners_page("ridhi"))
+    assert "a0" in page and "a7" not in page, "two were judged, the others spent too little"
+    assert page["3"]["measured"]["buy"]["usual"] == 8, "the middle of the shop ads and this one"
+
+
+def test_the_ads_to_fix_are_confirmed_by_the_earlier_sales(
+    fixing: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from flowmerce.modules.creative import tracking
+    from flowmerce.modules.shipping.supabase import SupabaseError
+
+    def found() -> dict[str, str]:
+        return {c["adId"]: c["fix"]["verdict"] for c in service.ads_to_fix("ridhi")}
+
+    fixing.setenv("CREATIVE_FADED", "on")
+    assert found() == {"1": "bring_back"}
+
+    def fails(*_: Any) -> None:
+        raise SupabaseError("connection_failed", "gone")
+
+    fixing.setattr(tracking, "_figures", fails)
+    with pytest.raises(SupabaseError):
+        found()
+    (quiet,) = service.ads_to_fix_quietly("ridhi")
+    assert quiet["fix"]["verdict"] == "fix_opening"
+    assert "earlier sales not read" in caplog.text
+    fixing.setenv("CREATIVE_FADED", "")
+    ads_data._changed()
+    fixing.setattr(tracking, "_figures", lambda *_: pytest.fail("read while Faded is off"))
+    assert found() == {"1": "fix_opening"}
+    fixing.setenv("CREATIVE_FIX_ADS", "")
+    ads_data._changed()
+    assert found() == {}
+
+
+def test_claude_hears_what_to_fix_only_while_it_is_on(fixing: pytest.MonkeyPatch) -> None:
+    answer = {**judged_answer(), "tags": {}, "shared": {}}
+    for a in answer["ads"]:
+        a["verdict"] = "loser"
+    fixing.setattr(service, "_judged", lambda *_: answer)
+    fixing.setattr(versions, "blocks_to_fix", lambda _b, ids: {i: {"name": "CR1"} for i in ids})
+    (told,) = service.creative_patterns("ridhi")["fixes"]
+    assert (told["adId"], sorted(told["adIds"])) == ("1", ["1", "copy"])
+    assert "fixes" not in service.creative_patterns("ridhi", 28), "the page does not wait for it"
+    for blocks in ({}, {"1": {"name": "CR1 | XMAS"}}):
+        fixing.setattr(versions, "blocks_to_fix", lambda *_, b=blocks: b)
+        assert service.creative_patterns("ridhi")["fixes"] == [], "To make would not offer it"
+    fixing.setenv("CREATIVE_FADED", "on")
+    ads_data._changed()
+    both = service.creative_patterns("ridhi")
+    assert set(both["faded"]) == {"1", "copy"} and both["fixes"] == []
+    fixing.setenv("CREATIVE_FIX_ADS", "")
+    ads_data._changed()
+    assert "fixes" not in service.creative_patterns("ridhi")
+
+
+def test_when_the_advice_cannot_be_worked_out_the_page_is_as_today(
+    fixing: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from flowmerce.modules.creative import diagnosis
+
+    def fails(*_: Any) -> None:
+        raise ValueError("no usual")
+
+    fixing.setattr(diagnosis, "usual_rates", fails)
+    page = service.winners_page("ridhi")
+    assert len(page["cards"]) == 2 and "fixes" not in page
+    assert "no advice for the ads of ridhi" in caplog.text
+
+
+@pytest.mark.parametrize(("value", "on"), [("", False), ("off", False), (" ON ", True)])
+def test_fixing_is_off_until_it_says_on(
+    monkeypatch: pytest.MonkeyPatch, value: str, on: bool
+) -> None:
+    monkeypatch.setenv("CREATIVE_FIX_ADS", value)
+    assert config.fix_ads_on() is on

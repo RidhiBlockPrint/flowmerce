@@ -547,7 +547,7 @@ function ReviewTab({ detail, dirty, onChanged }) {
           </div>) : (<div className="col gap-12 small">
             <div className="row"><span className="muted">Status</span><span className="spacer"/><StatusPill status={a.status}/></div>
             {a.approval_current ? <div className="callout ok"><Icon name="checkCircle"/>The current text (v{a.version}) is approved.</div> : a.approved_hash ? <div className="callout warn"><Icon name="alert"/>An earlier version was approved; the text has changed since.</div> : null}
-            {a.status === 'in_review' && !can('article:review') ? <div className="muted">Waiting for a reviewer.</div> : null}
+            {a.status === 'in_review' && !can('article:review') ? <div className="muted">Waiting for approval.</div> : null}
             {['draft', 'idea', 'changes_requested'].includes(a.status) ? <div className="muted">Send the article for review from the top bar when it is ready.</div> : null}
           </div>)}
       </Card>
@@ -571,7 +571,7 @@ function PublishTab({ detail, dirty, onChanged }) {
         setBusy('request');
         try {
             await api.post(`/articles/${a.id}/publish-request`, { mode: 'update_live', publish_at: null, note });
-            toast.ok('Publish request sent to reviewers.');
+            toast.ok('Publish request made. It waits to be authorized.');
             onChanged();
         }
         catch (e) {
@@ -601,21 +601,20 @@ function PublishTab({ detail, dirty, onChanged }) {
               {pending.status === 'failed' ? <div className="callout crit"><Icon name="alert"/><div><b>Shopify error:</b> {pending.error}</div></div> : null}
               {pending.note ? <div className="small"><span className="muted">Note:</span> {pending.note}</div> : null}
               <div className="row-wrap">
-                {can('publish:authorize') && (pending.requested_by !== me.user.id || me.user.role === 'admin') ? (<Button variant="primary" icon="shield" onClick={() => setAuthorize({ req: req(pending), retry: pending.status === 'failed' })}>{pending.status === 'failed' ? 'Retry publish…' : 'Authorize…'}</Button>) : null}
+                {can('publish:authorize') ? (<Button variant="primary" icon="shield" onClick={() => setAuthorize({ req: req(pending), retry: pending.status === 'failed' })}>{pending.status === 'failed' ? 'Retry publish…' : 'Authorize…'}</Button>) : null}
                 {can('publish:authorize') ? <Button onClick={() => setReject(pending)}>Reject</Button> : null}
                 {(pending.requested_by === me.user.id || me.user.role === 'admin') ? <Button variant="ghost" onClick={() => withdraw(pending)}>Withdraw</Button> : null}
-                {pending.requested_by === me.user.id && me.user.role !== 'admin' ? <span className="muted small">Another person must authorize your request.</span> : null}
               </div>
             </div>
           </Card>) : null}
 
-        {canRequest && !pending && !a.shopify_published ? (<Card title="Schedule this blog" sub="It stays in Flowmerce until a reviewer authorizes it; then it goes to Shopify hidden until its time, or live at once.">
+        {canRequest && !pending && !a.shopify_published ? (<Card title="Schedule this blog" sub="It stays in Flowmerce until it is authorized; then it goes to Shopify hidden until its time, or live at once.">
             <div className="row-wrap" style={{ gap: 8 }}>
               <Button variant="primary" icon="calendar" disabled={dirty} onClick={() => setScheduling(true)} title={dirty ? 'Save your edits first' : ''}>Schedule…</Button>
               <span className="small muted">Pick the date and time it goes live. It then shows on the content calendar.</span>
             </div>
           </Card>) : null}
-        {canRequest && !pending && a.shopify_published ? (<Card title="Update the live article" sub="A reviewer or admin authorizes it; nothing changes on the storefront from this form.">
+        {canRequest && !pending && a.shopify_published ? (<Card title="Update the live article" sub="Nothing changes on the storefront until the request is authorized.">
             <div className="col gap-12">
               <Field label="Note for the approver"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional"/></Field>
               <div><Button variant="primary" icon="send" loading={busy === 'request'} disabled={dirty} onClick={request}>Send request</Button></div>
@@ -623,7 +622,7 @@ function PublishTab({ detail, dirty, onChanged }) {
           </Card>) : null}
 
         {!canRequest && !pending ? (<div className="callout info"><Icon name="info"/>
-            {a.status === 'scheduled' ? `Scheduled by Flowmerce for ${fmtZoned(a.publish_at)}.` : a.status === 'published' ? 'This article is live and unchanged. Edit it to start an update.' : 'Publishing requests open once a reviewer approves the current version.'}
+            {a.status === 'scheduled' ? `Scheduled by Flowmerce for ${fmtZoned(a.publish_at)}.` : a.status === 'published' ? 'This article is live and unchanged. Edit it to start an update.' : 'Publishing requests open once the current version is approved.'}
           </div>) : null}
 
         <Card title="Request history" flush>

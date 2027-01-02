@@ -34,7 +34,7 @@ const LANE = {
     live: { cls: 'lane-live', label: 'Goes live', icon: 'clock' },
 };
 const laneOf = (it) => (it.kind === 'entry' ? it.s.action : it.kind);
-const AUTO_STATUS = { planned: 'Planned', writing: 'Writing', ready: 'Ready, waiting for a reviewer', failed: 'Stopped', missed: 'Missed', skipped: 'Cancelled' };
+const AUTO_STATUS = { planned: 'Planned', writing: 'Writing', ready: 'Ready, waiting to be authorized', failed: 'Stopped', missed: 'Missed', skipped: 'Cancelled' };
 const ITEM_H = 24;   // one chip in a day cell, with its gap
 const CELL_TOP = 34;   // the day number and the cell padding
 const MORE_H = 16;   // the "+2 more" line
@@ -445,8 +445,8 @@ function DayDetail({ it, brands, canRun, onSkip, onRemove, onCancelSlot, all = [
     }
     else if (it.kind === 'live') {
         const at = new Date(it.a.publish_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-        state = it.a.status === 'scheduled' ? <Pill tone="ok">Scheduled</Pill> : it.a.status === 'published' ? <Pill tone="ok">Live</Pill> : <Pill tone="warn">Waiting for a reviewer</Pill>;
-        more = <div>{it.a.status === 'scheduled' ? `Scheduled on Shopify for ${at}.` : it.a.status === 'published' ? `Went live at ${at}.` : `Goes live at ${at} once a reviewer authorizes the publish request.`}</div>;
+        state = it.a.status === 'scheduled' ? <Pill tone="ok">Scheduled</Pill> : it.a.status === 'published' ? <Pill tone="ok">Live</Pill> : <Pill tone="warn">Waiting to be authorized</Pill>;
+        more = <div>{it.a.status === 'scheduled' ? `Scheduled on Shopify for ${at}.` : it.a.status === 'published' ? `Went live at ${at}.` : `Goes live at ${at} once the publish request is authorized.`}</div>;
         actions = <Link className="btn ghost xs" href={`/articles/${it.a.id}`}>Open article</Link>;
     }
     else if (it.kind === 'deadline') {

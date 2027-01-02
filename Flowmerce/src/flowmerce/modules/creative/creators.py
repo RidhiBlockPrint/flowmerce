@@ -372,7 +372,8 @@ def maker_of(person_id: str | None, names: Mapping[str, str]) -> dict[str, str] 
 
 
 def maker_counts(ads: list[Ad], people: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Every person in the team with how many of these ads they made, for the Made by filter."""
+    """Every person in the team with how many of these ads they made, for the Made by filter; a
+    deleted person only while they have ads here."""
     made: dict[str, int] = defaultdict(int)
     for ad in ads:
         if ad["madeBy"]:
@@ -380,6 +381,7 @@ def maker_counts(ads: list[Ad], people: Sequence[Mapping[str, Any]]) -> list[dic
     return [
         {"id": str(p["id"]), "name": str(p["name"]), "ads": made.get(str(p["id"]), 0)}
         for p in people
+        if not p.get("deleted") or made.get(str(p["id"]))
     ] + [{"id": NOT_SET, "name": "Not set", "ads": sum(1 for a in ads if not a["madeBy"])}]
 
 

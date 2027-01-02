@@ -68,6 +68,12 @@ every app. Flowmerce's own table keeps its people apart, and Flowmerce can set i
   borrowed (the HTTP client, the local record each person mirrors) moved into `accounts_store.py` and
   `accounts.py`, so no session handling is duplicated any more. The tests of what each section allows moved to
   `tests/integration/seo/test_accounts_access.py`, the Team rules to `test_team_accounts.py`.
+- Delete person (31 Dec 2026, owner): Settings → Team deletes people, by owners and admins. The table's rule that a row
+  is never dropped stays, because dropping it would also take the person's "Made by" credits
+  (`creative_ad_maker` deletes with it). `team_accounts.remove_person` instead empties the row in one change: switched
+  off, no password, no role, address `deleted+<id>@deleted.invalid`, which frees the email. The name stays for past
+  work, and `auth_history` keeps the old email. Rejected: a real delete (loses credits, needs the lock removed) and a
+  `removed_at` column (needs SQL run before release, or sign-in breaks).
 - Not done, each needs its own yes: deleting the owner's and admin's old logins from Supabase's shared `auth.users`
   (they no longer open Flowmerce), and the two unused lines in the Droplet's `.env`.
 - Way back since step 7: revert that change and deploy again (no settings switch any more).

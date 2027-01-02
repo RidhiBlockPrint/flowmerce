@@ -49,6 +49,7 @@ export function isOnlineTeam(me) {
 export const TEAM_WORDING = {
     peopleSub: 'Each person has their own sign-in. The owner is not changed on this page.',
     ownerCell: 'Owner',
+    deleteNote: 'They are signed out now, cannot sign in again and leave this list. This cannot be undone, but you can add them again as a new person. Their name stays on past work. To stop them for a while only, use Switch off.',
     resetNote: 'Their current password stops working and they are signed out of Flowmerce everywhere. The new one works straight away.',
     handoverNote: 'They sign in with this straight away. If they want, they change it later: account menu (bottom left) → Change password.',
 };

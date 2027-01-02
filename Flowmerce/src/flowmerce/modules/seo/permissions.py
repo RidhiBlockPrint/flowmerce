@@ -22,9 +22,10 @@ PERMISSIONS: dict[str, str] = {
 
 ROLE_PERMS: dict[str, list[str]] = {
     "admin": list(PERMISSIONS),
+    # SEO & Blog at Full: the whole blog job, approving and publishing included, their own blogs too (owner, 31 Dec 2026).
     "seo_manager": [
-        "view", "topic:write", "topic:decide", "article:write", "article:submit",
-        "publish:request", "workflow:run", "analytics:sync", "data:import", "audit:view",
+        "view", "topic:write", "topic:decide", "article:write", "article:submit", "article:review",
+        "publish:request", "publish:authorize", "workflow:run", "analytics:sync", "data:import", "audit:view",
     ],
     "reviewer": ["view", "article:review", "publish:authorize", "analytics:sync", "audit:view"],
     # Only reachable through Flowmerce's own sign-in (section_access.flowmerce_role): looks at everything, changes nothing.

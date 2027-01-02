@@ -137,9 +137,8 @@ def planned_posts(
     return Plan(posts, too_soon)
 
 
-def steps_on_time(day: date, lead: Mapping[str, int], days_off: Iterable[int], today: date) -> bool:
-    """Whether a new post on `day` gets every work step dated today or later (none late)."""
-    due = workflow.due_dates(day, lead, days_off)
+def steps_on_time(due: Mapping[str, date], today: date) -> bool:
+    """Whether a new post with these step dates has every work step today or later (none late)."""
     return all(due[s] >= today for s in workflow.WORK_STEPS)
 
 

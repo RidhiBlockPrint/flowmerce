@@ -70,9 +70,10 @@ test('Shoot days has its own address, and the old Shoot & edit page keeps its ow
     assert.match(source('views/Instagram.jsx'), /tab === 'shoot-days' \? <ShootDaysPage key=\{brand \?\? 'all'\}/);
 });
 
-test('opening the page is one request; the printed day is read only when Print is pressed', () => {
+test("opening the page is one request; the printed day and a day's props are read only when pressed", () => {
     const page = source('components/instagramShootDays.jsx');
-    assert.equal((page.match(/useApi\(/g) ?? []).length, 1);
+    assert.equal((page.match(/useApi\(/g) ?? []).length, 2);
+    assert.equal((page.match(/useApi\(asked \? [^\n]* : null\)/g) ?? []).length, 1, 'the props wait for their button');
     assert.equal((page.match(/api\.get\(/g) ?? []).length, 1);
     assert.match(page, /const read = async[^]*?api\.get\([^]*?onClick=\{read\}>Print the day</);
 });
