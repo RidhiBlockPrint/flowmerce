@@ -1,10 +1,10 @@
 // Run with: node --test tests/cro-decisions.test.mjs   (from the frontend folder; no packages needed)
-// CRO > Action plan > "What to do now" (owner, 18 Dec 2026; docs/plans/cro-decisions.md): the lines around the cards,
+// CRO > Action plan > "Quick fixes" (owner, 18 Dec 2026; docs/plans/cro-decisions.md): the lines around the cards,
 // no extra request when the page opens, the switch, text 15 px or more, and the demo answer in the server's shape.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { copyLabel, DECISIONS_OPEN, decisionsLine, historyLine, historyRows, IGNORE_REASONS, ignoreProblem, openAgain, putAside } from '../src/lib/cro.js';
+import { copyLabel, decisionsLine, decisionsShown, historyLine, historyRows, IGNORE_REASONS, ignoreProblem, openAgain, putAside } from '../src/lib/cro.js';
 import { demoRequest } from '../src/demo/index.js';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
@@ -31,21 +31,24 @@ test('the copy button names who the message is for', () => {
 
 test('the decisions come with the plan\'s own request and stand first on the tab', () => {
     const page = read('../src/views/Cro.jsx');
-    const tab = page.slice(page.indexOf('function RecommendationsTab'), page.indexOf('function trackOf'));
+    const tab = page.slice(page.indexOf('function RecommendationsTab'), page.indexOf('/** The Results tab:'));
     const first = tab.slice(0, tab.indexOf('});'));
     assert.match(first, /decisions: `\/cro\/decisions\$\{qs\(\{ brand \}\)\}`/);
     assert.equal(tab.match(/= useBatch\(/g).length, 2);
-    assert.ok(tab.indexOf('<Decisions key={brand} q={decisions}') > 0 && tab.indexOf('<Decisions key={brand} q={decisions}') < tab.indexOf('<FixResults'));
+    assert.ok(tab.indexOf('<Decisions key={brand} q={decisions}') > 0 && tab.indexOf('<Decisions key={brand} q={decisions}') < tab.indexOf('<>Most extra sales '));
+    assert.doesNotMatch(first, /cro\/experiments|cro\/brief/);   // the Results tab asks for these when it is opened
     assert.match(first, /history: `\/cro\/action-history\$\{qs\(\{ brand \}\)\}`/);   // the History too: no request of its own
     const card = read('../src/components/croDecisions.jsx');
     assert.doesNotMatch(card, /useApi|useBatch|useEffect|api\./);   // it reads and saves nothing itself
-    assert.match(tab, /if \(q\.loading \|\| [^)]*\) q\.reload\(\);/);   // an older answer on its way must not undo a save
+    assert.match(tab, /if \(q\.loading\) q\.reload\(\);/);   // an older answer on its way must not undo a save
     assert.match(card, /onFixed=\{onSetAside && x\.seen \?/);   // only a gap the team looks at
     assert.match(card, /onIgnore=\{onSetAside && !x\.urgent \?/);   // never a payment alert
     assert.match(tab, /<Decisions [^\n]*onSetAside=\{canChange \? save : null\}/);   // only for people who may change it
     assert.match(tab, /<AiAdvice [^\n]*onSetAside=\{canChange \? save : null\}/);
     assert.match(tab, /onSetAside=\{canChange && d\.statuses_available \?/);
     assert.match(tab, /onOpen=\{canChange \?/);
+    assert.match(tab, /history: history\.data \? aside\.length : null/);   // no number before the History is read
+    assert.match(tab, /<StoreNotes [^\n]*text=\{draft\} setText=\{setDraft\}/);   // a draft outlives a change of tab
 });
 
 test('switched off it shows nothing, and it says what could not be checked', () => {
@@ -57,7 +60,7 @@ test('switched off it shows nothing, and it says what could not be checked', () 
 test('a payment alert is red and says to do it first', () => {
     assert.match(read('../src/components/croDecisions.jsx'), /x\.urgent \? ' urgent' : ''/);
     assert.match(read('../src/components/croDecisions.jsx'), /\{x\.urgent \? <Pill tone="crit">Do this first<\/Pill> : null\}/);
-    assert.match(read('../src/app/globals.css'), /\.dec\.urgent \{[^}]*var\(--crit\)/);
+    assert.match(read('../src/app/globals.css'), /\.plan-row\.urgent \{[^}]*var\(--crit\)/);
 });
 
 test('its text is 15 px or more', () => {
@@ -85,10 +88,11 @@ test('fixed moves a card out of the list and open again puts it back in its plac
     assert.equal(openAgain(old, 'a'), old);
 });
 
-test('five cards stand open and the rest wait behind a button', () => {
+test('three quick fixes show and the rest wait behind a button, but never a payment alert', () => {
+    const rows = (urgent, rest) => [...Array(urgent).fill({ urgent: true }), ...Array(rest).fill({ urgent: false })];
+    assert.deepEqual([[0, 0], [0, 3], [0, 9], [1, 9], [4, 2]].map(([u, r]) => decisionsShown(rows(u, r)).length), [0, 3, 3, 3, 4]);
     const card = read('../src/components/croDecisions.jsx');
-    assert.equal(DECISIONS_OPEN, 5);
-    assert.match(card, /all \? d\.decisions : d\.decisions\.slice\(0, DECISIONS_OPEN\)/);
+    assert.match(card, /const shown = all \? d\.decisions : few;/);
     assert.match(card, /more > 0 \?/);
 });
 

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { TABS } from '../src/lib/cro.js';
-import { INTEREST_CARDS, INTEREST_TAGS, cardItems, evidence, gapEvidence, partText, per1000Text, periodsText, printNote, salesText, shareWas, waitingText } from '../src/lib/croInterest.js';
+import { INTEREST_CARDS, INTEREST_TAGS, barWords, bars, beforeOf, cardItems, changeOf, evidence, gapEvidence, interestTabs, partText, per1000Text, periodsText, printNote, pushNote, salesText, shareWas, waitingText } from '../src/lib/croInterest.js';
 import { NAV, tabLabel } from '../src/lib/routes.mjs';
 import { demoRequest, resetDemo } from '../src/demo/index.js';
 
@@ -20,7 +20,7 @@ test('Customer interest is its own CRO page, under Sales & products (owner, 16 D
 
 test('the four cards come in the agreed order, each with what to do', () => {
     assert.deepEqual(INTEREST_CARDS.map((c) => c.key), ['push', 'easy', 'fix', 'gaps']);
-    for (const c of INTEREST_CARDS) assert.ok(c.title && c.lead && c.todo, c.key);
+    for (const c of INTEREST_CARDS) assert.ok(c.tab && c.title && c.lead && c.todo, c.key);
     assert.deepEqual(Object.keys(INTEREST_TAGS), ['push', 'easy', 'fix', 'fading']);
 });
 
@@ -49,7 +49,7 @@ test('a card line carries its proof in one short line', () => {
     assert.equal(evidence(row), 'Views 16% (was 11%) · Sold 26% (was 20%) · 83 per 1,000 views');
     // the store's own figure is a tile at the top, and the info mark there says what Views and Sold are a part of
     const page = readFileSync(new URL('../src/components/croInterest.jsx', import.meta.url), 'utf8');
-    assert.match(page, /label: 'Sold per 1,000 views', value: per1000Text\(t\.per_1000\), meaning: 'Whole store'/);
+    assert.match(page, /label: 'Sold per 1,000 views', value: per1000Text\(t\.per_1000\), text: 'Whole store'/);
     assert.match(page, /Views and Sold are the group's part of all views and of all pieces sold/);
 });
 
@@ -67,8 +67,8 @@ test('sales are cents shown as whole money', () => {
 });
 
 test('the periods and the waiting text', () => {
-    assert.equal(periodsText({ from: '2026-11-09', to: '2026-12-06' }, { from: '2026-10-12', to: '2026-11-08' }), '9 Nov – 6 Dec, against 12 Oct – 8 Nov');
-    assert.equal(periodsText(null, null), '');
+    assert.equal(periodsText({ from: '2026-11-09', to: '2026-12-06' }), '9 Nov – 6 Dec');
+    assert.equal(periodsText(null), '');
     assert.equal(waitingText({ complete: true, weeks_stored: 8, weeks_needed: 8 }), null);
     assert.match(waitingText({ complete: false, weeks_stored: 0, weeks_needed: 8 }), /No week has been read yet/);
     assert.match(waitingText({ complete: false, weeks_stored: 3, weeks_needed: 8 }), /^3 of 8 weeks are read/);
@@ -97,4 +97,44 @@ test('the demo answers in the shape of /api/cro/interest, smaller for CPC', asyn
     assert.equal(new Date(`${r.recent.from}T00:00:00Z`).getUTCDay(), 1);
     const dayBefore = new Date(`${r.recent.from}T00:00:00Z`); dayBefore.setUTCDate(dayBefore.getUTCDate() - 1);
     assert.equal(r.before.to, dayBefore.toISOString().slice(0, 10));
+});
+
+test('the tabs count their lines, and only the figures show while the lists wait for weeks', async () => {
+    resetDemo();
+    const r = await get('/cro/interest?brand=ridhi');
+    const tabs = interestTabs(r);
+    assert.deepEqual(tabs.map((t) => t.key), ['push', 'easy', 'fix', 'gaps', 'figures']);
+    assert.equal(tabs[0].label, `Push these (${r.cards.push.length})`);
+    assert.deepEqual(interestTabs({ complete: false }).map((t) => t.key), ['figures']);
+});
+
+test('the bars: share of pieces sold against before, or sold per 1,000 views against the store', () => {
+    const rows = [{ unit_share: 0.51, unit_share_before: 0.38, per_1000: 51 }, { unit_share: 0.102, unit_share_before: null, per_1000: 0 }];
+    assert.deepEqual(bars('push', rows, 50), [{ text: '51%', width: 100, mark: 74.5, markText: '38%' }, { text: '10%', width: 20, mark: null, markText: '' }]);
+    const fix = bars('fix', [{ per_1000: 19 }, { per_1000: 0 }, { per_1000: null }], 50);   // the store is the longest: nothing leaves its bar
+    assert.deepEqual(fix.map((b) => [b.width, b.mark]), [[38, 100], [0, 100], [0, 100]]);
+    assert.deepEqual(bars('push', [], 50), []);
+    assert.equal(bars('push', [{ unit_share: 0, unit_share_before: 0 }], 50)[0].width, 0);   // no division by nothing
+    assert.equal(barWords('push').mark, '4 weeks before');
+    assert.equal(barWords('easy').mark, 'Whole store');
+});
+
+test('a change is an arrow and a whole percent, and nothing without a figure before', () => {
+    assert.deepEqual(changeOf(3798, 2753), { text: '↑ 38%', up: true });
+    assert.deepEqual(changeOf(76157, 80640), { text: '↓ 6%', up: false });
+    assert.deepEqual(changeOf(1000, 1001), { text: 'Same as before', up: null });
+    assert.equal(changeOf(5, 0), null);
+    assert.equal(changeOf(null, 5), null);
+});
+
+test('no rise or fall while weeks are missing: the two sides cover different numbers of weeks', () => {
+    assert.deepEqual(beforeOf({ complete: true, before: { weeks: 4 } }, 80000, 20000), { change: { text: '↑ 300%', up: true }, text: 'Before: 20,000' });
+    assert.deepEqual(beforeOf({ complete: false, before: { weeks: 1 } }, 80000, 20000), { change: null, text: 'Before (1 of 4 weeks): 20,000' });
+    assert.equal(beforeOf({ complete: false, before: null }, 5, 0).text, 'Before (0 of 4 weeks): 0');
+});
+
+test('Push these: a group there only for its views says so beside a bar that fell', () => {
+    assert.equal(pushNote({ unit_share: 0.05, unit_share_before: 0.052 }), ' · more views');
+    assert.equal(pushNote({ unit_share: 0.06, unit_share_before: 0.05 }), '');
+    assert.equal(pushNote({ unit_share: 0.06, unit_share_before: null }), '');
 });

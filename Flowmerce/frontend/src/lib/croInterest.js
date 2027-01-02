@@ -5,17 +5,54 @@
 import { fmtDate, fmtInt } from './format.js';
 import { money, shareText } from './cro.js';
 
-/** The four cards, in the page's order: what each one means and what to do about it. */
+/** The four lists, in the page's order: the tab, what the list means (`lead`, behind the info mark) and what to do. */
 export const INTEREST_CARDS = [
-    { key: 'push', title: 'Push these', lead: 'Wanted more than before, and they sell well.',
-        todo: 'More ads, homepage space, emails and stock.' },
-    { key: 'easy', title: 'Few see them, but they sell', lead: 'More sold per view than the whole store.',
-        todo: 'More ads and links, or offer with a tablecloth.' },
-    { key: 'fix', title: 'Looked at, not bought', lead: 'Many views, few sales.',
+    { key: 'push', tab: 'Push these', title: 'Push these', lead: 'Wanted more than before, and they sell well.',
+        todo: 'Give them more ads, homepage space, emails and stock.' },
+    { key: 'easy', tab: 'Send more visitors', title: 'Few see them, but they sell', lead: 'More sold per view than the whole store.',
+        todo: 'Give them more ads and links, or offer them with a tablecloth.' },
+    { key: 'fix', tab: 'Fix the page', title: 'Looked at, not bought', lead: 'Many views, few sales.',
         todo: 'Check price, photos, sizes and delivery time.' },
-    { key: 'gaps', title: 'Searched for, we don’t sell', lead: 'None of our product names have these words.',
+    { key: 'gaps', tab: 'We don’t sell', title: 'Searched for, we don’t sell', lead: 'None of our product names have these words.',
         todo: 'Add a product, or use these words in a name.' },
 ];
+
+/** The page's tabs: the four lists with how many lines each has, then the figures. Only the figures while the lists wait for weeks. */
+export function interestTabs(d) {
+    const figures = { key: 'figures', label: 'All figures' };
+    return d.complete ? [...INTEREST_CARDS.map((c) => ({ key: c.key, label: `${c.tab} (${cardItems(d.cards, c.key).length})` })), figures] : [figures];
+}
+
+/** What the bars of a list show: for Push these, the share of pieces sold now against before; for the other two, pieces sold per
+ * 1,000 views against the whole store. */
+export const barWords = (key) => (key === 'push' ? { now: 'Share of pieces sold now', mark: '4 weeks before' } : { now: 'Sold per 1,000 views', mark: 'Whole store' });
+
+/** One bar per line of a list: its figure as text, and the bar and the mark as parts (0-100) of the longest in the list.
+ * `mark` is null when there is nothing to compare with. */
+export function bars(key, rows, storeRate) {
+    const now = (r) => (key === 'push' ? r.unit_share : r.per_1000) ?? 0;
+    const mark = (r) => (key === 'push' ? r.unit_share_before : storeRate) ?? null;
+    const top = Math.max(...rows.flatMap((r) => [now(r), mark(r) ?? 0]), 0) || 1;
+    const part = (v) => Math.round((v / top) * 1000) / 10;
+    const text = key === 'push' ? partText : per1000Text;
+    return rows.map((r) => ({ text: text(now(r)), width: part(now(r)), mark: mark(r) === null ? null : part(mark(r)), markText: mark(r) === null ? '' : text(mark(r)) }));
+}
+
+/** Beside a name under Push these: its bar shows pieces sold, so a group that is there only because more people look at it says so. */
+export const pushNote = (r) => (r.unit_share_before !== null && r.unit_share_before !== undefined && (r.unit_share ?? 0) <= r.unit_share_before ? ' · more views' : '');
+
+/** The store's figure for the weeks before. While weeks are missing the two sides cover different numbers of weeks, so there is no
+ *  change then and the line says how many weeks it has. */
+export function beforeOf(d, now, before) {
+    return { change: d.complete ? changeOf(now, before) : null, text: `Before${d.complete ? '' : ` (${d.before?.weeks ?? 0} of 4 weeks)`}: ${fmtInt(before)}` };
+}
+
+/** A change as an arrow and whole percent: { text: '↑ 38%', up: true }. Null without a figure before. */
+export function changeOf(now, before) {
+    if (!before || now === null || now === undefined) return null;
+    const n = Math.round((now / before - 1) * 100);
+    return { text: n === 0 ? 'Same as before' : `${n > 0 ? '↑' : '↓'} ${Math.abs(n)}%`, up: n === 0 ? null : n > 0 };
+}
 
 /** The tag beside a row of the table. */
 export const INTEREST_TAGS = {
@@ -25,11 +62,10 @@ export const INTEREST_TAGS = {
     fading: { tone: 'neutral', label: 'Fading' },
 };
 
-/** The two four-week periods compared: "9 Nov – 6 Dec, against 12 Oct – 8 Nov". */
-export function periodsText(recent, before) {
-    if (!recent) return '';
-    const span = (p) => `${fmtDate(p.from, { day: 'numeric', month: 'short' })} – ${fmtDate(p.to, { day: 'numeric', month: 'short' })}`;
-    return before ? `${span(recent)}, against ${span(before)}` : span(recent);
+/** The four weeks shown: "9 Nov – 6 Dec". */
+export function periodsText(recent) {
+    const day = (iso) => fmtDate(iso, { day: 'numeric', month: 'short' });
+    return recent ? `${day(recent.from)} – ${day(recent.to)}` : '';
 }
 
 /** A part of all: one decimal under 10% so small groups do not all read "0%" (0.4%), whole above (15%). */
