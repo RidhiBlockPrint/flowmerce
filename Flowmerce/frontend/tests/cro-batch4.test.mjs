@@ -172,3 +172,56 @@ test('the Confidence info mark carries this answer\'s own thresholds', async () 
     assert.match(trustInfo({ min_orders: 5, chance_limit: 0.05 }), /High: 5\+ orders together and a check so strict that we are 95% sure/);
     assert.match(trustInfo({ min_orders: 8, chance_limit: 0.1 }), /High: 8\+ orders .* 90% sure.* Medium: under 10% chance/);
 });
+
+// ---- Products in four tabs (owner, 1 Jan 2027: easy for anyone)
+const view = readFileSync(new URL('../src/views/Cro.jsx', import.meta.url), 'utf8');
+const part = (name) => view.match(new RegExp(`\\nfunction ${name}\\([\\s\\S]*?\\n\\}`))[0];
+
+test('Products shows one tab at a time from one request, and a group opens its products', () => {
+    const t = part('ProductsTab');
+    assert.equal(t.match(/useApi\(/g).length, 1);
+    assert.match(t, /onGroup=\{\(g\) => \{ setGroup\(g\); setView\('all'\); \}\}/);
+    for (const piece of ['GroupsCard', 'FixFirstCard', 'RefundsCard', 'PriceBandsCard', 'BundlesCard', 'BoughtTogetherCard', 'ProductTable']) assert.ok(t.includes(`<${piece}`), piece);
+});
+
+test('a range too short for the groups offers the last 28 days; a longer one that waits for GA4 does not', async () => {
+    const { tooFewDays, PRODUCT_TABS } = await import('../src/lib/cro.js');
+    assert.equal(tooFewDays({ state: 'collecting', window_days: 1 }), true);
+    assert.equal(tooFewDays({ state: 'collecting', window_days: 6 }), true);
+    assert.equal(tooFewDays({ state: 'collecting', window_days: 7 }), false);
+    assert.equal(tooFewDays({ state: 'ga4_error', window_days: 1 }), false);
+    assert.match(part('GroupsCard'), /tooFewDays\(v\) \? <Button onClick=\{\(\) => onRange\(\{ r: 'last-28-days' \}\)\}>Show last 28 days</);
+    assert.deepEqual(PRODUCT_TABS.map((t) => t.label), ['What to do', 'Refunds and prices', 'Bought together', 'All products']);
+});
+
+test('how many buy, in words: none, a few, and no figure', async () => {
+    const { buyText } = await import('../src/lib/cro.js');
+    assert.equal(buyText(1.44), '1.4 of 100 buy');
+    assert.equal(buyText(0), 'nobody bought');
+    assert.equal(buyText(0.04), '0.04 of 100 buy');   // not "0.0"
+    assert.equal(buyText(null), 'no figure yet');
+});
+
+test('Price bands: the headings use the same columns as the rows, and a small share stands beside its bar', () => {
+    const b = part('PriceBandsCard');
+    assert.match(b, /className=\{`cro-band hd\$\{withViews \? '' : ' nov'\}`\}/);
+    assert.match(b, /<\/span><em>\{pct\(b\.share_of_sales, 1\)\}<\/em><\/span>/);   // after its bar, never on it
+});
+
+test('a page beside its category never shows the same number twice, or 0.0', async () => {
+    const { buyBeside } = await import('../src/lib/cro.js');
+    assert.equal(buyBeside(1.4, 2.3), '1.4 of 100 buy. Others: 2.3');
+    assert.equal(buyBeside(0.55, 0.64), '0.55 of 100 buy. Others: 0.64');
+    assert.equal(buyBeside(0, 0.04), 'nobody bought. Others: 0.04');
+    assert.equal(buyBeside(0, 2.3), 'nobody bought. Others: 2.3');
+    assert.equal(buyBeside(1.4, null), '1.4 of 100 buy');
+});
+
+test('All products says when its views cover fewer days than its orders, and why they are missing', async () => {
+    const { viewsNote } = await import('../src/lib/cro.js');
+    assert.equal(viewsNote({ state: 'collecting', days: 3, window_days: 28 }, 'ga4'), 'Views cover 3 of 28 days. Orders cover all of them.');
+    assert.equal(viewsNote({ state: 'ready', days: 28, window_days: 28 }, 'ga4'), '');
+    assert.match(viewsNote({ state: 'ga4_error', days: 0, window_days: 28 }, null), /GA4 could not be read/);
+    assert.match(part('ProductTable'), /sub=\{viewsNote\(d\.views, d\.views_source\)/);
+    assert.match(part('ProductsTab'), /group=\{d\.groups \? group : null\}/);   // a range without groups never keeps an old group's filter
+});

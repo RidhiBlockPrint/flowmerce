@@ -2,6 +2,36 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2027-01-01 (CRO > Products and Customer interest: one thing at a time)
+
+### Changed
+- Products has four tabs: What to do (product groups and the pages to fix first), Refunds and prices, Bought together, All products.
+  Same single request. Pressing a group opens its products.
+- Plain names: Best sellers (Stars), Seen, not bought (Leaky), Slow sellers (Dead weight). The server's keys stay.
+- A range too short for the product groups shows one button, "Show last 28 days".
+- Bought together: ideas on top; matching designs, pairs and sets of three are one line each until opened.
+- Customer interest has tabs: Push these, Send more visitors, Fix the page, We don't sell, All figures. Each line is a bar that opens to its
+  figures: share of pieces sold against the 4 weeks before, or sold per 1,000 views against the whole store. The dates are said once.
+- Nothing misleads while data is short: no rise or fall while weeks are missing, All products says how many days its views cover, and a part
+  of the website shows no 0 while a report is not read. A part with two or more problems shows their money together again.
+- Text on both pages and on the Action plan's tabs is 15 px or more. Way back: revert the change. No SQL, no setting, no server change.
+
+### Fixed
+- Price bands: the headings stand over their own columns when there is no conversion rate, and each share stands beside its bar, not on it.
+
+## 2027-01-01 (CRO > Action plan: two short lists, filters and tabs)
+
+### Changed
+- Every problem is one line (title, one reason, money or "Ask manager"); pressing it opens its steps and buttons.
+- "What to do now" is "Quick fixes": the first three show, and every payment alert; the rest behind "Show more".
+- "Do these first" and the six parts are one list, "Most extra sales", with filters: Top 5 and the six parts with their number of proven problems. A problem shows once.
+- Tabs: To do, Claude's ideas (his plan and the store notes), Results ("Did our fixes work?" and the morning brief), History.
+- Results asks for its data when it is opened, so the page's first request reads three things, not five. In Results a failed read is said, not hidden.
+- Way back: revert the change. No SQL, no setting, no server change.
+
+### Removed
+- The six tiles with a money total per part (`firstPlace`, `DECISIONS_OPEN` and `money` in `placeBuckets`). Each problem keeps its own figure.
+
 ## 2026-12-31 (CRO > Action plan: six buckets by part of the website)
 
 ### Fixed

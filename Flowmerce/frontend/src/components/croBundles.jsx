@@ -6,6 +6,7 @@
  * each pair then shows its trust label and extra orders beyond chance, and ideas need a real link; and `designs`
  * (phase 2, owner 16 Dec 2026; modules/cro/designs.py): the orders with two products of one design, read from titles;
  * and `sets` (phase 3, same day): sets of three, each as "the first two, then also the third".
+ * Since 1 Jan 2027 (owner: easy for anyone) it is a tab of its own: ideas on top, the other sections one line each until opened.
  * Words (owner, 17 Dec 2026, "easy like Meta ads"): short column names (% of orders, Bought with, Lift, Confidence),
  * one short line under each heading, and every "how to read" behind an info mark. */
 import { useState } from 'react';
@@ -13,6 +14,7 @@ import { fmtInt } from '../lib/format';
 import { money, pct, trustInfo } from '../lib/cro';
 import { Seg } from './cro';
 import { InfoMark } from './croOverview';
+import { Icon } from './Icon';
 import { Card } from './ui';
 
 const IDEA_ORDER = [{ key: 'lift', label: 'Strongest link' }, { key: 'revenue', label: 'Most revenue' }];
@@ -23,6 +25,11 @@ const TRUST = {
   chance: { label: 'Low', many: 'low', lane: 'lane-publish' },
   few: { label: 'Too few orders', many: 'too few orders' },
 };
+
+/** One section of the card: a line with its name and main figure that opens. */
+function Fold({ title, note, open = false, children }) {
+    return (<details className="prod-fold" open={open}><summary><b>{title}</b><span>{note}</span><Icon name="chevronDown" size="sm" className="plan-chev"/></summary><div>{children}</div></details>);
+}
 
 /** The Bundles card: bundle ideas on top, then every pair of products (or product types) bought together. */
 export function BundlesCard({ b }) {
@@ -52,9 +59,10 @@ export function BundlesCard({ b }) {
       </table></div>) : null}
       {b.idea_count > ideas.length ? <div className="pad-x muted xs">Showing the top {fmtInt(ideas.length)} of {fmtInt(b.idea_count)} ideas.</div> : null}
       {b.designs ? <MatchingDesigns d={b.designs}/> : null}
+      <Fold title="Pairs" note={`${fmtInt(b.pair_count)} pairs bought together`}>
       <div className="pad-x">
-        <div className="row" style={{ justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', margin: '14px 0 6px' }}>
-          <div><b>{level === 'pairs' ? `${fmtInt(b.pair_count)} pairs bought together` : 'Product types bought together'}</b> <InfoMark text={HOW_TO_READ}/> <span className="muted small">· {fmtInt(b.min_pair_orders)}+ orders each</span></div>
+        <div className="row" style={{ justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', margin: '0 0 6px' }}>
+          <div><span className="muted">{fmtInt(b.min_pair_orders)}+ orders each</span> <InfoMark text={HOW_TO_READ}/></div>
           <Seg label="Pairs of" options={PAIR_LEVEL} value={level} onChange={setLevel}/>
         </div>
         {t && level === 'pairs' ? <TrustLine c={b.trust_counts}/> : null}
@@ -72,15 +80,15 @@ export function BundlesCard({ b }) {
       </table></div>) : <div className="pad-x muted small">None in {fmtInt(b.min_pair_orders)}+ orders these days</div>}
       {level === 'pairs' && b.pair_count > rows.length ? <div className="pad-x muted xs">Showing {fmtInt(rows.length)} of {fmtInt(b.pair_count)} pairs.</div> : null}
       {t && rows.length ? <div className="pad-x muted xs" style={{ padding: '10px 16px 12px' }}>Confidence <InfoMark text={trustInfo(t)}/></div> : null}
+      </Fold>
       {b.sets && t ? <SetsOfThree s={b.sets} minOrders={t.min_orders}/> : null}
     </Card>);
 }
 
 /** Orders with two or more products of one design (one print or colour), and the designs bought that way most. */
 function MatchingDesigns({ d }) {
-    return (<>
+    return (<Fold title="Matching designs" note={`${fmtInt(d.matching_orders)} of ${fmtInt(d.multi_product_orders)} orders`}>
       <div className="pad-x">
-        <div style={{ margin: '14px 0 6px' }}><b>Matching designs</b> <span className="muted small">· 2+ products of one print in an order</span></div>
         <div style={{ paddingBottom: 8 }}>
           {d.multi_product_orders ? <><b>{pct(d.matching_share, 1)}</b> of orders with 2+ products had two of one design ({fmtInt(d.matching_orders)} of {fmtInt(d.multi_product_orders)}).</>
             : 'No order had 2+ products in these days.'}
@@ -98,14 +106,14 @@ function MatchingDesigns({ d }) {
         {d.design_count > d.rows.length ? <>Top {fmtInt(d.rows.length)} of {fmtInt(d.design_count)} designs </> : null}
         <InfoMark text={`The design is read from product titles (${pct(d.named_share, 1)} of the items sold in these days have one; mixed sets have none), so it is a name: check a surprising row in the store. Revenue: what the matching products brought in those orders, price × units before discounts.`}/>
       </div>
-    </>);
+    </Fold>);
 }
 
 /** Sets of three products bought together, each as its strongest rule: orders with the first two that also had the third. */
 function SetsOfThree({ s, minOrders }) {
-    return (<>
+    return (<Fold title="Sets of three" note={s.enough ? `${fmtInt(s.set_count)} sets` : 'Too few orders'}>
       <div className="pad-x">
-        <div style={{ margin: '14px 0 6px' }}><b>Sets of three</b> <InfoMark text="Each set shows the one of its three most often added to the other two. Confidence as for pairs, allowing for every set checked."/> <span className="muted small">· {fmtInt(minOrders)}+ orders each</span></div>
+        <div style={{ margin: '0 0 6px' }}><InfoMark text="Each set shows the one of its three most often added to the other two. Confidence as for pairs, allowing for every set checked."/> <span className="muted small">· {fmtInt(minOrders)}+ orders each</span></div>
         {!s.enough ? <div className="muted small" style={{ paddingBottom: 8 }}>Needs {fmtInt(s.min_orders_with_three)}+ orders with 3+ products; these days have {fmtInt(s.orders_with_three)}. Pick more days</div>
           : (s.rows.length ? null : <div className="muted small" style={{ paddingBottom: 8 }}>None in {fmtInt(minOrders)}+ orders these days</div>)}
       </div>
@@ -122,7 +130,7 @@ function SetsOfThree({ s, minOrders }) {
         {s.set_count > s.rows.length ? <>Showing the top {fmtInt(s.rows.length)} of {fmtInt(s.set_count)} sets. </> : null}
         {s.left_out ? <> {fmtInt(s.left_out)} {s.left_out === 1 ? 'order' : 'orders'} with more than {fmtInt(s.max_products)} products {s.left_out === 1 ? 'is' : 'are'} left out of this table.</> : null}
       </div> : null}
-    </>);
+    </Fold>);
 }
 
 /** How many listed pairs carry each confidence label. */

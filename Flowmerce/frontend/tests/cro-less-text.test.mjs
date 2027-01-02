@@ -30,14 +30,20 @@ test('a reason splits into its first sentence and the rest, and nothing is lost'
     for (const none of [null, undefined, '']) assert.deepEqual([firstSentence(none), afterFirst(none)], ['', '']);
 });
 
-test('What to do now: one sentence of why, the rest under "How to do it", the rules behind the info mark', () => {
+test('Quick fixes: a folded line with one sentence of why, everything else inside, the rules behind the info mark', () => {
     const d = comp('croDecisions');
-    assert.match(d, /<p>\{firstSentence\(x\.why\)\}<\/p>/);
-    assert.match(d, /<summary>How to do it<\/summary>\s*<div>\s*\{afterFirst\(x\.why\) \? <p><b>Why:<\/b> \{afterFirst\(x\.why\)\}<\/p> : null\}/);
+    const row = d.slice(d.indexOf('function Decision('));
+    const [line, inside] = row.split('</summary>');
+    assert.match(line, /<b>\{x\.title\}<\/b><span>\{firstSentence\(x\.why\)\}<\/span>/);
+    assert.match(line, /Ask manager/);
+    assert.match(line, /Do this first/);
+    assert.doesNotMatch(line, /<Button|SetAsideBar/);   // the buttons wait inside
+    for (const kept of [/<b>Why:<\/b> \{afterFirst\(x\.why\)\}/, /<b>Not sure yet:<\/b> \{x\.unsure\}/, /x\.steps\.map/, /Seen on \{fmtDay\(x\.seen\)\}, not checked since\./, /<SetAsideBar /, /<b>Who:<\/b>/])
+        assert.match(inside, kept);
+    assert.doesNotMatch(row, /<details[^>]* open/);
+    assert.match(d, /Could not be checked now:/);
     assert.match(d, /<InfoMark text=\{ABOUT\}\/>/);
     assert.match(d, /const ABOUT = 'Flowmerce does not change the store\./);
-    for (const kept of [/Manager must say yes first/, /Do this first/, /<b>Not sure yet:<\/b> \{x\.unsure\}/, /Seen on \{fmtDay\(x\.seen\)\}, not checked since\./, /Could not be checked now:/])
-        assert.match(d, kept);
 });
 
 test('the plan\'s actions start folded, with "Check first" and the whole diagnosis inside', () => {

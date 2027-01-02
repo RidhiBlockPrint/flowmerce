@@ -1685,8 +1685,8 @@ export function payStoppedLine(p) {
 /* "Decisions" on the Action plan (owner, 18 Dec 2026; docs/plans/cro-decisions.md). The server decides and writes every
  * card; these are only the lines around them. */
 
-/** This many decisions stand open; the rest are behind "Show more". */
-export const DECISIONS_OPEN = 5;
+/** The quick fixes that show before "Show more": the first three, and every payment alert (they stand first). */
+export const decisionsShown = (rows) => rows.slice(0, Math.max(3, rows.filter((x) => x.urgent).length));
 
 /** How many decisions there are, in one line: "3 things to do now · 1 to look at first · 4 can wait". With none, every
  * check must have been made before it says so. */
@@ -1740,7 +1740,7 @@ export function historyRows(kept, recs, d, actions) {
 }
 
 const TOP_CARDS = 5;
-/** The open checks in three groups, each in the server's order (modules/cro/priority.py): `top` is "Do these first", at most five;
+/** The open checks in three groups, each in the server's order (modules/cro/priority.py): `top` is "Top 5" of Most extra sales;
  *  `smaller` the rest; `ideas` the ones no figure of ours asks for. A check that is part of another card's problem stays away
  *  while that card is open, unless somebody already works on it. */
 export function planGroups(recs) {
@@ -1757,7 +1757,7 @@ export const PLACES = [
 ];
 /** Checks about a whole group of shoppers (a device, a source, a way to pay): the same shoppers are in the other problems too. */
 const SHARED = new Set(['device_gap', 'source_test', 'payment_method', 'cvr_drop']);
-/** Extra sales of a bucket's problems, no shopper counted twice: the separate problems together, or one shared check when that is more. */
+/** Extra sales of a part's problems, no shopper counted twice: the separate problems together, or one shared check when that is more. */
 const moneyOf = (rows) => Math.max(rows.filter((r) => !SHARED.has(r.kind)).reduce((a, r) => a + (r.impact ?? 0), 0), ...rows.filter((r) => SHARED.has(r.kind)).map((r) => r.impact ?? 0));
 /** One bucket per part: `proven` (enough proof, also the ones in the first five) with their `money`, `smaller`, `ideas`, how many are
  *  `overdue`, and `inside`: the other part whose open card already holds this part's problem (`part_of`). */
@@ -1774,17 +1774,27 @@ export function placeBuckets(recs) {
             overdue: [...top, ...smaller, ...ideas].filter((r) => mine(r) && r.overdue).length, inside };
     });
 }
-/** The part that is open first: the one worth the most now. */
-export const firstPlace = (recs) => placeBuckets(recs).reduce((a, b) => (b.money > a.money ? b : a)).key;
 /** Whether the store's own reports were all read. The ads check may be missing (no Meta account set): the notice above names it, the
  *  buckets do not change for it. Its name is the one service.py gives. */
 export const storeRead = (skipped) => (skipped ?? []).every((s) => s.startsWith('ads x landing pages'));
-/** A bucket's small line. Empty says "Nothing open", not "no problem": a card may be fixed or ignored, or a report not read. */
+/** The filters over Most extra sales: the five first, then each part with its number of proven problems and how many cards are overdue.
+ *  An empty part shows no number while a report is not read: a 0 there would say "no problem". */
+export const planFilters = (buckets, allRead) => [{ key: 'top', label: 'Top 5' }, ...buckets.map((b) => {
+    const n = !b.proven.length && bucketLine(b, allRead) === NOT_READ ? '' : ` ${b.proven.length}`;
+    return { key: b.key, label: `${b.label}${n}${b.overdue ? ` · ${b.overdue} overdue` : ''}` };
+})];
+/** The tabs of the Action plan. To do counts the quick fixes and the proven problems; a tab says no number while a list it counts is not read. */
+export function planTabs({ decisions, recs, actions, history }) {
+    const todo = decisions && recs ? (decisions.decisions?.length ?? 0) + placeBuckets(recs).reduce((a, b) => a + b.proven.length, 0) : null;
+    const tab = (key, label, n) => ({ key, label: n === null || n === undefined ? label : `${label} (${n})` });
+    return [tab('todo', 'To do', todo), tab('claude', 'Claude’s ideas', actions?.length), tab('results', 'Results'), tab('history', 'History', history)];
+}
+const NOT_READ = 'Not all data read';
+/** What an empty part says. "Nothing open", not "no problem": a card may be fixed or ignored, or a report not read. */
 export function bucketLine(b, allRead) {
-    if (b.proven.length) return b.proven.length === 1 ? '1 problem' : `${b.proven.length} problems`;
     if (b.inside) return `Counted in ${b.inside}`;
     if (b.smaller.length || b.ideas.length) return 'Nothing proven yet';
-    return allRead ? 'Nothing open' : 'Not all data read';
+    return allRead ? 'Nothing open' : NOT_READ;
 }
 export const PROOF = { strong: 'Strong proof', some: 'Some proof', weak: 'Not sure yet' };
 
@@ -1841,3 +1851,26 @@ export function journeyAnswer(t) {
         loss: worst.n ? `Biggest loss: ${fmtInt(worst.n)} ${worst.n === 1 ? worst.one : worst.many}.` : null,
     };
 }
+
+/* CRO > Products (owner, 1 Jan 2027): one thing at a time, in plain words. */
+export const PRODUCT_TABS = [{ key: 'todo', label: 'What to do' }, { key: 'money', label: 'Refunds and prices' }, { key: 'together', label: 'Bought together' }, { key: 'all', label: 'All products' }];
+/** How many buy, out of 100 views: "1.4 of 100 buy"; "nobody bought" at none; two decimals when one would read 0.0. */
+export function buyText(rate) {
+    if (rate === null || rate === undefined) return 'no figure yet';
+    return rate === 0 ? 'nobody bought' : `${rate.toFixed(rate < 0.05 ? 2 : 1)} of 100 buy`;
+}
+/** "1.4 of 100 buy. Others: 2.3": a product beside its category. Two decimals when one would show the same number twice or 0.0. */
+export function buyBeside(rate, others) {
+    if (others === null || others === undefined) return buyText(rate);
+    const one = (x) => x.toFixed(1);
+    const fine = (others > 0 && others < 0.05) || (rate > 0 && (rate < 0.05 || one(rate) === one(others)));
+    return fine ? `${rate ? `${rate.toFixed(2)} of 100 buy` : buyText(rate)}. Others: ${others.toFixed(2)}` : `${buyText(rate)}. Others: ${one(others)}`;
+}
+/** How much of the range the views under All products cover, when that is not all of it: '' when it is. */
+export function viewsNote(views, source) {
+    if (source !== 'ga4') return views.state === 'not_configured' || views.state === 'ga4_error' ? 'Views not shown: GA4 could not be read.' : 'Views not shown: GA4 has none for these days.';
+    return views.days < views.window_days ? `Views cover ${views.days} of ${views.window_days} days. Orders cover all of them.` : '';
+}
+/** Product groups need GA4_DAYS days of views (MIN_VIEW_DAYS in modules/cro/products.py): a shorter range can never have them. */
+export const GA4_DAYS = 7;
+export const tooFewDays = (views) => views.state === 'collecting' && views.window_days < GA4_DAYS;

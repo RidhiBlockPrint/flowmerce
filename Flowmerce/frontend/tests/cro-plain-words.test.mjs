@@ -80,9 +80,12 @@ test('Cart & checkout and Sales: Meta names, and the long subtitles behind info 
 
 test('Products: "Lost sales" (as on Page clicks), not "Left on the table"', () => {
     assert.doesNotMatch(cro, /[Ll]eft on the table/);
-    assert.match(cro, /<th className="r">Lost sales<\/th>/);
+    assert.match(fn('FixFirstCard'), />lost sales, \{fmtInt\(g\.fix_first\.length\)\}/);
+    assert.match(cro, /leaky: \{ label: 'Seen, not bought'/);
+    assert.match(cro, /dead_weight: \{ label: 'Slow sellers'/);
+    assert.doesNotMatch(cro, /'Leaky'|'Dead weight'/);
     assert.match(fn('PriceBandsCard'), /\{withViews \? <span className="r">Conv\. rate<\/span> : null\}/);
-    assert.match(cro, /Waiting for GA4 product views\.">\{v\.message\} Sales, refunds, price bands and bundles below are complete\./);
+    assert.match(cro, /Waiting for GA4 product views\.">\{v\.message\} Sales, refunds, price bands and bundles in the other tabs are complete\./);
     assert.match(fn('CheckoutHealth'), /label: 'Cart kept rate', value: 100 - cart/);
 });
 
@@ -108,7 +111,7 @@ test('Visitor journey and Page attention: Meta names and sessions, the source no
 
 test('Customer interest, Homepage ideas, Competitors and Team tasks: the long lead lines behind info marks, 15 px text', () => {
     const i = comp('croInterest');
-    assert.match(i, /<h2 style=\{BIG\.h2\}>\{card\.title\}<\/h2>\s*<p style=\{BIG\.lead\}>\{card\.lead\}<\/p>/);   // the lead is the one short line
+    assert.match(i, /\{card\.title\} <InfoMark text=\{card\.lead\}\/><\/h2>\s*<p style=\{BIG\.lead\}>\{items\.length \? card\.todo/);   // what to do is the one short line
     assert.doesNotMatch(i, /fontSize: 1[0-4]\b/);   // owner: 15 px or more
     const h = comp('croHomepage');
     assert.match(h, /Each homepage, part by part <InfoMark text="Our homepage and the brands we watch/);
@@ -120,7 +123,7 @@ test('Customer interest, Homepage ideas, Competitors and Team tasks: the long le
 });
 
 test('Action plan, Experiments and Change log: one short line each, the how behind the info mark', () => {
-    assert.match(fn('RecommendationsTab'), /Most extra sales first, last 28 days <InfoMark text=\{`Figures from [^`]*an estimate of extra sales if a fix closes half of the gap, not a promise/);
+    assert.match(fn('RecommendationsTab'), /Most extra sales <InfoMark text=\{`Figures from [^`]*an estimate of extra sales if a fix closes half of the gap, not a promise/);
     assert.doesNotMatch(fn('RecommendationsTab'), /<div className="muted xs">Impacts are estimates/);
     assert.match(fn('ChangeLogTab'), /\{canChange \? <Card title=\{<>Log a store change <InfoMark /);
     assert.match(fn('ExperimentsTab'), /Each test vs the same days just before it <InfoMark text="Each test is compared with the same number of days/);

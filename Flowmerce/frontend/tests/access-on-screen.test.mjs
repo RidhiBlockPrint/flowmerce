@@ -153,7 +153,7 @@ test('the Action plan keeps statuses and owners readable but not changeable for 
     const tab = component(cro, 'RecommendationsTab');
     assert.match(tab, /canSave=\{d\.statuses_available && canChange\}/);
     assert.match(tab, /canAssign=\{canChange && /);
-    assert.match(tab, /onOpenAssign=\{canChange \? /);
+    assert.match(tab, /onOpenAssign=\{canChange && tasksOn \? /);
     assert.match(tab, /onTaskStatus=\{canChange \? /);
     assert.match(tab, /const startExperiment = canChange \? onExperiment : null;/);
     const card = component(cro, 'RecCard');
