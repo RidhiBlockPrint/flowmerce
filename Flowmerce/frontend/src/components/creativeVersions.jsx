@@ -8,7 +8,7 @@
  * count); each block shows its Ad ID, Ads Manager link, landing page, results with their change against the 30 days
  * before, the sheet's hook and hold rates, hooks tested and, on a press, the funnel of its creative or product (one
  * request each). "Brief this ad" puts any ad on the list by hand. Each page also gets one row from the other kind's
- * winners, and ads made for the sale a Christmas version; every static row uses the live offer.
+ * winners, and ads made for the sale a live offer version; every static row uses the live offer.
  * Errors: the briefs always show; when saving is not ready the fields are disabled and the page says why; a failed
  * save or draft shows the reason and keeps the row as it was. */
 import { useState } from 'react';

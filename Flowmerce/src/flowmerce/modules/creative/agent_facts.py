@@ -3,6 +3,9 @@
 Flowmerce works out every figure and writes it as a numbered fact ("F3: ..."). Claude plans from
 the facts and answers with their numbers; the page prints the facts themselves, so a figure shown
 as evidence is always Flowmerce's own. A piece of work that rests on no known fact is dropped.
+
+While CREATIVE_FRESH_IDEAS is on the plan is also given sources of fresh ideas ("S1: ...",
+fresh_facts.py). Only a new ad may rest on one, at most MAX_FRESH of them, and it is marked FRESH.
 """
 
 from __future__ import annotations
@@ -13,7 +16,7 @@ from datetime import date, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
-from .prompts import AGENT_KINDS, FUNNEL_STAGES
+from .prompts import AGENT_KINDS, FUNNEL_STAGES, MAX_FRESH
 
 MAX_ITEMS = 5
 NEEDS_AD = ("new_ad", "new_version")  # approved: saved as a concept, with a designer brief
@@ -31,7 +34,39 @@ DIMENSIONS = (
 )
 CONCEPT_FIELDS = {"hook": 500, "angle": 500, "message": 1000, "offer": 500, "persona": 300}
 
+FRESH = "Fresh: not tested yet"
+_SOURCE = re.compile(r"\W*(S\d+)\s*(?::|\W*$)", re.IGNORECASE)  # "S2", "s2 ", "S2: Easter ..."
+_SOURCE_FIRST = re.compile(r"\W*(S\d+)\b", re.IGNORECASE)
+_SOURCE_IN_BRACKETS = re.compile(r"\((S\d+)\)", re.IGNORECASE)
+
 Fact = dict[str, Any]
+
+
+def source_number(text: Any) -> str | None:
+    """The source of a fresh idea that a line of text names ("s2", "S2: Easter", "... (S2)");
+    None when it names none. An ad's name such as "S2 | V3" is not a source."""
+    said = str(text or "")
+    found = _SOURCE.match(said) or _SOURCE_IN_BRACKETS.search(said)
+    return found[1].upper() if found else None
+
+
+def _listed_source(value: Any) -> str | None:
+    """The source one entry of a plan's `facts` names. The list holds numbers only, so anything that
+    starts with one counts ("S1 - Easter")."""
+    found = _SOURCE_FIRST.match(str(value or ""))
+    return found[1].upper() if found else source_number(value)
+
+
+def fresh_marks(source: Mapping[str, Any]) -> dict[str, Any]:
+    """What a fresh idea keeps of its source: Flowmerce's own words, and for a finding of the study
+    of outside trends the link and quote it was proven with."""
+    link = source.get("link")
+    return {"fresh": source["text"], **({"freshLink": link} if link else {})}
+
+
+def fresh_line(text: Any) -> str:
+    """The first line of evidence of a fresh idea: it stays with the idea wherever it is saved."""
+    return f"{FRESH}. {text}"
 
 
 def _words(value: Any) -> str:
@@ -74,28 +109,32 @@ def last_days(rows: Iterable[Mapping[str, Any]]) -> dict[str, str]:
     return out
 
 
-def _season_facts(
+def season_facts(
     calendar: list[dict[str, str]], products: list[dict[str, Any]], today: date
 ) -> list[str]:
     """The season running now and those that start within SEASON_AHEAD_DAYS."""
     out: list[str] = []
     for s in calendar:
         fit = sum(1 for p in products if p.get("season_fit") == s["season"])
-        tail = f"; {fit} products are tagged for it" if fit else ""
+        tail = f"; {_count(fit, 'product')} tagged for it" if fit else ""
         for year in (today.year - 1, today.year, today.year + 1):
             start = _day(year, s["start"])
             end = _day(year + (s["end"] < s["start"]), s["end"])
             if start <= today <= end:
                 out.append(
                     f"Season now: {s['season']}, until {end:%d %b %Y} "
-                    f"({(end - today).days} days left){tail}"
+                    f"({_count((end - today).days, 'day')} left){tail}"
                 )
             elif today < start <= today + timedelta(days=SEASON_AHEAD_DAYS):
                 out.append(
                     f"Coming season: {s['season']} starts {start:%d %b %Y}, in "
-                    f"{(start - today).days} days{tail}"
+                    f"{_count((start - today).days, 'day')}{tail}"
                 )
     return out
+
+
+def _count(n: int, what: str) -> str:
+    return f"{n} {what}" if n == 1 else f"{n} {what}s"
 
 
 def _day(year: int, mmdd: str) -> date:
@@ -114,10 +153,12 @@ def build(
     today: date,
     results: Iterable[str] = (),
     videos: Iterable[tuple[str, str]] = (),
+    fresh: Iterable[Mapping[str, Any]] | None = None,
 ) -> list[Fact]:
     """Every fact the plan may rest on: [{id, text, adId, adName, canStop}]. Empty when no ad has
     enough data to be judged: then there is nothing to plan from. `results` says how the earlier
-    ideas did (tracking.told), `videos` which parts of which videos hold people (watch.told)."""
+    ideas did (tracking.told), `videos` which parts of which videos hold people (watch.told),
+    `fresh` the sources of fresh ideas, the seasons among them; None while their switch is off."""
     ads = [a for a in patterns.get("ads") or [] if a.get("verdict") != "insufficient_data"]
     if not ads:
         return []
@@ -224,8 +265,15 @@ def build(
 
     for text in results:
         add(text)
+    fixes = patterns.get("fixes") or []  # only while CREATIVE_FIX_ADS is on (diagnosis.told)
+    for fix in fixes:
+        if ad := by_id.get(fix["adId"]):
+            add(f"Ad worth fixing: {describe(ad)}. {fix['text']}", ad)
+    # A video with a fix is not told to rebuild another part as well.
+    fixing = {ad_id for fix in fixes for ad_id in fix["adIds"]}
     for text, ad_id in videos:
-        add(text, by_id.get(ad_id))
+        if ad_id not in fixing:
+            add(text, by_id.get(ad_id))
 
     for dim in DIMENSIONS:
         groups = [
@@ -244,9 +292,12 @@ def build(
                 f'{_words(dim).capitalize()} "{_words(g["value"])}" ({g.get("ads")} ads): '
                 f"{_figures(g, money)}"
             )
-    for text in _season_facts(calendar, products, today):
-        add(text)
-    return out
+    if fresh is None:
+        for text in season_facts(calendar, products, today):
+            add(text)
+        return out
+    blank = {"adId": None, "adName": None, "canStop": False, "fresh": True}
+    return out + [{"id": s["id"], "text": s["text"], "link": s.get("link"), **blank} for s in fresh]
 
 
 def _cut(value: Any, limit: int) -> str:
@@ -256,14 +307,25 @@ def _cut(value: Any, limit: int) -> str:
 def clean_plan(data: Mapping[str, Any], facts: list[Fact]) -> dict[str, Any]:
     """Claude's plan, checked against the facts: at most MAX_ITEMS pieces of work, each on at least
     one real fact. "Stop this ad" must point at an ad whose own facts allow it, and a new version
-    at the ad it replaces; anything else is left out rather than guessed."""
+    at the ad it replaces; anything else is left out rather than guessed. So is work that names a
+    source of fresh ideas it was not given or is no new ad (no old ad is remade for an occasion),
+    and a fresh idea above MAX_FRESH."""
     known = {f["id"]: f for f in facts}
     items: list[dict[str, Any]] = []
     for raw in data.get("items") or []:
         if not isinstance(raw, dict) or len(items) >= MAX_ITEMS:
             continue
         kind, title = raw.get("kind"), _cut(raw.get("title"), 160)
-        ids = [i for i in dict.fromkeys(raw.get("facts") or []) if i in known]
+        listed = [*(raw.get("facts") or []), _listed_source(raw.get("ad_fact"))]
+        named = list(dict.fromkeys(_listed_source(i) or str(i) for i in listed if i))
+        sources = [i for i in named if _listed_source(i)]
+        if sources and (kind != "new_ad" or any(i not in known for i in sources)):
+            continue
+        ids = [i for i in named if i in known and i not in sources]
+        if sources:
+            if sum("fresh" in i for i in items) >= MAX_FRESH:
+                continue
+            ids = sources + ids
         about = known.get(str(raw.get("ad_fact") or ""))
         ad = about if about and about.get("adId") else None
         if kind not in AGENT_KINDS or not title or not ids:
@@ -277,7 +339,10 @@ def clean_plan(data: Mapping[str, Any], facts: list[Fact]) -> dict[str, Any]:
             "title": title,
             "why": _cut(raw.get("why"), 500),
             "action": _cut(raw.get("action"), 500),
-            "evidence": [known[i]["text"] for i in ids[:4]],
+            "evidence": [
+                fresh_line(known[i]["text"]) if [i] == sources[:1] else known[i]["text"]
+                for i in ids[:4]
+            ],
             "adId": ad["adId"] if ad else None,
             "adName": ad["adName"] if ad else None,
             "concept": None,
@@ -290,6 +355,8 @@ def clean_plan(data: Mapping[str, Any], facts: list[Fact]) -> dict[str, Any]:
             item["concept"] = {k: _cut(concept.get(k), n) for k, n in CONCEPT_FIELDS.items()}
             stage = concept.get("funnel_stage")
             item["concept"]["funnel_stage"] = stage if stage in FUNNEL_STAGES else "tof"
+        if sources:
+            item |= fresh_marks(known[sources[0]])
         items.append(item)
     return {"summary": _cut(data.get("summary"), 800), "items": items}
 

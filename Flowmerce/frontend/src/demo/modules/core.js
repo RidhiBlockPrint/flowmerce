@@ -15,7 +15,7 @@ import { demoBlogRevenue } from './blog.js';
 
 const ROLE_PERMS = {
   admin: ALL_PERMISSIONS,
-  seo_manager: ['view', 'topic:write', 'topic:decide', 'article:write', 'article:submit', 'publish:request', 'workflow:run', 'analytics:sync', 'data:import', 'audit:view'],
+  seo_manager: ['view', 'topic:write', 'topic:decide', 'article:write', 'article:submit', 'article:review', 'publish:request', 'publish:authorize', 'workflow:run', 'analytics:sync', 'data:import', 'audit:view'],
   reviewer: ['view', 'article:review', 'publish:authorize', 'analytics:sync', 'audit:view'],
 };
 const WINDOW_DAYS = 28;

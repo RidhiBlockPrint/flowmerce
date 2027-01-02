@@ -26,8 +26,8 @@ MOST_WINNERS = 30  # per kind and page
 # and not a version made from a brief such as CR396-C, which belongs to CR396).
 CODE = re.compile(r"^[A-Za-z]{1,4}\d+(-\d+)?$")
 VERSION = re.compile(r"^([A-Za-z]{1,4}\d+(?:-\d+)?)-[A-Za-z]$")
-# Pictures and videos made for this year's sale, which need a Christmas version (decision 9 and the
-# static sheet): the words in the ad's name or its text.
+# Pictures and videos made for this year's sale, which need a live offer version (type "christmas";
+# decision 9 and the static sheet): the words in the ad's name or its text.
 SALE_MADE = re.compile(r"\bbfs\b|black\s*friday|thanksgiving|cyber\s*monday", re.I)
 
 

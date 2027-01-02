@@ -34,6 +34,17 @@ export function dueNote(due, stage, today) {
     return [`Due in ${days} days`, days <= DUE_SOON_DAYS ? 'warn' : 'neutral'];
 }
 
+const dayWords = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+const TEST_STAGE = { passed: ['Passed its test', 'ok'], failed: ['Did not pass', 'crit'], winner: ['Winner', 'ok'], unclear: ['Unclear', 'neutral'], early: ['Too early', 'neutral'] };
+
+/** Where a live card's test stands, as [words, tone] (owner, 29 Dec 2026; CREATIVE_TEST_PLAN); null before its first
+ * result. An answer that is late stays "no answer yet": the ad has not had its full test. */
+export function testNote(result, today) {
+    if (!result) return null;
+    if (result.stage !== 'testing') return TEST_STAGE[result.stage] ?? null;
+    return [result.answerFrom > today ? `Testing: earliest answer on ${dayWords(result.answerFrom)}` : 'Testing: no answer yet', 'info'];
+}
+
 /** What a card still needs, as a sentence; empty when it is ready. */
 export function needsLine(missing) {
     if (!missing?.length) return '';

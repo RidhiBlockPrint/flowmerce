@@ -1039,6 +1039,85 @@ def g_sum(
     return list(cl.rpc("g_sum", {"p_key": key, **span}) or [])
 
 
+# The lines, pictures and videos of the Google ads (google_assets.py,
+# new-database-sql/ads_google_assets.sql). New database only; only the newest read is kept.
+GOOGLE_LINE_FIELDS = (
+    "window_from,window_to,campaign_id,campaign_name,channel,group_id,group_name,strength,slot,"
+    "asset_id,words,link,by_google,spend,impressions,clicks,purchases,purchase_value"
+)
+
+
+def google_lines_saved(key: str, window_to: date, c: SupabaseClient | None = None) -> bool:
+    """Whether the account's lines up to `window_to` are saved (True on the old database, so
+    nothing is read for it)."""
+    cl = _c(c)
+    if not is_new_db(cl):
+        return True
+    account_is = ("ad_account_id", f"eq.{_account_id(key, cl)}")
+    day_is = ("window_to", f"eq.{window_to.isoformat()}")
+    return bool(
+        cl.select("ads_google_line", [("select", "slot"), account_is, day_is], limit=1).rows
+    )
+
+
+def save_google_lines(
+    key: str,
+    window_from: date,
+    window_to: date,
+    rows: list[dict[str, Any]],
+    c: SupabaseClient | None = None,
+) -> int:
+    """Store one read and drop the ones before it. One request, so a read is there whole or not at
+    all. Returns the rows stored; without rows the earlier read stays."""
+    cl = _c(c)
+    if not is_new_db(cl) or not rows:
+        return 0
+    store = _brand_store(_split(key)[1], cl)
+    ids = {
+        "workspace_id": str(store["workspace_id"]),
+        "store_id": str(store["id"]),
+        "ad_account_id": _account_id(key, cl),
+        "window_from": window_from.isoformat(),
+        "window_to": window_to.isoformat(),
+    }
+    cl.upsert(
+        "ads_google_line",
+        [{**r, **ids} for r in rows],
+        on_conflict="ad_account_id,window_to,campaign_id,group_id,slot,asset_id",
+    )
+    cl.delete_returning(
+        "ads_google_line",
+        [
+            ("ad_account_id", f"eq.{ids['ad_account_id']}"),
+            ("window_to", f"lt.{ids['window_to']}"),
+        ],
+    )
+    _changed()
+    return len(rows)
+
+
+def google_lines(key: str, c: SupabaseClient | None = None) -> list[dict[str, Any]]:
+    """The account's newest read of lines, most views first (empty on the old database and before
+    the first read)."""
+
+    def read() -> list[dict[str, Any]]:
+        cl = _c(c)
+        if not is_new_db(cl):
+            return []
+        rows = _all(
+            cl,
+            "ads_google_line",
+            [
+                ("select", GOOGLE_LINE_FIELDS),
+                ("ad_account_id", f"eq.{_account_id(key, cl)}"),
+                ("order", "window_to.desc,impressions.desc,group_id,slot,asset_id"),
+            ],
+        )
+        return [r for r in rows if r["window_to"] == rows[0]["window_to"]]
+
+    return _small_read(("g_lines", key), c, read)
+
+
 def g_latest_day(key: str, c: SupabaseClient | None = None) -> date | None:
     """The newest Google account day with saved figures, or None before the first read."""
 

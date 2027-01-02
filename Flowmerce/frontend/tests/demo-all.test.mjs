@@ -34,5 +34,8 @@ test('role switch changes permissions and tasks', async () => {
   await demoRequest('POST', '/demo/role', { role: 'reviewer' });
   const me = await demoRequest('GET', '/auth/me');
   assert.ok(me.permissions.includes('publish:authorize') && !me.permissions.includes('article:write'));
+  await demoRequest('POST', '/demo/role', { role: 'seo_manager' });
+  const writer = await demoRequest('GET', '/auth/me');
+  assert.ok(writer.permissions.includes('article:review') && writer.permissions.includes('publish:authorize'));   // owner, 31 Dec 2026
   await demoRequest('POST', '/demo/role', { role: 'admin' });
 });

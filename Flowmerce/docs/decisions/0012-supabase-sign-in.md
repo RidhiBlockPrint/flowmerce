@@ -72,8 +72,8 @@ managed inside Flowmerce (Settings → Team), which replaces point 7 above (buil
    choice B, making every shared ERP table check the section level as well (stronger if screens later save as the
    person, but many changes to the shared project). The Flowmerce role follows the SEO & Blog level, because only
    SEO & Blog routes ask for more than "view": full there is SEO Manager, anything less Viewer (`section_access.py`).
-   One exception, open for the owner: switching Creative's weekly agent (`PATCH /api/creative/agent`, it spends Claude
-   money) asks for `workflow:run`, so today only a person with SEO & Blog at full may do it.
+   Since 2026-12-31 (owner) Creative's weekly agent (`PATCH /api/creative/agent`) follows Creative at full; before, it
+   asked for SEO & Blog at full.
 4. **The server is the lock** (built, `modules/seo/section_access.py`). Every `/api/...` address belongs to one
    section in one table, SEO & Blog included; hidden refuses reads, view refuses every change, Settings is owners and
    admins only (the audit log's workbook export too, though the other exports are SEO & Blog's), and an address in no
@@ -110,7 +110,8 @@ file was run), then `new-database-sql/access_roles_rollback.sql`.
   permission checks. The other three wait until the unsaved work on their screens in the main folder is committed.
 - **Three links still lead non-admins to Settings pages they cannot open** (Home's "Data as of", and "set it up
   under Integrations" on SEO & Blog's figures and Automation); the page then says it is not part of their access.
-- **No "Reviewer / Approver".** Nobody maps to it, so approving content and publishing is done by owners and admins.
+- **No "Reviewer / Approver".** Nobody maps to it. Since 2026-12-31 (owner) SEO & Blog at full approves and publishes,
+  their own blogs included; until then only owners and admins could.
 - **A viewer's local record** carries the role "reviewer" in `users.role`, because that column only allows the three
   local roles. Nothing reads it for permissions in this mode, but lists that pick people by that column would
   include viewers.

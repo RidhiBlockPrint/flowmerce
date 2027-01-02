@@ -32,8 +32,10 @@ def test_keyword_normalisation_and_overlap():
 def test_role_permissions():
     assert can("admin", "publish:authorize") and can("reviewer", "publish:authorize")
     assert not can("reviewer", "article:write")
-    assert not can("seo_manager", "publish:authorize")
-    assert can("seo_manager", "publish:request") and not can("seo_manager", "users:manage")
+    # SEO & Blog at Full approves and publishes (owner, 31 Dec 2026); Settings and the Claude budget stay with admins.
+    assert all(can("seo_manager", p) for p in ("publish:request", "article:review", "publish:authorize"))
+    assert not any(can("seo_manager", p) for p in ("users:manage", "integrations:manage", "shipping:mcf_send"))
+    assert not any(can("viewer", p) for p in ("article:review", "publish:authorize"))
 
 
 def test_password_hashing():
@@ -65,7 +67,7 @@ def test_article_lifecycle(users):
     edited = articles.save_article(m, a["id"], {"title": "Caring for hand block print linen"})
     assert edited["status"] == "draft" and edited["approved_hash"] != edited["content_hash"]
     assert get("SELECT status FROM publish_requests WHERE id = ?", req["id"])["status"] == "cancelled"
-    with pytest.raises(HttpError, match="reviewer-approved"):
+    with pytest.raises(HttpError, match="Only approved content"):
         publishing.request_publish(m, a["id"], "publish_now", None, "")
 
 
@@ -100,10 +102,8 @@ def test_publishing_guardrails(users):
     req = publishing.request_publish(m, a["id"], "publish_now", None, "please")
     with pytest.raises(HttpError, match="Type PUBLISH"):
         publishing.authorize_request(r, req["id"], "publish", "")
-    with pytest.raises(HttpError, match="Someone other than the requester"):
+    with pytest.raises(HttpError) as e:  # their own request: only ALLOW_LIVE_PUBLISH stops it, before any Shopify call
         publishing.authorize_request(m, req["id"], "PUBLISH", "")
-    with pytest.raises(HttpError) as e:  # ALLOW_LIVE_PUBLISH is not set: refused before any Shopify call
-        publishing.authorize_request(r, req["id"], "PUBLISH", "")
     assert e.value.status == 423
     assert get("SELECT status FROM publish_requests WHERE id = ?", req["id"])["status"] == "pending"
     assert get("SELECT shopify_published FROM articles WHERE id = ?", a["id"])["shopify_published"] == 0

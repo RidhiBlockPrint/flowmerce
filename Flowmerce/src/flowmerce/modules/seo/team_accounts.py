@@ -38,9 +38,10 @@ class TeamError(Exception):
 
 
 def list_people(actor: str, workspace_id: str) -> list[dict[str, Any]]:
+    """Everyone on the team, switched off or not; deleted people are left out."""
     with _as_team_errors():
         rows = store.read_rows("auth", {"select": PEOPLE, "order": "name.asc", **_in(workspace_id)})
-    return [_as_team_row(r) for r in rows]
+    return [_as_team_row(r) for r in rows if not store.is_deleted(r)]
 
 
 def list_roles(actor: str, workspace_id: str) -> list[dict[str, Any]]:
@@ -125,6 +126,24 @@ def change_person(
             "PATCH", "auth", params=params, json=_as_stored(changes), actor=actor
         )
     return _as_team_row(_one(rows))
+
+
+def remove_person(actor: str, workspace_id: str, user_id: str) -> None:
+    """Delete a person from the team, in one change. The table never drops a row
+    (flowmerce_auth.sql), and dropping it would also take their "Made by" credits, so the row keeps
+    only their name: switched off, no password, no role, and an address nobody has, which frees
+    their email to be added again. The table's history keeps the email they had."""
+    emptied = {
+        "is_active": False,
+        "email": store.deleted_address(user_id),
+        "password_hash": None,
+        "role": STORED_ROLE,
+        "access_role_id": None,
+        "all_stores": False,
+    }
+    params = {"id": f"eq.{user_id}", **_in(workspace_id)}
+    with _as_team_errors():
+        _one(store.change_rows("PATCH", "auth", params=params, json=emptied, actor=actor))
 
 
 def set_person_stores(actor: str, workspace_id: str, user_id: str, store_ids: list[str]) -> None:

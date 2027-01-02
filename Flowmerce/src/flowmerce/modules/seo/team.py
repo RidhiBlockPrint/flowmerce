@@ -5,7 +5,11 @@ stores and on/off switch, and each person's own sign-in with a generated passwor
 Only owners and admins get here (users:manage, and Settings in section_access.py). Rules kept here:
   * a team member gets a named role and is "member" in the table (choice A, ADR 0012); the other
     choice is Admin; the owner's own access is not changed on this page;
-  * nobody changes their own access or switches themself off, and one active owner or admin remains;
+  * nobody changes their own access, switches themself off or deletes themself, and one active owner
+    or admin remains;
+  * owners and admins add and delete people (owner, 31 Dec 2026). A deleted person is signed out,
+    leaves this page for good and their email can be added again; their name stays on past work
+    (team_accounts.remove_person);
   * a role still given to someone cannot be deleted.
 The calls are in team_accounts.py, on Flowmerce's own sign-in table (owner, 12 Dec 2026; ADR 0014):
 a person and their sign-in are one row, added in one step, and every sign-in is Flowmerce's own,
@@ -338,6 +342,27 @@ def change_person(user_id: str, request: Request, body: dict = JSONBody) -> dict
     return {"ok": True}
 
 
+@team.delete("/people/{user_id}")
+def delete_person(user_id: str, request: Request) -> dict[str, Any]:
+    a = signed_in_admin(request)
+    with table_errors("read the team"):
+        people = team_accounts.list_people(a.user_id, a.workspace_id)
+    target = person_in(people, user_id)
+    check_may_delete(target, people, you=a.user_id)
+    who = str(target.get("display_name") or "this person")
+    try:
+        with table_errors(f"delete {who}"):
+            team_accounts.remove_person(a.user_id, a.workspace_id, user_id)
+    except HttpError:
+        # The answer can get lost after the table took the change; a second Delete would then find
+        # nobody. So look again, and finish the job if the person is gone.
+        if still_on_the_team(a, user_id):
+            raise
+    accounts.forget(user_id, str(target["email"]))
+    audit(a.user, "team.person.delete", "member", user_id, summary=f"{who} <{target['email']}>")
+    return {"ok": True}
+
+
 @team.post("/people/{user_id}/password")
 def reset_password(user_id: str, request: Request, body: dict = JSONBody) -> dict[str, Any]:
     a = signed_in_admin(request)
@@ -415,6 +440,29 @@ def person_changes(
             "last_admin",
         )
     return changes
+
+
+def still_on_the_team(a: Admin, user_id: str) -> bool:
+    with table_errors("read the team"):
+        people = team_accounts.list_people(a.user_id, a.workspace_id)
+    return any(str(p["user_id"]) == user_id for p in people)
+
+
+def check_may_delete(target: dict[str, Any], people: list[dict[str, Any]], *, you: str) -> None:
+    """HttpError when this person cannot be deleted by the owner or admin asking."""
+    who = str(target.get("display_name") or "this person")
+    if target.get("role") == "owner":
+        raise HttpError(409, f"{who} is the owner and cannot be deleted.", "owner")
+    if str(target["user_id"]) == you:
+        raise HttpError(
+            409, "You cannot delete yourself. Ask another owner or admin.", "own_access"
+        )
+    if not keeps_an_admin(people, str(target["user_id"]), {"is_active": False}):
+        raise HttpError(
+            409,
+            f"{who} is the last active owner or admin. Make someone else an admin first.",
+            "last_admin",
+        )
 
 
 def keeps_an_admin(people: list[dict[str, Any]], user_id: str, changes: dict[str, Any]) -> bool:

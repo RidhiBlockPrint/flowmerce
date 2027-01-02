@@ -15,6 +15,8 @@
  * INSTAGRAM_CONTENT_ENGINE is off.
  * Gift orders (owner, 21 Dec 2026; docs/plans/instagram-gift-orders.md), TEST ONLY: hidden while INSTAGRAM_GIFT_ORDERS
  * is off; a round's Send a gift opens it with that round's form (?tab=gifts&gift_round=<id>).
+ * Work (owner, 29 Dec 2026; docs/plans/instagram-work-page.md): with INSTAGRAM_WORK_PAGE on, Today is called Work, at the
+ * same address.
  * The whole module is hidden while INSTAGRAM_CALENDAR is off; the server answers "switched off" if opened anyway. */
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useBrandParam } from '../lib/app';
@@ -34,9 +36,11 @@ import { StagePostDrawer } from '../components/instagramPostStage';
 import { ShootDaysPage } from '../components/instagramShootDays';
 import { SalesPage, TrackedLinksCard } from '../components/instagramSales';
 import { TodayPage } from '../components/instagramToday';
+import { useWorkPage } from '../components/instagramCardActions';
 import { PostRev, WorkPage } from '../components/instagramWork';
 import { PageHead } from '../components/ui';
 
+const WORK_SUB = 'What to do today: think, write, collect props, shoot, edit, check and post. Late work first, then today and the next 7 days.';
 const SUB = {
     today: 'What is late, due today and due this week. Steps can be skipped: this reminds, it never blocks.',
     calendar: 'Every post on its post date, or every step on the day it is due (All work).',
@@ -71,6 +75,7 @@ export default function Instagram() {
         next.set('column', oldPage);
         setSp(next, { replace: true });
     }, [oldPage, setSp]);
+    const isWork = useWorkPage() && tab === 'today';
     const post = sp.get('post');
     const creator = sp.get('creator');
     const collab = sp.get('collab');
@@ -100,7 +105,7 @@ export default function Instagram() {
         setSp(next, { replace: true });
     };
     return (<div>
-      <PageHead title={tab === 'today' ? 'Instagram' : `Instagram · ${tabLabel('/instagram', tab)}`} sub={SUB[tab]}/>
+      <PageHead title={isWork ? 'Instagram · Work' : tab === 'today' ? 'Instagram' : `Instagram · ${tabLabel('/instagram', tab)}`} sub={isWork ? WORK_SUB : SUB[tab]}/>
       <PostRev.Provider value={rev}>
         {tab === 'today' ? <TodayPage brand={brand}/> : null}
         {tab === 'calendar' ? <CalendarPage brand={brand}/> : null}

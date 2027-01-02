@@ -6,13 +6,15 @@
  * or both. The starting ideas from the Instagram playbook are marked "from playbook" and edit like any other.
  * "Put in calendar" turns an idea into a post (title, format, purpose, pillar, first hook and products carried over).
  * "Copy" starts a new idea with the same words. Ideas are archived, never deleted. Saves fail loudly (toast); an edit
- * from an older copy is refused with who changed it.
+ * from an older copy is refused with who changed it. While INSTAGRAM_WORK_PAGE is on each open idea also has Remove
+ * (owner, 29 Dec 2026), which archives it after one question.
  */
 import { useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
 import { useChangeable } from '../lib/app';
 import { useSearchParams } from '../lib/nav';
 import { ideaCopy, labelOf, newId } from '../lib/instagram';
+import { RemoveButton } from './instagramCardActions';
 import { NewPostDialog } from './instagramPost';
 import { IgError, pageFoot, useReloadAfterPost } from './instagramWork';
 import { Dialog, useToast } from './overlays';
@@ -65,6 +67,7 @@ export function IdeaBank({ brand, q, archived, setArchived, page, setPage, onSav
           {canChange ? (<div className="row" style={{ gap: 6 }}>
             {!archived ? <Button size="sm" icon="calendar" onClick={() => setPlanning(i)}>Put in calendar</Button> : null}
             <Button size="sm" variant="ghost" icon="edit" onClick={() => setEditing(i)}>Edit</Button>
+            {archived ? null : <RemoveButton what="idea" item={i} onSaved={saved}/>}
             <Button size="sm" variant="ghost" icon="copy" onClick={() => setEditing(ideaCopy(i))}>Copy</Button>
           </div>) : null}
         </li>))}</ul>)

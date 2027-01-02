@@ -10,8 +10,9 @@ Errors:
   file), a move before the card is ready, a card somebody else changed meanwhile, words that claim
   something not confirmed (while ADS_CLAIMS_GUARD is on), an ad that is not the store's;
 - quietly, logged: the cards before the SQL file has run (the ideas still show, and the page says
-  why nothing can be started), the pictures and the new ads in Meta when Ads cannot be read, and the
-  history line of a stored change, or the history when it cannot be read.
+  why nothing can be started), the ads worth fixing (CREATIVE_FIX_ADS), the pictures and the new
+  ads in Meta when Ads cannot be read, the history line of a stored change, or the history when it
+  cannot be read, and the test plan and result (test_plan.py, CREATIVE_TEST_PLAN).
 
 Safe to repeat: an idea is one card for good (one row per store, source and id), so starting it
 twice opens the same card. Every change names the state it was made from (`seen`), so two people
@@ -24,7 +25,9 @@ import hashlib
 import json
 import logging
 import re
+from collections import defaultdict
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -35,19 +38,22 @@ from ..shipping.supabase import SupabaseError
 from . import (
     agent,
     board,
+    diagnosis,
     footage,
     makers,
     products,
     review_themes,
     service,
     tagging,
+    test_plan,
     tracking,
+    version_briefs,
     version_words,
     versions,
     video_details,
 )
 from .board import BoardError
-from .config import creative_config, store_for
+from .config import creative_config, fix_ads_on, store_for, test_plan_on
 from .versions import NotReadyError
 
 log = logging.getLogger(__name__)
@@ -60,6 +66,7 @@ HISTORY_SHOWN = 30
 CARD_ID = re.compile(r"^[0-9a-f-]{36}$")
 AD_ID = re.compile(r"^\d{1,30}$")
 LOCAL_OWNER = "local"  # the one person of a computer where nobody signs in
+MOST_FIXES = 10  # suggested at a time; the rest are on Winners, under To fix
 MISSING = (
     "Work cannot be started or saved until new-database-sql/creative_cards.sql is run in Supabase."
 )
@@ -70,6 +77,15 @@ UNREADABLE = (
 CHANGED = "This card was changed by somebody else meanwhile: reload the page and try again."
 
 Card = dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Asker:
+    """Who opens or changes a card, as far as it decides what they see and may approve (owner's
+    decisions 2 and 8, 29 Dec 2026). `id` is None on a computer where nobody signs in."""
+
+    id: str | None = None
+    creative_access: bool = False
 
 
 # ------------------------------------------------------------------------------------- the board
@@ -158,9 +174,12 @@ def _in_meta(brand: str, cards: list[Card]) -> dict[str, Any]:
         )
     except SupabaseError as e:
         log.warning("Creative %s: ads of the board not read (%s)", brand, e.state)
-        return {"ads": {}, "made": {}}
-    made = {ad_code(str(a.get("name") or "")).upper(): i for i, a in new.items()}
-    return {"ads": {**new, **named}, "made": made}
+        return {"ads": {}, "made": {}, "codes": {}, "read": False}
+    codes: dict[str, list[str]] = defaultdict(list)  # a version is often launched as copies
+    for i, a in new.items():
+        codes[ad_code(str(a.get("name") or "")).upper()].append(i)
+    made = {code: ids[-1] for code, ids in codes.items()}
+    return {"ads": {**new, **named}, "made": made, "codes": codes, "read": True}
 
 
 def _original(card: Card) -> str | None:
@@ -197,6 +216,8 @@ def _short(card: Card, seen: dict[str, Any]) -> dict[str, Any]:
         "missing": board.missing(card),
         "liveAdId": live,
         "updatedAt": card["updated_at"],
+        # Where its test stood at the last daily look; no figures are read for the board.
+        **({"test": test_plan.stored(card) if live else None} if test_plan_on() else {}),
     }
 
 
@@ -214,16 +235,44 @@ def suggestions(brand: str) -> dict[str, Any]:
     already on the board is read each time."""
     if creative_config().demo:
         return {"brand": brand, "ideas": []}
-    winners, (cards, _note) = service._side_by_side(
-        lambda: versions.winners_to_version(brand), lambda: _cards_quietly(brand)
+    winners, (cards, _note), (to_fix, blocks) = service._side_by_side(
+        lambda: versions.winners_to_version(brand),
+        lambda: _cards_quietly(brand),
+        lambda: _to_fix_quietly(brand),
     )
-    ids = [r["item_id"] for w in winners for r in w["rows"]]
+    mends = {ad["adId"]: ad["fix"]["changes"] for ad in to_fix}
+    ids = {r["item_id"] for w in winners for r in w["rows"]}
+    ids |= {r["item_id"] for ad, w in blocks.items() for r in w["rows"] if r["type"] in mends[ad]}
     (saved, _state), seen = service._side_by_side(
-        lambda: versions._saved_quietly(brand, ids), lambda: _in_meta(brand, cards)
+        lambda: versions._saved_quietly(brand, sorted(ids)), lambda: _in_meta(brand, cards)
     )
-    # A live card is stored as Making or Review: only its ad says the work is finished.
-    now = [{**c, "stage": _stage(c, seen)} for c in cards]
-    return {"brand": brand, "ideas": board.next_versions(winners, now, saved)}
+    now = _as_of_now(cards, seen)
+    fixes = board.next_fixes(to_fix, blocks, now, saved)
+    shown = fixes[:MOST_FIXES]
+    fixing = {blocks[i["adId"]]["creative"] for i in shown}
+    return {
+        "brand": brand,
+        "ideas": shown + board.next_versions(winners, now, saved, fixing),
+        "moreFixes": len(fixes) - len(shown),
+    }
+
+
+def _as_of_now(cards: list[Card], seen: dict[str, Any]) -> list[Card]:
+    """A live card is stored as Making or Review: only its ad says the work is finished."""
+    return [{**c, "stage": _stage(c, seen)} for c in cards]
+
+
+def _to_fix_quietly(brand: str) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """The ads worth fixing in the module's usual days, and what can be made from each. None while
+    CREATIVE_FIX_ADS is off, or, logged, when they cannot be read: the other ideas still show."""
+    if not fix_ads_on():
+        return [], {}
+    try:
+        ads = service.ads_to_fix_quietly(brand)
+        return ads, versions.blocks_to_fix(brand, [a["adId"] for a in ads])
+    except SupabaseError as e:
+        log.warning("Creative %s: ads worth fixing not read (%s)", brand, e.state)
+        return [], {}
 
 
 def choices(brand: str, ad_id: str) -> dict[str, Any]:
@@ -244,14 +293,19 @@ def choices(brand: str, ad_id: str) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------------------------- one card
-def one(brand: str, card_id: str) -> dict[str, Any]:
+def one(
+    brand: str, card_id: str, asker: Asker = Asker()  # noqa: B008 - frozen, so one shared default is safe
+) -> dict[str, Any]:
     """The one-page brief: the card, its brief, what its words may claim and what was done."""
     card = _card(brand, card_id)
     lines, claims = service._side_by_side(lambda: _history(brand, card_id), lambda: _claims(brand))
-    return _full(brand, card, lines, *claims)
+    return _full(brand, card, lines, claims, asker)
 
 
-def _claims(brand: str) -> tuple[frozenset[str], str, date]:
+Claims = tuple[frozenset[str], str, date]  # confirmed, the live offer, the store's date
+
+
+def _claims(brand: str) -> Claims:
     return (
         versions._confirmed_claims(brand),
         versions._live_offer_quietly(brand) or "",
@@ -263,10 +317,10 @@ def _full(
     brand: str,
     card: Card,
     lines: list[dict[str, Any]],
-    confirmed: frozenset[str],
-    offer: str,
-    today: date,
+    claims: Claims,
+    asker: Asker,
 ) -> dict[str, Any]:
+    confirmed, offer, today = claims
     seen, video, material, customer = service._side_by_side(
         lambda: _in_meta(brand, [card]),
         # The original shot by shot, while CREATIVE_VIDEO_DETAILS is on; no money in it.
@@ -282,7 +336,8 @@ def _full(
     notes = _every_word(brief.get("production"))
     return {
         **_short(card, seen),
-        "brief": brief,
+        # Where to test it is the media buyer's (test_plan.py).
+        "brief": {k: v for k, v in brief.items() if k != "whereToTest"},
         # Beside the brief stands the ad to work from, also once the new one is live.
         "adPicture": (seen["ads"].get(_original(card) or "") or {}).get("thumbnail_url"),
         "video": video,
@@ -299,7 +354,28 @@ def _full(
         "linkedByHand": bool(card.get("live_ad_id")),
         "moves": [] if _stage(card, seen) == board.LIVE else list(board.MOVES[card["stage"]]),
         "history": lines,
+        **(_test_part(brand, card, seen, asker) if test_plan_on() else {}),
     }
+
+
+def _test_part(
+    brand: str, card: Card, seen: dict[str, Any], asker: Asker
+) -> dict[str, Any]:
+    """The test plan and result, and why this person cannot approve the words (None: they can)."""
+    return {
+        "test": test_plan.shown(brand, card, seen, asker.creative_access),
+        "approveNote": _approve_refusal(card, asker),
+    }
+
+
+def _approve_refusal(card: Card, asker: Asker) -> str | None:
+    """Words are approved by somebody with Creative Strategist access, and never by the person who
+    makes the ad (owner's decision 2)."""
+    if not asker.creative_access:
+        return "Somebody with Creative Strategist access approves the words."
+    if asker.id is not None and asker.id == card.get("owner_id"):
+        return "This is your own card: somebody else with Creative Strategist access approves it."
+    return None
 
 
 def _every_word(value: Any) -> str:
@@ -337,13 +413,17 @@ def _history(brand: str, card_id: str) -> list[dict[str, Any]]:
 
 # ------------------------------------------------------------------------------------- starting
 def start(brand: str, body: Mapping[str, Any], by: str) -> dict[str, Any]:
-    """Start an idea: {"source", "id"} (a version also names its `adId`), or an AI pack idea
-    {"source": "pack", "concept": {...}}. Its card is made in Brief; starting it again gives
-    the same card."""
+    """Start an idea: {"source", "id"} (a version also names its `adId`), an AI pack idea
+    {"source": "pack", "concept": {...}}, or the fix of an ad {"source": "version", "adId", "fix"}
+    (`fix`: the dates it was judged in, {"from", "to"}, or {}). Its card is made in Brief;
+    starting it again gives the same card."""
     products.require_live("Starting work")
     source, source_id = str(body.get("source") or ""), str(body.get("id") or "")
-    if source == board.VERSION:
-        card = _start_version(brand, source_id, str(body.get("adId") or ""), by)
+    ad_id = str(body.get("adId") or "")
+    if source == board.VERSION and isinstance(body.get("fix"), Mapping):
+        card = _start_fix(brand, ad_id, body["fix"], by)
+    elif source == board.VERSION:
+        card = _start_version(brand, source_id, ad_id, by)
     elif source == board.CONCEPT:
         card = start_concept(brand, service.concept_row(brand, source_id), by)
     elif source == board.PACK:
@@ -355,12 +435,73 @@ def start(brand: str, body: Mapping[str, Any], by: str) -> dict[str, Any]:
     return {"id": card["id"], "title": card["title"], "stage": card["stage"]}
 
 
-def _start_version(brand: str, item_id: str, ad_id: str, by: str) -> Card:
+def _start_fix(brand: str, ad_id: str, dates: Mapping[str, Any], by: str) -> Card:
+    """The card that mends one ad. What it is lacking, the winner to learn from and the change are
+    worked out here again, never taken from the browser."""
+    if not fix_ads_on():
+        raise BoardError("Fix this ad is switched off (CREATIVE_FIX_ADS).")
+    since, until = _days(dates)
+    try:
+        ads = service.ads_to_fix(brand, since, until)
+    except SupabaseError as e:
+        log.warning("Creative %s: fix of ad %s not started (%s)", brand, ad_id, e.state)
+        raise BoardError(
+            f"The figures of ad {ad_id} could not be read, so the fix was not started: try again "
+            "in a few minutes."
+        ) from e
+    ad = next((a for a in ads if a["adId"] == ad_id), None)
+    if ad is None:
+        raise BoardError("This ad is no longer one to fix in these dates: reload the page.")
+    block = versions.blocks_to_fix(brand, [ad_id]).get(ad_id)
+    if block is None:
+        raise BoardError(
+            f'"{ad["name"]}" cannot be remade here: it is a catalogue ad, or not in the ad list.'
+        )
+    cards = _saving(lambda: _cards(brand))
+    now = _as_of_now(cards, _in_meta(brand, cards))
+    if open_fix := board.fix_in_work(now, ad["adIds"]):
+        return dict(open_fix)
+    saved, _state = versions._saved_quietly(brand, [r["item_id"] for r in block["rows"]])
+    row = board.fix_row(block, ad["fix"], now, saved)
+    if row is None:
+        raise BoardError(
+            f'Every change that mends "{ad["name"]}" is already started or in Meta: see To make.'
+        )
+    return _start_version(brand, row["item_id"], ad_id, by, _with_opening(brand, ad["fix"]))
+
+
+def _days(dates: Mapping[str, Any]) -> tuple[date | None, date | None]:
+    """The dates of the page the fix was pressed on; none for the module's usual days."""
+    if not dates:
+        return None, None
+    try:
+        return date.fromisoformat(str(dates["from"])), date.fromisoformat(str(dates["to"]))
+    except (KeyError, ValueError):
+        raise BoardError("Unknown dates: reload the page.") from None
+
+
+def _with_opening(brand: str, fix: dict[str, Any]) -> dict[str, Any]:
+    """The fix with how its winner opens, when the opening is to be mended and that is known."""
+    winner = fix["learnFrom"]
+    if not winner or fix["point"] != diagnosis.OPENING:
+        return fix
+    notes = video_details.of_original(brand, winner["adId"])
+    if not notes or not notes.get("opening"):
+        return fix
+    opening = {"text": notes["opening"], "checked": notes["checked"]}
+    return {**fix, "learnFrom": {**winner, "opening": opening}}
+
+
+def _start_version(
+    brand: str, item_id: str, ad_id: str, by: str, fix: dict[str, Any] | None = None
+) -> Card:
     if not versions.ITEM_ID.match(item_id):
         raise BoardError("Unknown version: reload the page.")
     block, row = versions.one_version(brand, item_id, ad_id)
     if row["in_meta"]:
         raise BoardError(f"{row['version_id']} is already in Meta: choose another version.")
+    if fix and row["type"] == "scene_change":
+        row = row | {"words": _scene_words(block, fix["point"])}
     by_handle = products.by_handle(brand)
     handles = _handles(by_handle, block, row)
     photos = _photos(by_handle, handles)
@@ -374,10 +515,20 @@ def _start_version(brand: str, item_id: str, ad_id: str, by: str) -> Card:
         item_id,
         f"{row['version_id']}: {row['label']}",
         # The product to show too, so its price and sizes can stand on the brief (footage.py).
-        board.version_brief(block, row, photos) | {"productHandle": handles[0]},
+        board.version_brief(block, row, photos)
+        | {"productHandle": handles[0]}
+        | ({"fix": fix, "why": None} if fix else {}),
         words,
         by,
     )
+
+
+def _scene_words(block: Mapping[str, Any], point: str) -> str | None:
+    """The fixed words of a scene change, about the quarter the ad is lacking: a card never names
+    two different ones."""
+    seconds = (block.get("video") or {}).get("length_s")
+    where = {"words": diagnosis.quarter(point, seconds)}
+    return version_briefs._rule_words("scene_change", None, where, {})
 
 
 def _handles(
@@ -516,7 +667,12 @@ def _started_before(brand: str, source: str, source_id: str, by: str) -> Card:
 
 # ------------------------------------------------------------------------------------- changing
 def change(
-    brand: str, card_id: str, body: Mapping[str, Any], people: list[dict[str, Any]], by: str
+    brand: str,
+    card_id: str,
+    body: Mapping[str, Any],
+    people: list[dict[str, Any]],
+    by: str,
+    asker: Asker = Asker(),  # noqa: B008 - frozen, so one shared default is safe
 ) -> dict[str, Any]:
     """One change of a card, made from the state the person saw (`seen`): `owner`, `due`, `words`,
     `note`, `kind`, `approve`, `move`, `liveAd`, `footage` or `product`. Returns the card's page
@@ -528,10 +684,12 @@ def change(
     asked = [k for k in _CHANGES if k in body]
     if len(asked) != 1:
         raise BoardError("Send one change at a time.")
+    if asked[0] == "approve" and test_plan_on() and (why := _approve_refusal(card, asker)):
+        raise BoardError(why)
     values, what = _CHANGES[asked[0]](brand, card, body[asked[0]], people, by)
     claims = _claims(brand)  # before the save: nothing after it may make it look failed
     saved = _store(brand, card, values, what, by)
-    return _full(brand, saved, _history(brand, card_id), *claims)
+    return _full(brand, saved, _history(brand, card_id), claims, asker)
 
 
 Change = tuple[dict[str, Any], str]
@@ -615,9 +773,12 @@ def _move(brand: str, card: Card, value: Any, people: list[dict[str, Any]], by: 
 
 
 def _live(brand: str, card: Card, value: Any, people: list[dict[str, Any]], by: str) -> Change:
-    """Link the ad made from this card, or take a wrong link off."""
+    """Link the ad made from this card, or take a wrong link off. The result of another ad goes
+    with its link."""
+    # Only when there is one: before creative_card_result.sql has run these columns do not exist.
+    no_result = {"result": None, "result_on": None} if card.get("result") else {}
     if not value:
-        return {"live_ad_id": None}, "Ad link taken off"
+        return {"live_ad_id": None, **no_result}, "Ad link taken off"
     ad_id = str(value).strip()
     if not AD_ID.match(ad_id):
         raise BoardError("Paste the Ad ID from Ads Manager (numbers only).")
@@ -630,7 +791,7 @@ def _live(brand: str, card: Card, value: Any, people: list[dict[str, Any]], by: 
             f"Ad {ad_id} is not in this brand's ad account yet. A new ad shows here after the next "
             "Meta read."
         )
-    return {"live_ad_id": ad_id}, f"Live: ad {ad_id} linked"
+    return {"live_ad_id": ad_id, **no_result}, f"Live: ad {ad_id} linked"
 
 
 def _footage(brand: str, card: Card, value: Any, people: list[dict[str, Any]], by: str) -> Change:

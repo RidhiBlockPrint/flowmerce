@@ -223,6 +223,15 @@ def check_fix_on() -> bool:
     return _is_on("ADS_CHECK_FIX")
 
 
+def google_assets_on() -> bool:
+    """Read the headlines, descriptions, pictures and videos of the Google ads once a day (owner,
+    31 Dec 2026; google_assets.py, docs/plans/creative-next-ads.md, part 5). Off until
+    ADS_GOOGLE_ASSETS=on; needs new-database-sql/ads_google_assets.sql run. The page that shows
+    them has its own switch, CREATIVE_GOOGLE. To undo, remove the setting: nothing more is read,
+    the last read stays."""
+    return _is_on("ADS_GOOGLE_ASSETS")
+
+
 def _is_on(name: str) -> bool:
     return (os.environ.get(name) or "").strip().lower() in ("on", "1", "true", "yes")
 

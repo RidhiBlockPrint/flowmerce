@@ -202,7 +202,7 @@ test('no CRO text tells a "view" person to press a button they do not have', () 
 
 // ---------------- Instagram at "view" (owner, 17 Dec 2026) ----------------
 
-const ig = Object.fromEntries(['Calendar', 'Ideas', 'Lists', 'Post', 'PostStage', 'Work', 'Creators', 'Collabs', 'CreatorLists', 'Sales'].map((n) => [n, read(`../src/components/instagram${n}.jsx`)]));
+const ig = Object.fromEntries(['Calendar', 'Ideas', 'Lists', 'Post', 'PostStage', 'Work', 'Creators', 'Collabs', 'CreatorLists', 'Sales', 'CardActions'].map((n) => [n, read(`../src/components/instagram${n}.jsx`)]));
 
 test('the Instagram pieces that send changes are the ones listed here (a new one must decide about "view" too)', () => {
     assert.deepEqual(Object.fromEntries(Object.entries(ig).map(([n, src]) => [n, senders(src)])), {
@@ -214,12 +214,14 @@ test('the Instagram pieces that send changes are the ones listed here (a new one
         Creators: ['AddCreatorDialog', 'useRecordSave', 'Rounds', 'Danger'], Collabs: [], CreatorLists: ['CreatorListsForm'],
         // Part 3 (18 Dec 2026): Sales, the tracked links and the post's link only read and copy; nothing is saved.
         Sales: [],
+        // Edit and Remove on every post and idea (29 Dec 2026).
+        CardActions: ['useArchive', 'EditPost'],
     });
 });
 
 test('every Instagram piece that leaves something out asks about Instagram itself', () => {
     const askers = Object.values(ig).flatMap((src) => names(src).map((n) => [n, component(src, n)])).filter(([, s]) => /useChangeable\(/.test(s));
-    assert.deepEqual(askers.map(([n]) => n), ['CalendarPage', 'IdeaBank', 'ListsForm', 'PostBody', 'StagePost', 'StepRow', 'CreatorsPage', 'CreatorBody', 'CollabBody', 'CreatorListsForm']);
+    assert.deepEqual(askers.map(([n]) => n), ['CalendarPage', 'IdeaBank', 'ListsForm', 'PostBody', 'StagePost', 'StepRow', 'CreatorsPage', 'CreatorBody', 'CollabBody', 'CreatorListsForm', 'CardActions', 'RemoveButton']);
     for (const [n, s] of askers)
         assert.match(s, /const canChange = useChangeable\('instagram'\);/, `${n} asks about Instagram, not another section`);
 });
@@ -239,6 +241,13 @@ test('Instagram leaves out New post, New idea, idea edits, list saving, step mar
     assert.match(component(ig.Post, 'PostFields'), /<Footage value=\{draft\.assets\} readOnly=\{ro\}/, 'footage links');
     assert.match(component(ig.Post, 'Footage'), /if \(readOnly\) \{\n\s*return \(<Field label="Footage and edit links">/, 'links only shown');
     assert.match(component(ig.Ideas, 'IdeaBank'), /\{canChange \? \(<div className="row"[^]*?>Copy<\/Button>\n\s*<\/div>\) : null\}/, 'Copy');
+});
+
+test('Edit and Remove leave out both buttons for "view", and while INSTAGRAM_WORK_PAGE is off (owner, 29 Dec 2026)', () => {
+    for (const n of ['CardActions', 'RemoveButton'])
+        assert.match(component(ig.CardActions, n), /if \(!on \|\| !canChange\) return null;/, n);
+    assert.match(component(ig.Calendar, 'CalendarPage'), /\{workPage \? <Button [^\n]*>Removed<\/Button> : null\}/);
+    assert.match(component(ig.Calendar, 'CalendarPage'), /tools: workPage && canChange/);
 });
 
 test('Send back keeps the choice and the note when the server refuses it (18 Dec 2026)', () => {

@@ -6,6 +6,7 @@ Supabase are fakes."""
 from __future__ import annotations
 
 from datetime import date
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -839,7 +840,7 @@ def test_the_board_judges_an_ad_with_its_copies_as_winners_does(
     won = {
         i: b["won"]
         for i in sold
-        for b in versions._blocks("ridhi", date(2026, 12, 22), i)
+        for b in versions._blocks("ridhi", date(2026, 12, 22), {i})
         if b["ad_id"] == i
     }
     assert won == {
@@ -961,7 +962,7 @@ def test_each_page_gets_one_row_from_the_other_kind_s_winners() -> None:
     assert not video["CR1"].get("cross") and len(video["CR1"]["rows"]) > 1
 
 
-def test_an_ad_made_for_the_sale_gets_a_christmas_version_first() -> None:
+def test_an_ad_made_for_the_sale_gets_a_live_offer_version_first() -> None:
     sale = ad("CR445", 2, 0.9, name="CR445 | BFS | Quilt")  # not a winner: a block of its own
     winner = ad("CR1", name="CR1 | Black Friday 40% | Quilt")
     out = {b["code"]: b for b in sheet_with(vb.VIDEO, [sale, winner])["winners"]}
@@ -971,6 +972,28 @@ def test_an_ad_made_for_the_sale_gets_a_christmas_version_first() -> None:
     assert out["CR1"]["rows"][0]["version_id"] == "CR1-X"
     assert out["CR1"]["rows"][0]["words_by"] == "claude"
     assert sum(r["type"] == "christmas" for r in out["CR1"]["rows"]) == 1
+
+
+def test_the_sale_row_is_named_for_the_live_offer_on_both_pages() -> None:
+    """Owner, 29 Dec 2026: the row was called "Christmas version", which was out of date once
+    Christmas had passed. Its type stays "christmas": the board's rule is keyed by it."""
+    video = sheet_with(vb.VIDEO, [ad("CR445", name="CR445 | BFS | Quilt")])["winners"]
+    picture = ad("CR449", format="image", video=None, name="CR449 | Cyber Monday | Quilt")
+    static = sheet_with(vb.STATIC, [picture])["winners"]
+    for blocks in (video, static):
+        (row,) = [r for b in blocks for r in b["rows"] if r["type"] == "christmas"]
+        assert row["label"] == "Live offer version (the sale it was made for is over)"
+        assert row["version_id"].endswith("-X"), "the file's code is unchanged"
+
+
+def test_no_row_on_the_brief_pages_is_named_after_christmas() -> None:
+    sale_video = ad("CR445", name="CR445 | Black Friday | Quilt")
+    sale_picture = ad("CR449", format="image", video=None, name="CR449 | Thanksgiving | Quilt")
+    for kind in (vb.VIDEO, vb.STATIC):
+        blocks = sheet_with(kind, [sale_video, sale_picture, ad("CR1")])["winners"]
+        labels = [r["label"] for b in blocks for r in b["rows"]]
+        assert labels, "the pages list rows"
+        assert not [name for name in labels if "christmas" in name.lower()]
 
 
 def test_the_winner_header_carries_ad_id_links_hooks_tested_and_its_funnel_groups() -> None:
@@ -1177,3 +1200,40 @@ def test_a_chosen_version_brings_the_words_the_team_saved(facts: FakeDb) -> None
     assert (block["ad_id"], row["words"], row["words_status"]) == ("11", "Typed by Asha", "draft")
     with pytest.raises(versions.InputError, match="cannot be made"):
         versions.one_version("ridhi", "video:CR999-C", "11")
+
+
+def test_the_ads_to_fix_bring_their_own_kinds_versions(facts: FakeDb) -> None:
+    found = versions.blocks_to_fix("ridhi", ["12", "11"])
+    assert set(found) == {"11", "12"}, "two at once, a loser among them"
+    assert not any(b.get("cross") for b in found.values())
+    assert "hook_first_shot" in {r["type"] for r in found["12"]["rows"]}
+    assert set(versions.blocks_to_fix("ridhi", ["12"])) == {"12"}, "not the winners beside it"
+    assert versions.blocks_to_fix("ridhi", []) == {}
+
+
+def test_a_catalogue_ad_has_nothing_to_fix_it_with(
+    facts: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ads, extras, context = versions._facts("ridhi", TODAY)
+    context["every_ad"] = [{**a, "campaign_type": "catalog"} for a in context["every_ad"]]
+    monkeypatch.setattr(versions, "_facts", lambda *_: (ads, extras, context))
+    assert versions.blocks_to_fix("ridhi", ["12"]) == {}
+
+
+def test_many_versions_are_looked_up_in_parts_and_none_is_lost(
+    facts: FakeDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(versions, "ID_CHUNK", 2)
+    asked: list[str] = []
+
+    class Rows:
+        def select(self, _table: str, params: list[tuple[str, str]], **_: Any) -> Any:
+            wanted = dict(params)["item_id"]
+            asked.append(wanted)
+            found = [] if wanted == "is.null" else wanted[4:-1].split(",")
+            return SimpleNamespace(rows=[{"item_id": i} for i in found])
+
+    monkeypatch.setattr(versions.products, "client", lambda: Rows())
+    assert set(versions._saved("ridhi", ["a", "b", "c"])) == {"a", "b", "c"}
+    assert asked == ["in.(a,b)", "in.(c)"]
+    assert versions._saved("ridhi", []) == {} and asked[-1] == "is.null"

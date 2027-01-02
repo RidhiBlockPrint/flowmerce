@@ -365,3 +365,33 @@ def test_the_money_check_has_teeth() -> None:
 def test_no_sort_or_filter_uses_money() -> None:
     assert not any(w in v.lower() for v in c.SORTS.values() for w in MONEY_WORDS)
     assert c.FIGURES == ("hookRate", "ctr", "conversionRate", "cartRate", "avgWatch", "endHold")
+
+
+# ---------------- pinned before "Fix this ad" reused these rules (31 Dec 2026) ----------------
+
+
+def test_the_answers_are_the_ones_from_before_fix_this_ad() -> None:
+    """Winners' verdicts (diagnosis.py) use these rules; the makers' page must not change for it."""
+    images = [
+        day_row(f"s{i}", format="image", link_clicks=100 + 20 * i, purchases=i) for i in range(10)
+    ]
+    ads = c.ad_figures(team_of(10) + images)
+    usual = c.team_usual(ads)
+    assert usual["video"]["hookRate"] == {"low": 19.35, "mid": 19.9, "high": 20.45}
+    assert usual["video"]["hold"][1] == {"at": 0.25, "share": 49.8}
+    assert usual["image"]["ctr"] == {"low": 1.35, "mid": 1.9, "high": 2.45}
+    assert usual["image"]["conversionRate"] == {"low": 1.28, "mid": 2.36, "high": 2.96}
+    shown = {
+        a["adId"]: (a["ctr"], a["conversionRate"], c.hook_band(a, usual), c.advice(a, usual))
+        for a in ads
+    }
+    few_click = "People see it but few click: show the product and the reason to click sooner."
+    few_buy = (
+        "People click but few buy: what the ad shows may not match the product page they land on."
+    )
+    opening = "Few people stop for it: the first 3 seconds need a stronger opening."
+    assert shown["0"] == (2.0, 5.0, "weak", [opening, few_click])
+    assert shown["s0"] == (1.0, 0.0, None, [few_click, few_buy])
+    assert shown["s2"] == (1.4, 1.43, None, [])
+    works = "Works better than most of the team's ads: reuse how it opens."
+    assert shown["s9"] == (2.8, 3.21, None, [works])

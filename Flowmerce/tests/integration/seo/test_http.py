@@ -65,9 +65,11 @@ def test_the_sidebar_is_told_which_pages_are_switched_off(app, monkeypatch, sett
     monkeypatch.setenv("CREATIVE_WINNERS", "on")
     monkeypatch.setenv("CREATIVE_TO_MAKE", "on")
     monkeypatch.setenv("CREATIVE_REVIEWS", "on")
+    monkeypatch.setenv("CREATIVE_GOOGLE", "on")
     monkeypatch.setenv("INSTAGRAM_CALENDAR", "on")
     monkeypatch.setenv("INSTAGRAM_CREATOR_WORK", "on")
     monkeypatch.setenv("INSTAGRAM_SALES", "on")
+    monkeypatch.setenv("INSTAGRAM_WORK_PAGE", "on")
     monkeypatch.setenv("INSTAGRAM_STAGE_PANEL", "on")
     monkeypatch.setenv("INSTAGRAM_NEW_LOOK", "on")
     monkeypatch.setenv("INSTAGRAM_CONTENT_PAGE", "on")
@@ -87,6 +89,16 @@ def test_instagram_sales_shows_only_with_its_switch_and_the_calendar(app, monkey
     monkeypatch.setenv("INSTAGRAM_SALES", sales)
     pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
     assert ("instagramSales" in pages_off) is hidden
+
+
+@pytest.mark.parametrize(("calendar", "work", "today_stays"), [("on", "", True), ("on", "off", True), ("", "on", True),
+                                                               ("on", "on", False)])
+def test_work_takes_todays_place_only_with_its_switch_and_the_calendar(app, monkeypatch, calendar, work, today_stays):
+    # Owner, 29 Dec 2026 (docs/plans/instagram-work-page.md): Today, and no Edit or Remove, until INSTAGRAM_WORK_PAGE.
+    monkeypatch.setenv("INSTAGRAM_CALENDAR", calendar)
+    monkeypatch.setenv("INSTAGRAM_WORK_PAGE", work)
+    pages_off = local_client(app).get("/api/auth/me").json()["pagesOff"]
+    assert ("instagramWorkPage" in pages_off) is today_stays
 
 
 @pytest.mark.parametrize(("calendar", "panel", "old_panel"), [("on", "", True), ("on", "off", True), ("", "on", True),

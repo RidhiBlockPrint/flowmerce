@@ -86,3 +86,10 @@ def test_a_role_name_is_one_to_sixty_characters(name):
 def test_a_role_with_unknown_levels_shows_them_hidden():
     assert team.role_levels({"section_levels": {"ads": "edit", "cro": "view"}})["ads"] == "hidden"
     assert team.role_levels({"section_levels": None})["cro"] == "hidden"
+
+
+def test_the_last_active_admin_cannot_be_deleted():
+    people = [person("a", "admin", name="Asha"), person("b", "admin", active=False)]
+    with pytest.raises(HttpError, match="Asha is the last active owner or admin"):
+        team.check_may_delete(people[0], people, you="b")
+    team.check_may_delete(people[1], people, you="a")  # switched off already: may go

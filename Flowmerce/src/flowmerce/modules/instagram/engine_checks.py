@@ -2,9 +2,7 @@
 docs/plans/instagram-content-engine.md, sections 3 and 11). No Claude, no database, no clock: the
 dates are passed in.
 
-Two questions:
-  * is a finding really on the page it names? (`supported`: a short exact quote and every figure
-    must be in the page's own text);
+One question (whether a finding is on its page is seo/services/market_study.py):
   * may an idea be shown? (`checked_ideas`: it has the format and purpose its day needs
     (week_plan.py), rests on a confirmed finding, one of our own figures or the team's plan for the
     month, uses real products of that store, claims nothing unconfirmed, names no price, keeps our
@@ -20,18 +18,16 @@ from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Final
-from urllib.parse import urlsplit
 
 from ..ads import claims_guard
+from ..seo.services.market_study import NUMBER, number, unknown_numbers
 from ..seo.util import similarity
 from .week_plan import IdeaDay
 
 Row = dict[str, Any]
 PRODUCTS_AT_MOST: Final = 3
-QUOTE_WORDS: Final = 5  # a shorter "quote" could be on any page
 SAME_TITLE: Final = 0.5  # shared words: at or above this two ideas count as the same
 SAME_IDEA: Final = 0.45
-NUMBER: Final = re.compile(r"\d[\d,.]*\d|\d")
 
 # Words the brands do not use, promises about the cloth nobody confirmed, and prices and offers,
 # which stay with people even when the month's focus names one (owner, 22 Dec 2026; planner fixes).
@@ -84,36 +80,6 @@ SEASONS: Final = (
     ),
     (re.compile(r"\bwinter\w*\b|\bsnow(?:y|ed)?\b", re.I), {11, 12, 1, 2}),
 )  # fmt: skip
-
-
-# --------------------------------------------------------------------------- findings and pages
-def supported(finding: Mapping[str, Any], page_text: str) -> bool:
-    """Whether the page itself carries the finding: its quote word for word, and every figure the
-    finding mentions."""
-    quote, page = _plain(finding["quote"]), _plain(page_text)
-    if len(quote.split()) < QUOTE_WORDS or quote not in page:
-        return False
-    return unknown_numbers(f"{finding['name']} {finding['what']}", [page_text]) == []
-
-
-def unknown_numbers(words: str, allowed: Collection[str]) -> list[str]:
-    """The figures in `words` that none of the `allowed` texts carries."""
-    known = {_number(n) for text in allowed for n in NUMBER.findall(text)}
-    return [n for n in NUMBER.findall(words) if _number(n) not in known]
-
-
-def site_of(url: str) -> str:
-    """The site a link leads to, as the card names it ("apartmenttherapy.com")."""
-    return (urlsplit(url).hostname or "").removeprefix("www.")
-
-
-def _number(text: str) -> str:
-    return text.replace(",", "").rstrip(".")
-
-
-def _plain(text: str) -> str:
-    """Letters and figures only, so curly quotes, dashes and line breaks do not matter."""
-    return " ".join(re.findall(r"[^\W_]+", str(text).replace("’", "").replace("'", "").lower()))
 
 
 # ----------------------------------------------------------------------------------------- ideas
@@ -254,8 +220,8 @@ def _own_figure_in(public: str, known: Known) -> str:
     A single digit is left alone ("3 ways to fold")."""
     if m := SALES_TALK.search(public):
         return m.group()
-    ours = {_number(n) for line in known.figures.values() for n in OUR_COUNT.findall(line)}
-    said = (n for n in NUMBER.findall(public) if len(_number(n)) > 1 and _number(n) in ours)
+    ours = {number(n) for line in known.figures.values() for n in OUR_COUNT.findall(line)}
+    said = (n for n in NUMBER.findall(public) if len(number(n)) > 1 and number(n) in ours)
     return next(said, "")
 
 

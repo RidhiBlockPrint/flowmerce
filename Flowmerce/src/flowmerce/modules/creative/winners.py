@@ -8,6 +8,9 @@ with too little spend to judge are only counted.
 A loser of the chosen dates may have sold well for months before them: `faded` finds those, so that
 nobody drops an idea that worked (owner, 22 Dec 2026; behind CREATIVE_FADED).
 
+`with_fixes` adds what to do about each ad (diagnosis.py; owner, 31 Dec 2026; behind
+CREATIVE_FIX_ADS).
+
 Pure functions over what service.py has read. No Claude call. Nothing here fails: a tag nobody knows
 stays empty, and a video too few people watched has no viewer figures.
 """
@@ -15,10 +18,10 @@ stays empty, and a video too few people watched has no viewer figures.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
-from . import patterns, watch
+from . import diagnosis, patterns, watch
 from .agent_facts import marketplace
 from .brief_winners import MIN_PURCHASES
 
@@ -67,6 +70,40 @@ def build(
         "tooEarly": len(cards) - len(judged),
         "usual": seen["usual"],
     }
+
+
+def with_fixes(
+    page: dict[str, Any], judged: Mapping[str, Any], creatives: Mapping[str, str]
+) -> dict[str, Any]:
+    """The page of `build` (from the `ads` and `rows` of `judged`) with, on every card, its click
+    and buying rates (`measured`) and what to do about it (`fix`). A new page: the one handed in
+    stays as it was."""
+    # Of every ad, not only the judged cards: one with little spend counts in the usual too.
+    elsewhere = {a["adId"] for a in judged["ads"] if marketplace(a)}
+    rates = diagnosis.usual_rates(judged["rows"], elsewhere)
+    found = diagnosis.measured(judged["rows"], creatives, rates)
+    cards = [{**c, "measured": found[creatives[c["adId"]]]} for c in page["cards"]]
+    return {**page, "cards": fixed(cards, page["usual"])}
+
+
+def fixed(
+    cards: Iterable[Row], usual: Mapping[str, float | None], faded: Collection[str] = ()
+) -> list[dict[str, Any]]:
+    """The measured cards, each with its `fix`, now that these ads are known to have `faded`."""
+    cards = list(cards)
+    fixes = diagnosis.fixes(cards, usual, faded)
+    return [_marked({**c, "fix": fixes[c["adId"]]}, usual) for c in cards]
+
+
+def _marked(card: dict[str, Any], usual: Mapping[str, float | None]) -> dict[str, Any]:
+    """The card with its strip marking the quarter its verdict names, so that it never points at
+    two different ones."""
+    part = card["fix"].get("point")
+    if card["fix"]["verdict"] not in (diagnosis.FIX_OPENING, diagnosis.FIX_LATER):
+        return card
+    share = float(usual[part] or 0) / 100
+    gap = watch._gap({part: card["video"]["parts"][part]}, {part: {"usual": share}})
+    return {**card, "video": {**card["video"], "gap": gap}}
 
 
 def losing(cards: Iterable[Row]) -> list[Row]:

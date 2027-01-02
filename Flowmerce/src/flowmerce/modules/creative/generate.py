@@ -18,6 +18,10 @@ action plan, with the day it was made. Nothing is written to Supabase here: a co
 Claude runs in a background thread; the page reads `state` until it is "ready" or "failed". The
 answer is cleaned before it is stored, so a model that ignores a length or an enum cannot put
 unusable text on the page.
+
+While CREATIVE_FRESH_IDEAS is on, the pack is also given the sources of fresh ideas (fresh_facts.py)
+and keeps them as `given`. An idea that names a source it was not given is dropped; when no idea is
+left the pack fails loudly and the earlier one stays.
 """
 
 from __future__ import annotations
@@ -32,8 +36,8 @@ from ..seo.db import get, now, run
 from ..seo.integrations import claude
 from ..seo.services import ai_budget
 from ..seo.util import HttpError
-from . import agent_budget, prompts, service
-from .config import store_for
+from . import agent_budget, agent_facts, fresh_facts, prompts, service
+from .config import fresh_ideas_on, store_for
 
 log = logging.getLogger(__name__)
 
@@ -191,13 +195,23 @@ def _test(value: Any) -> dict[str, Any]:
     }
 
 
-def clean_pack(data: dict[str, Any]) -> dict[str, Any]:
+def clean_pack(
+    data: dict[str, Any], sources: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
     """Claude's answer, cut to what the page can show and to the values the rest of the code
-    expects. Anything unrecognised is dropped rather than passed on."""
-    concepts = []
+    expects. Anything unrecognised is dropped rather than passed on. `sources`: the sources of fresh
+    ideas the pack was given; None while CREATIVE_FRESH_IDEAS is off."""
+    concepts: list[dict[str, Any]] = []
+    known = {s["id"]: s for s in sources or []}
     for raw in (data.get("concepts") or [])[:MAX_CONCEPTS]:
         if not isinstance(raw, dict):
             continue
+        source = _source_named(raw) if sources is not None else ""
+        if source and (source not in known or _fresh_count(concepts) >= prompts.MAX_FRESH):
+            log.warning("Creative pack: an idea was dropped, its source is %r", source)
+            continue
+        # The reason of a fresh idea is Flowmerce's own words, never a figure of Claude's.
+        fresh = agent_facts.fresh_marks(known[source]) if source else {}
         concepts.append(
             {
                 "title": _text(raw.get("title"), 200) or "Untitled concept",
@@ -208,9 +222,12 @@ def clean_pack(data: dict[str, Any]) -> dict[str, Any]:
                 "offer": _text(raw.get("offer"), 300),
                 "funnel_stage": _one_of(raw.get("funnel_stage"), prompts.FUNNEL_STAGES, "tof"),
                 "persona": _text(raw.get("persona"), 300),
-                "evidence": _lines(raw.get("evidence"), 300, 5),
+                "evidence": [agent_facts.fresh_line(known[source]["text"])]
+                if source
+                else _lines(raw.get("evidence"), 300, 5),
                 "formats": _formats(raw.get("formats")),
                 "test": _test(raw.get("test")),
+                **fresh,
             }
         )
     return {
@@ -218,6 +235,18 @@ def clean_pack(data: dict[str, Any]) -> dict[str, Any]:
         "data_caveat": _text(data.get("data_caveat"), 1000),
         "concepts": concepts,
     }
+
+
+def _source_named(raw: dict[str, Any]) -> str:
+    """The source a concept rests on: its own field, else one its evidence cites, so that an idea
+    built on a source is never shown as one from the ad figures. "" for none."""
+    own = _text(raw.get("source"), 100)
+    cited = (agent_facts.source_number(line) for line in _lines(raw.get("evidence"), 300, 20))
+    return agent_facts.source_number(own) or own or next((c for c in cited if c), "")
+
+
+def _fresh_count(concepts: list[dict[str, Any]]) -> int:
+    return sum("fresh" in c for c in concepts)
 
 
 def clean_variations(data: dict[str, Any]) -> dict[str, Any]:
@@ -270,15 +299,33 @@ def _work(brand: str, by: str) -> None:
         findings = service.findings(brand)
         notes = _team_notes(brand)
         patterns = _patterns(brand)
+        given = fresh_facts.for_pack(brand, patterns) if fresh_ideas_on() else None
+        sources = given.sources if given else None
         # High effort: the pack has to read a table of figures and then write for five formats.
         data, model = claude._structured(
-            prompts.PACK_SYSTEM,
-            prompts.pack_prompt(findings, brand, notes, patterns, _videos(patterns)),
-            prompts.PACK_SCHEMA,
+            prompts.pack_system(given is not None),
+            prompts.pack_prompt(
+                findings,
+                brand,
+                notes,
+                patterns,
+                _videos(patterns),
+                _lessons(brand),
+                sources,
+                given.products if given else (),
+            ),
+            prompts.pack_schema(given is not None),
             "high",
             max_tokens=32000,
         )
         cost = ai_budget.record(claude.take_usage(), brand, PACK_KIND)
+        pack = clean_pack(data, sources)
+        if given and not pack["concepts"]:
+            raise claude.ClaudeError(
+                "No idea rested on the ad figures or on a source Flowmerce gave, so the pack was "
+                "not kept. Write a new pack.",
+                "invalid_output",
+            )
         _write(
             _key(brand),
             {
@@ -292,7 +339,8 @@ def _work(brand: str, by: str) -> None:
                 "source": findings.get("source"),
                 "from": findings.get("from"),
                 "to": findings.get("to"),
-                "pack": clean_pack(data),
+                "pack": pack,
+                "given": given.kept() if given else None,
             },
         )
     except claude.ClaudeError as e:
@@ -328,6 +376,14 @@ def _videos(patterns: dict[str, Any] | None) -> list[str]:
     except Exception:  # noqa: BLE001 - optional context, never a reason to fail the pack
         log.info("Creative pack: video parts not available", exc_info=True)
         return []
+
+
+def _lessons(brand: str) -> list[str]:
+    """What the store's finished tests taught (test_plan.py); none while CREATIVE_TEST_PLAN is
+    off."""
+    from . import test_plan  # it reads the board, which imports this file
+
+    return test_plan.lessons(brand)
 
 
 def _team_notes(brand: str) -> str:
@@ -375,6 +431,7 @@ def state(brand: str) -> dict[str, Any]:
         "from": saved.get("from"),
         "to": saved.get("to"),
         "pack": saved.get("pack"),
+        "given": saved.get("given"),
         "error": saved.get("error")
         if saved.get("failed_at", "") >= saved.get("generated_at", "")
         else None,

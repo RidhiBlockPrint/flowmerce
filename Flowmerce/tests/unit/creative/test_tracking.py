@@ -13,7 +13,15 @@ from tests.fixtures.seo import local_client
 
 from flowmerce.modules.ads import config as ads_config
 from flowmerce.modules.ads import data as ads_data
-from flowmerce.modules.creative import agent, agent_facts, products, service, tagging, tracking
+from flowmerce.modules.creative import (
+    agent,
+    agent_facts,
+    patterns,
+    products,
+    service,
+    tagging,
+    tracking,
+)
 from flowmerce.modules.seo.db import run
 
 RULE = {"min_spend": 100.0, "min_impressions": 100.0, "target_roas": 2.0, "breakeven_roas": 1.0}
@@ -191,19 +199,20 @@ def test_the_figures_come_from_either_database(
         asked.append((table, dict(params)))
         row = {"day": "2026-12-04", "spend": 5, "impressions": 9}
         if new_db:
-            return [{**row, "entity_id": "uuid-11", "purchase_value": 20}]
-        return [{**row, "ad_id": "11", "value": 20}]
+            return [{**row, "entity_id": "uuid-11", "purchase_value": 20, "video_p25": 3}]
+        return [{**row, "ad_id": "11", "value": 20, "p25": 3}]
 
     monkeypatch.setattr(ads_config, "ads_client", lambda: object())
     monkeypatch.setattr(tracking, "is_new_db", lambda c: new_db)
     monkeypatch.setattr(ads_data, "store_of", lambda b, c: {"id": "store"})
     monkeypatch.setattr(ads_data, "read_all", read)
     monkeypatch.setattr(service, "select_all", read)
-    monkeypatch.setattr(
-        tagging, "store_ads", lambda b, ad_ids=None: {"11": {**ADS["11"], "key": "uuid-11"}}
-    )
+    video = {**ADS["11"], "key": "uuid-11", "format": "video"}
+    monkeypatch.setattr(tagging, "store_ads", lambda b, ad_ids=None: {"11": video})
     rows = tracking._ad_rows("ridhi", ["11"])
     assert [r["ad_id"] for r in rows] == ["11", "11"] and rows[1]["purchase_value"] == 20
+    [ad] = patterns.ad_performance(rows, {}, {}, [], RULE)
+    assert ad["rates"]["hookRate"] == 33.3, "3 of 9 watched a quarter of the video"
     table, params = asked[0]
     if new_db:
         assert table == "ads_daily" and params["entity_id"] == "in.(uuid-11)"

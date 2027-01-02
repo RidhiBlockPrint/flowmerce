@@ -79,6 +79,32 @@ def test_winners_answers_only_while_its_switch_is_on(
     assert "creativeWinners" not in pages_off()
 
 
+def test_google_answers_only_while_its_switch_is_on(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flowmerce.modules.seo.api import pages_off
+    from flowmerce.modules.seo.section_access import section_of
+
+    client = local_client(app)
+    monkeypatch.setenv("CREATIVE_DEMO", "true")
+    monkeypatch.setenv("CREATIVE_GOOGLE", "")
+    off = client.get("/api/creative/google?brand=ridhi")
+    assert (off.status_code, off.json()["code"]) == (404, "switched_off")
+    assert "creativeGoogle" in pages_off()
+    client.headers["X-Requested-With"] = "blog-ops"
+    press = client.post("/api/creative/google/7/words?brand=ridhi")
+    assert (press.status_code, press.json()["code"]) == (404, "switched_off")
+
+    monkeypatch.setenv("CREATIVE_GOOGLE", "on")
+    on = client.get("/api/creative/google?brand=ridhi")
+    assert on.status_code == 200 and on.json()["demo"] is True
+    assert client.get("/api/creative/google?brand=other").status_code == 400
+    assert "creativeGoogle" not in pages_off()
+    no_ad = client.post("/api/creative/google/7/words?brand=ridhi")
+    assert no_ad.status_code == 400 and "not on the page" in no_ad.json()["error"]
+    assert section_of("/api/creative/google") == "creative", "it shows costs"
+
+
 def test_faded_ads_answer_only_while_both_switches_are_on(
     app: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -262,3 +288,44 @@ def test_no_route_here_can_delete_a_concept(app: Any) -> None:
         "/api/creative/concepts/1", headers={"X-Requested-With": "blog-ops"}
     )
     assert response.status_code in (404, 405)
+
+
+@pytest.mark.parametrize(
+    ("access", "me", "manager"),
+    [
+        (None, None, True),  # nobody signs in on this computer
+        ({"role": "admin", "auth_id": "a1"}, "a1", True),
+        ({"role": "member", "auth_id": "p1", "levels": {"creators": "full"}}, "p1", False),
+        (
+            {"role": "member", "auth_id": "p2", "levels": {"creators": "full", "creative": "view"}},
+            "p2",
+            True,
+        ),
+        ({"role": "member", "auth_id": "p3", "levels": {"creative": "hidden"}}, "p3", False),
+    ],
+)
+def test_a_card_is_told_who_asks(
+    app: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    access: dict[str, Any] | None,
+    me: str | None,
+    manager: bool,
+) -> None:
+    """A test's budget and sales, and approving words, need Creative Strategist access (29 Dec)."""
+    from flowmerce.modules.creative import api, cards
+
+    asked: list[Any] = []
+    user = {"id": 1, "name": "x", "email": "x@example.com", "access": access}
+    monkeypatch.setenv("CREATIVE_TO_MAKE", "on")
+    monkeypatch.setattr(api, "require_perm", lambda *_: user)
+    monkeypatch.setattr(api, "_owners", lambda _u: [])
+    monkeypatch.setattr(cards, "one", lambda _b, _c, asker: asked.append(asker) or {})
+    monkeypatch.setattr(
+        cards, "change", lambda *a: asked.append(a[-1]) or {"history": [], "title": "t"}
+    )
+    client = local_client(app)
+    card = "/api/creative/board/00000000-0000-4000-8000-000000000001?brand=ridhi"
+    assert client.get(card).status_code == 200
+    saved = client.patch(card, json={"note": "x"}, headers={"X-Requested-With": "blog-ops"})
+    assert saved.status_code == 200
+    assert asked == [cards.Asker(me, manager)] * 2

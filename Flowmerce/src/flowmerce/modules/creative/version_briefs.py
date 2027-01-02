@@ -145,7 +145,7 @@ VIDEO_VERSIONS: tuple[dict[str, Any], ...] = (
 )
 
 # Part B (owner, 10 Dec 2026): each person also makes their own format from the other kind's
-# winners, and every picture or video made for the sale gets a Christmas version.
+# winners, and every picture or video made for the sale gets a live offer version (CHRISTMAS below).
 CROSS_VERSIONS: dict[str, dict[str, Any]] = {
     VIDEO: {  # the editor, from a static winner
         "letter": "M",
@@ -178,11 +178,17 @@ CROSS_VERSIONS: dict[str, dict[str, Any]] = {
         "ext": "jpg",
     },
 }
+# The row was named "Christmas version" until 29 Dec 2026 (owner): that name was out of date once
+# Christmas had passed, and the row never asked for Christmas words, only for the old sale lines to
+# become the live offer. Its type stays "christmas": the board's rule (no such row on To make), the
+# cards' list of versions (versions.py) and Claude's instruction are keyed by it, and the file's
+# code keeps its X.
+SALE_OVER_LABEL = "Live offer version (the sale it was made for is over)"
 CHRISTMAS: dict[str, dict[str, Any]] = {
     VIDEO: {
         "letter": "X",
         "type": "christmas",
-        "label": "Christmas version (the sale it was made for is over)",
+        "label": SALE_OVER_LABEL,
         "group": "hook",
         "words_by": "claude",
         "change": {
@@ -196,7 +202,7 @@ CHRISTMAS: dict[str, dict[str, Any]] = {
     STATIC: {
         "letter": "X",
         "type": "christmas",
-        "label": "Christmas version (the sale it was made for is over)",
+        "label": SALE_OVER_LABEL,
         "order": 1,
         "words_by": "claude",
         "change": {"headline": "CHANGE → the new headline below, without the old sale"},
@@ -316,8 +322,8 @@ def build(
 
 
 def _add_christmas_rows(kind: str, blocks: list[dict[str, Any]], sheet: dict[str, Any]) -> None:
-    """A Christmas version for every ad of this kind made for the sale: on its winner's block, or on
-    a block of its own (in place: the blocks are this answer's)."""
+    """A live offer version (type "christmas") for every ad of this kind made for the sale: on its
+    winner's block, or on a block of its own (in place: the blocks are this answer's)."""
     by_creative = {b["creative"]: b for b in blocks}
     mine = [a for a in sheet["ads"] if brief_winners.kind_of(a) == kind]
     for ad_id in brief_winners.sale_made(mine, sheet["extras"]):

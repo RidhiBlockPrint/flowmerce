@@ -52,3 +52,9 @@ test('the Team page never sends people to Supabase', () => {
   assert.match(own.handoverNote, /straight away/);
   assert.doesNotMatch(own.resetNote + own.handoverNote, /must|first sign in/);
 });
+
+test('the Delete note says it is final, what stays, and the softer choice', () => {
+  assert.match(TEAM_WORDING.deleteNote, /cannot be undone/);
+  assert.match(TEAM_WORDING.deleteNote, /name stays on past work/);
+  assert.match(TEAM_WORDING.deleteNote, /Switch off/);
+});

@@ -259,6 +259,24 @@ def test_a_christmas_ad_gets_no_suggested_version(name: str, suggested: int) -> 
 
 
 # ------------------------------------------------------------------------------------- new ads
+def test_a_fresh_idea_says_why_now_and_that_it_is_not_tested() -> None:
+    why = "Fresh: not tested yet. Easter is on 28 Mar 2027."
+    concept = {"id": 7, "title": "Brunch", "hook": "Guests?", "angle": "Why.", "evidence": [why]}
+    assert board.concept_brief(concept, "static")["why"] == why
+    plan = {"id": "p1", "title": "Brunch", "status": "open", "concept": concept, "why": "Hm."}
+    shown = board.ideas([plan | {"evidence": [why, "F1"]}], [concept], [], [])
+    assert [i["why"] for i in shown] == [why, why]
+    paid = concept | {"evidence": [f"{why} It made $900 in sales."]}
+    assert board.concept_brief(paid, "video")["why"] == why, "no money on a maker's page"
+
+
+def test_an_idea_from_our_own_ads_keeps_its_brief_as_it_was() -> None:
+    for evidence in (["ROAS 5.88"], "ROAS 5.88", None):
+        concept = {"id": 7, "hook": "Guests?", "angle": "Hosting.", "evidence": evidence}
+        assert board.concept_brief(concept, "static")["why"] is None
+        assert board.ideas([], [concept], [], [])[0]["why"] == "Hosting."
+
+
 def test_a_new_ad_can_be_a_video_or_a_static() -> None:
     concept = {"hook": "Guests?", "message": "Now $49.", "angle": "High ROAS. Hosting."}
     brief = board.concept_brief(concept, "video")
@@ -284,3 +302,57 @@ def test_the_packs_notes_are_kept_without_what_its_test_costs() -> None:
     assert notes["test"] == {"variable": "hook", "success_metric": "", "variants": ["A", "B"]}
     assert board.production_notes(None, None) == {"formats": {}, "test": None}
     assert (board.pack_kind(reel), board.pack_kind({})) == ("video", "static")
+
+
+# ------------------------------------------------------------------ fixes (CREATIVE_FIX_ADS)
+FIX = {"verdict": "fix_opening", "point": "p1", "changes": ["hook_first_shot", "hook_text"]}
+
+
+def to_fix(ad_id: str = "11", **more: Any) -> dict[str, Any]:
+    return {"adId": ad_id, "fix": FIX, **more}
+
+
+def block(code: str = "CR7", ad_id: str = "11", **more: Any) -> dict[str, Any]:
+    rows = [
+        row("C") | {"item_id": f"video:{code}-C"},
+        row("E", "hook_first_shot") | {"item_id": f"video:{code}-E"},
+    ]
+    return winner(code, ad_id=ad_id, won=False, rows=rows, **more)
+
+
+def fixes(*cards: dict[str, Any], saved: Any = None, **more: Any) -> list[str]:
+    found = board.next_fixes([to_fix()], {"11": block(**more)}, cards, saved or {})
+    return [i["id"] for i in found]
+
+
+def test_a_fix_starts_with_the_change_that_mends_the_weak_point() -> None:
+    (idea,) = board.next_fixes([to_fix()], {"11": block()}, [], {})
+    assert (idea["id"], idea["fix"], idea["why"]) == ("video:CR7-E", FIX, None)
+    assert fixes(saved={"video:CR7-E": {"status": "in_progress"}}) == ["video:CR7-C"]
+    used = card("dropped", source_id="video:CR7-E", brief={"creative": "CR7"})
+    assert fixes(used) == ["video:CR7-C"], "a change somebody dropped is not offered again"
+
+
+def test_no_fix_is_suggested_while_one_is_made_or_for_a_christmas_ad() -> None:
+    assert fixes(card("making", brief={"creative": "CR7"})) == []
+    assert fixes(name="CR7 | XMAS | Runner") == []
+    assert board.next_fixes([to_fix("99")], {}, [], {}) == [], "a catalogue ad has no block"
+
+
+def test_two_ads_of_one_code_get_one_fix_and_the_first_is_the_most_urgent() -> None:
+    blocks = {"11": block(), "12": block(ad_id="12"), "13": block("CR8", "13")}
+    found = board.next_fixes([to_fix("12"), to_fix("11"), to_fix("13")], blocks, [], {})
+    assert [i["adId"] for i in found] == ["12", "13"]
+
+
+def test_an_ad_with_a_fix_is_not_offered_as_a_winner_too() -> None:
+    assert board.next_versions([winner()], [], {}, {"CR396"}) == []
+    assert len(board.next_versions([winner()], [], {}, {"CR7"})) == 1
+
+
+def test_a_fix_in_work_is_found_by_any_copy_of_its_ad() -> None:
+    making = card("making", brief={"fix": FIX, "ad": {"id": "11"}})
+    assert board.fix_in_work([making], ["10", "11"]) is making
+    assert board.fix_in_work([making], ["12"]) is None
+    assert board.fix_in_work([{**making, "stage": "live"}], ["11"]) is None
+    assert board.fix_in_work([card("making", brief={"ad": {"id": "11"}})], ["11"]) is None

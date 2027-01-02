@@ -89,7 +89,8 @@ def _ad_rows(brand: str, ad_ids: list[str]) -> list[dict[str, Any]]:
                     [
                         (
                             "select",
-                            "entity_id,day,spend,impressions,clicks,purchases,purchase_value",
+                            "entity_id,day,spend,impressions,clicks,purchases,purchase_value,"
+                            "video_p25,video_thruplays",
                         ),
                         ("store_id", f"eq.{store_of(brand, ads)['id']}"),
                         ("level", "eq.ad"),
@@ -100,18 +101,23 @@ def _ad_rows(brand: str, ad_ids: list[str]) -> list[dict[str, Any]]:
                 if by_key
                 else []
             )
-            out += [{**r, "ad_id": by_key[str(r["entity_id"])]} for r in rows]
+            found = [{**r, "ad_id": by_key[str(r["entity_id"])]} for r in rows]
         else:
             rows = service.select_all(
                 ads,
                 "daily",
                 [
-                    ("select", "ad_id,day,spend,impressions,clicks,purchases,value"),
+                    ("select", "ad_id,day,spend,impressions,clicks,purchases,value,p25"),
                     ("ad_id", f"in.({part})"),
                 ],
                 "ad_id.asc,day.asc",
             )
-            out += [{**r, "purchase_value": r.get("value")} for r in rows]
+            found = [
+                {**r, "purchase_value": r.get("value"), "video_p25": r.get("p25")} for r in rows
+            ]
+        # A day's video figures count only on a video's row (patterns.ad_performance).
+        formats = {i: a.get("format") for i, a in details.items()}
+        out += [{**r, "ad_format": formats.get(str(r["ad_id"]))} for r in found]
     return out
 
 
@@ -126,6 +132,22 @@ def _figures(brand: str, ad_ids: list[str]) -> list[dict[str, Any]]:
     )
 
 
+def added_up(ads: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """Several ads (`patterns.ad_performance`) as one: their sums and rates, the first day any of
+    them was shown, and the marketplace one of them sells on."""
+    ads = list(ads)
+    total = dict.fromkeys(p.SUM_FIELDS, 0.0)
+    for ad in ads:
+        for k in total:
+            total[k] += float((ad.get("sums") or {}).get(k) or 0)
+    return {
+        "sums": total,
+        "rates": p.rates(total),
+        "firstDay": min((a["firstDay"] for a in ads if a.get("firstDay")), default=None),
+        "marketplace": next((shop for a in ads if (shop := marketplace(a))), None),
+    }
+
+
 def judge(
     links: list[Mapping[str, Any]],
     by_id: Mapping[str, Mapping[str, Any]],
@@ -134,14 +156,11 @@ def judge(
     """The linked ads with their own figures, and their result together. An idea that earns too
     little by Meta's count while it sells on a marketplace is "unclear": Meta misses sales there."""
     ads: list[dict[str, Any]] = []
-    total = dict.fromkeys(p.SUM_FIELDS, 0.0)
-    shop: str | None = None
+    together = added_up(by_id.get(str(link["id"])) or {} for link in links)
+    total, shop = together["sums"], together["marketplace"]
     for link in links:
         ad = by_id.get(str(link["id"])) or {}
         sums = ad.get("sums") or {}
-        for k in total:
-            total[k] += float(sums.get(k) or 0)
-        shop = shop or marketplace(ad)
         ads.append(
             {
                 "adId": str(link["id"]),
@@ -163,9 +182,9 @@ def judge(
             "spend": round(total["spend"], 2),
             "purchases": round(total["purchases"]),
             "value": round(total["value"], 2),
-            "roas": p.rates(total)["roas"],
-            "ctr": p.rates(total)["ctr"],
-            "firstDay": min((a["firstDay"] for a in ads if a["firstDay"]), default=None),
+            "roas": together["rates"]["roas"],
+            "ctr": together["rates"]["ctr"],
+            "firstDay": together["firstDay"],
         }
         if links
         else None,

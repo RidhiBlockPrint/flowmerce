@@ -84,7 +84,7 @@ def test_with_the_switch_off_the_blog_waits_for_a_reviewer(store, monkeypatch):
 
     assert store.calls == [] and _request(aid) is None
     assert get("SELECT status FROM articles WHERE id = ?", aid)["status"] == "approved"
-    assert "waits for a reviewer" in get("SELECT message FROM auto_blogs WHERE id = ?", sid)["message"]
+    assert "waits to be authorized" in get("SELECT message FROM auto_blogs WHERE id = ?", sid)["message"]
     assert auto_blog.publishes_itself(aid) is False
 
 
@@ -92,7 +92,7 @@ def test_a_blog_with_an_open_check_waits_for_a_reviewer_even_with_the_switch_on(
     aid, sid = _finish_with(monkeypatch, ONE_OPEN, "autopub-open")
 
     assert store.calls == [] and auto_blog.publishes_itself(aid) is False
-    assert "waits for a reviewer" in get("SELECT message FROM auto_blogs WHERE id = ?", sid)["message"]
+    assert "waits to be authorized" in get("SELECT message FROM auto_blogs WHERE id = ?", sid)["message"]
 
 
 def test_a_blog_a_person_wrote_never_publishes_itself(store, monkeypatch):

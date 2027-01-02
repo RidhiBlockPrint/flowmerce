@@ -249,6 +249,7 @@ def pages_off() -> list[str]:
     from ..creative.config import (  # each module's own switch reader
         competitor_ads_on,
         creators_on,
+        google_on,
         version_briefs_on,
         to_make_on,
         reviews_on,
@@ -266,6 +267,7 @@ def pages_off() -> list[str]:
         new_look_on,
         sales_on,
         stage_panel_on,
+        work_page_on,
     )
     from ..shipping.config import mcf_page_on, order_journey_on, production_page_on
     # One row per switch: the sidebar name and its reader, which only reads the environment. A new switched
@@ -281,6 +283,7 @@ def pages_off() -> list[str]:
         ("creativeReviews", reviews_on),  # Customer words (owner, 22 Dec 2026)
         ("creativeWinners", winners_on),  # Winners, picture cards (owner, 22 Dec 2026)
         ("creativeToMake", to_make_on),  # To make, the board (owner, 22 Dec 2026)
+        ("creativeGoogle", google_on),  # the Google ads' lines (owner, 31 Dec 2026)
         ("creativeCreators", creators_on),  # My creatives (owner, 14 Dec 2026)
         ("croTeamTasks", team_tasks_on),
         ("instagramCalendar", calendar_on),  # the Instagram module (owner, 17 Dec 2026)
@@ -289,6 +292,7 @@ def pages_off() -> list[str]:
         ("instagramStagePanel", stage_panel_on),  # a post opens on its current stage (owner, 18 Dec 2026)
         ("instagramNewLook", new_look_on),  # the Flowmerce look for Instagram (owner, 21 Dec 2026)
         ("instagramContent", content_page_on),  # one Content board for the work (owner, 21 Dec 2026)
+        ("instagramWorkPage", work_page_on),  # Work in place of Today (owner, 29 Dec 2026)
         ("instagramShootDays", content_engine_on),  # Instagram > Shoot days (owner, 22 Dec 2026)
         ("instagramGifts", gift_orders_on),  # gift orders via Amazon MCF, test (21 Dec 2026)
         ("instagramGiftResults", gift_results_on),  # what gifts cost and brought in (22 Dec 2026)
@@ -465,7 +469,7 @@ def _tasks_for(u: dict) -> list[dict]:
         add(all_rows("SELECT id, brand_id, title, updated_at FROM articles WHERE status = 'in_review' ORDER BY updated_at"), "review", "Review content", lambda r: f"/blogs/{r['id']}?tab=review")
     if "publish:authorize" in p:
         add(all_rows("""SELECT r.id, r.brand_id, a.title, r.requested_at FROM publish_requests r JOIN articles a ON a.id = r.article_id
-                        WHERE r.status = 'pending' AND (r.requested_by IS NOT ? OR ? = 'admin') ORDER BY r.requested_at""", u["id"], u["role"]),
+                        WHERE r.status = 'pending' ORDER BY r.requested_at"""),
             "authorize", "Authorize publishing", lambda r: "/publishing", "requested_at")
     if "article:write" in p:
         add(all_rows("SELECT id, brand_id, title, updated_at FROM articles WHERE status = 'changes_requested' ORDER BY updated_at"), "changes", "Address review notes", lambda r: f"/blogs/{r['id']}")

@@ -21,6 +21,11 @@ const REASONS = [['not_now', 'Not now'], ['not_useful', 'Not useful'], ['already
 const RUNNING_MS = 10000;
 const usd = (v) => `$${Number(v ?? 0).toFixed(2)}`;   // with cents: the whole week is $1.50
 
+/** Where a finding of the monthly study of outside trends was proven: the page, and its own words (CREATIVE_TREND_STUDY). */
+export function FoundOn({ link }) {
+    return link ? <div className="xs muted">Found on <a href={link.url} target="_blank" rel="noopener noreferrer">{link.site}</a>: &ldquo;{link.quote}&rdquo;</div> : null;
+}
+
 function Work({ n, item, week, busy, onDecide, onBrief, briefs }) {
     const [skipping, setSkipping] = useState(false);
     const [showBrief, setShowBrief] = useState(false);
@@ -35,6 +40,7 @@ function Work({ n, item, week, busy, onDecide, onBrief, briefs }) {
         <span className="cc-concept-n">{n}</span>
         <h3 className="cc-concept-title">{item.title}</h3>
         {item.week !== week ? <Pill>From {fmtDay(item.week)}</Pill> : null}
+        {item.fresh ? <Pill tone="info">Fresh: not tested yet</Pill> : null}
         <Pill tone={tone}>{label}</Pill>
         {STATUS[item.status] ? <Pill tone={STATUS[item.status][1]} title={item.decidedBy ? `${item.decidedBy}, ${fmtDateTime(item.decidedAt)}` : undefined}>{STATUS[item.status][0]}</Pill> : null}
       </div>
@@ -46,8 +52,8 @@ function Work({ n, item, week, busy, onDecide, onBrief, briefs }) {
         </div>
         {item.concept ? <blockquote className="cc-hook" style={{ marginTop: 14 }}><span className="cc-field-label">Hook</span>&ldquo;{item.concept.hook}&rdquo;</blockquote> : null}
         {claims.length ? (<div className="callout warn mt-12"><span className="small"><b>Not confirmed, so it cannot be approved:</b> {claims.join(' ')} Skip it, or confirm the claim on Ads › Rules if it is true.</span></div>) : null}
-        <div className="cc-why"><span className="cc-field-label">Figures from Flowmerce</span>
-          <ul className="cc-list ok">{item.evidence.map((e) => <li key={e}>{e}</li>)}</ul></div>
+        <div className="cc-why"><span className="cc-field-label">{item.fresh ? 'Why now, from Flowmerce' : 'Figures from Flowmerce'}</span>
+          <ul className="cc-list ok">{item.evidence.map((e) => <li key={e}>{e}</li>)}</ul><FoundOn link={item.freshLink}/></div>
         {showBrief && item.conceptId ? <div className="mt-12">{briefs(item.conceptId)}</div> : null}
       </div>
       <div className="card-foot row-wrap" style={{ gap: 8 }}>

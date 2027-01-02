@@ -180,6 +180,17 @@ def to_make_on() -> bool:
     return flag in ("on", "1", "true", "yes")
 
 
+def test_plan_on() -> bool:
+    """The test plan and the result on every card of To make (owner, 29 Dec 2026; test_plan.py,
+    docs/plans/creative-next-ads.md part 4), the lessons given to Claude, and words approved only by
+    somebody with Creative Strategist access who does not own the card. Off until
+    CREATIVE_TEST_PLAN=on (and CREATIVE_TO_MAKE): run new-database-sql/creative_card_result.sql
+    first, then switch it on locally, then on the Droplet. Removing it undoes it: the cards are as
+    before and stored results stay stored."""
+    flag = (os.environ.get("CREATIVE_TEST_PLAN") or "").strip().lower()
+    return to_make_on() and flag in ("on", "1", "true", "yes")
+
+
 def tag_details_on() -> bool:
     """Step 2 of the Creative redesign (owner, 22 Dec 2026; creative_groups.py): copies of an ad
     share their tags, ads get a product type, an offer and an audience, and Ad tags opens with the
@@ -235,6 +246,44 @@ def faded_on() -> bool:
     CREATIVE_FADED=on: switch it on locally first, then on the Droplet. Removing it undoes it:
     nothing is stored."""
     flag = (os.environ.get("CREATIVE_FADED") or "").strip().lower()
+    return flag in ("on", "1", "true", "yes")
+
+
+def fix_ads_on() -> bool:
+    """Winners says what to do about every ad that had a fair test: keep it, fix it or stop remaking
+    it, and what it is lacking ("Fix this ad", owner, 31 Dec 2026; diagnosis.py,
+    docs/plans/creative-next-ads.md). Off until CREATIVE_FIX_ADS=on: switch it on locally first,
+    then on the Droplet. Removing it undoes it: nothing is stored."""
+    flag = (os.environ.get("CREATIVE_FIX_ADS") or "").strip().lower()
+    return flag in ("on", "1", "true", "yes")
+
+
+def fresh_ideas_on() -> bool:
+    """The AI pack and the weekly plan may hold up to two ideas our own ads have not tested, each
+    from a source Flowmerce names: an occasion, a best-seller or the season (owner, 31 Dec 2026;
+    fresh_facts.py, docs/plans/creative-next-ads.md). Off until CREATIVE_FRESH_IDEAS=on: switch it
+    on locally first, then on the Droplet. Removing it undoes it: ideas already saved stay."""
+    flag = (os.environ.get("CREATIVE_FRESH_IDEAS") or "").strip().lower()
+    return flag in ("on", "1", "true", "yes")
+
+
+def trend_study_on() -> bool:
+    """Once a month Claude studies outside trends, and a fresh idea may rest on what it found
+    (owner, 31 Dec 2026; trend_study.py, docs/plans/creative-next-ads.md, part 3 B). PAID: at
+    most $3 a month, and switching it on starts the first study within a few minutes on the copy
+    that runs the jobs. Off until CREATIVE_TREND_STUDY=on; without
+    CREATIVE_FRESH_IDEAS nothing would read it, so it stays off then too. Removing it undoes it:
+    ideas already saved stay."""
+    flag = (os.environ.get("CREATIVE_TREND_STUDY") or "").strip().lower()
+    return flag in ("on", "1", "true", "yes") and fresh_ideas_on()
+
+
+def google_on() -> bool:
+    """Creative Strategist > Google (owner, 31 Dec 2026; google_page.py,
+    docs/plans/creative-next-ads.md, part 5): which lines of the Google ads are shown, sell or are
+    worth replacing. Off until CREATIVE_GOOGLE=on: run new-database-sql/ads_google_assets.sql and
+    switch ADS_GOOGLE_ASSETS on first, which fills it. Removing it undoes it: nothing is stored."""
+    flag = (os.environ.get("CREATIVE_GOOGLE") or "").strip().lower()
     return flag in ("on", "1", "true", "yes")
 
 

@@ -7,6 +7,7 @@ Units: money in US dollars, rates in percent (3.6 means 3.6%), ROAS and MER as p
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, fields
@@ -539,6 +540,66 @@ def verdict_by_sheet(
         f"ROAS {life.roas:.2f} {after}, still between {r['extend_roas']:g} and "
         f"{r['win_roas']:g} after the extra days: make a new version."
     )
+
+
+@dataclass(frozen=True)
+class AdTestRule:
+    """One of the two rules a test ad is judged by (ADS_SHEET_TEST_RULE picks), for a page that has
+    to say it in words (Creative > To make's test plan, owner 29 Dec 2026)."""
+
+    judge: Callable[[Totals, Totals, Totals, bool, dict[str, float]], tuple[str, str]]
+    words: Callable[[dict[str, float]], list[str]]
+    longest_spend: Callable[[dict[str, float]], float]  # by here it has always answered
+    waits_once_sold: bool  # an ad that sold something gets no answer at the test spend
+
+
+def _after_proven_words(r: dict[str, float]) -> str:
+    """What both rules say once an ad has its proven spend, in words (verdict's lines)."""
+    return (
+        f"From ${r['proven_spend']:,.0f}: stop under ROAS {r['stop_roas']:g}; passed at "
+        f"{r['scale_roas']:g} or more with {r['graduate_min_purchases']:g} or more purchases; in "
+        "between, make a new version."
+    )
+
+
+def _daily_words(r: dict[str, float]) -> list[str]:
+    return [
+        f"At ${r['test_spend']:,.0f} with nothing sold: stop. Once it has sold something it runs "
+        f"on to ${r['proven_spend']:,.0f}, with no answer before that.",
+        _after_proven_words(r),
+    ]
+
+
+def _sheet_words(r: dict[str, float]) -> list[str]:
+    days = "day" if r["extend_days"] == 1 else "days"
+    return [
+        f"At ${r['test_spend']:,.0f}: passed at ROAS {r['win_roas']:g} or more; turned off under "
+        f"{r['extend_roas']:g}; in between it gets {r['extend_days']:g} more {days}, to about "
+        f"${_sheet_longest(r):,.0f}.",
+        "Still in between after that: make a new version.",
+        _after_proven_words(r),
+    ]
+
+
+def _sheet_longest(r: dict[str, float]) -> float:
+    return min(extended_spend(r), r["proven_spend"])
+
+
+DAILY_TEST_RULE = AdTestRule(verdict, _daily_words, lambda r: r["proven_spend"], True)
+SHEET_TEST_RULE = AdTestRule(verdict_by_sheet, _sheet_words, _sheet_longest, False)
+
+
+def test_days(spend: float, r: Mapping[str, float]) -> int:
+    """The days a fair test takes to spend this much: the test spend over FAIR_TEST_DAYS."""
+    return math.ceil(round(spend / (r["test_spend"] / FAIR_TEST_DAYS), 6))
+
+
+def next_answer_spend(rule: AdTestRule, life: Totals, r: dict[str, float]) -> float:
+    """The spend at which the rule can next give a test ad an answer."""
+    waits = rule.waits_once_sold and life.purchases > 0
+    if life.spend < r["test_spend"] and not waits:
+        return r["test_spend"]
+    return rule.longest_spend(r)
 
 
 def weakest(is_video: bool, t: Totals) -> dict[str, str]:

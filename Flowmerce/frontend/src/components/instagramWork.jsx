@@ -14,6 +14,9 @@
  *              and the person as a chip; Done and Skip work the same way in both.
  *   PostRev    goes up when a post changed in its panel and the panel closed: each page then reads its list again
  *              (useReloadAfterPost), keeping its own filters.
+ *   PropsList  what to collect for a shoot, folded: the post's own props and its products with their India stock and its
+ *              date (owner, 29 Dec 2026; docs/plans/instagram-work-page.md). While INSTAGRAM_WORK_PAGE is on, a row says
+ *              its task in plain words, and "Collect the props" has no Done: the shoot takes its place on the day.
  *   IgError    the pages' one way to show a failed read: the missing tables as a notice under Updates with what to
  *              run; anything else as the shared error box.
  * Saves fail loudly with the post's title (toast) and refresh the list; a refused save from an older copy says who
@@ -25,6 +28,7 @@ import { useChangeable } from '../lib/app';
 import { useSearchParams } from '../lib/nav';
 import { fmtDay } from '../lib/format';
 import { FLAG_LABEL, FLAG_TONE, initials, labelOf, lastPage, personName } from '../lib/instagram';
+import { CardActions } from './instagramCardActions';
 import { FormatIcon, StepDots, useNewLook } from './instagramLook';
 import { Notice } from './notices';
 import { useToast } from './overlays';
@@ -113,8 +117,10 @@ export function StepRow({ item, page, onSaved }) {
         <Button size="sm" icon="check" loading={busy === 'done'} disabled={!!busy} onClick={() => mark('done')}>Done</Button>
         <Button size="sm" variant="ghost" loading={busy === 'skipped'} disabled={!!busy} onClick={() => mark('skipped')}>Skip</Button>
       </span>) : null}</>);
+    const isProps = item.kind === 'props';
+    const edits = <CardActions post={{ id: item.post_id, title: item.title, version: item.version }} onSaved={onSaved}/>;
     const Row = newLook ? LookRow : PlainRow;
-    return <Row item={item} page={page} open={open} buttons={buttons}/>;
+    return <Row item={item} page={page} open={open} buttons={<>{isProps ? null : buttons}{edits}</>}/>;
 }
 
 /** The new look's row: format, title, step and days, the post's step dots, flags, the person, Done / Skip. */
@@ -124,7 +130,8 @@ function LookRow({ item, page, open, buttons }) {
       <FormatIcon format={item.format} lists={page.lists}/>
       <div className="ig-row-main">
         <button type="button" className="ig-row-title" onClick={open} title="Open the post">{item.title}</button>
-        <span className="ig-row-sub"><BrandTag id={item.brand}/><b>{item.step_label}</b> · due {fmtDay(item.due_on)} · posts {fmtDay(item.publish_day)}</span>
+        <span className="ig-row-sub"><BrandTag id={item.brand}/><b>{item.task ?? item.step_label}</b> · due {fmtDay(item.due_on)} · posts {fmtDay(item.publish_day)}</span>
+        {item.props ? <PropsList props={item.props}/> : null}
       </div>
       <div className="ig-row-tail">
         <StepDots post={item} today={page.today}/>
@@ -140,7 +147,7 @@ function LookRow({ item, page, open, buttons }) {
 function PlainRow({ item, page, open, buttons }) {
     return (<li className="row-wrap" style={{ gap: 8, padding: '10px 0', borderTop: '1px solid var(--line-2)' }}>
       <BrandTag id={item.brand}/>
-      <b>{item.step_label}</b>
+      <b>{item.task ?? item.step_label}</b>
       <button type="button" className="btn ghost sm" style={{ flex: '1 1 220px', justifyContent: 'flex-start', minWidth: 0 }} onClick={open} title="Open the post">
         <span className="lane-text">{item.title}</span>
       </button>
@@ -150,7 +157,18 @@ function PlainRow({ item, page, open, buttons }) {
       {item.warnings ? <Pill tone="warn" title="Open the post to see the warnings">{item.warnings} to check</Pill> : null}
       <span className="muted small">{personName(page.people, item.owner_id)}</span>
       {buttons}
+      {item.props ? <PropsList props={item.props}/> : null}
     </li>);
+}
+
+/** What to collect for one post: its own props, then each product with its India stock. `open` shows it unfolded. */
+export function PropsList({ props, open = false }) {
+    return (<details className="ig-props" open={open}>
+      <summary>Props and stock</summary>
+      {props.words ? <p>{props.words}</p> : null}
+      {props.products.length ? (<ul>{props.products.map((p, i) => <li key={i}><b>{p.title}</b> <span className="muted">{p.stock}</span></li>)}</ul>) : null}
+      {props.words && props.products.length ? null : <p className="muted">{props.words ? 'No products chosen' : props.products.length ? 'No other props written down' : 'No props or products written down'} yet: add them in the post.</p>}
+    </details>);
 }
 
 /** A failed read: the Instagram tables not set up yet (a notice under Updates, page left empty), or the shared box. */

@@ -2,6 +2,14 @@
 
 Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 
+## 2027-01-02 (Waiting updates gathered in one version)
+
+### Changed
+- The finished work of 29-31 Dec (Creative Strategist, Instagram, Team, SEO & Blog access) joined with the live version in
+  one commit (owner, 2 Jan 2027). Where CRO differed, the live CRO pages were kept.
+- Not in it: the new Ads > Audiences page and the shorter CRO menu; internal reports and plans, because this repository is public.
+- Way back: revert the commit. Not released.
+
 ## 2027-01-01 (CRO > Products and Customer interest: one thing at a time)
 
 ### Changed
@@ -85,6 +93,130 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 - Reasons are kept in the app's own settings table (`modules/cro/set_aside.py`): no SQL, no setting, no extra Claude run. Way back: revert the
   change; cards already marked keep their status.
 
+## 2026-12-31 (Creative Strategist: new lines for the weak ones on Google, switched off)
+
+### Added
+- **Write new lines** on Creative > Google (owner, 31 Dec 2026; part 5, step 3 of `docs/plans/creative-next-ads.md`), one
+  button per ad, behind the page's own `CREATIVE_GOOGLE`, **off everywhere**. Claude writes two choices for every weak
+  line of the ad, to copy into Google Ads; Flowmerce changes nothing there.
+- Checked in code: a line that is too long or already in the ad is thrown away; one with an unconfirmed claim, a sale
+  that is over, or an offer or price that is not the live one is shown with its problem and without Copy.
+- Paid only when pressed: about $0.10 an ad (an estimate), inside the $3 a week a brand of the brief words. The lines
+  are kept, so the same ones are not paid for twice. No SQL, no new switch, no extra request when the page opens. Not
+  run with Claude yet.
+- Way back: remove `CREATIVE_GOOGLE` and restart, or revert the commit. In `next`, not released.
+
+## 2026-12-31 (Creative Strategist: the Google ads' own lines, switched off)
+
+### Added
+- **Creative > Google** (owner, 31 Dec 2026; part 5, step 2 of `docs/plans/creative-next-ads.md`), behind
+  `CREATIVE_GOOGLE`, **off everywhere**: which headlines and descriptions of the Google ads are worth replacing, which
+  sell best, every line beside the others of its ad, which ones Google added by itself; pictures and videos listed
+  below, without advice. One request when it opens. It shows costs, so people with only My creatives do not see it.
+- The Ads job reads those lines once a day, behind `ADS_GOOGLE_ASSETS`, **off everywhere**: four questions to Google a
+  day for Ridhi, free of charge, reading only. Cotton Print Club has no Google Ads account; its page says so.
+- `new-database-sql/ads_google_assets.sql` makes their own table (rollback beside it); run by the owner on
+  31 Dec 2026. No Claude call.
+- Way back: remove the two switches and restart; the rollback file drops the table. In `next`, not released.
+
+## 2026-12-31 (Creative Strategist: a monthly study of outside trends, switched off)
+
+### Added
+- Part 3 B of `docs/plans/creative-next-ads.md` (owner, 31 Dec 2026: once a month, at most $3), behind
+  `CREATIVE_TREND_STUDY`, **off everywhere**. Once a month Claude searches the web for what people in the US do and buy
+  for the home, and how table linen, quilt and bedding brands advertise; only findings proven on their page are kept. The
+  AI pack and the weekly plan may rest a fresh idea on one, still at most two each, with its link and quoted words.
+- The $3 is checked before each step and counts failed tries, a step cut off midway with its expected cost; blogs are
+  kept first; the study has its own line, "Outside trends study", in the list of what used Claude. A search that was paid
+  for is not paid again.
+- No SQL to run and no new request when a page opens. Needs `CREATIVE_FRESH_IDEAS`. Switching it on starts a paid study
+  of about $2, and the next on the 1st. No study was run for this build.
+
+### Changed
+- The checks that prove a finding moved from Instagram's content engine to `seo/services/market_study.py`; Instagram
+  works as before.
+- Way back: remove `CREATIVE_TREND_STUDY` and restart, or revert the commit; saved ideas stay. In `next`, not released.
+
+## 2026-12-31 (Instagram: an Editing prompts box)
+
+### Added
+- Instagram, every post: an **Editing prompts** box in the Editing section (owner, 31 Dec 2026: "Add the box"), first
+  above Audio and Alt text: one prompt for each 3-second shot of a reel or slide of a carousel, at most 10,000
+  characters. Until now they had no box and sat in the Shot list. A plain box the team types in; the paid Edit brief
+  (`INSTAGRAM_EDIT_BRIEF`) is separate and unchanged. The box stops at its limit,
+  so a longer paste is cut there (watch the counter); the server refuses a longer text and saves nothing.
+- With the final pack on, an empty box is only in Open full post; once it holds prompts the small panel at Editing shows
+  it too. The Edit brief reads the Shot list and Notes, not this box.
+- `new-database-sql/instagram_edit_prompts.sql` adds the column. Run it BEFORE this code is used, locally or on the
+  Droplet: without it no post opens.
+- Way back: revert the commit first, then run `instagram_edit_prompts_rollback.sql`. Not released.
+
+## 2026-12-31 (Team: Delete person; Full means the whole job in SEO & Blog and Creative)
+
+### Added
+- Settings → Team: **Delete** beside every person (owner, 31 Dec 2026), for owners and admins. The person is signed out
+  at once, cannot sign in again and leaves the list; their email can be added again as a new person. Nobody deletes the
+  owner, themself or the last active admin. The database never drops a sign-in row, so the row stays with only their
+  name (no email, password or role) and past work, "Made by" on ads included, still shows it. No SQL to run.
+
+### Changed
+- **Full on SEO & Blog approves and publishes** (owner, 31 Dec 2026): approve, request changes, authorize, reject and
+  retry, their own blogs included. Typing PUBLISH and the server's live-publishing switch stay. The rule that a second
+  person must authorize is gone. The Claude budget, brand settings and Settings stay with owners and admins.
+- Creative Strategist's weekly agent is switched by people with **Full on Creative Strategist**; it asked for Full on
+  SEO & Blog before.
+- Way back: revert the commit. People deleted meanwhile stay switched off; add them again as new. Not released.
+
+## 2026-12-31 (Instagram: reels of 21 seconds in 3-second shots)
+
+### Changed
+- With `INSTAGRAM_DAY_PLAN` on (owner's plan of 30 Dec 2026; "Update both", 31 Dec): a script is asked for a Reel of 21
+  seconds in 7 shots of 3 seconds (was 15 to 18 seconds) and a carousel of 5 slides (was 4 or 5), unless the team asks
+  otherwise. The edit brief offers and starts on "About 21 s" in place of 17 (21.6 s at 100 beats a minute; never under 21). It
+  still cuts to the music, faster than 3 seconds a shot.
+- Step dates are not code: they are the days on Instagram > Lists, which the live server reads too. The three-day flow (Idea 2,
+  Script 1, Shoot 1, the rest 0, for Reel and Carousel) was saved there on 31 Dec at the owner's yes; no calendar date moved.
+- Way back: revert the commit; no stored brief had 17 seconds. Not released.
+
+## 2026-12-31 (Creative Strategist: fresh ideas in the AI pack and the weekly plan, switched off)
+
+### Added
+- Part 3 A of `docs/plans/creative-next-ads.md` (owner, 31 Dec 2026: "at most 2 fresh ideas each, no competitor ads"), behind
+  `CREATIVE_FRESH_IDEAS`, **off everywhere**. The AI pack and the weekly plan may each hold up to two ideas our own ads have
+  not tested. Each rests on an occasion 35 to 21 days away, a product that sells most by units, or the season; it is marked
+  "Fresh: not tested yet" and says why now, also on To make and the brief. An idea naming a source it was not given is
+  dropped. The AI pack shows "What Claude was given" and what could not be read. No new Claude call, no SQL.
+
+### Changed
+- The weekly plan says "in 1 day" and "1 product tagged for it" (this one shows with the switch off too).
+- Way back: remove `CREATIVE_FRESH_IDEAS` and restart, or revert the commit; saved ideas stay. In `next`, not released.
+
+## 2026-12-31 (Creative Strategist: "Fix this ad" on Winners and To make, switched off)
+
+### Added
+- Step 2 of part 2 of `docs/plans/creative-next-ads.md` (owner, 31 Dec 2026: "Accept all, build step 2"), behind
+  `CREATIVE_FIX_ADS`, **off everywhere**. Winners says on each card whether to keep, fix or stop remaking the ad, what it is
+  lacking, the winner to learn from and the first change, with "Make the fix" and the results To fix and Stop. To make
+  suggests up to ten fixes, the brief says why the ad is remade, and the weekly plan hears of up to eight. No money on
+  To make or the brief. No SQL, no Claude call of its own.
+- On a phone the chosen result on Winners scrolls into view (this one shows with the switch off too).
+
+### Changed
+- "Not the ad" is said only when chance does not explain the few sales: 9 ads at Ridhi and 7 at Cotton Print Club over
+  90 days, from 44 and 17.
+- Way back: remove `CREATIVE_FIX_ADS` and restart, or revert the commit. In `next`, not released.
+
+## 2026-12-31 (Creative Strategist: the rules of "Fix this ad", switched off, no screen yet)
+
+### Added
+- Step 1 of part 2 of `docs/plans/creative-next-ads.md` (owner, 31 Dec 2026: "Approve step 1"), behind `CREATIVE_FIX_ADS`,
+  **off everywhere**: for every ad on Winners that had a fair test, whether to keep, fix or stop remaking it, what it is
+  lacking beside the usual, the winner to learn from and the changes to try first. The server works it out; **no screen
+  shows it yet**. No Claude call, no SQL, no new request or database read when Winners opens.
+- Tests that hold My creatives' answers as they were.
+- A dry run over both brands' last 90 days, reading only (plan, section 5.6). Its open numbers wait for the owner.
+- Way back: remove `CREATIVE_FIX_ADS` and restart, or revert the commit. In `next`, not released.
+
 ## 2026-12-30 (CRO: less text on every page, same design)
 
 ### Changed
@@ -121,6 +253,136 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
   always full. The Google and Meta split is behind the title's info mark; the box still says so when a source is late or not read.
 - Under 100 visits the line gives the real counts. On a narrow card the boxes go two by two. Home's small journey looks as before.
   Same requests and figures; no SQL, no setting. Way back: revert the change.
+
+## 2026-12-29 (Instagram: Edit and Remove, the Work page, props with India stock; switched off)
+
+### Added
+- Behind `INSTAGRAM_WORK_PAGE`, **off everywhere** (owner, 29 Dec 2026: "Build all three"; plan
+  `docs/plans/instagram-work-page.md`). It needs `INSTAGRAM_CALENDAR`, costs nothing and asks no AI.
+  - **Edit and Remove** on every post (Work, Content, the calendar's cards and list) and open idea. Edit changes a post's
+    title, date, time, format and purpose. Remove asks once and hides (archives); **Calendar > Removed** brings posts
+    back, and ideas come back from Archived.
+  - **Work in place of Today**, at the same address: each step as a task in plain words, "Collect the props" on the
+    working day before each shoot, and buttons for one kind of work at a time. The props task has no Done button: nothing
+    stores one, and the shoot takes its place on its day.
+  - **Props and stock**: the post's props and products with their India stock and its date, on Work and, when pressed, on
+    Shoot days. Sizes that are not in the stock copy are said to be missing, never counted as 0.
+    Products that a post's shot plan adds are listed too.
+- `new-database-sql/instagram_prop_stock.sql` and its rollback: a read-only view over the India stock copy of 14 Nov 2026.
+  Run on 31 Dec 2026 (owner: "Run the stock SQL"); without it the lists say "India stock is not connected yet".
+- Way back: bring back the posts you want (Calendar > Removed), then switch off; Today returns. Or revert the commit. Not
+  released.
+
+## 2026-12-29 (Creative Strategist: a test plan on every card and its result, switched off)
+
+### Added
+- Part 4 of `docs/plans/creative-next-ads.md` (owner, 29 Dec 2026: "Approve the list"), behind `CREATIVE_TEST_PLAN`,
+  **off everywhere**. It needs `CREATIVE_TO_MAKE`, makes no Claude call and changes nothing in Meta.
+  - **Test plan** on every To make card: what is tested and when the first answer comes. People with Creative Strategist
+    access also see where to test, the budget a day, and the Ads rule in use in words with the team's own numbers.
+  - **The test** on a Live card: "Testing: earliest answer on (date)", "Passed its test", "Did not pass", "Winner",
+    "Unclear" or "Too early", and the changed thing beside the original ("Opening: 31% stay; the original 18%"). All
+    copies of the new ad are added up. Spend, purchases and ROAS go only to Creative Strategist access.
+  - **The lesson is kept**: once a day, after the first Meta read, the result is stored on the card; a new answer writes
+    one line in its history, and the weekly plan and the AI pack are given the last ten. An answer stays; it changes
+    only when the ad becomes a winner.
+  - **Words are approved** only by somebody with Creative Strategist access, and never by the person who owns the card at that
+    moment.
+- `new-database-sql/creative_card_result.sql` and its rollback: two optional columns on the cards. Run by the
+  owner on 31 Dec 2026, both columns checked through the app. Before it was run,
+  a card's page works its result out when opened, the board shows none and no lesson is kept.
+- Way back: remove `CREATIVE_TEST_PLAN` and restart, or revert the commit. In `next`, not released.
+
+## 2026-12-29 (Creative briefs: the sale row is now the "Live offer version")
+
+### Changed
+- Video briefs and Static briefs (owner, 29 Dec 2026: "Rename it"): the first row of every ad made for the Black Friday
+  sale was named "Christmas version (the sale it was made for is over)", out of date once Christmas had passed. It now
+  reads **"Live offer version (the sale it was made for is over)"**, which is what the row asks for: the same ad with
+  the old sale lines replaced by the live offer. Only the name changed (`SALE_OVER_LABEL` in
+  `creative/version_briefs.py`): the row's type ("christmas"), file code (X, as in CR396-X), order, stored status and
+  words are as before, Claude's drafting never saw the name, and To make still never suggests the row. Comments that
+  used the old name were updated in `board.py`, `brief_winners.py`, `versions.py` and `creativeVersions.jsx`. Two new
+  tests pin the name on both pages and that no row is named after Christmas. No switch, no SQL, nothing stored
+  changes. In `next`, not released: the live pages show the old name until the next release. Way back: revert the
+  commit.
+
+## 2026-12-29 (Creative Strategist: plan for the next ads to make)
+
+### Added
+- `docs/plans/creative-next-ads.md` (owner, 29 Dec 2026: "Write the full plan"): a plan for the module's five gaps, in the
+  owner's order: switch on the built pages for the team; "Fix this ad" (keep, fix or stop, what an ad is lacking, the
+  winner to learn from, the one change); fresh ideas from occasions, best-sellers, the season, logged competitor ads and a
+  paid weekly study of outside trends; a test plan on every card with the result on the Live card; Google creatives.
+  Eleven decisions wait for the owner (its section 3). **Plan only: nothing is built, switched on, run or spent.** The
+  reviewer sent it back four times and passed the fifth read. Way back: revert the commit.
+
+### Changed
+- The same plan now records the owner's two decisions on part 1 (29 Dec 2026). Decision 1: Winners, To make, the tag
+  details, faded ads and the Video briefs and Static briefs pages all go live in one restart (the briefs pages were
+  left off on 14 Dec; with them Claude drafts a version's words on a press, at most $3 a week a brand); makers get My
+  creatives at Full, managers Creative Strategist at Full, the media buyer My creatives at Full beside Creative
+  Strategist at View. Decision 2: for the first week anybody with My creatives at Full may approve a card's words;
+  the manager-only rule comes with the first part that is built. Nine decisions remained.
+- Eight of those nine are taken (owner, 29 Dec 2026): 3 fixes show on Winners and To make; 4 free rules before any paid
+  picture reading; 6 an ad is live 21 days before an occasion, briefed 35 days before; 7 fresh ideas may cover Christmas
+  and Black Friday from 35 to 21 days before, old ads still get no Christmas version; 8 budget and sales show only to people
+  with Creative Strategist access; 9 the media buyer's test rule
+  (its live setting is still to be added); 10 yes to the one read-only Google check when part 5 starts; 11 order 4, 2, 3,
+  5. Decision 5 (budget of the outside study) waits for the spending by module. Nothing is built.
+  Way back: revert the commit.
+- **Part 1 switched on at the live server on 29 Dec 2026** by the owner: `CREATIVE_WINNERS`, `CREATIVE_TO_MAKE`,
+  `CREATIVE_TAG_DETAILS`, `CREATIVE_FADED` and `CREATIVE_VERSION_BRIEFS` added to its settings file (backup
+  `.env.before-creative-pages-<date>`), Flowmerce restarted on the same version, health page 200. Read-only check
+  the same day, signed in as the owner: Winners, To make, Ad tags and the two briefs pages open for both brands with no
+  errors (a page's own requests: 0.3 to 2.0 s on first open, under 0.9 s on second). Found: the live offer is not filled
+  in on Ads > Rules, so no static words can be drafted; the briefs pages still called one row a "Christmas version"
+  (renamed the same day, entry above).
+  Still to do: the first paid press of Draft words, the first card and the access in Settings > Team. Way back: copy the backup
+  over the settings file and restart; cards stay stored.
+
+## 2026-12-29 (Instagram: the 2-day carousel and the 3-day Reel, step B; behind INSTAGRAM_DAY_PLAN, off)
+
+Owner, 29 Dec 2026: "Write the plan file, then build step B behind a switch that stays off". Plan:
+`docs/plans/instagram-day-plan.md`.
+
+### Added
+- `INSTAGRAM_DAY_PLAN` (off; needs `INSTAGRAM_CALENDAR`). While it is on:
+  - **Step dates count working days.** A step's date is so many working days before the post's last working day, so a
+    Monday Reel has its idea on Friday and its shoot on Saturday, not both on Saturday. Dates already saved do not change; a new
+    post, a moved post and "Auto" on a step use the new count.
+  - **The writers know who we write for**: women of 50 to 65 in the United States, and others over 35, who pay more for
+    things that are well made. Ideas, scripts and the final pack carry the line; "luxury" and "premium" stay forbidden
+    words. "No AI pictures" becomes "shoot it if it can be shot; AI only from the product's real photos, with Instagram's
+    AI label on" (owner's choice of 29 Dec: in-house first). Today's count of a month's AI-made posts, with its marks
+    above 5% and above 10%, is as it was: taking it out is the owner's to decide.
+  - **Picture prompts on a carousel**: a folded section, one prompt a slide for Higgsfield or Google Gemini, put together
+    by Flowmerce from the saved Script, Shot list and products, with the product photos to attach. Each carries the two
+    fixed rules of every AI picture of ours (only our products, copied exactly; real photography). No product, no prompt.
+    It says to shoot first, and to tick "AI-made media" and switch Instagram's AI label on. Nothing here hides AI.
+    A slide that names a product the shop has no photo of, or more than three products, gets no prompt and says why; a
+    product left out for want of a photo is named. No prompt says the title of a post product whose photo is not
+    attached: a Shot list written for the whole carousel that names one is left out of that slide's prompt, with a note.
+    The prompts are read again after every save of the post.
+  - **A 17-second Reel**: the edit brief offers "About 17 s" (16.8 s at 100 beats a minute) and starts on it, and a
+    finished brief has **Copy for Higgsfield**: the same checked shots, words and music as a prompt for its footage editor,
+    with every time in seconds (a phone clip may not be at 30 frames a second) and without what only a person can do
+    (choosing a track, licences, consent), which stays in the editor's brief.
+    A script written for a Reel is 15 to 18 seconds and 5 to 7 shots; a carousel is 4 or 5 slides.
+  - **Suggest a time**, beside a post's time: the two busiest hours of that weekday at the store over the last 28 days
+    (CRO's own visits-by-hour read, kept 5 minutes), and "Use" to put the start of them in the time box.
+- `GET /api/instagram/posts/{id}/picture-prompts` and `GET /api/instagram/best-time`: asked only when the section is
+  opened or the button pressed. Opening a post asks for nothing more.
+
+### Changed
+- `week_series.steps_on_time` takes the step dates it is given, so the weekly series and a post count days the same way.
+- `brief_rules.grid` accepts 17 seconds; the edit brief offers it only while the switch is on.
+
+Nothing new is paid: no AI is asked, no SQL, no key, no timer. Flowmerce does not post or schedule on Instagram.
+Not checked: Higgsfield with a real reel, or a picture made from a prompt. Checked on the real data, read only, with the
+switch on for one run: a suggested time for both stores (1.7 s the first time, kept after that) and the picture prompts
+(0.07 s; all 8 carousels of 30 Dec to 12 Jan answer "choose the post's products first"). Way back: take
+`INSTAGRAM_DAY_PLAN` out and restart, or revert the commit.
 
 ## 2026-12-29 (Shipping: from day 4 a known problem is listed by its age)
 

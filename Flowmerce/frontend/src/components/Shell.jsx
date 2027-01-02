@@ -552,7 +552,7 @@ function ChangePassword({ onClose }) {
     </Dialog>);
 }
 /** Demo only: act as a different role to see who can approve what. Changes permissions in this browser, nothing else. */
-const DEMO_ROLES = [['admin', 'Admin', 'Everything, including settings'], ['seo_manager', 'SEO Manager', 'Writes, runs automation, requests publishing'], ['reviewer', 'Reviewer / Approver', 'Reviews content and authorizes publishing']];
+const DEMO_ROLES = [['admin', 'Admin', 'Everything, including settings'], ['seo_manager', 'SEO Manager', 'Writes, approves and publishes, runs automation'], ['reviewer', 'Reviewer / Approver', 'Reviews content and authorizes publishing']];
 function DemoUserChip() {
     const { me, refreshMe } = useApp();
     const switchRole = async (role, close) => {

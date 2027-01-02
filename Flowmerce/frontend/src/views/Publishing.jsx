@@ -29,9 +29,9 @@ export default function Publishing() {
     catch (e) {
         toast.error(e);
     } };
-    const mayAuthorize = (r) => can('publish:authorize') && (r.requested_by !== me.user.id || me.user.role === 'admin');
+    const mayAuthorize = can('publish:authorize');
     return (<>
-      <PageHead title="Publishing" sub="Going live needs an approved request and a second person."/>
+      <PageHead title="Publishing" sub="Going live needs an approved article and an authorized request."/>
       {d?.demo ? <Notice tone="info" title="Demo mode.">Authorizing a request only changes this demo's sample records and the audit log. Nothing is sent to Shopify or any storefront.</Notice> : d ? (d.livePublishingEnabled
             ? <Notice tone="ok" icon="shield" title="Live publishing is enabled on this server.">Authorizing a request changes the live storefront.</Notice>
             : <Notice tone="warn" icon="lock" title="Live publishing is switched off on this server">(ALLOW_LIVE_PUBLISH is not set). Requests can be made and reviewed; authorizing them is refused and nothing is sent to Shopify. Drafts stay in Flowmerce either way.</Notice>) : null}
@@ -53,17 +53,16 @@ export default function Publishing() {
       {d ? (<div className="col" style={{ gap: 16 }}>
           {failed.length ? (<Card title={`Failed · ${failed.length}`} sub="Shopify refused or could not be reached. The text has not changed since approval, so a retry is safe.">
               <Paged rows={failed} size={5} resetKey={brand}>{(pageRows) => <div className="col gap-12">{pageRows.map((r) => <RequestRow key={r.id} r={r} actions={<>
-                  {mayAuthorize(r) ? <Button size="sm" variant="primary" icon="refresh" onClick={() => setAuth({ req: r, retry: true })}>Retry…</Button> : null}
+                  {mayAuthorize ? <Button size="sm" variant="primary" icon="refresh" onClick={() => setAuth({ req: r, retry: true })}>Retry…</Button> : null}
                   {can('publish:authorize') ? <Button size="sm" onClick={() => setReject(r)}>Reject</Button> : null}
                 </>}/>)}</div>}</Paged>
             </Card>) : null}
 
           <Card title={`Waiting for authorization · ${open.length}`} flush={!open.length}>
             {open.length ? (<Paged rows={open} size={5} resetKey={brand}>{(pageRows) => <div className="col gap-12">{pageRows.map((r) => <RequestRow key={r.id} r={r} actions={<>
-                  {mayAuthorize(r) ? <Button size="sm" variant="primary" icon="shield" onClick={() => setAuth({ req: r })}>Authorize…</Button> : null}
+                  {mayAuthorize ? <Button size="sm" variant="primary" icon="shield" onClick={() => setAuth({ req: r })}>Authorize…</Button> : null}
                   {can('publish:authorize') ? <Button size="sm" onClick={() => setReject(r)}>Reject</Button> : null}
                   {r.requested_by === me.user.id || me.user.role === 'admin' ? <Button size="sm" variant="ghost" onClick={() => withdraw(r)}>Withdraw</Button> : null}
-                  {r.requested_by === me.user.id && me.user.role !== 'admin' ? <span className="muted xs">Needs another person to authorize</span> : null}
                 </>}/>)}</div>}</Paged>) : <Empty icon="checkCircle" title="No requests waiting">Approved articles can be put forward from their Publishing tab.</Empty>}
           </Card>
 

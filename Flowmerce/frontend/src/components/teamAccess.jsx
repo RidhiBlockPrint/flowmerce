@@ -23,7 +23,7 @@ const ADMIN = 'admin';
 
 export function OnlineTeam() {
     const q = useApi('/users/team', { remember: false });
-    const [dialog, setDialog] = useState(null);   // { kind: 'role' | 'removeRole' | 'person' | 'reset' | 'off', role?, person? }
+    const [dialog, setDialog] = useState(null);   // { kind: 'role' | 'removeRole' | 'person' | 'reset' | 'off' | 'delete', role?, person? }
     const close = () => setDialog(null);
     const t = q.data;
     return (<>
@@ -42,6 +42,7 @@ export function OnlineTeam() {
       {dialog?.kind === 'person' ? <PersonDialog t={t} person={dialog.person} onClose={close} onDone={q.reload}/> : null}
       {dialog?.kind === 'reset' ? <ResetPassword person={dialog.person} onClose={close}/> : null}
       {dialog?.kind === 'off' ? <SwitchOff person={dialog.person} onClose={close} onDone={q.reload}/> : null}
+      {dialog?.kind === 'delete' ? <DeletePerson person={dialog.person} onClose={close} onDone={q.reload}/> : null}
     </>);
 }
 
@@ -87,6 +88,7 @@ function PeopleCard({ t, onOpen, onChanged }) {
                       {p.active
                         ? <Button variant="ghost" size="sm" icon="lock" aria-label={`Switch off ${p.name}`} onClick={() => onOpen({ kind: 'off', person: p })}><span className="hide-sm">Switch off</span></Button>
                         : <Button variant="ghost" size="sm" icon="checkCircle" loading={busy === p.id} aria-label={`Switch on ${p.name}`} onClick={() => switchOn(p)}><span className="hide-sm">Switch on</span></Button>}
+                      <Button variant="ghost" size="sm" icon="xCircle" aria-label={`Delete ${p.name}`} onClick={() => onOpen({ kind: 'delete', person: p })}><span className="hide-sm">Delete</span></Button>
                     </>)}
                   </div>)}</td>
               </tr>))}
@@ -198,6 +200,29 @@ function SwitchOff({ person, onClose, onDone }) {
     };
     return (<ConfirmDialog title={`Switch off ${person.name}?`} confirmLabel="Switch off" danger busy={busy} onClose={onClose} onConfirm={confirm}>
       <p style={{ margin: 0 }}>{person.name} is signed out of Flowmerce at their next click and cannot sign in until you switch them on again. Their past work and history stay.</p>
+    </ConfirmDialog>);
+}
+
+function DeletePerson({ person, onClose, onDone }) {
+    const toast = useToast();
+    const [busy, setBusy] = useState(false);
+    const confirm = async () => {
+        setBusy(true);
+        try {
+            await api.del(`/users/team/people/${person.id}`);
+            toast.ok(`${person.name} is deleted and signed out.`);
+            onDone();
+            onClose();
+        }
+        catch (e) {
+            toast.error(e);
+        }
+        finally {
+            setBusy(false);
+        }
+    };
+    return (<ConfirmDialog title={`Delete ${person.name}?`} confirmLabel="Delete person" danger busy={busy} onClose={onClose} onConfirm={confirm}>
+      <p style={{ margin: 0 }}>{TEAM_WORDING.deleteNote}</p>
     </ConfirmDialog>);
 }
 

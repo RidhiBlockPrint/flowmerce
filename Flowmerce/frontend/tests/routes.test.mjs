@@ -22,8 +22,8 @@ test('the menu has exactly the agreed modules and pages, in order, with rarely u
         ['Shipping', ['Overview', 'In production', 'Shipments', 'Send to Amazon', 'Hand checks'], ['Analytics']],
         ['Conversion (CRO)', ['Overview', 'Action plan', 'Site health'], ['Alarms', 'Change log']],
         ['Ads', ['Today', 'Checks', 'Overview', 'Campaigns', 'Creatives', 'ABO → CBO', 'Audiences'], ['Diagnosis', 'Rules']],
-        ['Creative Strategist', ['Winners', 'To make', 'Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Customer words', 'Product context', 'Video briefs', 'Static briefs', 'My creatives'], []],
-        ['Instagram', ['Today', 'Calendar', 'Content', 'Ideas', 'Scripting', 'Shoot & edit', 'Verification', 'Shoot days', 'Sales', 'Creators', 'Collaborations', 'Gift orders'], ['Lists']],
+        ['Creative Strategist', ['Winners', 'To make', 'Insights', 'This week', 'Concepts', 'Video hooks', 'AI pack', 'Ad tags', 'Competitor ads', 'Customer words', 'Google', 'Product context', 'Video briefs', 'Static briefs', 'My creatives'], []],
+        ['Instagram', ['Today', 'Work', 'Calendar', 'Content', 'Ideas', 'Scripting', 'Shoot & edit', 'Verification', 'Shoot days', 'Sales', 'Creators', 'Collaborations', 'Gift orders'], ['Lists']],
     ]);
     assert.deepEqual(SETTINGS.items.map((i) => i.label), ['Integrations', 'Brands', 'Data management', 'Team', 'Audit log']);
     // CRO's other pages sit in three folded groups (owner, 16 Dec 2026: "compact, keep every tool"); no other module has groups.
@@ -242,6 +242,15 @@ test('Winners shows only while CREATIVE_WINNERS is on, and Creative still opens 
     assert.equal(hrefOf({ to: '/creative', tab: 'winners' }), '/creative?tab=winners');
 });
 
+test('Google shows only while CREATIVE_GOOGLE is on, and not to people with only My creatives', () => {
+    // Owner, 31 Dec 2026: the server lists creativeGoogle in pagesOff while the switch is off. It shows costs.
+    const menu = (off, sections) => moduleLists(NAV.find((e) => e.id === 'creative'), () => true, off, sections).items.map((i) => i.label);
+    assert.equal(menu(['creativeGoogle']).includes('Google'), false);
+    assert.ok(menu([]).includes('Google'));
+    assert.equal(menu([], ['creators']).includes('Google'), false);
+    assert.equal(hrefOf({ to: '/creative', tab: 'google' }), '/creative?tab=google');
+});
+
 test('To make shows only while CREATIVE_TO_MAKE is on, also to people with only My creatives', () => {
     // Owner, 22 Dec 2026: the board shows no money, so editors and designers open it. They still open on My creatives
     // while the board is off, and on the board once it is on.
@@ -265,7 +274,7 @@ test('Instagram, its entry and every page, shows only while INSTAGRAM_CALENDAR i
     const instagram = NAV.find((e) => e.id === 'instagram');
     const all = (off) => { const l = moduleLists(instagram, () => true, off); return [...l.items, ...l.advanced]; };
     // With INSTAGRAM_CALENDAR off the server lists every Instagram switch as off (the others need the calendar).
-    const off = ['instagramCalendar', 'instagramCreatorWork', 'instagramSales', 'instagramContent', 'instagramShootDays', 'instagramGifts'];
+    const off = ['instagramCalendar', 'instagramCreatorWork', 'instagramSales', 'instagramContent', 'instagramShootDays', 'instagramGifts', 'instagramWorkPage'];
     assert.equal(navItemShown(instagram, () => true, off), false);
     assert.deepEqual(all(off), []);
     assert.ok(navItemShown(instagram, () => true, []));
@@ -278,7 +287,7 @@ test('Creators and Collaborations show only while INSTAGRAM_CREATOR_WORK is on (
     const instagram = NAV.find((e) => e.id === 'instagram');
     const labels = (off) => moduleLists(instagram, () => true, off).items.map((i) => i.label);
     // The server lists Gift orders as off too while creator work is off (it needs the rounds).
-    const off = labels(['instagramCreatorWork', 'instagramContent', 'instagramGifts']);
+    const off = labels(['instagramCreatorWork', 'instagramContent', 'instagramGifts', 'instagramWorkPage']);
     assert.equal(off.includes('Creators') || off.includes('Collaborations') || off.includes('Gift orders'), false);
     assert.ok(off.includes('Today') && off.includes('Verification'), 'the calendar pages stay');
     const on = labels(['instagramGifts']);
@@ -412,7 +421,9 @@ test('each page belongs to one module, so the sidebar can expand and highlight t
 test('every menu item opens a real page, and no page appears twice', () => {
     for (const i of NAV_ITEMS)
         assert.ok(pageExists(i.to === '/' ? '' : i.to), `${i.label} -> ${i.to}`);
-    const tos = NAV_ITEMS.map(hrefOf);
+    // Two entries may share an address only when one leaves as the other comes, on the same switch (Today and Work).
+    const swapped = (i) => i.retiredBy && NAV_ITEMS.some((other) => hrefOf(other) === hrefOf(i) && other.switch === i.retiredBy);
+    const tos = NAV_ITEMS.filter((i) => !swapped(i)).map(hrefOf);
     assert.equal(new Set(tos).size, tos.length);
 });
 

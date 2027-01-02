@@ -77,32 +77,6 @@ def why_left_out(one: dict[str, Any], **changes: Any) -> str:
     return str(out.dropped[0]["why"]) if out.dropped else ""
 
 
-# ------------------------------------------------------------------------------ pages and findings
-PAGE = "Hosts say so: 42\npercent of hosts plan a smaller supper this “winter”, our survey found."
-
-
-def test_a_finding_counts_when_its_quote_and_figures_are_on_the_page() -> None:
-    assert ec.supported(TREND, PAGE)
-
-
-@pytest.mark.parametrize(
-    "wrong",
-    [
-        {"quote": "hosts everywhere love a smaller supper"},  # not what the page says
-        {"quote": "a smaller supper"},  # too short to prove anything
-        {"what": "47 percent of hosts plan smaller suppers"},  # a figure the page does not have
-        {"name": "Smaller suppers of 2027"},
-    ],
-)
-def test_a_finding_the_page_does_not_carry_is_refused(wrong: dict[str, str]) -> None:
-    assert not ec.supported({**TREND, **wrong}, PAGE)
-
-
-def test_figures_are_the_same_with_or_without_thousands_commas() -> None:
-    assert ec.unknown_numbers("shown 1,200 times", ["1200 views"]) == []
-    assert ec.unknown_numbers("shown 1,200 times, 3 a day", ["1200 views"]) == ["3"]
-
-
 # ------------------------------------------------------------------------------------------- ideas
 def test_a_good_idea_is_kept_with_its_day() -> None:
     out = ec.checked_ideas([idea()], known(), days())

@@ -361,3 +361,77 @@ def test_archived_posts_are_not_counted() -> None:
     ]
 
     assert workflow.month_counts(posts) == {"formats": {"carousel": 1}, "feed": 1, "story_days": 0}
+
+
+# ------------------------------------------------------------------ working-day dates (day plan)
+# Owner, 29 Dec 2026: a Reel is made in 3 days (Idea and Script, Shoot, then Editing and the post).
+DAY_PLAN_REEL = {"idea": 2, "script": 2, "shoot": 1, "editing": 0, "verification": 0, "post": 0}
+
+
+def test_a_monday_reel_is_filmed_on_saturday_and_thought_up_on_friday() -> None:
+    # Post Monday 11 Jan 2027, Sunday off. Plain days would put Idea and Shoot both on Saturday.
+    due = workflow.working_due_dates(date(2027, 1, 11), DAY_PLAN_REEL, SUNDAY_OFF)
+
+    assert due == {
+        "idea": date(2027, 1, 8),
+        "script": date(2027, 1, 8),
+        "shoot": date(2027, 1, 9),
+        "editing": date(2027, 1, 11),
+        "verification": date(2027, 1, 11),
+        "post": date(2027, 1, 11),
+    }
+    assert workflow.due_dates(date(2027, 1, 11), DAY_PLAN_REEL, SUNDAY_OFF)["idea"] == date(
+        2027, 1, 9
+    )
+
+
+def test_in_a_week_without_a_day_off_working_days_are_plain_days() -> None:
+    # Post Thursday 14 Jan 2027: Tuesday, Wednesday, Thursday.
+    assert workflow.working_due_dates(
+        date(2027, 1, 14), DAY_PLAN_REEL, SUNDAY_OFF
+    ) == workflow.due_dates(date(2027, 1, 14), DAY_PLAN_REEL, SUNDAY_OFF)
+
+
+def test_the_work_for_a_sunday_post_ends_on_saturday_and_keeps_its_three_days() -> None:
+    due = workflow.working_due_dates(date(2027, 1, 10), DAY_PLAN_REEL, SUNDAY_OFF)
+
+    assert (due["idea"], due["shoot"], due["editing"]) == (
+        date(2027, 1, 7),
+        date(2027, 1, 8),
+        date(2027, 1, 9),
+    )
+    assert due["post"] == date(2027, 1, 10)
+
+
+def test_two_days_off_in_a_row_are_both_skipped() -> None:
+    # Saturday and Sunday off, post Monday 11 Jan 2027: Shoot on Friday, Idea on Thursday.
+    due = workflow.working_due_dates(date(2027, 1, 11), DAY_PLAN_REEL, (6, 7))
+
+    assert (due["idea"], due["shoot"]) == (date(2027, 1, 7), date(2027, 1, 8))
+
+
+def test_working_days_count_back_over_the_new_year() -> None:
+    # Post Friday 1 Jan 2027, Sunday 27 Dec off: 5 working days before is Saturday 26 Dec.
+    due = workflow.working_due_dates(date(2027, 1, 1), {"idea": 5}, SUNDAY_OFF)
+
+    assert due["idea"] == date(2026, 12, 26)
+
+
+def test_with_every_day_off_working_days_are_plain_days() -> None:
+    every_day = (1, 2, 3, 4, 5, 6, 7)
+
+    due = workflow.working_due_dates(date(2027, 1, 11), DAY_PLAN_REEL, every_day)
+
+    assert (due["idea"], due["shoot"], due["editing"]) == (
+        date(2027, 1, 9),
+        date(2027, 1, 10),
+        date(2027, 1, 11),
+    )
+
+
+@pytest.mark.parametrize(
+    ("count", "expected"),
+    [(0, date(2027, 1, 11)), (1, date(2027, 1, 9)), (2, date(2027, 1, 8)), (-3, date(2027, 1, 11))],
+)
+def test_working_days_before_a_monday(count: int, expected: date) -> None:
+    assert workflow.working_days_before(date(2027, 1, 11), count, frozenset(SUNDAY_OFF)) == expected

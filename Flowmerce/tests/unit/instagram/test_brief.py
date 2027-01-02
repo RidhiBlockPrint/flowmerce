@@ -694,6 +694,42 @@ def test_a_new_length_alone_is_a_change(db: BriefDb, held_back: list[Any], world
     assert (second["options"]["seconds"], second["options"]["bpm"]) == (15, 100)
 
 
+# ------------------------------------------------------- the day plan: 21 seconds and Higgsfield
+def test_the_21_second_length_is_offered_only_with_the_day_plan(
+    db: BriefDb, held_back: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    post = a_reel()
+    options = brief.page(post["id"], NOW)["options"]
+    assert 21 not in {x["seconds"] for x in options["lengths"]}
+    assert options["start"] == {"seconds": 20, "bpm": 100}
+    with pytest.raises(InputError, match="Choose 15, 20 or 30 seconds, and 90, 100 or 120"):
+        brief.ask(post["id"], pressed(seconds=21), ALICE, NOW)
+
+    monkeypatch.setenv("INSTAGRAM_DAY_PLAN", "on")
+    options = brief.page(post["id"], NOW)["options"]
+    assert {"seconds": 21, "bpm": 100, "real_seconds": 21.6} in options["lengths"]
+    assert options["start"] == {"seconds": 21, "bpm": 100}
+    out = brief.ask(post["id"], pressed(seconds=21), ALICE, NOW)
+    stored = brief_data.brief(out["id"])
+    assert stored and stored["options"]["seconds"] == 21
+    with pytest.raises(InputError, match="Choose 15, 20, 21 or 30 seconds"):
+        brief.ask(a_reel()["id"], pressed(seconds=17), ALICE, NOW)
+
+
+def test_a_finished_brief_has_a_prompt_for_higgsfield_only_with_the_day_plan(
+    db: BriefDb, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = write(a_reel())
+    assert "higgsfield" not in brief.shown(row["id"])
+
+    monkeypatch.setenv("INSTAGRAM_DAY_PLAN", "on")
+    shown = brief.shown(row["id"])
+    assert shown["higgsfield"].startswith(
+        "Edit the attached clips into one Instagram Reel for Cotton Print Club"
+    )
+    assert "| 1 | 0-53 |" in shown["text"] and "| 1 | 0-53 |" not in shown["higgsfield"]
+
+
 # ----------------------------------------------------------------------- the post and the switch
 def test_the_post_says_only_whether_a_brief_is_there(db: BriefDb) -> None:
     post = a_reel()

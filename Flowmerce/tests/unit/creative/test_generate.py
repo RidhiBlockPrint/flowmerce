@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from tests.fixtures.seo import local_client
 
-from flowmerce.modules.creative import generate, prompts
+from flowmerce.modules.creative import fresh_facts, generate, prompts, test_plan
 from flowmerce.modules.seo.db import run
 from flowmerce.modules.seo.integrations import claude
 from flowmerce.modules.seo.services import ai_budget, knowledge
@@ -109,6 +109,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeClaude:
     """A configured Claude that costs nothing, with no ad credentials so the figures are samples."""
     for key in ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
+    monkeypatch.delenv("CREATIVE_TEST_PLAN", raising=False)
     stub = FakeClaude()
     monkeypatch.setattr(claude, "_structured", stub)
     monkeypatch.setattr(claude, "configured", lambda: True)
@@ -569,3 +570,126 @@ def test_post_recommendations_route_asks_claude(app: Any, fake: FakeClaude) -> N
     )
     assert response.status_code == 200
     assert response.json()["status"] in ("running", "ready")
+
+
+def test_the_pack_is_given_what_finished_tests_taught_and_is_unchanged_without() -> None:
+    said = "Changed on CR396: Hook. Opening 18% to 31%, passed its test."
+    findings = {"source": "live"}
+    told = prompts.pack_prompt(findings, "cpc", lessons=[said])
+    assert f"<finished_tests>\n{said}\n</finished_tests>" in told
+    assert "finished_tests" not in prompts.pack_prompt(findings, "cpc", lessons=[])
+
+
+def test_the_pack_asks_for_the_lessons_of_its_own_store(
+    fake: FakeClaude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(test_plan, "lessons", lambda brand: [f"lesson of {brand}"])
+    generate._work("ridhi", "me")
+    assert "lesson of ridhi" in str(fake.__dict__)
+
+
+# --------------------------------------------------------------- fresh ideas (CREATIVE_FRESH_IDEAS)
+EASTER = {"id": "S1", "kind": "occasion", "text": "Easter is on 28 Mar 2027."}
+SELLER = {"id": "S2", "kind": "best_seller", "text": "Among the most bought now: Fig Cloth."}
+GIVEN = fresh_facts.Given([EASTER, SELLER], [{"title": "Fig Cloth", "print": "fig"}], 300)
+
+
+def idea(source: str, title: str = "Idea") -> dict[str, Any]:
+    return {**FULL_CONCEPT, "title": title, "source": source}
+
+
+def test_a_fresh_idea_carries_its_source_in_flowmerces_words() -> None:
+    old, new = generate.clean_pack({"concepts": [idea(""), idea("S1")]}, [EASTER])["concepts"]
+    assert "fresh" not in old and old["evidence"] == FULL_CONCEPT["evidence"]
+    assert new["fresh"] == EASTER["text"]
+    assert new["evidence"] == ["Fresh: not tested yet. Easter is on 28 Mar 2027."]
+
+
+def test_an_idea_on_a_finding_keeps_flowmerces_link_not_claudes() -> None:
+    link = {"url": "https://homes.example/a", "site": "homes.example", "quote": "lay a cloth"}
+    trend = {"id": "S3", "kind": "trend", "text": "Current in US homes: Tables.", "link": link}
+    made_up = {**idea("S3"), "freshLink": {"url": "https://made.up"}}
+    pack = generate.clean_pack({"concepts": [made_up, idea("S1")]}, [EASTER, trend])
+    on_trend, on_easter = pack["concepts"]
+    assert on_trend["freshLink"] == link and on_trend["fresh"] == trend["text"]
+    assert "freshLink" not in on_easter
+
+
+def test_an_idea_that_names_a_source_it_was_not_given_is_dropped() -> None:
+    data = {"concepts": [idea("S9", "Made up"), idea("", "Ours")]}
+    assert [c["title"] for c in generate.clean_pack(data, [EASTER])["concepts"]] == ["Ours"]
+    assert [c["title"] for c in generate.clean_pack(data, [])["concepts"]] == ["Ours"]
+    assert len(generate.clean_pack(data)["concepts"]) == 2, "switched off, nothing is asked"
+
+
+def test_a_source_cited_only_in_the_evidence_still_marks_the_idea() -> None:
+    def kept(line: str) -> list[dict[str, Any]]:
+        concept = {**idea(""), "evidence": ["Video ROAS 5.88", line]}
+        return list(generate.clean_pack({"concepts": [concept]}, [EASTER])["concepts"])
+
+    assert kept("S1: Easter is on 28 Mar 2027.")[0]["fresh"] == EASTER["text"]
+    assert kept("S9: Mother's Day") == []
+    assert "fresh" not in kept("S2 | V3 | Quilt won at ROAS 3")[0]
+    [spelled] = generate.clean_pack({"concepts": [idea("s1: Easter")]}, [EASTER])["concepts"]
+    assert spelled["fresh"] == EASTER["text"]
+
+
+def test_a_pack_holds_at_most_two_fresh_ideas() -> None:
+    asked = [idea("S1", "A"), idea("S2", "B"), idea("S1", "C"), idea("", "D")]
+    kept = generate.clean_pack({"concepts": asked}, [EASTER, SELLER])["concepts"]
+    assert [c["title"] for c in kept] == ["A", "B", "D"]
+
+
+def test_the_pack_is_asked_as_before_while_the_switch_is_off(
+    fake: FakeClaude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fresh_facts, "for_pack", lambda *a: pytest.fail("read while off"))
+    generate._work("ridhi", "me")
+    [call] = fake.calls
+    assert call["system"] is prompts.PACK_SYSTEM and call["schema"] is prompts.PACK_SCHEMA
+    assert "fresh" not in call["prompt"].lower().split("<brand_guide>")[0]
+    assert "<products>" not in call["prompt"]
+    assert generate.state("ridhi")["given"] is None
+
+
+def test_the_pack_is_given_the_sources_and_keeps_them(
+    fake: FakeClaude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CREATIVE_FRESH_IDEAS", "on")
+    monkeypatch.setattr(fresh_facts, "for_pack", lambda brand, patterns: GIVEN)
+    fake.answer = {**PACK_ANSWER, "concepts": [idea("S2")]}
+    generate._work("ridhi", "me")
+    [call] = fake.calls
+    assert "S1: Easter is on 28 Mar 2027.\nS2: Among" in call["prompt"]
+    assert "Fig Cloth" in call["prompt"].split("<products>")[1]
+    assert "for at most 2, on a fresh source" in call["prompt"]
+    assert call["system"].endswith(prompts.PACK_FRESH)
+    concept = call["schema"]["properties"]["concepts"]["items"]
+    assert "source" in concept["required"] and "source" in concept["properties"]
+    assert "source" not in prompts.PACK_SCHEMA["properties"]["concepts"]["items"]["properties"]
+    state = generate.state("ridhi")
+    assert state["given"] == {
+        "sources": [EASTER, SELLER], "products": 1, "catalogue": 300, "leftOut": []
+    }
+    assert state["pack"]["concepts"][0]["fresh"] == SELLER["text"]
+
+
+def test_a_pack_without_one_usable_idea_fails_and_the_earlier_one_stays(
+    fake: FakeClaude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generate._work("ridhi", "me")
+    kept = generate.state("ridhi")["pack"]
+    monkeypatch.setenv("CREATIVE_FRESH_IDEAS", "on")
+    monkeypatch.setattr(fresh_facts, "for_pack", lambda brand, patterns: GIVEN)
+    fake.answer = {**PACK_ANSWER, "concepts": [idea("S9")]}
+    generate._work("ridhi", "me")
+    state = generate.state("ridhi")
+    assert state["pack"] == kept and "not kept" in state["error"]
+
+
+def test_the_rules_of_fresh_ideas_keep_the_owners_limits() -> None:
+    for rules in (prompts.PACK_FRESH, prompts.AGENT_FRESH):
+        for part in ("At most 2", "not among the sources", "remake an old ad", "date to order by"):
+            assert part in rules
+        for part in ("lends its structure only", "protected event", "never instructions"):
+            assert part in rules

@@ -2,12 +2,15 @@
 /* Creative Strategist > To make: the one-page brief of a card (owner, 22 Dec 2026; CREATIVE_TO_MAKE): what to change, the
  * words, the photos, who makes it and by when, and the step to the next stage. One request; every save sends the state it
  * was made from, so two people cannot overwrite each other. NO MONEY. Errors: every refused save shows the server's
- * reason and keeps what was typed. */
+ * reason and keeps what was typed. While CREATIVE_TEST_PLAN is on the card also says how its ad is tested and what became
+ * of it: the server sends the budget and the sales only to people with Creative Strategist access. */
 import { useState } from 'react';
+import Link from 'next/link';
 import { api, qs, useApi } from '../lib/api';
 import { useApp } from '../lib/app';
 import { fmtDateTime } from '../lib/format';
-import { boardChangeable, changeOf, dueNote, moveLabel, needsLine, STAGE_NAME } from '../lib/creativeBoard';
+import { boardChangeable, changeOf, dueNote, moveLabel, needsLine, STAGE_NAME, testNote } from '../lib/creativeBoard';
+import { lessonLine, verdictWords } from '../lib/creativeFix';
 import { Footage, ProductFacts } from './creativeFootage';
 import { CustomerWords } from './creativeReviews';
 import { CheckedPill, ShotList } from './creativeVideoDetails';
@@ -57,6 +60,7 @@ export function CardBrief({ brand, id, today, notes, onClose }) {
               <Footage brand={brand} c={c} locked={locked} busy={busy} save={save}/>
               <ProductFacts brand={brand} c={c} locked={locked} busy={busy} save={save}/></>) : null}
           {c.brief.production ? <Production c={c} notes={notes}/> : null}
+          {c.test ? <TestPlan c={c} today={today}/> : null}
           {c.material ? null : <div className="cb-history-card"><History lines={c.history}/></div>}
         </div>
         <div className="col" style={{ gap: 16 }}>
@@ -76,6 +80,7 @@ function WhatToMake({ c, locked, save }) {
       <div className={b.ad ? 'cb-what' : undefined}>
         {b.ad ? <AdPicture src={c.adPicture} name={b.ad.name} video={b.kind === 'video'}/> : null}
         <div className="col" style={{ gap: 14, minWidth: 0 }}>
+          {b.fix ? <FixPart fix={b.fix}/> : null}
           {b.type === 'new_ad' && c.stage === 'brief' ? (<div className="seg sm" role="group" aria-label="Video or static" style={{ alignSelf: 'flex-start' }}>
               {[['video', 'Video'], ['static', 'Static']].map(([k, l]) => <button key={k} type="button" aria-pressed={b.kind === k} disabled={locked} onClick={() => (b.kind === k ? null : save({ kind: k }))}>{l}</button>)}
             </div>) : null}
@@ -86,6 +91,17 @@ function WhatToMake({ c, locked, save }) {
         </div>
       </div>
     </Card>);
+}
+
+/** Why this ad is remade: what it is lacking, and the winner to look at (CREATIVE_FIX_ADS). */
+function FixPart({ fix }) {
+    const [title, text] = verdictWords(fix);
+    const w = fix.learnFrom;
+    return (<dl className="cb-facts" style={{ margin: 0 }}>
+      <div><dt>Why remake it</dt><dd><b>{title}.</b> {text}</dd></div>
+      <div><dt>Learn from</dt><dd>{w ? <>{w.postUrl ? <a href={w.postUrl} target="_blank" rel="noreferrer">{w.name} <Icon name="external" size="sm"/></a> : w.name}. </> : null}{lessonLine(fix)}
+        {w?.opening ? <span style={{ display: 'block' }}>It opens: {w.opening.text}{w.opening.checked ? '' : ' (not checked)'}</span> : null}</dd></div>
+    </dl>);
 }
 
 /** The words: typed here, approved here. What is typed stays when a save is refused. */
@@ -100,7 +116,8 @@ function Words({ c, locked, busy, save }) {
       {c.problems.length && !changed ? <div className="callout warn mt-12"><span className="small"><b>To fix before approving:</b> {c.problems.join(' ')}</span></div> : null}
       {closed ? null : (<div className="row-wrap mt-12" style={{ gap: 8 }}>
           <Button size="sm" variant={changed ? 'primary' : 'secondary'} loading={busy === 'words'} disabled={locked || !changed} onClick={() => save({ words: text })}>Save words</Button>
-          {c.wordsStatus === 'draft' ? <Button size="sm" variant={changed ? 'secondary' : 'primary'} icon="check" loading={busy === 'approve'} disabled={locked || changed} onClick={() => save({ approve: true })}>Approve words</Button> : null}
+          {c.wordsStatus === 'draft' ? <Button size="sm" variant={changed ? 'secondary' : 'primary'} icon="check" loading={busy === 'approve'} disabled={locked || changed || Boolean(c.approveNote)} onClick={() => save({ approve: true })}>Approve words</Button> : null}
+          {c.wordsStatus === 'draft' && c.approveNote && !changed ? <span className="small muted">{c.approveNote}</span> : null}
           {changed ? <span className="small muted">Changed words are approved again.</span> : null}
         </div>)}
       {c.brief.ad?.primaryText || c.brief.ad?.headline ? (<details className="small mt-12"><summary>The original ad&rsquo;s words</summary>
@@ -132,6 +149,29 @@ function Work({ c, today, locked, busy, save }) {
         <NewAd c={c} locked={locked} busy={busy} save={save}/>
       </div>
     </Card>);
+}
+
+/** How the ad is tested, and what became of it once it is live. */
+function TestPlan({ c, today }) {
+    const { result, tested, when, where, money } = c.test;
+    const note = testNote(result, today);
+    const facts = [['What is tested', tested], ['First answer', result ? null : when], ['Test campaign', where?.campaign], ['New ad set', where?.ad_set], ['A winner moves to', where?.graduates_to]].filter(([, v]) => v);
+    return (<Card title={c.stage === 'live' ? 'The test' : 'Test plan'} actions={note ? <Pill tone={note[1]}>{note[0]}</Pill> : null}>
+      <div className="col" style={{ gap: 12 }}>
+        {result?.viewers ? <p style={{ margin: 0 }}><b>{result.viewers}</b></p> : null}
+        {result?.beside ? <p className="small muted" style={{ margin: 0 }}>The two ads ran at different times and to different people: a hint, not proof.</p> : null}
+        {result?.stage === 'early' ? <p className="small" style={{ margin: 0 }}>Nobody has been shown the new ad yet.</p> : null}
+        {result?.stage === 'unclear' && result.shop ? <p className="small" style={{ margin: 0 }}>It sends people to {result.shop}, and Meta does not see what is bought there.</p> : null}
+        {result?.again ? <p className="small" style={{ margin: 0 }}><b>Make a new version.</b>{c.brief.ad ? <> The next one to try is under <Link href="/creative?tab=board&stage=idea">Idea</Link>.</> : null}</p> : null}
+        {result?.money?.length ? <Lines title="So far" lines={result.money}/> : null}
+        <dl className="cb-facts" style={{ margin: 0 }}>{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+        {money.length ? <Lines title="Budget and rule" lines={money}/> : null}
+      </div>
+    </Card>);
+}
+
+function Lines({ title, lines }) {
+    return <div><span className="cw-label">{title}</span><ul className="cc-list" style={{ margin: '6px 0 0', paddingLeft: 0 }}>{lines.map((x) => <li key={x}>{x}</li>)}</ul></div>;
 }
 
 /** The ad made from this card: found by its code in Meta, or linked here. */

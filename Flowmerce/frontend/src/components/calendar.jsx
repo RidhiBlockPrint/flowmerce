@@ -224,7 +224,7 @@ export function ScheduleForm({ initial, upcoming, onSaved, onCancel }) {
               </Field>)}
             <div className="callout info full"><Icon name="info"/><div className="small">
               Claude writes it {writeOn ? <>on <b>{fmtDate(writeOn, { weekday: 'short', day: 'numeric', month: 'short' })}</b></> : <b>straight away</b>}; Flowmerce adds images, checks its quality, approves it and makes a publish request for 10:00 that day.
-              It stays in Flowmerce until you or a reviewer click <b>Authorize</b> (Blog pipeline or Publishing); then it goes to Shopify hidden and shows at 10:00 on the day.
+              It stays in Flowmerce until someone clicks <b>Authorize</b> (Blog pipeline or Publishing); then it goes to Shopify hidden and shows at 10:00 on the day.
             </div></div>
           </>) : (<>
             <Field label={f.action === 'publish' ? 'Go-live day' : 'Day'}><input className="input" type="date" value={f.run_on} onChange={(e) => set('run_on', e.target.value)}/></Field>
@@ -241,7 +241,7 @@ export function ScheduleForm({ initial, upcoming, onSaved, onCancel }) {
                   {(topics.data ?? []).filter((t) => !t.article_id && t.status === 'approved').map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
                 </select>
               </Field>) : null}
-            {f.action === 'publish' ? (<Field label="Article" full hint="It must be reviewer-approved before the publish request can be made.">
+            {f.action === 'publish' ? (<Field label="Article" full hint="It must be approved before the publish request can be made.">
                 <select className="select" value={f.article_id} onChange={(e) => set('article_id', e.target.value)}>
                   <option value="">Pick an article</option>
                   {(arts.data?.rows ?? []).filter((a) => !a.shopify_published).map((a) => <option key={a.id} value={a.id}>{a.title} ({a.status.replace('_', ' ')})</option>)}

@@ -15,6 +15,15 @@ Off until somebody switches it on: each copy of Flowmerce keeps its own database
 spend. What it may spend is in agent_budget.py. Kept in app_settings: `creative_agent` (on or off)
 and `creative_agent:<brand>` (this week's plan and the last decisions), so no table is added.
 
+While CREATIVE_TEST_PLAN is on, the same thread stores the result of every card's test once a day
+(test_plan.py) and the plan is given what those tests taught; no Claude call is added.
+
+While CREATIVE_FRESH_IDEAS is on the plan is given the sources of fresh ideas (fresh_facts.py); one
+that cannot be read is left out and said in the plan's notes.
+
+While CREATIVE_TREND_STUDY is on too, the same thread makes the month's paid study of outside trends
+(trend_study.py, its own $3 a month) before it looks at the plans, so a Monday the 1st can use it.
+
 The background thread looks every 15 minutes (one small read of the local database). The hosted copy
 sleeps when nobody visits, so a missed Monday morning is made up on the next visit that week.
 """
@@ -37,15 +46,24 @@ from ..shipping.supabase import SupabaseError
 from . import (
     agent_budget,
     agent_facts,
+    fresh_facts,
     generate,
     products,
     prompts,
     service,
     tagging,
     tracking,
+    trend_study,
     watch,
 )
-from .config import BRAND_STORE, creative_config, store_for, to_make_on
+from .config import (
+    BRAND_STORE,
+    creative_config,
+    fresh_ideas_on,
+    store_for,
+    test_plan_on,
+    to_make_on,
+)
 from .patterns import season_for
 
 log = logging.getLogger(__name__)
@@ -57,7 +75,6 @@ RETRY_HOURS = 6
 TAG_BATCHES = 10  # of tagging.BATCH, per run and kind
 STALE_DAYS = 3  # without a Meta read for this long there is nothing new to plan from
 MAX_HISTORY = 30
-MAX_PRODUCTS = 40
 SKIP_REASONS = ("not_now", "not_useful", "already_done", "wrong")
 BY = "Weekly agent"
 SETTINGS_KEY = "creative_agent"
@@ -242,12 +259,17 @@ def _plan(brand: str, notes: list[str]) -> dict[str, Any]:
         brand, date.fromisoformat(patterns["from"]), date.fromisoformat(patterns["to"])
     )
     calendar = service.rules(brand)["seasons"]
-    listing = [p for p in products.listing(brand) if p.get("source")]
+    listing = fresh_facts.tagged_products(brand)
     today = date.fromisoformat(ai_budget.today())
     findings = _findings(brand)
     if findings is None:
         notes.append("The Ads diagnosis could not be read, so tiring ads are not in this plan.")
     ideas, results = _ideas(brand, notes)
+    results = results + _lessons(brand)
+    given = None
+    if fresh_ideas_on():
+        given = fresh_facts.gather(brand, datetime.now(UTC), calendar, listing, patterns)
+        notes.extend(given.left_out)
     facts = agent_facts.build(
         patterns,
         agent_facts.last_days(rows),
@@ -257,6 +279,7 @@ def _plan(brand: str, notes: list[str]) -> dict[str, Any]:
         today,
         results,
         watch.told(watch.build(patterns, rows)),
+        given.sources if given else None,
     )
     if not facts:
         raise NothingToPlanError(
@@ -270,10 +293,10 @@ def _plan(brand: str, notes: list[str]) -> dict[str, Any]:
     agent_budget.check(agent_budget.PLAN_KIND, brand)  # tagging has spent since the first check
     try:
         data, model = claude._structured(
-            prompts.AGENT_SYSTEM,
+            prompts.agent_system(given is not None),
             prompts.agent_prompt(
                 facts,
-                listing[:MAX_PRODUCTS],
+                given.products if given else listing[: fresh_facts.MAX_PRODUCTS],
                 [_told(h) for h in [*_decided(saved), *(saved.get("history") or [])]],
                 ideas,
                 brand,
@@ -325,6 +348,12 @@ def _ideas(brand: str, notes: list[str]) -> tuple[list[str], list[str]]:
         return [str(c.get("title") or "") for c in service.concepts(brand)["concepts"][:20]], []
     titles = [f"{c.get('title') or ''} ({_STANDS[c['stage']]})" for c in seen["concepts"][:20]]
     return titles, tracking.told(seen)
+
+
+def _lessons(brand: str) -> list[str]:
+    from . import test_plan  # it reads the board, which imports this file
+
+    return [f"A finished test of ours: {text}" for text in test_plan.lessons(brand)]
 
 
 _STANDS = {
@@ -539,14 +568,42 @@ def run_due() -> list[str]:
     return ran
 
 
+def keep_results_due() -> list[str]:
+    """Once a day, after the day's first Meta read: where the test of every live card stands
+    (test_plan.py). A brand that fails is logged and waits for the next day; the other still
+    runs."""
+    from . import test_plan
+
+    ran: list[str] = []
+    if not test_plan_on() or creative_config().demo:
+        return ran
+    for brand in BRAND_STORE:
+        try:
+            if test_plan.is_due(brand):
+                kept = test_plan.keep_results(brand)
+                log.info("Creative %s: results of %d live cards stored", brand, kept)
+                ran.append(brand)
+        except Exception:  # noqa: BLE001 - background boundary; the board shows what was stored
+            log.exception("Creative %s: results of the live cards not stored", brand)
+    return ran
+
+
 def _loop() -> None:
     if _stop.wait(120):  # after the Ads round that starts a minute after start-up
         return
     while not _stop.is_set():
         try:
+            trend_study.run_due()
+        except Exception:  # noqa: BLE001 - never let the thread die
+            log.exception("Creative trend study round crashed")
+        try:
             run_due()
         except Exception:  # noqa: BLE001 - never let the thread die
             log.exception("Creative agent round crashed")
+        try:
+            keep_results_due()
+        except Exception:  # noqa: BLE001 - never let the thread die
+            log.exception("Creative results round crashed")
         if _stop.wait(EVERY_SECONDS):
             return
 

@@ -18,7 +18,7 @@ import { isOnlineTeam } from '../lib/team.mjs';
  */
 const ROLE_NOTES = {
     admin: 'Everything, including this Team page, integrations and brand settings.',
-    seo_manager: 'Writes and edits articles, runs automation and requests publishing. Cannot approve their own publish request.',
+    seo_manager: 'Writes, approves and publishes articles, their own included, and runs automation.',
     reviewer: 'Reviews articles and approves publishing. Cannot write or edit articles.',
 };
 

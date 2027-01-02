@@ -4,7 +4,7 @@ Drafts stay in Flowmerce (owner decision 2026-11-24): nothing is sent to Shopify
 Sending an article to Shopify, live now or hidden with a future publish date (a schedule), requires, all checked here:
   1. content approved by a reviewer, and unchanged since (content hash);
   2. a pending publish request for that same hash;
-  3. a different person with publish:authorize approving it (admins may approve their own);
+  3. a person with publish:authorize authorizing it, their own request included (owner, 31 Dec 2026);
   4. the typed confirmation phrase PUBLISH;
   5. ALLOW_LIVE_PUBLISH=true in the server environment — off by default.
 Blogs that publish themselves (owner, 9 Dec 2026, switch SEO_AUTO_PUBLISH): a calendar blog the automatic pipeline wrote,
@@ -64,7 +64,7 @@ def request_publish(user: dict, aid: int, mode: str, publish_at: str | None, not
         if mode not in ("publish_now", "schedule", "update_live"):
             raise HttpError(400, "Unknown publishing mode.")
         if a["status"] != "approved" or a["approved_hash"] != a["content_hash"]:
-            raise HttpError(409, "Only reviewer-approved content can be put forward for publishing. Send it for review first.")
+            raise HttpError(409, "Only approved content can be put forward for publishing. Send it for review first.")
         if a["shopify_published"] and mode != "update_live":
             raise HttpError(409, 'This article is already live; choose "Update live article".')
         if not a["shopify_published"] and mode == "update_live":
@@ -96,11 +96,9 @@ def _load_request(rid: int) -> Row:
     return r
 
 
-def _preflight(user: dict, req: Row, confirm: object) -> Row:
+def _preflight(req: Row, confirm: object) -> Row:
     if str(confirm or "").strip() != CONFIRM_PHRASE:
         raise HttpError(400, f"Type {CONFIRM_PHRASE} to confirm.", "confirmation_required")
-    if req["requested_by"] == user["id"] and user["role"] != "admin":
-        raise HttpError(403, "Someone other than the requester must authorize publishing.", "separation_of_duties")
     return _ready_to_send(req)
 
 
@@ -154,7 +152,7 @@ def authorize_request(user: dict, rid: int, confirm: object, note: str) -> dict:
     req = _load_request(rid)
     if req["status"] != "pending":
         raise HttpError(409, f"This request is already {req['status']}.")
-    a = _preflight(user, req, confirm)
+    a = _preflight(req, confirm)
     run("UPDATE publish_requests SET status='approved', decided_by=?, decided_at=?, decision_note=? WHERE id=?", user["id"], now(), s(note, 2000), rid)
     audit(user, "publish.authorize", "publish_request", rid, a["brand_id"], a["title"])
     return _execute(user, {**req, "status": "approved"}, a)
@@ -213,7 +211,7 @@ def retry_request(user: dict, rid: int, confirm: object) -> dict:
     req = _load_request(rid)
     if req["status"] != "failed":
         raise HttpError(409, "Only failed publishes can be retried.")
-    a = _preflight(user, req, confirm)
+    a = _preflight(req, confirm)
     audit(user, "publish.retry", "publish_request", rid, a["brand_id"], a["title"])
     return _execute(user, req, a)
 

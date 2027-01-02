@@ -39,7 +39,7 @@ POST_COLUMNS = (
     "id,store_id,idea_id,title,format,purpose,pillar,publish_at,publish_day,hook,script,shot_list,"
     "voiceover,on_screen_text,caption,cta,hashtags,audio,alt_text,notes,products,assets,ai_media,"
     "ai_label_on,read_warnings,instagram_url,posted_at,archived,version,updated_by,updated_at,"
-    "props,pinned_comment,story_frames"
+    "props,pinned_comment,story_frames,edit_prompts"
 )
 # Where the post is filmed: a column of instagram_month_plan.sql, read only while the engine is on.
 PLACE_COLUMN = "place"
@@ -57,6 +57,10 @@ IDEA_COLUMNS = (
 )
 # Only what says who has a day (days_held, post_of_idea).
 HELD_COLUMNS = "id,store_id,idea_id,title,format,publish_day,version,archived"
+# A removed post as Calendar > Removed lists it: enough to know it and to bring it back.
+REMOVED_COLUMNS = "id,store_id,title,format,publish_day,version,updated_by,updated_at"
+PROP_STOCK = "ig_prop_stock"  # a read-only view (new-database-sql/instagram_prop_stock.sql)
+IDS_A_READ = HANDLES_A_READ = 80  # so the address of one read stays short
 MAX_ROWS = 500
 # Every step of a step's post, read beside it only for the step dots of the new look
 # (docs/plans/instagram-look.md, 2.2): the due day says whether the post's current step is late.
@@ -141,6 +145,53 @@ def post(post_id: str, c: SupabaseClient | None = None) -> dict[str, Any] | None
     params = [("select", f"{post_columns()},steps:{STEP}({STEP_COLUMNS})"), ("id", f"eq.{post_id}")]
     rows = _client(c).select(POST, params, limit=1).rows
     return rows[0] if rows else None
+
+
+def removed_posts(
+    store_ids: list[str], *, offset: int, limit: int, c: SupabaseClient | None = None
+) -> Page:
+    """A page of archived posts, the last one removed first. The page's total counts them all."""
+    params = [
+        ("select", REMOVED_COLUMNS),
+        ("store_id", f"in.({','.join(store_ids)})"),
+        ("archived", "eq.true"),
+        ("order", "updated_at.desc"),
+    ]
+    return _client(c).select(POST, params, count=True, offset=offset, limit=limit)
+
+
+def posts_to_film(
+    ids: list[str], extra: str, c: SupabaseClient | None = None
+) -> list[dict[str, Any]]:
+    """These posts as Shoot days reads them, `extra` naming what is read on top (POST_SHOT_PLAN)."""
+    columns = ("select", f"{POST_BRIEF},{CHECKED_COLUMNS},{extra}")
+    out: list[dict[str, Any]] = []
+    for at in range(0, len(ids), IDS_A_READ):
+        some = ("id", f"in.({','.join(ids[at : at + IDS_A_READ])})")
+        out += _client(c).select(POST, [columns, some], limit=MAX_ROWS).rows
+    return out
+
+
+def prop_stock(
+    store_ids: list[str], handles: list[str], c: SupabaseClient | None = None
+) -> list[dict[str, Any]]:
+    """The India stock of these products ({store_id, handle, sizes, sizes_found,
+    units_for_sale, as_of}); a product that has left the shop has no row."""
+    out: list[dict[str, Any]] = []
+    for at in range(0, len(handles), HANDLES_A_READ):
+        some = ",".join(_quoted(h) for h in handles[at : at + HANDLES_A_READ])
+        params = [
+            ("select", "store_id,handle,sizes,sizes_found,units_for_sale,as_of"),
+            ("store_id", f"in.({','.join(store_ids)})"),
+            ("handle", f"in.({some})"),
+        ]
+        out += _client(c).select(PROP_STOCK, params, limit=MAX_ROWS).rows
+    return out
+
+
+def _quoted(value: str) -> str:
+    """A stored text inside an in.() filter, so a comma or bracket in it cannot change the read."""
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def post_columns() -> str:

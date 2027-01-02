@@ -25,17 +25,28 @@ from typing import Any, Final
 from zoneinfo import ZoneInfo
 
 from ..shipping.supabase import Page, SupabaseError
-from . import brief_data, checks, data, engine_data, people, week_series, workflow
+from . import (
+    brief_data,
+    checks,
+    data,
+    engine_data,
+    people,
+    week_series,
+    work_tasks,
+    workflow,
+)
 from .config import (
     BRANDS,
     TEAM_TIMEZONE,
     content_engine_on,
     creator_work_on,
+    day_plan_on,
     edit_brief_on,
     new_look_on,
     scripts_on,
     stage_panel_on,
     storefront,
+    work_page_on,
 )
 from .side_by_side import together
 
@@ -66,6 +77,7 @@ TEXT_LIMITS: Final = {
     "notes": 5000,
     "props": 1000,  # the calendar sheets' boxes (owner, 18 Dec 2026; sheet-gaps plan)
     "pinned_comment": 1000,
+    "edit_prompts": 10000,  # one prompt a shot or slide (owner, 31 Dec 2026)
 }
 # A post's Story frames (sheet-gaps plan): at most this many, each with words, sticker and picture.
 MAX_FRAMES: Final = 10
@@ -115,15 +127,35 @@ def today_page(brand: str, person: str, now: datetime) -> dict[str, Any]:
     late = data.late_steps(store_ids, today, owner=owner, limit=LATE_SHOWN, post_extra=extra)
     coming = data.open_steps(store_ids, until, since=today, owner=owner, post_extra=extra)
     item = _step_reader(today)
-    items = [item(r) for r in late.rows + coming.rows]
+    groups = workflow.today_groups([item(r) for r in late.rows + coming.rows], today)
     month_posts = data.posts_between(store_ids, today.replace(day=1), _month_end(today))
     return {
         **frame,
-        "groups": workflow.today_groups(items, today),
+        **_work_or_today(groups, frame),
         "late_total": late.total or len(late.rows),
         "ai": _ai_by_brand(month_posts, stores),
         "creators": _creator_reminders(stores, owner, today, {**frame, "stored": stored}),
     }
+
+
+def _work_or_today(
+    groups: dict[str, list[dict[str, Any]]], frame: dict[str, Any]
+) -> dict[str, Any]:
+    """Today's groups as they are; while Work is on, as tasks in plain words with how many there
+    are of each kind. What to collect for a shoot is added by props_stock.with_props."""
+    if not work_page_on():
+        return {"groups": groups}
+    tasks = work_tasks.in_words(groups, date.fromisoformat(frame["today"]), frame["days_off"])
+    return {"groups": tasks, "kinds": work_tasks.counts(tasks)}
+
+
+def removed_page(brand: str, page: int) -> dict[str, Any]:
+    """Calendar > Removed: the archived posts, the last one removed first."""
+    stores = _stores(brand)
+    found = data.removed_posts([s["id"] for s in stores], offset=page * PAGE_SIZE, limit=PAGE_SIZE)
+    posts = [{**p, "brand": _brand_of(p["store_id"])} for p in found.rows]
+    total = found.total or len(posts)
+    return {"posts": posts, "total": total, "page": page, "page_size": PAGE_SIZE}
 
 
 def _step_dots_read() -> str:
@@ -298,9 +330,8 @@ def _move_to(post: dict[str, Any], frame: dict[str, Any], today: date) -> str | 
     times (plan 2.1), offered on the post; None otherwise."""
     if not post["at_risk"]:
         return None
-    lead = workflow.lead_times_for(post["format"], frame["lead_times"])
     day = workflow.earliest_safe_day(
-        post["steps"], today, lambda d: workflow.due_dates(d, lead, frame["days_off"])
+        post["steps"], today, lambda d: _due_dates(d, post["format"], frame)
     )
     return day.isoformat() if day and day.isoformat() > post["publish_day"] else None
 
@@ -341,17 +372,22 @@ def fill_month(body: dict[str, Any], by: str, now: datetime) -> dict[str, Any]:
 
 def _on_time(frame: dict[str, Any], today: date) -> Callable[[date, str], bool]:
     """Whether a new post of a format on a day would have no step late at once."""
-    return lambda day, fmt: week_series.steps_on_time(
-        day, workflow.lead_times_for(fmt, frame["lead_times"]), frame["days_off"], today
-    )
+    return lambda day, fmt: week_series.steps_on_time(_due_dates(day, fmt, frame), today)
+
+
+def _due_dates(day: date, fmt: str, frame: Mapping[str, Any]) -> dict[str, date]:
+    """The automatic step dates of a post of a format on `day`: its lead times counted back in
+    working days while the day plan is on (owner, 29 Dec 2026), in plain days otherwise."""
+    lead = workflow.lead_times_for(fmt, frame["lead_times"])
+    rule = workflow.working_due_dates if day_plan_on() else workflow.due_dates
+    return rule(day, lead, frame["days_off"])
 
 
 def script_on_time(frame: dict[str, Any]) -> Callable[[date, str, date], bool]:
     """Whether the script of a new post of a format on a day would be due `today` or later."""
 
     def on_time(day: date, fmt: str, today: date) -> bool:
-        lead = workflow.lead_times_for(fmt, frame["lead_times"])
-        return workflow.due_dates(day, lead, frame["days_off"])["script"] >= today
+        return _due_dates(day, fmt, frame)["script"] >= today
 
     return on_time
 
@@ -381,8 +417,7 @@ def _insert_post(
     store = _one_store(body.get("brand"))
     fields = _post_fields(body, frame, creating=True)
     moment, day = _publish(body, store)
-    lead = workflow.lead_times_for(fields["format"], frame["lead_times"])
-    due = workflow.due_dates(day, lead, frame["days_off"])
+    due = _due_dates(day, fields["format"], frame)
     sent = body.get("owners")
     usual = people.usual(str(body["brand"]), frame)
     owners = {**usual, **(sent if isinstance(sent, dict) else {})}
@@ -448,8 +483,7 @@ def fill_in_post(
             return False
         change = {"filled_in": fields["title"]}
         data.add_history(post["workspace_id"], "post", post_id, change, by)
-    lead = workflow.lead_times_for(fields["format"], frame["lead_times"])
-    due = workflow.due_dates(date.fromisoformat(str(post["publish_day"])), lead, frame["days_off"])
+    due = _due_dates(date.fromisoformat(str(post["publish_day"])), fields["format"], frame)
     calmer = stage_panel_on()
     usual = people.usual(str(body["brand"]), frame)
     rows = [
@@ -484,8 +518,7 @@ def update_post(post_id: str, body: dict[str, Any], by: str, now: datetime) -> d
         moment, day = _publish({**_when_of(post, store), **body}, store)
         values |= {"publish_at": moment.isoformat(), "publish_day": day.isoformat()}
         fmt = values.get("format") or post["format"]
-        lead = workflow.lead_times_for(fmt, frame["lead_times"])
-        steps = workflow.redate(post["steps"], workflow.due_dates(day, lead, frame["days_off"]))
+        steps = workflow.redate(post["steps"], _due_dates(day, fmt, frame))
     if content_engine_on() and values.get("instagram_url"):
         steps = _closed_by_the_link(steps or post["steps"], date.fromisoformat(frame["today"]))
         if _goes_out_now(post, steps):
@@ -715,6 +748,7 @@ def _frame(
             for s in stores
         },
         **_list_parts(workspace, stored),
+        "day_plan": day_plan_on(),
         "people": data.team(workspace),
         "steps": [{"key": s, "label": workflow.STEP_LABELS[s]} for s in workflow.STEPS],
     }
@@ -942,8 +976,7 @@ def _step_changes(
     if "owner_id" in body:
         out["owner_id"] = _optional_id(body.get("owner_id"), "person")
     if body.get("due_auto"):
-        lead = workflow.lead_times_for(post["format"], frame["lead_times"])
-        due = workflow.due_dates(date.fromisoformat(post["publish_day"]), lead, frame["days_off"])
+        due = _due_dates(date.fromisoformat(post["publish_day"]), post["format"], frame)
         out |= {"due_on": due[step].isoformat(), "due_by_hand": False}
     elif "due_on" in body:
         out |= {"due_on": _day(body.get("due_on"), "due date").isoformat(), "due_by_hand": True}
@@ -1190,8 +1223,7 @@ def _with_all_steps(post: dict[str, Any], frame: dict[str, Any]) -> dict[str, An
     log.warning(
         "Instagram: post %s had %d of 6 steps; the rest added.", post["id"], len(post["steps"])
     )
-    lead = workflow.lead_times_for(post["format"], frame["lead_times"])
-    due = workflow.due_dates(date.fromisoformat(post["publish_day"]), lead, frame["days_off"])
+    due = _due_dates(date.fromisoformat(post["publish_day"]), post["format"], frame)
     usual = people.usual(_brand_of(post["store_id"]), frame)
     data.add_missing_steps(
         [

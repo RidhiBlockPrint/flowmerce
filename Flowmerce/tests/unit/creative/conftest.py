@@ -19,7 +19,7 @@ from flowmerce.modules.ads import data as ads_data
 def _switches_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CREATIVE_IN_DOLLARS", raising=False)
     monkeypatch.delenv("CREATIVE_TAG_DETAILS", raising=False)
-    for name in ("VIDEO_DETAILS", "FOOTAGE", "REVIEWS", "FADED"):
+    for name in ("VIDEO_DETAILS", "FOOTAGE", "REVIEWS", "FADED", "FIX_ADS", "FRESH_IDEAS"):
         monkeypatch.delenv(f"CREATIVE_{name}", raising=False)
 
 

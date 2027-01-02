@@ -134,6 +134,28 @@ def due_dates(day: date, lead: Mapping[str, int], days_off: Iterable[int]) -> di
     return out
 
 
+def working_due_dates(
+    day: date, lead: Mapping[str, int], days_off: Iterable[int]
+) -> dict[str, date]:
+    """As due_dates, but a lead time counts only the days the team works (owner, 29 Dec 2026: a
+    Reel is made in 3 days, a carousel in 2): a Reel posted on a Monday with its Shoot 1 day before
+    is filmed on Saturday, not on the Sunday off. The work for a post on a day off ends on the
+    working day before, and every step keeps its distance from that day."""
+    off = frozenset(days_off)
+    last = working_day_before(day, off)
+    out = {s: working_days_before(last, lead.get(s, 0), off) for s in WORK_STEPS}
+    out[POST_STEP] = day
+    return out
+
+
+def working_days_before(day: date, count: int, days_off: frozenset[int]) -> date:
+    """The working day `count` working days before `day`; `day` itself for 0. With every weekday
+    off, plain days."""
+    for _ in range(max(0, count)):
+        day = working_day_before(day - timedelta(days=1), days_off)
+    return day
+
+
 def working_day_before(day: date, days_off: frozenset[int]) -> date:
     """`day`, or the nearest earlier day that is not a day off. With every weekday off, `day`."""
     if len(days_off & set(range(1, 8))) >= 7:

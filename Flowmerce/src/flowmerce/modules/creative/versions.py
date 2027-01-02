@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Collection
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -196,7 +197,17 @@ def blocks_of(brand: str, ad_id: str) -> list[dict[str, Any]]:
     versions, and the one the other kind makes from it. Empty for a catalogue ad."""
     if not re.fullmatch(r"\d{1,30}", ad_id):
         raise InputError(f"Unknown ad {ad_id!r}: reload the page.")
-    return [b for b in _blocks(brand, _today(brand), ad_id) if b["ad_id"] == ad_id]
+    return [b for b in _blocks(brand, _today(brand), {ad_id}) if b["ad_id"] == ad_id]
+
+
+def blocks_to_fix(brand: str, ad_ids: Collection[str]) -> dict[str, dict[str, Any]]:
+    """What the ads' own kind can make from each of them, by ad (creative/diagnosis.py says which
+    are worth fixing). A catalogue ad has none."""
+    if not ad_ids:
+        return {}
+    wanted = set(ad_ids)
+    found = _blocks(brand, _today(brand), wanted)
+    return {b["ad_id"]: b for b in found if b["ad_id"] in wanted and not b.get("cross")}
 
 
 def one_version(brand: str, item_id: str, ad_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -245,10 +256,10 @@ def _copies(ad_id: str, creatives: dict[str, str]) -> set[str]:
     return set(creative_groups.copies_of(ad_id, creatives)) if ad_id in creatives else {ad_id}
 
 
-def _blocks(brand: str, today: date, ad_id: str | None) -> list[dict[str, Any]]:
-    """The winner blocks of both kinds (`ad_id`: with that ad among them; else a code shows its ad
-    that won), without Christmas versions (owner, 22 Dec 2026), each with whether its ad won, its
-    picture, product and the live offer."""
+def _blocks(brand: str, today: date, chosen: set[str] | None) -> list[dict[str, Any]]:
+    """The winner blocks of both kinds (`chosen`: with those ads among them; else a code shows its
+    ad that won), without live offer versions (type "christmas"; owner, 22 Dec 2026), each with
+    whether its ad won, its picture, product and the live offer."""
     from . import tagging
 
     ads, extras, context = _facts(brand, today)
@@ -261,8 +272,8 @@ def _blocks(brand: str, today: date, ad_id: str | None) -> list[dict[str, Any]]:
 
     out = []
     for kind in version_briefs.KINDS:
-        picked = {ad_id} if ad_id else _picked_quietly(brand, kind)
-        if not ad_id:
+        picked = chosen or _picked_quietly(brand, kind)
+        if not chosen:
             picked = picked | brief_winners.winners_not_shown(every, win_roas, picked, won)
         for block in version_briefs.build(kind, ads, extras, context | {"picked": picked})[
             "winners"
@@ -391,6 +402,9 @@ def _merge(
     row["problems"] = version_words.problems(row["words"], block, today) if unapproved else []
 
 
+ID_CHUNK = 250  # version ids in one database address; 30 winners x 8 versions fit in one read
+
+
 def _saved_quietly(brand: str, ids: list[str]) -> tuple[dict[str, dict[str, Any]], str]:
     """The team's rows and how reading them went: ready, missing or unreachable (logged)."""
     try:
@@ -402,13 +416,17 @@ def _saved_quietly(brand: str, ids: list[str]) -> tuple[dict[str, dict[str, Any]
 
 
 def _saved(brand: str, ids: list[str]) -> dict[str, dict[str, Any]]:
-    """The saved rows of this sheet's versions only (at most 30 winners x 8 versions, one read);
-    rows of past winners stay in the table but are not read. Even with no versions the table is
-    asked, so a missing table is noticed."""
+    """The saved rows of these versions only, one read for every ID_CHUNK of them; rows of past
+    winners stay in the table but are not read. Even with no versions the table is asked, so a
+    missing table is noticed."""
     params = [("select", "*"), ("store", f"eq.{store_for(brand)}")]
-    params.append(("item_id", f"in.({','.join(ids)})") if ids else ("item_id", "is.null"))
-    rows = products.client().select("version", params, limit=1000).rows
-    return {str(r["item_id"]): r for r in rows}
+    out: dict[str, dict[str, Any]] = {}
+    for i in range(0, len(ids) or 1, ID_CHUNK):
+        part = ",".join(ids[i : i + ID_CHUNK])
+        these = ("item_id", f"in.({part})" if part else "is.null")
+        rows = products.client().select("version", [*params, these], limit=1000).rows
+        out |= {str(r["item_id"]): r for r in rows}
+    return out
 
 
 # ------------------------------------------------------------------ "Brief this ad"

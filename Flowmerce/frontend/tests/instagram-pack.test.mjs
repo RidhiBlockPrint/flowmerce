@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { historyText, peekFields } from '../src/lib/instagram.js';
-import { amazonChoices, besidePack, bioLast, bioToChange, captionToPaste, isChecked, packBoxes, packProblems, packSection, packStatus, replyToPaste, showsPack, showsWords, takesLinks } from '../src/lib/instagramPack.js';
+import { amazonChoices, besidePack, bioLast, bioToChange, captionToPaste, isChecked, keptBesideLinks, packBoxes, packProblems, packSection, packStatus, replyToPaste, showsPack, showsWords, takesLinks } from '../src/lib/instagramPack.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const panel = read('../src/components/instagramPostStage.jsx');
@@ -20,6 +20,14 @@ test('at Shoot and Editing the two links are pasted, and nothing else is asked f
     assert.ok(!takesLinks(PACK, 'script') && !takesLinks(PACK, 'verification'));
     assert.deepEqual(besidePack(peekFields('editing', REEL, []).ask, PACK, 'editing', []), ['ai_media']);
     assert.ok(besidePack(['assets', 'audio'], PACK, 'editing', ['audio']).includes('audio'), 'a box somebody typed in never leaves the screen');
+});
+
+test('editing prompts that are written stand beside the two links; an empty box is not asked for', () => {
+    const atEditing = (post) => besidePack(peekFields('editing', post, []).ask, PACK, 'editing', keptBesideLinks(post, []));
+    assert.deepEqual(atEditing({ ...REEL, edit_prompts: 'SHOT 1: keep my clip' }), ['edit_prompts', 'ai_media']);
+    assert.deepEqual(atEditing({ ...REEL, edit_prompts: '  ' }), ['ai_media']);
+    assert.deepEqual(keptBesideLinks(REEL, ['audio']), ['audio'], 'typed boxes stay as before');
+    assert.match(panel, /besidePack\([^\n]*keptBesideLinks\(p, unsaved\)\)/, 'the panel uses it');
 });
 
 test('at Verification and Post the pack draws its own boxes, typed ones too, once', () => {

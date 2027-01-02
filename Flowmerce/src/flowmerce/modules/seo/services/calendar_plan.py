@@ -380,7 +380,7 @@ def _run_publish(e: dict[str, Any], today_s: str, publishing: Any) -> int:
         return 1
     if a["status"] != "approved" or a["approved_hash"] != a["content_hash"]:
         run("UPDATE content_schedule SET message = ?, updated_at = ? WHERE id = ?",
-            "Waiting: the article needs reviewer approval before a publish request can be made.", now(), e["id"])
+            "Waiting: the article needs approval before a publish request can be made.", now(), e["id"])
         return 0
     user = get("SELECT * FROM users WHERE id = ?", e["created_by"]) if e["created_by"] else None
     if not user:
@@ -397,7 +397,7 @@ def _run_publish(e: dict[str, Any], today_s: str, publishing: Any) -> int:
     req = publishing.request_publish(user, a["id"], "publish_now" if passed else "schedule", None if passed else when,
                                      f"From the content calendar ({e['run_on']})")
     if not sends_itself:
-        _finish(e["id"], "done", "Publish request made; a reviewer must authorize it.")
+        _finish(e["id"], "done", "Publish request made; it waits to be authorized.")
         return 1
     _finish(e["id"], "done", _send_automatically(publishing, req, a, None if passed else e["run_on"]))
     return 1

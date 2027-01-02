@@ -84,7 +84,7 @@ function overview(db, brand) {
     topic_id: s.topic_id ?? null, scheduled_topic: !!s.topic_id,
     article_title: s.status === 'ready' ? s.title : null, topic_title: s.title, article_status: s.status === 'ready' ? 'publish_requested' : null,
     primary_keyword: s.title ? s.title.toLowerCase().split(' ').slice(0, 4).join(' ') : '',
-    message: s.message ?? (s.status === 'ready' ? 'Approved and kept in Flowmerce. Publish request waits for a reviewer.' : s.status === 'writing' ? 'Claude is writing the draft'
+    message: s.message ?? (s.status === 'ready' ? 'Approved and kept in Flowmerce. Publish request waits to be authorized.' : s.status === 'writing' ? 'Claude is writing the draft'
       : s.status === 'failed' ? "Claude failed: Claude's answer was rejected: alt is longer than 250 characters." : ''),
     checks: { score: s.score, groups: s.groups, open: s.score && s.score < 90 ? ['Specific facts and figures'] : [], words: s.score ? 1400 : null, images: s.score ? 4 : null },
   }));

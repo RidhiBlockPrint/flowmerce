@@ -485,7 +485,7 @@ export function articleCounts(db, brandId) {
 
 const ROLE_CAN = {
   admin: ['article:review', 'publish:authorize', 'article:write', 'topic:decide'],
-  seo_manager: ['article:write', 'topic:decide'],
+  seo_manager: ['article:review', 'publish:authorize', 'article:write', 'topic:decide'],
   reviewer: ['article:review', 'publish:authorize'],
 };
 
@@ -498,7 +498,7 @@ export function tasksFor(db, role, userId) {
   const A = db.articles;
   if (can.includes('article:review')) add(byOld(A.filter((a) => a.status === 'in_review')), 'review', 'Review content', (r) => `/articles/${r.id}?tab=review`);
   if (can.includes('publish:authorize')) {
-    const rows = byOld(db.publishRequests.filter((r) => r.status === 'pending' && (r.requested_by !== userId || role === 'admin')), 'requested_at')
+    const rows = byOld(db.publishRequests.filter((r) => r.status === 'pending'), 'requested_at')
       .map((r) => ({ brand_id: r.brand_id, title: A.find((a) => a.id === r.article_id)?.title ?? '', requested_at: r.requested_at }));
     add(rows, 'authorize', 'Authorize publishing', () => '/publishing', 'requested_at');
   }
@@ -675,7 +675,7 @@ export const routes = [
   ['POST', '/articles/:id/publish-request', ({ params, body, db }) => {
     const user = actorOf(db);
     const a = getArticle(db, params.id);
-    need(a.status === 'approved' && a.approved_hash === a.content_hash, 409, 'Publishing requests open once a reviewer approves the current version.', 'not_approved');
+    need(a.status === 'approved' && a.approved_hash === a.content_hash, 409, 'Publishing requests open once the current version is approved.', 'not_approved');
     need(!db.publishRequests.some((r) => r.article_id === a.id && r.status === 'pending'), 409, 'A request is already waiting for this article.', 'duplicate');
     const mode = a.shopify_published ? 'update_live' : body.mode === 'schedule' ? 'schedule' : 'publish_now';
     let at = null;
@@ -738,7 +738,6 @@ export const routes = [
     need(r, 404, 'Request not found.', 'not_found');
     need(String(body.confirm ?? '').trim() === 'PUBLISH', 400, 'Type PUBLISH to confirm.', 'confirmation_required');
     need(r.status === 'pending', 409, `This request is already ${r.status}.`, 'bad_state');
-    need(r.requested_by !== user.id || user.role === 'admin', 403, 'Another person must authorize your own request.', 'forbidden');
     r.attempts = (r.attempts ?? 0) + 1;
     return execute(db, r, user, String(body.note ?? '').slice(0, 300), 'publish.authorize');
   }],

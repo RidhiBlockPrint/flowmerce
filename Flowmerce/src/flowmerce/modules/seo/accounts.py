@@ -383,6 +383,18 @@ def end_all_for(auth_id: str) -> None:
         end(row["session_id"])
 
 
+def forget(auth_id: str, email: str) -> None:
+    """A deleted person: signed out everywhere now, and their local record switched off so they are
+    no longer offered for new work. The record stays with their name, because past articles point
+    at it, and gives up the email: whoever is added on that address next gets a record of their own."""
+    end_all_for(auth_id)
+    run(
+        "UPDATE users SET active = 0, email = ? WHERE email = ?",
+        accounts_store.deleted_address(auth_id),
+        email,
+    )
+
+
 def end(session_id: str) -> None:
     """End one session; its account_sessions row goes with it (ON DELETE CASCADE)."""
     run("DELETE FROM sessions WHERE id = ?", session_id)

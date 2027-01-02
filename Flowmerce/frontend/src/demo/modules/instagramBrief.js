@@ -8,10 +8,10 @@ import { DemoError, clone, daysAgo } from '../util.js';
 const FOLDER = /^https:\/\/www\.dropbox\.com\/scl\/fo\//;
 const CLIPS = [['IMG_2001.mov', 41], ['IMG_2002.mov', 88], ['IMG_2003.mov', 23], ['IMG_2004.mov', 130], ['IMG_2005.mov', 64], ['IMG_2006.mov', 57]]
   .map(([name, mb], i) => ({ id: `id:demo${i}`, name, size: mb * 1024 ** 2, hash: `demo-hash-${i}` }));
-const REAL = { 90: { 15: 16, 20: 18.7, 30: 29.3 }, 100: { 15: 14.4, 20: 19.2, 30: 28.8 }, 120: { 15: 16, 20: 20, 30: 30 } };
+const REAL = { 90: { 15: 16, 20: 18.7, 21: 21.3, 30: 29.3 }, 100: { 15: 14.4, 20: 19.2, 21: 21.6, 30: 28.8 }, 120: { 15: 16, 20: 20, 21: 22, 30: 30 } };
 const OPTIONS = {
-  lengths: [15, 20, 30].flatMap((seconds) => [90, 100, 120].map((bpm) => ({ seconds, bpm, real_seconds: REAL[bpm][seconds] }))),
-  start: { seconds: 20, bpm: 100 }, note_max: 500,
+  lengths: [15, 20, 21, 30].flatMap((seconds) => [90, 100, 120].map((bpm) => ({ seconds, bpm, real_seconds: REAL[bpm][seconds] }))),
+  start: { seconds: 21, bpm: 100 }, note_max: 500,   // the day plan's Reel (owner, 30 Dec 2026)
 };
 const MOMENT = (text, drop = false) => ({ text, beat: true, drop });
 const ROWS = {
@@ -60,7 +60,8 @@ export function briefMark(p) {
 
 function ready(v) { return { ...v, state: 'ready', step: '', error: null, finished_at: v.finished_at ?? new Date().toISOString() }; }
 const textOf = (p, v) => `# Edit brief: ${p.title}\n\nVersion ${v.version} (demo)\n\n${ROWS.shots.map((s) => `${s.n}. ${s.clip} ${s.frames}: ${s.see}`).join('\n')}\n`;
-const inFull = (p, v) => ({ ...clone(v), rows: clone(ROWS), text: textOf(p, v), usd: 0.42, rewrites_left: 4 - v.version });
+const forHiggsfield = (p) => `Edit the attached clips into one Instagram Reel: "${p.title}" (demo).\n\nRules\n- Use only the attached clips and the attached music.\n`;
+const inFull = (p, v) => ({ ...clone(v), rows: clone(ROWS), text: textOf(p, v), higgsfield: forHiggsfield(p), usd: 0.42, rewrites_left: 4 - v.version });
 
 function findPost(db, id) {
   const p = db.instagram?.posts.find((x) => x.id === id);

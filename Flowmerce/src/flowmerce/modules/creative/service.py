@@ -25,7 +25,7 @@ import logging
 import math
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -36,6 +36,7 @@ from .config import (
     BRAND_STORE,
     creative_config,
     faded_on,
+    fix_ads_on,
     is_new_db,
     store_for,
     tag_details_on,
@@ -971,7 +972,8 @@ def creative_patterns(
     """Every ad's verdict and tags, and results grouped by hook, visual, format, print, color,
     category, season and product, for the period (same period rule as `findings`). While
     CREATIVE_TAG_DETAILS is on, also what creative_groups.py adds. Asked without a period, as
-    Claude's work does, also which losing ads only faded (CREATIVE_FADED)."""
+    Claude's work does, also which losing ads only faded (CREATIVE_FADED) and which ads are worth
+    fixing (CREATIVE_FIX_ADS)."""
     from . import patterns as p
 
     for_claude = days is None and since is None and until is None
@@ -989,8 +991,8 @@ def creative_patterns(
                 ads, judged["creatives"], judged["tags"], judged["shared"]
             ),
         }
-    if for_claude and faded_on():
-        details["faded"] = _faded_or_none_known(brand, since, until)
+    if for_claude and (faded_on() or fix_ads_on()):
+        details |= _advice_for_claude(brand, since, until)
     return {**judged["period"], "ads": ads, **p.summary(ads, rule), **details}
 
 
@@ -1063,7 +1065,25 @@ def faded_page(
     said on the page; the cards stay."""
     page = winners_page(brand, since, until)
     dates = {k: page[k] for k in ("brand", "from", "to")}
-    return {**dates, "faded": _faded(page)}
+    sold = _faded(page)
+    return {**dates, "faded": sold, **_confirmed_fixes(page, sold)}
+
+
+def _confirmed_fixes(page: Mapping[str, Any], sold: Mapping[str, Any]) -> dict[str, Any]:
+    """What to do about each losing ad now that it is known which ones faded, with the quarter its
+    strip marks (`gap`): a faded ad can turn another's Stop into a fix. Empty while
+    CREATIVE_FIX_ADS is off or the cards could not be diagnosed."""
+    from . import winners
+
+    if not page.get("fixes"):
+        return {}
+    cards = winners.fixed(page["cards"], page["usual"], sold)
+    return {
+        "fixes": {
+            c["adId"]: {**c["fix"], "gap": (c["video"] or {}).get("gap")}
+            for c in winners.losing(cards)
+        }
+    }
 
 
 def _faded(page: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
@@ -1076,18 +1096,68 @@ def _faded(page: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     return winners.faded(page["cards"], history, page["from"], page["rule"])
 
 
-def _faded_or_none_known(brand: str, since: date, until: date) -> dict[str, dict[str, Any]]:
-    """The faded ads by the id of every copy, each with its card's ad (`lead`), for Claude. Extra
-    context: when it cannot be read, the work goes on without it and the log says why."""
+def ads_to_fix(
+    brand: str, since: date | None = None, until: date | None = None
+) -> list[dict[str, Any]]:
+    """The cards of `winners_page` worth fixing, the most urgent first; the faded ones among them
+    while CREATIVE_FADED is on. Empty while CREATIVE_FIX_ADS is off. For a save: when the earlier
+    sales cannot be read it raises, as the reason is kept on the card for good."""
+    page = winners_page(brand, since, until)
+    return _worth_fixing(page, _faded(page) if page.get("fixes") and page["fadedMarks"] else {})
+
+
+def ads_to_fix_quietly(brand: str) -> list[dict[str, Any]]:
+    """`ads_to_fix` in the module's usual days, for suggestions: when the earlier sales cannot be
+    read the fixes stand without them, and the log says why."""
+    from ..shipping.supabase import SupabaseError
+
+    try:
+        return ads_to_fix(brand)
+    except SupabaseError as e:
+        log.warning("Creative %s: earlier sales not read (%s)", brand, e.state)
+        return _worth_fixing(winners_page(brand), {})
+
+
+def _worth_fixing(page: Mapping[str, Any], sold: Mapping[str, Any]) -> list[dict[str, Any]]:
+    from . import diagnosis, winners
+
+    if not page.get("fixes"):
+        return []
+    fixed = winners.fixed(page["cards"], page["usual"], sold)
+    return [dict(c) for c in diagnosis.most_urgent(fixed)]
+
+
+def _advice_for_claude(brand: str, since: date, until: date) -> dict[str, Any]:
+    """`faded` and `fixes`, each while its switch is on. Extra context: when it cannot be read, the
+    work goes on without it and the log says why."""
+    from . import diagnosis
+
+    out: dict[str, Any] = {"faded": {}} if faded_on() else {}
     try:
         page = winners_page(brand, since, until)
-        sold = _faded(page)
+        sold = _faded(page) if faded_on() else {}
+        if faded_on():
+            out["faded"] = _by_copy(page["cards"], sold)
+        if page.get("fixes"):
+            out["fixes"] = diagnosis.told(_can_be_remade(brand, _worth_fixing(page, sold)))
     except Exception:  # noqa: BLE001 - optional context, never a reason to fail Claude's work
-        log.warning("Creative: the faded ads of %s could not be read", brand, exc_info=True)
-        return {}
+        log.warning("Creative: the advice on %s's ads could not be read", brand, exc_info=True)
+    return out
+
+
+def _can_be_remade(brand: str, cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Those To make may suggest: a catalogue ad has no block, a Christmas ad is over."""
+    from . import board, versions
+
+    blocks = versions.blocks_to_fix(brand, [c["adId"] for c in cards])
+    return [c for c in cards if board.may_suggest_fix(blocks.get(c["adId"]))]
+
+
+def _by_copy(cards: Iterable[Mapping[str, Any]], sold: Mapping[str, Any]) -> dict[str, Any]:
+    """The faded ads by the id of every copy, each with its card's ad (`lead`)."""
     return {
         ad_id: {**sold[card["adId"]], "lead": card["adId"]}
-        for card in page["cards"]
+        for card in cards
         if card["adId"] in sold
         for ad_id in card["adIds"]
     }
@@ -1101,12 +1171,27 @@ def _build_winners(brand: str, since: date, until: date) -> dict[str, Any]:
         creative_groups.creative_by_ad(judged["rows"])
     )
     rule = judged["period"]["rule"]
-    return {
+    page = {
         **judged["period"],
         "tagDetails": tag_details_on(),
         "fadedMarks": faded_on(),
         **winners.build(judged["ads"], judged["rows"], creatives, rule),
     }
+    return _with_fixes(page, judged, creatives) if fix_ads_on() else page
+
+
+def _with_fixes(
+    page: dict[str, Any], judged: Mapping[str, Any], creatives: Mapping[str, str]
+) -> dict[str, Any]:
+    """The page with what to do about each ad. When that cannot be worked out the cards stay as they
+    are without it, and the log says why."""
+    from . import winners
+
+    try:
+        return {**winners.with_fixes(page, judged, creatives), "fixes": True}
+    except Exception:  # noqa: BLE001 - extra advice, never a reason to lose the page
+        log.warning("Creative: no advice for the ads of %s", page["brand"], exc_info=True)
+        return page
 
 
 def _creatives(brand: str, rows: list[dict[str, Any]], source: str) -> dict[str, str]:

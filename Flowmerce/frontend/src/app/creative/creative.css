@@ -20,6 +20,10 @@
 .cw-why dl > div { display: flex; gap: 6px; min-width: 0; }
 .cw-why dt { color: var(--muted); }
 .cw-why dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.cw-verdict { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--surface-3); font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.cw-verdict.ok { background: var(--ok-soft); }
+.cw-verdict.warn { background: var(--warn-soft); }
+.cw-verdict.crit { background: var(--crit-soft); }
 .cw-hook { font-size: 13.5px; line-height: 1.45; }
 .cw-parts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 .cw-part { display: flex; flex-direction: column; align-items: center; padding: 6px 2px; border-radius: 8px; background: var(--surface-3); font-size: 11.5px; color: var(--muted); }

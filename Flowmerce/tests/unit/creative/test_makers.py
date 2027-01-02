@@ -17,7 +17,7 @@ from tests.unit.creative.test_routes import ENV_KEYS
 
 from flowmerce.modules.ads import data as ads_data
 from flowmerce.modules.ads.config import set_ads_client
-from flowmerce.modules.creative import makers
+from flowmerce.modules.creative import creators, makers
 from flowmerce.modules.creative.config import set_creative_client
 from flowmerce.modules.creative.makers import MakerError
 from flowmerce.modules.creative.newdb import NewDbCreative
@@ -175,11 +175,24 @@ def test_the_team_list_comes_from_the_sign_in_table_of_the_workspace(
     monkeypatch.setattr(seo_config, "identity_url", "https://id.test")
     monkeypatch.setattr(seo_config, "identity_secret_key", "sb_secret_x")
     asked: list[Any] = []
-    rows = [{"id": ASHA, "name": "Asha", "is_active": True, "email": "never@shown.test"}]
+    rows = [
+        {"id": ASHA, "name": "Asha", "is_active": True, "email": "never@shown.test"},
+        {"id": OLD, "name": "Gone", "is_active": False, "email": f"deleted+{OLD}@deleted.invalid"},
+    ]
     monkeypatch.setattr(accounts_store, "read_rows", lambda t, p: asked.append((t, p)) or rows)
-    assert makers.team("w-1") == [{"id": ASHA, "name": "Asha", "active": True}]
+    assert makers.team("w-1") == [
+        {"id": ASHA, "name": "Asha", "active": True, "deleted": False},
+        {"id": OLD, "name": "Gone", "active": False, "deleted": True},
+    ]
     assert asked == [
-        ("auth", {"select": "id,name,is_active", "order": "name.asc", "workspace_id": "eq.w-1"})
+        (
+            "auth",
+            {
+                "select": "id,name,email,is_active",
+                "order": "name.asc",
+                "workspace_id": "eq.w-1",
+            },
+        )
     ]
 
 
@@ -194,6 +207,19 @@ def test_a_team_list_that_cannot_be_read_is_empty_not_an_error(
 
     monkeypatch.setattr(accounts_store, "read_rows", down)
     assert makers.team(None) == []
+
+
+def test_a_deleted_person_cannot_be_given_an_ad() -> None:
+    gone = [{"id": OLD, "name": "Gone", "active": False, "deleted": True}]
+    with pytest.raises(makers.MakerError, match="not in Settings → Team"):
+        makers.checked_person(OLD, gone)
+
+
+def test_a_deleted_person_is_a_filter_choice_only_while_they_have_ads() -> None:
+    gone = [{"id": OLD, "name": "Gone", "active": False, "deleted": True}]
+    theirs = [{"madeBy": {"id": OLD}}]
+    assert [m["name"] for m in creators.maker_counts(theirs, gone)] == ["Gone", "Not set"]
+    assert [m["name"] for m in creators.maker_counts([], gone)] == ["Not set"]
 
 
 # ---------------- the routes ----------------

@@ -491,3 +491,25 @@ def test_only_passing_failures_bring_the_next_round_forward() -> None:
     )
     assert needs_retry({"ridhi": {"state": "locked"}})
     assert needs_retry({"ridhi": {"state": "failed", "error": "database down"}})  # no reason given
+
+
+def test_a_round_reads_the_lines_of_each_brand_and_never_fails_on_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flowmerce.modules.ads import scheduler
+
+    asked: list[str] = []
+
+    def crash(brand: str) -> str:
+        asked.append(brand)
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(scheduler, "_filled_by_database_team", lambda: False)
+    monkeypatch.setattr(scheduler, "meta_account", lambda brand: object())
+    monkeypatch.setattr(scheduler, "google_account", lambda brand: object())
+    monkeypatch.setattr(scheduler.sync, "sync_brand", lambda brand: {"state": "ok"})
+    monkeypatch.setattr(scheduler.google_sync, "sync_google", lambda brand: {"state": "ok"})
+    monkeypatch.setattr(scheduler.google_assets, "read_once_a_day", crash)
+    out = scheduler.run_once()
+    assert asked == ["ridhi", "cpc"]
+    assert [r["state"] for r in out["brands"].values()] == ["ok"] * 4

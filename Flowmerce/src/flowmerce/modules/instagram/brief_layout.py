@@ -1,5 +1,6 @@
-"""An edit brief as text: what an editor reads, and what a team member gives to Claude on their own
-computer (owner, 22 Dec 2026; docs/plans/instagram-edit-brief.md, section 4).
+"""An edit brief as text: what an editor reads, what a team member gives to Claude on their own
+computer (owner, 22 Dec 2026; docs/plans/instagram-edit-brief.md, section 4), and the same edit as
+a prompt for Higgsfield's footage editor (owner, 29 Dec 2026; docs/plans/instagram-day-plan.md).
 
 Everything comes from one checked plan (brief_rules.py), so the tables and the numbers at the end
 cannot disagree; `rows` gives the screen the same lines the text is made of. The fixed parts (size,
@@ -33,14 +34,32 @@ counting frames. Before cutting, look at the pictures and listen up to {LOOK_ARO
 side of each marked moment, and move the cut if the action is not exactly there. When finished, \
 check the length, show me one still from every shot, and tell me anything you could not follow."""
 
+PICTURE: Final = (
+    f"1080 x 1920 (9:16), {FPS} frames a second. Fill the frame, crop the centre.",
+    "Hard cuts only. No fades, spins, flashes, filters or speed changes.",
+    "Small brightness and white-balance matching only. The print must keep its true colours.",
+)
 SETTINGS: Final = (
     f"Before cutting, look up to {LOOK_AROUND} frames either side of every action in bold. The "
     "times come from an AI and can be a few frames off: move the cut so the action is exactly "
     "there.",
-    f"1080 x 1920 (9:16), {FPS} frames a second. Fill the frame, crop the centre.",
-    "Hard cuts only. No fades, spins, flashes, filters or speed changes.",
-    "Small brightness and white-balance matching only. The print must keep its true colours.",
+    *PICTURE,
     f"Clip frames count from 0 once a clip is at {FPS} frames a second (second = frame / {FPS}).",
+)
+# What an AI editor is told before anything else (owner, 29 Dec 2026: the team edits in Higgsfield).
+# It edits the team's own clips; it never makes a picture, a person, a cloth or a word of its own.
+HIGGSFIELD_RULES: Final = (
+    "Use only the attached clips and the attached music. Do not generate any footage, person, "
+    'cloth, pattern, voice or music, and do not restyle, recolour, upscale or "improve" the '
+    "pictures.",
+    "Add only the words listed under Words on screen, exactly as written: no other text, logo, "
+    "sticker, subtitle or effect.",
+    "If a clip does not show what a shot asks for, stop and tell me. Do not use other footage "
+    "instead and do not make it up.",
+    "Every time below is in seconds: reel times count from the start of the reel, clip times "
+    "from the start of that clip.",
+    f"Look up to {LOOK_AROUND / FPS:.1f} seconds either side of every action marked EXACT and "
+    "move the cut so the action is exactly there.",
 )
 STYLE: Final = (
     f"Georgia Bold, size 70 (78 on a card), dark brown {BROWN} on a cream box {CREAM}, centred.",
@@ -56,7 +75,8 @@ SOUND: Final = (
     "Finished loudness about -14 LUFS, peaks no higher than -1 dB.",
 )
 
-CHECKS: Final = (
+# What whoever edits can see in the reel itself, then what only a person at the company can know.
+EDIT_CHECKS: Final = (
     "The action on the main drop happens exactly when the music comes in. Watch it three times "
     "with sound.",
     "Nobody is heard talking.",
@@ -64,9 +84,12 @@ CHECKS: Final = (
     "The making is shown in its real order, and the print's colours are true.",
     "Words about something the clips do not show are on a plain card, never over other cloth.",
     "Words are readable on a phone and not under Instagram's buttons.",
+)
+PERSON_CHECKS: Final = (
     "Everyone who can be seen agreed to be filmed.",
     "The music is cleared for a business account.",
 )
+CHECKS: Final = (*EDIT_CHECKS, *PERSON_CHECKS)
 
 
 def text(title: str, brand: str, plan: Mapping[str, Any]) -> str:
@@ -90,6 +113,71 @@ def text(title: str, brand: str, plan: Mapping[str, Any]) -> str:
         + "\n```",
     ]
     return "\n\n".join(parts) + "\n"
+
+
+def higgsfield_text(title: str, brand: str, plan: Mapping[str, Any]) -> str:
+    """The same edit as a plain prompt for Higgsfield's footage editor, pasted in with the clips and
+    the music: what it must not make up first, then every time in seconds (its clips may not be at
+    30 frames a second) and lists instead of tables. What only a person can do (choosing a track,
+    licences, consent) stays in the editor's brief."""
+    r = rows(plan)
+    shots = [_shot_line(row, s, plan) for row, s in zip(r["shots"], plan["shots"], strict=True)]
+    none_marked = "- Nothing marked. Leave out any face, phone screen or readable paper."
+    parts = [
+        f'Edit the attached clips into one Instagram Reel for {brand}: "{_one_line(title)}". '
+        f"{plan['seconds']:.1f} seconds, {len(shots)} shots, {plan['bpm']} beats a minute.",
+        f"The idea: {plan['idea']}",
+        f"Rules\n{_bullets([*HIGGSFIELD_RULES, *PICTURE])}",
+        "Shots, in this order (reel time, then the part of the clip to use)\n" + "\n".join(shots),
+        f"Words on screen\n{_bullets([_words_line(w) for w in plan['words']], '- None.')}\n"
+        f"{_bullets(r['style'])}",
+        f"Music\n{_bullets(_music_plain(plan))}",
+        f"Do not use\n{_bullets(r['leave_out'], none_marked)}",
+        f"Before you finish, check\n{_bullets([*r['to_check'], *EDIT_CHECKS])}",
+    ]
+    return "\n\n".join(parts) + "\n"
+
+
+def _shot_line(row: Row, s: Row, plan: Mapping[str, Any]) -> str:
+    """One shot for an AI editor: where it stands in the reel, which seconds of which clip."""
+    if s["clip"] == CARD:
+        return f"{row['n']}. {row['time']}: plain card. {row['see']}"
+    seen = [row["see"], *(_moment_plain(_moment_in_seconds(m, plan)) for m in s["moments"])]
+    first, last = s["in"] / FPS, (s["in"] + s["frames"]) / FPS
+    return f"{row['n']}. {row['time']}: {row['clip']}, {first:.2f}-{last:.2f} s. {' '.join(seen)}"
+
+
+def _moment_plain(m: Row) -> str:
+    if not m["beat"]:
+        return f"{m['text']}."
+    return f"{'EXACT, THE DROP' if m['drop'] else 'EXACT'}: {m['text']}."
+
+
+def _moment_in_seconds(m: Row, plan: Mapping[str, Any]) -> Row:
+    reel, clip = m["reel_frame"] / FPS, m["clip_frame"] / FPS
+    return _marked(m, plan, f"{m['event']} at {reel:.2f} s of the reel ({clip:.2f} s of the clip)")
+
+
+def _music_plain(plan: Mapping[str, Any]) -> list[str]:
+    """The music for an AI editor: the attached track and no other, its moments in seconds."""
+    m = plan["music"]
+    first, last = m["silence"]
+    second = [f"Second drop at {m['second_drop'] / FPS:.2f} s."] if m["second_drop"] else []
+    return [
+        "Use the attached track and no other. If it does not fit this edit, stop and tell me.",
+        f"Main drop at {m['drop'] / FPS:.2f} s: put the track's own drop exactly here.",
+        f"Silence from {first / FPS:.2f} to {(last + 1) / FPS:.2f} s: cut the music out "
+        "completely, even if the track plays on.",
+        *second,
+        _stretch(plan),
+        *SOUND[1:],
+    ]
+
+
+def _words_line(w: Row) -> str:
+    place = _caption(w)["place"]
+    shown = f"{w['from'] / FPS:.2f}-{(w['to'] + 1) / FPS:.2f} s"
+    return f'{shown}, {place.lower()}: "{" / ".join(w["lines"])}"'
 
 
 def numbers(plan: Mapping[str, Any]) -> Row:
@@ -161,8 +249,12 @@ def _shot(s: Row, plan: Mapping[str, Any]) -> Row:
 
 
 def _moment(m: Row, plan: Mapping[str, Any]) -> Row:
-    """One marked action; `beat` when it lands on a beat, so its frame has to be exact."""
     text = f"{m['event']} at reel frame {m['reel_frame']} (clip frame {m['clip_frame']})"
+    return _marked(m, plan, text)
+
+
+def _marked(m: Row, plan: Mapping[str, Any], text: str) -> Row:
+    """One marked action, said as `text`; `beat` when it lands on a beat, so it has to be exact."""
     if m["code"] not in _on_the_beat(plan):
         return {"text": text, "drop": False, "beat": False}
     drop = abs(m["reel_frame"] - plan["music"]["drop"]) <= 1
@@ -189,10 +281,7 @@ def _music(plan: Mapping[str, Any]) -> Row:
     ]
     if m["second_drop"]:
         drops.append(f"Second drop: frame {_when(m['second_drop'])}.")
-    tempo = (
-        f"If the tempo is within 3 beats a minute of {plan['bpm']}, stretch it to fit without "
-        "changing the pitch. Otherwise choose another track."
-    )
+    tempo = f"{_stretch(plan)} Otherwise choose another track."
     return {
         "look_for": f"{m['look_for']} Best at {plan['bpm']} beats a minute.",
         "search_words": m["search_words"],
@@ -203,6 +292,13 @@ def _music(plan: Mapping[str, Any]) -> Row:
             for b in m["bars"]
         ],
     }
+
+
+def _stretch(plan: Mapping[str, Any]) -> str:
+    return (
+        f"If the tempo is within 3 beats a minute of {plan['bpm']}, stretch it to fit without "
+        "changing the pitch."
+    )
 
 
 def _when(frame: int) -> str:

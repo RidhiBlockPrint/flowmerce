@@ -32,11 +32,13 @@ import { useApp, useChangeable } from '../lib/app';
 import { fmtDay } from '../lib/format';
 import { STAGE_LABEL, STAGE_ORDER, STEP_LABEL, FLAG_LABEL, FLAG_TONE, changedFields, currentStage, labelOf, peekFields, personName, postTimes, postedUnchecked, sectionFields, sectionOf, stageDots } from '../lib/instagram';
 import { asSeen, closedByGoodToShoot, earlyBoxes, hiddenBoxes, placeOf, planFields, splitChanges, withAngles } from '../lib/instagramScript';
-import { besidePack, packBoxes, packSection, showsPack, showsWords, takesLinks } from '../lib/instagramPack';
+import { besidePack, keptBesideLinks, packBoxes, packSection, showsPack, showsWords, takesLinks } from '../lib/instagramPack';
 import { BestSellers } from './instagramBestSellers';
 import { Footage, History, ListSelect, MoveOffer, Products, SendBack, StepWhoWhen, Steps, StoryFrames, WarningItems, WORDS, archiveSaver, postDraft, stepSaver, useSave, wordsToSend } from './instagramPost';
 import { BRIEF_STAGES, hasBriefBox } from '../lib/instagramBrief';
+import { canSuggestTime, hasPicturePrompts } from '../lib/instagramDayPlan';
 import { EditBrief } from './instagramBrief';
+import { PicturePrompts, SuggestTime } from './instagramDayPlan';
 import { useNewLook } from './instagramLook';
 import { Icon } from './Icon';
 import { PackMissing, PackPart, PostLinks } from './instagramPack';
@@ -49,6 +51,8 @@ import { BrandTag, Button, ErrorState, Field, LoadingBlock, Menu, Pill } from '.
 
 /** Where the panel offers the tracked-link builder (with Sales on): at Post and once posted (plan 3.3). */
 const LINK_STAGES = ['post', 'posted', 'finished'];
+// A carousel's pictures are made between its script and its check (owner, 29 Dec 2026: day 1 and day 2).
+const PICTURE_STAGES = ['script', 'shoot', 'editing'];
 const WORD_FIELDS = Object.fromEntries(WORDS.map(([key, label, max, rows]) => [key, { label, max, rows }]));
 const FIELD_LABEL = {
     ...Object.fromEntries(WORDS.map(([key, label]) => [key, label])),
@@ -126,7 +130,7 @@ function Peek({ page, form, canChange, save, zone, touched, onEdit, script }) {
     const stage = currentStage(p);
     const inPlan = hiddenBoxes(page.script, script.unsaved);
     const all = peekFields(stage, p, unsaved);
-    const drawn = (list) => besidePack(list.filter((f) => !inPlan.includes(f)), page.pack, stage, unsaved);
+    const drawn = (list) => besidePack(list.filter((f) => !inPlan.includes(f)), page.pack, stage, keptBesideLinks(p, unsaved));
     const fields = { ask: drawn(withAngles(all.ask, stage, page.script)), read: drawn(all.read) };
     const early = earlyBoxes(stage, fields.ask, page, touched);
     const { me } = useApp();
@@ -143,6 +147,7 @@ function Peek({ page, form, canChange, save, zone, touched, onEdit, script }) {
       {early.later.length ? <p className="small muted" style={{ margin: 0 }}>The hashtags come with the final pack.</p> : null}
       <MoreWords fields={early.more} touched={touched} form={form}/>
       {fields.read.map((field) => <Preview key={field} field={field} value={form.draft[field]} onEdit={() => onEdit(sectionOf(field) ?? stage)}/>)}
+      {hasPicturePrompts(page) && PICTURE_STAGES.includes(stage) ? <PicturePrompts postId={p.id} version={p.version}/> : null}
       {BRIEF_STAGES.includes(stage) && hasBriefBox(page) ? <EditBrief page={page} canChange={canChange}/> : null}
       {LINK_STAGES.includes(stage) && salesOn ? <PostLinkButton post={p} brands={page.brands}/> : null}
     </>);
@@ -258,6 +263,7 @@ function FullPost({ page, form, canChange, save, zone, openAt, script, touched }
           <summary>{sectionSummary(stage, p, page.people)}</summary>
           <div className="col" style={{ gap: 10, marginTop: 10 }}>
             {stage === 'script' ? <ScriptPart {...script}/> : null}
+            {stage === 'shoot' && hasPicturePrompts(page) ? <PicturePrompts postId={p.id} version={p.version}/> : null}
             {packHere(stage) ? <PackOf page={page} form={form} script={script}/> : null}
             <SectionBoxes stage={stage} page={page} form={form} touched={touched} fields={sectionFields(stage, p).filter((f) => !drawnApart.includes(f))}/>
             {stage === 'verification' ? <span className="muted small">Checked with Done, or sent back with a note, in the steps beside this.</span> : null}
@@ -343,9 +349,11 @@ function FieldControl({ field, form }) {
         </div>);
     }
     const input = INPUTS[field];
-    return (<Field label={FIELD_LABEL[field]}>
+    const box = (<Field label={FIELD_LABEL[field]}>
       <input className="input" aria-label={FIELD_LABEL[field]} {...input} value={draft[field]} readOnly={ro} onChange={(e) => set(field, e.target.value)}/>
     </Field>);
+    if (field !== 'publish_time' || !canSuggestTime(page, draft.publish_day)) return box;
+    return <>{box}<SuggestTime brand={page.post.brand} day={draft.publish_day} canChange={!ro} onUse={(t) => set('publish_time', t)}/></>;
 }
 
 const INPUTS = {

@@ -307,7 +307,7 @@ const PEEK_ASKS = {
     idea: ['title', 'publish_day', 'publish_time', 'format', 'purpose', 'pillar'],
     script: ['hook', 'script', 'on_screen_text', 'voiceover', 'caption', 'cta', 'hashtags', 'pinned_comment', 'story_frames'],
     shoot: ['place', 'shot_list', 'props', 'assets', 'products'],
-    editing: ['assets', 'audio', 'alt_text', 'ai_media'],
+    editing: ['assets', 'edit_prompts', 'audio', 'alt_text', 'ai_media'],
     verification: [],
     post: ['publish_time', 'instagram_url'],
 };
@@ -323,7 +323,7 @@ export const SECTION_FIELDS = {
     idea: ['title', 'publish_day', 'publish_time', 'format', 'purpose', 'pillar', 'products', 'notes'],
     script: ['hook', 'script', 'on_screen_text', 'voiceover', 'caption', 'cta', 'hashtags', 'pinned_comment', 'story_frames'],
     shoot: ['place', 'shot_list', 'props', 'assets'],
-    editing: ['audio', 'alt_text', 'ai_media'],
+    editing: ['edit_prompts', 'audio', 'alt_text', 'ai_media'],
     verification: [],
     post: ['instagram_url'],
 };

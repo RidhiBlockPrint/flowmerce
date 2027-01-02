@@ -7,12 +7,14 @@
  *                   request on open (GET /api/instagram/shoot-days); the server pages whole days.
  *   DayCard         one list of what to have ready, then the day's posts place by place. A post that cannot be filmed yet
  *                   is grey with the reason. A post without a place gets one here (saved at once on the post).
+ *   DayProps        "Props and stock" (owner, 29 Dec 2026), while INSTAGRAM_WORK_PAGE is on: each post's props and products
+ *                   with their India stock, read when pressed.
  *   MoveDialog      gives the ticked posts one shoot day; says first which would be late; names every post that stayed.
  *   DayOnPaper      "Print the day": its list and every shot plan, read when the button is pressed.
  * Errors: a failed read shows the shared box; a move, a place or a print that fails is a toast naming it, and the page is
  * read again when somebody else changed the post first. View-only people read and print.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, qs, useApi } from '../lib/api';
 import { useChangeable } from '../lib/app';
 import { fmtDay } from '../lib/format';
@@ -20,10 +22,11 @@ import { labelOf, personName } from '../lib/instagram';
 import { BRAND_NAME } from '../lib/instagramCreators';
 import { dayTitle, lateOn, placeName, postsOf, postsText, readyLines, shotsText, ticksWith, toMove } from '../lib/instagramShootDays';
 import { useSearchParams } from '../lib/nav';
+import { useWorkPage } from './instagramCardActions';
 import { WORDS } from './instagramPost';
 import { FramesOnPaper, OnPaper } from './instagramPaper';
 import { PlanOnPaper } from './instagramScript';
-import { IgError, pageFoot, useReloadAfterPost } from './instagramWork';
+import { IgError, PropsList, pageFoot, useReloadAfterPost } from './instagramWork';
 import { Dialog, useToast } from './overlays';
 import { BrandTag, Button, Card, Empty, Field, LoadingBlock, Paged } from './ui';
 
@@ -73,7 +76,7 @@ function DayCard({ card, d, brand, canChange, move, reload }) {
         {canChange ? <Button size="sm" icon="calendar" onClick={() => move({ shoots, day: card.day, ticked: all })}>Move</Button> : null}
       </>)}>
       <div className="ig-day">
-        <section className="ig-day-ready" aria-label="Have ready"><h3>Have ready</h3><Ready ready={card.ready}/></section>
+        <section className="ig-day-ready" aria-label="Have ready"><h3>Have ready</h3><Ready ready={card.ready}/><DayProps card={card} brand={brand}/></section>
         <div className="ig-day-places">{card.places.map((p) => (<section key={p.place} aria-label={placeName(d.lists, p.place)}>
           <h3>{placeName(d.lists, p.place)}</h3>
           <ShootList shoots={p.shoots} d={d} brand={brand} canChange={canChange} reload={reload}/>
@@ -86,6 +89,22 @@ function Ready({ ready }) {
     const lines = readyLines(ready, BRAND_NAME);
     if (!lines.length) return <p className="muted">Nothing is written down yet. Products, props and people come from each post and its shot plan.</p>;
     return (<dl>{lines.map(([label, things]) => (<div key={label}><dt>{label}</dt>{things.map((t) => <dd key={t}>{t}</dd>)}</div>))}</dl>);
+}
+
+/** `card` is new each time the page is read again (a post moved or saved): an open list is then read again too. */
+function DayProps({ card, brand }) {
+    const on = useWorkPage();
+    const [asked, setAsked] = useState(false);
+    const q = useApi(asked ? `/instagram/props${qs({ day: card.day, brand })}` : null);
+    const readAgain = useRef(q.reload);
+    readAgain.current = q.reload;
+    const drawn = useRef(card);
+    useEffect(() => { if (drawn.current !== card) { drawn.current = card; if (asked) readAgain.current(); } }, [card, asked]);
+    if (!on) return null;
+    if (!asked) return <Button size="sm" variant="ghost" onClick={() => setAsked(true)}>Props and stock</Button>;
+    if (q.error) return <IgError error={q.error} onRetry={q.reload}/>;
+    if (!q.data) return <LoadingBlock rows={2}/>;
+    return q.data.posts.map((p) => (<div key={p.post_id}><b>{p.title}</b><PropsList props={p.props} open/></div>));
 }
 
 /** Posts to film; `withDay` says when each was due (the late ones, which stand under no day). */

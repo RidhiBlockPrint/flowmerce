@@ -18,7 +18,7 @@ from typing import Any, Final
 
 from ..seo.integrations import claude
 from . import engine_budget, engine_write, gemini_writer, script_rules
-from .config import gemini_script_on
+from .config import day_plan_on, gemini_script_on
 
 Row = dict[str, Any]
 _TEXT: Final = {"type": "string"}
@@ -141,7 +141,7 @@ def _prompt(m: Material, wrong: list[str], before: Row | None) -> str:
         _part("filming_places", "\n".join(f"{key}: {name}" for key, name in m.places.items())),
         _part("current_plan", json.dumps(m.plan, ensure_ascii=False) if m.plan else ""),
         _part("the_team_asks", m.ask),
-        _RULES[_kind(m)],
+        _rules(_kind(m)),
         _EVERY_PLAN,
         _IN_BOXES if gemini_script_on() else "",
         _part("your_last_answer", json.dumps(before, ensure_ascii=False) if before else ""),
@@ -160,6 +160,12 @@ def _prompt(m: Material, wrong: list[str], before: Row | None) -> str:
 
 def _kind(m: Material) -> str:
     return m.fmt if m.fmt in _RULES else "reel"
+
+
+def _rules(kind: str) -> str:
+    """The format's rules with its size: the day plan's while that is on, else the usual one."""
+    sizes = _DAY_PLAN_SIZES if day_plan_on() else _USUAL_SIZES
+    return _RULES[kind].replace(_SIZE, sizes.get(kind, ""))
 
 
 def _part(name: str, words: str) -> str:
@@ -183,9 +189,19 @@ def _product_lines(m: Material) -> str:
 
 _CAPTION: Final = """
 - caption: a draft. Its first line stands alone; it ends by saying the link is in our bio."""
+_SIZE: Final = "<size>"
+_USUAL_SIZES: Final = {
+    "reel": "15 to 25 seconds unless the team asks otherwise, 6 to 9 shots",
+    "carousel": "5 to 8 rows",
+}
+# Owner, 30 Dec 2026: a Reel of 21 seconds in 3-second shots, a carousel of 5 pictures.
+_DAY_PLAN_SIZES: Final = {
+    "reel": "21 seconds unless the team asks otherwise, 7 shots of 3 seconds each",
+    "carousel": "5 rows",
+}
 _RULES: Final = {
-    "reel": """The Reel:
-- 15 to 25 seconds unless the team asks otherwise, 6 to 9 shots, whole seconds. from and to: the \
+    "reel": f"""The Reel:
+- {_SIZE}, whole seconds. from and to: the \
 first shot starts at 0, each starts exactly where the last ended, the last ends at length.
 - The first shot lasts at most 3 seconds and shows the hook in words and picture.
 - openings: three different opening lines. opening: which one you chose (1, 2 or 3); shot 1 uses \
@@ -193,8 +209,8 @@ exactly that line.
 - voice: at most 2.5 words a second, so it can be said inside the shot. words (on screen): at \
 most 7 words a shot. Use "" where there is none."""
     + _CAPTION,
-    "carousel": """The carousel:
-- 5 to 8 rows, one a slide, in order. words: what is written on the slide, short enough to read \
+    "carousel": f"""The carousel:
+- {_SIZE}, one a slide, in order. words: what is written on the slide, short enough to read \
 at a glance; the first slide makes people swipe.
 - camera, action and light say how each slide's picture is taken."""
     + _CAPTION,
