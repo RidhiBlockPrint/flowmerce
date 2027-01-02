@@ -30,7 +30,7 @@ Format: newest first. Types: Added, Changed, Fixed, Removed, Architecture.
 - Way back: revert the change. No SQL, no setting, no server change.
 
 ### Removed
-- The six tiles with a money total per part (`firstPlace`, `DECISIONS_OPEN` and `money` in `placeBuckets`). Each problem keeps its own figure.
+- The six tiles (`firstPlace`, `DECISIONS_OPEN`). A part's money total shows when that part is chosen and has two or more problems.
 
 ## 2026-12-31 (CRO > Action plan: six buckets by part of the website)
 
